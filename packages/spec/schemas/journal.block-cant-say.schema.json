@@ -120,6 +120,11 @@
           "type": "string",
           "pattern": "^[a-z]+(\\.[a-z0-9_]+)+$",
           "description": "A stable code for the cause, beside `why`."
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The block's stable id."
         }
       },
       "required": [

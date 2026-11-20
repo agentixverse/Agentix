@@ -19,14 +19,17 @@
                 "active",
                 false
               ]
-            ]
+            ],
+            "id": "n_1_1"
           },
           {
             "type": "logic",
             "title": "later",
-            "pass": "true"
+            "pass": "true",
+            "id": "n_1_2"
           }
-        ]
+        ],
+        "id": "n_1"
       },
       "steps": [
         {
@@ -62,7 +65,8 @@
           {
             "type": "logic",
             "title": "first",
-            "pass": "true"
+            "pass": "true",
+            "id": "n_1_1"
           },
           {
             "type": "logic",
@@ -74,9 +78,11 @@
                 "active",
                 false
               ]
-            ]
+            ],
+            "id": "n_1_2"
           }
-        ]
+        ],
+        "id": "n_1"
       },
       "steps": [
         {
@@ -115,7 +121,8 @@
                 "active",
                 false
               ]
-            ]
+            ],
+            "id": "n_1_1"
           },
           {
             "type": "logic",
@@ -127,14 +134,17 @@
                 "active",
                 true
               ]
-            ]
+            ],
+            "id": "n_1_2"
           },
           {
             "type": "logic",
             "title": "target",
-            "pass": "true"
+            "pass": "true",
+            "id": "n_1_3"
           }
-        ]
+        ],
+        "id": "n_1"
       },
       "steps": [
         {
@@ -185,9 +195,11 @@
                         "active",
                         false
                       ]
-                    ]
+                    ],
+                    "id": "n_1_1_1_1"
                   }
-                ]
+                ],
+                "id": "n_1_1_1"
               },
               {
                 "type": "line",
@@ -196,13 +208,17 @@
                   {
                     "type": "logic",
                     "title": "victim",
-                    "pass": "true"
+                    "pass": "true",
+                    "id": "n_1_1_2_1"
                   }
-                ]
+                ],
+                "id": "n_1_1_2"
               }
-            ]
+            ],
+            "id": "n_1_1"
           }
-        ]
+        ],
+        "id": "n_1"
       },
       "steps": [
         {
@@ -237,7 +253,8 @@
           {
             "type": "logic",
             "title": "before",
-            "pass": "$(\"#stage\").size() == 0"
+            "pass": "$(\"#stage\").size() == 0",
+            "id": "n_1_1"
           },
           {
             "type": "line",
@@ -250,9 +267,11 @@
                 "pass": "true",
                 "keep": {
                   "n": "double($(\"#stage\").size())"
-                }
+                },
+                "id": "n_1_2_1"
               }
-            ]
+            ],
+            "id": "n_1_2"
           },
           {
             "type": "logic",
@@ -260,9 +279,11 @@
             "pass": "$(\"#stage\").map(s, s.store.n).sum() == 2.0",
             "keep": {
               "total": "$(\"#stage\").map(s, s.store.n).sum()"
-            }
+            },
+            "id": "n_1_3"
           }
-        ]
+        ],
+        "id": "n_1"
       },
       "steps": [
         {
@@ -311,7 +332,8 @@
             "pass": "true",
             "keep": {
               "open": "true"
-            }
+            },
+            "id": "n_1_1"
           },
           {
             "type": "line",
@@ -324,9 +346,11 @@
                 "pass": "true",
                 "keep": {
                   "seen": "double($(\"#gate\").map(g, g.store.open).size())"
-                }
+                },
+                "id": "n_1_2_1"
               }
-            ]
+            ],
+            "id": "n_1_2"
           },
           {
             "type": "logic",
@@ -334,9 +358,11 @@
             "pass": "$(\"#stage\").map(s, s.store.seen).sum() == 2.0",
             "keep": {
               "total": "$(\"#stage\").map(s, s.store.seen).sum()"
-            }
+            },
+            "id": "n_1_3"
           }
-        ]
+        ],
+        "id": "n_1"
       },
       "steps": [
         {
@@ -387,9 +413,11 @@
               {
                 "type": "logic",
                 "title": "stage",
-                "pass": "true"
+                "pass": "true",
+                "id": "n_1_1_1"
               }
-            ]
+            ],
+            "id": "n_1_1"
           },
           {
             "type": "logic",
@@ -401,14 +429,17 @@
                 "active",
                 false
               ]
-            ]
+            ],
+            "id": "n_1_2"
           },
           {
             "type": "logic",
             "title": "check",
-            "pass": "$(\"#stage[active=false]\").size() == 2"
+            "pass": "$(\"#stage[active=false]\").size() == 2",
+            "id": "n_1_3"
           }
-        ]
+        ],
+        "id": "n_1"
       },
       "steps": [
         {
@@ -453,7 +484,8 @@
           {
             "type": "logic",
             "title": "gate",
-            "pass": "true"
+            "pass": "true",
+            "id": "n_1_1"
           },
           {
             "type": "line",
@@ -470,16 +502,20 @@
                     "active",
                     false
                   ]
-                ]
+                ],
+                "id": "n_1_2_1"
               }
-            ]
+            ],
+            "id": "n_1_2"
           },
           {
             "type": "logic",
             "title": "after",
-            "pass": "$(\"#gate[active=false]\").size() == 1"
+            "pass": "$(\"#gate[active=false]\").size() == 1",
+            "id": "n_1_3"
           }
-        ]
+        ],
+        "id": "n_1"
       },
       "steps": [
         {
@@ -534,9 +570,11 @@
                   {
                     "type": "logic",
                     "title": "victim",
-                    "pass": "true"
+                    "pass": "true",
+                    "id": "n_1_1_1_1"
                   }
-                ]
+                ],
+                "id": "n_1_1_1"
               },
               {
                 "type": "line",
@@ -552,13 +590,17 @@
                         "active",
                         false
                       ]
-                    ]
+                    ],
+                    "id": "n_1_1_2_1"
                   }
-                ]
+                ],
+                "id": "n_1_1_2"
               }
-            ]
+            ],
+            "id": "n_1_1"
           }
-        ]
+        ],
+        "id": "n_1"
       },
       "steps": [
         {

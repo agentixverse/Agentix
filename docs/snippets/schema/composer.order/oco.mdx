@@ -1,0 +1,24 @@
+{/* Made by packages/spec/build.ts from the shape "composer.order", oco. Don't edit: run `bun run build` there. */}
+
+<ResponseField name="side" type={"\"sell\""} required>
+</ResponseField>
+<ResponseField name="type" type={"\"oco\""} required>
+</ResponseField>
+<ResponseField name="qty" type={"number"} required>
+</ResponseField>
+<ResponseField name="stop_loss" type={"bracket"} required>
+  <Expandable title="fields">
+    <ResponseField name="trigger_price" type={"number"} required>
+    </ResponseField>
+    <ResponseField name="price" type={"number"}>
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+<ResponseField name="take_profit" type={"bracket"} required>
+  <Expandable title="fields">
+    <ResponseField name="trigger_price" type={"number"} required>
+    </ResponseField>
+    <ResponseField name="price" type={"number"}>
+    </ResponseField>
+  </Expandable>
+</ResponseField>

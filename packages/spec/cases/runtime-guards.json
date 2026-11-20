@@ -45,7 +45,8 @@
             "ask": {
               "deadline": "1h",
               "catch": "up"
-            }
+            },
+            "id": "n_1_1"
           },
           {
             "type": "order",
@@ -65,9 +66,11 @@
             "ask": {
               "deadline": "1h",
               "catch": "up"
-            }
+            },
+            "id": "n_1_2"
           }
-        ]
+        ],
+        "id": "n_1"
       }
     },
     "script": [

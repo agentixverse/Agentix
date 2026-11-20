@@ -184,7 +184,7 @@ struct El<'a> {
 impl<'a> El<'a> {
     fn property(&self, name: &str) -> Option<String> {
         let n = self.node.value();
-        let now = self.snapshot.get(&n.number);
+        let now = self.snapshot.get(crate::tree::key(n)).or_else(|| self.snapshot.get(&n.number));
         match name {
             "number" => Some(n.number.clone()),
             "title" => n.title.clone(),
@@ -293,6 +293,16 @@ pub fn find(tree: &Tree<Node>, selector: &SelectorList<Strategy>, snapshot: &Sna
     in_order(tree)
         .filter(|node| matches_selector_list(selector, El { node: *node, snapshot }, &mut context))
         .map(|n| n.value().number.clone())
+        .collect()
+}
+
+/// Like `find`, but returns each matched node's stable key (`id`, or place number if absent).
+pub fn find_keys(tree: &Tree<Node>, selector: &SelectorList<Strategy>, snapshot: &Snapshot) -> Vec<String> {
+    let mut caches = SelectorCaches::default();
+    let mut context = MatchingContext::new(MatchingMode::Normal, None, &mut caches, QuirksMode::NoQuirks, NeedsSelectorFlags::No, MatchingForInvalidation::No);
+    in_order(tree)
+        .filter(|node| matches_selector_list(selector, El { node: *node, snapshot }, &mut context))
+        .map(|n| crate::tree::key(n.value()).to_string())
         .collect()
 }
 

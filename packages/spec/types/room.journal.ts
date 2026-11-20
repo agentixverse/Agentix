@@ -386,6 +386,10 @@ export interface BlockAsked {
      */
     deadline: number;
     to: "scout" | "user";
+    /**
+     * The block's stable id.
+     */
+    id?: string;
   };
 }
 export interface BlockCantSay {
@@ -440,6 +444,10 @@ export interface BlockCantSay {
      * A stable code for the cause, beside `why`.
      */
     code?: string;
+    /**
+     * The block's stable id.
+     */
+    id?: string;
   };
 }
 export interface BlockFailed {
@@ -499,6 +507,10 @@ export interface BlockFailed {
     values: {
       [k: string]: unknown;
     };
+    /**
+     * The block's stable id.
+     */
+    id?: string;
   };
 }
 export interface BlockNotified {
@@ -549,6 +561,10 @@ export interface BlockNotified {
     values: {
       [k: string]: unknown;
     };
+    /**
+     * The block's stable id.
+     */
+    id?: string;
   };
 }
 export interface BlockUnknown {

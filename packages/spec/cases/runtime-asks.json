@@ -42,7 +42,8 @@
             "ask": {
               "deadline": "2s",
               "catch": "up"
-            }
+            },
+            "id": "n_1_1"
           },
           {
             "type": "order",
@@ -62,9 +63,11 @@
             "ask": {
               "deadline": "1h",
               "catch": "up"
-            }
+            },
+            "id": "n_1_2"
           }
-        ]
+        ],
+        "id": "n_1"
       }
     },
     "script": [
@@ -177,30 +180,37 @@
                     "ask": {
                       "deadline": "1h",
                       "catch": "up"
-                    }
+                    },
+                    "id": "n_1_1a_1"
                   },
                   {
                     "type": "logic",
                     "title": "hold",
-                    "pass": "bars.body[0].close > 1000.0"
+                    "pass": "bars.body[0].close > 1000.0",
+                    "id": "n_1_1a_2"
                   }
-                ]
+                ],
+                "id": "n_1_1a"
               },
               {
                 "children": [
                   {
                     "type": "logic",
                     "title": "flat",
-                    "pass": "true"
+                    "pass": "true",
+                    "id": "n_1_1b_1"
                   }
-                ]
+                ],
+                "id": "n_1_1b"
               }
-            ]
+            ],
+            "id": "n_1_1"
           },
           {
             "type": "logic",
             "title": "gate",
-            "pass": "bars.body[0].close > 100.0"
+            "pass": "bars.body[0].close > 100.0",
+            "id": "n_1_2"
           },
           {
             "type": "order",
@@ -217,7 +227,8 @@
             "ask": {
               "deadline": "1h",
               "catch": "up"
-            }
+            },
+            "id": "n_1_3"
           },
           {
             "type": "order",
@@ -237,9 +248,11 @@
             "ask": {
               "deadline": "1h",
               "catch": "up"
-            }
+            },
+            "id": "n_1_4"
           }
-        ]
+        ],
+        "id": "n_1"
       }
     },
     "script": [
@@ -343,6 +356,7 @@
               "type": "block.failed",
               "content": {
                 "block": "1.1a.1",
+                "id": "n_1_1a_1",
                 "error": {
                   "kind": "no_stop",
                   "code": "stop.none",

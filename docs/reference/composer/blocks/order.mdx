@@ -4,6 +4,7 @@ description: "A block that asks the door to place an order. Its fields are the m
 ---
 
 import Fields from "/snippets/schema/block/order.mdx";
+import OrderShape from "/snippets/schema/composer.order.mdx";
 
 <Note>**Settled, partly built.** Built in the composer (build plan 6.4b): the fields run and checked when it asks, the save checks of "Refused when", and passing on the door's first answer (rule 10). The lot step and the tick (rules 9 and 11) are the host's, 6.8a; expectations (rule 12) are 9.2a. [How to read the spec](/reference/conventions).</Note>
 
@@ -13,13 +14,17 @@ An `order` block asks the door to place one order. Its fields are exactly the or
 
 {/* schema: block.json */}
 ```json A market buy
-{ "type": "order", "title": "buy", "via": "venue",
+{ "id": "ex_17", "type": "order", "title": "buy", "via": "venue",
   "fields": { "side": "buy", "type": "market", "qty": { "cel": "size" } } }
 ```
 
 ## Fields
 
 <Fields />
+
+### Strategy-side order shape
+
+<OrderShape />
 
 ## Rules
 
@@ -42,7 +47,7 @@ An entry with a stop the venue places when it fills:
 
 {/* schema: block.json */}
 ```json An entry with a stop the venue places when it fills
-{ "type": "order", "title": "buy", "via": "venue", "bound": "once",
+{ "id": "ex_18", "type": "order", "title": "buy", "via": "venue", "bound": "once",
   "fields": { "side": "buy", "type": "limit", "price": "142.50",
               "qty": { "cel": "size" },
               "stop_loss": { "trigger_price": "138.00" } },
@@ -53,7 +58,7 @@ A stop as its own order block, and a close:
 
 {/* schema: block.json */}
 ```json A stop as its own order block
-{ "type": "order", "title": "stop 2 atr", "via": "venue",
+{ "id": "ex_19", "type": "order", "title": "stop 2 atr", "via": "venue",
   "fields": { "side": "sell", "type": "stop_loss", "qty": { "cel": "size" },
               "trigger_price": { "cel": "sol.body.bars[0].close - 2.0 * atr14.body" } },
   "ask": { "deadline": "30s", "catch": { "retry": 3 } } }
@@ -61,7 +66,7 @@ A stop as its own order block, and a close:
 
 {/* schema: block.json */}
 ```json A close
-{ "type": "order", "title": "sell", "via": "venue",
+{ "id": "ex_20", "type": "order", "title": "sell", "via": "venue",
   "fields": { "side": "sell", "type": "market", "qty": { "cel": "size" } },
   "ask": { "deadline": "30s", "catch": { "retry": 3 } } }
 ```

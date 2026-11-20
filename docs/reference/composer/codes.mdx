@@ -12,6 +12,8 @@ Every refusal at save (`composer.refusal`) and every composer error at run (`blo
 | `file.not_json` | The strategy file is not valid JSON | Fix the JSON syntax error |
 | `file.schema` | The file fails `strategy.schema.json` | Fix the field or shape named at `pointer` |
 | `tree.duplicate_title` | Two blocks or groups share a normalized title | Give each block and group a unique title |
+| `tree.missing_id` | A block, group or branch has no `id` | Give it a stable id, set once when it is added and kept in the file |
+| `tree.duplicate_id` | Two nodes share an `id` | Give each node its own id |
 | `tree.too_many_nodes` | The tree has more than 500 blocks and groups | Split or simplify the strategy tree |
 | `tree.too_deep` | A block or group sits deeper than 12 levels | Flatten nested groups |
 | `tree.if_no_else` | An `if` group does not end in an unguarded `else` branch | Add a final branch with no `guard` |

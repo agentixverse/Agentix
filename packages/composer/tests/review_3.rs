@@ -84,7 +84,7 @@ fn a_buy_needs_its_own_stop_not_a_sell_on_any_connection() {
     // buy is refused, whichever connection its sells name; with the stop back it passes.
     let (mut doc, surface) = example();
     let stop = doc["tree"]["children"][3]["children"][0].clone();
-    doc["tree"]["children"][3]["children"][0] = json!({"type":"logic", "title":"no stop", "pass":"true"});
+    doc["tree"]["children"][3]["children"][0] = json!({ "id": "t_64", "type":"logic", "title":"no stop", "pass":"true"});
     let a = answer(&doc, &surface);
     assert!(refused(&a, "no stop"), "without its stop the buy has no way out: {}", a["refusals"]);
     doc["tree"]["children"][3]["children"][0] = stop;
@@ -98,7 +98,7 @@ fn a_sell_in_the_other_branch_is_no_way_out_for_a_buy() {
     let (mut doc, surface) = example();
     let buy = doc["tree"]["children"][2].clone();
     let sell = doc["tree"]["children"][3]["children"][1]["children"][1].clone();
-    doc["tree"] = json!({"type":"if", "title":"choose", "children":[
+    doc["tree"] = json!({ "id": "t_65", "type":"if", "title":"choose", "children":[
         {"title":"buy branch", "guard":"true", "children":[buy]},
         {"title":"sell branch", "children":[sell]}
     ]});
@@ -113,9 +113,9 @@ fn a_sell_is_no_way_out_for_a_buy_in_an_all_or_a_line() {
     let buy = doc["tree"]["children"][2].clone();
     let sell = doc["tree"]["children"][3]["children"][1]["children"][1].clone();
     let stop = doc["tree"]["children"][3]["children"][0].clone();
-    let all = |children: Vec<Value>| json!({"type":"all", "title":"parallel", "children":children});
-    let line = |children: Vec<Value>| json!({"type":"line", "title":"ordered", "children":children});
-    let wait = json!({"type":"logic", "title":"wait", "pass":"false"});
+    let all = |children: Vec<Value>| json!({ "id": "t_66", "type":"all", "title":"parallel", "children":children});
+    let line = |children: Vec<Value>| json!({ "id": "t_67", "type":"line", "title":"ordered", "children":children});
+    let wait = json!({ "id": "t_68", "type":"logic", "title":"wait", "pass":"false"});
 
     doc["tree"] = all(vec![buy.clone(), sell.clone()]);
     let a = answer(&doc, &surface);
@@ -160,13 +160,13 @@ fn a_sell_of_another_group_is_no_way_out_for_a_buy() {
     doc["connections"]["eth"]["assets"] = json!([["binance:ETH", "binance:USDT"]]);
     doc["connections"]["sol"]["assets"] = json!([["binance:SOL", "binance:USDT"]]);
     doc["connections"]["venue"].as_object_mut().unwrap().remove("assets");
-    doc["tree"] = json!({"type":"line", "title":"sequence", "children":[
-        {"type":"line", "title":"buy sol", "each":"sol", "children":[buy.clone()]},
-        {"type":"line", "title":"sell eth", "each":"eth", "children":[sell.clone()]}
+    doc["tree"] = json!({ "id": "t_69", "type":"line", "title":"sequence", "children":[
+        { "id": "t_70", "type":"line", "title":"buy sol", "each":"sol", "children":[buy.clone()]},
+        { "id": "t_71", "type":"line", "title":"sell eth", "each":"eth", "children":[sell.clone()]}
     ]});
     let a = answer(&doc, &surface);
     assert!(refused(&a, "no stop"), "an ETH sell is no way out for a SOL buy: {}", a["refusals"]);
-    doc["tree"] = json!({"type":"line", "title":"same copy", "each":"sol", "children":[buy, stop]});
+    doc["tree"] = json!({ "id": "t_72", "type":"line", "title":"same copy", "each":"sol", "children":[buy, stop]});
     let a = answer(&doc, &surface);
     assert_eq!(a["passed"], true, "a buy and its stop in one copy trade the same list: {}", a["refusals"]);
 }
@@ -177,9 +177,9 @@ fn a_selector_index_reads_only_its_chosen_block() {
     let (mut doc, surface) = example();
     let buy = doc["tree"]["children"][2].clone();
     let sell = doc["tree"]["children"][3]["children"][0].clone();
-    doc["tree"] = json!({"type":"line", "title":"sequence", "children":[
-        {"type":"logic", "title":"first", "pass":"true", "keep":{"a":"$(\"logic\")[1].store.a + sol.body[0].close"}},
-        {"type":"logic", "title":"second", "pass":"true", "keep":{"a":"1.0"}}, buy, sell
+    doc["tree"] = json!({ "id": "t_73", "type":"line", "title":"sequence", "children":[
+        { "id": "t_74", "type":"logic", "title":"first", "pass":"true", "keep":{"a":"$(\"logic\")[1].store.a + sol.body[0].close"}},
+        { "id": "t_75", "type":"logic", "title":"second", "pass":"true", "keep":{"a":"1.0"}}, buy, sell
     ]});
     let a = answer(&doc, &surface);
     assert_eq!(a["passed"], true, "index 1 reads the independently initialized second block: {}", a["refusals"]);
@@ -224,7 +224,7 @@ fn a_cross_block_cycle_needs_a_first_value() {
 fn a_back_catch_cannot_target_a_group() {
     // proves: composer/runtime.15
     let (mut doc, surface) = example();
-    doc["tree"]["children"][0] = json!({"type":"line", "title":"earlier group", "children":[{"type":"logic", "title":"inside", "pass":"true"}]});
+    doc["tree"]["children"][0] = json!({ "id": "t_76", "type":"line", "title":"earlier group", "children":[{ "id": "t_77", "type":"logic", "title":"inside", "pass":"true"}]});
     doc["tree"]["children"][1]["ask"]["catch"] = json!({"back":"earlier group"});
     let a = answer(&doc, &surface);
     assert!(refused(&a, "isn't a block earlier"), "groups cannot be back targets: {a}");

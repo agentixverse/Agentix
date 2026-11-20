@@ -46,6 +46,9 @@
   <ResponseField name="asks_user" type={"\"go\""}>
     Asks you for a go or no-go, in place of the scout.
   </ResponseField>
+  <ResponseField name="id" type={"string"}>
+    The node's stable id, unique in the file.
+  </ResponseField>
 </Accordion>
 <Accordion title="listen">
   <ResponseField name="type" type={"\"listen\""} required>
@@ -92,6 +95,9 @@
   <ResponseField name="notify" type={"true"}>
     Tell the scout when it passes.
   </ResponseField>
+  <ResponseField name="id" type={"string"}>
+    The node's stable id, unique in the file.
+  </ResponseField>
 </Accordion>
 <Accordion title="order">
   <ResponseField name="type" type={"\"order\""} required>
@@ -137,6 +143,9 @@
   </ResponseField>
   <ResponseField name="expect" type={"object"}>
     The ranges this order is measured against, by measure.
+  </ResponseField>
+  <ResponseField name="id" type={"string"}>
+    The node's stable id, unique in the file.
   </ResponseField>
 </Accordion>
 </AccordionGroup>

@@ -15,6 +15,8 @@ use std::collections::HashMap;
 /// One block, group or branch, as the selector engine and the save checks read it.
 #[derive(Clone, Debug)]
 pub struct Node {
+    /// Stable id from the file, unique across the tree.
+    pub id: Option<String>,
     /// `logic`, `listen`, `order`, `line`, `if` or `all`; `None` for a branch, or a node the file left untyped.
     pub kind: Option<String>,
     /// From its place: `1.2`, `1.3a`, `1.4·1`.
@@ -56,6 +58,7 @@ fn node(v: &Value, number: String, pointer: String, branch: bool) -> Node {
         }
     }
     Node {
+        id: v.get("id").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string),
         kind: if branch { None } else { v.get("type").and_then(Value::as_str).map(str::to_string) },
         number,
         title: v.get("title").and_then(Value::as_str).map(str::to_string),
@@ -91,9 +94,49 @@ fn children(tree: &mut Tree<Node>, at: NodeId, v: &Value) {
     }
 }
 
+/// The stable key for a node in runtime state: its `id`, falling back to its place number when no id is present.
+pub fn key(n: &Node) -> &str {
+    n.id.as_deref().unwrap_or(&n.number)
+}
+
 /// Every node in tree order, the order of their numbers (selectors rule 2).
 pub fn in_order(tree: &Tree<Node>) -> impl Iterator<Item = NodeRef<'_, Node>> {
     tree.root().descendants()
+}
+
+/// Find a node by its stable key (`id`, or place number if absent).
+pub fn by_key<'a>(tree: &'a Tree<Node>, id: &str) -> Option<NodeRef<'a, Node>> {
+    in_order(tree).find(|n| key(n.value()) == id)
+}
+
+/// Missing or duplicate node ids are refused at save, naming the nodes' numbers.
+pub fn ids(tree: &Tree<Node>) -> Vec<Refusal> {
+    let mut seen: HashMap<String, String> = HashMap::new();
+    let mut out = vec![];
+    for n in in_order(tree) {
+        let node = n.value();
+        let Some(id) = &node.id else {
+            out.push(Refusal {
+                block: Some(node.number.clone()),
+                pointer: node.pointer.clone(),
+                code: "tree.missing_id".into(),
+                reason: format!("{} has no id: every block, group and branch needs a stable id", node.number),
+            });
+            continue;
+        };
+        match seen.get(id) {
+            Some(first) => out.push(Refusal {
+                block: Some(node.number.clone()),
+                pointer: format!("{}/id", node.pointer),
+                code: "tree.duplicate_id".into(),
+                reason: format!("the id \"{id}\" is already {first}'s ({}): every node's id is unique across the tree", node.number),
+            }),
+            None => {
+                seen.insert(id.clone(), node.number.clone());
+            }
+        }
+    }
+    out
 }
 
 /// The number of the deepest node a JSON Pointer reaches, or `None` for one outside the tree.

@@ -127,6 +127,11 @@
             "scout",
             "user"
           ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The block's stable id."
         }
       },
       "required": [

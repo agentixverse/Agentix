@@ -50,5 +50,9 @@ export interface JournalBlockAsked {
      */
     deadline: number;
     to: "scout" | "user";
+    /**
+     * The block's stable id.
+     */
+    id?: string;
   };
 }

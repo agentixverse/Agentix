@@ -9,22 +9,26 @@ use ego_tree::NodeId;
 
 pub fn walk(run: &mut Run, id: NodeId) -> Flow {
     let kids: Vec<NodeId> = run.tree.get(id).unwrap().children().map(|c| c.id()).collect();
-    let number = run.node(id).number.clone();
+    let key = crate::tree::key(run.node(id)).to_string();
     loop {
-        let at = run.group(&number).at;
-        let Some(&child) = kids.get(at) else { return Flow::Passed };
+        let Some(at_id) = run.group(&key).at.clone() else { return Flow::Passed };
+        let Some(pos) = kids.iter().position(|&c| crate::tree::key(run.node(c)) == at_id) else {
+            return Flow::Passed;
+        };
+        let child = kids[pos];
         match super::walk(run, child) {
             Flow::Passed => {
                 run.publish_line_child(child);
-                run.group(&number).at = at + 1;
-                match kids.get(at + 1) {
+                let next_id = kids.get(pos + 1).map(|&n| crate::tree::key(run.node(n)).to_string());
+                run.group(&key).at = next_id;
+                match kids.get(pos + 1) {
                     Some(&next) => start(run, next),
                     None => return Flow::Passed,
                 }
             }
             other => return other,
         }
-        if run.group(&number).done || run.group(&number).failed {
+        if run.group(&key).done || run.group(&key).failed {
             return Flow::Running;
         }
     }

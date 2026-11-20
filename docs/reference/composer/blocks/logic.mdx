@@ -13,7 +13,7 @@ A `logic` block runs a CEL formula. `true` passes. It can keep values in its sto
 
 {/* schema: block.json */}
 ```json A breakout
-{ "type": "logic", "title": "breakout", "pass": "sol.body.bars[0].close > sma50.body" }
+{ "id": "ex_14", "type": "logic", "title": "breakout", "pass": "sol.body.bars[0].close > sma50.body" }
 ```
 
 ## Fields
@@ -31,7 +31,7 @@ A `logic` block runs a CEL formula. `true` passes. It can keep values in its sto
 
 {/* schema: block.json */}
 ```json A block that asks the scout
-{ "type": "logic", "title": "pick size", "asks_scout": "size",
+{ "id": "ex_15", "type": "logic", "title": "pick size", "asks_scout": "size",
   "directions": "Pick a size between 50 and 150. Smaller if the news is mixed.",
   "ask": { "deadline": "20s", "catch": "up" } }
 ```

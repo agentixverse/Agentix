@@ -23,6 +23,7 @@ pub mod mailbox;
 pub mod profile;
 pub mod select;
 pub mod shapes;
+pub mod shell;
 pub mod trace;
 pub mod tree;
 pub mod types;
@@ -42,6 +43,7 @@ pub fn check(file: &str, surface: &str) -> String {
     // The tree's own checks run on a file its schema passed: a title alike, a selector that names nothing.
     if refusals.is_empty() {
         if let Some(tree) = serde_json::from_str::<Value>(file).ok().as_ref().and_then(tree::read) {
+            refusals.extend(tree::ids(&tree));
             refusals.extend(tree::titles(&tree));
             refusals.extend(select::check(&tree));
             // Dead ends and the strategy's own limits (6.4c).

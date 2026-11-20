@@ -65,12 +65,14 @@
           {
             "type": "logic",
             "title": "breakout",
-            "pass": "sol.body[0].close > sma50.body"
+            "pass": "sol.body[0].close > sma50.body",
+            "id": "n_1_1"
           },
           {
             "type": "logic",
             "title": "volume",
-            "pass": "sol.body[0].volume > 1.5 * sol.body[size(sol.body) - 2].body.volume"
+            "pass": "sol.body[0].volume > 1.5 * sol.body[size(sol.body) - 2].body.volume",
+            "id": "n_1_2"
           },
           {
             "type": "if",
@@ -98,9 +100,11 @@
                       "catch": {
                         "retry": 3
                       }
-                    }
+                    },
+                    "id": "n_1_3a_1"
                   }
-                ]
+                ],
+                "id": "n_1_3a"
               },
               {
                 "children": [
@@ -124,11 +128,14 @@
                       "catch": {
                         "retry": 3
                       }
-                    }
+                    },
+                    "id": "n_1_3b_1"
                   }
-                ]
+                ],
+                "id": "n_1_3b"
               }
-            ]
+            ],
+            "id": "n_1_3"
           },
           {
             "type": "all",
@@ -152,7 +159,8 @@
                   "catch": {
                     "retry": 3
                   }
-                }
+                },
+                "id": "n_1_4_1"
               },
               {
                 "type": "line",
@@ -160,7 +168,8 @@
                   {
                     "type": "logic",
                     "title": "lost trend",
-                    "pass": "sol.body[0].close < sma50.body"
+                    "pass": "sol.body[0].close < sma50.body",
+                    "id": "n_1_4_2_1"
                   },
                   {
                     "type": "order",
@@ -178,9 +187,11 @@
                       "catch": {
                         "retry": 3
                       }
-                    }
+                    },
+                    "id": "n_1_4_2_2"
                   }
-                ]
+                ],
+                "id": "n_1_4_2"
               },
               {
                 "type": "line",
@@ -190,7 +201,8 @@
                     "title": "bad news",
                     "on": "news",
                     "notify": true,
-                    "pass": "news.body[0].score < -0.5"
+                    "pass": "news.body[0].score < -0.5",
+                    "id": "n_1_4_3_1"
                   },
                   {
                     "type": "order",
@@ -208,13 +220,17 @@
                       "catch": {
                         "retry": 3
                       }
-                    }
+                    },
+                    "id": "n_1_4_3_2"
                   }
-                ]
+                ],
+                "id": "n_1_4_3"
               }
-            ]
+            ],
+            "id": "n_1_4"
           }
-        ]
+        ],
+        "id": "n_1"
       }
     },
     "fits": true
@@ -285,12 +301,14 @@
           {
             "type": "logic",
             "title": "breakout",
-            "pass": "sol.body[0].close > sma50.body"
+            "pass": "sol.body[0].close > sma50.body",
+            "id": "n_1_1"
           },
           {
             "type": "logic",
             "title": "volume",
-            "pass": "sol.body[0].volume > 1.5 * sol.body[size(sol.body) - 2].body.volume"
+            "pass": "sol.body[0].volume > 1.5 * sol.body[size(sol.body) - 2].body.volume",
+            "id": "n_1_2"
           },
           {
             "type": "if",
@@ -318,10 +336,12 @@
                       "catch": {
                         "retry": 3
                       }
-                    }
+                    },
+                    "id": "n_1_3a_1"
                   }
                 ],
-                "title": "calm"
+                "title": "calm",
+                "id": "n_1_3a"
               },
               {
                 "children": [
@@ -345,12 +365,15 @@
                       "catch": {
                         "retry": 3
                       }
-                    }
+                    },
+                    "id": "n_1_3b_1"
                   }
                 ],
-                "title": "wild"
+                "title": "wild",
+                "id": "n_1_3b"
               }
-            ]
+            ],
+            "id": "n_1_3"
           },
           {
             "type": "all",
@@ -374,7 +397,8 @@
                   "catch": {
                     "retry": 3
                   }
-                }
+                },
+                "id": "n_1_4_1"
               },
               {
                 "type": "line",
@@ -382,7 +406,8 @@
                   {
                     "type": "logic",
                     "title": "lost trend",
-                    "pass": "sol.body[0].close < sma50.body"
+                    "pass": "sol.body[0].close < sma50.body",
+                    "id": "n_1_4_2_1"
                   },
                   {
                     "type": "order",
@@ -400,9 +425,11 @@
                       "catch": {
                         "retry": 3
                       }
-                    }
+                    },
+                    "id": "n_1_4_2_2"
                   }
-                ]
+                ],
+                "id": "n_1_4_2"
               },
               {
                 "type": "line",
@@ -412,7 +439,8 @@
                     "title": "bad news",
                     "on": "news",
                     "notify": true,
-                    "pass": "news.body[0].score < -0.5"
+                    "pass": "news.body[0].score < -0.5",
+                    "id": "n_1_4_3_1"
                   },
                   {
                     "type": "order",
@@ -430,13 +458,17 @@
                       "catch": {
                         "retry": 3
                       }
-                    }
+                    },
+                    "id": "n_1_4_3_2"
                   }
-                ]
+                ],
+                "id": "n_1_4_3"
               }
-            ]
+            ],
+            "id": "n_1_4"
           }
-        ]
+        ],
+        "id": "n_1"
       }
     },
     "fits": true
@@ -509,12 +541,14 @@
           {
             "type": "logic",
             "title": "breakout",
-            "pass": "sol.body[0].close > sma50.body"
+            "pass": "sol.body[0].close > sma50.body",
+            "id": "n_1_1"
           },
           {
             "type": "logic",
             "title": "volume",
-            "pass": "sol.body[0].volume > 1.5 * sol.body[size(sol.body) - 2].body.volume"
+            "pass": "sol.body[0].volume > 1.5 * sol.body[size(sol.body) - 2].body.volume",
+            "id": "n_1_2"
           },
           {
             "type": "if",
@@ -542,10 +576,12 @@
                       "catch": {
                         "retry": 3
                       }
-                    }
+                    },
+                    "id": "n_1_3a_1"
                   }
                 ],
-                "title": "calm"
+                "title": "calm",
+                "id": "n_1_3a"
               },
               {
                 "children": [
@@ -569,12 +605,15 @@
                       "catch": {
                         "retry": 3
                       }
-                    }
+                    },
+                    "id": "n_1_3b_1"
                   }
                 ],
-                "title": "Buy full"
+                "title": "Buy full",
+                "id": "n_1_3b"
               }
-            ]
+            ],
+            "id": "n_1_3"
           },
           {
             "type": "all",
@@ -598,7 +637,8 @@
                   "catch": {
                     "retry": 3
                   }
-                }
+                },
+                "id": "n_1_4_1"
               },
               {
                 "type": "line",
@@ -606,7 +646,8 @@
                   {
                     "type": "logic",
                     "title": "lost trend",
-                    "pass": "sol.body[0].close < sma50.body"
+                    "pass": "sol.body[0].close < sma50.body",
+                    "id": "n_1_4_2_1"
                   },
                   {
                     "type": "order",
@@ -624,9 +665,11 @@
                       "catch": {
                         "retry": 3
                       }
-                    }
+                    },
+                    "id": "n_1_4_2_2"
                   }
-                ]
+                ],
+                "id": "n_1_4_2"
               },
               {
                 "type": "line",
@@ -636,7 +679,8 @@
                     "title": "bad news",
                     "on": "news",
                     "notify": true,
-                    "pass": "news.body[0].score < -0.5"
+                    "pass": "news.body[0].score < -0.5",
+                    "id": "n_1_4_3_1"
                   },
                   {
                     "type": "order",
@@ -654,13 +698,17 @@
                       "catch": {
                         "retry": 3
                       }
-                    }
+                    },
+                    "id": "n_1_4_3_2"
                   }
-                ]
+                ],
+                "id": "n_1_4_3"
               }
-            ]
+            ],
+            "id": "n_1_4"
           }
-        ]
+        ],
+        "id": "n_1"
       }
     },
     "fits": false
@@ -733,12 +781,14 @@
           {
             "type": "logic",
             "title": "breakout",
-            "pass": "sol.body[0].close > sma50.body"
+            "pass": "sol.body[0].close > sma50.body",
+            "id": "n_1_1"
           },
           {
             "type": "logic",
             "title": "volume",
-            "pass": "sol.body[0].volume > 1.5 * sol.body[size(sol.body) - 2].body.volume"
+            "pass": "sol.body[0].volume > 1.5 * sol.body[size(sol.body) - 2].body.volume",
+            "id": "n_1_2"
           },
           {
             "type": "if",
@@ -766,9 +816,11 @@
                       "catch": {
                         "retry": 3
                       }
-                    }
+                    },
+                    "id": "n_1_3a_1"
                   }
-                ]
+                ],
+                "id": "n_1_3a"
               },
               {
                 "children": [
@@ -792,12 +844,15 @@
                       "catch": {
                         "retry": 3
                       }
-                    }
+                    },
+                    "id": "n_1_3b_1"
                   }
                 ],
-                "guard": "true"
+                "guard": "true",
+                "id": "n_1_3b"
               }
-            ]
+            ],
+            "id": "n_1_3"
           },
           {
             "type": "all",
@@ -821,7 +876,8 @@
                   "catch": {
                     "retry": 3
                   }
-                }
+                },
+                "id": "n_1_4_1"
               },
               {
                 "type": "line",
@@ -829,7 +885,8 @@
                   {
                     "type": "logic",
                     "title": "lost trend",
-                    "pass": "sol.body[0].close < sma50.body"
+                    "pass": "sol.body[0].close < sma50.body",
+                    "id": "n_1_4_2_1"
                   },
                   {
                     "type": "order",
@@ -847,9 +904,11 @@
                       "catch": {
                         "retry": 3
                       }
-                    }
+                    },
+                    "id": "n_1_4_2_2"
                   }
-                ]
+                ],
+                "id": "n_1_4_2"
               },
               {
                 "type": "line",
@@ -859,7 +918,8 @@
                     "title": "bad news",
                     "on": "news",
                     "notify": true,
-                    "pass": "news.body[0].score < -0.5"
+                    "pass": "news.body[0].score < -0.5",
+                    "id": "n_1_4_3_1"
                   },
                   {
                     "type": "order",
@@ -877,13 +937,17 @@
                       "catch": {
                         "retry": 3
                       }
-                    }
+                    },
+                    "id": "n_1_4_3_2"
                   }
-                ]
+                ],
+                "id": "n_1_4_3"
               }
-            ]
+            ],
+            "id": "n_1_4"
           }
-        ]
+        ],
+        "id": "n_1"
       }
     },
     "fits": false
@@ -955,12 +1019,14 @@
           {
             "type": "logic",
             "title": "breakout",
-            "pass": "sol.body[0].close > sma50.body"
+            "pass": "sol.body[0].close > sma50.body",
+            "id": "n_1_1"
           },
           {
             "type": "logic",
             "title": "volume",
-            "pass": "sol.body[0].volume > 1.5 * sol.body[size(sol.body) - 2].body.volume"
+            "pass": "sol.body[0].volume > 1.5 * sol.body[size(sol.body) - 2].body.volume",
+            "id": "n_1_2"
           },
           {
             "type": "if",
@@ -987,11 +1053,14 @@
                       "catch": {
                         "retry": 3
                       }
-                    }
+                    },
+                    "id": "n_1_3a_1"
                   }
-                ]
+                ],
+                "id": "n_1_3a"
               }
-            ]
+            ],
+            "id": "n_1_3"
           },
           {
             "type": "all",
@@ -1015,7 +1084,8 @@
                   "catch": {
                     "retry": 3
                   }
-                }
+                },
+                "id": "n_1_4_1"
               },
               {
                 "type": "line",
@@ -1023,7 +1093,8 @@
                   {
                     "type": "logic",
                     "title": "lost trend",
-                    "pass": "sol.body[0].close < sma50.body"
+                    "pass": "sol.body[0].close < sma50.body",
+                    "id": "n_1_4_2_1"
                   },
                   {
                     "type": "order",
@@ -1041,9 +1112,11 @@
                       "catch": {
                         "retry": 3
                       }
-                    }
+                    },
+                    "id": "n_1_4_2_2"
                   }
-                ]
+                ],
+                "id": "n_1_4_2"
               },
               {
                 "type": "line",
@@ -1053,7 +1126,8 @@
                     "title": "bad news",
                     "on": "news",
                     "notify": true,
-                    "pass": "news.body[0].score < -0.5"
+                    "pass": "news.body[0].score < -0.5",
+                    "id": "n_1_4_3_1"
                   },
                   {
                     "type": "order",
@@ -1071,13 +1145,17 @@
                       "catch": {
                         "retry": 3
                       }
-                    }
+                    },
+                    "id": "n_1_4_3_2"
                   }
-                ]
+                ],
+                "id": "n_1_4_3"
               }
-            ]
+            ],
+            "id": "n_1_4"
           }
-        ]
+        ],
+        "id": "n_1"
       }
     },
     "fits": false

@@ -208,6 +208,11 @@
               "description": "Asks you for a go or no-go, in place of the scout.",
               "type": "string",
               "const": "go"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The node's stable id, unique in the file."
             }
           },
           "required": [
@@ -416,6 +421,11 @@
               "description": "Tell the scout when it passes.",
               "type": "boolean",
               "const": true
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The node's stable id, unique in the file."
             }
           },
           "required": [
@@ -679,6 +689,11 @@
                 "title": "A range"
               },
               "description": "The ranges this order is measured against, by measure."
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The node's stable id, unique in the file."
             }
           },
           "required": [

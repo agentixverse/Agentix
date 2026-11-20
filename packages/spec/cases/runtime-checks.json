@@ -26,9 +26,11 @@
                   {
                     "type": "logic",
                     "title": "a",
-                    "pass": "true"
+                    "pass": "true",
+                    "id": "n_1_1a_1"
                   }
-                ]
+                ],
+                "id": "n_1_1a"
               },
               {
                 "guard": "false",
@@ -36,13 +38,17 @@
                   {
                     "type": "logic",
                     "title": "b",
-                    "pass": "true"
+                    "pass": "true",
+                    "id": "n_1_1b_1"
                   }
-                ]
+                ],
+                "id": "n_1_1b"
               }
-            ]
+            ],
+            "id": "n_1_1"
           }
-        ]
+        ],
+        "id": "n_1"
       }
     },
     "refused_at_load": [
@@ -70,9 +76,11 @@
           {
             "type": "logic",
             "title": "a",
-            "pass": "nope.body[0].close > 0.0"
+            "pass": "nope.body[0].close > 0.0",
+            "id": "n_1_1"
           }
-        ]
+        ],
+        "id": "n_1"
       }
     },
     "refused_at_load": [
@@ -100,9 +108,11 @@
           {
             "type": "widget",
             "title": "a",
-            "pass": "true"
+            "pass": "true",
+            "id": "n_1_1"
           }
-        ]
+        ],
+        "id": "n_1"
       }
     },
     "refused_at_load": [
@@ -150,7 +160,8 @@
             "ask": {
               "deadline": "5s",
               "catch": "up"
-            }
+            },
+            "id": "n_1_1"
           },
           {
             "type": "order",
@@ -170,9 +181,11 @@
             "ask": {
               "deadline": "5s",
               "catch": "up"
-            }
+            },
+            "id": "n_1_2"
           }
-        ]
+        ],
+        "id": "n_1"
       }
     },
     "refused_at_load": [
@@ -228,7 +241,8 @@
                 "active",
                 false
               ]
-            ]
+            ],
+            "id": "n_1_1"
           },
           {
             "type": "order",
@@ -248,9 +262,11 @@
             "ask": {
               "deadline": "5s",
               "catch": "up"
-            }
+            },
+            "id": "n_1_2"
           }
-        ]
+        ],
+        "id": "n_1"
       }
     },
     "refused_at_load": [

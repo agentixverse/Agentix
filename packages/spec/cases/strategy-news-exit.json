@@ -60,7 +60,8 @@
             "ask": {
               "deadline": "20s",
               "catch": "end_group"
-            }
+            },
+            "id": "n_1_1"
           },
           {
             "type": "order",
@@ -90,7 +91,8 @@
                 "limit": 50,
                 "on_miss": "issue"
               }
-            }
+            },
+            "id": "n_1_2"
           },
           {
             "type": "all",
@@ -115,7 +117,8 @@
                   "catch": {
                     "retry": 3
                   }
-                }
+                },
+                "id": "n_1_3_1"
               },
               {
                 "type": "line",
@@ -126,7 +129,8 @@
                     "on": "news",
                     "notify": true,
                     "pass": "news.body[0].score < -0.5",
-                    "directions": "Say what the news was, and whether it is about ETH itself."
+                    "directions": "Say what the news was, and whether it is about ETH itself.",
+                    "id": "n_1_3_2_1"
                   },
                   {
                     "type": "order",
@@ -151,13 +155,17 @@
                         "active",
                         false
                       ]
-                    ]
+                    ],
+                    "id": "n_1_3_2_2"
                   }
-                ]
+                ],
+                "id": "n_1_3_2"
               }
-            ]
+            ],
+            "id": "n_1_3"
           }
-        ]
+        ],
+        "id": "n_1"
       }
     },
     "fits": true
@@ -223,7 +231,8 @@
             "ask": {
               "deadline": "20s",
               "catch": "end_group"
-            }
+            },
+            "id": "n_1_1"
           },
           {
             "type": "order",
@@ -253,7 +262,8 @@
                 "limit": 50,
                 "on_miss": "issue"
               }
-            }
+            },
+            "id": "n_1_2"
           },
           {
             "type": "all",
@@ -278,7 +288,8 @@
                   "catch": {
                     "retry": 3
                   }
-                }
+                },
+                "id": "n_1_3_1"
               },
               {
                 "type": "line",
@@ -288,7 +299,8 @@
                     "title": "bad news",
                     "notify": true,
                     "pass": "news.body[0].score < -0.5",
-                    "directions": "Say what the news was, and whether it is about ETH itself."
+                    "directions": "Say what the news was, and whether it is about ETH itself.",
+                    "id": "n_1_3_2_1"
                   },
                   {
                     "type": "order",
@@ -313,13 +325,17 @@
                         "active",
                         false
                       ]
-                    ]
+                    ],
+                    "id": "n_1_3_2_2"
                   }
-                ]
+                ],
+                "id": "n_1_3_2"
               }
-            ]
+            ],
+            "id": "n_1_3"
           }
-        ]
+        ],
+        "id": "n_1"
       }
     },
     "fits": false
@@ -385,7 +401,8 @@
             "ask": {
               "deadline": "20s",
               "catch": "end_group"
-            }
+            },
+            "id": "n_1_1"
           },
           {
             "type": "order",
@@ -479,7 +496,8 @@
                 "limit": 50,
                 "on_miss": "issue"
               }
-            }
+            },
+            "id": "n_1_2"
           },
           {
             "type": "all",
@@ -504,7 +522,8 @@
                   "catch": {
                     "retry": 3
                   }
-                }
+                },
+                "id": "n_1_3_1"
               },
               {
                 "type": "line",
@@ -515,7 +534,8 @@
                     "on": "news",
                     "notify": true,
                     "pass": "news.body[0].score < -0.5",
-                    "directions": "Say what the news was, and whether it is about ETH itself."
+                    "directions": "Say what the news was, and whether it is about ETH itself.",
+                    "id": "n_1_3_2_1"
                   },
                   {
                     "type": "order",
@@ -540,13 +560,17 @@
                         "active",
                         false
                       ]
-                    ]
+                    ],
+                    "id": "n_1_3_2_2"
                   }
-                ]
+                ],
+                "id": "n_1_3_2"
               }
-            ]
+            ],
+            "id": "n_1_3"
           }
-        ]
+        ],
+        "id": "n_1"
       }
     },
     "fits": false
@@ -613,7 +637,8 @@
             "ask": {
               "deadline": "20s",
               "catch": "end_group"
-            }
+            },
+            "id": "n_1_1"
           },
           {
             "type": "order",
@@ -642,7 +667,8 @@
                 "normal": 60,
                 "limit": 50
               }
-            }
+            },
+            "id": "n_1_2"
           },
           {
             "type": "all",
@@ -667,7 +693,8 @@
                   "catch": {
                     "retry": 3
                   }
-                }
+                },
+                "id": "n_1_3_1"
               },
               {
                 "type": "line",
@@ -678,7 +705,8 @@
                     "on": "news",
                     "notify": true,
                     "pass": "news.body[0].score < -0.5",
-                    "directions": "Say what the news was, and whether it is about ETH itself."
+                    "directions": "Say what the news was, and whether it is about ETH itself.",
+                    "id": "n_1_3_2_1"
                   },
                   {
                     "type": "order",
@@ -703,13 +731,17 @@
                         "active",
                         false
                       ]
-                    ]
+                    ],
+                    "id": "n_1_3_2_2"
                   }
-                ]
+                ],
+                "id": "n_1_3_2"
               }
-            ]
+            ],
+            "id": "n_1_3"
           }
-        ]
+        ],
+        "id": "n_1"
       }
     },
     "fits": false

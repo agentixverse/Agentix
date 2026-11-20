@@ -57,5 +57,9 @@ export interface JournalBlockFailed {
     values: {
       [k: string]: unknown;
     };
+    /**
+     * The block's stable id.
+     */
+    id?: string;
   };
 }

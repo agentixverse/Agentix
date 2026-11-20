@@ -235,6 +235,11 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                 "description": "Asks you for a go or no-go, in place of the scout.",
                 "type": "string",
                 "const": "go"
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The node's stable id, unique in the file."
               }
             },
             "required": [
@@ -443,6 +448,11 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                 "description": "Tell the scout when it passes.",
                 "type": "boolean",
                 "const": true
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The node's stable id, unique in the file."
               }
             },
             "required": [
@@ -706,6 +716,11 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                   "title": "A range"
                 },
                 "description": "The ranges this order is measured against, by measure."
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The node's stable id, unique in the file."
               }
             },
             "required": [
@@ -3120,6 +3135,11 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
             },
             "body": {
               "description": "The order, the message, or the entry."
+            },
+            "block_id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The block's stable id, when a block made this entry."
             }
           },
           "required": [
@@ -3184,6 +3204,16 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                   ],
                   "title": "block state",
                   "description": "Its state when the cycle committed."
+                },
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The block's stable id."
+                },
+                "coin": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The coin word when the block is in a copy."
                 }
               },
               "required": [
@@ -3266,6 +3296,61 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
     "additionalProperties": false,
     "title": "commit",
     "description": "Save this, then send that."
+  },
+  "composer.door-answer": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "composer.door-answer.schema.json",
+    "title": "The composer's door answer",
+    "description": "The envelope a trade connection gives on its answer side, newest item first.",
+    "type": "object",
+    "properties": {
+      "body": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "ask": {
+              "type": "string",
+              "minLength": 1
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "refused",
+                "sent",
+                "unknown",
+                "resting",
+                "done",
+                "failed"
+              ]
+            },
+            "filled": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "ask",
+            "status"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "as_of": {
+        "type": "number"
+      },
+      "age": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "body",
+      "as_of",
+      "age"
+    ],
+    "additionalProperties": false
   },
   "composer.event": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -3560,6 +3645,304 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
     "title": "An event",
     "description": "Everything that can change a strategy, one at a time."
   },
+  "composer.order": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "composer.order.schema.json",
+    "title": "The composer's resolved spot order",
+    "description": "The shape of a spot order block's fields once its formulas have resolved to values.",
+    "$defs": {
+      "bracket": {
+        "type": "object",
+        "properties": {
+          "trigger_price": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "price": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "required": [
+          "trigger_price"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "anyOf": [
+      {
+        "type": "object",
+        "title": "market",
+        "properties": {
+          "side": {
+            "type": "string",
+            "enum": [
+              "buy",
+              "sell"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "const": "market"
+          },
+          "qty": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "quote_qty": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "stop_loss": {
+            "$ref": "#/$defs/bracket"
+          },
+          "take_profit": {
+            "$ref": "#/$defs/bracket"
+          }
+        },
+        "required": [
+          "side",
+          "type"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "title": "limit",
+        "properties": {
+          "side": {
+            "type": "string",
+            "enum": [
+              "buy",
+              "sell"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "const": "limit"
+          },
+          "qty": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "price": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "time_in_force": {
+            "type": "string",
+            "enum": [
+              "gtc",
+              "ioc",
+              "fok"
+            ]
+          },
+          "post_only": {
+            "type": "boolean"
+          },
+          "stop_loss": {
+            "$ref": "#/$defs/bracket"
+          },
+          "take_profit": {
+            "$ref": "#/$defs/bracket"
+          }
+        },
+        "required": [
+          "side",
+          "type",
+          "qty",
+          "price"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "title": "stop_loss",
+        "properties": {
+          "side": {
+            "type": "string",
+            "enum": [
+              "buy",
+              "sell"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "const": "stop_loss"
+          },
+          "qty": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "trigger_price": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "required": [
+          "side",
+          "type",
+          "qty",
+          "trigger_price"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "title": "stop_loss_limit",
+        "properties": {
+          "side": {
+            "type": "string",
+            "enum": [
+              "buy",
+              "sell"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "const": "stop_loss_limit"
+          },
+          "qty": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "trigger_price": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "price": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "time_in_force": {
+            "type": "string",
+            "enum": [
+              "gtc",
+              "ioc",
+              "fok"
+            ]
+          }
+        },
+        "required": [
+          "side",
+          "type",
+          "qty",
+          "trigger_price",
+          "price"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "title": "take_profit",
+        "properties": {
+          "side": {
+            "type": "string",
+            "enum": [
+              "buy",
+              "sell"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "const": "take_profit"
+          },
+          "qty": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "trigger_price": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "required": [
+          "side",
+          "type",
+          "qty",
+          "trigger_price"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "title": "take_profit_limit",
+        "properties": {
+          "side": {
+            "type": "string",
+            "enum": [
+              "buy",
+              "sell"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "const": "take_profit_limit"
+          },
+          "qty": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "trigger_price": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "price": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "time_in_force": {
+            "type": "string",
+            "enum": [
+              "gtc",
+              "ioc",
+              "fok"
+            ]
+          }
+        },
+        "required": [
+          "side",
+          "type",
+          "qty",
+          "trigger_price",
+          "price"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "title": "oco",
+        "properties": {
+          "side": {
+            "type": "string",
+            "const": "sell"
+          },
+          "type": {
+            "type": "string",
+            "const": "oco"
+          },
+          "qty": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "stop_loss": {
+            "$ref": "#/$defs/bracket"
+          },
+          "take_profit": {
+            "$ref": "#/$defs/bracket"
+          }
+        },
+        "required": [
+          "side",
+          "type",
+          "qty",
+          "stop_loss",
+          "take_profit"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  },
   "composer.refusal": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$id": "composer.refusal.schema.json",
@@ -3730,6 +4113,16 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
               ],
               "title": "block state",
               "description": "Its state when the cycle committed."
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The block's stable id."
+            },
+            "coin": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The coin word when the block is in a copy."
             }
           },
           "required": [
@@ -4193,6 +4586,11 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                   "$ref": "#/$defs/node"
                 },
                 "description": "Blocks and groups, in order."
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The node's stable id, unique in the file."
               }
             },
             "required": [
@@ -4266,6 +4664,11 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                       "items": {
                         "$ref": "#/$defs/node"
                       }
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "The node's stable id, unique in the file."
                     }
                   },
                   "required": [
@@ -4274,6 +4677,11 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                   "additionalProperties": false
                 },
                 "description": "Branches, read top to bottom. The last has no guard: it is the `else`."
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The node's stable id, unique in the file."
               }
             },
             "required": [
@@ -4332,6 +4740,11 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                   "$ref": "#/$defs/node"
                 },
                 "description": "Blocks and groups, listening at the same time."
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The node's stable id, unique in the file."
               }
             },
             "required": [
@@ -4560,6 +4973,11 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                 "description": "Asks you for a go or no-go, in place of the scout.",
                 "type": "string",
                 "const": "go"
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The node's stable id, unique in the file."
               }
             },
             "required": [
@@ -4768,6 +5186,11 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                 "description": "Tell the scout when it passes.",
                 "type": "boolean",
                 "const": true
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The node's stable id, unique in the file."
               }
             },
             "required": [
@@ -5031,6 +5454,11 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                   "title": "A range"
                 },
                 "description": "The ranges this order is measured against, by measure."
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The node's stable id, unique in the file."
               }
             },
             "required": [
@@ -7627,6 +8055,11 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
               "scout",
               "user"
             ]
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The block's stable id."
           }
         },
         "required": [
@@ -7776,6 +8209,11 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
             "type": "string",
             "pattern": "^[a-z]+(\\.[a-z0-9_]+)+$",
             "description": "A stable code for the cause, beside `why`."
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The block's stable id."
           }
         },
         "required": [
@@ -7947,6 +8385,11 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
             },
             "additionalProperties": {},
             "description": "What it read, marked as evidence."
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The block's stable id."
           }
         },
         "required": [
@@ -8091,6 +8534,11 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
             },
             "additionalProperties": {},
             "description": "What it read, marked as evidence."
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The block's stable id."
           }
         },
         "required": [
@@ -17266,6 +17714,11 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                   "scout",
                   "user"
                 ]
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The block's stable id."
               }
             },
             "required": [
@@ -17413,6 +17866,11 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                 "type": "string",
                 "pattern": "^[a-z]+(\\.[a-z0-9_]+)+$",
                 "description": "A stable code for the cause, beside `why`."
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The block's stable id."
               }
             },
             "required": [
@@ -17582,6 +18040,11 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                 },
                 "additionalProperties": {},
                 "description": "What it read, marked as evidence."
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The block's stable id."
               }
             },
             "required": [
@@ -17724,6 +18187,11 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                 },
                 "additionalProperties": {},
                 "description": "What it read, marked as evidence."
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The block's stable id."
               }
             },
             "required": [
@@ -25539,6 +26007,12 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                   "block": {
                     "type": "string"
                   },
+                  "id": {
+                    "type": "string"
+                  },
+                  "coin": {
+                    "type": "string"
+                  },
                   "from": {
                     "type": "string",
                     "enum": [
@@ -26934,6 +27408,11 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
               "$ref": "#/$defs/node"
             },
             "description": "Blocks and groups, in order."
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The node's stable id, unique in the file."
           }
         },
         "required": [
@@ -27158,6 +27637,11 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                 "description": "Asks you for a go or no-go, in place of the scout.",
                 "type": "string",
                 "const": "go"
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The node's stable id, unique in the file."
               }
             },
             "required": [
@@ -27366,6 +27850,11 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                 "description": "Tell the scout when it passes.",
                 "type": "boolean",
                 "const": true
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The node's stable id, unique in the file."
               }
             },
             "required": [
@@ -27629,6 +28118,11 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                   "title": "A range"
                 },
                 "description": "The ranges this order is measured against, by measure."
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The node's stable id, unique in the file."
               }
             },
             "required": [
@@ -29328,6 +29822,11 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                       "items": {
                         "$ref": "#/$defs/node"
                       }
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "The node's stable id, unique in the file."
                     }
                   },
                   "required": [
@@ -29336,6 +29835,11 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                   "additionalProperties": false
                 },
                 "description": "Branches, read top to bottom. The last has no guard: it is the `else`."
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The node's stable id, unique in the file."
               }
             },
             "required": [
@@ -29394,6 +29898,11 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                   "$ref": "#/$defs/node"
                 },
                 "description": "Blocks and groups, listening at the same time."
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The node's stable id, unique in the file."
               }
             },
             "required": [
