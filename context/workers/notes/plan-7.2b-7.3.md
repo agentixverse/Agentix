@@ -46,13 +46,13 @@ Milestone: P1 STOP reported. Next action: when the helper answers, if it disagre
 - **A milestone marked STOP:** report, then wait.
 
 - Card says edit nothing but the report and the notes, so the P1 box on the task card stays unticked.
-- Helper called on the one-program vs two-program reading of overview rule 5. Answer not in yet. Reports recommend a second program. Revise if the helper disagrees, before the STOP report.
+- Helper answered after P1 was accepted. One line added to 7.2b Q6. Option A stands until the Master rules.
 
 ## Tries
 - P1: no code change. No test run.
 
 ## Helper
-- Q: Can a mission keep its file by a second composer program, or must one deployment keep one tree? → A: pending, task 676a17b9-cf81-4224-b3d0-f7088a4bddde.
+- Q: Can a mission keep its file by a second composer program, or must one deployment keep one tree? → A: a second program breaks overview rule 2; one program, one tree per approved version, which needs a docs change. Option A stands until the Master rules. One line added to 7.2b Q6.
 
 ## Lessons
 - A strategy file lives on `deployments.file`. `template_versions` is still the reflex blocks. 7.2b has to store the file on the version before a patch has a base.

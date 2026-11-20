@@ -1,7 +1,7 @@
 # Notes: plan-8.1a   (owner: Worker 2)
 
 ## Now
-Milestone: P1 (write context/reports/8.1a.md). Next action: read build-plan 8.1a+neighbours, every Read-first docs page, grep code places (re-grep each line right before writing, per manager fix). Uncommitted: none (read-only). Open questions: none yet.
+Milestone: P1 DONE — context/reports/8.1a.md written (STOP). No code, no tests (read-only). Uncommitted: report + notes only. Next: manager review / task cards. Line numbers re-grepped per manager's fix (schedule 7.1 drift lesson applied).
 
 ## Facts found
 
