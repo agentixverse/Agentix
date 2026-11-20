@@ -94,6 +94,7 @@ Answer in this shape: 1. Diagnosis. 2. Evidence (file:line). 3. The change you r
 7. **Never commit, push, branch, reset or install.** The manager commits.
 8. **The shared spec build** (`cd packages/spec && bun build.ts`) runs in your worktree only, and only when your card says so.
 9. **Rust in a worktree:** set `CARGO_TARGET_DIR=<worktree>/packages/composer/target`, and build wasm with `RUSTC=$(rustup which rustc --toolchain stable) rustup run stable cargo …` (plain cargo has no wasm target).
+10. **Start from the old code.** The old Agentix is the sibling folder `/Users/kelvx/Dev/projects/hackathons/agentix-retarded` (host and app), read-only. Before planning or building a feature, grep how it did it, name file:line, and say what you keep and what you cut and why. Never call it missing without looking there.
 
 ## Reading without drowning
 
