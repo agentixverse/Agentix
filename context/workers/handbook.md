@@ -119,7 +119,7 @@ Then fix the confirmed ones, red test first, as in the loop.
 
 ## The manager's reminders
 
-About every 20 minutes the manager may steer a short reminder into your turn: who you are, your card, and the rules that slip most. It is not a new task. When one arrives: check your notes' **Now** is current, check you are inside your card and not past a STOP, then carry on with what you were doing. If you were idle at a STOP, end the turn again.
+Every few minutes the manager may steer a short reminder into your turn: who you are, your card, and the rules that slip most. It is not a new task. When one arrives: check your notes' **Now** is current, check you are inside your card and not past a STOP, then carry on with what you were doing. If you were idle at a STOP, end the turn again.
 
 ## Reading without drowning
 
