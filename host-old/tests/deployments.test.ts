@@ -652,3 +652,37 @@ describe("archiving one lane (6.9): an orb that goes stops only its own lane", (
     expect(status).toBe(409);
   });
 });
+
+describe("F3-R2: a file deployment over HTTP with values and no legacy trade/interval", () => {
+  test("POST /deployments with a strategy file and values persists them as fitted, source you", async () => {
+    const w = await world();
+    const t = await w.template();
+    // The fixture's strategy with its two literal CELs turned into open values.
+    const base: any = {
+      agentix: 1,
+      name: "dep-open",
+      directions: "Test deployment with open values.",
+      connections: {
+        venue: { trade: "fault-dex", mode: "spot", assets: ["x:ok-ok", "x:USDC"] },
+        journal: { channel: "journal" },
+        qty: { set_by: "open", value: { type: "number", exclusiveMinimum: 0 }, },
+        trigger: { set_by: "open", value: { type: "number", exclusiveMinimum: 0 } },
+      },
+      tree: {
+        id: "t_root", type: "line", title: "top", children: [
+          { id: "t_buy", type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "qty" } }, ask: { deadline: "1h", catch: "up" } },
+          { id: "t_stop", type: "order", title: "stop", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "qty" }, trigger_price: { cel: "trigger" } }, ask: { deadline: "1h", catch: "up" } },
+        ],
+      },
+    };
+    const r = await w.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: w.orb.id, file: JSON.stringify(base), values: { qty: 7, trigger: 99 } });
+    expect(r.status).toBe(201);
+    expect(r.body.state).toBe("awaiting_approval");
+    expect(r.body.trade).toBeNull();
+    expect(r.body.interval).toBeNull();
+    const fitted = JSON.parse(r.body.fitted as string);
+    expect(fitted.values).toEqual({ qty: 7, trigger: 99 });
+    expect(r.body.sources.qty).toEqual({ source: "you" });
+    expect(r.body.sources.trigger).toEqual({ source: "you" });
+  }, 60_000);
+});

@@ -31,8 +31,16 @@ const strategyFile = (explore: unknown, room: string): string =>
     name: "t",
     explore,
     directions: "test",
-    connections: { prices: { room, last: 1, wake: "each" } },
-    tree: { type: "line", children: [{ type: "logic", title: "t", directions: "d", id: "t_1" }], id: "t_0" },
+    connections: { prices: { room, last: 1, wake: "each" }, venue: { trade: "test", mode: "spot", assets: ["x:a", "x:USDC"] } },
+    tree: {
+      type: "line",
+      id: "t_0",
+      children: [
+        { id: "t_buy", type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "1" } }, ask: { deadline: "1h", catch: "up" } },
+        { id: "t_sell", type: "order", title: "sell", via: "venue", bound: "once", fields: { side: "sell", type: "market", qty: { cel: "1" } }, ask: { deadline: "1h", catch: "up" } },
+        { id: "t_stop", type: "order", title: "stop", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "1" }, trigger_price: { cel: "2" } }, ask: { deadline: "1h", catch: "up" } },
+      ],
+    },
   });
 
 const releaseManifest = (version: string, rooms: boolean) =>
@@ -45,7 +53,7 @@ const releaseManifest = (version: string, rooms: boolean) =>
     account: "Test.",
     requires: { network: "paper@^1" },
     ...(rooms ? { rooms: { [ROOM]: { body: { type: "object", properties: { x: { type: "number" } } } } } } : {}),
-    capabilities: { trade: { spot: { order_types: ["market"] } }, instruments: { kinds: ["spot"] } },
+    capabilities: { trade: { spot: { order_types: ["market", "stop_loss"] } }, instruments: { kinds: ["spot"] } },
   });
 
 function memWorld(): Database {
@@ -55,7 +63,7 @@ function memWorld(): Database {
   db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
   db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o1', 'paper-net', 'Main', 'connected', ?)", [now]);
   db.run("INSERT INTO templates (id, command_id, command_hash, name, created_at) VALUES (1, 'c-t', 'h', 'T', ?)", [now]);
-  db.run("INSERT INTO template_versions (id, template_id, hash, blocks, created_at) VALUES (1, 1, 'v', '[]', ?)", [now]);
+  db.run("INSERT INTO template_versions (id, template_id, hash, blocks, created_at) VALUES (1, 1, 'v', ?, ?)", [JSON.stringify([{ kind: "probe", name: "p", code: "true", hash: "h-p", warm_up: 1 }, { kind: "auto_exit", name: "x", code: "false", hash: "h-x", warm_up: 1 }]), now]);
   db.run(
     "INSERT INTO deployments (id, sector_id, version_id, trade, interval, state, command_id, command_hash, created_at) VALUES (1, 1, 1, '{}', '1m', 'deployed', 'c-d', 'h', ?)",
     [now]
@@ -398,7 +406,8 @@ describe("agentix.deploy hardening (review findings)", () => {
   // A version whose template states a named number, so values can be given through it.
   const withDefaults = () => {
     const db = fileWorld();
-    db.run("INSERT INTO template_versions (id, template_id, hash, blocks, defaults, created_at) VALUES (2, 1, 'v2', '[]', '{\"take\":1}', ?)", [Date.now()]);
+    const blocks = JSON.stringify([{ kind: "probe", name: "p", code: "true", hash: "h-p", warm_up: 1 }, { kind: "auto_exit", name: "x", code: "false", hash: "h-x", warm_up: 1 }]);
+    db.run("INSERT INTO template_versions (id, template_id, hash, blocks, defaults, created_at) VALUES (2, 1, 'v2', ?, '{\"take\":1}', ?)", [blocks, Date.now()]);
     return db;
   };
 

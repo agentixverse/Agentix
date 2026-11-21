@@ -39,27 +39,29 @@ export function createTemplateScout(deps: {
   now?: () => number;
 }) {
   const flights = singleFlight(deps.log);
-  const seenSeq = new Map<number, number>();
+  // seq is per sector (journal appends per sector), so memory is keyed by (sector, template).
+  const seenSeq = new Map<string, number>();
+  const keyOf = (sectorId: number, templateId: number) => `${sectorId}:${templateId}`;
 
-  function lastSeen(d: Database, templateId: number): number {
-    const cached = seenSeq.get(templateId);
+  function lastSeen(d: Database, sectorId: number, templateId: number): number {
+    const cached = seenSeq.get(keyOf(sectorId, templateId));
     if (cached !== undefined) return cached;
     const cause = `template:${templateId}`;
     const row = rowsOf(
       z.object({ seq: z.number().nullable() }),
-      d.query("SELECT MAX(seq) AS seq FROM journal WHERE cause = ? AND type IN ('scout.said', 'scout.failed')").all(cause)
+      d.query("SELECT MAX(seq) AS seq FROM journal WHERE sector_id = ? AND cause = ? AND type IN ('scout.said', 'scout.failed')").all(sectorId, cause)
     )[0];
     const s = (row?.seq ?? 1) - 1;
-    seenSeq.set(templateId, s);
+    seenSeq.set(keyOf(sectorId, templateId), s);
     return s;
   }
 
-  function pending(d: Database, templateId: number) {
-    const since = lastSeen(d, templateId);
+  function pending(d: Database, sectorId: number, templateId: number) {
+    const since = lastSeen(d, sectorId, templateId);
     const cause = `template:${templateId}`;
     const list = rowsOf(
       z.object({ seq: z.number(), sector_id: z.number(), type: z.string(), content: z.string() }),
-      d.query("SELECT seq, sector_id, type, content FROM journal WHERE cause = ? AND seq > ? AND type = 'chat' ORDER BY seq").all(cause, since)
+      d.query("SELECT seq, sector_id, type, content FROM journal WHERE sector_id = ? AND cause = ? AND seq > ? AND type = 'chat' ORDER BY seq").all(sectorId, cause, since)
     );
     return {
       events: list.map((r) => ({ seq: r.seq, sector_id: r.sector_id, type: r.type, content: RecordShape.parse(JSON.parse(r.content)) as Record<string, unknown> })),
@@ -67,28 +69,39 @@ export function createTemplateScout(deps: {
     };
   }
 
-  function history(d: Database, templateId: number, beforeSeq: number) {
+  function history(d: Database, sectorId: number, templateId: number, beforeSeq: number) {
     const cause = `template:${templateId}`;
     const list = rowsOf(
       z.object({ seq: z.number(), sector_id: z.number(), type: z.string(), content: z.string() }),
-      d.query("SELECT seq, sector_id, type, content FROM journal WHERE cause = ? AND seq < ? AND type IN ('chat', 'scout.said') ORDER BY seq LIMIT 50").all(cause, beforeSeq)
+      d.query("SELECT seq, sector_id, type, content FROM journal WHERE sector_id = ? AND cause = ? AND seq < ? AND type IN ('chat', 'scout.said') ORDER BY seq LIMIT 50").all(sectorId, cause, beforeSeq)
     );
     return list.map((r) => ({ seq: r.seq, sector_id: r.sector_id, type: r.type, content: RecordShape.parse(JSON.parse(r.content)) })) as Entry[];
   }
 
-  async function turn(templateId: number) {
+  function templateContext(d: Database, templateId: number): string {
+    const tpl = rowsOf(z.object({ name: z.string() }), d.query("SELECT name FROM templates WHERE id = ?").all(templateId))[0];
+    const name = tpl?.name ?? "?";
+    const newest = rowsOf(z.object({ id: z.number(), hash: z.string(), file: z.string().nullable() }), d.query("SELECT id, hash, file FROM template_versions WHERE template_id = ? AND file IS NOT NULL ORDER BY id DESC LIMIT 1").all(templateId))[0]
+      ?? rowsOf(z.object({ id: z.number(), hash: z.string(), file: z.string().nullable() }), d.query("SELECT id, hash, file FROM template_versions WHERE template_id = ? ORDER BY id DESC LIMIT 1").all(templateId))[0];
+    const lines = [`Template ${templateId} (${name}), cause template:${templateId}.`];
+    if (newest) lines.push(`Newest version ${newest.hash}.`);
+    if (newest?.file) lines.push(`Strategy file: ${newest.file}`);
+    return lines.join("\n");
+  }
+
+  async function turn(templateId: number, sectorId: number) {
     const d = deps.db();
     const runner = deps.runner;
     if (!d || !runner) return;
-    const { events, through } = pending(d, templateId);
+    const { events, through } = pending(d, sectorId, templateId);
     if (!events.length) {
-      if (through > lastSeen(d, templateId)) seenSeq.set(templateId, through);
+      if (through > lastSeen(d, sectorId, templateId)) seenSeq.set(keyOf(sectorId, templateId), through);
       return;
     }
-    const sectorId = events[0]!.sector_id;
     if (budgetLeft(d, "scout", sectorId) <= 0) return;
-    const prompt = events.map((e) => `You wrote: ${String(e.content.text ?? "")}`).join("\n");
-    const hist = toMessages(history(d, templateId, events[0]!.seq));
+    const context = templateContext(d, templateId);
+    const prompt = [`${context}`, ...events.map((e) => `You wrote: ${String(e.content.text ?? "")}`)].join("\n");
+    const hist = toMessages(history(d, sectorId, templateId, events[0]!.seq));
     const answer = await runner.run({
       role: "scout",
       sectorId,
@@ -105,7 +118,7 @@ export function createTemplateScout(deps: {
       if (!answer || "reason" in answer) {
         if (answer) {
           append(d, { sector_id: sectorId, mission_id: null, type: "scout.failed", by: SCOUT_BY, cause: `template:${templateId}`, content: { reason: answer.reason, through_seq: through } });
-          seenSeq.set(templateId, through);
+          seenSeq.set(keyOf(sectorId, templateId), through);
         }
         return;
       }
@@ -115,7 +128,7 @@ export function createTemplateScout(deps: {
         }
       }
       append(d, { sector_id: sectorId, mission_id: null, type: "scout.said", by: SCOUT_BY, cause: `template:${templateId}`, content: { kind: "reply", text: answer.text } });
-      seenSeq.set(templateId, through);
+      seenSeq.set(keyOf(sectorId, templateId), through);
       void now;
     }).immediate();
   }
@@ -124,8 +137,12 @@ export function createTemplateScout(deps: {
     tick() {
       const d = deps.db();
       if (!d) return;
-      const ids = rowsOf(z.object({ id: z.number() }), d.query("SELECT id FROM templates ORDER BY id").all());
-      for (const { id } of ids) flights.run(`template:${id}`, () => turn(id));
+      const pairs = rowsOf(z.object({ sector_id: z.number(), cause: z.string() }), d.query("SELECT DISTINCT sector_id, cause FROM journal WHERE type = 'chat' AND cause LIKE 'template:%' ORDER BY sector_id, cause").all());
+      for (const p of pairs) {
+        const templateId = Number(p.cause.slice("template:".length));
+        if (!Number.isInteger(templateId) || templateId <= 0) continue;
+        flights.run(`template:${p.sector_id}:${templateId}`, () => turn(templateId, p.sector_id));
+      }
     },
     available: () => deps.runner?.available() ?? false,
     drain: () => flights.drain(),

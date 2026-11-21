@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { rows } from "@agentix/kernel";
-import { readTrade, type TradeJson } from "../modes";
+import { baseOf, readTrade, type TradeJson } from "../modes";
 import { openConversionIssue } from "../reflex/adjustments";
 import type { Block, Entry, Values } from "../reflex/blocks";
 import { declineDeployment, fittedOf, installedThreads, readVersion } from "../reflex/commands";
@@ -238,13 +238,15 @@ export function convertTemplate(input: ConvertInput): Record<string, unknown> {
     throw new ConversionRefused(openErr);
   }
   const moved = parsedTrade.mode.moves(parsedTrade.ticket);
-  const closeTicket = parsedTrade.mode.close(parsedTrade.ticket, moved);
+  // A spend-sized trade's base amount is unknown until a fill, so one cel can't size its entry and its exits alike.
+  if (moved.kind === "spend") throw new ConversionRefused("a spend-sized trade can't convert by a quantity");
+  const closeTicket = parsedTrade.mode.close(parsedTrade.ticket, { ...baseOf(moved), amount: moved.kind === "size" ? moved.qty.amount : "0" });
   const ENTRY_SIDE = parsedTrade.ticket.side;
   const EXIT_SIDE = closeTicket.side;
   if (!ENTRY_SIDE || !EXIT_SIDE) {
     throw new ConversionRefused(`trade mode ${parsedTrade.mode.name} has no converter support`);
   }
-  const qtyCel = formatAmount(moved.amount, moved.decimals);
+  const qtyCel = formatAmount(moved.qty.amount, moved.qty.decimals);
 
   // Merge template defaults' named numbers with deployment-fitted values.
   const values: Values = {};

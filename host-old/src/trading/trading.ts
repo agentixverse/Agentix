@@ -6,7 +6,7 @@ import { ACTION_ASKED_ABOUT, ACTION_FINAL, ACTION_UNANSWERED, actionMachine, MIS
 import { ThreadSaysNo, ThreadUnavailable, type ErrorKind, type Sandboxes, type Scope } from "../sandbox/sandboxes";
 import { Refusal } from "../tradespace/errors";
 import { atRisk, assetRules, doorQuestion, withBuffer } from "./instruments";
-import { asJson, Exit, readTrade, type ReadTrade, TradeRefused } from "../modes";
+import { asJson, baseAmountOf, baseOf, Exit, readTrade, type ReadTrade, TradeRefused } from "../modes";
 import { AssetList, assetsKey, assetsText, sameAssets } from "../modes/assets";
 import { Instrument, Quote, places, scaled } from "../threads/market";
 import type { Evaluate } from "../reflex/blocks";
@@ -23,7 +23,7 @@ import { finishRevoking } from "./revoking";
 import { covers, type KillScope, killsOver, type Level, levelOf, liftKill, missionTarget, raiseKill, standingKills } from "./kills";
 import { fillLegs, post } from "./books";
 import { MoneyWire, append, type By } from "./journal";
-import { ActionRow, actionsOf, askedOf, closableOf, closableOfTrade, closeMission, filledOf, getAction, getMission, isEntry, isInFlight, MissionRow, openingOf, orbsOf, positionOf, positionsOf, settleMission, tradesOf, tradeOf, type Action, type Mission } from "./positions";
+import { ActionRow, actionsOf, askedOf, closableOf, closableOfTrade, closeMission, filledOf, getAction, getMission, isEntry, isInFlight, MissionRow, openingOf, orbsOf, positionOf, positionsOf, quoteOfPrice, settleMission, tradesOf, tradeOf, type Action, type Mission } from "./positions";
 
 /** The door's answer before an entry: the trade fitted to the venue's rules, and what it measured. */
 type Prepared = { trade: ReadTrade; usd: UsdMeasure | undefined; facts: string; instrument: Instrument };
@@ -114,7 +114,7 @@ export function createTrading(deps: {
       if (e.orb_id !== orbId) continue;
       const t = tradeOf(e);
       if (coin !== undefined && !sameAssets(t.ticket.assets, coin)) continue;
-      coins.add(t.mode.moves(t.ticket).asset);
+      coins.add(baseOf(t.mode.moves(t.ticket)).asset);
     }
     for (const asset of coins) if (positionOf(d, missionId, asset, orbId) !== 0n) return false;
     return true;
@@ -166,11 +166,11 @@ export function createTrading(deps: {
     if (!orb) return false;
     const asset = r.filled.asset;
     const missions = rows(MissionRow, d.query("SELECT DISTINCT m.* FROM missions m JOIN actions a ON a.mission_id = m.id WHERE a.orb_id = ? AND m.state != 'closed'").all(orbId));
-    const candidates = missions.filter((m) => positionOf(d, m.id, asset, orbId) > 0n || tradesOf(d, m.id).some((entry) => entry.orb_id === orbId && tradeOf(entry).mode.moves(tradeOf(entry).ticket).asset === asset));
+    const candidates = missions.filter((m) => positionOf(d, m.id, asset, orbId) > 0n || tradesOf(d, m.id).some((entry) => entry.orb_id === orbId && baseOf(tradeOf(entry).mode.moves(tradeOf(entry).ticket)).asset === asset));
     if (candidates.length === 1) {
       const m = candidates[0]!;
       const orbTrades = tradesOf(d, m.id).filter((entry) => entry.orb_id === orbId);
-      const trade = orbTrades.find((entry) => tradeOf(entry).mode.moves(tradeOf(entry).ticket).asset === asset) ?? orbTrades[0];
+      const trade = orbTrades.find((entry) => baseOf(tradeOf(entry).mode.moves(tradeOf(entry).ticket)).asset === asset) ?? orbTrades[0];
       if (!trade) return false;
       const t = tradeOf(trade);
       d.transaction(() => {
@@ -209,8 +209,11 @@ export function createTrading(deps: {
     const r = parsed.data;
     if (r.action_id !== a.id) return mismatch(a, `the report names ${r.action_id}`, raw);
     // A cancel asked for nothing, so any fill on it is outside what was asked.
+    // A spend-sized fill is bounded by what it spent, not by a base amount it never named (law B (3)).
     const t = a.trade === null ? null : tradeOf(a);
-    const asked = t ? t.mode.moves(t.ticket) : { amount: "0", asset: "none", decimals: 0 };
+    const size = t ? t.mode.moves(t.ticket) : null;
+    const base = size ? baseOf(size) : { asset: "none", decimals: 0 };
+    const asked = size ? { amount: baseAmountOf(size).toString(), asset: base.asset, decimals: base.decimals } : { amount: "0", asset: "none", decimals: 0 };
     if (r.assets && (!t || !sameAssets(r.assets, t.ticket.assets))) return mismatch(a, `the report names ${assetsText(r.assets)}`, raw);
     const differs = t && t.mode.matches(t.ticket, { side: r.side });
     if (differs) return mismatch(a, differs, raw);
@@ -218,7 +221,14 @@ export function createTrading(deps: {
       return mismatch(a, `the fill is in ${r.filled.asset}, not ${asked.asset}`, raw);
     }
     const total = r.filled ? BigInt(r.filled.amount) : 0n;
-    if (total < 0n || total > BigInt(asked.amount)) return mismatch(a, `the fill of ${total} is outside what was asked`, raw);
+    if (size?.kind === "spend") {
+      const quote = size.spend.asset;
+      const fee = r.fee && r.fee.asset === quote && BigInt(r.fee.amount) > 0n ? BigInt(r.fee.amount) : 0n;
+      const quoteSpent = r.moved !== undefined ? r.moved.filter((m) => m.asset === quote).reduce((n, m) => n - BigInt(m.amount), 0n) - fee : total > 0n && r.price ? quoteOfPrice({ ...base, amount: String(total) }, r.price, size.spend.decimals) - fee : 0n;
+      if (quoteSpent < 0n || quoteSpent > BigInt(size.spend.amount)) return mismatch(a, `the fill spends ${quoteSpent} of ${quote}, and the order was ${size.spend.amount}`, raw);
+    } else if (total < 0n || total > BigInt(asked.amount)) {
+      return mismatch(a, `the fill of ${total} is outside what was asked`, raw);
+    }
     if (total > 0n && !r.price) return mismatch(a, "a fill with no price isn't a fill", raw);
     // Fills are only ever added, so a report of less than the record holds contradicts it.
     if (total < filledOf(d, a.id)) return mismatch(a, `the report says ${total} filled, and the record holds ${filledOf(d, a.id)}`, raw);
@@ -247,7 +257,7 @@ export function createTrading(deps: {
       const delta = total - filledOf(d, a.id);
       if (delta > 0n && a.mission_id !== null) {
         const t = tradeOf(a);
-        const qty = { ...t.mode.moves(t.ticket), amount: String(delta) };
+        const qty = { ...baseOf(t.mode.moves(t.ticket)), amount: String(delta) };
         const seq = append(d, {
           sector_id: a.sector_id,
           mission_id: a.mission_id,
@@ -558,7 +568,7 @@ export function createTrading(deps: {
     if (!selected || selected.mission_id !== m.id || !isEntry(selected)) return {};
     const opened = tradeOf(selected);
     const assets = opened.ticket.assets;
-    const coin = opened.mode.moves(opened.ticket);
+    const coin = baseOf(opened.mode.moves(opened.ticket));
     const left = closableOf(d, m.id, coin.asset, selected.orb_id);
     if (left <= 0n) return { orbId: selected.orb_id, cap: 0n, asset: coin.asset, decimals: coin.decimals, assets };
     const statementSays = async () => {
@@ -578,7 +588,7 @@ export function createTrading(deps: {
     const most = stated !== null && stated < left ? stated : left;
     try {
       const i = await instrumentOf(selected.orb_id, selected.thread_id, assets, undefined, { urgent: true });
-      const fit = BigInt(opened.mode.moves(opened.mode.fit(opened.mode.close(opened.ticket, { ...coin, amount: String(most) }), i, null, "close")).amount);
+      const fit = baseAmountOf(opened.mode.moves(opened.mode.fit(opened.mode.close(opened.ticket, { ...coin, amount: String(most) }), i, null, "close")));
       return { orbId: selected.orb_id, cap: fit, ...(fit === 0n && most > 0n && most === left ? { dust: most } : {}), asset: coin.asset, decimals: coin.decimals, assets, instrument: i };
     } catch (error) {
       if (error instanceof Refused) return stated !== null ? { orbId: selected.orb_id, cap: most, asset: coin.asset, decimals: coin.decimals, assets } : {};
@@ -625,7 +635,7 @@ export function createTrading(deps: {
       const m = getMission(d, missionId)!;
       for (const { error, entry } of refusals) {
         const t = tradeOf(entry);
-        journalRefusal(d, m.sector_id, missionId, (t.mode.close(t.ticket, t.mode.moves(t.ticket)) as { side?: string }).side ?? "", error);
+        journalRefusal(d, m.sector_id, missionId, (t.mode.close(t.ticket, { ...baseOf(t.mode.moves(t.ticket)), amount: String(baseAmountOf(t.mode.moves(t.ticket))) }) as { side?: string }).side ?? "", error);
       }
     };
     const caps = new Map([...fits].map(([key, fit]) => [key, fit.cap]));
@@ -755,7 +765,7 @@ export function createTrading(deps: {
             } catch (error) {
               if (!(error instanceof Refused)) throw error;
               const o = openingOf(d, mission.id);
-              const closeSide = o ? (o.mode.close(o.ticket, o.mode.moves(o.ticket)) as { side?: string }).side ?? "" : "";
+              const closeSide = o ? (o.mode.close(o.ticket, { ...baseOf(o.mode.moves(o.ticket)), amount: String(baseAmountOf(o.mode.moves(o.ticket))) }) as { side?: string }).side ?? "" : "";
               journalRefusal(d, sectorId, mission.id, closeSide, error);
             }
           }

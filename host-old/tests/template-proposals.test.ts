@@ -282,4 +282,50 @@ describe("template chat", () => {
     const said = entries(db, "scout.said");
     expect(said.length).toBeGreaterThanOrEqual(1);
   });
+
+  test("F2-R2: the scout prompt carries the template id, name, newest version hash and file", async () => {
+    const db = world();
+    const { createTemplateScout } = await import("../src/agents/template");
+    templateChat(db, { sector_id: 1, template_id: 1, text: "change directions" });
+    const base = (db.query("SELECT hash FROM template_versions WHERE file IS NOT NULL ORDER BY id DESC LIMIT 1").get() as { hash: string }).hash;
+    let seen: any = null;
+    const scouts = createTemplateScout({
+      db: () => db,
+      log: () => {},
+      runner: { available: () => true, judge: async () => null, async run(req: any) { seen = req; return { text: "ok" }; } },
+      tools: () => null,
+      rooms: () => null,
+    });
+    scouts.tick();
+    await scouts.drain();
+    expect(seen).not.toBeNull();
+    const prompt = JSON.stringify(seen);
+    expect(prompt).toContain("template:1");
+    expect(prompt).toContain("Template 1");
+    expect(prompt).toContain("T");
+    expect(prompt).toContain(base);
+    expect(prompt).toContain("base");
+  });
+
+  test("F2-R2: seq scoping is per sector, so a chat in sector 1 never hides one in sector 2", async () => {
+    const db = world();
+    db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (2, 1, 'c-s2', 'Other', 'paper', 'active', ?)", [Date.now()]);
+    const { createTemplateScout } = await import("../src/agents/template");
+    templateChat(db, { sector_id: 1, template_id: 1, text: "sector one" });
+    templateChat(db, { sector_id: 2, template_id: 1, text: "sector two" });
+    let calls = 0;
+    const scouts = createTemplateScout({
+      db: () => db,
+      log: () => {},
+      runner: { available: () => true, judge: async () => null, async run() { calls++; return { text: "answered" }; } },
+      tools: () => null,
+      rooms: () => null,
+    });
+    scouts.tick();
+    await scouts.drain();
+    expect(calls).toBe(2);
+    const said = entries(db, "scout.said");
+    expect(said).toHaveLength(2);
+    expect(said.map((e: any) => e.sector_id).sort()).toEqual([1, 2]);
+  });
 });

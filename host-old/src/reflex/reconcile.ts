@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
 import { type AssetList, assetsKey, assetsPath, assetsText, fromKey, sameAssets } from "../modes/assets";
+import { baseOf } from "../modes";
 import { Amounts, BrokenRule, failPoint, Money, type MoneyWire, row, rows, sqlList } from "@agentix/kernel";
 import { ACTION_FINAL, ACTION_IN_FLIGHT } from "../lifecycle/machines";
 import { type Sandboxes, Statement, ThreadUnavailable } from "../sandbox/sandboxes";
@@ -50,7 +51,7 @@ const holding = (d: Database, orbId: number) => rows(MissionRow, d.query("SELECT
 function tradeOnLive(d: Database, missionId: number, asset: string, orbId?: number) {
   const onOrb = (a: { orb_id: number }) => orbId === undefined || a.orb_id === orbId;
   // `requested` proves nothing left the host: those entries opened nothing.
-  const entry = tradesOf(d, missionId).find((a) => a.state !== "requested" && onOrb(a) && tradeOf(a).mode.moves(tradeOf(a).ticket).asset === asset);
+  const entry = tradesOf(d, missionId).find((a) => a.state !== "requested" && onOrb(a) && baseOf(tradeOf(a).mode.moves(tradeOf(a).ticket)).asset === asset);
   return entry ? tradeOf(entry) : null;
 }
 
@@ -58,7 +59,7 @@ function tradeOn(d: Database, missionId: number, asset: string, orbId?: number) 
   // Metadata only — also reads a partially filled entry marked failed, whose trade JSON still names the
   // mode and decimals. No position or closable math may go through it.
   const onOrb = (a: { orb_id: number }) => orbId === undefined || a.orb_id === orbId;
-  const entry = actionsOf(d, missionId).find((a) => isEntry(a) && onOrb(a) && tradeOf(a).mode.moves(tradeOf(a).ticket).asset === asset);
+  const entry = actionsOf(d, missionId).find((a) => isEntry(a) && onOrb(a) && baseOf(tradeOf(a).mode.moves(tradeOf(a).ticket)).asset === asset);
   return tradeOnLive(d, missionId, asset, orbId) ?? (entry ? tradeOf(entry) : null);
 }
 
@@ -70,7 +71,7 @@ function heldIn(d: Database, missionId: number, asset?: string, orbId?: number) 
       ? openingOf(d, missionId)
       : (() => { const onOrb = tradesOf(d, missionId).find((a) => a.orb_id === orbId); return onOrb ? tradeOf(onOrb) : null; })()
     : tradeOn(d, missionId, asset, orbId);
-  return opened ? opened.mode.moves(opened.ticket) : null;
+  return opened ? { ...baseOf(opened.mode.moves(opened.ticket)), amount: "0" } : null;
 }
 
 export function correctPosition(d: Database, m: z.infer<typeof MissionRow>, by_: bigint, against: string, content: object, by: By, asset: string, orbId: number) {
@@ -375,7 +376,7 @@ export async function statementHeard(d: Database, sandboxes: Pick<Sandboxes, "st
   try {
     for (const a of unsettled) {
       const trade = a.trade === null ? null : tradeOf(a);
-      if (trade) untouched.add(trade.mode.moves(trade.ticket).asset);
+      if (trade) untouched.add(baseOf(trade.mode.moves(trade.ticket)).asset);
       const t = row(z.object({ name: z.string(), release_hash: z.string() }), d.query("SELECT name, release_hash FROM threads WHERE id = ?").get(a.thread_id));
       if (trade && t) {
         const i = Instrument.nullable().parse(await sandboxes.instrument({ thread: t.name, release_hash: t.release_hash, orb_id: orb.id, sector_id: orb.sector_id }, trade.ticket.assets));
@@ -505,7 +506,7 @@ export async function acceptPosition(d: Database, sandboxes: Pick<Sandboxes, "st
     if (orb === homeOrbOf(d, m.id)) liftKill(d, m.sector_id, `position_disputed:mission-${m.id}`, "you accepted the venue's size", USER, "conditionMet");
     const coins = [...positionsOf(d, m.id, orb).keys()];
     const opened = openingOf(d, m.id);
-    for (const coin of coins.length ? coins : opened ? [opened.mode.moves(opened.ticket).asset] : []) {
+    for (const coin of coins.length ? coins : opened ? [baseOf(opened.mode.moves(opened.ticket)).asset] : []) {
       const gap = stated(d, s, m, coin, orb) - positionOf(d, m.id, coin, orb);
       if (gap !== 0n) correctPosition(d, m, gap, accounts.platform, { why: "you accepted the venue's size" }, USER, coin, orb);
     }

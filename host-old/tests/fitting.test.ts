@@ -21,6 +21,7 @@ import {
 import { createFittingScout } from "../src/agents/fitting";
 import { append } from "../src/trading/journal";
 import { convertOldDeployments } from "../src/composer/convert";
+import { deploymentProgram, deploymentVersions } from "../src/composer/store";
 import { budgetLeft } from "../src/reflex/adjustments";
 import type { Cel } from "../src/reflex/blocks";
 import { Refusal } from "../src/tradespace/errors";
@@ -460,6 +461,23 @@ describe("a strategy file with open values (F3)", () => {
     const db = world();
     const d = createDeployment(db, { command_id: `c-file-full-${Date.now()}`, version_id: 1, orb_id: 1, trade: TRADE, interval: "1m", file: OPEN_FILE, values: { qty: 2, size: 100 } }, null, { modelReady: true }).deployment;
     expect(d.state).toBe("awaiting_approval");
+  });
+
+  test("F3-R2: a file deployment with values and no legacy trade/interval is awaiting approval with source you and materialized open values", () => {
+    const db = world();
+    const d = createDeployment(db, { command_id: `c-file-direct-${Date.now()}`, version_id: 1, orb_id: 1, file: OPEN_FILE, values: { qty: 2, size: 100 } }, null, { modelReady: false }).deployment;
+    expect(d.state).toBe("awaiting_approval");
+    expect(d.trade).toBeNull();
+    expect(d.interval).toBeNull();
+    expect(d.sources).toMatchObject({ qty: { source: "you" }, size: { source: "you" } });
+    expect(fittedOf(d).values).toMatchObject({ qty: 2, size: 100 });
+    const prog = deploymentProgram(db, d.id)!;
+    expect(JSON.parse(prog.file).connections.qty).toMatchObject({ set_by: "written", is: 2 });
+    expect(JSON.parse(prog.file).connections.qty.value).toMatchObject({ type: "number" });
+    expect(JSON.parse(prog.file).connections.size).toMatchObject({ set_by: "written", is: 100 });
+    const versions = deploymentVersions(db, d.id);
+    expect(versions).toHaveLength(1);
+    expect(JSON.parse(versions[0]!.file).connections.qty).toMatchObject({ set_by: "written", is: 2 });
   });
 
   test("ask deploys the one-trade file with explore once, not the legacy blocks", () => {

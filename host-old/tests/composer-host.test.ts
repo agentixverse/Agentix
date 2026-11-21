@@ -233,7 +233,7 @@ function realTrading(db: Database, opts: { failSells?: boolean; dataDir?: string
         return {
           action_id: input.action_id,
           state: "filled",
-          filled: spot.qty,
+          filled: spot.quote_qty ? { amount: "1000000000000000000", asset: "paper:eth", decimals: 18 } : spot.qty,
           price: "100",
           side: spot.side,
           simulated: true,
@@ -616,11 +616,14 @@ describe("the door bridge", () => {
     expect(actionsOf(db, 1).length).toBe(0);
   });
 
-  test("quote_qty is refused: it isn't built at the door yet", async () => {
+  test("a market buy by quote quantity goes through the door", async () => {
     const db = testDb();
     insertMission(db, 1, "exploring");
     const answer = await door(db)({ ...buy("ask-1", 1), body: { via: "venue", order: { side: "buy", type: "market", quote_qty: 100 } } });
-    expect(answer).toEqual({ ask: "ask-1", status: "refused", reason: "quote_qty isn't built at the door yet" });
+    const [entry] = actionsOf(db, 1);
+    expect(answer.status).toBe("done");
+    expect((entry!.trade as { spot: { quote_qty?: { amount: string }; qty?: unknown } }).spot.quote_qty?.amount).toBe("100000000");
+    expect((entry!.trade as { spot: { qty?: unknown } }).spot.qty).toBeUndefined();
   });
 
   test("a sell that names no trade closes first-in, first-out over the mission's trades on that coin", async () => {

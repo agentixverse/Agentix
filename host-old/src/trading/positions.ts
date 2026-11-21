@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
-import { isOneOf, move, row, rows, stateSchema } from "@agentix/kernel";
+import { isOneOf, move, row, rows, stateSchema, type MoneyWire } from "@agentix/kernel";
 import { ACTION_IN_FLIGHT, actionMachine, missionMachine, type MissionState } from "../lifecycle/machines";
 import { accounts, balanceOf } from "./books";
 import { settle } from "./engine";
@@ -8,7 +8,8 @@ import { BY_KINDS } from "@agentix/spec";
 import { append, fillsOf, type By } from "./journal";
 import { finishWindDown } from "../reflex/winding";
 import { type AssetList, sameAssets } from "../modes/assets";
-import { readTrade, type ReadTrade } from "../modes";
+import { baseAmountOf, baseOf, readTrade, type ReadTrade } from "../modes";
+import { places, scaled } from "../threads/market";
 
 // A row as stored: a column that doesn't fit is an error where it is read, never a cast.
 export const MissionRow = z.object({
@@ -53,8 +54,39 @@ export const isEntry = (a: Action): boolean => {
 /** A mission's entry actions, oldest first: the trades it holds. */
 export const tradesOf = (db: Database, missionId: number): Action[] =>
   actionsOf(db, missionId).filter((a) => isEntry(a) && a.state !== "failed");
-/** How much of the position an action moves, in the units the books keep it in. */
-export const askedOf = (a: Action): bigint => (a.trade === null ? 0n : BigInt(tradeOf(a).mode.moves(tradeOf(a).ticket).amount));
+/** How much of an action has asked, in base units: the size's amount. A spend's base amount is unknown until a fill, so it asks `0` (law B (1): `askedOf` can't go negative). */
+export const askedOf = (a: Action): bigint => (a.trade === null ? 0n : baseAmountOf(tradeOf(a).mode.moves(tradeOf(a).ticket)));
+
+/** What an action has already spent of its quote coin, in its spend's whole units: the quote legs of its fills, net of a quote fee already inside them (law B (2)), or `filled × price` when a fill reports no `moved` at all. Only a spend-sized action can have spent. */
+export function quoteSpentOf(db: Database, actionId: string): bigint {
+  const fills = fillsOf(db, actionId);
+  const t = getAction(db, actionId);
+  const size = t?.trade ? tradeOf(t).mode.moves(tradeOf(t).ticket) : null;
+  if (!size || size.kind !== "spend") return 0n;
+  const quote = size.spend.asset;
+  let spent = 0n;
+  for (const f of fills) {
+    const moved = f.moved;
+    const fee = f.fee?.asset === quote ? BigInt(f.fee.amount) : 0n;
+    if (moved) {
+      for (const leg of moved) if (leg.asset === quote) spent -= BigInt(leg.amount);
+      if (fee > 0n) spent -= fee;
+    } else if (f.price) {
+      spent += quoteOfPrice(f.qty, f.price, size.spend.decimals);
+      if (fee > 0n) spent -= fee;
+    }
+  }
+  return spent < 0n ? 0n : spent;
+}
+
+/** A fill's worth in the quote coin's whole units, ceiling: the base units at the fill's price. Never understates. */
+export const quoteOfPrice = (qty: MoneyWire, price: string, quoteDecimals: number): bigint => {
+  const n = BigInt(qty.amount) * scaled(price, places(price));
+  const exp = qty.decimals + places(price) - quoteDecimals;
+  // quote whole units = n / 10^exp: divide ceiling when exp>=0, multiply out when exp<0.
+  if (exp >= 0) { const den = 10n ** BigInt(exp); return (n + den - 1n) / den; }
+  return n * 10n ** BigInt(-exp);
+};
 
 /** The trade a mission opened with, or its trade on one coin: its first entry's. Null if it never sent one. */
 export const openingOf = (db: Database, missionId: number, assets?: AssetList): ReadTrade | null => {
@@ -154,7 +186,7 @@ export function closableOf(db: Database, missionId: number, asset?: string, orbI
     for (const a of actionsOf(db, missionId)) {
       if (a.trade === null || isEntry(a) || !isInFlight(a)) continue;
       if (orbId !== undefined && a.orb_id !== orbId) continue;
-      if (tradeOf(a).mode.moves(tradeOf(a).ticket).asset !== name) continue;
+      if (baseOf(tradeOf(a).mode.moves(tradeOf(a).ticket)).asset !== name) continue;
       n -= askedOf(a) - filledOf(db, a.id);
     }
     return n < 0n ? 0n : n;

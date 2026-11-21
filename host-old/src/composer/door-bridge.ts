@@ -4,7 +4,7 @@ import { z } from "zod";
 import { Refusal } from "../tradespace/errors";
 import { Refused } from "../trading/door";
 import { fillsOf, type By } from "../trading/journal";
-import { Exit, readTrade, TradeRefused } from "../modes";
+import { baseOf, Exit, readTrade, TradeRefused } from "../modes";
 import { lanesOf } from "../reflex/lanes";
 import { AssetList } from "../modes/assets";
 import { filledOf, tradeOf, type Action } from "../trading/positions";
@@ -94,7 +94,7 @@ function reportOf(db: Database, ask: string, made: readonly Action[]): DoorRepor
   const states = new Set(actions.map((a) => a.state));
   const sold = actions.filter((a) => a.kind === "trade" && a.trade !== null);
   const filled = sold.reduce((n, a) => n + filledOf(db, a.id), 0n);
-  const decimals = sold[0] ? tradeOf(sold[0]).mode.moves(tradeOf(sold[0]).ticket).decimals : 0;
+  const decimals = sold[0] ? baseOf(tradeOf(sold[0]).mode.moves(tradeOf(sold[0]).ticket)).decimals : 0;
   const fill = sold.length ? { filled: decimalOf(filled, decimals) } : {};
   const fills = sold.flatMap((a) => fillsOf(db, a.id));
   const avgPrice = (() => {
@@ -150,7 +150,6 @@ export function createDoorBridge(deps: { db: Database; trading: Trading; deploym
       return deps.trading.closeBranch(ask.mission, trades, COMPOSER, { id: ask.id, to: ask.to });
     }
     if (!order) throw new Unsendable("the ask has no order and no close");
-    if (order.quote_qty !== undefined) throw new Unsendable("quote_qty isn't built at the door yet");
 
     const conn = Connection.safeParse(connectionsFor(ask.mission)[ask.to]);
     if (!conn.success) throw new Unsendable(`${ask.to} isn't a trade connection of this strategy`);
@@ -160,7 +159,9 @@ export function createDoorBridge(deps: { db: Database; trading: Trading; deploym
     const coin = AssetList.safeParse(body.data.coin ?? conn.data.assets);
     if (!coin.success) throw new Unsendable(`${ask.to} names no single coin for this order`);
     const i = await deps.trading.instrumentFor(lane.orb_id, coin.data, conn.data.mode);
+    if (order.qty !== undefined && order.quote_qty !== undefined) throw new Unsendable("the order names both qty and quote_qty");
     const amount = order.qty === undefined ? undefined : unitsOf(order.qty, i.qty_decimals, i.qty_asset);
+    const spend = order.quote_qty === undefined ? undefined : unitsOf(order.quote_qty, i.quote_decimals, i.quote);
 
     // Whether it opens is the mode's to say (`openProblem`), never a side's name: one that can open is an entry, and
     // anything else gets out of what is held. An order with no size is asked about at none, and can't open.
@@ -178,14 +179,14 @@ export function createDoorBridge(deps: { db: Database; trading: Trading; deploym
       [conn.data.mode ?? "spot"]: {
         assets: coin.data,
         side: order.side,
-        qty: { amount: String(amount ?? 0n), asset: i.qty_asset, decimals: i.qty_decimals },
+        ...(spend !== undefined ? { quote_qty: { amount: String(spend), asset: i.quote, decimals: i.quote_decimals } } : { qty: { amount: String(amount ?? 0n), asset: i.qty_asset, decimals: i.qty_decimals } }),
         ...placed,
         ...(order.post_only !== undefined ? { post_only: order.post_only } : {}),
       },
     };
     const read = readTrade(asked);
     if (read.mode.openProblem(read.ticket) === null) {
-      if (amount === undefined) throw new Unsendable("the order names no qty");
+      if (amount === undefined && spend === undefined) throw new Unsendable("the order names no qty");
       return deps.trading.enter(ask.mission, lane.orb_id, asked, COMPOSER, { id: ask.id, to: ask.to });
     }
     // An exit: a stop rests over the trade it guards (`admitStop`); any other type sells what is held, first-in,

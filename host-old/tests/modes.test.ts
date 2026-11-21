@@ -161,7 +161,7 @@ describe("a trade is its mode's own JSON", () => {
     simulates: [],
     trade: z.strictObject({ assets: z.array(z.string()), amount: MoneyWire, type: z.literal("market"), withdraw: z.boolean().optional() }),
     openProblem: (t) => (t.withdraw ? "a withdrawal opens nothing" : null),
-    moves: (t) => t.amount,
+    moves: (t) => ({ kind: "size", qty: t.amount }),
     fit: (t) => t,
     atRisk: (_, held) => Money.of(BigInt(held.amount), held.asset, held.decimals),
     close: (open, held) => ({ assets: open.assets, amount: held, type: "market", withdraw: true }),
@@ -199,5 +199,41 @@ describe("a trade is its mode's own JSON", () => {
     } finally {
       delete (MODES as Record<string, Mode>)[deposit.name];
     }
+  });
+});
+
+describe("a spend-sized buy fits", () => {
+  const instrument = (extra: Record<string, unknown> = {}) => ({ assets: ["x:ETH", "x:USDC"], display: "stub", kind: "spot", base: "x:ETH", quote: "x:USDC", quote_decimals: 6, settle: "x:USDC", price_asset: "x:USDC", qty_asset: "paper:eth", qty_decimals: 18, contract_size: "1", contract_asset: "paper:eth", lot_step: "1", min_qty: "1", tick_size: "1", ...extra }) as Instrument;
+  const spend = (amount: string, asset = "x:USDC") => ({ assets: ["x:ETH", "x:USDC"], side: "buy", type: "market", quote_qty: { amount, asset, decimals: 6 } }) as any;
+
+  test("spends in the quote coin, stamps the base, and never rounds down to the lot step", () => {
+    const fitted = spot.fit(spend("1005000"), instrument(), null, "open");
+    expect(fitted.quote_qty).toMatchObject({ amount: "1005000", asset: "x:USDC" });
+    expect(fitted.base).toEqual({ asset: "paper:eth", decimals: 18 });
+    // A spend the lot step (1 whole base unit) could never produce still fits.
+    expect(spot.fit(spend("4500000"), instrument(), null, "open").quote_qty?.amount).toBe("4500000");
+  });
+
+  test("zero or negative spend is refused, even when the instrument has no min_notional", () => {
+    expect(() => spot.fit(spend("0"), instrument(), null, "open")).toThrow("positive");
+    expect(() => spot.fit(spend("-5"), instrument(), null, "open")).toThrow("positive");
+  });
+
+  test("spends under the instrument's min_notional are refused, naming it", () => {
+    expect(() => spot.fit(spend("900000"), instrument({ min_notional: "1" }), null, "open")).toThrow("minimum value");
+    expect(spot.fit(spend("1000000"), instrument({ min_notional: "1" }), null, "open").quote_qty).toBeDefined();
+  });
+
+  test("a spend in the wrong quote coin is refused, naming the coin", () => {
+    expect(() => spot.fit(spend("1000000", "x:BTC"), instrument(), null, "open")).toThrow("x:USDC");
+  });
+
+  test("moves over a spend read its base via baseOf, and askedOf never goes negative", () => {
+    const { baseOf, baseAmountOf } = require("../src/modes") as typeof import("../src/modes");
+    const t = spot.fit(spend("1000000"), instrument(), null, "open");
+    const size = spot.moves(t);
+    expect(size.kind).toBe("spend");
+    expect(baseAmountOf(size)).toBe(0n);
+    expect(baseOf(size)).toEqual({ asset: "paper:eth", decimals: 18 });
   });
 });

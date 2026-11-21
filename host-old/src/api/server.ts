@@ -96,7 +96,15 @@ const ValueName = z.string().regex(/^[a-z_][a-z0-9_]*$/).refine((n) => !RESERVED
 const NamedValues = z.record(ValueName, z.number().finite());
 const Defaults = z.object({ assets: z.array(AssetList).min(1).optional(), interval: text.optional(), trade: TradeJson.optional() }).catchall(z.number().finite());
 const CreateTemplate = z.strictObject({ command_id: commandId, name: text, blocks: Blocks, entry: EntryInput.optional(), values: Defaults.optional(), needs: Needs.optional() });
-const CreateDeployment = z.strictObject({ command_id: commandId, version_id: z.number().int().positive().optional(), sector_id: z.number().int().positive().optional(), orb_id: z.number().int().positive().optional(), lanes: z.record(z.string(), z.number().int().positive()).optional(), trade: TradeJson.optional(), interval: text.optional(), values: NamedValues.optional(), file: z.string().min(1).max(200_000).optional(), explore: z.union([z.literal("once"), z.strictObject({ every: text.regex(/^[1-9][0-9]*[smhdw]$/) })]).optional(), ask: z.string().trim().min(1).max(4000).optional() });
+const CreateDeployment = z.strictObject({ command_id: commandId, version_id: z.number().int().positive().optional(), sector_id: z.number().int().positive().optional(), orb_id: z.number().int().positive().optional(), lanes: z.record(z.string(), z.number().int().positive()).optional(), trade: TradeJson.optional(), interval: text.optional(), values: z.record(z.string().regex(/^[a-z_][a-z0-9_]*$/), z.number().finite()).optional(), file: z.string().min(1).max(200_000).optional(), explore: z.union([z.literal("once"), z.strictObject({ every: text.regex(/^[1-9][0-9]*[smhdw]$/) })]).optional(), ask: z.string().trim().min(1).max(4000).optional() }).superRefine((v, ctx) => {
+  // A strategy file's open values are named by the file (one-trade.json's `qty`), so reserved names
+  // are allowed with a file; without one they stay refused, as before.
+  if (v.file === undefined && v.values) {
+    for (const name of Object.keys(v.values)) {
+      if (RESERVED.has(name)) ctx.addIssue({ code: "custom", message: "that name means something already", path: ["values", name] });
+    }
+  }
+});
 const Approve = z.strictObject({ values_hash: z.string().min(1) });
 const TemplateChat = z.strictObject({ sector_id: z.number().int().positive(), text: z.string().trim().min(1).max(4000) });
 // Copying a group (build plan 7.3): sector_id is the journal's, as on template chat.
@@ -328,8 +336,10 @@ export function serve(api: Api) {
             return json(r.deployment, r.created ? 201 : 200);
         }
         if (asked.version_id === undefined) return json({ error: "identifying which template to run is required, or an ask" }, 400);
-        const r = createDeployment(db, { ...asked, version_id: asked.version_id }, await fitDeployment(db, requireStudio().cel, { version_id: asked.version_id, sector_id: asked.sector_id, orb_id: asked.orb_id, lanes: asked.lanes, file: asked.file, ...(asked.values !== undefined ? { values: asked.values } : {}) }), { modelReady: api.fitting()?.available() ?? false });
-        return json(r.deployment, r.created ? 201 : 200);
+        // A strategy file's open values are validated and persisted by createDeployment itself (7.2a);
+        // the legacy path fits them first, but only when no file is given.
+        const fitted = asked.file !== undefined ? null : await fitDeployment(db, requireStudio().cel, { version_id: asked.version_id, sector_id: asked.sector_id, orb_id: asked.orb_id, lanes: asked.lanes, ...(asked.values !== undefined ? { values: asked.values } : {}) });
+        const r = createDeployment(db, { ...asked, version_id: asked.version_id }, fitted, { modelReady: api.fitting()?.available() ?? false });        return json(r.deployment, r.created ? 201 : 200);
     },
     "GET /deployments": async ({ db, req }) => {
         const page = new URLSearchParams(new URL(req.url).search);

@@ -365,12 +365,25 @@ export function createDeployment(
   const version = readVersion(db, c.version_id);
   if (!version) throw new Refusal(404, `no template version ${c.version_id}`);
   const tid = db.query("SELECT template_id FROM template_versions WHERE id = ?").get(c.version_id) as { template_id: number } | null;
-  // A draft yields no entry or no exit: there is nothing safe to deploy (7.3). A file being deployed
-  // is checked by the composer instead, so it isn't refused here.
-  if (c.file === undefined && tid && templateState(db, tid.template_id) === "draft") throw new Refusal(400, `template ${tid.template_id} is still a draft: it has no entry or no exit yet`);
+  // A draft yields no entry or no exit: there is nothing safe to deploy (7.3), with or without a file.
+  if (tid && templateState(db, tid.template_id) === "draft") throw new Refusal(400, `template ${tid.template_id} is still a draft: it has no entry or no exit yet`);
   const defaults = version.defaults;
+  // A strategy file fits on its `open` values (7.2a): each user-supplied value is checked against
+  // its connection's schema and range below, refused never clamped, and persisted as fitted with source you.
+  const fileOpen = c.file === undefined ? [] : openValuesOfFile(c.file);
+  if (c.file !== undefined) {
+    for (const [name, value] of Object.entries(c.values ?? {})) {
+      const conn = fileOpen.find((o) => o.name === name);
+      if (!conn) throw new Refusal(400, `this strategy has no open value called ${name}`);
+      checkValueAgainstSchema(name, conn.schema, value);
+    }
+  }
+  const fileValues = c.file === undefined ? {} : (c.values ?? {});
+  const effectiveFitted: Fitted | null = c.file === undefined || (fitted === null && Object.keys(fileValues).length === 0)
+    ? fitted
+    : { values: { ...fitted?.values, ...fileValues }, warm_up: fitted?.warm_up ?? 0, reads: fitted?.reads ?? [] };
   const sources: ValueSources = {};
-  for (const name of Object.keys(fitted?.values ?? {})) sources[name] = c.values?.[name] !== undefined ? { source: "you" } : { source: "template" };
+  for (const name of Object.keys(effectiveFitted?.values ?? {})) sources[name] = c.values?.[name] !== undefined ? { source: "you" } : { source: "template" };
   const pick = <T>(name: string, yours: T | undefined, template: T | undefined): T | undefined => {
     if (yours !== undefined) sources[name] = { source: "you" };
     else if (template !== undefined) sources[name] = { source: "template" };
@@ -381,17 +394,19 @@ export function createDeployment(
   const trade = asked === undefined ? null : openable(asked);
   if (trade && defaults.assets && !defaults.assets.some((a) => sameAssets(a, trade.ticket.assets))) throw new Refusal(400, `the template trades only ${defaults.assets.map(assetsText).join(", ")}`);
   // Something missing and a model set: the deployment enters fitting instead of being refused.
-  // A strategy file fits on its `open` values, not on the legacy trade/interval (7.2a).
+  // A strategy file fits on its `open` values, not on the legacy trade/interval (7.2a):
+  // with a file, trade/interval are optional and unrelated to fitting.
   // A malformed strategy file is refused with 400, not a 500 (6.9 F3).
   if (c.file !== undefined) {
     try { JSON.parse(c.file); } catch (error) { throw new Refusal(400, `the strategy file is not json: ${(error as Error).message}`); }
   }
-  const openMissing = c.file === undefined ? [] : openValuesOfFile(c.file).filter((o) => c.values?.[o.name] === undefined).map((o) => o.name);
-  const fitting = !!opts.modelReady && (((asked === undefined || interval === undefined) && c.file === undefined) || openMissing.length > 0);
-  if (!fitting && (asked === undefined || interval === undefined || openMissing.length > 0)) {
+  const openMissing = c.file === undefined ? [] : fileOpen.filter((o) => effectiveFitted?.values[o.name] === undefined).map((o) => o.name);
+  const missingLanes = c.file === undefined && (asked === undefined || interval === undefined);
+  const fitting = !!opts.modelReady && (missingLanes || openMissing.length > 0);
+  if (!fitting && (missingLanes || openMissing.length > 0)) {
     const missing = [
-      asked === undefined && (defaults.assets ? `trade (on one of ${defaults.assets.map(assetsText).join(", ")})` : "trade"),
-      interval === undefined && "interval",
+      c.file === undefined && asked === undefined && (defaults.assets ? `trade (on one of ${defaults.assets.map(assetsText).join(", ")})` : "trade"),
+      c.file === undefined && interval === undefined && "interval",
       ...openMissing,
     ].filter(Boolean);
     throw new Refusal(400, `the template doesn't state ${missing.join(", ")}, so give ${missing.length > 1 ? "them" : "it"}`);
@@ -449,13 +464,12 @@ export function createDeployment(
         `INSERT INTO deployments (sector_id, version_id, trade, interval, state, sources, fitted, file, surface, surface_hash, explore, command_id, command_hash, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`
       )
-      .get(sectorId!, c.version_id, trade ? JSON.stringify(trade.json) : null, interval ?? null, fitting ? "fitting" : "awaiting_approval", JSON.stringify(sources), fitted ? JSON.stringify(fitted) : null, program?.file ?? null, program?.surface ?? null, program?.surface_hash ?? null, explore === null ? null : JSON.stringify(explore), c.command_id, hash, Date.now()) as Record<string, unknown>;
+      .get(sectorId!, c.version_id, trade ? JSON.stringify(trade.json) : null, interval ?? null, fitting ? "fitting" : "awaiting_approval", JSON.stringify(sources), effectiveFitted ? JSON.stringify(effectiveFitted) : null, program?.file ?? null, program?.surface ?? null, program?.surface_hash ?? null, explore === null ? null : JSON.stringify(explore), c.command_id, hash, Date.now()) as Record<string, unknown>;
     for (const [connection, orb_id] of laneList) db.query("INSERT INTO deployment_lanes (deployment_id, connection, orb_id) VALUES (?, ?, ?)").run(deployment.id as number, connection, orb_id);
     if (fitting) {
       // Your words first: the first entry of an ask-created deployment is the ask itself.
       if (opts.ask) append(db, { sector_id: sectorId!, mission_id: null, deployment_id: deployment.id as number, type: "chat", by: { kind: "user" }, content: { text: opts.ask } });
-      append(db, { sector_id: sectorId!, mission_id: null, deployment_id: deployment.id as number, type: "deployment.fitting", by: { kind: "host" }, content: { missing: [asked === undefined ? "trade" : null, interval === undefined ? "interval" : null, ...openMissing].filter((m) => m) } });
-    }
+      append(db, { sector_id: sectorId!, mission_id: null, deployment_id: deployment.id as number, type: "deployment.fitting", by: { kind: "host" }, content: { missing: [c.file === undefined && asked === undefined ? "trade" : null, c.file === undefined && interval === undefined ? "interval" : null, ...openMissing].filter((m) => m) } });    }
     return { created: true, deployment: deploymentView(db, DeploymentRow.parse(deployment)) };
   })();
 }
@@ -571,13 +585,21 @@ export function fittingSinceMs(db: Database, id: number): number | null {
  * After FITTING_MS with no proposal, stops the deployment and says what was missing (the machine's
  * fitting → stopped move). Returns whether it stopped anything.
  */
+/** What's still missing on a fitting deployment: legacy lanes, or a file's open values (7.2a). */
+const fittingMissing = (d: Deployment): string[] => {
+  if (d.file) {
+    const have = fittedOf(d).values;
+    return openValuesOfFile(d.file).filter((o) => have[o.name] === undefined).map((o) => o.name);
+  }
+  return [d.trade ? null : "trade", d.interval ? null : "interval"].filter((m) => m) as string[];
+};
 export function stopFittingIfTimedOut(db: Database, id: number, nowMs: number, timeoutMs: number = FITTING_MS) {
   return db.transaction(() => {
     const d = getDeployment(db, id);
     if (d.state !== "fitting") return false;
     const since = fittingSinceMs(db, id);
     if (since === null || nowMs - since < timeoutMs) return false;
-    const missing = [d.trade ? null : "trade", d.interval ? null : "interval"].filter((m) => m);
+    const missing = fittingMissing(d);
     append(db, { sector_id: d.sector_id, mission_id: null, deployment_id: d.id, type: "deployment.refused", by: { kind: "host" }, content: { missing, reason: `no proposal in ${Math.round(timeoutMs / 1000)} seconds` } });
     move(db, deploymentMachine, "deployments", d.id, "fitting", "stopped");
     return true;
@@ -589,7 +611,7 @@ export function refuseFitting(db: Database, id: number, reason: string) {
   return db.transaction(() => {
     const d = getDeployment(db, id);
     if (d.state !== "fitting") return false;
-    const missing = [d.trade ? null : "trade", d.interval ? null : "interval"].filter((m) => m);
+    const missing = fittingMissing(d);
     append(db, { sector_id: d.sector_id, mission_id: null, deployment_id: d.id, type: "deployment.refused", by: { kind: "host" }, content: { missing, reason } });
     move(db, deploymentMachine, "deployments", d.id, "fitting", "stopped");
     return true;
