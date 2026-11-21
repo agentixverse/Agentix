@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:tes
 import { cpSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { startTrade } from "./fixtures/start-trade";
 
 const FIXTURE = join(import.meta.dir, "fixtures/host.ts");
 const THREADS = join(import.meta.dir, "../../threads");
@@ -137,7 +138,7 @@ async function setup(env: Record<string, string> = WITH_MODEL) {
 }
 
 describe("mission scouts (6.7b)", () => {
-  const start = (h: Host, orb: any, assets = ["x:ok-ok", "x:USDC"]) => h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, trade: { spot: { assets, side: "buy", qty: QTY } } });
+  const start = (h: Host, orb: any, assets = ["x:ok-ok", "x:USDC"]) => startTrade(h, orb, { spot: { assets, side: "buy", qty: QTY } });
   const said = async (h: Host, id: number) => {
     const journal = (await h.call("GET", `/missions/${id}/journal`)).body as { seq: number; type: string; at: number; content: Record<string, unknown> }[];
     return {
@@ -300,7 +301,7 @@ describe("6.7b: the scout remembers through its journal", () => {
   test("a model that always fails is called once per new event, not once per tick", async () => {
     script.manager = "error";
     const { h, orb } = await setup();
-    const start = (o: any) => h.call("POST", "/missions", { command_id: cmd(), orb_id: o.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } } });
+    const start = (o: any) => startTrade(h, o, { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } });
     const m = (await start(orb)).body;
     await until(async () => ((await h.call("GET", `/missions/${m.id}/journal`)).body as any[]).some((e) => e.type === "scout.failed"), 8000, "scout.failed");
     const callsAfterFirst = asked.filter((a) => a.who === "manager").length;
@@ -312,7 +313,7 @@ describe("6.7b: the scout remembers through its journal", () => {
     // proves: threads/rooms/journal.12
     script.manager = "tool";
     const { h, orb } = await setup();
-    const start = (o: any) => h.call("POST", "/missions", { command_id: cmd(), orb_id: o.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } } });
+    const start = (o: any) => startTrade(h, o, { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } });
     const m = (await start(orb)).body;
     await until(async () => ((await h.call("GET", `/missions/${m.id}/journal`)).body as any[]).some((e) => e.type === "scout.answered"), 8000, "scout.answered");
     const entries = (await h.call("GET", `/missions/${m.id}/journal`)).body as any[];

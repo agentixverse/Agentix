@@ -11,6 +11,7 @@ import { discoverReleases, listReleases } from "../src/threads/releases";
 import { spot } from "../src/modes/spot";
 import { Instrument } from "../src/threads/market";
 import { z } from "zod";
+import { startTrade } from "./fixtures/start-trade";
 import { SHAPES } from "@agentix/spec";
 
 const PAGE = readFileSync(join(import.meta.dir, "spec-as-built/spec.mdx"), "utf8");
@@ -240,7 +241,7 @@ describe("through the door, with real workerd", () => {
     for (let i = 0; i < 200 && (await call("GET", `/orbs/${orb.id}`)).body.state !== "connected"; i++) await Bun.sleep(25);
     let n = 0;
     // A trade is spot's JSON: what a test names goes into it, over a buy of ETH.
-    const start = (spot: object) => call("POST", "/missions", { command_id: `m-${n++}-aaaaaa`, orb_id: orb.id, trade: { spot: { assets: ["x:ETH", "x:USDC"], side: "buy", ...spot } } });
+    const start = (spot: { assets?: readonly string[]; side?: string; qty?: { amount: string; asset: string; decimals: number } }) => startTrade({ call }, orb, { spot: { assets: ["x:ETH", "x:USDC"], side: "buy", qty: { amount: "1", asset: "paper:eth", decimals: 2 }, ...spot } });
     return { call, start, orb, sector };
   }
   const QTY = (amount: string) => ({ amount, asset: "paper:eth", decimals: 2 });

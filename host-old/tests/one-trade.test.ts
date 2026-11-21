@@ -317,8 +317,7 @@ async function world() {
   const orb = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Main", network: "fault-net", extensions: ["fault-dex"] })).body;
   await until(async () => (await h.call("GET", `/orbs/${orb.id}`)).body.state === "connected", "connected");
   const template = async () => {
-    const t = (await h.call("POST", "/templates", { command_id: cmd(), name: "T", blocks: [{ kind: "probe", name: "p", code: "true" }, { kind: "auto_exit", name: "x", code: "false" }] })).body;
-    return t;
+    return (await h.call("POST", "/templates", { command_id: cmd(), name: "T", blocks: [{ kind: "probe", name: "p", code: "true" }, { kind: "auto_exit", name: "x", code: "false" }] })).body;
   };
   const strategyFor = (assets: string[]) => ({
     agentix: 1,
@@ -391,6 +390,12 @@ describe("one trade over HTTP", () => {
     await Bun.sleep(500);
     expect((await w.journal()).filter((e) => e.type === "mission.started")).toEqual([]);
   }, 40_000);
+
+  test("POST /missions is gone: it answers 404 (build plan 7.1 part 2)", async () => {
+    const w = await world();
+    const { status } = await w.call("POST", "/missions", { command_id: cmd(), orb_id: w.orb.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } } });
+    expect(status).toBe(404);
+  });
 });
 
 describe("agentix.deploy hardening (review findings)", () => {

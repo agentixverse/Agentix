@@ -4,6 +4,7 @@
 // its limit and a sell never below. Unit-tested here; the venue's resting and filling is L3's file below.
 import { describe, expect, test } from "bun:test";
 import { ceilLimit, e18, firedAtQuote, firedInBar } from "../src/threads/kit/fill.js";
+import { startTrade } from "./fixtures/start-trade";
 
 const limit = (side: string, price: string) => ({ order_type: "limit", side, price });
 const bar = (open: number, high: number, low: number) => [0, open, high, low, open, 1] as unknown as readonly number[];
@@ -166,7 +167,7 @@ async function world(o: { network?: string; extensions?: string[]; env?: Record<
        ON CONFLICT (thread, orb_id) DO UPDATE SET data = excluded.data, version = version + 1`
     ).run(orb.id, JSON.stringify(data));
   const stored = () => JSON.parse((db.query("SELECT data FROM thread_storage WHERE thread = 'paper' AND orb_id = ?").get(orb.id) as { data: string } | null)?.data ?? "{}");
-  const start = (spot: object = {}) => h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, trade: { spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty: ETH(1), ...spot } } });
+  const start = (spot: object = {}) => startTrade(h, orb, { spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty: ETH(1), ...spot } });
   const mission = async (id: number) => (await h.call("GET", `/missions/${id}`)).body;
   const settled = (id: number, state: string) => until(async () => (await mission(id)).state === state, `mission ${state}`);
   const journal = async () => (await h.call("GET", `/sectors/${sector.id}/journal`)).body as any[];

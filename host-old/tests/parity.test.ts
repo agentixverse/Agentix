@@ -5,6 +5,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { cpSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { startTrade } from "./fixtures/start-trade";
 import { migrate } from "../src/infrastructure/database";
 import { FILLS_TO_MEASURE, measuredCosts } from "../src/reflex/studio";
 
@@ -102,11 +103,12 @@ describe("the door and a test give the same answers", () => {
       if (row.settles) await Bun.sleep(800);
       const assets = row.assets ?? ["x:OPEN", "x:USDC"];
       const side = row.side ?? "buy";
-      const door = await w.call("POST", "/missions", { command_id: cmd(), orb_id: w.orb.id, trade: { spot: { assets, side, qty: row.qty ?? QTY } } });
+      const qty = (row.qty ?? QTY) as { amount: string; asset: string; decimals: number };
+      const door = await startTrade(w, w.orb, { spot: { assets, side, qty } });
       const inTest = await w.runTest(buy.version_id, { assets, side, orb_id: w.orb.id, ...(row.qty ? { qty: row.qty } : {}) });
-      expect([row.name, door.status]).toEqual([row.name, 409]);
-      expect([row.name, door.body.error]).toEqual([row.name, expect.stringContaining(row.says)]);
-      expect([row.name, inTest.report?.refused?.[0]?.reason]).toEqual([row.name, door.body.error]);
+      expect([row.name, door.body.state]).toEqual([row.name, "closed"]);
+      expect(((await w.call("GET", `/sectors/${w.sector.id}/journal`)).body as any[]).some((e: any) => e.type === "refused" && e.mission_id === door.body.id && String(e.content?.reason ?? "").includes(row.says))).toBe(true);
+      expect([row.name, inTest.report?.refused?.[0]?.reason]).toEqual([row.name, expect.stringContaining(row.says)]);
       expect([row.name, inTest.report.fills]).toEqual([row.name, []]);
     }
   }, 120_000);
@@ -114,9 +116,10 @@ describe("the door and a test give the same answers", () => {
   test("a pair the thread doesn't have: the door refuses, and the test won't run", async () => {
     const w = await world();
     const buy = await template(w, "buy");
-    const door = await w.call("POST", "/missions", { command_id: cmd(), orb_id: w.orb.id, trade: { spot: { assets: ["x:NOPE", "x:USDC"], side: "buy", qty: QTY } } });
+    const door = await startTrade(w, w.orb, { spot: { assets: ["x:NOPE", "x:USDC"], side: "buy", qty: QTY } });
     const t = await w.runTest(buy.version_id, { assets: ["x:NOPE", "x:USDC"], orb_id: w.orb.id });
-    expect(door.body.error).toBe("parity-net has no x:NOPE / x:USDC");
+    expect(door.body.state).toBe("closed");
+    expect(((await w.call("GET", `/sectors/${w.sector.id}/journal`)).body as any[]).some((e: any) => e.type === "refused" && e.mission_id === door.body.id && String(e.content?.reason ?? "").includes("parity-net has no x:NOPE / x:USDC"))).toBe(true);
     expect([t.state, t.reason]).toEqual(["failed", "parity-net has no x:NOPE / x:USDC"]);
   }, 40_000);
 });
@@ -193,8 +196,9 @@ describe("a limit in USD", () => {
     await w.call("PUT", `/orbs/${w.orb.id}/policy`, { max_per_trade: { asset: "fiat:usd", amount: "20000000000" } }); // $200
     const over = (await w.runTest(t.version_id, { assets: ["x:OPEN", "x:USDC"], orb_id: w.orb.id })).report;
     expect(over.refused[0].reason).toContain("over the limit");
-    const door = await w.call("POST", "/missions", { command_id: cmd(), orb_id: w.orb.id, trade: { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: QTY } } });
-    expect(door.body.error).toContain("over the limit");
+    const door = await startTrade(w, w.orb, { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: QTY } });
+    expect(door.body.state).toBe("closed");
+    expect(((await w.call("GET", `/sectors/${w.sector.id}/journal`)).body as any[]).some((e: any) => e.type === "refused" && e.mission_id === door.body.id && String(e.content?.reason ?? "").includes("over the limit"))).toBe(true);
   }, 60_000);
 });
 

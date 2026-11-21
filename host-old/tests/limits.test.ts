@@ -4,6 +4,7 @@ import { Database } from "bun:sqlite";
 import { cpSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { startTrade } from "./fixtures/start-trade";
 import { decideEntry, decideStart, NO_KILLS, type MissionView, type OrbView } from "../src/trading/engine";
 const SPOT = "spot";
 
@@ -100,22 +101,47 @@ describe("engine caps (pure)", () => {
 });
 
 describe("host caps and state moves", () => {
-  test("a trade past max_trades_per_day is refused at step policy and journaled blocked", async () => {
+  test("a trade past max_trades_per_day refuses at explore time (build plan 6.9 Q6)", async () => {
     const h = await boot();
     const s = (await h.call("POST", "/sectors", { command_id: cmd(), name: "S", mode: "paper" })).body;
     await h.call("PUT", `/sectors/${s.id}/policy`, { max_trades_per_day: 1 });
     const o = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: s.id, name: "O", network: "fault-net", extensions: ["fault-dex"] })).body;
     for (let i = 0; i < 200 && (await h.call("GET", `/orbs/${o.id}`)).body.state !== "connected"; i++) await Bun.sleep(25);
 
-    const m1 = await h.call("POST", "/missions", { command_id: cmd(), orb_id: o.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: { amount: "10", asset: "paper:eth", decimals: 0 } } } });
+    const m1 = await startTrade(h, o, { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: { amount: "10", asset: "paper:eth", decimals: 0 } } });
     expect(m1.status).toBe(201);
 
-    const m2 = await h.call("POST", "/missions", { command_id: cmd(), orb_id: o.id, trade: { spot: { assets: ["x:ok-ok-2", "x:USDC"], side: "buy", qty: { amount: "10", asset: "paper:eth", decimals: 0 } } } });
-    expect(m2.status).toBe(409);
-    expect(m2.body.error).toContain("per day");
+    // A second deployment can't run on an orb whose deployment is live, so the second deploy
+    // takes its own orb in the same sector.
+    const o2 = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: s.id, name: "O2", network: "fault-net", extensions: ["fault-dex"] })).body;
+    for (let i = 0; i < 200 && (await h.call("GET", `/orbs/${o2.id}`)).body.state !== "connected"; i++) await Bun.sleep(25);
 
+    // Actually deploy on o2: the second deployment's exploration must be declined at decide time
+    // because the sector is at max_trades_per_day (1). 6.9 Q6: an exploration trades nowhere, so it
+    // only starts when the sector caps pass and at least one lane is open. A sector cap fails
+    // equally for every lane within a tick.
+    const tpl = (await h.call("POST", "/templates", { command_id: cmd(), name: "T", blocks: [{ kind: "probe", name: "p", code: "true" }, { kind: "auto_exit", name: "x", code: "false" }] })).body;
+    const file = JSON.parse(require("fs").readFileSync(join(import.meta.dir, "../../templates/one-trade.json"), "utf8"));
+    (file.connections.venue.assets as string[]) = ["x:ok-ok-2", "x:USDC"];
+    delete file.connections.qty; delete file.connections.trigger;
+    const [buy, stop] = file.tree.children;
+    if (buy && stop) {
+      buy.fields = { side: "buy", type: "market", qty: { cel: "10" } };
+      if (stop.fields?.qty?.cel === "qty") stop.fields.qty.cel = "10";
+      if (stop.fields?.trigger_price?.cel === "trigger") stop.fields.trigger_price.cel = "0.01";
+    }
+    const dresp = await h.call("POST", "/deployments", { command_id: cmd(), version_id: tpl.version_id, orb_id: o2.id, trade: { spot: { assets: ["x:ok-ok-2", "x:USDC"], side: "buy", qty: { amount: "10", asset: "paper:eth", decimals: 0 } } }, interval: "1s", file: JSON.stringify(file), explore: "once" });
+    const dep = dresp.body;
+    expect(dep.id).toBeDefined();
+    expect((await h.call("POST", `/deployments/${dep.id}/approve`, { values_hash: dep.values_hash })).status).toBeLessThan(300);
+    // Wait several schedule ticks: the second mission must never exist because the sector is
+    // at max_trades_per_day (1) — decideExploration refuses for every lane.
+    await Bun.sleep(4_000);
+    const missions = (await h.call("GET", "/missions?limit=100")).body as any[];
+    expect(missions.some((m) => m.orb_id === o2.id)).toBe(false);
     const j = (await h.call("GET", `/sectors/${s.id}/journal`)).body as any[];
-    expect(j.some((e) => e.type === "blocked")).toBe(true);
+    expect(j.filter((e) => e.type === "mission.started")).toHaveLength(1);
+    expect(j.some((e) => e.type === "blocked")).toBe(false);
   }, 30_000);
 
   test("max_open_missions counts only live and closing, not exploring", async () => {
@@ -125,11 +151,11 @@ describe("host caps and state moves", () => {
     const o = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: s.id, name: "O", network: "fault-net", extensions: ["fault-dex"] })).body;
     for (let i = 0; i < 200 && (await h.call("GET", `/orbs/${o.id}`)).body.state !== "connected"; i++) await Bun.sleep(25);
 
-    const m1 = await h.call("POST", "/missions", { command_id: cmd(), orb_id: o.id, trade: { spot: { assets: ["x:lost_request-ok", "x:USDC"], side: "buy", qty: { amount: "10", asset: "paper:eth", decimals: 0 } } } });
+    const m1 = await startTrade(h, o, { spot: { assets: ["x:lost_request-ok", "x:USDC"], side: "buy", qty: { amount: "10", asset: "paper:eth", decimals: 0 } } });
     expect(m1.status).toBe(201);
     expect(m1.body.state).toBe("exploring");
 
-    const m2 = await h.call("POST", "/missions", { command_id: cmd(), orb_id: o.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: { amount: "10", asset: "paper:eth", decimals: 0 } } } });
+    const m2 = await startTrade(h, o, { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: { amount: "10", asset: "paper:eth", decimals: 0 } } });
     expect(m2.status).toBe(201);
   }, 30_000);
 
@@ -163,7 +189,7 @@ describe("host caps and state moves", () => {
     const s = (await h.call("POST", "/sectors", { command_id: cmd(), name: "S", mode: "paper" })).body;
     const o = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: s.id, name: "O", network: "fault-net", extensions: ["fault-dex"] })).body;
     for (let i = 0; i < 200 && (await h.call("GET", `/orbs/${o.id}`)).body.state !== "connected"; i++) await Bun.sleep(25);
-    const m = await h.call("POST", "/missions", { command_id: cmd(), orb_id: o.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: { amount: "10", asset: "paper:eth", decimals: 0 } } } });
+    const m = await startTrade(h, o, { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: { amount: "10", asset: "paper:eth", decimals: 0 } } });
     expect(m.status).toBe(201);
     expect(m.body.state).toBe("live");
     await h.call("PUT", `/sectors/${s.id}/policy`, { max_trades_per_run: 1 });
