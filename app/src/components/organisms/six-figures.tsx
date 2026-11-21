@@ -12,6 +12,7 @@ export interface FigureCard {
   label: string;
   value: string;
   source: string;
+  asOf?: number;
   inflationAnnualPct?: number;
   why?: string;
 }
@@ -44,10 +45,12 @@ export function figureCards(figureSet: Record<string, any>): FigureCard[] {
   const valueOf = (key: string, f: any): string => {
     switch (key) {
       case "against_inflation": {
-        // realized_usd is an atomic amount (fiat:usd, 6 decimals); inflation_pct
-        // is the host's raw float. Formatted, never dumped verbatim.
+        // realized_usd is a MoneyWire (fiat:usd); its own decimals set the
+        // scale — never a hardcoded divisor. inflation_pct is the host's raw
+        // float. Formatted, never dumped verbatim.
         const windows = (f?.windows ?? []).map((w: any) => {
-          const realized = typeof w.realized_usd === "string" ? Number(BigInt(w.realized_usd)) / 1e6 : null;
+          const wire = w.realized_usd as { amount: string; asset: string; decimals: number } | undefined;
+          const realized = wire && typeof wire.amount === "string" && typeof wire.decimals === "number" ? Number(BigInt(wire.amount)) / 10 ** wire.decimals : null;
           const inflation = typeof w.inflation_pct === "number" ? `${w.inflation_pct.toFixed(2)}%` : "—";
           return [realized != null && Number.isFinite(realized) ? `$${realized.toFixed(2)}` : "pending",
             `over ${w.window_days}d`, `inflation ${inflation}`].join(" ");
@@ -87,6 +90,8 @@ export function figureCards(figureSet: Record<string, any>): FigureCard[] {
     };
     if (typeof f?.annual_pct === "number") card.inflationAnnualPct = f.annual_pct;
     if (typeof f?.why === "string") card.why = f.why;
+    const asOf = typeof f?.as_of === "number" ? f.as_of : typeof f?.view?.as_of === "number" ? f.view.as_of : typeof f?.windows?.[0]?.as_of === "number" ? f.windows[0].as_of : undefined;
+    if (asOf !== undefined) card.asOf = asOf;
     return card;
   });
 }
@@ -100,6 +105,11 @@ export function SixFigures({ figures }: { figures: Record<string, any> }) {
           <h3 className="text-muted-foreground text-[11px] uppercase">{card.label}</h3>
           <p className="mt-1 text-sm font-medium">{card.value}</p>
           <p className="mt-1 font-mono text-[11px]">{card.source}</p>
+          {card.asOf != null ? (
+            <p className="mt-1 text-[11px]" data-testid={`figure-${card.key}-as-of`}>
+              as of {new Date(card.asOf).toLocaleString()}
+            </p>
+          ) : null}
           {card.inflationAnnualPct != null ? (
             <p className="mt-1 font-mono text-[11px]" data-testid={`figure-${card.key}-inflation`}>
               inflation: {card.inflationAnnualPct}% annual (configured constant, not a live index)

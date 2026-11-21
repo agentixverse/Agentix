@@ -3,6 +3,7 @@ import { useParams } from "@/hooks/navigation";
 
 import { useTemplates } from "@/api/hooks/use-templates";
 import { useSectorStore } from "@/stores/sector-store";
+import { DeploymentsPanel } from "@/components/organisms/deployment-lifecycle";
 import { StudioEditor } from "@/components/studio/studio-editor";
 
 export const Route = createFileRoute("/_main/observatory/strategies/$strategyId")({
@@ -59,6 +60,7 @@ function StrategyStudioPage() {
         name={entry.name}
         sectorId={activeSectorId ?? entry.sectors[0]}
       />
+      <DeploymentsPanel sectorId={activeSectorId ?? entry.sectors[0]} fileName={entry.name} file={entry.file} />
     </div>
   );
 }

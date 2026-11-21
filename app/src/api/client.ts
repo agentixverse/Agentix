@@ -10,11 +10,14 @@ import { clearToken, getToken, setToken, stripFragment, tokenFromFragment } from
 export class ApiError extends Error {
   readonly status: number;
   readonly detail: string | null;
-  constructor(status: number, detail: string | null, message?: string) {
+  /** The parsed body verbatim: structured refusals (open_missions, choices) ride beside the sentence. */
+  readonly body: unknown;
+  constructor(status: number, detail: string | null, body?: unknown, message?: string) {
     super(message ?? detail ?? `request failed with status ${status}`);
     this.name = "ApiError";
     this.status = status;
     this.detail = detail;
+    this.body = body;
   }
 }
 
@@ -60,7 +63,7 @@ export function createClient(baseUrl = ""): Client {
           clearToken();
           onUnauthenticated?.();
         }
-        throw new ApiError(res.status, detail);
+        throw new ApiError(res.status, detail, body);
       }
       return body;
     },

@@ -1,0 +1,131 @@
+/**
+ * Deployments against the live host (9.2-master-r1 F1): deploy, approval by
+ * values_hash, pause, resume and undeploy — the routes in host-old server.ts
+ * (`POST /deployments`, `GET /deployments/:id`, `.../approve|pause|resume|undeploy`).
+ *
+ * Deployment state machine (laws/state-machine.mdx#deployment): `awaiting_approval`
+ * → approve → `deployed` ⇄ `paused` → undeploy → `winding_down` → `stopped`
+ * (or decline → `stopped`). The studio's approve screen shows exactly what is
+ * approved: values, sources and the values_hash the approve call must send back
+ * (deployments.mdx rules 2 and 4).
+ *
+ * Undeploy is a conversation, not a button (9.2e): with positions open the
+ * route refuses 409 carrying `open_missions` and `choices` beside its own
+ * sentence, and the question is rendered from that refusal, verbatim — never
+ * written in the app (strategies.mdx, "Deploying").
+ */
+import { useQuery } from "@tanstack/react-query";
+
+import api, { ApiError } from "@/api/client";
+import { toQueryState, type QueryState } from "@/api/query-state";
+import type { UndeployChoice, UndeployRefusal, UndeployResult } from "@/types/strategy-compile";
+
+/** One deployment as `readDeployment` writes it (reflex/commands.ts): `from` is
+ * the parsed `sources` (each value's origin), `values_hash` rides on the read. */
+export interface HostDeployment {
+  id: number;
+  sector_id: number;
+  orb_id: number;
+  version_id: number;
+  trade: unknown;
+  interval: string;
+  state: string;
+  last_bar: number | null;
+  sources: string;
+  fitted: string | null;
+  file: string | null;
+  surface_hash: string | null;
+  assets: string[];
+  from: Record<string, string>;
+  values_hash: string;
+}
+
+const get = <T>(path: string, params?: Record<string, unknown>) => api.get<T>(path, params ? { params } : undefined).then(({ data }) => data);
+const post = <T>(path: string, body?: unknown) => api.post<T>(path, body).then(({ data }) => data);
+
+/** `GET /deployments/:id` — the read the approval screen approves against. */
+export async function deploymentQueryFn(id: number): Promise<HostDeployment> {
+  return get<HostDeployment>(`/deployments/${id}`);
+}
+
+/** `GET /deployments?sector_id=` — what is trading in a sector (dashboard cards, archive list). */
+export async function deploymentsQueryFn(sectorId?: number): Promise<HostDeployment[]> {
+  return get<HostDeployment[]>("/deployments", sectorId === undefined ? {} : { sector_id: sectorId });
+}
+
+/** The sector's deployments, one live read per screen that needs them. */
+export function useDeployments(sectorId: number | undefined): QueryState<HostDeployment[]> {
+  const query = useQuery({
+    queryKey: ["deployments", sectorId],
+    queryFn: () => deploymentsQueryFn(sectorId),
+    enabled: sectorId !== undefined,
+  });
+  return toQueryState(query, "Could not load this sector's deployments.");
+}
+
+/** `POST /deployments` — deploy a strategy file (trade, interval, values, file). */
+export function createDeploymentRequest(input: {
+  command_id: string;
+  version_id: number;
+  orb_id: number;
+  trade?: unknown;
+  interval?: string;
+  values?: Record<string, number>;
+  file?: string;
+}): Promise<HostDeployment> {
+  return post<HostDeployment>("/deployments", input);
+}
+
+/** `POST /deployments/:id/approve { values_hash }` — approves exactly what was shown. */
+export function approveDeploymentRequest(id: number, valuesHash: string): Promise<HostDeployment> {
+  return post<HostDeployment>(`/deployments/${id}/approve`, { values_hash: valuesHash });
+}
+
+/** `POST /deployments/:id/decline` — the approval refused, ends stopped. */
+export function declineDeploymentRequest(id: number): Promise<HostDeployment> {
+  return post<HostDeployment>(`/deployments/${id}/decline`);
+}
+
+/** `POST /deployments/:id/pause` / `.../resume` — no new entries, or back to trading. */
+export function pauseDeploymentRequest(id: number): Promise<HostDeployment> {
+  return post<HostDeployment>(`/deployments/${id}/pause`);
+}
+export function resumeDeploymentRequest(id: number): Promise<HostDeployment> {
+  return post<HostDeployment>(`/deployments/${id}/resume`);
+}
+
+/** The deployment state after undeploy answers: stopped or winding down. */
+const toOutcome = (d: HostDeployment): UndeployResult => ({
+  status: d.state === "stopped" ? "undeployed" : "winding_down",
+  closing: [],
+  still_open: [],
+});
+
+/** `POST /deployments/:id/undeploy { close? }` — or the 409 question as a value. */
+export async function undeployDeploymentRequest(id: number, close?: boolean): Promise<UndeployResult> {
+  const d = await post<HostDeployment>(`/deployments/${id}/undeploy`, close === undefined ? {} : { close });
+  return toOutcome(d);
+}
+
+/**
+ * The route's own refusal question, verbatim. 409 carries `open_missions`
+ * (`{ id, orb_id, state }`) and `choices` (`[{ close: true }, { close: false }]`);
+ * the dialog renders the sentence + positions as given — the host already
+ * named them, so nothing here hardcodes a question of our own. `null` when the
+ * error isn't that refusal (a real fault stays an error). */
+export function asUndeployQuestion(error: unknown): UndeployRefusal | null {
+  if (!(error instanceof ApiError) || error.status !== 409) return null;
+  const body = error.body as { error?: string; open_missions?: Array<{ id: number; orb_id: number; state: string }>; choices?: Array<{ close?: boolean }> } | null;
+  if (!body || typeof body.error !== "string" || !Array.isArray(body.open_missions)) return null;
+  const choices = Array.isArray(body.choices) ? body.choices : [{ close: true }, { close: false }];
+  const mapped: UndeployChoice[] = [];
+  for (const c of choices) {
+    if (c.close === true) mapped.push("close_now");
+    else if (c.close === false) mapped.push("keep_managed");
+  }
+  return {
+    message: body.error,
+    open_positions: body.open_missions.map((m) => ({ mission_id: m.id, trading_pair: null, orb_id: m.orb_id })),
+    choices: mapped.length ? mapped : ["close_now", "keep_managed"],
+  };
+}
