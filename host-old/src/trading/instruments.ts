@@ -1,5 +1,5 @@
 import type { Money, MoneyWire } from "@agentix/kernel";
-import { modeOf, type ReadTrade, type Ticket } from "../modes";
+import { modeOf, toHeld, type ReadTrade, type Ticket } from "../modes";
 import { type AssetList, AssetsRefused, assetsText, readAssets, sameAssets } from "../modes/assets";
 import type { Instrument, Quote } from "../threads/market";
 import { Refused } from "./engine";
@@ -74,7 +74,7 @@ export async function doorQuestion<Usd>(c: {
   const venue = await c.venue();
   const ticket = mode.fit(c.trade.ticket, instrument, venue, "open");
   checkVenue(instrument, venue, c.now);
-  const usd = await c.measure(instrument, mode.moves(ticket), venue);
+  const usd = await c.measure(instrument, toHeld(mode.moves(ticket)), venue);
   const facts = await c.thresholds();
   c.after(ticket, usd);
   return { ticket, usd, facts, instrument };

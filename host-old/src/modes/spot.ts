@@ -14,10 +14,13 @@ const Trade = z
   .strictObject({
     assets: AssetList,
     side: z.enum(["buy", "sell"]),
-    qty: MoneyWire,
+    qty: MoneyWire.optional(),
+    // A market buy by a set amount of the quote coin (`order.mdx` rule 9). The base coin is stamped by `fit`.
     // The spot order's own words (docs/reference/modes/spot/overview.mdx; tools/trade): what the door sends.
     type: z.enum(["market", "limit", "stop_loss", "stop_loss_limit", "take_profit", "take_profit_limit", "oco"]).default("market"),
     price: DecimalString.optional(),
+    quote_qty: MoneyWire.optional(),
+    base: z.strictObject({ asset: z.string(), decimals: z.number() }).optional(),
     trigger_price: DecimalString.optional(),
     time_in_force: z.string().optional(),
     post_only: z.boolean().optional(),
@@ -26,6 +29,8 @@ const Trade = z
   })
   .superRefine((t, ctx) => {
     const triggerTypes = new Set(["stop_loss", "stop_loss_limit", "take_profit", "take_profit_limit"]);
+    if ((t.qty === undefined) === (t.quote_qty === undefined)) ctx.addIssue({ code: "custom", message: "a size is either qty, of the base, or quote_qty, of the quote" });
+    if (t.quote_qty !== undefined && (t.type !== "market" || t.side !== "buy")) ctx.addIssue({ code: "custom", message: "only a market buy spends a set amount of the quote" });
     if (triggerTypes.has(t.type) && t.trigger_price === undefined) ctx.addIssue({ code: "custom", message: `${t.type} needs its trigger_price` });
     if (!triggerTypes.has(t.type) && t.trigger_price !== undefined && t.type !== "oco") ctx.addIssue({ code: "custom", message: `only a stop or take-profit order has a trigger_price` });
     const priceTypes = new Set(["limit", "stop_loss_limit", "take_profit_limit"]);
@@ -88,11 +93,21 @@ export const spot: Mode<SpotTrade> = {
     t.side !== "buy" ? "spot can't open with a sell: shorting is a mode of its own, and it isn't built"
     : t.type === "oco" ? "an oco that buys can't open: it is an exit"
     : null,
-  moves: (t) => t.qty,
+  moves: (t) => (t.quote_qty !== undefined ? { kind: "spend", spend: t.quote_qty, base: t.base! } : { kind: "size", qty: t.qty! }),
   fit(t, i, venue, as, asked = false) {
+    // A spend-sized buy: its quote coin and its minimum value are the only rules; lot steps don't apply to it (law B (4)). The base coin is stamped for every later reader.
+    if (t.quote_qty !== undefined) {
+      if (t.quote_qty.asset !== i.quote) throw new Refused("instrument", `${i.display} spends the quote coin ${i.quote}, not ${t.quote_qty.asset}`);
+      if (BigInt(t.quote_qty.amount) <= 0n) throw new Refused("instrument", `${i.display} has to spend a positive amount of the quote coin, not ${t.quote_qty.amount}`);
+      if (i.min_notional) {
+        const at = Math.max(t.quote_qty.decimals, places(i.min_notional));
+        if (BigInt(t.quote_qty.amount) * 10n ** BigInt(at - t.quote_qty.decimals) < scaled(i.min_notional, at)) throw new Refused("instrument", `${i.display} has a minimum value of ${i.min_notional}`);
+      }
+      return { ...t, base: { asset: i.qty_asset, decimals: i.qty_decimals } };
+    }
     const strict = as === "open" || asked;
-    if (as === "stop") return { ...t, qty: onLot(i, t.qty, false, strict), trigger_price: strict ? requireTick(i, t.trigger_price!) : onTick(i, t.trigger_price!, t.side), ...(t.price !== undefined ? { price: requireTick(i, t.price) } : {}) };
-    const qty = onLot(i, t.qty, as === "open", strict);
+    if (as === "stop") return { ...t, qty: onLot(i, t.qty!, false, strict), trigger_price: strict ? requireTick(i, t.trigger_price!) : onTick(i, t.trigger_price!, t.side), ...(t.price !== undefined ? { price: requireTick(i, t.price) } : {}) };
+    const qty = onLot(i, t.qty!, as === "open", strict);
     t = { ...t, qty };
     // A price the asker wrote sits on the tick or is refused, never moved: an entry's, and an exit's it asked for.
     if (strict) {
@@ -118,7 +133,7 @@ export const spot: Mode<SpotTrade> = {
   },
   atRisk(i, held) {
     const size = times(BigInt(held.amount), held.decimals, i.contract_size);
-    return Money.of(size.amount, i.base, size.decimals);
+    return Money.of(size.amount, held.asset, size.decimals);
   },
   // An exit is the other side of what opened, for what is held, with the asker's own type and prices. An `oco` is only
   // ever this: a sell guarding a holding (oco rule 3).

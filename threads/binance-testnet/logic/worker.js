@@ -162,7 +162,8 @@ async function statement(env, now) {
 }
 
 // ── tools ────────────────────────────────────────────
-const refused = (a, reason) => ({ action_id: a.action_id, state: "rejected", filled: { amount: "0", asset: a.qty.asset, decimals: a.qty.decimals }, at: Date.now(), reason, simulated: true });
+const qtso = (a) => a.qty ?? { amount: "0", asset: a.base.asset, decimals: a.base.decimals };
+const refused = (a, reason) => ({ action_id: a.action_id, state: "rejected", filled: { amount: "0", asset: qtso(a).asset, decimals: qtso(a).decimals }, at: Date.now(), reason, simulated: true });
 
 // A trade is its mode's JSON, keyed by the mode. This thread trades spot: Binance's own spot order.
 async function trade(called, env) {
@@ -176,10 +177,18 @@ async function trade(called, env) {
   if (!s) return refused(a, `no ${a.assets.join(" / ")}`);
   // The spot order as the spec gives it (tools/trade).
   const stop = a.type === "stop_loss";
-  const placed = { symbol, qty: a.qty, stop };
+  const placed = { symbol, qty: qtso(a), stop };
   // Written first: if the reply is lost, it is still asked about by this id, never sent twice.
   await record(env, (x) => ({ ...x, orders: { ...x.orders, [a.action_id]: placed } }));
-  const q = { symbol, side: a.side.toUpperCase(), type: stop ? "STOP_LOSS" : "MARKET", quantity: decimalOf(a.qty.amount, a.qty.decimals), newClientOrderId: a.action_id, newOrderRespType: "FULL", ...(stop ? { stopPrice: a.trigger_price } : {}) };
+  const q = {
+    symbol,
+    side: a.side.toUpperCase(),
+    type: stop ? "STOP_LOSS" : "MARKET",
+    ...(a.quote_qty ? { quoteOrderQty: decimalOf(a.quote_qty.amount, a.quote_qty.decimals) } : { quantity: decimalOf(a.qty.amount, a.qty.decimals) }),
+    newClientOrderId: a.action_id,
+    newOrderRespType: "FULL",
+    ...(stop ? { stopPrice: a.trigger_price } : {}),
+  };
   try {
     await signed(env, "POST", "/api/v3/order", q);
   } catch (e) {

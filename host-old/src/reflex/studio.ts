@@ -9,7 +9,7 @@ import { byHash, installedRelease } from "../threads/releases";
 import { Refusal } from "../tradespace/errors";
 import { OrbPolicy, SectorPolicy } from "../trading/door";
 import type { Rules } from "../trading/engine";
-import { declaresOrder, readTrade, type ReadTrade, TradeJson, TradeRefused } from "../modes";
+import { baseAmountOf, baseOf, declaresOrder, readTrade, type ReadTrade, TradeJson, TradeRefused } from "../modes";
 import { atRisk } from "../trading/instruments";
 import { priceRelease } from "../trading/valuation";
 import { type Batch, COSTS, type CostName, type Costs } from "./backtest-impl";
@@ -330,7 +330,7 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
   let usd: Batch["usd"] = null;
   if (hasUsdLimit) {
     try {
-      const asset = atRisk(answered, opens.mode.moves(opens.ticket), null).asset;
+      const asset = atRisk(answered, { ...baseOf(opens.mode.moves(opens.ticket)), amount: String(baseAmountOf(opens.mode.moves(opens.ticket))) }, null).asset;
       const source = priceRelease(db, isSimulated(manifest), byHash(db, setup.release_hash) ?? undefined);
       // Its own interval when it has it, else the finest it has: the two needn't line up.
       const served = source.manifest.capabilities.market_data?.intervals ?? [];

@@ -869,3 +869,55 @@ describe("6.9 M3: entries ride on the decided orb's lane", () => {
   });
 });
 
+describe("9.4c: a spend order's fill is bounded by its spend", () => {
+  const spend = (amount: string) => ({ spot: { assets: ["x:new", "x:USDC"], side: "buy", type: "market", quote_qty: { amount, asset: "x:USDC", decimals: 0 } } });
+  const baseQty = { amount: "2", asset: "paper:eth", decimals: 0 };
+  const fillBody = (moved: Array<{ amount: string; asset: string; decimals: number }> | undefined, extra: Record<string, unknown> = {}) => ({ action_id: "", state: "filled", filled: baseQty, price: "100", side: "buy", simulated: true, moved, ...extra });
+
+  async function spendTrading(report: ReturnType<typeof fillBody>) {
+    const { db } = world();
+    const { createTrading } = await import("../src/trading/trading");
+    const sandboxes: any = {
+      gateOf: () => null,
+      instrument: async (_scope: any, assets: any) => ({ assets, display: "stub", kind: "spot", base: assets[0], quote: assets[1], quote_decimals: 0, settle: assets[1], price_asset: assets[1], qty_asset: "paper:eth", qty_decimals: 0, contract_size: "1", contract_asset: assets[0], lot_step: "1", min_qty: "1", tick_size: "1" }),
+      ask: async () => ({ bid: "100", ask: "100", as_of: Date.now() }),
+      statementOf: async () => null,
+      call: async (_scope: any, _kind: string, input: any) => ({ ...report, action_id: input.action_id, at: Date.now() }),
+    };
+    const trading = createTrading({ db: () => db, sandboxes, log: () => {}, drainMs: 0, valuation: {} as any, evaluate: (async () => ({ outcome: "quiet" })) as any, dataDir: "/tmp" });
+    return { db, trading };
+  }
+  const notApplied = (db: any) => (db.query("SELECT content FROM journal WHERE type = 'fill.not_applied'").all() as { content: string }[]).map((r) => JSON.parse(r.content));
+  const fills = (db: any) => (db.query("SELECT content FROM journal WHERE type = 'fill'").all() as { content: string }[]).map((r) => JSON.parse(r.content)).filter((c) => String(c.assets?.[0]) === "x:new");
+
+  test("a fill that spent more than the spend is a mismatch (9.4c done-when 3)", async () => {
+    const { db, trading } = await spendTrading(fillBody([{ amount: "2", asset: "paper:eth", decimals: 0 }, { amount: "-250", asset: "x:USDC", decimals: 0 }]));
+    await trading.enter(2, 1, spend("200"));
+    const miss = notApplied(db);
+    expect(miss).toHaveLength(1);
+    expect(miss[0].reason).toContain("spends 250");
+    expect(miss[0].reason).toContain("x:USDC");
+    expect(fills(db)).toEqual([]);
+  });
+
+  test("a fill that spent less than the spend is accepted, even beyond fee netting (9.4c done-when 4)", async () => {
+    // Moved quote 210, of which 10 is a quote fee: net spend = 200 = spend, acceptable.
+    const { db, trading } = await spendTrading(fillBody([{ amount: "2", asset: "paper:eth", decimals: 0 }, { amount: "-210", asset: "x:USDC", decimals: 0 }], { fee: { amount: "10", asset: "x:USDC", decimals: 0 } }));
+    const { positionOf } = await import("../src/trading/positions");
+    await trading.enter(2, 1, spend("200"));
+    expect(notApplied(db)).toEqual([]);
+    expect(positionOf(db, 2, "paper:eth", 1)).toBe(7n); // 5 from the setup entry plus the new 2
+  });
+
+  test("with no moved legs, the fill at its price is bounded the same way", async () => {
+    const { db, trading } = await spendTrading(fillBody(undefined, { fee: undefined }));
+    await trading.enter(3, 2, spend("150"));
+    // 2 units at 100 = 200 > 150: mismatch on the fallback.
+    const miss = notApplied(db).filter((c) => c.reason?.includes("spends 200"));
+    expect(miss).toHaveLength(1);
+    const ok = await spendTrading(fillBody(undefined, { fee: undefined }));
+    await ok.trading.enter(3, 2, spend("250"));
+    expect(notApplied(ok.db)).toEqual([]);
+  });
+});
+

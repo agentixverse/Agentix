@@ -13,7 +13,7 @@ import { scaled } from "../threads/market";
 import { Amounts } from "@agentix/kernel";
 import { decideStart } from "../trading/engine";
 import { assetRules, doorQuestion, withBuffer, atRisk } from "../trading/instruments";
-import { readTrade, type Ticket } from "../modes";
+import { baseAmountOf, baseOf, readTrade, type Ticket } from "../modes";
 import type { MoneyWire } from "@agentix/kernel";
 import type { Instrument } from "../threads/market";
 import type { Quote } from "../threads/market";
@@ -122,7 +122,8 @@ async function replayCosts(batch: Batch, costs: Costs, link: Link): Promise<Repl
   const { mode } = trade;
   let ticket: Ticket = trade.ticket;
   const quote = { asset: instrument.quote, decimals: batch.starting?.find((m) => m.asset === instrument.quote)?.decimals ?? 6 };
-  const qty0 = mode.moves(ticket);
+  const mv0 = mode.moves(ticket);
+  const qty0 = { ...baseOf(mv0), amount: mv0.kind === "size" ? mv0.qty.amount : "0" };
   const toward = (t: Ticket) => (mode.meets(t) === "ask" ? "buy" : "sell");
   const held: Map<string, Unit> | null = batch.starting ? new Map(batch.starting.map((m) => [m.asset, BigInt(m.amount)])) : null;
   const realized = new Amounts();
@@ -148,7 +149,7 @@ async function replayCosts(batch: Batch, costs: Costs, link: Link): Promise<Repl
     return null;
   };
   const closing = (heldUnits: Unit, trigger?: string) => mode.close(ticket, { amount: String(heldUnits), asset: qty0.asset, decimals: qty0.decimals }, trigger === undefined ? undefined : { type: "stop_loss", trigger_price: trigger });
-  const sellable = (position: Unit) => BigInt(mode.moves(mode.fit(closing(position), instrument, null, "close")).amount);
+  const sellable = (position: Unit) => baseAmountOf(mode.moves(mode.fit(closing(position), instrument, null, "close")));
   // Whole units back as the decimal string the door's reportOf makes (door-bridge.ts:76, decimalOf), at the instrument's quantity precision (decimal() is the e18 price formatter).
   const filledOf = (units: Unit): string => {
     const text = units.toString().padStart(qty0.decimals + 1, "0");
@@ -165,7 +166,7 @@ async function replayCosts(batch: Batch, costs: Costs, link: Link): Promise<Repl
   const stops: ArmedStop[] = [];
   // Reserved by an already-resting stop, for the admission check (door.test.ts:899: two 0.7 asks on 1 held refuse the
   // second when the first reserves the quantity).
-  const reservedBy = (mission: number) => stops.filter((s) => s.ask.mission === mission).reduce((sum, s) => sum + BigInt(mode.moves(s.ticket).amount), 0n);
+  const reservedBy = (mission: number) => stops.filter((s) => s.ask.mission === mission).reduce((sum, s) => sum + baseAmountOf(mode.moves(s.ticket)), 0n);
   let dust = 0;
   const pending: Pending[] = [];
 
@@ -337,7 +338,7 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
         // has already reserved (door.test.ts:899: a second ask that would exceed the closable is refused).
         const closable = owner.state === "live" ? owner.position : 0n;
         const reserved = reservedBy(owner.id);
-        const requested = BigInt(mode.moves(asked.ticket).amount);
+        const requested = baseAmountOf(mode.moves(asked.ticket));
         if (requested <= 0n) {
           refused.push({ at: lastEventAt, step: "policy", reason: "nothing is left to lock on this coin" });
           return { ask: ask.id, status: "refused", reason: "nothing is left to lock on this coin" };
@@ -385,13 +386,19 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
         refused.push({ at: lastEventAt, step, reason });
         return { ask: ask.id, status: "refused", reason };
       }
+      // A market buy by a set amount of the quote coin can't be replayed: the base amount is unknown until a fill.
+      if (mode.moves(asked.ticket).kind === "spend") {
+        const reason = "the replay can't size a spend-sized order";
+        refused.push({ at: lastEventAt, step: "kind", reason });
+        return { ask: ask.id, status: "refused", reason };
+      }
       // An attached stop rests with the entry (door-bridge:156 places it as `stop_loss: bracket(...)` on the ticket).
       // Live fits it with asked:true (door.ts:369): a bracket the asker wrote must sit on the tick, else the WHOLE entry
       // is refused (step instrument) — the entry never rests. Validated before admit() so a refusal leaves the book clean.
       const attachedStop = body.order.stop_loss?.trigger_price;
       let fittedStop: Ticket | null = null;
       try {
-        fittedStop = attachedStop !== undefined ? mode.fit(mode.close(asked.ticket, mode.moves(asked.ticket), { type: "stop_loss", trigger_price: String(attachedStop) }), instrument, null, "stop", true) : null;
+        fittedStop = attachedStop !== undefined ? mode.fit(mode.close(asked.ticket, { ...baseOf(mode.moves(asked.ticket)), amount: String(baseAmountOf(mode.moves(asked.ticket))) }, { type: "stop_loss", trigger_price: String(attachedStop) }), instrument, null, "stop", true) : null;
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
         const step = error instanceof Refused ? error.step : "instrument";
@@ -406,8 +413,7 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
       missionBook.set(noted, m.id);
       spent = 0n;
       apply(book, { kind: "sent", mission: m.id });
-      const qty = mode.moves(asked.ticket);
-      const o: Order = { mission: m.id, opens: true, side: toward(asked.ticket), left: BigInt(qty.amount), notBefore: lastEventAt + costs.delay_ms, firstFill: true, filled: 0n, priceSum: 0n };
+      const o: Order = { mission: m.id, opens: true, side: toward(asked.ticket), left: baseAmountOf(mode.moves(asked.ticket)), notBefore: lastEventAt + costs.delay_ms, firstFill: true, filled: 0n, priceSum: 0n };
       if (attachedStop !== undefined) stops.push({ ticket: fittedStop!, ask: { id: `stop_${ask.id}`, to: ask.to, mission: m.id }, nextBar: containingBar() });
       order = o;
       pending.push({ askId: ask.id, to: ask.to, order: o });
@@ -440,7 +446,7 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
     const fired = firedInBar(venueStop(stop), bar);
     if (fired === null) return true;
     // A standalone stop names its own fitted quantity (the door sells the ticket, not the whole position).
-    const stopUnits = BigInt(mode.moves(stop).amount);
+    const stopUnits = baseAmountOf(mode.moves(stop));
     const units = stopUnits < sellable(owner.position) ? stopUnits : sellable(owner.position);
     if (units > 0n) {
       apply(book, { kind: "sent", mission: owner.id, closing: true });
