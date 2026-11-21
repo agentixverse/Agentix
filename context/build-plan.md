@@ -690,6 +690,53 @@ Gone after this step: nothing.
 
 ### 9. The app, and the first small real trade
 
+#### 9.1b The old app, ported as it is, is the base
+
+**What it is.** The owner, 2026-11-21: "the ui for the retarded is the same ui we should use … port ui as it is and it becomes the base … extremely extremely important." The whole of `agentix-retarded/app/src` (routes, components, hooks, stores, styles; 107 component files, 19 routes) moves into `app/` unchanged in look and structure. Only two kinds of change are allowed:
+- the wiring, where the old app called routes the new host doesn't have;
+- new screens, for what the new host does and the old app never did.
+
+Every later 9.x step builds on this app, not on 9.1's hand-written frame.
+
+**Size.** medium
+
+**Read first.** `agentix-retarded/app/src` (all of it, starting with `routes/_main/route.tsx`, `components/organisms/app-sidebar.tsx` and `api/`); `context/reports/9.1.md` §8 (what 9.1 already kept); `host-old/src/api/server.ts` (the routes the new host has).
+
+**Finished shape.**
+
+Exists after this step:
+- **The old app's tree, in `app/src`:** `routes/` (`_auth`, `_main`: dashboard, actions, history, observatory/orbs·strategies·threads·agents, documentation, settings), `components/atoms|molecules|organisms|template`, `hooks/`, `stores/`, `utils/` and `styles.css`, with the same look, layout, words and navigation.
+- **9.1's host side stays:** serving by request kind, and the token in `sessionStorage`. 9.1's client (`app/src/api/client.ts`) replaces the old axios client underneath the old hooks: the hooks keep their names and return shapes, and only their insides call the new routes.
+- **The wiring, old call → new route:**
+
+  | Old call | New host |
+  |---|---|
+  | `GET/POST /sectors` | the same |
+  | `GET /orbs/${sectorId}`, `POST /orbs`, `PUT /orbs/:id`, `DELETE /orbs/:id` | `GET /sectors/:id/orbs`, `POST /orbs`, `PATCH /orbs/:id`, `POST /orbs/:id/archive` |
+  | `/trades/sector/:id`, `/trades/:id`, `/trades/aggregate` (the old "actions") | `GET /sectors/:id/missions` (9.2a), `GET /missions/:id`, `GET /missions/:id/journal` |
+  | `POST /threads` (install), the registry | `GET /threads`, `POST /templates`, `/threads/:id/trust·decline·revoke` |
+  | `/probes` | `POST /tests`, `GET /tests/:id`, `POST /tests/:id/cancel` |
+  | `/strategies/*` (files, blocks) | `POST /deployments`, `GET /deployments/:id` and the strategy file (6.8b) |
+  | `/portfolio/*` | not built: 8.1a |
+  | `/auth/*`, `/profile` | none: the host has no accounts (decision 37). `_auth`'s login/register go; welcome/onboarding stay as 9.1's first-run with the token |
+
+- **A screen whose route isn't built yet stays in the app, as it is.** It shows "Not connected yet: build plan step N" in the old app's own empty-state molecule. It never shows fake data, and it is never deleted.
+- **New screens use the old kit:** 9.1's settings theme and 9.3's controls are drawn with the old atoms and molecules.
+
+Gone after this step: 9.1's hand-written `app-sidebar.tsx` and `sector-switcher.tsx` (the old ones replace them); `axios` (9.1's fetch client underneath); `zustand`, unless a ported store needs it (the porter reports which and why).
+
+**Spikes.** None.
+
+**Do.**
+- [ ] Copy the old tree in whole, then make it build: imports, packages (the manager installs; the porter lists what's missing), the router.
+- [ ] Rewire the hooks to the new routes, as the table above says, one hook at a time, with a test of each hook against recorded responses.
+- [ ] Each screen with no route yet: the "Not connected yet: step N" state.
+- [ ] 9.1's tests, and the app tests from 9.2a and 9.3, still pass.
+
+**Waits on you.** Nothing.
+
+**Done when.** The app builds and `bun run check` passes; every file in `app/tests` passes, run one at a time; the manager opens the app against a running host, and every page in the old sidebar opens, connected or showing its "Not connected yet: step N"; and a side-by-side check against `agentix-retarded`'s app shows the same frame, words and navigation.
+
 #### 9.2a Missions in the sidebar, each opening as its conversation
 
 **What it is.** The sidebar lists missions with their sign, and opening one shows its journal as a conversation with its scout. When a mission closes, its scout writes one reflection into that journal.
