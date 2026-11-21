@@ -16,6 +16,9 @@ import { type Batch, COSTS, type CostName, type Costs } from "./backtest-impl";
 import { closedBy, intervalMs, readBars } from "./bars";
 import type { Block, Cel, Entry, Values } from "./blocks";
 import { installedThreads, namedValues } from "./commands";
+import { deploymentProgram } from "../composer/store";
+import type { Bar } from "./bars";
+import type { BatchEvent } from "./backtest-impl";
 import { DATA_WINDOW_MS, matchInTest, Needs, readData, type World } from "./needs";
 import type { Defaults } from "./reflex";
 import { warmUpOf } from "./reflex";
@@ -153,6 +156,78 @@ export function measuredCosts(db: Database, thread: string, assets: AssetList): 
   return { slippage_bps: Math.max(0, Math.round(median(measured.map((m) => m.slippage)))), delay_ms: Math.max(0, median(measured.map((m) => m.delay))), fills: measured.length };
 }
 
+ /** The journal rows a deployment's replay needs (plan 6.10a Q1): its own missions' starts, tool answers and scout answers in range. A sector holds many deployments, so these are scoped by the deployment's missions, never the sector. */
+export function journalForDeployment(db: Database, deploymentId: number, from: number, to: number) {
+  const scoped = "mission_id IN (SELECT id FROM missions WHERE deployment_id = ?)";
+  const missions = rows(z.object({ mission_id: z.number(), at: z.number() }), db.query(`SELECT mission_id, at FROM journal WHERE type = 'mission.started' AND mission_id IS NOT NULL AND ${scoped} AND at >= ? AND at <= ?`).all(deploymentId, from, to)).map((r) => ({ at: r.at, mission: r.mission_id }));
+  const toolAnswered: Batch["toolAnswered"] = {};
+  for (const r of rows(z.object({ cause: z.string(), at: z.number(), content: z.string() }), db.query(`SELECT cause, at, content FROM journal WHERE type = 'tool.answered' AND mission_id IS NOT NULL AND ${scoped} AND at >= ? AND at <= ?`).all(deploymentId, from, to))) {
+    const body = JSON.parse(r.content) as { connection?: string; tool?: string; answer?: unknown };
+    toolAnswered[r.cause] = { cause: r.cause, at: r.at, connection: body.connection ?? "", tool: body.tool ?? "", answer: body.answer };
+  }
+  const scoutAnswered: Batch["scoutAnswered"] = {};
+  for (const r of rows(z.object({ cause: z.string(), at: z.number(), seq: z.number(), content: z.string(), mission_id: z.number() }), db.query(`SELECT cause, at, seq, content, mission_id FROM journal WHERE type = 'scout.answered' AND mission_id IS NOT NULL AND ${scoped} AND at >= ? AND at <= ? ORDER BY seq`).all(deploymentId, from, to))) {
+    const body = JSON.parse(r.content) as { tool?: string | null; input?: unknown };
+    (scoutAnswered[r.cause] ??= []).push({ cause: r.cause, at: r.at, seq: r.seq, tool: body.tool ?? null, input: body.input, mission: r.mission_id });
+  }
+  return { missions, toolAnswered, scoutAnswered };
+}
+/** Rooms from history, in visible_at order, plus the clock and the mission connection.
+ * A connection whose room has no events and which says nothing (`in_test`) refuses by name (Q9). */
+export function batchEvents(input: {
+  file: string; interval: string; from: number; to: number; ms: number;
+  bars: readonly Bar[]; others: Record<string, { ms: number; bars: readonly Bar[] }>;
+  data: Record<string, readonly { visible_at: number; fields: Record<string, number> }[]>;
+  thread: string; assets: AssetList;
+  missions: readonly { at: number; mission: number }[];
+}): BatchEvent[] {
+  const parsed = z.object({ connections: z.record(z.string(), z.object({ room: z.string().optional(), last: z.number().optional(), in_test: z.string().optional(), trade: z.string().optional() }).passthrough()).optional() }).passthrough().parse(JSON.parse(input.file));
+  const barItem = (b: Bar) => ({ time: b[0], open: b[1], high: b[2], low: b[3], close: b[4], volume: b[5] });
+  const lastOf = new Map<string, number>();
+  const barHistory = new Map<string, { ms: number; bars: readonly Bar[] }>();
+  const dataHistory = new Map<string, readonly { visible_at: number; fields: Record<string, number> }[]>();
+  for (const c of Object.values(parsed.connections ?? {})) if (c.room) lastOf.set(c.room, c.last ?? 1);
+  const barEntries: [string, { ms: number; bars: readonly Bar[] }][] = [[input.interval, { ms: input.ms, bars: input.bars }], ...Object.entries(input.others)];
+  for (const [iv, history] of barEntries) {
+    barHistory.set(`market.${input.thread}.${assetsSubject(input.assets)}.bar.${iv}`, history);
+    if (!lastOf.has(`market.${input.thread}.${assetsSubject(input.assets)}.bar.${iv}`)) lastOf.set(`market.${input.thread}.${assetsSubject(input.assets)}.bar.${iv}`, 1);
+  }
+  for (const [role, items] of Object.entries(input.data)) {
+    // The connection a data role reads through is named `data_${role}` (composer/convert.ts:276); its room is `data.<thread>.<topic>`.
+    const room = parsed.connections?.[`data_${role}`]?.room;
+    if (room) dataHistory.set(room, items);
+  }
+  const events: BatchEvent[] = [];
+  for (const [room, history] of barHistory) {
+    const last = lastOf.get(room) ?? 1;
+    const window: { time: number; open: number; high: number; low: number; close: number; volume: number }[] = [];
+    for (const b of history.bars) {
+      window.unshift(barItem(b));
+      if (window.length > last) window.pop();
+      events.push({ kind: "data", id: "", room, time: b[0] + history.ms, visible_at: b[0] + history.ms, body: window.slice() });
+    }
+  }
+  for (const [room, items] of dataHistory) {
+    const last = lastOf.get(room) ?? 1;
+    const window: Record<string, number>[] = [];
+    for (const item of items) {
+      window.unshift({ ...item.fields });
+      if (window.length > last) window.pop();
+      events.push({ kind: "data", id: "", room, time: item.visible_at, visible_at: item.visible_at, body: window.slice() });
+    }
+  }
+  for (let t = input.from; t < input.to; t += input.ms) events.push({ kind: "clock", id: "", room: `clock.${input.interval}`, time: t, visible_at: t });
+  for (const m of input.missions) events.push({ kind: "connection", id: "", connection: "mission", time: m.at, visible_at: m.at, body: { mission: m.mission } });
+  const hasEvent = (room: string) => events.some((e) => "room" in e && e.room === room);
+  for (const [role, c] of Object.entries(parsed.connections ?? {})) {
+    if (!c.room || !(c.room.startsWith("market.") || c.room.startsWith("data."))) continue;
+    if (c.in_test) continue;
+    if (!hasEvent(c.room)) throw new Refusal(400, `the ${role} connection has no past to replay`);
+  }
+  events.sort((a, b) => a.visible_at - b.visible_at || ("room" in a && "room" in b ? a.room.localeCompare(b.room) : a.kind.localeCompare(b.kind)));
+  for (let i = 0; i < events.length; i++) events[i]!.id = `e${i}`;
+  return events;
+}
 /** Everything a test can read, read here, so its sandbox needs no way out. Touches nothing it reads from. */
 export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask" | "instrument" | "statementOf">, cel: Pick<Cel, "checked" | "checkedEntry">, setup: TestSetup, version: { blocks: Block[]; entry: Entry; defaults: Defaults; needs: Needs }, cancelled?: () => boolean): Promise<Batch> {
   const manifest = byHash(db, setup.release_hash)?.manifest;
@@ -283,6 +358,10 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
       : "a fixed default";
   }
 
+  const program = setup.deployment_id !== undefined ? deploymentProgram(db, setup.deployment_id) : null;
+  const file = program?.file ?? null;
+  const journal = setup.deployment_id !== undefined ? journalForDeployment(db, setup.deployment_id, setup.from, setup.to) : { missions: [], toolAnswered: {} as Batch["toolAnswered"], scoutAnswered: {} as Batch["scoutAnswered"] };
+  const events = file !== null ? batchEvents({ file, interval: setup.interval, from: setup.from, to: setup.to, ms, bars, others, data, thread: setup.thread, assets, missions: journal.missions }) : [];
   return {
     assets,
     thread: setup.thread,
@@ -310,6 +389,11 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
     values,
     sweep: combos,
     cost_sources,
+    file,
+    surface: program?.surface ?? null,
+    events,
+    toolAnswered: journal.toolAnswered,
+    scoutAnswered: journal.scoutAnswered,
   };
 }
 

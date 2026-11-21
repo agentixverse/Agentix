@@ -1,0 +1,265 @@
+{
+ "name": "door.rows.under-min-value",
+ "strategy": {
+  "agentix": 1,
+  "name": "parity",
+  "directions": "Converted from template.",
+  "explore": {
+   "every": "1m"
+  },
+  "connections": {
+   "bars": {
+    "room": "market.parity-net.{assets}.bar.1m",
+    "assets": [
+     [
+      "x:DEAR",
+      "x:USDC"
+     ]
+    ],
+    "last": 1,
+    "wake": "each"
+   },
+   "venue": {
+    "trade": "parity-net",
+    "mode": "spot",
+    "assets": [
+     "x:DEAR",
+     "x:USDC"
+    ]
+   }
+  },
+  "tree": {
+   "id": "t_root",
+   "type": "line",
+   "title": "top",
+   "children": [
+    {
+     "id": "t_entry",
+     "type": "logic",
+     "title": "entry",
+     "pass": "true"
+    },
+    {
+     "id": "t_buy",
+     "type": "order",
+     "title": "entry order",
+     "via": "venue",
+     "bound": "once",
+     "fields": {
+      "side": "buy",
+      "type": "market",
+      "qty": {
+       "cel": "1.0"
+      }
+     },
+     "ask": {
+      "deadline": "30s",
+      "catch": {
+       "retry": 3
+      }
+     }
+    },
+    {
+     "id": "t_guard",
+     "type": "all",
+     "title": "guard",
+     "children": [
+      {
+       "id": "t_stop",
+       "type": "order",
+       "title": "stop",
+       "via": "venue",
+       "bound": "once",
+       "fields": {
+        "side": "sell",
+        "type": "stop_loss",
+        "qty": {
+         "cel": "1.0"
+        },
+        "trigger_price": {
+         "cel": "bars.body[0].close * 0.0001"
+        }
+       },
+       "ask": {
+        "deadline": "30s",
+        "catch": {
+         "retry": 3
+        }
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "synthetic_stop": "close(0) * 0.0001, never reached; added so the template converts (composer requires a stop, convert.ts:230)",
+ "setup": {
+  "thread": "parity-net",
+  "interval": "1m",
+  "from": 1780272000000,
+  "to": 1780272300000,
+  "trade": {
+   "spot": {
+    "assets": [
+     "x:DEAR",
+     "x:USDC"
+    ],
+    "side": "buy",
+    "qty": {
+     "amount": "1000000000000000000",
+     "asset": "paper:eth",
+     "decimals": 18
+    }
+   }
+  },
+  "orb_id": 1,
+  "policy": {
+   "orb": {},
+   "sector": {}
+  }
+ },
+ "result": {
+  "id": 14,
+  "version_id": 14,
+  "state": "done",
+  "report": {
+   "report_hash": "62b367a26daa4adecf72e12a79992b1a7066071c9f0633b54be96b0f4c6d9957",
+   "bars": 5,
+   "fingerprint": "54ae39e464011ab3a77c1da6cda655ca8c3d6419428d20f1a94f78ab8d17f211",
+   "values": {},
+   "costs": {
+    "fee_bps": 10,
+    "slippage_bps": 5,
+    "delay_ms": 0,
+    "volume_share_bps": 10000
+   },
+   "signals": [
+    1780272000000,
+    1780272060000,
+    1780272120000,
+    1780272180000,
+    1780272240000
+   ],
+   "fills": [],
+   "refused": [
+    {
+     "at": 1780272000000,
+     "step": "instrument",
+     "reason": "DEAR/USDC has a minimum value of 1000000"
+    },
+    {
+     "at": 1780272060000,
+     "step": "instrument",
+     "reason": "DEAR/USDC has a minimum value of 1000000"
+    },
+    {
+     "at": 1780272120000,
+     "step": "instrument",
+     "reason": "DEAR/USDC has a minimum value of 1000000"
+    },
+    {
+     "at": 1780272180000,
+     "step": "instrument",
+     "reason": "DEAR/USDC has a minimum value of 1000000"
+    },
+    {
+     "at": 1780272240000,
+     "step": "instrument",
+     "reason": "DEAR/USDC has a minimum value of 1000000"
+    }
+   ],
+   "kills": [],
+   "dust_left": 0,
+   "realized": {},
+   "fees": {},
+   "still_open": 0,
+   "held_at_end": "0",
+   "cost_sources": {
+    "fee_bps": "this paper orb's setting",
+    "slippage_bps": "a fixed default",
+    "delay_ms": "a fixed default",
+    "volume_share_bps": "a fixed default"
+   },
+   "fidelity_gaps": [
+    "Fills happen at a bar's open, plus slippage. A live fill may be later or partial.",
+    "The venue never rejects, loses a reply or goes down.",
+    "No manager runs, and the scout only as far as its recorded answers go.",
+    "Reads and evaluations take no time.",
+    "Its rules are today's, and whether its market was closed back then isn't known.",
+    "These costs took a fixed default, not your own: slippage_bps, delay_ms, volume_share_bps."
+   ]
+  },
+  "reason": null
+ },
+ "report_without_stop": {
+  "state": "done",
+  "report": {
+   "report_hash": "62b367a26daa4adecf72e12a79992b1a7066071c9f0633b54be96b0f4c6d9957",
+   "bars": 5,
+   "fingerprint": "54ae39e464011ab3a77c1da6cda655ca8c3d6419428d20f1a94f78ab8d17f211",
+   "values": {},
+   "costs": {
+    "fee_bps": 10,
+    "slippage_bps": 5,
+    "delay_ms": 0,
+    "volume_share_bps": 10000
+   },
+   "signals": [
+    1780272000000,
+    1780272060000,
+    1780272120000,
+    1780272180000,
+    1780272240000
+   ],
+   "fills": [],
+   "refused": [
+    {
+     "at": 1780272000000,
+     "step": "instrument",
+     "reason": "DEAR/USDC has a minimum value of 1000000"
+    },
+    {
+     "at": 1780272060000,
+     "step": "instrument",
+     "reason": "DEAR/USDC has a minimum value of 1000000"
+    },
+    {
+     "at": 1780272120000,
+     "step": "instrument",
+     "reason": "DEAR/USDC has a minimum value of 1000000"
+    },
+    {
+     "at": 1780272180000,
+     "step": "instrument",
+     "reason": "DEAR/USDC has a minimum value of 1000000"
+    },
+    {
+     "at": 1780272240000,
+     "step": "instrument",
+     "reason": "DEAR/USDC has a minimum value of 1000000"
+    }
+   ],
+   "kills": [],
+   "dust_left": 0,
+   "realized": {},
+   "fees": {},
+   "still_open": 0,
+   "held_at_end": "0",
+   "cost_sources": {
+    "fee_bps": "this paper orb's setting",
+    "slippage_bps": "a fixed default",
+    "delay_ms": "a fixed default",
+    "volume_share_bps": "a fixed default"
+   },
+   "fidelity_gaps": [
+    "Fills happen at a bar's open, plus slippage. A live fill may be later or partial.",
+    "The venue never rejects, loses a reply or goes down.",
+    "No manager runs, and the scout only as far as its recorded answers go.",
+    "Reads and evaluations take no time.",
+    "Its rules are today's, and whether its market was closed back then isn't known.",
+    "These costs took a fixed default, not your own: slippage_bps, delay_ms, volume_share_bps."
+   ]
+  },
+  "reason": null
+ }
+}

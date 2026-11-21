@@ -1,0 +1,129 @@
+{
+ "name": "door.no-pair",
+ "strategy": {
+  "agentix": 1,
+  "name": "parity",
+  "directions": "Converted from template.",
+  "explore": {
+   "every": "1m"
+  },
+  "connections": {
+   "bars": {
+    "room": "market.parity-net.{assets}.bar.1m",
+    "assets": [
+     [
+      "x:NOPE",
+      "x:USDC"
+     ]
+    ],
+    "last": 1,
+    "wake": "each"
+   },
+   "venue": {
+    "trade": "parity-net",
+    "mode": "spot",
+    "assets": [
+     "x:NOPE",
+     "x:USDC"
+    ]
+   }
+  },
+  "tree": {
+   "id": "t_root",
+   "type": "line",
+   "title": "top",
+   "children": [
+    {
+     "id": "t_entry",
+     "type": "logic",
+     "title": "entry",
+     "pass": "true"
+    },
+    {
+     "id": "t_buy",
+     "type": "order",
+     "title": "entry order",
+     "via": "venue",
+     "bound": "once",
+     "fields": {
+      "side": "buy",
+      "type": "market",
+      "qty": {
+       "cel": "1.0"
+      }
+     },
+     "ask": {
+      "deadline": "30s",
+      "catch": {
+       "retry": 3
+      }
+     }
+    },
+    {
+     "id": "t_guard",
+     "type": "all",
+     "title": "guard",
+     "children": [
+      {
+       "id": "t_stop",
+       "type": "order",
+       "title": "stop",
+       "via": "venue",
+       "bound": "once",
+       "fields": {
+        "side": "sell",
+        "type": "stop_loss",
+        "qty": {
+         "cel": "1.0"
+        },
+        "trigger_price": {
+         "cel": "bars.body[0].close * 0.0001"
+        }
+       },
+       "ask": {
+        "deadline": "30s",
+        "catch": {
+         "retry": 3
+        }
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "synthetic_stop": "close(0) * 0.0001, never reached; added so the template converts (composer requires a stop, convert.ts:230)",
+ "setup": {
+  "thread": "parity-net",
+  "interval": "1m",
+  "from": 1780272000000,
+  "to": 1780272300000,
+  "trade": {
+   "spot": {
+    "assets": [
+     "x:NOPE",
+     "x:USDC"
+    ],
+    "side": "buy",
+    "qty": {
+     "amount": "1000000000000000000",
+     "asset": "paper:eth",
+     "decimals": 18
+    }
+   }
+  },
+  "orb_id": 1
+ },
+ "result": {
+  "id": 2,
+  "version_id": 2,
+  "state": "failed",
+  "report": null,
+  "reason": "parity-net has no x:NOPE / x:USDC"
+ },
+ "report_without_stop": {
+  "state": "failed",
+  "report": null,
+  "reason": "parity-net has no x:NOPE / x:USDC"
+ }
+}

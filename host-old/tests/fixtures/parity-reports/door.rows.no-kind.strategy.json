@@ -1,0 +1,92 @@
+{
+ "agentix": 1,
+ "name": "parity",
+ "directions": "Converted from template.",
+ "explore": {
+  "every": "1m"
+ },
+ "connections": {
+  "bars": {
+   "room": "market.parity-net.{assets}.bar.1m",
+   "assets": [
+    [
+     "x:OPTN",
+     "x:USDC"
+    ]
+   ],
+   "last": 1,
+   "wake": "each"
+  },
+  "venue": {
+   "trade": "parity-net",
+   "mode": "spot",
+   "assets": [
+    "x:OPTN",
+    "x:USDC"
+   ]
+  }
+ },
+ "tree": {
+  "id": "t_root",
+  "type": "line",
+  "title": "top",
+  "children": [
+   {
+    "id": "t_entry",
+    "type": "logic",
+    "title": "entry",
+    "pass": "true"
+   },
+   {
+    "id": "t_buy",
+    "type": "order",
+    "title": "entry order",
+    "via": "venue",
+    "bound": "once",
+    "fields": {
+     "side": "buy",
+     "type": "market",
+     "qty": {
+      "cel": "1.0"
+     }
+    },
+    "ask": {
+     "deadline": "30s",
+     "catch": {
+      "retry": 3
+     }
+    }
+   },
+   {
+    "id": "t_guard",
+    "type": "all",
+    "title": "guard",
+    "children": [
+     {
+      "id": "t_stop",
+      "type": "order",
+      "title": "stop",
+      "via": "venue",
+      "bound": "once",
+      "fields": {
+       "side": "sell",
+       "type": "stop_loss",
+       "qty": {
+        "cel": "1.0"
+       },
+       "trigger_price": {
+        "cel": "bars.body[0].close * 0.0001"
+       }
+      },
+      "ask": {
+       "deadline": "30s",
+       "catch": {
+        "retry": 3
+       }
+      }
+     }
+    ]
+   }
+  ]
+ }
+}
