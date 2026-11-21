@@ -1200,6 +1200,7 @@ Gone after this step:
 - [ ] Move `SectorPolicy` and `OrbPolicy` to `packages/spec/schemas/policy.schema.json` as their one source, with its TypeScript generated into `packages/spec/types/`, and add `reserve_floor_usd`.
 - [ ] The reserve floor in `decide`, with its refusal naming the floor, the free money and the trade's cost, in USD.
 - [ ] The tradespace policy row with `thresholds` and `max_at_risk_usd`, its routes and its database step, read by `decide` as the first layer.
+- [ ] Threshold kills widen to the tradespace: `threshold_reduce` and `threshold_flatten` in `host-old/src/trading/kills.ts` take `scopes: ["sector", "tradespace"]` (the Master, 2026-11-21, docs-drift #6), and `docs/reference/laws/kill-switch.mdx` drops its "(build plan 8.1b)" note.
 - [ ] A test's limits and floor priced from your source's history.
 - [ ] One table of refusals run against both the door and a test, as `host-old/tests/parity.test.ts` does, with the floor and a tradespace limit added.
 
@@ -1569,6 +1570,7 @@ Gone after this step:
 - [ ] Moving a resting stop, by door rules 27 and 28, and their tests.
 - [ ] The take profit attached to its entry, or placed after the fill.
 - [ ] Taking a foreign position into a mission, with your approval.
+- [ ] The `gone` notice (the Master, 2026-11-21, docs-drift #2): when a resting stop ends `cancelled` or `failed` with nothing filled and not by us, the host sends `gone` to the composer (`composer.event.schema.json`; `packages/composer/src/cycle.rs` fills `gone` from it, today `vec![]`), and a test re-arms a venue-dropped stop. Must land before 9.6a; if 9.4a is full, a small 9.4d right after 9.4c owns it.
 
 **Waits on you.** Decision 2 (the spot order's shape).
 
