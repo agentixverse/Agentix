@@ -17,6 +17,8 @@ import { Loader2 } from "lucide-react";
 import { getApiErrorMessage } from "@/api/client";
 import {
   approveDeploymentRequest,
+  approveUpgradeRequest,
+  holdUpgradeRequest,
   asUndeployQuestion,
   createDeploymentRequest,
   declineDeploymentRequest,
@@ -135,6 +137,29 @@ function DeploymentRow({ deployment: d, sectorId }: { deployment: HostDeployment
       </p>
 
       {d.state === "awaiting_approval" && <Approval d={d} pending={pending} onApprove={() => void act(() => approveDeploymentRequest(d.id, d.values_hash))} onDecline={() => void act(() => declineDeploymentRequest(d.id))} />}
+
+      {(d.upgrade || d.pending_upgrade) && (
+        <div className="flex flex-col gap-2 rounded-md border border-amber-300 bg-amber-50 p-2 dark:border-amber-800 dark:bg-amber-950/30" data-testid="upgrade-banner">
+          <p className="text-xs font-medium">
+            A newer version of this template is available: <code className="font-mono break-all">{d.upgrade?.version ?? d.pending_upgrade?.version}</code>
+          </p>
+          {d.pending_upgrade ? (
+            <p className="text-muted-foreground font-mono text-[11px]">
+              held: <span data-testid={`d${d.id}-upgrade-hash`}>{d.pending_upgrade.hash}</span>
+            </p>
+          ) : (
+            <p className="text-muted-foreground text-xs">Hold it first, then approve it as held — an upgrade is approved like a deployment, for new missions only.</p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="outline" disabled={pending} onClick={() => void act(() => holdUpgradeRequest(d.id, d.upgrade?.version))} data-testid="upgrade-hold">
+              Hold
+            </Button>
+            <Button size="sm" disabled={pending || !d.pending_upgrade} onClick={() => void act(() => approveUpgradeRequest(d.id, d.pending_upgrade!.hash))} data-testid="upgrade-approve">
+              Approve upgrade
+            </Button>
+          </div>
+        </div>
+      )}
 
       <div className="flex flex-wrap gap-2">
         {d.state === "deployed" && (

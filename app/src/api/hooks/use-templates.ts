@@ -19,6 +19,8 @@ export interface TemplateFile {
   file: unknown;
   sectors: number[];
   created_at: number;
+  /** The templates.id the chat/copy routes address (host read field, 9.2e-proposals-ui). */
+  template_id: number;
   instruments: { via: string; tick_size: string; lot_step: string; min_qty: string }[];
 }
 
@@ -58,4 +60,22 @@ export async function checkTemplate(file: unknown): Promise<CheckAnswer> {
 }
 /** The check answer's names map, as the typed-path keys the side pane reads store from. */
 export const namesOf = (answer: CheckAnswer | null): string[] => (answer?.names ? Object.keys(answer.names) : []);
+
+/** `POST /templates/proposals/:entry/approve` — approves a journaled proposal (rules 11-12). */
+export async function approveProposalRequest(entryId: number): Promise<unknown> {
+  const { data } = await api.post(`/templates/proposals/${entryId}/approve`);
+  return data;
+}
+
+/** `POST /templates/proposals/:entry/reject` — rejects a journaled proposal. */
+export async function rejectProposalRequest(entryId: number): Promise<unknown> {
+  const { data } = await api.post(`/templates/proposals/${entryId}/reject`);
+  return data;
+}
+
+/** `POST /templates/:id/chat { sector_id, text }` — the user's words to the scout about one template. */
+export async function templateChatRequest(templateId: number, sectorId: number, text: string): Promise<{ seq: number }> {
+  const { data } = await api.post<{ seq: number }>(`/templates/${templateId}/chat`, { sector_id: sectorId, text });
+  return data;
+}
 

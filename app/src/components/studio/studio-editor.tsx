@@ -28,6 +28,7 @@ import { checkTemplate, namesOf, type CheckAnswer, type TemplateFile } from "@/a
 import { journalPage, type JournalRow } from "@/api/hooks/use-tests";
 import { sidePaneData } from "./side-pane";
 import { TestRunPanel } from "./test-run-panel";
+import { ProposalsPanel, TemplateChatPanel } from "./proposals-panel";
 import { layoutStrategy, type LayoutNode } from "./layout";
 
 // One object for the whole session: an inline `{ strategy: ... }` remounts
@@ -41,9 +42,11 @@ interface Props {
   name?: string;
   /** The sector whose journal carries the file's block events; drafts have none. */
   sectorId?: number;
+  /** The templates.id the chat route addresses; drafts have none. */
+  templateId?: number;
 }
 
-export function StudioEditor({ initialText, instruments, name, sectorId }: Props) {
+export function StudioEditor({ initialText, instruments, name, sectorId, templateId }: Props) {
   const [text, setText] = React.useState(initialText);
   const [answer, setAnswer] = React.useState<CheckAnswer | null>(null);
   const [checkError, setCheckError] = React.useState<string | null>(null);
@@ -208,6 +211,8 @@ export function StudioEditor({ initialText, instruments, name, sectorId }: Props
 
       <SnapRows connections={connections} instruments={instruments} onWrite={(via, tick) => setText((t) => withSnapModifier(t, via, snapPriceFormula(tick)))} />
       <TestRunPanel />
+      {sectorId != null ? <ProposalsPanel journal={journal} /> : null}
+      {sectorId != null && templateId != null && templateId > 0 ? <TemplateChatPanel sectorId={sectorId} templateId={templateId} /> : null}
     </div>
   );
 }
