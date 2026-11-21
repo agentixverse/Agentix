@@ -19,7 +19,7 @@ Every refusal at save (`composer.refusal`) and every composer error at run (`blo
 | `tree.missing_id` | A block, group or branch has no `id` | Give it a stable id, set once when it is added and kept in the file |
 | `tree.duplicate_id` | Two nodes share an `id` | Give each node its own id |
 | `tree.too_many_nodes` | The tree has more than 500 blocks and groups | Split or simplify the strategy tree |
-| `tree.too_deep` | A block or group sits deeper than 12 levels | Flatten nested groups |
+| `tree.too_deep` | A block or group sits deeper than 16 levels | Flatten nested groups |
 | `tree.nested_each` | A group runs `each` inside another group that already runs `each` | Remove the inner `each` |
 | `tree.if_no_else` | An `if` group does not end in an unguarded `else` branch | Add a final branch with no `guard` |
 | `tree.if_early_else` | A non-final branch of an `if` group has no `guard` | Add a `guard` to every branch except the last |
