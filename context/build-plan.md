@@ -294,6 +294,7 @@ Gone after this step:
 - [ ] Each order block's ask sent to its lane's orb.
 - [ ] Archiving one lane, and a strategy stopped when its last lane goes.
 - [ ] A mission's trades on several orbs, `position:<mission>` kept per orb, and `missions.orb_id` removed.
+- [ ] Accepting a shared position (found in M2b's review 3, already on main before 6.9): when two missions on one orb each hold a coin and the venue states less than their sum, accepting each one on its own clears both disputes and leaves the books above the venue. Refuse an ambiguous shared acceptance until the user approves how the stated amount is split between the missions (reconciliation, "disputed until the user decides"). Red test: two missions, 1 ETH each, the venue says 1 ETH.
 
 **Waits on you.** Nothing.
 
