@@ -957,6 +957,66 @@ The logic is in `app/src/controls/*.ts`, with tests. Commit `f573ee8`, merged in
   - The app's control tests passed 23/0.
 - **Still owed:** the screens are hand-drawn. 9.1b's port of the old app redraws them inside the old `settings.tsx` and `observatory/threads.tsx`, as `context/reports/ui-map.md` places them.
 
+### 6.9 · A strategy on more than one orb
+
+*Completed 2026-11-21; Master PASSED (Round 2 at `040ccd5`).*
+
+**What was built.** Multi-orb deployments via `deployment_lanes` (migrations `0038-deployment-lanes` and `0039-drop-legacy-orb-columns` dropping `deployments.orb_id`, `missions.orb_id`, `missions.thread_id`), lane resolution and `meetsLane` validation, orb-scoped books/positions/reconcile evidence and shared-position acceptance split refusal, `PendingIntent[]` orb-scoped kills & closes, per-ask `lanesOf` door-bridge routing, `mission.started.lane`, any-open-lane schedule tick, orb archive stopping only its lane (deployment winds down only when its last active lane goes), and `holdUpgrade`/`approveUpgrade` lane validation. Commits `8da46a4`, `13aaf5d`, `0d91e6e`, `61cdfb9`, `a335f56`, `040ccd5`.
+
+### 7.1 · A one-trade deployment
+
+*Completed 2026-11-21; Master PASSED (Round 2 at `91bec3b`).*
+
+**What was built.** `explore: "once"`, `templates/one-trade.json`, `deployment.request.schema.json` (with generated TS/runtime/MDX), `missions.started_by` (`user` vs `composer`), migration `0036-deployment-explore`, deployment `deployed → winding_down → stopped` on one-mission close, `agentix.deploy` (`deployTools`) wired into the template scout, `POST /missions` and `StartMission` deleted from `server.ts` (404 asserted), `startTrade` + `trading-world.ts` in-process door tests (Option b). Commits `52cbab3`, `b09107c`, `f821412`, `91bec3b`.
+
+### 7.2a · The scout fits a deployment
+
+*Completed 2026-11-21; Master PASSED (Round 3 at `a16e257`).*
+
+**What was built.** Scout fitting of `open` values on strategy-file deployments (`fitting` state, `journal.deployment_id`, `ask`/`chat`, 120s timeout, migration `0037-fitting`), materializing fitted `open` values into `{ set_by: "written", is }` in `deploymentProgram`/`deploymentVersions`, and direct `POST /deployments` with `file` + `values`. Commits `5f5527a`, `f1538bc`, `78304a9`, `a16e257`.
+
+### 7.2b · The scout writes a change to a template
+
+*Completed 2026-11-21; Master PASSED (Round 3 at `a16e257`).*
+
+**What was built.** Scout template proposals, approve/reject routes, template chat, upgrade offer & multi-version live reload (`Q6 Option B`), migration `0034-template-file`, and `(sector_id, template_id)`-scoped template scout state. Commits `ba015ce`, `b3040f2`, `78304a9`, `a16e257`.
+
+### 7.3 · Copying part of one strategy into another
+
+*Completed 2026-11-21; Master PASSED (Round 3 at `a16e257`).*
+
+**What was built.** `copyGroup` between templates with clash/rename, `modifiers.in`/`out` preservation, `copied_from` lineage, and `draft` save refusal on deploy (with or without `file`). Commits `5735939`, `b3040f2`, `78304a9`, `a16e257`.
+
+### 8.1a · Money views and the dashboard's figures, each with its unit, time and coverage
+
+*Completed 2026-11-21; Master PASSED (bundled with 9.2 at `4a362ad`).*
+
+**What was built.** `MoneyWire` (`value`, `unit`, `as_of`, `coverage`) across orb balances, portfolio figures, and `figures.ts` USD valuation via `deps.price` + `valueInUsd`.
+
+### 9.1b – 9.2e · The app port, missions, issues, orb page, Studio, and proposals UI
+
+*Completed 2026-11-21; Master PASSED (Round 3 at `4a362ad` + `65a77fd`).*
+
+**What was built.** Full port of the old app (`9.1b`), missions in sidebar opening as conversations (`9.2a`), four mission actions + history + dashboard six figures (`9.2b`), pinned issues + switcher + decision buttons (`9.2c`), orb page rewire + thread install + archive dialog (`9.2d`, `02eeac6`), Strategy Studio with `@xyflow/react` + side pane + test runner + deployment lifecycle (`9.2e`, `dd55e15`), and `7.2b` proposals/template chat/upgrade offer UI (`65a77fd`).
+
+### 9.4b · Limit orders on paper, and a tie inside a bar settled from smaller bars
+
+*Completed 2026-11-21; Master PASSED (Round 2 at `f3f9665`).*
+
+**What was built.** Paper limit orders with cost+fee holds, `post_only`/`ioc`/`fok`, `ceilLimit`, 1m tape cap (`cf347a9`), plus tie-breaking descent coarsest→finest down to `1m`, exact resting TP fills, fitted `stopTrigger`, and `fidelity_gaps` fallback (`2ece7a6`, `96c38bf`, `f3f9665`).
+
+### 9.4c · Market buys by spend (`quote_qty`): the door, the paper venue and Binance
+
+*Completed 2026-11-21; Master PASSED (Round 2 at `2649251`).*
+
+**What was built.** Tagged `Mode.moves()` `Size` (`size` | `spend`), `spot.fit` `quote_qty` (`>= min_notional` + `quote_decimals` check), `committedByMission` in-flight spend accounting, `apply` cumulative spend bounds with quote fee netting & decimal checks, paper `paper-core.js` depth walk (`unitsForSpend`), Binance `quoteOrderQty`, and `door-bridge.ts` pass-through. Commits `4fc1cbb`, `dbc96ad`, `fb1bd99`, `2649251`.
+
+### 9.5 · Check-ins you schedule, and a block that asks you
+
+*Completed 2026-11-21; Master PASSED (Round 2 at `f3f9665`).*
+
+**What was built.** Scheduled check-ins and `asks_user` block across Rust composer (`packages/composer/`), `packages/spec/`, migration `0035-mission-checkins`, `tickCheckins`, `answerUserQuestion` (deliver-before-journal, closed-mission 409), `expireUserAnswers`, and pinned question banner + sidebar mark in `app/`. Commits `7b61ea6`, `96c38bf`, `f3f9665`.
+
 ## Panels
 
 The one panel step done so far; the rest is phase 13 of the plan.
