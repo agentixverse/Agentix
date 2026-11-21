@@ -11,13 +11,16 @@ import {
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams } from "@/hooks/navigation";
 import { useEffect, useRef, useState } from "react";
 
 import api from "@/api/client";
 
 import {
+  useArmStop,
+  useCloseMission,
+  useKillMission,
   usePostUserAction,
   useRunTradeCycle,
   useTradeDetails,
@@ -100,6 +103,22 @@ function ActionDetailPage() {
 
   const postAction = usePostUserAction();
   const runCycleMutation = useRunTradeCycle();
+  const armStop = useArmStop();
+  const closeMission = useCloseMission();
+  const killMission = useKillMission();
+  const [part, setPart] = useState("100");
+  const [triggerPrice, setTriggerPrice] = useState("");
+  const [showKillWhy, setShowKillWhy] = useState(false);
+  const [killWhy, setKillWhy] = useState("stop new entries — you pressed it");
+  // "Look now" wakes the scout as any chat does — hidden when no model is set
+  // (app/screens.7); /ready's `agents` part is the model's status.
+  const ready = useQuery({
+    queryKey: ["ready"],
+    queryFn: () => api.get<{ parts?: Record<string, { status: string }> }>("/ready").then((r) => r.data),
+    retry: false,
+    staleTime: 30_000,
+  });
+  const agentsReady = ready.data?.parts?.agents?.status === "ready";
   const [directive, setDirective] = useState("");
 
   const journalEntries = trade?.journal;
@@ -266,21 +285,115 @@ function ActionDetailPage() {
                 {runCycleMutation.isPending ? "Analyzing..." : "Run Analysis Now"}
               </Button>
 
-              {/* 9.1b P4 (manager ruling): the old pause flipped ONE trade
-                  action's status to PAUSED and journaled (trade-action-service
-                  `updateTradeStatus` is a single-row WHERE id; it never touched
-                  the deployment/strategy). Per-trade pause has no twin yet
-                  (9.2b's mission-scope kill owns it); the button stays visible
-                  as "Not connected yet: 9.2b" and nothing fires a dead route. */}
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-8 gap-1.5 text-xs cursor-not-allowed"
-                disabled
-                data-testid="toggle-pause-action"
-              >
-                Not connected yet: 9.2b
-              </Button>
+              {/* 9.2b (app/screens.7): the four one-click actions, each the same
+                  request as the words would be. Close arrives with the door's
+                  { part } change; stop, kill and look-now post here. A resting
+                  stop may not move until 9.4a, so the stop button shows only
+                  while none rests and says why otherwise. */}
+              {/* Close all or part (screens rule 7): a fraction of what the mission
+                  holds, converted per coin inside the door. 100% is the
+                  whole close. */}
+              <span className="flex items-center gap-1.5">
+                <Input
+                  value={part}
+                  onChange={(e) => setPart(e.target.value)}
+                  placeholder="%" 
+                  inputMode="decimal"
+                  className="h-8 w-16 text-xs"
+                  data-testid="close-part"
+                />
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-8 gap-1.5 text-xs cursor-pointer"
+                  disabled={!(Number(part) > 0 && Number(part) <= 100) || closeMission.isPending}
+                  data-testid="close-button"
+                  onClick={() => closeMission.mutate({ tradeId, part: Number(part) / 100 })}
+                >
+                  Close
+                </Button>
+              </span>
+              {(() => {
+                const restingStop = trade.actions?.find((a) => a.state === "resting");
+                return restingStop ? (
+                  <span className="text-xs text-muted-foreground" data-testid="stop-resting-note">
+                    A stop is resting ({restingStop.id}, started by {restingStop.started_by}) — moving it is 9.4a.
+                  </span>
+                ) : (
+                  <span className="flex items-center gap-1.5">
+                    <Input
+                      value={triggerPrice}
+                      onChange={(e) => setTriggerPrice(e.target.value)}
+                      placeholder="Trigger price"
+                      inputMode="decimal"
+                      className="h-8 w-28 text-xs"
+                      data-testid="stop-trigger-price"
+                    />
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-8 gap-1.5 text-xs cursor-pointer"
+                      disabled={!/^\d+(\.\d+)?$/.test(triggerPrice.trim()) || armStop.isPending}
+                      data-testid="tighten-stop-button"
+                      onClick={() => armStop.mutate({ tradeId, triggerPrice: triggerPrice.trim() })}
+                    >
+                      Tighten the stop
+                    </Button>
+                  </span>
+                );
+              })()}
+              {showKillWhy ? (
+                <span className="flex items-center gap-1.5">
+                  <Input
+                    value={killWhy}
+                    onChange={(e) => setKillWhy(e.target.value)}
+                    placeholder="Why"
+                    className="h-8 w-56 text-xs"
+                    data-testid="kill-why"
+                  />
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-8 gap-1.5 text-xs cursor-pointer"
+                    disabled={killWhy.trim().length === 0 || killMission.isPending}
+                    data-testid="kill-confirm"
+                    onClick={() => killMission.mutate({ sectorId: trade.sector_id, missionId: tradeId, why: killWhy.trim() })}
+                  >
+                    Stop new entries
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-8 text-xs cursor-pointer"
+                    data-testid="kill-cancel"
+                    onClick={() => setShowKillWhy(false)}
+                  >
+                    Cancel
+                  </Button>
+                </span>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-8 gap-1.5 text-xs cursor-pointer"
+                  data-testid="stop-new-entries-button"
+                  onClick={() => setShowKillWhy(true)}
+                >
+                  Stop new entries
+                </Button>
+              )}
+              {agentsReady && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-8 gap-1.5 text-xs cursor-pointer"
+                  disabled={postAction.isPending}
+                  data-testid="look-now-button"
+                  onClick={() => postAction.mutate({ tradeId, message: "Look now", action_type: "directive" })}
+                >
+                  Look now
+                </Button>
+              )}
             </>
           )}
         </div>

@@ -254,7 +254,7 @@ describe("thresholds", () => {
     });
     await until(async () => (await h.call("GET", `/sectors/${sector.id}/kills`)).body.some((x: any) => x.id === `threshold_reduce:sector-${sector.id}:one-at-a-time`), 8000, "the kill");
     expect((await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, trade: { spot: { assets: ["x:ok-b", "x:USDC"], side: "buy", qty: QTY } } })).status).toBe(409);
-    await h.call("POST", `/missions/${m.id}/close`, {});
+    await h.call("POST", `/missions/${m.id}/close`, { part: 1 });
     await until(async () => !(await h.call("GET", `/sectors/${sector.id}/kills`)).body.length, 8000, "the kill to lift");
   });
 
@@ -328,7 +328,7 @@ describe("reconciliation", () => {
     const { h, orb, sector } = await setup({}, "drift-net", ["fault-dex"]);
     for (let i = 0; i < 5; i++) {
       const m = (await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, pair: `ok-ok${i}/USDC`, side: "buy", qty: QTY })).body;
-      await h.call("POST", `/missions/${m.id}/close`, {});
+      await h.call("POST", `/missions/${m.id}/close`, { part: 1 });
     }
     await Bun.sleep(800);
     expect((await journal(h, sector)).some((e) => e.type === "reconcile.unexplained")).toBe(false);

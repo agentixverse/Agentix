@@ -8,7 +8,7 @@ import { Refusal } from "../tradespace/errors";
 import { atRisk, assetRules, doorQuestion, withBuffer } from "./instruments";
 import { asJson, Exit, readTrade, type ReadTrade, TradeRefused } from "../modes";
 import { AssetList, assetsKey, assetsText, sameAssets } from "../modes/assets";
-import { Instrument, Quote } from "../threads/market";
+import { Instrument, Quote, places, scaled } from "../threads/market";
 import type { Evaluate } from "../reflex/blocks";
 import { refuseOverThreshold } from "../reflex/step";
 import { NoValue, type Valuation } from "./valuation";
@@ -23,7 +23,7 @@ import { finishRevoking } from "./revoking";
 import { covers, type KillScope, killsOver, type Level, levelOf, liftKill, missionTarget, raiseKill, standingKills } from "./kills";
 import { fillLegs, post } from "./books";
 import { MoneyWire, append, type By } from "./journal";
-import { ActionRow, actionsOf, askedOf, closableOf, closeMission, filledOf, getAction, getMission, isEntry, isInFlight, MissionRow, openingOf, positionOf, positionsOf, settleMission, tradesOf, tradeOf, type Action, type Mission } from "./positions";
+import { ActionRow, actionsOf, askedOf, closableOf, closableOfTrade, closeMission, filledOf, getAction, getMission, isEntry, isInFlight, MissionRow, openingOf, positionOf, positionsOf, settleMission, tradesOf, tradeOf, type Action, type Mission } from "./positions";
 
 /** The door's answer before an entry: the trade fitted to the venue's rules, and what it measured. */
 type Prepared = { trade: ReadTrade; usd: UsdMeasure | undefined; facts: string; instrument: Instrument };
@@ -481,7 +481,7 @@ export function createTrading(deps: {
    * The most a close may sell on one coin: what the venue holds of it, on its lot step, when it says.
    * What is smaller than a lot can't be sold, so it is left in the account, and the trade ends without it.
    */
-  type CoinFit = { cap?: bigint; dust?: bigint; asset: string; decimals: number; assets: AssetList };
+  type CoinFit = { cap?: bigint; dust?: bigint; asset: string; decimals: number; assets: AssetList; instrument?: Instrument };
   async function closeFit(m: Mission, tradeId?: string): Promise<Partial<CoinFit>> {
     const d = db();
     const selected = tradeId !== undefined ? getAction(d, tradeId) : tradesOf(d, m.id)[0];
@@ -509,7 +509,7 @@ export function createTrading(deps: {
     try {
       const i = await instrumentOf(m.orb_id, m.thread_id, assets, undefined, { urgent: true });
       const fit = BigInt(opened.mode.moves(opened.mode.fit(opened.mode.close(opened.ticket, { ...coin, amount: String(most) }), i, null, "close")).amount);
-      return { cap: fit, ...(fit === 0n && most > 0n && most === left ? { dust: most } : {}), asset: coin.asset, decimals: coin.decimals, assets };
+      return { cap: fit, ...(fit === 0n && most > 0n && most === left ? { dust: most } : {}), asset: coin.asset, decimals: coin.decimals, assets, instrument: i };
     } catch (error) {
       if (error instanceof Refused) return stated !== null ? { cap: most, asset: coin.asset, decimals: coin.decimals, assets } : {};
       throw error;
@@ -528,18 +528,55 @@ export function createTrading(deps: {
    * A sell of `partial` names no trade, so it is split first-in, first-out over the trades on its coin, the oldest
    * first (door, Fields): each trade gives what it holds until the sell is used up. `coin` keeps it to one coin.
    */
-  function sendCloses(missionId: number, by: By, fits: Map<string, CoinFit>, partial?: bigint, coin?: AssetList, placed?: Placed): Action[] {
+  /**
+   * A fraction of a cap, half-up, minimum 1 when the fraction is positive: the
+   * sell left behind is what `leaveDust` keeps, never a zero fill. Exact on
+   * the number's own decimal digits, so no float rounding on large amounts.
+   */
+  function fractionOf(part: number, cap: bigint): bigint {
+    // A coin with nothing closable wants nothing, not the minimum of one.
+    if (cap <= 0n) return 0n;
+    const [mantissa, expText] = String(part).toLowerCase().split("e");
+    const exp = expText === undefined ? 0 : Number(expText);
+    const [whole, frac = ""] = mantissa!.split(".");
+    const digits = BigInt(`${whole}${frac}`);
+    const scale = BigInt(frac.length - exp);
+    const num = scale >= 0n ? digits : digits * 10n ** -scale;
+    const den = scale >= 0n ? 10n ** scale : 1n;
+    const rounded = (cap * num + den / 2n) / den;
+    return rounded < 1n ? 1n : rounded;
+  }
+
+  function sendCloses(missionId: number, by: By, fits: Map<string, CoinFit>, partial?: bigint, coin?: AssetList, placed?: Placed, part?: number): Action[] {
     const d = db();
     const out: Action[] = [];
     const caps = new Map([...fits].map(([key, fit]) => [key, fit.cap]));
+    // A coin with nothing closable is skipped, but an all-empty close still
+    // reaches the door: it is refused there, not a silent no-op.
+    const totalCap = [...caps.values()].reduce<bigint>((sum, cap) => sum + (cap ?? 0n), 0n);
     const left = new Map<string, bigint>();
+    // Each pair's fractional budget is sized once, inside this transaction:
+    // that pair's current closable (its own trades), bounded by the venue cap.
+    const budgets = new Map<string, bigint>();
+    // The instruments that were fetched for sizing; the door floors each
+    // minted order onto the venue's lot step with them (door rule 13).
+    const lots = new Map<string, Instrument>();
+    for (const [key, fit] of fits) if (fit.instrument !== undefined) lots.set(key, fit.instrument);
+    const pairBudget = (key: string): bigint => {
+      let fresh = 0n;
+      for (const a of tradesOf(d, missionId)) if (coinKey(a) === key) fresh += closableOfTrade(d, a.id);
+      const cap = caps.get(key);
+      return cap !== undefined && cap < fresh ? cap : fresh;
+    };
     for (const entry of tradesOf(d, missionId)) {
       const key = coinKey(entry);
       if (!fits.has(key)) continue;
       if (coin && !sameAssets(tradeOf(entry).ticket.assets, coin)) continue;
-      const wanted = partial === undefined ? undefined : (left.get(key) ?? partial);
-      if (wanted !== undefined && wanted <= 0n) continue;
-      const made = admitClose(d, missionId, by, wanted, caps.get(key), entry.id, placed) ?? [];
+      if (part !== undefined && !budgets.has(key)) budgets.set(key, fractionOf(part, pairBudget(key)));
+      const initial = part !== undefined ? budgets.get(key)! : partial;
+      const wanted = initial === undefined ? undefined : (left.get(key) ?? initial);
+      if (wanted !== undefined && wanted <= 0n && totalCap > 0n) continue;
+      const made = admitClose(d, missionId, by, wanted, caps.get(key), entry.id, placed, part === undefined ? undefined : lots) ?? [];
       out.push(...made);
       if (made.some((a) => a.kind === "cancel")) return out;
       const sold = made.reduce((n, a) => n + askedOf(a), 0n);
@@ -909,8 +946,12 @@ export function createTrading(deps: {
      * stop in the way is cancelled first; the sell follows under the same ask once it is gone (`sellAfterCancel`), so
      * the ask is answered by the sell and never by the cancel.
      */
-    async close(missionId: number, qty?: string, by: By = USER, o: { ask?: AskRef; coin?: AssetList; exit?: Exit } = {}) {
+    async close(missionId: number, qty?: string, by: By = USER, o: { ask?: AskRef; coin?: AssetList; exit?: Exit; part?: number } = {}) {
       const d = db();
+      // Amount shapes are exclusive: the bridge/scout sell an absolute qty,
+      // the route sells a fraction. Both at once is a caller bug, refused here.
+      if (qty !== undefined && o.part !== undefined) throw new Refused("mission", "a close takes a qty or a part, not both");
+      if (o.part !== undefined && !(o.part > 0 && o.part <= 1)) throw new Refused("mission", "part runs from 0 to 1");
       const m = getMission(d, missionId);
       if (!m) throw new Refusal(404, `no mission ${missionId}`);
       const ask = o.ask;
@@ -922,9 +963,13 @@ export function createTrading(deps: {
       const fits = await closeFits(m);
       const placed = await placedOf(m, o.exit, o.coin);
       const partial = qty === undefined ? undefined : BigInt(qty);
+      // `part` (screens rule 7): a fraction of what the mission holds, applied
+      // per coin inside the door. 1 stays the whole-close path (no partial).
+      const part = o.part;
+      const fraction = part !== undefined && part < 1 ? part : undefined;
       d.transaction(() => {
         if (ask !== undefined && actionsOfAsk(d, missionId, ask.id).length) return;
-        actions = sendCloses(missionId, by, fits, partial, o.coin, placed);
+        actions = sendCloses(missionId, by, fits, fraction !== undefined ? undefined : partial, o.coin, placed, fraction);
         stamp(d, ask, actions);
         owe(d, ask, actions, { ...(qty !== undefined ? { qty } : {}), ...(o.coin ? { coin: o.coin } : {}), ...(o.exit ? { exit: o.exit } : {}) });
       }).immediate();

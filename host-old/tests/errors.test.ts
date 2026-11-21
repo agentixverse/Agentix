@@ -89,7 +89,7 @@ describe("a rate limit is a wait", () => {
     expect(refused.body.error).toContain("nothing new opens");
     expect(await w.kills()).toEqual([]);
     // A close goes while it is shut, and reaches the venue.
-    await w.call("POST", `/missions/${m.id}/close`, {});
+    await w.call("POST", `/missions/${m.id}/close`, { part: 1 });
     await until(async () => (await w.state(m.id)) === "closed", "closed");
     w.storage({});
     await until(async () => (await w.start(["x:SOL", "x:USDC"])).status === 201, "it reopening", 6000);
@@ -138,7 +138,7 @@ describe("a rate limit is a wait", () => {
     await Bun.sleep(1300); // it hears clock.1s, reads, and says wait
     expect(String((await w.start(["x:SOL", "x:USDC"])).body.error)).toContain("rate limited");
     expect(await w.kills()).toEqual([]);
-    await w.call("POST", `/missions/${m.id}/close`, {});
+    await w.call("POST", `/missions/${m.id}/close`, { part: 1 });
     await until(async () => (await w.state(m.id)) === "closed", "closed");
   }, 30_000);
 });
@@ -152,7 +152,7 @@ describe("a close during a wait", () => {
     await w.call("POST", `/orbs/${w.orb.id}/drills`, { kind: "rate_limit", retry_after_ms: 3000 });
     await Bun.sleep(1300); // the next statement, on clock.1s (clock rule 7), shuts the gate, so reconciliation can't see this:
     await w.call("POST", `/orbs/${w.orb.id}/drills`, { kind: "close_position", assets: ["x:ETH", "x:USDC"], explained: true });
-    await w.call("POST", `/missions/${m.id}/close`, {});
+    await w.call("POST", `/missions/${m.id}/close`, { part: 1 });
     const actions = w.db.query("SELECT id, trade_id, kind FROM actions WHERE mission_id = ?").all(m.id) as { id: string; trade_id: string; kind: string }[];
     expect(actions.map((a) => a.trade_id)).toEqual(actions.map((a) => a.id));
   }, 30_000);
@@ -213,7 +213,7 @@ describe("what may stop the host", () => {
     for (let i = 0; i < 40; i++) {
       statuses.add((await w.start()).status);
       statuses.add((await w.call("GET", `/orbs/${w.orb.id}/balances`)).status);
-      statuses.add((await w.call("POST", `/missions/${m.id}/close`, {})).status);
+      statuses.add((await w.call("POST", `/missions/${m.id}/close`, { part: 1 })).status);
       statuses.add((await w.call("POST", `/missions/${m.id}/stop`, { trigger_price: "90" })).status);
       await Bun.sleep(15);
     }

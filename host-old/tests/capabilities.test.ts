@@ -283,7 +283,7 @@ describe("through the door, with real workerd", () => {
   test("a close is never measured against the declaration: it always goes", async () => {
     const { start, call } = await world();
     const held = await start({ qty: QTY("100") });
-    const closed = await call("POST", `/missions/${held.body.id}/close`, {});
+    const closed = await call("POST", `/missions/${held.body.id}/close`, { part: 1 });
     expect(closed.status).toBe(200);
   }, 30_000);
 
