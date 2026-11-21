@@ -44,13 +44,14 @@ const Call = z.object({ connection: z.string(), tool: z.string(), input: z.unkno
 const Ask = z.object({ id: z.string(), mission: z.number(), block: z.string(), block_id: z.string().optional(), to: z.string(), body: z.unknown() });
 export const ComposerAnswer = z.discriminatedUnion("answer", [
   z.object({ answer: z.literal("idle") }),
-  z.object({ answer: z.literal("gather"), event: z.string().optional(), calls: z.array(Call) }),
+  z.object({ answer: z.literal("gather"), event: z.string().optional(), calls: z.array(Call), version: z.string().optional() }),
   z.object({
     answer: z.literal("commit"),
     save: z.unknown(),
     outbox: z.array(Ask),
     trace: z.object({ event: z.string(), lines: z.array(z.unknown()), notes: z.array(z.string()) }),
     close_failed: z.array(z.object({ mission: z.number(), block: z.string(), ask: z.string(), tries: z.number(), reason: z.string() })).optional(),
+    version: z.string().optional(),
   }),
   z.object({ answer: z.literal("refused"), error: z.string(), reason: z.string(), bytes: z.number(), limit: z.number() }),
 ]);
@@ -62,6 +63,7 @@ export type ComposerHandle = {
   bindings: readonly ComposerBindingName[];
   check: (file: string, surface: string) => Promise<unknown>;
   load: (file: string, saved: string, surface?: string) => Promise<ComposerRooms>;
+  loadVersion: (file: string, saved: string, surface?: string) => Promise<ComposerRooms>;
   take: (event: unknown) => Promise<unknown>;
   next: () => Promise<ComposerAnswer>;
   answer: (answers: unknown) => Promise<ComposerAnswer>;
@@ -166,6 +168,7 @@ export async function spawnComposer(opts: {
     bindings,
     check: (file, surface) => unixFetch(socket, "/check", { file, surface }),
     load: async (file, saved, surface = "") => ComposerRooms.parse(await unixFetch(socket, "/load", { file, saved, surface })),
+    loadVersion: async (file, saved, surface = "") => ComposerRooms.parse(await unixFetch(socket, "/load-version", { file, saved, surface })),
     take: (event) => unixFetch(socket, "/take", { event }),
     next: async () => ComposerAnswer.parse(await unixFetch(socket, "/next")),
     answer: async (answers) => ComposerAnswer.parse(await unixFetch(socket, "/answer", { answers })),

@@ -39,14 +39,16 @@ function world() {
   db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o1', 'paper-net', 'Main', 'connected', ?)", [now]);
   db.run("INSERT INTO templates (id, command_id, command_hash, name, created_at) VALUES (1, 'c-t', 'h', 'T', ?)", [now]);
   // Version 1 states nothing: any deployment of it has its trade and interval open.
-  db.run("INSERT INTO template_versions (id, template_id, hash, blocks, defaults, entry, needs, created_at) VALUES (1, 1, 'v1', '[]', '{}', NULL, NULL, ?)", [now]);
+  db.run("INSERT INTO template_versions (id, template_id, hash, blocks, defaults, entry, needs, created_at) VALUES (1, 1, 'v1', ?, '{}', NULL, NULL, ?)", [JSON.stringify([{ kind: "probe", name: "p", code: "false", hash: "h-p", warm_up: 1 }, { kind: "auto_exit", name: "x", code: "false", hash: "h-x", warm_up: 1 }]), now]);
   // Version 2 states everything: deployments of it need no fitting.
-  db.run("INSERT INTO template_versions (id, template_id, hash, blocks, defaults, entry, needs, created_at) VALUES (2, 1, 'v2', '[]', ?, NULL, NULL, ?)", [
+  db.run("INSERT INTO template_versions (id, template_id, hash, blocks, defaults, entry, needs, created_at) VALUES (2, 1, 'v2', ?, ?, NULL, NULL, ?)", [
+    JSON.stringify([{ kind: "probe", name: "p", code: "false", hash: "h-p", warm_up: 1 }, { kind: "auto_exit", name: "x", code: "false", hash: "h-x", warm_up: 1 }]),
     JSON.stringify({ trade: TRADE, interval: "1m", stop_pct: 5 }),
     now,
   ]);
   // Version 3 states stop_pct only: its deployments fit trade and interval, and the scout may set stop_pct.
-  db.run("INSERT INTO template_versions (id, template_id, hash, blocks, defaults, entry, needs, created_at) VALUES (3, 1, 'v3', '[]', ?, NULL, NULL, ?)", [
+  db.run("INSERT INTO template_versions (id, template_id, hash, blocks, defaults, entry, needs, created_at) VALUES (3, 1, 'v3', ?, ?, NULL, NULL, ?)", [
+    JSON.stringify([{ kind: "probe", name: "p", code: "false", hash: "h-p", warm_up: 1 }, { kind: "auto_exit", name: "x", code: "false", hash: "h-x", warm_up: 1 }]),
     JSON.stringify({ stop_pct: 5 }),
     now,
   ]);

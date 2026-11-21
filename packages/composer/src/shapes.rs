@@ -208,6 +208,10 @@ pub struct Gather {
     /// event a replay feeds (runtime "Gather"; tools rule 2).
     pub event: String,
     pub calls: Vec<Call>,
+    /// Which loaded version asked (F1): the file text as passed to `load`, so the host keeps each version's
+    /// held answers and tool answers apart. None for a single-version program, so old answers read the same.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
 }
 
 /// One block that moved in a cycle (composer.trace).
@@ -239,6 +243,9 @@ pub struct Commit {
     pub save: Value,
     pub outbox: Vec<Ask>,
     pub trace: Trace,
+    /// Which loaded version committed (F1): see `Gather::version`. The host saves under this version's hash.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
     /// The closes whose third try failed in this pass, for the host to raise as the kill `close_failed` (overview rule
     /// 19). Left out when none failed, so a commit without one is the same as before.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

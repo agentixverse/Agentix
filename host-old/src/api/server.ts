@@ -306,7 +306,7 @@ export function serve(api: Api) {
                 continue; // this pair, this orb: nothing to show beside the fields. The check is never held up by it.
               }
             }
-            return { name: e.name, hash: e.hash, file: e.file, sectors: e.sectors, created_at: e.created_at, template_id: e.template_id, instruments };
+            return { name: e.name, hash: e.hash, file: e.file, sectors: e.sectors, created_at: e.created_at, template_id: e.template_id, state: e.state, instruments };
           }),
         );
         return json(out);

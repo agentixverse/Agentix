@@ -330,6 +330,10 @@ export function createDeployment(
   }
   const version = readVersion(db, c.version_id);
   if (!version) throw new Refusal(404, `no template version ${c.version_id}`);
+  const tid = db.query("SELECT template_id FROM template_versions WHERE id = ?").get(c.version_id) as { template_id: number } | null;
+  // A draft yields no entry or no exit: there is nothing safe to deploy (7.3). A file being deployed
+  // is checked by the composer instead, so it isn't refused here.
+  if (c.file === undefined && tid && templateState(db, tid.template_id) === "draft") throw new Refusal(400, `template ${tid.template_id} is still a draft: it has no entry or no exit yet`);
   const defaults = version.defaults;
   const sources: ValueSources = {};
   for (const name of Object.keys(fitted?.values ?? {})) sources[name] = c.values?.[name] !== undefined ? { source: "you" } : { source: "template" };
@@ -749,7 +753,7 @@ export function templateChat(db: Database, c: { sector_id: number; template_id: 
   return db.transaction(() => {
     if (!(db.query("SELECT 1 FROM sectors WHERE id = ?").get(c.sector_id) as unknown)) throw new Refusal(404, `no sector ${c.sector_id}`);
     if (!(db.query("SELECT 1 FROM templates WHERE id = ?").get(c.template_id) as unknown)) throw new Refusal(404, `no template ${c.template_id}`);
-    const seq = append(db, { sector_id: c.sector_id, mission_id: null, type: "chat", by: { kind: "user" }, content: { text: c.text } });
+    const seq = append(db, { sector_id: c.sector_id, mission_id: null, type: "chat", by: { kind: "user" }, cause: `template:${c.template_id}`, content: { text: c.text } });
     return { seq };
   }).immediate();
 }
@@ -767,6 +771,7 @@ export interface TemplateFileEntry {
   orb_id: number;
   template_id: number;
   pairs: { via: string; assets: string[]; mode: string }[];
+  state: "draft" | "ready";
 }
 export function listTemplateFiles(db: Database, opts: { sectorId?: number } = {}): TemplateFileEntry[] {
   const rows = z
@@ -806,7 +811,7 @@ export function listTemplateFiles(db: Database, opts: { sectorId?: number } = {}
     if (!entry.pairs.length) entry.pairs = tradePairsOf(file);
     byHash.set(hash, entry);
   }
-  const entries = [...byHash.entries()].map(([hash, e]) => ({ name: e.name, hash, file: e.file, sectors: [...e.sectors].sort((a, b) => a - b), created_at: e.created_at, orb_id: e.orb_id, template_id: e.template_id, pairs: e.pairs }));
+  const entries = [...byHash.entries()].map(([hash, e]) => ({ name: e.name, hash, file: e.file, sectors: [...e.sectors].sort((a, b) => a - b), created_at: e.created_at, orb_id: e.orb_id, template_id: e.template_id, pairs: e.pairs, state: e.template_id ? templateState(db, e.template_id) : "ready" as const }));
   entries.sort((a, b) => {
     const at = opts.sectorId !== undefined && a.sectors.includes(opts.sectorId) ? 0 : 1;
     const bt = opts.sectorId !== undefined && b.sectors.includes(opts.sectorId) ? 0 : 1;
@@ -923,6 +928,8 @@ export function copyGroup(db: Database, c: { sector_id: number; template_id: num
       const refs = new Set<string>();
       if (typeof conn.when === "string") refs.add(conn.when);
       if (typeof conn.input === "string") for (const id of identifiers(conn.input)) refs.add(id);
+      const mods = (conn.modifiers ?? {}) as JsonNode;
+      for (const k of ["in", "out"]) if (Array.isArray(mods[k])) for (const f of mods[k] as unknown[]) if (typeof f === "string") for (const id of identifiers(f)) refs.add(id);
       for (const r of refs) if (r in srcConns && !needed.has(r)) { needed.add(r); grew = true; }
     }
   }
@@ -980,6 +987,8 @@ export function copyGroup(db: Database, c: { sector_id: number; template_id: num
     const value = JSON.parse(JSON.stringify(srcConns[name])) as JsonNode;
     if (typeof value.when === "string" && connRenames[value.when]) value.when = connRenames[value.when];
     if (typeof value.input === "string") value.input = renameCel(value.input);
+    const mods = (value.modifiers ?? {}) as JsonNode;
+    for (const k of ["in", "out"]) if (Array.isArray(mods[k])) mods[k] = (mods[k] as unknown[]).map((f: unknown) => (typeof f === "string" ? renameCel(f) : f));
     const key = connRenames[name] ?? name;
     patch.push({ op: "add", path: `/connections/${key.replace(/~/g, "~0").replace(/\//g, "~1")}`, value });
   }

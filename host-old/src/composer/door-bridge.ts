@@ -120,9 +120,23 @@ function reportOf(db: Database, ask: string, made: readonly Action[]): DoorRepor
 
 /** The door bridge for one composer deployment: each door ask in its outbox becomes one call on `trading`. */
 export function createDoorBridge(deps: { db: Database; trading: Trading; deploymentId: number }) {
-  const prog = deploymentProgram(deps.db, deps.deploymentId);
-  const file = z.object({ connections: z.record(z.string(), z.unknown()).optional() }).safeParse(JSON.parse(prog?.file ?? "{}"));
-  const connections = file.success ? (file.data.connections ?? {}) : {};
+  // Connections are read per mission, from the file of the version that mission started under (F1): after an
+  // upgrade a later mission's renamed trade connection isn't a trade connection of the older file, and the
+  // reverse too. Cached by version id; a missing mission reads the deployment's current file.
+  const cache = new Map<number | null, Record<string, unknown>>();
+  const connectionsFor = (missionId: number): Record<string, unknown> => {
+    const m = row(z.object({ version_id: z.number().nullable() }), deps.db.query("SELECT version_id FROM missions WHERE id = ?").get(missionId));
+    const vid = m?.version_id ?? null;
+    const hit = cache.get(vid);
+    if (hit) return hit;
+    let file: string | null = null;
+    if (vid != null) file = row(z.object({ file: z.string().nullable() }), deps.db.query("SELECT file FROM template_versions WHERE id = ?").get(vid))?.file ?? null;
+    if (!file) file = deploymentProgram(deps.db, deps.deploymentId)?.file ?? "{}";
+    const parsed = z.object({ connections: z.record(z.string(), z.unknown()).optional() }).safeParse(JSON.parse(file));
+    const connections = parsed.success ? (parsed.data.connections ?? {}) : {};
+    cache.set(vid, connections);
+    return connections;
+  };
   const orb = row(z.object({ orb_id: z.number() }), deps.db.query("SELECT orb_id FROM deployments WHERE id = ?").get(deps.deploymentId));
 
   async function call(ask: DoorAsk): Promise<Action[] | DoorReport> {
@@ -137,7 +151,7 @@ export function createDoorBridge(deps: { db: Database; trading: Trading; deploym
     if (!order) throw new Unsendable("the ask has no order and no close");
     if (order.quote_qty !== undefined) throw new Unsendable("quote_qty isn't built at the door yet");
 
-    const conn = Connection.safeParse(connections[ask.to]);
+    const conn = Connection.safeParse(connectionsFor(ask.mission)[ask.to]);
     if (!conn.success || !orb) throw new Unsendable(`${ask.to} isn't a trade connection of this strategy`);
     const coin = AssetList.safeParse(body.data.coin ?? conn.data.assets);
     if (!coin.success) throw new Unsendable(`${ask.to} names no single coin for this order`);

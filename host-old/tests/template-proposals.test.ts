@@ -225,4 +225,42 @@ describe("template chat", () => {
     const db = world();
     expect(() => templateChat(db, { sector_id: 1, template_id: 999, text: "x" })).toThrow(Refusal);
   });
+
+  test("F2: template chat carries cause naming the template", () => {
+    const db = world();
+    const { seq } = templateChat(db, { sector_id: 1, template_id: 1, text: "add a take profit" });
+    const row = db.query("SELECT cause FROM journal WHERE seq = ? AND sector_id = 1").get(seq) as { cause: string | null };
+    expect(row.cause).toBe("template:1");
+  });
+
+  test("F2: template chat wakes the template scout, which proposes via agentix.propose", async () => {
+    const db = world();
+    const { createTemplateScout } = await import("../src/agents/template");
+    templateChat(db, { sector_id: 1, template_id: 1, text: "change directions" });
+    const base = (db.query("SELECT hash FROM template_versions WHERE file IS NOT NULL ORDER BY id DESC LIMIT 1").get() as { hash: string }).hash;
+    const patch = [{ op: "replace", path: "/directions", value: "changed by the scout" }];
+    const scouts = createTemplateScout({
+      db: () => db,
+      log: () => {},
+      runner: {
+        available: () => true,
+        judge: async () => null,
+        async run(req: any) {
+          const tool = req.tools?.agentix_propose;
+          expect(tool).toBeDefined();
+          const result = await tool.execute({ template_version: base, patch });
+          return { text: "proposed", toolCalls: [{ toolName: "agentix_propose", input: { template_version: base, patch }, result }] };
+        },
+      },
+      tools: () => null,
+      rooms: () => null,
+    });
+    scouts.tick();
+    await scouts.drain();
+    const proposed = entries(db, "template.proposed");
+    expect(proposed).toHaveLength(1);
+    expect(proposed[0]!.content).toMatchObject({ base_version: base, patch });
+    const said = entries(db, "scout.said");
+    expect(said.length).toBeGreaterThanOrEqual(1);
+  });
 });
