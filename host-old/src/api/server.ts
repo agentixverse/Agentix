@@ -16,7 +16,7 @@ import type { Sandboxes } from "../sandbox/sandboxes";
 import { AssetId, isOneOf, Money, MoneyWire, stopIfBroken } from "@agentix/kernel";
 import { NoValue, priceSource, setPriceSource, type Valuation } from "../trading/valuation";
 import { createMoneyViews } from "../trading/figures";
-import { approveDeployment, approveProposal, approveUpgrade, copyGroup, createDeployment, createTemplate, declineDeployment, fitDeployment, holdUpgrade, listDeployments, listTemplateFiles, namedValues, readDeployment, readVersion, pauseDeployment, rejectProposal, resumeDeployment, saveGroupAsTemplate, templateChat, undeployDeployment } from "../reflex/commands";
+import { approveDeployment, approveProposal, approveUpgrade, copyGroup, createDeployment, createFromAsk, createTemplate, declineDeployment, deploymentChat, fitDeployment, holdUpgrade, listDeployments, listTemplateFiles, namedValues, readDeployment, readVersion, pauseDeployment, rejectProposal, resumeDeployment, saveGroupAsTemplate, templateChat, undeployDeployment } from "../reflex/commands";
 import { COSTS, createTest, type CostSettings, moveTest, sweepCombinations } from "../reflex/studio";
 import { kindOf } from "../threads/manifest";
 import { onPaper } from "../threads/paper";
@@ -96,7 +96,7 @@ const ValueName = z.string().regex(/^[a-z_][a-z0-9_]*$/).refine((n) => !RESERVED
 const NamedValues = z.record(ValueName, z.number().finite());
 const Defaults = z.object({ assets: z.array(AssetList).min(1).optional(), interval: text.optional(), trade: TradeJson.optional() }).catchall(z.number().finite());
 const CreateTemplate = z.strictObject({ command_id: commandId, name: text, blocks: Blocks, entry: EntryInput.optional(), values: Defaults.optional(), needs: Needs.optional() });
-const CreateDeployment = z.strictObject({ command_id: commandId, version_id: z.number().int().positive(), orb_id: z.number().int().positive(), trade: TradeJson.optional(), interval: text.optional(), values: NamedValues.optional(), file: z.string().min(1).max(200_000).optional(), explore: z.union([z.literal("once"), z.strictObject({ every: text.regex(/^[1-9][0-9]*[smhdw]$/) })]).optional() });
+const CreateDeployment = z.strictObject({ command_id: commandId, version_id: z.number().int().positive().optional(), orb_id: z.number().int().positive(), trade: TradeJson.optional(), interval: text.optional(), values: NamedValues.optional(), file: z.string().min(1).max(200_000).optional(), explore: z.union([z.literal("once"), z.strictObject({ every: text.regex(/^[1-9][0-9]*[smhdw]$/) })]).optional(), ask: z.string().trim().min(1).max(4000).optional() });
 const Approve = z.strictObject({ values_hash: z.string().min(1) });
 const TemplateChat = z.strictObject({ sector_id: z.number().int().positive(), text: z.string().trim().min(1).max(4000) });
 // Copying a group (build plan 7.3): sector_id is the journal's, as on template chat.
@@ -147,6 +147,7 @@ export type Api = {
   valuation: () => Valuation | null;
   managers: () => Pick<MissionScouts, "chat">;
   blockTool: () => (missionId: number, name: "fill", input: { selector: string; name: string; value: unknown }) => Promise<unknown>;
+  fitting: () => { available: () => boolean };
   officer: () => Pick<Officer, "chat" | "view">;
   sandboxesForIssues: () => Pick<Sandboxes, "statementOf">;
   studio: () => { dataDir: string; cel: Cel; enqueueTest: (id: number) => Promise<void>; accept: (orb: { id: number; sector_id: number }) => Promise<void>; acceptPosition: (missionId: number) => Promise<void>; outsideCare: (orb: { id: number; sector_id: number }, assets: AssetList) => void; drill: (orbId: number, drill: unknown) => Promise<unknown> } | null;
@@ -317,7 +318,12 @@ export function serve(api: Api) {
     },
     "POST /deployments": async ({ db, requireStudio, body }) => {
         const asked = await body(CreateDeployment);
-        const r = createDeployment(db, asked, await fitDeployment(db, requireStudio().cel, asked));
+        if (asked.ask !== undefined) {
+            const r = createFromAsk(db, { command_id: asked.command_id, orb_id: asked.orb_id, ask: asked.ask }, { modelReady: api.fitting()?.available() ?? false });
+            return json(r.deployment, r.created ? 201 : 200);
+        }
+        if (asked.version_id === undefined) return json({ error: "identifying which template to run is required, or an ask" }, 400);
+        const r = createDeployment(db, { ...asked, version_id: asked.version_id }, await fitDeployment(db, requireStudio().cel, { version_id: asked.version_id, orb_id: asked.orb_id, ...(asked.values !== undefined ? { values: asked.values } : {}) }), { modelReady: api.fitting()?.available() ?? false });
         return json(r.deployment, r.created ? 201 : 200);
     },
     "GET /deployments": async ({ db, req }) => {
@@ -329,6 +335,9 @@ export function serve(api: Api) {
             return json(listDeployments(db, { sectorId: parsed }));
         }
         return json(listDeployments(db, {}));
+    },
+    "POST /deployments/:id/chat": async ({ db, body, num, at }) => {
+        return json(deploymentChat(db, { deployment_id: num(at), text: (await body(Chat)).text }), 202);
     },
     "GET /deployments/:id": async ({ db, num, at }) => {
         return json(readDeployment(db, num(at)));

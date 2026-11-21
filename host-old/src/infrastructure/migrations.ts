@@ -947,4 +947,49 @@ export const MIGRATIONS: Migration[] = [
       hasColumns(db, "deployments", ["explore"]);
     },
   },
+  {
+    // Build plan 7.2a. The scout works before approval on entries naming the deployment (decision 31), so a
+    // journal entry carries its deployment_id while that deployment is fitting, null otherwise. A deployment
+    // in fitting has no trade or interval yet, so both columns go nullable (a rebuild, as in 0029).
+    id: "0037-fitting",
+    sql: `
+      PRAGMA defer_foreign_keys = ON;
+      CREATE TEMP TABLE deployments_was AS SELECT * FROM deployments;
+      DROP TABLE deployments;
+      CREATE TABLE deployments (
+        id               INTEGER PRIMARY KEY AUTOINCREMENT,
+        sector_id        INTEGER NOT NULL REFERENCES sectors (id),
+        orb_id           INTEGER NOT NULL REFERENCES orbs (id),
+        version_id       INTEGER NOT NULL REFERENCES template_versions (id),
+        trade            TEXT,
+        interval         TEXT,
+        state            TEXT NOT NULL CHECK (state IN ('fitting', 'awaiting_approval', 'deployed', 'paused', 'winding_down', 'stopped')),
+        sources          TEXT NOT NULL DEFAULT '{}',
+        fitted           TEXT,
+        file             TEXT,
+        save             TEXT,
+        surface          TEXT,
+        surface_hash     TEXT,
+        command_id       TEXT NOT NULL UNIQUE,
+        command_hash     TEXT NOT NULL,
+        created_at       INTEGER NOT NULL,
+        last_bar         INTEGER,
+        upgrade_version  TEXT,
+        upgrade_hash     TEXT,
+        explore          TEXT
+      ) STRICT;
+      INSERT INTO deployments (id, sector_id, orb_id, version_id, trade, interval, state, sources, fitted, file, save, surface, surface_hash, command_id, command_hash, created_at, last_bar, upgrade_version, upgrade_hash, explore)
+      SELECT id, sector_id, orb_id, version_id, trade, interval, state, sources, fitted, file, save, surface, surface_hash, command_id, command_hash, created_at, last_bar, upgrade_version, upgrade_hash, explore FROM deployments_was;
+      DROP TABLE deployments_was;
+      ALTER TABLE journal ADD COLUMN deployment_id INTEGER;
+      CREATE INDEX journal_by_deployment ON journal (sector_id, deployment_id, seq);
+    `,
+    verify(db) {
+      const fk = db.query("PRAGMA foreign_key_check").all();
+      if (fk.length) throw new Error(`foreign key check failed after 0037: ${JSON.stringify(fk)}`);
+      hasColumns(db, "deployments", ["trade", "interval", "explore"]);
+      hasColumns(db, "journal", ["deployment_id"]);
+      if (!db.query("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'journal_by_deployment'").get()) throw new Error("journal_by_deployment is missing");
+    },
+  },
 ];

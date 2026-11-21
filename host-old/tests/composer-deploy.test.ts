@@ -230,6 +230,7 @@ describe("approval binds the file that runs (strategies, Deploying step 3)", () 
 
   test("a deployment with no file keeps the hash it had before files were bound", () => {
     const db = fileWorld();
-    expect(created(db, undefined, "c-a5").values_hash).toBe("e8cf1475cb7d77f9a3cb56a8d058e3c5a1fbf2196b285b04a3aeaeb091d4e65b");
+    // 7.2a feeds the values' sources (including scout values) into the hash, so the pinned hash changes once.
+    expect(created(db, undefined, "c-a5").values_hash).toBe("9688033e5c3f7724e4562855fe5f86d10c47a7080b149ac7db138c2dd6ca0191");
   });
 });
