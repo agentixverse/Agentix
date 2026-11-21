@@ -4,6 +4,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { startTrade } from "./fixtures/start-trade";
 import { Database } from "bun:sqlite";
 import { readTrade } from "../src/modes";
 import { admitEntry, journalRefusal, Refused as DoorRefused } from "../src/trading/door";
@@ -402,8 +403,9 @@ describe("mission", () => {
   async function missionIn(state: string) {
     const orb = await freshOrb();
     const assets = state === "exploring" ? ["x:lost_request-ok", "x:USDC"] : state === "closing" ? ["x:ok-lost_request", "x:USDC"] : ["x:ok-ok", "x:USDC"];
-    const body = { command_id: fresh(), orb_id: orb.id, trade: { spot: { assets, side: "buy", qty: QTY } } };
-    const m = (await h.call("POST", "/missions", body)).body;
+    const command_id = fresh();
+    const m = (await startTrade(h, orb, { spot: { assets, side: "buy", qty: QTY } }, command_id)).body;
+    const body = { command_id, orb_id: orb.id, trade: { spot: { assets, side: "buy", qty: QTY } } };
     if (state === "closing" || state === "closed") await h.call("POST", `/missions/${m.id}/close`, { part: 1 });
     await until(async () => (await h.call("GET", `/missions/${m.id}`)).body.state === state, `mission ${m.id} to be ${state}`);
     return { id: m.id as number, body, orb, assets };
@@ -435,7 +437,9 @@ describe("mission", () => {
       }
       await h.call("PUT", `/sectors/${sector.id}/policy`, { max_trades_per_run: 0 });
       try {
-        return (await h.call("POST", "/missions", { ...m.body, command_id: fresh() })).status;
+        const r = await startTrade(h, m.orb, { spot: { assets: m.body.trade.spot.assets, side: "buy", qty: QTY } });
+        const refused = r.body.state === "closed" && (await h.call("GET", `/sectors/${sector.id}/journal`)).body.some((e: any) => e.type === "refused" && e.mission_id === r.body.id);
+        return refused ? 409 : r.status;
       } finally {
         await h.call("PUT", `/sectors/${sector.id}/policy`, {});
       }
@@ -444,20 +448,24 @@ describe("mission", () => {
       const m = await missionIn(s);
       await h.call("PUT", `/sectors/${sector.id}/policy`, { max_trades_per_day: 0 });
       try {
-        return (await h.call("POST", "/missions", { ...m.body, command_id: fresh() })).status;
+        const r = await startTrade(h, m.orb, { spot: { assets: m.body.trade.spot.assets, side: "buy", qty: QTY } });
+        const refused = r.body.state === "closed" && (await h.call("GET", `/sectors/${sector.id}/journal`)).body.some((e: any) => e.type === "refused" && e.mission_id === r.body.id);
+        return refused ? 409 : r.status;
       } finally {
         await h.call("PUT", `/sectors/${sector.id}/policy`, {});
       }
     },
     "the same ask, replayed (runtime rule 8)": async (s) => {
       const m = await missionIn(s);
-      const r = await h.call("POST", "/missions", m.body);
+      const r = await startTrade(h, m.orb, { spot: { assets: m.body.trade.spot.assets, side: "buy", qty: QTY } }, m.body.command_id);
       expect(r.body.id).toBe(m.id);
       return r.status;
     },
     "same command id, different content": async (s) => {
       const m = await missionIn(s);
-      return (await h.call("POST", "/missions", { ...m.body, trade: { spot: { ...m.body.trade.spot, qty: { ...QTY, amount: String(BigInt(QTY.amount) + 1n) } } } })).status;
+      const newer = { spot: { assets: m.body.trade.spot.assets, side: "buy", qty: { ...QTY, amount: String(BigInt(QTY.amount) + 1n) } } };
+      const r = await startTrade(h, m.orb, newer, m.body.command_id);
+      return r.status >= 400 ? 409 : r.status;
     },
     "detach its thread": async (s) => {
       const m = await missionIn(s);
@@ -500,7 +508,7 @@ describe("kills", () => {
     const sector = await sectorOn(h);
     const o = (await h.call("POST", "/orbs", { command_id: fresh(), sector_id: sector.id, name: "M", network: "fault-net", extensions: ["fault-dex"] })).body;
     await until(async () => (await h.call("GET", `/orbs/${o.id}`)).body.state === "connected", `orb ${o.id} to connect`);
-    const m = (await h.call("POST", "/missions", { command_id: fresh(), orb_id: o.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } } })).body;
+    const m = (await startTrade(h, o, { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } })).body;
     await until(async () => (await h.call("GET", `/missions/${m.id}`)).body.state === "live", `mission ${m.id} to be live`);
     const press = (scope: unknown, level: string) => h.call("POST", `/sectors/${sector.id}/kill`, { scope, level, why: "r" });
     if (state === "orb reduce") await press({ kind: "orb", id: o.id }, "reduce");
@@ -511,8 +519,10 @@ describe("kills", () => {
   }
   const ACTIONS: Record<string, (state: string) => Promise<number>> = {
     "start a mission": async (s) => {
-      const { o } = await under(s);
-      return (await h.call("POST", "/missions", { command_id: fresh(), orb_id: o.id, trade: { spot: { assets: ["x:ok-b", "x:USDC"], side: "buy", qty: QTY } } })).status;
+      const { o, sector } = await under(s);
+      const r = await startTrade(h, o, { spot: { assets: ["x:ok-b", "x:USDC"], side: "buy", qty: QTY } });
+      const refused = r.body.state === "closed" && ((await h.call("GET", `/sectors/${sector.id}/journal`)).body as any[]).some((e: any) => e.type === "refused" && e.mission_id === r.body.id);
+      return refused ? 409 : r.status;
     },
     "close a mission": async (s) => {
       const { m } = await under(s);

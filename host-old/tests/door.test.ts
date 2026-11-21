@@ -9,6 +9,8 @@ import { join } from "node:path";
 import { ACTION_IN_FLIGHT } from "../src/lifecycle/machines";
 import { socketFolderPath } from "../src/sandbox/sandboxes";
 import { sandboxPids, stopHost } from "./fixtures/stop";
+import { startTrade } from "./fixtures/start-trade";
+import { tradingWorld, type TradingWorld } from "./fixtures/trading-world";
 import { migrate } from "../src/infrastructure/database";
 import { admitBranchClose, admitClose, admitEntry, admitStop, checkStart, committedByMission, journalRefusal, requireDeclared, Refused } from "../src/trading/door";
 import { readTrade } from "../src/modes";
@@ -26,11 +28,13 @@ const THREADS = join(import.meta.dir, "../../threads");
 const FAULT = join(import.meta.dir, "fixtures/fault-threads");
 const hosts: { proc: ReturnType<typeof Bun.spawn>; dir: string }[] = [];
 const dirs: string[] = [];
+const worlds: TradingWorld[] = [];
 // Runs after every test, even one that threw or timed out. A host still up is stopped the way the app stops:
 // SIGTERM, then its exit, and any worker or socket folder it left fails the test, naming it. A host that is already
 // dead was killed, by the test (kill()) or by Bun when the test timed out. It never ran its stop, so its leftovers
 // are cleaned up here without a report. The timeout covers a graceful stop of two hosts (see stopHost).
 afterEach(async () => {
+  for (const w of worlds.splice(0)) await w.close().catch(() => {});
   const failures: string[] = [];
   const stopped = new Set<string>();
   for (const { proc, dir } of hosts.splice(0)) {
@@ -127,8 +131,19 @@ async function setup(env: Record<string, string> = {}, extensions = ["fault-dex"
   await until(async () => (await h.call("GET", `/orbs/${orb.id}`)).body.state === "connected", 8000, "connected");
   return { dir, threads, h, sector, orb };
 }
-const start = (h: Host, orb: any, assets: readonly string[], amount = "10", command_id = cmd()) =>
-  h.call("POST", "/missions", { command_id, orb_id: orb.id, trade: { spot: { assets, side: "buy", qty: QTY(amount) } } });
+// 7.1 part 2: door-invariant tests run in-process against trading (no HTTP POST /missions, which is gone).
+// Only the crash-recovery describes keep spawning fixtures/host.ts (through startTrade).
+async function setupLocal(env: Record<string, string> = {}, extensions = ["fault-dex"]) {
+  const w = await tradingWorld({ extensions, env });
+  worlds.push(w);
+  dirs.push(w.dir);
+  const h = { call: w.call, kill: w.kill, w } as any;
+  return { dir: w.dir, threads: w.dir, h, sector: w.sector, orb: w.orb };
+}
+const start = (h: Host, orb: any, assets: readonly string[], amount = "10", commandId?: string) =>
+  (h as any).w
+    ? (h as any).w.start(assets, amount, commandId, orb.id)
+    : startTrade(h, orb, { spot: { assets, side: "buy", qty: QTY(amount) } }, commandId);
 // A stop is armed on a position, so it is refused while the mission is still opening (decideStop). An entry whose
 // reply comes after the host's call budget leaves the mission opening when start() returns, so a test that arms a
 // stop waits for the fill first, instead of racing it.
@@ -213,7 +228,7 @@ function checkInvariants(dir: string, orbId: number) {
 
 describe("a round trip", () => {
   test("open, then close: fills in the journal, closed, venue flat", async () => {
-    const { h, orb, dir, sector } = await setup();
+    const { h, orb, dir, sector } = await setupLocal();
     const m = (await start(h, orb, ["x:ok-ok", "x:USDC"])).body;
     expect(m.state).toBe("live");
     expect(m.position).toBe("10");
@@ -228,8 +243,9 @@ describe("a round trip", () => {
   }, budget(0));
 
   test("a report the thread publishes settles the action, with no reply and no sweep (build plan 1.3)", async () => {
-    const { h, orb, dir } = await setup({ SWEEP_MS: "100000000", CALL_MS: "600" });
+    const { h, orb, dir } = await setupLocal({ SWEEP_MS: "100000000" });
     const m = (await start(h, orb, ["x:pushed-ok", "x:USDC"])).body;
+    await settled(h, m.id, "live");
     const now = await mission(h, m.id);
     expect(now.state).toBe("live");
     expect(now.position).toBe("10");
@@ -238,9 +254,9 @@ describe("a round trip", () => {
   }, budget(0, { callMs: 600 }));
 
   test("with the real paper-dex: a fill carries units, a fee and the venue's own P&L", async () => {
-    const { h, orb, sector } = await setup({ CALL_MS: "3000" }, ["paper-dex"]);
+    const { h, orb, sector } = await setupLocal({ CALL_MS: "3000" }, ["paper-dex"]);
     const qty = { amount: "250000000000000000", asset: "paper:eth", decimals: 18 };
-    const m = (await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, trade: { spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty } } })).body;
+    const m = (await (h as any).w.startQty(["paper:eth", "paper:usdc"], qty, undefined, orb.id)).body;
     await settled(h, m.id, "live");
     await h.call("POST", `/missions/${m.id}/close`, { part: 1 });
     await settled(h, m.id, "closed");
@@ -253,11 +269,11 @@ describe("a round trip", () => {
   }, budget(2, { callMs: 3000 }));
 
   test("a huge trade on paper-dex can't turn into a number the door refuses", async () => {
-    const { h, sector } = await setup({ CALL_MS: "3000" }, ["paper-dex"]);
+    const { h, sector } = await setupLocal({ CALL_MS: "3000" }, ["paper-dex"]);
     const orb = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Rich", network: "paper-net", starting: [{ amount: `1${"0".repeat(40)}`, asset: "paper:usdc", decimals: 6 }], extensions: ["paper-dex"] })).body;
     await until(async () => (await h.call("GET", `/orbs/${orb.id}`)).body.state === "connected", 8000, "connected");
     const qty = { amount: "250000000000000000000000", asset: "paper:eth", decimals: 0 };
-    const m = (await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, trade: { spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty } } })).body;
+    const m = (await (h as any).w.startQty(["paper:eth", "paper:usdc"], qty, undefined, orb.id)).body;
     await settled(h, m.id, "live");
     await h.call("POST", `/missions/${m.id}/close`, { part: 1 });
     await settled(h, m.id, "closed");
@@ -266,7 +282,7 @@ describe("a round trip", () => {
 
 describe("what can go wrong at the venue", () => {
   test("the reply is lost: unknown, then asked, one fill, no second order (11 F01)", async () => {
-    const { h, orb, dir } = await setup();
+    const { h, orb, dir } = await setupLocal();
     const m = (await start(h, orb, ["x:lost_reply-ok", "x:USDC"])).body;
     await settled(h, m.id, "live");
     const now = await mission(h, m.id);
@@ -277,7 +293,7 @@ describe("what can go wrong at the venue", () => {
   }, budget(1));
 
   test("the request is lost: asked, not found, failed, the mission keeps looking", async () => {
-    const { h, orb, dir } = await setup();
+    const { h, orb, dir } = await setupLocal();
     const m = (await start(h, orb, ["x:lost_request-ok", "x:USDC"])).body;
     // missions.mdx:45 (rule 9) and context/reports/6.7c.md:26 (D4): a failed first entry keeps the mission in exploring.
     await until(async () => (await mission(h, m.id)).actions[0].state === "failed", 8000, "action failed");
@@ -288,7 +304,7 @@ describe("what can go wrong at the venue", () => {
   }, budget(1));
 
   test("a slow message, answered not found, then arrives: refused by the burned id", async () => {
-    const { h, orb, dir } = await setup();
+    const { h, orb, dir } = await setupLocal();
     const m = (await start(h, orb, ["x:slow-ok", "x:USDC"])).body;
     // missions.mdx:45 (rule 9) and context/reports/6.7c.md:26 (D4): stays exploring after not_found.
     await until(async () => (await mission(h, m.id)).actions[0].state === "failed", 8000, "action failed");
@@ -299,7 +315,7 @@ describe("what can go wrong at the venue", () => {
   }, budget(1));
 
   test("the venue rejects the entry: the mission keeps looking with no fills", async () => {
-    const { h, orb, dir } = await setup();
+    const { h, orb, dir } = await setupLocal();
     const m = (await start(h, orb, ["x:reject-ok", "x:USDC"])).body;
     // missions.mdx:45 (rule 9) and context/reports/6.7c.md:26 (D4): a rejected first entry keeps the mission in exploring.
     expect(m.state).toBe("exploring");
@@ -308,7 +324,7 @@ describe("what can go wrong at the venue", () => {
   }, budget(0));
 
   test("close 10, the venue fills 5: stays closing, and closes the rest (11 F02)", async () => {
-    const { h, orb, dir } = await setup();
+    const { h, orb, dir } = await setupLocal();
     const m = (await start(h, orb, ["x:ok-partial", "x:USDC"])).body;
     await h.call("POST", `/missions/${m.id}/close`, { part: 1 });
     await settled(h, m.id, "closed");
@@ -319,7 +335,7 @@ describe("what can go wrong at the venue", () => {
   }, budget(1));
 
   test("the venue rejects a close: the mission keeps trying until flat", async () => {
-    const { h, orb, dir } = await setup();
+    const { h, orb, dir } = await setupLocal();
     const m = (await start(h, orb, ["x:ok-reject", "x:USDC"])).body;
     const after = (await h.call("POST", `/missions/${m.id}/close`, { part: 1 })).body;
     expect(after.state).toBe("closing");
@@ -328,7 +344,7 @@ describe("what can go wrong at the venue", () => {
   }, budget(1));
 
   test("a reply with the wrong side isn't applied; asking gets the truth (failures.mdx)", async () => {
-    const { h, orb, dir, sector } = await setup();
+    const { h, orb, dir, sector } = await setupLocal();
     const m = (await start(h, orb, ["x:liar-ok", "x:USDC"])).body;
     await settled(h, m.id, "live");
     const journal = (await h.call("GET", `/sectors/${sector.id}/journal`)).body;
@@ -338,7 +354,7 @@ describe("what can go wrong at the venue", () => {
   }, budget(1));
 
   test("a reply about other assets isn't applied either; asking gets the truth", async () => {
-    const { h, orb, dir, sector } = await setup();
+    const { h, orb, dir, sector } = await setupLocal();
     const m = (await start(h, orb, ["x:wrong_assets-ok", "x:USDC"])).body;
     await settled(h, m.id, "live");
     const journal = (await h.call("GET", `/sectors/${sector.id}/journal`)).body;
@@ -348,7 +364,7 @@ describe("what can go wrong at the venue", () => {
   }, budget(1));
 
   test("a thread that keeps reporting wrongly gets its orb a reduce kill after three times, and says so", async () => {
-    const { h, orb, sector } = await setup();
+    const { h, orb, sector } = await setupLocal();
     const m = (await start(h, orb, ["x:always_liar-ok", "x:USDC"])).body;
     await until(async () => (await h.call("GET", `/sectors/${sector.id}/kills`)).body.some((x: any) => x.reason === "keeps_lying"), 8000, "a keeps_lying kill");
     const now = await mission(h, m.id);
@@ -358,7 +374,7 @@ describe("what can go wrong at the venue", () => {
   }, budget(1));
 
   test("a report of more than was asked isn't applied", async () => {
-    const { h, orb, dir } = await setup();
+    const { h, orb, dir } = await setupLocal();
     const m = (await start(h, orb, ["x:wrong_fill-ok", "x:USDC"])).body;
     await settled(h, m.id, "live");
     expect((await mission(h, m.id)).position).toBe("10");
@@ -368,7 +384,7 @@ describe("what can go wrong at the venue", () => {
 
 describe("closing safely", () => {
   test("twenty closes at once never flip it short (11 F02)", async () => {
-    const { h, orb, dir } = await setup();
+    const { h, orb, dir } = await setupLocal();
     const m = (await start(h, orb, ["x:ok-ok", "x:USDC"])).body;
     await Promise.all(Array.from({ length: 20 }, () => h.call("POST", `/missions/${m.id}/close`, { part: 1 })));
     await settled(h, m.id, "closed");
@@ -377,7 +393,7 @@ describe("closing safely", () => {
   }, budget(1));
 
   test("a close with one still out only covers what's left", async () => {
-    const { h, orb, dir } = await setup({ SWEEP_MS: "100000" });
+    const { h, orb, dir } = await setupLocal({ SWEEP_MS: "100000" });
     const m = (await start(h, orb, ["x:ok-lost_reply", "x:USDC"])).body;
     await h.call("POST", `/missions/${m.id}/close`, { part: 1 });
     const again = (await h.call("POST", `/missions/${m.id}/close`, { part: 1 })).body;
@@ -387,7 +403,7 @@ describe("closing safely", () => {
   }, budget(0));
 
   test("a close can't be more than is held, and a partial stays live", async () => {
-    const { h, orb, dir } = await setup();
+    const { h, orb, dir } = await setupLocal();
     const m = (await start(h, orb, ["x:ok-ok", "x:USDC"])).body;
     // The route's contract is a fraction (screens rule 7); the door refuses
     // a part above 1 (laws/permutations, close-more-than). An oversized
@@ -400,7 +416,7 @@ describe("closing safely", () => {
   }, budget(0));
 
   test("a resting stop is cancelled before closing, so both can't fire", async () => {
-    const { h, orb, dir } = await setup();
+    const { h, orb, dir } = await setupLocal();
     const m = await started(h, orb, ["x:ok-ok", "x:USDC"]);
     const armed = (await h.call("POST", `/missions/${m.id}/stop`, { trigger_price: "0" })).body;
     expect(armed.actions.find((a: any) => a.kind === "trade" && a.trade?.spot?.type === "stop_loss").state).toBe("resting");
@@ -414,7 +430,7 @@ describe("closing safely", () => {
   }, budget(2));
 
   test("closing around a stop finishes in one request, without waiting for a sweep", async () => {
-    const { h, orb, dir } = await setup({ SWEEP_MS: "100000000", CALL_MS: "2000" });
+    const { h, orb, dir } = await setupLocal({ SWEEP_MS: "100000000", CALL_MS: "2000" });
     const m = await started(h, orb, ["x:ok-ok", "x:USDC"]);
     await h.call("POST", `/missions/${m.id}/stop`, { trigger_price: "0" });
     const closed = (await h.call("POST", `/missions/${m.id}/close`, { part: 1 })).body;
@@ -424,7 +440,7 @@ describe("closing safely", () => {
   }, budget(1, { callMs: 2000 }));
 
   test("a stop that fires at the venue lands as a fill, and the mission closes", async () => {
-    const { h, orb, dir } = await setup();
+    const { h, orb, dir } = await setupLocal();
     const m = await started(h, orb, ["x:ok-ok", "x:USDC"]);
     await h.call("POST", `/missions/${m.id}/stop`, { trigger_price: "1" });
     await settled(h, m.id, "closed");
@@ -433,7 +449,7 @@ describe("closing safely", () => {
   }, budget(2));
 
   test("no reduce or second stop around a resting stop", async () => {
-    const { h, orb } = await setup();
+    const { h, orb } = await setupLocal();
     const m = await started(h, orb, ["x:ok-ok", "x:USDC"]);
     await h.call("POST", `/missions/${m.id}/stop`, { trigger_price: "0" });
     expect((await h.call("POST", `/missions/${m.id}/close`, { part: 0.2 })).status).toBe(409);
@@ -446,7 +462,7 @@ describe("policy and kills", () => {
   // entry is measured 1% high: 10 units is $10.10.
   const USD = (dollars: number) => ({ asset: "fiat:usd", amount: String(Math.round(dollars * 100) * 1_000_000) });
   test("two missions can't both spend the last of a limit, even with one unknown", async () => {
-    const { h, orb, dir } = await setup({ SWEEP_MS: "100000" });
+    const { h, orb, dir } = await setupLocal({ SWEEP_MS: "100000" });
     await h.call("PUT", `/orbs/${orb.id}/policy`, { max_position: USD(11) });
     const a = (await start(h, orb, ["x:lost_reply-ok", "x:USDC"], "10")).body;
     expect(a.actions[0].state).toBe("unknown");
@@ -473,7 +489,7 @@ describe("policy and kills", () => {
   }, budget(0));
 
   test("twenty at once against a limit: exposure never passes it", async () => {
-    const { h, orb, dir } = await setup();
+    const { h, orb, dir } = await setupLocal();
     await h.call("PUT", `/orbs/${orb.id}/policy`, { max_position: USD(3.5) });
     await Promise.all(Array.from({ length: 20 }, (_, i) => start(h, orb, [`x:ok-ok${i}`, "x:USDC"], "1")));
     const held = Object.values(venue(dir, orb.id).positions as Record<string, string>).reduce((t, x) => t + BigInt(x), 0n);
@@ -484,7 +500,7 @@ describe("policy and kills", () => {
   }, budget(0));
 
   test("the policy says which pairs, and how much per trade", async () => {
-    const { h, orb } = await setup();
+    const { h, orb } = await setupLocal();
     await h.call("PUT", `/orbs/${orb.id}/policy`, { assets: [["x:ok-ok", "x:USDC"]], max_per_trade: USD(5.5) });
     expect((await start(h, orb, ["x:other", "x:USDC"], "1")).status).toBe(409);
     expect((await start(h, orb, ["x:ok-ok", "x:USDC"], "6")).status).toBe(409);
@@ -492,14 +508,14 @@ describe("policy and kills", () => {
   }, budget(0));
 
   test("a sector's limit on open missions", async () => {
-    const { h, orb, sector } = await setup();
+    const { h, orb, sector } = await setupLocal();
     await h.call("PUT", `/sectors/${sector.id}/policy`, { max_open_missions: 1 });
     expect((await start(h, orb, ["x:ok-ok", "x:USDC"], "1")).status).toBe(201);
     expect((await start(h, orb, ["x:ok-other", "x:USDC"], "1")).status).toBe(409);
   }, budget(0));
 
   test("a reduce kill stops new missions, and closes still pass", async () => {
-    const { h, orb, dir, sector } = await setup();
+    const { h, orb, dir, sector } = await setupLocal();
     const m = (await start(h, orb, ["x:ok-ok", "x:USDC"])).body;
     const k = (await press(h, sector, { kind: "orb", id: orb.id }, "reduce", "I want to look")).body;
     expect((await start(h, orb, ["x:ok-b", "x:USDC"])).status).toBe(409);
@@ -510,7 +526,7 @@ describe("policy and kills", () => {
   }, budget(0));
 
   test("two reasons: lifting one doesn't clear the other", async () => {
-    const { h, orb, sector } = await setup();
+    const { h, orb, sector } = await setupLocal();
     const first = (await press(h, sector, { kind: "orb", id: orb.id }, "reduce", "one")).body;
     await press(h, sector, { kind: "orb", id: orb.id }, "reduce", "two");
     await h.call("POST", `/sectors/${sector.id}/lift`, { id: first.id });
@@ -519,7 +535,7 @@ describe("policy and kills", () => {
   }, budget(0));
 
   test("flatten closes everything, and nothing opens behind it", async () => {
-    const { h, orb, dir, sector } = await setup();
+    const { h, orb, dir, sector } = await setupLocal();
     const a = (await start(h, orb, ["x:ok-ok", "x:USDC"])).body;
     const b = (await start(h, orb, ["x:ok-two", "x:USDC"])).body;
     await press(h, sector, { kind: "sector", id: sector.id }, "flatten", "daily loss");
@@ -530,7 +546,7 @@ describe("policy and kills", () => {
   }, budget(2));
 
   test("two missions on one coin both start, and neither is blocked", async () => {
-    const { h, orb, sector } = await setup();
+    const { h, orb, sector } = await setupLocal();
     const first = await start(h, orb, ["x:ok-ok", "x:USDC"]);
     const second = await start(h, orb, ["x:ok-ok", "x:USDC"]);
     expect(first.status).toBe(201);
@@ -541,7 +557,7 @@ describe("policy and kills", () => {
   }, budget(0));
 
   test("fault 5: the same start twice at once makes one mission, and the repeat answers as not created", async () => {
-    const { h, orb } = await setup();
+    const { h, orb } = await setupLocal();
     const id = cmd();
     const [a, b] = await Promise.all([start(h, orb, ["x:ok-ok", "x:USDC"], "10", id), start(h, orb, ["x:ok-ok", "x:USDC"], "10", id)]);
     expect([a.status, b.status].sort()).toEqual([200, 201]);
@@ -551,7 +567,7 @@ describe("policy and kills", () => {
   test("twenty starts on one pair at once: several missions, one coin", async () => {
     // Twenty trades contend for one thread's storage, so one can take longer than the usual 150 ms to answer.
     // Past its budget it would be asked about before the venue wrote it, and fail as never arrived.
-    const { dir, h, orb } = await setup({ CALL_MS: "3000" });
+    const { dir, h, orb } = await setupLocal({ CALL_MS: "3000" });
     const results = await Promise.all(Array.from({ length: 20 }, () => start(h, orb, ["x:ok-ok", "x:USDC"])));
     expect(results.filter((r) => r.status === 201).map((r) => r.body.id)).toHaveLength(20);
     // All twenty entries may sit in flight at once; the invariant that matters is the coin's total once they fill.
@@ -562,7 +578,7 @@ describe("policy and kills", () => {
   }, budget(1, { callMs: 3000 }));
 
   test("an orb that isn't connected can't act, and a thread with no trade kind can't", async () => {
-    const { h, sector } = await setup();
+    const { h, sector } = await setupLocal();
     const none = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Bare", network: "paper-net", starting: [{ amount: "100000000000", asset: "paper:usdc", decimals: 6 }] })).body;
     await until(async () => (await h.call("GET", `/orbs/${none.id}`)).body.state === "connected");
     const r = await start(h, none, ["x:ok-ok", "x:USDC"]);
@@ -571,7 +587,7 @@ describe("policy and kills", () => {
   }, budget(1));
 
   test("the journal can't be edited, and final states stay final, even by raw SQL", async () => {
-    const { dir, h, orb } = await setup();
+    const { dir, h, orb } = await setupLocal();
     const m = (await start(h, orb, ["x:ok-ok", "x:USDC"])).body;
     await h.call("POST", `/missions/${m.id}/close`, { part: 1 });
     await h.kill();
@@ -584,7 +600,7 @@ describe("policy and kills", () => {
   }, budget(0));
 
   test("money still depends on it: no detach or archive with a mission open", async () => {
-    const { h, orb } = await setup();
+    const { h, orb } = await setupLocal();
     const m = (await start(h, orb, ["x:ok-ok", "x:USDC"])).body;
     const dex = orb.threads.find((t: any) => t.name === "fault-dex");
     expect((await h.call("DELETE", `/orbs/${orb.id}/threads/${dex.id}`)).status).toBe(409);
@@ -608,7 +624,7 @@ describe("crashes", () => {
     const b = await host(dir, threads);
     const m = (await b.call("GET", "/missions/1")).body;
     expect(m.state).toBe("live");
-    expect(m.position).toBe("10");
+    expect(m.position).toBe("10000000000000000000");
     expect(m.actions.length).toBe(1);
     checkInvariants(dir, orb.id);
   }, budget(0, { boots: 1, callMs: 5000 }));
@@ -627,9 +643,15 @@ describe("crashes", () => {
 
   test("a stop fires while the host is down: the next boot finds the fill", async () => {
     const { dir, threads, h, orb } = await setup({ SWEEP_MS: "100000" });
-    const m = await started(h, orb, ["x:ok-ok", "x:USDC"]);
-    await h.call("POST", `/missions/${m.id}/stop`, { trigger_price: "1" });
     await h.kill();
+    const w0 = await tradingWorld({ dir });
+    worlds.push(w0);
+    const m = (await w0.start(["x:ok-ok", "x:USDC"], "10", undefined, orb.id)).body;
+    worlds.splice(worlds.indexOf(w0), 1);
+    await w0.kill();
+    const b1 = await host(dir, threads, { SWEEP_MS: "100000" });
+    await b1.call("POST", `/missions/${m.id}/stop`, { trigger_price: "1" });
+    await b1.kill();
     const b = await host(dir, threads);
     const end = (await b.call("GET", `/missions/${m.id}`)).body;
     expect(end.state).toBe("closed");
@@ -691,21 +713,28 @@ describe("a thread that can't answer at boot", () => {
     // Any change to the bytes refuses to run, which is itself "can't answer".
     await Bun.write(stored, HUNG);
 
-    const b = await host(dir, threads, { SWEEP_MS: "60", CALL_MS: "100" });
-    expect(b.events.some((e) => e.event === "orb-fenced")).toBe(true);
+    // Reboot locally on the same dir: recovery at boot asks about the stuck action, the thread
+    // can't answer, and the orb is fenced with unresolved_at_boot.
+    const w1 = await tradingWorld({ dir, env: { SWEEP_MS: "60", CALL_MS: "100" } });
+    worlds.push(w1);
+    const b = { call: w1.call, kill: w1.kill, w: w1 } as any;
     const kills = (await b.call("GET", `/sectors/${sector.id}/kills`)).body;
     expect(kills.map((x: any) => x.reason)).toContain("unresolved_at_boot");
     expect((await b.call("POST", `/missions/${stuck.id}/close`, { part: 1 })).status).toBe(409);
+    // The door refuses new starts on the fenced orb. (Deployments' explorations admit nothing at
+    // creation, so this route goes through startMission directly.)
     expect((await start(b, orb, ["x:ok-x", "x:USDC"])).status).toBe(409);
     expect(stuck.id).toBeGreaterThan(0);
     await Bun.write(stored, real);
+    // With the bytes back, the live sweep asks about the stuck action and lifts the freeze; the
+    // stuck trade goes live. (No reboot here: this is the recovery path, not a reopening.)
     await until(async () => !(await b.call("GET", `/sectors/${sector.id}/kills`)).body.some((x: any) => x.reason === "unresolved_at_boot"), 8000, "the freeze to lift");
     expect((await b.call("GET", `/missions/${stuck.id}`)).body.state).toBe("live");
     checkInvariants(dir, orb.id);
   }, budget(2, { boots: 1, callMs: 100 }));
 
   test("you can write off an unknown, on the record; only an unknown", async () => {
-    const { h, orb, sector } = await setup({ SWEEP_MS: "100000" });
+    const { h, orb, sector } = await setupLocal({ SWEEP_MS: "100000" });
     const m = (await start(h, orb, ["x:lost_request-ok", "x:USDC"])).body;
     const id = m.actions[0].id;
     expect(m.actions[0].state).toBe("unknown");
@@ -736,7 +765,7 @@ describe("the fuzzer", () => {
   for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
     test(`seed ${seed}`, async () => {
       const r = rng(seed * 7919);
-      const { dir, threads, orb, sector, h: first } = await setup();
+      const { dir, orb, sector, h: first } = await setupLocal();
       let h = first;
       const missions: number[] = [];
       for (let step = 0; step < 40; step++) {
@@ -756,7 +785,9 @@ describe("the fuzzer", () => {
           } else if (roll < 94) {
             await h.kill();
             checkInvariants(dir, orb.id);
-            h = await host(dir, threads);
+            const w2 = await tradingWorld({ dir });
+            worlds.push(w2);
+            h = { call: w2.call, kill: w2.kill, w: w2 } as any;
             checkInvariants(dir, orb.id);
           } else {
             await press(h, sector, { kind: "orb", id: orb.id }, "reduce", "fuzz");

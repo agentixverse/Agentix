@@ -5,6 +5,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { cpSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { startTrade } from "./fixtures/start-trade";
 
 const FIXTURE = join(import.meta.dir, "fixtures/host.ts");
 const THREADS = join(import.meta.dir, "../../threads");
@@ -133,7 +134,7 @@ const deploy = async (h: Host, version_id: number, orb: any, assets = ["x:ok-ok"
   return d.status >= 300 ? d : h.call("POST", `/deployments/${d.body.id}/approve`, { values_hash: d.body.values_hash });
 };
 const journal = async (h: Host, sector: any) => (await h.call("GET", `/sectors/${sector.id}/journal`)).body as any[];
-const start = (h: Host, orb: any, assets: readonly string[], qty = QTY) => h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, trade: { spot: { assets, side: "buy", qty } } });
+const start = (h: Host, orb: any, assets: readonly string[], qty = QTY) => startTrade(h, orb, { spot: { assets, side: "buy", qty } });
 const kills = async (h: Host, sector: any) => (await h.call("GET", `/sectors/${sector.id}/kills`)).body as any[];
 
 describe("a promise the host made survives a crash", () => {
