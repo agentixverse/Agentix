@@ -42,8 +42,7 @@ function restore() {
 
 const DEP = {
   id: 5, sector_id: 1, orb_id: 2, version_id: 7, trade: {}, interval: '5m', state: 'awaiting_approval',
-  last_bar: null, sources: '{}', fitted: null, file: null, surface_hash: null, assets: ['x:ok-ok', 'x:USDC'],
-  from: {}, values_hash: 'h-abc',
+  last_bar: null, sources: { qty: { source: 'scout', reason: 'you said 1 ETH' }, trigger: { source: 'template' } }, fitted: null, file: null, surface_hash: null, assets: ['x:ok-ok', 'x:USDC'],
 }
 
 describe('deployments hooks (9.2-master-r1 F1)', () => {
@@ -147,6 +146,15 @@ describe('deploy mount (9.2-master-r1 F1 review object 1)', () => {
     expect(lifecycle).toContain('version_id')
   })
 })
+  test('the approval screen reads sources (value, origin, scout reason) — there is no `from`', async () => {
+    const lifecycle = readFileSync('src/components/organisms/deployment-lifecycle.tsx', 'utf8')
+    const hooks = readFileSync('src/api/hooks/use-deployments.ts', 'utf8')
+    expect(lifecycle).toContain('d.sources[')
+    expect(lifecycle).toContain('reason')
+    expect(hooks).toContain('source: "you" | "template" | "scout"')
+    expect(hooks).not.toContain('from: Record<string, string>')
+  })
+
 
 describe('status pip (9.2-master-r1 F1 review object 2)', () => {
   test('paused and awaiting_approval render as themselves, never Ready — not deployed', () => {
