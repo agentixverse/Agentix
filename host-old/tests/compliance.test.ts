@@ -251,6 +251,18 @@ describe("the officer proposes, and code checks", () => {
     expect(asked.at(-1).tools.map((t: any) => t.function.name).some((n: string) => /approve|post/.test(n))).toBe(false);
   }, 40_000);
 
+  // 9.2c: `model_calls_per_day` is each agent role's daily model budget (decision 38).
+  test("with a budget of one the officer runs once a day, then waits", async () => {
+    const w = await world();
+    await w.call("PUT", `/sectors/${w.sector.id}/policy`, { model_calls_per_day: 1 });
+    w.venue(offBy50);
+    const i = await w.opened("unexplained_money");
+    await w.said(i.id);
+    await w.call("POST", `/issues/${i.id}/chat`, { text: "and now?" });
+    await Bun.sleep(4000);
+    expect((await w.issue(i.id)).messages.filter((m: any) => m.type === "issue.said" || m.type === "issue.failed").length).toBe(1);
+  }, 40_000);
+
   test("you reject it, and the officer hears why", async () => {
     script.calls = [entry()];
     const w = await world();
@@ -494,7 +506,7 @@ describe("nothing calls the officer", () => {
     expect(bus.rooms.map((s: any) => s.name)).toContain("the compliance officer");
   }, 40_000);
 
-  test("a model budget caps it, and everything waits: the block stands and nothing is lost", async () => {
+  test("past the daily model budget the wake waits and the block stands (pending work is preserved)", async () => {
     script.down = true;
     const w = await world({ ...WITH_MODEL, AGENT_BUDGET: "2" });
     w.venue(offBy50);
@@ -502,7 +514,7 @@ describe("nothing calls the officer", () => {
     await w.said(i.id);
     await Bun.sleep(2000);
     expect(asked.length).toBe(2);
-    expect((await w.issue(i.id)).messages.filter((m: any) => m.type === "issue.failed").length).toBe(1);
+    expect((await w.issue(i.id)).messages.filter((m: any) => m.type === "issue.failed").length).toBe(2); // two turns, two rows
     expect((await w.kills()).map((k) => k.reason)).toContain("unexplained_money");
   }, 40_000);
 
@@ -611,3 +623,39 @@ describe("the sidebar's mission list", () => {
     expect(after[1]!.frozen_why).toBeNull();
   });
 });
+
+  // 9.2c Q5: the write-off button needs a target — the view names the orb's unanswered actions.
+  test("an unanswered-at-boot issue view names the actions it can write off", async () => {
+    const { Database } = await import("bun:sqlite");
+    const { migrate } = await import("../src/infrastructure/database");
+    const { issueView } = await import("../src/reflex/adjustments");
+    const db = new Database(":memory:");
+    migrate(db);
+    db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'S', 'paper', 'active', '{}', 's', 'h', 1)").run();
+    db.query("INSERT INTO orbs (id, sector_id, state, policy, command_id, command_hash, network, name, created_at) VALUES (2, 1, 'created', '{}', 'c', 'h', 'x', 'o', 1)").run();
+    db.query("INSERT INTO issues (id, sector_id, orb_id, mission_id, key, kind, state, summary, blocked, seen_seq, opened_at) VALUES (1, 1, 2, null, 'unresolved_at_boot:orb-2', 'unresolved_at_boot', 'open', 's', null, 0, 1)").run();
+    db.query("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a1', 1, 2, null, 1, 'trade', '{}', 'a1', 'unknown', 'user', 1)").run();
+    db.query("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a2', 1, 2, null, 1, 'trade', '{}', 'a2', 'sent', 'user', 1)").run();
+    db.query("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a3', 1, 2, null, 1, 'trade', '{}', 'a3', 'done', 'user', 1)").run();
+    // write_off accepts only `unknown` (door rule 24): a `sent` action is not a
+    // target, and neither is a resolved issue's action.
+    expect(issueView(db, 1).action_ids.sort()).toEqual(["a1"]);
+    db.query("UPDATE issues SET state = 'resolved' WHERE id = 1").run();
+    expect(issueView(db, 1).action_ids).toEqual([]);
+  });
+
+  // 9.2c GPT round 1: outside care needs the foreign position's exact asset
+  // list, which the host embeds in the kill detail (the issue key).
+  test("a foreign_position issue view names the exact foreign assets", async () => {
+    const { Database } = await import("bun:sqlite");
+    const { migrate } = await import("../src/infrastructure/database");
+    const { issueView } = await import("../src/reflex/adjustments");
+    const db = new Database(":memory:");
+    migrate(db);
+    db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'S', 'paper', 'active', '{}', 's', 'h', 1)").run();
+    db.query("INSERT INTO orbs (id, sector_id, state, policy, command_id, command_hash, network, name, created_at) VALUES (2, 1, 'created', '{}', 'c', 'h', 'x', 'o', 1)").run();
+    db.query("INSERT INTO issues (id, sector_id, orb_id, mission_id, key, kind, state, summary, blocked, seen_seq, opened_at) VALUES (1, 1, 2, null, 'foreign_position:orb-2:[\"ETH/USDT\"]', 'foreign_position', 'open', 's', null, 0, 1)").run();
+    expect(issueView(db, 1).outside_assets).toEqual(["ETH/USDT"]);
+    db.query("INSERT INTO issues (id, sector_id, orb_id, mission_id, key, kind, state, summary, blocked, seen_seq, opened_at) VALUES (2, 1, 2, null, 'convert_refused:4', 'convert_refused', 'open', 's', null, 0, 1)").run();
+    expect(issueView(db, 2).outside_assets).toEqual(null);
+  });

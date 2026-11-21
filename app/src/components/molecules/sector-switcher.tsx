@@ -19,6 +19,7 @@ import {
 } from "@/components/atoms/sidebar";
 import { Skeleton } from "@/components/atoms/skeleton";
 import { getSectorAvatarProps } from "@/utils/sector-icons";
+import { useOpenIssues } from "@/api/hooks/use-issues";
 import type { Sector } from "@/types/sector";
 
 interface SectorSwitcherProps {
@@ -74,6 +75,25 @@ export function SectorSwitcher({
   errorMessage,
 }: SectorSwitcherProps) {
   const { isMobile, state } = useSidebar();
+  // 9.2c (app/screens.12): open issues by sector, for the count and the mark.
+  const openIssues = useOpenIssues({ refetchInterval: 30_000 });
+  const reviewsBySector = React.useMemo(() => {
+    const counts = new Map<number, { count: number; red: boolean }>();
+    if (openIssues.status !== "ready") return counts;
+    const now = Date.now();
+    for (const i of openIssues.data) {
+      const cur = counts.get(i.sector_id) ?? { count: 0, red: false };
+      cur.count += 1;
+      if ((now - i.opened_at) / 3_600_000 >= 24) cur.red = true;
+      counts.set(i.sector_id, cur);
+    }
+    return counts;
+  }, [openIssues]);
+  // 9.2c (GPT round 1): the trigger mark is global — any sector's count,
+  // red once any issue reaches 24h (plan rule 12: shown on every switcher).
+  const openAll = openIssues.status === "ready" ? openIssues.data : [];
+  const globalCount = openAll.length;
+  const globalRed = openAll.some((i) => (Date.now() - i.opened_at) / 3_600_000 >= 24);
 
   /*
     ONE source of truth for "which sector am I in".
@@ -264,6 +284,16 @@ export function SectorSwitcher({
               <div className="flex aspect-square size-8 items-center justify-center rounded-lg overflow-hidden">
                 <Avatar {...avatarProps} />
               </div>
+              {isCollapsed && globalCount > 0 ? (
+                <span
+                  className={`absolute top-0.5 right-0.5 flex size-4 items-center justify-center rounded-full text-[9px] font-semibold text-white ${
+                    globalRed ? "bg-red-500" : "bg-amber-500"
+                  }`}
+                  data-testid="sector-reviews-mark"
+                >
+                  {globalCount}
+                </span>
+              ) : null}
               {!isCollapsed && (
                 <>
                   <div className="grid flex-1 text-left text-sm leading-tight">
@@ -280,6 +310,16 @@ export function SectorSwitcher({
                     <span className="truncate text-xs text-muted-foreground">
                       {sectorCode}
                     </span>
+                    {globalCount > 0 ? (
+                      <span
+                        className={`truncate text-[10px] font-semibold ${
+                          globalRed ? "text-red-500" : "text-amber-600 dark:text-amber-400"
+                        }`}
+                        data-testid="sector-reviews-mark"
+                      >
+                        {globalCount} compliance review{globalCount === 1 ? "" : "s"} across sectors
+                      </span>
+                    ) : null}
                   </div>
                   <ChevronsUpDown className="ml-auto" />
                 </>
@@ -311,6 +351,16 @@ export function SectorSwitcher({
                     <span className="text-sm font-medium">{sector.name}</span>
                     <span className="text-xs text-muted-foreground">{code}</span>
                   </div>
+                  {reviewsBySector.get(sector.id) ? (
+                    <span
+                      className={`text-[10px] font-semibold tabular-nums ${
+                        reviewsBySector.get(sector.id)!.red ? "text-red-500" : "text-amber-600 dark:text-amber-400"
+                      }`}
+                      data-testid={`sector-reviews-${sector.id}`}
+                    >
+                      {reviewsBySector.get(sector.id)!.count} compliance review{reviewsBySector.get(sector.id)!.count === 1 ? "" : "s"}
+                    </span>
+                  ) : null}
                   <DropdownMenuShortcut>⌘{index + 1}</DropdownMenuShortcut>
                 </DropdownMenuItem>
               );

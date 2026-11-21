@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
-import { AssetList } from "../modes/assets";
+import { AssetList, fromKey } from "../modes/assets";
 import { type MoneyWire, Money, move, row, rows, sqlList, stateSchema } from "@agentix/kernel";
 import { ADJUSTMENT_CITING, adjustmentMachine, issueMachine } from "../lifecycle/machines";
 import type { Sandboxes, Statement } from "../sandbox/sandboxes";
@@ -158,6 +158,21 @@ function postBalance(d: Database, a: Adjustment, approvedBy: string) {
 }
 
 const policyOf = (d: Database, sectorId: number) => SectorPolicy.parse(JSON.parse(row(z.object({ policy: z.string() }), d.query("SELECT policy FROM sectors WHERE id = ?").get(sectorId))!.policy));
+
+/** Each agent role's daily model budget (docs/reference/laws/policy.mdx: one number, 200 a day per sector by default, counted per role from today's turned journal entries. Past the budget, every role waits safely: its pending events stay unheard until the day rolls (the cursor does not move, so no unseen work is dropped; time-based effects — an issue resolving itself, a block deadline — still happen on their own). This is a soft cap counted from journaled turns: two wakes in the same tick can jointly take the last slot; a reservation would need a claim journal entry, which the plan's 'no new journal type' rule excludes. */
+export type AgentRole = "compliance" | "scout" | "manager";
+const ROLE_TURNS: Record<AgentRole, readonly string[]> = {
+  compliance: ["issue.said", "issue.failed", "review.done"],
+  scout: ["scout.said", "scout.failed"],
+  manager: ["manager.said", "manager.failed"],
+};
+export function budgetLeft(d: Database, role: AgentRole, sectorId: number): number {
+  const limit = policyOf(d, sectorId).model_calls_per_day ?? 200;
+  const day = Math.floor(Date.now() / 86_400_000) * 86_400_000;
+  const types = ROLE_TURNS[role];
+  const n = row(z.object({ n: z.number() }), d.query(`SELECT COUNT(*) AS n FROM journal WHERE sector_id = ? AND by_kind = ? AND type IN (${types.map(() => "?").join(",")}) AND at >= ? AND coalesce(json_extract(content, '$.free'), 0) = 0`).get(sectorId, role, ...types, day))!.n;
+  return limit - n;
+}
 const usdOf = async (valuation: Pick<Valuation, "value">, m: MoneyWire, orbId?: number) => {
   const amount = BigInt(m.amount);
   return (await valuation.value(Money.of(amount < 0n ? -amount : amount, m.asset, m.decimals), { mode: "sector", ...(orbId === undefined ? {} : { orbId }) })).usd.amount;
@@ -296,7 +311,13 @@ export function fillsToReview(d: Database, sectorId: number, everyMs: number, no
 }
 
 export function reviewed(d: Database, sectorId: number, through: number, said: { text: string } | { reason: string }) {
-  if (!("text" in said)) return; // it hasn't looked, so these wait for its next try
+  if (!("text" in said)) {
+    // A failed review spent a call: journal it (GPT round 2) — the budget
+    // counts journaled turns. Content marks it as a review so no issue stream
+    // shows it. The fills wait for the next try, like before.
+    d.transaction(() => append(d, { sector_id: sectorId, mission_id: null, type: "issue.failed", by: OFFICER, cause: null, content: { review: true, ...said, through_seq: through } })).immediate();
+    return;
+  }
   d.transaction(() => append(d, { sector_id: sectorId, mission_id: null, type: "review.done", by: OFFICER, content: { text: said.text, through_seq: through } })).immediate();
 }
 
@@ -320,9 +341,11 @@ export function issueSaid(d: Database, i: Issue, said: { text: string } | { reas
       d.query("UPDATE issues SET seen_seq = ? WHERE id = ?").run(through, i.id);
       return;
     }
-    // It keeps its place and looks again. An outage is said once, not on every try.
-    const last = row(z.object({ type: z.string() }), d.query("SELECT type FROM journal WHERE sector_id = ? AND cause = ? AND type IN ('issue.said', 'issue.failed') ORDER BY seq DESC LIMIT 1").get(i.sector_id, causeOf(i.id)));
-    if (last?.type !== "issue.failed") append(d, { sector_id: i.sector_id, mission_id: null, type: "issue.failed", by: OFFICER, cause: causeOf(i.id), content: { issue_id: i.id, ...said, through_seq: through } });
+    // Every failed wake journals (GPT round 2): the budget counts journaled
+    // turns, so a repeat failure is a turn and must be counted. seen_seq does
+    // NOT move: the events stay pending so the officer looks again once the
+    // model returns ("looks again at what it missed").
+    append(d, { sector_id: i.sector_id, mission_id: null, type: "issue.failed", by: OFFICER, cause: causeOf(i.id), content: { issue_id: i.id, ...said, through_seq: through } });
   }).immediate();
 }
 
@@ -335,6 +358,12 @@ export function issueView(d: Database, id: number) {
   return {
     ...shown,
     held: i.orb_id !== null && i.state === "open" ? suspenseOf(d, i.orb_id) : [],
+    // The write-off button's exact targets: `unknown` only (writeOff refuses
+    // `sent`), on the orb this issue pins, while it is still open.
+    action_ids: i.state === "open" && i.orb_id !== null && i.key === `unresolved_at_boot:orb-${i.orb_id}` ? rows(z.object({ id: z.string() }), d.query("SELECT id FROM actions WHERE orb_id = ? AND state = 'unknown'").all(i.orb_id)).map((a) => a.id) : [],
+    // The foreign position's exact asset list sits in the kill detail (the
+    // issue key's tail) — the exact list outside_care must be given.
+    outside_assets: i.kind === "foreign_position" && i.orb_id !== null ? fromKey(i.key.slice(`foreign_position:orb-${i.orb_id}:`.length)) : null,
     adjustments: rows(AdjustmentRow, d.query("SELECT * FROM adjustments WHERE issue_id = ? ORDER BY id").all(id)).map((a) => ({ ...a, cites: z.array(z.string()).parse(JSON.parse(a.cites)) })),
     messages: messages.map((m) => ({ seq: m.seq, type: m.type, by: m.by_kind, at: m.at, ...z.record(z.string(), z.unknown()).parse(JSON.parse(m.content)) })),
   };

@@ -11,6 +11,7 @@ function who(e: JournalEntry): string {
   if (e.by.kind === 'user') return 'You';
   if (e.by.kind === 'block') return 'The block';
   if (e.by.kind === 'host') return 'The host';
+  if (e.by.kind === 'compliance') return 'The compliance officer';
   return e.by.kind;
 }
 
@@ -76,8 +77,26 @@ function fill(e: JournalEntry): DrawnEntry {
  * One drawing per entry type (plan Q7): the table in one file, so a new
  * entry type is one new row and a missing key never drops the entry.
  */
+function issueSaid(e: JournalEntry): DrawnEntry {
+  const t = text(e.content);
+  return { title: 'The compliance officer', who: who(e), body: t ?? '' };
+}
+
+function issueResolved(e: JournalEntry): DrawnEntry {
+  const c = e.content as { why?: string };
+  return { title: 'Resolved', who: who(e), body: c.why ?? '' };
+}
+
+function issueFailed(e: JournalEntry): DrawnEntry {
+  const c = e.content as { reason?: string };
+  return { title: 'The officer could not answer', who: who(e), body: c.reason ?? '' };
+}
+
 export const entries: Record<string, (e: JournalEntry) => DrawnEntry> = {
   'chat': chat,
+  'issue.said': issueSaid,
+  'issue.failed': issueFailed,
+  'issue.resolved': issueResolved,
   'scout.said': scoutSaid,
   'scout.answered': scoutAnswered,
   'user.feedback': userFeedback,
