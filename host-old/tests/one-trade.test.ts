@@ -17,6 +17,7 @@ import { beginExploration, tickExplorations } from "../src/composer/schedule";
 import { finishWindDown } from "../src/reflex/winding";
 import { composerCheck } from "../src/composer/wasm";
 import { installedSurface } from "../src/composer/surface";
+import { attachExtension } from "../src/tradespace/orbs";
 import { admit, installedRelease } from "../src/threads/releases";
 import { Manifest } from "../src/threads/manifest";
 import { sha256 } from "@agentix/kernel";
@@ -200,6 +201,31 @@ describe("agentix.deploy, in memory", () => {
     })) as unknown as { refused: string };
     expect(answer.refused).toContain("needs a stop_loss");
   });
+  test("it deploys a strategy file with open values, no legacy trade/interval, and answers a replay", async () => {
+    const { deployTools } = await import("../src/agents/reads");
+    const db = fileWorld();
+    const manifest = Manifest.parse(JSON.parse(readFileSync(join(REPO, "threads/paper-dex/agx.json"), "utf8")));
+    admit(db, manifest, {}, sha256("paper-dex-1.0.0"), () => {});
+    const netManifest = Manifest.parse(JSON.parse(readFileSync(join(REPO, "threads/paper-net/agx.json"), "utf8")));
+    admit(db, netManifest, {}, sha256("paper-net-1.0.0"), () => {});
+    db.run("INSERT INTO threads (orb_id, release_hash, name, role, state, created_at) VALUES (1, ?, 'paper-net', 'network', 'attached', ?)", [sha256("paper-net-1.0.0"), Date.now()]);
+    attachExtension(db, 1, "paper-dex");
+    const tools = deployTools({ db: () => db, tools: () => null } as never, { by: { kind: "scout" }, sectorId: 1, orbId: 1 });
+    const file = readFileSync(join(REPO, "templates/one-trade.json"), "utf8");
+    const payload = { command_id: "one-trade-file-1", template_version: 1, orb_id: 1, file, values: { qty: 1, trigger: 100 }, explore: "once" } as const;
+    const answer = (await (tools as any).agentix_deploy.execute(payload)) as unknown as { id: number; state: string; values_hash: string };
+    expect(answer.state).toBe("awaiting_approval");
+    expect(db.query("SELECT state FROM deployments WHERE id = ?").get(answer.id) as { state: string }).toEqual({ state: "awaiting_approval" });
+    expect(db.query("SELECT id FROM deployments WHERE id = ? AND trade IS NULL AND interval IS NULL").get(answer.id)).not.toBeNull();
+    const versionsBefore = (db.query("SELECT COUNT(*) AS n FROM template_versions").get() as { n: number }).n;
+    const deploymentsBefore = (db.query("SELECT COUNT(*) AS n FROM deployments").get() as { n: number }).n;
+    // Replaying the same command_id answers as it answered before — no second version, no new row.
+    const replay = (await (tools as any).agentix_deploy.execute(payload)) as unknown as typeof answer;
+    expect(replay.id).toBe(answer.id);
+    expect(replay.values_hash).toBe(answer.values_hash);
+    expect((db.query("SELECT COUNT(*) AS n FROM template_versions").get() as { n: number }).n).toBe(versionsBefore);
+    expect((db.query("SELECT COUNT(*) AS n FROM deployments").get() as { n: number }).n).toBe(deploymentsBefore);
+  });
 });
 
 describe("templates/one-trade.json", () => {
@@ -207,6 +233,10 @@ describe("templates/one-trade.json", () => {
     const db = fileWorld();
     const manifest = Manifest.parse(JSON.parse(readFileSync(join(REPO, "threads/paper-dex/agx.json"), "utf8")));
     admit(db, manifest, {}, sha256("paper-dex-1.0.0"), () => {});
+    const netManifest = Manifest.parse(JSON.parse(readFileSync(join(REPO, "threads/paper-net/agx.json"), "utf8")));
+    admit(db, netManifest, {}, sha256("paper-net-1.0.0"), () => {});
+    db.run("INSERT INTO threads (orb_id, release_hash, name, role, state, created_at) VALUES (1, ?, 'paper-net', 'network', 'attached', ?)", [sha256("paper-net-1.0.0"), Date.now()]);
+    attachExtension(db, 1, "paper-dex");
     expect(installedRelease(db, "paper-dex")!).toBeDefined();
     return installedSurface(db).surface;
   };
@@ -325,8 +355,7 @@ async function world() {
   const orb = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Main", network: "fault-net", extensions: ["fault-dex"] })).body;
   await until(async () => (await h.call("GET", `/orbs/${orb.id}`)).body.state === "connected", "connected");
   const template = async () => {
-    const t = (await h.call("POST", "/templates", { command_id: cmd(), name: "T", blocks: [{ kind: "probe", name: "p", code: "true" }, { kind: "auto_exit", name: "x", code: "false" }] })).body;
-    return t;
+    return (await h.call("POST", "/templates", { command_id: cmd(), name: "T", blocks: [{ kind: "probe", name: "p", code: "true" }, { kind: "auto_exit", name: "x", code: "false" }] })).body;
   };
   const strategyFor = (assets: string[]) => ({
     agentix: 1,
@@ -399,6 +428,12 @@ describe("one trade over HTTP", () => {
     await Bun.sleep(500);
     expect((await w.journal()).filter((e) => e.type === "mission.started")).toEqual([]);
   }, 40_000);
+
+  test("POST /missions is gone: it answers 404 (build plan 7.1 part 2)", async () => {
+    const w = await world();
+    const { status } = await w.call("POST", "/missions", { command_id: cmd(), orb_id: w.orb.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } } });
+    expect(status).toBe(404);
+  });
 });
 
 describe("agentix.deploy hardening (review findings)", () => {

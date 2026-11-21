@@ -25,7 +25,7 @@ import { finishRevoking } from "./revoking";
 import { covers, type KillScope, killsOver, type Level, levelOf, liftKill, missionTarget, raiseKill, standingKills } from "./kills";
 import { fillLegs, post } from "./books";
 import { MoneyWire, append, type By } from "./journal";
-import { ActionRow, actionsOf, askedOf, closableOf, closableOfTrade, closeMission, filledOf, getAction, getMission, isEntry, isInFlight, MissionRow, openingOf, orbsOf, positionOf, positionsOf, quoteOfPrice, settleMission, tradesOf, tradeOf, type Action, type Mission } from "./positions";
+import { ActionRow, actionsOf, askedOf, closableOf, closableOfTrade, closeMission, filledOf, getAction, getMission, isEntry, isInFlight, MissionRow, openingOf, orbsOf, positionOf, positionsOf, quoteOfPrice, quoteSpentOf, settleMission, tradesOf, tradeOf, type Action, type Mission } from "./positions";
 
 /** The door's answer before an entry: the trade fitted to the venue's rules, and what it measured. */
 type Prepared = { trade: ReadTrade; usd: UsdMeasure | undefined; facts: string; instrument: Instrument };
@@ -226,8 +226,19 @@ export function createTrading(deps: {
     if (size?.kind === "spend") {
       const quote = size.spend.asset;
       const fee = r.fee && r.fee.asset === quote && BigInt(r.fee.amount) > 0n ? BigInt(r.fee.amount) : 0n;
-      const quoteSpent = r.moved !== undefined ? r.moved.filter((m) => m.asset === quote).reduce((n, m) => n - BigInt(m.amount), 0n) - fee : total > 0n && r.price ? quoteOfPrice({ ...base, amount: String(total) }, r.price, size.spend.decimals) - fee : 0n;
-      if (quoteSpent < 0n || quoteSpent > BigInt(size.spend.amount)) return mismatch(a, `the fill spends ${quoteSpent} of ${quote}, and the order was ${size.spend.amount}`, raw);
+      // Money in different whole-units than the order's spend can't be added to it, and the fee is only taken out of what the venue's own moved legs say: a price is not a fee-inclusive amount (law B (2)).
+      if (r.fee && r.fee.asset === quote && r.fee.decimals !== size.spend.decimals) return mismatch(a, `the fee is in ${r.fee.decimals} decimals, and the order was in ${size.spend.decimals}`, raw);
+      if (r.moved !== undefined) {
+        const bad = r.moved.find((m) => m.asset === quote && m.decimals !== size.spend.decimals);
+        if (bad) return mismatch(a, `the fill spends in ${bad.decimals} decimals, and the order was in ${size.spend.decimals}`, raw);
+        const reportSpent = r.moved.filter((m) => m.asset === quote).reduce((n, m) => n - BigInt(m.amount), 0n) - fee;
+        if (reportSpent < 0n) return mismatch(a, `the fill spends ${reportSpent} of ${quote}, and the order was ${size.spend.amount}`, raw);
+        // Partials add: what's already on the record plus this report must stay inside the spend. A replay of an already-recorded report is not a new fill, so it is not added twice.
+        if (total > filledOf(d, a.id) && quoteSpentOf(d, a.id) + reportSpent > BigInt(size.spend.amount)) return mismatch(a, `the fill spends ${quoteSpentOf(d, a.id) + reportSpent} of ${quote}, and the order was ${size.spend.amount}`, raw);
+      } else if (total > 0n && r.price) {
+        const quoteSpent = quoteOfPrice({ ...base, amount: String(total) }, r.price, size.spend.decimals);
+        if (quoteSpent > BigInt(size.spend.amount)) return mismatch(a, `the fill spends ${quoteSpent} of ${quote}, and the order was ${size.spend.amount}`, raw);
+      }
     } else if (total < 0n || total > BigInt(asked.amount)) {
       return mismatch(a, `the fill of ${total} is outside what was asked`, raw);
     }

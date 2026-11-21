@@ -4,6 +4,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { cpSync, existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { startTrade } from "./fixtures/start-trade";
 
 const FIXTURE = join(import.meta.dir, "fixtures/host.ts");
 const THREADS = join(import.meta.dir, "../../threads");
@@ -212,7 +213,7 @@ describe("the bus moves it", () => {
     const port = h.events.find((e) => e.event === "listening").port;
     const res = await fetch(`http://127.0.0.1:${port}/sectors/${sector.id}/stream`, { headers: { authorization: `Bearer ${token}` } });
     expect(res.headers.get("content-type")).toBe("text/event-stream");
-    await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } } });
+    await startTrade(h, orb, { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } });
     const reader = res.body!.getReader();
     let got = "";
     while (!got.includes("event: fill")) got += new TextDecoder().decode((await reader.read()).value);
@@ -249,19 +250,19 @@ describe("thresholds", () => {
   test("a reduce threshold kills new risk while violated and lifts when clear", async () => {
     const { h, orb, sector } = await setup();
     // Opened first: with the threshold already there, the door would have refused this trade.
-    const m = (await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } } })).body;
+    const m = (await startTrade(h, orb, { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } })).body;
     await h.call("PUT", `/sectors/${sector.id}/policy`, {
       thresholds: [{ id: "one-at-a-time", code: "open_missions > 0", effect: "reduce" }],
     });
     await until(async () => (await h.call("GET", `/sectors/${sector.id}/kills`)).body.some((x: any) => x.id === `threshold_reduce:sector-${sector.id}:one-at-a-time`), 8000, "the kill");
-    expect((await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, trade: { spot: { assets: ["x:ok-b", "x:USDC"], side: "buy", qty: QTY } } })).status).toBe(409);
+    expect((await startTrade(h, orb, { spot: { assets: ["x:ok-b", "x:USDC"], side: "buy", qty: QTY } })).body.state).toBe("closed");
     await h.call("POST", `/missions/${m.id}/close`, { part: 1 });
     await until(async () => !(await h.call("GET", `/sectors/${sector.id}/kills`)).body.length, 8000, "the kill to lift");
   });
 
   test("a flatten threshold closes everything and stands until you lift it", async () => {
     const { h, orb, sector } = await setup();
-    const m = (await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } } })).body;
+    const m = (await startTrade(h, orb, { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } })).body;
     await h.call("PUT", `/sectors/${sector.id}/policy`, { thresholds: [{ id: "stop-all", code: "fills > 0", effect: "flatten" }] });
     await until(async () => (await h.call("GET", `/missions/${m.id}`)).body.state === "closed", 8000, "the close");
     const kills = (await h.call("GET", `/sectors/${sector.id}/kills`)).body;
@@ -273,7 +274,7 @@ describe("thresholds", () => {
   // proves: laws/kill-switch.8
   test("a crash after a flatten threshold's kill and before its closes: the kill stands, and the next boot closes (build plans 0.5 and 1.1)", async () => {
     const { h, orb, sector, dir, threads } = await setup({ AGENTIX_FAIL_POINTS: "reflex.threshold.before-close=crash" });
-    const m = (await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } } })).body;
+    const m = (await startTrade(h, orb, { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } })).body;
     await until(async () => (await h.call("GET", `/missions/${m.id}`)).body.state === "live", 8000, "the entry to fill");
     await h.call("PUT", `/sectors/${sector.id}/policy`, { thresholds: [{ id: "stop-all", code: "fills > 0", effect: "flatten" }] });
     // The host dies after the kill is on the record and before a single close goes out.
@@ -301,7 +302,7 @@ describe("reconciliation", () => {
   test("paper balances move with trades, and agree with the record", async () => {
     const { h, orb, sector } = await setup({}, "paper-net", ["paper-dex"]);
     const qty = { amount: "250000000000000000", asset: "paper:eth", decimals: 18 };
-    const m = (await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, trade: { spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty } } })).body;
+    const m = (await startTrade(h, orb, { spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty } })).body;
     await until(async () => (await h.call("GET", `/missions/${m.id}`)).body.state === "live", 8000, "live");
     const bal = (await h.call("GET", `/orbs/${orb.id}/balances`)).body.balances;
     expect(bal.find((b: any) => b.asset === "paper:eth").amount).toBe("249750000000000000"); // less the fee, taken from the coin bought
@@ -319,16 +320,16 @@ describe("reconciliation", () => {
     db.close();
     await until(async () => (await h.call("GET", `/sectors/${sector.id}/kills`)).body.some((x: any) => x.reason === "unexplained_money"), 8000, "the kill");
     expect((await journal(h, sector)).find((e) => e.type === "reconcile.unexplained").content.asset).toBe("paper:usdc");
-    expect((await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } } })).status).toBe(409);
+    expect((await startTrade(h, orb, { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } })).body.state).toBe("closed");
     await h.call("POST", `/orbs/${orb.id}/accept_balances`);
     expect((await h.call("GET", `/sectors/${sector.id}/kills`)).body).toEqual([]);
-    expect((await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } } })).status).toBe(201);
+    expect((await startTrade(h, orb, { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } })).status).toBe(201);
   });
 
   test("trades on a network that follows its fills never look unexplained", async () => {
     const { h, orb, sector } = await setup({}, "drift-net", ["fault-dex"]);
     for (let i = 0; i < 5; i++) {
-      const m = (await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, pair: `ok-ok${i}/USDC`, side: "buy", qty: QTY })).body;
+      const m = (await startTrade(h, orb, { spot: { assets: [`x:ok-ok${i}`, "x:USDC"], side: "buy", qty: QTY } })).body;
       await h.call("POST", `/missions/${m.id}/close`, { part: 1 });
     }
     await Bun.sleep(800);
@@ -545,10 +546,10 @@ describe("the studio", () => {
 
   test("a coin held by one mission does not block another on the same orb (S5 withdrawn; state-machine.mdx:516)", async () => {
     const { h, orb } = await setup();
-    const first = await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } } });
+    const first = await startTrade(h, orb, { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } });
     expect(first.status).toBe(201);
     await until(async () => (await h.call("GET", `/missions/${first.body.id}`)).body.state === "live", 10_000, "first mission live");
-    const again = await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } } });
+    const again = await startTrade(h, orb, { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } });
     expect(again.status).toBe(201);
     expect(again.body.id).not.toBe(first.body.id);
   }, 30_000);
@@ -592,11 +593,12 @@ describe("the studio", () => {
   }, 40_000);
 
   // A stop and a take profit inside one bar (build plan 9.4b): the tie. On the fault tape at
-  // interval 1h, bar 16 (verified by offline simulation over the same deterministic prices) is the
-  // tie bar for close(0) * 0.99 / close(0) * 1.05 levels taken at the entry close; with no smaller bars
-  // to read the engine guesses the stop and says so in fidelity_gaps; with 1m bars read by a block it
-  // settles from the smaller bars, whose first touching is the low side, so the stop still fills.
-  test("with no smaller bars to read, a stop and a profit spread over one bar guess: the stop is taken and the report says so", async () => {
+  // interval 1h, bar 16 is the tie bar for close(0) * 0.99 / close(0) * 1.05 levels taken at the
+  // entry close. A test with both levels reads the smaller bars of its own, even when no block reads
+  // them, settling from the smaller bars, whose first touching is the low side, so the stop still
+  // fills and nothing is guessed. (The guess path with no smaller bars at all is exercised directly
+  // by runBatch in tests/tie.test.ts.)
+  test("with no block reading smaller bars, the test fetches them itself and settles from them: the stop fills and nothing is guessed", async () => {
     const { h } = await setup();
     const tpl = { command_id: cmd(), name: "T", blocks: [{ kind: "probe", name: "probe", code: ALWAYS }, { kind: "auto_exit", name: "exit", code: NEVER }], entry: { stop: "close(0) * 0.99", target: "close(0) * 1.05" } };
     const t = (await h.call("POST", "/templates", tpl)).body;
@@ -604,7 +606,7 @@ describe("the studio", () => {
     await until(async () => ["done", "failed"].includes((await h.call("GET", `/tests/${body.id}`)).body.state), 60_000, "the test");
     const r = (await h.call("GET", `/tests/${body.id}`)).body;
     expect(r.report.fills[1].basis).toBe("stop");
-    expect(r.report.fidelity_gaps.some((g: string) => g.includes("stop and a take profit"))).toBe(true);
+    expect(r.report.fidelity_gaps.some((g: string) => g.includes("stop and a take profit"))).toBe(false);
   }, 120_000);
 
   test("with 1m bars read by a block, the tie settles from the smaller bars: the low side touched first, so the stop still fills and nothing is guessed", async () => {

@@ -77,8 +77,6 @@ const Drill = z.discriminatedUnion("kind", [
 const UpdateOrb = z.strictObject({ name: text.optional(), context: z.string().max(20_000).optional() });
 const Attach = z.strictObject({ thread: text });
 const Qty = z.strictObject({ amount: z.string().regex(/^[1-9]\d*$/), asset: AssetId, decimals: z.number().int().min(0).max(36) });
-// A trade is its mode's own JSON, such as { spot: { assets, side, qty } }. Its mode checks the rest.
-const StartMission = z.strictObject({ command_id: commandId, orb_id: z.number().int().positive(), trade: TradeJson });
 // The range rule lives at the door (trading.close refuses a part above 1);
 // the route only checks that a part was sent. A part above 1 reaches the
 // door and is refused there (laws/permutations, close-more-than), not here.
@@ -468,10 +466,6 @@ export function serve(api: Api) {
         append(db, { sector_id: orb.sector_id, mission_id: null, type: "drill", by: { kind: "user" }, content: { orb_id: orb.id, drill } });
         await requireStudio().drill(orb.id, drill);
         return json({ ok: true });
-    },
-    "POST /missions": async ({ trading, body }) => {
-        const { mission, created } = await trading().startMission(await body(StartMission));
-        return json(trading().view(mission), created ? 201 : 200);
     },
     "GET /missions": async ({ db, req }) => {
         const page = new URL(req.url).searchParams;

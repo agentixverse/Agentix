@@ -6,6 +6,7 @@ import { createHmac } from "node:crypto";
 import { cpSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { startTrade } from "../fixtures/start-trade";
 
 const keys = JSON.parse(readFileSync(process.argv[2]!, "utf8"));
 const FIXTURE = join(import.meta.dir, "../fixtures/host.ts");
@@ -65,7 +66,7 @@ try {
   say("opening balances:", base?.content.balances.length, "coins");
 
   const t0 = Date.now();
-  const m = await call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, assets: ["binance:ETH", "binance:USDT"], side: "buy", qty: QTY });
+  const m = await startTrade({ call }, orb, { spot: { assets: ["binance:ETH", "binance:USDT"], side: "buy", qty: QTY } });
   say("open:", m.status, m.body?.state, m.body?.error ?? "", `${Date.now() - t0} ms`);
   const fills = async () => (await journal()).filter((e) => e.type === "fill");
   await until("the fill", async () => (await fills()).length >= 1);
@@ -87,12 +88,12 @@ try {
   // A limit in USD, priced by this orb's own thread, with another simulated thread installed beside it.
   const limit = async (amount: string) => say("limit", amount, (await call("PUT", `/orbs/${orb.id}/policy`, { max_per_trade: { amount, asset: "fiat:usd" } })).status);
   await limit("1000000000");
-  const tooBig = await call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, assets: ["binance:ETH", "binance:USDT"], side: "buy", qty: QTY });
+  const tooBig = await startTrade({ call }, orb, { spot: { assets: ["binance:ETH", "binance:USDT"], side: "buy", qty: QTY } });
   say("over a $10 limit:", tooBig.status, tooBig.body?.error?.slice(0, 90));
   await limit("100000000000");
 
   // A kill that must close a real position.
-  const held = await call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, assets: ["binance:ETH", "binance:USDT"], side: "buy", qty: QTY });
+  const held = await startTrade({ call }, orb, { spot: { assets: ["binance:ETH", "binance:USDT"], side: "buy", qty: QTY } });
   say("open again:", held.status, held.body?.state);
   await until("its fill", async () => (await fills()).length >= 3);
   const k0 = Date.now();

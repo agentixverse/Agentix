@@ -72,8 +72,8 @@ export function quoteSpentOf(db: Database, actionId: string): bigint {
       for (const leg of moved) if (leg.asset === quote) spent -= BigInt(leg.amount);
       if (fee > 0n) spent -= fee;
     } else if (f.price) {
+      // The price isn't a fee-inclusive amount: layering the fee off it would shrink the measure below the notional itself (law B (2)).
       spent += quoteOfPrice(f.qty, f.price, size.spend.decimals);
-      if (fee > 0n) spent -= fee;
     }
   }
   return spent < 0n ? 0n : spent;

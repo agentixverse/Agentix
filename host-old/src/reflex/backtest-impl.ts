@@ -280,7 +280,8 @@ async function priced(cel: Reflex, run: string, b: Batch, said: Said, costs: Cos
     // A stop rests at the venue, so it fires inside the bar, before anything that waits for the close.
     const live = openMission();
     if (live?.state === "live" && !order && stop) {
-      const fired = firedInBar(stop, bar);
+      // The resting stop reaches firedInBar in the venue's shape, as replay's venueStop passes it.
+      const fired = firedInBar({ ...stop, order_type: "stop" }, bar);
       if (fired !== null) {
         // A stop and a take profit in one bar (build plan 9.4b): when the exit on the far side also
         // reached its level inside this bar, the tie is settled from smaller bars of the coin when the
@@ -292,16 +293,21 @@ async function priced(cel: Reflex, run: string, b: Batch, said: Said, costs: Cos
           const stopIsLow = e18(trigger) <= e18(target);
           const lo = stopIsLow ? trigger : target;
           const hi = stopIsLow ? target : trigger;
-          const sm = Object.values(b.others ?? {}).filter((o) => o.ms < ms).sort((a, b) => b.ms - a.ms)[0];
-          const small = sm ? sm.bars.filter((r) => r[0] >= t && r[0] < closesAt) : [];
-          const first = firstTouched(small, lo, hi);
+          // Walk from the coarsest smaller interval to the finest until one splits the tie: a coarse
+          // bar holding both levels says nothing, a finer one may. Only 1m still straddling guesses.
+          const smaller = Object.values(b.others ?? {}).filter((o) => o.ms < ms).sort((a, c) => c.ms - a.ms);
+          let first: string | null = null;
+          for (const o of smaller) {
+            first = firstTouched(o.bars.filter((r) => r[0] >= t && r[0] < closesAt), lo, hi);
+            if (first) break;
+          }
           const takeStop = first === null ? losesMore(trigger, target, toward(stop)) === "a" : (first === "low") === stopIsLow;
           if (first === null) {
             const sentence = "A stop and a take profit were both inside one bar, and the engine had no smaller bars of the coin to read: it filled whichever exit loses more.";
             if (!said.unknowns.some((u) => u === sentence)) said.unknowns.push(sentence);
           }
           const units = sellable(live.position);
-          const price = takeStop ? slipped(fired, costs.slippage_bps, toward(stop)) : slipped(e18(target), costs.slippage_bps, toward(stop));
+          const price = takeStop ? slipped(fired, costs.slippage_bps, toward(stop)) : e18(target);
           if (units > 0n) apply(book, { kind: "sent", mission: live.id, closing: true });
           if (units > 0n && fill(live.id, false, toward(stop), units, price, closesAt, takeStop ? "stop" : "target").refused) apply(book, { kind: "filled", mission: live.id, opens: false, qty: 0n });
           leaveDust(live.id);
@@ -432,7 +438,7 @@ async function priced(cel: Reflex, run: string, b: Batch, said: Said, costs: Cos
         order = { mission: m.id, opens: true, side: toward(ticket), left: BigInt(qty.amount), notBefore: closesAt + costs.delay_ms, firstFill: true };
         spent = 0n;
         stop = levels.stop ? mode.fit(closing(BigInt(qty.amount), levels.stop), instrument, null, "stop") : null;
-        stopTrigger = levels.stop ?? null;
+        stopTrigger = (stop as { trigger_price?: string } | null)?.trigger_price ?? levels.stop ?? null;
         target = levels.target ?? null;
       },
     };

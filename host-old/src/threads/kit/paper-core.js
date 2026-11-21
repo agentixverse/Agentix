@@ -86,6 +86,8 @@ function fill(blob, order, f) {
   const held = assetsKey(assets);
   const quoteDecimals = blob.balances[instrument.quote]?.decimals;
   if (quoteDecimals === undefined) return { refused: `this account has never held ${instrument.quote}` };
+  // A spend measured in other whole-units than the account keeps its quote coin in is a different size, never the same money remeasured.
+  if (order.quote_qty && order.quote_qty.decimals !== quoteDecimals) return { refused: `this order spends ${instrument.quote} in ${order.quote_qty.decimals} decimals, and the account keeps it in ${quoteDecimals}` };
   const spend = order.quote_qty?.amount ? BigInt(order.quote_qty.amount) : null;
   let units = f.units ?? null;
   if (units === null) units = spend !== null && side === "buy" ? unitsForSpend(spend, f.price, qty.decimals, quoteDecimals, blob.costs.fee_bps, blob.costs.fee_in) : BigInt(qty.amount);

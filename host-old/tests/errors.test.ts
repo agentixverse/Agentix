@@ -5,6 +5,7 @@ import { Database } from "bun:sqlite";
 import { cpSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { startTrade } from "./fixtures/start-trade";
 
 const FIXTURE = join(import.meta.dir, "fixtures/host.ts");
 const procs: ReturnType<typeof Bun.spawn>[] = [];
@@ -69,7 +70,7 @@ async function world(network: string, env: Record<string, string> = {}, body: ob
   const seen = (): string[] => JSON.parse((db.query("SELECT data FROM thread_storage WHERE thread = ? AND orb_id = ?").get(network, orb.id) as { data: string } | null)?.data ?? "{}").seen ?? [];
   const kills = async () => ((await h.call("GET", `/sectors/${sector.id}/kills`)).body as any[]).map((k) => k.reason);
   const journal = async () => (await h.call("GET", `/sectors/${sector.id}/journal`)).body as any[];
-  const start = (assets = ["x:ETH", "x:USDC"]) => h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, trade: { spot: { assets, side: "buy", qty: ETH } } });
+  const start = (assets = ["x:ETH", "x:USDC"]) => startTrade(h, orb, { spot: { assets, side: "buy", qty: ETH } });
   const state = async (id: number) => (await h.call("GET", `/missions/${id}`)).body.state;
   return { ...h, dir, threads, db, sector, orb, storage, seen, kills, journal, start, state };
 }
@@ -103,7 +104,9 @@ describe("a rate limit is a wait", () => {
     await until(async () => (await w.journal()).some((e) => e.type === "reconcile.baseline"), "a statement");
     w.storage({ fail: { statement: wait("rate_limited", { retry_after_ms: 1500 }) } });
     await Bun.sleep(1300); // it hears clock.1s, reads, and says wait
-    expect(String((await w.start()).body.error)).toContain("nothing new opens");
+    const shut = await w.start();
+    expect(shut.body.state).toBe("closed");
+    expect((await w.journal()).some((e) => e.type === "refused" && String(e.content?.reason ?? "").includes("nothing new opens"))).toBe(true);
     const read = () => (JSON.parse((w.db.query("SELECT data FROM thread_storage WHERE thread = 'kinds-net' AND orb_id = ?").get(w.orb.id) as { data: string }).data).seen ?? []).length;
     const before = read();
     await Bun.sleep(400);
@@ -114,7 +117,7 @@ describe("a rate limit is a wait", () => {
     const w = await world("kinds-net");
     await until(async () => (await w.journal()).some((e) => e.type === "reconcile.baseline"), "a statement");
     w.storage({ fail: { statement: wait("rate_limited") } });
-    await until(async () => (await w.start()).status === 409, "the gate");
+    await until(async () => (await w.start()).body.state === "closed", "the gate");
     await Bun.sleep(3500); // 1s, 2s: at most three more reads got through
     const count = JSON.parse((w.db.query("SELECT data FROM thread_storage WHERE thread = 'kinds-net' AND orb_id = ?").get(w.orb.id) as { data: string }).data).seen.filter((s: string) => s === "statement").length;
     expect(count).toBeLessThan(5);
@@ -186,7 +189,9 @@ describe("a login or a venue that's the trouble", () => {
       await until(async () => (await w.journal()).some((e) => e.type === "reconcile.baseline"), "a statement");
       w.storage({ fail: { statement: wait(kind) } });
       await until(async () => (await w.kills()).includes(reason), "the kill");
-      expect((await w.start()).status).toBe(409);
+      const shut = await w.start();
+      expect(shut.body.state).toBe("closed");
+      expect((await w.journal()).some((e) => e.type === "refused")).toBe(true);
       w.storage({});
       await until(async () => !(await w.kills()).includes(reason), "it lifting");
     }, 30_000);
@@ -196,8 +201,8 @@ describe("a login or a venue that's the trouble", () => {
     const w = await world("kinds-net");
     w.storage({ fail: { instruments: wait("refused") } });
     const r = await w.start();
-    expect(r.status).toBe(409);
-    expect(r.body.error).toContain("told to fail");
+    expect(r.body.state).toBe("closed");
+    expect((await w.journal()).some((e) => e.type === "refused" && String(e.content?.reason ?? "").includes("told to fail"))).toBe(true);
     expect(await w.kills()).toEqual([]);
   }, 30_000);
 });

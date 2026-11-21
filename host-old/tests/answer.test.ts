@@ -104,4 +104,26 @@ describe("answering a block that asks you", () => {
     await scouts.drain();
     expect(said()).toBe(1);
   });
+
+  test("a failed delivery writes no user.answered, so the retry answers the same question", async () => {
+    const { db, ask, answered } = world();
+    ask("user", T0 + 10_000);
+    await expect(answerUserQuestion(db, 1, "1.1", "yes", { deliver: async () => { throw new Error("venue unreachable"); }, now: T0 })).rejects.toThrow("venue unreachable");
+    expect(answered()).toHaveLength(0);
+    const calls: unknown[][] = [];
+    const r = await answerUserQuestion(db, 1, "1.1", "yes", { deliver: async (...args: unknown[]) => { calls.push(args); }, now: T0 });
+    expect(r).toMatchObject({ late: false });
+    expect(calls).toHaveLength(1);
+    expect(answered()).toEqual([{ block: "1.1", answer: "yes" }]);
+  });
+
+  test("answering on a closed mission is a 409 and writes nothing", async () => {
+    const { db, ask, answered } = world();
+    ask("user", T0 + 10_000);
+    closeMission(db, 1);
+    const calls: unknown[][] = [];
+    await expect(answerUserQuestion(db, 1, "1.1", "yes", { deliver: async (...args: unknown[]) => { calls.push(args); }, now: T0 })).rejects.toThrow(Refusal as never);
+    expect(calls).toHaveLength(0);
+    expect(answered()).toHaveLength(0);
+  });
 });

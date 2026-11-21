@@ -6,6 +6,7 @@ import { cpSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { decideClose } from "../src/trading/engine";
+import { startTrade } from "./fixtures/start-trade";
 import { decimal, e18, feeOf, firedAtQuote, firedInBar, moneyOf, notional, quoteProblem, slipped, volumeCap, walkBook } from "../src/threads/kit/fill.js";
 
 const FIXTURE = join(import.meta.dir, "fixtures/host.ts");
@@ -77,7 +78,7 @@ async function world(o: { network?: string; extensions?: string[]; env?: Record<
        ON CONFLICT (thread, orb_id) DO UPDATE SET data = excluded.data, version = version + 1`
     ).run(orb.id, JSON.stringify(data));
   // A trade is spot's JSON: what a test names goes into it, over a buy of one ETH.
-  const start = (spot: object = {}) => h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, trade: { spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty: ETH(1), ...spot } } });
+  const start = (spot: object = {}) => startTrade(h, orb, { spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty: ETH(1), ...spot } });
   const mission = async (id: number) => (await h.call("GET", `/missions/${id}`)).body;
   const settled = (id: number, state: string) => until(async () => (await mission(id)).state === state, `mission ${state}`);
   const journal = async () => (await h.call("GET", `/sectors/${sector.id}/journal`)).body as any[];
@@ -551,5 +552,12 @@ describe("market buys by a set amount of the quote coin (9.4c)", () => {
     const r = await w.start({ qty: undefined, quote_qty: { amount: "1000000000", asset: "erc20:pepe", decimals: 6 } });
     expect(r.status).toBe(409);
     expect(r.body.error).toContain("erc20:usdc");
+  }, 30_000);
+
+  test("a spend in the wrong decimals for the quote coin is refused, naming the decimals (9.4c R1)", async () => {
+    const w = await world();
+    const r = await w.start({ qty: undefined, quote_qty: { amount: "1000000000", asset: "erc20:usdc", decimals: 2 } });
+    expect(r.status).toBe(409);
+    expect(r.body.error).toMatch(/decimals/);
   }, 30_000);
 });
