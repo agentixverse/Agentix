@@ -184,6 +184,25 @@ describe("GET /templates", () => {
     expect(list).toHaveLength(1);
     expect(list[0].sectors).toEqual([s1.sector.id, s2.sector.id]);
   }, 60_000);
+  test("two templates sharing (orb, assets, mode) each keep their own via (the cache must not carry via)", async () => {
+    const { h, makeSector, template, deployWithFile } = await world();
+    const { orb } = await makeSector("Desk");
+    await deployWithFile(await template(), fileFor("first-file"), orb.id);
+    const other = fileFor("second-file") as any;
+    other.connections = { venue2: { trade: "fault-dex", mode: "spot", assets: ["x:ok-ok", "x:USDC"] } };
+    for (const child of other.tree.children) child.via = "venue2";
+    await deployWithFile(await template(), other, orb.id);
+
+    const list = (await h.call("GET", "/templates")).body as any[];
+    expect(list).toHaveLength(2);
+    const byName = new Map(list.map((e) => [e.name, e]));
+    expect(byName.get("first-file").instruments).toEqual([
+      { via: "venue", tick_size: "0.000001", lot_step: "0.000000000000000001", min_qty: "0.000000000000000001" },
+    ]);
+    expect(byName.get("second-file").instruments).toEqual([
+      { via: "venue2", tick_size: "0.000001", lot_step: "0.000000000000000001", min_qty: "0.000000000000000001" },
+    ]);
+  }, 60_000);
 });
 
 describe("POST /templates/check", () => {

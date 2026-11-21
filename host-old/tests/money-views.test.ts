@@ -95,6 +95,17 @@ describe("figures", () => {
       expect(figure).toMatchObject({ as_of: expect.any(Number), window_days: expect.any(Number) });
     }
   });
+  test("against_inflation realized is a MoneyWire with explicit decimals, not a bare atom string", async () => {
+    const { db, views } = world();
+    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, 'user', 'closed', 'c1', 'h1', ?)", [NOW - 2000]);
+    db.run("INSERT INTO journal (sector_id, mission_id, seq, at, visible_at, by_kind, type, content) VALUES (1, 1, 1, ?, ?, 'host', 'mission.closed', ?)", [NOW - 500, NOW - 500, JSON.stringify({ realized: [{ amount: "150000000", asset: "fiat:usd", decimals: 8 }] })]);
+    const f = await views.figures(1, NOW);
+    for (const w of f.against_inflation.windows) {
+      expect(w.realized_usd).toMatchObject({ asset: "fiat:usd", decimals: 8 });
+      expect(typeof w.realized_usd.amount).toBe("string");
+    }
+    expect(f.against_inflation.windows[0]!.realized_usd.amount).toBe("150000000");
+  });
 });
 
 describe("Gemini review fixes", () => {

@@ -34,7 +34,21 @@ import {
   archiveOrbRequest,
   type OrbMission,
 } from "@/api/hooks/use-orbs";
+import { useDeployments, type HostDeployment } from "@/api/hooks/use-deployments";
 import { getApiErrorMessage } from "@/api/client";
+
+/** A deployment's strategy name, read off its file (the file is its wire identity). */
+function fileNameOf(d: HostDeployment): string {
+  if (d.file) {
+    try {
+      const parsed = JSON.parse(d.file) as { name?: unknown };
+      if (typeof parsed.name === "string" && parsed.name) return parsed.name;
+    } catch {
+      // fall through
+    }
+  }
+  return `Deployment #${d.id}`;
+}
 
 export function ArchiveOrbDialog({
   orbId,
@@ -49,6 +63,12 @@ export function ArchiveOrbDialog({
 }) {
   const openMissions = useOrbOpenMissions(orbId);
   const missions: OrbMission[] = openMissions.status === "ready" ? openMissions.data : [];
+  // The strategies of THIS orb that archiving stops, listed by name before the
+  // operator confirms. One deployments read, filtered by orb.
+  const deployments = useDeployments(sectorId);
+  const stopping = deployments.status === "ready"
+    ? deployments.data.filter((d) => d.orb_id === orbId && d.state !== "stopped")
+    : [];
   const queryClient = useQueryClient();
   const navigate = useNavigate();
 
@@ -66,11 +86,11 @@ export function ArchiveOrbDialog({
     setMessage(null);
     setBusy("flatten");
     try {
-      // one flatten on the orb per open mission (server dedupes by kill id).
-      for (const m of missions) {
-        if (sectorId === undefined) break;
+      // ONE flatten on the orb: it orders the close of every open mission of
+      // the orb (server dedupes by kill id). One request per mission repeats
+      // the same order N times — the loop here used to do exactly that.
+      if (sectorId !== undefined) {
         await flattenOrbRequest(sectorId, orbId);
-        void m;
       }
       void queryClient.invalidateQueries({ queryKey: ["orb-open-missions", orbId] });
       if (sectorId !== undefined) void queryClient.invalidateQueries({ queryKey: ["sector-kills", sectorId] });
@@ -133,6 +153,24 @@ export function ArchiveOrbDialog({
               </ul>
             </div>
           )}
+
+          {deployments.status === "error" ? (
+            <p className="text-sm text-destructive" data-testid="archive-strategies-error">{deployments.message}</p>
+          ) : stopping.length > 0 ? (
+            <div>
+              <p className="text-sm" data-testid="archive-stop-list">
+                These strategies of this orb will stop:
+              </p>
+              <ul className="mt-2 flex flex-col gap-1">
+                {stopping.map((d) => (
+                  <li key={d.id} className="flex items-center justify-between rounded-md border p-2 text-sm">
+                    <span>{fileNameOf(d)}</span>
+                    <span className="text-xs text-muted-foreground">{d.state}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
 
           {message ? (
             <p className="rounded-md border p-3 text-sm" data-testid="archive-message">

@@ -18,7 +18,7 @@ import {
   type IssueView,
   type ProposedAdjustment,
 } from "@/api/hooks/use-issues";
-import { getApiErrorDetail } from "@/api/client";
+import api, { getApiErrorDetail } from "@/api/client";
 import { ErrorState } from "@/components/molecules/data-surface";
 import { EmptyState } from "@/components/molecules/empty-state";
 import { Badge } from "@/components/atoms/badge";
@@ -126,19 +126,16 @@ function IssueDetailPage() {
   }, [rows.length]);
 
   // What the position is today, so the accept preview shows the before number.
-  // The mission route is bearer-protected (GPT round 2); without the token it 401s.
+  // The mission route is bearer-protected (GPT round 2); the host client's
+  // token (sessionStorage["agentix.token"]) rides along, so no 401.
   const missionQuery = useQuery({
     queryKey: ["issue-mission-size", issue?.mission_id],
     queryFn: async () => {
-      const headers: Record<string, string> = {};
-      const t = localStorage.getItem("agentix_token") ?? sessionStorage.getItem("agentix_token");
-      if (t) headers.Authorization = `Bearer ${t}`;
-      const res = await fetch(`/missions/${issue!.mission_id}`, { headers });
-      if (!res.ok) throw new Error(`mission ${issue!.mission_id} read ${res.status}`);
-      return (await res.json()) as {
+      const { data } = await api.get<{
         position?: string;
         positions?: { asset: string; position: string; closable: string }[];
-      };
+      }>(`/missions/${issue!.mission_id}`);
+      return data;
     },
     enabled: issue?.mission_id != null,
   });

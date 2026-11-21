@@ -29,11 +29,25 @@ const file = () => ({
 describe("snapPriceFormula", () => {
   test("is the tutorial shape with the pair's own tick", () => {
     expect(snapPriceFormula("0.01")).toBe(
-      "data.type == 'stop_loss' ? {'side': data.side, 'type': data.type, 'qty': data.qty, 'trigger_price': double(int(data.trigger_price / 0.01 + 0.999999999)) * 0.01} : " +
+      "data.type == 'limit' ? (has(data.price) ? {'side': data.side, 'type': data.type, 'qty': data.qty, 'price': double(int(data.price / 0.01 + 0.999999999)) * 0.01} : data) : " +
+        "data.type == 'stop_loss' ? {'side': data.side, 'type': data.type, 'qty': data.qty, 'trigger_price': double(int(data.trigger_price / 0.01 + 0.999999999)) * 0.01} : " +
         "data.type == 'take_profit' ? {'side': data.side, 'type': data.type, 'qty': data.qty, 'trigger_price': double(int(data.trigger_price / 0.01 + 0.999999999)) * 0.01} : " +
         "data.type == 'stop_loss_limit' ? {'side': data.side, 'type': data.type, 'qty': data.qty, 'price': double(int(data.price / 0.01 + 0.999999999)) * 0.01, 'trigger_price': double(int(data.trigger_price / 0.01 + 0.999999999)) * 0.01} : " +
         "data.type == 'take_profit_limit' ? {'side': data.side, 'type': data.type, 'qty': data.qty, 'price': double(int(data.price / 0.01 + 0.999999999)) * 0.01, 'trigger_price': double(int(data.trigger_price / 0.01 + 0.999999999)) * 0.01} : data",
     );
+  });
+
+  test("the limit branch snaps price only when the order carries one", () => {
+    const formula = snapPriceFormula("0.25");
+    expect(formula).toContain("data.type == 'limit' ? (has(data.price) ?");
+    expect(formula).toContain(': data) :');
+  });
+
+  test("a whole tick is written as a double literal — CEL refuses int/double arithmetic", () => {
+    const formula = snapPriceFormula("1");
+    expect(formula).toContain("/ 1.0 +");
+    expect(formula).toContain(") * 1.0");
+    expect(formula).not.toContain("/ 1 +");
   });
 });
 

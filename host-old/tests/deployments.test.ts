@@ -389,3 +389,24 @@ describe("what a strategy reads", () => {
     expect((await w.call("DELETE", `/orbs/${w.orb.id}/threads/${x.id}`)).status).toBe(200);
   }, 40_000);
 });
+describe("GET /deployments", () => {
+  test("lists deployments in the sector, same view as the single read", async () => {
+    const w = await world();
+    const t = await w.template();
+    const d = await w.deploy(t);
+    expect(d.state).toBe("deployed");
+    const list = (await w.call("GET", `/deployments?sector_id=${w.sector.id}`)).body as any[];
+    expect(list).toHaveLength(1);
+    expect(list[0].id).toBe(d.id);
+    expect(list[0].state).toBe("deployed");
+    expect(list[0].values_hash).toBe(d.values_hash);
+    expect(list[0].orb_id).toBe(w.orb.id);
+    expect(list[0].from).toEqual(d.from);
+    const one = (await w.call("GET", `/deployments/${d.id}`)).body;
+    expect(list[0]).toEqual(one);
+    const other = (await w.call("GET", "/deployments?sector_id=999")).body;
+    expect(other).toEqual([]);
+    const all = (await w.call("GET", "/deployments")).body as any[];
+    expect(all.map((e) => e.id)).toEqual([d.id]);
+  }, 60_000);
+});

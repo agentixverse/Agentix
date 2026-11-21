@@ -126,6 +126,13 @@ export const readDeployment = (db: Database, id: number) => {
     ...(pending?.upgrade_version ? { pending_upgrade: { version: pending.upgrade_version, hash: pending.upgrade_hash } } : {}),
   };
 };
+/** Every deployment in a sector (or all of them), newest first. The dashboard and the archive dialog read this; one row per deployment, same view as the single read. */
+export const listDeployments = (db: Database, opts: { sectorId?: number } = {}) => {
+  const rows = (opts.sectorId === undefined
+    ? db.query("SELECT id FROM deployments ORDER BY id DESC").all()
+    : db.query("SELECT id FROM deployments WHERE sector_id = ? ORDER BY id DESC").all(opts.sectorId)) as { id: number }[];
+  return rows.map(({ id }) => readDeployment(db, id));
+};
 
 // Approval is the human gate, and it authorizes exactly what you were shown (the old studio's
 // rule: approving values that no longer exist would pin behaviour nobody reviewed).

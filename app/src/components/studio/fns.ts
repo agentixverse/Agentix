@@ -70,11 +70,19 @@ export function tradeConnectionsOf(file: { connections?: Record<string, unknown>
  * never a guessed step).
  */
 export function snapPriceFormula(tick: string): string {
-  const snap = `double(int(data.trigger_price / ${tick} + 0.999999999)) * ${tick}`;
+  // A whole tick arrives as an integer literal ("1"); CEL arithmetic only
+  // accepts (double, int) for comparisons, so a whole tick is written as a
+  // double ("1.0") or the formula is refused at save.
+  const t = /^\d+$/.test(tick) ? `${tick}.0` : tick;
+  const snap = `double(int(data.trigger_price / ${t} + 0.999999999)) * ${t}`;
   const withTrigger = `{'side': data.side, 'type': data.type, 'qty': data.qty, 'trigger_price': ${snap}}`;
-  const priceSnap = `double(int(data.price / ${tick} + 0.999999999)) * ${tick}`;
+  const priceSnap = `double(int(data.price / ${t} + 0.999999999)) * ${t}`;
   const withBoth = `{'side': data.side, 'type': data.type, 'qty': data.qty, 'price': ${priceSnap}, 'trigger_price': ${snap}}`;
+  const withLimit = `{'side': data.side, 'type': data.type, 'qty': data.qty, 'price': ${priceSnap}}`;
+  // A plain limit order carries `price`, never `trigger_price` — and only when
+  // it carries one at all: has() keeps an absent price passing through.
   return (
+    `data.type == 'limit' ? (has(data.price) ? ${withLimit} : data) : ` +
     `data.type == 'stop_loss' ? ${withTrigger} : ` +
     `data.type == 'take_profit' ? ${withTrigger} : ` +
     `data.type == 'stop_loss_limit' ? ${withBoth} : ` +

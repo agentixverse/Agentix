@@ -197,7 +197,7 @@ export function createMoneyViews(deps: {
         const realized = closedAll.filter((m) => m.closed_at >= at - windowDays * DAY_MS).reduce((n, m) => n + m.realized, 0n);
         // The ports' result is the USD realized sum; the ratio to a starting equity
         // isn't in the books, so say why rather than guess (valuation rule 7).
-        return { ...c, annual_pct: INFLATION.annual_pct, source: INFLATION.source, proration: INFLATION.proration, inflation_pct, realized_usd: realized.toString(), why: "no starting equity is recorded, so a return in percent can't be worked out" };
+        return { ...c, annual_pct: INFLATION.annual_pct, source: INFLATION.source, proration: INFLATION.proration, inflation_pct, realized_usd: Money.of(realized, USD.asset, USD.decimals).toWire(), why: "no starting equity is recorded, so a return in percent can't be worked out" };
       };
 
       return {

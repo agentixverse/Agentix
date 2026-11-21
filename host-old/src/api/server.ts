@@ -16,7 +16,7 @@ import type { Sandboxes } from "../sandbox/sandboxes";
 import { AssetId, isOneOf, Money, MoneyWire, stopIfBroken } from "@agentix/kernel";
 import { NoValue, priceSource, setPriceSource, type Valuation } from "../trading/valuation";
 import { createMoneyViews } from "../trading/figures";
-import { approveDeployment, approveProposal, approveUpgrade, copyGroup, createDeployment, createTemplate, declineDeployment, fitDeployment, holdUpgrade, listTemplateFiles, namedValues, readDeployment, readVersion, pauseDeployment, rejectProposal, resumeDeployment, saveGroupAsTemplate, templateChat, undeployDeployment } from "../reflex/commands";
+import { approveDeployment, approveProposal, approveUpgrade, copyGroup, createDeployment, createTemplate, declineDeployment, fitDeployment, holdUpgrade, listDeployments, listTemplateFiles, namedValues, readDeployment, readVersion, pauseDeployment, rejectProposal, resumeDeployment, saveGroupAsTemplate, templateChat, undeployDeployment } from "../reflex/commands";
 import { COSTS, createTest, type CostSettings, moveTest, sweepCombinations } from "../reflex/studio";
 import { kindOf } from "../threads/manifest";
 import { onPaper } from "../threads/paper";
@@ -263,10 +263,10 @@ export function serve(api: Api) {
         const sid = page.get("sector_id");
         const sectorId = sid !== null && Number.isInteger(Number(sid)) && Number(sid) > 0 ? Number(sid) : undefined;
         const entries = listTemplateFiles(db, sectorId === undefined ? {} : { sectorId });
-        // Instruments fan out one thread call per pair; cap the concurrency and
-        // share results for a repeated (orb, pair) within this request, so a
-        // long list can't stall the whole read on a slow orb.
-        const instrumentsByKey = new Map<string, Promise<{ via: string; tick_size: string; lot_step: string; min_qty: string } | null>>();
+        // The cache holds only what the thread answers (tick/lot/min); `via` is
+        // the pair's own name, attached per pair — two templates sharing this
+        // (orb, assets, mode) must not inherit each other's via.
+        const instrumentsByKey = new Map<string, Promise<{ tick_size: string; lot_step: string; min_qty: string } | null>>();
         const MAX_IN_FLIGHT = 8;
         const queue: { run: () => Promise<void> }[] = [];
         let inFlight = 0;
@@ -294,13 +294,13 @@ export function serve(api: Api) {
                 let pending = instrumentsByKey.get(key);
                 if (!pending) {
                   pending = enqueue(() => trading().instrumentFor(e.orb_id, pair.assets as [string, string], pair.mode)).then(
-                    (i) => ({ via: pair.via, tick_size: i.tick_size, lot_step: i.lot_step, min_qty: i.min_qty }),
+                    (i) => ({ tick_size: i.tick_size, lot_step: i.lot_step, min_qty: i.min_qty }),
                     () => null,
                   );
                   instrumentsByKey.set(key, pending);
                 }
                 const hit = await pending;
-                if (hit) instruments.push(hit);
+                if (hit) instruments.push({ via: pair.via, ...hit });
               } catch {
                 continue; // this pair, this orb: nothing to show beside the fields. The check is never held up by it.
               }
@@ -319,6 +319,11 @@ export function serve(api: Api) {
         const asked = await body(CreateDeployment);
         const r = createDeployment(db, asked, await fitDeployment(db, requireStudio().cel, asked));
         return json(r.deployment, r.created ? 201 : 200);
+    },
+    "GET /deployments": async ({ db, req }) => {
+        const page = new URLSearchParams(new URL(req.url).search);
+        const sid = page.get("sector_id");
+        return json(listDeployments(db, sid === null ? {} : { sectorId: Number(sid) }));
     },
     "GET /deployments/:id": async ({ db, num, at }) => {
         return json(readDeployment(db, num(at)));
