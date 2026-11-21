@@ -904,8 +904,8 @@ impl<'a> Run<'a> {
             self.outbox.push(Ask { id: format!("journal.{}.order.modified.{id_}", self.step.event), mission: self.m.id, block: self.block_key(&number), block_id: Some(key.clone()), to: crate::shapes::TO_JOURNAL.into(), body: entry });
         }
         let is_door = crate::shapes::is_door_to(&to);
-        self.props(&key).out = Some(Out { id: id_, to, deadline_at });
-        self.moved(&key, State::Waiting, if is_door { "asked the door" } else { "asked the scout" });
+        self.props(&key).out = Some(Out { id: id_, to: to.clone(), deadline_at });
+        self.moved(&key, State::Waiting, if is_door { "asked the door" } else if to == crate::shapes::TO_USER { "asked you" } else { "asked the scout" });
     }
 
     /// What a block sends to a connection, after the connection's `out` modifiers (modifiers rules 1 and 3): to a trade
@@ -1281,10 +1281,10 @@ pub fn settle(run: &mut Run) {
             State::Waiting => {
                 let Some(out) = &p.out else { continue };
                 if out.deadline_at.is_some_and(|d| now >= d) {
-                    if out.to == crate::shapes::TO_SCOUT {
-                        // A late answer from the scout is a no (logic rule 4).
+                    if out.to == crate::shapes::TO_SCOUT || out.to == crate::shapes::TO_USER {
+                        // A late answer from the scout, or your silence, is a no (logic rule 4).
                         run.props(number).out = None;
-                        run.moved(number, State::Listening, "the scout didn't answer in time");
+                        run.moved(number, State::Listening, if out.to == crate::shapes::TO_USER { "you didn't answer in time" } else { "the scout didn't answer in time" });
                         run.rested.insert(number.clone());
                     } else {
                         // The door's answer never came: the order is unknown, kept open for its late answer, and never sent again.

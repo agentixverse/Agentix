@@ -3,7 +3,7 @@ title: "The agent channel"
 description: "How the composer and the scout talk. Messages go one way, and four tools come back the other."
 ---
 
-<Note>**Settled, partly built.** Built in the composer (build plan 6.7d): the three messages, the four tools, notes with no budget, and a late answer as a no. Built in 6.7b: the scout reading rooms and tools, and its memory in the journal. Handing the messages across and the tools back is 6.8b's. A block that asks you (rule 10) is 9.5's. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Built in the composer (build plan 6.7d): the three messages, the four tools, notes with no budget, and a late answer as a no. Built in 6.7b: the scout reading rooms and tools, and its memory in the journal. Handing the messages across and the tools back is 6.8b's. A block that asks you (rule 10) is built in 9.5. [How to read the spec](/reference/conventions).</Note>
 
 The agent channel carries messages from the composer to the scout, and four tools from the scout back to the composer.
 
@@ -62,7 +62,7 @@ A block with `asks_scout: "go"` is answered with `fill`, on that block, with `go
 7. Every call is checked. The answer lists each block it changed and each it refused, with the reason. A call for a mission that does not exist is refused.
 8. No block tool opens, closes or moves a trade. A block tool changes a block. The block's logic decides. The door checks. The scout has no door call; to trade, it fills a block that asks the door.
 9. The scout reads threads with the same two verbs as everyone ([rooms](/reference/threads/rooms/overview)).
-10. A block with `asks_user` in place of `asks_scout` asks you instead of the scout. Its question is a `block.asked` entry with `to: "user"`, shown pinned at the top of the mission's screen and as a mark on the mission's row, with Yes and No. Your answer is a `user.answered` entry. When the deadline passes with no answer, the block reads no. Build plan 9.5.
+10. A block with `asks_user` in place of `asks_scout` asks you instead of the scout. Its question is a `block.asked` entry with `to: "user"`, shown pinned at the top of the mission's screen and as a mark on the mission's row, with Yes and No. Your answer is a `user.answered` entry. When the deadline passes with no answer, the block reads no. Built in 9.5.
 
 ## Example
 

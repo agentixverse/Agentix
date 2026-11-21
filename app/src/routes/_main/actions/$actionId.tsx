@@ -35,6 +35,7 @@ import type {
 } from "@/api/types";
 import { drawEntry, entryOldType } from "@/journal/entries";
 import type { JournalEntry as JournalEntryDrawn } from "@/journal/stream";
+import { answerBody, openQuestion, type OpenQuestion } from "@/missions/question";
 import { Badge } from "@/components/atoms/badge";
 import { Button } from "@/components/atoms/button";
 import { Card, CardContent } from "@/components/atoms/card";
@@ -122,6 +123,17 @@ function ActionDetailPage() {
   const [directive, setDirective] = useState("");
 
   const journalEntries = trade?.journal;
+  // 9.5 (screens rule 13): the question a block asks you, pinned at the top until it
+  // is answered or its deadline passes. The stream appends new entries, so an answer
+  // that lands drops the pin; the 5s poll drops it at the deadline.
+  const question: OpenQuestion | null = openQuestion(
+    (journalEntries ?? []).map((e) => ({
+      seq: (e as unknown as JournalEntryDrawn).seq ?? 0,
+      type: e.type,
+      content: e.content as unknown as Record<string, unknown>,
+    })),
+    Date.now(),
+  );
   const tradeLoading = tradeState.status === "loading" && !trade;
   const journalLoading = tradeLoading;
 
@@ -451,6 +463,8 @@ function ActionDetailPage() {
         </div>
       )}
 
+      {question && <AskUser key={`${question.block}:${question.deadline}`} tradeId={tradeId} question={question} />}
+
       {/* Chat-style Journal */}
       <div ref={chatContainerRef} className="flex-1 overflow-auto p-4 space-y-4" data-testid="chat-message-stream">
         {journalEntries?.length === 0 ? (
@@ -757,6 +771,35 @@ function EntryRating({ entryId }: { entryId: number }) {
         Rate down
       </Button>
       <Input value={comment} onChange={(e) => setComment(e.target.value)} placeholder="A sentence, if there's a reason (optional)" className="h-7 flex-1 text-xs" />
+    </div>
+  );
+}
+
+// 9.5 (agent-channel rule 10, screens rule 13): the question a block asks you, with
+// Yes and No. The answer posts and the pin drops when the journal carries it.
+function AskUser({ tradeId, question }: { tradeId: number; question: OpenQuestion }) {
+  const [answered, setAnswered] = useState<"yes" | "no" | null>(null);
+  const [saving, setSaving] = useState(false);
+  async function answer(a: "yes" | "no") {
+    setSaving(true);
+    try {
+      await api.post(`/missions/${tradeId}/answer`, answerBody(question, a));
+      setAnswered(a);
+    } catch {
+      // A press that failed, or came after the deadline, leaves the question up.
+    } finally {
+      setSaving(false);
+    }
+  }
+  if (answered) return <p className="px-4 pt-4 text-xs text-muted-foreground">You answered {answered}.</p>;
+  return (
+    <div data-testid="user-question" className="mx-4 mt-4 rounded-lg border border-amber-500/40 bg-amber-500/10 p-4">
+      <p className="text-sm font-medium">{question.title ?? "A block asks you"}</p>
+      {question.directions && <p className="mt-1 text-xs text-muted-foreground">{question.directions}</p>}
+      <div className="mt-3 flex gap-2">
+        <Button data-testid="answer-yes" onClick={() => void answer("yes")} disabled={saving} size="sm">Yes</Button>
+        <Button data-testid="answer-no" onClick={() => void answer("no")} disabled={saving} size="sm" variant="outline">No</Button>
+      </div>
     </div>
   );
 }

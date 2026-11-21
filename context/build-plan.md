@@ -1972,7 +1972,7 @@ What is built, how you reach it today, and which step finishes it. A row leaves 
 | Sectors | `GET /sectors`, `POST /sectors`, `GET /sectors/:id`, `PATCH /sectors/:id`, `POST /sectors/:id/archive`, `GET /sectors/:id/orbs` | a screen | 9.1 |
 | Orbs | `POST /orbs`, `GET /orbs/:id`, `PATCH /orbs/:id`, `POST /orbs/:id/connect`, `POST /orbs/:id/archive`, `POST /orbs/:id/deposit` | a screen. Archiving an orb with trades open is refused today; the screen must list those trades and the strategies running there, and offer to close them, through the door's close or a `flatten` on the orb, before you archive. Archiving with no trades open still stops the strategies there, and the app asks first (decision 39) | 9.1, 9.2d |
 | Attaching extensions | `POST /orbs/:id/threads`, `DELETE /orbs/:id/threads/:sub` | nothing: the orb page's attach and detach | — |
-| Trades, each its mode's own JSON | `POST /missions`, `GET /missions/:id`, `POST /missions/:id/close`, `POST /missions/:id/stop`, `POST /missions/:id/chat`, `GET /missions/:id/chat` | a mission as one pass of a strategy, with one scout and its own journal at `GET /missions/:id/journal`. A screen, with a frozen mark. `POST /missions` goes | 6.7a, 6.7b, 7.1, 9.2a |
+| Trades, each its mode's own JSON | `POST /missions`, `GET /missions/:id`, `POST /missions/:id/close`, `POST /missions/:id/stop`, `POST /missions/:id/chat`, `GET /missions/:id/chat`, `POST /missions/:id/checkins`, `DELETE /missions/:id/checkins`, `POST /missions/:id/answer` | a mission as one pass of a strategy, with one scout and its own journal at `GET /missions/:id/journal`. A screen, with a frozen mark. `POST /missions` goes | 6.7a, 6.7b, 7.1, 9.2a, 9.5 |
 | Issues and corrections | `GET /issues`, `GET /sectors/:id/issues`, `GET /issues/:id`, `POST /issues/:id/chat`, `POST /issues/:id/dismiss`, `POST /adjustments/:id/approve`, `POST /adjustments/:id/reject` | a screen, with reminders | 9.2c |
 | Settling money by hand | `POST /orbs/:id/accept_balances`, `POST /missions/:id/accept_position`, `POST /orbs/:id/outside_care`, `POST /actions/:id/write_off` | buttons on the issue's screen | 9.2c |
 | Kill switch | `GET /sectors/:id/kills`, `POST /sectors/:id/kill`, `POST /sectors/:id/lift` | nothing: the kill screen's press, standing list and lift | — |
@@ -2017,7 +2017,6 @@ What is built, how you reach it today, and which step finishes it. A row leaves 
 | Expectations | ranges on every order, drifts and misses in the journal, and comparing with the scout as a test | 8.2a and 8.2b |
 | The issue entry and reminders | the issue's screen | 9.2c |
 | An exit can't move a stop; no resting targets; adopting a foreign position; the door sends no limit order | exits that do more | 9.4a and 9.4b |
-| Check-ins, and a block asking you | what the scout still can't do | 9.5 |
 | No install screen | the install view | 9.2d |
 | A paper report doesn't list its gaps; a fill's USD value; reserve floor and tradespace limits | views, and the same sums in the door | 8.1a, 8.1b |
 | Two owners, type casts, stored JavaScript blocks, the host stopping as a kill, the misnamed `reflex.ts` and "engine" | the move | 10.1d |

@@ -919,4 +919,20 @@ export const MIGRATIONS: Migration[] = [
       hasColumns(db, "deployments", ["upgrade_version", "upgrade_hash"]);
     },
   },
+  {
+    // Build plan 9.5: one check-in per mission (agents.mdx, "Once the mission is live").
+    id: "0035-mission-checkins",
+    sql: `
+      CREATE TABLE mission_checkins (
+        mission_id INTEGER PRIMARY KEY REFERENCES missions (id),
+        every_ms INTEGER NOT NULL,
+        next_at INTEGER NOT NULL
+      );
+      CREATE INDEX journal_by_type ON journal (type);
+    `,
+    verify(db) {
+      hasColumns(db, "mission_checkins", ["mission_id", "every_ms", "next_at"]);
+      if (!db.query("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'journal_by_type'").get()) throw new Error("journal_by_type is missing");
+    },
+  },
 ];

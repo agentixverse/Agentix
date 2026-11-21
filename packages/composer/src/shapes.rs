@@ -177,10 +177,12 @@ pub struct Call {
 pub type To = String;
 
 pub const TO_SCOUT: &str = "scout";
+pub const TO_USER: &str = "user";
 pub const TO_JOURNAL: &str = "journal";
 
+/// The door is the one `to` that is neither the scout, nor you, nor the journal: it takes an order (agent-channel rule 10).
 pub fn is_door_to(to: &str) -> bool {
-    to != TO_SCOUT && to != TO_JOURNAL
+    to != TO_SCOUT && to != TO_USER && to != TO_JOURNAL
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]

@@ -129,7 +129,8 @@ export function prepareRestartSave(db: Database, deploymentId: number, sectorId:
 }
 
 function isDoorTo(to: string): boolean {
-  return to !== "scout" && to !== "journal";
+  // The door is the one `to` that is neither the scout, nor you, nor the journal: it takes an order.
+  return to !== "scout" && to !== "user" && to !== "journal";
 }
 
 function alreadyJournaled(db: Database, sectorId: number, cause: string): boolean {
