@@ -50,8 +50,8 @@ When a step finishes, the history records how long it really took, and the guess
 | | |
 |---|---|
 | Built | sectors, orbs, threads in sandboxes, the door (counting trades), the kill switch, reconciliation, the paper venue, and `spot`, which has traded on the Binance test network. The composer runs every live strategy in workerd (6.8b); old deployments are converted and the old live engine is gone (6.8c); mission journals, four mission states, the agent channel and one scout per mission whose memory is its journal (6.7a–6.7d); rooms as lists, the data plane, types, codes, stable ids and shells (6.7e–6.7j); TA-Lib indicators as a data thread (6.9b) |
-| In progress (2026-11-21) | 6.9 (lanes, an orb per action), 6.10a (the replay), 9.1 (the app's frame, at the gate), and the 6.7c follow-ups D3 and D6 |
-| Next | 6.10b after 6.10a; 9.2a after 9.1; group 7 after 6.9 and 6.10 |
+| In progress (2026-11-21) | 6.9 (lanes, an orb per action), 6.10a (the replay), 9.2a (missions in the sidebar, and the port of the old app's UI kit), 9.3 (the control screens), and the 6.7c follow-ups D3 and D6 |
+| Next | 6.10b after 6.10a; 9.2b after 9.2a; group 7 after 6.9 and 6.10 |
 
 | Phase | Is | Steps | Size |
 |---|---|---|---|
@@ -689,48 +689,6 @@ Gone after this step: nothing.
 ---
 
 ### 9. The app, and the first small real trade
-
-#### 9.1 The app's frame runs against the real host
-
-**What it is.** The old app's frame, its sidebar, sector switcher, first-run slides and settings, moved into `app/` and talking to the new host with its one token. No screen of trading yet.
-
-**Size.** large
-
-**Read first.** `docs/concepts/how-it-fits.mdx#the-local-api` · `docs/project/thread-ui-plan.mdx#the-frame-on-the-web` · `docs/reference/app/screens.mdx` · `docs/project/app-ui.mdx` · `docs/concepts/sector.mdx` · `docs/concepts/orb.mdx` · `docs/reference/glossary.mdx`
-
-**Finished shape.**
-
-Exists after this step:
-- `app/src/routes/__root.tsx` with the frame: the sidebar, the sector switcher and an outlet. Source: `screens.mdx`, Fields, "Sidebar". Was: `agentix-retarded/app/src/components/organisms/app-sidebar.tsx`, `molecules/sector-switcher.tsx`.
-- `app/src/api/client.ts`: one client for the host's API, sending `Authorization: Bearer <token>` on every call, and nothing else as identity. Source: `how-it-fits.mdx#the-local-api`. Was: `agentix-retarded/app/src/api/client.ts`, less its `/auth/*` handling.
-- The token hand-over: the host prints one address to open, `http://127.0.0.1:<port>/#token=<token>`, at boot; the app reads the token from the address's fragment, keeps it in the tab's session storage, and removes it from the address bar. Source: `how-it-fits.mdx#the-local-api`. Was: nothing in the old app. Borrowed from Jupyter's token address.
-- `app/src/routes/sectors/*`: list, create, rename and archive a sector, through `GET /sectors`, `POST /sectors`, `PATCH /sectors/:id`, `POST /sectors/:id/archive`. Source: `concepts/sector.mdx`; the feature table's "Sectors" row ("a screen", 9.1).
-- `app/src/routes/sectors/$id/orbs.tsx`: an orb list and the create-orb form, through `GET /sectors/:id/orbs`, `POST /orbs`. Source: `concepts/orb.mdx`; the feature table's "Orbs" row (9.1 part). The orb's own page is 9.2d.
-- `app/src/routes/welcome.tsx`: the first-run slides explaining the tradespace, sectors and orbs, shown until dismissed, in the glossary's words. Source: `glossary.mdx`, "Places". Was: `agentix-retarded/app/src/components/organisms/onboarding-slides.tsx`, `routes/_auth/onboarding.tsx`.
-- `app/src/routes/settings.tsx` with the theme (light, dark, the system's), held in the browser. Was: `agentix-retarded/app/src/routes/_main/settings.tsx`. Source: none needed; it never reaches the host.
-- Every page of the app is served with `Content-Security-Policy: frame-src 'none'` until 13.2 changes it to the panel host. Source: `thread-ui-plan.mdx`, "The frame on the web".
-- A test, `app/tests/no-frames.test.ts`, that loads each route and fails on any `<iframe>`, `<frame>`, `<object>` or `<embed>`, and on a missing `frame-src` in the policy.
-
-Gone after this step:
-- The starter's `app/src/components/Header.tsx`, `Footer.tsx` and `app/src/routes/about.tsx`, and the starter's text in `app/src/routes/index.tsx`.
-- The "a screen" owed by the feature table's "Sectors" row.
-
-**Spikes.**
-1. *Can the app read a token from the address's fragment and keep it out of history, logs and the `Referer` header, in Chrome and Firefox?* A 20-line page served by the host; open it with `#token=x`, call `history.replaceState`, then check the browser's history, the host's request log, and an outgoing request's headers. Decides: if the fragment is ever sent or kept, use a pasted token in a first-run field instead, and the local API section says so.
-2. *Does the old app's frame build against React 19 and TanStack Router 1.170 as `app/` pins them?* Copy `app-sidebar.tsx` and its atoms into `app/`, run `bun run check` and `bun run build`. Decides: what is copied whole and what is rewritten.
-
-**Do.**
-- [ ] Run the two spikes.
-- [ ] The token hand-over at the host's boot and in `app/src/api/client.ts`. A call that gets `401` sends you back to the first-run screen, which says to open the address the host printed.
-- [ ] Port the frame: the sidebar, the sector switcher, the routes. The sidebar's mission list is 9.2a; here it holds only the sectors and orbs links.
-- [ ] The sector and orb list screens over their routes.
-- [ ] The first-run slides.
-- [ ] Settings: the theme. Your profile and the notifications you want wait on decision 37 below, and the page says so.
-- [ ] `frame-src 'none'` on every page, and the test that no page loads a frame.
-
-**Waits on you.** Decision 37: with one user and one token, is there a profile at all, and which notifications exist inside the app?
-
-**Done when.** `bun run --cwd app check` and `bun run --cwd app build` pass. With the host running, `bun test app/tests` passes, including `no-frames.test.ts` and a test that starts the host, opens the printed address, and lists sectors. A request without the token gets `401` and the app shows the first-run screen. App tests create, rename and archive a sector, create an orb, dismiss the slides so they don't show again, and switch the theme so it survives a reload.
 
 #### 9.2a Missions in the sidebar, each opening as its conversation
 

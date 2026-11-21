@@ -908,6 +908,30 @@ Commits `34e23e6` and `08a5234`, merged in `d1aa963`.
 
 - **Still owed:** spike 2 in 6.10a compares the replayed indicators with the old Go CEL; `rsi`, `atr` and `ema` are expected to differ.
 
+### 9.1 · The app's frame runs against the real host
+
+*Completed 2026-11-21; worker time was not recorded.*
+
+**What was built.**
+- **The host serves the app's static build** (`app/dist`) on its own port, split by the kind of request (`host-old/src/api/server.ts`):
+  - a file inside the resolved `app/dist` is served on GET or HEAD, and a missing `/assets/` path is 404;
+  - the app shell goes only to a GET page load: `Sec-Fetch-Dest: document`, or no such header, `Accept: text/html` and no Bearer token;
+  - everything else gets the API's bare routes, unchanged, and `/health` and `/ready` always answer JSON;
+  - the shell carries `frame-src 'none'` and `no-store`, and files carry `nosniff`.
+- The host logs `http://127.0.0.1:<port>/#token=…` at start.
+- **The app:**
+  - It reads the token once into `sessionStorage`, strips the address's hash, and sends `Authorization: Bearer`. A 401 clears the token and shows `/welcome`.
+  - It has the frame (sidebar, sector switcher), the sector screens, the orb list and form, welcome slides in the glossary's words, and the theme setting.
+
+Commit `7f4c18e`, merged in `207dfd0`; the docs followed in `81de603`. The plan and the Master's confirmation are in `context/reports/9.1.md`.
+
+- **Decisions:** the manager decided serving by request kind (not an `/api` prefix, not hash routing), and the Master confirmed it with three guardrails.
+- **Checks:**
+  - The full host suite on `7f4c18e` passed: 36 files, 0 failures (`/tmp/claude-501/gate-9.1.txt`).
+  - Seven app test files passed, each run on its own.
+  - The app's check and build passed.
+- **Still owed:** the frame's components were written by hand, not taken from the old app's. The owner directed (2026-11-21) that the UI extend `agentix-retarded`'s components. The old kit's packages landed in `5f35582`/`97e5998`, and the port is 9.2a's K1–K3.
+
 ## Panels
 
 The one panel step done so far; the rest is phase 13 of the plan.
