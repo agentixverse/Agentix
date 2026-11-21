@@ -15,6 +15,7 @@ import type { Officer } from "../agents/compliance";
 import type { Sandboxes } from "../sandbox/sandboxes";
 import { AssetId, isOneOf, Money, MoneyWire, stopIfBroken } from "@agentix/kernel";
 import { NoValue, priceSource, setPriceSource, type Valuation } from "../trading/valuation";
+import { createMoneyViews } from "../trading/figures";
 import { approveDeployment, createDeployment, createTemplate, declineDeployment, fitDeployment, namedValues, readDeployment, readVersion, pauseDeployment, resumeDeployment, undeployDeployment } from "../reflex/commands";
 import { COSTS, createTest, type CostSettings, moveTest, sweepCombinations } from "../reflex/studio";
 import { kindOf } from "../threads/manifest";
@@ -402,6 +403,27 @@ export function serve(api: Api) {
           throw error;
         }
     },
+    "GET /sectors/:id/value": async ({ db, num, at }) => {
+        const sector = sectors.getSector(db, num(at));
+        const v = api.valuation();
+        if (!v) throw new Refusal(503, "the host isn't running threads, so nothing can be priced");
+        const views = createMoneyViews({ db, price: async (asset, o) => { try { const { quote, source } = await v.quoteOf(asset, { mode: sector.mode === "paper" ? "paper" : "sector", at: o.at, sectorId: o.sectorId, orbId: o.orbId }); return { usdPerUnit: quote.bid ?? quote.ask ?? "", as_of: quote.as_of, closed: quote.closed === true, source }; } catch { return null; } } });
+        return json(await views.sectorValue(sector.id));
+    },
+    "GET /orbs/:id/value": async ({ db, num, at }) => {
+        const orb = orbs.requireNotArchived(orbs.getOrb(db, num(at)));
+        const v = api.valuation();
+        if (!v) throw new Refusal(503, "the host isn't running threads, so nothing can be priced");
+        const views = createMoneyViews({ db, price: async (asset, o) => { try { const { quote, source } = await v.quoteOf(asset, { mode: sectors.getSector(db, orb.sector_id).mode === "paper" ? "paper" : "sector", at: o.at, sectorId: o.sectorId, orbId: o.orbId }); return { usdPerUnit: quote.bid ?? quote.ask ?? "", as_of: quote.as_of, closed: quote.closed === true, source }; } catch { return null; } } });
+        return json(await views.orbValue(orb.id));
+    },
+    "GET /sectors/:id/figures": async ({ db, num, at }) => {
+        const sector = sectors.getSector(db, num(at));
+        const v = api.valuation();
+        if (!v) throw new Refusal(503, "the host isn't running threads, so nothing can be priced");
+        const views = createMoneyViews({ db, price: async (asset, o) => { try { const { quote, source } = await v.quoteOf(asset, { mode: sector.mode === "paper" ? "paper" : "sector", at: o.at, sectorId: o.sectorId, orbId: o.orbId }); return { usdPerUnit: quote.bid ?? quote.ask ?? "", as_of: quote.as_of, closed: quote.closed === true, source }; } catch { return null; } } });
+        return json(await views.figures(sector.id));
+    },
     "GET /bus": async (_) => {
         return json({ ...(api.bus()?.stats() ?? { subjects: {}, subscribers: [] }), rooms: api.rooms?.()?.listeners() ?? [], room_counts: api.rooms?.()?.counts() ?? {} });
     },
@@ -461,7 +483,11 @@ export function serve(api: Api) {
         // It can start a worker, so like any other work it waits for the door.
         const state = api.status().state;
         if (state !== "open") return json({ error: `the host is ${state}` }, 503);
-        return json(await api.balances(orbs.requireNotArchived(orbs.getOrb(db, num(at))).id));
+        const orb = orbs.requireNotArchived(orbs.getOrb(db, num(at)));
+        const v = api.valuation();
+        if (!v) throw new Refusal(503, "the host isn't running threads, so nothing can be priced");
+        const views = createMoneyViews({ db, price: async (asset, o) => { try { const { quote, source } = await v.quoteOf(asset, { mode: sectors.getSector(db, orb.sector_id).mode === "paper" ? "paper" : "sector", at: o.at, sectorId: o.sectorId, orbId: o.orbId }); return { usdPerUnit: quote.bid ?? quote.ask ?? "", as_of: quote.as_of, closed: quote.closed === true, source }; } catch { return null; } } });
+        return json(await views.orbBalances(orb.id));
     },
     "GET /sectors": async ({ db }) => {
         return json(sectors.listSectors(db));
