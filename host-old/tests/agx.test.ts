@@ -1,7 +1,7 @@
 // `agx test` (docs/reference/threads/conformance.mdx). The kit is tested as everything is: a thread built
 // to break each check must fail that check, and a good one must pass them all.
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { testThread, type TestOptions } from "../src/agx/test";
@@ -236,5 +236,13 @@ describe("the command", () => {
     expect(bad.out).toContain("FAIL");
     expect((await run("nope")).code).toBe(2);
     expect((await run("test")).code).toBe(2);
+  }, 40_000);
+
+  test("--json <path> writes the same report to the file, and still prints it", async () => {
+    const path = join(mkdtempSync(join(tmpdir(), "agx-out-")), "report.json");
+    const r = await run("test", join(SHIPPED, "paper-net"), "--json", path);
+    expect(r.code).toBe(0);
+    expect(JSON.parse(r.out).passed).toBe(true);
+    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual(JSON.parse(r.out));
   }, 40_000);
 });

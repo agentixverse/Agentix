@@ -181,4 +181,16 @@ describe("host caps and state moves", () => {
     expect(entry.content.effect).toBeUndefined();
     expect(entry.content.step).toBe("policy");
   }, 30_000);
+  // 9.3 Q1: the control screen reads what it edits — GET /sectors/:id and /orbs/:id carry the policy the PUT wrote.
+  test("GET /sectors/:id and /orbs/:id return the policy the PUT wrote", async () => {
+    const h = await boot();
+    const s = (await h.call("POST", "/sectors", { command_id: cmd(), name: "S", mode: "paper" })).body;
+    const sectorPolicy = { max_open_missions: 2, dust_usd: "50000000", modes: ["spot"] };
+    await h.call("PUT", `/sectors/${s.id}/policy`, sectorPolicy);
+    const o = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: s.id, name: "O", network: "fault-net", extensions: ["fault-dex"] })).body;
+    const orbPolicy = { max_per_trade: { asset: "fiat:usd", amount: "500000000" }, assets: [["x:ok-ok", "x:USDC"]] };
+    await h.call("PUT", `/orbs/${o.id}/policy`, orbPolicy);
+    expect((await h.call("GET", `/sectors/${s.id}`)).body.policy).toEqual(sectorPolicy);
+    expect((await h.call("GET", `/orbs/${o.id}`)).body.policy).toEqual(orbPolicy);
+  }, 30_000);
 });

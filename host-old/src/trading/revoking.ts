@@ -8,7 +8,7 @@ import { beginRevoking, byHash, endRevoking, stillRevoking, type Release } from 
 import { Refusal } from "../tradespace/errors";
 import { deploymentsReading } from "../reflex/commands";
 import { windDown } from "../reflex/winding";
-import { nothingOpen, releaseLeaves } from "../tradespace/orbs";
+import { nothingOpen, releaseLeaves, requireNothingOpen } from "../tradespace/orbs";
 import type { By } from "./journal";
 import { liftKill, raiseKill, standingKills } from "./kills";
 import { forgetPriceSource } from "./valuation";
@@ -69,3 +69,23 @@ export function finishRevoking(db: Database) {
   }
   return { left, ended };
 }
+
+/**
+ * What a revoking release is still waiting on (9.3 Q5): each attached orb
+ * `requireNothingOpen` rejects, with that refusal's message. An empty list
+ * means it can finish — state-machine.mdx:388, `revoking --> revoked: nothing
+ * is open on any orb running it`.
+ */
+export function waitingOn(db: Database, hash: string): { orb_id: number; message: string }[] {
+  const out: { orb_id: number; message: string }[] = [];
+  for (const a of attachments(db, hash)) {
+    try {
+      requireNothingOpen(db, a.orb_id);
+    } catch (e) {
+      if (!(e instanceof Refusal)) throw e;
+      out.push({ orb_id: a.orb_id, message: e.message });
+    }
+  }
+  return out;
+}
+

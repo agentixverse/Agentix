@@ -135,6 +135,23 @@ describe("with a position open", () => {
     expect((await w.getOrb()).threads.find((t: any) => t.name === "paper-dex").state).toBe("detached");
   }, 40_000);
 
+  // proves: 9.3 Q5 — GET /threads gains `waiting` for a revoking release, each attached
+  // orb that nothingOpen rejects, with that refusal's message; empty means it can finish.
+  test("a revoking release lists the orbs it waits on, each with why", async () => {
+    const w = await world();
+    const m = await w.open();
+    const { hash } = await w.release("paper-dex");
+    await w.call("POST", `/threads/${hash}/revoke`);
+    const r = await w.release("paper-dex");
+    expect(r.state).toBe("revoking");
+    expect(r.waiting).toEqual([expect.objectContaining({ orb_id: w.orb.id, message: expect.stringContaining("open mission") })]);
+    await w.close(m.id);
+    await until(async () => (await w.release("paper-dex")).state === "revoked", "it to end");
+    const ended = await w.release("paper-dex");
+    expect(ended.waiting).toBeUndefined(); // a finished release carries no waiting list.
+  }, 40_000);
+
+
   test("flatten closes it without you", async () => {
     const w = await world();
     const m = await w.open();

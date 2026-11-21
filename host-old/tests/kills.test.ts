@@ -61,10 +61,19 @@ describe("the registry", () => {
   test("a kill is raised by whoever its reason lists, and is on the record with who and why (rules 6 and 10)", () => {
     const { db, press } = world();
     const k = press({ kind: "orb", id: 1 }, "freeze");
-    expect(standingKills(db, 1)).toEqual([{ ...k, by: "user" }]);
+    expect(standingKills(db, 1)).toEqual([{ ...k, by: "user", lifter: "you" }]);
     const entry = db.query("SELECT by_kind, content FROM journal WHERE type = 'kill'").get() as { by_kind: string; content: string };
     expect(entry.by_kind).toBe("user");
     expect(JSON.parse(entry.content)).toMatchObject({ reason: "pressed", level: "freeze", why: "pressed freeze" });
+  });
+
+  // proves: laws/kill-switch.4 — the standing list names the declared lifter (9.3 Q2)
+  test("standing kills name their lifter from the registry", () => {
+    const { db, press } = world();
+    press({ kind: "sector", id: 1 }, "reduce");
+    raiseKill(db, 1, { reason: "threshold_reduce", scope: { kind: "sector", id: 1 }, why: "x" }, HOST);
+    const lifters = Object.fromEntries(standingKills(db, 1).map((k) => [k.reason, k.lifter]));
+    expect(lifters).toEqual({ pressed: "you", threshold_reduce: "condition" });
   });
 
   test("a raiser, scope or level the reason doesn't list is refused", () => {
