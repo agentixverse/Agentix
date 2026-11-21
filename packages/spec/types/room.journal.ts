@@ -2620,10 +2620,21 @@ export interface TemplateApproved {
   cause: string | null;
   type: "template.approved";
   /**
-   * Build plan 7.2b.
+   * A proposal that was approved, and the version it saved.
    */
   content: {
-    [k: string]: unknown;
+    /**
+     * The id of the `template.proposed` entry that was approved.
+     */
+    proposal_id: number;
+    /**
+     * The new template version, which is the saved file's hash.
+     */
+    version: string;
+    /**
+     * The saved file's hash.
+     */
+    hash: string;
   };
 }
 export interface TemplateProposed {
@@ -2768,10 +2779,13 @@ export interface TemplateRejected {
   cause: string | null;
   type: "template.rejected";
   /**
-   * Build plan 7.2b.
+   * A proposal that was turned down. Nothing is saved.
    */
   content: {
-    [k: string]: unknown;
+    /**
+     * The id of the `template.proposed` entry that was turned down.
+     */
+    proposal_id: number;
   };
 }
 export interface ToolAnswered {

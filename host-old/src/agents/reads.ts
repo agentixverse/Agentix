@@ -12,7 +12,7 @@ import { canonicalHash, rows } from "@agentix/kernel";
 import { impliedTools } from "../infrastructure/declared";
 import type { Rooms } from "../infrastructure/rooms";
 import { CallFailed, CallRefused, type Tools } from "../infrastructure/tools";
-import { installedThreads } from "../reflex/commands";
+import { installedThreads, proposeTemplateChange } from "../reflex/commands";
 import type { Manifest } from "../threads/manifest";
 import { isSimulated, MONEY_TOOLS } from "../threads/manifest";
 import { onPaper } from "../threads/paper";
@@ -107,6 +107,34 @@ function canReadRoom(who: Reader, room: string): boolean {
   if (room.startsWith("statement.")) return who.orbId !== null && room === `statement.${who.orbId}`;
   if (room.startsWith("orders.")) return who.orbId !== null && room === `orders.${who.orbId}.report`;
   return true;
+}
+
+/**
+ * The scout's write tool (build plan 7.2b): `agentix.propose`, input `{ template_version, patch }`. The host
+ * applies the RFC 6902 patch, runs check(file, surface) on the result, and journals template.proposed;
+ * nothing is saved until the user approves it (strategy-file rules 11-12). Not a read, so never in
+ * readTools: a mission's scout doesn't propose template changes. Handed to the studio scout.
+ */
+export function proposeTools(deps: Deps, who: Reader): ToolSet {
+  return {
+    agentix_propose: tool({
+      description: "Propose a change to a template's strategy file, as an RFC 6902 JSON Patch against one version. The host applies it, checks the result, and records the proposal. Nothing is saved until the user approves it.",
+      inputSchema: z.strictObject({
+        template_version: z.string().min(1),
+        patch: z.array(z.record(z.string(), z.unknown())).min(1).max(100),
+        evidence: z.array(z.number().int()).max(50).optional(),
+      }),
+      execute: async ({ template_version, patch, evidence }) => {
+        const d = deps.db();
+        if (!d) return { failed: "the database is closed" };
+        try {
+          return proposeTemplateChange(d, { sector_id: who.sectorId, template_version, patch, ...(evidence ? { evidence } : {}) });
+        } catch (error) {
+          return { refused: (error as Error).message };
+        }
+      },
+    }),
+  };
 }
 
 export function readTools(deps: Deps, who: Reader): ToolSet {

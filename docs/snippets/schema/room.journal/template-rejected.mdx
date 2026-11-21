@@ -34,5 +34,10 @@
 <ResponseField name="type" type={"\"template.rejected\""} required>
 </ResponseField>
 <ResponseField name="content" type={"object"} required>
-  Build plan 7.2b.
+  A proposal that was turned down. Nothing is saved.
+  <Expandable title="fields">
+    <ResponseField name="proposal_id" type={"integer"} required>
+      The id of the `template.proposed` entry that was turned down.
+    </ResponseField>
+  </Expandable>
 </ResponseField>

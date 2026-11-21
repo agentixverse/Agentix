@@ -902,4 +902,21 @@ export const MIGRATIONS: Migration[] = [
       if (db.query("SELECT 1 FROM sqlite_master WHERE name = 'briefs'").get()) throw new Error("the briefs table is still here");
     },
   },
+  {
+    // Build plan 7.2b. A template version can be a strategy file (what check saved), so the scout's
+    // JSON Patch proposal has a base to apply to and approval a file to save as a new version. A
+    // deployment's pending upgrade (the new version's hash, and the approval hash binding it and
+    // the deployment's values) lives on the deployment, so taking it swaps version_id and file
+    // without moving the deployment's state.
+    id: "0034-template-file",
+    sql: `
+      ALTER TABLE template_versions ADD COLUMN file TEXT;
+      ALTER TABLE deployments ADD COLUMN upgrade_version TEXT;
+      ALTER TABLE deployments ADD COLUMN upgrade_hash TEXT;
+    `,
+    verify(db) {
+      hasColumns(db, "template_versions", ["file"]);
+      hasColumns(db, "deployments", ["upgrade_version", "upgrade_hash"]);
+    },
+  },
 ];

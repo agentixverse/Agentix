@@ -16,7 +16,7 @@ import type { Sandboxes } from "../sandbox/sandboxes";
 import { AssetId, isOneOf, Money, MoneyWire, stopIfBroken } from "@agentix/kernel";
 import { NoValue, priceSource, setPriceSource, type Valuation } from "../trading/valuation";
 import { createMoneyViews } from "../trading/figures";
-import { approveDeployment, createDeployment, createTemplate, declineDeployment, fitDeployment, namedValues, readDeployment, readVersion, pauseDeployment, resumeDeployment, undeployDeployment } from "../reflex/commands";
+import { approveDeployment, approveProposal, approveUpgrade, createDeployment, createTemplate, declineDeployment, fitDeployment, holdUpgrade, namedValues, readDeployment, readVersion, pauseDeployment, rejectProposal, resumeDeployment, templateChat, undeployDeployment } from "../reflex/commands";
 import { COSTS, createTest, type CostSettings, moveTest, sweepCombinations } from "../reflex/studio";
 import { kindOf } from "../threads/manifest";
 import { onPaper } from "../threads/paper";
@@ -93,6 +93,9 @@ const Defaults = z.object({ assets: z.array(AssetList).min(1).optional(), interv
 const CreateTemplate = z.strictObject({ command_id: commandId, name: text, blocks: Blocks, entry: EntryInput.optional(), values: Defaults.optional(), needs: Needs.optional() });
 const CreateDeployment = z.strictObject({ command_id: commandId, version_id: z.number().int().positive(), orb_id: z.number().int().positive(), trade: TradeJson.optional(), interval: text.optional(), values: NamedValues.optional(), file: z.string().min(1).max(200_000).optional() });
 const Approve = z.strictObject({ values_hash: z.string().min(1) });
+const TemplateChat = z.strictObject({ sector_id: z.number().int().positive(), text: z.string().trim().min(1).max(4000) });
+// Offering a template's newest strategy file to a deployment (build plan 7.2b).
+const Upgrade = z.strictObject({ version: z.string().min(1).optional() }).default({});
 const Undeploy = z.strictObject({ close: z.boolean().optional() }).default({});
 const CostValue = z.number().int().min(0).max(100_000);
 const CreateTest = z.strictObject({
@@ -268,6 +271,23 @@ export function serve(api: Api) {
         const d = undeployDeployment(db, num(at), close);
         if (close && d.state === "winding_down") await trading().exitScope(d.sector_id, { kind: "strategy", id: d.id }, { kind: "user" });
         return json(readDeployment(db, num(at)));
+    },
+    "POST /deployments/:id/upgrade": async ({ db, body, num, at }) => {
+        const asked = await body(Upgrade);
+        return json(holdUpgrade(db, num(at), asked.version));
+    },
+    "POST /deployments/:id/upgrade/approve": async ({ db, body, num, at }) => {
+        return json(approveUpgrade(db, num(at), (await body(Approve)).values_hash));
+    },
+    "POST /templates/:id/chat": async ({ db, body, num, at }) => {
+        const asked = await body(TemplateChat);
+        return json(templateChat(db, { sector_id: asked.sector_id, template_id: num(at), text: asked.text }), 202);
+    },
+    "POST /templates/proposals/:entry/approve": async ({ db, num, at }) => {
+        return json(approveProposal(db, num(at)));
+    },
+    "POST /templates/proposals/:entry/reject": async ({ db, num, at }) => {
+        return json(rejectProposal(db, num(at)));
     },
     "POST /tests": async ({ db, requireStudio, body }) => {
         const asked = await body(CreateTest);
