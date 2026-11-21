@@ -1253,6 +1253,8 @@ Gone after this step:
 - [ ] Remove old JavaScript blocks, and the readers of old stored rows.
 - [ ] Measure `agx test`'s check time, and set conformance rule 6's number from it.
 - [ ] The type casts.
+- [ ] Restart and conversion gaps found in D6's review (2026-11-21, `context/workers/notes/d3-d6.md`): restart prep misses explorations that boot closed, and scout asks race the boot order. Fix with tests.
+- [ ] A thread report settles a mission as `by: venue_order` even when no closing fill made it flat (`trading.ts` `record` passes `{ kind: "thread" }` for every report). Attribute the close to what made the mission flat.
 
 **Waits on you.** Nothing.
 
