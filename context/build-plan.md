@@ -2000,22 +2000,22 @@ Kept so they aren't lost. None has a step yet.
 
 ## Every feature, and what it still owes
 
-What is built, how you reach it today, and which step finishes it. A row leaves when it owes nothing. Most of this works only through the API today: **step 9.1 brings the app over, and 9.2a to 9.2e and 9.3 give the screens.** A test fails if a route of the API is missing from this table.
+What is built, how you reach it today, and which step finishes it. A row leaves when it owes nothing. Most of this works only through the API today: **step 9.1 brings the app over, and 9.2a to 9.2e give the remaining screens.** A test fails if a route of the API is missing from this table.
 
 | Feature | How you reach it today | Still owes | Step |
 |---|---|---|---|
 | Sectors | `GET /sectors`, `POST /sectors`, `GET /sectors/:id`, `PATCH /sectors/:id`, `POST /sectors/:id/archive`, `GET /sectors/:id/orbs` | a screen | 9.1 |
 | Orbs | `POST /orbs`, `GET /orbs/:id`, `PATCH /orbs/:id`, `POST /orbs/:id/connect`, `POST /orbs/:id/archive`, `POST /orbs/:id/deposit` | a screen. Archiving an orb with trades open is refused today; the screen must list those trades and the strategies running there, and offer to close them, through the door's close or a `flatten` on the orb, before you archive. Archiving with no trades open still stops the strategies there, and the app asks first (decision 39) | 9.1, 9.2d |
-| Attaching extensions | `POST /orbs/:id/threads`, `DELETE /orbs/:id/threads/:sub` | a screen | 9.3 |
+| Attaching extensions | `POST /orbs/:id/threads`, `DELETE /orbs/:id/threads/:sub` | nothing: the orb page's attach and detach | — |
 | Trades, each its mode's own JSON | `POST /missions`, `GET /missions/:id`, `POST /missions/:id/close`, `POST /missions/:id/stop`, `POST /missions/:id/chat`, `GET /missions/:id/chat` | a mission as one pass of a strategy, with one scout and its own journal at `GET /missions/:id/journal`. A screen, with a frozen mark. `POST /missions` goes | 6.7a, 6.7b, 7.1, 9.2a |
 | Issues and corrections | `GET /issues`, `GET /sectors/:id/issues`, `GET /issues/:id`, `POST /issues/:id/chat`, `POST /issues/:id/dismiss`, `POST /adjustments/:id/approve`, `POST /adjustments/:id/reject` | a screen, with reminders | 9.2c |
 | Settling money by hand | `POST /orbs/:id/accept_balances`, `POST /missions/:id/accept_position`, `POST /orbs/:id/outside_care`, `POST /actions/:id/write_off` | buttons on the issue's screen | 9.2c |
-| Kill switch | `GET /sectors/:id/kills`, `POST /sectors/:id/kill`, `POST /sectors/:id/lift` | a screen: press, see what stands and why, lift | 9.3 |
-| Policy: limits, thresholds, dust, auto-approve | `PUT /sectors/:id/policy`, `PUT /orbs/:id/policy` | a screen. The reserve floor and tradespace limits | 9.3, 8.1a and 8.1b |
+| Kill switch | `GET /sectors/:id/kills`, `POST /sectors/:id/kill`, `POST /sectors/:id/lift` | nothing: the kill screen's press, standing list and lift | — |
+| Policy: limits, thresholds, dust, auto-approve | `PUT /sectors/:id/policy`, `PUT /orbs/:id/policy` | The reserve floor and tradespace limits | 8.1a and 8.1b |
 | Installing and trusting a release | `GET /threads`, `POST /threads/:id/trust`, `POST /threads/:id/decline` | the install view: account sentence, reads, `hosts`, scan flags, updates that wait | 9.2d |
-| Revoking a release | `POST /threads/:id/revoke` | a button with its `flatten` choice, and a view of what a `revoking` release is waiting on. A revoke of a real position on the testnet | 9.3, 9.6a |
+| Revoking a release | `POST /threads/:id/revoke` | A revoke of a real position on the testnet | 9.6a |
 | Secrets | `PUT /orbs/:id/secrets/:sub`, `GET /orbs/:id/secrets` | the app's own field, asked for by a `connect` panel; the route's `:sub` renamed `:name`, as `secrets.mdx` writes it | 13.4 |
-| Your price source | `GET /price_source`, `PUT /price_source` | a screen, and telling you when a revoke cleared it | 9.3 |
+| Your price source | `GET /price_source`, `PUT /price_source` | nothing: the price-source screen, and the cleared-source sentence on revoke | — |
 | Values and balances | `POST /sectors/:id/value`, `GET /orbs/:id/balances` | views in USD with `as_of` and coverage (8.1a), and the same sums at the door (8.1b) | 8.1a, 8.1b |
 | The journal | `GET /sectors/:id/journal`, `GET /sectors/:id/stream`, `GET /missions/:id/journal`, `POST /journal/:id/feedback` | the mission on every entry, the story entries, a room per mission, and the journal as the scout's only memory. Truthful views over it | 6.7a, 6.7b, 8.1a |
 | Strategies | `POST /templates`, `POST /deployments`, `GET /deployments/:id`, `POST /deployments/:id/approve`, `POST /deployments/:id/decline`, `POST /deployments/:id/pause`, `POST /deployments/:id/resume`, `POST /deployments/:id/undeploy` | the composer: a tree of blocks, connections, selectors, the chart, and missions that explore and go live. No longer under one orb. A trade you ask for. Fitting. An exit that reads a room whose only publisher was revoked holds (composer rule 11). Screens, drawing undeploy's question from its refusal | 6.1a to 6.10b, 7.1, 7.2a, 7.2b, 7.3, 9.2e |
@@ -2028,7 +2028,7 @@ What is built, how you reach it today, and which step finishes it. A row leaves 
 | A host's insides | `GET /bus`, `GET /sandboxes`, `POST /orbs/:id/drills` | nothing: for authors and tests, so no screen | — |
 | Outside assistants | nothing: the endpoint and `mcp.token` were removed by decision 46 (6.2d) | nothing | — |
 | Agents' reads | every read-only tool on the orb and of each data thread, through `call`, as evidence cut at 64 KB, recorded as `agent.read` with its tool and input in the sector's journal (6.2d) | in the mission's journal with the answer, `agentix.journal`, and a tool to listen to a room (6.7b). Showing them in the views | 6.7b, 8.1a |
-| `agx test` | `bun run agx test`, with `call` and `subscribe`: what answers, a room against its history, a `pure` tool twice (6.2d); orders through `call` as the door, and `fault-dex` on the kit (6.2e) | A page drawing the same report | 9.3 |
+| `agx test` | `bun run agx test`, with `call` and `subscribe`: what answers, a room against its history, a `pure` tool twice (6.2d); orders through `call` as the door, and `fault-dex` on the kit (6.2e) | nothing: the report page draws a saved report | — |
 | A thread's data | rooms and `call` in the host (6.2a); each data topic typed by its `body` schema, an untyped one refused at install and every item checked at publish, and a released room's body fixed, a changed one refused at install by name (6.3b); `agentix:thread`, with the rooms and tools a capability implies (6.2b); `paper-net`, `paper-dex` and `binance-testnet` on the kit, its pushed bars held in a Durable Object, the host's readers on tools and its listeners on rooms, and a kit paper account speaking on the clock (6.2c); agents and `agx test` on the same two verbs, `sandboxes.read` and the MCP client gone (6.2d); every thread on the kit, test fixtures included, and the old subjects, the old kit, MCP, the address reads and the old manifest fields gone (6.2e) | nothing | — |
 | A thread's store | `store`, a binding of its own: a thread's keys in `thread_store`, one store per thread, 100 MB (6.2c) | read-only in a test (store rule 4), when a test becomes a replay (6.10a) | 6.10a |
 | Outbound network | `hosts` in the manifest | showing them at install | 9.2d |
