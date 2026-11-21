@@ -932,6 +932,31 @@ Commit `7f4c18e`, merged in `207dfd0`; the docs followed in `81de603`. The plan 
   - The app's check and build passed.
 - **Still owed:** the frame's components were written by hand, not taken from the old app's. The owner directed (2026-11-21) that the UI extend `agentix-retarded`'s components. The old kit's packages landed in `5f35582`/`97e5998`, and the port is 9.2a's K1–K3.
 
+### 9.3 · The control screens
+
+*Completed 2026-11-21; worker time was not recorded.*
+
+**What was built.** These screens sit over the existing routes:
+- **policy:** the two GETs now carry `policy`;
+- **the kill switch:**
+  - kills carry their `lifter` from the registry, and the lift button shows only for you;
+  - reduce and freeze presses;
+  - a flatten that waits for a confirm step worded from `kill-switch.mdx`;
+- **attaching and detaching** extension threads on the sector's orbs page;
+- **revoking:**
+  - `GET /threads` carries a live `waiting` list for a revoking release;
+  - "revoke and flatten" and "flatten later" wait for a confirm step;
+- **the price source;**
+- **`agx test --json <path>`**, which also writes the report to the path, and a page that reads a saved report.
+
+The logic is in `app/src/controls/*.ts`, with tests. Commit `f573ee8`, merged in `b1e8454`; the plan is `context/reports/9.3.md`.
+
+- **Checks:**
+  - The full host suite on the merged branch (`8559156`) passed every file but `parity.test.ts` (13/1). Its failing tests passed when re-run alone on the branch, and the threshold tests passed alone on main too. They were load from the workers' runs in parallel.
+  - Every touched host test file passed when run whole.
+  - The app's control tests passed 23/0.
+- **Still owed:** the screens are hand-drawn. 9.1b's port of the old app redraws them inside the old `settings.tsx` and `observatory/threads.tsx`, as `context/reports/ui-map.md` places them.
+
 ## Panels
 
 The one panel step done so far; the rest is phase 13 of the plan.

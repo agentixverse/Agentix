@@ -50,7 +50,7 @@ When a step finishes, the history records how long it really took, and the guess
 | | |
 |---|---|
 | Built | sectors, orbs, threads in sandboxes, the door (counting trades), the kill switch, reconciliation, the paper venue, and `spot`, which has traded on the Binance test network. The composer runs every live strategy in workerd (6.8b); old deployments are converted and the old live engine is gone (6.8c); mission journals, four mission states, the agent channel and one scout per mission whose memory is its journal (6.7a–6.7d); rooms as lists, the data plane, types, codes, stable ids and shells (6.7e–6.7j); TA-Lib indicators as a data thread (6.9b) |
-| In progress (2026-11-21) | 6.9 (lanes, an orb per action), 6.10a (the replay), 9.2a (missions in the sidebar, and the port of the old app's UI kit), 9.3 (the control screens), and the 6.7c follow-ups D3 and D6 |
+| In progress (2026-11-21) | 6.9 (lanes, an orb per action), 6.10a (the replay), 9.2a (missions in the sidebar, and the port of the old app's UI kit), and the 6.7c follow-ups D3 and D6 |
 | Next | 6.10b after 6.10a; 9.2b after 9.2a; group 7 after 6.9 and 6.10 |
 
 | Phase | Is | Steps | Size |
@@ -923,43 +923,6 @@ Gone after this step:
 **Waits on you.** Decision 1 (the strategy file's shape), since the studio draws it, and decision 42 (the tick by each price field).
 
 **Done when.** `bun test app/tests/studio` passes. The strategy file example opens, a block's side pane shows the same five things as the scout's `read` for it, a test runs to its report, and undeploy shows the route's own question. The approval screen labels a scout's value with its reason; the order ticket shows every open value before approval; approving a proposal saves a version and rejecting saves none; a deployment's expectations show their counts.
-
-#### 9.3 The control screens, for everything only the API reaches today
-
-**What it is.** The kill switch, policy, extensions, revoking, your price source and the `agx test` report, each as a screen over its existing route.
-
-**Size.** large
-
-**Read first.** `docs/reference/laws/kill-switch.mdx` · `docs/concepts/policy.mdx` · `docs/reference/threads/trust.mdx` · `docs/reference/laws/kill-switch.mdx#revoking-trust` · `docs/reference/threads/tools/quote.mdx#the-price-source` · `docs/reference/threads/conformance.mdx`
-
-**Finished shape.**
-
-Exists after this step:
-- The kill switch screen: press it with a scope and a level, see every kill that stands with its reason and who may lift it, and lift one, over `GET /sectors/:id/kills`, `POST /sectors/:id/kill`, `POST /sectors/:id/lift`. A kill you can't lift shows who can. Source: `kill-switch.mdx` rules 3, 4, 10, and its registry.
-- The policy screen per layer, over `PUT /sectors/:id/policy` and `PUT /orbs/:id/policy`: limits in USD, thresholds with their level, dust, auto-approve, and which limits hold offline and which only while Agentix runs. Source: `policy.mdx`, "Layers", and its last line ("The UI says which limits hold offline").
-- Attaching an extension to an orb and detaching it, over `POST /orbs/:id/threads` and `DELETE /orbs/:id/threads/:sub`. Source: `concepts/threads.mdx#extension-threads`.
-- Revoking a release, over `POST /threads/:id/revoke`, with the `flatten` choice, and a view of what a `revoking` release still waits on. Source: `kill-switch.mdx#revoking-trust`; `state-machine.mdx`, "Release" (`revoking --> revoked: nothing is open on any orb running it`).
-- Your price source, over `GET /price_source` and `PUT /price_source`, and a message when a revoke cleared it. Source: `kill-switch.mdx#revoking-trust` ("If it was the price source, it stops being the source at once").
-- The `agx test` report drawn as a page, from the report `agx test --json` gives (spike 1). Source: `conformance.mdx`, "Flags".
-
-Gone after this step:
-- Every row of the feature table that names 9.3: "Attaching extensions", "Kill switch", "Policy" (9.3 part), "Revoking a release" (9.3 part), "Your price source", "`agx test`" (9.3 part).
-
-**Spikes.**
-1. *Can `agx test --json` write its report to a file the app can read?* `--json` exists (conformance "Flags"); run it on `threads/paper-dex` and see whether it prints or writes. Decides: if it only prints, `--json <path>` writes to a path, added in this step, and conformance "Flags" says so.
-
-**Do.**
-- [ ] Run the spike.
-- [ ] The kill switch screen.
-- [ ] The policy screen, with "holds offline" marked on each limit.
-- [ ] Attaching and detaching extensions.
-- [ ] Revoking, with `flatten`, and what a revoking release waits on.
-- [ ] The price source, and the message when a revoke cleared it.
-- [ ] The `agx test` report page.
-
-**Waits on you.** Nothing.
-
-**Done when.** `bun test app/tests/controls` passes: a test per route presses its button and finds the journal entry the route writes. The `agx test` report page draws a saved report with every row it holds, and the policy screen marks each limit as holding offline or not. `awk '/^## Every feature/,/^## Still open/' context/build-plan.md | grep -c "9\.3"` prints 0.
 
 #### 9.4a Every spot order type, live, moving a stop your way, and taking in a foreign position
 
