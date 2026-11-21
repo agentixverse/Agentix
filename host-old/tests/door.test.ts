@@ -473,14 +473,10 @@ describe("policy and kills", () => {
   }, budget(0));
 
   test("two in-flight spend buys can't pass the last of a position limit together (9.4c)", async () => {
-    const { h, orb } = await setup({ SWEEP_MS: "100000" });
+    const { h, orb } = await setupLocal({ SWEEP_MS: "100000" });
     await h.call("PUT", `/orbs/${orb.id}/policy`, { max_position: USD(11) });
     const spend = () =>
-      h.call("POST", "/missions", {
-        command_id: cmd(),
-        orb_id: orb.id,
-        trade: { spot: { assets: ["x:lost_reply-ok", "x:USDC"], side: "buy", type: "market", quote_qty: { amount: "10000000", asset: "paper:usdc", decimals: 6 } } },
-      });
+      (h as any).w.startTrade({ spot: { assets: ["x:lost_reply-ok", "x:USDC"], side: "buy", type: "market", quote_qty: { amount: "10000000", asset: "paper:usdc", decimals: 6 } } });
     const a = (await spend()).body;
     expect(a.actions[0].state).toBe("unknown");
     const b = await spend();

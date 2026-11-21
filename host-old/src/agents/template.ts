@@ -1,13 +1,13 @@
 // The template scout (build plan 7.2b): one per template, whose only memory is that template's
 // chats (cause `template:<id>`). It wakes on the owner's words, reads with readTools, writes
-// proposals with agentix.propose, and never saves anything itself.
+// proposals with agentix.propose, and deploys with agentix.deploy, and never saves anything itself.
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
 import { rows as rowsOf, singleFlight } from "@agentix/kernel";
 import { budgetLeft } from "../reflex/adjustments";
 import { append, type By, type Entry } from "../trading/journal";
 import type { Runner } from "./runner";
-import { proposeTools, readTools } from "./reads";
+import { deployTools, proposeTools, readTools } from "./reads";
 import type { Tools } from "../infrastructure/tools";
 import type { Rooms } from "../infrastructure/rooms";
 
@@ -110,6 +110,7 @@ export function createTemplateScout(deps: {
       tools: {
         ...readTools({ db: () => d, tools: () => deps.tools?.() ?? null, rooms: () => deps.rooms?.() ?? null }, { by: SCOUT_BY, sectorId, orbId: null }),
         ...proposeTools({ db: () => d, tools: () => deps.tools?.() ?? null, rooms: () => deps.rooms?.() ?? null }, { by: SCOUT_BY, sectorId, orbId: null }),
+        ...deployTools({ db: () => d, tools: () => deps.tools?.() ?? null, rooms: () => deps.rooms?.() ?? null }, { by: SCOUT_BY, sectorId, orbId: null }),
       },
       steps: 2,
     });

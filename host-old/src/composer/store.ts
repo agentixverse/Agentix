@@ -169,7 +169,7 @@ export function effectiveExplore(db: Database, deploymentId: number): unknown {
 }
 
 /** A deployment made by `command_id`, if it exists: for answering a replayed command as it was answered before (7.1 review: deploy must not save a second version for one command). */
-const ByCommandRow = z.object({ id: z.number(), state: z.string(), command_hash: z.string(), file: z.string().nullable(), trade: z.string(), interval: z.string() });
+const ByCommandRow = z.object({ id: z.number(), state: z.string(), command_hash: z.string(), file: z.string().nullable(), trade: z.string().nullable(), interval: z.string().nullable() });
 export function deploymentByCommand(db: Database, commandId: string): z.infer<typeof ByCommandRow> | null {
   return row(ByCommandRow, db.query("SELECT id, state, command_hash, file, trade, interval FROM deployments WHERE command_id = ?").get(commandId));
 }

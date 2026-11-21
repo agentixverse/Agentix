@@ -67,7 +67,7 @@ export async function startTrade(host: Host, orb: any, order: { spot: { assets: 
   const dep = d.body;
   if (d.status >= 300 || !dep?.id) return { status: d.status, body: dep };
   // A replayed command_id returns the deployment already made (200), already approved: don't approve again.
-  if (d.status === 200 || dep.state === "approved") {
+  if (d.status === 200 || dep.state === "deployed") {
     const until2 = Date.now() + 30_000;
     while (Date.now() < until2) {
       const journal = (await host.call("GET", `/sectors/${orb.sector_id}/journal`)).body as any[];
