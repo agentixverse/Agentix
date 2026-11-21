@@ -4689,10 +4689,26 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
         "minimum": 1,
         "description": "The template version the deployment runs."
       },
+      "sector_id": {
+        "type": "integer",
+        "minimum": 1,
+        "description": "The sector the deployment runs in. With `orb_id`, names the orb as its lane: the rest of the request is derived from that orb."
+      },
       "orb_id": {
         "type": "integer",
         "minimum": 1,
         "description": "The orb it trades on."
+      },
+      "lanes": {
+        "type": "object",
+        "propertyNames": {
+          "type": "string"
+        },
+        "additionalProperties": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "description": "Which connection trades on which orb, by connection name. The arrival of the ask names the orb itself and never a shell."
       },
       "trade": {
         "type": "object",
@@ -4742,12 +4758,16 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
             "const": "once"
           }
         ]
+      },
+      "ask": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4000,
+        "description": "The owner's words to deploy by, fitted: the route fits an ask into a file or a trade ticket without the caller rebuilding the surface. The fitting needs the orb named; it is never required when a file is given."
       }
     },
     "required": [
-      "command_id",
-      "version_id",
-      "orb_id"
+      "command_id"
     ],
     "additionalProperties": false,
     "title": "A deployment request",

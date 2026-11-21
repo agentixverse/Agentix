@@ -41,6 +41,7 @@ export type TradingWorld = {
   call: (method: string, path: string, body?: unknown) => Promise<{ status: number; body: any }>;
   start: (assets: readonly string[], amount?: string, commandId?: string, orbId?: number) => Promise<{ status: number; body: any }>;
   startQty: (assets: readonly string[], qty: { amount: string; asset: string; decimals: number }, commandId?: string, orbId?: number) => Promise<{ status: number; body: any }>;
+  startTrade: (trade: unknown, commandId?: string, orbId?: number) => Promise<{ status: number; body: any }>;
   mission: (id: number) => Promise<any>;
   journal: () => Promise<any[]>;
   close: () => Promise<void>;
@@ -167,10 +168,23 @@ export async function tradingWorld(opts: { extensions?: string[]; env?: Record<s
       throw error;
     }
   };
+  const startTrade = async (trade: unknown, commandId?: string, orbId?: number) => {
+    try {
+      const { mission, created } = await trading.startMission({
+        command_id: commandId ?? cmd(),
+        orb_id: orbId ?? orb.id,
+        trade: trade as any,
+      });
+      return { status: created ? 201 : 200, body: trading.view(mission) };
+    } catch (error) {
+      if (error instanceof Refused || typeof (error as any)?.status === "number") return { status: 409, body: { error: (error as Error).message } };
+      throw error;
+    }
+  };
 
   return {
     dir, db, trading, sb, sector, orb, call,
-    start, startQty,
+    start, startQty, startTrade,
     mission: async (id: number) => { const m = getMission(db, id); return m ? trading.view(m) : null; },
     journal: async () => readJournal(db, sector.id, 0, 1000) as any,
     close: async () => { try { await sb.stopAll(); } catch {} try { db.close(); } catch {} },

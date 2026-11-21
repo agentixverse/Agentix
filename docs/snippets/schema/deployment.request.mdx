@@ -3,11 +3,17 @@
 <ResponseField name="command_id" type={"string"} required>
   The caller's idempotency key: the same key with the same body answers again, with a different body is refused.
 </ResponseField>
-<ResponseField name="version_id" type={"integer"} required>
+<ResponseField name="version_id" type={"integer"}>
   The template version the deployment runs.
 </ResponseField>
-<ResponseField name="orb_id" type={"integer"} required>
+<ResponseField name="sector_id" type={"integer"}>
+  The sector the deployment runs in. With `orb_id`, names the orb as its lane: the rest of the request is derived from that orb.
+</ResponseField>
+<ResponseField name="orb_id" type={"integer"}>
   The orb it trades on.
+</ResponseField>
+<ResponseField name="lanes" type={"object"}>
+  Which connection trades on which orb, by connection name. The arrival of the ask names the orb itself and never a shell.
 </ResponseField>
 <ResponseField name="trade" type={"object"}>
   What it opens, as its mode's own JSON, such as `&#123; "spot": &#123; ... &#125; &#125;`. The template's own trade if it states one. Its mode checks the rest.
@@ -23,4 +29,7 @@
 </ResponseField>
 <ResponseField name="explore" type={"object | \"once\""}>
   How often to check whether to start an exploration, or `"once"`: one exploration in this deployment's life. Read once, at deploy, and can be changed for one deployment without a new version.
+</ResponseField>
+<ResponseField name="ask" type={"string"}>
+  The owner's words to deploy by, fitted: the route fits an ask into a file or a trade ticket without the caller rebuilding the surface. The fitting needs the orb named; it is never required when a file is given.
 </ResponseField>
