@@ -30,6 +30,7 @@
       "spot": {
         "order_types": [
           "market",
+          "limit",
           "stop_loss"
         ]
       }
