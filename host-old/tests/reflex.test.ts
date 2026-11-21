@@ -160,7 +160,7 @@ describe("deploying", () => {
     const d = await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: orb.id, file: JSON.stringify(strategyFor()) });
     expect(d.status).toBe(201);
     expect(d.body.state).toBe("awaiting_approval");
-    expect(d.body.from).toEqual({ trade: "template", interval: "template" });
+    expect(d.body.sources).toEqual({ trade: { source: "template" }, interval: { source: "template" } });
     expect(d.body.assets).toEqual(["x:ok-ok", "x:USDC"]);
     expect(d.body.trade.spot.qty).toEqual(QTY);
     // Nothing runs before you approve.
@@ -178,7 +178,7 @@ describe("deploying", () => {
     const t = (await recipe(h)).body;
     const mine = await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: orb.id, interval: "2s" });
     expect(mine.body.interval).toBe("2s");
-    expect(mine.body.from.interval).toBe("you");
+    expect(mine.body.sources.interval.source).toBe("you");
     // A list the template doesn't trade, and a trade spot can't open with, are refused before you approve.
     expect((await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: orb.id, trade: { spot: { ...TRADE.spot, assets: ["paper:eth", "paper:usdc"] } } })).status).toBe(400);
     const sell = await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: orb.id, trade: { spot: { ...TRADE.spot, side: "sell" } } });
@@ -507,7 +507,7 @@ describe("the studio", () => {
     const t = (await h.call("POST", "/templates", { command_id: cmd(), name: "V", values: { level: 1000000 }, blocks: [{ kind: "probe", name: "p", code: "close(0) > level" }, { kind: "auto_exit", name: "x", code: NEVER }] })).body;
     expect((await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: orb.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1s", values: { nobody: 1 } })).status).toBe(400);
     const d = (await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: orb.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1s", values: { level: 1 } })).body;
-    expect(d.from.level).toBe("you");
+    expect(d.sources.level.source).toBe("you");
     // What you approve includes it: another value is another thing to approve.
     const other = (await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: orb.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1s", values: { level: 2 } })).body;
     expect(other.values_hash).not.toBe(d.values_hash);

@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
 import { canonicalHash, isOneOf, MoneyWire, move, row, rows, sqlList } from "@agentix/kernel";
-import { DEPLOYMENT_RUNNING, DEPLOYMENT_WINDABLE, deploymentMachine } from "../lifecycle/machines";
+import { DEPLOYMENT_CHATABLE, DEPLOYMENT_RUNNING, DEPLOYMENT_WINDABLE, deploymentMachine } from "../lifecycle/machines";
 import type { Manifest } from "../threads/manifest";
 import { finishWindDown, openMissionsOf, windDown } from "./winding";
 import { Refusal } from "../tradespace/errors";
@@ -93,29 +93,49 @@ function checkInterval(interval: string) {
   }
 }
 
-type Source = "you" | "template";
+type ValueFrom = { source: "you" | "template" | "scout"; reason?: string };
+
+/** Where each value came from: you, the template, or the scout (scout values carry the scout's own reason). */
+type ValueSources = Record<string, ValueFrom>;
+
+/** A row's sources, before 7.2a one of the three words alone. */
+const ValueFromShape = z.union([
+  z.string().transform((s) => ({ source: s as "you" | "template" | "scout" })),
+  z.object({ source: z.enum(["you", "template", "scout"]), reason: z.string().optional() }),
+]);
+const SourcesShape = z.record(z.string(), ValueFromShape);
+
+/** Where each value came from, as stored. */
+const readSources = (s: string): ValueSources => SourcesShape.parse(JSON.parse(s));
+
 /** What a deployment's values make of its blocks: how far back they reach, and what they read. */
 export type Fitted = { values: Values; warm_up: number; reads: Read[] };
 const FittedShape = z.object({ values: z.record(z.string(), z.number()), warm_up: z.number(), reads: z.array(Read) });
 export const fittedOf = (d: Pick<Deployment, "fitted">): Fitted => (d.fitted ? FittedShape.parse(JSON.parse(d.fitted)) : { values: {}, warm_up: 0, reads: [] });
+
 /** The named numbers among a template's values: everything that isn't its assets, an interval or a size. */
 export const namedValues = (d: Defaults): Values => Object.fromEntries(Object.entries(d).filter((e): e is [string, number] => typeof e[1] === "number"));
+
 /**
- * What you approve: the values, and a strategy file with the surface it was checked against. If any change, so does
- * this, and the approval is refused. A deployment with no file hashes as it always has.
+ * What you approve: the values, where each came from, and a strategy file with the surface it was checked
+ * against. If any change, so does this, and the approval is refused. A deployment with no file hashes as
+ * it always has.
  */
 const valuesHash = (d: Deployment) =>
   canonicalHash({
-    version_id: d.version_id, orb_id: d.orb_id, trade: d.trade, interval: d.interval, values: fittedOf(d).values,
+    version_id: d.version_id, orb_id: d.orb_id, trade: d.trade, interval: d.interval, values: fittedOf(d).values, sources: readSources(d.sources),
     ...(d.file == null ? {} : { file: JSON.parse(d.file), surface_hash: d.surface_hash }),
   });
-export const deploymentView = (d: Deployment) => ({ ...d, from: JSON.parse(d.sources) as Record<string, Source>, values_hash: valuesHash(d) });
+
+/** What the API hands back: the deployment, its values' sources, and what approval checks. */
+export const deploymentView = (d: Deployment) => ({ ...d, sources: readSources(d.sources), values_hash: valuesHash(d) });
 
 function getDeployment(db: Database, id: number): Deployment {
   const d = db.query("SELECT * FROM deployments WHERE id = ?").get(id);
   if (!d) throw new Refusal(404, `no deployment ${id}`);
   return DeploymentRow.parse(d);
 }
+
 export const readDeployment = (db: Database, id: number) => {
   const d = getDeployment(db, id);
   const pending = pendingUpgrade(db, id);
@@ -243,9 +263,16 @@ function openable(raw: unknown): ReadTrade {
 
 /**
  * Each value comes from the first place that has it: what you said, then what the template
- * states. One nobody gave is refused, by name. The deployment then waits for you to approve it.
+ * states. Fitting (build plan 7.2a): when something is missing and a model is set, the deployment
+ * waits in `fitting`, with its trade and interval unset, while the scout proposes each one. With no
+ * model set, missing values are refused by name, as always.
  */
-export function createDeployment(db: Database, c: { command_id: string; version_id: number; orb_id: number; trade?: unknown; interval?: string; values?: Values; file?: string }, fitted: Fitted | null = null) {
+export function createDeployment(
+  db: Database,
+  c: { command_id: string; version_id: number; orb_id: number; trade?: unknown; interval?: string; values?: Values; file?: string },
+  fitted: Fitted | null = null,
+  opts: { modelReady?: boolean; ask?: string } = {}
+) {
   const hash = canonicalHash(c);
   const seenRow = db.query("SELECT * FROM deployments WHERE command_id = ?").get(c.command_id);
   if (seenRow) {
@@ -255,28 +282,30 @@ export function createDeployment(db: Database, c: { command_id: string; version_
   const version = readVersion(db, c.version_id);
   if (!version) throw new Refusal(404, `no template version ${c.version_id}`);
   const defaults = version.defaults;
-  const sources: Record<string, Source> = {};
-  for (const name of Object.keys(fitted?.values ?? {})) sources[name] = c.values?.[name] !== undefined ? "you" : "template";
+  const sources: ValueSources = {};
+  for (const name of Object.keys(fitted?.values ?? {})) sources[name] = c.values?.[name] !== undefined ? { source: "you" } : { source: "template" };
   const pick = <T>(name: string, yours: T | undefined, template: T | undefined): T | undefined => {
-    if (yours !== undefined) sources[name] = "you";
-    else if (template !== undefined) sources[name] = "template";
+    if (yours !== undefined) sources[name] = { source: "you" };
+    else if (template !== undefined) sources[name] = { source: "template" };
     return yours ?? template;
   };
   const asked = pick("trade", c.trade, defaults.trade);
   const interval = pick("interval", c.interval, defaults.interval);
-  if (asked === undefined || interval === undefined) {
+  const trade = asked === undefined ? null : openable(asked);
+  if (trade && defaults.assets && !defaults.assets.some((a) => sameAssets(a, trade.ticket.assets))) throw new Refusal(400, `the template trades only ${defaults.assets.map(assetsText).join(", ")}`);
+  // Something missing and a model set: the deployment enters fitting instead of being refused.
+  const fitting = (asked === undefined || interval === undefined) && !!opts.modelReady && c.file === undefined;
+  if (!fitting && (asked === undefined || interval === undefined)) {
     const missing = [
       asked === undefined && (defaults.assets ? `trade (on one of ${defaults.assets.map(assetsText).join(", ")})` : "trade"),
       interval === undefined && "interval",
     ].filter(Boolean);
     throw new Refusal(400, `the template doesn't state ${missing.join(", ")}, so give ${missing.length > 1 ? "them" : "it"}`);
   }
-  const trade = openable(asked);
-  if (defaults.assets && !defaults.assets.some((a) => sameAssets(a, trade.ticket.assets))) throw new Refusal(400, `the template trades only ${defaults.assets.map(assetsText).join(", ")}`);
   const orb = db.query("SELECT sector_id, state FROM orbs WHERE id = ?").get(c.orb_id) as { sector_id: number; state: string } | null;
   if (!orb) throw new Refusal(404, `no orb ${c.orb_id}`);
   if (orb.state !== "connected") throw new Refusal(409, `orb ${c.orb_id} is ${orb.state}`);
-  checkInterval(interval);
+  if (interval !== undefined) checkInterval(interval);
   // A strategy file is checked against the exact installed surface before it is stored. A file
   // the surface refuses is refused with the check's error, and nothing is stored (build plan 6.8b, Q3).
   let program: { file: string; surface: string; surface_hash: string } | null = null;
@@ -286,14 +315,140 @@ export function createDeployment(db: Database, c: { command_id: string; version_
     if (answer.passed !== true) throw new Refusal(400, answer.refusals?.[0]?.reason ?? "the strategy file failed its check");
     program = { file: c.file, surface, surface_hash };
   }
-  const deployment = db
-    .query(
-      `INSERT INTO deployments (sector_id, orb_id, version_id, trade, interval, state, sources, fitted, file, surface, surface_hash, command_id, command_hash, created_at)
-       VALUES (?, ?, ?, ?, ?, 'awaiting_approval', ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`
-    )
-    .get(orb.sector_id, c.orb_id, c.version_id, JSON.stringify(trade.json), interval, JSON.stringify(sources), fitted ? JSON.stringify(fitted) : null, program?.file ?? null, program?.surface ?? null, program?.surface_hash ?? null, c.command_id, hash, Date.now());
-  return { created: true, deployment: deploymentView(DeploymentRow.parse(deployment)) };
+  return db.transaction(() => {
+    const deployment = db
+      .query(
+        `INSERT INTO deployments (sector_id, orb_id, version_id, trade, interval, state, sources, fitted, file, surface, surface_hash, command_id, command_hash, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`
+      )
+      .get(orb.sector_id, c.orb_id, c.version_id, trade ? JSON.stringify(trade.json) : null, interval ?? null, fitting ? "fitting" : "awaiting_approval", JSON.stringify(sources), fitted ? JSON.stringify(fitted) : null, program?.file ?? null, program?.surface ?? null, program?.surface_hash ?? null, c.command_id, hash, Date.now()) as Record<string, unknown>;
+    if (fitting) {
+      // Your words first: the first entry of an ask-created deployment is the ask itself.
+      if (opts.ask) append(db, { sector_id: orb.sector_id, mission_id: null, deployment_id: deployment.id as number, type: "chat", by: { kind: "user" }, content: { text: opts.ask } });
+      append(db, { sector_id: orb.sector_id, mission_id: null, deployment_id: deployment.id as number, type: "deployment.fitting", by: { kind: "host" }, content: { missing: [asked === undefined ? "trade" : null, interval === undefined ? "interval" : null].filter((m) => m) } });
+    }
+    return { created: true, deployment: deploymentView(DeploymentRow.parse(deployment)) };
+  })();
 }
+
+// ── 7.2a: the scout's work before approval. `agentix.deploy` proposes the trade, the interval and
+// named values; anything refused goes back to the scout for a retry, never clamped. When everything
+// is set the deployment moves to awaiting_approval and nothing runs until you say so.
+
+/** One trade you asked for: a probe that fires once, an auto_exit that never does, no values stated for you. */
+const ONE_TRADE_BLOCKS: Block[] = [
+  { kind: "probe", name: "entry", code: "true", hash: canonicalHash({ kind: "probe", code: "true" }), warm_up: 1 },
+  { kind: "auto_exit", name: "exit", code: "false", hash: canonicalHash({ kind: "auto_exit", code: "false" }), warm_up: 1 },
+];
+
+/** The one-trade template, made once and reused by every ask. */
+function oneTradeTemplate(db: Database) {
+  const t = createTemplate(db, { command_id: "one-trade-7.2a-v1", name: "one-trade", blocks: ONE_TRADE_BLOCKS });
+  return t.template;
+}
+
+/**
+ * A trade you ask for, in your own words. One trade, with no trade or interval stated for you: the
+ * deployment enters fitting and the scout proposes them. With no model set, it is refused by name.
+ */
+export function createFromAsk(db: Database, c: { command_id: string; orb_id: number; ask: string }, opts: { modelReady?: boolean } = {}) {
+  if (!opts.modelReady) throw new Refusal(400, "the template doesn't state trade, interval, so give them");
+  const t = oneTradeTemplate(db);
+  return createDeployment(db, { command_id: c.command_id, version_id: t.version_id, orb_id: c.orb_id }, null, { modelReady: true, ask: c.ask });
+}
+
+export async function proposeDeploy(
+  db: Database,
+  cel: Pick<Cel, "checked" | "checkedEntry">,
+  c: { deployment_id: number; trade?: unknown; interval?: string; values?: Values; reason: string }
+) {
+  const d = getDeployment(db, c.deployment_id);
+  if (d.state !== "fitting") throw new Refusal(409, `deployment ${c.deployment_id} is ${d.state}; say what to change in a chat instead`);
+  const version = readVersion(db, d.version_id)!;
+  const values = { ...fittedOf(d).values, ...c.values };
+  const fitted = await fitDeployment(db, cel, { version_id: d.version_id, orb_id: d.orb_id, values });
+  const one = c.trade !== undefined ? openable(c.trade) : null;
+  if (one && version.defaults.assets && !version.defaults.assets.some((a) => sameAssets(a, one.ticket.assets))) throw new Refusal(400, `the template trades only ${version.defaults.assets.map(assetsText).join(", ")}`);
+  const interval = c.interval ?? d.interval ?? undefined;
+  if (interval !== undefined) checkInterval(interval);
+  const missing = [one || d.trade ? null : "trade", interval ? null : "interval"].filter((m) => m);
+  const tradeJson = one ? JSON.stringify(one.json) : d.trade ? JSON.stringify(d.trade) : null;
+  return db.transaction(() => {
+    const d2 = getDeployment(db, c.deployment_id);
+    if (d2.state !== "fitting") throw new Refusal(409, `deployment ${c.deployment_id} is ${d2.state}; say what to change in a chat instead`);
+    const sources = readSources(d2.sources);
+    if (c.trade !== undefined) sources.trade = { source: "scout", reason: c.reason };
+    if (c.interval !== undefined) sources.interval = { source: "scout", reason: c.reason };
+    for (const name of Object.keys(c.values ?? {})) sources[name] = { source: "scout", reason: c.reason };
+    db.query("UPDATE deployments SET trade = ?, interval = ?, sources = ?, fitted = ? WHERE id = ?").run(tradeJson, interval ?? null, JSON.stringify(sources), fitted ? JSON.stringify(fitted) : null, c.deployment_id);
+    if (!missing.length) {
+      move(db, deploymentMachine, "deployments", c.deployment_id, "fitting", "awaiting_approval");
+      const view = readDeployment(db, c.deployment_id);
+      append(db, { sector_id: d2.sector_id, mission_id: null, deployment_id: c.deployment_id, type: "deployment.fitted", by: { kind: "host" }, content: { values, sources: view.sources } });
+    }
+    return readDeployment(db, c.deployment_id);
+  }).immediate();
+}
+
+/**
+ * Your words to the scout about one deployment. While one is awaiting approval, saying what to
+ * change puts it back into fitting; any other state is refused.
+ */
+export function deploymentChat(db: Database, c: { deployment_id: number; text: string }) {
+  return db.transaction(() => {
+    const d = getDeployment(db, c.deployment_id);
+    if (!isOneOf(DEPLOYMENT_CHATABLE, d.state)) throw new Refusal(409, `deployment ${c.deployment_id} is ${d.state}, so there's nothing to change`);
+    const seq = append(db, { sector_id: d.sector_id, mission_id: null, deployment_id: d.id, type: "chat", by: { kind: "user" }, content: { text: c.text } });
+    if (d.state === "awaiting_approval") move(db, deploymentMachine, "deployments", d.id, "awaiting_approval", "fitting");
+    return { seq };
+  }).immediate();
+}
+
+/** Decision 33: how long a deployment may fit before the host stops it, naming what was missing. */
+export const FITTING_MS = 120_000;
+
+/** Deployments currently fitting, as the scout's waking list reads them. */
+export type FittingDeployment = { id: number; sector_id: number; created_at: number };
+export const fittingDeployments = (db: Database): FittingDeployment[] =>
+  rows(z.object({ id: z.number(), sector_id: z.number(), created_at: z.number() }), db.query("SELECT id, sector_id, created_at FROM deployments WHERE state = 'fitting' ORDER BY created_at").all());
+
+/** When the deployment last entered fitting: the latest `deployment.fitting` or `chat` entry for it (7.2a). The deadline runs from here, so a wait in `awaiting_approval` never eats it (review finding 1). Falls back to `created_at` with no such entry. */
+export function fittingSinceMs(db: Database, id: number): number | null {
+  const e = db.query("SELECT at FROM journal WHERE deployment_id = ? AND type IN ('deployment.fitting', 'chat') ORDER BY seq DESC LIMIT 1").get(id) as { at: number } | null;
+  if (e) return e.at;
+  const row = db.query("SELECT created_at FROM deployments WHERE id = ?").get(id) as { created_at: number } | null;
+  return row?.created_at ?? null;
+}
+
+/**
+ * After FITTING_MS with no proposal, stops the deployment and says what was missing (the machine's
+ * fitting → stopped move). Returns whether it stopped anything.
+ */
+export function stopFittingIfTimedOut(db: Database, id: number, nowMs: number, timeoutMs: number = FITTING_MS) {
+  return db.transaction(() => {
+    const d = getDeployment(db, id);
+    if (d.state !== "fitting") return false;
+    const since = fittingSinceMs(db, id);
+    if (since === null || nowMs - since < timeoutMs) return false;
+    const missing = [d.trade ? null : "trade", d.interval ? null : "interval"].filter((m) => m);
+    append(db, { sector_id: d.sector_id, mission_id: null, deployment_id: d.id, type: "deployment.refused", by: { kind: "host" }, content: { missing, reason: `no proposal in ${Math.round(timeoutMs / 1000)} seconds` } });
+    move(db, deploymentMachine, "deployments", d.id, "fitting", "stopped");
+    return true;
+  }).immediate();
+}
+
+/** The host's stop-out for a fitting that failed for another reason: refused, naming what's missing. */
+export function refuseFitting(db: Database, id: number, reason: string) {
+  return db.transaction(() => {
+    const d = getDeployment(db, id);
+    if (d.state !== "fitting") return false;
+    const missing = [d.trade ? null : "trade", d.interval ? null : "interval"].filter((m) => m);
+    append(db, { sector_id: d.sector_id, mission_id: null, deployment_id: d.id, type: "deployment.refused", by: { kind: "host" }, content: { missing, reason } });
+    move(db, deploymentMachine, "deployments", d.id, "fitting", "stopped");
+    return true;
+  }).immediate();
+}
+
 
 // ── 7.2b: the scout writes a change to a template. A proposal is a journal entry, never a save
 // (strategy-file rules 11-12): the host applies the RFC 6902 patch, runs check(file, surface) on the

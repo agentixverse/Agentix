@@ -18,20 +18,20 @@ export const DeploymentRow = z.object({
   sector_id: z.number(),
   orb_id: z.number(),
   version_id: z.number(),
-  // What it opens: its mode's own JSON, as a trade is everywhere. Its list is read from it.
-  trade: z.string().transform((t) => TradeJson.parse(JSON.parse(t))),
-  interval: z.string(),
+  // What it opens: its mode's own JSON, as a trade is everywhere. Its list is read from it. Null while fitting (build plan 7.2a).
+  trade: z.string().nullable().transform((t) => (t === null ? null : TradeJson.parse(JSON.parse(t)))),
+  interval: z.string().nullable(),
   state: z.string(),
   /** The last bar it ran. Null until its first. */
   last_bar: z.number().nullable().optional(),
-  /** Where each value came from: you, or the template. */
+  /** Where each value came from: you, the template, or the scout (scout values carry a reason). */
   sources: z.string(),
   /** What its values make of its blocks. */
   fitted: z.string().nullable().optional(),
   /** Its strategy file, and the hash of the surface it was checked against (build plan 6.8b). */
   file: z.string().nullable().optional(),
   surface_hash: z.string().nullable().optional(),
-}).transform((d) => ({ ...d, assets: readTrade(d.trade).ticket.assets }));
+}).transform((d) => ({ ...d, assets: d.trade ? readTrade(d.trade).ticket.assets : null }));
 export type Deployment = z.infer<typeof DeploymentRow>;
 /** What a template states for itself, as a recipe states its quantities. Every value is optional. */
 export type Defaults = { assets?: AssetList[]; interval?: string; trade?: TradeJson } & Record<string, unknown>;
