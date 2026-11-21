@@ -152,6 +152,9 @@ function testView(db: Database, id: number) {
   return { ...t, report: t.report ? JSON.parse(t.report) : null };
 }
 
+// The shell: what GET /threads and the trust buttons answer, line by line from one release.
+// The added slices (9.2d) are the manifest rows the install screen shows: listens/calls
+// and contributes' panels/journal_types (docs/reference/threads/trust.mdx, Step "Trust").
 const publicRelease = (r: Release) => ({
   hash: r.hash,
   name: r.name,
@@ -165,6 +168,10 @@ const publicRelease = (r: Release) => ({
   account: r.manifest.account ?? null,
   capabilities: r.manifest.capabilities,
   custody: r.manifest.network?.custody ?? null,
+  listens: r.manifest.listens?.map((l) => l.room) ?? [],
+  calls: r.manifest.calls ?? [],
+  panels: Object.keys(r.manifest.contributes?.panels ?? {}),
+  journal_types: Object.keys(r.manifest.contributes?.journal_types ?? {}),
 });
 
 function authorized(req: Request, token: string): boolean {

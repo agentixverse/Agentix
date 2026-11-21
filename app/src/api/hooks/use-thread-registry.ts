@@ -6,9 +6,10 @@
  * network_infra|dex, and a second mount `thread-registry-assets` serving
  * cached asset lists. The new host's unit is the INSTALLED release: the
  * marketplace has no twin (the map, gaps), and the identity differs —
- * `GET /threads` answers `{ hash, name, version, state, trusted_by, scan,
- * kind, hosts, permissions, account, capabilities, custody }` (publicRelease,
- * server.ts:152).
+ * `GET /threads` answers the publicRelease row (server.ts:155): hash, name,
+ * version, state, trusted_by, scan, kind, hosts, permissions, account,
+ * capabilities, custody, listens, calls, panels, journal_types (the last
+ * four arrived in 9.2d for the install screen; older rows read them absent).
  *
  * This hook keeps its name and returns the releases as a flat list; the
  * screens read release fields. The grouped `Record<ThreadType, …>` shape and
@@ -27,13 +28,20 @@ export interface ThreadRelease {
   version: string;
   state: string;
   trusted_by: string | null;
-  scan: { verdict: string } | null;
+  scan: { flags: string[]; checked: string[]; not_checked: string[] } | null;
   kind: string;
   hosts: string[];
   permissions: string[];
   account: string | null;
   capabilities: Record<string, unknown>;
   custody: string | null;
+  listens?: string[];
+  calls?: string[];
+  panels?: string[];
+  journal_types?: string[];
+  // A release mid-revocation: what it is still waiting on (served by the host
+  // only while state is `revoking`, server.ts:436).
+  waiting?: { orb_id: number; message: string }[];
 }
 
 export type UseThreadsResult = UseQueryResult<ThreadRelease[], Error>;

@@ -11,6 +11,8 @@ export interface Orb {
   address: string | null;
   last_error: string | null;
   state: string;
+  /** Its attached threads (fixed network thread plus extras), as the host serves it. */
+  threads?: { id: number; name: string; release_hash: string; role: "network" | "extension"; state: "attached" | "detached" }[];
 }
 
 /**
