@@ -1167,6 +1167,66 @@ describe("6.8a: the door counts trades", () => {
     expect(closes).toHaveLength(1);
     expect((closes![0]!.trade as any).spot.qty.amount).toBe("6");
   });
+
+  function spendEntry(db: Database, id: string, missionId: number, spendAmount: string) {
+    db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES (?, 1, 1, ?, 1, 'trade', ?, ?, 'resting', 'user', ?)",
+      [id, missionId, JSON.stringify({ spot: { assets: [...ASSETS], side: "buy", type: "market", quote_qty: { amount: spendAmount, asset: "paper:usdc", decimals: 6 }, base: { asset: "paper:eth", decimals: 0 } } }), id, now]);
+  }
+
+  // 9.4c R1: a quote fee is never subtracted from a price-derived notional; the notional alone decides.
+  test("a no-moved fill whose notional is one past the spend mismatches even with a quote fee in the report", () => {
+    const db = world();
+    mission(db);
+    spendEntry(db, "spend_notional", 1, "100000000"); // 100 usdc of spend
+    const trading = createTrading({ db: () => db, sandboxes: {} as any, log: () => {}, drainMs: 0, valuation: {} as any, evaluate: (async () => ({ outcome: "quiet" })) as any, dataDir: "/tmp" });
+    // 100 units at 1.00000001: notional 100.000001 usdc = spend + 1. The 0.5 usdc fee would hide the over-spend if taken out of the price.
+    trading.reported(1, { action_id: "spend_notional", state: "filled", side: "buy", filled: { amount: "100", asset: "paper:eth", decimals: 0 }, price: "1.00000001", fee: { amount: "500000", asset: "paper:usdc", decimals: 6 }, at: now });
+    const row = db.query("SELECT content FROM journal WHERE type = 'fill.not_applied' AND cause = 'spend_notional'").get() as { content: string } | undefined;
+    expect(row).toBeDefined();
+    expect(JSON.parse(row!.content).reason).toContain("the fill spends 100000001");
+  });
+
+  test("a no-moved fill whose notional is under its quote fee is still accepted: the fee never shrinks the price measure", () => {
+    const db = world();
+    mission(db);
+    spendEntry(db, "spend_small", 1, "100000000");
+    const trading = createTrading({ db: () => db, sandboxes: {} as any, log: () => {}, drainMs: 0, valuation: {} as any, evaluate: (async () => ({ outcome: "quiet" })) as any, dataDir: "/tmp" });
+    // 1 unit at 0.5: notional 0.5 usdc, fee 1 usdc. The fee subtracted from the price would drive the measure under zero.
+    trading.reported(1, { action_id: "spend_small", state: "filled", side: "buy", filled: { amount: "1", asset: "paper:eth", decimals: 0 }, price: "0.5", fee: { amount: "1000000", asset: "paper:usdc", decimals: 6 }, at: now });
+    expect(db.query("SELECT content FROM journal WHERE type = 'fill.not_applied' AND cause = 'spend_small'").get()).toBeNull();
+    expect(db.query("SELECT content FROM journal WHERE type = 'fill' AND cause = 'spend_small'").get()).toBeDefined();
+  });
+
+  // 9.4c R1: moved legs across partial fills must stay inside the spend together, not one report at a time.
+  test("two partial fills that together spend more than the order mismatches on the second", () => {
+    const db = world();
+    mission(db);
+    spendEntry(db, "spend_partial", 1, "100000000"); // 100 usdc of spend
+    const trading = createTrading({ db: () => db, sandboxes: {} as any, log: () => {}, drainMs: 0, valuation: {} as any, evaluate: (async () => ({ outcome: "quiet" })) as any, dataDir: "/tmp" });
+    trading.reported(1, { action_id: "spend_partial", state: "resting", side: "buy", filled: { amount: "1", asset: "paper:eth", decimals: 0 }, price: "100", moved: [{ amount: "-70000000", asset: "paper:usdc", decimals: 6 }, { amount: "1", asset: "paper:eth", decimals: 0 }], at: now });
+    expect(db.query("SELECT content FROM journal WHERE type = 'fill.not_applied' AND cause = 'spend_partial'").get()).toBeNull();
+    trading.reported(1, { action_id: "spend_partial", state: "resting", side: "buy", filled: { amount: "2", asset: "paper:eth", decimals: 0 }, price: "100", moved: [{ amount: "-60000000", asset: "paper:usdc", decimals: 6 }, { amount: "1", asset: "paper:eth", decimals: 0 }], at: now });
+    const row = db.query("SELECT content FROM journal WHERE type = 'fill.not_applied' AND cause = 'spend_partial'").get() as { content: string } | undefined;
+    expect(row).toBeDefined();
+    expect(JSON.parse(row!.content).reason).toContain("the fill spends 130000000");
+  });
+
+  // 9.4c R1: money reported in whole-units other than the spend's own isn't the spend's money (minor: helper's coverage note).
+  test("a quote moved leg in the wrong decimals mismatches, and so does a quote fee", () => {
+    const db = world();
+    mission(db);
+    spendEntry(db, "spend_dec_a", 1, "100000000");
+    spendEntry(db, "spend_dec_b", 1, "100000000");
+    const trading = createTrading({ db: () => db, sandboxes: {} as any, log: () => {}, drainMs: 0, valuation: {} as any, evaluate: (async () => ({ outcome: "quiet" })) as any, dataDir: "/tmp" });
+    trading.reported(1, { action_id: "spend_dec_a", state: "resting", side: "buy", filled: { amount: "1", asset: "paper:eth", decimals: 0 }, price: "100", moved: [{ amount: "-70000000", asset: "paper:usdc", decimals: 2 }, { amount: "1", asset: "paper:eth", decimals: 0 }], at: now });
+    const a = db.query("SELECT content FROM journal WHERE type = 'fill.not_applied' AND cause = 'spend_dec_a'").get() as { content: string } | undefined;
+    expect(a).toBeDefined();
+    expect(JSON.parse(a!.content).reason).toContain("in 2 decimals");
+    trading.reported(1, { action_id: "spend_dec_b", state: "filled", side: "buy", filled: { amount: "1", asset: "paper:eth", decimals: 0 }, price: "100", fee: { amount: "500000", asset: "paper:usdc", decimals: 2 }, at: now });
+    const b = db.query("SELECT content FROM journal WHERE type = 'fill.not_applied' AND cause = 'spend_dec_b'").get() as { content: string } | undefined;
+    expect(b).toBeDefined();
+    expect(JSON.parse(b!.content).reason).toContain("in 2 decimals");
+  });
 });
 
 

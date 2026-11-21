@@ -237,3 +237,20 @@ describe("a spend-sized buy fits", () => {
     expect(baseOf(size)).toEqual({ asset: "paper:eth", decimals: 18 });
   });
 });
+
+describe("a spend whose decimals are the instrument's quote decimals, never the asker's (9.4c R1)", () => {
+  const instrument = (extra: Record<string, unknown> = {}) => ({ assets: ["x:ETH", "x:USDC"], display: "stub", kind: "spot", base: "x:ETH", quote: "x:USDC", quote_decimals: 6, settle: "x:USDC", price_asset: "x:USDC", qty_asset: "paper:eth", qty_decimals: 18, contract_size: "1", contract_asset: "paper:eth", lot_step: "1", min_qty: "1", tick_size: "1", ...extra }) as Instrument;
+  const spend = (decimals: number) => ({ assets: ["x:ETH", "x:USDC"], side: "buy", type: "market", quote_qty: { amount: "1000000", asset: "x:USDC", decimals } }) as any;
+
+  test("fit refuses a spend in the wrong decimals for the quote coin", () => {
+    expect(() => spot.fit(spend(2), instrument(), null, "open")).toThrow(/decimals/);
+    expect(spot.fit(spend(6), instrument(), null, "open").quote_qty!.decimals).toBe(6);
+  });
+
+  test("baseOf of a spend that fit never stamped fails loudly instead of silently reading undefined", () => {
+    const { baseOf } = require("../src/modes") as typeof import("../src/modes");
+    const size = spot.moves(spend(6));
+    expect(size.kind).toBe("spend");
+    expect(() => baseOf(size as any)).toThrow(/base coin/);
+  });
+});
