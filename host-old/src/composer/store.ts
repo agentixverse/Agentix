@@ -11,18 +11,49 @@ const ProgramRow = z.object({
   surface: z.string().nullable(),
   surface_hash: z.string().nullable(),
   save: z.string().nullable(),
+  fitted: z.string().nullable(),
 });
 
 export type DeploymentProgram = { file: string; surface: string; surface_hash: string; save: string | null };
 
+/** A deployment's fitted named values: the link open values were settled to, validated at deploy. */
+function fittedValuesOf(raw: string | null): Record<string, number> {
+  if (!raw) return {};
+  try {
+    return z.object({ values: z.record(z.string(), z.number()) }).parse(JSON.parse(raw)).values;
+  } catch {
+    return {};
+  }
+}
+
+/** Turns fitted open values into written connections: the runnable file the composer loads. */
+function materializeOpen(file: string, values: Record<string, number>): string {
+  try {
+    const parsed = JSON.parse(file) as { connections?: Record<string, Record<string, unknown>> } & Record<string, unknown>;
+    const conns = parsed.connections;
+    if (!conns) return file;
+    let changed = false;
+    for (const [name, conn] of Object.entries(conns)) {
+      if (conn.set_by === "open" && values[name] !== undefined) {
+        conns[name] = { ...conn, set_by: "written", is: values[name] };
+        changed = true;
+      }
+    }
+    return changed ? JSON.stringify(parsed) : file;
+  } catch {
+    return file;
+  }
+}
+
 /** A deployment's program, if it has a strategy file. Null on old rows and missing ones. The save is the
- * current version's: the column holds every version's save (F1), so readers keep seeing the flat shape. */
+ * current version's: the column holds every version's save (F1), so readers keep seeing the flat shape.
+ * Fitted open values are materialized into the file here, at load; the template version's identity is untouched. */
 export function deploymentProgram(db: Database, deploymentId: number): DeploymentProgram | null {
-  const r = row(ProgramRow, db.query("SELECT file, surface, surface_hash, save FROM deployments WHERE id = ?").get(deploymentId));
+  const r = row(ProgramRow, db.query("SELECT file, surface, surface_hash, save, fitted FROM deployments WHERE id = ?").get(deploymentId));
   if (!r || r.file === null || r.surface === null || r.surface_hash === null) return null;
   const dep = row(z.object({ version_id: z.number().nullable() }), db.query("SELECT version_id FROM deployments WHERE id = ?").get(deploymentId));
   const currentHash = dep?.version_id ? row(z.object({ hash: z.string() }), db.query("SELECT hash FROM template_versions WHERE id = ?").get(dep.version_id))?.hash ?? fileHash(r.file) : fileHash(r.file);
-  return { file: r.file, surface: r.surface, surface_hash: r.surface_hash, save: readVersionSaves(r.save, currentHash).get(currentHash) ?? null };
+  return { file: materializeOpen(r.file, fittedValuesOf(r.fitted)), surface: r.surface, surface_hash: r.surface_hash, save: readVersionSaves(r.save, currentHash).get(currentHash) ?? null };
 }
 
 /** Keeps a deployment's last commit. */
@@ -81,8 +112,12 @@ export function deploymentVersions(db: Database, deploymentId: number): Deployme
   if (!prog) return [];
   // The raw column holds every version's save; deploymentProgram's save is the current version's only.
   const rawSave = row(z.object({ save: z.string().nullable() }), db.query("SELECT save FROM deployments WHERE id = ?").get(deploymentId))?.save ?? null;
+  const rawFitted = row(z.object({ fitted: z.string().nullable() }), db.query("SELECT fitted FROM deployments WHERE id = ?").get(deploymentId))?.fitted ?? null;
+  const fittedValues = fittedValuesOf(rawFitted);
   const dep = row(z.object({ version_id: z.number().nullable() }), db.query("SELECT version_id FROM deployments WHERE id = ?").get(deploymentId));
-  const currentHash = dep?.version_id ? row(z.object({ hash: z.string() }), db.query("SELECT hash FROM template_versions WHERE id = ?").get(dep.version_id))?.hash ?? fileHash(prog.file) : fileHash(prog.file);
+  // Fallback hash is of the stored (unmaterialized) file; the version hash itself is the identity.
+  const rawFile = row(z.object({ file: z.string().nullable() }), db.query("SELECT file FROM deployments WHERE id = ?").get(deploymentId))?.file ?? prog.file;
+  const currentHash = dep?.version_id ? row(z.object({ hash: z.string() }), db.query("SELECT hash FROM template_versions WHERE id = ?").get(dep.version_id))?.hash ?? fileHash(rawFile) : fileHash(rawFile);
   const saves = readVersionSaves(rawSave, currentHash);
   const byId = new Map<number, DeploymentVersion | null>();
   const ids = new Set<number>();
@@ -94,14 +129,14 @@ export function deploymentVersions(db: Database, deploymentId: number): Deployme
     const v = row(VersionRow, db.query("SELECT id, file, hash FROM template_versions WHERE id = ?").get(id));
     if (!v?.file) continue;
     const hash = v.hash ?? fileHash(v.file);
-    byId.set(id, { versionId: id, hash, file: v.file, surface: prog.surface, save: saves.get(hash) ?? null, current: id === dep?.version_id });
+    byId.set(id, { versionId: id, hash, file: materializeOpen(v.file, fittedValues), surface: prog.surface, save: saves.get(hash) ?? null, current: id === dep?.version_id });
   }
   const list = [...byId.values()].filter((v): v is DeploymentVersion => v !== null);
   if (!list.some((v) => v.current)) {
     // No template row for the current file (a reflex conversion): it is the current version on its own.
     list.push({ versionId: dep?.version_id ?? null, hash: currentHash, file: prog.file, surface: prog.surface, save: saves.get(currentHash) ?? null, current: true });
   }
-  return list.sort((a, b) => (a.versionId ?? 0) - (b.versionId ?? 0));
+  return list.sort((a, b) => Number(a.current) - Number(b.current) || (a.versionId ?? 0) - (b.versionId ?? 0));
 }
 
 /** Stores a converted strategy file and its checked surface on an existing deployment. */

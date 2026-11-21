@@ -4,7 +4,7 @@
 // same live workerd, without restarting the host. mission.started names the file hash.
 import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { migrate } from "../src/infrastructure/database";
@@ -14,8 +14,10 @@ import { installedSurface } from "../src/composer/surface";
 import { beginExploration } from "../src/composer/schedule";
 import { startProgram, type RunningProgram } from "../src/composer/runtime";
 import {
+  approveDeployment,
   approveProposal,
   approveUpgrade,
+  createDeployment,
   holdUpgrade,
   proposeTemplateChange,
   saveStrategyVersion,
@@ -167,5 +169,59 @@ describe("F1: a new mission after an upgrade runs the new version without restar
     expect(versions.map((v) => v.hash).sort()).toEqual([v1.hash, v2hash].sort());
     expect((versions.find((v) => v.hash === v1.hash)?.save ?? "")).toContain(String(m1.mission!.id));
     expect((versions.find((v) => v.hash === v2hash)?.save ?? "")).toContain(String(m2.mission!.id));
+  }, 30_000);
+});
+
+describe("F1 sort note: current sorts last", () => {
+  test("current sorts last even when its version id sorts first", () => {
+    const db = world();
+    // A mission started under a newer version than the deployment's current one: ids alone
+    // would put current first, so the sort must key on current first.
+    const v1 = (db.query("SELECT id FROM template_versions WHERE file IS NOT NULL ORDER BY id DESC LIMIT 1").get() as { id: number });
+    const v2 = saveStrategyVersion(db, 1, strategyFile("newer"));
+    db.run("UPDATE deployments SET version_id = ? WHERE id = 1", [v1.id]);
+    db.run("INSERT INTO missions (sector_id, orb_id, thread_id, deployment_id, version_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, ?, 'composer', 'exploring', 'c-m-sort', 'h-sort', ?)", [v2.id, Date.now()]);
+    const versions = deploymentVersions(db, 1);
+    expect(versions.length).toBe(2);
+    expect(versions.at(-1)!.current).toBe(true);
+    expect(versions.at(-1)!.versionId).toBe(v1.id);
+  });
+});
+
+describe("R2 F3: fitted open values are materialized into the runnable file", () => {
+  test("approved templates/one-trade.json with fitted qty + trigger emits its buy order with that qty", async () => {
+    const db = world();
+    const REPO = join(import.meta.dir, "../..");
+    const manifest = Manifest.parse(JSON.parse(readFileSync(join(REPO, "threads/paper-dex/agx.json"), "utf8")));
+    admit(db, manifest, {}, sha256("paper-dex-1.0.0"), () => {});
+    installedRelease(db, "paper-dex");
+    const file = readFileSync(join(REPO, "templates/one-trade.json"), "utf8");
+    const saved = saveStrategyVersion(db, 1, file);
+    const made = createDeployment(db, { command_id: "c-one-trade-r2", version_id: saved.id, orb_id: 1, file, values: { qty: 3, trigger: 99 } } as never, null, { modelReady: false });
+    expect(made.deployment.state).toBe("awaiting_approval");
+    approveDeployment(db, made.deployment.id, made.deployment.values_hash);
+    expect(deploymentVersions(db, made.deployment.id).find((v) => v.current)).toMatchObject({ hash: saved.hash });
+    const current = deploymentVersions(db, made.deployment.id).find((v) => v.current)!;
+    expect(JSON.parse(current.file).connections.qty).toMatchObject({ set_by: "written", is: 3 });
+    expect(JSON.parse(current.file).connections.trigger).toMatchObject({ set_by: "written", is: 99 });
+    const dir = mkdtempSync(join(tmpdir(), "agentix-f3-"));
+    dirs.push(dir);
+    const asks: any[] = [];
+    const prog = await startProgram({
+      db,
+      deploymentId: made.deployment.id,
+      sectorId: 1,
+      orbId: 1,
+      dataDir: dir,
+      sendDoorAsk: async (ask: any) => { asks.push(ask); return { status: "sent" as const, trade: "t1", filled: "0" }; },
+      callTool: async () => ({ output: null, pure: true }),
+    });
+    programs.push(prog);
+    const m = beginExploration(db, { deploymentId: made.deployment.id, commandId: "explore:one:1" });
+    await prog.deliver({ kind: "connection", id: `mission:${m.mission!.id}`, connection: "mission", body: { mission: m.mission!.id } });
+    const buy = asks.find((a) => a.to === "venue" && (a.body as any).order?.side === "buy");
+    expect(buy).toBeDefined();
+    expect(Number((buy.body as any).order.qty)).toBe(3);
+    expect(startedVersion(db, m.mission!.id)).toBe(saved.hash);
   }, 30_000);
 });

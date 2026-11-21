@@ -344,4 +344,12 @@ describe("F8: templateState on reads and deploy refusal", () => {
     expect(() => createDeployment(db, { command_id: "c-draft1", version_id: versionId, orb_id: 1, trade, interval: "1m" })).toThrow(/draft/);
     expect(() => createDeployment(db, { command_id: "c-draft2", version_id: versionId, orb_id: 1, trade, interval: "1m" })).toThrow(/entry|exit/);
   });
+
+  test("F8-R2: deploying a draft template with a file is still refused", () => {
+    const db = world();
+    const versionId = (db.query("SELECT id FROM template_versions WHERE template_id = 2 ORDER BY id DESC LIMIT 1").get() as { id: number }).id;
+    const file = (db.query("SELECT file FROM template_versions WHERE id = ?").get(versionId) as { file: string }).file;
+    const trade = { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: { amount: "5", asset: "x:ok-ok", decimals: 0 }, type: "market" } };
+    expect(() => createDeployment(db, { command_id: "c-draft-file", version_id: versionId, orb_id: 1, trade, interval: "1m", file })).toThrow(/draft/);
+  });
 });
