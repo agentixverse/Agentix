@@ -194,7 +194,7 @@ These cases are `packages/spec/cases/runtime-cycle.json`, written and run by bui
 | A function answers after its deadline | rule 5: the blocks reading it can't say that cycle, so an entry is blocked and an exit is held. The older answer stays held |
 | A coin has no new bar, and its exit reads an answer held from before | the coin's readers say on the held answer, and the exit runs once its age passes the limit: rule 5 |
 | The composer dies between Commit and Send | it restarts, finds the outbox and sends it |
-| It restarts while a mission is still exploring | the host closes that mission, and its scout's open asks end as no, with `timeout`. Both are journaled ([missions](/reference/composer/missions), rule 9) |
+| It restarts while a mission is still exploring | the host closes that mission when nothing is in flight, and its scout's open asks end as no, with `timeout`. Both are journaled ([missions](/reference/composer/missions), rule 9) |
 | It dies before Commit | the event is taken again, gathered again, and gives the same asks with the same ids |
 | It restarts | stores and states come from the last commit; each room is joined again and hands over its newest message; CEL is parsed again; open trades are asked from the door and the thread |
 | The door never answers | rule 11 |

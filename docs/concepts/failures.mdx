@@ -18,7 +18,7 @@ description: "Every failure is caught in one place and leaves a journal entry wi
 | A fill doesn't match its action | the door | not applied; the action stays `unknown` and the thread is asked again |
 | A message arrives after "not found" | the thread | the id was burned, so it refuses; the action stays `failed` |
 | A stop fires while Agentix is down | boot recovery | it is asked about as `resting`, and lands as an ordinary fill |
-| An ask is waiting at a restart | boot recovery | it is answered no, with `timeout`, and journaled; a mission still exploring is closed |
+| An ask is waiting at a restart | boot recovery | it is answered no, with `timeout`, and journaled; a mission still exploring is closed when nothing is in flight |
 | The thread's P&L disagrees | the host's cross-check | flagged beside the thread's number |
 | A venue rate limits you | [the gate](/reference/threads/errors#the-gate) | routine calls wait the venue's time; no kill; closes still go first; new entries are refused with the time left |
 | A login stops working | the thread's error | the orb gets `reduce` with that reason until a call succeeds; you are told |
