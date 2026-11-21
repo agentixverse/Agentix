@@ -71,6 +71,23 @@ export function getMission(db: Database, id: number): Mission | null {
   return row(MissionRow, db.query("SELECT * FROM missions WHERE id = ?").get(id));
 }
 
+// Every mission across sectors (9.2b, app/screens.9): a plain row per mission,
+// paged by id. No per-row theardown the sidebar's list does — history opens
+// each journal by id, and pays one SELECT with a limit, not one read per row.
+export const listMissions = (
+  db: Database,
+  o: { states?: string[]; from?: number; to?: number; after?: number; limit?: number } = {}
+) => {
+  const where: string[] = ["id > ?"];
+  const args: (number | string)[] = [o.after ?? 0];
+  if (o.states?.length) { where.push(`state IN (${o.states.map(() => "?").join(", ")})`); args.push(...o.states); }
+  if (o.from !== undefined) { where.push("created_at >= ?"); args.push(o.from); }
+  if (o.to !== undefined) { where.push("created_at <= ?"); args.push(o.to); }
+  return db
+    .query(`SELECT id, sector_id, orb_id, state, created_at FROM missions WHERE ${where.join(" AND ")} ORDER BY id LIMIT ?`)
+    .all(...args, o.limit ?? 500) as { id: number; sector_id: number; orb_id: number; state: string; created_at: number }[];
+};
+
 export const actionsOf = (db: Database, missionId: number): Action[] =>
   rows(ActionRow, db.query("SELECT * FROM actions WHERE mission_id = ? ORDER BY created_at, rowid").all(missionId));
 

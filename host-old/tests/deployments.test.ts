@@ -163,7 +163,7 @@ async function world(more: (threads: string) => void = () => {}, extra: Record<s
   };
   const mission = async (id: number) => (await h.call("GET", `/missions/${id}`)).body.state as string;
   const close = async (m: number) => {
-    await h.call("POST", `/missions/${m}/close`, {});
+    await h.call("POST", `/missions/${m}/close`, { part: 1 });
     await until(async () => (await mission(m)) === "closed", "closed");
   };
   return { ...h, dir, threads, sector, orb, template, deploy, state, journal, kills, started, firstLive, mission, close };
@@ -310,7 +310,7 @@ describe("undeploy", () => {
     const again = await boot(w.dir, w.threads);
     expect((await again.call("GET", `/deployments/${d.id}`)).body.state).toBe("winding_down");
     expect((await again.call("GET", `/sectors/${w.sector.id}/kills`)).body.map((k: any) => k.reason)).toContain("wound_down");
-    await again.call("POST", `/missions/${m}/close`, {});
+    await again.call("POST", `/missions/${m}/close`, { part: 1 });
     await until(async () => (await again.call("GET", `/deployments/${d.id}`)).body.state === "stopped", "it to stop");
   }, 60_000);
 });

@@ -3,7 +3,7 @@ import * as React from "react";
 
 import api from "../client";
 import { toQueryState, type QueryState } from "@/api/query-state";
-import type { Trade, TradeDetail, JournalEntry } from "../types";
+import type { Trade, TradeDetail, JournalEntry, MissionState } from "../types";
 
 /**
  * Trade reads.
@@ -29,6 +29,35 @@ export const useTrades = (
     refetchInterval: options?.refetchInterval,
   });
   return toQueryState(query, "Could not load trades for this sector.");
+};
+
+/** One row of `GET /missions`: every mission across sectors (app/screens.9). */
+export type MissionRow = { id: number; sector_id: number; orb_id: number; state: MissionState; created_at: number };
+
+/**
+ * The history read itself, exported so tests drive it against recorded
+ * responses (9.1b P2 seam, same as `sectorsQueryFn`).
+ */
+export async function missionsQueryFn(filter: { state?: MissionState; from?: number; to?: number; after?: number; limit?: number } = {}): Promise<MissionRow[]> {
+  const params = new URLSearchParams();
+  if (filter.state) params.set("state", filter.state);
+  if (filter.from !== undefined) params.set("from", String(filter.from));
+  if (filter.to !== undefined) params.set("to", String(filter.to));
+  if (filter.after !== undefined) params.set("after", String(filter.after));
+  if (filter.limit !== undefined) params.set("limit", String(filter.limit));
+  const qs = params.toString();
+  const { data } = await api.get<MissionRow[]>(qs ? `/missions?${qs}` : "/missions");
+  return data;
+}
+
+export const useMissions = (
+  filter: { state?: MissionState; from?: number; to?: number } = {}
+): QueryState<MissionRow[]> => {
+  const query = useQuery({
+    queryKey: ["missions", filter.state ?? "all", filter.from ?? null, filter.to ?? null],
+    queryFn: () => missionsQueryFn(filter),
+  });
+  return toQueryState(query, "Could not load missions.");
 };
 
 export const useAggregateTrades = (
@@ -73,6 +102,57 @@ export const useTradeDetails = (
  * (trade-action-service.ts:539 / updateTradeStatus: single-row WHERE id —
  * it never touched the deployment/strategy). Per-trade pause has no twin
  * yet (9.2b's mission-scope kill owns it). */
+/** The close request itself (9.2b test seam, app/screens.7). */
+export async function closeRequest(tradeId: number, part: number): Promise<unknown> {
+  const { data } = await api.post(`/missions/${tradeId}/close`, { part });
+  return data;
+}
+
+export function useCloseMission() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ tradeId, part }: { tradeId: number; part: number }) => closeRequest(tradeId, part),
+    onSuccess: (_, { tradeId }) => {
+      void client.invalidateQueries({ queryKey: ["trades", tradeId] });
+      void client.invalidateQueries({ queryKey: ["trades"] });
+    },
+  });
+}
+
+/** The stop request itself (9.2b test seam, app/screens.7). */
+export async function stopRequest(tradeId: number, triggerPrice: string): Promise<unknown> {
+  const { data } = await api.post(`/missions/${tradeId}/stop`, { trigger_price: triggerPrice });
+  return data;
+}
+
+/** The stop-new-entries request itself (9.2b test seam, app/screens.7). */
+export async function killRequest(sectorId: number, missionId: number, why: string): Promise<unknown> {
+  const { data } = await api.post(`/sectors/${sectorId}/kill`, { scope: { kind: "mission", id: missionId }, level: "reduce", why });
+  return data;
+}
+
+export function useArmStop() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ tradeId, triggerPrice }: { tradeId: number; triggerPrice: string }) => stopRequest(tradeId, triggerPrice),
+    onSuccess: (_, { tradeId }) => {
+      void client.invalidateQueries({ queryKey: ["trades", tradeId] });
+      void client.invalidateQueries({ queryKey: ["trades"] });
+    },
+  });
+}
+
+export function useKillMission() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ sectorId, missionId, why }: { sectorId: number; missionId: number; why: string }) => killRequest(sectorId, missionId, why),
+    onSuccess: (_, { missionId }) => {
+      void client.invalidateQueries({ queryKey: ["trades", missionId] });
+      void client.invalidateQueries({ queryKey: ["trades"] });
+    },
+  });
+}
+
 export function usePostUserAction() {
   const client = useQueryClient();
   return useMutation({

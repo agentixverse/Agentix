@@ -251,6 +251,8 @@ export interface TradeDetail extends Trade {
   trading_pair: string | null;
   orb_id: number | null;
   journal: JournalEntry[];
+  /** The mission view's actions (host `trading().view`), when the read carries them. */
+  actions?: { id: string; kind: string; trade_id: string; state: string; trade: Record<string, unknown> | null; started_by: string; reason: string | null; filled: string }[];
 }
 
 // API Response Wrappers

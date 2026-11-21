@@ -160,7 +160,7 @@ describe("its account", () => {
     await w.settled(m.id, "live");
     const held = (await w.call("GET", `/orbs/${w.orb.id}/balances`)).body.balances.find((b: any) => b.asset === "erc20:eth");
     expect(held.amount).toBe("999000");
-    expect(await w.call("POST", `/missions/${m.id}/close`, {})).toMatchObject({ status: 200 });
+    expect(await w.call("POST", `/missions/${m.id}/close`, { part: 1 })).toMatchObject({ status: 200 });
     await w.settled(m.id, "closed");
     const after = (await w.call("GET", `/orbs/${w.orb.id}/balances`)).body.balances.find((b: any) => b.asset === "erc20:eth");
     expect(after.amount).toBe("0");
@@ -384,7 +384,7 @@ describe("the statement and drills", () => {
     const m = await live(w);
     await drill(w, { kind: "close_position", assets: ["paper:eth", "paper:usdc"], explained: false });
     await until(async () => (await kills(w)).includes("position_disputed"), "the dispute");
-    expect((await w.call("POST", `/missions/${m.id}/close`, {})).status).toBe(409);
+    expect((await w.call("POST", `/missions/${m.id}/close`, { part: 1 })).status).toBe(409);
     expect((await w.journal()).filter((e) => e.type === "fill").length).toBe(1);
     expect((await w.call("POST", `/missions/${m.id}/accept_position`)).status).toBe(200);
     await w.settled(m.id, "closed");
@@ -396,7 +396,7 @@ describe("the statement and drills", () => {
     const m = (await w.start({})).body;
     await w.settled(m.id, "live");
     await drill(w, { kind: "close_position", assets: ["paper:eth", "paper:usdc"], explained: true });
-    await w.call("POST", `/missions/${m.id}/close`, {});
+    await w.call("POST", `/missions/${m.id}/close`, { part: 1 });
     await Bun.sleep(300);
     expect((await w.journal()).filter((e) => e.type === "fill").length).toBe(1);
     const actions = w.db.query("SELECT id, trade_id, kind FROM actions WHERE mission_id = ?").all(m.id) as { id: string; trade_id: string; kind: string }[];
@@ -479,7 +479,7 @@ describe("the statement and drills", () => {
     const w = await world();
     const m = (await w.start({ assets: ["x:LOT", "x:USDC"] })).body;
     await w.settled(m.id, "live");
-    await w.call("POST", `/missions/${m.id}/close`, {});
+    await w.call("POST", `/missions/${m.id}/close`, { part: 1 });
     await w.settled(m.id, "closed");
     expect((await w.journal()).some((e) => e.type === "position.dust")).toBe(true);
     const eth = (await w.call("GET", `/orbs/${w.orb.id}/balances`)).body.balances.find((b: any) => b.asset === "erc20:eth");

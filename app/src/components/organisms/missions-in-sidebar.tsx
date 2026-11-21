@@ -2,8 +2,8 @@ import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { Map, Snowflake, TrendingDown, TrendingUp, type LucideIcon } from 'lucide-react'
-import { ApiError, client } from '../api/client'
-import { sign, type MissionRow as SignRow } from '../journal/sign'
+import { ApiError, client } from '@/api/client'
+import { sign, type MissionRow as SignRow } from '@/journal/sign'
 import { useSectorStore } from '@/stores/sector-store'
 
 export type MissionRow = SignRow & { by: string | null };

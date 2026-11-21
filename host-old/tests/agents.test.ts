@@ -182,7 +182,7 @@ describe("mission scouts (6.7b)", () => {
     const { h, orb } = await setup();
     const m = (await start(h, orb)).body;
     await until(async () => (await said(h, m.id)).messages.some((x: any) => x.type === "scout.said"), 8000, "the fill's answer");
-    await h.call("POST", `/missions/${m.id}/close`, {});
+    await h.call("POST", `/missions/${m.id}/close`, { part: 1 });
     await until(async () => (await said(h, m.id)).messages.some((x: any) => x.type === "scout.said" && x.kind === "reflection"), 8000, "reflection");
     const afterClose = (await said(h, m.id)).messages.filter((x: any) => x.type === "scout.said");
     // Exactly one scout.said on close (the first fill answer, then the

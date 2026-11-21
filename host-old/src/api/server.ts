@@ -8,7 +8,7 @@ import { type HostState, TEST_CANCELLABLE } from "../lifecycle/machines";
 import { ThreadUnavailable } from "../sandbox/sandboxes";
 import { BlockInput, type Cel, EntryInput } from "../reflex/blocks";
 import { Needs, requireDeclared } from "../reflex/needs";
-import { issueMachine } from "../lifecycle/machines";
+import { issueMachine, missionMachine } from "../lifecycle/machines";
 import { stateSchema } from "@agentix/kernel";
 import { approveAdjustment, closeReview, issuesList, rejectAdjustment } from "../reflex/adjustments";
 import type { Officer } from "../agents/compliance";
@@ -20,7 +20,7 @@ import { COSTS, createTest, type CostSettings, moveTest, sweepCombinations } fro
 import { kindOf } from "../threads/manifest";
 import { onPaper } from "../threads/paper";
 import { append, joinJournal, journalWatcher, rateEntry, readMissionJournal } from "../trading/journal";
-import { getMission } from "../trading/positions";
+import { getMission, listMissions } from "../trading/positions";
 import { declineRelease, listReleases, trustRelease, type Release } from "../threads/releases";
 import { OrbPolicy, Refused, SectorPolicy } from "../trading/door";
 import { KillRefused, LEVELS, standingKills } from "../trading/kills";
@@ -74,7 +74,10 @@ const Attach = z.strictObject({ thread: text });
 const Qty = z.strictObject({ amount: z.string().regex(/^[1-9]\d*$/), asset: AssetId, decimals: z.number().int().min(0).max(36) });
 // A trade is its mode's own JSON, such as { spot: { assets, side, qty } }. Its mode checks the rest.
 const StartMission = z.strictObject({ command_id: commandId, orb_id: z.number().int().positive(), trade: TradeJson });
-const CloseMission = z.strictObject({ qty: z.string().regex(/^[1-9]\d*$/).optional() });
+// The range rule lives at the door (trading.close refuses a part above 1);
+// the route only checks that a part was sent. A part above 1 reaches the
+// door and is refused there (laws/permutations, close-more-than), not here.
+const CloseMission = z.strictObject({ part: z.number().positive() });
 const ArmStop = z.strictObject({ trigger_price: z.string().regex(/^\d+(\.\d+)?$/) });
 const Reject = z.strictObject({ note: z.string().trim().min(1).max(1000).optional() });
 const Chat = z.strictObject({ text: z.string().trim().min(1).max(4000) });
@@ -313,13 +316,21 @@ export function serve(api: Api) {
         const { mission, created } = await trading().startMission(await body(StartMission));
         return json(trading().view(mission), created ? 201 : 200);
     },
+    "GET /missions": async ({ db, req }) => {
+        const page = new URL(req.url).searchParams;
+        const states = (page.get("state") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+        const machine = stateSchema(missionMachine);
+        for (const s of states) if (!machine.safeParse(s).success) throw new Refusal(400, `no mission state ${s}`);
+        const numOr = (k: string) => { const v = page.get(k); return v === null ? undefined : Number(v); };
+        return json(listMissions(db, { states, from: numOr("from"), to: numOr("to"), after: numOr("after") ?? 0, limit: numOr("limit") ?? 500 }));
+    },
     "GET /missions/:id": async ({ db, trading, num, at }) => {
         const m = getMission(db, num(at));
         if (!m) throw new Refusal(404, `no mission ${at}`);
         return json(trading().view(m));
     },
     "POST /missions/:id/close": async ({ trading, body, num, at }) => {
-        return json(trading().view(await trading().close(num(at), (await body(CloseMission)).qty)));
+        return json(trading().view(await trading().close(num(at), undefined, undefined, { part: (await body(CloseMission)).part })));
     },
     "GET /sectors/:id/issues": async ({ db, num, at, issueState }) => {
         return json(issuesList(db, { sectorId: num(at), ...issueState() }));

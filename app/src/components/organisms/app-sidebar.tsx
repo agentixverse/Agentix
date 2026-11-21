@@ -16,7 +16,7 @@ import {
   SidebarHeader,
   SidebarRail,
 } from "@/components/atoms/sidebar";
-import MissionList from "../missions-in-sidebar";
+import MissionList from "./missions-in-sidebar";
 import { NavMain, type NavItem } from "@/components/molecules/nav-main";
 import { NavUser } from "@/components/molecules/nav-user";
 import { SectorSwitcher } from "@/components/molecules/sector-switcher";
