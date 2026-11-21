@@ -93,7 +93,8 @@ describe("the journal page's types", () => {
   test("the tables name types", () => expect(named.size).toBeGreaterThan(50));
   // proves: threads/rooms/journal.5
   test("each type built in 6.7a has a content shape", () => {
-    const later = /^(template\.|expectation\.)|^(checkin\.due|user\.answered)$/;
+    // template.* became host-written in 7.2b, so they carry a content shape in CONTENT now.
+    const later = /^(expectation\.)|^(checkin\.due|user\.answered)$/;
     expect([...named].filter((t) => !later.test(t) && !(t in CONTENT))).toEqual([]);
     expect([...named].filter((t) => later.test(t) && t in CONTENT)).toEqual([]);
   });

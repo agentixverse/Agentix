@@ -15356,11 +15356,29 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
       },
       "content": {
         "type": "object",
-        "propertyNames": {
-          "type": "string"
+        "properties": {
+          "proposal_id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "The id of the `template.proposed` entry that was approved."
+          },
+          "version": {
+            "type": "string",
+            "description": "The new template version, which is the saved file's hash."
+          },
+          "hash": {
+            "type": "string",
+            "description": "The saved file's hash."
+          }
         },
-        "additionalProperties": {},
-        "description": "Build plan 7.2b."
+        "required": [
+          "proposal_id",
+          "version",
+          "hash"
+        ],
+        "additionalProperties": false,
+        "description": "A proposal that was approved, and the version it saved."
       }
     },
     "required": [
@@ -15717,11 +15735,19 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
       },
       "content": {
         "type": "object",
-        "propertyNames": {
-          "type": "string"
+        "properties": {
+          "proposal_id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "The id of the `template.proposed` entry that was turned down."
+          }
         },
-        "additionalProperties": {},
-        "description": "Build plan 7.2b."
+        "required": [
+          "proposal_id"
+        ],
+        "additionalProperties": false,
+        "description": "A proposal that was turned down. Nothing is saved."
       }
     },
     "required": [
@@ -24922,11 +24948,29 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           },
           "content": {
             "type": "object",
-            "propertyNames": {
-              "type": "string"
+            "properties": {
+              "proposal_id": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991,
+                "description": "The id of the `template.proposed` entry that was approved."
+              },
+              "version": {
+                "type": "string",
+                "description": "The new template version, which is the saved file's hash."
+              },
+              "hash": {
+                "type": "string",
+                "description": "The saved file's hash."
+              }
             },
-            "additionalProperties": {},
-            "description": "Build plan 7.2b."
+            "required": [
+              "proposal_id",
+              "version",
+              "hash"
+            ],
+            "additionalProperties": false,
+            "description": "A proposal that was approved, and the version it saved."
           }
         },
         "required": [
@@ -25279,11 +25323,19 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           },
           "content": {
             "type": "object",
-            "propertyNames": {
-              "type": "string"
+            "properties": {
+              "proposal_id": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991,
+                "description": "The id of the `template.proposed` entry that was turned down."
+              }
             },
-            "additionalProperties": {},
-            "description": "Build plan 7.2b."
+            "required": [
+              "proposal_id"
+            ],
+            "additionalProperties": false,
+            "description": "A proposal that was turned down. Nothing is saved."
           }
         },
         "required": [

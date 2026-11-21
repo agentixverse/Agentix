@@ -18,6 +18,7 @@ export const WRITTEN_TYPES = [
   "issue.failed", "review.done", "adjustment.proposed", "adjustment.refused", "adjustment.posted",
   "adjustment.rejected", "reconcile.baseline", "reconcile.posted", "reconcile.position", "reconcile.dust",
   "reconcile.unexplained", "reconcile.disputed", "reconcile.accepted", "reconcile.day_closed", "secret.stored",
+  "template.proposed", "template.approved", "template.rejected",
 ] as const;
 
 export const UNWRITTEN_TYPES = [
@@ -25,7 +26,7 @@ export const UNWRITTEN_TYPES = [
 ] as const;
 
 export const LATER_TYPES = [
-  "checkin.due", "template.proposed", "template.approved", "template.rejected",
+  "checkin.due",
   "expectation.drifted", "expectation.missed", "expectation.report", "user.answered",
 ] as const;
 

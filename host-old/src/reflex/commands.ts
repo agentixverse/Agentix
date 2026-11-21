@@ -15,6 +15,8 @@ import { DeploymentRow, versionHash, warmUpOf, type Defaults, type Deployment } 
 import { intervalMs } from "./bars";
 import { AssetList, assetsText, sameAssets } from "../modes/assets";
 import { readTrade, type ReadTrade, TradeJson, TradeRefused } from "../modes";
+import { applyPatch } from "fast-json-patch";
+import { append } from "../trading/journal";
 
 // A template states the trade it opens, as its mode's JSON. Versions stored before build plan M2b
 // state a `qty` beside one list instead, and a version never changes, so it's read as the spot trade
@@ -114,7 +116,16 @@ function getDeployment(db: Database, id: number): Deployment {
   if (!d) throw new Refusal(404, `no deployment ${id}`);
   return DeploymentRow.parse(d);
 }
-export const readDeployment = (db: Database, id: number) => deploymentView(getDeployment(db, id));
+export const readDeployment = (db: Database, id: number) => {
+  const d = getDeployment(db, id);
+  const pending = pendingUpgrade(db, id);
+  const offer = upgradeOffer(db, d);
+  return {
+    ...deploymentView(d),
+    ...(offer ? { upgrade: offer } : {}),
+    ...(pending?.upgrade_version ? { pending_upgrade: { version: pending.upgrade_version, hash: pending.upgrade_hash } } : {}),
+  };
+};
 
 // Approval is the human gate, and it authorizes exactly what you were shown (the old studio's
 // rule: approving values that no longer exist would pin behaviour nobody reviewed).
@@ -282,4 +293,238 @@ export function createDeployment(db: Database, c: { command_id: string; version_
     )
     .get(orb.sector_id, c.orb_id, c.version_id, JSON.stringify(trade.json), interval, JSON.stringify(sources), fitted ? JSON.stringify(fitted) : null, program?.file ?? null, program?.surface ?? null, program?.surface_hash ?? null, c.command_id, hash, Date.now());
   return { created: true, deployment: deploymentView(DeploymentRow.parse(deployment)) };
+}
+
+// ── 7.2b: the scout writes a change to a template. A proposal is a journal entry, never a save
+// (strategy-file rules 11-12): the host applies the RFC 6902 patch, runs check(file, surface) on the
+// result, and journals template.proposed with check's answer. Approving saves the proposed file as
+// one new immutable template version, only if check passed and the base is still the newest.
+
+
+const FileVersion = z.object({ id: z.number(), template_id: z.number(), hash: z.string(), file: z.string().nullable() });
+type FileVersion = z.infer<typeof FileVersion>;
+
+/** The newest version of a template that is a strategy file, if any (strategy-file rule 12's "newest"). */
+function newestFileVersion(db: Database, templateId: number): FileVersion | null {
+  const v = row(FileVersion, db.query("SELECT id, template_id, hash, file FROM template_versions WHERE template_id = ? AND file IS NOT NULL ORDER BY id DESC LIMIT 1").get(templateId));
+  return v && v.file ? v : null;
+}
+
+/** What composer_check answers, read the way the host reads it: passed with names and the saved file, or refusals. */
+const CheckOut = z.looseObject({
+  passed: z.unknown().optional(),
+  names: z.unknown().optional(),
+  file: z.unknown().optional(),
+  refusals: z.array(z.looseObject({ block: z.unknown().optional(), pointer: z.string().optional(), reason: z.string().optional() })).optional(),
+});
+
+/** The file check saves, as a string: check returns it as an object, with the scout, journal and mission connections written in. */
+function savedFileOf(answer: z.infer<typeof CheckOut>): string | null {
+  const f = answer.file;
+  if (typeof f === "string") return f;
+  if (f && typeof f === "object") return JSON.stringify(f);
+  return null;
+}
+
+/** check's answer as the proposal's schema states it: refusals by block number, and nothing else. */
+function journalCheck(answer: z.infer<typeof CheckOut>) {
+  if (answer.passed === true) return { passed: true as const, names: (answer.names ?? {}) as Record<string, unknown> };
+  return {
+    passed: false as const,
+    refusals: (answer.refusals ?? []).map((r) => ({ block: typeof r.block === "string" ? r.block : null, pointer: r.pointer ?? "", reason: r.reason ?? "refused" })),
+  };
+}
+
+/** Applies an RFC 6902 patch to a copy of the base file. A patch that does not apply is refused to the caller. */
+function applyJsonPatch(base: unknown, patch: unknown[]): unknown {
+  try {
+    return applyPatch(JSON.parse(JSON.stringify(base)), patch as never).newDocument;
+  } catch (error) {
+    throw new Refusal(400, `the patch does not apply: ${(error as Error).message}`);
+  }
+}
+
+/**
+ * Saves a strategy file as a new version of its template (build plan 7.2b): checked against the installed
+ * surface, storing the file check saved, hashed by that file. Reflex rows stay reflex rows; a file row is
+ * what a proposal applies to and what an upgrade takes.
+ */
+export function saveStrategyVersion(db: Database, templateId: number, file: string) {
+  return db.transaction(() => saveStrategyVersionNow(db, templateId, file)).immediate();
+}
+
+/** The insert inside saveStrategyVersion, without its own transaction, for callers already in one. */
+function saveStrategyVersionNow(db: Database, templateId: number, file: string) {
+  if (!db.query("SELECT 1 FROM templates WHERE id = ?").get(templateId)) throw new Refusal(404, `no template ${templateId}`);
+  const { surface } = installedSurface(db);
+  const answer = CheckOut.parse(composerCheck(file, surface));
+  if (answer.passed !== true) throw new Refusal(400, answer.refusals?.[0]?.reason ?? "the strategy file failed its check");
+  const saved = savedFileOf(answer);
+  if (!saved) throw new Refusal(400, "the strategy file failed its check");
+  const hash = canonicalHash(JSON.parse(saved));
+  const v = db
+    .query("INSERT INTO template_versions (template_id, hash, blocks, defaults, entry, needs, file, created_at) VALUES (?, ?, '[]', '{}', NULL, NULL, ?, ?) RETURNING id")
+    .get(templateId, hash, saved, Date.now()) as { id: number };
+  return { id: v.id, hash, file: saved };
+}
+
+/**
+ * The scout's tool `agentix.propose` (strategy-file rule 11): applies the patch to the base version's file,
+ * runs check on the result, and journals template.proposed. Nothing is saved as a template version.
+ */
+export function proposeTemplateChange(db: Database, c: { sector_id: number; template_version: string; patch: unknown[]; evidence?: number[] }) {
+  return db.transaction(() => {
+    const base = row(FileVersion, db.query("SELECT id, template_id, hash, file FROM template_versions WHERE hash = ? AND file IS NOT NULL ORDER BY id DESC LIMIT 1").get(c.template_version));
+    if (!base?.file) throw new Refusal(404, `no strategy file for version ${c.template_version}`);
+    const patched = applyJsonPatch(JSON.parse(base.file), c.patch);
+    const { surface } = installedSurface(db);
+    const answer = CheckOut.parse(composerCheck(JSON.stringify(patched), surface));
+    const check = journalCheck(answer);
+    const hash = check.passed ? canonicalHash(JSON.parse(savedFileOf(answer) ?? JSON.stringify(patched))) : canonicalHash(patched);
+    const seq = append(db, {
+      sector_id: c.sector_id,
+      mission_id: null,
+      type: "template.proposed",
+      by: { kind: "host" },
+      content: { base_version: base.hash, patch: c.patch, hash, check, ...(c.evidence ? { evidence: c.evidence } : {}) },
+    });
+    const entry = row(z.object({ id: z.number() }), db.query("SELECT id FROM journal WHERE sector_id = ? AND seq = ?").get(c.sector_id, seq))!;
+    return { id: entry.id, seq, hash, check };
+  }).immediate();
+}
+
+const ProposalContent = z.looseObject({
+  base_version: z.string(),
+  patch: z.array(z.unknown()),
+  hash: z.string(),
+  check: z.looseObject({ passed: z.boolean(), refusals: z.array(z.looseObject({ reason: z.string().optional() })).optional() }),
+});
+
+/** A proposal entry, read back from the journal, or null when the id names no proposal. */
+function proposalEntry(db: Database, entryId: number) {
+  const r = db.query("SELECT id, sector_id, type, content FROM journal WHERE id = ?").get(entryId) as { id: number; sector_id: number; type: string; content: string } | null;
+  if (!r || r.type !== "template.proposed") return null;
+  return { id: r.id, sector_id: r.sector_id, ...ProposalContent.parse(JSON.parse(r.content)) };
+}
+
+/** A proposal decides once: the journal is append-only, so a decided proposal stays decided. */
+function decided(db: Database, entryId: number, sectorId: number): boolean {
+  return (
+    (db.query("SELECT 1 FROM journal WHERE sector_id = ? AND type IN ('template.approved', 'template.rejected') AND json_extract(content, '$.proposal_id') = ? LIMIT 1").get(sectorId, entryId) as unknown) !== null
+  );
+}
+
+/**
+ * Saves the proposed file as a new template version, only if check passed and the base version is still the
+ * newest (strategy-file rule 12). The file is checked again, and the saved hash must be the journaled one.
+ */
+export function approveProposal(db: Database, entryId: number) {
+  return db.transaction(() => {
+    const entry = proposalEntry(db, entryId);
+    if (!entry) throw new Refusal(404, `no proposal ${entryId}`);
+    if (decided(db, entryId, entry.sector_id)) throw new Refusal(409, `proposal ${entryId} is already decided`);
+    if (!entry.check.passed) throw new Refusal(409, `proposal ${entryId} didn't pass check: ${entry.check.refusals?.[0]?.reason ?? "refused"}`);
+    const base = row(FileVersion, db.query("SELECT id, template_id, hash, file FROM template_versions WHERE hash = ? AND file IS NOT NULL ORDER BY id DESC LIMIT 1").get(entry.base_version));
+    if (!base?.file) throw new Refusal(404, `no strategy file for version ${entry.base_version}`);
+    const newest = newestFileVersion(db, base.template_id);
+    if (!newest || newest.hash !== entry.base_version) throw new Refusal(409, "someone changed it since: this proposal's base is no longer the newest version");
+    const patched = applyJsonPatch(JSON.parse(base.file), entry.patch);
+    const { surface } = installedSurface(db);
+    const answer = CheckOut.parse(composerCheck(JSON.stringify(patched), surface));
+    if (answer.passed !== true) throw new Refusal(409, `proposal ${entryId} doesn't pass check now: ${answer.refusals?.[0]?.reason ?? "refused"}`);
+    const saved = savedFileOf(answer);
+    if (!saved) throw new Refusal(409, `proposal ${entryId} doesn't pass check now`);
+    // The second check binds what runs to what was proposed: a different file is a different proposal.
+    if (canonicalHash(JSON.parse(saved)) !== entry.hash) throw new Refusal(409, `proposal ${entryId} changed since it was written; look at it again`);
+    const version = saveStrategyVersionNow(db, base.template_id, saved);
+    append(db, { sector_id: entry.sector_id, mission_id: null, type: "template.approved", by: { kind: "user" }, content: { proposal_id: entryId, version: version.hash, hash: version.hash } });
+    return version;
+  }).immediate();
+}
+
+/** Turns a proposal down. Nothing is deleted; the journal is append-only. */
+export function rejectProposal(db: Database, entryId: number) {
+  return db.transaction(() => {
+    const entry = proposalEntry(db, entryId);
+    if (!entry) throw new Refusal(404, `no proposal ${entryId}`);
+    if (decided(db, entryId, entry.sector_id)) throw new Refusal(409, `proposal ${entryId} is already decided`);
+    append(db, { sector_id: entry.sector_id, mission_id: null, type: "template.rejected", by: { kind: "user" }, content: { proposal_id: entryId } });
+    return { ok: true as const, proposal_id: entryId };
+  }).immediate();
+}
+
+/** The pending upgrade on a deployment, if one is held (build plan 7.2b). */
+function pendingUpgrade(db: Database, id: number) {
+  return row(z.object({ upgrade_version: z.string().nullable(), upgrade_hash: z.string().nullable() }), db.query("SELECT upgrade_version, upgrade_hash FROM deployments WHERE id = ?").get(id));
+}
+
+/** The upgrade a deployment is offered: its template's newest strategy file, when that is newer than the file it runs (deployments' upgrade field). */
+function upgradeOffer(db: Database, d: Deployment) {
+  if (!d.file) return undefined;
+  const v = row(FileVersion, db.query("SELECT id, template_id, hash, file FROM template_versions WHERE id = ?").get(d.version_id));
+  if (!v) return undefined;
+  const newest = newestFileVersion(db, v.template_id);
+  if (!newest || newest.hash === canonicalHash(JSON.parse(d.file))) return undefined;
+  return { version: newest.hash, hash: newest.hash };
+}
+
+/**
+ * Holds the new version and the deployment's values as a pending upgrade (deployments rule 6: an upgrade is
+ * approved like a deployment). The deployment's state doesn't move; new missions still run the old version
+ * until the upgrade is approved.
+ */
+export function holdUpgrade(db: Database, id: number, version?: string) {
+  return db.transaction(() => {
+    const d = getDeployment(db, id);
+    if (d.state !== "deployed") throw new Refusal(409, `deployment ${id} is ${d.state}, so it can't take an upgrade`);
+    const offer = upgradeOffer(db, d);
+    if (!offer) throw new Refusal(409, `deployment ${id} is already on the newest version`);
+    const v = row(FileVersion, db.query("SELECT id, template_id, hash, file FROM template_versions WHERE id = ?").get(d.version_id))!;
+    let target = newestFileVersion(db, v.template_id)!;
+    if (version !== undefined) {
+      const named = row(FileVersion, db.query("SELECT id, template_id, hash, file FROM template_versions WHERE hash = ? AND file IS NOT NULL ORDER BY id DESC LIMIT 1").get(version));
+      if (!named?.file) throw new Refusal(404, `no strategy file for version ${version}`);
+      if (named.template_id !== v.template_id) throw new Refusal(400, `version ${version} isn't one of this template's versions`);
+      target = named;
+    }
+    if (target.hash === canonicalHash(JSON.parse(d.file!))) throw new Refusal(409, `deployment ${id} is already on version ${target.hash}`);
+    const hash = canonicalHash({ version_id: target.id, file: target.hash, values: fittedOf(d).values, orb_id: d.orb_id, trade: d.trade, interval: d.interval });
+    db.query("UPDATE deployments SET upgrade_version = ?, upgrade_hash = ? WHERE id = ?").run(target.hash, hash, id);
+    return readDeployment(db, id);
+  }).immediate();
+}
+
+/**
+ * Approves a pending upgrade: new missions run the new version (deployments rule 6, overview rule 5). The
+ * deployment's state is untouched, and a running mission keeps the version_id it started under.
+ */
+export function approveUpgrade(db: Database, id: number, shown: string) {
+  return db.transaction(() => {
+    const d = getDeployment(db, id);
+    const pending = pendingUpgrade(db, id);
+    if (!pending?.upgrade_version) throw new Refusal(409, `deployment ${id} has no pending upgrade`);
+    if (pending.upgrade_hash !== shown) throw new Refusal(409, `deployment ${id} isn't what you were shown; look at it again before approving`);
+    const v = row(FileVersion, db.query("SELECT id, template_id, hash, file FROM template_versions WHERE id = ?").get(d.version_id))!;
+    const target = row(FileVersion, db.query("SELECT id, template_id, hash, file FROM template_versions WHERE hash = ? AND template_id = ? AND file IS NOT NULL ORDER BY id DESC LIMIT 1").get(pending.upgrade_version, v.template_id));
+    if (!target?.file) throw new Refusal(409, `deployment ${id}'s pending upgrade is gone`);
+    // Approved like a deployment: the file it will run is checked against today's installed surface.
+    const { surface, surface_hash } = installedSurface(db);
+    const answer = CheckOut.parse(composerCheck(target.file, surface));
+    if (answer.passed !== true) throw new Refusal(409, `the new version doesn't pass check: ${answer.refusals?.[0]?.reason ?? "refused"}`);
+    db.query("UPDATE deployments SET version_id = ?, file = ?, surface = ?, surface_hash = ?, upgrade_version = NULL, upgrade_hash = NULL WHERE id = ?").run(target.id, target.file, surface, surface_hash, id);
+    return readDeployment(db, id);
+  }).immediate();
+}
+
+/**
+ * Your words to the scout about one template: one turn in the sector's journal, with no mission (decision 31).
+ * The scout's replies about it carry cause naming this entry, as their own entries are written.
+ */
+export function templateChat(db: Database, c: { sector_id: number; template_id: number; text: string }) {
+  return db.transaction(() => {
+    if (!(db.query("SELECT 1 FROM sectors WHERE id = ?").get(c.sector_id) as unknown)) throw new Refusal(404, `no sector ${c.sector_id}`);
+    if (!(db.query("SELECT 1 FROM templates WHERE id = ?").get(c.template_id) as unknown)) throw new Refusal(404, `no template ${c.template_id}`);
+    const seq = append(db, { sector_id: c.sector_id, mission_id: null, type: "chat", by: { kind: "user" }, content: { text: c.text } });
+    return { seq };
+  }).immediate();
 }

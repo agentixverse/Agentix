@@ -36,9 +36,12 @@ export interface JournalTemplateRejected {
   cause: string | null;
   type: "template.rejected";
   /**
-   * Build plan 7.2b.
+   * A proposal that was turned down. Nothing is saved.
    */
   content: {
-    [k: string]: unknown;
+    /**
+     * The id of the `template.proposed` entry that was turned down.
+     */
+    proposal_id: number;
   };
 }

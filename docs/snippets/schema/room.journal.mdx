@@ -2578,7 +2578,18 @@
   <ResponseField name="type" type={"\"template.approved\""} required>
   </ResponseField>
   <ResponseField name="content" type={"object"} required>
-    Build plan 7.2b.
+    A proposal that was approved, and the version it saved.
+    <Expandable title="fields">
+      <ResponseField name="proposal_id" type={"integer"} required>
+        The id of the `template.proposed` entry that was approved.
+      </ResponseField>
+      <ResponseField name="version" type={"string"} required>
+        The new template version, which is the saved file's hash.
+      </ResponseField>
+      <ResponseField name="hash" type={"string"} required>
+        The saved file's hash.
+      </ResponseField>
+    </Expandable>
   </ResponseField>
 </Accordion>
 <Accordion title="template.proposed">
@@ -2668,7 +2679,12 @@
   <ResponseField name="type" type={"\"template.rejected\""} required>
   </ResponseField>
   <ResponseField name="content" type={"object"} required>
-    Build plan 7.2b.
+    A proposal that was turned down. Nothing is saved.
+    <Expandable title="fields">
+      <ResponseField name="proposal_id" type={"integer"} required>
+        The id of the `template.proposed` entry that was turned down.
+      </ResponseField>
+    </Expandable>
   </ResponseField>
 </Accordion>
 <Accordion title="tool.answered">
