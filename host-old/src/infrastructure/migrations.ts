@@ -919,4 +919,16 @@ export const MIGRATIONS: Migration[] = [
       hasColumns(db, "deployments", ["upgrade_version", "upgrade_hash"]);
     },
   },
+  {
+    // Build plan 7.1. A deployment may carry its own `explore`, overriding the strategy file's
+    // (deployments.mdx, Fields: the strategy file's `explore`, or this deployment's own). JSON,
+    // '"once"' or '{"every": "1s"}'; NULL means the file's.
+    id: "0035-deployment-explore",
+    sql: `
+      ALTER TABLE deployments ADD COLUMN explore TEXT;
+    `,
+    verify(db) {
+      hasColumns(db, "deployments", ["explore"]);
+    },
+  },
 ];

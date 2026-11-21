@@ -11,7 +11,7 @@ import { orbView, Refused, threadFor } from "../trading/door";
 import { decideExploration } from "../trading/engine";
 import { getMission } from "../trading/positions";
 import { Refusal } from "../tradespace/errors";
-import { deploymentProgram } from "./store";
+import { deploymentProgram, effectiveExplore } from "./store";
 
 const HOST: By = { kind: "host" };
 
@@ -37,15 +37,17 @@ export function beginExploration(db: Database, c: { deploymentId: number; comman
   const thread = threadFor(db, dep.orb_id, "trade");
   const hash = canonicalHash({ deployment: dep.id, command: c.commandId });
   // The repeat is read inside the transaction that inserts, so two of the same command at once make one mission.
+  // The trade you answer for carries `user` (composer/missions.13); the deployment's own schedule, `composer`.
+  const startedBy = effectiveExplore(db, dep.id) === "once" ? "user" : "composer";
   const begun = db.transaction(() => {
     const seen = seenOf();
     if (seen) return { mission: getMission(db, seen.id)!, created: false };
     const inserted = row(z.object({ id: z.number() }), db
       .query(
         `INSERT INTO missions (sector_id, orb_id, thread_id, deployment_id, version_id, started_by, state, command_id, command_hash, created_at)
-         VALUES (?, ?, ?, ?, ?, 'host', 'exploring', ?, ?, ?) RETURNING id`
+         VALUES (?, ?, ?, ?, ?, ?, 'exploring', ?, ?, ?) RETURNING id`
       )
-      .get(dep.sector_id, dep.orb_id, thread.id, dep.id, dep.version_id, c.commandId, hash, Date.now()))!;
+      .get(dep.sector_id, dep.orb_id, thread.id, dep.id, dep.version_id, startedBy, c.commandId, hash, Date.now()))!;
     append(db, {
       sector_id: dep.sector_id,
       mission_id: inserted.id,
@@ -86,7 +88,7 @@ export function tickExplorations(db: Database, now = Date.now()): number[] {
       if (!program) continue;
       let explore: unknown;
       try {
-        explore = z.looseObject({ explore: z.unknown() }).parse(JSON.parse(program.file)).explore;
+        explore = effectiveExplore(db, id);
       } catch {
         continue;
       }

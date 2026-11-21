@@ -2,6 +2,7 @@
 title: "Deployments"
 description: "A template version running in one sector, with the values you approved and where each came from."
 ---
+import DeploymentRequest from "/snippets/schema/deployment.request.mdx";
 
 <Note>**Settled, partly built.** Values from you and the template, approval by `values_hash`, pause, resume and undeploy are built (build history 2.4b, 4.1a). `explore: "once"` and `agentix.deploy` are build plan 7.1; `fitting` and values from the scout, 7.2a; the upgrade, 7.2b. [How to read the spec](/reference/conventions).</Note>
 
@@ -18,6 +19,12 @@ A deployment is a template version running in one sector, with the values you ap
 | `explore` | the strategy file's `explore`, or this deployment's own |
 | `upgrade` | a newer version of its template, when there is one |
 | state | the [deployment machine](/reference/laws/state-machine#deployment) |
+
+## The request
+
+What `POST /deployments` takes: which template version runs, where, and this deployment's own values.
+
+<DeploymentRequest />
 
 ## Rules
 

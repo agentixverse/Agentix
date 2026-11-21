@@ -163,7 +163,7 @@ describe("the explore schedule (Q5)", () => {
     expect(tickExplorations(db, 1000)).toEqual([deployment.id]);
     const mission = db.query("SELECT * FROM missions WHERE deployment_id = ?").get(deployment.id) as { id: number; state: string; started_by: string };
     expect(mission.state).toBe("exploring");
-    expect(mission.started_by).toBe("host");
+    expect(mission.started_by).toBe("composer");
     const started = db.query("SELECT content FROM journal WHERE type = 'mission.started'").get() as { content: string };
     expect(JSON.parse(started.content)).toMatchObject({ deployment_id: deployment.id });
     expect(missionEvent(db, mission.id)).toEqual({ kind: "connection", connection: "mission", body: { mission_id: mission.id } });
