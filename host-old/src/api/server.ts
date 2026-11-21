@@ -323,7 +323,12 @@ export function serve(api: Api) {
     "GET /deployments": async ({ db, req }) => {
         const page = new URLSearchParams(new URL(req.url).search);
         const sid = page.get("sector_id");
-        return json(listDeployments(db, sid === null ? {} : { sectorId: Number(sid) }));
+        if (sid !== null) {
+            const parsed = Number(sid);
+            if (!Number.isInteger(parsed) || parsed <= 0) return json({ error: "sector_id must be a positive integer" }, 400);
+            return json(listDeployments(db, { sectorId: parsed }));
+        }
+        return json(listDeployments(db, {}));
     },
     "GET /deployments/:id": async ({ db, num, at }) => {
         return json(readDeployment(db, num(at)));

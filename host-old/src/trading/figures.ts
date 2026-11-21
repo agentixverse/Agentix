@@ -113,15 +113,50 @@ export function createMoneyViews(deps: {
         .all(sectorId, from, at),
     );
     return rows_.map((r) => {
-      let realized = 0n;
+      let realized: MoneyWire[] | null = null;
       try {
         const c = JSON.parse(r.content) as { realized?: MoneyWire[] | null };
-        if (c.realized) for (const w of c.realized) realized += BigInt(w.amount);
+        if (Array.isArray(c.realized)) realized = c.realized;
       } catch {
-        realized = 0n;
+        realized = null;
       }
       return { id: r.id, closed_at: r.closed_at!, realized };
     });
+  }
+
+  async function valueRealizedUsd(wires: MoneyWire[] | null, o: { at: number; sectorId: number; mode: string }) {
+    let total = 0n;
+    const unpriced: { asset: string; why: string }[] = [];
+    if (!wires) return { usd: total, unpriced };
+    const source = o.mode === "paper" ? "paper-dex" : (priceSource(deps.db) ?? "paper-dex");
+    for (const w of wires) {
+      const raw = BigInt(w.amount);
+      if (raw === 0n) continue;
+      const sign = raw < 0n ? -1n : 1n;
+      const abs = raw < 0n ? -raw : raw;
+      if (w.asset === USD.asset) {
+        const scaled = w.decimals <= USD.decimals
+          ? abs * 10n ** BigInt(USD.decimals - w.decimals)
+          : abs / 10n ** BigInt(w.decimals - USD.decimals);
+        total += sign * scaled;
+        continue;
+      }
+      const quote = await deps.price(w.asset, { at: o.at, sectorId: o.sectorId });
+      try {
+        if (!quote) throw new NoValue(`${source} has no price for ${w.asset}`);
+        const p = String(quote.usdPerUnit);
+        const value = valueInUsd(
+          Money.of(abs, w.asset, w.decimals),
+          { bid: p, ask: p, as_of: quote.as_of ?? o.at, closed: quote.closed === true },
+          { at: o.at, maxAgeMs: 60_000, source: quote.source ?? source },
+        );
+        total += sign * value.usd.amount;
+      } catch (error) {
+        if (!(error instanceof NoValue)) throw error;
+        unpriced.push({ asset: w.asset, why: error.message });
+      }
+    }
+    return { usd: total, unpriced };
   }
 
   async function figureCommon(sectorId: number, windowDays: number, at: number) {
@@ -184,20 +219,36 @@ export function createMoneyViews(deps: {
 
     async figures(sectorId: number, at = now()) {
       const mode = sectorMode(sectorId);
-      const closedAll = closedMissions(sectorId, 90, at);
-      const wins = closedAll.filter((m) => m.realized > 0n).length;
-      const losses = closedAll.filter((m) => m.realized < 0n).length;
-      const breakeven = closedAll.filter((m) => m.realized === 0n).length;
+      const closedAll = await Promise.all(
+        closedMissions(sectorId, 90, at).map(async (m) => {
+          const valued = await valueRealizedUsd(m.realized, { at, sectorId, mode });
+          return { ...m, realizedUsd: valued.usd, unpriced: valued.unpriced };
+        }),
+      );
+      const wins = closedAll.filter((m) => m.realizedUsd > 0n).length;
+      const losses = closedAll.filter((m) => m.realizedUsd < 0n).length;
+      const breakeven = closedAll.filter((m) => m.realizedUsd === 0n).length;
       const decided = wins + losses;
       const common = async (windowDays: number) => figureCommon(sectorId, windowDays, at);
 
       const inflation = async (windowDays: number) => {
         const c = await common(windowDays);
         const inflation_pct = (INFLATION.annual_pct * windowDays) / 365;
-        const realized = closedAll.filter((m) => m.closed_at >= at - windowDays * DAY_MS).reduce((n, m) => n + m.realized, 0n);
-        // The ports' result is the USD realized sum; the ratio to a starting equity
+        const inWindow = closedAll.filter((m) => m.closed_at >= at - windowDays * DAY_MS);
+        const realized = inWindow.reduce((n, m) => n + m.realizedUsd, 0n);
+        const unpriced = inWindow.flatMap((m) => m.unpriced);
+        // The ports' result is the USD realized sum (valued into fiat:usd 8 decimals); the ratio to a starting equity
         // isn't in the books, so say why rather than guess (valuation rule 7).
-        return { ...c, annual_pct: INFLATION.annual_pct, source: INFLATION.source, proration: INFLATION.proration, inflation_pct, realized_usd: Money.of(realized, USD.asset, USD.decimals).toWire(), why: "no starting equity is recorded, so a return in percent can't be worked out" };
+        return {
+          ...c,
+          annual_pct: INFLATION.annual_pct,
+          source: INFLATION.source,
+          proration: INFLATION.proration,
+          inflation_pct,
+          realized_usd: Money.of(realized, USD.asset, USD.decimals).toWire(),
+          ...(unpriced.length > 0 ? { unpriced } : {}),
+          why: "no starting equity is recorded, so a return in percent can't be worked out",
+        };
       };
 
       return {
