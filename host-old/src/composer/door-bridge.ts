@@ -4,14 +4,14 @@ import { Refusal } from "../tradespace/errors";
 import { Refused } from "../trading/door";
 import { fillsOf, type By } from "../trading/journal";
 import { Exit, readTrade, TradeRefused } from "../modes";
-import { row } from "@agentix/kernel";
+import { lanesOf } from "../reflex/lanes";
 import { AssetList } from "../modes/assets";
 import { filledOf, tradeOf, type Action } from "../trading/positions";
 import type { Trading } from "../trading/trading";
 import { deploymentProgram } from "./store";
 
 // The composer's ask to a trade connection, turned into exactly one call on the door (order rules 7, 9 and 11; door,
-// Fields). The ask's fields choose the call: a buy is an entry; a sell names no trade, so it is split first-in,
+// Fields). The ask's `to` connection picks its lane's orb: a missing or stopped lane is refused by name (6.9, Q9). The ask's fields choose the call: a buy is an entry; a sell names no trade, so it is split first-in,
 // first-out over the trades on its coin; a sell `stop_loss` rests at the venue; a branch close sells the trades it names.
 // The answer is what that call made, found by the ask's id (runtime rule 8), so a resent ask makes nothing new. Each
 // later state or fill of what it made is answered again on the same connection (`answerLater`; order rule 10).
@@ -123,7 +123,7 @@ export function createDoorBridge(deps: { db: Database; trading: Trading; deploym
   const prog = deploymentProgram(deps.db, deps.deploymentId);
   const file = z.object({ connections: z.record(z.string(), z.unknown()).optional() }).safeParse(JSON.parse(prog?.file ?? "{}"));
   const connections = file.success ? (file.data.connections ?? {}) : {};
-  const orb = row(z.object({ orb_id: z.number() }), deps.db.query("SELECT orb_id FROM deployments WHERE id = ?").get(deps.deploymentId));
+  const lanes = new Map(lanesOf(deps.db, deps.deploymentId).map((l) => [l.connection, l]));
 
   async function call(ask: DoorAsk): Promise<Action[] | DoorReport> {
     const body = Body.safeParse(ask.body ?? {});
@@ -138,10 +138,13 @@ export function createDoorBridge(deps: { db: Database; trading: Trading; deploym
     if (order.quote_qty !== undefined) throw new Unsendable("quote_qty isn't built at the door yet");
 
     const conn = Connection.safeParse(connections[ask.to]);
-    if (!conn.success || !orb) throw new Unsendable(`${ask.to} isn't a trade connection of this strategy`);
+    if (!conn.success) throw new Unsendable(`${ask.to} isn't a trade connection of this strategy`);
+    const lane = lanes.get(ask.to);
+    if (!lane) throw new Unsendable(`lane ${ask.to} names no orb on this deployment`);
+    if (lane.stopped_at !== null) throw new Unsendable(`lane ${ask.to} on orb ${lane.orb_id} is stopped`);
     const coin = AssetList.safeParse(body.data.coin ?? conn.data.assets);
     if (!coin.success) throw new Unsendable(`${ask.to} names no single coin for this order`);
-    const i = await deps.trading.instrumentFor(orb.orb_id, coin.data, conn.data.mode);
+    const i = await deps.trading.instrumentFor(lane.orb_id, coin.data, conn.data.mode);
     const amount = order.qty === undefined ? undefined : unitsOf(order.qty, i.qty_decimals, i.qty_asset);
 
     // Whether it opens is the mode's to say (`openProblem`), never a side's name: one that can open is an entry, and
@@ -168,18 +171,17 @@ export function createDoorBridge(deps: { db: Database; trading: Trading; deploym
     const read = readTrade(asked);
     if (read.mode.openProblem(read.ticket) === null) {
       if (amount === undefined) throw new Unsendable("the order names no qty");
-      const missionOrb = (deps.db.query("SELECT orb_id FROM missions WHERE id = ?").get(ask.mission) as { orb_id: number }).orb_id;
-      return deps.trading.enter(ask.mission, missionOrb, asked, COMPOSER, { id: ask.id, to: ask.to });
+      return deps.trading.enter(ask.mission, lane.orb_id, asked, COMPOSER, { id: ask.id, to: ask.to });
     }
     // An exit: a stop rests over the trade it guards (`admitStop`); any other type sells what is held, first-in,
     // first-out, placed as asked. Both are the one close path in the door (`closingTrade`).
     const exit = Exit.parse(placed);
     if (exit.type === "stop_loss" || exit.type === "stop_loss_limit") {
       if (exit.trigger_price === undefined) throw new Unsendable("the stop names no trigger_price");
-      await deps.trading.armStop(ask.mission, exit.trigger_price, COMPOSER, { qty: amount, ask: { id: ask.id, to: ask.to }, coin: coin.data, ...(exit.price !== undefined ? { price: exit.price } : {}) });
+      await deps.trading.armStop(ask.mission, exit.trigger_price, COMPOSER, { qty: amount, ask: { id: ask.id, to: ask.to }, coin: coin.data, orbId: lane.orb_id, ...(exit.price !== undefined ? { price: exit.price } : {}) });
       return deps.trading.actionsOfAsk(ask.mission, ask.id);
     }
-    await deps.trading.close(ask.mission, amount === undefined ? undefined : String(amount), COMPOSER, { ask: { id: ask.id, to: ask.to }, coin: coin.data, exit });
+    await deps.trading.close(ask.mission, amount === undefined ? undefined : String(amount), COMPOSER, { ask: { id: ask.id, to: ask.to }, coin: coin.data, exit, orbId: lane.orb_id });
     return deps.trading.actionsOfAsk(ask.mission, ask.id);
   }
 

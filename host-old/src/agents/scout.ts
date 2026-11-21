@@ -3,7 +3,7 @@ import { z } from "zod";
 import { rows as rowsOf, singleFlight } from "@agentix/kernel";
 import { append, journalWindow, KillEntry, type By, type Entry } from "../trading/journal";
 import { covers, missionTarget } from "../trading/kills";
-import { getMission, type Mission } from "../trading/positions";
+import { getMission, orbsOf, type Mission } from "../trading/positions";
 import { Refusal } from "../tradespace/errors";
 import type { Tools } from "../infrastructure/tools";
 import type { Rooms } from "../infrastructure/rooms";
@@ -129,10 +129,12 @@ export function createMissionScouts(deps: {
       let mine = r.mission_id === m.id;
       if (r.type === "kill") {
         const scope = KillEntry.shape.scope.safeParse(c.scope);
-        mine = scope.success && covers(scope.data, missionTarget(d, m));
+        const lanesOfKill = orbsOf(d, m.id);
+        mine = scope.success && (lanesOfKill.length ? lanesOfKill.some((orb) => covers(scope.data, missionTarget(d, m, orb))) : covers(scope.data, missionTarget(d, m)));
       } else if (r.type === "kill.lifted") {
         const scope = seenKills(d, m.sector_id).get(String(c.id));
-        mine = scope !== undefined && covers(scope, missionTarget(d, m));
+        const lanesOfLifted = orbsOf(d, m.id);
+        mine = scope !== undefined && (lanesOfLifted.length ? lanesOfLifted.some((orb) => covers(scope, missionTarget(d, m, orb))) : covers(scope, missionTarget(d, m)));
       } else if (r.type === "fill.not_applied") {
         mine = rowsOf(z.object({ mission_id: z.number().nullable() }), d.query("SELECT mission_id FROM actions WHERE id = ?").all(String(c.action_id)))[0]?.mission_id === m.id;
       }

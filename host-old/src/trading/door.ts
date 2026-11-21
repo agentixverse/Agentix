@@ -11,7 +11,7 @@ import { byHash } from "../threads/releases";
 import { append, type By } from "./journal";
 import { decideClose, decideEntry, decideStart, decideStop, type Kills, type MissionView, type OrbView, Refused, type Refusal, type UsdMeasure } from "./engine";
 import { killsOver, levelOf, missionTarget, orbTarget, type Target } from "./kills";
-import { type Action, ActionRow, actionsOf, askedOf, closableOf, closableOfTrade, filledOf, getAction, getMission, heldOfTrade, isEntry, isInFlight, type Mission, positionOf, tradeOf, tradesOf } from "./positions";
+import { type Action, ActionRow, actionsOf, askedOf, closableOf, closableOfTrade, filledOf, getAction, getMission, heldOfTrade, isEntry, isInFlight, type Mission, orbsOf, positionOf, positionsOf, tradeOf, tradesOf } from "./positions";
 
 // The only place an action is created. It checks and creates in one transaction, so two
 // requests can't both spend the same room. Everything is rebuilt from the database; nothing a
@@ -282,7 +282,12 @@ export function admitClose(db: Database, missionId: number, by: By, partial?: bi
     const view = missionView(db, m, first.orb_id, assets);
     const d = decideClose(orb, cap !== undefined && cap < view.closable ? { ...view, closable: cap } : view, by.kind, partial);
     if ("refusal" in d) throw new Refused(d.refusal.step, d.refusal.reason);
-    if (d.closing && !closingRecorded && isOneOf(MISSION_CLOSABLE, m.state)) {
+    // The flipped `closing` intent is mission-wide: the sweep would take every lane flat. The guard is per-orb:
+    // uncovered lanes holding a nonzero position count as holdings even before they would fill, in-flight
+    // entries without booked holdings count too (they fill on the venue's say-so), and opposite-signed
+    // balances on uncovered orbs never net to zero, they just must each be separately allowed.
+    const exposedElsewhere = orbsOf(db, m.id).filter((o) => o !== first.orb_id).some((other) => [...positionsOf(db, m.id, other).values()].some((n) => n !== 0n) || actionsOf(db, m.id).some((a) => a.orb_id === other && isInFlight(a) && isEntry(a)));
+    if (d.closing && !closingRecorded && isOneOf(MISSION_CLOSABLE, m.state) && !exposedElsewhere) {
       move(db, missionMachine, "missions", m.id, m.state, "closing");
       const closingBy = by.kind === "composer" ? "block" : by.kind === "scout" ? "scout" : by.kind === "policy" ? "kill" : "user";
       append(db, { sector_id: m.sector_id, mission_id: m.id, type: "mission.closing", by, cause: String(m.id), content: { by: closingBy } });

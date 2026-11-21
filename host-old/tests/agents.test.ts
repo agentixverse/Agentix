@@ -357,6 +357,7 @@ describe("6.7b: the scout remembers through its journal", () => {
       },
     };
     db.query("INSERT INTO deployments (id, sector_id, orb_id, version_id, trade, interval, state, sources, command_id, command_hash, created_at, file, save, surface, surface_hash) VALUES (1, 1, 1, 1, '{}', '1m', 'deployed', '{}', 'd1', 'h', 1, ?, NULL, '{}', 'sh1')").run(JSON.stringify(strat));
+    db.query("INSERT INTO deployment_lanes (deployment_id, connection, orb_id, stopped_at) VALUES (1, 'venue', 1, NULL)").run();
 
     const sandboxes: any = {
       gateOf: () => null,
@@ -499,6 +500,7 @@ describe("6.7b: the scout remembers through its journal", () => {
       },
     };
     db.query("INSERT INTO deployments (id, sector_id, orb_id, version_id, trade, interval, state, sources, command_id, command_hash, created_at, file, save, surface, surface_hash) VALUES (1, 1, 1, 1, '{}', '1m', 'deployed', '{}', 'd1', 'h', 1, ?, NULL, '{}', 'sh1')").run(JSON.stringify(strat));
+    db.query("INSERT INTO deployment_lanes (deployment_id, connection, orb_id, stopped_at) VALUES (1, 'venue', 1, NULL)").run();
 
     const sandboxes: any = {
       gateOf: () => null,

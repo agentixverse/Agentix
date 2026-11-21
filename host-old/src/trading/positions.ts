@@ -174,8 +174,13 @@ export function settleMission(db: Database, missionId: number, by: By = { kind: 
   const m = getMission(db, missionId);
   if (!m) throw new Error(`no mission ${missionId}`);
   const busy = actionsOf(db, missionId).some(isInFlight);
-  // Where the facts put it, decided by the engine; each step is a move the machine allows. Flat in every coin.
-  const held = [...positionsOf(db, missionId).values()].some((v) => v !== 0n) ? 1n : 0n;
+  // Where the facts put it, decided by the engine; each step is a move the machine allows. Flat when every
+  // (orb, coin) balance is zero: balances on different orbs can't net each other away.
+  const net = new Map<string, bigint>();
+  for (const p of rows(z.object({ orb_id: z.number(), asset: z.string(), amount: z.string() }), db.query("SELECT orb_id, asset, amount FROM postings WHERE account = ?").all(accounts.position(missionId)))) {
+    net.set(`${p.orb_id}:${p.asset}`, (net.get(`${p.orb_id}:${p.asset}`) ?? 0n) + BigInt(p.amount));
+  }
+  const held = [...net.values()].some((v) => v !== 0n) ? 1n : 0n;
   const target = settle({ state: m.state }, held, busy, afterCloseFill);
   if (target === "closed" && m.state !== "closed") {
     closeMission(db, missionId, by);

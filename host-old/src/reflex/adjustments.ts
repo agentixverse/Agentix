@@ -9,9 +9,10 @@ import { accounts, post } from "../trading/books";
 import { SectorPolicy } from "../trading/door";
 import { append, type By } from "../trading/journal";
 import { liftKill, raiseKill, standingKills, type Kill } from "../trading/kills";
-import { getMission, positionOf, positionsOf } from "../trading/positions";
+import { ActionRow, getMission, positionOf, positionsOf } from "../trading/positions";
 import { NoValue, type Valuation } from "../trading/valuation";
-import { correctPosition, liftIfClear, negate, stated, suspenseOf } from "./reconcile";
+
+import { correctPosition, evidenceAt, evidenceOf, fingerprintOf, lastMoved, liftIfClear, negate, newestDisputeAsOf, newestOrbDisputeAsOf, stated, suspenseOf, UNSETTLED } from "./reconcile";
 
 // What needs you, and what clears money (docs/reference/laws/reconciliation.mdx#the-compliance-officer).
 // An issue is a kill that stands, so anything that blocks trading reaches you the same way, with or
@@ -88,7 +89,8 @@ export function syncIssues(d: Database, sectorId: number) {
     for (const k of standing) {
       if (opened.some((i) => i.key === k.id)) continue;
       const missionId = k.scope.kind === "mission" ? k.scope.id : null;
-      const orbId = k.scope.kind === "orb" ? k.scope.id : missionId !== null ? (getMission(d, missionId)?.orb_id ?? null) : null;
+      const keyOrb = k.reason === "position_disputed" ? Number(k.id.match(/:orb-(\d+)$/)?.[1] ?? "") || null : null;
+  const orbId = k.scope.kind === "orb" ? k.scope.id : (keyOrb ?? (missionId !== null ? (getMission(d, missionId)?.orb_id ?? null) : null));
       open(d, { sector_id: sectorId, orb_id: orbId, mission_id: missionId, key: k.id, kind: k.reason, summary: k.why, blocked: blockedBy(k), byOfficer: k.by === "compliance" });
     }
     for (const i of opened) {
@@ -144,6 +146,8 @@ function insert(d: Database, i: Issue, c: Pick<Adjustment, "kind" | "asset" | "d
 
 /** Posts what code has already checked: the suspense clears, and the kill ends if nothing is left. */
 function postBalance(d: Database, a: Adjustment, approvedBy: string) {
+  const evidence = evidenceAt(d, a.orb_id);
+  if (evidence.conflictAt !== null && evidence.asOf !== null && evidence.conflictAt === evidence.asOf) throw new Refusal(409, "the venue contradicted itself at this statement: wait for a newer one");
   const held = suspenseOf(d, a.orb_id).find((m) => m.asset === a.asset);
   // Money moved since it was proposed. What you approved isn't what is there any more.
   if (!held || held.amount !== a.amount) {
@@ -217,27 +221,82 @@ export async function approveAdjustment(d: Database, sandboxes: Pick<Sandboxes, 
   const a = adjustmentOf(d, id);
   if (!a) throw new Refusal(404, `no adjustment ${id}`);
   if (a.state !== "proposed") throw new Refusal(409, `adjustment ${id} is ${a.state}`);
+  const evidence = evidenceAt(d, a.orb_id);
+  const moved = row(z.object({ seq: z.number().nullable() }), d.query("SELECT MAX(seq) AS seq FROM postings WHERE orb_id = ?").get(a.orb_id))?.seq ?? null;
   const s = a.kind === "position" ? await sandboxes.statementOf(a.orb_id, null) : null;
   const done = d.transaction(() => {
     const fresh = adjustmentOf(d, id)!;
     if (fresh.state !== "proposed") throw new Refusal(409, `adjustment ${id} is ${fresh.state}`);
     if (fresh.kind === "balance") return postBalance(d, fresh, "you");
     const i = issueOf(d, fresh.issue_id)!;
+    // A correction and its dispute must stand on the same orb: approving one against another's figures
+    // would post a correction on the dispute's orb from a different venue's reading.
+    if (fresh.orb_id !== i.orb_id) throw new Refusal(409, `this correction was written for orb ${fresh.orb_id} and the dispute stands on orb ${i.orb_id}`);
+    // The dispute must still stand, and the statement we checked must not predate evidence applied
+    // while we fetched: approving on stale figures would post a correction for a shortfall the venue
+    // has already revised, and lift a freeze over it.
+    if (!standingKills(d, a.sector_id).some((k) => k.id === i.key)) throw new Refusal(409, "this dispute is gone");
+    if (fresh.kind === "position") {
+      const now = evidenceAt(d, a.orb_id);
+      const recorded = newestDisputeAsOf(d, i.mission_id!, a.orb_id, getMission(d, i.mission_id!)!.orb_id);
+      if (now.gen !== evidence.gen) throw new Refusal(409, "a newer statement for this orb arrived while this was being approved; look again");
+      if (now.asOf !== null && s!.as_of < now.asOf) throw new Refusal(409, "a newer statement for this orb arrived while this was being approved; look again");
+      if (s!.as_of === now.asOf && now.fingerprint !== null && fingerprintOf(s!) !== now.fingerprint) throw new Refusal(409, "the venue's reply conflicts with the statement already applied at this time; wait for a newer one");
+      if (now.conflictAt !== null && s!.as_of <= now.conflictAt) throw new Refusal(409, "the venue contradicted itself at this statement: wait for a newer one");
+      if (recorded !== null && s!.as_of < recorded) throw new Refusal(409, "a newer statement for this orb arrived while this was being approved; look again");
+      if (s!.as_of < (newestOrbDisputeAsOf(d, a.orb_id) ?? 0)) throw new Refusal(409, "a newer statement for this orb arrived while this was being approved; look again");
+      // A settled fill posted before we fetched also invalidates a reply that predates it.
+      if (s!.as_of <= lastMoved(d, a.orb_id)) throw new Refusal(409, "a newer statement for this orb arrived while this was being approved; look again");
+      if ((row(z.object({ seq: z.number().nullable() }), d.query("SELECT MAX(seq) AS seq FROM postings WHERE orb_id = ?").get(a.orb_id))?.seq ?? null) !== moved) throw new Refusal(409, "the position's money moved while this was being approved; look again");
+      if (rows(ActionRow, d.query(`SELECT * FROM actions WHERE orb_id = ? AND state IN ${sqlList(UNSETTLED)}`).all(a.orb_id)).length) throw new Refusal(409, "the position's money is still on its way; look again");
+    }
     const m = getMission(d, i.mission_id!)!;
     if (!s!.positions) throw new Refusal(409, "the venue's statement says nothing about positions");
-    const coin = fresh.asset ?? [...positionsOf(d, m.id).keys()][0];
-    const gap = stated(d, s!, m, coin) - positionOf(d, m.id, coin);
-    // It only ever moves down to what the venue holds: it adds no risk.
+    // position:<mission> keeps a key for every coin ever posted, so only coins still held count here.
+    // ...but the gaps are computed over EVERY held key, zero-net included: a lane that's flat in the books
+    // while the venue still says it holds something is a refusal, not a no-op correction — treating the
+    // flat reading as agreement would settle a dispute the venue disagrees with. The coin selection below
+    // still runs over the coins actually held, so a named approval keeps its nonzero requirement.
+    const held = positionsOf(d, m.id, i.orb_id!);
+    const coins = [...held.entries()].filter(([, n]) => n !== 0n).map(([c]) => c);
+    // A named coin must be one this orb holds: approving a zero-gap correction on a coin held only on another orb
+    // would mark the adjustment posted and lift this orb's freeze while the disputed shortfall stays on the books.
+    if (fresh.asset !== null && !coins.includes(fresh.asset)) throw new Refusal(409, `this correction names ${fresh.asset}, but the mission holds ${coins.length ? coins.join(" and ") : "nothing"} on that orb`);
+    // A proposal that doesn't name its coin can't be approved when the orb holds more than one: guessing the first
+    // coin would clear the wrong dispute and leave the disputed one standing.
+    const gaps = new Map([...held.keys()].map((c) => [c, stated(d, s!, m, c, i.orb_id!) - positionOf(d, m.id, c, i.orb_id!)]));
+    if (fresh.asset === null && coins.length > 1 && [...gaps.values()].some((g) => g !== 0n)) throw new Refusal(409, `this correction names no coin, and the mission holds ${coins.join(" and ")} on that orb: say which one it is`);
+    const coin = fresh.asset ?? coins[0];
+    // Nothing is held on the dispute orb, so there is no correction to run: posting and lifting stand alone.
+    // (The mission may still hold on another orb, and stays live.)
+    // One dispute covers the whole orb: an approval settles it only when nothing else on the orb still
+    // disagrees with the venue. Approving the coin that agrees while another still gaps would lift the
+    // freeze over a shortfall nobody settled. The selected coin's upward gap goes stale FIRST — it only ever
+    // moves down to what the venue holds, and a proposal whose money moved must not wait behind the plain
+    // refusals of other coins.
+    const gap = coin === undefined ? 0n : gaps.get(coin)!;
     if (gap > 0n) {
       move(d, adjustmentMachine, "adjustments", id, "proposed", "stale", { decided_at: String(Date.now()) });
       return false;
     }
+    for (const c of gaps.keys()) {
+      if (c === coin) continue;
+      if (gaps.get(c)! !== 0n) throw new Refusal(409, `this correction doesn't settle the dispute: the venue still disagrees about ${c}, and that has to settle first`);
+    }
+    // A downward gap may proceed to the correction below; an upward one has already gone stale above.
     append(d, { sector_id: a.sector_id, mission_id: null, type: "adjustment.posted", by: USER, cause: causeOf(i.id), content: { adjustment_id: id, issue_id: i.id, approved_by: "you" } });
-    if (gap !== 0n) correctPosition(d, m, gap, accounts.platform, { why: fresh.explanation.slice(0, 200) }, USER, coin);
-    move(d, adjustmentMachine, "adjustments", id, "proposed", "posted", { approved_by: "you", decided_at: String(Date.now()) });
+    // The kill lifts while the mission is still open. The correction below may close it, and a journal
+    // entry for a closed mission is refused, which would roll the approval back entirely.
     liftKill(d, a.sector_id, i.key, "you approved the correction", USER, "conditionMet");
+    move(d, adjustmentMachine, "adjustments", id, "proposed", "posted", { approved_by: "you", decided_at: String(Date.now()) });
+    if (gap !== 0n) correctPosition(d, m, gap, accounts.platform, { why: fresh.explanation.slice(0, 200) }, USER, coin!, i.orb_id!);
     return true;
   }).immediate();
+  // Evidence decided by the user also advances the orb watermark.
+  if (done && (adjustmentOf(d, id)?.kind ?? null) === "position") {
+    const ev = evidenceOf(d).get(a.orb_id);
+    evidenceOf(d).set(a.orb_id, { gen: (ev?.gen ?? 0) + 1, asOf: Math.max(ev?.asOf ?? 0, s!.as_of), fingerprint: fingerprintOf(s!), decidedAt: s!.as_of, decidedFingerprint: fingerprintOf(s!), conflictAt: s!.as_of > (ev?.conflictAt ?? -1) ? null : (ev?.conflictAt ?? null) });
+  }
   syncIssues(d, a.sector_id);
   if (!done) throw new Refusal(409, `adjustment ${id} is stale: the money moved after it was proposed, so look again`);
   return adjustmentOf(d, id)!;
@@ -347,6 +406,8 @@ export const issuesList = (d: Database, c: { sectorId?: number; state?: "open" |
 
 /** A difference below your dust setting is posted, on the record, and blocks nothing. */
 export async function clearDust(d: Database, valuation: Pick<Valuation, "value">, orb: { id: number; sector_id: number }) {
+  const evidence = evidenceAt(d, orb.id);
+  if (evidence.conflictAt !== null && evidence.asOf !== null && evidence.conflictAt === evidence.asOf) return;
   const limit = policyOf(d, orb.sector_id).dust_usd;
   if (limit === undefined) return;
   for (const held of suspenseOf(d, orb.id)) {
@@ -356,6 +417,8 @@ export async function clearDust(d: Database, valuation: Pick<Valuation, "value">
     });
     if (usd === null || usd > BigInt(limit)) continue;
     d.transaction(() => {
+      const settled = evidenceAt(d, orb.id);
+      if (settled.conflictAt !== null && settled.asOf !== null && settled.conflictAt === settled.asOf) return;
       const now = suspenseOf(d, orb.id).find((m) => m.asset === held.asset);
       if (!now || now.amount !== held.amount) return;
       const seq = append(d, { sector_id: orb.sector_id, mission_id: null, type: "reconcile.dust", by: HOST, content: { orb_id: orb.id, moved: held, usd: String(usd) } });

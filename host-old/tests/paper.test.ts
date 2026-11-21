@@ -39,7 +39,7 @@ async function boot(dir: string, threads: string, env: Record<string, string> = 
   })();
   const token = readFileSync(join(dir, "api.token"), "utf8");
   const call = async (method: string, path: string, body?: unknown) => {
-    const res = await fetch(`http://127.0.0.1:${port}${path}`, { method, headers: { authorization: `Bearer ${token}` }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    const res = await fetch(`http://127.0.0.1:${port}${path}`, { method, headers: { authorization: `Bearer ${token}` }, ...(body === undefined ? {} : { body: typeof body === "string" && body.startsWith("\u0000RAW:") ? body.slice(5) : JSON.stringify(body) }) });
     return { status: res.status, body: (await res.json()) as any };
   };
   return { proc, call };
@@ -377,6 +377,34 @@ describe("the statement and drills", () => {
     await w.settled(m.id, "closed");
     expect(await kills(w)).toEqual([]);
     expect((await w.journal()).filter((e) => e.type === "fill").length).toBe(1);
+  }, 30_000);
+
+  test("accept_position with a whitespace-only body answers 400 and does not infer the orb", async () => {
+    const w = await world(fast);
+    const m = await live(w);
+    await drill(w, { kind: "close_position", assets: ["paper:eth", "paper:usdc"], explained: false });
+    await until(async () => (await kills(w)).includes("position_disputed"), "the dispute");
+    expect((await w.call("POST", `/missions/${m.id}/accept_position`, "\u0000RAW:  ")).status).toBe(400);
+    expect(await kills(w)).toContain("position_disputed");
+  }, 30_000);
+
+  test("accept_position with no body still works; a malformed selector answers 400", async () => {
+    const w = await world(fast);
+    const m = await live(w);
+    await drill(w, { kind: "close_position", assets: ["paper:eth", "paper:usdc"], explained: false });
+    await until(async () => (await kills(w)).includes("position_disputed"), "the dispute");
+    expect((await w.call("POST", `/missions/${m.id}/accept_position`, { orb_id: "not-a-number" })).status).toBe(400);
+    expect((await w.call("POST", `/missions/${m.id}/accept_position`, { orb_id: w.orb.id })).status).toBe(200);
+  }, 30_000);
+
+  test("accept_position answers 400 to a BOM-only body and an empty selector, with the dispute standing", async () => {
+    const w = await world(fast);
+    const m = await live(w);
+    await drill(w, { kind: "close_position", assets: ["paper:eth", "paper:usdc"], explained: false });
+    await until(async () => (await kills(w)).includes("position_disputed"), "the dispute");
+    expect((await w.call("POST", `/missions/${m.id}/accept_position`, "\u0000RAW:\uFEFF")).status).toBe(400);
+    expect((await w.call("POST", `/missions/${m.id}/accept_position`, {})).status).toBe(400);
+    expect(await kills(w)).toContain("position_disputed");
   }, 30_000);
 
   test("a position gone with no explanation: the trade is disputed, its exits freeze, and you decide", async () => {

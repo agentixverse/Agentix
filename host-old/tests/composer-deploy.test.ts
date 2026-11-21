@@ -104,7 +104,7 @@ function fileWorld(): Database {
 const TRADE = { spot: { assets: ["x:a", "x:USDC"], side: "buy", qty: { amount: "1", asset: "paper:eth", decimals: 0 }, type: "market" } };
 
 function deployFile(db: Database, file: string, commandId = "c-d1") {
-  const r = createDeployment(db, { command_id: commandId, version_id: 1, orb_id: 1, trade: TRADE, interval: "1m", file }, null);
+  const r = createDeployment(db, { command_id: commandId, version_id: 1, sector_id: 1, trade: TRADE, interval: "1m", file }, null);
   if (r.created) approveDeployment(db, r.deployment.id, r.deployment.values_hash);
   return r;
 }
@@ -204,7 +204,7 @@ describe("the explore schedule (Q5)", () => {
 
 describe("approval binds the file that runs (strategies, Deploying step 3)", () => {
   const created = (db: Database, file: string | undefined, commandId: string) =>
-    createDeployment(db, { command_id: commandId, version_id: 1, orb_id: 1, trade: TRADE, interval: "1m", ...(file === undefined ? {} : { file }) }, null).deployment;
+    createDeployment(db, { command_id: commandId, version_id: 1, sector_id: 1, trade: TRADE, interval: "1m", ...(file === undefined ? {} : { file }) }, null).deployment;
 
   test("a file changed after it was shown can't be approved with the old hash", () => {
     const db = fileWorld();
@@ -230,6 +230,7 @@ describe("approval binds the file that runs (strategies, Deploying step 3)", () 
 
   test("a deployment with no file keeps the hash it had before files were bound", () => {
     const db = fileWorld();
-    expect(created(db, undefined, "c-a5").values_hash).toBe("e8cf1475cb7d77f9a3cb56a8d058e3c5a1fbf2196b285b04a3aeaeb091d4e65b");
+    // M4: lanes joined the approval input, so a file-less deployment hashes its lanes too.
+    expect(created(db, undefined, "c-a5").values_hash).toBe("27d89c52270e64b066da406f780019eb66ca315283d3f41eaa39fa3e4abc4eed");
   });
 });

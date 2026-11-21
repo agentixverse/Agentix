@@ -241,7 +241,7 @@ describe("what a strategy needs", () => {
     const w = await world();
     const t = (await w.call("POST", "/templates", { command_id: cmd(), name: "I", blocks: blocks('close("1m", 0) > 0.0') })).body;
     expect(t.version_id).toBeDefined();
-    const r = await w.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: w.orb.id, trade: { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: QTY } }, interval: "1m" });
+    const r = await w.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, sector_id: w.orb.sector_id, trade: { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: QTY } }, interval: "1m" });
     expect(r.status).toBeLessThan(300);
   }, 30_000);
 

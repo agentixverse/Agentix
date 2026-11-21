@@ -214,6 +214,7 @@ describe("6.9b: indicators thread and fill price on the door's answer", () => {
     db.query(
       "INSERT INTO deployments (id, sector_id, orb_id, version_id, trade, interval, state, command_id, command_hash, file, surface, surface_hash, created_at) VALUES (1, ?, ?, 1, '{}', '1h', 'deployed', 'c-d', 'h', ?, ?, ?, 1)"
     ).run(sector.id, orb.id, JSON.stringify(strategy), surface, surface_hash);
+    db.query("INSERT INTO deployment_lanes (deployment_id, connection, orb_id, stopped_at) VALUES (1, 'venue', ?, NULL)").run(orb.id);
 
     const valuation = createValuation({
       db: () => db,
@@ -339,7 +340,7 @@ describe("6.9b: indicators thread and fill price on the door's answer", () => {
       const dep = await call("POST", "/deployments", {
         command_id: `d-${Date.now()}`,
         version_id: tpl.version_id,
-        orb_id: orb.id,
+        sector_id: orb.sector_id,
         trade: { spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty: { amount: "1", asset: "paper:eth", decimals: 18 } } },
         interval: "1s",
         file: JSON.stringify(strategy),

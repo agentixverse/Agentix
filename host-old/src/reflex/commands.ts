@@ -12,6 +12,7 @@ import { installedSurface } from "../composer/surface";
 import { type Cel, DEFAULT_ENTRY, type Block, type Entry, Read, StoredBlock, StoredEntry, type Values } from "./blocks";
 import { matchAtDeploy, Needs, type World } from "./needs";
 import { DeploymentRow, versionHash, warmUpOf, type Defaults, type Deployment } from "./reflex";
+import { laneMap, lanesOf, resolveLanes } from "./lanes";
 import { intervalMs } from "./bars";
 import { AssetList, assetsText, sameAssets } from "../modes/assets";
 import { readTrade, type ReadTrade, TradeJson, TradeRefused } from "../modes";
@@ -91,7 +92,7 @@ function checkInterval(interval: string) {
   }
 }
 
-type Source = "you" | "template";
+type Source = "you" | "chosen" | "template";
 /** What a deployment's values make of its blocks: how far back they reach, and what they read. */
 export type Fitted = { values: Values; warm_up: number; reads: Read[] };
 const FittedShape = z.object({ values: z.record(z.string(), z.number()), warm_up: z.number(), reads: z.array(Read) });
@@ -102,27 +103,30 @@ export const namedValues = (d: Defaults): Values => Object.fromEntries(Object.en
  * What you approve: the values, and a strategy file with the surface it was checked against. If any change, so does
  * this, and the approval is refused. A deployment with no file hashes as it always has.
  */
-const valuesHash = (d: Deployment) =>
+const valuesHash = (db: Database, d: Deployment) =>
   canonicalHash({
-    version_id: d.version_id, orb_id: d.orb_id, trade: d.trade, interval: d.interval, values: fittedOf(d).values,
-    ...(d.file == null ? {} : { file: JSON.parse(d.file), surface_hash: d.surface_hash }),
+    version_id: d.version_id, trade: d.trade, interval: d.interval, values: fittedOf(d).values,
+    file_hash: d.file == null ? null : canonicalHash(JSON.parse(d.file)), surface_hash: d.surface_hash, lanes: laneMap(db, d.id),
   });
-export const deploymentView = (d: Deployment) => ({ ...d, from: JSON.parse(d.sources) as Record<string, Source>, values_hash: valuesHash(d) });
+export const deploymentView = (db: Database, d: Deployment) => {
+  const from = JSON.parse(d.sources) as Record<string, Source>;
+  return { ...d, from, values_hash: valuesHash(db, d), lanes: Object.fromEntries(lanesOf(db, d.id).map((l) => [l.connection, { orb_id: l.orb_id, source: from[`lane:${l.connection}`] ?? "you" }])) };
+};
 
 function getDeployment(db: Database, id: number): Deployment {
   const d = db.query("SELECT * FROM deployments WHERE id = ?").get(id);
   if (!d) throw new Refusal(404, `no deployment ${id}`);
   return DeploymentRow.parse(d);
 }
-export const readDeployment = (db: Database, id: number) => deploymentView(getDeployment(db, id));
+export const readDeployment = (db: Database, id: number) => deploymentView(db, getDeployment(db, id));
 
 // Approval is the human gate, and it authorizes exactly what you were shown (the old studio's
 // rule: approving values that no longer exist would pin behaviour nobody reviewed).
 export function approveDeployment(db: Database, id: number, shown: string) {
   return db.transaction(() => {
     const d = getDeployment(db, id);
-    if (valuesHash(d) !== shown) throw new Refusal(409, `deployment ${id} isn't what you were shown; look at it again before approving`);
-    if (d.state === "deployed") return deploymentView(d);
+    if (valuesHash(db, d) !== shown) throw new Refusal(409, `deployment ${id} isn't what you were shown; look at it again before approving`);
+    if (d.state === "deployed") return deploymentView(db, d);
     if (d.state !== "awaiting_approval") throw new Refusal(409, `deployment ${id} is ${d.state}, so it can't be approved`);
     move(db, deploymentMachine, "deployments", id, "awaiting_approval", "deployed");
     return readDeployment(db, id);
@@ -133,7 +137,7 @@ export function approveDeployment(db: Database, id: number, shown: string) {
 export function pauseDeployment(db: Database, id: number) {
   return db.transaction(() => {
     const d = getDeployment(db, id);
-    if (d.state === "paused") return deploymentView(d);
+    if (d.state === "paused") return deploymentView(db, d);
     if (d.state !== "deployed") throw new Refusal(409, `deployment ${id} is ${d.state}, so it can't be paused`);
     move(db, deploymentMachine, "deployments", id, "deployed", "paused");
     return readDeployment(db, id);
@@ -143,7 +147,7 @@ export function pauseDeployment(db: Database, id: number) {
 export function resumeDeployment(db: Database, id: number) {
   return db.transaction(() => {
     const d = getDeployment(db, id);
-    if (d.state === "deployed") return deploymentView(d);
+    if (d.state === "deployed") return deploymentView(db, d);
     if (d.state !== "paused") throw new Refusal(409, `deployment ${id} is ${d.state}, so it can't resume`);
     move(db, deploymentMachine, "deployments", id, "paused", "deployed");
     return readDeployment(db, id);
@@ -157,7 +161,7 @@ export function resumeDeployment(db: Database, id: number) {
 export function undeployDeployment(db: Database, id: number, close?: boolean) {
   return db.transaction(() => {
     const d = getDeployment(db, id);
-    if (d.state === "stopped") return deploymentView(d);
+    if (d.state === "stopped") return deploymentView(db, d);
     if (!isOneOf(DEPLOYMENT_RUNNING, d.state) && d.state !== "winding_down") throw new Refusal(409, `deployment ${id} is ${d.state}; decline it instead`);
     const open = openMissionsOf(db, id);
     if (open.length && close === undefined && d.state !== "winding_down") {
@@ -183,7 +187,7 @@ export function deploymentsReading(db: Database, manifest: Manifest, onOrb?: num
 export function declineDeployment(db: Database, id: number) {
   return db.transaction(() => {
     const d = getDeployment(db, id);
-    if (d.state === "stopped") return deploymentView(d);
+    if (d.state === "stopped") return deploymentView(db, d);
     if (d.state !== "awaiting_approval") throw new Refusal(409, `deployment ${id} is ${d.state}; undeploy it instead`);
     move(db, deploymentMachine, "deployments", id, "awaiting_approval", "stopped");
     return readDeployment(db, id);
@@ -191,7 +195,7 @@ export function declineDeployment(db: Database, id: number) {
 }
 
 /** What a deployment's values make of its blocks, and whether the orb can give what they need. */
-export async function fitDeployment(db: Database, cel: Pick<Cel, "checked" | "checkedEntry">, c: { version_id: number; orb_id: number; values?: Values }): Promise<Fitted | null> {
+export async function fitDeployment(db: Database, cel: Pick<Cel, "checked" | "checkedEntry">, c: { version_id: number; sector_id: number; lanes?: Record<string, number>; file?: string; values?: Values }): Promise<Fitted | null> {
   const version = readVersion(db, c.version_id);
   if (!version) return null; // createDeployment says so, by name
   const stated = namedValues(version.defaults);
@@ -199,7 +203,8 @@ export async function fitDeployment(db: Database, cel: Pick<Cel, "checked" | "ch
   const values = { ...stated, ...c.values };
   const blocks = await cel.checked(version.blocks, values);
   const entry = await cel.checkedEntry(version.entry, values);
-  if (db.query("SELECT 1 FROM orbs WHERE id = ?").get(c.orb_id)) matchAtDeploy(blocks, entry, version.needs, worldOf(db, c.orb_id));
+  const lanes = resolveLanes(db, c.sector_id, c.file ?? "", c.lanes ?? {}).lanes;
+  for (const orbId of Object.values(lanes)) if (db.query("SELECT 1 FROM orbs WHERE id = ?").get(orbId)) matchAtDeploy(blocks, entry, version.needs, worldOf(db, orbId));
   return { values, warm_up: warmUpOf(blocks, entry), reads: [...blocks.flatMap((b) => b.reads ?? []), ...(entry.reads ?? [])] };
 }
 
@@ -234,13 +239,17 @@ function openable(raw: unknown): ReadTrade {
  * Each value comes from the first place that has it: what you said, then what the template
  * states. One nobody gave is refused, by name. The deployment then waits for you to approve it.
  */
-export function createDeployment(db: Database, c: { command_id: string; version_id: number; orb_id: number; trade?: unknown; interval?: string; values?: Values; file?: string }, fitted: Fitted | null = null) {
+export function existingDeployment(db: Database, commandId: string, hash: string) {
+  const seenRow = db.query("SELECT * FROM deployments WHERE command_id = ?").get(commandId);
+  if (!seenRow) return null;
+  if (z.object({ command_hash: z.string() }).parse(seenRow).command_hash !== hash) throw new Refusal(409, `command ${commandId} already made a different deployment`);
+  return DeploymentRow.parse(seenRow);
+}
+
+export function createDeployment(db: Database, c: { command_id: string; version_id: number; sector_id: number; lanes?: Record<string, number>; trade?: unknown; interval?: string; values?: Values; file?: string }, fitted: Fitted | null = null) {
   const hash = canonicalHash(c);
-  const seenRow = db.query("SELECT * FROM deployments WHERE command_id = ?").get(c.command_id);
-  if (seenRow) {
-    if (z.object({ command_hash: z.string() }).parse(seenRow).command_hash !== hash) throw new Refusal(409, `command ${c.command_id} already made a different deployment`);
-    return { created: false, deployment: deploymentView(DeploymentRow.parse(seenRow)) };
-  }
+  const seen = existingDeployment(db, c.command_id, hash);
+  if (seen) return { created: false, deployment: deploymentView(db, seen) };
   const version = readVersion(db, c.version_id);
   if (!version) throw new Refusal(404, `no template version ${c.version_id}`);
   const defaults = version.defaults;
@@ -262,9 +271,11 @@ export function createDeployment(db: Database, c: { command_id: string; version_
   }
   const trade = openable(asked);
   if (defaults.assets && !defaults.assets.some((a) => sameAssets(a, trade.ticket.assets))) throw new Refusal(400, `the template trades only ${defaults.assets.map(assetsText).join(", ")}`);
-  const orb = db.query("SELECT sector_id, state FROM orbs WHERE id = ?").get(c.orb_id) as { sector_id: number; state: string } | null;
-  if (!orb) throw new Refusal(404, `no orb ${c.orb_id}`);
-  if (orb.state !== "connected") throw new Refusal(409, `orb ${c.orb_id} is ${orb.state}`);
+  const sector = db.query("SELECT state FROM sectors WHERE id = ?").get(c.sector_id) as { state: string } | null;
+  if (!sector) throw new Refusal(404, `no sector ${c.sector_id}`);
+  if (sector.state !== "active") throw new Refusal(409, `sector ${c.sector_id} is ${sector.state}; nothing deploys there`);
+  const resolved = resolveLanes(db, c.sector_id, c.file ?? "", c.lanes ?? {});
+  for (const [connection, source] of Object.entries(resolved.sources)) sources[`lane:${connection}`] = source;
   checkInterval(interval);
   // A strategy file is checked against the exact installed surface before it is stored. A file
   // the surface refuses is refused with the check's error, and nothing is stored (build plan 6.8b, Q3).
@@ -275,11 +286,17 @@ export function createDeployment(db: Database, c: { command_id: string; version_
     if (answer.passed !== true) throw new Refusal(400, answer.refusals?.[0]?.reason ?? "the strategy file failed its check");
     program = { file: c.file, surface, surface_hash };
   }
-  const deployment = db
-    .query(
-      `INSERT INTO deployments (sector_id, orb_id, version_id, trade, interval, state, sources, fitted, file, surface, surface_hash, command_id, command_hash, created_at)
-       VALUES (?, ?, ?, ?, ?, 'awaiting_approval', ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`
-    )
-    .get(orb.sector_id, c.orb_id, c.version_id, JSON.stringify(trade.json), interval, JSON.stringify(sources), fitted ? JSON.stringify(fitted) : null, program?.file ?? null, program?.surface ?? null, program?.surface_hash ?? null, c.command_id, hash, Date.now());
-  return { created: true, deployment: deploymentView(DeploymentRow.parse(deployment)) };
+  const laneList = Object.entries(resolved.lanes).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  const firstOrb = laneList[0]![1];
+  const deployment = db.transaction(() => {
+    const row = db
+      .query(
+        `INSERT INTO deployments (sector_id, orb_id, version_id, trade, interval, state, sources, fitted, file, surface, surface_hash, command_id, command_hash, created_at)
+         VALUES (?, ?, ?, ?, ?, 'awaiting_approval', ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`
+      )
+      .get(c.sector_id, firstOrb, c.version_id, JSON.stringify(trade.json), interval, JSON.stringify(sources), fitted ? JSON.stringify(fitted) : null, program?.file ?? null, program?.surface ?? null, program?.surface_hash ?? null, c.command_id, hash, Date.now()) as { id: number };
+    for (const [connection, orb_id] of laneList) db.query("INSERT INTO deployment_lanes (deployment_id, connection, orb_id) VALUES (?, ?, ?)").run(row.id, connection, orb_id);
+    return row;
+  })();
+  return { created: true, deployment: deploymentView(db, DeploymentRow.parse(deployment)) };
 }

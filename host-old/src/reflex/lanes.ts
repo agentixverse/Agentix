@@ -30,7 +30,14 @@ const TradeConnShape = z.looseObject({ trade: z.string(), mode: z.string().defau
 
 /** Every `trade` connection declared in a strategy file. */
 export function tradeConnectionsOf(file: string): Record<string, TradeConn> {
-  const parsed = z.looseObject({ connections: z.record(z.string(), z.unknown()).optional() }).safeParse(JSON.parse(file));
+  if (!file) return {}; // no file, no trade connections
+  let raw: unknown;
+  try {
+    raw = JSON.parse(file);
+  } catch (error) {
+    throw new Refusal(400, `the strategy file is not json: ${(error as Error).message}`);
+  }
+  const parsed = z.looseObject({ connections: z.record(z.string(), z.unknown()).optional() }).safeParse(raw);
   if (!parsed.success || !parsed.data.connections) return {};
   const out: Record<string, TradeConn> = {};
   for (const [name, raw] of Object.entries(parsed.data.connections)) {
@@ -114,8 +121,30 @@ export function resolveLanes(
   requested: Record<string, number> = {}
 ): { lanes: Record<string, number>; sources: Record<string, "you" | "chosen"> } {
   const conns = tradeConnectionsOf(file);
+  // Unknown lane keys are refused by name on whichever path applies: a strategy file knows
+  // only its own connections; the legacy path knows only `trade`.
+  const valid = Object.keys(conns).length === 0 ? new Set(["trade"]) : new Set(Object.keys(conns));
   for (const name of Object.keys(requested)) {
-    if (!(name in conns)) throw new Refusal(400, `lane ${name} is not a trade connection of this strategy`);
+    if (!valid.has(name)) throw new Refusal(400, `lane ${name} is not a trade connection of this strategy`);
+  }
+  if (Object.keys(conns).length === 0) {
+    // No file, or no trade connections in it: the one legacy lane. 0034 backfilled exactly
+    // these rows (connection 'trade' on the old orb_id) with no thread check, and there is
+    // no thread named 'trade' to check against. Q2 still holds: a named orb must be connected
+    // in this sector; an omitted one is filled only when exactly one orb is connected.
+    const connected = rows(
+      z.object({ id: z.number(), name: z.string() }),
+      db.query("SELECT id, name FROM orbs WHERE sector_id = ? AND state = 'connected' ORDER BY id").all(sectorId)
+    );
+    const given = requested.trade;
+    if (given !== undefined) {
+      const orb = connected.find((o) => o.id === given);
+      if (!orb) throw new Refusal(400, `lane trade: orb ${given} is not connected in sector ${sectorId}`);
+      return { lanes: { trade: given }, sources: { trade: "you" } };
+    }
+    if (connected.length === 1) return { lanes: { trade: connected[0]!.id }, sources: { trade: "chosen" } };
+    if (connected.length === 0) throw new Refusal(400, `no connected orb in sector ${sectorId} meets lane trade`);
+    throw new Refusal(400, `lane trade matches multiple orbs (${connected.map((o) => `${o.id} (${o.name})`).join(", ")}); pick one in lanes`);
   }
   const reqs = orderRequirementsOf(file);
   const connected = rows(

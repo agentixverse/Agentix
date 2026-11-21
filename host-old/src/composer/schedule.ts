@@ -12,6 +12,7 @@ import { decideExploration } from "../trading/engine";
 import { getMission } from "../trading/positions";
 import { Refusal } from "../tradespace/errors";
 import { deploymentProgram } from "./store";
+import { activeLanesOf, laneMap } from "../reflex/lanes";
 
 const HOST: By = { kind: "host" };
 
@@ -52,7 +53,7 @@ export function beginExploration(db: Database, c: { deploymentId: number; comman
       type: "mission.started",
       by: HOST,
       cause: c.commandId,
-      content: { deployment_id: dep.id, version: String(dep.version_id ?? "0"), lane: {} },
+      content: { deployment_id: dep.id, version: String(dep.version_id ?? "0"), lane: laneMap(db, dep.id) },
     });
     return { mission: getMission(db, inserted.id)!, created: true };
   }).immediate();
@@ -92,9 +93,14 @@ export function tickExplorations(db: Database, now = Date.now()): number[] {
       }
       if (exploringOf(db, id).length) continue;
       if (explore === "once" && missionsOf(db, id).length) continue;
-      const dep = row(Deployment, db.query("SELECT id, sector_id, orb_id, version_id, state FROM deployments WHERE id = ?").get(id))!;
-      const view = orbView(db, dep.orb_id);
-      if (!view || decideExploration(view)) continue;
+      // Q6: an exploration trades nowhere, so it starts when the sector caps pass and at least one lane is
+      // open (connected, own caps passing). decideExploration re-derives the sector caps from each lane's
+      // view; within one tick those are the same facts, so a sector cap blocks every lane and one open lane is enough.
+      const open = activeLanesOf(db, id).some((lane) => {
+        const view = orbView(db, lane.orb_id);
+        return !!view && view.state === "connected" && !decideExploration(view);
+      });
+      if (!open) continue;
       beginExploration(db, { deploymentId: id, commandId: `explore:${id}:${now}` });
       begun.push(id);
     } catch (error) {

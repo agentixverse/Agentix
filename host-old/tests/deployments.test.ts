@@ -140,7 +140,7 @@ async function world(more: (threads: string) => void = () => {}, extra: Record<s
     const d = await h.call("POST", "/deployments", {
       command_id: cmd(),
       version_id: t.version_id,
-      orb_id: orb.id,
+      sector_id: sector.id,
       trade: { spot: { assets: assets, side: "buy", qty: QTY } },
       interval: "1s",
       file: JSON.stringify(strategyFor(assets, t.exit ?? "false")),
@@ -166,7 +166,7 @@ async function world(more: (threads: string) => void = () => {}, extra: Record<s
     await h.call("POST", `/missions/${m}/close`, {});
     await until(async () => (await mission(m)) === "closed", "closed");
   };
-  return { ...h, dir, threads, sector, orb, template, deploy, state, journal, kills, started, firstLive, mission, close };
+  return { ...h, dir, threads, sector, orb, template, deploy, state, journal, kills, started, firstLive, mission, close, strategyFor };
 }
 
 const post = (w: Awaited<ReturnType<typeof world>>, id: number, what: string, body?: object) => w.call("POST", `/deployments/${id}/${what}`, body);
@@ -225,7 +225,7 @@ describe("pause and resume", () => {
     expect((await post(w, d.id, "resume")).status).toBe(409);
     expect((await post(w, d.id, "pause")).status).toBe(409);
     expect((await post(w, d.id, "undeploy")).body.state).toBe("stopped");
-    const asked = await w.call("POST", "/deployments", { command_id: cmd(), version_id: (await w.template()).version_id, orb_id: w.orb.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1s" });
+    const asked = await w.call("POST", "/deployments", { command_id: cmd(), version_id: (await w.template()).version_id, sector_id: w.sector.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1s" });
     expect((await post(w, asked.body.id, "pause")).status).toBe(409);
     expect((await post(w, asked.body.id, "undeploy")).body.error).toContain("decline");
   }, 40_000);
@@ -388,4 +388,169 @@ describe("what a strategy reads", () => {
     await post(w, d.id, "undeploy");
     expect((await w.call("DELETE", `/orbs/${w.orb.id}/threads/${x.id}`)).status).toBe(200);
   }, 40_000);
+});
+
+describe("6.9 M4: a deployment belongs to its sector", () => {
+  // A two-connection strategy: each order block trades on its own connection.
+  const strategyForTwo = (assets: string[]) => ({
+    agentix: 1,
+    name: "dep-test",
+    directions: "Test deployment.",
+    explore: { every: "1s" },
+    connections: {
+      venuea: { trade: "fault-dex", mode: "spot", assets },
+      venueb: { trade: "fault-dex", mode: "spot", assets },
+    },
+    tree: {
+      id: "t_root",
+      type: "line",
+      title: "top",
+      children: [
+        { id: "t_buyA", type: "order", title: "buy A", via: "venuea", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "5" } }, ask: { deadline: "1h", catch: "up" } },
+        { id: "t_buyB", type: "order", title: "buy B", via: "venueb", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "5" } }, ask: { deadline: "1h", catch: "up" } },
+        { id: "t_stopA", type: "order", title: "stop A", via: "venuea", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "5" }, trigger_price: { cel: "0.01" } }, ask: { deadline: "1h", catch: "up" } },
+        { id: "t_stopB", type: "order", title: "stop B", via: "venueb", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "5" }, trigger_price: { cel: "0.01" } }, ask: { deadline: "1h", catch: "up" } },
+      ],
+    },
+  });
+
+  const secondOrb = async (w: any, name = "Second") => {
+    const o = (await w.call("POST", "/orbs", { command_id: cmd(), sector_id: w.sector.id, name, network: "fault-net", extensions: ["fault-dex"] })).body;
+    await until(async () => (await w.call("GET", `/orbs/${o.id}`)).body.state === "connected", "connected");
+    return o;
+  };
+
+  test("a strategy deploys on two orbs, one lane each, and both trade", async () => {
+    const w = await world();
+    const orb2 = await secondOrb(w);
+    const t = await w.template();
+    const file = JSON.stringify(strategyForTwo(["x:ok-ok", "x:USDC"]));
+    const d = await w.call("POST", "/deployments", {
+      command_id: cmd(),
+      version_id: t.version_id,
+      sector_id: w.sector.id,
+      lanes: { venuea: w.orb.id, venueb: orb2.id },
+      trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } },
+      interval: "1s",
+      file,
+    });
+    expect(d.status).toBeLessThan(300);
+    const view = (await w.call("GET", `/deployments/${d.body.id}`)).body;
+    expect(view.lanes).toEqual({
+      venuea: { orb_id: w.orb.id, source: "you" },
+      venueb: { orb_id: orb2.id, source: "you" },
+    });
+    expect(view.orb_id).toBe(w.orb.id); // the first lane's orb, for readers not yet lane-aware (M5)
+    const approved = await w.call("POST", `/deployments/${d.body.id}/approve`, { values_hash: d.body.values_hash });
+    expect(approved.body.state).toBe("deployed");
+    await w.firstLive(d.body.id);
+    // The pre-M5 bridge routes every order through the first lane's orb; per-lane orb routing is M5's test.
+    await until(async () => ((await w.journal()).filter((e) => e.type === "fill")).length >= 2, "two fills");
+  }, 60_000);
+
+  test("a lane nobody named is chosen when one orb fits, refused when two do, naming both", async () => {
+    const w = await world();
+    const t = await w.template();
+    const file = JSON.stringify(w.strategyFor(["x:ok-ok", "x:USDC"], "false"));
+    const base = { version_id: t.version_id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1s", file };
+    const one = await w.call("POST", "/deployments", { command_id: cmd(), sector_id: w.sector.id, ...base });
+    expect(one.status).toBeLessThan(300);
+    expect(one.body.lanes).toEqual({ venue: { orb_id: w.orb.id, source: "chosen" } });
+    const orb2 = await secondOrb(w);
+    const two = await w.call("POST", "/deployments", { command_id: cmd(), sector_id: w.sector.id, ...base });
+    expect(two.status).toBe(400);
+    expect(two.body.error).toContain("Main");
+    expect(two.body.error).toContain("Second");
+  }, 60_000);
+
+  test("a lane on an orb lacking an order type is refused, naming the connection, the orb and the type", async () => {
+    const w = await world();
+    const lots = (await w.call("POST", "/orbs", { command_id: cmd(), sector_id: w.sector.id, name: "Lots", network: "fault-net", extensions: ["lots-dex"] })).body;
+    await until(async () => (await w.call("GET", `/orbs/${lots.id}`)).body.state === "connected", "connected");
+    const t = await w.template();
+    const d = await w.call("POST", "/deployments", {
+      command_id: cmd(),
+      version_id: t.version_id,
+      sector_id: w.sector.id,
+
+      lanes: { venue: lots.id },
+      trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } },
+      interval: "1s",
+      file: JSON.stringify({ ...w.strategyFor(["x:ok-ok", "x:USDC"], "false"), connections: { venue: { trade: "lots-dex", mode: "spot", assets: ["x:ok-ok", "x:USDC"] } } }),
+    });
+    expect(d.status).toBe(400);
+    expect(d.body.error).toContain("venue");
+    expect(d.body.error).toContain("stop_loss");
+    expect(d.body.error).toContain(String(lots.id));
+  }, 60_000);
+
+  test("moving a lane changes the values hash; a changed file changes it too; the old hash is refused", async () => {
+    const w = await world();
+    const orb2 = await secondOrb(w);
+    const t = await w.template();
+    const d = await w.call("POST", "/deployments", {
+      command_id: cmd(),
+      version_id: t.version_id,
+      sector_id: w.sector.id,
+      lanes: { venue: w.orb.id },
+      trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } },
+      interval: "1s",
+      file: JSON.stringify(w.strategyFor(["x:ok-ok", "x:USDC"], "false")),
+    });
+    expect(d.status).toBeLessThan(300);
+    const shown = d.body.values_hash as string;
+    const move = (what: string, arg: unknown) => {
+      const db = new Database(join(w.dir, "agentix.db"));
+      try { db.run(what, [arg as never, d.body.id as never]); } finally { db.close(); }
+    };
+    move("UPDATE deployment_lanes SET orb_id = ? WHERE deployment_id = ? AND connection = 'venue'", orb2.id);
+    const afterMove = (await w.call("GET", `/deployments/${d.body.id}`)).body;
+    expect(afterMove.values_hash).not.toBe(shown);
+    expect((await w.call("POST", `/deployments/${d.body.id}/approve`, { values_hash: shown })).status).toBe(409);
+    const other = w.strategyFor(["x:ok-ok", "x:USDC"], "false") as any;
+    other.explore = { every: "5s" };
+    move("UPDATE deployments SET file = ? WHERE id = ?", JSON.stringify(other));
+    const afterFile = (await w.call("GET", `/deployments/${d.body.id}`)).body;
+    expect(afterFile.values_hash).not.toBe(afterMove.values_hash);
+    expect((await w.call("POST", `/deployments/${d.body.id}/approve`, { values_hash: afterMove.values_hash })).status).toBe(409);
+  }, 60_000);
+});
+
+describe("6.9 M4-2: helper review #1 fixes", () => {
+  test("F2: an unknown lanes key on the legacy path is refused, naming it (no file, lanes: { typo })", async () => {
+    const w = await world();
+    const t = await w.template();
+    const d = await w.call("POST", "/deployments", {
+      command_id: cmd(), version_id: t.version_id, sector_id: w.sector.id,
+      lanes: { typo: w.orb.id },
+      trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1s",
+    });
+    expect(d.status).toBe(400);
+    expect(d.body.error).toContain("typo");
+  }, 60_000);
+
+  test("F3: a malformed strategy file is refused with 400, not a 500", async () => {
+    const w = await world();
+    const t = await w.template();
+    const d = await w.call("POST", "/deployments", {
+      command_id: cmd(), version_id: t.version_id, sector_id: w.sector.id,
+      file: "{not-json",
+    });
+    expect(d.status).toBe(400);
+    expect(d.body.error).toContain("not json");
+  }, 60_000);
+
+  test("idempotency: reposting the same command_id after the lane world changed returns the original deployment, not a 400", async () => {
+    const w = await world();
+    const file = JSON.stringify(w.strategyFor(["x:ok-ok", "x:USDC"], "false"));
+    const body = { command_id: cmd(), version_id: (await w.template()).version_id, sector_id: w.sector.id, file, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1s" };
+    const first = await w.call("POST", "/deployments", body);
+    expect(first.status).toBe(201);
+    const id = first.body.id;
+    const orb2 = (await w.call("POST", "/orbs", { command_id: cmd(), sector_id: w.sector.id, name: "Second", network: "fault-net", extensions: ["fault-dex"] })).body;
+    await until(async () => (await w.call("GET", `/orbs/${orb2.id}`)).body.state === "connected", "connected");
+    const again = await w.call("POST", "/deployments", body);
+    expect(again.status).toBe(200);
+    expect(again.body.id).toBe(id);
+  }, 60_000);
 });

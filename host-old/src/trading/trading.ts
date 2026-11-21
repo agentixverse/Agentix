@@ -84,6 +84,56 @@ export function createTrading(deps: {
   let sweepTimer: ReturnType<typeof setInterval> | null = null;
   let sweeping: Promise<void> | null = null;
   let closed = false;
+  /**
+   * Closes waiting on cancels or a freeze, as independent intents per mission: a manual close
+   * (deduped by coin) and a standing order (deduped by its kill) never merge or overwrite each
+   * other, so lifting a kill can't drop a manual close and a narrower close can't narrow a broader
+   * one. An intent is dropped once its kill has lifted or every lane it covers has settled flat.
+   */
+  type PendingIntent = { orbs: Set<number>; coin?: AssetList; killId?: string };
+  const pendingClosing = new Map<number, PendingIntent[]>();
+  function registerPending(missionId: number, intent: PendingIntent) {
+    let list = pendingClosing.get(missionId);
+    if (!list) pendingClosing.set(missionId, (list = []));
+    const same = intent.killId !== undefined
+      ? (i: PendingIntent) => i.killId === intent.killId
+      : (i: PendingIntent) => i.killId === undefined && (i.coin === undefined ? intent.coin === undefined : intent.coin !== undefined && sameAssets(i.coin, intent.coin));
+    const existing = list.find(same);
+    if (existing) { for (const orbId of intent.orbs) existing.orbs.add(orbId); return; }
+    list.push(intent);
+  }
+  /** A lane is settled once the books on it are flat: a fresh entry on it is never sold by this intent. */
+  function laneSettled(d: Database, missionId: number, orbId: number, coin?: AssetList) {
+    for (const a of actionsOf(d, missionId)) {
+      if (a.orb_id !== orbId || !isInFlight(a) || !isEntry(a)) continue;
+      if (coin !== undefined && !sameAssets(tradeOf(a).ticket.assets, coin)) continue;
+      return false;
+    }
+    const coins = new Set<string>();
+    for (const e of tradesOf(d, missionId)) {
+      if (e.orb_id !== orbId) continue;
+      const t = tradeOf(e);
+      if (coin !== undefined && !sameAssets(t.ticket.assets, coin)) continue;
+      coins.add(t.mode.moves(t.ticket).asset);
+    }
+    for (const asset of coins) if (positionOf(d, missionId, asset, orbId) !== 0n) return false;
+    return true;
+  }
+  /** An intent whose kill has lifted is gone, and so is one whose every lane has settled flat. */
+  function pruneIntents(missionId: number) {
+    const list = pendingClosing.get(missionId);
+    if (!list) return;
+    const d = db();
+    const m = getMission(d, missionId);
+    const standing = m ? standingKills(d, m.sector_id) : [];
+    for (let i = list.length - 1; i >= 0; i--) {
+      const intent = list[i]!;
+      if (intent.killId !== undefined && !standing.some((k) => k.id === intent.killId)) { list.splice(i, 1); continue; }
+      for (const orbId of [...intent.orbs]) if (laneSettled(d, missionId, orbId, intent.coin)) intent.orbs.delete(orbId);
+      if (!intent.orbs.size) list.splice(i, 1);
+    }
+    if (!list.length) pendingClosing.delete(missionId);
+  }
 
   const db = () => {
     const d = deps.db();
@@ -324,7 +374,12 @@ export function createTrading(deps: {
       if (a.kind === "cancel" && a.target_id) {
         const target = getAction(d, a.target_id);
         if (target && isInFlight(target) && target.state !== "requested") await ask(target);
-        if (a.mission_id !== null) await driveClosing(a.mission_id, { kind: a.started_by });
+        if (a.mission_id !== null) {
+          pruneIntents(a.mission_id);
+          const covering = (pendingClosing.get(a.mission_id) ?? []).filter((i) => i.orbs.has(a.orb_id));
+          for (const intent of covering) await driveClosing(a.mission_id, { kind: a.started_by }, intent);
+          if (!covering.length) await driveClosing(a.mission_id, { kind: a.started_by });
+        }
       }
     } catch (error) {
       if (!(error instanceof ThreadUnavailable)) throw error;
@@ -529,26 +584,44 @@ export function createTrading(deps: {
    * A sell of `partial` names no trade, so it is split first-in, first-out over the trades on its coin, the oldest
    * first (door, Fields): each trade gives what it holds until the sell is used up. `coin` keeps it to one coin.
    */
-  function sendCloses(missionId: number, by: By, fits: Map<string, CoinFit>, partial?: bigint, coin?: AssetList, placed?: Placed, orbId?: number): Action[] {
+  function sendCloses(missionId: number, by: By, fits: Map<string, CoinFit>, partial?: bigint, coin?: AssetList, placed?: Placed, orbId?: number, orbs?: Set<number>): Action[] {
     const d = db();
     const out: Action[] = [];
+    const refusals: { error: Refused; entry: Action }[] = [];
+    const journalRefusals = () => {
+      const m = getMission(d, missionId)!;
+      for (const { error, entry } of refusals) {
+        const t = tradeOf(entry);
+        journalRefusal(d, m.sector_id, missionId, (t.mode.close(t.ticket, t.mode.moves(t.ticket)) as { side?: string }).side ?? "", error);
+      }
+    };
     const caps = new Map([...fits].map(([key, fit]) => [key, fit.cap]));
     const left = new Map<string, bigint>();
     for (const entry of tradesOf(d, missionId)) {
       if (orbId !== undefined && entry.orb_id !== orbId) continue;
+      if (orbs !== undefined && !orbs.has(entry.orb_id)) continue;
       const key = coinKey(entry);
       if (!fits.has(key)) continue;
       if (coin && !sameAssets(tradeOf(entry).ticket.assets, coin)) continue;
       const wanted = partial === undefined ? undefined : (left.get(key) ?? partial);
       if (wanted !== undefined && wanted <= 0n) continue;
-      const made = admitClose(d, missionId, by, wanted, caps.get(key), entry.id, placed) ?? [];
+      let made: Action[];
+      try {
+        made = admitClose(d, missionId, by, wanted, caps.get(key), entry.id, placed) ?? [];
+      } catch (error) {
+        if (!(error instanceof Refused)) throw error;
+        refusals.push({ error, entry });
+        continue;
+      }
       out.push(...made);
-      if (made.some((a) => a.kind === "cancel")) return out;
+      if (made.some((a) => a.kind === "cancel")) { if (out.length) journalRefusals(); return out; }
       const sold = made.reduce((n, a) => n + askedOf(a), 0n);
       const cap = caps.get(key);
       if (cap !== undefined) caps.set(key, cap - sold);
       if (wanted !== undefined) left.set(key, wanted - sold);
     }
+    if (out.length) journalRefusals();
+    else if (refusals.length) throw refusals[0]!.error;
     return out;
   }
 
@@ -578,20 +651,26 @@ export function createTrading(deps: {
     settleMission(d, m.id, HOST);
   }
 
-  async function driveClosing(missionId: number, by: By = HOST) {
+  async function driveClosing(missionId: number, by: By = HOST, intent?: PendingIntent) {
     const d = db();
     const m = getMission(d, missionId);
-    if (!m || m.state !== "closing" || !shouldRetryClose(d, m)) return;
+    if (!m || m.state === "closed") return;
+    if (!intent && m.state !== "closing") return;
+    if (!shouldRetryClose(d, m)) return;
+    // A lane whose stop is still being cancelled (or anything else in flight) waits: the sell
+    // follows once it settles, under the intent whose scope its cancel covered.
+    if (actionsOf(d, missionId).some(isInFlight)) return;
+    const filter = intent?.orbs;
     const fits = await closeFits(m);
     let actions: Action[] = [];
     d.transaction(() => {
       try {
-        const dust = [...fits.values()].filter((fit) => fit.dust);
-        if (dust.length && !actionsOf(d, missionId).some(isInFlight)) {
+        const dust = [...fits.values()].filter((fit) => fit.dust && (filter === undefined || filter.has(fit.orbId)) && levelOf(killsOver(d, missionTarget(d, getMission(d, missionId)!, fit.orbId))) !== "freeze");
+        if (dust.length) {
           for (const fit of dust) leaveDust(d, getMission(d, missionId)!, fit);
           return;
         }
-        actions = sendCloses(missionId, by, fits);
+        actions = sendCloses(missionId, by, fits, undefined, intent?.coin, undefined, undefined, filter);
       } catch (error) {
         if (!(error instanceof Refused)) throw error;
         settleMission(d, missionId, by);
@@ -605,7 +684,7 @@ export function createTrading(deps: {
    * standing order it waits quietly on a fenced orb, rather than journaling a refusal each sweep.
    */
   /** Closes every open mission a kill's scope covers. A standing order skips what is frozen: it waits. */
-  async function exitScope(sectorId: number, scope: KillScope, by: By, standing = false) {
+  async function exitScope(sectorId: number, scope: KillScope, by: By, standing = false, killId?: string) {
     const d = db();
     const open = rows(MissionRow, d.query("SELECT * FROM missions WHERE sector_id = ? AND state != 'closed'").all(sectorId));
     await Promise.all(
@@ -630,8 +709,10 @@ export function createTrading(deps: {
             }
           }
         }).immediate();
+        const intent: PendingIntent = { orbs: new Set(coveredOrbs), killId };
+        registerPending(mission.id, intent);
         for (const action of actions) await track(send(action.id));
-        await driveClosing(mission.id, by);
+        await driveClosing(mission.id, by, intent);
       })
     );
   }
@@ -658,12 +739,18 @@ export function createTrading(deps: {
       if (!deps.db()) return;
     }
     if (!deps.db()) return;
+    // Intents whose kill lifted or whose every lane settled are gone; the rest keep closing.
+    for (const missionId of [...pendingClosing.keys()]) {
+      pruneIntents(missionId);
+      for (const intent of [...(pendingClosing.get(missionId) ?? [])]) await driveClosing(missionId, HOST, intent);
+      if (!deps.db()) return;
+    }
     const closing = d.query("SELECT id FROM missions WHERE state = 'closing'").all() as { id: number }[];
-    for (const { id } of closing) await driveClosing(id);
+    for (const { id } of closing) if (!pendingClosing.has(id)) await driveClosing(id);
     const sectors = d.query("SELECT id FROM sectors").all() as { id: number }[];
     // Standing orders: whatever a flatten covers keeps closing until it is lifted.
     for (const s of sectors) {
-      for (const k of standingKills(d, s.id)) if (k.level === "flatten") await exitScope(s.id, k.scope, HOST, true);
+      for (const k of standingKills(d, s.id)) if (k.level === "flatten") await exitScope(s.id, k.scope, HOST, true, k.id);
     }
     if (!deps.db()) return;
     await leaveRevoked(d);
@@ -934,12 +1021,15 @@ export function createTrading(deps: {
         stamp(d, ask, actions);
         owe(d, ask, actions, { ...(qty !== undefined ? { qty } : {}), ...(o.coin ? { coin: o.coin } : {}), ...(o.exit ? { exit: o.exit } : {}), ...(o.orbId !== undefined ? { orbId: o.orbId } : {}) });
       }).immediate();
+      const intent: PendingIntent | undefined = qty === undefined && o.ask === undefined ? { orbs: new Set(o.orbId !== undefined ? [o.orbId] : orbsOf(d, missionId)), coin: o.coin } : undefined;
+      if (intent) registerPending(missionId, intent);
       for (const action of actions) await track(send(action.id));
       if (ask !== undefined) await sellAfterCancel(missionId, ask.id);
-      if (!actions.length) await driveClosing(missionId, by);
-      await driveClosing(missionId, by);
+      if (!actions.length) await driveClosing(missionId, by, intent);
+      await driveClosing(missionId, by, intent);
       return getMission(d, missionId)!;
     },
+
 
     /** A stop resting at the venue: `o.qty` of `o.trade`, or as much as the door works out (`admitStop`). */
     async armStop(missionId: number, triggerPrice: string, by: By = USER, o: { qty?: bigint; trade?: string; ask?: AskRef; price?: string; coin?: AssetList; orbId?: number } = {}) {
@@ -980,7 +1070,7 @@ export function createTrading(deps: {
       const d = db();
       requireInSector(d, sectorId, scope);
       const k = d.transaction(() => raiseKill(d, sectorId, { reason: "pressed", scope, level, detail: crypto.randomUUID(), why }, USER)).immediate();
-      if (level === "flatten") await exitScope(sectorId, scope, USER);
+      if (level === "flatten") await exitScope(sectorId, scope, USER, false, k.id);
       return k;
     },
 
@@ -992,7 +1082,7 @@ export function createTrading(deps: {
     },
 
     /** Closes what a kill raised in the caller's own transaction covers. */
-    exitScope: (sectorId: number, scope: KillScope, by: By) => exitScope(sectorId, scope, by),
+    exitScope: (sectorId: number, scope: KillScope, by: By, standing?: boolean, killId?: string) => exitScope(sectorId, scope, by, standing ?? false, killId),
     /** Asks about one action, when reconciliation sees it has moved at the venue. */
     askAbout: async (actionId: string) => {
       const a = getAction(db(), actionId);

@@ -125,7 +125,7 @@ const deploy = async (h: Host, version_id: number, orb: any, assets = ["x:ok-ok"
   const d = await h.call("POST", "/deployments", {
     command_id: cmd(),
     version_id,
-    orb_id: orb.id,
+    sector_id: orb.sector_id,
     trade: { spot: { assets: assets, side: "buy", qty: QTY } },
     interval: "1s",
     file: JSON.stringify(strategyFor(assets, pass)),

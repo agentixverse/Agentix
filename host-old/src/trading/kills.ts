@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
-import { rows } from "@agentix/kernel";
+import { row, rows } from "@agentix/kernel";
 import type { Level } from "./engine";
 import { BY_KINDS } from "@agentix/spec";
 import { append, type By, KILL_LEVELS, KillEntry, KillScope } from "./journal";
@@ -127,7 +127,14 @@ export function liftKill(db: Database, sectorId: number, id: string, why: string
     throw new KillRefused(`this one ends on its own: ${k.why}. Lifting it by hand would bring it straight back, or be unsafe`);
   }
   if (how === "conditionMet" && lifter !== "condition") throw new KillRefused(`a ${k.reason} kill is lifted by you`);
-  append(db, { sector_id: sectorId, mission_id: k.scope.kind === "mission" ? k.scope.id : null, type: "kill.lifted", by, content: { id, why } });
+  // verified dispute cleanup after closure: journal replay only needs content.id, so the lift may be
+  // written without a mission reference once the mission is closed.
+  let closedOk = false;
+  if (k.scope.kind === "mission") {
+    const m = db.query("SELECT state FROM missions WHERE id = ?").get(k.scope.id) as { state: string } | null;
+    closedOk = m?.state === "closed";
+  }
+  append(db, { sector_id: sectorId, mission_id: closedOk ? null : k.scope.kind === "mission" ? k.scope.id : null, type: "kill.lifted", by, content: { id, why } });
   return true;
 }
 
@@ -143,7 +150,26 @@ export const covers = (s: KillScope, t: Target) =>
   (s.kind === "release" && (t.releases ?? []).includes(s.hash));
 
 /** Every kill over a thing: its own, and those of every scope above it. Kills are per sector. */
-export const killsOver = (db: Database, t: Target) => standingKills(db, t.sectorId).filter((k) => covers(k.scope, t));
+export const killsOver = (db: Database, t: Target) => {
+  const kills = standingKills(db, t.sectorId);
+  if (t.orbId === undefined) return kills.filter((k) => covers(k.scope, t));
+  // A position dispute is a statement about one orb: it freezes only that orb's lane for its mission.
+  // Every other kind keeps its scope exactly as it was.
+  const disputed = (k: { id: string; scope: KillScope }): number | null => {
+    const suffix = Number(k.id.match(/:orb-(\d+)$/)?.[1]);
+    if (Number.isFinite(suffix) && suffix) return suffix;
+    if (k.scope.kind === "mission") return row(z.object({ orb_id: z.number() }), db.query("SELECT orb_id FROM missions WHERE id = ?").get(k.scope.id))?.orb_id ?? null;
+    return null;
+  };
+  return kills.filter((k) => {
+    if (k.reason === "position_disputed" && k.scope.kind === "mission") {
+      if (!covers(k.scope, t)) return false;
+      const orb = disputed(k);
+      return orb === null || orb === t.orbId;
+    }
+    return covers(k.scope, t);
+  });
+};
 
 /** The strongest level over a thing, or null when nothing covers it: freeze over flatten over reduce. */
 export const levelOf = (kills: readonly Kill[]): Level | null =>

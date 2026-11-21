@@ -108,6 +108,9 @@
         },
         "as_of": {
           "type": "number"
+        },
+        "orb_id": {
+          "type": "number"
         }
       },
       "required": [
