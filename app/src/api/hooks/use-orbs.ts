@@ -155,3 +155,130 @@ export const useDeleteOrb = () => {
     },
   });
 };
+
+/**
+ * The orb page's seams (9.2d), each wired to a host route that already
+ * exists — no route here is new. Unit convention shared with 9.2c: pure
+ * query fns are the test seam, then a hook over them.
+ */
+
+/** What the orb's venue says it holds, as GET /orbs/:id/balances answers (Statement). */
+export type OrbStatement = {
+  as_of: number;
+  balances: { amount: string; asset: string; decimals: number }[];
+  positions?: { assets: unknown; side: string; qty: { amount: string; asset: string; decimals: number } }[];
+};
+
+export async function orbBalancesQueryFn(orbId: number): Promise<OrbStatement> {
+  const { data } = await api.get<OrbStatement>(`/orbs/${orbId}/balances`);
+  return data;
+}
+
+export const useOrbBalances = (orbId: number | undefined): QueryState<OrbStatement> => {
+  const query = useQuery({
+    queryKey: ["orb-balances", orbId],
+    queryFn: () => (orbId === undefined ? Promise.reject(new Error("orbId is required")) : orbBalancesQueryFn(orbId)),
+    enabled: orbId !== undefined,
+  });
+  return toQueryState(query, "Could not load what this orb holds.");
+};
+
+/** The mission states that count as holding (archive rule, machines.ts:79). */
+export const MISSION_HOLDING = ["live", "closing"] as const;
+
+export type OrbMission = { id: number; sector_id: number; orb_id: number; state: string };
+
+async function missionsQueryFnForStates(states: readonly string[]): Promise<OrbMission[]> {
+  const out: OrbMission[] = [];
+  for (const state of states) {
+    const { data } = await api.get<OrbMission[]>(`/missions?state=${state}`);
+    out.push(...data);
+  }
+  return out;
+}
+
+/** The missions this orb still holds open (state live|closing) — what blocks the archive. */
+export async function orbOpenMissionsQueryFn(orbId: number): Promise<OrbMission[]> {
+  const all = await missionsQueryFnForStates(MISSION_HOLDING);
+  return all.filter((m) => m.orb_id === orbId);
+}
+
+export const useOrbOpenMissions = (orbId: number | undefined): QueryState<OrbMission[]> => {
+  const query = useQuery({
+    queryKey: ["orb-open-missions", orbId],
+    queryFn: () => (orbId === undefined ? Promise.reject(new Error("orbId is required")) : orbOpenMissionsQueryFn(orbId)),
+    enabled: orbId !== undefined,
+  });
+  return toQueryState(query, "Could not load the missions this orb holds open.");
+};
+
+/** One standing kill over a sector (GET /sectors/:id/kills). */
+export type SectorKill = {
+  id: string;
+  reason: string;
+  scope: { kind: string; id?: number; hash?: string };
+  level: string;
+  why: string;
+  by?: string;
+  lifter?: string;
+};
+
+/** Every standing kill of the sector; the orb page filters to its own. */
+export async function sectorKillsQueryFn(sectorId: number): Promise<SectorKill[]> {
+  const { data } = await api.get<SectorKill[]>(`/sectors/${sectorId}/kills`);
+  return data;
+}
+
+export const useSectorKills = (sectorId: number | undefined, refetchInterval?: number | false): QueryState<SectorKill[]> => {
+  const query = useQuery({
+    queryKey: ["sector-kills", sectorId],
+    queryFn: () => (sectorId === undefined ? Promise.reject(new Error("sectorId is required")) : sectorKillsQueryFn(sectorId)),
+    enabled: sectorId !== undefined,
+    refetchInterval: refetchInterval ?? false,
+  });
+  return toQueryState(query, "Could not load the sector's kills.");
+};
+
+/** Ask the host to connect a `created` orb again (safe to repeat, server.ts:498). */
+export function connectOrbRequest(orbId: number): Promise<void> {
+  return api.post(`/orbs/${orbId}/connect`).then(() => undefined);
+}
+
+/** Archive: POST /orbs/:id/archive. The host refuses while holding missions (409). */
+export function archiveOrbRequest(orbId: number): Promise<void> {
+  return api.post(`/orbs/${orbId}/archive`).then(() => undefined);
+}
+
+/** Close them first (9.2d): one flatten on the orb, per open mission. */
+export function flattenOrbRequest(sectorId: number, orbId: number): Promise<unknown> {
+  return api.post(`/sectors/${sectorId}/kill`, {
+    scope: { kind: "orb", id: orbId },
+    level: "flatten",
+    why: "archive this orb",
+  }).then(({ data }) => data);
+}
+
+/** Attach an installed extension by its registry name (POST /orbs/:id/threads). */
+export function attachThreadRequest(orbId: number, thread: string): Promise<unknown> {
+  return api.post(`/orbs/${orbId}/threads`, { thread }).then(({ data }) => data);
+}
+
+/** Detach an extension by attachment id (DELETE /orbs/:id/threads/:sub). */
+export function detachThreadRequest(orbId: number, attachmentId: number): Promise<unknown> {
+  return api.delete(`/orbs/${orbId}/threads/${attachmentId}`).then(({ data }) => data);
+}
+
+/** The sector's missions (GET /sectors/:id/missions) — for the kill filter. */
+export async function sectorMissionsQueryFn(sectorId: number): Promise<OrbMission[]> {
+  const { data } = await api.get<OrbMission[]>(`/sectors/${sectorId}/missions`);
+  return data;
+}
+
+export const useSectorMissions = (sectorId: number | undefined): QueryState<OrbMission[]> => {
+  const query = useQuery({
+    queryKey: ["sector-missions", sectorId],
+    queryFn: () => (sectorId === undefined ? Promise.reject(new Error("sectorId is required")) : sectorMissionsQueryFn(sectorId)),
+    enabled: sectorId !== undefined,
+  });
+  return toQueryState(query, "Could not load the sector's missions.");
+};

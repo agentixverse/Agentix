@@ -14,9 +14,17 @@ import {
 } from "@/components/atoms/card";
 import { Separator } from "@/components/atoms/separator";
 import { Badge } from "@/components/atoms/badge";
-import { useOrb } from "@/api/hooks/use-orbs";
-import { EmptyState } from "@/components/molecules/empty-state";
-import { Plug2 } from "lucide-react";
+import { useOrb, useOrbBalances, useSectorKills, useSectorMissions, connectOrbRequest, archiveOrbRequest, attachThreadRequest, detachThreadRequest, type SectorKill, type OrbMission } from "@/api/hooks/use-orbs";
+import { useQueryClient } from "@tanstack/react-query";
+import type { Orb } from "@/types/orb";
+import type { UseThreadsResult } from "@/api/hooks/use-thread-registry";
+import { ArchiveOrbDialog } from "@/components/organisms/archive-orb-dialog";
+import { useThreadRegistry } from "@/api/hooks/use-thread-registry";
+import { declaredTrade, cantDoLines } from "@/orbs/gaps";
+import { capabilityLines } from "@/threads/install";
+import { detachable, detachPath, attachBody, threadLine } from "@/orbs/threads";
+import { toast } from "sonner";
+import { getApiErrorMessage } from "@/api/client";
 import { ErrorState } from "@/components/molecules/data-surface";
 import { useRedirectOnForeignSector } from "@/hooks/use-sector-scope";
 import { holdsPosition } from "@/utils/mission-state";
@@ -31,6 +39,7 @@ import { useAggregateTrades } from "@/api/hooks/use-trades";
  * the legacy hook now has no importers and `check:dead` will say so.
  */
 import { useStrategies } from "@/api/adapters/strategy-studio";
+import * as React from "react";
 import {
   ArrowLeft,
   Activity,
@@ -42,6 +51,16 @@ export const Route = createFileRoute("/_main/observatory/orbs/$orbId")({
   component: OrbDetailPage,
 });
 
+/** Smallest-unit integer string → the number in the asset's own decimals. */
+function fmtScaled(amount: string, decimals: number): string {
+  const negative = amount.startsWith("-");
+  const digits = amount.replace(/^-/, "");
+  const padded = digits.padStart(decimals + 1, "0");
+  const whole = padded.slice(0, padded.length - decimals) || "0";
+  const frac = decimals > 0 ? padded.slice(padded.length - decimals).replace(/0+$/, "") : "";
+  return `${negative ? "-" : ""}${whole}${frac ? `.${frac}` : ""}`;
+}
+
 function OrbDetailPage() {
   const params = useParams();
   const orbId = parseInt(params.orbId as string);
@@ -49,6 +68,19 @@ function OrbDetailPage() {
   const orbState = useOrb(orbId);
   const orb = orbState.status === "ready" ? orbState.data : null;
   const isLoading = orbState.status === "loading";
+
+  // The orb page's own reads (9.2d): the venue statement, the sector's
+  // standing kills (filtered below to the kills over this orb), and the
+  // registry for versions/trust behind its attachments.
+  const balances = useOrbBalances(orb ? orb.id : undefined);
+  const kills = useSectorKills(orb ? orb.sector_id : undefined);
+  const missions = useSectorMissions(orb ? orb.sector_id : undefined);
+  const registry = useThreadRegistry();
+  const queryClient = useQueryClient();
+
+
+  const [archiveOpen, setArchiveOpen] = React.useState(false);
+  const [attachName, setAttachName] = React.useState("");
 
   // Switching sectors switches the workspace: an orb from the sector you just
   // left is stale, and this page leaves for the orb list under the new one.
@@ -133,7 +165,6 @@ function OrbDetailPage() {
     )
     .map((strategy) => strategy.name);
 
-  const pairEntries: [string, number][] = []; // The host stores no pairs (9.1b P2).
 
   return (
     <div className="min-h-screen">
@@ -233,6 +264,53 @@ function OrbDetailPage() {
           <div className="grid gap-6 lg:grid-cols-3">
             {/* Left Column - Strategy & Settings */}
             <div className="lg:col-span-1 space-y-6">
+              <Card>
+                <CardHeader>
+                  <CardTitle>State</CardTitle>
+                  <CardDescription>
+                    What the orb is, and why it isn't further along
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  <div className="flex items-center gap-2">
+                    <Badge variant="outline">{orb.state}</Badge>
+                    <span className="text-sm text-muted-foreground">{orb.network} network</span>
+                  </div>
+                  {orb.state === "created" ? (
+                    <div className="rounded-md border p-3 text-sm">
+                      <p className="font-medium">Created — not connected yet.</p>
+                      <p className="mt-1 text-muted-foreground">
+                        {orb.last_error ?? "Still waiting for its thread to answer."}
+                      </p>
+                      <Button
+                        className="mt-2"
+                        size="sm"
+                        onClick={() => void connectOrbRequest(orb.id).then(() => { toast.success("Connect requested again"); void queryClient.invalidateQueries({ queryKey: ["orb", orb.id] }); }).catch((e) => toast.error(getApiErrorMessage(e, "Could not ask again.")))}
+                      >
+                        Ask it to connect again
+                      </Button>
+                    </div>
+                  ) : null}
+                  {orb.state === "connected" ? (
+                    <p className="text-sm text-muted-foreground">
+                      Connected — its thread answered with the first balance read.
+                    </p>
+                  ) : null}
+                  {orb.state !== "archived" ? (
+                    <Button
+                      variant="destructive"
+                      className="w-full"
+                      onClick={() => setArchiveOpen(true)}
+                    >
+                      Archive this orb
+                    </Button>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">
+                      Archived — the lane is stopped, but the record stays readable.
+                    </p>
+                  )}
+                </CardContent>
+              </Card>
               {/*
                 ── THE STRATEGY PICKER WAS A CONTROL FOR A RELATION THAT
                    DOES NOT EXIST ──────────────────────────────────────────
@@ -284,13 +362,67 @@ function OrbDetailPage() {
                     The infrastructure this orb trades through
                   </CardDescription>
                 </CardHeader>
-                <CardContent>
-                  {/* 9.1b P3: tradeability has no new-host twin until 9.2d. */}
-                  <EmptyState
-                    icon={Plug2}
-                    title="Not connected yet: 9.2d"
-                    description="Whether this orb can trade is answered by its threads' manifests (9.2d)."
-                  />
+                <CardContent className="space-y-3">
+                  {/* The orb's threads, with version and trust behind each
+                      attachment (9.2d). The network thread is fixed for life;
+                      an extension only goes on orbs its network made. */}
+                  {(orb.threads ?? []).map((a) => {
+                    const release = (registry.data ?? []).find((r) => r.hash === a.release_hash);
+                    return (
+                      <div key={a.id} className="flex items-start justify-between gap-2 rounded-md border p-2">
+                        <div>
+                          <p className="text-sm font-medium">{a.name}</p>
+                          <p className="text-xs text-muted-foreground">
+                            {a.role} · {a.state}
+                            {release ? ` · v${release.version} · ${release.state}${release.trusted_by ? ` · trusted by ${release.trusted_by}` : ""}` : " · unknown release"}
+                          </p>
+                        </div>
+                        {detachable(a) ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => void detachThreadRequest(orb.id, a.id).then(() => { toast.success(`Detached ${a.name}`); void queryClient.invalidateQueries({ queryKey: ["orb", orb.id] }); }).catch((e) => toast.error(getApiErrorMessage(e, "Could not detach.")))}
+                          >
+                            Detach
+                          </Button>
+                        ) : null}
+                      </div>
+                    );
+                  })}
+                  <div className="flex gap-2">
+                    <select
+                      aria-label="Thread to attach"
+                      value={attachName}
+                      onChange={(e) => setAttachName(e.target.value)}
+                      className="w-full rounded-md border bg-background px-2 py-1 text-sm"
+                      data-testid="attach-select"
+                    >
+                      <option value="">Attach an extension…</option>
+                      {(registry.data ?? [])
+                        .filter((r) => r.kind === "extension" && !(orb.threads ?? []).some((a) => a.name === r.name && a.state === "attached"))
+                        .map((r) => (
+                          <option key={r.hash} value={r.name}>
+                            {r.name} v{r.version}
+                          </option>
+                        ))}
+                    </select>
+                    <Button
+                      size="sm"
+                      disabled={!attachName}
+                      onClick={() => void attachThreadRequest(orb.id, attachName).then(() => { toast.success(`Attached ${attachName}`); setAttachName(""); void queryClient.invalidateQueries({ queryKey: ["orb", orb.id] }); }).catch((e) => toast.error(getApiErrorMessage(e, "Could not attach.")))}
+                    >
+                      Attach
+                    </Button>
+                  </div>
+                  <div>
+                    <p className="text-xs font-medium tracking-wide uppercase text-muted-foreground">Declared by its threads</p>
+                    {(orb.threads ?? []).flatMap((a) => {
+                      const release = (registry.data ?? []).find((r) => r.hash === a.release_hash);
+                      return release ? capabilityLines(release.capabilities ?? {}).map((line) => `${a.name}: ${line}`) : [];
+                    }).map((line) => (
+                      <p key={line} className="text-xs text-muted-foreground">{line}</p>
+                    ))}
+                  </div>
                 </CardContent>
               </Card>
 
@@ -316,50 +448,108 @@ function OrbDetailPage() {
                         <p className="text-xs text-muted-foreground">Network</p>
                         <p className="text-sm capitalize font-medium">{orb.network}</p>
                       </div>
-                      <Badge variant="outline" className="font-mono text-xs">
-                        {orb.network === "solana" ? "100.00 SOL" : "10,000.00 USDC"}
-                      </Badge>
+                      {orb.address ? (
+                        <Badge variant="outline" className="font-mono text-xs">
+                          {orb.address.slice(0, 6)}…{orb.address.slice(-6)}
+                        </Badge>
+                      ) : null}
                     </div>
-                    <div className="bg-muted/40 rounded p-2 text-xs text-muted-foreground space-y-1">
-                      <div className="flex justify-between">
-                        <span>Settlement Venue:</span>
-                        <span className="font-medium text-foreground">thread_isolated_storage</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span>RPC Balance Feed:</span>
-                        <span className="text-emerald-600 dark:text-emerald-400 font-medium">Live Connected</span>
-                      </div>
-                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      Balances come from the venue's statement, not from here.
+                    </p>
                   </div>
                 </CardContent>
               </Card>
 
-              {/* Trading Pairs */}
+              {/* What it holds, from GET /orbs/:id/balances (the statement) */}
               <Card>
                 <CardHeader>
-                  <CardTitle>Trading Pairs</CardTitle>
+                  <CardTitle>What it holds</CardTitle>
                   <CardDescription>
-                    {pairEntries.length} active pairs
+                    The venue's statement, as of {balances.status === "ready" ? new Date(balances.data.as_of).toLocaleString() : "…"}
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
-                  <div className="space-y-2 max-h-64 overflow-y-auto">
-                    {pairEntries.map(([pair, weight]) => (
-                      <div
-                        key={pair}
-                        className="flex items-center justify-between p-2 rounded-md bg-accent/50"
-                      >
-                        <span className="text-sm font-medium">{pair}</span>
-                        <Badge variant="secondary">Weight: {weight}</Badge>
-                      </div>
-                    ))}
-                  </div>
+                  {balances.status === "loading" ? (
+                    <p className="text-sm text-muted-foreground">Reading the statement…</p>
+                  ) : balances.status === "error" ? (
+                    <p className="text-sm text-destructive">{balances.message}</p>
+                  ) : balances.data.balances.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">Nothing on the statement yet.</p>
+                  ) : (
+                    <div className="space-y-2 max-h-64 overflow-y-auto">
+                      {balances.data.balances.map((b) => (
+                        <div key={b.asset} className="flex items-center justify-between p-2 rounded-md bg-accent/50">
+                          <span className="text-sm font-mono">{b.asset}</span>
+                          <span className="text-sm font-mono">{fmtScaled(b.amount, b.decimals)}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+
+              {/* Positions from the same statement */}
+              <Card>
+                <CardHeader>
+                  <CardTitle>Positions</CardTitle>
+                  <CardDescription>
+                    Its positions, if the platform has them
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  {balances.status === "ready" && (balances.data.positions?.length ?? 0) > 0 ? (
+                    <div className="space-y-2 max-h-64 overflow-y-auto">
+                      {balances.data.positions!.map((p, i) => (
+                        <div key={i} className="flex items-center justify-between p-2 rounded-md bg-accent/50">
+                          <span className="text-sm">{p.side}</span>
+                          <span className="text-sm font-mono">{fmtScaled(String(p.qty.amount), p.qty.decimals)} {p.qty.asset}</span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">
+                      {balances.status === "error" ? balances.message : "No positions on the statement."}
+                    </p>
+                  )}
                 </CardContent>
               </Card>
             </div>
 
             {/* Right Column - Activity & Trades */}
             <div className="lg:col-span-2 space-y-6">
+              {/* What it can't do yet */}
+              <Card>
+                <CardHeader>
+                  <CardTitle>What it can't do yet</CardTitle>
+                  <CardDescription>
+                    The modes and order types its threads don't declare
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <PhaseGaps orb={orb} registry={registry} />
+                </CardContent>
+              </Card>
+
+              {/* Kills over this orb — rule 10: every kill over it shown, with why */}
+              <Card>
+                <CardHeader>
+                  <CardTitle>Kills</CardTitle>
+                  <CardDescription>
+                    Kills standing over this orb, and why
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  {kills.status === "loading" ? (
+                    <p className="text-sm text-muted-foreground">Reading the kills…</p>
+                  ) : kills.status === "error" ? (
+                    <p className="text-sm text-destructive">{kills.message}</p>
+                  ) : (
+                    <OrbKills kills={kills.data} orb={orb} missions={missions.status === "ready" ? missions.data : []} />
+                  )}
+                </CardContent>
+              </Card>
+
               {/* Recent Trades */}
               <Card>
                 <CardHeader>
@@ -456,6 +646,75 @@ function OrbDetailPage() {
           </div>
         </div>
       </div>
+
+      {orb ? (
+        <ArchiveOrbDialog
+          orbId={orb.id}
+          sectorId={orb.sector_id}
+          open={archiveOpen}
+          onOpenChange={setArchiveOpen}
+        />
+      ) : null}
     </div>
+  );
+}
+
+/** Kills over the orb: sector scope + mission/release scope of its own. */
+function OrbKills({
+  kills,
+  orb,
+  missions,
+}: {
+  kills: SectorKill[];
+  orb: Orb;
+  missions: OrbMission[];
+}) {
+  const orbKills = kills.filter(
+    (k) =>
+      (k.scope.kind === "orb" && k.scope.id === orb.id) ||
+      (k.scope.kind === "release" && orb.threads?.some((t) => t.release_hash === k.scope.hash)) ||
+      (k.scope.kind === "mission" && missions.some((m) => m.id === k.scope.id && m.orb_id === orb.id)) ||
+      (k.scope.kind === "sector" && k.scope.id === orb.sector_id) ||
+      k.scope.kind === "tradespace",
+  );
+  if (orbKills.length === 0) {
+    return <p className="text-sm text-muted-foreground">No kills are standing over this orb.</p>;
+  }
+  return (
+    <div className="space-y-2">
+      {orbKills.map((k) => (
+        <div key={k.id} className="flex items-center justify-between gap-2 rounded-md border p-2">
+          <span className="text-sm">{k.scope.kind}</span>
+          <span className="text-xs text-muted-foreground">{k.level} — {k.why}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** The modes and order types this orb's threads don't declare (9.2d). */
+function PhaseGaps({
+  orb,
+  registry,
+}: {
+  orb: Orb | null;
+  registry: UseThreadsResult;
+}) {
+  if (!orb) return null;
+  const caps: (Record<string, import("@/orbs/gaps").TradeCap> | undefined)[] = [];
+  for (const a of orb.threads ?? []) {
+    const cap = (registry.data ?? []).find((r) => r.hash === a.release_hash)
+      ?.capabilities?.trade as Record<string, import("@/orbs/gaps").TradeCap> | undefined;
+    if (cap) caps.push(cap);
+  }
+  const lines = cantDoLines(declaredTrade(caps));
+  return (
+    <ul className="space-y-1">
+      {lines.map((line) => (
+        <li key={line} className="text-sm text-muted-foreground">
+          {line}
+        </li>
+      ))}
+    </ul>
   );
 }
