@@ -16,7 +16,7 @@ import type { Sandboxes } from "../sandbox/sandboxes";
 import { AssetId, isOneOf, Money, MoneyWire, stopIfBroken } from "@agentix/kernel";
 import { NoValue, priceSource, setPriceSource, type Valuation } from "../trading/valuation";
 import { createMoneyViews } from "../trading/figures";
-import { approveDeployment, approveProposal, approveUpgrade, createDeployment, createTemplate, declineDeployment, fitDeployment, holdUpgrade, namedValues, readDeployment, readVersion, pauseDeployment, rejectProposal, resumeDeployment, templateChat, undeployDeployment } from "../reflex/commands";
+import { approveDeployment, approveProposal, approveUpgrade, copyGroup, createDeployment, createTemplate, declineDeployment, fitDeployment, holdUpgrade, namedValues, readDeployment, readVersion, pauseDeployment, rejectProposal, resumeDeployment, saveGroupAsTemplate, templateChat, undeployDeployment } from "../reflex/commands";
 import { COSTS, createTest, type CostSettings, moveTest, sweepCombinations } from "../reflex/studio";
 import { kindOf } from "../threads/manifest";
 import { onPaper } from "../threads/paper";
@@ -94,6 +94,9 @@ const CreateTemplate = z.strictObject({ command_id: commandId, name: text, block
 const CreateDeployment = z.strictObject({ command_id: commandId, version_id: z.number().int().positive(), orb_id: z.number().int().positive(), trade: TradeJson.optional(), interval: text.optional(), values: NamedValues.optional(), file: z.string().min(1).max(200_000).optional() });
 const Approve = z.strictObject({ values_hash: z.string().min(1) });
 const TemplateChat = z.strictObject({ sector_id: z.number().int().positive(), text: z.string().trim().min(1).max(4000) });
+// Copying a group (build plan 7.3): sector_id is the journal's, as on template chat.
+const CopyGroup = z.strictObject({ sector_id: z.number().int().positive(), from: z.strictObject({ version: z.string().min(1), path: z.string() }), to: z.strictObject({ path: z.string() }), rename: z.record(z.string(), z.string()).optional() });
+const SaveGroup = z.strictObject({ command_id: commandId, name: text, group: z.unknown(), connections: z.record(z.string(), z.unknown()).optional() });
 // Offering a template's newest strategy file to a deployment (build plan 7.2b).
 const Upgrade = z.strictObject({ version: z.string().min(1).optional() }).default({});
 const Undeploy = z.strictObject({ close: z.boolean().optional() }).default({});
@@ -282,6 +285,15 @@ export function serve(api: Api) {
     "POST /templates/:id/chat": async ({ db, body, num, at }) => {
         const asked = await body(TemplateChat);
         return json(templateChat(db, { sector_id: asked.sector_id, template_id: num(at), text: asked.text }), 202);
+    },
+    "POST /templates/:id/copy": async ({ db, body, num, at }) => {
+        const asked = await body(CopyGroup);
+        return json(copyGroup(db, { sector_id: asked.sector_id, template_id: num(at), from: asked.from, to: asked.to, rename: asked.rename }), 202);
+    },
+    "POST /templates/save-group": async ({ db, body }) => {
+        const asked = await body(SaveGroup);
+        const r = saveGroupAsTemplate(db, { command_id: asked.command_id, name: asked.name, group: asked.group, connections: asked.connections });
+        return json(r, r.created ? 201 : 200);
     },
     "POST /templates/proposals/:entry/approve": async ({ db, num, at }) => {
         return json(approveProposal(db, num(at)));

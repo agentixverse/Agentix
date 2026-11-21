@@ -528,3 +528,211 @@ export function templateChat(db: Database, c: { sector_id: number; template_id: 
     return { seq };
   }).immediate();
 }
+
+// ── 7.3: copying part of one strategy into another (strategy-file rule 13). A copy is one
+// more use of the proposal machinery above: build the RFC 6902 patch that adds the group
+// and every connection it reads, journal it as template.proposed, and approving saves the new
+// version. Titles and connection names that are already in the target refuse the copy by name,
+// unless `rename` maps each one, and the copied group carries `copied_from`.
+
+type JsonNode = Record<string, unknown>;
+const GROUP_TYPES = new Set(["line", "if", "all"]);
+
+/** Every node object under `root`, depth first. A branch is a node too, so rules that count
+ * titles (rule 8) see it the same way. */
+function walk(root: unknown, visit: (n: JsonNode) => void) {
+  if (Array.isArray(root)) {
+    for (const c of root) walk(c, visit);
+    return;
+  }
+  if (root && typeof root === "object") {
+    visit(root as JsonNode);
+    for (const v of Object.values(root as JsonNode)) walk(v, visit);
+  }
+}
+
+/** The CEL strings a subtree carries: `pass`, a branch `guard`, order `{ cel }` fields and `keep`. */
+function celStrings(root: unknown): string[] {
+  const out: string[] = [];
+  walk(root, (n) => {
+    for (const k of ["pass", "guard"]) if (typeof n[k] === "string") out.push(n[k] as string);
+    if (n.fields && typeof n.fields === "object") for (const v of Object.values(n.fields as JsonNode)) {
+      if (v && typeof v === "object" && typeof (v as JsonNode).cel === "string") out.push((v as JsonNode).cel as string);
+    }
+    if (n.keep && typeof n.keep === "object") for (const v of Object.values(n.keep as JsonNode)) if (typeof v === "string") out.push(v);
+  });
+  return out;
+}
+
+const identifiers = (cel: string): string[] => [...cel.matchAll(/\b[a-z_][a-z0-9_]*\b/g)].map((m) => m[0]!);
+
+/** One JSON Pointer (RFC 6901) step, or the path is named and refused. */
+function resolvePointer(root: unknown, pointer: string, what: string): unknown {
+  if (pointer === "") return root;
+  if (!pointer.startsWith("/")) throw new Refusal(400, `no ${what} at ${pointer}`);
+  let cur: unknown = root;
+  for (const raw of pointer.split("/").slice(1)) {
+    const token = raw.replace(/~1/g, "/").replace(/~0/g, "~");
+    if (Array.isArray(cur)) {
+      if (!/^\d+$/.test(token) || Number(token) >= cur.length) throw new Refusal(400, `no ${what} at ${pointer}`);
+      cur = cur[Number(token)];
+    } else if (cur && typeof cur === "object" && token in (cur as JsonNode)) cur = (cur as JsonNode)[token];
+    else throw new Refusal(400, `no ${what} at ${pointer}`);
+  }
+  return cur;
+}
+
+/** A path into `tree` (as the card writes it); a path already naming the file (`/tree...`) is taken as is. */
+function intoTree(file: JsonNode, pointer: string, what: string): unknown {
+  if (pointer === "/tree" || pointer.startsWith("/tree/")) return resolvePointer(file, pointer, what);
+  return resolvePointer(file.tree, pointer, what);
+}
+
+const titlesOf = (root: unknown): Set<string> => {
+  const out = new Set<string>();
+  walk(root, (n) => { if (typeof n.title === "string") out.add(n.title); });
+  return out;
+};
+
+/**
+ * Copies the group at `from.path` in the template version `from.version` into template
+ * `template_id` at `to.path`, as a proposal (rule 13). The patch adds the group and every
+ * connection it reads: through `via`, `on`, `asks_scout` and `each`, through its formulas,
+ * and transitively through each of those connections' own `when` and function input.
+ * A title or connection name already in the target refuses the copy, naming it, unless
+ * `rename` maps it. The copied group carries `copied_from: { version, path }`.
+ */
+export function copyGroup(db: Database, c: { sector_id: number; template_id: number; from: { version: string; path: string }; to: { path: string }; rename?: Record<string, string> }) {
+  const src = row(FileVersion, db.query("SELECT id, template_id, hash, file FROM template_versions WHERE hash = ? AND file IS NOT NULL ORDER BY id DESC LIMIT 1").get(c.from.version));
+  if (!src?.file) throw new Refusal(404, `no strategy file for version ${c.from.version}`);
+  const srcFile = JSON.parse(src.file) as JsonNode;
+  const group = intoTree(srcFile, c.from.path, "group");
+  if (!group || typeof group !== "object" || !GROUP_TYPES.has((group as JsonNode).type as string))
+    throw new Refusal(400, `no group at ${c.from.path} in version ${c.from.version}`);
+  const srcConns = ((srcFile.connections ?? {}) as JsonNode);
+  const needed = new Set<string>();
+  const note = (name: unknown) => { if (typeof name === "string" && name in srcConns) needed.add(name); };
+  walk(group, (n) => { for (const k of ["via", "on", "asks_scout", "each"]) note(n[k]); });
+  for (const cel of celStrings(group)) for (const id of identifiers(cel)) note(id);
+  // The connections those connections read, in turn (a function's `when` and its input).
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const name of [...needed]) {
+      const conn = srcConns[name] as JsonNode;
+      const refs = new Set<string>();
+      if (typeof conn.when === "string") refs.add(conn.when);
+      if (typeof conn.input === "string") for (const id of identifiers(conn.input)) refs.add(id);
+      for (const r of refs) if (r in srcConns && !needed.has(r)) { needed.add(r); grew = true; }
+    }
+  }
+  const target = newestFileVersion(db, c.template_id);
+  if (!target?.file) {
+    if (!db.query("SELECT 1 FROM templates WHERE id = ?").get(c.template_id)) throw new Refusal(404, `no template ${c.template_id}`);
+    throw new Refusal(400, `template ${c.template_id} has no strategy file yet`);
+  }
+  const tgtFile = JSON.parse(target.file) as JsonNode;
+  // The destination must be a real place in the target tree: fast-json-patch would append
+  // past the end of an array, silently ignoring a position that is not there.
+  const toParentPath = c.to.path.replace(/\/[^/]*$/, "");
+  const toParent = intoTree(tgtFile, toParentPath, "destination");
+  const toToken = c.to.path.split("/").at(-1)!.replace(/~1/g, "/").replace(/~0/g, "~");
+  if (Array.isArray(toParent) && toToken !== "-" && (!/^\d+$/.test(toToken) || Number(toToken) > toParent.length)) throw new Refusal(400, `no destination at ${c.to.path}`);
+  if (!Array.isArray(toParent) && !(toParent && typeof toParent === "object")) throw new Refusal(400, `no destination at ${c.to.path}`);
+  const tgtTitles = titlesOf(tgtFile.tree);
+  const tgtConns = new Set(Object.keys((tgtFile.connections ?? {}) as JsonNode));
+  const srcTitles = titlesOf(group);
+  const rename = c.rename ?? {};
+  // A renamed name landing on one the target already has would silently overwrite it through
+  // the patch's `add` (identity renames and chains like { a: "b", b: "c" } included).
+  for (const [old, next] of Object.entries(rename)) {
+    if (srcTitles.has(old) && tgtTitles.has(next)) throw new Refusal(400, `copy refused: title ${next} is already in the target`);
+    if (needed.has(old) && tgtConns.has(next)) throw new Refusal(400, `copy refused: connection ${next} is already in the target`);
+  }
+  const clashTitles = [...srcTitles].filter((t) => tgtTitles.has(t) && !(t in rename));
+  if (clashTitles.length) throw new Refusal(400, `copy refused: title(s) already in the target: ${clashTitles.sort().join(", ")}`);
+  const clashConns = [...needed].filter((n) => tgtConns.has(n) && !(n in rename));
+  if (clashConns.length) throw new Refusal(400, `copy refused: connection(s) already in the target: ${clashConns.sort().join(", ")}`);
+  const connRenames = Object.fromEntries(Object.entries(rename).filter(([old]) => needed.has(old)));
+  const titleRenames = Object.fromEntries(Object.entries(rename).filter(([old]) => srcTitles.has(old)));
+  // One pass, so a chain or swap ({ a: "b", b: "c" }) doesn't rewrite twice; a name after a
+  // `.` is a property, never a connection, so it is left alone.
+  const renameKeys = Object.keys(connRenames);
+  const renameRe = renameKeys.length ? new RegExp(`(?<!\\.)\\b(${renameKeys.join("|")})\\b`, "g") : null;
+  const renameCel = (cel: string) => (renameRe ? cel.replace(renameRe, (m) => connRenames[m]!) : cel);
+  const copied = JSON.parse(JSON.stringify(group)) as JsonNode;
+  walk(copied, (n) => {
+    if (typeof n.title === "string" && titleRenames[n.title]) n.title = titleRenames[n.title];
+    for (const k of ["via", "on", "asks_scout", "each"]) if (typeof n[k] === "string" && connRenames[n[k] as string]) n[k] = connRenames[n[k] as string];
+    if (typeof n.pass === "string") n.pass = renameCel(n.pass);
+    if (typeof n.guard === "string") n.guard = renameCel(n.guard);
+    if (n.fields && typeof n.fields === "object") for (const v of Object.values(n.fields as JsonNode)) {
+      if (v && typeof v === "object" && typeof (v as JsonNode).cel === "string") (v as JsonNode).cel = renameCel((v as JsonNode).cel as string);
+    }
+    if (n.keep && typeof n.keep === "object") for (const k of Object.keys(n.keep as JsonNode)) {
+      const v = (n.keep as JsonNode)[k];
+      if (typeof v === "string") (n.keep as JsonNode)[k] = renameCel(v);
+    }
+  });
+  copied.copied_from = { version: c.from.version, path: c.from.path };
+  const patch: unknown[] = [];
+  for (const name of [...needed].sort()) {
+    const value = JSON.parse(JSON.stringify(srcConns[name])) as JsonNode;
+    if (typeof value.when === "string" && connRenames[value.when]) value.when = connRenames[value.when];
+    if (typeof value.input === "string") value.input = renameCel(value.input);
+    const key = connRenames[name] ?? name;
+    patch.push({ op: "add", path: `/connections/${key.replace(/~/g, "~0").replace(/\//g, "~1")}`, value });
+  }
+  patch.push({ op: "add", path: c.to.path === "/tree" || c.to.path.startsWith("/tree/") ? c.to.path : `/tree${c.to.path}`, value: copied });
+  return proposeTemplateChange(db, { sector_id: c.sector_id, template_version: target.hash, patch });
+}
+
+/**
+ * A template's state (state-machine #template): `ready` when its newest file yields an entry
+ * and an exit, `draft` otherwise. An entry is a buy-side order; an exit is a sell-side or stop
+ * order. A reflex template (no file) is ready exactly as createTemplate leaves it: probe and
+ * auto_exit blocks, which that path already requires. Archiving has no storage yet, so no
+ * third state is derived here.
+ */
+export function templateState(db: Database, templateId: number): "draft" | "ready" {
+  if (!db.query("SELECT 1 FROM templates WHERE id = ?").get(templateId)) throw new Refusal(404, `no template ${templateId}`);
+  const newest = newestFileVersion(db, templateId);
+  if (newest?.file) {
+    let entry = false, exit = false;
+    walk((JSON.parse(newest.file) as JsonNode).tree, (n) => {
+      if (n.type !== "order") return;
+      const fields = (n.fields ?? {}) as JsonNode;
+      if (fields.side === "buy") entry = true;
+      if (fields.side === "sell" || fields.type === "stop_loss" || fields.type === "stop_loss_limit") exit = true;
+    });
+    return entry && exit ? "ready" : "draft";
+  }
+  const v = db.query("SELECT id FROM template_versions WHERE template_id = ? ORDER BY id DESC LIMIT 1").get(templateId) as { id: number } | null;
+  const kinds = v ? readVersion(db, v.id)?.blocks.map((b) => b.kind) ?? [] : [];
+  return kinds.includes("probe") && kinds.includes("auto_exit") ? "ready" : "draft";
+}
+
+/**
+ * Saves a group alone as a template in `draft`: a strategy file whose tree is that group
+ * (state-machine #template), checked and stored the same way any strategy version is, so no
+ * entry or exit is required of it yet. One transaction: a file check refuses, and nothing of
+ * the template is left behind.
+ */
+export function saveGroupAsTemplate(db: Database, c: { command_id: string; name: string; group: unknown; connections?: Record<string, unknown> }) {
+  if (!c.group || typeof c.group !== "object" || !GROUP_TYPES.has((c.group as JsonNode).type as string))
+    throw new Refusal(400, "a group saved alone must be a group: line, if or all");
+  const connections = c.connections ?? {};
+  const file = JSON.stringify({ agentix: 1, name: c.name, connections, tree: c.group });
+  const hash = canonicalHash({ name: c.name, group: c.group, connections });
+  const seen = db.query("SELECT id, command_hash FROM templates WHERE command_id = ?").get(c.command_id) as { id: number; command_hash: string } | null;
+  if (seen) {
+    if (seen.command_hash !== hash) throw new Refusal(409, `command ${c.command_id} already made a different template`);
+    const v = db.query("SELECT id, hash FROM template_versions WHERE template_id = ? ORDER BY id DESC LIMIT 1").get(seen.id) as { id: number; hash: string };
+    return { created: false, template: { id: seen.id, version_id: v.id, hash: v.hash }, state: templateState(db, seen.id) };
+  }
+  return db.transaction(() => {
+    const t = db.query("INSERT INTO templates (command_id, command_hash, name, created_at) VALUES (?, ?, ?, ?) RETURNING id").get(c.command_id, hash, c.name, Date.now()) as { id: number };
+    const version = saveStrategyVersionNow(db, t.id, file);
+    return { created: true, template: { id: t.id, version_id: version.id, hash: version.hash }, state: templateState(db, t.id) };
+  }).immediate();
+}
