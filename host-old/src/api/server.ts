@@ -16,7 +16,7 @@ import type { Sandboxes } from "../sandbox/sandboxes";
 import { AssetId, isOneOf, Money, MoneyWire, stopIfBroken } from "@agentix/kernel";
 import { NoValue, priceSource, setPriceSource, type Valuation } from "../trading/valuation";
 import { createMoneyViews } from "../trading/figures";
-import { approveDeployment, createDeployment, createTemplate, declineDeployment, fitDeployment, namedValues, readDeployment, readVersion, pauseDeployment, resumeDeployment, undeployDeployment } from "../reflex/commands";
+import { approveDeployment, createDeployment, createTemplate, declineDeployment, fitDeployment, listTemplateFiles, namedValues, readDeployment, readVersion, pauseDeployment, resumeDeployment, undeployDeployment } from "../reflex/commands";
 import { COSTS, createTest, type CostSettings, moveTest, sweepCombinations } from "../reflex/studio";
 import { kindOf } from "../threads/manifest";
 import { onPaper } from "../threads/paper";
@@ -28,6 +28,8 @@ import { KillRefused, LEVELS, standingKills } from "../trading/kills";
 import { missionsOfSector } from "../trading/mission-list";
 import { revokeRelease, waitingOn } from "../trading/revoking";
 import { KillScope, readJournal } from "../trading/journal";
+import { composerCheck } from "../composer/wasm";
+import { installedSurface } from "../composer/surface";
 import type { Trading } from "../trading/trading";
 import { SecretRefused, type Secrets } from "../sandbox/secrets";
 import { byHash } from "../threads/releases";
@@ -242,6 +244,66 @@ export function serve(api: Api) {
         requireDeclared(blocks, entry ?? {}, asked.needs ?? {});
         const r = createTemplate(db, { ...asked, blocks, ...(entry ? { entry } : {}) });
         return json(r.template, r.created ? 201 : 200);
+    },
+    "GET /templates": async ({ db, req, trading }) => {
+        // The studio's list (build plan 9.2e): one entry per distinct strategy file across deployments,
+        // the current sector's first. Instruments are read per entry from the thread's own answer and
+        // simply not answered when the thread won't say — no tick is invented.
+        const page = new URLSearchParams(new URL(req.url).search);
+        const sid = page.get("sector_id");
+        const sectorId = sid !== null && Number.isInteger(Number(sid)) && Number(sid) > 0 ? Number(sid) : undefined;
+        const entries = listTemplateFiles(db, sectorId === undefined ? {} : { sectorId });
+        // Instruments fan out one thread call per pair; cap the concurrency and
+        // share results for a repeated (orb, pair) within this request, so a
+        // long list can't stall the whole read on a slow orb.
+        const instrumentsByKey = new Map<string, Promise<{ via: string; tick_size: string; lot_step: string; min_qty: string } | null>>();
+        const MAX_IN_FLIGHT = 8;
+        const queue: { run: () => Promise<void> }[] = [];
+        let inFlight = 0;
+        const enqueue = <T,>(fn: () => Promise<T>): Promise<T> =>
+          new Promise<T>((resolve, reject) => {
+            queue.push({ run: () => fn().then(resolve, reject).then(() => {}, () => {}) });
+            pump();
+          });
+        const pump = () => {
+          while (inFlight < MAX_IN_FLIGHT && queue.length) {
+            const item = queue.shift()!;
+            inFlight++;
+            item.run().finally(() => {
+              inFlight--;
+              pump();
+            });
+          }
+        };
+        const out = await Promise.all(
+          entries.map(async (e) => {
+            const instruments: { via: string; tick_size: string; lot_step: string; min_qty: string }[] = [];
+            for (const pair of e.pairs) {
+              try {
+                const key = `${e.orb_id}|${pair.assets.join("|")}|${pair.mode}`;
+                let pending = instrumentsByKey.get(key);
+                if (!pending) {
+                  pending = enqueue(() => trading().instrumentFor(e.orb_id, pair.assets as [string, string], pair.mode)).then(
+                    (i) => ({ via: pair.via, tick_size: i.tick_size, lot_step: i.lot_step, min_qty: i.min_qty }),
+                    () => null,
+                  );
+                  instrumentsByKey.set(key, pending);
+                }
+                const hit = await pending;
+                if (hit) instruments.push(hit);
+              } catch {
+                continue; // this pair, this orb: nothing to show beside the fields. The check is never held up by it.
+              }
+            }
+            return { name: e.name, hash: e.hash, file: e.file, sectors: e.sectors, created_at: e.created_at, instruments };
+          }),
+        );
+        return json(out);
+    },
+    "POST /templates/check": async ({ db, body }) => {
+        // The studio's save check (9.2e): the file against the installed surface, the composer's answer verbatim.
+        const asked = await body(z.object({ file: z.string() }));
+        return json(composerCheck(asked.file, installedSurface(db).surface));
     },
     "POST /deployments": async ({ db, requireStudio, body }) => {
         const asked = await body(CreateDeployment);
