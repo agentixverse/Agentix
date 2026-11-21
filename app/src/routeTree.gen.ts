@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as WelcomeRouteImport } from './routes/welcome'
+import { Route as MissionsIdRouteImport } from './routes/missions/$id'
 import { Route as SectorsIndexRouteImport } from './routes/sectors/index'
 import { Route as SectorsIdOrbsRouteImport } from './routes/sectors/$id/orbs'
 
@@ -30,6 +31,11 @@ const WelcomeRoute = WelcomeRouteImport.update({
   path: '/welcome',
   getParentRoute: () => rootRouteImport,
 } as any)
+const MissionsIdRoute = MissionsIdRouteImport.update({
+  id: '/missions/$id',
+  path: '/missions/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SectorsIndexRoute = SectorsIndexRouteImport.update({
   id: '/sectors/',
   path: '/sectors/',
@@ -45,6 +51,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/settings': typeof SettingsRoute
   '/welcome': typeof WelcomeRoute
+  '/missions/$id': typeof MissionsIdRoute
   '/sectors/': typeof SectorsIndexRoute
   '/sectors/$id/orbs': typeof SectorsIdOrbsRoute
 }
@@ -52,6 +59,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/settings': typeof SettingsRoute
   '/welcome': typeof WelcomeRoute
+  '/missions/$id': typeof MissionsIdRoute
   '/sectors': typeof SectorsIndexRoute
   '/sectors/$id/orbs': typeof SectorsIdOrbsRoute
 }
@@ -60,19 +68,33 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/settings': typeof SettingsRoute
   '/welcome': typeof WelcomeRoute
+  '/missions/$id': typeof MissionsIdRoute
   '/sectors/': typeof SectorsIndexRoute
   '/sectors/$id/orbs': typeof SectorsIdOrbsRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/settings' | '/welcome' | '/sectors/' | '/sectors/$id/orbs'
+  fullPaths:
+    | '/'
+    | '/settings'
+    | '/welcome'
+    | '/missions/$id'
+    | '/sectors/'
+    | '/sectors/$id/orbs'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/settings' | '/welcome' | '/sectors' | '/sectors/$id/orbs'
+  to:
+    | '/'
+    | '/settings'
+    | '/welcome'
+    | '/missions/$id'
+    | '/sectors'
+    | '/sectors/$id/orbs'
   id:
     | '__root__'
     | '/'
     | '/settings'
     | '/welcome'
+    | '/missions/$id'
     | '/sectors/'
     | '/sectors/$id/orbs'
   fileRoutesById: FileRoutesById
@@ -81,6 +103,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   SettingsRoute: typeof SettingsRoute
   WelcomeRoute: typeof WelcomeRoute
+  MissionsIdRoute: typeof MissionsIdRoute
   SectorsIndexRoute: typeof SectorsIndexRoute
   SectorsIdOrbsRoute: typeof SectorsIdOrbsRoute
 }
@@ -108,6 +131,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof WelcomeRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/missions/$id': {
+      id: '/missions/$id'
+      path: '/missions/$id'
+      fullPath: '/missions/$id'
+      preLoaderRoute: typeof MissionsIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/sectors/': {
       id: '/sectors/'
       path: '/sectors'
@@ -129,6 +159,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   SettingsRoute: SettingsRoute,
   WelcomeRoute: WelcomeRoute,
+  MissionsIdRoute: MissionsIdRoute,
   SectorsIndexRoute: SectorsIndexRoute,
   SectorsIdOrbsRoute: SectorsIdOrbsRoute,
 }

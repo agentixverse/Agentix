@@ -575,5 +575,39 @@ describe("closing the day, and screening fills", () => {
     fill();
     expect(fillsToReview(db, 1, 1_000_000, Date.now())).toBeNull(); // not yet time
     expect(fillsToReview(db, 1, 0, Date.now() + 1)!.fills.length).toBe(1); // only the new one
+    expect(fillsToReview(db, 1, 0, Date.now() + 1)!.fills.length).toBe(1); // only the new one
+  });
+});
+
+describe("the sidebar's mission list", () => {
+  test("GET /sectors/:id/missions lists the sector's missions newest first, with the close and a freeze's why", async () => {
+    const w = await world({});
+    type Mission = { id: number; state: string; realized: { amount: string; asset: string; decimals: number }[] | null; by: string | null; realized_usd: unknown; frozen_why: string | null };
+    const t = Date.now();
+    const closedInsert = (id: number, content: object) =>
+      w.db.query("INSERT INTO missions (id, sector_id, orb_id, thread_id, started_by, state, command_id, command_hash, created_at) VALUES (?, ?, ?, ?, 'user', 'closed', ?, 'h', ?)").run(id, w.sector.id, w.orb.id, w.orb.id, `m-${id}`, t);
+    w.db.exec("BEGIN");
+    closedInsert(1, {});
+    closedInsert(2, {});
+    w.db.query("INSERT INTO missions (id, sector_id, orb_id, thread_id, started_by, state, command_id, command_hash, created_at) VALUES (3, ?, ?, ?, 'user', 'live', 'm-3', 'h', ?)").run(w.sector.id, w.orb.id, w.orb.id, t);
+    const seq = (w.db.query("SELECT COALESCE(MAX(seq), 0) + 1 AS seq FROM journal").get() as { seq: number }).seq;
+    w.db.query("INSERT INTO journal (sector_id, mission_id, seq, type, at, visible_at, by_kind, by_id, cause, content) VALUES (?, 1, ?, 'mission.closed', ?, ?, 'host', NULL, '1', ?)").run(w.sector.id, seq, t, t, JSON.stringify({ realized: [{ amount: "45000", asset: "paper:usdc", decimals: 6 }], by: "scout" }));
+    w.db.query("INSERT INTO journal (sector_id, mission_id, seq, type, at, visible_at, by_kind, by_id, cause, content) VALUES (?, 2, ?, 'mission.closed', ?, ?, 'host', NULL, '2', ?)").run(w.sector.id, seq + 1, t, t, JSON.stringify({ realized: null, by: "user" }));
+    w.db.exec("COMMIT");
+    const rows = ((await w.call("GET", `/sectors/${w.sector.id}/missions`)).body) as Mission[];
+    // newest first, with the close attached
+    expect(rows.map((r) => r.id)).toEqual([3, 2, 1]);
+    expect(rows[2]).toMatchObject({ state: "closed", realized: [{ amount: "45000", asset: "paper:usdc", decimals: 6 }], by: "scout", realized_usd: null });
+    expect(rows[1]).toMatchObject({ state: "closed", realized: null, by: "user" });
+    expect(rows[0]).toMatchObject({ state: "live", realized: null, by: null });
+    // A standing freeze over a mission puts its why on the row. A freeze can't
+    // stand on a closed mission — the journal refuses new entries on closed
+    // missions (journal.ts:81) — so this freezes the live one, pressed through
+    // POST /sectors/:id/kill.
+    const k = await w.call("POST", `/sectors/${w.sector.id}/kill`, { scope: { kind: "mission", id: 3 }, level: "freeze", why: "the venue says the position isn't where the record says it is" });
+    expect(k.status).toBe(201);
+    const after = ((await w.call("GET", `/sectors/${w.sector.id}/missions`)).body) as Mission[];
+    expect(after[0]!.frozen_why).toBe("the venue says the position isn't where the record says it is");
+    expect(after[1]!.frozen_why).toBeNull();
   });
 });

@@ -218,7 +218,7 @@ function recentIn(db: Database, sectorId: number, missionId: number | null, coun
  * one message for everything written since the last one: its newest entries, newest first, as many as its longest
  * listener's `last` asks for, and at least one. The message's time is the newest entry's.
  */
-export function relayJournal(db: Database, rooms: Rooms): void {
+export function relayJournal(db: Database, rooms: Rooms, log?: (event: string, detail?: Record<string, unknown>) => void): void {
   let read = (db.query("SELECT COALESCE(MAX(id), 0) AS id FROM journal").get() as { id: number }).id;
   onAppended(db, () => {
     const fresh = db.query("SELECT * FROM journal WHERE id > ? ORDER BY id").all(read) as Row[];
@@ -233,7 +233,16 @@ export function relayJournal(db: Database, rooms: Rooms): void {
     for (const [room, e] of newestIn) {
       const last = wanted.find((w) => w.room === room)?.last ?? 1;
       const items = recentIn(db, e.sector_id, e.mission_id, last);
-      rooms.publish(HOST_PUBLISHER, room, items.map(bodyOf), { time: e.at, visible_at: e.visible_at });
+      try {
+        rooms.publish(HOST_PUBLISHER, room, items.map(bodyOf), { time: e.at, visible_at: e.visible_at });
+      } catch (e) {
+        // One entry that doesn't fit its room's schema must not take the
+        // whole host down: the append is already committed and the cursor
+        // above has advanced, so skip the room and publish the rest.
+        if (!(e instanceof RoomRefused)) throw e;
+        log?.("relay", { room, firstJournalId: items[0]?.id, error: e.message });
+        continue;
+      }
     }
   });
 }

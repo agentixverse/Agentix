@@ -1,0 +1,13 @@
+[
+  {
+    "name": "a closed mission that lost money draws the down arrow",
+    "proves": ["app/screens.1"],
+    "mission": {
+      "id": 7,
+      "state": "closed",
+      "closeBy": "block",
+      "realized": [{ "amount": "-12500", "asset": "paper:usdc", "decimals": 6 }]
+    },
+    "expect": "down"
+  }
+]

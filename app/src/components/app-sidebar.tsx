@@ -6,6 +6,7 @@ import { Link } from "@tanstack/react-router";
 import { Settings, Orbit } from "lucide-react";
 import { useActiveSector } from "../sectors/selection";
 import SectorSwitcher from "./sector-switcher";
+import MissionList from "./missions-in-sidebar";
 
 const linkClass = (active: boolean) =>
   `flex items-center gap-2 rounded-md px-3 py-2 text-sm ${
@@ -29,6 +30,7 @@ export default function AppSidebar() {
           <Settings className="h-4 w-4" /> Settings
         </Link>
       </nav>
+      <MissionList />
       <div className="mt-auto p-3 text-[11px] leading-relaxed text-neutral-400">
         Agentix, local. The host signs every answer with your token.
       </div>
