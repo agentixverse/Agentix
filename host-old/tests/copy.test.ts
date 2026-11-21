@@ -10,6 +10,8 @@ import { migrate } from "../src/infrastructure/database";
 import {
   approveProposal,
   copyGroup,
+  createDeployment,
+  listTemplateFiles,
   saveGroupAsTemplate,
   saveStrategyVersion,
   templateState,
@@ -274,5 +276,72 @@ describe("saving a group alone", () => {
     const db = world();
     expect(templateState(db, 1)).toBe("ready");
     expect(templateState(db, 2)).toBe("draft");
+  });
+});
+
+describe("F7: copyGroup follows modifiers.in/out", () => {
+  function worldWithTarget2(targetFile: string): Database {
+    const db = world();
+    db.run("DELETE FROM template_versions WHERE template_id = 2");
+    saveStrategyVersion(db, 2, targetFile);
+    return db;
+  }
+  test("a connection only read by a copied connection's modifiers.in is brought transitively", () => {
+    const db = world();
+    const source = JSON.parse(JSON.stringify(trendTrade())) as { tree: { children: unknown[] }; connections: Record<string, any> };
+    source.tree.children[0] = { type: "line", title: "only news", children: [{ type: "logic", title: "scored", pass: "news.score > 0.0", id: "n_m_1" }], id: "n_m_0" };
+    source.connections.news.modifiers = { in: ["{'score': data.body[0].score + sol.body[0].close}"] };
+    const fixGuard = (n: any): void => { if (n && typeof n === "object") { if (typeof n.pass === "string") n.pass = n.pass.split("news.body[0].score").join("news.score"); for (const k of Object.keys(n)) fixGuard(n[k]); } }; fixGuard(source.tree);
+    db.run("DELETE FROM template_versions WHERE template_id = 1");
+    saveStrategyVersion(db, 1, JSON.stringify(source));
+    const r = copyGroup(db, { sector_id: 1, template_id: 2, from: { version: baseOf(db, 1), path: "/children/0" }, to: { path: "/children/-" } });
+    expect(r.check.passed).toBe(true);
+    const patch = JSON.parse(proposed(db)).patch as { path: string }[];
+    const added = patch.filter((p) => p.path.startsWith("/connections/")).map((p) => p.path.slice("/connections/".length)).sort();
+    expect(added).toEqual(["news", "sol"]);
+  });
+
+  test("rename rewrites modifiers.in formulas with renameCel", () => {
+    const db = worldWithTarget2(JSON.stringify({
+      agentix: 1, name: "second",
+      connections: { sol: { room: "market.binance.{assets}.bar.1h", assets: [["binance:SOL", "binance:USDT"]], last: 200, wake: "each" } },
+      tree: { type: "line", children: [{ type: "logic", title: "ready", directions: "d", id: "s_1" }], id: "s_0" },
+    }));
+    const source = JSON.parse(JSON.stringify(trendTrade())) as { tree: { children: unknown[] }; connections: Record<string, any> };
+    source.tree.children[0] = { type: "line", title: "only news", children: [{ type: "logic", title: "scored", pass: "news.score > 0.0", id: "n_m_1" }], id: "n_m_0" };
+    source.connections.news.modifiers = { in: ["{'score': data.body[0].score + sol.body[0].close}"] };
+    const fixGuard = (n: any): void => { if (n && typeof n === "object") { if (typeof n.pass === "string") n.pass = n.pass.split("news.body[0].score").join("news.score"); for (const k of Object.keys(n)) fixGuard(n[k]); } }; fixGuard(source.tree);
+    db.run("DELETE FROM template_versions WHERE template_id = 1");
+    saveStrategyVersion(db, 1, JSON.stringify(source));
+    const r = copyGroup(db, { sector_id: 1, template_id: 2, from: { version: baseOf(db, 1), path: "/children/0" }, to: { path: "/children/-" }, rename: { sol: "bars" } });
+    expect(r.check.passed).toBe(true);
+    const patch = JSON.parse(proposed(db)).patch as { path: string; value?: any }[];
+    const news = patch.find((p) => p.path === "/connections/news")!.value;
+    expect(news.modifiers.in[0]).toContain("bars");
+    expect(JSON.stringify(news.modifiers.in)).not.toContain("sol.body");
+    expect(patch.find((p) => p.path === "/connections/bars")).toBeDefined();
+  });
+});
+
+describe("F8: templateState on reads and deploy refusal", () => {
+  test("GET /templates list carries state: ready for trend, draft for second", () => {
+    const db = world();
+    const now = Date.now();
+    const file1 = (db.query("SELECT file, id FROM template_versions WHERE template_id = 1 AND file IS NOT NULL ORDER BY id DESC LIMIT 1").get() as { file: string; id: number });
+    const file2 = (db.query("SELECT file, id FROM template_versions WHERE template_id = 2 AND file IS NOT NULL ORDER BY id DESC LIMIT 1").get() as { file: string; id: number });
+    db.run("INSERT INTO deployments (sector_id, orb_id, version_id, trade, interval, state, command_id, command_hash, created_at, file) VALUES (1, 1, ?, ?, '1m', 'deployed', 'c-f8a', 'h', ?, ?)", [file1.id, "{}", now, file1.file]);
+    db.run("INSERT INTO deployments (sector_id, orb_id, version_id, trade, interval, state, command_id, command_hash, created_at, file) VALUES (1, 1, ?, ?, '1m', 'deployed', 'c-f8b', 'h', ?, ?)", [file2.id, "{}", now, file2.file]);
+    const entries: any[] = listTemplateFiles(db);
+    const byTemplate = Object.fromEntries(entries.map((e: any) => [e.template_id, e.state]));
+    expect(byTemplate[1]).toBe("ready");
+    expect(byTemplate[2]).toBe("draft");
+  });
+
+  test("POST /deployments for a draft template is refused, naming entry or exit", () => {
+    const db = world();
+    const versionId = (db.query("SELECT id FROM template_versions WHERE template_id = 2 ORDER BY id DESC LIMIT 1").get() as { id: number }).id;
+    const trade = { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: { amount: "5", asset: "x:ok-ok", decimals: 0 }, type: "market" } };
+    expect(() => createDeployment(db, { command_id: "c-draft1", version_id: versionId, orb_id: 1, trade, interval: "1m" })).toThrow(/draft/);
+    expect(() => createDeployment(db, { command_id: "c-draft2", version_id: versionId, orb_id: 1, trade, interval: "1m" })).toThrow(/entry|exit/);
   });
 });

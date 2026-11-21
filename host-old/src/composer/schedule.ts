@@ -11,7 +11,7 @@ import { orbView, Refused, threadFor } from "../trading/door";
 import { decideExploration } from "../trading/engine";
 import { getMission } from "../trading/positions";
 import { Refusal } from "../tradespace/errors";
-import { deploymentProgram, effectiveExplore } from "./store";
+import { deploymentProgram, effectiveExplore, fileHash } from "./store";
 
 const HOST: By = { kind: "host" };
 
@@ -38,6 +38,8 @@ export function beginExploration(db: Database, c: { deploymentId: number; comman
   const hash = canonicalHash({ deployment: dep.id, command: c.commandId });
   // The repeat is read inside the transaction that inserts, so two of the same command at once make one mission.
   // The trade you answer for carries `user` (composer/missions.13); the deployment's own schedule, `composer`.
+  // The version as the file's hash (journal.mdx:144): the hash pinned on the mission, not the row's integer id.
+  const versionHash = dep.version_id ? row(z.object({ hash: z.string() }), db.query("SELECT hash FROM template_versions WHERE id = ?").get(dep.version_id))?.hash ?? String(dep.version_id) : fileHash(program.file);
   const startedBy = effectiveExplore(db, dep.id) === "once" ? "user" : "composer";
   const begun = db.transaction(() => {
     const seen = seenOf();
@@ -54,7 +56,7 @@ export function beginExploration(db: Database, c: { deploymentId: number; comman
       type: "mission.started",
       by: HOST,
       cause: c.commandId,
-      content: { deployment_id: dep.id, version: String(dep.version_id ?? "0"), lane: {} },
+      content: { deployment_id: dep.id, version: versionHash, lane: {} },
     });
     return { mission: getMission(db, inserted.id)!, created: true };
   }).immediate();

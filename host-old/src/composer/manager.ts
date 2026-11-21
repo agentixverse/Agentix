@@ -9,6 +9,7 @@ import { getMission } from "../trading/positions";
 import type { Trading } from "../trading/trading";
 import { answerLater, createDoorBridge } from "./door-bridge";
 import { startProgram, type RunningProgram } from "./runtime";
+import { deploymentProgram, deploymentVersions } from "./store";
 import { tickExplorations } from "./schedule";
 
 const ActiveDep = z.object({ id: z.number(), sector_id: z.number(), orb_id: z.number(), state: z.string() });
@@ -112,6 +113,20 @@ export function createComposerManager(deps: {
       startingPromises.add(p);
       void p.finally(() => startingPromises.delete(p));
       await p;
+    }
+    // A deployment whose current file moved since its program started (an upgrade was approved) loads the
+    // new version beside the running one (F1): new explorations start it, running missions keep theirs.
+    for (const dep of active) {
+      const prog = running.get(dep.id);
+      if (!prog) continue;
+      const current = deploymentVersions(d, dep.id).find((v) => v.current);
+      if (!current || current.hash === prog.currentVersionHash) continue;
+      try {
+        await prog.addVersion({ hash: current.hash, file: current.file, surface: current.surface, save: current.save });
+        deps.log("composer.upgraded", { deployment: dep.id, version: current.hash });
+      } catch (err) {
+        deps.log("composer.upgrade_failed", { deployment: dep.id, reason: err instanceof Error ? err.message : String(err) });
+      }
     }
   }
 

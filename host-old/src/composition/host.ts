@@ -22,6 +22,7 @@ import { convertOldDeployments } from "../composer/convert";
 import { expireUserAnswers, tickCheckins } from "../composer/checkins";
 import { createMissionScouts, type MissionScouts } from "../agents/scout";
 import { createFittingScout } from "../agents/fitting";
+import { createTemplateScout } from "../agents/template";
 import { toModel } from "../agents/model";
 import { intervalMs } from "../reflex/bars";
 import { moveTest, prepareBatch, readSetup, runInSandbox } from "../reflex/studio";
@@ -105,6 +106,7 @@ export function createHost(config: Config, deps: Deps = {}) {
   let valuation_: Valuation | null = null;
   let managers: MissionScouts | null = null;
   let fitting: ReturnType<typeof createFittingScout> | null = null;
+  let template: ReturnType<typeof createTemplateScout> | null = null;
   let composer: ComposerManager | null = null;
   let bus: Bus | null = null;
   let stopClock: (() => void) | null = null;
@@ -196,6 +198,7 @@ export function createHost(config: Config, deps: Deps = {}) {
     managers = mg;
     const fs = createFittingScout({ db: () => db, cel, runner, log });
     fitting = fs;
+    template = createTemplateScout({ db: () => db, runner, tools: () => tools, rooms: () => rooms, log });
     const off = createOfficer({ db: () => db, runner, sandboxes: sb, tools: () => tools, valuation, log, ...(deps.reviewEveryMs !== undefined ? { reviewEveryMs: deps.reviewEveryMs } : {}) });
     officer = off;
     const r = createThresholds({ db: () => db, trading: t, evaluate, log });
@@ -330,6 +333,7 @@ export function createHost(config: Config, deps: Deps = {}) {
     heardJournal("thresholds", (t) => t === "fill" || t.startsWith("mission.") || t === "policy.changed", (s) => r.checkThresholds(s));
     heardJournal("managers", null, () => managers?.tick());
     heardJournal("fitting", (t) => t === "chat" || t === "deployment.fitting", () => fitting?.tick());
+    heardJournal("template", (t) => t === "chat", () => template?.tick());
     heardJournal("issues", (t) => t === "kill" || t === "kill.lifted", (s) => syncIssues(d, s));
     heardJournal("the compliance officer", (t) => t === "issue.opened" || t === "issue.chat" || t === "adjustment.rejected", (s) => officer?.tick(s));
     const rm = rooms!;
@@ -455,7 +459,7 @@ export function createHost(config: Config, deps: Deps = {}) {
         trading?.closeDoor();
         log("stopping", { reason });
         stopClock?.();
-        const units = Promise.allSettled([bus?.drain(), thresholdRunner?.drain(), managers?.drain(), officer?.drain(), fitting?.drain()]);
+        const units = Promise.allSettled([bus?.drain(), thresholdRunner?.drain(), managers?.drain(), officer?.drain(), fitting?.drain(), template?.drain()]);
         await Promise.race([units, Bun.sleep(config.drainMs)]);
         // A drain step that throws doesn't skip the rest: the workers stop and the stop is recorded either way,
         // as `failed`, and the error goes up to whoever asked for the stop.
