@@ -3,7 +3,7 @@
 // Cut from the old sidebar: Dashboard/History/Observatory items (later screens),
 // trades actions (9.2a), the user footer (no accounts in 9.1).
 import { Link } from "@tanstack/react-router";
-import { Settings, Orbit } from "lucide-react";
+import { Settings, Orbit, SlidersHorizontal, OctagonX, Boxes, ChartNoAxesColumn, FlaskConical } from "lucide-react";
 import { useActiveSector } from "../sectors/selection";
 import SectorSwitcher from "./sector-switcher";
 
@@ -27,6 +27,22 @@ export default function AppSidebar() {
         )}
         <Link to="/settings" className={linkClass(false)}>
           <Settings className="h-4 w-4" /> Settings
+        </Link>
+        {/* 9.3 control screens: one small block, the merge anchor. */}
+        <Link to="/controls/policy" className={linkClass(false)}>
+          <SlidersHorizontal className="h-4 w-4" /> Policy
+        </Link>
+        <Link to="/controls/kills" className={linkClass(false)}>
+          <OctagonX className="h-4 w-4" /> Kills
+        </Link>
+        <Link to="/controls/threads" className={linkClass(false)}>
+          <Boxes className="h-4 w-4" /> Threads
+        </Link>
+        <Link to="/controls/price-source" className={linkClass(false)}>
+          <ChartNoAxesColumn className="h-4 w-4" /> Price source
+        </Link>
+        <Link to="/controls/agx" className={linkClass(false)}>
+          <FlaskConical className="h-4 w-4" /> agx reports
         </Link>
       </nav>
       <div className="mt-auto p-3 text-[11px] leading-relaxed text-neutral-400">

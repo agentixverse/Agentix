@@ -24,7 +24,7 @@ import { getMission } from "../trading/positions";
 import { declineRelease, listReleases, trustRelease, type Release } from "../threads/releases";
 import { OrbPolicy, Refused, SectorPolicy } from "../trading/door";
 import { KillRefused, LEVELS, standingKills } from "../trading/kills";
-import { revokeRelease } from "../trading/revoking";
+import { revokeRelease, waitingOn } from "../trading/revoking";
 import { KillScope, readJournal } from "../trading/journal";
 import type { Trading } from "../trading/trading";
 import { SecretRefused, type Secrets } from "../sandbox/secrets";
@@ -417,7 +417,7 @@ export function serve(api: Api) {
         return json(orbs.setPolicy(db, orb, await body(OrbPolicy)));
     },
     "GET /threads": async ({ db }) => {
-        return json(listReleases(db).map(publicRelease));
+        return json(listReleases(db).map((r) => ({ ...publicRelease(r), ...(r.state === "revoking" ? { waiting: waitingOn(db, r.hash) } : {}) })));
     },
     "GET /sandboxes": async (_) => {
         return json(api.sandboxes());

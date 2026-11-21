@@ -12,6 +12,11 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as WelcomeRouteImport } from './routes/welcome'
+import { Route as ControlsAgxRouteImport } from './routes/controls/agx'
+import { Route as ControlsKillsRouteImport } from './routes/controls/kills'
+import { Route as ControlsPolicyRouteImport } from './routes/controls/policy'
+import { Route as ControlsPriceSourceRouteImport } from './routes/controls/price-source'
+import { Route as ControlsThreadsRouteImport } from './routes/controls/threads'
 import { Route as SectorsIndexRouteImport } from './routes/sectors/index'
 import { Route as SectorsIdOrbsRouteImport } from './routes/sectors/$id/orbs'
 
@@ -30,6 +35,31 @@ const WelcomeRoute = WelcomeRouteImport.update({
   path: '/welcome',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ControlsAgxRoute = ControlsAgxRouteImport.update({
+  id: '/controls/agx',
+  path: '/controls/agx',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ControlsKillsRoute = ControlsKillsRouteImport.update({
+  id: '/controls/kills',
+  path: '/controls/kills',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ControlsPolicyRoute = ControlsPolicyRouteImport.update({
+  id: '/controls/policy',
+  path: '/controls/policy',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ControlsPriceSourceRoute = ControlsPriceSourceRouteImport.update({
+  id: '/controls/price-source',
+  path: '/controls/price-source',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ControlsThreadsRoute = ControlsThreadsRouteImport.update({
+  id: '/controls/threads',
+  path: '/controls/threads',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SectorsIndexRoute = SectorsIndexRouteImport.update({
   id: '/sectors/',
   path: '/sectors/',
@@ -45,6 +75,11 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/settings': typeof SettingsRoute
   '/welcome': typeof WelcomeRoute
+  '/controls/agx': typeof ControlsAgxRoute
+  '/controls/kills': typeof ControlsKillsRoute
+  '/controls/policy': typeof ControlsPolicyRoute
+  '/controls/price-source': typeof ControlsPriceSourceRoute
+  '/controls/threads': typeof ControlsThreadsRoute
   '/sectors/': typeof SectorsIndexRoute
   '/sectors/$id/orbs': typeof SectorsIdOrbsRoute
 }
@@ -52,6 +87,11 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/settings': typeof SettingsRoute
   '/welcome': typeof WelcomeRoute
+  '/controls/agx': typeof ControlsAgxRoute
+  '/controls/kills': typeof ControlsKillsRoute
+  '/controls/policy': typeof ControlsPolicyRoute
+  '/controls/price-source': typeof ControlsPriceSourceRoute
+  '/controls/threads': typeof ControlsThreadsRoute
   '/sectors': typeof SectorsIndexRoute
   '/sectors/$id/orbs': typeof SectorsIdOrbsRoute
 }
@@ -60,19 +100,49 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/settings': typeof SettingsRoute
   '/welcome': typeof WelcomeRoute
+  '/controls/agx': typeof ControlsAgxRoute
+  '/controls/kills': typeof ControlsKillsRoute
+  '/controls/policy': typeof ControlsPolicyRoute
+  '/controls/price-source': typeof ControlsPriceSourceRoute
+  '/controls/threads': typeof ControlsThreadsRoute
   '/sectors/': typeof SectorsIndexRoute
   '/sectors/$id/orbs': typeof SectorsIdOrbsRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/settings' | '/welcome' | '/sectors/' | '/sectors/$id/orbs'
+  fullPaths:
+    | '/'
+    | '/settings'
+    | '/welcome'
+    | '/controls/agx'
+    | '/controls/kills'
+    | '/controls/policy'
+    | '/controls/price-source'
+    | '/controls/threads'
+    | '/sectors/'
+    | '/sectors/$id/orbs'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/settings' | '/welcome' | '/sectors' | '/sectors/$id/orbs'
+  to:
+    | '/'
+    | '/settings'
+    | '/welcome'
+    | '/controls/agx'
+    | '/controls/kills'
+    | '/controls/policy'
+    | '/controls/price-source'
+    | '/controls/threads'
+    | '/sectors'
+    | '/sectors/$id/orbs'
   id:
     | '__root__'
     | '/'
     | '/settings'
     | '/welcome'
+    | '/controls/agx'
+    | '/controls/kills'
+    | '/controls/policy'
+    | '/controls/price-source'
+    | '/controls/threads'
     | '/sectors/'
     | '/sectors/$id/orbs'
   fileRoutesById: FileRoutesById
@@ -81,6 +151,11 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   SettingsRoute: typeof SettingsRoute
   WelcomeRoute: typeof WelcomeRoute
+  ControlsAgxRoute: typeof ControlsAgxRoute
+  ControlsKillsRoute: typeof ControlsKillsRoute
+  ControlsPolicyRoute: typeof ControlsPolicyRoute
+  ControlsPriceSourceRoute: typeof ControlsPriceSourceRoute
+  ControlsThreadsRoute: typeof ControlsThreadsRoute
   SectorsIndexRoute: typeof SectorsIndexRoute
   SectorsIdOrbsRoute: typeof SectorsIdOrbsRoute
 }
@@ -108,6 +183,41 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof WelcomeRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/controls/agx': {
+      id: '/controls/agx'
+      path: '/controls/agx'
+      fullPath: '/controls/agx'
+      preLoaderRoute: typeof ControlsAgxRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/controls/kills': {
+      id: '/controls/kills'
+      path: '/controls/kills'
+      fullPath: '/controls/kills'
+      preLoaderRoute: typeof ControlsKillsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/controls/policy': {
+      id: '/controls/policy'
+      path: '/controls/policy'
+      fullPath: '/controls/policy'
+      preLoaderRoute: typeof ControlsPolicyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/controls/price-source': {
+      id: '/controls/price-source'
+      path: '/controls/price-source'
+      fullPath: '/controls/price-source'
+      preLoaderRoute: typeof ControlsPriceSourceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/controls/threads': {
+      id: '/controls/threads'
+      path: '/controls/threads'
+      fullPath: '/controls/threads'
+      preLoaderRoute: typeof ControlsThreadsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/sectors/': {
       id: '/sectors/'
       path: '/sectors'
@@ -129,6 +239,11 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   SettingsRoute: SettingsRoute,
   WelcomeRoute: WelcomeRoute,
+  ControlsAgxRoute: ControlsAgxRoute,
+  ControlsKillsRoute: ControlsKillsRoute,
+  ControlsPolicyRoute: ControlsPolicyRoute,
+  ControlsPriceSourceRoute: ControlsPriceSourceRoute,
+  ControlsThreadsRoute: ControlsThreadsRoute,
   SectorsIndexRoute: SectorsIndexRoute,
   SectorsIdOrbsRoute: SectorsIdOrbsRoute,
 }
