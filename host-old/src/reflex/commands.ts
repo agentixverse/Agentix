@@ -528,3 +528,71 @@ export function templateChat(db: Database, c: { sector_id: number; template_id: 
     return { seq };
   }).immediate();
 }
+
+/** One strategy file the tradespace knows, whatever sector it was made in (9.2e): `file` is the deployment's
+ * stored strategy file, `hash` its canonical hash and `sectors` where a deployment of it runs. `pairs` are
+ * the file's trade connections' lists, the ones a reader asks the instruments of. */
+export interface TemplateFileEntry {
+  name: string;
+  hash: string;
+  file: unknown;
+  sectors: number[];
+  created_at: number;
+  orb_id: number;
+  pairs: { via: string; assets: string[]; mode: string }[];
+}
+export function listTemplateFiles(db: Database, opts: { sectorId?: number } = {}): TemplateFileEntry[] {
+  const rows = z
+    .array(z.object({ file: z.string(), sector_id: z.number().int(), orb_id: z.number().int(), created_at: z.number() }))
+    .parse(
+      db
+        .query(
+          `SELECT file, sector_id, orb_id, created_at FROM deployments
+          WHERE file IS NOT NULL AND file <> '' ORDER BY created_at, id`,
+        )
+        .all(),
+    );
+  const byHash = new Map<
+    string,
+    { file: unknown; name: string; sectors: Set<number>; created_at: number; orb_id: number; pairs: { via: string; assets: string[]; mode: string }[] }
+  >();
+  for (const r of rows) {
+    let file: unknown;
+    try {
+      file = JSON.parse(r.file);
+    } catch {
+      continue; // unreadable bytes are not a template; nothing writes one
+    }
+    const hash = canonicalHash(file);
+    const entry = byHash.get(hash) ?? { file, name: "", sectors: new Set<number>(), created_at: r.created_at, orb_id: r.orb_id, pairs: [] };
+    if (entry.name === "") entry.name = typeof (file as { name?: unknown })?.name === "string" ? (file as { name: string }).name : "";
+    entry.sectors.add(r.sector_id);
+    if (r.created_at < entry.created_at) {
+      entry.created_at = r.created_at;
+      entry.orb_id = r.orb_id;
+    }
+    if (!entry.pairs.length) entry.pairs = tradePairsOf(file);
+    byHash.set(hash, entry);
+  }
+  const entries = [...byHash.entries()].map(([hash, e]) => ({ name: e.name, hash, file: e.file, sectors: [...e.sectors].sort((a, b) => a - b), created_at: e.created_at, orb_id: e.orb_id, pairs: e.pairs }));
+  entries.sort((a, b) => {
+    const at = opts.sectorId !== undefined && a.sectors.includes(opts.sectorId) ? 0 : 1;
+    const bt = opts.sectorId !== undefined && b.sectors.includes(opts.sectorId) ? 0 : 1;
+    return at - bt || a.created_at - b.created_at || (a.hash < b.hash ? -1 : a.hash > b.hash ? 1 : 0);
+  });
+  return entries;
+}
+function tradePairsOf(file: unknown): { via: string; assets: string[]; mode: string }[] {
+  const connections = (file as { connections?: unknown })?.connections;
+  if (!connections || typeof connections !== "object") return [];
+  const out: { via: string; assets: string[]; mode: string }[] = [];
+  for (const [via, connection] of Object.entries(connections as Record<string, unknown>)) {
+    if (!connection || typeof connection !== "object" || !("trade" in (connection as Record<string, unknown>))) continue;
+    const assets = (connection as { assets?: unknown }).assets;
+    if (Array.isArray(assets) && assets.length === 2 && assets.every((a) => typeof a === "string")) {
+      const mode = (connection as { mode?: unknown }).mode;
+      out.push({ via, assets: assets as string[], mode: typeof mode === "string" && mode ? mode : "spot" });
+    }
+  }
+  return out;
+}

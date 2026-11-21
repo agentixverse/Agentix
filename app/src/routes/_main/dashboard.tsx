@@ -2,6 +2,8 @@ import { createFileRoute } from "@tanstack/react-router";
 import * as React from "react";
 
 import { useSectors, useSectorStream } from "@/api/hooks/use-sectors";
+import { useFigures } from "@/api/hooks/use-figures";
+import { SixFigures } from "@/components/organisms/six-figures";
 import type { Sector } from "@/types/sector";
 import { ConfettiCelebration } from "@/components/molecules/confetti-celebration";
 import { DashboardCanvas } from "@/components/organisms/dashboard-canvas";
@@ -24,6 +26,9 @@ function Page() {
   // Ambient: the sector NAME is decoration on this screen, so a failed
   // sectors read leaves the name absent rather than replacing the page.
   const sectorsState = useSectors();
+  // The six figures (9.2e M3): the sector's persisted numbers, each with its
+  // source and the configured inflation rate (decision 36).
+  const figuresState = useFigures(activeSectorId);
   const sectors = sectorsState.status === "ready" ? sectorsState.data : undefined;
   const sector = sectors?.find((candidate: Sector) => candidate.id === activeSectorId);
 
@@ -57,6 +62,19 @@ function Page() {
         sectorName={sector?.name}
         sectorKind={sector?.mode === "live" ? "live" : "simulated"}
       />
+      {figuresState.status === "ready" ? (
+        <div className="px-4 pb-6">
+          <SixFigures figures={figuresState.data as Record<string, any>} />
+        </div>
+      ) : null}
+      {figuresState.status === "error" ? (
+        <p className="px-4 pb-6 text-xs" data-testid="figures-error">
+          Could not load the six figures.{figuresState.detail ? ` ${figuresState.detail}` : ""}
+          <button type="button" className="ml-2 rounded border px-2 py-0.5 text-[11px]" onClick={figuresState.retry}>
+            Retry
+          </button>
+        </p>
+      ) : null}
     </div>
   );
 }

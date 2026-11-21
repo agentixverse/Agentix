@@ -1,0 +1,61 @@
+/**
+ * The studio's reads (9.2e M1): the templates list — one entry per distinct
+ * strategy file across deployments, the current sector's first — and the
+ * save check the editor runs on every edit.
+ *
+ * Both are driven through the hook's request functions so tests assert them
+ * against a booted host (use-sectors precedent). A failed read is
+ * `status: "error"`, never an empty list.
+ */
+import { useQuery } from "@tanstack/react-query";
+
+import api from "../client";
+import { toQueryState, type QueryState } from "@/api/query-state";
+
+/** One strategy file the tradespace knows. */
+export interface TemplateFile {
+  name: string;
+  hash: string;
+  file: unknown;
+  sectors: number[];
+  created_at: number;
+  instruments: { via: string; tick_size: string; lot_step: string; min_qty: string }[];
+}
+
+/** `GET /templates`, optionally ordering the current sector's first. */
+export async function templatesQueryFn(sectorId?: number): Promise<TemplateFile[]> {
+  const { data } = await api.get<TemplateFile[]>("/templates", {
+    params: sectorId === undefined ? {} : { sector_id: sectorId },
+  });
+  return data;
+}
+
+/** The current sector's files first, all files in tradespace order. */
+export function useTemplates(sectorId?: number): QueryState<TemplateFile[]> {
+  const query = useQuery({
+    queryKey: ["templates", sectorId],
+    queryFn: () => templatesQueryFn(sectorId),
+    staleTime: 5 * 60 * 1000,
+    refetchOnWindowFocus: false,
+  });
+  return toQueryState(query, "Could not load your strategies.");
+}
+
+/** The composer's check answer, verbatim: passed, names+file, or refusals. */
+export interface CheckAnswer {
+  passed: boolean;
+  names?: Record<string, unknown>;
+  file?: unknown;
+  refusals?: { block: string | null; pointer: string; code: string; reason: string }[];
+}
+
+/** `POST /templates/check`: the file against the installed surface. */
+export async function checkTemplate(file: unknown): Promise<CheckAnswer> {
+  const { data } = await api.post<CheckAnswer>("/templates/check", {
+    file: typeof file === "string" ? file : JSON.stringify(file),
+  });
+  return data;
+}
+/** The check answer's names map, as the typed-path keys the side pane reads store from. */
+export const namesOf = (answer: CheckAnswer | null): string[] => (answer?.names ? Object.keys(answer.names) : []);
+
