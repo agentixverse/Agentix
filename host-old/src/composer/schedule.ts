@@ -35,7 +35,20 @@ export function beginExploration(db: Database, c: { deploymentId: number; comman
   const seenOf = () => row(z.object({ id: z.number() }), db.query("SELECT id FROM missions WHERE command_id = ?").get(c.commandId));
   const program = deploymentProgram(db, dep.id);
   if (!program) throw new Refusal(409, `deployment ${c.deploymentId} has no strategy file`);
-  const thread = threadFor(db, dep.orb_id, "trade");
+  // The exploration is filed on the deployment's own orb; if that orb's trade thread is gone
+  // (detached), it is filed on an active lane's orb instead, so Q6's "start when at least one
+  // lane is open" still holds instead of a Refused silently skipping the deployment.
+  let orbId = dep.orb_id;
+  let thread: ReturnType<typeof threadFor>;
+  try {
+    thread = threadFor(db, orbId, "trade");
+  } catch (error) {
+    const fallback = activeLanesOf(db, dep.id)
+      .map((lane) => { try { return { orbId: lane.orb_id, thread: threadFor(db, lane.orb_id, "trade") }; } catch { return null; } })
+      .find((f) => f !== null);
+    if (!fallback) throw error;
+    ({ orbId, thread } = fallback as { orbId: number; thread: ReturnType<typeof threadFor> });
+  }
   const hash = canonicalHash({ deployment: dep.id, command: c.commandId });
   // The repeat is read inside the transaction that inserts, so two of the same command at once make one mission.
   const begun = db.transaction(() => {
@@ -46,7 +59,7 @@ export function beginExploration(db: Database, c: { deploymentId: number; comman
         `INSERT INTO missions (sector_id, orb_id, thread_id, deployment_id, version_id, started_by, state, command_id, command_hash, created_at)
          VALUES (?, ?, ?, ?, ?, 'host', 'exploring', ?, ?, ?) RETURNING id`
       )
-      .get(dep.sector_id, dep.orb_id, thread.id, dep.id, dep.version_id, c.commandId, hash, Date.now()))!;
+      .get(dep.sector_id, orbId, thread.id, dep.id, dep.version_id, c.commandId, hash, Date.now()))!;
     append(db, {
       sector_id: dep.sector_id,
       mission_id: inserted.id,

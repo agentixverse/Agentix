@@ -287,6 +287,11 @@ export function createTrading(deps: {
   // that come later are door events). `record` is the one place that happens, so it is the one place that tells.
   type AskRef = { id: string; to: string };
   const askListeners = new Set<(missionId: number, ask: AskRef) => void>();
+  /** In-flight sells-owed-after-cancel drivers, one per (mission, ask): an ask about a still-resting
+   * stop re-triggers the driver through `recorded`, and without coalescing that pings back and forth
+   * forever. A second caller waits on the running driver's own promise, so `recover()` never returns
+   * before the owed sell it awaits is actually minted. */
+  const owingInFlight = new Map<string, Promise<void>>();
   /**
    * A sell of everything, or a branch close, that met a resting stop: what to sell once the stop is gone. It is kept on
    * the cancel (`actions.ask_sell`), written with it, so a restart before the stop settles still owes it.
@@ -323,6 +328,15 @@ export function createTrading(deps: {
    * and for a stop that settles later.
    */
   async function sellAfterCancel(missionId: number, askId: string): Promise<void> {
+    const key = `${missionId}:${askId}`;
+    const running = owingInFlight.get(key);
+    if (running) return running;
+    const work = sellAfterCancelOnce(missionId, askId).finally(() => owingInFlight.delete(key));
+    owingInFlight.set(key, work);
+    return work;
+  }
+
+  async function sellAfterCancelOnce(missionId: number, askId: string): Promise<void> {
     const d = db();
     const owed = owing(d, "mission_id = ? AND ask_id = ?", missionId, askId)[0];
     if (!owed) return;
@@ -349,7 +363,7 @@ export function createTrading(deps: {
       owe(d, want.ask, made, sell);
     }).immediate();
     for (const action of made) await track(send(action.id));
-    if (made.length && made.every((a) => a.kind === "cancel")) await sellAfterCancel(missionId, askId);
+    if (made.length && made.every((a) => a.kind === "cancel")) await sellAfterCancelOnce(missionId, askId);
   }
 
   function liftResolved(d: Database, sectorId: number, orbId: number, actionId: string) {

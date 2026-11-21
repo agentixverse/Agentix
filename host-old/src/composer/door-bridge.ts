@@ -123,7 +123,7 @@ export function createDoorBridge(deps: { db: Database; trading: Trading; deploym
   const prog = deploymentProgram(deps.db, deps.deploymentId);
   const file = z.object({ connections: z.record(z.string(), z.unknown()).optional() }).safeParse(JSON.parse(prog?.file ?? "{}"));
   const connections = file.success ? (file.data.connections ?? {}) : {};
-  const lanes = new Map(lanesOf(deps.db, deps.deploymentId).map((l) => [l.connection, l]));
+  // Lanes are read per ask, not once at construction: a lane stopped mid-mission must be refused by name.
 
   async function call(ask: DoorAsk): Promise<Action[] | DoorReport> {
     const body = Body.safeParse(ask.body ?? {});
@@ -139,7 +139,7 @@ export function createDoorBridge(deps: { db: Database; trading: Trading; deploym
 
     const conn = Connection.safeParse(connections[ask.to]);
     if (!conn.success) throw new Unsendable(`${ask.to} isn't a trade connection of this strategy`);
-    const lane = lanes.get(ask.to);
+    const lane = lanesOf(deps.db, deps.deploymentId).find((l) => l.connection === ask.to);
     if (!lane) throw new Unsendable(`lane ${ask.to} names no orb on this deployment`);
     if (lane.stopped_at !== null) throw new Unsendable(`lane ${ask.to} on orb ${lane.orb_id} is stopped`);
     const coin = AssetList.safeParse(body.data.coin ?? conn.data.assets);

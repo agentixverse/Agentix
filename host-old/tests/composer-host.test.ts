@@ -1055,7 +1055,7 @@ describe("the sell owed after a cancel survives a restart", () => {
     const sold = await before({ id: "ask-s", mission: 1, block: "3", to: "venue", body: { via: "venue", order: { side: "sell", type: "market" } } });
     expect(sold).toEqual({ ask: "ask-s", status: "sent", filled: "0" });
     expect(actionsOf(db, 1).map((a) => a.kind)).toEqual(["trade", "trade", "cancel"]);
-    expect(JSON.parse((db.query("SELECT ask_sell FROM actions WHERE kind = 'cancel'").get() as { ask_sell: string }).ask_sell)).toEqual({ coin: ["paper:eth", "paper:usdc"], exit: { type: "market" } });
+    expect(JSON.parse((db.query("SELECT ask_sell FROM actions WHERE kind = 'cancel'").get() as { ask_sell: string }).ask_sell)).toEqual({ coin: ["paper:eth", "paper:usdc"], exit: { type: "market" }, orbId: 1 });
 
     // The host restarts: a new trading, nothing in memory. At boot it asks about the stop, which is gone now.
     const after = realTrading(db, { stopsGone: true });
