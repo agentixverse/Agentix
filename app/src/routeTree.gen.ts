@@ -25,6 +25,7 @@ import { Route as ControlsPriceSourceRouteImport } from './routes/controls/price
 import { Route as ControlsThreadsRouteImport } from './routes/controls/threads'
 import { Route as MainActionsIndexRouteImport } from './routes/_main/actions/index'
 import { Route as MainActionsActionIdRouteImport } from './routes/_main/actions/$actionId'
+import { Route as MainIssuesIdRouteImport } from './routes/_main/issues/$id'
 import { Route as MainObservatoryAgentsRouteImport } from './routes/_main/observatory/agents'
 import { Route as MainObservatoryThreadsRouteImport } from './routes/_main/observatory/threads'
 import { Route as MainObservatoryOrbsIndexRouteImport } from './routes/_main/observatory/orbs/index'
@@ -111,6 +112,11 @@ const MainActionsActionIdRoute = MainActionsActionIdRouteImport.update({
   path: '/actions/$actionId',
   getParentRoute: () => MainRouteRoute,
 } as any)
+const MainIssuesIdRoute = MainIssuesIdRouteImport.update({
+  id: '/issues/$id',
+  path: '/issues/$id',
+  getParentRoute: () => MainRouteRoute,
+} as any)
 const MainObservatoryAgentsRoute = MainObservatoryAgentsRouteImport.update({
   id: '/observatory/agents',
   path: '/observatory/agents',
@@ -166,6 +172,7 @@ export interface FileRoutesByFullPath {
   '/controls/price-source': typeof ControlsPriceSourceRoute
   '/controls/threads': typeof ControlsThreadsRoute
   '/actions/$actionId': typeof MainActionsActionIdRoute
+  '/issues/$id': typeof MainIssuesIdRoute
   '/observatory/agents': typeof MainObservatoryAgentsRoute
   '/observatory/threads': typeof MainObservatoryThreadsRoute
   '/actions/': typeof MainActionsIndexRoute
@@ -189,6 +196,7 @@ export interface FileRoutesByTo {
   '/controls/price-source': typeof ControlsPriceSourceRoute
   '/controls/threads': typeof ControlsThreadsRoute
   '/actions/$actionId': typeof MainActionsActionIdRoute
+  '/issues/$id': typeof MainIssuesIdRoute
   '/observatory/agents': typeof MainObservatoryAgentsRoute
   '/observatory/threads': typeof MainObservatoryThreadsRoute
   '/actions': typeof MainActionsIndexRoute
@@ -215,6 +223,7 @@ export interface FileRoutesById {
   '/controls/threads': typeof ControlsThreadsRoute
   '/_auth/': typeof AuthIndexRoute
   '/_main/actions/$actionId': typeof MainActionsActionIdRoute
+  '/_main/issues/$id': typeof MainIssuesIdRoute
   '/_main/observatory/agents': typeof MainObservatoryAgentsRoute
   '/_main/observatory/threads': typeof MainObservatoryThreadsRoute
   '/_main/actions/': typeof MainActionsIndexRoute
@@ -240,6 +249,7 @@ export interface FileRouteTypes {
     | '/controls/price-source'
     | '/controls/threads'
     | '/actions/$actionId'
+    | '/issues/$id'
     | '/observatory/agents'
     | '/observatory/threads'
     | '/actions/'
@@ -263,6 +273,7 @@ export interface FileRouteTypes {
     | '/controls/price-source'
     | '/controls/threads'
     | '/actions/$actionId'
+    | '/issues/$id'
     | '/observatory/agents'
     | '/observatory/threads'
     | '/actions'
@@ -288,6 +299,7 @@ export interface FileRouteTypes {
     | '/controls/threads'
     | '/_auth/'
     | '/_main/actions/$actionId'
+    | '/_main/issues/$id'
     | '/_main/observatory/agents'
     | '/_main/observatory/threads'
     | '/_main/actions/'
@@ -422,6 +434,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MainActionsActionIdRouteImport
       parentRoute: typeof MainRouteRoute
     }
+    '/_main/issues/$id': {
+      id: '/_main/issues/$id'
+      path: '/issues/$id'
+      fullPath: '/issues/$id'
+      preLoaderRoute: typeof MainIssuesIdRouteImport
+      parentRoute: typeof MainRouteRoute
+    }
     '/_main/observatory/agents': {
       id: '/_main/observatory/agents'
       path: '/observatory/agents'
@@ -495,6 +514,7 @@ interface MainRouteRouteChildren {
   MainHistoryRoute: typeof MainHistoryRoute
   MainSettingsRoute: typeof MainSettingsRoute
   MainActionsActionIdRoute: typeof MainActionsActionIdRoute
+  MainIssuesIdRoute: typeof MainIssuesIdRoute
   MainObservatoryAgentsRoute: typeof MainObservatoryAgentsRoute
   MainObservatoryThreadsRoute: typeof MainObservatoryThreadsRoute
   MainActionsIndexRoute: typeof MainActionsIndexRoute
@@ -512,6 +532,7 @@ const MainRouteRouteChildren: MainRouteRouteChildren = {
   MainHistoryRoute: MainHistoryRoute,
   MainSettingsRoute: MainSettingsRoute,
   MainActionsActionIdRoute: MainActionsActionIdRoute,
+  MainIssuesIdRoute: MainIssuesIdRoute,
   MainObservatoryAgentsRoute: MainObservatoryAgentsRoute,
   MainObservatoryThreadsRoute: MainObservatoryThreadsRoute,
   MainActionsIndexRoute: MainActionsIndexRoute,

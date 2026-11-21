@@ -17,6 +17,7 @@ import {
   SidebarRail,
 } from "@/components/atoms/sidebar";
 import MissionList from "./missions-in-sidebar";
+import PinnedIssues from "./pinned-issues";
 import { NavMain, type NavItem } from "@/components/molecules/nav-main";
 import { NavUser } from "@/components/molecules/nav-user";
 import { SectorSwitcher } from "@/components/molecules/sector-switcher";
@@ -166,6 +167,9 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       </SidebarHeader>
       <SidebarContent>
         <NavMain items={navData.platform} />
+        {/* 9.2c (app/screens.10): open issues pinned above the missions —
+            never folded into them. */}
+        <PinnedIssues />
         {/* 9.1b P4: the trades list is now the mission rows (9.2a's
             MissionList: sign + frozen mark, linking to the mission
             screen — the old actions screen drawing entries). */}

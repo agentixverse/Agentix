@@ -44,6 +44,8 @@ export const SectorPolicy = z.strictObject({
   auto_approve_usd: z.string().regex(/^\d+$/).optional(),
   // A difference this small is posted and blocks nothing. Unset, any difference goes to suspense.
   dust_usd: z.string().regex(/^\d+$/).optional(),
+  // Each agent role's model budget in this sector, 200 a day by default (docs/reference/laws/policy.mdx).
+  model_calls_per_day: z.number().int().min(0).optional(),
 });
 
 type OrbRow = { id: number; sector_id: number; state: string; policy: string };

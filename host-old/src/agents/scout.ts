@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
 import { rows as rowsOf, singleFlight } from "@agentix/kernel";
+import { budgetLeft } from "../reflex/adjustments";
 import { append, journalWindow, KillEntry, type By, type Entry } from "../trading/journal";
 import { covers, missionTarget } from "../trading/kills";
 import { getMission, type Mission } from "../trading/positions";
@@ -171,6 +172,8 @@ export function createMissionScouts(deps: {
       m.state === "closed"
         ? undefined
         : { ...readTools(deps, { by: SCOUT_BY, missionId: m.id, sectorId: m.sector_id, orbId: m.orb_id }), ...blockTools };
+    // Past the sector's daily model budget the scout waits: its pending events stay unheard until tomorrow.
+    if (budgetLeft(d, "scout", m.sector_id) <= 0) return;
     const answer = await deps.runner.run({
       role: "scout",
       sectorId: m.sector_id,
@@ -182,11 +185,9 @@ export function createMissionScouts(deps: {
 
     d.transaction(() => {
       if (!answer || "reason" in answer) {
-        const last = rowsOf(
-          z.object({ type: z.string() }),
-          d.query("SELECT type FROM journal WHERE sector_id = ? AND mission_id = ? AND type IN ('scout.said', 'scout.failed') ORDER BY seq DESC LIMIT 1").all(m.sector_id, m.id)
-        )[0];
-        if (answer && last?.type !== "scout.failed") {
+        // Every failed turn journals (GPT round 2): the budget counts journaled
+        // turns, so a repeat failure is a turn and must be counted.
+        if (answer) {
           append(d, { sector_id: m.sector_id, mission_id: m.id, type: "scout.failed", by: SCOUT_BY, cause: String(m.id), content: { reason: answer.reason, through_seq: through } });
         }
         if (answer) seenSeq.set(m.id, through);
@@ -238,8 +239,9 @@ export function createMissionScouts(deps: {
       const input = { selector: `[number="${block}"]`, name: "go", value: false };
       const go = asksGo(d, m, e.content.id);
       if (go && deps.blockTool) await deps.blockTool(m.id, "fill", input);
-      // The program journals the call as `scout.answered` itself (logic rule 4); this says why.
-      d.transaction(() => append(d, { sector_id: m.sector_id, mission_id: m.id, type: "scout.failed", by: SCOUT_BY, cause: String(m.id), content: { block, reason: NO_MODEL } })).immediate();
+      // The program journals the call as `scout.answered` itself (logic rule 4); this says why. No model call
+      // was spent, so `free` marks it as not-a-turn for the model budget (GPT round 2).
+      d.transaction(() => append(d, { sector_id: m.sector_id, mission_id: m.id, type: "scout.failed", by: SCOUT_BY, cause: String(m.id), content: { block, reason: NO_MODEL, free: true } })).immediate();
     }
     seenSeq.set(m.id, through);
   }
