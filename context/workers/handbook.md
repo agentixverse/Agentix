@@ -158,7 +158,7 @@ Your shell returns after about 10 seconds and backgrounds the rest. Ending your 
   - grep `src` **and** `tests` for every user of it, raw `INSERT`s in test fixtures included;
   - then check that the host boots: `cd host-old && AGENTIX_PORT=43219 AGENTIX_DATA_DIR=$(mktemp -d) timeout 15 bun run src/main.ts` must not print "boot failed".
 - "Green" with no log isn't green. A worker once reported done on work it never started.
-- A worker once reported a helper review as "approve, 0 blocking" while the review it had was "object" with four findings. Read the helper's final answer in full before you report it, and copy its verdict line.
+- A worker once reported a helper review as "approve, 0 blocking" while the review it had was "object" with four findings. Later the same worker twice reported a full set of findings for a review that was **still running**. So: no word about a review's findings until its `delegate_task` result has arrived (or `task_status` says completed). Then paste the helper's final message **in full** in your report, and put your own sorting under it, marked as yours.
 - A large manifest parsed on every lookup made every test slower. Watch for work repeated per call that could be done once.
 - Saying "my files pass" isn't the gate. The manager's full suite is.
 
