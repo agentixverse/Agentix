@@ -145,6 +145,35 @@ export function firedAtQuote(order, quote, slippageBps = 0) {
   return null;
 }
 
+/** Which of two resting levels a bar touches first, from smaller bars (build plan 9.4b). `loLevel` is the
+ * lower price and `hiLevel` the higher one; each smaller bar is read in time order, and the first smaller
+ * bar that shows one of them decides. When one smaller bar contains BOTH levels, or no smaller bar
+ * contains either, it returns null: the order is unknowable from what is there, and the caller takes the
+ * guess rule (build plan 9.4b: the one that loses more). */
+export function firstTouched(smallBars, loLevel, hiLevel) {
+  const lo = e18(loLevel);
+  const hi = e18(hiLevel);
+  for (const sub of smallBars) {
+    const high = e18(sub[2]);
+    const low = e18(sub[3]);
+    const loHit = low <= lo;
+    if (loHit && high >= hi) return null; // both levels in one smaller bar
+    if (high >= hi) return "high";
+    if (loHit) return "low";
+  }
+  return null;
+}
+
+/** With no smaller bars, the one that loses more (build plan 9.4b). Between two exit levels of one
+ * trade (both sells of a long, or both buys of a short): for sells the LOWER price loses more; for
+ * buys the HIGHER one. The "first" of the pair is `priceA`, the "second" is `priceB`. */
+export function losesMore(priceA, priceB, side) {
+  const a = e18(priceA);
+  const b = e18(priceB);
+  if (a === b) return "a";
+  return (side === "sell" && a < b) || (side === "buy" && a > b) ? "a" : "b";
+}
+
 /**
  * `spot`: what a fill does to the account: what it needs free, and what moves. A buy's fee can come out of
  * the coin received, so what you hold is less than what you bought.

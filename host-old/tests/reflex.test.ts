@@ -589,6 +589,33 @@ describe("the studio", () => {
     await b.call("POST", `/tests/${q.id}/cancel`);
     await until(async () => (await b.call("GET", `/tests/${q.id}`)).body.state === "cancelled", 10_000, "cancelled");
   }, 40_000);
+
+  // A stop and a take profit inside one bar (build plan 9.4b): the tie. On the fault tape at
+  // interval 1h, bar 16 (verified by offline simulation over the same deterministic prices) is the
+  // tie bar for close(0) * 0.99 / close(0) * 1.05 levels taken at the entry close; with no smaller bars
+  // to read the engine guesses the stop and says so in fidelity_gaps; with 1m bars read by a block it
+  // settles from the smaller bars, whose first touching is the low side, so the stop still fills.
+  test("with no smaller bars to read, a stop and a profit spread over one bar guess: the stop is taken and the report says so", async () => {
+    const { h } = await setup();
+    const tpl = { command_id: cmd(), name: "T", blocks: [{ kind: "probe", name: "probe", code: ALWAYS }, { kind: "auto_exit", name: "exit", code: NEVER }], entry: { stop: "close(0) * 0.99", target: "close(0) * 1.05" } };
+    const t = (await h.call("POST", "/templates", tpl)).body;
+    const body = (await h.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "fault-dex", trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: { amount: "100000000000000000", asset: "paper:eth", decimals: 18 } } }, interval: "1h", from: T0, to: T0 + 17 * 3_600_000 })).body;
+    await until(async () => ["done", "failed"].includes((await h.call("GET", `/tests/${body.id}`)).body.state), 60_000, "the test");
+    const r = (await h.call("GET", `/tests/${body.id}`)).body;
+    expect(r.report.fills[1].basis).toBe("stop");
+    expect(r.report.fidelity_gaps.some((g: string) => g.includes("stop and a take profit"))).toBe(true);
+  }, 120_000);
+
+  test("with 1m bars read by a block, the tie settles from the smaller bars: the low side touched first, so the stop still fills and nothing is guessed", async () => {
+    const { h } = await setup();
+    const body = { command_id: cmd(), name: "S", blocks: [{ kind: "probe", name: "p", code: "close(0) > 0 ? close(\"1m\", 0) > 0 : false" }, { kind: "auto_exit", name: "x", code: NEVER }], entry: { stop: "close(0) * 0.99", target: "close(0) * 1.05" } };
+    const t = (await h.call("POST", "/templates", body)).body;
+    const b = (await h.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "fault-dex", trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: { amount: "100000000000000000", asset: "paper:eth", decimals: 18 } } }, interval: "1h", from: T0, to: T0 + 17 * 3_600_000 })).body;
+    await until(async () => ["done", "failed"].includes((await h.call("GET", `/tests/${b.id}`)).body.state), 60_000, "the test");
+    const run = (await h.call("GET", `/tests/${b.id}`)).body;
+    expect(run.report.fills[1].basis).toBe("stop");
+    expect(run.report.fidelity_gaps.some((g: string) => g.includes("stop and a take profit"))).toBe(false);
+  }, 120_000);
 });
 
 describe("paper market data", () => {

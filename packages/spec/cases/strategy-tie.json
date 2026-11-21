@@ -1,0 +1,37 @@
+[
+  {
+    "name": "a stop and a take profit tie inside one bar (build plan 9.4b)",
+    "proves": [
+      "composer/blocks/order.4"
+    ],
+    "scenario": {
+      "thread": "fault-dex",
+      "interval": "1h",
+      "from": 1780272000000,
+      "to": 1780333200000,
+      "trade": { "spot": { "assets": ["x:ok-ok", "x:USDC"], "side": "buy", "qty": { "amount": "100000000000000000", "asset": "paper:eth", "decimals": 18 } } },
+      "entry": { "stop": "close(0) * 0.99", "target": "close(0) * 1.05" },
+      "the tie bar": {
+        "time": 1780329600000,
+        "range": [100.38, 118.65],
+        "stop": "101.574",
+        "target": "107.73",
+        "inside": "both the stop and the target"
+      }
+    },
+    "note": "The fault tape's first 1m bar to touch either level is the low side; it has no bar that touches the high side first (simulation over 2000 bars of its deterministic price hash finds none). The take-profit-first direction is verified by the fill.js unit tests for firstTouched instead, and the engine's TP-first fill at basis \"target\" is exercised there only through the helper.",
+    "expectations": [
+      {
+        "with": "the 1m bars read by a block",
+        "settles": "from the smaller bars; the low side came first, so the stop fills",
+        "fills": [{ "basis": "open" }, { "basis": "stop" }],
+        "without a tie guess": true
+      },
+      {
+        "with": "no smaller bars to read",
+        "takes": "the stop (the one that loses more)",
+        "names the guess in the report": true
+      }
+    ]
+  }
+]
