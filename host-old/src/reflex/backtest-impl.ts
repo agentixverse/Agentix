@@ -383,7 +383,7 @@ async function priced(cel: Reflex, run: string, b: Batch, said: Said, costs: Cos
             now: closesAt,
             before() {
               openMission(); // drops what's closed, so the door's view holds only what is open
-              refuse(decideStart({ ...view(), usd: { trade: 0n, committed: () => 0n } }, start));
+              refuse(decideStart({ ...view(), usd: { trade: 0n, committed: () => 0n, free: () => 2n ** 256n, tradespace: () => 0n } }, start));
               if (b.entry.stop && !b.allowed.stop) throw new Refused("kind", `${b.thread} doesn't declare stop orders`);
             },
             rules: () => assetRules(instrument, { thread: b.thread, assets: b.assets, kinds: b.allowed.kinds, modes: b.allowed.modes, mode: mode.name, simulating: true }),
@@ -398,7 +398,13 @@ async function priced(cel: Reflex, run: string, b: Batch, said: Said, costs: Cos
               if (!price || price[0] + b.usd.ms > closesAt) return undefined;
               const worth = (m: { amount: bigint; decimals: number }) => notional(m.amount, m.decimals, e18(price[4]), 8, true);
               const risk = atRisk(i_, held, venue);
-              return { trade: withBuffer(worth({ amount: risk.amount, decimals: risk.decimals })), committed: () => [...book.missions.values()].reduce((n, m) => n + worth({ amount: m.position, decimals: qty.decimals }), 0n) };
+              const committedSum = () => [...book.missions.values()].reduce((n, m) => n + worth({ amount: m.position, decimals: qty.decimals }), 0n);
+              // Cash already in fiat:usd is the dollar; the base coin is priced by the series.
+              const cashValue = () => (b.starting ?? []).reduce((n, m) => n + (m.asset === "fiat:usd" || m.asset === quote.asset ? BigInt(m.amount) * 10n ** BigInt(8 - m.decimals) : worth({ amount: BigInt(m.amount), decimals: m.decimals })), 0n);
+              return { trade: withBuffer(worth({ amount: risk.amount, decimals: risk.decimals })), committed: committedSum,
+                free: () => cashValue() - committedSum(),
+                // A test only holds its own leg, as its door's other sectors stood at zero.
+                tradespace: () => committedSum() };
             },
             async thresholds() {
               await refuseOverThreshold(b.thresholds, facts(), async (th, vars) => askThreshold(th, vars, i));

@@ -20,7 +20,7 @@ describe("decide", () => {
     const rules = (orbRules: object, sector: object = {}) => ({ rules: { orb: orbRules, sector } });
     expect(decideStart(orb(rules({ assets: [["x:b", "x:USDC"]] })), { assets: ["x:a", "x:USDC"], mode: SPOT })?.reason).toBe("x:a / x:USDC isn't allowed on this orb");
     // A policy limit is in USD, measured before the door's transaction; nothing measured refuses.
-    const usd = (trade: bigint, committed = 0n) => ({ usd: { trade, committed: () => committed } });
+    const usd = (trade: bigint, committed = 0n) => ({ usd: { trade, committed: () => committed, free: () => 2n ** 256n, tradespace: () => 0n } });
     expect(decideStart(orb(rules({ max_per_trade: { asset: "fiat:usd", amount: "4" } })), { assets: ["x:a", "x:USDC"], mode: SPOT })?.reason).toBe("the per-trade limit is in USD and nothing could price this trade");
     expect(decideStart(orb({ ...rules({ max_per_trade: { asset: "fiat:usd", amount: "4" } }), ...usd(5n) }), { assets: ["x:a", "x:USDC"], mode: SPOT })?.reason).toBe("5 fiat:usd is over the limit of 4 per trade");
     expect(decideStart(orb({ ...rules({ max_position: { asset: "fiat:usd", amount: "12" } }), ...usd(5n, 8n) }), { assets: ["x:a", "x:USDC"], mode: SPOT })?.reason).toBe("13 fiat:usd would pass the limit of 12");

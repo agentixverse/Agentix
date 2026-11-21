@@ -215,7 +215,7 @@ async function replayCosts(batch: Batch, costs: Costs, link: Link): Promise<Repl
   const facts = (): { open_missions: number; fills: number; realized: Record<string, string> } => ({ open_missions: openMission() ? 1 : 0, fills: fills.length, realized: realized.toRecord() });
 
   // The book's USD measure, carried on the closesAt-tracked history, as priced does.
-  type Measure = (i: Instrument, held: MoneyWire, venue: Quote | null) => { trade: Unit; committed: () => Unit } | undefined;
+  type Measure = (i: Instrument, held: MoneyWire, venue: Quote | null) => { trade: Unit; committed: () => Unit; free: () => Unit; tradespace: () => Unit } | undefined;
   const measure = (closesAt: number): Measure => (i_, heldQ, venueQ) => {
     if (!batch.hasUsdLimit || !batch.usd) return undefined;
     const usdBars = batch.usd.bars;
@@ -224,7 +224,9 @@ async function replayCosts(batch: Batch, costs: Costs, link: Link): Promise<Repl
     if (!price || price[0] + batch.usd.ms > closesAt) return undefined;
     const worth = (m: { amount: Unit; decimals: number }) => notional(m.amount, m.decimals, e18(price[4]), 8, true); // priced's measure, as a USD price
     const risk = atRisk(i_, heldQ, venueQ);
-    return { trade: withBuffer(worth({ amount: risk.amount, decimals: risk.decimals })), committed: () => [...book.missions.values()].reduce((n, m) => n + worth({ amount: m.position, decimals: qty0.decimals }), 0n) };
+    const committedSum = () => [...book.missions.values()].reduce((n, m) => n + worth({ amount: m.position, decimals: qty0.decimals }), 0n);
+    const cash0 = (batch.starting ?? []).reduce((n, m) => n + (m.asset === "fiat:usd" || m.asset === quote.asset ? BigInt(m.amount) * 10n ** BigInt(8 - m.decimals) : worth({ amount: BigInt(m.amount), decimals: m.decimals })), 0n);
+    return { trade: withBuffer(worth({ amount: risk.amount, decimals: risk.decimals })), committed: committedSum, free: () => cash0 - committedSum(), tradespace: () => committedSum() };
   };
 
   /** The door admits a ticket like priced's ask() does, as of the latest closed bar. With `withStart`, a mission start is decided before and after (entry); a stop rests without starting anything. */
@@ -243,7 +245,7 @@ async function replayCosts(batch: Batch, costs: Costs, link: Link): Promise<Repl
         before() {
           openMission();
           if (!withStart) return;
-          refuse(decideStart({ ...view(), usd: { trade: 0n, committed: () => 0n } }, start));
+          refuse(decideStart({ ...view(), usd: { trade: 0n, committed: () => 0n, free: () => 2n ** 256n, tradespace: () => 0n } }, start));
           if (batch.entry?.stop && !batch.allowed.stop) throw new Error(`refuse:kind:${batch.thread} doesn't declare stop orders`);
         },
         rules: () => assetRules(instrument, { thread: batch.thread, assets: batch.assets, kinds: batch.allowed.kinds, modes: batch.allowed.modes, mode: mode.name, simulating: true }),

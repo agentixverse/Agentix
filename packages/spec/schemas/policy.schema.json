@@ -1,0 +1,152 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "policy",
+  "title": "Policy",
+  "anyOf": [
+    { "$ref": "#/$defs/tradespace_policy" },
+    { "$ref": "#/$defs/sector_policy" },
+    { "$ref": "#/$defs/orb_policy" }
+  ],
+  "$defs": {
+    "limit": {
+      "title": "A limit in USD, whole at 8 places",
+      "description": "An amount string of whole units (1e-8 USD) in fiat:usd, one unit measures every trade (docs/concepts/policy.mdx).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "asset": {
+          "type": "string",
+          "const": "fiat:usd",
+          "description": "The unit; fiat:usd, the one unit every trade measures in."
+        },
+        "amount": {
+          "type": "string",
+          "pattern": "^\\d+$",
+          "description": "Whole units of 1e-8 USD, never a fraction."
+        }
+      },
+      "required": ["asset", "amount"]
+    },
+    "threshold": {
+      "title": "A threshold",
+      "description": "A snippet of code over the layer's facts. Violated is a breach: which kill it raises is its effect (docs/reference/laws/kill-switch.mdx).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "description": "Its name; how it appears in refusals and kills." },
+        "code": { "type": "string", "minLength": 1, "description": "The CEL expression over the layer's facts." },
+        "effect": { "type": "string", "enum": ["reduce", "flatten"], "description": "The level of kill a breach raises." }
+      },
+      "required": ["id", "code", "effect"]
+    },
+    "sector_policy": {
+      "title": "sector policy",
+      "description": "The rules a sector keeps (docs/reference/laws/policy.mdx). Every layer the door reads must pass.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "max_open_missions": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The most missions open in this sector at once."
+        },
+        "max_trades_per_run": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The most trades in one run."
+        },
+        "max_trades_per_day": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The most trades started today, on the orb or the sector."
+        },
+        "max_out_per_day": {
+          "$ref": "#/$defs/limit",
+          "description": "The most money out today, in USD."
+        },
+        "reserve_floor_usd": {
+          "$ref": "#/$defs/limit",
+          "description": "The least free money the sector keeps, in USD at 8 places (docs/reference/laws/policy.mdx). An entry is refused when, with its cost counted at 1% above the price, the sector's free money in USD would fall below this floor."
+        },
+        "modes": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 },
+          "description": "The modes this sector may open. Unset, any built mode the thread declares. Shorting is a mode of its own, so this is also where a short is allowed."
+        },
+        "thresholds": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/threshold" },
+          "description": "Snippets of code over the sector's facts; the reflex enforces them, on each close and fill."
+        },
+        "auto_approve_usd": {
+          "type": "string",
+          "pattern": "^\\d+$",
+          "description": "What posts without you, in USD at 8 places. Unset, everything comes to you."
+        },
+        "dust_usd": {
+          "type": "string",
+          "pattern": "^\\d+$",
+          "description": "A difference this small is posted and blocks nothing. Unset, any difference goes to suspense."
+        },
+        "model_calls_per_day": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Each agent role's model budget in this sector, 200 a day by default (docs/reference/laws/policy.mdx)."
+        }
+      }
+    },
+    "orb_policy": {
+      "title": "orb policy",
+      "description": "The finer rules one orb keeps, on top of its sector's (docs/concepts/policy.mdx).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "assets": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "prefixItems": [{ "type": "string" }, { "type": "string" }],
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "description": "The lists this orb may open, if you limit it."
+        },
+        "max_per_trade": {
+          "$ref": "#/$defs/limit",
+          "description": "The most one trade may cost, in USD."
+        },
+        "max_position": {
+          "$ref": "#/$defs/limit",
+          "description": "The most the orb's committed positions may cost, in USD."
+        },
+        "max_trades_per_day": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The most trades started today on this orb."
+        },
+        "max_out_per_day": {
+          "$ref": "#/$defs/limit",
+          "description": "The most money out today on this orb, in USD."
+        }
+      }
+    },
+    "tradespace_policy": {
+      "title": "tradespace policy",
+      "description": "The rules across every live sector (docs/reference/laws/policy.mdx). Read as the first layer every decision passes.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "thresholds": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/threshold" },
+          "description": "Snippets of code over the live sectors, together. Paper sectors don't count (docs/reference/laws/policy.mdx)."
+        },
+        "max_at_risk_usd": {
+          "$ref": "#/$defs/limit",
+          "description": "At most this much across every live sector may be at risk at once, in USD. Paper sectors don't count."
+        }
+      }
+    }
+  }
+}

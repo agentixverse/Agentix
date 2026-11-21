@@ -4,7 +4,7 @@ import { Database } from "bun:sqlite";
 import { cpSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { decideEntry, decideStart, NO_KILLS, type MissionView, type OrbView } from "../src/trading/engine";
+import { decideClose, decideEntry, decideStart, NO_KILLS, type MissionView, type OrbView } from "../src/trading/engine";
 const SPOT = "spot";
 
 const FIXTURE = join(import.meta.dir, "fixtures/host.ts");
@@ -66,7 +66,7 @@ describe("engine caps (pure)", () => {
     openMissions: 0,
     rules: { orb: {}, sector: {} },
     kills: NO_KILLS,
-    usd: { trade: 100_00000000n, committed: () => 0n },
+    usd: { trade: 100_00000000n, committed: () => 0n, free: () => 1_000_00000000n, tradespace: () => 0n },
     ...over,
   });
   const mission = (over: Partial<MissionView> = {}): MissionView => ({
@@ -96,6 +96,36 @@ describe("engine caps (pure)", () => {
   test("max_out_per_day refuses when today's out + trade passes the limit", () => {
     const o = orb({ rules: { orb: { max_out_per_day: { asset: "fiat:usd", amount: "15000000000" } }, sector: {} }, orbOutTodayUsd: 100_00000000n });
     expect(decideStart(o, { assets: ["x:ok-ok", "x:USDC"], mode: SPOT })?.step).toBe("policy");
+  });
+
+  test("the reserve floor refuses when the trade's cost, counted 1% above, would leave the sector below it", () => {
+    // Free after this trade: 15_00000000n free - 100_00000000n trade = -8_500000000n free, under a floor of 200_00000000n.
+    const o = orb({ rules: { orb: {}, sector: { reserve_floor_usd: { asset: "fiat:usd", amount: "20000000000" } } }, usd: { trade: 100_00000000n, committed: () => 0n, free: () => 15_00000000n, tradespace: () => 0n } });
+    expect(decideStart(o, { assets: ["x:ok-ok", "x:USDC"], mode: SPOT })?.reason).toBe("entering would leave -8500000000 fiat:usd free, below the reserve floor of 20000000000; this one costs 10000000000, priced 1% above");
+  });
+
+  test("the reserve floor doesn't refuse when the free money stays above it", () => {
+    const o = orb({ rules: { orb: {}, sector: { reserve_floor_usd: { asset: "fiat:usd", amount: "5000000000" } } }, usd: { trade: 100_00000000n, committed: () => 0n, free: () => 1_000_00000000n, tradespace: () => 0n } });
+    expect(decideStart(o, { assets: ["x:ok-ok", "x:USDC"], mode: SPOT })).toBeNull();
+  });
+
+  test("the reserve floor is priced from your history, not assumed: an unmeasured floor refuses", () => {
+    const o = orb({ rules: { orb: {}, sector: { reserve_floor_usd: { asset: "fiat:usd", amount: "1" } } }, usd: undefined });
+    expect(decideStart(o, { assets: ["x:ok-ok", "x:USDC"], mode: SPOT })?.reason).toBe("the reserve floor limit is in USD and nothing could price this trade");
+  });
+
+  test("a close under the reserve floor still goes through", () => {
+    const o = orb({ rules: { orb: {}, sector: { reserve_floor_usd: { asset: "fiat:usd", amount: "99999999999999999999" } } }, usd: { trade: 100_00000000n, committed: () => 0n, free: () => 0n, tradespace: () => 0n } });
+    const close = decideClose(o, { id: 1, assets: ["x:a", "x:USDC"], state: "live", position: 10n, closable: 10n, stop: null, kills: { level: null, why: [], closesByYouOnly: false } }, "host");
+    expect("refusal" in close).toBe(false);
+  });
+
+  test("the tradespace limit refuses when the trade would pass it, and lets a trade that fits", () => {
+    // At risk 95_00000000n + trade 100_00000000n = 195_00000000n, over a 150_00000000n limit.
+    const o = orb({ rules: { orb: {}, sector: {}, tradespace: { max_at_risk_usd: { asset: "fiat:usd", amount: "15000000000" } } }, usd: { trade: 100_00000000n, committed: () => 0n, free: () => 1_000_00000000n, tradespace: () => 95_00000000n } });
+    expect(decideStart(o, { assets: ["x:ok-ok", "x:USDC"], mode: SPOT })?.reason).toBe("the tradespace would have 19500000000 fiat:usd at risk, over its limit of 15000000000");
+    const within = orb({ rules: { orb: {}, sector: {}, tradespace: { max_at_risk_usd: { asset: "fiat:usd", amount: "20000000000" } } }, usd: { trade: 100_00000000n, committed: () => 0n, free: () => 1_000_00000000n, tradespace: () => 95_00000000n } });
+    expect(decideStart(within, { assets: ["x:ok-ok", "x:USDC"], mode: SPOT })).toBeNull();
   });
 });
 
@@ -132,6 +162,18 @@ describe("host caps and state moves", () => {
     const m2 = await h.call("POST", "/missions", { command_id: cmd(), orb_id: o.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: { amount: "10", asset: "paper:eth", decimals: 0 } } } });
     expect(m2.status).toBe(201);
   }, 30_000);
+  test("a paper sector's trades aren't measured against the tradespace limit, and GET returns what PUT set", async () => {
+    const h = await boot();
+    const s = (await h.call("POST", "/sectors", { command_id: cmd(), name: "S", mode: "paper" })).body;
+    const set = (await h.call("PUT", "/tradespace/policy", { max_at_risk_usd: { asset: "fiat:usd", amount: "1" } })).body;
+    expect((await h.call("GET", "/tradespace/policy")).body).toMatchObject(set);
+    const o = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: s.id, name: "O", network: "fault-net", extensions: ["fault-dex"] })).body;
+    for (let i = 0; i < 200 && (await h.call("GET", `/orbs/${o.id}`)).body.state !== "connected"; i++) await Bun.sleep(25);
+    const m = await h.call("POST", "/missions", { command_id: cmd(), orb_id: o.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: { amount: "10", asset: "paper:eth", decimals: 0 } } } });
+    expect(m.status).toBe(201);
+  }, 30_000);
+
+
 
   test("a sell that fills in part moves closing back to live, and a full resting fill closes live with by: venue_order", async () => {
     const { Database } = await import("bun:sqlite");

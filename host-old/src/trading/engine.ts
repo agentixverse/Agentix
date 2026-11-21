@@ -43,13 +43,14 @@ export type Refusal = { step: Step; reason: string };
 type Limit = { asset: "fiat:usd"; amount: string };
 export type Rules = {
   orb: { assets?: AssetList[]; max_per_trade?: Limit; max_position?: Limit; max_trades_per_day?: number; max_out_per_day?: Limit };
-  sector: { max_open_missions?: number; max_trades_per_run?: number; max_trades_per_day?: number; max_out_per_day?: Limit; modes?: string[] };
+  sector: { max_open_missions?: number; max_trades_per_run?: number; max_trades_per_day?: number; max_out_per_day?: Limit; modes?: string[]; reserve_floor_usd?: Limit };
+  tradespace?: { max_at_risk_usd?: Limit };
 };
 /**
  * A trade in USD, as the door read it before its transaction: this entry, and everything committed
  * on the orb, whole numbers at 8 places. The prices are read first; the quantities are read inside.
  */
-export type UsdMeasure = { trade: bigint; committed: () => bigint };
+export type UsdMeasure = { trade: bigint; committed: () => bigint; free: () => bigint; tradespace: () => bigint };
 /** The strongest kill over a thing, and why each kill over it was raised. */
 export type Kills = { level: Level | null; why: readonly string[]; closesByYouOnly?: boolean };
 export const NO_KILLS: Kills = { level: null, why: [] };
@@ -117,10 +118,22 @@ function killed(k: Kills, act: Act, by: Who): Refusal | null {
 function policy(o: OrbView, assets: AssetList, mode: string, newMission: boolean, tradesInMission = 0): Refusal | null {
   if ("unreadable" in o.rules) return refused("policy", `the policy can't be read: ${o.rules.unreadable}`);
   const { orb, sector } = o.rules;
+  const unmeasurable = (name: string) => (o.usd ? null : refused("policy", `the ${name} limit is in USD and nothing could price this trade`));
+  if (o.rules.tradespace?.max_at_risk_usd) {
+    const r = unmeasurable("tradespace");
+    if (r) return r;
+    const after = o.usd!.tradespace() + o.usd!.trade;
+    if (after > BigInt(o.rules.tradespace.max_at_risk_usd.amount)) return refused("policy", `the tradespace would have ${after} fiat:usd at risk, over its limit of ${o.rules.tradespace.max_at_risk_usd.amount}`);
+  }
   if (orb.assets && !orb.assets.some((a) => sameAssets(a, assets))) return refused("policy", `${assetsText(assets)} isn't allowed on this orb`);
   // Your mandate is the modes you allow: shorting, leverage and lending are each a mode.
   if (sector.modes && !sector.modes.includes(mode)) return refused("policy", `your policy doesn't allow ${mode}`);
-  const unmeasurable = (name: string) => (o.usd ? null : refused("policy", `the ${name} limit is in USD and nothing could price this trade`));
+  if (sector.reserve_floor_usd) {
+    const r = unmeasurable("reserve floor");
+    if (r) return r;
+    const after = o.usd!.free() - o.usd!.trade;
+    if (after < BigInt(sector.reserve_floor_usd.amount)) return refused("policy", `entering would leave ${after} fiat:usd free, below the reserve floor of ${sector.reserve_floor_usd.amount}; this one costs ${o.usd!.trade}, priced 1% above`);
+  }
   if (orb.max_per_trade) {
     const r = unmeasurable("per-trade");
     if (r) return r;

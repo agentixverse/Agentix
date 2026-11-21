@@ -1,0 +1,41 @@
+{/* Made by packages/spec/build.ts from the shape "policy", An orb's policy. Don't edit: run `bun run build` there. */}
+
+<ResponseField name="assets" type={"[string, string][]"}>
+  The lists this orb may open, if you limit it.
+</ResponseField>
+<ResponseField name="max_per_trade" type={"limit"}>
+  The most one trade may cost, in USD.
+  <Expandable title="fields">
+    <ResponseField name="asset" type={"\"fiat:usd\""} required>
+      The unit; fiat:usd, the one unit every trade measures in.
+    </ResponseField>
+    <ResponseField name="amount" type={"string"} required>
+      Whole units of 1e-8 USD, never a fraction.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+<ResponseField name="max_position" type={"limit"}>
+  The most the orb's committed positions may cost, in USD.
+  <Expandable title="fields">
+    <ResponseField name="asset" type={"\"fiat:usd\""} required>
+      The unit; fiat:usd, the one unit every trade measures in.
+    </ResponseField>
+    <ResponseField name="amount" type={"string"} required>
+      Whole units of 1e-8 USD, never a fraction.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+<ResponseField name="max_trades_per_day" type={"integer"}>
+  The most trades started today on this orb.
+</ResponseField>
+<ResponseField name="max_out_per_day" type={"limit"}>
+  The most money out today on this orb, in USD.
+  <Expandable title="fields">
+    <ResponseField name="asset" type={"\"fiat:usd\""} required>
+      The unit; fiat:usd, the one unit every trade measures in.
+    </ResponseField>
+    <ResponseField name="amount" type={"string"} required>
+      Whole units of 1e-8 USD, never a fraction.
+    </ResponseField>
+  </Expandable>
+</ResponseField>

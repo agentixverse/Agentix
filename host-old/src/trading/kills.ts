@@ -27,9 +27,9 @@ export const REASONS = {
   /** You press it. */
   pressed: { raisedBy: ["user"], scopes: ["sector", "orb", "release", "strategy", "mission"], levels: LEVELS, lifter: "you" },
   /** A threshold with effect `reduce`: it lifts when the threshold clears. */
-  threshold_reduce: { raisedBy: ["host"], scopes: ["sector"], levels: ["reduce"], lifter: "condition" },
+  threshold_reduce: { raisedBy: ["host"], scopes: ["sector", "tradespace"], levels: ["reduce"], lifter: "condition" },
   /** A threshold with effect `flatten`: closing everything was its call; reopening is yours. */
-  threshold_flatten: { raisedBy: ["host"], scopes: ["sector"], levels: ["flatten"], lifter: "you" },
+  threshold_flatten: { raisedBy: ["host"], scopes: ["sector", "tradespace"], levels: ["flatten"], lifter: "you" },
   /** A trade's position the venue doesn't agree with: its automatic actions freeze until the venue or you settle it. */
   position_disputed: { raisedBy: ["host"], scopes: ["mission"], levels: ["freeze"], lifter: "condition" },
   /** No statement from the platform: no new risk, and only closes you start. A statement arriving lifts it. */

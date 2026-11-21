@@ -74,7 +74,7 @@ const template = async (w: Awaited<ReturnType<typeof world>>, _: "buy", extra: R
 
 describe("the door and a test give the same answers", () => {
   // Every way a thread, a policy or a threshold can refuse an entry. Each row is asked of both.
-  const ROWS: { name: string; assets?: readonly string[]; side?: "buy" | "sell"; qty?: object; orb?: object; sector?: object; settles?: boolean; says: string }[] = [
+  const ROWS: { name: string; assets?: readonly string[]; side?: "buy" | "sell"; qty?: object; orb?: object; sector?: object; tradespace?: object; settles?: boolean; says: string }[] = [
     { name: "a pair the orb doesn't allow", orb: { assets: [["x:OTHER", "x:USDC"]] }, says: "x:OPEN / x:USDC isn't allowed on this orb" },
     { name: "a sell, which spot can't open with", side: "sell", says: "spot can't open with a sell: shorting is a mode of its own, and it isn't built" },
     { name: "a mode your policy doesn't allow", sector: { modes: ["perp::isolated"] }, says: "your policy doesn't allow spot" },
@@ -86,6 +86,7 @@ describe("the door and a test give the same answers", () => {
     { name: "counted in another coin", assets: ["x:COIN", "x:USDC"], says: "COIN/USDC counts in paper:other, not paper:eth" },
     { name: "over a limit, in USD", orb: { max_per_trade: { asset: "fiat:usd", amount: "1" } }, says: "fiat:usd is over the limit of 1 per trade" },
     { name: "the sector at its open missions", sector: { max_open_missions: 0 }, says: "the sector is at its limit of 0 open missions" },
+    { name: "the reserve floor", sector: { reserve_floor_usd: { asset: "fiat:usd", amount: "20000000000000" } }, says: "below the reserve floor" },
     { name: "a threshold it would violate", sector: { thresholds: [{ id: "one", code: "open_missions > 0", effect: "reduce" }] }, says: "this would violate threshold one" },
     // Last: this one raises a kill, as it does live, and the kill is what says no once it has.
     { name: "a threshold that can't answer", sector: { thresholds: [{ id: "bad", code: "1 / 0 > 0", effect: "reduce" }] }, settles: true, says: "no new risk under reduce: threshold bad can't be evaluated" },
@@ -97,6 +98,7 @@ describe("the door and a test give the same answers", () => {
     // A policy limit is in USD, so both ask your price source.
     expect((await w.call("PUT", "/price_source", { thread: "parity-net" })).status).toBeLessThan(300);
     for (const row of ROWS) {
+      await w.call("PUT", "/tradespace/policy", row.tradespace ?? {});
       await w.call("PUT", `/orbs/${w.orb.id}/policy`, row.orb ?? {});
       await w.call("PUT", `/sectors/${w.sector.id}/policy`, row.sector ?? {});
       if (row.settles) await Bun.sleep(800);

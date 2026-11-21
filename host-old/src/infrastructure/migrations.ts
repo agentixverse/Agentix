@@ -1044,4 +1044,22 @@ export const MIGRATIONS: Migration[] = [
       if (cols("missions").includes("thread_id")) throw new Error("missions.thread_id remains after 0039");
     },
   },
+  {
+    id: "0040-tradespace-policy",
+    sql: `
+      CREATE TABLE tradespace_policy (
+        id     INTEGER PRIMARY KEY CHECK (id = 1),
+        policy TEXT NOT NULL DEFAULT '{}'
+      ) STRICT;
+      INSERT INTO tradespace_policy (id, policy) VALUES (1, '{}');
+    `,
+    verify(db) {
+      const fk = db.query("PRAGMA foreign_key_check").all();
+      if (fk.length) throw new Error(`foreign key check failed after 0040: ${JSON.stringify(fk)}`);
+      const cols = (t: string) => (db.query(`SELECT name FROM pragma_table_info('${t}')`).all() as { name: string }[]).map((r) => r.name);
+      if (!cols("tradespace_policy").includes("policy")) throw new Error("tradespace_policy is missing its policy column after 0040");
+      const row = db.query("SELECT id, policy FROM tradespace_policy WHERE id = 1").get() as { id: number; policy: string } | null;
+      if (!row || row.policy !== "{}") throw new Error("the tradespace policy row is missing after 0040");
+    },
+  },
 ];

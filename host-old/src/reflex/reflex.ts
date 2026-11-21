@@ -3,7 +3,7 @@ import { z } from "zod";
 import { canonicalHash, failPoint, singleFlight } from "@agentix/kernel";
 import { type AssetList } from "../modes/assets";
 import { readTrade, TradeJson } from "../modes";
-import { SectorPolicy, sectorFacts } from "../trading/door";
+import { SectorPolicy, sectorFacts, tradespacePolicy } from "../trading/door";
 import { type By } from "../trading/journal";
 import { liftKill, raiseKill, type ReasonName, standingKills } from "../trading/kills";
 import type { Trading } from "../trading/trading";
@@ -62,28 +62,36 @@ export function createThresholds(deps: {
     const row = d.query("SELECT policy FROM sectors WHERE id = ?").get(sectorId) as { policy: string } | null;
     if (!row) return;
     const list = SectorPolicy.parse(JSON.parse(row.policy)).thresholds ?? [];
-    if (!list.length) return;
     const facts = sectorFacts(d, sectorId);
-    const scope = { kind: "sector" as const, id: sectorId };
-    for (const t of list) {
-      const reason: ReasonName = t.effect === "flatten" ? "threshold_flatten" : "threshold_reduce";
-      const id = `${reason}:sector-${sectorId}:${t.id}`;
-      let r: Outcome;
-      try {
-        r = await deps.evaluate({ kind: "threshold", code: t.code }, { vars: factVars(facts) });
-      } catch (error) {
-        r = { outcome: "unknown", reason: (error as Error).message };
-      }
-      // A threshold that can't be evaluated counts as violated, and names itself.
-      const violated = r.outcome !== "quiet";
-      const why = r.outcome === "unknown" ? `threshold ${t.id} can't be evaluated: ${r.reason}` : `threshold ${t.id} is violated`;
-      const held = standingKills(d, sectorId).some((k) => k.id === id);
-      if (violated && !held) {
-        d.transaction(() => raiseKill(d, sectorId, { reason, scope, detail: t.id, why }, HOST)).immediate();
-        failPoint("reflex.threshold.before-close");
-        if (t.effect === "flatten") await deps.trading.exitScope(sectorId, scope, HOST);
-      } else if (!violated && held && t.effect === "reduce") {
-        d.transaction(() => liftKill(d, sectorId, id, `threshold ${t.id} is clear`, HOST, "conditionMet")).immediate();
+    // The tradespace's own thresholds are the first layer (build plan 8.1b), and they cover every live sector; a paper sector never gets one.
+    const sectorMode = d.query("SELECT mode, state FROM sectors WHERE id = ?").get(sectorId) as { mode: string; state: string };
+    const tradespace: typeof list = sectorMode.mode === "live" && sectorMode.state === "active" ? tradespacePolicy(d).thresholds : [];
+    const layers: { thresholds: typeof list; killId: (reason: string, t: string) => string; scope: { kind: "sector"; id: number } | { kind: "tradespace" } }[] = [
+      { thresholds: tradespace, killId: (reason, t) => `${reason}:tradespace:${t}`, scope: { kind: "tradespace" } },
+      { thresholds: list, killId: (reason, t) => `${reason}:sector-${sectorId}:${t}`, scope: { kind: "sector", id: sectorId } },
+    ];
+    for (const layer of layers) {
+      const scope = layer.scope;
+      for (const t of layer.thresholds) {
+        const reason: ReasonName = t.effect === "flatten" ? "threshold_flatten" : "threshold_reduce";
+        const id = layer.killId(reason, t.id);
+        let r: Outcome;
+        try {
+          r = await deps.evaluate({ kind: "threshold", code: t.code }, { vars: factVars(facts) });
+        } catch (error) {
+          r = { outcome: "unknown", reason: (error as Error).message };
+        }
+        // A threshold that can't be evaluated counts as violated, and names itself.
+        const violated = r.outcome !== "quiet";
+        const why = r.outcome === "unknown" ? `threshold ${t.id} can't be evaluated: ${r.reason}` : `threshold ${t.id} is violated`;
+        const held = standingKills(d, sectorId).some((k) => k.id === id);
+        if (violated && !held) {
+          d.transaction(() => raiseKill(d, sectorId, { reason, scope, detail: t.id, why }, HOST)).immediate();
+          failPoint("reflex.threshold.before-close");
+          if (t.effect === "flatten") await deps.trading.exitScope(sectorId, scope, HOST);
+        } else if (!violated && held && t.effect === "reduce") {
+          d.transaction(() => liftKill(d, sectorId, id, `threshold ${t.id} is clear`, HOST, "conditionMet")).immediate();
+        }
       }
     }
   }

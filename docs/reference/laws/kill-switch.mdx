@@ -63,8 +63,8 @@ Every reason is declared once, in one table in the code. A reason that isn't in 
 | Reason | Raised by | Scope | Level | Lifted by |
 |---|---|---|---|---|
 | The user presses it | the user | any | the user chooses | the user |
-| A threshold whose level is `reduce` | the host | the sector the threshold sits on (and the tradespace, build plan 8.1b) | `reduce` | the threshold clearing |
-| A threshold whose level is `flatten` | the host | the sector the threshold sits on (and the tradespace, build plan 8.1b) | `flatten` | the user |
+| A threshold whose level is `reduce` | the host | the sector the threshold sits on, or the tradespace | `reduce` | the threshold clearing |
+| A threshold whose level is `flatten` | the host | the sector the threshold sits on, or the tradespace | `flatten` | the user |
 | Money nobody has explained | [reconciliation](/reference/laws/reconciliation) | orb | `reduce` | the suspense clearing |
 | A position nobody here opened | reconciliation | orb | `reduce` | it going away, or the user marking it outside Agentix's care |
 | A position in dispute | reconciliation | mission | `freeze` | the venue agreeing, or the user accepting its size |

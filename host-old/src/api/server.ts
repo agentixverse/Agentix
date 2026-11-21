@@ -23,7 +23,8 @@ import { onPaper } from "../threads/paper";
 import { append, joinJournal, journalWatcher, rateEntry, readMissionJournal } from "../trading/journal";
 import { getMission, listMissions } from "../trading/positions";
 import { declineRelease, listReleases, trustRelease, type Release } from "../threads/releases";
-import { OrbPolicy, Refused, SectorPolicy } from "../trading/door";
+import { OrbPolicy, Refused, SectorPolicy, TradespacePolicy } from "../trading/door";
+import * as tradespacePolicy from "../tradespace/policy";
 import { KillRefused, LEVELS, standingKills } from "../trading/kills";
 import { missionsOfSector } from "../trading/mission-list";
 import { revokeRelease, waitingOn } from "../trading/revoking";
@@ -608,6 +609,16 @@ export function serve(api: Api) {
     },
     "POST /sectors/:id/lift": async ({ db, trading, body, num, at }) => {
         return json(trading().lift(sectors.getSector(db, num(at)).id, (await body(Lift)).id));
+    },
+    "GET /tradespace/policy": async ({ db }) => {
+        return json(tradespacePolicy.getTradespacePolicy(db));
+    },
+    "PUT /tradespace/policy": async ({ db, requireStudio, body }) => {
+        const policy = await body(TradespacePolicy);
+        // Checked when they change, so one that can't run is refused here, to you, instead of
+        // failing on every check after.
+        for (const t of policy.thresholds ?? []) await requireStudio().cel.check("threshold", t.id, t.code);
+        return json(tradespacePolicy.setTradespacePolicy(db, policy));
     },
     "PUT /sectors/:id/policy": async ({ db, requireStudio, body, num, at }) => {
         const id = sectors.getSector(db, num(at)).id;

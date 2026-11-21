@@ -122,6 +122,7 @@ export const Entry = typed<EntryT>(load("room.journal"));
 export const EntryHead = typed<EntryHeadT>(load("journal.head"));
 export const KillEntry = typed<KillEntryT>(load("kill.entry"));
 export const KillScope = typed<KillScopeT>(load("kill.scope"));
+export { SectorPolicy, OrbPolicy, TradespacePolicy, type SectorPolicyT, type OrbPolicyT, type TradespacePolicyT } from "./runtime/policy";
 export const Instrument = typed<InstrumentT>(loadDef("tool.instruments.output", "instrument"));
 export type Instrument = InstrumentT;
 export const Instruments = typed<InstrumentsT>(load("tool.instruments.output"));

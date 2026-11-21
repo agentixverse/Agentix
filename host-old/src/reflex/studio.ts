@@ -7,7 +7,7 @@ import { isSimulated } from "../threads/manifest";
 import { Instrument } from "../threads/market";
 import { byHash, installedRelease } from "../threads/releases";
 import { Refusal } from "../tradespace/errors";
-import { OrbPolicy, SectorPolicy } from "../trading/door";
+import { OrbPolicy, SectorPolicy, tradespacePolicy } from "../trading/door";
 import type { Rules } from "../trading/engine";
 import { baseAmountOf, baseOf, declaresOrder, readTrade, type ReadTrade, TradeJson, TradeRefused } from "../modes";
 import { atRisk } from "../trading/instruments";
@@ -254,12 +254,14 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
   let accountFee: { value: number; from: string } | null = null;
   let feeIn = setup.fee_in ?? null;
   const gaps: string[] = [];
+  let orbMode: string | undefined;
   if (setup.orb_id !== undefined) {
     const orb = row(z.object({ policy: z.string(), sector_policy: z.string(), mode: z.string() }), db.query("SELECT o.policy, s.policy AS sector_policy, s.mode FROM orbs o JOIN sectors s ON s.id = o.sector_id WHERE o.id = ?").get(setup.orb_id));
     if (!orb) throw new Refusal(404, `no orb ${setup.orb_id}`);
     rules.orb = OrbPolicy.parse(JSON.parse(orb.policy));
+    orbMode = orb.mode;
     const sector = SectorPolicy.parse(JSON.parse(orb.sector_policy));
-    rules.sector = { ...(sector.modes !== undefined ? { modes: sector.modes } : {}), ...(sector.max_open_missions !== undefined ? { max_open_missions: sector.max_open_missions } : {}) };
+    rules.sector = { ...(sector.modes !== undefined ? { modes: sector.modes } : {}), ...(sector.max_open_missions !== undefined ? { max_open_missions: sector.max_open_missions } : {}), ...(sector.reserve_floor_usd !== undefined ? { reserve_floor_usd: sector.reserve_floor_usd } : {}) };
     thresholds = sector.thresholds ?? [];
     const statement = await sandboxes.statementOf(setup.orb_id, null);
     starting ??= statement.balances;
@@ -270,6 +272,9 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
     rules.sector = {};
     gaps.push("No orb was named, so your policy and your sector's thresholds weren't applied.");
   }
+  const tradespace = tradespacePolicy(db);
+  // A paper sector's trades don't run against the tradespace limit (live only).
+  if (tradespace.max_at_risk_usd && orbMode === "live") rules.tradespace = { max_at_risk_usd: tradespace.max_at_risk_usd };
   if (thresholds.length) gaps.push("Thresholds read this test's own trades, from nothing, and not the rest of your sector.");
 
   const recorded = new Map<number, boolean>();
@@ -326,7 +331,7 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
 
   // A limit in USD, priced from your source's history at each bar, as the door would price it then.
   const isUsd = (l?: { asset: string }) => l?.asset === "fiat:usd";
-  const hasUsdLimit = isUsd(rules.orb.max_per_trade) || isUsd(rules.orb.max_position);
+  const hasUsdLimit = isUsd(rules.orb.max_per_trade) || isUsd(rules.orb.max_position) || isUsd(rules.sector.reserve_floor_usd) || isUsd(rules.tradespace?.max_at_risk_usd);
   let usd: Batch["usd"] = null;
   if (hasUsdLimit) {
     try {

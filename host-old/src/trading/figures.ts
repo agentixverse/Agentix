@@ -39,7 +39,7 @@ const DAY_MS = 86_400_000;
 
 type Holding = { asset: string; amount: bigint; decimals: number };
 
-function holdings(db: Database, o: { sectorId: number; orbId?: number }): Holding[] {
+export function holdings(db: Database, o: { sectorId: number; orbId?: number }): Holding[] {
   const base = "SELECT asset, decimals, amount FROM postings WHERE (account LIKE 'asset:%' OR account LIKE 'position:%')";
   const where = o.orbId === undefined ? `${base} AND sector_id = ? ORDER BY id` : `${base} AND sector_id = ? AND orb_id = ? ORDER BY id`;
   const list = rows(

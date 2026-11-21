@@ -154,6 +154,14 @@ export const snippetFiles = (id: string): Record<string, string> =>
     ? { [`${id}.mdx`]: snippetOf(id), ...Object.fromEntries(Object.entries(variantsOf(id)).map(([slug, text]) => [`${id}/${slug}.mdx`, text])) }
     : { [`${id}.mdx`]: fieldsOf(id), ...unionParts(id), ...propertyParts(id) };
 
+export const RUNTIME_POLICY = join(import.meta.dir, "runtime/policy.ts");
+
+/** The policy schemas as zods, for the door to validate the policies it reads (build plan 8.1b). The schema file is the source; this is its one generated copy. */
+export function policyModule(): string {
+  const defs = (JSON.parse(schemaOf("policy")) as Json).$defs;
+  return `/* Made by packages/spec/build.ts from schemas/policy.schema.json. Don't edit: run \`bun run build\` there. */\nimport { convertJsonSchemaToZod } from "zod-from-json-schema";\nimport { typed } from "./typed";\nimport type { OrbPolicy as OrbPolicyS, SectorPolicy as SectorPolicyS, TradespacePolicy as TradespacePolicyS } from "../types/policy";\n\nconst defs: Record<string, unknown> = ${JSON.stringify(defs)};\n\nexport const SectorPolicy = typed<SectorPolicyS>(convertJsonSchemaToZod({ ...(defs.sector_policy as Record<string, unknown>), $defs: defs } as never));\nexport const OrbPolicy = typed<OrbPolicyS>(convertJsonSchemaToZod({ ...(defs.orb_policy as Record<string, unknown>), $defs: defs } as never));\nexport const TradespacePolicy = typed<TradespacePolicyS>(convertJsonSchemaToZod({ ...(defs.tradespace_policy as Record<string, unknown>), $defs: defs } as never));\n\nexport type SectorPolicyT = SectorPolicyS;\nexport type OrbPolicyT = OrbPolicyS;\nexport type TradespacePolicyT = TradespacePolicyS;\n`;
+}
+
 async function main(): Promise<void> {
   mkdirSync(TYPES_DIR, { recursive: true });
   mkdirSync(SNIPPETS, { recursive: true });
@@ -179,6 +187,7 @@ async function main(): Promise<void> {
     }
   }
   writeFileSync(RUNTIME_SCHEMAS, schemaJsonModule());
+  writeFileSync(RUNTIME_POLICY, policyModule());
   console.log(`${ids.length} schemas: types, fields and runtime/schemas.ts written`);
 }
 

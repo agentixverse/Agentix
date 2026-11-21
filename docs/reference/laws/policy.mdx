@@ -3,6 +3,8 @@ title: "Policy"
 description: "The fields of each layer of policy, and the rules the door enforces from them."
 ---
 
+import PolicyFields from "/snippets/schema/policy.mdx";
+
 <Note>**Settled, partly built.** Orb and sector limits, thresholds, modes, dust and auto-approve are built. Caps on trades per run and per day are build plan 6.7c. The reserve floor and the tradespace layer are 8.1b. The model budget is part of the 9.x screens. [How to read the spec](/reference/conventions).</Note>
 
 A policy is the rules of one place: the tradespace, a sector, an orb or a deployment. [Policy](/concepts/policy) explains why.
@@ -21,7 +23,7 @@ A policy is the rules of one place: the tradespace, a sector, an orb or a deploy
 | Sector, orb | `max_out_per_day` | how much may go into new trades in a day, in USD |
 | Orb | `assets`, `max_per_trade`, `max_position` | as built today |
 | Sector, orb | `expectations` | the ranges every order on it is measured against, by measure, unless the order block sets its own. See [expectations](/reference/composer/expectations#where-the-ranges-come-from) |
-
+<PolicyFields />
 ## Rules
 
 1. **Every layer must pass.** The door checks the tradespace, the sector, the orb and the deployment, in that order, in one function.

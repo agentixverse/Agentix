@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
+import { OrbPolicy, SectorPolicy, TradespacePolicy } from "@agentix/spec";
 import { AssetList, assetsKey, sameAssets } from "../modes/assets";
 import { Amounts, isOneOf, Money, MoneyWire, move, newActionId, row, rows, sqlList } from "@agentix/kernel";
 import { MISSION_CLOSABLE, MISSION_HOLDING, missionMachine } from "../lifecycle/machines";
@@ -19,34 +20,7 @@ import { type Action, ActionRow, actionsOf, askedOf, closableOf, closableOfTrade
 
 export { Refused };
 
-// A policy limit is in USD, whole at 8 places: one unit measures every trade (docs/concepts/policy.mdx).
-const Limit = z.strictObject({ asset: z.literal("fiat:usd", { error: "a policy limit is in fiat:usd: one unit measures every trade" }), amount: z.string().regex(/^\d+$/) });
-export const OrbPolicy = z.strictObject({
-  // The lists this orb may open, if you limit it.
-  assets: z.array(AssetList).optional(),
-  max_per_trade: Limit.optional(),
-  max_position: Limit.optional(),
-  max_trades_per_day: z.number().int().min(0).optional(),
-  max_out_per_day: Limit.optional(),
-});
-export const SectorPolicy = z.strictObject({
-  max_open_missions: z.number().int().min(0).optional(),
-  max_trades_per_run: z.number().int().min(0).optional(),
-  max_trades_per_day: z.number().int().min(0).optional(),
-  max_out_per_day: Limit.optional(),
-  // Your mandate: the modes this sector may open. Unset, any built mode the thread declares.
-  // Shorting is a mode of its own, so this is also where a short is allowed.
-  modes: z.array(z.string().min(1)).min(1).optional(),
-  // Enforced by the reflex, on each close and fill. `code` runs in its own sandbox. The effect is the
-  // level of the kill a breach raises.
-  thresholds: z.array(z.strictObject({ id: z.string().min(1), code: z.string().min(1), effect: z.enum(["reduce", "flatten"]) })).optional(),
-  // What posts without you, in USD at 8 places. Unset, everything comes to you.
-  auto_approve_usd: z.string().regex(/^\d+$/).optional(),
-  // A difference this small is posted and blocks nothing. Unset, any difference goes to suspense.
-  dust_usd: z.string().regex(/^\d+$/).optional(),
-  // Each agent role's model budget in this sector, 200 a day by default (docs/reference/laws/policy.mdx).
-  model_calls_per_day: z.number().int().min(0).optional(),
-});
+export { OrbPolicy, SectorPolicy, TradespacePolicy };
 
 type OrbRow = { id: number; sector_id: number; state: string; policy: string };
 
@@ -148,19 +122,31 @@ const killsOn = (db: Database, t: Target): Kills => {
   return { level: levelOf(kills), why: kills.map((k) => k.why), closesByYouOnly: kills.some((k) => k.reason === "no_statement") };
 };
 
+/** The tradespace's own policy: the first layer (build plan 8.1b). The table arrives with migration 0040; an older database simply doesn't have the layer. */
+export function tradespacePolicy(db: Database): { thresholds: { id: string; code: string; effect: "reduce" | "flatten" }[]; max_at_risk_usd?: { asset: "fiat:usd"; amount: string } } {
+  const row = db.query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'tradespace_policy'").get();
+  if (!row) return { thresholds: [] };
+  const text = db.query("SELECT policy FROM tradespace_policy WHERE id = 1").get() as { policy: string } | null;
+  if (!text) return { thresholds: [] };
+  const parsed = TradespacePolicy.parse(JSON.parse(text.policy));
+  return { thresholds: parsed.thresholds ?? [], ...(parsed.max_at_risk_usd ? { max_at_risk_usd: parsed.max_at_risk_usd } : {}) };
+}
 /** The orb as the engine sees it, or null when there is no such orb. */
 export function orbView(db: Database, orbId: number): OrbView | null {
   const orb = row(
-    z.object({ id: z.number(), sector_id: z.number(), state: z.string(), policy: z.string(), sector_state: z.string(), sector_policy: z.string() }),
+    z.object({ id: z.number(), sector_id: z.number(), sector_mode: z.string(), state: z.string(), policy: z.string(), sector_state: z.string(), sector_policy: z.string() }),
     db.query(
-      `SELECT o.id, o.sector_id, o.state, o.policy, s.state AS sector_state, s.policy AS sector_policy
+      `SELECT o.id, o.sector_id, s.mode AS sector_mode, o.state, o.policy, s.state AS sector_state, s.policy AS sector_policy
        FROM orbs o JOIN sectors s ON s.id = o.sector_id WHERE o.id = ?`
     ).get(orbId)
   );
   if (!orb) return null;
   let rules: OrbView["rules"];
   try {
-    rules = { orb: OrbPolicy.parse(JSON.parse(orb.policy)), sector: SectorPolicy.parse(JSON.parse(orb.sector_policy)) };
+    const tradePolicy = tradespacePolicy(db);
+    // The tradespace layer applies over live sectors only; a paper sector's trades are not measured.
+    const tAttach = tradePolicy.max_at_risk_usd && orb.sector_mode === "live" ? { tradespace: { max_at_risk_usd: tradePolicy.max_at_risk_usd } } : {};
+    rules = { orb: OrbPolicy.parse(JSON.parse(orb.policy)), sector: SectorPolicy.parse(JSON.parse(orb.sector_policy)), ...tAttach };
   } catch (error) {
     rules = { unreadable: (error as Error).message };
   }

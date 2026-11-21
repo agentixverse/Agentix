@@ -5,8 +5,9 @@ import { venue, sameAssets } from "./venue.js";
 const pair = (name, more = {}) => ({ assets: [`x:${name}`, "x:USDC"], display: `${name}/USDC`, kind: "spot", base: "paper:eth", quote: "paper:usdc", quote_decimals: 6, settle: "paper:usdc", price_asset: "paper:usdc", qty_asset: "paper:eth", qty_decimals: 18, contract_size: "1", contract_asset: "paper:eth", min_qty: "0.001", lot_step: "0.001", tick_size: "0.01", ...more });
 const PAIRS = [pair("OPEN"), pair("GONE", { expiry: 1000 }), pair("DEAR", { min_notional: "1000000" }), pair("HUGE", { min_qty: "1000" }), pair("PERP", { kind: "perp" }), pair("OPTN", { kind: "option", expiry: 4102444800000, strike: "100", right: "call" }), pair("COIN", { qty_asset: "paper:other" })];
 const PRICE = 100;
+// USDC is the dollar: a pair of the quote asset against fiat:usd quotes 1, not the coin's USD price.
 const USD = 250; // What a coin is worth against the dollar, apart from what it trades at in USDC.
-const at = (assets) => (assets.includes("fiat:usd") ? USD : PRICE);
+const at = (assets) => (assets.includes("fiat:usd") ? (assets.includes("paper:usdc") || assets.includes("x:USDC") ? 1 : USD) : PRICE);
 export default thread(venue({
   statement: () => ({ as_of: Date.now(), balances: [] }),
   serves: {
