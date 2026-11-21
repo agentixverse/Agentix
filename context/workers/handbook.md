@@ -59,7 +59,19 @@ These three live in the **main checkout**, even though your code lives in your w
 
 The helper is a stronger model you call yourself, **only when you are stuck or need advice**: try 3 failed, a rule reads two ways, or you are choosing between two designs. It is not for routine work.
 
-- **How:** call `orchestrator_capabilities` once, then `delegate_task`. Use target `{ providerInstanceId: "codex", model: "gpt-6.2-sol", options: [{ id: "reasoningEffort", value: "medium" }] }`, set `cwd` to your worktree, and send the prompt below. Follow the `next` it returns until the answer arrives.
+- **Which model, exactly.** The helper is **GPT Sol 6.2 at medium reasoning**, and nothing else:
+  - provider instance `codex` (shown as "ChatGPT");
+  - model id `gpt-6.2-sol`;
+  - option `reasoningEffort` = `medium`. **Always pass it:** the default is `low`, so leaving it out gets the wrong helper.
+
+  Not Ember, not Gemini, not Claude, and not a built-in subagent of your own tool.
+- **How:** call `orchestrator_capabilities` once, then `delegate_task` with exactly this target, `cwd` set to your worktree, and the prompt below:
+
+  ```
+  target: { providerInstanceId: "codex", model: "gpt-6.2-sol", options: [{ id: "reasoningEffort", value: "medium" }] }
+  ```
+
+  Follow the `next` it returns until the answer arrives. In your report, the Helper line names the thread link; the manager checks that its model is `gpt-6.2-sol`.
 - **Only this counts as your helper.** Your own tool's built-in subagents (a "reviewer", a "scout", any `subagent` your harness offers) run the same model as you, often can't see your worktree, and are **not** the helper. A review from one of them is reported as "helper: not called".
 - **It advises; you are the only author.** It never edits a file.
 - **Send it only the prompt below, filled in.** Never paste this handbook or any part of it, above all not the Reporting section: a helper that reads it reports to the wrong place.
