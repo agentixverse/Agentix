@@ -13,7 +13,7 @@
 
 ## Do
 
-- [ ] **P1:** re-read each claim and line in `6.10b.md` against today's main.
+- [x] **P1:** re-read each claim and line in `6.10b.md` against today's main.
   - Re-grep every file:line, and mark each one that moved or is gone.
   - Change any decision that today's facts change, and say why.
   - Add a section "Refreshed 2026-11-20" listing what changed.
