@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
-import { Map, Snowflake, TrendingDown, TrendingUp, type LucideIcon } from 'lucide-react'
+import { CircleHelp, Map, Snowflake, TrendingDown, TrendingUp, type LucideIcon } from 'lucide-react'
 import { ApiError, client } from '@/api/client'
 import { sign, type MissionRow as SignRow } from '@/journal/sign'
 import { useSectorStore } from '@/stores/sector-store'
 
-export type MissionRow = SignRow & { by: string | null };
+export type MissionRow = SignRow & { by: string | null; asks_user?: boolean };
 
 const GLYPH: Record<ReturnType<typeof sign>, { Icon: LucideIcon; label: string; className: string }> = {
   up: { Icon: TrendingUp, label: 'Won', className: 'text-emerald-500' },
@@ -38,6 +38,7 @@ function Row({ row }: { row: MissionRow }) {
             <Snowflake className="h-3.5 w-3.5" aria-label="Frozen" />
           </button>
         )}
+        {row.asks_user && <CircleHelp className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" aria-label="A block asks you" data-testid="asks-user-mark" />}
       </Link>
       {row.frozen_why && showWhy && <p className="px-3 pb-1 text-xs text-neutral-500">{row.frozen_why}</p>}
     </li>

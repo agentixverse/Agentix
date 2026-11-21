@@ -41,7 +41,16 @@ impl BlockShell for LogicShell {
             return Turned { act: Act::Ask(TO_SCOUT.into(), json!({ "type": "block.asked", "content": content })), notes: vec![] };
         }
         if block.get("asks_user").is_some() {
-            return Turned { act: Act::Ask(TO_SCOUT.into(), json!({ "asks": "go", "of": "user", "directions": directions })), notes: vec![] };
+            // A block asking you is the same `block.asked` entry the scout gets, with `to: "user"`
+            // (agent-channel rule 10): the deadline is stamped on it, and the host journals it.
+            let mut content = json!({ "block": view.block_number(), "values": view.evidence(), "to": "user" });
+            if let Some(title) = view.node_title() {
+                content["title"] = json!(title);
+            }
+            if !directions.is_null() {
+                content["directions"] = directions;
+            }
+            return Turned { act: Act::Ask(crate::shapes::TO_USER.into(), json!({ "type": "block.asked", "content": content })), notes: vec![] };
         }
         Turned { act: Act::Pass, notes: vec![] }
     }

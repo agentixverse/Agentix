@@ -16,7 +16,7 @@ Each flow ends with something you can run and see, and each stands on the one be
 | **03 Sandbox** | threads run in workerd with scope fixed at start; no outbound unless a thread declares `hosts`, and then public addresses only | Done |
 | **04 Door and actions** | open and close through the door, with action ids, `unknown`, and boot recovery | Done, for trades. Transfers and signatures aren't built, and a manual mission has no deployment until Flow 07 |
 | **05 Reflex** | one block runs over history, then live, unchanged | Done. A deployment is created already deployed; fitting, pause and wind-down come in Flow 07 |
-| **06 The scout** | a block's order wakes the scout, a mission starts, and the scout watches it | Done, on Mastra. Built today: a scout per sector and a manager per mission. One scout per mission, asked only by a block, is build plan 6.7b and 6.7d. Asking the scout for a trade comes in Flow 07, and scheduled check-ins are build plan 9.5 |
+| **06 The scout** | a block's order wakes the scout, a mission starts, and the scout watches it | Done, on Mastra. Built today: a scout per sector and a manager per mission. One scout per mission, asked only by a block, is build plan 6.7b and 6.7d. Asking the scout for a trade comes in Flow 07, and scheduled check-ins are in 9.5 |
 | **07 Deployments** | fit, approve, deploy, pause, wind down, undeploy; and a trade you ask the scout for, as a one-trade deployment | Started: templates state their values, a deployment waits for your approval of exactly what you saw, you can pause, resume and undeploy it, and the studio fills the way its thread says |
 | **08 Truthful views** | portfolio and P&L with units, `as_of` and coverage | Planned |
 
@@ -28,7 +28,7 @@ A candle sniffer enters, arms a stop, survives a restart, and closes with a reco
 
 Live network threads, thread-contributed UI on the web and in a GPUI app ([the plan](/project/thread-ui-plan)), bridges and lending, notifications.
 
-**A block asks you.** A block that asks you, not the scout, can mark a line as needing a person. When the line is reached, it asks you instead of the scout, with a deadline, and silence is a no. Where the question appears is [agent channel](/reference/composer/agent-channel) rule 10 and [screens](/reference/app/screens) rule 13; build plan 9.5.
+**A block asks you.** A block that asks you, not the scout, can mark a line as needing a person. When the line is reached, it asks you instead of the scout, with a deadline, and silence is a no. Where the question appears is [agent channel](/reference/composer/agent-channel) rule 10 and [screens](/reference/app/screens) rule 13; built in 9.5.
 
 ## Open
 

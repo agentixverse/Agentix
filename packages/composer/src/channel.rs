@@ -123,13 +123,13 @@ fn props_of(run: &Run, f: &Found) -> Option<Rc<Props>> {
     }
 }
 
-/// Whether a block waits on an ask of the scout, and that ask's id.
+/// Whether a block waits on an ask of the scout or of you, and that ask's id.
 fn waiting_ask(props: Option<&Rc<Props>>) -> Option<String> {
     let p = props?;
     if p.state != State::Waiting {
         return None;
     }
-    p.out.as_ref().filter(|o| o.to == crate::shapes::TO_SCOUT).map(|o| o.id.clone())
+    p.out.as_ref().filter(|o| o.to == crate::shapes::TO_SCOUT || o.to == crate::shapes::TO_USER).map(|o| o.id.clone())
 }
 
 /// Whether a block's formulas read a name.
@@ -194,9 +194,11 @@ fn fill(run: &mut Run, call: &ToolEvent) -> Outcome {
         let number = label(run, f);
         let block: &Value = run.json(f.id);
         let asks = block.get("asks_scout").and_then(Value::as_str);
+        // A block asking you waits on a `go` the same way (agent-channel rule 10).
+        let asks_go = asks == Some("go") || block.get("asks_user").and_then(Value::as_str) == Some("go");
         let props = props_of(run, f);
         let ask = waiting_ask(props.as_ref());
-        if name == "go" && asks == Some("go") {
+        if name == "go" && asks_go {
             match ask {
                 None => refused.push(refusal(&number, "no ask waits for a go on this block: a late answer is a no")),
                 Some(ask) => {

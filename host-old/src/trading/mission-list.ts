@@ -19,6 +19,9 @@ export type MissionListRow = {
   by: string | null;
   realized_usd: MoneyWire | null;
   frozen_why: string | null;
+  // 9.5: a block is asking you and the deadline hasn't passed (agent-channel rule 10):
+  // the sidebar marks the row while the question is open.
+  asks_user: boolean;
 };
 
 type Mission = {
@@ -59,7 +62,20 @@ export async function missionsOfSector(db: Database, sectorId: number, valuation
       const over = killsOver(db, missionTarget(db, m));
       const frozen = over.find((k) => k.level === "freeze");
       const frozen_why = levelOf(over) === "freeze" ? (frozen?.why ?? null) : null;
-      return { id: m.id, state: m.state, realized, by, realized_usd, frozen_why } satisfies MissionListRow;
+      // Whether a block is asking you, unanswered, past its deadline is not (rule 10).
+      const asked = db.query("SELECT seq, content FROM journal WHERE sector_id = ? AND mission_id = ? AND type = 'block.asked' ORDER BY seq DESC").all(sectorId, m.id) as { seq: number; content: string }[];
+      let asks_user = false;
+      for (const r of asked) {
+        const c = JSON.parse(r.content) as { block?: unknown; to?: unknown; deadline?: unknown };
+        if (c.to !== "user") continue;
+        if (typeof c.deadline !== "number" || Date.now() >= c.deadline) continue;
+        const answered = db.query("SELECT content FROM journal WHERE sector_id = ? AND mission_id = ? AND type = 'user.answered' AND seq > ?").all(sectorId, m.id, r.seq) as { content: string }[];
+        if (!answered.some((a) => (JSON.parse(a.content) as { block?: unknown }).block === c.block)) {
+          asks_user = true;
+          break;
+        }
+      }
+      return { id: m.id, state: m.state, realized, by, realized_usd, frozen_why, asks_user } satisfies MissionListRow;
     })
   );
 }

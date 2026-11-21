@@ -22,6 +22,7 @@ const SCOUT_LISTENS = [
   "kill",
   "kill.lifted",
   "chat",
+  "checkin.due",
   "mission.closed",
   "block.notified",
   "block.asked",
@@ -47,6 +48,7 @@ const seenKills = (d: Database, sectorId: number) => {
 
 function describeEntry(type: string, c: Record<string, unknown>): string {
   if (type === "chat") return `The owner wrote: ${String(c.text ?? "")}`;
+  if (type === "checkin.due") return `A check-in you scheduled fell due (every ${String(c.every_ms ?? "")} ms): look at the mission.`;
   if (type === "fill") return `Fill: ${JSON.stringify(c.qty)} at ${String(c.price ?? "")}.`;
   if (type === "fill.not_applied") return `A report about action ${String(c.action_id ?? "")} wasn't applied: ${String(c.reason ?? "")}.`;
   if (type === "refused") return `The door refused a ${String(c.side ?? c.effect ?? "")}: ${String(c.reason ?? "")}.`;
@@ -127,6 +129,8 @@ export function createMissionScouts(deps: {
     const events: { seq: number; type: string; content: Record<string, unknown> }[] = [];
     for (const r of list) {
       const c = RecordShape.parse(JSON.parse(r.content));
+      // A question to you is yours, not the scout's: it never wakes it (agent-channel rule 10).
+      if (r.type === "block.asked" && c.to === "user") continue;
       let mine = r.mission_id === m.id;
       if (r.type === "kill") {
         const scope = KillEntry.shape.scope.safeParse(c.scope);

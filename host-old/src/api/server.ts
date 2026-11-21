@@ -32,6 +32,7 @@ import type { Trading } from "../trading/trading";
 import { SecretRefused, type Secrets } from "../sandbox/secrets";
 import { byHash } from "../threads/releases";
 import type { MissionScouts } from "../agents/scout";
+import { answerUserQuestion, setCheckin, stopCheckin } from "../composer/checkins";
 import { Refusal } from "../tradespace/errors";
 import * as orbs from "../tradespace/orbs";
 import * as sectors from "../tradespace/sectors";
@@ -82,6 +83,8 @@ const CloseMission = z.strictObject({ part: z.number().positive() });
 const ArmStop = z.strictObject({ trigger_price: z.string().regex(/^\d+(\.\d+)?$/) });
 const Reject = z.strictObject({ note: z.string().trim().min(1).max(1000).optional() });
 const Chat = z.strictObject({ text: z.string().trim().min(1).max(4000) });
+const Checkin = z.strictObject({ every_ms: z.number().int() });
+const Answer = z.strictObject({ block: z.string().trim().min(1), answer: z.enum(["yes", "no"]) });
 const WriteOff = z.strictObject({ note: z.string().trim().min(1).max(2000) });
 const Blocks = z.array(BlockInput).min(1).max(50);
 const RESERVED = new Set(["open", "high", "low", "close", "volume", "position", "entry_price", "bars_held", "open_missions", "fills", "realized", "assets", "interval", "qty", "trade", "true", "false", "null", "data", "quote"]);
@@ -135,6 +138,7 @@ export type Api = {
   secrets: () => Secrets;
   valuation: () => Valuation | null;
   managers: () => Pick<MissionScouts, "chat">;
+  blockTool: () => (missionId: number, name: "fill", input: { selector: string; name: string; value: unknown }) => Promise<unknown>;
   officer: () => Pick<Officer, "chat" | "view">;
   sandboxesForIssues: () => Pick<Sandboxes, "statementOf">;
   studio: () => { dataDir: string; cel: Cel; enqueueTest: (id: number) => Promise<void>; accept: (orb: { id: number; sector_id: number }) => Promise<void>; acceptPosition: (missionId: number) => Promise<void>; outsideCare: (orb: { id: number; sector_id: number }, assets: AssetList) => void; drill: (orbId: number, drill: unknown) => Promise<unknown> } | null;
@@ -364,6 +368,18 @@ export function serve(api: Api) {
     },
     "POST /missions/:id/chat": async ({ body, num, at }) => {
         return json({ seq: api.managers().chat(num(at), (await body(Chat)).text) }, 202);
+    },
+    "POST /missions/:id/checkins": async ({ db, body, num, at }) => {
+        return json(setCheckin(db, num(at), (await body(Checkin)).every_ms));
+    },
+    "DELETE /missions/:id/checkins": async ({ db, num, at }) => {
+        return json(stopCheckin(db, num(at)));
+    },
+    "POST /missions/:id/answer": async ({ db, body, num, at }) => {
+        const a = await body(Answer);
+        const r = await answerUserQuestion(db, num(at), a.block, a.answer, { deliver: api.blockTool() });
+        if (r.late) throw new Refusal(409, "the deadline passed: your answer was recorded as no");
+        return json({ seq: r.seq });
     },
     "GET /missions/:id/journal": async ({ db, req, num, at }) => {
         const mission = num(at);

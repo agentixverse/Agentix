@@ -19,6 +19,7 @@ import { acceptBalances, acceptPosition, markOutsideCare, noticeSilence, stateme
 import { createThresholds, type ThresholdRunner } from "../reflex/reflex";
 import { createComposerManager, type ComposerManager } from "../composer/manager";
 import { convertOldDeployments } from "../composer/convert";
+import { expireUserAnswers, tickCheckins } from "../composer/checkins";
 import { createMissionScouts, type MissionScouts } from "../agents/scout";
 import { toModel } from "../agents/model";
 import { intervalMs } from "../reflex/bars";
@@ -236,6 +237,7 @@ export function createHost(config: Config, deps: Deps = {}) {
       rooms: () => rooms,
       valuation: () => (threads === null ? null : valuation),
       managers: () => mg,
+      blockTool: () => cm.blockTool,
       officer: () => off,
       sandboxesForIssues: () => sb,
       studio: () =>
@@ -348,6 +350,8 @@ export function createHost(config: Config, deps: Deps = {}) {
       if (!db) return;
       r.checkThresholds();
       void composer?.tick();
+      tickCheckins(db);
+      expireUserAnswers(db);
       managers?.tick();
       for (const orb of rows(OrbIds, d.query("SELECT id, sector_id FROM orbs WHERE state = 'connected'").all())) {
         noticeSilence(d, sb, orb, Math.max(recheckMs, STATEMENT_EVERY_MS) * SILENT_RECHECKS);

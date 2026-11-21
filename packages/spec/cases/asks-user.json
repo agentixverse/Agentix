@@ -1,0 +1,35 @@
+[
+  {
+    "name": "a block stopping to ask you, and keeping the answer",
+    "proves": [
+      "composer/agent-channel.10"
+    ],
+    "strategy": {
+      "agentix": 1,
+      "name": "asks-you",
+      "explore": {
+        "every": "1h"
+      },
+      "directions": "Only trade when the owner says go.",
+      "connections": {},
+      "tree": {
+        "type": "line",
+        "id": "n_1",
+        "title": "top",
+        "children": [
+          {
+            "type": "logic",
+            "title": "ask",
+            "directions": "Ask whether to trade at all.",
+            "ask": {
+              "deadline": "10s",
+              "catch": "up"
+            },
+            "asks_user": "go",
+            "id": "n_1_1"
+          }
+        ]
+      }
+    }
+  }
+]
