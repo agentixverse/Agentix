@@ -582,6 +582,7 @@ Gone after this step:
 - [ ] A fill's dollar value at its own price and time.
 - [ ] `cant_show` on every paper orb's view, read from one list in `host-old/src/threads/paper.ts`.
 - [ ] The six figures at `GET /sectors/:id/figures`, with the inflation rate as a configured number shown with its source (decision 36).
+- [ ] The old app's dashboard widgets (ported in 9.1b) that this step's figures feed are connected. The rest are listed here by name, each with the step that owns it (`context/reports/ui-map.md`, decision 3).
 
 **Waits on you.** Decision 23 (unchanged), decision 36 (the inflation figure).
 
