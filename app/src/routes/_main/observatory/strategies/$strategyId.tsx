@@ -59,6 +59,7 @@ function StrategyStudioPage() {
         instruments={entry.instruments}
         name={entry.name}
         sectorId={activeSectorId ?? entry.sectors[0]}
+        templateId={entry.template_id}
       />
       <DeploymentsPanel sectorId={activeSectorId ?? entry.sectors[0]} fileName={entry.name} file={entry.file} />
     </div>

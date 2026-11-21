@@ -158,6 +158,16 @@ describe("GET /templates", () => {
     ]);
   }, 60_000);
 
+  test("list entries carry the template_id the chat/copy routes address", async () => {
+    const { h, makeSector, template, deployWithFile } = await world();
+    const { orb } = await makeSector("Desk");
+    const t = await template();
+    await deployWithFile(t, fileFor("identified-file"), orb.id);
+    const list = (await h.call("GET", "/templates")).body as any[];
+    expect(list).toHaveLength(1);
+    expect(list[0].template_id).toBe(t.id);
+  }, 60_000);
+
   test("the current sector's files come first", async () => {
     const { h, makeSector, template, deployWithFile } = await world();
     const s1 = await makeSector("One");

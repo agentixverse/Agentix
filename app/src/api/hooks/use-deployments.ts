@@ -38,6 +38,10 @@ export interface HostDeployment {
   assets: string[];
   from: Record<string, string>;
   values_hash: string;
+  /** A newer template version than the one running (deployments.mdx rule 6); absent when on the newest. */
+  upgrade?: { version: string; hash: string };
+  /** The held upgrade's hash, once `POST .../upgrade` has run; the approve call sends it back. */
+  pending_upgrade?: { version: string; hash: string };
 }
 
 const get = <T>(path: string, params?: Record<string, unknown>) => api.get<T>(path, params ? { params } : undefined).then(({ data }) => data);
@@ -79,6 +83,16 @@ export function createDeploymentRequest(input: {
 /** `POST /deployments/:id/approve { values_hash }` — approves exactly what was shown. */
 export function approveDeploymentRequest(id: number, valuesHash: string): Promise<HostDeployment> {
   return post<HostDeployment>(`/deployments/${id}/approve`, { values_hash: valuesHash });
+}
+
+/** `POST /deployments/:id/upgrade { version? }` — holds the offered version (rule 6). */
+export function holdUpgradeRequest(id: number, version?: string): Promise<HostDeployment> {
+  return post<HostDeployment>(`/deployments/${id}/upgrade`, version === undefined ? {} : { version });
+}
+
+/** `POST /deployments/:id/upgrade/approve { values_hash }` — approves the held upgrade by its hash. */
+export function approveUpgradeRequest(id: number, valuesHash: string): Promise<HostDeployment> {
+  return post<HostDeployment>(`/deployments/${id}/upgrade/approve`, { values_hash: valuesHash });
 }
 
 /** `POST /deployments/:id/decline` — the approval refused, ends stopped. */
