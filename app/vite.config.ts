@@ -7,7 +7,11 @@ import tailwindcss from '@tailwindcss/vite'
 // 9.1: the shell-only build. The host serves app/dist as a static SPA (no SSR), so
 // the Start plugin is not used; index.html and src/client.tsx are the entry.
 const config = defineConfig({
-  resolve: { tsconfigPaths: true },
+  // 9.1b P4 (runtime crash): app/node_modules packages are symlinks into the main
+  // checkout, so app source resolves `react` through the link while deps resolve
+  // it from the .bun store — two Reacts in one bundle, and hooks read a null
+  // dispatcher. dedupe forces one copy (resolve.dedupe is the intended switch).
+  resolve: { tsconfigPaths: true, dedupe: ['react', 'react-dom', 'react/jsx-runtime', 'react-dom/client'] },
   plugins: [devtools(), tailwindcss(), viteReact()],
   server: {
     // Dev only: the host serves API from its own port (4848 by default). Same-origin

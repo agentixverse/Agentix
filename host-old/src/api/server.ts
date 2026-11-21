@@ -24,6 +24,7 @@ import { getMission } from "../trading/positions";
 import { declineRelease, listReleases, trustRelease, type Release } from "../threads/releases";
 import { OrbPolicy, Refused, SectorPolicy } from "../trading/door";
 import { KillRefused, LEVELS, standingKills } from "../trading/kills";
+import { missionsOfSector } from "../trading/mission-list";
 import { revokeRelease, waitingOn } from "../trading/revoking";
 import { KillScope, readJournal } from "../trading/journal";
 import type { Trading } from "../trading/trading";
@@ -395,6 +396,10 @@ export function serve(api: Api) {
     },
     "GET /sectors/:id/kills": async ({ db, num, at }) => {
         return json(standingKills(db, sectors.getSector(db, num(at)).id));
+    },
+    "GET /sectors/:id/missions": async ({ db, num, at }) => {
+        const sector = sectors.getSector(db, num(at));
+        return json(await missionsOfSector(db, sector.id, api.valuation()));
     },
     "POST /sectors/:id/kill": async ({ db, trading, body, num, at }) => {
         const id = sectors.getSector(db, num(at)).id;

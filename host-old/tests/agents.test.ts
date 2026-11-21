@@ -184,9 +184,19 @@ describe("mission scouts (6.7b)", () => {
     await until(async () => (await said(h, m.id)).messages.some((x: any) => x.type === "scout.said"), 8000, "the fill's answer");
     await h.call("POST", `/missions/${m.id}/close`, {});
     await until(async () => (await said(h, m.id)).messages.some((x: any) => x.type === "scout.said" && x.kind === "reflection"), 8000, "reflection");
+    const afterClose = (await said(h, m.id)).messages.filter((x: any) => x.type === "scout.said");
+    // Exactly one scout.said on close (the first fill answer, then the
+    // reflection), and no second reflection as the close settles fully.
+    expect(afterClose).toHaveLength(2);
+    expect(afterClose.filter((x: any) => x.kind === "reflection")).toHaveLength(1);
     asked.length = 0;
     await h.call("POST", `/missions/${m.id}/chat`, { text: "how did it go?" });
     await until(async () => (await said(h, m.id)).messages.some((x: any) => x.type === "scout.said" && x.text.includes("how did it go")), 8000, "an answer");
+    const final = (await said(h, m.id)).messages.filter((x: any) => x.type === "scout.said");
+    // The second answer isn't double-counted: exactly the fill answer, the
+    // reflection, and the chat reply — one of each, no more.
+    expect(final).toHaveLength(3);
+    expect(final.filter((x: any) => x.kind === "reflection")).toHaveLength(1);
     const offered = asked.filter((a) => a.who === "manager").flatMap((a) => (a.body.tools ?? []).map((t: any) => t.function.name));
     expect(offered.some((n: string) => /close|arm_stop/.test(n))).toBe(false);
   });

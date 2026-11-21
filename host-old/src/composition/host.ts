@@ -313,7 +313,7 @@ export function createHost(config: Config, deps: Deps = {}) {
   function subscribeUnits(d: Database, r: ThresholdRunner, sb: Sandboxes) {
     const recheckMs = (deps.reflexMs ?? 1000) * 5;
     // Rooms wake each independent watcher; its own cursor reads every entry by sector and seq (journal rule 10).
-    relayJournal(d, rooms!);
+    relayJournal(d, rooms!, log);
     const heardJournal = (name: string, types: ((t: string) => boolean) | null, act: (sector: number) => void) => {
       const wake = journalWatcher(d, types, (entry) => act(entry.sector_id));
       for (const pattern of ["journal.{sector}", "journal.{sector}.{mission}"]) {

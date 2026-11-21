@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useSectors, type Sector } from "../sectors";
+import { useSectorStore } from "@/stores/sector-store";
 import { setActiveSector, useActiveSector, chooseInitial } from "../sectors/selection";
 import { client, ApiError } from "../api/client";
 import { useApiError } from "../api/use-api-error";
@@ -82,15 +83,25 @@ function CreateSectorModal({ onClose, onSwitch }: { onClose: () => void; onSwitc
 export default function SectorSwitcher() {
   const navigate = useNavigate();
   const { data: sectors, isLoading, isFetching, error } = useSectors();
-  const activeId = useActiveSector();
+  const storeActiveId = useSectorStore((state) => state.activeSectorId);
+  const setStoreSector = useSectorStore((state) => state.setActiveSector);
+  // 9.1b P2 (manager ruling): the old zustand store is the selection
+  // authority the pages read; `selection.ts` (useActiveSector/chooseInitial)
+  // is the single rule it follows. Active is the store's id, kept in sync
+  // with the module's so the two never fork.
+  const moduleActiveId = useActiveSector();
+  const activeId = storeActiveId ?? moduleActiveId;
   const [creating, setCreating] = useState(false);
 
   // Adopt or heal, decided once the list has settled.
   useEffect(() => {
     if (!sectors) return;
     const next = chooseInitial(sectors, activeId, !isLoading && !isFetching);
-    if (next !== activeId) setActiveSector(next);
-  }, [sectors, isLoading, isFetching, activeId]);
+    if (next !== activeId) {
+      setActiveSector(next);
+      if (next !== null) setStoreSector(next);
+    }
+  }, [sectors, isLoading, isFetching, activeId, setStoreSector]);
 
   // ⌘1–⌘0 switch to the nth sector (0 = the tenth).
   useEffect(() => {
@@ -108,6 +119,7 @@ export default function SectorSwitcher() {
   }, [sectors]);
 
   const pick = (id: number) => {
+    setStoreSector(id);
     setActiveSector(id);
     void navigate({ to: "/sectors/$id/orbs", params: { id: String(id) } });
   };

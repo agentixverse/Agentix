@@ -280,3 +280,24 @@ describe("following the journal", () => {
     expect(all).toEqual([...seqs, policy]);
   });
 });
+
+describe("the relay when an entry doesn't fit its room's schema", () => {
+  test("a malformed batch can neither take the process down nor starve the other rooms", async () => {
+    const { db, rooms } = world();
+    relayJournal(db, rooms);
+    joinJournal(rooms, { sector: 1 }, "journal.1.8", { name: "mission 8" }, () => {});
+    // A writer that bypassed the write-side schema check (a raw SQL insert,
+    // like the old fixtures used to do): `mission_id` inside the content is
+    // not a field the room's schema knows (additionalProperties: false).
+    const { seq } = db.query("SELECT COALESCE(MAX(seq), 0) + 1 AS seq FROM journal WHERE sector_id = 1").get() as { seq: number };
+    db.query("INSERT INTO journal (sector_id, mission_id, seq, type, at, visible_at, by_kind, by_id, cause, content) VALUES (1, 7, ?, 'chat', ?, ?, 'user', NULL, NULL, ?)").run(seq, T0, T0, JSON.stringify({ mission_id: 7, text: "malformed" }));
+    const good = append(db, { sector_id: 1, mission_id: 8, type: "chat", by: { kind: "user" }, content: { text: "good append" } });
+    // Today this kills the test run itself: the relay publish throws RoomRefused
+    // inside a bare queueMicrotask with nothing above it to catch it.
+    await rooms.drain();
+    expect(bodiesOf(rooms, "journal.1.8")[0]).toMatchObject({ seq: good });
+    const later = append(db, { sector_id: 1, mission_id: 8, type: "chat", by: { kind: "user" }, content: { text: "later append" } });
+    await rooms.drain();
+    expect(bodiesOf(rooms, "journal.1.8")[0]).toMatchObject({ seq: later });
+  });
+});
