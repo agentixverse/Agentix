@@ -3,7 +3,7 @@
  * from the editor; this panel is where each deployment of the open file is
  * approved, paused, resumed, and un-deployed — every write against the live
  * host routes in `use-deployments`. An approval shows exactly what is being
- * approved: the values, each value's source (`from`), and the `values_hash`
+ * approved: the values, each value's source (`sources`), and the `values_hash`
  * the approve call sends back; the host refuses anything that drifted.
  *
  * Un-deploy renders the route's own refusal question (via `UndeployDialog`):
@@ -227,7 +227,7 @@ function Approval({ d, pending, onApprove, onDecline }: { d: HostDeployment; pen
             <li key={name} className="flex items-baseline justify-between gap-3 py-1">
               <span className="font-mono text-xs">{name}</span>
               <span className="text-muted-foreground text-xs">
-                {values[name]} · from <span data-testid={`d${d.id}-source-${name}`}>{d.from[name] ?? "?"}</span>
+                {values[name]} · from <span data-testid={`d${d.id}-source-${name}`}>{d.sources[name]?.source ?? "?"}</span>{d.sources[name]?.reason ? <span> · {d.sources[name]!.reason}</span> : null}
               </span>
             </li>
           ))}

@@ -409,9 +409,10 @@ describe("agentix.deploy hardening (review findings)", () => {
     const made = (await (tools as any).agentix_deploy.execute({ command_id: "v-1", template_version: 2, orb_id: 1, trade: TRADE, interval: "1m", values: { take: 2 } })) as unknown as { id: number; state: string; values_hash: string };
     expect(made.state).toBe("awaiting_approval");
     const { readDeployment } = await import("../src/reflex/commands");
-    const view = readDeployment(db, made.id) as unknown as { fitted: string; from: Record<string, string>; values_hash: string };
+    const view = readDeployment(db, made.id) as unknown as { fitted: string; sources: Record<string, { source: string; reason?: string }>; values_hash: string };
     expect(JSON.parse(view.fitted).values.take).toBe(2);
-    expect(view.from.take).toBe("you");
+    // The host sends `sources` (each value's origin); it never sends a `from` (9.2 sources-vs-from regression).
+    expect(view.sources.take).toEqual({ source: "you" });
     expect(view.values_hash).toBe(made.values_hash);
     const bad = (await (tools as any).agentix_deploy.execute({ command_id: "v-2", template_version: 2, orb_id: 1, trade: TRADE, interval: "1m", values: { nosuch: 1 } })) as unknown as { refused: string };
     expect(bad.refused).toContain("nosuch");

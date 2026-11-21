@@ -17,6 +17,7 @@ import { AssetList, assetsText, sameAssets } from "../modes/assets";
 import { readTrade, type ReadTrade, TradeJson, TradeRefused } from "../modes";
 import { applyPatch } from "fast-json-patch";
 import { append } from "../trading/journal";
+import { readFileSync } from "node:fs";
 
 // A template states the trade it opens, as its mode's JSON. Versions stored before build plan M2b
 // state a `qty` beside one list instead, and a version never changes, so it's read as the spot trade
@@ -278,6 +279,36 @@ function exploreOf(raw: unknown): unknown {
   return answer.data;
 }
 
+// ── Strategy-file open values (7.2a): those a user or the scout fills before deploy (connections.mdx).
+/** A strategy file's `open` value connections, by name, each with its JSON Schema. */
+export function openValuesOfFile(file: string): { name: string; schema: Record<string, unknown> }[] {
+  let doc: { connections?: Record<string, { value?: unknown; set_by?: unknown }> };
+  try {
+    doc = JSON.parse(file);
+  } catch {
+    return []; // an unparseable file is refused by the check, never here
+  }
+  return Object.entries(doc.connections ?? {})
+    .filter(([, k]) => k?.set_by === "open" && typeof k?.value === "object" && k?.value !== null)
+    .map(([name, k]) => ({ name, schema: k.value as Record<string, unknown> }));
+}
+
+/** A scout's value against its connection's JSON Schema and range (deployments.mdx rule 3): refused, never clamped. */
+function checkValueAgainstSchema(name: string, schema: Record<string, unknown>, value: number): void {
+  const refuse = (why: string) => { throw new Refusal(400, `${name} ${value} is outside its range: ${why}`); };
+  if (schema.type === "number" && typeof value !== "number") refuse("not a number");
+  const minimum = schema.minimum;
+  const exclMin = schema.exclusiveMinimum;
+  if (typeof exclMin === "number" && value <= exclMin) refuse(`exclusiveMinimum ${exclMin}`);
+  else if (exclMin === true && typeof minimum === "number" && value <= minimum) refuse(`exclusiveMinimum ${minimum}`);
+  else if (typeof minimum === "number" && value < minimum) refuse(`minimum ${minimum}`);
+  const maximum = schema.maximum;
+  const exclMax = schema.exclusiveMaximum;
+  if (typeof exclMax === "number" && value >= exclMax) refuse(`exclusiveMaximum ${exclMax}`);
+  else if (exclMax === true && typeof maximum === "number" && value >= maximum) refuse(`exclusiveMaximum ${maximum}`);
+  else if (typeof maximum === "number" && value > maximum) refuse(`maximum ${maximum}`);
+}
+
 /**
  * Each value comes from the first place that has it: what you said, then what the template
  * states. Fitting (build plan 7.2a): when something is missing and a model is set, the deployment
@@ -312,11 +343,14 @@ export function createDeployment(
   const trade = asked === undefined ? null : openable(asked);
   if (trade && defaults.assets && !defaults.assets.some((a) => sameAssets(a, trade.ticket.assets))) throw new Refusal(400, `the template trades only ${defaults.assets.map(assetsText).join(", ")}`);
   // Something missing and a model set: the deployment enters fitting instead of being refused.
-  const fitting = (asked === undefined || interval === undefined) && !!opts.modelReady && c.file === undefined;
-  if (!fitting && (asked === undefined || interval === undefined)) {
+  // A strategy file fits on its `open` values, not on the legacy trade/interval (7.2a).
+  const openMissing = c.file === undefined ? [] : openValuesOfFile(c.file).filter((o) => c.values?.[o.name] === undefined).map((o) => o.name);
+  const fitting = !!opts.modelReady && (((asked === undefined || interval === undefined) && c.file === undefined) || openMissing.length > 0);
+  if (!fitting && (asked === undefined || interval === undefined || openMissing.length > 0)) {
     const missing = [
       asked === undefined && (defaults.assets ? `trade (on one of ${defaults.assets.map(assetsText).join(", ")})` : "trade"),
       interval === undefined && "interval",
+      ...openMissing,
     ].filter(Boolean);
     throw new Refusal(400, `the template doesn't state ${missing.join(", ")}, so give ${missing.length > 1 ? "them" : "it"}`);
   }
@@ -343,7 +377,7 @@ export function createDeployment(
     if (fitting) {
       // Your words first: the first entry of an ask-created deployment is the ask itself.
       if (opts.ask) append(db, { sector_id: orb.sector_id, mission_id: null, deployment_id: deployment.id as number, type: "chat", by: { kind: "user" }, content: { text: opts.ask } });
-      append(db, { sector_id: orb.sector_id, mission_id: null, deployment_id: deployment.id as number, type: "deployment.fitting", by: { kind: "host" }, content: { missing: [asked === undefined ? "trade" : null, interval === undefined ? "interval" : null].filter((m) => m) } });
+      append(db, { sector_id: orb.sector_id, mission_id: null, deployment_id: deployment.id as number, type: "deployment.fitting", by: { kind: "host" }, content: { missing: [asked === undefined ? "trade" : null, interval === undefined ? "interval" : null, ...openMissing].filter((m) => m) } });
     }
     return { created: true, deployment: deploymentView(DeploymentRow.parse(deployment)) };
   })();
@@ -359,20 +393,24 @@ const ONE_TRADE_BLOCKS: Block[] = [
   { kind: "auto_exit", name: "exit", code: "false", hash: canonicalHash({ kind: "auto_exit", code: "false" }), warm_up: 1 },
 ];
 
-/** The one-trade template, made once and reused by every ask. */
+/** The one-trade template, made once and reused by every ask: the asks deploy the file, saved under it once. */
 function oneTradeTemplate(db: Database) {
   const t = createTemplate(db, { command_id: "one-trade-7.2a-v1", name: "one-trade", blocks: ONE_TRADE_BLOCKS });
-  return t.template;
+  const seen = db.query("SELECT id FROM template_versions WHERE template_id = ? AND file IS NOT NULL ORDER BY id DESC LIMIT 1").get(t.template.id) as { id: number } | null;
+  if (seen) return { ...t.template, version_id: seen.id };
+  const saved = saveStrategyVersionNow(db, t.template.id, readFileSync(new URL("../../../templates/one-trade.json", import.meta.url), "utf8"));
+  return { ...t.template, version_id: saved.id };
 }
 
 /**
- * A trade you ask for, in your own words. One trade, with no trade or interval stated for you: the
- * deployment enters fitting and the scout proposes them. With no model set, it is refused by name.
+ * A trade you ask for, in your own words. One trade, in the one-trade file, with no open values stated for you:
+ * the deployment enters fitting and the scout proposes them. With no model set, it is refused by name.
  */
 export function createFromAsk(db: Database, c: { command_id: string; orb_id: number; ask: string }, opts: { modelReady?: boolean } = {}) {
-  if (!opts.modelReady) throw new Refusal(400, "the template doesn't state trade, interval, so give them");
+  if (!opts.modelReady) throw new Refusal(400, "the template doesn't state qty, trigger, so give them");
   const t = oneTradeTemplate(db);
-  return createDeployment(db, { command_id: c.command_id, version_id: t.version_id, orb_id: c.orb_id }, null, { modelReady: true, ask: c.ask });
+  const file = readFileSync(new URL("../../../templates/one-trade.json", import.meta.url), "utf8");
+  return createDeployment(db, { command_id: c.command_id, version_id: t.version_id, orb_id: c.orb_id, file, explore: "once" }, null, { modelReady: true, ask: c.ask });
 }
 
 export async function proposeDeploy(
@@ -384,12 +422,26 @@ export async function proposeDeploy(
   if (d.state !== "fitting") throw new Refusal(409, `deployment ${c.deployment_id} is ${d.state}; say what to change in a chat instead`);
   const version = readVersion(db, d.version_id)!;
   const values = { ...fittedOf(d).values, ...c.values };
-  const fitted = await fitDeployment(db, cel, { version_id: d.version_id, orb_id: d.orb_id, values });
+  // A strategy file's values are its `open` connections (deployments.mdx rule 3): each is checked against
+  // its schema and range, refused never clamped. A file version states no defaults, so its values never go
+  // through fitDeployment's named check; they are stored as fitted, which values_hash pins.
+  const openConns = d.file ? openValuesOfFile(d.file) : [];
+  let fitted: Fitted | null;
+  if (openConns.length) {
+    for (const [name, value] of Object.entries(c.values ?? {})) {
+      const conn = openConns.find((o) => o.name === name);
+      if (!conn) throw new Refusal(400, `this strategy has no open value called ${name}`);
+      checkValueAgainstSchema(name, conn.schema, value);
+    }
+    fitted = { values, warm_up: 0, reads: [] };
+  } else {
+    fitted = await fitDeployment(db, cel, { version_id: d.version_id, orb_id: d.orb_id, values });
+  }
   const one = c.trade !== undefined ? openable(c.trade) : null;
   if (one && version.defaults.assets && !version.defaults.assets.some((a) => sameAssets(a, one.ticket.assets))) throw new Refusal(400, `the template trades only ${version.defaults.assets.map(assetsText).join(", ")}`);
   const interval = c.interval ?? d.interval ?? undefined;
   if (interval !== undefined) checkInterval(interval);
-  const missing = [one || d.trade ? null : "trade", interval ? null : "interval"].filter((m) => m);
+  const missing = openConns.length ? openConns.filter((o) => !(o.name in values)).map((o) => o.name) : [one || d.trade ? null : "trade", interval ? null : "interval"].filter((m) => m);
   const tradeJson = one ? JSON.stringify(one.json) : d.trade ? JSON.stringify(d.trade) : null;
   return db.transaction(() => {
     const d2 = getDeployment(db, c.deployment_id);

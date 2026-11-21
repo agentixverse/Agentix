@@ -24,6 +24,9 @@ import { convertOldDeployments } from "../src/composer/convert";
 import { budgetLeft } from "../src/reflex/adjustments";
 import type { Cel } from "../src/reflex/blocks";
 import { Refusal } from "../src/tradespace/errors";
+import { admit } from "../src/threads/releases";
+import { Manifest } from "../src/threads/manifest";
+import { sha256 } from "@agentix/kernel";
 
 const TRADE = { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: { amount: "5", asset: "x:ok-ok", decimals: 0 }, type: "market" } };
 const FITTED = (values: Record<string, number>): Fitted => ({ values, warm_up: 1, reads: [] });
@@ -47,6 +50,17 @@ function world() {
     JSON.stringify({ stop_pct: 5 }),
     now,
   ]);
+  // The one-trade file's venue: a real host has paper-dex installed, and the file is checked against it.
+  admit(db, Manifest.parse({
+    name: "paper-dex",
+    version: "1.0.0",
+    author: "test",
+    hosts: [],
+    permissions: [],
+    account: "Test.",
+    requires: { network: "paper@^1" },
+    capabilities: { trade: { spot: { order_types: ["market", "stop_loss"] } }, instruments: { kinds: ["spot"] } },
+  }), {}, sha256("paper-dex-1.0.0"), () => {});
   return db;
 }
 
@@ -162,7 +176,8 @@ describe("a trade you ask for", () => {
 
   test("ask with no model set is refused by name, as today", async () => {
     const db = world();
-    expect(() => createFromAsk(db, { command_id: "c-ask-nomodel", orb_id: 1, ask: "buy 1 ETH" })).toThrow(/doesn't state trade/);
+    // The ask deploys the one-trade file now: its open values are qty and trigger, named per deployments.mdx rule 1.
+    expect(() => createFromAsk(db, { command_id: "c-ask-nomodel", orb_id: 1, ask: "buy 1 ETH" })).toThrow(/doesn't state qty, trigger/);
   });
 });
 
@@ -388,5 +403,108 @@ describe("the fitting scout, with a stubbed model", () => {
     expect(readDeployment(db, d.id).state).toBe("stopped");
     expect(entries(db, "deployment.refused")).toHaveLength(1);
     expect(entries(db, "deployment.refused")[0]!.content.missing).toEqual(expect.arrayContaining(["trade", "interval"]));
+  });
+});
+
+describe("a strategy file with open values (F3)", () => {
+  // A file with two `open` value connections (connections.mdx: open is filled before deploy).
+  const OPEN_FILE = JSON.stringify({
+    agentix: 1,
+    name: "t",
+    directions: "d",
+    connections: {
+      qty: { value: { type: "number", exclusiveMinimum: 0 }, set_by: "open" },
+      size: { value: { type: "number", minimum: 50, maximum: 150 }, set_by: "open" },
+    },
+    tree: { type: "line", id: "t_0", children: [{ type: "logic", id: "t_1", pass: "qty > 0" }] },
+  });
+
+  test("with a model set, missing open values enter fitting and the journal names them", () => {
+    const db = world();
+    const d = createDeployment(db, { command_id: `c-file-fitting-${Date.now()}`, version_id: 1, orb_id: 1, trade: TRADE, interval: "1m", file: OPEN_FILE }, null, { modelReady: true }).deployment;
+    expect(d.state).toBe("fitting");
+    const fitting = entries(db, "deployment.fitting");
+    expect(fitting).toHaveLength(1);
+    expect(fitting[0]!.content.missing).toEqual(expect.arrayContaining(["qty", "size"]));
+  });
+
+  test("with no model set, missing open values are refused by name", () => {
+    const db = world();
+    expect(() => createDeployment(db, { command_id: `c-file-nomodel-${Date.now()}`, version_id: 1, orb_id: 1, trade: TRADE, interval: "1m", file: OPEN_FILE }, null)).toThrow(/qty/);
+  });
+
+  test("a proposal outside the connection's range is refused, never clamped; inside completes fitting", async () => {
+    const db = world();
+    const d = createDeployment(db, { command_id: `c-file-prop-${Date.now()}`, version_id: 1, orb_id: 1, trade: TRADE, interval: "1m", file: OPEN_FILE }, null, { modelReady: true }).deployment;
+    // qty has exclusiveMinimum 0, size has minimum 50: both outside.
+    await expect(proposeDeploy(db, celStub, { deployment_id: d.id, values: { qty: 0 }, reason: "r" })).rejects.toThrow(Refusal);
+    await expect(proposeDeploy(db, celStub, { deployment_id: d.id, values: { size: 200 }, reason: "r" })).rejects.toThrow(/size/);
+    await expect(proposeDeploy(db, celStub, { deployment_id: d.id, values: { no_such: 1 }, reason: "r" })).rejects.toThrow(/no_such/);
+    expect(readDeployment(db, d.id).state).toBe("fitting");
+    // A partial proposal stays fitting and says what's still missing; the second completes it.
+    const part = await proposeDeploy(db, celStub, { deployment_id: d.id, values: { qty: 2 }, reason: "qty first" });
+    expect(part.state).toBe("fitting");
+    expect(part.sources.qty).toEqual({ source: "scout", reason: "qty first" });
+    const view = await proposeDeploy(db, celStub, { deployment_id: d.id, values: { size: 100 }, reason: "mid-range" });
+    expect(view.state).toBe("awaiting_approval");
+    expect(view.sources.qty).toEqual({ source: "scout", reason: "qty first" });
+    expect(view.sources.size).toEqual({ source: "scout", reason: "mid-range" });
+    expect(fittedOf(view).values).toMatchObject({ qty: 2, size: 100 });
+  });
+
+  test("a file deployment with every open value given never enters fitting", () => {
+    const db = world();
+    const d = createDeployment(db, { command_id: `c-file-full-${Date.now()}`, version_id: 1, orb_id: 1, trade: TRADE, interval: "1m", file: OPEN_FILE, values: { qty: 2, size: 100 } }, null, { modelReady: true }).deployment;
+    expect(d.state).toBe("awaiting_approval");
+  });
+
+  test("ask deploys the one-trade file with explore once, not the legacy blocks", () => {
+    const db = world();
+    const r = createFromAsk(db, { command_id: "c-ask-file-xxxxx", orb_id: 1, ask: "buy 1 ETH" }, { modelReady: true });
+    expect(r.deployment.state).toBe("fitting");
+    const row = db.query("SELECT file, explore FROM deployments WHERE id = ?").get(r.deployment.id) as any;
+    expect(JSON.parse(row.file).name).toBe("one-trade");
+    expect(JSON.parse(row.file).connections.qty.set_by).toBe("open");
+    expect(JSON.parse(row.explore)).toBe("once");
+    const fitting = entries(db, "deployment.fitting");
+    expect(fitting[0]!.content.missing).toEqual(expect.arrayContaining(["qty", "trigger"]));
+  });
+});
+
+describe("recheck drives fitting timeouts (F4)", () => {
+  test("tick stops a deployment past its deadline with no journal event in between", async () => {
+    const db = world();
+    const d = fittedDeployment(db);
+    // No journal event since creation; the clock alone must expire it.
+    let now = Date.now();
+    const scouts = createFittingScout({ db: () => db, cel: celStub, timeoutMs: 50, now: () => now, log: () => {}, runner: { available: () => false, judge: async () => null, run: async () => ({ text: "never" }) } });
+    now += FITTING_MS; // past the 120s deadline, nothing written
+    scouts.tick();
+    await scouts.drain();
+    expect(readDeployment(db, d.id).state).toBe("stopped");
+    expect(entries(db, "deployment.refused")).toHaveLength(1);
+  });
+
+  test("the host recheck subscriber ticks the fitting scout", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync(new URL("../src/composition/host.ts", import.meta.url), "utf8");
+    const at = src.indexOf('name: "recheck"');
+    expect(at).toBeGreaterThanOrEqual(0);
+    expect(src.slice(at, at + 1500)).toContain("fitting?.tick()");
+  });
+});
+
+describe("the fitting scout's tools and context (F6)", () => {
+  test("the scout reads with readTools alongside agentix.deploy, and its prompt carries the open definitions and orb context", async () => {
+    const db = world();
+    const d = fittedDeployment(db);
+    let seen: any;
+    const scouts = createFittingScout({ db: () => db, cel: celStub, log: () => {}, runner: { available: () => true, judge: async () => null, run: async (req: any) => { seen = req; return { text: "reading" }; } }, ...( { tools: () => ({ call: async () => ({}) }) } as object) } as never);
+    scouts.tick();
+    await scouts.drain();
+    expect(seen.tools.agentix_deploy).toBeDefined();
+    expect(seen.tools.agentix_journal).toBeDefined();
+    const prompt = seen.messages[seen.messages.length - 1].content;
+    expect(prompt).toContain("Main"); // the orb's name
   });
 });

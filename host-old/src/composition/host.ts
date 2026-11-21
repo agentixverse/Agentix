@@ -194,7 +194,7 @@ export function createHost(config: Config, deps: Deps = {}) {
     composer = cm;
     const mg = createMissionScouts({ db: () => db, runner, tools: () => tools, rooms: () => rooms, blockTool: cm.blockTool, log });
     managers = mg;
-    const fs = createFittingScout({ db: () => db, cel, runner, log });
+    const fs = createFittingScout({ db: () => db, cel, runner, log, tools: () => tools, rooms: () => rooms });
     fitting = fs;
     const off = createOfficer({ db: () => db, runner, sandboxes: sb, tools: () => tools, valuation, log, ...(deps.reviewEveryMs !== undefined ? { reviewEveryMs: deps.reviewEveryMs } : {}) });
     officer = off;
@@ -359,6 +359,7 @@ export function createHost(config: Config, deps: Deps = {}) {
       tickCheckins(db);
       expireUserAnswers(db);
       managers?.tick();
+      fitting?.tick();
       for (const orb of rows(OrbIds, d.query("SELECT id, sector_id FROM orbs WHERE state = 'connected'").all())) {
         noticeSilence(d, sb, orb, Math.max(recheckMs, STATEMENT_EVERY_MS) * SILENT_RECHECKS);
         void sb.listening(orb.id);

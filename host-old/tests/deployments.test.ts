@@ -401,7 +401,10 @@ describe("GET /deployments", () => {
     expect(list[0].state).toBe("deployed");
     expect(list[0].values_hash).toBe(d.values_hash);
     expect(list[0].orb_id).toBe(w.orb.id);
-    expect(list[0].from).toEqual(d.from);
+    // The host sends `sources` (each value's origin); it never sends a `from`.
+    expect(list[0].sources).toEqual(d.sources);
+    expect(list[0].sources).toEqual({ trade: { source: "you" }, interval: { source: "you" } });
+    expect(list[0].from).toBeUndefined();
     const one = (await w.call("GET", `/deployments/${d.id}`)).body;
     expect(list[0]).toEqual(one);
     const other = (await w.call("GET", "/deployments?sector_id=999")).body;

@@ -20,8 +20,9 @@ import api, { ApiError } from "@/api/client";
 import { toQueryState, type QueryState } from "@/api/query-state";
 import type { UndeployChoice, UndeployRefusal, UndeployResult } from "@/types/strategy-compile";
 
-/** One deployment as `readDeployment` writes it (reflex/commands.ts): `from` is
- * the parsed `sources` (each value's origin), `values_hash` rides on the read. */
+/** One deployment as `readDeployment` writes it (reflex/commands.ts): `sources` is each value's origin
+ * (`you`, `template`, or `scout` with its reason — deployments.mdx Fields), `values_hash` rides on
+ * the read. The host never sends a `from`. */
 export interface HostDeployment {
   id: number;
   sector_id: number;
@@ -31,12 +32,11 @@ export interface HostDeployment {
   interval: string;
   state: string;
   last_bar: number | null;
-  sources: string;
+  sources: Record<string, { source: "you" | "template" | "scout"; reason?: string }>;
   fitted: string | null;
   file: string | null;
   surface_hash: string | null;
   assets: string[];
-  from: Record<string, string>;
   values_hash: string;
   /** A newer template version than the one running (deployments.mdx rule 6); absent when on the newest. */
   upgrade?: { version: string; hash: string };

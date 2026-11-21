@@ -6,11 +6,14 @@ import { z } from "zod";
 import { rows as rowsOf, singleFlight } from "@agentix/kernel";
 import { budgetLeft } from "../reflex/adjustments";
 import type { Cel, Values } from "../reflex/blocks";
-import { FITTING_MS, fittingDeployments, fittingSinceMs, proposeDeploy, readDeployment, refuseFitting, stopFittingIfTimedOut } from "../reflex/commands";
+import { FITTING_MS, fittingDeployments, fittingSinceMs, openValuesOfFile, proposeDeploy, readDeployment, refuseFitting, stopFittingIfTimedOut } from "../reflex/commands";
 import { append, deploymentWindow, type By, type Entry } from "../trading/journal";
 import { TradeJson } from "../modes";
 import { Refusal } from "../tradespace/errors";
 import { tool, type Runner } from "./runner";
+import type { Tools } from "../infrastructure/tools";
+import type { Rooms } from "../infrastructure/rooms";
+import { readTools } from "./reads";
 
 const SCOUT_BY: By = { kind: "scout" };
 
@@ -47,6 +50,8 @@ export function createFittingScout(deps: {
   db: () => Database | null;
   cel?: Pick<Cel, "checked" | "checkedEntry">;
   runner?: Runner | null;
+  tools?: () => Pick<Tools, "call"> | null;
+  rooms?: () => Pick<Rooms, "newest"> | null;
   log: (event: string, detail?: Record<string, unknown>) => void;
   timeoutMs?: number;
   now?: () => number;
@@ -113,9 +118,30 @@ export function createFittingScout(deps: {
     }
     if (budgetLeft(d, "scout", sectorId) <= 0) return;
 
-    const missing = [dep.trade === null ? "trade" : null, dep.interval === null ? "interval" : null].filter((m) => m);
-    const prompt = [
+    // What's missing: the legacy lanes, and a strategy file's `open` values not yet proposed (7.2a).
+    const openConns = dep.file ? openValuesOfFile(dep.file) : [];
+    const fittedValues: Record<string, number> = (() => {
+      if (!dep.fitted) return {};
+      try { return (JSON.parse(dep.fitted) as { values?: Record<string, number> }).values ?? {}; } catch { return {}; }
+    })();
+    const missing = [dep.trade === null && !dep.file ? "trade" : null, dep.interval === null && !dep.file ? "interval" : null, ...openConns.filter((o) => fittedValues[o.name] === undefined).map((o) => o.name)].filter((m) => m);
+    const orbRow = d.query("SELECT network, name, context FROM orbs WHERE id = ?").get(dep.orb_id) as { network: string; name: string; context: string } | null;
+    const venue = (() => {
+      if (!dep.file) return null;
+      try {
+        const conns = (JSON.parse(dep.file) as { connections?: Record<string, unknown> }).connections ?? {};
+        for (const c of Object.values(conns)) if (c && typeof c === "object" && "trade" in c) return c as { trade: string; mode?: string; assets?: unknown };
+      } catch { /* the file was checked when stored; an unreadable one names no venue */ }
+      return null;
+    })();
+    const context = [
       `Deployment ${deploymentId} is still fitting. Missing: ${missing.length ? missing.join(", ") : "nothing"}.`,
+      orbRow ? `Orb: ${orbRow.name} (network ${orbRow.network})${orbRow.context ? `. ${orbRow.context}` : ""}` : null,
+      venue ? `Venue: ${venue.trade}${venue.mode ? ` ${venue.mode}` : ""}${venue.assets ? `, assets ${JSON.stringify(venue.assets)}` : ""}.` : null,
+      openConns.length ? `Open values (propose each through agentix.deploy, inside its range): ${openConns.map((o) => `${o.name} ${JSON.stringify(o.schema)}`).join("; ")}.` : null,
+    ].filter((l) => l);
+    const prompt = [
+      ...context,
       ...events.map((e) => (e.type === "chat" ? `You wrote: ${String(e.content.text ?? "")}` : "This deployment began fitting.")),
     ].join("\n");
     const history = toMessages(deploymentWindow(d, { sector_id: sectorId, deployment_id: deploymentId }).filter((e) => e.seq < (events[0]?.seq ?? Infinity)));
@@ -126,6 +152,8 @@ export function createFittingScout(deps: {
       instructions: FITTING_INSTRUCTIONS,
       messages: [...history, { role: "user", content: prompt }],
       tools: {
+        // The read-only reads, like every scout's: no door calls (7.2a F6), alongside the one write.
+        ...readTools({ db: deps.db, tools: deps.tools ?? (() => null), ...(deps.rooms ? { rooms: deps.rooms } : {}) }, { by: SCOUT_BY, sectorId, orbId: dep.orb_id }),
         agentix_deploy: tool({
           description: "Propose the missing trade, interval and named values with a reason, for a deployment that is fitting.",
           inputSchema: DeployInput,
