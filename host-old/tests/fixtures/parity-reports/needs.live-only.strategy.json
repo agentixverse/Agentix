@@ -1,0 +1,131 @@
+{
+ "agentix": 1,
+ "name": "parity",
+ "directions": "Converted from template.",
+ "explore": {
+  "every": "1m"
+ },
+ "connections": {
+  "bars": {
+   "room": "market.parity-net.{assets}.bar.1m",
+   "assets": [
+    [
+     "x:OPEN",
+     "x:USDC"
+    ]
+   ],
+   "last": 1,
+   "wake": "each"
+  },
+  "data_now": {
+   "room": "data.news-feed.news-now",
+   "last": 1,
+   "wake": "each",
+   "in_test": "block"
+  },
+  "venue": {
+   "trade": "parity-net",
+   "mode": "spot",
+   "assets": [
+    "x:OPEN",
+    "x:USDC"
+   ]
+  }
+ },
+ "tree": {
+  "id": "t_root",
+  "type": "line",
+  "title": "top",
+  "children": [
+   {
+    "id": "t_entry",
+    "type": "logic",
+    "title": "entry",
+    "pass": "(true) && (data_now.body[0].score >= 0.0)"
+   },
+   {
+    "id": "t_buy",
+    "type": "order",
+    "title": "entry order",
+    "via": "venue",
+    "bound": "once",
+    "fields": {
+     "side": "buy",
+     "type": "market",
+     "qty": {
+      "cel": "1.0"
+     }
+    },
+    "ask": {
+     "deadline": "30s",
+     "catch": {
+      "retry": 3
+     }
+    }
+   },
+   {
+    "id": "t_guard",
+    "type": "all",
+    "title": "guard",
+    "children": [
+     {
+      "id": "t_stop",
+      "type": "order",
+      "title": "stop",
+      "via": "venue",
+      "bound": "once",
+      "fields": {
+       "side": "sell",
+       "type": "stop_loss",
+       "qty": {
+        "cel": "1.0"
+       },
+       "trigger_price": {
+        "cel": "bars.body[0].close * 0.0001"
+       }
+      },
+      "ask": {
+       "deadline": "30s",
+       "catch": {
+        "retry": 3
+       }
+      }
+     },
+     {
+      "id": "t_exit_line",
+      "type": "line",
+      "title": "exit line",
+      "children": [
+       {
+        "id": "t_exit",
+        "type": "logic",
+        "title": "exit",
+        "pass": "true"
+       },
+       {
+        "id": "t_sell",
+        "type": "order",
+        "title": "exit order",
+        "via": "venue",
+        "bound": "once",
+        "fields": {
+         "side": "sell",
+         "type": "market",
+         "qty": {
+          "cel": "1.0"
+         }
+        },
+        "ask": {
+         "deadline": "30s",
+         "catch": {
+          "retry": 3
+         }
+        }
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}

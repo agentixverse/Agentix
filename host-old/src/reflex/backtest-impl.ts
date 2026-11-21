@@ -19,6 +19,12 @@ export type CostName = (typeof COSTS)[number];
 export type Costs = Record<CostName, number>;
 
 export type Item = { visible_at: number; fields: Record<string, number> };
+
+/** One recorded thing for the replay, in visible order (plan 6.10a Q1). */
+export type BatchEvent =
+  | { kind: "data"; id: string; room: string; time: number; visible_at: number; body: unknown[] }
+  | { kind: "clock"; id: string; room: string; time: number; visible_at: number }
+  | { kind: "connection"; id: string; connection: string; time: number; visible_at: number; body: unknown };
 export type Batch = {
   /** The trade's list, read from it by the host. */
   assets: AssetList;
@@ -51,6 +57,15 @@ export type Batch = {
   values: Record<string, number>;
   sweep: Record<string, number>[];
   cost_sources: Partial<Record<CostName, string>>;
+  /** The deployment's program for the replay, when the test replays a deployment (else none). */
+  file: string | null;
+  surface: string | null;
+  /** Rooms from history, in visible_at order, plus the clock and mission connection events (Q1). */
+  events: BatchEvent[];
+  /** Journaled tool answers in the range, by cause. */
+  toolAnswered: Record<string, { cause: string; at: number; connection: string; tool: string; answer: unknown }>; 
+  /** Journaled scout answers in the range, by cause. */
+  scoutAnswered: Record<string, { cause: string; at: number; seq?: number; tool: string | null; input: unknown; mission?: number }[]>;
 };
 
 /** The reflex, in this sandbox: the JSON strings cel_wasm speaks. */

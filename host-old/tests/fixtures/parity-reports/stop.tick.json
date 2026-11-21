@@ -1,0 +1,3119 @@
+{
+ "name": "stop.tick",
+ "strategy": {
+  "agentix": 1,
+  "name": "parity",
+  "directions": "Converted from template.",
+  "explore": {
+   "every": "1s"
+  },
+  "connections": {
+   "bars": {
+    "room": "market.agree-net.{assets}.bar.1s",
+    "assets": [
+     [
+      "x:ETH",
+      "x:USDC"
+     ]
+    ],
+    "last": 1,
+    "wake": "each"
+   },
+   "venue": {
+    "trade": "agree-net",
+    "mode": "spot",
+    "assets": [
+     "x:ETH",
+     "x:USDC"
+    ]
+   }
+  },
+  "tree": {
+   "id": "t_root",
+   "type": "line",
+   "title": "top",
+   "children": [
+    {
+     "id": "t_entry",
+     "type": "logic",
+     "title": "entry",
+     "pass": "true"
+    },
+    {
+     "id": "t_buy",
+     "type": "order",
+     "title": "entry order",
+     "via": "venue",
+     "bound": "once",
+     "fields": {
+      "side": "buy",
+      "type": "market",
+      "qty": {
+       "cel": "1.0"
+      }
+     },
+     "ask": {
+      "deadline": "30s",
+      "catch": {
+       "retry": 3
+      }
+     }
+    },
+    {
+     "id": "t_guard",
+     "type": "all",
+     "title": "guard",
+     "children": [
+      {
+       "id": "t_stop",
+       "type": "order",
+       "title": "stop",
+       "via": "venue",
+       "bound": "once",
+       "fields": {
+        "side": "sell",
+        "type": "stop_loss",
+        "qty": {
+         "cel": "1.0"
+        },
+        "trigger_price": {
+         "cel": "bars.body[0].close - 1.234567"
+        }
+       },
+       "ask": {
+        "deadline": "30s",
+        "catch": {
+         "retry": 3
+        }
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "setup": {
+  "thread": "agree-net",
+  "interval": "1s",
+  "from": 1780272000000,
+  "to": 1780272030000,
+  "trade": {
+   "spot": {
+    "assets": [
+     "x:ETH",
+     "x:USDC"
+    ],
+    "side": "buy",
+    "qty": {
+     "amount": "1000000000000000000",
+     "asset": "paper:eth",
+     "decimals": 18
+    }
+   }
+  },
+  "costs": {
+   "slippage_bps": 0
+  },
+  "orb_id": 1
+ },
+ "result": {
+  "id": 2,
+  "version_id": 2,
+  "state": "done",
+  "report": {
+   "report_hash": "4b845cde76d08761493301c5f6af5b54aa0d1762711be866984c4babc0935de3",
+   "bars": 30,
+   "fingerprint": "220b963602aa8b00083a6666830567c4d1acd8079b0f6e0fe8668f6f7ac28bd1",
+   "values": {},
+   "costs": {
+    "fee_bps": 10,
+    "slippage_bps": 0,
+    "delay_ms": 0,
+    "volume_share_bps": 10000
+   },
+   "signals": [
+    1780272000000,
+    1780272001000,
+    1780272002000,
+    1780272003000,
+    1780272004000,
+    1780272005000,
+    1780272006000,
+    1780272007000,
+    1780272008000,
+    1780272009000,
+    1780272010000,
+    1780272011000,
+    1780272012000,
+    1780272013000,
+    1780272014000,
+    1780272015000,
+    1780272016000,
+    1780272017000,
+    1780272018000,
+    1780272019000,
+    1780272020000,
+    1780272021000,
+    1780272022000,
+    1780272023000,
+    1780272024000,
+    1780272025000,
+    1780272026000,
+    1780272027000,
+    1780272028000,
+    1780272029000
+   ],
+   "fills": [
+    {
+     "mission": 1,
+     "at": 1780272001000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "104",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 1,
+     "at": 1780272002000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "104",
+     "fee": {
+      "amount": "103896",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-207896",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 2,
+     "at": 1780272002000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "105",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 2,
+     "at": 1780272003000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "105",
+     "fee": {
+      "amount": "104895",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-209895",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 3,
+     "at": 1780272003000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "106",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 3,
+     "at": 1780272004000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "106",
+     "fee": {
+      "amount": "105894",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-211894",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 4,
+     "at": 1780272004000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "100",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 4,
+     "at": 1780272005000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "100",
+     "fee": {
+      "amount": "99900",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-199900",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 5,
+     "at": 1780272005000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "101",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 5,
+     "at": 1780272006000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "101",
+     "fee": {
+      "amount": "100899",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-201899",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 6,
+     "at": 1780272006000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "102",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 6,
+     "at": 1780272007000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "102",
+     "fee": {
+      "amount": "101898",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-203898",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 7,
+     "at": 1780272007000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "103",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 7,
+     "at": 1780272008000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "103",
+     "fee": {
+      "amount": "102897",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-205897",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 8,
+     "at": 1780272008000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "104",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 8,
+     "at": 1780272009000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "104",
+     "fee": {
+      "amount": "103896",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-207896",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 9,
+     "at": 1780272009000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "105",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 9,
+     "at": 1780272010000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "105",
+     "fee": {
+      "amount": "104895",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-209895",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 10,
+     "at": 1780272010000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "106",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 10,
+     "at": 1780272011000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "106",
+     "fee": {
+      "amount": "105894",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-211894",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 11,
+     "at": 1780272011000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "100",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 11,
+     "at": 1780272012000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "100",
+     "fee": {
+      "amount": "99900",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-199900",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 12,
+     "at": 1780272012000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "101",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 12,
+     "at": 1780272013000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "101",
+     "fee": {
+      "amount": "100899",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-201899",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 13,
+     "at": 1780272013000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "102",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 13,
+     "at": 1780272014000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "102",
+     "fee": {
+      "amount": "101898",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-203898",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 14,
+     "at": 1780272014000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "103",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 14,
+     "at": 1780272015000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "103",
+     "fee": {
+      "amount": "102897",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-205897",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 15,
+     "at": 1780272015000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "104",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 15,
+     "at": 1780272016000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "104",
+     "fee": {
+      "amount": "103896",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-207896",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 16,
+     "at": 1780272016000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "105",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 16,
+     "at": 1780272017000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "105",
+     "fee": {
+      "amount": "104895",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-209895",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 17,
+     "at": 1780272017000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "106",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 17,
+     "at": 1780272018000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "106",
+     "fee": {
+      "amount": "105894",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-211894",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 18,
+     "at": 1780272018000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "100",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 18,
+     "at": 1780272019000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "100",
+     "fee": {
+      "amount": "99900",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-199900",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 19,
+     "at": 1780272019000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "101",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 19,
+     "at": 1780272020000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "101",
+     "fee": {
+      "amount": "100899",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-201899",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 20,
+     "at": 1780272020000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "102",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 20,
+     "at": 1780272021000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "102",
+     "fee": {
+      "amount": "101898",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-203898",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 21,
+     "at": 1780272021000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "103",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 21,
+     "at": 1780272022000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "103",
+     "fee": {
+      "amount": "102897",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-205897",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 22,
+     "at": 1780272022000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "104",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 22,
+     "at": 1780272023000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "104",
+     "fee": {
+      "amount": "103896",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-207896",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 23,
+     "at": 1780272023000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "105",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 23,
+     "at": 1780272024000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "105",
+     "fee": {
+      "amount": "104895",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-209895",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 24,
+     "at": 1780272024000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "106",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 24,
+     "at": 1780272025000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "106",
+     "fee": {
+      "amount": "105894",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-211894",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 25,
+     "at": 1780272025000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "100",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 25,
+     "at": 1780272026000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "100",
+     "fee": {
+      "amount": "99900",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-199900",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 26,
+     "at": 1780272026000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "101",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 26,
+     "at": 1780272027000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "101",
+     "fee": {
+      "amount": "100899",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-201899",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 27,
+     "at": 1780272027000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "102",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 27,
+     "at": 1780272028000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "102",
+     "fee": {
+      "amount": "101898",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-203898",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 28,
+     "at": 1780272028000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "103",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 28,
+     "at": 1780272029000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "103",
+     "fee": {
+      "amount": "102897",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-205897",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 29,
+     "at": 1780272029000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "104",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 29,
+     "at": 1780272030000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "104",
+     "fee": {
+      "amount": "103896",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-207896",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    }
+   ],
+   "refused": [],
+   "kills": [],
+   "dust_left": 0,
+   "realized": {
+    "paper:usdc": "-5973012"
+   },
+   "fees": {
+    "paper:eth": "29000000000000000",
+    "paper:usdc": "2985012"
+   },
+   "still_open": 1,
+   "held_at_end": "0",
+   "cost_sources": {
+    "fee_bps": "a fixed default",
+    "slippage_bps": "you",
+    "delay_ms": "a fixed default",
+    "volume_share_bps": "a fixed default"
+   },
+   "fidelity_gaps": [
+    "Fills happen at a bar's open, plus slippage. A live fill may be later or partial.",
+    "The venue never rejects, loses a reply or goes down.",
+    "No manager runs, and the scout only as far as its recorded answers go.",
+    "Reads and evaluations take no time.",
+    "Its rules are today's, and whether its market was closed back then isn't known.",
+    "No orb was named, so your policy and your sector's thresholds weren't applied.",
+    "These costs took a fixed default, not your own: fee_bps, delay_ms, volume_share_bps.",
+    "It had no starting balance, so nothing limited what it could buy."
+   ]
+  },
+  "reason": null
+ },
+ "report_without_stop": {
+  "state": "done",
+  "report": {
+   "report_hash": "4b845cde76d08761493301c5f6af5b54aa0d1762711be866984c4babc0935de3",
+   "bars": 30,
+   "fingerprint": "220b963602aa8b00083a6666830567c4d1acd8079b0f6e0fe8668f6f7ac28bd1",
+   "values": {},
+   "costs": {
+    "fee_bps": 10,
+    "slippage_bps": 0,
+    "delay_ms": 0,
+    "volume_share_bps": 10000
+   },
+   "signals": [
+    1780272000000,
+    1780272001000,
+    1780272002000,
+    1780272003000,
+    1780272004000,
+    1780272005000,
+    1780272006000,
+    1780272007000,
+    1780272008000,
+    1780272009000,
+    1780272010000,
+    1780272011000,
+    1780272012000,
+    1780272013000,
+    1780272014000,
+    1780272015000,
+    1780272016000,
+    1780272017000,
+    1780272018000,
+    1780272019000,
+    1780272020000,
+    1780272021000,
+    1780272022000,
+    1780272023000,
+    1780272024000,
+    1780272025000,
+    1780272026000,
+    1780272027000,
+    1780272028000,
+    1780272029000
+   ],
+   "fills": [
+    {
+     "mission": 1,
+     "at": 1780272001000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "104",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 1,
+     "at": 1780272002000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "104",
+     "fee": {
+      "amount": "103896",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-207896",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 2,
+     "at": 1780272002000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "105",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 2,
+     "at": 1780272003000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "105",
+     "fee": {
+      "amount": "104895",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-209895",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 3,
+     "at": 1780272003000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "106",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 3,
+     "at": 1780272004000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "106",
+     "fee": {
+      "amount": "105894",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-211894",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 4,
+     "at": 1780272004000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "100",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 4,
+     "at": 1780272005000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "100",
+     "fee": {
+      "amount": "99900",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-199900",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 5,
+     "at": 1780272005000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "101",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 5,
+     "at": 1780272006000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "101",
+     "fee": {
+      "amount": "100899",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-201899",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 6,
+     "at": 1780272006000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "102",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 6,
+     "at": 1780272007000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "102",
+     "fee": {
+      "amount": "101898",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-203898",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 7,
+     "at": 1780272007000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "103",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 7,
+     "at": 1780272008000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "103",
+     "fee": {
+      "amount": "102897",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-205897",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 8,
+     "at": 1780272008000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "104",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 8,
+     "at": 1780272009000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "104",
+     "fee": {
+      "amount": "103896",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-207896",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 9,
+     "at": 1780272009000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "105",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 9,
+     "at": 1780272010000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "105",
+     "fee": {
+      "amount": "104895",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-209895",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 10,
+     "at": 1780272010000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "106",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 10,
+     "at": 1780272011000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "106",
+     "fee": {
+      "amount": "105894",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-211894",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 11,
+     "at": 1780272011000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "100",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 11,
+     "at": 1780272012000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "100",
+     "fee": {
+      "amount": "99900",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-199900",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 12,
+     "at": 1780272012000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "101",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 12,
+     "at": 1780272013000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "101",
+     "fee": {
+      "amount": "100899",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-201899",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 13,
+     "at": 1780272013000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "102",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 13,
+     "at": 1780272014000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "102",
+     "fee": {
+      "amount": "101898",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-203898",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 14,
+     "at": 1780272014000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "103",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 14,
+     "at": 1780272015000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "103",
+     "fee": {
+      "amount": "102897",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-205897",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 15,
+     "at": 1780272015000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "104",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 15,
+     "at": 1780272016000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "104",
+     "fee": {
+      "amount": "103896",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-207896",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 16,
+     "at": 1780272016000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "105",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 16,
+     "at": 1780272017000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "105",
+     "fee": {
+      "amount": "104895",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-209895",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 17,
+     "at": 1780272017000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "106",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 17,
+     "at": 1780272018000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "106",
+     "fee": {
+      "amount": "105894",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-211894",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 18,
+     "at": 1780272018000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "100",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 18,
+     "at": 1780272019000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "100",
+     "fee": {
+      "amount": "99900",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-199900",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 19,
+     "at": 1780272019000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "101",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 19,
+     "at": 1780272020000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "101",
+     "fee": {
+      "amount": "100899",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-201899",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 20,
+     "at": 1780272020000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "102",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 20,
+     "at": 1780272021000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "102",
+     "fee": {
+      "amount": "101898",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-203898",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 21,
+     "at": 1780272021000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "103",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 21,
+     "at": 1780272022000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "103",
+     "fee": {
+      "amount": "102897",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-205897",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 22,
+     "at": 1780272022000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "104",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 22,
+     "at": 1780272023000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "104",
+     "fee": {
+      "amount": "103896",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-207896",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 23,
+     "at": 1780272023000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "105",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 23,
+     "at": 1780272024000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "105",
+     "fee": {
+      "amount": "104895",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-209895",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 24,
+     "at": 1780272024000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "106",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 24,
+     "at": 1780272025000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "106",
+     "fee": {
+      "amount": "105894",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-211894",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 25,
+     "at": 1780272025000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "100",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 25,
+     "at": 1780272026000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "100",
+     "fee": {
+      "amount": "99900",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-199900",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 26,
+     "at": 1780272026000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "101",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 26,
+     "at": 1780272027000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "101",
+     "fee": {
+      "amount": "100899",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-201899",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 27,
+     "at": 1780272027000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "102",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 27,
+     "at": 1780272028000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "102",
+     "fee": {
+      "amount": "101898",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-203898",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 28,
+     "at": 1780272028000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "103",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 28,
+     "at": 1780272029000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "103",
+     "fee": {
+      "amount": "102897",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-205897",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    },
+    {
+     "mission": 29,
+     "at": 1780272029000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "104",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 29,
+     "at": 1780272030000,
+     "assets": [
+      "x:ETH",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "104",
+     "fee": {
+      "amount": "103896",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-207896",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    }
+   ],
+   "refused": [],
+   "kills": [],
+   "dust_left": 0,
+   "realized": {
+    "paper:usdc": "-5973012"
+   },
+   "fees": {
+    "paper:eth": "29000000000000000",
+    "paper:usdc": "2985012"
+   },
+   "still_open": 1,
+   "held_at_end": "0",
+   "cost_sources": {
+    "fee_bps": "a fixed default",
+    "slippage_bps": "you",
+    "delay_ms": "a fixed default",
+    "volume_share_bps": "a fixed default"
+   },
+   "fidelity_gaps": [
+    "Fills happen at a bar's open, plus slippage. A live fill may be later or partial.",
+    "The venue never rejects, loses a reply or goes down.",
+    "No manager runs, and the scout only as far as its recorded answers go.",
+    "Reads and evaluations take no time.",
+    "Its rules are today's, and whether its market was closed back then isn't known.",
+    "No orb was named, so your policy and your sector's thresholds weren't applied.",
+    "These costs took a fixed default, not your own: fee_bps, delay_ms, volume_share_bps.",
+    "It had no starting balance, so nothing limited what it could buy."
+   ]
+  },
+  "reason": null
+ }
+}
