@@ -216,9 +216,10 @@ export function createHost(config: Config, deps: Deps = {}) {
     queue = q;
     checkStop();
 
+    const token = loadToken(join(config.dataDir, "api.token"));
     server = serve({
       port: config.port,
-      token: loadToken(join(config.dataDir, "api.token")),
+      token,
       secrets: () => sb.secrets,
       status,
       db: () => db,
@@ -259,6 +260,7 @@ export function createHost(config: Config, deps: Deps = {}) {
       },
     });
     log("listening", { port: server.port });
+    log("address", { address: `http://127.0.0.1:${server.port}/#token=${token}` });
 
     const recoverers: Recoverer[] = [
       { name: "actions", run: () => t.recover() },

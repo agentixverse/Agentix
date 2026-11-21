@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { timingSafeEqual } from "node:crypto";
+import { join, resolve, sep } from "node:path";
 import { z } from "zod";
 import type { Bus } from "../infrastructure/bus";
 import type { Part } from "../composition/readiness";
@@ -536,8 +537,10 @@ export function serve(api: Api) {
     }
   };
 
-  const guarded = (handler: (c: Asked) => Promise<Response>) => (req: Request & { params: Record<string, string> }) =>
-    safely(async () => {
+  const guarded = (handler: (c: Asked) => Promise<Response>) => async (req: Request & { params: Record<string, string> }) => {
+    const app = appResponse(req);
+    if (app) return app;
+    return safely(async () => {
       if (!authorized(req, api.token)) return json({ error: "a valid token is required" }, 401);
       const db = api.db();
       if (!db) return json({ error: "the database isn't open" }, 503);
@@ -572,6 +575,69 @@ export function serve(api: Api) {
         },
       });
     })();
+  };
+
+
+  // The app (9.1): only a browser page load gets the app front. A page load is a GET whose
+  // Sec-Fetch-Dest is document, falling back to an Accept starting with text/html when
+  // that header is absent. The app's own fetch calls never set either, so the API keeps
+  // every answer it had — a navigation to an API-shaped path (/sectors/1) gets the
+  // shell, never 401 JSON; a plain fetch there keeps its JSON. Files resolve inside
+  // app/dist only; anything outside falls through to the shell.
+  const APP_DIR = join(import.meta.dir, "../../../app/dist");
+
+  function isPageLoad(req: Request): boolean {
+    const dest = req.headers.get("sec-fetch-dest");
+    if (dest === "document") return true;
+    if (dest !== null) return false;
+    // No sec-fetch metadata (an older browser, a desktop client): an explicit
+    // text/html Accept AND no bearer token. Without the token check, an API
+    // client asking for HTML would get the shell instead of its 401.
+    if ((req.headers.get("authorization") ?? "").startsWith("Bearer ")) return false;
+    return (req.headers.get("accept") ?? "").startsWith("text/html");
+  }
+
+  function appResponse(req: Request): Response | null {
+    // Files first (G1), before the split: a browser <script>/<link>/<img> request
+    // carries Sec-Fetch-Dest: script|style|image, never document, so every existing
+    // file under app/dist answers regardless of the page rule below.
+    if (req.method !== "GET" && req.method !== "HEAD") return null;
+    const pathname = new URL(req.url).pathname;
+    // G2: the page branch is GET only; HEAD never gets the shell.
+    const page = req.method === "GET" && isPageLoad(req);
+    // A file-shaped path (a dot in the last segment, or under /assets/) is looked
+    // up; anything else that is not a page load is an API call, and it skips the
+    // lookup entirely — a fetch to /sectors/1 must never touch the disk.
+    const last = pathname.split("/").pop() ?? "";
+    const fileNamed = last.includes(".") || pathname.startsWith("/assets/");
+    if (!page && !fileNamed) return null;
+    const name = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
+    const file = resolve(APP_DIR, name);
+    const inside = file === join(APP_DIR, "index.html") || file.startsWith(APP_DIR + sep);
+    const real = inside && Bun.file(file).size > 0 ? Bun.file(file) : null;
+    if (real) {
+      const index = file === join(APP_DIR, "index.html");
+      return new Response(real, {
+        headers: {
+          "content-security-policy": "frame-src 'none'",
+          "content-type": real.type,
+          "x-content-type-options": "nosniff",
+          ...(index ? { "cache-control": "no-store" } : {}),
+        },
+      });
+    }
+    // An asset that isn't there is a 404, never the shell with a 200.
+    if (pathname.startsWith("/assets/")) return json({ error: "not found" }, 404);
+    // Only then the page rule: a page load gets the shell for any path.
+    if (page) {
+      const index = Bun.file(join(APP_DIR, "index.html"));
+      if (index.size === 0) return null;
+      return new Response(index, {
+        headers: { "content-security-policy": "frame-src 'none'", "cache-control": "no-store" },
+      });
+    }
+    return null;
+  }
 
   const routes: Record<string, Record<string, ReturnType<typeof guarded>>> = {};
   for (const [key, handler] of Object.entries(ROUTES)) {
@@ -593,7 +659,13 @@ export function serve(api: Api) {
         },
       },
     },
-    // What no route matched: the same answer whether or not it exists, unless you hold the token.
-    fetch: (req) => safely(() => (authorized(req, api.token) ? json({ error: "not found" }, 404) : json({ error: "a valid token is required" }, 401)))(),
+    // What no route matched. The app is served here (9.1), ahead of the token gate:
+    // a browser page load gets the app's shell; every other request keeps the
+    // same answer whether or not it exists, unless you hold the token.
+    fetch: (req) => {
+      const app = appResponse(req);
+      if (app) return app;
+      return safely(() => (authorized(req, api.token) ? json({ error: "not found" }, 404) : json({ error: "a valid token is required" }, 401)))();
+    },
   });
 }
