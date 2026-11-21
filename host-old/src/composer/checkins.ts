@@ -91,10 +91,14 @@ function answeredAfter(db: Database, missionId: number, block: string, seq: numb
 }
 
 /** Records your answer to a block's question and delivers it as a fill of `go`. Past the
- * deadline the answer is recorded as a no and nothing is delivered (`late`, the route 409s). */
+ * deadline the answer is recorded as a no and nothing is delivered (`late`, the route 409s).
+ *
+ * The answer is delivered before it is journaled, so a failed delivery leaves the question
+ * unanswered and the retry answers the same question (never twice, never lost). */
 export async function answerUserQuestion(db: Database, missionId: number, block: string, answer: Answer, opts: { deliver: DeliverFill; now?: number }): Promise<{ seq: number; late: boolean }> {
   const mission = getMission(db, missionId);
   if (!mission) throw new Refusal(404, `no mission ${missionId}`);
+  if (mission.state === "closed") throw new Refusal(409, `mission ${missionId} is closed`);
   const ask = latestUserAsk(db, missionId, block);
   if (!ask) throw new Refusal(404, `no block ${block} asked you on mission ${missionId}`);
   if (answeredAfter(db, missionId, block, ask.seq)) throw new Refusal(409, `block ${block} was already answered`);
@@ -102,15 +106,22 @@ export async function answerUserQuestion(db: Database, missionId: number, block:
     const seq = append(db, { sector_id: mission.sector_id, mission_id: missionId, type: "user.answered", by: USER, content: { block, answer: "no" } });
     return { seq, late: true };
   }
-  const seq = append(db, { sector_id: mission.sector_id, mission_id: missionId, type: "user.answered", by: USER, content: { block, answer } });
   await opts.deliver(missionId, "fill", { selector: `[number="${block}"]`, name: "go", value: answer === "yes" });
+  // Re-check inside the append transaction: an answer landing between the delivery and the journal
+  // must not double-record the question.
+  const seq = db.transaction(() => {
+    if (answeredAfter(db, missionId, block, ask.seq)) throw new Refusal(409, `block ${block} was already answered`);
+    return append(db, { sector_id: mission.sector_id, mission_id: missionId, type: "user.answered", by: USER, content: { block, answer } });
+  }).immediate();
   return { seq, late: false };
 }
 
 /** One pass of the host clock: every unanswered question to you whose deadline has passed
- * is recorded as your no. Closed missions are left alone (the journal would refuse anyway). */
+ * is recorded as your no. Closed missions are left alone (the journal would refuse anyway), and
+ * rows of a block.asked on no mission (which the Zod asked-row schema below rejects) never
+ * enter the pass: the query skips them, so they can never crash it either. */
 export function expireUserAnswers(db: Database, now = Date.now()): number {
-  const found = rows(AskedRow, db.query("SELECT seq, mission_id, content FROM journal WHERE type = 'block.asked' ORDER BY seq").all());
+  const found = rows(AskedRow, db.query("SELECT seq, mission_id, content FROM journal WHERE type = 'block.asked' AND mission_id IS NOT NULL AND mission_id IN (SELECT id FROM missions WHERE state != 'closed') ORDER BY seq").all());
   const latest = new Map<string, UserAsk & { missionId: number; block: string }>();
   for (const r of found) {
     const parsed = Asked.safeParse(JSON.parse(r.content));

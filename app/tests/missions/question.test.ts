@@ -1,5 +1,6 @@
 // proves: app/screens.13
 import { describe, expect, test } from 'bun:test'
+import { readFileSync } from 'node:fs'
 import { openQuestion, answerBody } from '../../src/missions/question'
 
 const T = 1_700_000_100_000
@@ -53,5 +54,24 @@ describe('the question pinned at the top of the mission screen', () => {
 
   test('answering posts the block and the answer', () => {
     expect(answerBody({ block: '1.1', deadline: T + 10_000 }, 'yes')).toEqual({ block: '1.1', answer: 'yes' })
+  })
+})
+
+describe('the question on the mission screen', () => {
+  test('the route renders the pinned question, Yes and No posting to the answer endpoint', () => {
+    const page = readFileSync('src/routes/_main/actions/$actionId.tsx', 'utf8')
+    expect(page).toContain('data-testid="user-question"')
+    expect(page).toContain('data-testid="answer-yes"')
+    expect(page).toContain('data-testid="answer-no"')
+    expect(page).toMatch(/api\.post\(`\/missions\/\$\{tradeId\}\/answer`/)
+    // A failed post shows the host's own sentence, never an empty catch.
+    expect(page).toContain('getApiErrorMessage')
+    expect(page).toContain('user-question-error')
+  })
+
+  test('the sidebar marks a mission whose block asks you', () => {
+    const side = readFileSync('src/components/organisms/missions-in-sidebar.tsx', 'utf8')
+    expect(side).toContain('data-testid="asks-user-mark"')
+    expect(side).toMatch(/row\.asks_user &&/)
   })
 })

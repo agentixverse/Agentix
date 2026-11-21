@@ -289,6 +289,16 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
   }
   const { blocks, entry } = checked[0]!;
 
+  // A test with both a stop and a target must also read the smaller bars to settle ties, even when
+  // no block reads them (build plan 9.4b): every served interval smaller than the run's, down to 1m,
+  // over the whole window. The engine steps down from the coarsest to the finest until one splits.
+  const tie = entry.stop && entry.target;
+  if (tie) for (const iv of manifest.capabilities.market_data?.intervals ?? []) {
+    const ivMs = intervalMs(iv);
+    if (ivMs < 60_000 || ivMs >= intervalMs(setup.interval)) continue;
+    reach.set(iv, reach.get(iv) ?? 0);
+  }
+
   // What it needs, against what a test can give.
   const dataThreads = installedThreads(db);
   const world: World = { market: manifest, trade, dataThreads: dataThreads.map((r) => r.manifest) };
@@ -304,11 +314,17 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
 
   const others: Batch["others"] = {};
   const fingerprints: Record<string, string> = {};
+  const asked = new Set<string>();
+  for (const c of checked) for (const r of [...c.blocks.flatMap((b) => b.reads ?? []), ...(c.entry.reads ?? [])]) if (r.kind === "bars") asked.add(r.interval!);
   for (const [iv, n] of reach) {
     const blockedOff = blocks.filter((b) => off.has(b.name)).some((b) => b.reads?.some((r) => r.interval === iv));
     if (blockedOff) continue;
     const ivMs = intervalMs(iv);
-    const other = await readBars(askThread, setup.thread, assets, iv, setup.from - n * ivMs, setup.to);
+    // A smaller series read only for a tie may not be served by this thread. Its absence is graceful:
+    // the engine guesses and says so. A block's own read failing is a real error and stays one.
+    let other;
+    try { other = await readBars(askThread, setup.thread, assets, iv, setup.from - n * ivMs, setup.to); }
+    catch (error) { if (asked.has(iv)) throw error; continue; }
     others[iv] = { ms: ivMs, bars: other.bars };
     fingerprints[iv] = other.fingerprint;
   }
