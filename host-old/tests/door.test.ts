@@ -909,7 +909,7 @@ describe("6.8a: the door counts trades", () => {
     expect((rest.trade as any).spot.qty.amount).toBe("3");
   });
 
-  test("a limit passes a thread that declares it; paper still refuses it; an attachment needs brackets", () => {
+  test("a limit passes a thread that declares it, and paper simulates it (9.4b); an attachment needs brackets", () => {
     const listed = JSON.parse(JSON.stringify(FAULT_DEX));
     listed.capabilities.trade.spot.order_types = ["market", "limit", "stop_loss", "stop_loss_limit", "take_profit", "take_profit_limit", "oco"];
     listed.capabilities.trade.spot.brackets = true;
@@ -917,7 +917,7 @@ describe("6.8a: the door counts trades", () => {
     const threadId = (live.query("SELECT id FROM threads").get() as { id: number }).id;
     expect(() => requireDeclared(live, threadId, { mode: "spot", type: "limit" })).not.toThrow();
     const paper = world(listed, "paper");
-    expect(refusalOf(() => requireDeclared(paper, threadId, { mode: "spot", type: "limit" })).step).toBe("kind");
+    expect(() => requireDeclared(paper, threadId, { mode: "spot", type: "limit" })).not.toThrow();
     listed.capabilities.trade.spot.brackets = false;
     const noBrackets = world(listed, "live");
     expect(refusalOf(() => requireDeclared(noBrackets, threadId, { mode: "spot", type: "market", brackets: true })).step).toBe("kind");

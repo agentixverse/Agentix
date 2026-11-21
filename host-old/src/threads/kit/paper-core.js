@@ -12,7 +12,7 @@
  * more); bars(thread, assets, interval, from, to) → [[open time, open, high, low, close, volume]];
  * instrument(thread, assets, more) → one instrument or null.
  */
-import { atQuote, decimal, e18, firedAtQuote, firedInBar, moneyOf, quoteProblem, slipped, volumeCap, walkBook } from "./fill.js";
+import { atQuote, ceilLimit, decimal, e18, firedAtQuote, firedInBar, moneyOf, quoteProblem, slipped, volumeCap, walkBook } from "./fill.js";
 
 const MAX_QUOTE_AGE_MS = 60_000;
 const MAX_LINES = 5_000;
@@ -187,9 +187,10 @@ async function wake(env, blob, now) {
         expected = bar[0] + ms;
         for (const order of orders) {
           if (!blob.resting[order.action_id] || bar[0] < order.placed_at) continue;
-          const fired = firedInBar(order, bar);
+          // A limit's branch returns its fill already slipped and capped; any other order is slipped here, once.
+          const fired = firedInBar(order, bar, blob.costs.slippage_bps);
           if (fired === null) continue;
-          const price = slipped(fired, blob.costs.slippage_bps, order.side);
+          const price = order.order_type === "limit" ? fired : slipped(fired, blob.costs.slippage_bps, order.side);
           const units = order.order_type === "market" ? volumeCap(BigInt(order.qty.amount), order.qty.decimals, bar[5], blob.costs.volume_share_bps) : undefined;
           if (units === 0n) continue;
           const done = fill(blob, order, { price, units, at: bar[0] + ms, gap, basis: { source: "bar", as_of: bar[0], bar } });
@@ -208,9 +209,10 @@ async function wake(env, blob, now) {
     if (quoteProblem(quote, now, MAX_QUOTE_AGE_MS)) continue;
     for (const order of orders) {
       if (!blob.resting[order.action_id] || now < order.placed_at) continue;
-      const fired = firedAtQuote(order, quote);
+      // As in the bar path: a limit's fill is already slipped and capped; any other order is slipped here, once.
+      const fired = firedAtQuote(order, quote, blob.costs.slippage_bps);
       if (fired === null) continue;
-      const price = slipped(fired, blob.costs.slippage_bps, order.side);
+      const price = order.order_type === "limit" ? fired : slipped(fired, blob.costs.slippage_bps, order.side);
       const done = fill(blob, order, { price, at: now, basis: { source: "quote", as_of: quote.as_of, bid: quote.bid, ask: quote.ask } });
       finish(blob, order.action_id, done.report ?? { action_id: order.action_id, state: "cancelled", filled: money(0, order.qty.asset, order.qty.decimals), at: now, reason: done.refused, simulated: true });
     }
@@ -262,6 +264,34 @@ async function tradeNew(env, blob, args, now) {
   if (order_type === "stop") {
     const reference = e18(args.trigger_price);
     const refused = hold(blob, order, reference);
+    if (refused) return rejected(args, refused, now);
+    blob.resting[action_id] = order;
+    return { action_id, state: "resting", filled: money(0, args.qty.asset, args.qty.decimals), at: now, simulated: true };
+  }
+
+  if (order_type === "limit") {
+    const limit = ceilLimit(args.price, order.side);
+    // The trade's own latency, like a market order's: nothing reads or fills before it passes.
+    if (blob.costs.delay_ms > 0) await new Promise((r) => setTimeout(r, blob.costs.delay_ms));
+    // A quote already through the limit fills at once, unless post_only, which is rejected, not rested.
+    let quote = null;
+    try {
+      quote = await readQuote(env, thread, assets);
+    } catch {
+      quote = null; // A read that fails changes nothing: the limit rests.
+    }
+    if (quote && !quoteProblem(quote, now, MAX_QUOTE_AGE_MS)) {
+      const through = order.side === "buy" ? e18(quote.ask) <= limit : e18(quote.bid) >= limit;
+      if (through) {
+        if (args.post_only) return rejected(args, "a post_only limit that would fill on the quote is rejected, not rested", now);
+        let price = atQuote(quote, order.side, blob.costs.slippage_bps);
+        if (order.side === "buy" ? price > limit : price < limit) price = limit;
+        const done = fill(blob, order, { price, at: now, basis: { source: "quote", as_of: quote.as_of, bid: quote.bid, ask: quote.ask } });
+        return done.report ?? rejected(args, done.refused, now);
+      }
+    }
+    if (args.time_in_force === "ioc" || args.time_in_force === "fok") return rejected(args, `a ${args.time_in_force} limit that doesn't fill on the quote is rejected, not rested`, now);
+    const refused = hold(blob, order, limit);
     if (refused) return rejected(args, refused, now);
     blob.resting[action_id] = order;
     return { action_id, state: "resting", filled: money(0, args.qty.asset, args.qty.decimals), at: now, simulated: true };
