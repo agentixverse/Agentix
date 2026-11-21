@@ -96,7 +96,7 @@ describe("batchEvents (6.10a R2)", () => {
     migrate(db);
     db.exec("PRAGMA foreign_keys = OFF");
     db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'x', 'live', 'active', '{}', 's', 'h', 1)").run();
-    db.query("INSERT INTO missions (id, sector_id, orb_id, thread_id, started_by, state, command_id, command_hash, created_at, deployment_id) VALUES (1, 1, 1, 1, 'host', 'live', 'a', 'h', 1, 7), (2, 1, 1, 1, 'host', 'live', 'b', 'h', 1, 8)").run();
+    db.query("INSERT INTO missions (id, sector_id, started_by, state, command_id, command_hash, created_at, deployment_id) VALUES (1, 1, 'host', 'live', 'a', 'h', 1, 7), (2, 1, 'host', 'live', 'b', 'h', 1, 8)").run();
     append(db, { sector_id: 1, mission_id: 1, type: "mission.started", by: { kind: "host" }, content: { deployment_id: 7, version: "1", lane: {} } });
     append(db, { sector_id: 1, mission_id: 2, type: "mission.started", by: { kind: "host" }, content: { deployment_id: 8, version: "1", lane: {} } });
     append(db, { sector_id: 1, mission_id: 1, type: "tool.answered", by: { kind: "host" }, cause: "ask-1", content: { connection: "news", tool: "fetch", input: {}, answer: { ok: true } } });
@@ -121,7 +121,7 @@ describe("batchEvents (6.10a R2)", () => {
     migrate(db);
     db.exec("PRAGMA foreign_keys = OFF");
     db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'x', 'live', 'active', '{}', 's', 'h', 1)").run();
-    db.query("INSERT INTO missions (id, sector_id, orb_id, thread_id, started_by, state, command_id, command_hash, created_at, deployment_id) VALUES (1, 1, 1, 1, 'host', 'live', 'a', 'h', 1, 7)").run();
+    db.query("INSERT INTO missions (id, sector_id, started_by, state, command_id, command_hash, created_at, deployment_id) VALUES (1, 1, 'host', 'live', 'a', 'h', 1, 7)").run();
     append(db, { sector_id: 1, mission_id: 1, type: "mission.started", by: { kind: "host" }, content: { deployment_id: 7, version: "1", lane: {} } });
     append(db, { sector_id: 1, mission_id: 1, type: "scout.answered", by: { kind: "scout" }, cause: "scout-1", content: { tool: "a", input: { n: 1 }, changed: [], refused: [] } });
     append(db, { sector_id: 1, mission_id: 1, type: "scout.answered", by: { kind: "scout" }, cause: "scout-1", content: { tool: "b", input: { n: 2 }, changed: [], refused: [] } });

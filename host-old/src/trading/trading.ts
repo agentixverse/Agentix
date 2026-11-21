@@ -944,10 +944,10 @@ export function createTrading(deps: {
           if (closedTo) throw new Refused("scope", closedTo);
           const row = d
             .query(
-              `INSERT INTO missions (sector_id, orb_id, thread_id, deployment_id, version_id, started_by, state, command_id, command_hash, created_at)
-               VALUES (?, ?, ?, ?, ?, ?, 'exploring', ?, ?, ?) RETURNING id`
+              `INSERT INTO missions (sector_id, deployment_id, version_id, started_by, state, command_id, command_hash, created_at)
+               VALUES (?, ?, ?, ?, 'exploring', ?, ?, ?) RETURNING id`
             )
-            .get(orb.sector_id, c.orb_id, threadFor(d, c.orb_id, "trade").id, c.deployment_id ?? null, c.version_id ?? null, by.kind, c.command_id, hash, Date.now()) as { id: number };
+            .get(orb.sector_id, c.deployment_id ?? null, c.version_id ?? null, by.kind, c.command_id, hash, Date.now()) as { id: number };
           missionId = row.id;
           append(d, { sector_id: orb.sector_id, mission_id: row.id, type: "mission.started", by, cause: c.command_id, content: { deployment_id: c.deployment_id ?? 0, version: String(c.version_id ?? "0"), lane: {} } });
         }).immediate();
@@ -1106,7 +1106,7 @@ export function createTrading(deps: {
       const first = coins.size === 1 ? trades[0] : undefined;
       const assets = first ? tradeOf(first).ticket.assets : [];
       const instrument = o.coin !== undefined
-        ? await instrumentOf(first?.orb_id ?? m.orb_id, first?.thread_id ?? m.thread_id, assets)
+        ? await instrumentOf(first?.orb_id ?? tradesOf(d, m.id)[0]?.orb_id ?? 0, first?.thread_id ?? tradesOf(d, m.id)[0]?.thread_id ?? 0, assets)
         : first
           ? await instrumentOf(first.orb_id, first.thread_id, assets).catch((error) => {
               if (error instanceof Refused) return null;

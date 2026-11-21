@@ -133,7 +133,7 @@ export function measuredCosts(db: Database, thread: string, assets: AssetList): 
          FROM journal f
          JOIN actions a ON a.id = f.cause AND a.trade_id = a.id
          JOIN missions m ON m.id = a.mission_id
-         JOIN threads t ON t.id = m.thread_id AND t.name = ?
+         JOIN threads t ON t.name = ? AND EXISTS (SELECT 1 FROM actions x WHERE x.mission_id = m.id AND x.thread_id = t.id AND x.trade IS NOT NULL AND x.state != 'failed')
          JOIN sectors x ON x.id = m.sector_id AND x.mode = 'live'
          JOIN deployments d ON d.id = m.deployment_id
          JOIN journal s ON s.type = 'signal' AND s.cause = m.command_id

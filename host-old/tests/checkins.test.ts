@@ -21,7 +21,7 @@ function world() {
   db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'Desk', 'paper', 'active', '{}', 's1', 'h', 1)").run();
   db.query("INSERT INTO orbs (id, sector_id, name, network, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'Main', 'paper-net', 'connected', '{}', 'o1', 'h', 1)").run();
   for (const id of [1, 2]) {
-    db.query("INSERT INTO missions (id, sector_id, orb_id, thread_id, started_by, state, command_id, command_hash, created_at) VALUES (?, 1, 1, 1, 'user', 'exploring', ?, 'h', 1)").run(id, `m${id}`);
+    db.query("INSERT INTO missions (id, sector_id, started_by, state, command_id, command_hash, created_at) VALUES (?, 1, 'user', 'exploring', ?, 'h', 1)").run(id, `m${id}`);
   }
   const scouts = createMissionScouts({
     db: () => db,

@@ -551,7 +551,7 @@ describe("closing the day, and screening fills", () => {
     migrate(db);
     db.exec("PRAGMA foreign_keys = OFF");
     db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'x', 'live', 'active', '{}', 's', 'h', 1)").run();
-    db.query("INSERT INTO missions (id, sector_id, orb_id, thread_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, 'user', 'live', 'm', 'h', 1)").run();
+    db.query("INSERT INTO missions (id, sector_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 'user', 'live', 'm', 'h', 1)").run();
     return db;
   };
   test("the day closes once, with what is still open and for how long, and needs no model", () => {
@@ -597,11 +597,11 @@ describe("the sidebar's mission list", () => {
     type Mission = { id: number; state: string; realized: { amount: string; asset: string; decimals: number }[] | null; by: string | null; realized_usd: unknown; frozen_why: string | null };
     const t = Date.now();
     const closedInsert = (id: number, content: object) =>
-      w.db.query("INSERT INTO missions (id, sector_id, orb_id, thread_id, started_by, state, command_id, command_hash, created_at) VALUES (?, ?, ?, ?, 'user', 'closed', ?, 'h', ?)").run(id, w.sector.id, w.orb.id, w.orb.id, `m-${id}`, t);
+      w.db.query("INSERT INTO missions (id, sector_id, started_by, state, command_id, command_hash, created_at) VALUES (?, ?, 'user', 'closed', ?, 'h', ?)").run(id, w.sector.id, `m-${id}`, t);
     w.db.exec("BEGIN");
     closedInsert(1, {});
     closedInsert(2, {});
-    w.db.query("INSERT INTO missions (id, sector_id, orb_id, thread_id, started_by, state, command_id, command_hash, created_at) VALUES (3, ?, ?, ?, 'user', 'live', 'm-3', 'h', ?)").run(w.sector.id, w.orb.id, w.orb.id, t);
+    w.db.query("INSERT INTO missions (id, sector_id, started_by, state, command_id, command_hash, created_at) VALUES (3, ?, 'user', 'live', 'm-3', 'h', ?)").run(w.sector.id, t);
     const seq = (w.db.query("SELECT COALESCE(MAX(seq), 0) + 1 AS seq FROM journal").get() as { seq: number }).seq;
     w.db.query("INSERT INTO journal (sector_id, mission_id, seq, type, at, visible_at, by_kind, by_id, cause, content) VALUES (?, 1, ?, 'mission.closed', ?, ?, 'host', NULL, '1', ?)").run(w.sector.id, seq, t, t, JSON.stringify({ realized: [{ amount: "45000", asset: "paper:usdc", decimals: 6 }], by: "scout" }));
     w.db.query("INSERT INTO journal (sector_id, mission_id, seq, type, at, visible_at, by_kind, by_id, cause, content) VALUES (?, 2, ?, 'mission.closed', ?, ?, 'host', NULL, '2', ?)").run(w.sector.id, seq + 1, t, t, JSON.stringify({ realized: null, by: "user" }));

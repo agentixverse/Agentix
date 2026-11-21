@@ -19,7 +19,7 @@ function world() {
   db.exec("PRAGMA foreign_keys = OFF;");
   db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'Desk', 'paper', 'active', '{}', 's1', 'h', 1)").run();
   db.query("INSERT INTO orbs (id, sector_id, name, network, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'Main', 'paper-net', 'connected', '{}', 'o1', 'h', 1)").run();
-  db.query("INSERT INTO missions (id, sector_id, orb_id, thread_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, 'user', 'exploring', 'm1', 'h', 1)").run();
+  db.query("INSERT INTO missions (id, sector_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 'user', 'exploring', 'm1', 'h', 1)").run();
   const ask = (to: string, deadline: number, block = "1.1") =>
     append(db, { sector_id: 1, mission_id: 1, type: "block.asked", by: { kind: "host" }, content: { block, to, deadline, title: "pick size", directions: "Ask whether to trade at all.", values: {} } });
   const answered = () =>

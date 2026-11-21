@@ -9,7 +9,7 @@ import { accounts, post } from "../trading/books";
 import { SectorPolicy } from "../trading/door";
 import { append, type By } from "../trading/journal";
 import { liftKill, raiseKill, standingKills, type Kill } from "../trading/kills";
-import { ActionRow, getMission, positionOf, positionsOf } from "../trading/positions";
+import { ActionRow, getMission, homeOrbOf, positionOf, positionsOf } from "../trading/positions";
 import { NoValue, type Valuation } from "../trading/valuation";
 
 import { correctPosition, evidenceAt, evidenceOf, fingerprintOf, lastMoved, liftIfClear, negate, newestDisputeAsOf, newestOrbDisputeAsOf, stated, suspenseOf, UNSETTLED } from "./reconcile";
@@ -56,7 +56,7 @@ function open(d: Database, c: { sector_id: number; orb_id: number | null; missio
 /** Opens an issue once per refused pre-6.8b deployment conversion at boot. */
 export function openConversionIssue(
   db: Database,
-  dep: { id: number; sector_id: number; orb_id: number; version_id: number },
+  dep: { id: number; sector_id: number; version_id: number },
   features: string[],
   templateJson: unknown,
   openMissions: number
@@ -72,7 +72,7 @@ export function openConversionIssue(
     openMissions > 0
       ? "No new entries. Open trades were left alone (reduce); auto_exit no longer runs."
       : "No new entries; deployment stopped.";
-  open(db, { sector_id: dep.sector_id, orb_id: dep.orb_id, mission_id: null, key, kind: "convert_refused", summary, blocked, byOfficer: false });
+  open(db, { sector_id: dep.sector_id, orb_id: (db.query("SELECT orb_id FROM deployment_lanes WHERE deployment_id = ? AND stopped_at IS NULL ORDER BY connection LIMIT 1").get(dep.id) as { orb_id: number } | null)?.orb_id ?? null, mission_id: null, key, kind: "convert_refused", summary, blocked, byOfficer: false });
 }
 
 function resolve(d: Database, i: Issue, why: string, by: By) {
@@ -90,7 +90,7 @@ export function syncIssues(d: Database, sectorId: number) {
       if (opened.some((i) => i.key === k.id)) continue;
       const missionId = k.scope.kind === "mission" ? k.scope.id : null;
       const keyOrb = k.reason === "position_disputed" ? Number(k.id.match(/:orb-(\d+)$/)?.[1] ?? "") || null : null;
-  const orbId = k.scope.kind === "orb" ? k.scope.id : (keyOrb ?? (missionId !== null ? (getMission(d, missionId)?.orb_id ?? null) : null));
+  const orbId = k.scope.kind === "orb" ? k.scope.id : (keyOrb ?? (missionId !== null ? (homeOrbOf(d, missionId) ?? null) : null));
       open(d, { sector_id: sectorId, orb_id: orbId, mission_id: missionId, key: k.id, kind: k.reason, summary: k.why, blocked: blockedBy(k), byOfficer: k.by === "compliance" });
     }
     for (const i of opened) {
@@ -253,7 +253,7 @@ export async function approveAdjustment(d: Database, sandboxes: Pick<Sandboxes, 
     if (!standingKills(d, a.sector_id).some((k) => k.id === i.key)) throw new Refusal(409, "this dispute is gone");
     if (fresh.kind === "position") {
       const now = evidenceAt(d, a.orb_id);
-      const recorded = newestDisputeAsOf(d, i.mission_id!, a.orb_id, getMission(d, i.mission_id!)!.orb_id);
+      const recorded = newestDisputeAsOf(d, i.mission_id!, a.orb_id, homeOrbOf(d, i.mission_id!) ?? a.orb_id);
       if (now.gen !== evidence.gen) throw new Refusal(409, "a newer statement for this orb arrived while this was being approved; look again");
       if (now.asOf !== null && s!.as_of < now.asOf) throw new Refusal(409, "a newer statement for this orb arrived while this was being approved; look again");
       if (s!.as_of === now.asOf && now.fingerprint !== null && fingerprintOf(s!) !== now.fingerprint) throw new Refusal(409, "the venue's reply conflicts with the statement already applied at this time; wait for a newer one");

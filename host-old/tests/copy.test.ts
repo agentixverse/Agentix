@@ -329,8 +329,8 @@ describe("F8: templateState on reads and deploy refusal", () => {
     const now = Date.now();
     const file1 = (db.query("SELECT file, id FROM template_versions WHERE template_id = 1 AND file IS NOT NULL ORDER BY id DESC LIMIT 1").get() as { file: string; id: number });
     const file2 = (db.query("SELECT file, id FROM template_versions WHERE template_id = 2 AND file IS NOT NULL ORDER BY id DESC LIMIT 1").get() as { file: string; id: number });
-    db.run("INSERT INTO deployments (sector_id, orb_id, version_id, trade, interval, state, command_id, command_hash, created_at, file) VALUES (1, 1, ?, ?, '1m', 'deployed', 'c-f8a', 'h', ?, ?)", [file1.id, "{}", now, file1.file]);
-    db.run("INSERT INTO deployments (sector_id, orb_id, version_id, trade, interval, state, command_id, command_hash, created_at, file) VALUES (1, 1, ?, ?, '1m', 'deployed', 'c-f8b', 'h', ?, ?)", [file2.id, "{}", now, file2.file]);
+    db.run("INSERT INTO deployments (sector_id, version_id, trade, interval, state, command_id, command_hash, created_at, file) VALUES (1, ?, ?, '1m', 'deployed', 'c-f8a', 'h', ?, ?)", [file1.id, "{}", now, file1.file]);
+    db.run("INSERT INTO deployments (sector_id, version_id, trade, interval, state, command_id, command_hash, created_at, file) VALUES (1, ?, ?, '1m', 'deployed', 'c-f8b', 'h', ?, ?)", [file2.id, "{}", now, file2.file]);
     const entries: any[] = listTemplateFiles(db);
     const byTemplate = Object.fromEntries(entries.map((e: any) => [e.template_id, e.state]));
     expect(byTemplate[1]).toBe("ready");

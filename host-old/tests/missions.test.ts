@@ -20,8 +20,8 @@ function world() {
   }
   for (const [id, sector, orb, state, at] of [[7, 1, 1, "live", T0], [8, 1, 1, "closed", T0 + 1000], [10, 1, 1, "exploring", T0 + 2000], [9, 2, 2, "live", T0 + 3000]] as const) {
     db.run(
-      "INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (?, ?, ?, ?, NULL, 'user', ?, ?, 'x', ?)",
-      [id, sector, orb, orb, state, `c-m${id}`, at]
+      "INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (?, ?, NULL, 'user', ?, ?, 'x', ?)",
+      [id, sector, state, `c-m${id}`, at]
     );
   }
   return db;

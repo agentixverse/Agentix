@@ -56,7 +56,7 @@ function world(): Database {
   db.run("INSERT INTO templates (id, command_id, command_hash, name, created_at) VALUES (1, 'c-t', 'h', 'T', ?)", [now]);
   db.run("INSERT INTO template_versions (id, template_id, hash, blocks, created_at) VALUES (1, 1, 'v', '[]', ?)", [now]);
   db.run(
-    "INSERT INTO deployments (id, sector_id, orb_id, version_id, trade, interval, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, ?, '1m', 'deployed', 'c-d', 'h', ?)",
+    "INSERT INTO deployments (id, sector_id, version_id, trade, interval, state, command_id, command_hash, created_at) VALUES (1, 1, 1, ?, '1m', 'deployed', 'c-d', 'h', ?)",
     [JSON.stringify({ spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty: { amount: "5", asset: "paper:eth", decimals: 0 }, type: "market" } }), now]
   );
   admit(db, releaseManifest(), {}, sha256("test-1.0.0"), () => {});
@@ -74,8 +74,8 @@ function runningMission(db: Database): number {
   const old = (db.query("SELECT version_id FROM deployments WHERE id = 1").get() as { version_id: number }).version_id;
   const r = db
     .query(
-      `INSERT INTO missions (sector_id, orb_id, thread_id, deployment_id, version_id, started_by, state, command_id, command_hash, created_at)
-       VALUES (1, 1, 1, 1, ?, 'host', 'exploring', 'c-m1', 'h-m1', ?) RETURNING id`
+      `INSERT INTO missions (sector_id, deployment_id, version_id, started_by, state, command_id, command_hash, created_at)
+       VALUES (1, 1, ?, 'host', 'exploring', 'c-m1', 'h-m1', ?) RETURNING id`
     )
     .get(old, Date.now()) as { id: number };
   return r.id;
@@ -207,6 +207,25 @@ describe("the upgrade offer", () => {
     // The upgrade is spent: nothing more is offered.
     expect(readDeployment(db, 1).upgrade).toBeUndefined();
     expect(readDeployment(db, 1).pending_upgrade).toBeUndefined();
+  });
+
+  test("holding an upgrade whose file needs a lane this deployment hasn't is refused, naming it (6.9 review F5)", () => {
+    const db = new Database(":memory:", { strict: true });
+    migrate(db);
+    db.exec("PRAGMA foreign_keys = OFF");
+    const now = Date.now();
+    db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', '{}', 's1', 'h', ?)", [now]);
+    db.run("INSERT INTO orbs (id, sector_id, name, network, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'Main', 'paper-net', 'connected', '{}', 'o1', 'h', ?)", [now]);
+    db.run("INSERT INTO templates (id, command_id, command_hash, name, created_at) VALUES (1, 'c-t', 'h', 'T', ?)", [now]);
+    const fileWith = (conns: Record<string, unknown>) => JSON.stringify({ agentix: 1, name: "t", connections: { venue: { trade: "test", mode: "spot", assets: [] }, ...conns }, tree: { type: "line", id: "t_0", children: [] } });
+    const oldFile = fileWith({});
+    const newFile = fileWith({ side: { trade: "test", mode: "spot", assets: [] } });
+    db.run("INSERT INTO template_versions (id, template_id, hash, blocks, file, created_at) VALUES (1, 1, 'v-old', '[]', ?, ?)", [oldFile, now]);
+    db.run("INSERT INTO template_versions (id, template_id, hash, blocks, file, created_at) VALUES (2, 1, 'v-new', '[]', ?, ?)", [newFile, now]);
+    db.run("INSERT INTO deployments (id, sector_id, version_id, trade, interval, state, command_id, command_hash, created_at, file) VALUES (1, 1, 1, ?, '1m', 'deployed', 'c-d', 'h', ?, ?)", [JSON.stringify({ spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty: { amount: "5", asset: "paper:eth", decimals: 0 }, type: "market" } }), now, oldFile]);
+    db.run("INSERT INTO deployment_lanes (deployment_id, connection, orb_id, stopped_at) VALUES (1, 'venue', 1, NULL)");
+    // venue's lane names a thread the orb doesn't have (test): meetsLane refuses, naming it.
+    expect(() => holdUpgrade(db, 1)).toThrow(/no attached thread test/);
   });
 });
 

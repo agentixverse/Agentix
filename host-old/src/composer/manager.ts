@@ -95,7 +95,7 @@ export function createComposerManager(deps: {
     if (!d) return;
     const active = rows(
       ActiveDep,
-      d.query(`SELECT id, sector_id, orb_id, state FROM deployments WHERE file IS NOT NULL AND state IN ${sqlList(DEPLOYMENT_WATCHED)}`).all()
+      d.query(`SELECT id, sector_id, (SELECT orb_id FROM deployment_lanes WHERE deployment_id = d.id ORDER BY connection LIMIT 1) AS orb_id, state FROM deployments d WHERE file IS NOT NULL AND state IN ${sqlList(DEPLOYMENT_WATCHED)}`).all()
     );
     const activeIds = new Set(active.map((a) => a.id));
     for (const [id, prog] of [...running.entries()]) {

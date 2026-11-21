@@ -1,10 +1,11 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
 import { canonicalHash, type MoneyWire, move, row, rows, sqlList } from "@agentix/kernel";
-import { ACTION_IN_FLIGHT, attachmentMachine, MISSION_HOLDING, orbMachine, type OrbState } from "../lifecycle/machines";
+import { ACTION_IN_FLIGHT, attachmentMachine, orbMachine, type OrbState } from "../lifecycle/machines";
 import { deploymentsReading, stopDeployments } from "../reflex/commands";
+import { activeLanesOf } from "../reflex/lanes";
 import { append } from "../trading/journal";
-import { closeMission } from "../trading/positions";
+import { closeMission, missionsOnOrb, positionsOf, tradesOf } from "../trading/positions";
 import { fitsNetwork, isSimulated, kindOf } from "../threads/manifest";
 import { tradesOnPaper } from "../threads/paper";
 import { byHash, installedRelease, type Release } from "../threads/releases";
@@ -134,11 +135,20 @@ export const statementRead = (db: Database, orbId: number, next: string) => void
 export const setOutsideCare = (db: Database, orbId: number, keys: readonly string[]) => void db.query("UPDATE orbs SET outside_care = ? WHERE id = ?").run(JSON.stringify(keys), orbId);
 
 // Money still depends on these, so they can't be removed from under it.
+// The missions with a nonzero position on this orb, read from the books. A mission holds where it
+// traded, not at its home orb (6.9). With a thread, only the missions whose entries ran through it.
+function holdingMissions(db: Database, orbId: number, threadId?: number): number[] {
+  let missions = missionsOnOrb(db, orbId);
+  if (threadId !== undefined) missions = missions.filter((id) => tradesOf(db, id).some((a) => a.orb_id === orbId && a.thread_id === threadId));
+  return missions.filter((id) => [...positionsOf(db, id, orbId).values()].some((v) => v !== 0n));
+}
+
 export function requireNothingOpen(db: Database, orbId: number, threadId?: number) {
+  // A position on the orb blocks until it is flat (or told to the user): the money is still there.
+  const holding = holdingMissions(db, orbId, threadId);
+  if (holding.length) throw new Refusal(409, `mission(s) ${holding.join(", ")} hold a position on orb ${orbId}`);
   const on = threadId === undefined ? "" : " AND thread_id = ?";
   const args = threadId === undefined ? [orbId] : [orbId, threadId];
-  const missions = db.query(`SELECT COUNT(*) AS n FROM missions WHERE orb_id = ? AND state != 'closed'${on}`).get(...args) as { n: number };
-  if (missions.n) throw new Refusal(409, `${missions.n} open mission(s) depend on this`);
   const actions = row(z.object({ n: z.number() }), db.query(`SELECT COUNT(*) AS n FROM actions WHERE orb_id = ? AND state IN ${sqlList(ACTION_IN_FLIGHT)}${on}`).get(...args))?.n ?? 0;
   if (actions) throw new Refusal(409, `${actions} action(s) are still in flight`);
 }
@@ -189,7 +199,7 @@ export function detachExtension(db: Database, orbId: number, attachmentId: numbe
     // A running deployment trades through whichever thread declares `trade`. Without it, every
     // check after would fail.
     const trades = !!byHash(db, t.release_hash)?.manifest.capabilities.trade;
-    const running = db.query("SELECT COUNT(*) AS n FROM deployments WHERE orb_id = ? AND state != 'stopped'").get(orbId) as { n: number };
+    const running = db.query("SELECT COUNT(DISTINCT d.id) AS n FROM deployments d JOIN deployment_lanes l ON l.deployment_id = d.id WHERE l.orb_id = ? AND l.stopped_at IS NULL AND d.state != 'stopped'").get(orbId) as { n: number };
     if (t.state === "attached" && trades && running.n) throw new Refusal(409, `${running.n} deployment(s) trade through ${t.name}`);
     const release = byHash(db, t.release_hash);
     const reading = release ? deploymentsReading(db, release.manifest, orbId) : [];
@@ -203,7 +213,11 @@ export function detachExtension(db: Database, orbId: number, attachmentId: numbe
 export function releaseLeaves(db: Database, orbId: number, attachment: { id: number; role: string }) {
   if (attachment.role === "network") return void archiveOrb(db, orbId);
   const trades = !!byHash(db, row(z.object({ release_hash: z.string() }), db.query("SELECT release_hash FROM threads WHERE id = ?").get(attachment.id))!.release_hash)?.manifest.capabilities.trade;
-  if (trades) stopDeployments(db, orbId);
+  if (trades) {
+    // The thread is gone: its lanes can't trade any more, so they stop as well.
+    db.query("UPDATE deployment_lanes SET stopped_at = ? WHERE orb_id = ? AND stopped_at IS NULL").run(Date.now(), orbId);
+    stopDeployments(db, orbId);
+  }
   detachExtension(db, orbId, attachment.id);
 }
 
@@ -228,10 +242,16 @@ export function archiveOrb(db: Database, id: number): Orb {
   return db.transaction(() => {
     const orb = getOrb(db, id);
     if (orb.state !== "archived") {
-      const holding = row(z.object({ n: z.number() }), db.query(`SELECT COUNT(*) AS n FROM missions WHERE orb_id = ? AND state IN ${sqlList(MISSION_HOLDING)}`).get(id))?.n ?? 0;
-      if (holding) throw new Refusal(409, `${holding} open mission(s) depend on this`);
-      for (const m of rows(z.object({ id: z.number() }), db.query("SELECT id FROM missions WHERE orb_id = ? AND state = 'exploring'").all(id))) {
-        closeMission(db, m.id, { kind: "user" });
+      requireNothingOpen(db, id);
+      // Stop this orb's lanes only (strategies "Lanes"). An exploring mission stays: it trades on
+      // through its other lanes. A deployment whose last lane went has its exploring missions
+      // closed first, so nothing is stuck open when it winds down.
+      db.query("UPDATE deployment_lanes SET stopped_at = ? WHERE orb_id = ? AND stopped_at IS NULL").run(Date.now(), id);
+      for (const { deployment_id } of rows(z.object({ deployment_id: z.number() }), db.query("SELECT DISTINCT deployment_id FROM deployment_lanes WHERE orb_id = ?").all(id))) {
+        if (activeLanesOf(db, deployment_id).length) continue;
+        for (const m of rows(z.object({ id: z.number() }), db.query("SELECT id FROM missions WHERE deployment_id = ? AND state = 'exploring'").all(deployment_id))) {
+          closeMission(db, m.id, { kind: "user" });
+        }
       }
       move(db, orbMachine, "orbs", id, orb.state, "archived");
     }

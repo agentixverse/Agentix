@@ -6,6 +6,7 @@ import type { Block, Entry, Values } from "../reflex/blocks";
 import { declineDeployment, fittedOf, installedThreads, readVersion } from "../reflex/commands";
 import type { Needs } from "../reflex/needs";
 import { DeploymentRow, type Defaults } from "../reflex/reflex";
+import { lanesOf } from "../reflex/lanes";
 import { openMissionsOf, windDown } from "../reflex/winding";
 import { threadFor } from "../trading/door";
 import { storeProgram } from "./store";
@@ -482,8 +483,9 @@ export async function convertOldDeployments(
       const unsupported = unsupportedFeatures(version);
       if (unsupported.length) throw new ConversionRefused(unsupported.join("; "));
       let venue: string;
+      const laneOrb = lanesOf(db, dep.id)[0]?.orb_id ?? 0;
       try {
-        venue = threadFor(db, dep.orb_id, "trade").name;
+        venue = threadFor(db, laneOrb, "trade").name;
       } catch (err) {
         throw new ConversionRefused(err instanceof Error ? err.message : String(err));
       }
@@ -506,7 +508,7 @@ export async function convertOldDeployments(
       storeProgram(db, dep.id, file, surface, surface_hash);
       // The converted strategy trades via `venue`; the strict ask bridge names lanes from
       // deployment_lanes, whose 0034 backfill only wrote the legacy `trade` key.
-      db.query("INSERT OR IGNORE INTO deployment_lanes (deployment_id, connection, orb_id, stopped_at) VALUES (?, 'venue', ?, NULL)").run(dep.id, dep.orb_id);
+      db.query("INSERT OR IGNORE INTO deployment_lanes (deployment_id, connection, orb_id, stopped_at) VALUES (?, 'venue', ?, NULL)").run(dep.id, laneOrb);
       log?.("deployment.converted", { deployment: dep.id });
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);

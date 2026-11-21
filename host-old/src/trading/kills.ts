@@ -4,6 +4,7 @@ import { row, rows } from "@agentix/kernel";
 import type { Level } from "./engine";
 import { BY_KINDS } from "@agentix/spec";
 import { append, type By, KILL_LEVELS, KillEntry, KillScope } from "./journal";
+import { homeOrbOf } from "./positions";
 
 // The kill switch (docs/reference/laws/kill-switch.mdx). One way to stop, for every reason: a kill has a
 // scope, a level, a registered reason and the lifter that reason fixes. Kills are journal entries,
@@ -158,7 +159,7 @@ export const killsOver = (db: Database, t: Target) => {
   const disputed = (k: { id: string; scope: KillScope }): number | null => {
     const suffix = Number(k.id.match(/:orb-(\d+)$/)?.[1]);
     if (Number.isFinite(suffix) && suffix) return suffix;
-    if (k.scope.kind === "mission") return row(z.object({ orb_id: z.number() }), db.query("SELECT orb_id FROM missions WHERE id = ?").get(k.scope.id))?.orb_id ?? null;
+    if (k.scope.kind === "mission") return homeOrbOf(db, k.scope.id) ?? null;
     return null;
   };
   return kills.filter((k) => {
@@ -176,8 +177,8 @@ export const levelOf = (kills: readonly Kill[]): Level | null =>
   kills.reduce<Level | null>((top, k) => (top === null || STRENGTH[k.level] > STRENGTH[top] ? k.level : top), null);
 
 /** The target a mission is on one orb: itself, its strategy, that orb, the releases on it, its sector. */
-export function missionTarget(db: Database, m: { id: number; sector_id: number; orb_id?: number; deployment_id: number | null }, orbId?: number): Target {
-  const orb = orbId ?? m.orb_id;
+export function missionTarget(db: Database, m: { id: number; sector_id: number; deployment_id: number | null }, orbId?: number): Target {
+  const orb = orbId ?? homeOrbOf(db, m.id);
   return {
     sectorId: m.sector_id,
     ...(orb !== undefined ? { orbId: orb, releases: releasesOn(db, orb) } : {}),

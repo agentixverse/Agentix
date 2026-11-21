@@ -12,8 +12,9 @@ import { installedSurface } from "../composer/surface";
 import { type Cel, DEFAULT_ENTRY, type Block, type Entry, Read, StoredBlock, StoredEntry, type Values } from "./blocks";
 import { matchAtDeploy, Needs, type World } from "./needs";
 import { DeploymentRow, versionHash, warmUpOf, type Defaults, type Deployment } from "./reflex";
-import { laneMap, lanesOf, resolveLanes } from "./lanes";
+import { laneMap, lanesOf, resolveLanes, activeLanesOf, meetsLane, orderRequirementsOf, tradeConnectionsOf } from "./lanes";
 import { intervalMs } from "./bars";
+import type { OrderType } from "../modes";
 import { AssetList, assetsText, sameAssets } from "../modes/assets";
 import { readTrade, type ReadTrade, TradeJson, TradeRefused } from "../modes";
 import { applyPatch } from "fast-json-patch";
@@ -71,16 +72,18 @@ export function createTemplate(db: Database, c: { command_id: string; name: stri
 }
 
 /**
- * A deployment is a standing intent to trade on its orb. When the orb goes, it winds down on the record, with its
- * `wound_down` kill, like undeploying it; with nothing open it stops at once (build plan 6.8c, fault 3).
+ * A deployment winds down when its last active lane goes (strategies "Lanes"): an orb that goes
+ * stops only its own lane, and a strategy with other lanes keeps running (build plan 6.9).
  */
 export function stopDeployments(db: Database, orbId: number) {
-  const windable = rows(z.object({ id: z.number() }), db.query(`SELECT id FROM deployments WHERE orb_id = ? AND state IN ${sqlList(DEPLOYMENT_WINDABLE)}`).all(orbId));
-  for (const d of windable) windDown(db, d.id, "reduce", `its orb ${orbId} is gone`, { kind: "user" });
-  for (const { id } of db.query("SELECT id FROM deployments WHERE orb_id = ? AND state = 'winding_down'").all(orbId) as { id: number }[]) finishWindDown(db, id);
-  // One still waiting for you will never be approved now.
-  for (const { id } of db.query("SELECT id FROM deployments WHERE orb_id = ? AND state = 'awaiting_approval'").all(orbId) as { id: number }[]) {
-    move(db, deploymentMachine, "deployments", id, "awaiting_approval", "stopped");
+  const lanes = rows(z.object({ deployment_id: z.number() }), db.query("SELECT DISTINCT deployment_id FROM deployment_lanes WHERE orb_id = ?").all(orbId));
+  for (const { deployment_id } of lanes) {
+    if (activeLanesOf(db, deployment_id).length) continue; // another lane still trades
+    const d = getDeployment(db, deployment_id);
+    if (isOneOf(DEPLOYMENT_WINDABLE, d.state)) windDown(db, deployment_id, "reduce", `its last lane, on orb ${orbId}, is gone`, { kind: "user" });
+    else if (d.state === "winding_down") finishWindDown(db, deployment_id);
+    // One still waiting for you will never be approved now.
+    else if (d.state === "awaiting_approval") move(db, deploymentMachine, "deployments", deployment_id, "awaiting_approval", "stopped");
   }
 }
 
@@ -135,15 +138,17 @@ export const namedValues = (d: Defaults): Values => Object.fromEntries(Object.en
  */
 const valuesHash = (db: Database, d: Deployment) =>
   canonicalHash({
-    version_id: d.version_id, orb_id: d.orb_id, trade: d.trade, interval: d.interval, values: fittedOf(d).values, sources: readSources(d.sources),
+    version_id: d.version_id, trade: d.trade, interval: d.interval, values: fittedOf(d).values, sources: readSources(d.sources),
     ...(d.file == null ? {} : { file: JSON.parse(d.file), surface_hash: d.surface_hash }),
     ...(d.explore == null ? {} : { explore: JSON.parse(d.explore) }),
     lanes: laneMap(db, d.id),
   });
 
 /** What the API hands back: the deployment, its values' sources, its lanes (6.9), and what approval checks. */
+/** `orb_id` is kept for readers not yet lane-aware: the first lane's orb (6.9). */
 export const deploymentView = (db: Database, d: Deployment) => ({
   ...d,
+  orb_id: activeLanesOf(db, d.id)[0]?.orb_id ?? lanesOf(db, d.id)[0]?.orb_id ?? 0,
   sources: readSources(d.sources),
   values_hash: valuesHash(db, d),
   lanes: Object.fromEntries(lanesOf(db, d.id).map((l) => [l.connection, { orb_id: l.orb_id, source: readSources(d.sources)[`lane:${l.connection}`]?.source ?? "you" }])),
@@ -229,9 +234,10 @@ export function deploymentsReading(db: Database, manifest: Manifest, onOrb?: num
   const topics = (manifest.capabilities.data?.topics ?? []).map((t) => t.name);
   if (!topics.length) return [];
   const others = installedThreads(db).filter((r) => r.manifest.name !== manifest.name).flatMap((r) => (r.manifest.capabilities.data?.topics ?? []).map((t) => t.name));
-  const running = rows(z.object({ id: z.number(), orb_id: z.number(), version_id: z.number() }), db.query(`SELECT id, orb_id, version_id FROM deployments WHERE state IN ${sqlList(DEPLOYMENT_RUNNING)}`).all());
+  const running = rows(z.object({ id: z.number(), version_id: z.number() }), db.query(`SELECT id, version_id FROM deployments WHERE state IN ${sqlList(DEPLOYMENT_RUNNING)}`).all());
+  const onOrbLanes = onOrb === undefined ? null : new Set(rows(z.object({ deployment_id: z.number() }), db.query("SELECT DISTINCT deployment_id FROM deployment_lanes WHERE orb_id = ? AND stopped_at IS NULL").all(onOrb)).map((l) => l.deployment_id));
   return running
-    .filter((d) => onOrb === undefined || d.orb_id === onOrb)
+    .filter((d) => onOrbLanes === null || onOrbLanes.has(d.id))
     .filter((d) => Object.values(readVersion(db, d.version_id)?.needs ?? {}).some((n) => n.data && topics.includes(n.data) && !others.includes(n.data)))
     .map((d) => d.id);
 }
@@ -406,20 +412,28 @@ export function createDeployment(
   if (interval !== undefined) checkInterval(interval);
   // Lanes (6.9): named ones resolve against the sector; unnamed ones sit on the deployment's own orb,
   // or — with neither a name nor an orb given — on the one orb the sector offers (chosen for you).
+  // The orb shorthand (c.orb_id instead of lanes) resolves too: every trade connection in the file
+  // is named with that orb, so each one gets its meetsLane check — a shared orb that doesn't meet a
+  // file trade connection is refused, and it must be in the deployment's sector (6.9 review F4).
   let laneList: [string, number][];
-  if (c.lanes !== undefined || (c.orb_id === undefined && sectorId !== undefined)) {
+  if (c.lanes !== undefined || sectorId !== undefined) {
     if (sectorId === undefined) throw new Refusal(400, "lanes name orbs in a sector: give the sector too");
-    const resolved = resolveLanes(db, sectorId, c.file ?? "", c.lanes ?? {});
+    const requested: Record<string, number> = { ...(c.lanes ?? {}) };
+    if (c.orb_id !== undefined) {
+      const names = fileConnNames(c.file);
+      if (names.length === 0) requested.trade = c.orb_id;
+      else for (const name of names) requested[name] = c.orb_id;
+    }
+    const resolved = resolveLanes(db, sectorId, c.file ?? "", requested);
     laneList = Object.entries(resolved.lanes).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-    for (const [connection, source] of Object.entries(resolved.sources)) sources[`lane:${connection}`] = { source: source as "you" | "chosen" };
+    // A lane the request named is sourced; one the resolver filled is chosen. In the orb shorthand the
+    // orb is the deployment's own orb, and an explicit lane set says so itself (7.2a sources contract).
+    for (const [connection, source] of Object.entries(resolved.sources)) {
+      if (c.lanes?.[connection] !== undefined || source === "chosen") sources[`lane:${connection}`] = { source: source as "you" | "chosen" };
+    }
   } else {
-    if (c.orb_id === undefined) throw new Refusal(400, "which orb does this deployment trade through?");
-    laneList = fileConnNames(c.file).map((name): [string, number] => [name, c.orb_id!]);
-    if (!laneList.length) laneList = [["trade", c.orb_id!]];
+    throw new Refusal(400, "which orb does this deployment trade through?");
   }
-  const orbId = c.orb_id ?? laneList[0]![1];
-  if (orbId === undefined) throw new Refusal(400, "which orb does this deployment trade through?");
-  sectorId ??= orb?.sector_id ?? laneList[0]![1];
   // A strategy file is checked against the exact installed surface before it is stored. A file
   // the surface refuses is refused with the check's error, and nothing is stored (build plan 6.8b, Q3).
   let program: { file: string; surface: string; surface_hash: string } | null = null;
@@ -432,10 +446,10 @@ export function createDeployment(
   return db.transaction(() => {
     const deployment = db
       .query(
-        `INSERT INTO deployments (sector_id, orb_id, version_id, trade, interval, state, sources, fitted, file, surface, surface_hash, explore, command_id, command_hash, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`
+        `INSERT INTO deployments (sector_id, version_id, trade, interval, state, sources, fitted, file, surface, surface_hash, explore, command_id, command_hash, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`
       )
-      .get(sectorId!, orbId, c.version_id, trade ? JSON.stringify(trade.json) : null, interval ?? null, fitting ? "fitting" : "awaiting_approval", JSON.stringify(sources), fitted ? JSON.stringify(fitted) : null, program?.file ?? null, program?.surface ?? null, program?.surface_hash ?? null, explore === null ? null : JSON.stringify(explore), c.command_id, hash, Date.now()) as Record<string, unknown>;
+      .get(sectorId!, c.version_id, trade ? JSON.stringify(trade.json) : null, interval ?? null, fitting ? "fitting" : "awaiting_approval", JSON.stringify(sources), fitted ? JSON.stringify(fitted) : null, program?.file ?? null, program?.surface ?? null, program?.surface_hash ?? null, explore === null ? null : JSON.stringify(explore), c.command_id, hash, Date.now()) as Record<string, unknown>;
     for (const [connection, orb_id] of laneList) db.query("INSERT INTO deployment_lanes (deployment_id, connection, orb_id) VALUES (?, ?, ?)").run(deployment.id as number, connection, orb_id);
     if (fitting) {
       // Your words first: the first entry of an ask-created deployment is the ask itself.
@@ -498,7 +512,7 @@ export async function proposeDeploy(
     }
     fitted = { values, warm_up: 0, reads: [] };
   } else {
-    fitted = await fitDeployment(db, cel, { version_id: d.version_id, orb_id: d.orb_id, values });
+    fitted = await fitDeployment(db, cel, { version_id: d.version_id, orb_id: lanesOf(db, c.deployment_id)[0]?.orb_id ?? 0, values });
   }
   const one = c.trade !== undefined ? openable(c.trade) : null;
   if (one && version.defaults.assets && !version.defaults.assets.some((a) => sameAssets(a, one.ticket.assets))) throw new Refusal(400, `the template trades only ${version.defaults.assets.map(assetsText).join(", ")}`);
@@ -756,6 +770,19 @@ function upgradeOffer(db: Database, d: Deployment) {
   return { version: newest.hash, hash: newest.hash };
 }
 
+/** 6.9 review F5: the upgraded file's trade connections must be served by active lanes that meet them.
+ * Run at hold AND at approve: archiving an orb or changing a trade thread between the two must be caught. */
+function assertUpgradeLanes(db: Database, d: Deployment, file: string | null) {
+  if (!file) return;
+  const reqs = orderRequirementsOf(file);
+  for (const [conn, c] of Object.entries(tradeConnectionsOf(file))) {
+    const laneOrb = activeLanesOf(db, d.id).find((l) => l.connection === conn)?.orb_id;
+    if (laneOrb === undefined) throw new Refusal(409, `the new version needs lane ${conn}, but this deployment has no active lane for it`);
+    const why = meetsLane(db, d.sector_id, conn, c, reqs.get(conn) ?? { types: new Set<OrderType>(), brackets: false }, laneOrb);
+    if (why) throw new Refusal(409, why);
+  }
+}
+
 /**
  * Holds the new version and the deployment's values as a pending upgrade (deployments rule 6: an upgrade is
  * approved like a deployment). The deployment's state doesn't move; new missions still run the old version
@@ -776,7 +803,9 @@ export function holdUpgrade(db: Database, id: number, version?: string) {
       target = named;
     }
     if (target.hash === canonicalHash(JSON.parse(d.file!))) throw new Refusal(409, `deployment ${id} is already on version ${target.hash}`);
-    const hash = canonicalHash({ version_id: target.id, file: target.hash, values: fittedOf(d).values, orb_id: d.orb_id, trade: d.trade, interval: d.interval });
+    // 6.9 review F5: the upgraded file's trade connections must be served by active lanes that meet them.
+    assertUpgradeLanes(db, d, target.file);
+    const hash = canonicalHash({ version_id: target.id, file: target.hash, values: fittedOf(d).values, lanes: laneMap(db, id), trade: d.trade, interval: d.interval });
     db.query("UPDATE deployments SET upgrade_version = ?, upgrade_hash = ? WHERE id = ?").run(target.hash, hash, id);
     return readDeployment(db, id);
   }).immediate();
@@ -796,6 +825,8 @@ export function approveUpgrade(db: Database, id: number, shown: string) {
     const target = row(FileVersion, db.query("SELECT id, template_id, hash, file FROM template_versions WHERE hash = ? AND template_id = ? AND file IS NOT NULL ORDER BY id DESC LIMIT 1").get(pending.upgrade_version, v.template_id));
     if (!target?.file) throw new Refusal(409, `deployment ${id}'s pending upgrade is gone`);
     // Approved like a deployment: the file it will run is checked against today's installed surface.
+    // Re-validate lanes: archiving an orb or changing a trade thread since the hold must be caught here.
+    assertUpgradeLanes(db, d, target.file);
     const { surface, surface_hash } = installedSurface(db);
     const answer = CheckOut.parse(composerCheck(target.file, surface));
     if (answer.passed !== true) throw new Refusal(409, `the new version doesn't pass check: ${answer.refusals?.[0]?.reason ?? "refused"}`);
@@ -838,7 +869,7 @@ export function listTemplateFiles(db: Database, opts: { sectorId?: number } = {}
     .parse(
       db
         .query(
-          `SELECT file, sector_id, orb_id, version_id, created_at FROM deployments
+          `SELECT file, sector_id, COALESCE((SELECT orb_id FROM deployment_lanes WHERE deployment_id = d.id ORDER BY connection LIMIT 1), 0) AS orb_id, version_id, created_at FROM deployments d
           WHERE file IS NOT NULL AND file <> '' ORDER BY created_at, id`,
         )
         .all(),

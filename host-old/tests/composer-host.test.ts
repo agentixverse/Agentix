@@ -146,7 +146,7 @@ function testDb(strategy: unknown = simpleStrategy(), mode: "paper" | "live" = "
   db.query("INSERT INTO orbs (id, sector_id, name, network, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'Main', 'paper-net', 'connected', '{}', 'o1', 'h', 1)").run();
   db.query("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('h', 'paper-dex', '1.0.0', ?, 'installed', 1)").run(manifest);
   db.query("INSERT INTO threads (id, orb_id, name, release_hash, role, state, created_at) VALUES (1, 1, 'paper-dex', 'h', 'network', 'attached', 1)").run();
-  db.query("INSERT INTO deployments (id, sector_id, orb_id, version_id, trade, interval, state, sources, command_id, command_hash, created_at, file, save, surface, surface_hash) VALUES (1, 1, 1, 1, '{}', '1m', 'deployed', '{}', 'd1', 'h', 1, ?, NULL, '{}', 'sh1')").run(
+  db.query("INSERT INTO deployments (id, sector_id, version_id, trade, interval, state, sources, command_id, command_hash, created_at, file, save, surface, surface_hash) VALUES (1, 1, 1, '{}', '1m', 'deployed', '{}', 'd1', 'h', 1, ?, NULL, '{}', 'sh1')").run(
     JSON.stringify(strategy)
   );
   db.query("INSERT INTO deployment_lanes (deployment_id, connection, orb_id, stopped_at) VALUES (1, 'venue', 1, NULL)").run();
@@ -173,13 +173,13 @@ function twoOrbDb() {
     },
     tree: { id: "t_0", type: "line", title: "top", children: [] },
   });
-  db.query("INSERT INTO deployments (id, sector_id, orb_id, version_id, trade, interval, state, sources, command_id, command_hash, created_at, file, save, surface, surface_hash) VALUES (1, 1, 1, 1, '{}', '1m', 'deployed', '{}', 'd1', 'h', 1, ?, NULL, '{}', 'sh1')").run(file);
+  db.query("INSERT INTO deployments (id, sector_id, version_id, trade, interval, state, sources, command_id, command_hash, created_at, file, save, surface, surface_hash) VALUES (1, 1, 1, '{}', '1m', 'deployed', '{}', 'd1', 'h', 1, ?, NULL, '{}', 'sh1')").run(file);
   db.query("INSERT INTO deployment_lanes (deployment_id, connection, orb_id, stopped_at) VALUES (1, 'spot_a', 1, NULL), (1, 'spot_b', 2, NULL)").run();
   return db;
 }
 
 const insertMission = (db: Database, id = 1, state = "exploring") =>
-  db.query("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (?, 1, 1, 1, 1, 'composer', ?, ?, 'h', 1)").run(id, state, `m${id}`);
+  db.query("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (?, 1, 1, 'composer', ?, ?, 'h', 1)").run(id, state, `m${id}`);
 
 const readProg = (db: Database, id = 1) => deploymentProgram(db, id);
 
@@ -1144,20 +1144,21 @@ describe("the template converter", () => {
       [JSON.stringify([mkBlock("probe", "p", "close(0) > 100.0"), mkBlock("auto_exit", "x", "bars_held > 5")]), now]
     );
     db.run(
-      "INSERT INTO deployments (id, sector_id, orb_id, version_id, trade, interval, state, sources, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, ?, '1m', 'deployed', '{}', 'd1', 'h1', ?)",
+      "INSERT INTO deployments (id, sector_id, version_id, trade, interval, state, sources, command_id, command_hash, created_at) VALUES (1, 1, 1, ?, '1m', 'deployed', '{}', 'd1', 'h1', ?)",
       [JSON.stringify(TRADE), now]
     );
     db.run(
-      "INSERT INTO deployments (id, sector_id, orb_id, version_id, trade, interval, state, sources, command_id, command_hash, created_at) VALUES (2, 1, 1, 2, ?, '1m', 'deployed', '{}', 'd2', 'h2', ?)",
+      "INSERT INTO deployments (id, sector_id, version_id, trade, interval, state, sources, command_id, command_hash, created_at) VALUES (2, 1, 2, ?, '1m', 'deployed', '{}', 'd2', 'h2', ?)",
       [JSON.stringify(TRADE), now]
     );
-    db.run(
-      "INSERT INTO deployments (id, sector_id, orb_id, version_id, trade, interval, state, sources, command_id, command_hash, created_at) VALUES (3, 1, 1, 2, ?, '1m', 'deployed', '{}', 'd3', 'h3', ?)",
+    db.run("INSERT INTO deployments (id, sector_id, version_id, trade, interval, state, sources, command_id, command_hash, created_at) VALUES (3, 1, 2, ?, '1m', 'deployed', '{}', 'd3', 'h3', ?)",
       [JSON.stringify(TRADE), now]
     );
+    // 0039 dropped deployments.orb_id: every deployment names its orb through a lane.
+    db.run("INSERT INTO deployment_lanes (deployment_id, connection, orb_id, stopped_at) VALUES (1, 'venue', 1, NULL), (2, 'venue', 1, NULL), (3, 'venue', 1, NULL)");
     // Deployment 3 has an open live mission: must wind down at `reduce` (never flatten) and warn about auto_exit.
     db.run(
-      "INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (10, 1, 1, 1, 3, 'host', 'live', 'm10', 'h', ?)",
+      "INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (10, 1, 3, 'host', 'live', 'm10', 'h', ?)",
       [now]
     );
 

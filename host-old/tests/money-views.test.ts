@@ -77,7 +77,7 @@ describe("figures", () => {
   test("a win rate over one win and one break-even shows 1 win, 0 losses and 1 break-even", async () => {
     const { db, prices, views } = world();
     prices.set("paper:usdc", 1);
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, 'user', 'closed', 'c1', 'h1', ?), (2, 1, 1, 1, 'user', 'closed', 'c2', 'h2', ?)", [NOW - 2000, NOW - 2000]);
+    db.run("INSERT INTO missions (id, sector_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 'user', 'closed', 'c1', 'h1', ?), (2, 1, 'user', 'closed', 'c2', 'h2', ?)", [NOW - 2000, NOW - 2000]);
     const closed = (mission: number, realized: number) =>
       db.run("INSERT INTO journal (sector_id, mission_id, seq, at, visible_at, by_kind, type, content) VALUES (1, ?, ?, ?, ?, 'host', 'mission.closed', ?)", [mission, mission, NOW - 500, NOW - 500, JSON.stringify({ realized: [{ amount: String(realized), asset: "paper:usdc", decimals: 6 }] })]);
     closed(1, 100_0000);
@@ -98,7 +98,7 @@ describe("figures", () => {
   });
   test("against_inflation realized is a MoneyWire with explicit decimals, not a bare atom string", async () => {
     const { db, views } = world();
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, 'user', 'closed', 'c1', 'h1', ?)", [NOW - 2000]);
+    db.run("INSERT INTO missions (id, sector_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 'user', 'closed', 'c1', 'h1', ?)", [NOW - 2000]);
     db.run("INSERT INTO journal (sector_id, mission_id, seq, at, visible_at, by_kind, type, content) VALUES (1, 1, 1, ?, ?, 'host', 'mission.closed', ?)", [NOW - 500, NOW - 500, JSON.stringify({ realized: [{ amount: "150000000", asset: "fiat:usd", decimals: 8 }] })]);
     const f = await views.figures(1, NOW);
     for (const w of f.against_inflation.windows) {
@@ -110,7 +110,7 @@ describe("figures", () => {
   test("6-decimal paper:usdc 50000000 realized gain values to 5000000000 fiat:usd (8 decimals = $50.00)", async () => {
     const { db, prices, views } = world();
     prices.set("paper:usdc", 1);
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, started_by, state, command_id, command_hash, created_at) VALUES (2, 1, 1, 1, 'user', 'closed', 'c2', 'h2', ?)", [NOW - 2000]);
+    db.run("INSERT INTO missions (id, sector_id, started_by, state, command_id, command_hash, created_at) VALUES (2, 1, 'user', 'closed', 'c2', 'h2', ?)", [NOW - 2000]);
     db.run("INSERT INTO journal (sector_id, mission_id, seq, at, visible_at, by_kind, type, content) VALUES (1, 2, 1, ?, ?, 'host', 'mission.closed', ?)", [NOW - 500, NOW - 500, JSON.stringify({ realized: [{ amount: "50000000", asset: "paper:usdc", decimals: 6 }] })]);
     const f = await views.figures(1, NOW);
     expect(f.against_inflation.windows[0]!.realized_usd).toEqual({ amount: "5000000000", asset: "fiat:usd", decimals: 8 });

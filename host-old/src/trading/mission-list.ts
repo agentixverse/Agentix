@@ -27,16 +27,16 @@ export type MissionListRow = {
 type Mission = {
   id: number;
   sector_id: number;
-  orb_id: number;
   deployment_id: number | null;
   state: string;
 };
 
 export async function missionsOfSector(db: Database, sectorId: number, valuation: Valuation | null) {
   const sector = getSector(db, sectorId);
-  const missions = db.query("SELECT id, sector_id, orb_id, deployment_id, state FROM missions WHERE sector_id = ? ORDER BY id DESC").all(sectorId) as Mission[];
+  const rows = db.query("SELECT id, sector_id, deployment_id, state FROM missions WHERE sector_id = ? ORDER BY id DESC").all(sectorId) as { id: number; sector_id: number; deployment_id: number | null; state: string }[];
+  // The list carries the orb the mission traded on (missions.orb_id is gone, 6.9).
   return Promise.all(
-    missions.map(async (m) => {
+    rows.map(async (m) => {
       let realized: MoneyWire[] | null = null;
       let by: string | null = null;
       if (m.state === "closed") {

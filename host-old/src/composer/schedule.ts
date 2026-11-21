@@ -19,7 +19,6 @@ const HOST: By = { kind: "host" };
 const Deployment = z.object({
   id: z.number(),
   sector_id: z.number(),
-  orb_id: z.number(),
   version_id: z.number().nullable(),
   state: z.string(),
 });
@@ -29,26 +28,21 @@ const Deployment = z.object({
  * `mission.started`. Admits no entry. The same command twice answers as not created.
  */
 export function beginExploration(db: Database, c: { deploymentId: number; commandId: string }) {
-  const dep = row(Deployment, db.query("SELECT id, sector_id, orb_id, version_id, state FROM deployments WHERE id = ?").get(c.deploymentId));
+  const dep = row(Deployment, db.query("SELECT id, sector_id, version_id, state FROM deployments WHERE id = ?").get(c.deploymentId));
   if (!dep) throw new Refusal(404, `no deployment ${c.deploymentId}`);
   if (dep.state !== "deployed") throw new Refusal(409, `deployment ${c.deploymentId} is ${dep.state}, so it starts nothing`);
   const seenOf = () => row(z.object({ id: z.number() }), db.query("SELECT id FROM missions WHERE command_id = ?").get(c.commandId));
   const program = deploymentProgram(db, dep.id);
   if (!program) throw new Refusal(409, `deployment ${c.deploymentId} has no strategy file`);
-  // The exploration is filed on the deployment's own orb; if that orb's trade thread is gone
-  // (detached), it is filed on an active lane's orb instead, so Q6's "start when at least one
-  // lane is open" still holds instead of a Refused silently skipping the deployment.
-  let orbId = dep.orb_id;
-  let thread: ReturnType<typeof threadFor>;
-  try {
-    thread = threadFor(db, orbId, "trade");
-  } catch (error) {
-    const fallback = activeLanesOf(db, dep.id)
-      .map((lane) => { try { return { orbId: lane.orb_id, thread: threadFor(db, lane.orb_id, "trade") }; } catch { return null; } })
-      .find((f) => f !== null);
-    if (!fallback) throw error;
-    ({ orbId, thread } = fallback as { orbId: number; thread: ReturnType<typeof threadFor> });
+  // The exploration is filed on the first active lane's orb that has a trade thread (6.9), so a
+  // lane that lost its thread (detached) doesn't stall the others; with no lane working, it refuses.
+  let orbId = 0;
+  let thread: ReturnType<typeof threadFor> | null = null;
+  let lastError: unknown = null;
+  for (const lane of activeLanesOf(db, dep.id)) {
+    try { thread = threadFor(db, lane.orb_id, "trade"); orbId = lane.orb_id; break; } catch (error) { lastError = error; }
   }
+  if (!thread) throw lastError ?? new Refusal(409, `deployment ${c.deploymentId} has no active lane with a trade thread`);
   const hash = canonicalHash({ deployment: dep.id, command: c.commandId });
   // The repeat is read inside the transaction that inserts, so two of the same command at once make one mission.
   // The trade you answer for carries `user` (composer/missions.13); the deployment's own schedule, `composer`.
@@ -60,10 +54,10 @@ export function beginExploration(db: Database, c: { deploymentId: number; comman
     if (seen) return { mission: getMission(db, seen.id)!, created: false };
     const inserted = row(z.object({ id: z.number() }), db
       .query(
-        `INSERT INTO missions (sector_id, orb_id, thread_id, deployment_id, version_id, started_by, state, command_id, command_hash, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, 'exploring', ?, ?, ?) RETURNING id`
+        `INSERT INTO missions (sector_id, deployment_id, version_id, started_by, state, command_id, command_hash, created_at)
+         VALUES (?, ?, ?, ?, 'exploring', ?, ?, ?) RETURNING id`
       )
-      .get(dep.sector_id, orbId, thread.id, dep.id, dep.version_id, startedBy, c.commandId, hash, Date.now()))!;
+      .get(dep.sector_id, dep.id, dep.version_id, startedBy, c.commandId, hash, Date.now()))!;
     append(db, {
       sector_id: dep.sector_id,
       mission_id: inserted.id,

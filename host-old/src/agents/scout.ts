@@ -4,7 +4,7 @@ import { rows as rowsOf, singleFlight } from "@agentix/kernel";
 import { budgetLeft } from "../reflex/adjustments";
 import { append, journalWindow, KillEntry, type By, type Entry } from "../trading/journal";
 import { covers, missionTarget } from "../trading/kills";
-import { getMission, orbsOf, type Mission } from "../trading/positions";
+import { getMission, homeOrbOf, orbsOf, type Mission } from "../trading/positions";
 import { Refusal } from "../tradespace/errors";
 import type { Tools } from "../infrastructure/tools";
 import type { Rooms } from "../infrastructure/rooms";
@@ -177,7 +177,7 @@ export function createMissionScouts(deps: {
     const tools =
       m.state === "closed"
         ? undefined
-        : { ...readTools(deps, { by: SCOUT_BY, missionId: m.id, sectorId: m.sector_id, orbId: m.orb_id }), ...blockTools };
+        : { ...readTools(deps, { by: SCOUT_BY, missionId: m.id, sectorId: m.sector_id, orbId: homeOrbOf(d, m.id) ?? 0 }), ...blockTools };
     // Past the sector's daily model budget the scout waits: its pending events stay unheard until tomorrow.
     if (budgetLeft(d, "scout", m.sector_id) <= 0) return;
     const answer = await deps.runner.run({

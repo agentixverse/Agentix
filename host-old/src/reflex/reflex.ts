@@ -16,7 +16,6 @@ const HOST: By = { kind: "host" };
 export const DeploymentRow = z.object({
   id: z.number(),
   sector_id: z.number(),
-  orb_id: z.number(),
   version_id: z.number(),
   // What it opens: its mode's own JSON, as a trade is everywhere. Its list is read from it. Null while fitting (build plan 7.2a).
   trade: z.string().nullable().transform((t) => (t === null ? null : TradeJson.parse(JSON.parse(t)))),

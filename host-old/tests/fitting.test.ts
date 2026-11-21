@@ -63,6 +63,8 @@ function world() {
     requires: { network: "paper@^1" },
     capabilities: { trade: { spot: { order_types: ["market", "stop_loss"] } }, instruments: { kinds: ["spot"] } },
   }), {}, sha256("paper-dex-1.0.0"), () => {});
+  // A lane names its orb's thread by name; the file's venue needs paper-dex attached.
+  db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, ?, 'paper-dex', 'extension', 'attached', ?)", [sha256("paper-dex-1.0.0"), now]);
   return db;
 }
 

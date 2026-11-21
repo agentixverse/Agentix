@@ -178,7 +178,7 @@ function checkInvariants(dir: string, orbId: number) {
     }
     if (a.state === "done" && fills(a.id) !== executed) throw new Error(`S3: ${a.id} is done: recorded ${fills(a.id)}, venue executed ${executed}`);
   }
-  const missions = db.query("SELECT * FROM missions WHERE orb_id = ?").all(orbId) as any[];
+  const missions = db.query("SELECT * FROM missions WHERE id IN (SELECT DISTINCT mission_id FROM actions WHERE orb_id = ?)").all(orbId) as any[];
   const perPair = new Map<string, bigint>();
   for (const m of missions) {
     const own = actions.filter((a) => a.mission_id === m.id);
@@ -624,8 +624,8 @@ describe("crashes", () => {
     const { dir, threads, h, orb } = await setup({ SWEEP_MS: "100000" });
     await h.kill();
     const db = new Database(join(dir, "agentix.db"));
-    db.run(`INSERT INTO missions (sector_id, orb_id, thread_id, started_by, state, command_id, command_hash, created_at)
-            VALUES (1, ${orb.id}, ${orb.threads.find((t: any) => t.name === "fault-dex").id}, 'user', 'exploring', 'x', 'x', 1)`);
+    db.run(`INSERT INTO missions (sector_id, started_by, state, command_id, command_hash, created_at)
+            VALUES (1, 'user', 'exploring', 'x', 'x', 1)`);
     db.run(`INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at)
             VALUES ('act_never', 1, ${orb.id}, 1, ${orb.threads.find((t: any) => t.name === "fault-dex").id}, 'trade', '{"spot":{"assets":["x:ok-ok","x:USDC"],"side":"buy","qty":{"amount":"10","asset":"paper:eth","decimals":0},"type":"market"}}', 'act_never', 'requested', 'user', 1)`);
     db.close();
@@ -640,8 +640,8 @@ describe("crashes", () => {
     const { dir, threads, h, orb } = await setup({ SWEEP_MS: "100000" });
     await h.kill();
     const db = new Database(join(dir, "agentix.db"));
-    db.run(`INSERT INTO missions (sector_id, orb_id, thread_id, started_by, state, command_id, command_hash, created_at)
-            VALUES (1, ${orb.id}, ${orb.threads.find((t: any) => t.name === "fault-dex").id}, 'user', 'exploring', 'y', 'y', 1)`);
+    db.run(`INSERT INTO missions (sector_id, started_by, state, command_id, command_hash, created_at)
+            VALUES (1, 'user', 'exploring', 'y', 'y', 1)`);
     db.close();
     const b = await host(dir, threads);
     expect((await b.call("GET", "/missions/1")).body.state).toBe("closed");
@@ -774,7 +774,7 @@ describe("what's committed on an orb", () => {
   db.run("INSERT INTO thread_registry (id, hash, name, version, manifest, state, found_at) VALUES (1, 'h', 'fault-dex', '1.0.0', '{}', 'installed', ?)", [now]);
   db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, 'h', 'fault-dex', 'extension', 'attached', ?)", [now]);
   const mission = (id: number, assets: readonly string[]) =>
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, started_by, state, command_id, command_hash, created_at) VALUES (?, 1, 1, 1, 'user', 'live', ?, 'x', ?)", [id, `c-m${id}`, now]);
+    db.run("INSERT INTO missions (id, sector_id, started_by, state, command_id, command_hash, created_at) VALUES (?, 1, 'user', 'live', ?, 'x', ?)", [id, `c-m${id}`, now]);
   const entry = (id: string, missionId: number, amount: string, state: string, asset = "paper:eth") =>
     db.run(
       "INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES (?, 1, 1, ?, 1, 'trade', ?, ?, ?, 'user', ?)",
@@ -827,7 +827,7 @@ describe("6.8a: the door counts trades", () => {
   const ASSETS = ["paper:eth", "paper:usdc"] as const;
   const tradeJson = (side: "buy" | "sell", amount: string, type = "market") => JSON.stringify({ spot: { assets: [...ASSETS], side, qty: { amount, asset: "paper:eth", decimals: 0 }, type } });
   function mission(db: Database, id = 1, state = "live") {
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, started_by, state, command_id, command_hash, created_at) VALUES (?, 1, 1, 1, 'user', ?, ?, 'x', ?)", [id, state, `c-68a-${id}`, now]);
+    db.run("INSERT INTO missions (id, sector_id, started_by, state, command_id, command_hash, created_at) VALUES (?, 1, 'user', ?, ?, 'x', ?)", [id, state, `c-68a-${id}`, now]);
   }
   function entry(db: Database, id: string, missionId: number, amount: string, state = "done", side: "buy" | "sell" = "buy", tradeId?: string) {
     db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES (?, 1, 1, ?, 1, 'trade', ?, ?, ?, 'user', ?)", [id, missionId, tradeJson(side, amount), tradeId ?? id, state, now]);
@@ -1089,9 +1089,9 @@ describe("6.9 M3: door caps count per lane, sector counts both", () => {
       db.run("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES (?, ?, '1.0.0', ?, 'installed', ?)", [rel, `fault-dex-${orb}`, MANIFEST, now]);
       db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (?, ?, ?, 'fault-dex', 'extension', 'attached', ?)", [orb, orb, rel, now]);
     }
-    const missionOn = (id: number, orb: number, assets: readonly string[], held: string, home: { missionOrb?: number; missionThread?: number } = {}) => {
-      const mOrb = home.missionOrb ?? orb, mThread = home.missionThread ?? orb;
-      db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, started_by, state, command_id, command_hash, created_at) VALUES (?, 1, ?, ?, 'user', 'live', ?, 'x', ?)", [id, mOrb, mThread, `c-m${id}`, now]);
+    const missionOn = (id: number, orb: number, assets: readonly string[], held: string, _home: { missionOrb?: number; missionThread?: number } = {}) => {
+      void _home;
+      db.run("INSERT INTO missions (id, sector_id, started_by, state, command_id, command_hash, created_at) VALUES (?, 1, 'user', 'live', ?, 'x', ?)", [id, `c-m${id}`, now]);
       db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES (?, 1, ?, ?, ?, 'trade', ?, ?, 'done', 'user', ?)", [`act_e${id}`, orb, id, orb, tradeJson(assets, "buy", held), `act_e${id}`, now]);
       const qty = { amount: held, asset: "paper:eth", decimals: 0 };
       const seq = append(db, { sector_id: 1, mission_id: id, type: "fill", by: { kind: "door" }, cause: `act_e${id}`, content: { action_id: `act_e${id}`, mission_id: id, assets, trade: JSON.parse(tradeJson(assets, "buy", held)), qty, price: "100", simulated: true } });

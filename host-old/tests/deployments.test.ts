@@ -8,6 +8,10 @@ import { join } from "node:path";
 import { migrate } from "../src/infrastructure/database";
 import { socketFolderPath } from "../src/sandbox/sandboxes";
 import { stopDeployments } from "../src/reflex/commands";
+import { activeLanesOf } from "../src/reflex/lanes";
+import { Refusal } from "../src/tradespace/errors";
+import { archiveOrb } from "../src/tradespace/orbs";
+import { fillLegs, post as postLegs } from "../src/trading/books";
 import { requireEntriesOpen } from "../src/reflex/winding";
 import { sandboxPids, stopHost } from "./fixtures/stop";
 
@@ -323,7 +327,7 @@ describe("a signal already on its way", () => {
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'o', 'n', 'o', 'connected', 1)");
     db.run("INSERT INTO templates (id, command_id, command_hash, name, created_at) VALUES (1, 't', 'h', 'T', 1)");
     db.run("INSERT INTO template_versions (id, template_id, hash, blocks, created_at) VALUES (1, 1, 'v', '[]', 1)");
-    const add = (id: number, state: string) => db.run("INSERT INTO deployments (id, sector_id, orb_id, version_id, command_id, command_hash, trade, interval, state, created_at) VALUES (?, 1, 1, 1, ?, 'h', ?, '1s', ?, 1)", [id, `d${id}`, JSON.stringify({ spot: { assets: ["x:A", "x:B"], side: "buy", qty: { amount: "1", asset: "x:A", decimals: 0 }, type: "market" } }), state]);
+    const add = (id: number, state: string) => db.run("INSERT INTO deployments (id, sector_id, version_id, command_id, command_hash, trade, interval, state, created_at) VALUES (?, 1, 1, ?, 'h', ?, '1s', ?, 1)", [id, `d${id}`, JSON.stringify({ spot: { assets: ["x:A", "x:B"], side: "buy", qty: { amount: "1", asset: "x:A", decimals: 0 }, type: "market" } }), state]);
     add(1, "deployed");
     add(2, "paused");
     add(3, "winding_down");
@@ -341,7 +345,8 @@ describe("the ten faults of 2026-11-07 (build plan 6.8c)", () => {
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'o', 'n', 'o', 'connected', 1)");
     db.run("INSERT INTO templates (id, command_id, command_hash, name, created_at) VALUES (1, 't', 'h', 'T', 1)");
     db.run("INSERT INTO template_versions (id, template_id, hash, blocks, created_at) VALUES (1, 1, 'v', '[]', 1)");
-    db.run("INSERT INTO deployments (id, sector_id, orb_id, version_id, command_id, command_hash, trade, interval, state, created_at) VALUES (1, 1, 1, 1, 'd1', 'h', ?, '1s', 'deployed', 1)", [JSON.stringify({ spot: { assets: ["x:A", "x:B"], side: "buy", qty: { amount: "1", asset: "x:A", decimals: 0 }, type: "market" } })]);
+    db.run("INSERT INTO deployments (id, sector_id, version_id, command_id, command_hash, trade, interval, state, created_at) VALUES (1, 1, 1, 'd1', 'h', ?, '1s', 'deployed', 1)", [JSON.stringify({ spot: { assets: ["x:A", "x:B"], side: "buy", qty: { amount: "1", asset: "x:A", decimals: 0 }, type: "market" } })]);
+    db.run("INSERT INTO deployment_lanes (deployment_id, connection, orb_id, stopped_at) VALUES (1, 'trade', 1, 1)");
     stopDeployments(db, 1);
     expect((db.query("SELECT state FROM deployments WHERE id = 1").get() as { state: string }).state).toBe("stopped");
     // Like undeploying with nothing open: the kill is on the record, and lifted as it stops.
@@ -528,6 +533,21 @@ describe("6.9 M4-2: helper review #1 fixes", () => {
     expect(d.status).toBe(400);
     expect(d.body.error).toContain("typo");
   }, 60_000);
+  test("F4: an orb_id-only deploy still meets each trade lane (review finding F4)", async () => {
+    const w = await world();
+    const t = await w.template();
+    // An orb in another sector: the shorthand may not file a lane on it without checking.
+    const other = (await w.call("POST", "/sectors", { command_id: cmd(), name: "Other", mode: "paper" })).body;
+    const orb2 = (await w.call("POST", "/orbs", { command_id: cmd(), sector_id: other.id, name: "Foreign", network: "fault-net", extensions: ["fault-dex"] })).body;
+    await until(async () => (await w.call("GET", `/orbs/${orb2.id}`)).body.state === "connected", "connected");
+    const d = await w.call("POST", "/deployments", {
+      command_id: cmd(), version_id: t.version_id, sector_id: w.sector.id, orb_id: orb2.id,
+      file: JSON.stringify(w.strategyFor(["x:ok-ok", "x:USDC"], "false")),
+      trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1s",
+    });
+    expect(d.status).toBe(400);
+    expect(d.body.error).toContain("not in sector");
+  }, 60_000);
 
   test("F3: a malformed strategy file is refused with 400, not a 500", async () => {
     const w = await world();
@@ -578,4 +598,57 @@ describe("GET /deployments", () => {
     const all = (await w.call("GET", "/deployments")).body as any[];
     expect(all.map((e) => e.id)).toEqual([d.id]);
   }, 60_000);
+});
+
+describe("archiving one lane (6.9): an orb that goes stops only its own lane", () => {
+  // A deployment with one lane on each orb, nothing stuck open anywhere.
+  const laneWorld = () => {
+    const db = new Database(":memory:", { strict: true });
+    migrate(db);
+    db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c', 'S', 'paper', 'active', 1)");
+    db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'o1', 'n', 'One', 'connected', 1)");
+    db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (2, 1, 'o2', 'n', 'Two', 'connected', 1)");
+    db.run("INSERT INTO templates (id, command_id, command_hash, name, created_at) VALUES (1, 't', 'h', 'T', 1)");
+    db.run("INSERT INTO template_versions (id, template_id, hash, blocks, created_at) VALUES (1, 1, 'v', '[]', 1)");
+    const trade = JSON.stringify({ spot: { assets: ["x:A", "x:B"], side: "buy", qty: { amount: "1", asset: "x:A", decimals: 0 }, type: "market" } });
+    db.run("INSERT INTO deployments (id, sector_id, version_id, command_id, command_hash, trade, interval, state, created_at) VALUES (1, 1, 1, 'd1', 'h', ?, '1s', 'deployed', 1)", [trade]);
+    db.run("INSERT INTO deployment_lanes (deployment_id, connection, orb_id) VALUES (1, 'venuea', 1)");
+    db.run("INSERT INTO deployment_lanes (deployment_id, connection, orb_id) VALUES (1, 'venueb', 2)");
+    return db;
+  };
+  const stateOf = (db: Database, id: number) => (db.query("SELECT state FROM deployments WHERE id = ?").get(id) as { state: string }).state;
+
+  test("archiving orb 2 with nothing open stops only orb 2's lane and leaves the strategy running on orb 1", () => {
+    const db = laneWorld();
+    archiveOrb(db, 2);
+    expect((db.query("SELECT state FROM orbs WHERE id = 2").get() as { state: string }).state).toBe("archived");
+    // Orb 2's lane is stopped; orb 1's is not, and the strategy keeps running.
+    expect(activeLanesOf(db, 1)).toEqual([{ deployment_id: 1, connection: "venuea", orb_id: 1, stopped_at: null }]);
+    expect(stateOf(db, 1)).toBe("deployed");
+  });
+
+  test("archiving the last lane winds the deployment down", () => {
+    const db = laneWorld();
+    archiveOrb(db, 1);
+    expect(activeLanesOf(db, 1).map((l) => l.connection)).toEqual(["venueb"]);
+    expect(stateOf(db, 1)).toBe("deployed");
+    archiveOrb(db, 2);
+    expect(activeLanesOf(db, 1)).toEqual([]);
+    expect(stateOf(db, 1)).toBe("stopped");
+  });
+
+  test("archiving orb 2 while a mission holds a position on orb 2 is refused", () => {
+    // The mission's home is orb 1, but it holds on orb 2: the archive must see that.
+    const db = laneWorld();
+    db.run("INSERT INTO missions (id, sector_id, deployment_id, version_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, 'user', 'live', 'm-1', 'h', 1)");
+    postLegs(db, { sectorId: 1, orbId: 2, seq: 1, entry: "fill:m1:1", legs: fillLegs({ missionId: 1, opens: true, qty: { amount: "1", asset: "erc20:eth", decimals: 18 }, moved: [{ amount: "1", asset: "erc20:eth", decimals: 18 }] }) });
+    let status = 0;
+    try {
+      archiveOrb(db, 2);
+    } catch (error) {
+      if (!(error instanceof Refusal)) throw error;
+      status = error.status;
+    }
+    expect(status).toBe(409);
+  });
 });

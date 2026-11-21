@@ -79,7 +79,7 @@ describe("double entry", () => {
     // reads that (orb, coin) balance, so +2 on one orb can't net -2 on another into a close.
     const db = books();
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (2, 1, 'c-o2', 'paper-net', 'Other', 'connected', ?)", [Date.now()]);
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, 'user', 'live', 'm-1', 'h', 1)");
+    db.run("INSERT INTO missions (id, sector_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 'user', 'live', 'm-1', 'h', 1)");
     db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a-o1', 1, 1, 1, 1, 'trade', ?, 'a-o1', 'done', 'user', 1)", [JSON.stringify({ spot: { assets: ["erc20:eth", "erc20:usdc"], side: "buy", qty: ETH("2"), type: "market" } })]);
     db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a-o2', 1, 2, 1, 1, 'trade', ?, 'a-o2', 'done', 'user', 1)", [JSON.stringify({ spot: { assets: ["erc20:eth", "erc20:usdc"], side: "buy", qty: ETH("2"), type: "market" } })]);
     post(db, { sectorId: 1, orbId: 2, seq: 1, entry: "fill:o2:1", legs: fillLegs({ missionId: 1, opens: true, qty: ETH("2"), moved: [ETH("2")] }) });
@@ -102,7 +102,7 @@ describe("double entry", () => {
 describe("6.8a: summing every trade on a coin", () => {
   test("three entries on one coin in one mission raise no foreign_position", async () => {
     const db = books();
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, NULL, 'user', 'live', 'm-spike', 'h', 1)");
+    db.run("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, NULL, 'user', 'live', 'm-spike', 'h', 1)");
     for (const id of ["a-1", "a-2", "a-3"]) db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES (?, 1, 1, 1, 1, 'trade', ?, ?, 'done', 'user', 1)", [id, JSON.stringify({ spot: { assets: ["erc20:eth", "erc20:usdc"], side: "buy", qty: { amount: "1", asset: "erc20:eth", decimals: 18 }, type: "market" } }), id]);
     for (const seq of [1, 2, 3]) post(db, { sectorId: 1, orbId: 1, seq, entry: `fill:spike:${seq}`, legs: fillLegs({ missionId: 1, opens: true, qty: ETH("1"), moved: [ETH("1"), USDC("-100")] }) });
     expect(positionOf(db, 1, "erc20:eth")).toBe(3n);
@@ -118,7 +118,7 @@ describe("6.8a: aggregate shortfalls", () => {
     { id: "a-sol", hold: SOL("1"), asset: "erc20:sol" },
   ];
   const hold = (db: Database, missionId: number, actionId: string, amount: string) => {
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, started_by, state, command_id, command_hash, created_at) VALUES (?, 1, 1, 1, 'user', 'live', ?, 'x', 1)", [missionId, `m-${missionId}`]);
+    db.run("INSERT INTO missions (id, sector_id, started_by, state, command_id, command_hash, created_at) VALUES (?, 1, 'user', 'live', ?, 'x', 1)", [missionId, `m-${missionId}`]);
     db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES (?, 1, 1, ?, 1, 'trade', ?, ?, 'done', 'user', 1)", [actionId, missionId, JSON.stringify({ spot: { assets: ["erc20:eth", "erc20:usdc"], side: "buy", qty: { amount, asset: "erc20:eth", decimals: 18 }, type: "market" } }), actionId]);
     post(db, { sectorId: 1, orbId: 1, seq: missionId, entry: `fill:hold:${missionId}`, legs: fillLegs({ missionId, opens: true, qty: ETH(amount), moved: [ETH(amount), USDC("-100")] }) });
   };
@@ -174,7 +174,7 @@ describe("an unknown action's coins stay out of the comparison (reconciliation r
     const now = Date.now();
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
+    db.run("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
     db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a-open', 1, 1, 1, 1, 'trade', ?, 'a-open', 'done', 'user', 1)", [tradeOf("buy", "1")]);
     db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a-next', 1, 1, 1, 1, 'trade', ?, ?, 'unknown', 'user', 1)", [tradeOf(side, "1"), side === "sell" ? "a-open" : "a-next"]);
     post(db, { sectorId: 1, orbId: 1, seq: 1, entry: "fill:open:1", legs: fillLegs({ missionId: 1, opens: true, qty: ETH("1"), moved: [ETH("1"), USDC("-100")] }) });
@@ -204,8 +204,8 @@ describe("an unknown action's coins stay out of the comparison (reconciliation r
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (2, 1, 'c-o2', 'paper-net', 'Other', 'connected', ?)", [now]);
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (2, 1, 2, 1, NULL, 'user', 'live', 'm-2', 'h', 1)");
+    db.run("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
+    db.run("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (2, 1, NULL, 'user', 'live', 'm-2', 'h', 1)");
     const tradeJson = JSON.stringify({ spot: { assets: ["erc20:eth", "erc20:usdc"], side: "buy", qty: ETH("2"), type: "market" } });
     db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a-one', 1, 1, 1, 1, 'trade', ?, 'a-one', 'done', 'user', 1)", [tradeJson]);
     db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a-two-one', 1, 1, 2, 1, 'trade', ?, 'a-two-one', 'done', 'user', 1)", [tradeJson]);
@@ -253,7 +253,7 @@ describe("6.9 (M2a): approving a position correction that names no coin", () => 
     const now = Date.now();
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
+    db.run("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
     const tradeJson = (asset: string, amount: string, pair: string[]) =>
       JSON.stringify({ spot: { assets: pair, side: "buy", qty: { amount, asset, decimals: 18 }, type: "market" } });
     db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a-eth', 1, 1, 1, 1, 'trade', ?, 'a-eth', 'done', 'user', 1)", [tradeJson("erc20:eth", "1", ["erc20:eth", "erc20:usdc"])]);
@@ -288,7 +288,7 @@ describe("6.9 (M2a): approving a position correction naming a coin this orb does
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (2, 1, 'c-o2', 'paper-net', 'Other', 'connected', ?)", [now]);
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
+    db.run("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
     const tradeJson = (asset: string, amount: string, pair: string[]) =>
       JSON.stringify({ spot: { assets: pair, side: "buy", qty: { amount, asset, decimals: 18 }, type: "market" } });
     db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a-eth', 1, 1, 1, 1, 'trade', ?, 'a-eth', 'done', 'user', 1)", [tradeJson("erc20:eth", "1", ["erc20:eth", "erc20:usdc"])]);
@@ -320,7 +320,7 @@ describe("6.9 (M2a redo #1): approving a coin that agrees can't clear a dispute 
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (2, 1, 'c-o2', 'paper-net', 'Other', 'connected', ?)", [now]);
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
+    db.run("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
     const tradeJson = (asset: string, amount: string, pair: string[]) =>
       JSON.stringify({ spot: { assets: pair, side: "buy", qty: { amount, asset, decimals: 18 }, type: "market" } });
     db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a-eth', 1, 1, 1, 1, 'trade', ?, 'a-eth', 'done', 'user', 1)", [tradeJson("erc20:eth", "1", ["erc20:eth", "erc20:usdc"])]);
@@ -355,7 +355,7 @@ describe("6.9 (M2a redo #2): a correction that zeroes the last balance approves,
     const now = Date.now();
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
+    db.run("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
     const tradeJson = JSON.stringify({ spot: { assets: ["erc20:eth", "erc20:usdc"], side: "buy", qty: ETH("1"), type: "market" } });
     db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a-eth', 1, 1, 1, 1, 'trade', ?, 'a-eth', 'done', 'user', 1)", [tradeJson]);
     post(db, { sectorId: 1, orbId: 1, seq: 1, entry: "fill:eth:1", legs: fillLegs({ missionId: 1, opens: true, qty: ETH("1"), moved: [ETH("1")] }) });
@@ -381,7 +381,7 @@ describe("6.9 (M2a redo #3): a correction may never raise a position on a trade 
     const now = Date.now();
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
+    db.run("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
     const tradeJson = JSON.stringify({ spot: { assets: ["erc20:sol", "erc20:usdc"], side: "buy", qty: SOL("1"), type: "market" } });
     db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a-sol', 1, 1, 1, 1, 'trade', ?, 'a-sol', 'failed', 'user', 1)", [tradeJson]);
     // A zero-net history for SOL: 1 in, 1 out before the failed trade.
@@ -408,7 +408,7 @@ describe("6.9 (M2a redo ii #1): a statement without positions mustn't zero anyth
     const now = Date.now();
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
+    db.run("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
     const tradeJson = JSON.stringify({ spot: { assets: ["erc20:eth", "erc20:usdc"], side: "buy", qty: ETH("1"), type: "market" } });
     db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a-eth', 1, 1, 1, 1, 'trade', ?, 'a-eth', 'done', 'user', 1)", [tradeJson]);
     post(db, { sectorId: 1, orbId: 1, seq: 1, entry: "fill:eth:1", legs: fillLegs({ missionId: 1, opens: true, qty: ETH("1"), moved: [ETH("1")] }) });
@@ -433,7 +433,7 @@ describe("6.9 (M2a redo ii #2): when the statement agrees in full, a coin-less p
     const now = Date.now();
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
+    db.run("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
     const tradeJson = (asset: string, amount: string) =>
       JSON.stringify({ spot: { assets: [asset, "erc20:usdc"], side: "buy", qty: { amount, asset, decimals: 18 }, type: "market" } });
     db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a-eth', 1, 1, 1, 1, 'trade', ?, 'a-eth', 'done', 'user', 1)", [tradeJson("erc20:eth", "1")]);
@@ -464,7 +464,7 @@ describe("6.9 (M2a redo iii #1): approving a fully settled orb's proposal settle
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (2, 1, 'c-o2', 'paper-net', 'Other', 'connected', ?)", [now]);
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
+    db.run("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
     // The dispute stands on orb 1 but the orb-1 coin is long gone; the mission still lives on orb 2.
     const tradeJson = (amount: string) => JSON.stringify({ spot: { assets: ["erc20:eth", "erc20:usdc"], side: "buy", qty: ETH(amount), type: "market" } });
     db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a-two', 1, 2, 1, 1, 'trade', ?, 'a-two', 'done', 'user', 1)", [tradeJson("1")]);
@@ -492,7 +492,7 @@ describe("6.9 (M2a redo iii #2): an explained shortfall can close a disputed mis
     const now = Date.now();
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
+    db.run("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
     const tradeJson = JSON.stringify({ spot: { assets: ["erc20:eth", "erc20:usdc"], side: "buy", qty: ETH("1"), type: "market" } });
     db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a-eth', 1, 1, 1, 1, 'trade', ?, 'a-eth', 'done', 'user', 1)", [tradeJson]);
     post(db, { sectorId: 1, orbId: 1, seq: 1, entry: "fill:eth:1", legs: fillLegs({ missionId: 1, opens: true, qty: ETH("1"), moved: [ETH("1")] }) });
@@ -518,7 +518,7 @@ describe("6.9 (M2a redo iii #3): an entry that never left the host justifies no 
     const now = Date.now();
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
+    db.run("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
     const tradeJson = JSON.stringify({ spot: { assets: ["erc20:sol", "erc20:usdc"], side: "buy", qty: SOL("1"), type: "market" } });
     db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a-sol', 1, 1, 1, 1, 'trade', ?, 'a-sol', 'requested', 'user', 1)", [tradeJson]);
     post(db, { sectorId: 1, orbId: 1, seq: 1, entry: "fill:sol:in:1", legs: fillLegs({ missionId: 1, opens: true, qty: SOL("1"), moved: [SOL("1")] }) });
@@ -544,7 +544,7 @@ describe("6.9 M2b: disputes ride on their orb, not the mission's home", () => {
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (2, 1, 'c-o2', 'paper-net', 'Other', 'connected', ?)", [now]);
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
+    db.run("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
     const tradeJson = JSON.stringify({ spot: { assets: ["erc20:eth", "erc20:usdc"], side: "buy", qty: ETH("2"), type: "market" } });
     db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a-two', 1, 2, 1, 1, 'trade', ?, 'a-two', 'done', 'user', 1)", [tradeJson]);
     post(db, { sectorId: 1, orbId: 2, seq: 1, entry: "fill:two:1", legs: fillLegs({ missionId: 1, opens: true, qty: ETH("1"), moved: [ETH("1")] }) });
@@ -568,7 +568,7 @@ describe("6.9 M2b: disputes ride on their orb, not the mission's home", () => {
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (2, 1, 'c-o2', 'paper-net', 'Other', 'connected', ?)", [now]);
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
+    db.run("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
     const tradeJson = JSON.stringify({ spot: { assets: ["erc20:eth", "erc20:usdc"], side: "buy", qty: ETH("2"), type: "market" } });
     db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a-two', 1, 2, 1, 1, 'trade', ?, 'a-two', 'done', 'user', 1)", [tradeJson]);
     post(db, { sectorId: 1, orbId: 2, seq: 1, entry: "fill:two:1", legs: fillLegs({ missionId: 1, opens: true, qty: ETH("1"), moved: [ETH("1")] }) });
@@ -589,7 +589,7 @@ describe("6.9 M2b: disputes ride on their orb, not the mission's home", () => {
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (2, 1, 'c-o2', 'paper-net', 'Other', 'connected', ?)", [now]);
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
+    db.run("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
     const tradeJson = JSON.stringify({ spot: { assets: ["erc20:eth", "erc20:usdc"], side: "buy", qty: ETH("2"), type: "market" } });
     db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a-one', 1, 1, 1, 1, 'trade', ?, 'a-one', 'done', 'user', 1)", [tradeJson]);
     post(db, { sectorId: 1, orbId: 1, seq: 1, entry: "fill:one:1", legs: fillLegs({ missionId: 1, opens: true, qty: ETH("1"), moved: [ETH("1")] }) });
@@ -610,7 +610,7 @@ describe("6.9 M2b: disputes ride on their orb, not the mission's home", () => {
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (2, 1, 'c-o2', 'paper-net', 'Other', 'connected', ?)", [now]);
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
+    db.run("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
     raiseKill(db, 1, { reason: "position_disputed", scope: { kind: "mission", id: 1 }, detail: "orb-2", why: "we hold 1 of erc20:eth on orb 2" }, { kind: "host" });
     syncIssues(db, 1);
     expect(db.query("SELECT orb_id, key FROM issues WHERE state = 'open'").all()).toEqual([{ orb_id: 2, key: "position_disputed:mission-1:orb-2" }]);
@@ -625,7 +625,7 @@ describe("6.9 M2b: disputes ride on their orb, not the mission's home", () => {
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (2, 1, 'c-o2', 'paper-net', 'Other', 'connected', ?)", [now]);
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
+    db.run("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
     // The mission holds on orb 2; the venue says 0 there.
     const tradeJson = JSON.stringify({ spot: { assets: ["erc20:eth", "erc20:usdc"], side: "buy", qty: ETH("2"), type: "market" } });
     db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a-two', 1, 2, 1, 1, 'trade', ?, 'a-two', 'done', 'user', 1)", [tradeJson]);
@@ -646,7 +646,7 @@ describe("6.9 M2b: disputes ride on their orb, not the mission's home", () => {
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (2, 1, 'c-o2', 'paper-net', 'Other', 'connected', ?)", [now]);
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
+    db.run("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
     const tradeJson = JSON.stringify({ spot: { assets: ["erc20:eth", "erc20:usdc"], side: "buy", qty: ETH("2"), type: "market" } });
     db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a-two', 1, 2, 1, 1, 'trade', ?, 'a-two', 'done', 'user', 1)", [tradeJson]);
     post(db, { sectorId: 1, orbId: 2, seq: 1, entry: "fill:two:1", legs: fillLegs({ missionId: 1, opens: true, qty: ETH("1"), moved: [ETH("1")] }) });
@@ -671,8 +671,10 @@ describe("6.9 M2b: disputes ride on their orb, not the mission's home", () => {
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (2, 1, 'c-o2', 'paper-net', 'Other', 'connected', ?)", [now]);
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
+    db.run("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
     const tradeJson = JSON.stringify({ spot: { assets: ["erc20:eth", "erc20:usdc"], side: "buy", qty: ETH("2"), type: "market" } });
+    // The mission's first action is on orb 1, so its home orb is 1; the legacy key stands for orb 1.
+    db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a-one', 1, 1, 1, 1, 'trade', ?, 'a-one', 'done', 'user', 1)", [tradeJson]);
     db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a-two', 1, 2, 1, 1, 'trade', ?, 'a-two', 'done', 'user', 1)", [tradeJson]);
     post(db, { sectorId: 1, orbId: 2, seq: 1, entry: "fill:two:1", legs: fillLegs({ missionId: 1, opens: true, qty: ETH("1"), moved: [ETH("1")] }) });
     // Two disputes: the pre-6.9 home-orb key, and the new orb-2 key.
@@ -697,7 +699,7 @@ describe("6.9 M2b: disputes ride on their orb, not the mission's home", () => {
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (2, 1, 'c-o2', 'paper-net', 'Other', 'connected', ?)", [now]);
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
+    db.run("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
     const tradeJson = JSON.stringify({ spot: { assets: ["erc20:eth", "erc20:usdc"], side: "buy", qty: ETH("2"), type: "market" } });
     db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a-two', 1, 2, 1, 1, 'trade', ?, 'a-two', 'done', 'user', 1)", [tradeJson]);
     post(db, { sectorId: 1, orbId: 2, seq: 1, entry: "fill:two:1", legs: fillLegs({ missionId: 1, opens: true, qty: ETH("1"), moved: [ETH("1")] }) });
@@ -717,7 +719,7 @@ describe("6.9 M2b: disputes ride on their orb, not the mission's home", () => {
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (2, 1, 'c-o2', 'paper-net', 'Other', 'connected', ?)", [now]);
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
+    db.run("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
     const tradeJson = JSON.stringify({ spot: { assets: ["erc20:eth", "erc20:usdc"], side: "buy", qty: ETH("2"), type: "market" } });
     db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a-two', 1, 2, 1, 1, 'trade', ?, 'a-two', 'done', 'user', 1)", [tradeJson]);
     post(db, { sectorId: 1, orbId: 2, seq: 1, entry: "fill:two:1", legs: fillLegs({ missionId: 1, opens: true, qty: ETH("1"), moved: [ETH("1")] }) });
@@ -740,7 +742,7 @@ describe("6.9 M2b fix round 4", () => {
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (2, 1, 'c-o2', 'paper-net', 'Other', 'connected', ?)", [now]);
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
+    db.run("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
     const tradeJson = JSON.stringify({ spot: { assets: ["erc20:eth", "erc20:usdc"], side: "buy", qty: ETH("2"), type: "market" } });
     db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a-two', 1, 2, 1, 1, 'trade', ?, 'a-two', 'done', 'user', 1)", [tradeJson]);
     post(db, { sectorId: 1, orbId: 2, seq: 1, entry: "fill:two:1", legs: fillLegs({ missionId: 1, opens: true, qty: ETH("1"), moved: [ETH("1")] }) });
@@ -762,7 +764,7 @@ describe("6.9 M2b fix round 4", () => {
     const now = Date.now();
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
+    db.run("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
     const tradeJson = JSON.stringify({ spot: { assets: ["erc20:eth", "erc20:usdc"], side: "buy", qty: ETH("2"), type: "market" } });
     db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a-one', 1, 1, 1, 1, 'trade', ?, 'a-one', 'done', 'user', 1)", [tradeJson]);
     post(db, { sectorId: 1, orbId: 1, seq: 1, entry: "fill:one:1", legs: fillLegs({ missionId: 1, opens: true, qty: ETH("1"), moved: [ETH("1")] }) });
@@ -787,7 +789,7 @@ describe("6.9 M2b fix round 5", () => {
     const now = Date.now();
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
+    db.run("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
     const tradeJson = JSON.stringify({ spot: { assets: ["erc20:eth", "erc20:usdc"], side: "buy", qty: ETH("2"), type: "market" } });
     db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a-1', 1, 1, 1, 1, 'trade', ?, 'a-1', 'done', 'user', 1)", [tradeJson]);
     post(db, { sectorId: 1, orbId: 1, seq: 1, entry: "fill:one:1", legs: fillLegs({ missionId: 1, opens: true, qty: ETH("5"), moved: [ETH("5")] }) });
@@ -817,7 +819,7 @@ describe("6.9 M2b fix round 7", () => {
     const now = Date.now();
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
+    db.run("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
     const tradeJson = JSON.stringify({ spot: { assets: ["erc20:eth", "erc20:usdc"], side: "buy", qty: ETH("2"), type: "market" } });
     db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a-1', 1, 1, 1, 1, 'trade', ?, 'a-1', 'done', 'user', 1)", [tradeJson]);
     post(db, { sectorId: 1, orbId: 1, seq: 1, entry: "fill:one:1", legs: fillLegs({ missionId: 1, opens: true, qty: ETH("5"), moved: [ETH("5")] }) });
@@ -846,7 +848,7 @@ describe("6.9 M2b fix round 7", () => {
     const now = Date.now();
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
+    db.run("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
     const tradeJson = JSON.stringify({ spot: { assets: ["erc20:eth", "erc20:usdc"], side: "buy", qty: ETH("2"), type: "market" } });
     db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a-1', 1, 1, 1, 1, 'trade', ?, 'a-1', 'done', 'user', 1)", [tradeJson]);
     post(db, { sectorId: 1, orbId: 1, seq: 1, entry: "fill:one:1", legs: fillLegs({ missionId: 1, opens: true, qty: ETH("5"), moved: [ETH("5")] }) });
@@ -871,7 +873,7 @@ describe("6.9 M2b fix round 7", () => {
     const now = Date.now();
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
+    db.run("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
     const tradeJson = JSON.stringify({ spot: { assets: ["erc20:eth", "erc20:usdc"], side: "buy", qty: ETH("2"), type: "market" } });
     db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a-1', 1, 1, 1, 1, 'trade', ?, 'a-1', 'done', 'user', 1)", [tradeJson]);
     post(db, { sectorId: 1, orbId: 1, seq: 1, entry: "fill:one:1", legs: fillLegs({ missionId: 1, opens: true, qty: ETH("5"), moved: [ETH("5")] }) });
@@ -907,7 +909,7 @@ describe("6.9 M2b fix round 8", () => {
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (2, 1, 'c-o2', 'paper-net', 'Other', 'connected', ?)", [now]);
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
+    db.run("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
     const tradeJson = JSON.stringify({ spot: { assets: ["erc20:eth", "erc20:usdc"], side: "buy", qty: ETH("2"), type: "market" } });
     db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a-1', 1, 1, 1, 1, 'trade', ?, 'a-1', 'done', 'user', 1)", [tradeJson]);
     post(db, { sectorId: 1, orbId: 1, seq: 1, entry: "fill:one:1", legs: fillLegs({ missionId: 1, opens: true, qty: ETH("5"), moved: [ETH("5")] }) });
@@ -1020,7 +1022,7 @@ describe("6.9 M2b fix round 8", () => {
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (2, 1, 'c-o2', 'paper-net', 'Other', 'connected', ?)", [now]);
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
+    db.run("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
     const tradeJson = JSON.stringify({ spot: { assets: ["erc20:eth", "erc20:usdc"], side: "buy", qty: ETH("2"), type: "market" } });
     db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a-2', 1, 2, 1, 1, 'trade', ?, 'a-2', 'done', 'user', 1)", [tradeJson]);
     post(db, { sectorId: 1, orbId: 2, seq: 1, entry: "fill:two:1", legs: fillLegs({ missionId: 1, opens: true, qty: ETH("5"), moved: [ETH("5")] }) });
@@ -1042,7 +1044,7 @@ describe("6.9 M2b fix round 8", () => {
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (2, 1, 'c-o2', 'paper-net', 'Other', 'connected', ?)", [now]);
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
+    db.run("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
     const tradeJson = JSON.stringify({ spot: { assets: ["erc20:eth", "erc20:usdc"], side: "buy", qty: ETH("2"), type: "market" } });
     db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a-2', 1, 2, 1, 1, 'trade', ?, 'a-2', 'done', 'user', 1)", [tradeJson]);
     post(db, { sectorId: 1, orbId: 2, seq: 1, entry: "fill:two:1", legs: fillLegs({ missionId: 1, opens: true, qty: ETH("5"), moved: [ETH("5")] }) });
@@ -1115,7 +1117,7 @@ describe("6.9 M2b fix round 8", () => {
     const now = Date.now();
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
+    db.run("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
     // an unknown SOL action on orb 1 with a thread: makes the handler await instrument() after its
     // freshness checks; SOL is excluded from the comparison, ETH is not.
     const tradeJson = JSON.stringify({ spot: { assets: ["erc20:sol", "erc20:usdc"], side: "buy", qty: { amount: "2", asset: "erc20:sol", decimals: 18 }, type: "market" } });
@@ -1145,7 +1147,7 @@ describe("6.9 M2b fix round 8", () => {
     const now = Date.now();
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
+    db.run("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
     const tradeJson = JSON.stringify({ spot: { assets: ["erc20:sol", "erc20:usdc"], side: "buy", qty: { amount: "2", asset: "erc20:sol", decimals: 18 }, type: "market" } });
     db.run("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('h', 't', '1', '{}', 'trusted', 1)");
     db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, 'h', 't', 'network', 'attached', 1)");
@@ -1170,7 +1172,7 @@ describe("6.9 M2b fix round 8", () => {
     const now = Date.now();
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
+    db.run("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
     const tradeJson = JSON.stringify({ spot: { assets: ["erc20:sol", "erc20:usdc"], side: "buy", qty: { amount: "2", asset: "erc20:sol", decimals: 18 }, type: "market" } });
     db.run("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('h', 't', '1', '{}', 'trusted', 1)");
     db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, 'h', 't', 'network', 'attached', 1)");
@@ -1241,7 +1243,7 @@ describe("6.9 M2b fix round 8", () => {
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (2, 1, 'c-o2', 'paper-net', 'Other', 'connected', ?)", [now]);
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
+    db.run("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
     const tradeJson = JSON.stringify({ spot: { assets: ["erc20:eth", "erc20:usdc"], side: "buy", qty: ETH("2"), type: "market" } });
     db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a-1', 1, 1, 1, 1, 'trade', ?, 'a-1', 'done', 'user', 1)", [tradeJson]);
     db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a-2', 1, 2, 1, 1, 'trade', ?, 'a-2', 'done', 'user', 1)", [tradeJson]);
@@ -1267,8 +1269,8 @@ describe("6.9 M2b fix round 8", () => {
     const now = Date.now();
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (2, 1, 1, 1, NULL, 'user', 'live', 'm-2', 'h', 1)");
+    db.run("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
+    db.run("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (2, 1, NULL, 'user', 'live', 'm-2', 'h', 1)");
     const tradeJson = JSON.stringify({ spot: { assets: ["erc20:eth", "erc20:usdc"], side: "buy", qty: ETH("2"), type: "market" } });
     db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a-1', 1, 1, 1, 1, 'trade', ?, 'a-1', 'done', 'user', 1)", [tradeJson]);
     const SOL_JSON = JSON.stringify({ spot: { assets: ["erc20:sol", "erc20:usdc"], side: "buy", qty: { amount: "2", asset: "erc20:sol", decimals: 18 }, type: "market" } });
@@ -1294,8 +1296,8 @@ describe("6.9 M2b fix round 8", () => {
     const now = Date.now();
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (2, 1, 1, 1, NULL, 'user', 'live', 'm-2', 'h', 1)");
+    db.run("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
+    db.run("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (2, 1, NULL, 'user', 'live', 'm-2', 'h', 1)");
     const tradeJson = JSON.stringify({ spot: { assets: ["erc20:eth", "erc20:usdc"], side: "buy", qty: ETH("2"), type: "market" } });
     db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a-1', 1, 1, 1, 1, 'trade', ?, 'a-1', 'done', 'user', 1)", [tradeJson]);
     post(db, { sectorId: 1, orbId: 1, seq: 1, entry: "fill:one:1", legs: fillLegs({ missionId: 1, opens: true, qty: ETH("5"), moved: [ETH("5")] }) });
@@ -1366,7 +1368,7 @@ describe("6.9 M2b fix round 8", () => {
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (2, 1, 'c-o2', 'paper-net', 'Other', 'connected', ?)", [now]);
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
+    db.run("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
     const tradeJson = JSON.stringify({ spot: { assets: ["erc20:eth", "erc20:usdc"], side: "buy", qty: ETH("2"), type: "market" } });
     db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a-2', 1, 2, 1, 1, 'trade', ?, 'a-2', 'done', 'user', 1)", [tradeJson]);
     db.run("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('h', 't', '1', '{}', 'trusted', 1)");
@@ -1396,7 +1398,7 @@ describe("6.9 M2b fix round 8", () => {
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (2, 1, 'c-o2', 'paper-net', 'Other', 'connected', ?)", [now]);
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
+    db.run("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
     const tradeJson = JSON.stringify({ spot: { assets: ["erc20:eth", "erc20:usdc"], side: "buy", qty: ETH("2"), type: "market" } });
     db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a-2', 1, 2, 1, 1, 'trade', ?, 'a-2', 'done', 'user', 1)", [tradeJson]);
     post(db, { sectorId: 1, orbId: 2, seq: 1, entry: "fill:two:1", legs: fillLegs({ missionId: 1, opens: true, qty: ETH("5"), moved: [ETH("5")] }) });
@@ -1479,7 +1481,7 @@ describe("6.9 M2b fix round 8", () => {
     const now = Date.now();
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
+    db.run("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
     const tradeJson = JSON.stringify({ spot: { assets: ["erc20:eth", "erc20:usdc"], side: "buy", qty: ETH("2"), type: "market" } });
     db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a-1', 1, 1, 1, 1, 'trade', ?, 'a-1', 'done', 'user', 1)", [tradeJson]);
     // Books flat: 5 in, 5 out on orb 1.
@@ -1607,7 +1609,7 @@ describe("6.9 M2b fix round 3", () => {
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (2, 1, 'c-o2', 'paper-net', 'Other', 'connected', ?)", [now]);
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
+    db.run("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
     const tradeJson = JSON.stringify({ spot: { assets: ["erc20:eth", "erc20:usdc"], side: "buy", qty: ETH("2"), type: "market" } });
     db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a-two', 1, 2, 1, 1, 'trade', ?, 'a-two', 'done', 'user', 1)", [tradeJson]);
     post(db, { sectorId: 1, orbId: 2, seq: 1, entry: "fill:two:1", legs: fillLegs({ missionId: 1, opens: true, qty: ETH("1"), moved: [ETH("1")] }) });
@@ -1635,7 +1637,7 @@ describe("6.9 M2b fix round 13", () => {
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (2, 1, 'c-o2', 'paper-net', 'Other', 'connected', ?)", [now]);
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
+    db.run("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
     db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a-1', 1, 1, 1, 1, 'trade', ?, 'a-1', 'done', 'user', 1)", [TRADE]);
     post(db, { sectorId: 1, orbId: 1, seq: 1, entry: "fill:one:1", legs: fillLegs({ missionId: 1, opens: true, qty: ETH("5"), moved: [ETH("5")] }) });
     return db;
@@ -1736,7 +1738,7 @@ describe("6.9 M2b fix round 14", () => {
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (2, 1, 'c-o2', 'paper-net', 'Other', 'connected', ?)", [now]);
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
+    db.run("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
     const tradeJson = JSON.stringify({ spot: { assets: ["erc20:eth", "erc20:usdc"], side: "buy", qty: ETH("2"), type: "market" } });
     db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a-1', 1, 1, 1, 1, 'trade', ?, 'a-1', 'done', 'user', 1)", [tradeJson]);
     post(db, { sectorId: 1, orbId: 1, seq: 1, entry: "fill:one:1", legs: fillLegs({ missionId: 1, opens: true, qty: ETH("5"), moved: [ETH("5")] }) });
@@ -1812,7 +1814,7 @@ describe("6.9 M2b fix round 15", () => {
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (2, 1, 'c-o2', 'paper-net', 'Other', 'connected', ?)", [now]);
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
+    db.run("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
     const tradeJson = JSON.stringify({ spot: { assets: ["erc20:eth", "erc20:usdc"], side: "buy", qty: ETH("2"), type: "market" } });
     db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a-1', 1, 1, 1, 1, 'trade', ?, 'a-1', 'done', 'user', 1)", [tradeJson]);
     post(db, { sectorId: 1, orbId: 1, seq: 1, entry: "fill:one:1", legs: fillLegs({ missionId: 1, opens: true, qty: ETH("5"), moved: [ETH("5")] }) });
@@ -1865,7 +1867,7 @@ describe("6.9 M2b fix round 16", () => {
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (2, 1, 'c-o2', 'paper-net', 'Other', 'connected', ?)", [now]);
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
+    db.run("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
     const tradeJson = JSON.stringify({ spot: { assets: ["erc20:eth", "erc20:usdc"], side: "buy", qty: ETH("2"), type: "market" } });
     db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a-1', 1, 1, 1, 1, 'trade', ?, 'a-1', 'done', 'user', 1)", [tradeJson]);
     db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a-unk', 1, 1, 1, 1, 'trade', ?, 'a-unk', 'unknown', 'user', 1)", [tradeJson]);
@@ -2058,5 +2060,29 @@ describe("6.9 M2b fix round 16", () => {
     expect(standingKills(db, 1).some((k) => k.id === "foreign_position:orb-1:[\"erc20:eth\",\"erc20:usdc\"]")).toBe(true); // both readings are disputed
     await statementHeard(db, anon, { id: 1, sector_id: 1 } as any, mk(41)); // strictly newer absence lifts
     expect(standingKills(db, 1).some((k) => k.id === "foreign_position:orb-1:[\"erc20:eth\",\"erc20:usdc\"]")).toBe(false);
+  });
+});
+
+describe("accepting a shared position (build plan 6.9, found in M2b's review 3)", () => {
+  test("two missions, 1 ETH each, the venue says 1 ETH: accepting one on its own is refused until the split is agreed", async () => {
+    // Docs: reconciliation "disputed until the user decides". Clearing each mission's dispute on its
+    // own would leave the books at 2 ETH against the venue's 1.
+    const { acceptPosition } = await import("../src/reflex/reconcile");
+    const { raiseKill } = await import("../src/trading/kills");
+    const db = new Database(":memory:", { strict: true });
+    migrate(db);
+    const now = Date.now();
+    db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
+    db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
+    const tradeJson = JSON.stringify({ spot: { assets: ["erc20:eth", "erc20:usdc"], side: "buy", qty: ETH("2"), type: "market" } });
+    for (const [mission, entry] of [[1, "fill:one:1"], [2, "fill:two:1"]] as const) {
+      db.run("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (?, 1, NULL, 'user', 'live', ?, 'h', 1)", [mission, `m-${mission}`]);
+      db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES (?, 1, 1, ?, 1, 'trade', ?, ?, 'done', 'user', 1)", [`a-${mission}`, mission, tradeJson, `a-${mission}`]);
+      post(db, { sectorId: 1, orbId: 1, seq: 1, entry, legs: fillLegs({ missionId: mission, opens: true, qty: ETH("1"), moved: [ETH("1")] }) });
+    }
+    raiseKill(db, 1, { reason: "position_disputed", scope: { kind: "mission", id: 1 }, detail: "orb-1", why: "we hold 1 of erc20:eth on orb 1" }, { kind: "host" });
+    const statement = { as_of: 2, next: "3", balances: [ETH("1")], lines: [], positions: [{ assets: ["erc20:eth", "erc20:usdc"], side: "long", qty: ETH("1") }], open_orders: [] };
+    const sandboxes = { statementOf: async () => statement } as any;
+    await expect(acceptPosition(db, sandboxes, 1)).rejects.toThrow(/missions 1 and 2/);
   });
 });

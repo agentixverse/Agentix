@@ -14,8 +14,6 @@ import { readTrade, type ReadTrade } from "../modes";
 export const MissionRow = z.object({
   id: z.number(),
   sector_id: z.number(),
-  orb_id: z.number(),
-  thread_id: z.number(),
   deployment_id: z.number().nullable(),
   version_id: z.number().nullable().optional(),
   // A mission's coins are its trades' coins; no copies here.
@@ -83,9 +81,15 @@ export const listMissions = (
   if (o.states?.length) { where.push(`state IN (${o.states.map(() => "?").join(", ")})`); args.push(...o.states); }
   if (o.from !== undefined) { where.push("created_at >= ?"); args.push(o.from); }
   if (o.to !== undefined) { where.push("created_at <= ?"); args.push(o.to); }
-  return db
-    .query(`SELECT id, sector_id, orb_id, state, created_at FROM missions WHERE ${where.join(" AND ")} ORDER BY id LIMIT ?`)
-    .all(...args, o.limit ?? 500) as { id: number; sector_id: number; orb_id: number; state: string; created_at: number }[];
+  const found = db
+    .query(`SELECT id, sector_id, deployment_id, state, created_at FROM missions WHERE ${where.join(" AND ")} ORDER BY id LIMIT ?`)
+    .all(...args, o.limit ?? 500) as { id: number; sector_id: number; deployment_id: number | null; state: string; created_at: number }[];
+  // The list carries the orb a mission traded through first (missions.orb_id is gone, 6.9); a mission
+  // that hasn't acted yet names its deployment's first lane.
+  return found.map((m) => {
+    const { deployment_id, ...rest } = m;
+    return { ...rest, deployment_id, orb_id: homeOrbOf(db, m.id) ?? (m.deployment_id === null ? 0 : (db.query("SELECT orb_id FROM deployment_lanes WHERE deployment_id = ? ORDER BY connection LIMIT 1").get(m.deployment_id) as { orb_id: number } | null)?.orb_id ?? 0) };
+  });
 };
 
 export const actionsOf = (db: Database, missionId: number): Action[] =>
@@ -100,6 +104,14 @@ export const filledOf = (db: Database, actionId: string): bigint =>
 /** The orbs a mission has acted on, in order. */
 export const orbsOf = (db: Database, missionId: number): number[] =>
   rows(z.object({ orb_id: z.number() }), db.query("SELECT DISTINCT orb_id FROM actions WHERE mission_id = ? ORDER BY orb_id").all(missionId)).map((r) => r.orb_id);
+
+/** A mission's home orb: the first orb it acted on. Before 6.9 this is what missions.orb_id stored; a
+ * mission that has acted nowhere has none (it hasn't traded yet). */
+export const homeOrbOf = (db: Database, missionId: number): number | undefined => orbsOf(db, missionId)[0];
+
+/** The missions with a position account on this orb: who holds what where (6.9, replacing missions.orb_id reads). */
+export const missionsOnOrb = (db: Database, orbId: number): number[] =>
+  [...new Set(rows(z.object({ account: z.string() }), db.query("SELECT DISTINCT account FROM postings WHERE orb_id = ? AND account LIKE 'position:%'").all(orbId)).map((r) => Number(r.account.slice("position:".length))))];
 
 /** A mission's position, coin by coin, from its book account (on one orb when named): never written anywhere else. */
 export function positionsOf(db: Database, missionId: number, orbId?: number): Map<string, bigint> {

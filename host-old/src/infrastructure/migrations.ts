@@ -1024,7 +1024,24 @@ export const MIGRATIONS: Migration[] = [
       if (fk.length) throw new Error(`foreign key check failed after 0038: ${JSON.stringify(fk)}`);
       hasColumns(db, "deployment_lanes", ["deployment_id", "connection", "orb_id", "stopped_at"]);
       if (db.query("SELECT 1 FROM deployments d WHERE NOT EXISTS (SELECT 1 FROM deployment_lanes l WHERE l.deployment_id = d.id)").get()) throw new Error("a deployment has no lane after 0038");
-
+    },
+  },
+  {
+    // Build plan 6.9: with every reader off the legacy columns, they go. 0038 already read each
+    // deployment's orb into its lane; a mission's orb and thread live on its actions.
+    id: "0039-drop-legacy-orb-columns",
+    sql: `
+      ALTER TABLE deployments DROP COLUMN orb_id;
+      ALTER TABLE missions DROP COLUMN orb_id;
+      ALTER TABLE missions DROP COLUMN thread_id;
+    `,
+    verify(db) {
+      const fk = db.query("PRAGMA foreign_key_check").all();
+      if (fk.length) throw new Error(`foreign key check failed after 0039: ${JSON.stringify(fk)}`);
+      const cols = (t: string) => (db.query(`SELECT name FROM pragma_table_info('${t}')`).all() as { name: string }[]).map((r) => r.name);
+      if (cols("deployments").includes("orb_id")) throw new Error("deployments.orb_id remains after 0039");
+      if (cols("missions").includes("orb_id")) throw new Error("missions.orb_id remains after 0039");
+      if (cols("missions").includes("thread_id")) throw new Error("missions.thread_id remains after 0039");
     },
   },
 ];

@@ -26,8 +26,8 @@ function world() {
   }
   for (const [id, sector, orb] of [[7, 1, 1], [8, 1, 1], [9, 2, 2]] as const) {
     db.run(
-      "INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (?, ?, ?, ?, NULL, 'user', 'live', ?, 'x', ?)",
-      [id, sector, orb, orb, `c-m${id}`, T0]
+      "INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (?, ?, NULL, 'user', 'live', ?, 'x', ?)",
+      [id, sector, `c-m${id}`, T0]
     );
   }
   const rooms = createRooms({ declared: () => journalRooms(), log: () => {} });

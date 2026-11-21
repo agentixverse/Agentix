@@ -35,8 +35,8 @@ function world() {
   }
   const mission = (id: number, orb: number, assets: readonly string[], held: string, deployment: number | null) => {
     db.run(
-      "INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (?, 1, ?, ?, ?, 'user', 'live', ?, 'x', ?)",
-      [id, orb, orb, deployment, `c-m${id}`, now]
+      "INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (?, 1, ?, 'user', 'live', ?, 'x', ?)",
+      [id, deployment, `c-m${id}`, now]
     );
     db.run(
       "INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES (?, 1, ?, ?, ?, 'trade', ?, ?, 'done', 'user', ?)",
@@ -271,7 +271,8 @@ describe("6.9 M2b: a position dispute freezes only its own orb's lane", () => {
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (2, 1, 'c-o2', 'paper-net', 'Other', 'connected', ?)", [now]);
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
+    db.run("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
+    db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a-one', 1, 1, 1, 1, 'trade', '{}', 'a-one', 'done', 'user', 1)");
     return db;
   };
 
@@ -308,7 +309,7 @@ describe("6.9 M2b: a position dispute freezes only its own orb's lane", () => {
     const { raiseKill, killsOver, missionTarget, orbTarget } = await import("../src/trading/kills");
     const { getMission } = await import("../src/trading/positions");
     const db = setup();
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (2, 1, 1, 1, NULL, 'user', 'live', 'm-2', 'h', 1)");
+    db.run("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (2, 1, NULL, 'user', 'live', 'm-2', 'h', 1)");
     raiseKill(db, 1, { reason: "position_disputed", scope: { kind: "mission", id: 1 }, detail: "orb-2", why: "on orb 2" }, { kind: "host" });
     const m1 = getMission(db, 1)!;
     const m2 = getMission(db, 2)!;

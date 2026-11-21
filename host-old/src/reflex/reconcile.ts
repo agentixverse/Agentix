@@ -9,7 +9,7 @@ import { accounts, balancesOf, post, type Leg } from "../trading/books";
 import { append, type By } from "../trading/journal";
 import { liftKill, raiseKill, standingKills } from "../trading/kills";
 import { Refusal } from "../tradespace/errors";
-import { ActionRow, actionsOf, isEntry, type Mission, MissionRow, openingOf, positionOf, positionsOf, settleMission, tradesOf, tradeOf } from "../trading/positions";
+import { ActionRow, actionsOf, homeOrbOf, isEntry, type Mission, MissionRow, openingOf, positionOf, positionsOf, settleMission, tradesOf, tradeOf } from "../trading/positions";
 import { setOutsideCare, statementRead } from "../tradespace/orbs";
 
 // Reconciliation's code half (docs/reference/laws/reconciliation.mdx#the-process): the record against the
@@ -26,7 +26,7 @@ export const UNSETTLED = ACTION_IN_FLIGHT.filter((s) => s !== "resting");
 // The newest journaled dispute evidence for an orb: the age-check fallback when a restart emptied
 // the in-memory watermark. Orb-less (legacy) rows count as their mission's home orb.
 export const newestOrbDisputeAsOf = (d: Database, orbId: number): number | null =>
-  row(z.object({ as_of: z.number().nullable() }), d.query("SELECT MAX(json_extract(content, '$.as_of')) AS as_of FROM journal WHERE type = 'reconcile.disputed' AND (json_extract(content, '$.orb_id') = ? OR (json_extract(content, '$.orb_id') IS NULL AND mission_id IN (SELECT id FROM missions WHERE orb_id = ?)))").get(orbId, orbId))?.as_of ?? null;
+  row(z.object({ as_of: z.number().nullable() }), d.query("SELECT MAX(json_extract(content, '$.as_of')) AS as_of FROM journal WHERE type = 'reconcile.disputed' AND (json_extract(content, '$.orb_id') = ? OR (json_extract(content, '$.orb_id') IS NULL AND mission_id IN (SELECT mission_id FROM actions WHERE orb_id = ?)))").get(orbId, orbId))?.as_of ?? null;
 export const negate = (m: MoneyWire): MoneyWire => ({ ...m, amount: String(-BigInt(m.amount)) });
 /** What a platform did to you, unless you moved it yourself. */
 const counterAccount = (kind: string) => (/deposit|withdraw|transfer/i.test(kind) ? accounts.external : accounts.platform);
@@ -111,9 +111,9 @@ function checkPositions(d: Database, orb: { id: number; sector_id: number }, s: 
       const mission = row(MissionRow, d.query("SELECT * FROM missions WHERE id = ?").get(k.scope.id))!;
       if (!mission) continue;
       const orbKey = Number(k.id.match(/:orb-(\d+)$/)?.[1] ?? "") || null;
-      const disputedOrb = orbKey ?? mission.orb_id;
+      const disputedOrb = orbKey ?? homeOrbOf(d, mission.id);
       if (disputedOrb !== orb.id) continue;
-      if (newestDisputeAsOf(d, mission.id, orb.id, mission.orb_id) === s.as_of) tied.add(mission.id);
+      if (newestDisputeAsOf(d, mission.id, orb.id, homeOrbOf(d, mission.id) ?? orb.id) === s.as_of) tied.add(mission.id);
     }
   }
   const holders = holding(d, orb.id);
@@ -172,7 +172,7 @@ function checkPositions(d: Database, orb: { id: number; sector_id: number }, s: 
     const zeroNetGaps = [...positionsOf(d, m.id, orb.id).entries()].some(([c, n]) => n === 0n && (untouched.has(c) || stated(d, s, m, c, orb.id) !== 0n));
     if (!short.has(m.id) && !zeroNetGaps) {
       liftKill(d, orb.sector_id, `position_disputed:mission-${m.id}:orb-${orb.id}`, "the venue holds it again", HOST, "conditionMet");
-      if (orb.id === m.orb_id) liftKill(d, orb.sector_id, `position_disputed:mission-${m.id}`, "the venue holds it again", HOST, "conditionMet");
+      if (orb.id === homeOrbOf(d, m.id)) liftKill(d, orb.sector_id, `position_disputed:mission-${m.id}`, "the venue holds it again", HOST, "conditionMet");
     }
   }
   // A standing dispute on this orb whose holdings net to zero (flat lane) also lifts when the venue agrees:
@@ -184,7 +184,7 @@ function checkPositions(d: Database, orb: { id: number; sector_id: number }, s: 
       if (k.scope.kind !== "mission") continue;
       const mission = row(MissionRow, d.query("SELECT * FROM missions WHERE id = ?").get(k.scope.id))!;
       if (!mission) continue;
-      const disputedOrb = orbKey ?? mission.orb_id;
+      const disputedOrb = orbKey ?? homeOrbOf(d, mission.id);
       if (disputedOrb !== orb.id) continue;
       const missionId = k.scope.id;
       if (short.has(missionId) || frozen.has(missionId) || tied.has(missionId) || contradicted) continue;
@@ -439,7 +439,10 @@ export function acceptBalances(d: Database, orb: { id: number; sector_id: number
 
 /** You decide a disputed trade: the venue is right. The position moves to what it holds, and the trade ends if that's nothing. */
 // The orbs this mission has a standing position dispute on. A legacy key (no orb) stands for the home orb.
-const disputedOrbsOf = (d: Database, m: { id: number; sector_id: number; orb_id: number }): number[] => [...(new Set(standingKills(d, m.sector_id).filter((k) => k.reason === "position_disputed" && k.scope.kind === "mission" && k.scope.id === m.id).map((k) => Number(k.id.match(/:orb-(\d+)$/)?.[1] ?? "") || m.orb_id)))];
+const disputedOrbsOf = (d: Database, m: { id: number; sector_id: number }): number[] => {
+  const home = homeOrbOf(d, m.id);
+  return [...new Set(standingKills(d, m.sector_id).filter((k) => k.reason === "position_disputed" && k.scope.kind === "mission" && k.scope.id === m.id).map((k) => Number(k.id.match(/:orb-(\d+)$/)?.[1] ?? "") || home).filter((o): o is number => o !== undefined))];
+};
 // The journal sequence of a kill's newest raise: a lift-and-re-raise is a new raise, not the same dispute.
 const raiseSeqOf = (d: Database, sectorId: number, id: string): number | undefined => row(z.object({ seq: z.number() }), d.query("SELECT seq FROM journal WHERE sector_id = ? AND type = 'kill' AND json_extract(content, '$.id') = ? ORDER BY seq DESC LIMIT 1").get(sectorId, id))?.seq;
 
@@ -450,7 +453,7 @@ export async function acceptPosition(d: Database, sandboxes: Pick<Sandboxes, "st
   // every standing dispute resolves to one orb; several disputes is a refusal unless the orb is named.
   const disputedOrbs = disputedOrbsOf(d, m);
   if (orbId !== undefined && !disputedOrbs.includes(orbId)) throw new Refusal(409, `this mission has no position dispute on orb ${orbId}`);
-  const orb = orbId ?? (disputedOrbs.length === 1 ? disputedOrbs[0]! : disputedOrbs.length === 0 ? m.orb_id : undefined);
+  const orb = orbId ?? (disputedOrbs.length === 1 ? disputedOrbs[0]! : disputedOrbs.length === 0 ? homeOrbOf(d, m.id) : undefined);
   if (orb === undefined) throw new Refusal(409, `this mission has disputes on orbs ${disputedOrbs.join(", ")} and no orb was given`);
   // The disputes this mission has standing when we ask, with their raise sequences. A raise or removal
   // of any while we read the statement means we'd answer a different dispute set than the one selected.
@@ -472,7 +475,7 @@ export async function acceptPosition(d: Database, sandboxes: Pick<Sandboxes, "st
     // These checks apply on the home-orb fallback too, where no dispute stands.
     {
       const now = evidenceAt(d, orb);
-      const recorded = newestDisputeAsOf(d, m.id, orb, m.orb_id);
+      const recorded = newestDisputeAsOf(d, m.id, orb, homeOrbOf(d, m.id) ?? orb);
       if (now.gen !== evidence.gen) throw new Refusal(409, "a newer statement for this orb arrived while this was being accepted; look again");
       if (now.asOf !== null && s.as_of < now.asOf) throw new Refusal(409, "a newer statement for this orb arrived while this was being accepted; look again");
       if (s.as_of === now.asOf && now.fingerprint !== null && fingerprintOf(s) !== now.fingerprint) throw new Refusal(409, "the venue's reply conflicts with the statement already applied at this time; wait for a newer one");
@@ -486,8 +489,20 @@ export async function acceptPosition(d: Database, sandboxes: Pick<Sandboxes, "st
       if ((row(z.object({ seq: z.number().nullable() }), d.query("SELECT MAX(seq) AS seq FROM postings WHERE orb_id = ?").get(orb))?.seq ?? null) !== moved) throw new Refusal(409, "the position's money moved while this was being accepted; look again");
       if (rows(ActionRow, d.query(`SELECT * FROM actions WHERE orb_id = ? AND state IN ${sqlList(UNSETTLED)}`).all(orb)).length) throw new Refusal(409, "the position's money is still on its way; look again");
     }
+    // A shared position (M2b review 3): another open mission on this orb holds the same coin, and the
+    // venue states less than they hold between them. Accepting one alone clears both disputes and
+    // leaves the books above the venue: refuse until the split is agreed.
+    for (const coin of positionsOf(d, m.id, orb).keys()) {
+      const mine = positionOf(d, m.id, coin, orb);
+      if (mine === 0n) continue;
+      const others = holding(d, orb).filter((o) => o.id !== m.id && positionOf(d, o.id, coin, orb) !== 0n);
+      if (!others.length) continue;
+      const summed = mine + others.reduce((n, o) => n + positionOf(d, o.id, coin, orb), 0n);
+      const venueSays = stated(d, s, m, coin, orb);
+      if (venueSays < summed) throw new Refusal(409, `the venue states ${venueSays} of ${coin}, but missions ${[m.id, ...others.map((o) => o.id)].join(" and ")} hold ${summed} between them: split it before accepting`);
+    }
     liftKill(d, m.sector_id, `position_disputed:mission-${m.id}:orb-${orb}`, "you accepted the venue's size", USER, "conditionMet");
-    if (orb === m.orb_id) liftKill(d, m.sector_id, `position_disputed:mission-${m.id}`, "you accepted the venue's size", USER, "conditionMet");
+    if (orb === homeOrbOf(d, m.id)) liftKill(d, m.sector_id, `position_disputed:mission-${m.id}`, "you accepted the venue's size", USER, "conditionMet");
     const coins = [...positionsOf(d, m.id, orb).keys()];
     const opened = openingOf(d, m.id);
     for (const coin of coins.length ? coins : opened ? [opened.mode.moves(opened.ticket).asset] : []) {

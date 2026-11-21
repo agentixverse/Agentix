@@ -34,7 +34,7 @@ function testDb(strategy: unknown) {
   db.query("INSERT INTO orbs (id, sector_id, name, network, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'Main', 'paper-net', 'connected', '{}', 'o1', 'h', 1)").run();
   db.query("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('h', 'paper-dex', '1.0.0', ?, 'installed', 1)").run(MANIFEST);
   db.query("INSERT INTO threads (id, orb_id, name, release_hash, role, state, created_at) VALUES (1, 1, 'paper-dex', 'h', 'network', 'attached', 1)").run();
-  db.query("INSERT INTO deployments (id, sector_id, orb_id, version_id, trade, interval, state, sources, command_id, command_hash, created_at, file, save, surface, surface_hash) VALUES (1, 1, 1, 1, '{}', '1m', 'deployed', '{}', 'd1', 'h', 1, ?, NULL, '{}', 'sh1')").run(JSON.stringify(strategy));
+  db.query("INSERT INTO deployments (id, sector_id, version_id, trade, interval, state, sources, command_id, command_hash, created_at, file, save, surface, surface_hash) VALUES (1, 1, 1, '{}', '1m', 'deployed', '{}', 'd1', 'h', 1, ?, NULL, '{}', 'sh1')").run(JSON.stringify(strategy));
   return db;
 }
 
@@ -58,7 +58,7 @@ describe("a block asking you, end to end", () => {
     const db = testDb(strategy);
     const prog = await startProgram({ db, deploymentId: 1, sectorId: 1, orbId: 1, dataDir: dir, sendDoorAsk: createDoorBridge({ db, trading: trading(db), deploymentId: 1 }) });
     programs.push(prog);
-    db.query("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, 1, 'composer', 'exploring', 'm1', 'h', 1)").run();
+    db.query("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 'composer', 'exploring', 'm1', 'h', 1)").run();
     await prog.deliver({ kind: "connection", id: "m-start-1", connection: "mission", body: { mission: 1 } });
     const asks = db.query("SELECT content FROM journal WHERE mission_id = 1 AND type = 'block.asked'").all() as { content: string }[];
     expect(asks).toHaveLength(1);

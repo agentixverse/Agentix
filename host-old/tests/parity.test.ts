@@ -214,11 +214,11 @@ describe("costs", () => {
     sector("live", 1);
     sector("paper", 2);
     db.query("INSERT INTO threads (id, orb_id, name, release_hash, role, state, created_at) VALUES (1, 1, 'real', 'h', 'network', 'attached', 1)").run();
-    db.query("INSERT INTO deployments (id, sector_id, orb_id, version_id, trade, interval, state, sources, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, ?, '1m', 'deployed', '{}', 'd', 'h', 1)").run(JSON.stringify({ spot: { assets: ["x:A", "x:B"], side: "buy", qty: { amount: "1", asset: "a", decimals: 0 }, type: "market" } }));
+    db.query("INSERT INTO deployments (id, sector_id, version_id, trade, interval, state, sources, command_id, command_hash, created_at) VALUES (1, 1, 1, ?, '1m', 'deployed', '{}', 'd', 'h', 1)").run(JSON.stringify({ spot: { assets: ["x:A", "x:B"], side: "buy", qty: { amount: "1", asset: "a", decimals: 0 }, type: "market" } }));
     let seq = 0;
     const entry = (i: number, sectorId: number, simulated: boolean, price: string) => {
       const key = `signal:1:x:A-x:B:${i}`;
-      db.query("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (?, ?, 1, 1, 1, 'reflex', 'closed', ?, 'h', 1)").run(i + 1, sectorId, key);
+      db.query("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (?, ?, 1, 'reflex', 'closed', ?, 'h', 1)").run(i + 1, sectorId, key);
       db.query("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES (?, ?, 1, ?, 1, 'trade', ?, ?, 'done', 'reflex', 1)").run(`a${i}`, sectorId, i + 1, JSON.stringify({ spot: { assets: ["x:A", "x:B"], side: "buy", qty: { amount: "1", asset: "a", decimals: 0 }, type: "market" } }), `a${i}`);
       db.query("INSERT INTO journal (sector_id, seq, type, by_kind, cause, at, visible_at, content) VALUES (?, ?, 'signal', 'reflex', ?, 1, 1, ?)").run(sectorId, ++seq, key, JSON.stringify({ bar_t: 60_000, close: 100 }));
       db.query("INSERT INTO journal (sector_id, seq, type, by_kind, cause, at, visible_at, content) VALUES (?, ?, 'fill', 'thread', ?, ?, 1, ?)").run(sectorId, ++seq, `a${i}`, 120_500, JSON.stringify({ price, side: "buy", simulated }));

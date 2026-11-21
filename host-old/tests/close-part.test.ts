@@ -32,7 +32,7 @@ function world() {
 }
 
 function mission(db: Database, id = 1) {
-  db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, started_by, state, command_id, command_hash, created_at) VALUES (?, 1, 1, 1, 'user', 'live', ?, 'x', ?)", [id, `c-part-${id}`, now]);
+  db.run("INSERT INTO missions (id, sector_id, started_by, state, command_id, command_hash, created_at) VALUES (?, 1, 'user', 'live', ?, 'x', ?)", [id, `c-part-${id}`, now]);
 }
 
 const tradeJson = (amount: string, assets: readonly string[] = ASSETS) => JSON.stringify({ spot: { assets: [...assets], side: "buy", qty: { amount, asset: assets[0], decimals: 0 }, type: "market" } });

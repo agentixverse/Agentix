@@ -212,8 +212,8 @@ describe("6.9b: indicators thread and fill price on the door's answer", () => {
     db.query("INSERT INTO templates (id, command_id, command_hash, name, created_at) VALUES (1, 'c-t', 'h', 'T', 1)").run();
     db.query("INSERT INTO template_versions (id, template_id, hash, blocks, created_at) VALUES (1, 1, 'v', '[]', 1)").run();
     db.query(
-      "INSERT INTO deployments (id, sector_id, orb_id, version_id, trade, interval, state, command_id, command_hash, file, surface, surface_hash, created_at) VALUES (1, ?, ?, 1, '{}', '1h', 'deployed', 'c-d', 'h', ?, ?, ?, 1)"
-    ).run(sector.id, orb.id, JSON.stringify(strategy), surface, surface_hash);
+      "INSERT INTO deployments (id, sector_id, version_id, trade, interval, state, command_id, command_hash, file, surface, surface_hash, created_at) VALUES (1, ?, 1, '{}', '1h', 'deployed', 'c-d', 'h', ?, ?, ?, 1)"
+    ).run(sector.id, JSON.stringify(strategy), surface, surface_hash);
     db.query("INSERT INTO deployment_lanes (deployment_id, connection, orb_id, stopped_at) VALUES (1, 'venue', ?, NULL)").run(orb.id);
 
     const valuation = createValuation({
@@ -247,8 +247,8 @@ describe("6.9b: indicators thread and fill price on the door's answer", () => {
 
     const dexThread = db.query("SELECT id FROM threads WHERE orb_id = ? AND name = 'paper-dex'").get(orb.id) as { id: number };
     db.query(
-      "INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, ?, ?, ?, 1, 'composer', 'exploring', 'm1', 'h', 1)"
-    ).run(sector.id, orb.id, dexThread.id);
+      "INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, ?, 1, 'composer', 'exploring', 'm1', 'h', 1)"
+    ).run(sector.id);
     await prog.deliver({ kind: "connection", id: "m-1", connection: "mission", body: { mission: 1 } });
 
     // 60 bars newest first, accelerating upward so close > sma(20) and macd > signal.

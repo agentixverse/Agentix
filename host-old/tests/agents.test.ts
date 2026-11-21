@@ -251,7 +251,7 @@ describe("6.7b: the scout remembers through its journal", () => {
     migrate(db);
     db.exec("PRAGMA foreign_keys = OFF");
     db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'x', 'live', 'active', '{}', 's', 'h', 1)").run();
-    db.query("INSERT INTO missions (id, sector_id, orb_id, thread_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, 'user', 'closed', 'm', 'h', 1)").run();
+    db.query("INSERT INTO missions (id, sector_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 'user', 'closed', 'm', 'h', 1)").run();
     expect(() => append(db, { sector_id: 1, mission_id: 1, type: "agent.read", by: { kind: "scout" }, content: { thread: "t", tool: "quote" } })).toThrow(/closed/);
     expect(() => append(db, { sector_id: 1, mission_id: 1, type: "chat", by: { kind: "user" }, content: { text: "hi" } })).not.toThrow();
     expect(() => append(db, { sector_id: 1, mission_id: 1, type: "scout.said", by: { kind: "scout" }, content: { text: "done", kind: "reflection" } })).not.toThrow();
@@ -267,7 +267,7 @@ describe("6.7b: the scout remembers through its journal", () => {
     migrate(db);
     db.exec("PRAGMA foreign_keys = OFF");
     db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'x', 'live', 'active', '{}', 's', 'h', 1)").run();
-    db.query("INSERT INTO missions (id, sector_id, orb_id, thread_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, 'user', 'live', 'm', 'h', 1)").run();
+    db.query("INSERT INTO missions (id, sector_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 'user', 'live', 'm', 'h', 1)").run();
     for (let i = 1; i <= 5; i++) {
       append(db, { sector_id: 1, mission_id: 1, type: "chat", by: { kind: "user" }, content: { text: `m${i}` } });
     }
@@ -366,7 +366,7 @@ describe("6.7b: the scout remembers through its journal", () => {
         ],
       },
     };
-    db.query("INSERT INTO deployments (id, sector_id, orb_id, version_id, trade, interval, state, sources, command_id, command_hash, created_at, file, save, surface, surface_hash) VALUES (1, 1, 1, 1, '{}', '1m', 'deployed', '{}', 'd1', 'h', 1, ?, NULL, '{}', 'sh1')").run(JSON.stringify(strat));
+    db.query("INSERT INTO deployments (id, sector_id, version_id, trade, interval, state, sources, command_id, command_hash, created_at, file, save, surface, surface_hash) VALUES (1, 1, 1, '{}', '1m', 'deployed', '{}', 'd1', 'h', 1, ?, NULL, '{}', 'sh1')").run(JSON.stringify(strat));
     db.query("INSERT INTO deployment_lanes (deployment_id, connection, orb_id, stopped_at) VALUES (1, 'venue', 1, NULL)").run();
 
     const sandboxes: any = {
@@ -422,7 +422,7 @@ describe("6.7b: the scout remembers through its journal", () => {
     });
 
     // Mission 1 starts and opens 2 ETH through the composer + real door.
-    db.query("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, 1, 'composer', 'exploring', 'm1', 'h', 1)").run();
+    db.query("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 'composer', 'exploring', 'm1', 'h', 1)").run();
     await prog.deliver({ kind: "connection", id: "m-1", connection: "mission", body: { mission: 1 } });
     await prog.deliver({ kind: "data", id: "b-1", room: "market.x.bar", time: 60_000, body: [{ close: 100.0 }] });
     expect(positionOf(db, 1, "paper:eth")).toBe(2_000_000_000_000_000_000n);
@@ -509,7 +509,7 @@ describe("6.7b: the scout remembers through its journal", () => {
         ],
       },
     };
-    db.query("INSERT INTO deployments (id, sector_id, orb_id, version_id, trade, interval, state, sources, command_id, command_hash, created_at, file, save, surface, surface_hash) VALUES (1, 1, 1, 1, '{}', '1m', 'deployed', '{}', 'd1', 'h', 1, ?, NULL, '{}', 'sh1')").run(JSON.stringify(strat));
+    db.query("INSERT INTO deployments (id, sector_id, version_id, trade, interval, state, sources, command_id, command_hash, created_at, file, save, surface, surface_hash) VALUES (1, 1, 1, '{}', '1m', 'deployed', '{}', 'd1', 'h', 1, ?, NULL, '{}', 'sh1')").run(JSON.stringify(strat));
     db.query("INSERT INTO deployment_lanes (deployment_id, connection, orb_id, stopped_at) VALUES (1, 'venue', 1, NULL)").run();
 
     const sandboxes: any = {
@@ -565,7 +565,7 @@ describe("6.7b: the scout remembers through its journal", () => {
     });
 
     // Mission 1 starts and opens 2 ETH through the composer + real door.
-    db.query("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, 1, 'composer', 'exploring', 'm1', 'h', 1)").run();
+    db.query("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 'composer', 'exploring', 'm1', 'h', 1)").run();
     await prog.deliver({ kind: "connection", id: "m-1", connection: "mission", body: { mission: 1 } });
     await prog.deliver({ kind: "data", id: "b-1", room: "market.x.bar", time: 60_000, body: [{ close: 100.0 }] });
     expect(positionOf(db, 1, "paper:eth")).toBe(2_000_000_000_000_000_000n);

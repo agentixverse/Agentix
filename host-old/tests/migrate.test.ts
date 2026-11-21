@@ -18,7 +18,7 @@ describe("migrate", () => {
       "0019-secrets",
       "0020-revoking",
       "0021-assets",
-      "0022-trade", "0023-no-bus-log", "0024-thread-store", "0025-spot-order-words", "0026-journal-mission", "0027-mission-exploring", "0028-drop-managers", "0029-door-counts-trades", "0030-deployment-file", "0031-action-ask", "0032-ask-sell", "0033-drop-briefs-and-scout-on", "0034-template-file", "0035-mission-checkins", "0036-deployment-explore", "0037-fitting", "0038-deployment-lanes"]);
+      "0022-trade", "0023-no-bus-log", "0024-thread-store", "0025-spot-order-words", "0026-journal-mission", "0027-mission-exploring", "0028-drop-managers", "0029-door-counts-trades", "0030-deployment-file", "0031-action-ask", "0032-ask-sell", "0033-drop-briefs-and-scout-on", "0034-template-file", "0035-mission-checkins", "0036-deployment-explore", "0037-fitting", "0038-deployment-lanes", "0039-drop-legacy-orb-columns"]);
     expect(tables(db)).toContain("boots");
     expect(() => assertChecksMatch(db)).not.toThrow();
   });
@@ -156,7 +156,7 @@ describe("code and database agree on states", () => {
     db.run("INSERT INTO deployments (id, sector_id, orb_id, version_id, trade, interval, state, command_id, command_hash, created_at, file) VALUES (1, 1, 1, 1, '{}', '1m', 'deployed', 'c-d', 'h', 1, ?)", [strategy]);
     db.run("INSERT INTO deployments (id, sector_id, orb_id, version_id, trade, interval, state, command_id, command_hash, created_at) VALUES (2, 1, 1, 1, '{}', '1m', 'stopped', 'c-e', 'h', 1)");
     db.run("INSERT INTO missions (sector_id, orb_id, thread_id, deployment_id, version_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, 1, 'host', 'exploring', 'c-m', 'h', 1)");
-    migrate(db);
+    migrate(db, MIGRATIONS.slice(0, MIGRATIONS.findIndex((m) => m.id === "0039-drop-legacy-orb-columns")));
     const lanes = db.query("SELECT deployment_id, connection, orb_id, stopped_at FROM deployment_lanes ORDER BY deployment_id, connection").all();
     expect(lanes).toEqual([
       { deployment_id: 1, connection: "eth", orb_id: 1, stopped_at: null },
@@ -167,6 +167,11 @@ describe("code and database agree on states", () => {
     expect(cols("deployments")).toContain("orb_id");
     expect(cols("missions")).toContain("orb_id");
     expect(cols("missions")).toContain("thread_id");
+    // 0039 drops the columns; lanes hold what they said.
+    migrate(db);
+    expect(cols("deployments")).not.toContain("orb_id");
+    expect(cols("missions")).not.toContain("orb_id");
+    expect(cols("missions")).not.toContain("thread_id");
     db.close();
   });
 });
@@ -334,7 +339,7 @@ describe("0030 deployment file", () => {
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'n', 'o', 'connected', 1)");
     db.run("INSERT INTO templates (id, command_id, command_hash, name, created_at) VALUES (1, 'c-t', 'h', 't', 1)");
     db.run("INSERT INTO template_versions (id, template_id, hash, blocks, created_at) VALUES (1, 1, 'v', '[]', 1)");
-    db.run("INSERT INTO deployments (sector_id, orb_id, version_id, trade, interval, state, command_id, command_hash, created_at) VALUES (1, 1, 1, '{}', '1m', 'deployed', 'c-d', 'h', 1)");
+    db.run("INSERT INTO deployments (sector_id, version_id, trade, interval, state, command_id, command_hash, created_at) VALUES (1, 1, '{}', '1m', 'deployed', 'c-d', 'h', 1)");
     expect(db.query("SELECT file, save, surface, surface_hash FROM deployments").get()).toEqual({
       file: null,
       save: null,
