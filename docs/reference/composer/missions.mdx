@@ -24,10 +24,10 @@ A strategy runs as missions. Each one starts by looking for a trade, goes live o
 stateDiagram-v2
   [*] --> exploring
   exploring --> live: first fill
-  exploring --> closed: stopped, killed or restarted before any fill
+  exploring --> closed: stopped, killed or restarted, with nothing in flight, before any fill
   live --> closing: a sell of everything it holds is sent to fill now
   live --> closed: a resting order fills for everything held, with nothing in flight
-  closing --> live: that sell fills only in part
+  closing --> live: a sell fails or is refused, nothing in flight, something held
   closing --> closed: nothing held, nothing in flight
   closed --> [*]
 ```
@@ -42,8 +42,8 @@ stateDiagram-v2
 6. **An exploration and the run it becomes are one mission,** with one id and one journal.
 7. **A mission closes only when its fills show it holds nothing and nothing is in flight,** never on an agent's word.
 8. **Each mission keeps its own block states and stores.** One runtime holds many missions of one strategy, and none reads another's ([the runtime](/reference/composer/runtime)).
-9. **An exploration ends only when it is stopped:** its deployment is paused or undeployed, a [kill](/reference/laws/kill-switch) covers it, or the host restarts. One that never finds a trade keeps looking.
-10. **A mission is `closing` once a sell of everything it holds is sent to fill now,** by a block, the scout, you, or a `flatten` kill. A resting stop or take profit doesn't make it `closing`. When a resting order fills for everything held, the mission goes from `live` to `closed` in the same commit as the fill. If a sell fills only in part, the mission is `live`.
+9. **An exploration ends only when it is stopped and nothing is in flight:** its deployment is paused or undeployed, a [kill](/reference/laws/kill-switch) covers it, or the host restarts. One that never finds a trade keeps looking.
+10. **A mission is `closing` once a sell of everything it holds is sent to fill now,** by a block, the scout, you, or a `flatten` kill. A partial close from `live` never enters `closing`. A resting stop or take profit doesn't make it `closing`. When a resting order fills for everything held, the mission goes from `live` to `closed` in the same commit as the fill. A close fill that leaves a holding stays `closing`. `closing` returns to `live` only when a sell fails or is refused, nothing is in flight, and something is still held. No `mission.live` is written on the return.
 11. **A mission's id is minted by the host when it sends the `connection` event on `mission`,** and a replay takes the ids from the journal's `mission.started` entries.
 12. **With `explore: "once"`, the schedule starts one exploration in the deployment's life, and no other.** When that mission closes, the deployment moves to `winding_down` and then `stopped`. The host's schedule enforces it.
 13. **A mission's `started_by` is set once, when it starts,** from the deployment it belongs to. The host writes it, and nothing changes it.

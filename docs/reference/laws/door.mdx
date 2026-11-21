@@ -53,7 +53,7 @@ Each action carries `trade_id`: an entry's own action id, or the trade a sell cl
 
 1. Only the door creates an action, whoever asks: the composer, the scout, the user or policy.
 2. **Scope.** The asker may act for this sector, this orb belongs to this sector, and this thread is on this orb. It is rebuilt from the database and never taken from the caller.
-3. **Mission.** The mission is open and the action belongs to it. This applies to trades. A transfer or a signature has no mission.
+3. **Mission.** An entry is admitted while the mission is `exploring` or `live`. A close is admitted while it is `live` or `closing`. `closing` takes no new entry, and `closed` takes nothing. This applies to trades. A transfer or a signature has no mission.
 4. **Kind.** The thread declared this action kind, [mode](/modes/overview) and order type. Anything the thread didn't declare is refused. For an entry, the [list of assets](/modes/assets) fits its mode, is one the thread lists, of a kind it declared, and the size is a whole number of lot steps, the smallest amount the venue trades in, and at least the minimum. A price off the tick or a size off a lot step is refused, never rounded. An attachment needs `brackets`. A close isn't checked for kind: it must always be able to go.
 5. **Kills.** No [kill](/reference/laws/kill-switch) over this orb, mission, strategy or sector stops new risk.
 6. **Policy.** Every layer passes: limits in USD, the modes the policy allows, the caps on trades per run and per day, thresholds. A crash or a timeout counts as a refusal. So does a market that is closed, something past its expiry, or a price that can't be read.

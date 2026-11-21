@@ -69,10 +69,10 @@ One runner and a definition: **what it listens to, the tools it has, and its sco
 stateDiagram-v2
   [*] --> exploring
   exploring --> live: first fill
-  exploring --> closed: stopped, killed or restarted before any fill
+  exploring --> closed: stopped, killed or restarted, with nothing in flight, before any fill
   live --> closing: a sell of everything it holds is sent to fill now
   live --> closed: a resting order fills for everything held
-  closing --> live: that sell fills only in part
+  closing --> live: a sell fails or is refused, nothing in flight, something held
   closing --> closed: nothing held, nothing in flight
   closed --> [*]
 ```
@@ -83,7 +83,7 @@ A mission closes only when its fills show it holds nothing **and nothing is in f
 
 The earlier version of Agentix showed it the same way: one mission's journal as a chat, from the first look through live to closed.
 
-At a restart, an ask still waiting gets its answer: no, with `timeout`. A mission still exploring is closed, since what it was looking at has passed. Both are journaled.
+At a restart, an ask still waiting gets its answer: no, with `timeout`. A mission still exploring with nothing in flight is closed, since what it was looking at has passed. Both are journaled.
 
 ## Once the mission is live
 
