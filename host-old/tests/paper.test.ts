@@ -552,4 +552,11 @@ describe("market buys by a set amount of the quote coin (9.4c)", () => {
     expect(r.status).toBe(409);
     expect(r.body.error).toContain("erc20:usdc");
   }, 30_000);
+
+  test("a spend in the wrong decimals for the quote coin is refused, naming the decimals (9.4c R1)", async () => {
+    const w = await world();
+    const r = await w.start({ qty: undefined, quote_qty: { amount: "1000000000", asset: "erc20:usdc", decimals: 2 } });
+    expect(r.status).toBe(409);
+    expect(r.body.error).toMatch(/decimals/);
+  }, 30_000);
 });

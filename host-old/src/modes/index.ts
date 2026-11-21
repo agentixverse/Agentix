@@ -35,7 +35,12 @@ export type Exit = z.infer<typeof Exit>;
 export type Size = { kind: "size"; qty: MoneyWire } | { kind: "spend"; spend: MoneyWire; base: { asset: string; decimals: number } };
 
 /** The base coin's shape of a size. A size carries it; a spend names it (stamped by `fit`). */
-export const baseOf = (s: Size): { asset: string; decimals: number } => (s.kind === "size" ? s.qty : s.base);
+export const baseOf = (s: Size): { asset: string; decimals: number } => {
+  if (s.kind === "size") return s.qty;
+  // An unstamped spend has no base coin to read: failing here names the missing fit instead of spreading an undefined decimals into a quote.
+  if (!s.base) throw new Error("the spend's base coin isn't stamped yet: fit the trade before asking for its base coin");
+  return s.base;
+};
 
 /** The base-unit amount of a size. A spend's base amount isn't known until a fill, so it reads `0` (law B (1)). */
 export const baseAmountOf = (s: Size): bigint => (s.kind === "size" ? BigInt(s.qty.amount) : 0n);

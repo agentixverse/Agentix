@@ -98,6 +98,8 @@ export const spot: Mode<SpotTrade> = {
     // A spend-sized buy: its quote coin and its minimum value are the only rules; lot steps don't apply to it (law B (4)). The base coin is stamped for every later reader.
     if (t.quote_qty !== undefined) {
       if (t.quote_qty.asset !== i.quote) throw new Refused("instrument", `${i.display} spends the quote coin ${i.quote}, not ${t.quote_qty.asset}`);
+      // The asker's decimals are how the spend's money is measured; the instrument keeps its quote coin in one way only, so a spend in other whole-units is a different size, not an approximation of this one.
+      if (t.quote_qty.decimals !== i.quote_decimals) throw new Refused("instrument", `${i.display} keeps its quote coin in ${i.quote_decimals} decimals, and the spend is in ${t.quote_qty.decimals} whole-units`);
       if (BigInt(t.quote_qty.amount) <= 0n) throw new Refused("instrument", `${i.display} has to spend a positive amount of the quote coin, not ${t.quote_qty.amount}`);
       if (i.min_notional) {
         const at = Math.max(t.quote_qty.decimals, places(i.min_notional));

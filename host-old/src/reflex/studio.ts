@@ -329,8 +329,11 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
   const hasUsdLimit = isUsd(rules.orb.max_per_trade) || isUsd(rules.orb.max_position);
   let usd: Batch["usd"] = null;
   if (hasUsdLimit) {
+    // A spend the desk never fit has no base coin to price the limit with, so it is named here, before the USD read's catch can mistake it for a missing price source.
+    const mv = opens.mode.moves(opens.ticket);
+    if (mv.kind === "spend" && !mv.base) throw new Error("the trade's base coin isn't stamped yet: fit the trade before asking for its base coin");
     try {
-      const asset = atRisk(answered, { ...baseOf(opens.mode.moves(opens.ticket)), amount: String(baseAmountOf(opens.mode.moves(opens.ticket))) }, null).asset;
+      const asset = atRisk(answered, { ...baseOf(mv), amount: String(baseAmountOf(mv)) }, null).asset;
       const source = priceRelease(db, isSimulated(manifest), byHash(db, setup.release_hash) ?? undefined);
       // Its own interval when it has it, else the finest it has: the two needn't line up.
       const served = source.manifest.capabilities.market_data?.intervals ?? [];
