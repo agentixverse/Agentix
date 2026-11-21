@@ -13879,6 +13879,9 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           },
           "as_of": {
             "type": "number"
+          },
+          "orb_id": {
+            "type": "number"
           }
         },
         "required": [
@@ -23492,6 +23495,9 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                 "type": "string"
               },
               "as_of": {
+                "type": "number"
+              },
+              "orb_id": {
                 "type": "number"
               }
             },

@@ -504,6 +504,9 @@ export async function convertOldDeployments(
         throw new ConversionRefused(answer.refusals?.[0]?.reason ?? "the strategy file failed its check");
       }
       storeProgram(db, dep.id, file, surface, surface_hash);
+      // The converted strategy trades via `venue`; the strict ask bridge names lanes from
+      // deployment_lanes, whose 0034 backfill only wrote the legacy `trade` key.
+      db.query("INSERT OR IGNORE INTO deployment_lanes (deployment_id, connection, orb_id, stopped_at) VALUES (?, 'venue', ?, NULL)").run(dep.id, dep.orb_id);
       log?.("deployment.converted", { deployment: dep.id });
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);

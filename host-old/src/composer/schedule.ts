@@ -12,6 +12,7 @@ import { decideExploration } from "../trading/engine";
 import { getMission } from "../trading/positions";
 import { Refusal } from "../tradespace/errors";
 import { deploymentProgram, effectiveExplore, fileHash } from "./store";
+import { activeLanesOf, laneMap } from "../reflex/lanes";
 
 const HOST: By = { kind: "host" };
 
@@ -34,7 +35,20 @@ export function beginExploration(db: Database, c: { deploymentId: number; comman
   const seenOf = () => row(z.object({ id: z.number() }), db.query("SELECT id FROM missions WHERE command_id = ?").get(c.commandId));
   const program = deploymentProgram(db, dep.id);
   if (!program) throw new Refusal(409, `deployment ${c.deploymentId} has no strategy file`);
-  const thread = threadFor(db, dep.orb_id, "trade");
+  // The exploration is filed on the deployment's own orb; if that orb's trade thread is gone
+  // (detached), it is filed on an active lane's orb instead, so Q6's "start when at least one
+  // lane is open" still holds instead of a Refused silently skipping the deployment.
+  let orbId = dep.orb_id;
+  let thread: ReturnType<typeof threadFor>;
+  try {
+    thread = threadFor(db, orbId, "trade");
+  } catch (error) {
+    const fallback = activeLanesOf(db, dep.id)
+      .map((lane) => { try { return { orbId: lane.orb_id, thread: threadFor(db, lane.orb_id, "trade") }; } catch { return null; } })
+      .find((f) => f !== null);
+    if (!fallback) throw error;
+    ({ orbId, thread } = fallback as { orbId: number; thread: ReturnType<typeof threadFor> });
+  }
   const hash = canonicalHash({ deployment: dep.id, command: c.commandId });
   // The repeat is read inside the transaction that inserts, so two of the same command at once make one mission.
   // The trade you answer for carries `user` (composer/missions.13); the deployment's own schedule, `composer`.
@@ -49,14 +63,14 @@ export function beginExploration(db: Database, c: { deploymentId: number; comman
         `INSERT INTO missions (sector_id, orb_id, thread_id, deployment_id, version_id, started_by, state, command_id, command_hash, created_at)
          VALUES (?, ?, ?, ?, ?, ?, 'exploring', ?, ?, ?) RETURNING id`
       )
-      .get(dep.sector_id, dep.orb_id, thread.id, dep.id, dep.version_id, startedBy, c.commandId, hash, Date.now()))!;
+      .get(dep.sector_id, orbId, thread.id, dep.id, dep.version_id, startedBy, c.commandId, hash, Date.now()))!;
     append(db, {
       sector_id: dep.sector_id,
       mission_id: inserted.id,
       type: "mission.started",
       by: HOST,
       cause: c.commandId,
-      content: { deployment_id: dep.id, version: versionHash, lane: {} },
+      content: { deployment_id: dep.id, version: versionHash, lane: laneMap(db, dep.id) },
     });
     return { mission: getMission(db, inserted.id)!, created: true };
   }).immediate();
@@ -96,9 +110,14 @@ export function tickExplorations(db: Database, now = Date.now()): number[] {
       }
       if (exploringOf(db, id).length) continue;
       if (explore === "once" && missionsOf(db, id).length) continue;
-      const dep = row(Deployment, db.query("SELECT id, sector_id, orb_id, version_id, state FROM deployments WHERE id = ?").get(id))!;
-      const view = orbView(db, dep.orb_id);
-      if (!view || decideExploration(view)) continue;
+      // Q6: an exploration trades nowhere, so it starts when the sector caps pass and at least one lane is
+      // open (connected, own caps passing). decideExploration re-derives the sector caps from each lane's
+      // view; within one tick those are the same facts, so a sector cap blocks every lane and one open lane is enough.
+      const open = activeLanesOf(db, id).some((lane) => {
+        const view = orbView(db, lane.orb_id);
+        return !!view && view.state === "connected" && !decideExploration(view);
+      });
+      if (!open) continue;
       beginExploration(db, { deploymentId: id, commandId: `explore:${id}:${now}` });
       begun.push(id);
     } catch (error) {

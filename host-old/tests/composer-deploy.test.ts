@@ -104,7 +104,7 @@ function fileWorld(): Database {
 const TRADE = { spot: { assets: ["x:a", "x:USDC"], side: "buy", qty: { amount: "1", asset: "paper:eth", decimals: 0 }, type: "market" } };
 
 function deployFile(db: Database, file: string, commandId = "c-d1") {
-  const r = createDeployment(db, { command_id: commandId, version_id: 1, orb_id: 1, trade: TRADE, interval: "1m", file }, null);
+  const r = createDeployment(db, { command_id: commandId, version_id: 1, sector_id: 1, trade: TRADE, interval: "1m", file }, null);
   if (r.created) approveDeployment(db, r.deployment.id, r.deployment.values_hash);
   return r;
 }
@@ -204,7 +204,7 @@ describe("the explore schedule (Q5)", () => {
 
 describe("approval binds the file that runs (strategies, Deploying step 3)", () => {
   const created = (db: Database, file: string | undefined, commandId: string) =>
-    createDeployment(db, { command_id: commandId, version_id: 1, orb_id: 1, trade: TRADE, interval: "1m", ...(file === undefined ? {} : { file }) }, null).deployment;
+    createDeployment(db, { command_id: commandId, version_id: 1, sector_id: 1, trade: TRADE, interval: "1m", ...(file === undefined ? {} : { file }) }, null).deployment;
 
   test("a file changed after it was shown can't be approved with the old hash", () => {
     const db = fileWorld();
@@ -230,7 +230,7 @@ describe("approval binds the file that runs (strategies, Deploying step 3)", () 
 
   test("a deployment with no file keeps the hash it had before files were bound", () => {
     const db = fileWorld();
-    // 7.2a feeds the values' sources (including scout values) into the hash, so the pinned hash changes once.
-    expect(created(db, undefined, "c-a5").values_hash).toBe("9688033e5c3f7724e4562855fe5f86d10c47a7080b149ac7db138c2dd6ca0191");
+    // Merged (7.2a + M4): sources feed the hash and lanes join the approval input.
+    expect(created(db, undefined, "c-a5").values_hash).toBe("f687333dc56192addb05636076484330c2ebe39191142e4816a3f5bc9683ead5");
   });
 });

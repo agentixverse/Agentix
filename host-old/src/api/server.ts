@@ -9,14 +9,14 @@ import { ThreadUnavailable } from "../sandbox/sandboxes";
 import { BlockInput, type Cel, EntryInput } from "../reflex/blocks";
 import { Needs, requireDeclared } from "../reflex/needs";
 import { issueMachine, missionMachine } from "../lifecycle/machines";
-import { stateSchema } from "@agentix/kernel";
+import { canonicalHash, stateSchema } from "@agentix/kernel";
 import { approveAdjustment, closeReview, issuesList, rejectAdjustment } from "../reflex/adjustments";
 import type { Officer } from "../agents/compliance";
 import type { Sandboxes } from "../sandbox/sandboxes";
 import { AssetId, isOneOf, Money, MoneyWire, stopIfBroken } from "@agentix/kernel";
 import { NoValue, priceSource, setPriceSource, type Valuation } from "../trading/valuation";
 import { createMoneyViews } from "../trading/figures";
-import { approveDeployment, approveProposal, approveUpgrade, copyGroup, createDeployment, createFromAsk, createTemplate, declineDeployment, deploymentChat, fitDeployment, holdUpgrade, listDeployments, listTemplateFiles, namedValues, readDeployment, readVersion, pauseDeployment, rejectProposal, resumeDeployment, saveGroupAsTemplate, templateChat, undeployDeployment } from "../reflex/commands";
+import { approveDeployment, approveProposal, approveUpgrade, copyGroup, createDeployment, createFromAsk, createTemplate, declineDeployment, deploymentChat, deploymentView, existingDeployment, fitDeployment, holdUpgrade, listDeployments, listTemplateFiles, namedValues, readDeployment, readVersion, pauseDeployment, rejectProposal, resumeDeployment, saveGroupAsTemplate, templateChat, undeployDeployment } from "../reflex/commands";
 import { COSTS, createTest, type CostSettings, moveTest, sweepCombinations } from "../reflex/studio";
 import { kindOf } from "../threads/manifest";
 import { onPaper } from "../threads/paper";
@@ -96,7 +96,7 @@ const ValueName = z.string().regex(/^[a-z_][a-z0-9_]*$/).refine((n) => !RESERVED
 const NamedValues = z.record(ValueName, z.number().finite());
 const Defaults = z.object({ assets: z.array(AssetList).min(1).optional(), interval: text.optional(), trade: TradeJson.optional() }).catchall(z.number().finite());
 const CreateTemplate = z.strictObject({ command_id: commandId, name: text, blocks: Blocks, entry: EntryInput.optional(), values: Defaults.optional(), needs: Needs.optional() });
-const CreateDeployment = z.strictObject({ command_id: commandId, version_id: z.number().int().positive().optional(), orb_id: z.number().int().positive(), trade: TradeJson.optional(), interval: text.optional(), values: z.record(z.string().regex(/^[a-z_][a-z0-9_]*$/), z.number().finite()).optional(), file: z.string().min(1).max(200_000).optional(), explore: z.union([z.literal("once"), z.strictObject({ every: text.regex(/^[1-9][0-9]*[smhdw]$/) })]).optional(), ask: z.string().trim().min(1).max(4000).optional() }).superRefine((v, ctx) => {
+const CreateDeployment = z.strictObject({ command_id: commandId, version_id: z.number().int().positive().optional(), sector_id: z.number().int().positive().optional(), orb_id: z.number().int().positive().optional(), lanes: z.record(z.string(), z.number().int().positive()).optional(), trade: TradeJson.optional(), interval: text.optional(), values: z.record(z.string().regex(/^[a-z_][a-z0-9_]*$/), z.number().finite()).optional(), file: z.string().min(1).max(200_000).optional(), explore: z.union([z.literal("once"), z.strictObject({ every: text.regex(/^[1-9][0-9]*[smhdw]$/) })]).optional(), ask: z.string().trim().min(1).max(4000).optional() }).superRefine((v, ctx) => {
   // A strategy file's open values are named by the file (one-trade.json's `qty`), so reserved names
   // are allowed with a file; without one they stay refused, as before.
   if (v.file === undefined && v.values) {
@@ -158,7 +158,7 @@ export type Api = {
   fitting: () => { available: () => boolean };
   officer: () => Pick<Officer, "chat" | "view">;
   sandboxesForIssues: () => Pick<Sandboxes, "statementOf">;
-  studio: () => { dataDir: string; cel: Cel; enqueueTest: (id: number) => Promise<void>; accept: (orb: { id: number; sector_id: number }) => Promise<void>; acceptPosition: (missionId: number) => Promise<void>; outsideCare: (orb: { id: number; sector_id: number }, assets: AssetList) => void; drill: (orbId: number, drill: unknown) => Promise<unknown> } | null;
+  studio: () => { dataDir: string; cel: Cel; enqueueTest: (id: number) => Promise<void>; accept: (orb: { id: number; sector_id: number }) => Promise<void>; acceptPosition: (missionId: number, orbId?: number) => Promise<void>; outsideCare: (orb: { id: number; sector_id: number }, assets: AssetList) => void; drill: (orbId: number, drill: unknown) => Promise<unknown> } | null;
   sandboxes: () => unknown;
   stopSandboxes: (orbId: number, thread?: string) => Promise<void>;
   leaveRevoked: () => Promise<void>;
@@ -326,16 +326,20 @@ export function serve(api: Api) {
     },
     "POST /deployments": async ({ db, requireStudio, body }) => {
         const asked = await body(CreateDeployment);
+        // An idempotent retry returns the deployment already made, before fitting: fitting is
+        // answered against today's lane world, which may no longer match the original POST.
+        const seen = existingDeployment(db, asked.command_id, canonicalHash(asked));
+        if (seen) return json(deploymentView(db, seen), 200);
         if (asked.ask !== undefined) {
+            if (asked.orb_id === undefined) return json({ error: "an ask names its orb" }, 400);
             const r = createFromAsk(db, { command_id: asked.command_id, orb_id: asked.orb_id, ask: asked.ask }, { modelReady: api.fitting()?.available() ?? false });
             return json(r.deployment, r.created ? 201 : 200);
         }
         if (asked.version_id === undefined) return json({ error: "identifying which template to run is required, or an ask" }, 400);
         // A strategy file's open values are validated and persisted by createDeployment itself (7.2a);
         // the legacy path fits them first, but only when no file is given.
-        const fitted = asked.file !== undefined ? null : await fitDeployment(db, requireStudio().cel, { version_id: asked.version_id, orb_id: asked.orb_id, ...(asked.values !== undefined ? { values: asked.values } : {}) });
-        const r = createDeployment(db, { ...asked, version_id: asked.version_id }, fitted, { modelReady: api.fitting()?.available() ?? false });
-        return json(r.deployment, r.created ? 201 : 200);
+        const fitted = asked.file !== undefined ? null : await fitDeployment(db, requireStudio().cel, { version_id: asked.version_id, sector_id: asked.sector_id, orb_id: asked.orb_id, lanes: asked.lanes, ...(asked.values !== undefined ? { values: asked.values } : {}) });
+        const r = createDeployment(db, { ...asked, version_id: asked.version_id }, fitted, { modelReady: api.fitting()?.available() ?? false });        return json(r.deployment, r.created ? 201 : 200);
     },
     "GET /deployments": async ({ db, req }) => {
         const page = new URLSearchParams(new URL(req.url).search);
@@ -429,10 +433,26 @@ export function serve(api: Api) {
         await requireStudio().accept(orb);
         return json(standingKills(db, orb.sector_id));
     },
-    "POST /missions/:id/accept_position": async ({ db, trading, requireStudio, num, at }) => {
+    "POST /missions/:id/accept_position": async ({ db, trading, requireStudio, num, at, req }) => {
         const id = num(at);
         if (!getMission(db, id)) throw new Refusal(404, `no mission ${id}`);
-        await requireStudio().acceptPosition(id);
+        // Zero bytes means "no orb named" (existing callers). Byte length, not decoded text: a BOM-only
+        // body decodes to nothing and must still fail. Any nonempty body must name an orb — a missing
+        // orb_id is a 400, never silent inference.
+        let orbId: number | undefined;
+        const raw = new Uint8Array(await req.arrayBuffer());
+        if (raw.length) {
+          let parsed: unknown;
+          try {
+            parsed = JSON.parse(new TextDecoder("utf-8", { ignoreBOM: true }).decode(raw));
+          } catch {
+            throw new Refusal(400, "the body is not JSON");
+          }
+          const checked = z.strictObject({ orb_id: z.number().int().positive() }).safeParse(parsed);
+          if (!checked.success) throw new Refusal(400, z.prettifyError(checked.error));
+          orbId = checked.data.orb_id;
+        }
+        await requireStudio().acceptPosition(id, orbId);
         return json(trading().view(getMission(db, id)!));
     },
     "POST /orbs/:id/outside_care": async ({ db, requireStudio, body, num, at }) => {

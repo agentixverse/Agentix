@@ -203,7 +203,7 @@ The API isn't the only way thread code runs.
 | Runner | Orb archived | Host draining |
 |---|---|---|
 | The API | refused | refused |
-| A deployment | stopped with its orb, and its calls refused | finishes its step |
+| A deployment | that lane stops, and the deployment stops when it was the last lane; calls on that orb are refused | finishes its step |
 | A block's entry | — | refused at the door: "the host is stopping" |
 | The door | — | opens nothing new; closes still go |
 | Workers for no orb: blocks, and a test's reads | — | end after a minute unused |

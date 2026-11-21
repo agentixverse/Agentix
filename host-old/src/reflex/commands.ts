@@ -12,6 +12,7 @@ import { installedSurface } from "../composer/surface";
 import { type Cel, DEFAULT_ENTRY, type Block, type Entry, Read, StoredBlock, StoredEntry, type Values } from "./blocks";
 import { matchAtDeploy, Needs, type World } from "./needs";
 import { DeploymentRow, versionHash, warmUpOf, type Defaults, type Deployment } from "./reflex";
+import { laneMap, lanesOf, resolveLanes } from "./lanes";
 import { intervalMs } from "./bars";
 import { AssetList, assetsText, sameAssets } from "../modes/assets";
 import { readTrade, type ReadTrade, TradeJson, TradeRefused } from "../modes";
@@ -94,21 +95,31 @@ function checkInterval(interval: string) {
   }
 }
 
-type ValueFrom = { source: "you" | "template" | "scout"; reason?: string };
+type ValueFrom = { source: "you" | "template" | "scout" | "chosen"; reason?: string };
 
-/** Where each value came from: you, the template, or the scout (scout values carry the scout's own reason). */
+/** Where each value came from: you, the template, the scout (scout values carry reason), or a chosen lane (6.9). */
 type ValueSources = Record<string, ValueFrom>;
 
 /** A row's sources, before 7.2a one of the three words alone. */
 const ValueFromShape = z.union([
-  z.string().transform((s) => ({ source: s as "you" | "template" | "scout" })),
-  z.object({ source: z.enum(["you", "template", "scout"]), reason: z.string().optional() }),
+  z.string().transform((s) => ({ source: s as "you" | "template" | "scout" | "chosen" })),
+  z.object({ source: z.enum(["you", "template", "scout", "chosen"]), reason: z.string().optional() }),
 ]);
 const SourcesShape = z.record(z.string(), ValueFromShape);
 
 /** Where each value came from, as stored. */
 const readSources = (s: string): ValueSources => SourcesShape.parse(JSON.parse(s));
 
+/** A strategy file's trade connection names, for lazy lane synthesis when no lanes are named (6.9). */
+const fileConnNames = (file: string | undefined): string[] => {
+  if (file === undefined) return [];
+  try {
+    const parsed = JSON.parse(file) as { connections?: Record<string, { trade?: unknown }> };
+    return Object.entries(parsed.connections ?? {}).filter(([, v]) => v?.trade !== undefined).map(([k]) => k);
+  } catch {
+    return [];
+  }
+};
 /** What a deployment's values make of its blocks: how far back they reach, and what they read. */
 export type Fitted = { values: Values; warm_up: number; reads: Read[] };
 const FittedShape = z.object({ values: z.record(z.string(), z.number()), warm_up: z.number(), reads: z.array(Read) });
@@ -122,28 +133,33 @@ export const namedValues = (d: Defaults): Values => Object.fromEntries(Object.en
  * against. If any change, so does this, and the approval is refused. A deployment with no file hashes as
  * it always has.
  */
-const valuesHash = (d: Deployment) =>
+const valuesHash = (db: Database, d: Deployment) =>
   canonicalHash({
     version_id: d.version_id, orb_id: d.orb_id, trade: d.trade, interval: d.interval, values: fittedOf(d).values, sources: readSources(d.sources),
     ...(d.file == null ? {} : { file: JSON.parse(d.file), surface_hash: d.surface_hash }),
     ...(d.explore == null ? {} : { explore: JSON.parse(d.explore) }),
+    lanes: laneMap(db, d.id),
   });
 
-/** What the API hands back: the deployment, its values' sources, and what approval checks. */
-export const deploymentView = (d: Deployment) => ({ ...d, sources: readSources(d.sources), values_hash: valuesHash(d) });
+/** What the API hands back: the deployment, its values' sources, its lanes (6.9), and what approval checks. */
+export const deploymentView = (db: Database, d: Deployment) => ({
+  ...d,
+  sources: readSources(d.sources),
+  values_hash: valuesHash(db, d),
+  lanes: Object.fromEntries(lanesOf(db, d.id).map((l) => [l.connection, { orb_id: l.orb_id, source: readSources(d.sources)[`lane:${l.connection}`]?.source ?? "you" }])),
+});
 
 function getDeployment(db: Database, id: number): Deployment {
   const d = db.query("SELECT * FROM deployments WHERE id = ?").get(id);
   if (!d) throw new Refusal(404, `no deployment ${id}`);
   return DeploymentRow.parse(d);
 }
-
 export const readDeployment = (db: Database, id: number) => {
   const d = getDeployment(db, id);
   const pending = pendingUpgrade(db, id);
   const offer = upgradeOffer(db, d);
   return {
-    ...deploymentView(d),
+    ...deploymentView(db, d),
     ...(offer ? { upgrade: offer } : {}),
     ...(pending?.upgrade_version ? { pending_upgrade: { version: pending.upgrade_version, hash: pending.upgrade_hash } } : {}),
   };
@@ -161,8 +177,8 @@ export const listDeployments = (db: Database, opts: { sectorId?: number } = {}) 
 export function approveDeployment(db: Database, id: number, shown: string) {
   return db.transaction(() => {
     const d = getDeployment(db, id);
-    if (valuesHash(d) !== shown) throw new Refusal(409, `deployment ${id} isn't what you were shown; look at it again before approving`);
-    if (d.state === "deployed") return deploymentView(d);
+    if (valuesHash(db, d) !== shown) throw new Refusal(409, `deployment ${id} isn't what you were shown; look at it again before approving`);
+    if (d.state === "deployed") return deploymentView(db, d);
     if (d.state !== "awaiting_approval") throw new Refusal(409, `deployment ${id} is ${d.state}, so it can't be approved`);
     move(db, deploymentMachine, "deployments", id, "awaiting_approval", "deployed");
     return readDeployment(db, id);
@@ -173,7 +189,7 @@ export function approveDeployment(db: Database, id: number, shown: string) {
 export function pauseDeployment(db: Database, id: number) {
   return db.transaction(() => {
     const d = getDeployment(db, id);
-    if (d.state === "paused") return deploymentView(d);
+    if (d.state === "paused") return deploymentView(db, d);
     if (d.state !== "deployed") throw new Refusal(409, `deployment ${id} is ${d.state}, so it can't be paused`);
     move(db, deploymentMachine, "deployments", id, "deployed", "paused");
     return readDeployment(db, id);
@@ -183,7 +199,7 @@ export function pauseDeployment(db: Database, id: number) {
 export function resumeDeployment(db: Database, id: number) {
   return db.transaction(() => {
     const d = getDeployment(db, id);
-    if (d.state === "deployed") return deploymentView(d);
+    if (d.state === "deployed") return deploymentView(db, d);
     if (d.state !== "paused") throw new Refusal(409, `deployment ${id} is ${d.state}, so it can't resume`);
     move(db, deploymentMachine, "deployments", id, "paused", "deployed");
     return readDeployment(db, id);
@@ -197,7 +213,7 @@ export function resumeDeployment(db: Database, id: number) {
 export function undeployDeployment(db: Database, id: number, close?: boolean) {
   return db.transaction(() => {
     const d = getDeployment(db, id);
-    if (d.state === "stopped") return deploymentView(d);
+    if (d.state === "stopped") return deploymentView(db, d);
     if (!isOneOf(DEPLOYMENT_RUNNING, d.state) && d.state !== "winding_down") throw new Refusal(409, `deployment ${id} is ${d.state}; decline it instead`);
     const open = openMissionsOf(db, id);
     if (open.length && close === undefined && d.state !== "winding_down") {
@@ -223,7 +239,7 @@ export function deploymentsReading(db: Database, manifest: Manifest, onOrb?: num
 export function declineDeployment(db: Database, id: number) {
   return db.transaction(() => {
     const d = getDeployment(db, id);
-    if (d.state === "stopped") return deploymentView(d);
+    if (d.state === "stopped") return deploymentView(db, d);
     if (d.state !== "awaiting_approval") throw new Refusal(409, `deployment ${id} is ${d.state}; undeploy it instead`);
     move(db, deploymentMachine, "deployments", id, "awaiting_approval", "stopped");
     return readDeployment(db, id);
@@ -231,7 +247,7 @@ export function declineDeployment(db: Database, id: number) {
 }
 
 /** What a deployment's values make of its blocks, and whether the orb can give what they need. */
-export async function fitDeployment(db: Database, cel: Pick<Cel, "checked" | "checkedEntry">, c: { version_id: number; orb_id: number; values?: Values }): Promise<Fitted | null> {
+export async function fitDeployment(db: Database, cel: Pick<Cel, "checked" | "checkedEntry">, c: { version_id: number; sector_id?: number; orb_id?: number; lanes?: Record<string, number>; file?: string; values?: Values }): Promise<Fitted | null> {
   const version = readVersion(db, c.version_id);
   if (!version) return null; // createDeployment says so, by name
   const stated = namedValues(version.defaults);
@@ -239,7 +255,15 @@ export async function fitDeployment(db: Database, cel: Pick<Cel, "checked" | "ch
   const values = { ...stated, ...c.values };
   const blocks = await cel.checked(version.blocks, values);
   const entry = await cel.checkedEntry(version.entry, values);
-  if (db.query("SELECT 1 FROM orbs WHERE id = ?").get(c.orb_id)) matchAtDeploy(blocks, entry, version.needs, worldOf(db, c.orb_id));
+  // 6.9: every named lane's orb is fitted; main's single-orb request fits its orb; a sector-only
+  // request (the legacy path) fits the lane that resolveLanes would name for it, so needs are still checked.
+  const laneOrbs = (sector: number | undefined, file: string, picked: Record<string, number>) => Object.values(resolveLanes(db, sector ?? -1, file, picked).lanes);
+  const fittedOrbs = c.lanes !== undefined
+    ? laneOrbs(c.sector_id ?? (db.query("SELECT sector_id FROM orbs WHERE id = ?").get(c.orb_id!) as { sector_id: number } | null)?.sector_id ?? -1, c.file ?? "", c.lanes)
+    : c.orb_id !== undefined ? [c.orb_id]
+    : c.sector_id !== undefined ? laneOrbs(c.sector_id, c.file ?? "", {})
+    : [];
+  for (const orbId of fittedOrbs) if (db.query("SELECT 1 FROM orbs WHERE id = ?").get(orbId)) matchAtDeploy(blocks, entry, version.needs, worldOf(db, orbId));
   return { values, warm_up: warmUpOf(blocks, entry), reads: [...blocks.flatMap((b) => b.reads ?? []), ...(entry.reads ?? [])] };
 }
 
@@ -315,19 +339,23 @@ function checkValueAgainstSchema(name: string, schema: Record<string, unknown>, 
  * waits in `fitting`, with its trade and interval unset, while the scout proposes each one. With no
  * model set, missing values are refused by name, as always.
  */
+export function existingDeployment(db: Database, commandId: string, hash: string) {
+  const seenRow = db.query("SELECT * FROM deployments WHERE command_id = ?").get(commandId);
+  if (!seenRow) return null;
+  if (z.object({ command_hash: z.string() }).parse(seenRow).command_hash !== hash) throw new Refusal(409, `command ${commandId} already made a different deployment`);
+  return DeploymentRow.parse(seenRow);
+}
+
 export function createDeployment(
   db: Database,
-  c: { command_id: string; version_id: number; orb_id: number; trade?: unknown; interval?: string; values?: Values; file?: string; explore?: unknown },
+  c: { command_id: string; version_id: number; sector_id?: number; orb_id?: number; lanes?: Record<string, number>; trade?: unknown; interval?: string; values?: Values; file?: string; explore?: unknown },
   fitted: Fitted | null = null,
   opts: { modelReady?: boolean; ask?: string } = {}
 ) {
   const explore = exploreOf(c.explore);
   const hash = canonicalHash(c);
-  const seenRow = db.query("SELECT * FROM deployments WHERE command_id = ?").get(c.command_id);
-  if (seenRow) {
-    if (z.object({ command_hash: z.string() }).parse(seenRow).command_hash !== hash) throw new Refusal(409, `command ${c.command_id} already made a different deployment`);
-    return { created: false, deployment: deploymentView(DeploymentRow.parse(seenRow)) };
-  }
+  const seen = existingDeployment(db, c.command_id, hash);
+  if (seen) return { created: false, deployment: deploymentView(db, seen) };
   const version = readVersion(db, c.version_id);
   if (!version) throw new Refusal(404, `no template version ${c.version_id}`);
   const tid = db.query("SELECT template_id FROM template_versions WHERE id = ?").get(c.version_id) as { template_id: number } | null;
@@ -359,8 +387,13 @@ export function createDeployment(
   const interval = pick("interval", c.interval, defaults.interval);
   const trade = asked === undefined ? null : openable(asked);
   if (trade && defaults.assets && !defaults.assets.some((a) => sameAssets(a, trade.ticket.assets))) throw new Refusal(400, `the template trades only ${defaults.assets.map(assetsText).join(", ")}`);
+  // Something missing and a model set: the deployment enters fitting instead of being refused.
   // A strategy file fits on its `open` values, not on the legacy trade/interval (7.2a):
   // with a file, trade/interval are optional and unrelated to fitting.
+  // A malformed strategy file is refused with 400, not a 500 (6.9 F3).
+  if (c.file !== undefined) {
+    try { JSON.parse(c.file); } catch (error) { throw new Refusal(400, `the strategy file is not json: ${(error as Error).message}`); }
+  }
   const openMissing = c.file === undefined ? [] : fileOpen.filter((o) => effectiveFitted?.values[o.name] === undefined).map((o) => o.name);
   const missingLanes = c.file === undefined && (asked === undefined || interval === undefined);
   const fitting = !!opts.modelReady && (missingLanes || openMissing.length > 0);
@@ -372,10 +405,36 @@ export function createDeployment(
     ].filter(Boolean);
     throw new Refusal(400, `the template doesn't state ${missing.join(", ")}, so give ${missing.length > 1 ? "them" : "it"}`);
   }
-  const orb = db.query("SELECT sector_id, state FROM orbs WHERE id = ?").get(c.orb_id) as { sector_id: number; state: string } | null;
-  if (!orb) throw new Refusal(404, `no orb ${c.orb_id}`);
-  if (orb.state !== "connected") throw new Refusal(409, `orb ${c.orb_id} is ${orb.state}`);
+  // The orb, when the request names one (7.2a), and the sector: stated by the request
+  // (6.9, which is how its lanes resolve), or taken from the orb.
+  const orb = c.orb_id !== undefined ? (db.query("SELECT sector_id, state FROM orbs WHERE id = ?").get(c.orb_id) as { sector_id: number; state: string } | null) : null;
+  if (c.orb_id !== undefined) {
+    if (!orb) throw new Refusal(404, `no orb ${c.orb_id}`);
+    if (orb.state !== "connected") throw new Refusal(409, `orb ${c.orb_id} is ${orb.state}`);
+  }
+  let sectorId = c.sector_id ?? orb?.sector_id;
+  if (c.sector_id !== undefined) {
+    const sector = db.query("SELECT state FROM sectors WHERE id = ?").get(c.sector_id) as { state: string } | null;
+    if (!sector) throw new Refusal(404, `no sector ${c.sector_id}`);
+    if (sector.state !== "active") throw new Refusal(409, `sector ${c.sector_id} is ${sector.state}; nothing deploys there`);
+  }
   if (interval !== undefined) checkInterval(interval);
+  // Lanes (6.9): named ones resolve against the sector; unnamed ones sit on the deployment's own orb,
+  // or — with neither a name nor an orb given — on the one orb the sector offers (chosen for you).
+  let laneList: [string, number][];
+  if (c.lanes !== undefined || (c.orb_id === undefined && sectorId !== undefined)) {
+    if (sectorId === undefined) throw new Refusal(400, "lanes name orbs in a sector: give the sector too");
+    const resolved = resolveLanes(db, sectorId, c.file ?? "", c.lanes ?? {});
+    laneList = Object.entries(resolved.lanes).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    for (const [connection, source] of Object.entries(resolved.sources)) sources[`lane:${connection}`] = { source: source as "you" | "chosen" };
+  } else {
+    if (c.orb_id === undefined) throw new Refusal(400, "which orb does this deployment trade through?");
+    laneList = fileConnNames(c.file).map((name): [string, number] => [name, c.orb_id!]);
+    if (!laneList.length) laneList = [["trade", c.orb_id!]];
+  }
+  const orbId = c.orb_id ?? laneList[0]![1];
+  if (orbId === undefined) throw new Refusal(400, "which orb does this deployment trade through?");
+  sectorId ??= orb?.sector_id ?? laneList[0]![1];
   // A strategy file is checked against the exact installed surface before it is stored. A file
   // the surface refuses is refused with the check's error, and nothing is stored (build plan 6.8b, Q3).
   let program: { file: string; surface: string; surface_hash: string } | null = null;
@@ -391,13 +450,13 @@ export function createDeployment(
         `INSERT INTO deployments (sector_id, orb_id, version_id, trade, interval, state, sources, fitted, file, surface, surface_hash, explore, command_id, command_hash, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`
       )
-      .get(orb.sector_id, c.orb_id, c.version_id, trade ? JSON.stringify(trade.json) : null, interval ?? null, fitting ? "fitting" : "awaiting_approval", JSON.stringify(sources), effectiveFitted ? JSON.stringify(effectiveFitted) : null, program?.file ?? null, program?.surface ?? null, program?.surface_hash ?? null, explore === null ? null : JSON.stringify(explore), c.command_id, hash, Date.now()) as Record<string, unknown>;
+      .get(sectorId!, orbId, c.version_id, trade ? JSON.stringify(trade.json) : null, interval ?? null, fitting ? "fitting" : "awaiting_approval", JSON.stringify(sources), effectiveFitted ? JSON.stringify(effectiveFitted) : null, program?.file ?? null, program?.surface ?? null, program?.surface_hash ?? null, explore === null ? null : JSON.stringify(explore), c.command_id, hash, Date.now()) as Record<string, unknown>;
+    for (const [connection, orb_id] of laneList) db.query("INSERT INTO deployment_lanes (deployment_id, connection, orb_id) VALUES (?, ?, ?)").run(deployment.id as number, connection, orb_id);
     if (fitting) {
       // Your words first: the first entry of an ask-created deployment is the ask itself.
-      if (opts.ask) append(db, { sector_id: orb.sector_id, mission_id: null, deployment_id: deployment.id as number, type: "chat", by: { kind: "user" }, content: { text: opts.ask } });
-      append(db, { sector_id: orb.sector_id, mission_id: null, deployment_id: deployment.id as number, type: "deployment.fitting", by: { kind: "host" }, content: { missing: [c.file === undefined && asked === undefined ? "trade" : null, c.file === undefined && interval === undefined ? "interval" : null, ...openMissing].filter((m) => m) } });
-    }
-    return { created: true, deployment: deploymentView(DeploymentRow.parse(deployment)) };
+      if (opts.ask) append(db, { sector_id: sectorId!, mission_id: null, deployment_id: deployment.id as number, type: "chat", by: { kind: "user" }, content: { text: opts.ask } });
+      append(db, { sector_id: sectorId!, mission_id: null, deployment_id: deployment.id as number, type: "deployment.fitting", by: { kind: "host" }, content: { missing: [c.file === undefined && asked === undefined ? "trade" : null, c.file === undefined && interval === undefined ? "interval" : null, ...openMissing].filter((m) => m) } });    }
+    return { created: true, deployment: deploymentView(db, DeploymentRow.parse(deployment)) };
   })();
 }
 

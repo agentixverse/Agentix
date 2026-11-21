@@ -256,7 +256,7 @@ export function createHost(config: Config, deps: Deps = {}) {
               enqueueTest: async (id) => void (await q.add("test.run", { id })),
               cel,
               accept: async (orb) => acceptBalances(db!, orb),
-              acceptPosition: (missionId) => acceptPosition(db!, sb, missionId),
+              acceptPosition: (missionId, orbId) => acceptPosition(db!, sb, missionId, orbId),
               outsideCare: (orb, assets) => markOutsideCare(db!, orb, assets),
               drill: (orbId, drill) => sb.paperDrill(orbId, drill),
             },

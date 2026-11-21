@@ -992,4 +992,39 @@ export const MIGRATIONS: Migration[] = [
       if (!db.query("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'journal_by_deployment'").get()) throw new Error("journal_by_deployment is missing");
     },
   },
+  {
+    // Build plan 6.9: a deployment belongs to its sector, each trade connection has a lane naming an orb.
+    // This migration only adds lanes: deployments.orb_id, missions.orb_id and missions.thread_id stay until
+    // the last milestone drops them after every reader is moved. The backfill names one lane per
+    // trade connection, on the deployment's old orb.
+    id: "0038-deployment-lanes",
+    sql: `
+      CREATE TABLE deployment_lanes (
+        deployment_id INTEGER NOT NULL REFERENCES deployments (id),
+        connection    TEXT NOT NULL,
+        orb_id        INTEGER NOT NULL REFERENCES orbs (id),
+        stopped_at    INTEGER,
+        PRIMARY KEY (deployment_id, connection)
+      ) STRICT;
+      CREATE INDEX deployment_lanes_by_orb ON deployment_lanes (orb_id);
+
+      INSERT OR IGNORE INTO deployment_lanes (deployment_id, connection, orb_id, stopped_at)
+      SELECT d.id, c.key, d.orb_id, CASE WHEN d.state = 'stopped' THEN d.created_at ELSE NULL END
+      FROM deployments d, json_each(d.file, '$.connections') c
+      WHERE d.file IS NOT NULL AND json_valid(d.file) AND json_type(d.file, '$.connections') = 'object'
+        AND json_extract(c.value, '$.trade') IS NOT NULL;
+
+      INSERT OR IGNORE INTO deployment_lanes (deployment_id, connection, orb_id, stopped_at)
+      SELECT d.id, 'trade', d.orb_id, CASE WHEN d.state = 'stopped' THEN d.created_at ELSE NULL END
+      FROM deployments d
+      WHERE NOT EXISTS (SELECT 1 FROM deployment_lanes l WHERE l.deployment_id = d.id);
+    `,
+    verify(db) {
+      const fk = db.query("PRAGMA foreign_key_check").all();
+      if (fk.length) throw new Error(`foreign key check failed after 0038: ${JSON.stringify(fk)}`);
+      hasColumns(db, "deployment_lanes", ["deployment_id", "connection", "orb_id", "stopped_at"]);
+      if (db.query("SELECT 1 FROM deployments d WHERE NOT EXISTS (SELECT 1 FROM deployment_lanes l WHERE l.deployment_id = d.id)").get()) throw new Error("a deployment has no lane after 0038");
+
+    },
+  },
 ];

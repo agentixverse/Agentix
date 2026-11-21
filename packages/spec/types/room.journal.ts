@@ -2129,6 +2129,7 @@ export interface ReconcileDisputed {
     ours: string;
     venue: string;
     as_of: number;
+    orb_id?: number;
   };
 }
 export interface ReconcileDust {

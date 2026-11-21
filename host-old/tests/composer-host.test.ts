@@ -8,6 +8,7 @@ import { migrate } from "../src/infrastructure/database";
 import { issuesList, syncIssues } from "../src/reflex/adjustments";
 import { prepareRestartSave, startProgram, type RunningProgram } from "../src/composer/runtime";
 import { answerLater, createDoorBridge } from "../src/composer/door-bridge";
+import { beginExploration, tickExplorations } from "../src/composer/schedule";
 import { ConversionRefused, convertOldDeployments, convertTemplate } from "../src/composer/convert";
 import { composerCheck } from "../src/composer/wasm";
 import { installedSurface, surfaceOf } from "../src/composer/surface";
@@ -148,6 +149,32 @@ function testDb(strategy: unknown = simpleStrategy(), mode: "paper" | "live" = "
   db.query("INSERT INTO deployments (id, sector_id, orb_id, version_id, trade, interval, state, sources, command_id, command_hash, created_at, file, save, surface, surface_hash) VALUES (1, 1, 1, 1, '{}', '1m', 'deployed', '{}', 'd1', 'h', 1, ?, NULL, '{}', 'sh1')").run(
     JSON.stringify(strategy)
   );
+  db.query("INSERT INTO deployment_lanes (deployment_id, connection, orb_id, stopped_at) VALUES (1, 'venue', 1, NULL)").run();
+  return db;
+}
+
+/** Two paper orbs, one deployment with two trade connections, one lane each (6.9 M5). */
+function twoOrbDb() {
+  const db = new Database(":memory:");
+  migrate(db);
+  db.exec("PRAGMA foreign_keys = OFF");
+  db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'Desk', 'paper', 'active', '{}', 's1', 'h', 1)").run();
+  db.query("INSERT INTO orbs (id, sector_id, name, network, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'A', 'paper-net', 'connected', '{}', 'o1', 'h', 1), (2, 1, 'B', 'paper-net', 'connected', '{}', 'o2', 'h', 1)").run();
+  db.query("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('h', 'paper-dex', '1.0.0', ?, 'installed', 1)").run(MANIFEST);
+  db.query("INSERT INTO threads (id, orb_id, name, release_hash, role, state, created_at) VALUES (1, 1, 'paper-dex', 'h', 'network', 'attached', 1), (2, 2, 'paper-dex', 'h', 'network', 'attached', 1)").run();
+  const file = JSON.stringify({
+    agentix: 1,
+    name: "two",
+    directions: "Two lanes.",
+    explore: { every: "1h" },
+    connections: {
+      spot_a: { trade: "binance", mode: "spot", assets: ["paper:eth", "paper:usdc"] },
+      spot_b: { trade: "binance", mode: "spot", assets: ["paper:eth", "paper:usdc"] },
+    },
+    tree: { id: "t_0", type: "line", title: "top", children: [] },
+  });
+  db.query("INSERT INTO deployments (id, sector_id, orb_id, version_id, trade, interval, state, sources, command_id, command_hash, created_at, file, save, surface, surface_hash) VALUES (1, 1, 1, 1, '{}', '1m', 'deployed', '{}', 'd1', 'h', 1, ?, NULL, '{}', 'sh1')").run(file);
+  db.query("INSERT INTO deployment_lanes (deployment_id, connection, orb_id, stopped_at) VALUES (1, 'spot_a', 1, NULL), (1, 'spot_b', 2, NULL)").run();
   return db;
 }
 
@@ -512,7 +539,7 @@ describe("the program", () => {
     const depRes = await call("POST", "/deployments", {
       command_id: `d-${Date.now()}`,
       version_id: tpl.version_id,
-      orb_id: orb.id,
+      sector_id: orb.sector_id,
       trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: { amount: "5", asset: "paper:eth", decimals: 0 } } },
       interval: "1s",
       file: JSON.stringify(strategy),
@@ -525,7 +552,7 @@ describe("the program", () => {
     try {
       await until(async () => {
         const m = db.query("SELECT id, started_by FROM missions WHERE deployment_id = ? ORDER BY id LIMIT 1").get(depRes.body.id) as { id: number; started_by: string } | null;
-        if (!m || m.started_by !== "host") return false;
+        if (!m || m.started_by !== "composer") return false;
         // The buy is the composer's first action, and its own fill is the proof. The stop placed after it can fill at
         // once on fault-dex and close the mission, so a position read at one moment is a race, not a check.
         const a = db.query("SELECT id, started_by FROM actions WHERE mission_id = ? AND started_by = 'composer' ORDER BY created_at, rowid LIMIT 1").get(m.id) as { id: string } | null;
@@ -535,7 +562,7 @@ describe("the program", () => {
       }, "the composer's buy, filled");
 
       const mission = db.query("SELECT id, started_by FROM missions WHERE deployment_id = ? ORDER BY id LIMIT 1").get(depRes.body.id) as { id: number; started_by: string };
-      expect(mission.started_by).toBe("host");
+      expect(mission.started_by).toBe("composer");
       const buy = db.query("SELECT trade FROM actions WHERE mission_id = ? AND started_by = 'composer' ORDER BY created_at, rowid LIMIT 1").get(mission.id) as { trade: string };
       expect(JSON.parse(buy.trade).spot).toMatchObject({ side: "buy", qty: { amount: "5000000000000000000", decimals: 18 } });
 
@@ -804,6 +831,90 @@ describe("the door bridge", () => {
   }, 30_000);
 });
 
+describe("6.9 M5: each ask goes to its lane's orb", () => {
+  const door = (db: Database, trading = realTrading(db)) => createDoorBridge({ db, trading, deploymentId: 1 });
+  const ask = (id: string, to: string, order: Record<string, unknown>) => ({ id, mission: 1, block: "1", to, body: { via: to, order } });
+  const buy = (id: string, to: string) => ask(id, to, { side: "buy", type: "market", qty: 0.5 });
+
+  test("an entry via each lane lands on that lane's orb", async () => {
+    const db = twoOrbDb();
+    insertMission(db, 1, "exploring");
+    const bridge = door(db);
+    const a = await bridge(buy("ask-a", "spot_a"));
+    const b = await bridge(buy("ask-b", "spot_b"));
+    const [ea, eb] = actionsOf(db, 1);
+    expect(a.status).toBe("done");
+    expect(b.status).toBe("done");
+    expect([ea!.orb_id, eb!.orb_id]).toEqual([1, 2]);
+  });
+
+  test("a sell via one lane closes only that lane's trade", async () => {
+    const db = twoOrbDb();
+    insertMission(db, 1, "exploring");
+    const bridge = door(db);
+    await bridge(buy("ask-a", "spot_a"));
+    await bridge(buy("ask-b", "spot_b"));
+    const [, bEntry] = actionsOf(db, 1);
+    const answer = await bridge(ask("ask-s", "spot_b", { side: "sell", type: "market", qty: 0.5 }));
+    expect(answer.status).toBe("done");
+    const closes = actionsOf(db, 1).slice(2);
+    expect(closes.map((c) => c.trade_id)).toEqual([bEntry!.id]);
+    expect(positionOf(db, 1, "paper:eth", 1)).toBe(500000000000000000n);
+    expect(positionOf(db, 1, "paper:eth", 2)).toBe(0n);
+  });
+
+  test("an ask on a connection with no lane is refused by name, and nothing is sent", async () => {
+    const db = twoOrbDb();
+    insertMission(db, 1, "exploring");
+    db.run("DELETE FROM deployment_lanes WHERE deployment_id = 1 AND connection = 'spot_b'");
+    const answer = await door(db)(buy("ask-b", "spot_b"));
+    expect(answer.status).toBe("refused");
+    expect(answer.reason).toContain("spot_b");
+    expect(actionsOf(db, 1).length).toBe(0);
+  });
+
+  test("an ask on a stopped lane is refused by name, and nothing is sent", async () => {
+    const db = twoOrbDb();
+    insertMission(db, 1, "exploring");
+    db.run("UPDATE deployment_lanes SET stopped_at = 2 WHERE deployment_id = 1 AND connection = 'spot_b'");
+    const answer = await door(db)(buy("ask-b", "spot_b"));
+    expect(answer.status).toBe("refused");
+    expect(answer.reason).toContain("spot_b");
+    expect(answer.reason).toContain("stopped");
+    expect(actionsOf(db, 1).length).toBe(0);
+  });
+
+  test("mission.started.lane is the lane map", () => {
+    const db = twoOrbDb();
+    const { created } = beginExploration(db, { deploymentId: 1, commandId: "c-m5" });
+    expect(created).toBe(true);
+    const started = db.query("SELECT content FROM journal WHERE type = 'mission.started'").get() as { content: string };
+    expect(JSON.parse(started.content).lane).toEqual({ spot_a: 1, spot_b: 2 });
+  });
+
+  test("the schedule starts when one lane is open", () => {
+    expect(tickExplorations(twoOrbDb(), 1000)).toEqual([1]);
+  });
+
+  test("one lane at its orb cap doesn't stop the other lane", () => {
+    const db = twoOrbDb();
+    db.run("UPDATE orbs SET policy = '{\"max_trades_per_day\":0}' WHERE id = 1");
+    expect(tickExplorations(db, 1000)).toEqual([1]);
+  });
+
+  test("a sector cap blocks every lane", () => {
+    const db = twoOrbDb();
+    db.run("UPDATE sectors SET policy = '{\"max_open_missions\":0}' WHERE id = 1");
+    expect(tickExplorations(db, 1000)).toEqual([]);
+  });
+
+  test("with every lane stopped, the schedule starts nothing", () => {
+    const db = twoOrbDb();
+    db.run("UPDATE deployment_lanes SET stopped_at = 2 WHERE deployment_id = 1");
+    expect(tickExplorations(db, 1000)).toEqual([]);
+  });
+});
+
 describe("tool.answered", () => {
   test("a gathered answer of a tool that isn't pure is journaled on each open mission, with its input and the schema's content", async () => {
     const dir = mkdtempSync(join(tmpdir(), "agentix-composer-tool-"));
@@ -944,7 +1055,7 @@ describe("the sell owed after a cancel survives a restart", () => {
     const sold = await before({ id: "ask-s", mission: 1, block: "3", to: "venue", body: { via: "venue", order: { side: "sell", type: "market" } } });
     expect(sold).toEqual({ ask: "ask-s", status: "sent", filled: "0" });
     expect(actionsOf(db, 1).map((a) => a.kind)).toEqual(["trade", "trade", "cancel"]);
-    expect(JSON.parse((db.query("SELECT ask_sell FROM actions WHERE kind = 'cancel'").get() as { ask_sell: string }).ask_sell)).toEqual({ coin: ["paper:eth", "paper:usdc"], exit: { type: "market" } });
+    expect(JSON.parse((db.query("SELECT ask_sell FROM actions WHERE kind = 'cancel'").get() as { ask_sell: string }).ask_sell)).toEqual({ coin: ["paper:eth", "paper:usdc"], exit: { type: "market" }, orbId: 1 });
 
     // The host restarts: a new trading, nothing in memory. At boot it asks about the stop, which is gone now.
     const after = realTrading(db, { stopsGone: true });

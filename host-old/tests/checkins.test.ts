@@ -100,8 +100,7 @@ describe("check-ins", () => {
     const { db } = world();
     append(db, { sector_id: 1, mission_id: 1, type: "checkin.due", by: { kind: "host" }, content: { every_ms: 60_000 } });
     append(db, { sector_id: 1, mission_id: 1, type: "user.answered", by: { kind: "user" }, content: { block: "1.1", answer: "yes" } });
-    // @ts-expect-error a type the host doesn't write yet
-    expect(() => append(db, { sector_id: 1, mission_id: 1, type: "template.proposed", by: { kind: "host" }, content: {} })).toThrow();
+    expect(() => append(db, { sector_id: 1, mission_id: 1, type: "template.proposed", by: { kind: "host" }, content: {} })).toThrow(); // not a host entry — the type's shape refuses it
   });
 
   test("the sidebar row is marked while a block asks you, and not after", async () => {

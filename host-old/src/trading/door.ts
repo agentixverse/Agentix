@@ -11,7 +11,7 @@ import { byHash } from "../threads/releases";
 import { append, type By } from "./journal";
 import { decideClose, decideEntry, decideStart, decideStop, type Kills, type MissionView, type OrbView, Refused, type Refusal, type UsdMeasure } from "./engine";
 import { killsOver, levelOf, missionTarget, orbTarget, type Target } from "./kills";
-import { type Action, ActionRow, actionsOf, askedOf, closableOf, closableOfTrade, filledOf, getAction, getMission, heldOfTrade, isEntry, isInFlight, type Mission, positionOf, tradeOf, tradesOf } from "./positions";
+import { type Action, ActionRow, actionsOf, askedOf, closableOf, closableOfTrade, filledOf, getAction, getMission, heldOfTrade, isEntry, isInFlight, type Mission, orbsOf, positionOf, positionsOf, tradeOf, tradesOf } from "./positions";
 
 // The only place an action is created. It checks and creates in one transaction, so two
 // requests can't both spend the same room. Everything is rebuilt from the database; nothing a
@@ -105,13 +105,18 @@ export function requireDeclared(db: Database, threadId: number, ask: { type?: Or
 
 /** What each open mission's trades on an orb have committed: its position, and what its entries could still add. */
 export function committedByMission(db: Database, orbId: number) {
-  const missions = rows(z.object({ id: z.number(), thread_id: z.number() }), db.query("SELECT id, thread_id FROM missions WHERE orb_id = ? AND state != 'closed'").all(orbId));
-  return missions.flatMap((m) =>
-    tradesOf(db, m.id).map((entry) => {
-      const { mode, ticket } = tradeOf(entry);
-      const amount = heldOfTrade(db, entry.id) + (isInFlight(entry) ? askedOf(entry) - filledOf(db, entry.id) : 0n);
-      return { ...m, assets: ticket.assets, held: { ...mode.moves(ticket), amount: String(amount) } satisfies MoneyWire };
-    })
+  const entries = rows(
+    z.object({ id: z.number(), thread_id: z.number() }),
+    db.query("SELECT DISTINCT a.mission_id AS id, a.thread_id FROM actions a JOIN missions m ON m.id = a.mission_id WHERE a.orb_id = ? AND m.state != 'closed'").all(orbId)
+  );
+  return entries.flatMap((m) =>
+    tradesOf(db, m.id)
+      .filter((entry) => entry.orb_id === orbId && entry.thread_id === m.thread_id)
+      .map((entry) => {
+        const { mode, ticket } = tradeOf(entry);
+        const amount = heldOfTrade(db, entry.id) + (isInFlight(entry) ? askedOf(entry) - filledOf(db, entry.id) : 0n);
+        return { ...m, assets: ticket.assets, held: { ...mode.moves(ticket), amount: String(amount) } satisfies MoneyWire };
+      })
   );
 }
 
@@ -172,23 +177,23 @@ export function orbView(db: Database, orbId: number): OrbView | null {
   };
 }
 
-/** A mission as the engine sees it, for one coin (the asked trade's coin when there is one). */
-export function missionView(db: Database, m: Mission, assets?: AssetList): MissionView {
-  const trades = tradesOf(db, m.id);
+/** A mission as the engine sees it, on one orb and for one coin (the asked trade's coin when there is one). */
+export function missionView(db: Database, m: Mission, orbId: number, assets?: AssetList): MissionView {
+  const trades = tradesOf(db, m.id).filter((a) => a.orb_id === orbId);
   const tradeAssets = assets ?? (trades[0] ? tradeOf(trades[0]).ticket.assets : []);
   const first = trades.find((a) => sameAssets(tradeOf(a).ticket.assets, tradeAssets)) ?? trades[0];
   const coin = first ? tradeOf(first).mode.moves(tradeOf(first).ticket).asset : undefined;
-  const stop = activeStop(db, m, coin);
+  const stop = activeStop(db, m, coin, orbId);
   const unknownOpen = coin !== undefined && trades.some((a) => a.state === "unknown" && tradeOf(a).mode.moves(tradeOf(a).ticket).asset === coin);
   return {
     id: m.id,
     assets: tradeAssets,
     state: m.state,
-    position: coin === undefined ? 0n : positionOf(db, m.id, coin),
-    closable: coin === undefined ? 0n : closableOf(db, m.id, coin),
+    position: coin === undefined ? 0n : positionOf(db, m.id, coin, orbId),
+    closable: coin === undefined ? 0n : closableOf(db, m.id, coin, orbId),
     stop: stop ? { id: stop.id, cancelAsked: actionsOf(db, m.id).some((a) => a.kind === "cancel" && a.target_id === stop.id && a.state !== "failed") } : null,
-    kills: killsOn(db, missionTarget(db, m)),
-    tradesInMission: trades.length,
+    kills: killsOn(db, missionTarget(db, m, orbId)),
+    tradesInMission: tradesOf(db, m.id).length,
     unknownOpen,
   };
 }
@@ -223,19 +228,24 @@ function requireOpen(db: Database, missionId: number): Mission {
   return m;
 }
 
-const activeStop = (db: Database, m: Mission, coin?: string) => actionsOf(db, m.id).find((a) => {
+const activeStop = (db: Database, m: Mission, coin?: string, orbId?: number) => actionsOf(db, m.id).find((a) => {
   if (a.kind !== "trade" || a.trade === null || isEntry(a) || !isInFlight(a)) return false;
+  if (orbId !== undefined && a.orb_id !== orbId) return false;
   const t = tradeOf(a);
   return (t.ticket.type === "stop_loss" || t.ticket.type === "stop_loss_limit") && (coin === undefined || t.mode.moves(t.ticket).asset === coin);
 });
 
-export function admitEntry(db: Database, missionId: number, trade: ReadTrade, by: By, usd?: UsdMeasure): Action {
+export function admitEntry(db: Database, missionId: number, orbId: number, trade: ReadTrade, by: By, usd?: UsdMeasure): Action {
+  const caller = by;
   const m = requireOpen(db, missionId);
-  refuse(decideEntry({ ...orbView(db, m.orb_id)!, usd }, missionView(db, m, trade.ticket.assets), trade.mode.name, by.kind));
-  requireDeclared(db, m.thread_id, { mode: trade.mode.name, type: trade.ticket.type, brackets: !!(trade.ticket.stop_loss || trade.ticket.take_profit) });
+  const o = orbView(db, orbId);
+  if (!o) throw new Refused("scope", `no orb ${orbId}`);
+  refuse(decideEntry({ ...o, usd }, missionView(db, m, orbId, trade.ticket.assets), trade.mode.name, caller.kind));
+  const thread = threadFor(db, orbId, "trade");
+  requireDeclared(db, thread.id, { mode: trade.mode.name, type: trade.ticket.type, brackets: !!(trade.ticket.stop_loss || trade.ticket.take_profit) });
   return mint(db, {
-    sector_id: m.sector_id, orb_id: m.orb_id, mission_id: m.id, thread_id: m.thread_id, kind: "trade",
-    target_id: null, trade: trade.json, started_by: by.kind,
+    sector_id: m.sector_id, orb_id: orbId, mission_id: m.id, thread_id: thread.id, kind: "trade",
+    target_id: null, trade: trade.json, started_by: caller.kind,
   }, usd?.trade ?? 0n);
 }
 
@@ -247,7 +257,6 @@ export function admitEntry(db: Database, missionId: number, trade: ReadTrade, by
  * Returns what to send; null means there's nothing to do until something settles.
 
  */
-
 /** An amount on its venue's lot step, floored down in ticket units: never above the request. */
 function floorLot(amount: bigint, i: Instrument, decimals: number): bigint {
   if (amount <= 0n) return amount;
@@ -265,19 +274,18 @@ function floorLot(amount: bigint, i: Instrument, decimals: number): bigint {
   return amount - (amount % stepUnits);
 }
 
-export function admitClose(db: Database, missionId: number, by: By, partial?: bigint, cap?: bigint, tradeId?: string, placed?: Placed, lots?: ReadonlyMap<string, Instrument>): Action[] | null {
+export function admitClose(db: Database, missionId: number, by: By, partial?: bigint, cap?: bigint, tradeId?: string, placed?: Placed, orbId?: number, lots?: ReadonlyMap<string, Instrument>): Action[] | null {
   const m = requireOpen(db, missionId);
-  // An exit of another type than market is the thread's to serve (order rule 1), as an entry's is.
-  if (placed && placed.exit.type !== "market") requireDeclared(db, m.thread_id, { type: placed.exit.type });
-  const orb = row(z.object({ id: z.number(), state: z.string() }), db.query("SELECT id, state FROM orbs WHERE id = ?").get(m.orb_id))!;
   let trades = tradesOf(db, m.id);
   if (tradeId !== undefined) {
     const target = getAction(db, tradeId);
     if (!target || target.mission_id !== m.id || !isEntry(target)) throw new Refused("mission", `trade ${tradeId} is not a trade of mission ${m.id}`);
     trades = [target];
+  } else if (orbId !== undefined) {
+    trades = trades.filter((a) => a.orb_id === orbId);
   }
   if (!trades.length) throw new Refused("mission", `mission ${m.id} has no trade to close`);
-  const keyOf = (a: Action) => { const t = tradeOf(a); return `${assetsKey(t.ticket.assets)} ${t.mode.heldAs(t.ticket)}`; };
+  const keyOf = (a: Action) => { const t = tradeOf(a); return `${a.orb_id}:${assetsKey(t.ticket.assets)} ${t.mode.heldAs(t.ticket)}`; };
   const groups = new Map<string, Action[]>();
   for (const entry of trades) {
     const group = groups.get(keyOf(entry));
@@ -286,11 +294,20 @@ export function admitClose(db: Database, missionId: number, by: By, partial?: bi
   const out: Action[] = [];
   let closingRecorded = false;
   for (const group of groups.values()) {
-    const assets = tradeOf(group[0]!).ticket.assets;
-    const view = missionView(db, m, assets);
+    const first = group[0]!;
+    // An exit of another type than market is the thread's to serve (order rule 1), as an entry's is.
+    if (placed && placed.exit.type !== "market") requireDeclared(db, first.thread_id, { type: placed.exit.type });
+    const orb = row(z.object({ id: z.number(), state: z.string() }), db.query("SELECT id, state FROM orbs WHERE id = ?").get(first.orb_id))!;
+    const assets = tradeOf(first).ticket.assets;
+    const view = missionView(db, m, first.orb_id, assets);
     const d = decideClose(orb, cap !== undefined && cap < view.closable ? { ...view, closable: cap } : view, by.kind, partial);
     if ("refusal" in d) throw new Refused(d.refusal.step, d.refusal.reason);
-    if (d.closing && !closingRecorded && isOneOf(MISSION_CLOSABLE, m.state)) {
+    // The flipped `closing` intent is mission-wide: the sweep would take every lane flat. The guard is per-orb:
+    // uncovered lanes holding a nonzero position count as holdings even before they would fill, in-flight
+    // entries without booked holdings count too (they fill on the venue's say-so), and opposite-signed
+    // balances on uncovered orbs never net to zero, they just must each be separately allowed.
+    const exposedElsewhere = orbsOf(db, m.id).filter((o) => o !== first.orb_id).some((other) => [...positionsOf(db, m.id, other).values()].some((n) => n !== 0n) || actionsOf(db, m.id).some((a) => a.orb_id === other && isInFlight(a) && isEntry(a)));
+    if (d.closing && !closingRecorded && isOneOf(MISSION_CLOSABLE, m.state) && !exposedElsewhere) {
       move(db, missionMachine, "missions", m.id, m.state, "closing");
       const closingBy = by.kind === "composer" ? "block" : by.kind === "scout" ? "scout" : by.kind === "policy" ? "kill" : "user";
       append(db, { sector_id: m.sector_id, mission_id: m.id, type: "mission.closing", by, cause: String(m.id), content: { by: closingBy } });
@@ -301,7 +318,7 @@ export function admitClose(db: Database, missionId: number, by: By, partial?: bi
       const stop = getAction(db, d.send.cancel);
       if (!stop || stop.mission_id !== m.id) throw new Refused("mission", `cancel target ${d.send.cancel} is not an action of mission ${m.id}`);
       return [mint(db, {
-        sector_id: m.sector_id, orb_id: m.orb_id, mission_id: m.id, thread_id: m.thread_id, kind: "cancel",
+        sector_id: m.sector_id, orb_id: stop.orb_id, mission_id: m.id, thread_id: stop.thread_id, kind: "cancel",
         target_id: d.send.cancel, trade: null, trade_id: stop.trade_id, started_by: by.kind,
       })];
     }
@@ -318,7 +335,7 @@ export function admitClose(db: Database, missionId: number, by: By, partial?: bi
       const lot = lots?.get(keyOf(entry));
       if (lot !== undefined && qty > 0n) qty = floorLot(qty, lot, tradeOf(entry).mode.moves(tradeOf(entry).ticket).decimals);
       if (qty <= 0n) continue;
-      out.push(mintClose(db, m, entry.id, qty, by, placed));
+      out.push(mintClose(db, m, entry, qty, by, placed));
       amount -= qty;
       if (capLeft !== undefined) capLeft -= qty;
     }
@@ -360,39 +377,41 @@ function closingTrade(db: Database, m: Mission, tradeId: string, amount: bigint,
   if (!placed?.instrument) return asJson(mode, close);
   return asJson(mode, mode.fit(close, placed.instrument, null, STOPS.includes(placed.exit.type) ? "stop" : "close", placed.asked ?? false));
 }
-function mintClose(db: Database, m: Mission, tradeId: string, qty: bigint, by: By, placed?: Placed): Action {
+function mintClose(db: Database, m: Mission, entry: Action, qty: bigint, by: By, placed?: Placed): Action {
   return mint(db, {
-    sector_id: m.sector_id, orb_id: m.orb_id, mission_id: m.id, thread_id: m.thread_id, kind: "trade", trade_id: tradeId,
-    target_id: null, trade: closingTrade(db, m, tradeId, qty, placed), started_by: by.kind,
+    sector_id: m.sector_id, orb_id: entry.orb_id, mission_id: m.id, thread_id: entry.thread_id, kind: "trade", trade_id: entry.id,
+    target_id: null, trade: closingTrade(db, m, entry.id, qty, placed), started_by: by.kind,
   });
 }
 
 /** A stop that rests at the venue, so it holds while Agentix is offline. On the tick when the venue says it. */
-export function admitStop(db: Database, missionId: number, triggerPrice: string, by: By, instrument: Instrument | null = null, requested?: bigint, tradeId?: string, price?: string, coin?: AssetList): Action {
+export function admitStop(db: Database, missionId: number, triggerPrice: string, by: By, instrument: Instrument | null = null, requested?: bigint, tradeId?: string, price?: string, coin?: AssetList, orbId?: number): Action {
   const m = requireOpen(db, missionId);
   let trades = tradesOf(db, m.id);
   if (coin !== undefined) trades = trades.filter((a) => sameAssets(tradeOf(a).ticket.assets, coin));
-  if (!trades.length) throw new Refused("mission", `mission ${m.id} has no trade to stop`);
   if (tradeId !== undefined) {
     const target = getAction(db, tradeId);
     if (!target || target.mission_id !== m.id || !isEntry(target) || target.state === "failed") throw new Refused("mission", `trade ${tradeId} is not a trade of mission ${m.id}`);
     if (coin !== undefined && !sameAssets(tradeOf(target).ticket.assets, coin)) throw new Refused("mission", `trade ${tradeId} is not a trade of mission ${m.id}`);
     trades = [target];
   } else {
-    const coins = new Set(trades.map((entry) => { const t = tradeOf(entry); return `${assetsKey(t.ticket.assets)} ${t.mode.heldAs(t.ticket)}`; }));
+    if (orbId !== undefined) trades = trades.filter((a) => a.orb_id === orbId);
+    const coins = new Set(trades.map((entry) => { const t = tradeOf(entry); return `${entry.orb_id}:${assetsKey(t.ticket.assets)} ${t.mode.heldAs(t.ticket)}`; }));
     if (coins.size > 1) throw new Refused("mission", `stop names no trade: mission ${m.id} holds ${[...coins].join(", ")}`);
   }
-  const assets = tradeOf(trades[0]!).ticket.assets;
-  const view = missionView(db, m, assets);
-  const d = decideStop(orbView(db, m.orb_id)!, view, by.kind, requested);
+  if (!trades.length) throw new Refused("mission", `mission ${m.id} has no trade to stop`);
+  const first = trades[0]!;
+  const assets = tradeOf(first).ticket.assets;
+  const view = missionView(db, m, first.orb_id, assets);
+  const d = decideStop(orbView(db, first.orb_id)!, view, by.kind, requested);
   if ("refusal" in d) throw new Refused(d.refusal.step, d.refusal.reason);
   const exit: Exit = price === undefined ? { type: "stop_loss", trigger_price: triggerPrice } : { type: "stop_loss_limit", trigger_price: triggerPrice, price };
-  requireDeclared(db, m.thread_id, { type: exit.type });
   const target = trades.find((entry) => closableOfTrade(db, entry.id) >= d.qty);
   if (!target) throw new Refused("policy", `no single trade holds ${d.qty}; the largest holds ${trades.reduce((n, entry) => { const v = closableOfTrade(db, entry.id); return v > n ? v : n; }, 0n)}`);
+  requireDeclared(db, target.thread_id, { type: exit.type });
   const qty = requested === undefined && d.qty > closableOfTrade(db, target.id) ? closableOfTrade(db, target.id) : d.qty;
   return mint(db, {
-    sector_id: m.sector_id, orb_id: m.orb_id, mission_id: m.id, thread_id: m.thread_id, kind: "trade", trade_id: target.id,
+    sector_id: m.sector_id, orb_id: target.orb_id, mission_id: m.id, thread_id: target.thread_id, kind: "trade", trade_id: target.id,
     target_id: null, trade: closingTrade(db, m, target.id, qty, { exit, instrument, asked: true }), started_by: by.kind,
   });
 }

@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
-import { rows } from "@agentix/kernel";
+import { row, rows } from "@agentix/kernel";
 import type { Level } from "./engine";
 import { BY_KINDS } from "@agentix/spec";
 import { append, type By, KILL_LEVELS, KillEntry, KillScope } from "./journal";
@@ -127,7 +127,14 @@ export function liftKill(db: Database, sectorId: number, id: string, why: string
     throw new KillRefused(`this one ends on its own: ${k.why}. Lifting it by hand would bring it straight back, or be unsafe`);
   }
   if (how === "conditionMet" && lifter !== "condition") throw new KillRefused(`a ${k.reason} kill is lifted by you`);
-  append(db, { sector_id: sectorId, mission_id: k.scope.kind === "mission" ? k.scope.id : null, type: "kill.lifted", by, content: { id, why } });
+  // verified dispute cleanup after closure: journal replay only needs content.id, so the lift may be
+  // written without a mission reference once the mission is closed.
+  let closedOk = false;
+  if (k.scope.kind === "mission") {
+    const m = db.query("SELECT state FROM missions WHERE id = ?").get(k.scope.id) as { state: string } | null;
+    closedOk = m?.state === "closed";
+  }
+  append(db, { sector_id: sectorId, mission_id: closedOk ? null : k.scope.kind === "mission" ? k.scope.id : null, type: "kill.lifted", by, content: { id, why } });
   return true;
 }
 
@@ -143,15 +150,40 @@ export const covers = (s: KillScope, t: Target) =>
   (s.kind === "release" && (t.releases ?? []).includes(s.hash));
 
 /** Every kill over a thing: its own, and those of every scope above it. Kills are per sector. */
-export const killsOver = (db: Database, t: Target) => standingKills(db, t.sectorId).filter((k) => covers(k.scope, t));
+export const killsOver = (db: Database, t: Target) => {
+  const kills = standingKills(db, t.sectorId);
+  if (t.orbId === undefined) return kills.filter((k) => covers(k.scope, t));
+  // A position dispute is a statement about one orb: it freezes only that orb's lane for its mission.
+  // Every other kind keeps its scope exactly as it was.
+  const disputed = (k: { id: string; scope: KillScope }): number | null => {
+    const suffix = Number(k.id.match(/:orb-(\d+)$/)?.[1]);
+    if (Number.isFinite(suffix) && suffix) return suffix;
+    if (k.scope.kind === "mission") return row(z.object({ orb_id: z.number() }), db.query("SELECT orb_id FROM missions WHERE id = ?").get(k.scope.id))?.orb_id ?? null;
+    return null;
+  };
+  return kills.filter((k) => {
+    if (k.reason === "position_disputed" && k.scope.kind === "mission") {
+      if (!covers(k.scope, t)) return false;
+      const orb = disputed(k);
+      return orb === null || orb === t.orbId;
+    }
+    return covers(k.scope, t);
+  });
+};
 
 /** The strongest level over a thing, or null when nothing covers it: freeze over flatten over reduce. */
 export const levelOf = (kills: readonly Kill[]): Level | null =>
   kills.reduce<Level | null>((top, k) => (top === null || STRENGTH[k.level] > STRENGTH[top] ? k.level : top), null);
 
-/** The target a mission is: itself, its strategy, its orb, the releases on its orb, its sector. */
-export function missionTarget(db: Database, m: { id: number; sector_id: number; orb_id: number; deployment_id: number | null }): Target {
-  return { sectorId: m.sector_id, orbId: m.orb_id, missionId: m.id, strategyId: m.deployment_id, releases: releasesOn(db, m.orb_id) };
+/** The target a mission is on one orb: itself, its strategy, that orb, the releases on it, its sector. */
+export function missionTarget(db: Database, m: { id: number; sector_id: number; orb_id?: number; deployment_id: number | null }, orbId?: number): Target {
+  const orb = orbId ?? m.orb_id;
+  return {
+    sectorId: m.sector_id,
+    ...(orb !== undefined ? { orbId: orb, releases: releasesOn(db, orb) } : {}),
+    missionId: m.id,
+    strategyId: m.deployment_id,
+  };
 }
 export const orbTarget = (db: Database, sectorId: number, orbId: number): Target => ({ sectorId, orbId, releases: releasesOn(db, orbId) });
 const releasesOn = (db: Database, orbId: number) =>
