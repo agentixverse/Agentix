@@ -111,7 +111,7 @@ stateDiagram-v2
   [*] --> scope
   scope --> mission: asker, orb and thread belong together
   scope --> refused
-  mission --> kind: open, and the action is its own
+  mission --> kind: enterable for an entry, holding for a close, and the action is its own
   mission --> refused
   kind --> policy: entry or other risk
   kind --> created: a close
@@ -131,17 +131,17 @@ stateDiagram-v2
   %% machine: mission
   [*] --> exploring: the schedule starts it
   exploring --> live: first fill
-  exploring --> closed: stopped, killed or restarted before any fill
+  exploring --> closed: stopped, killed or restarted, with nothing in flight, before any fill
   live --> closing: a sell of everything it holds is sent to fill now
   live --> closed: a resting order fills for everything held, with nothing in flight
-  closing --> live: that sell fills only in part
+  closing --> live: a sell fails or is refused, nothing in flight, something held
   closing --> closed: nothing held, nothing in flight
   closed --> [*]
 ```
 
 - An exploration has no money at stake, so nothing holds its coins: the policy's caps decide how many trades a mission may open (missions, rule 5).
 - A resting stop or take profit doesn't make a mission `closing`. When one fills for everything held, the mission goes from `live` to `closed` in the same commit as the fill.
-- An open mission is one that is `live` or `closing`. An exploration holds nothing, so it is not open: whatever stops it (a pause, an undeploy, a kill or a restart) closes it in the same commit (missions, rule 9). Archiving an orb that is a strategy's last lane undeploys it, so its exploration closes as an undeploy; archiving one of several lanes leaves the exploration going.
+- An open mission, for the caps, is one that is `live` or `closing`. An exploration holds nothing, so it is not counted: whatever stops it (a pause, an undeploy, a kill or a restart) closes it in the same commit when nothing is in flight (missions, rule 9). Archiving an orb that is a strategy's last lane undeploys it, so its exploration closes as an undeploy; archiving one of several lanes leaves the exploration going.
 - Missions can't be paused. Pausing stops new entries at the deployment, and exits keep running.
 
 ### Action
@@ -274,8 +274,8 @@ Recovery runs in this order. Step 7 is filled in and not modelled.
 1. Each `unanswering` kill lifts. No worker survives a restart, so none is unanswering now, and the kill was never yours to lift.
 2. Each `requested` action becomes `failed`, because `sent` is written first and this one never left.
 3. Each `sent` action becomes `unknown`, because the process that would have heard the reply is gone.
-4. Asks still in flight are failed, and explorations are closed: they had no fill, and their moment has passed (missions, rule 9).
-5. Each `unknown` and `resting` action is asked about. A stop that fired while offline lands here as an ordinary fill.
+4. Each `unknown` and `resting` action is asked about. A stop that fired while offline lands here as an ordinary fill.
+5. Asks still waiting are answered no, with `timeout`. Then an exploration with nothing in flight is closed (missions, rule 9). One whose action is still in flight stays `exploring`, including after that action resolves with no fill.
 6. An orb whose thread can't answer gets a **`freeze`** kill: nothing is sent to it. The door then opens for everything else.
 7. Exits are armed before entries. Bars missed while offline count for exits and don't fire entries.
 

@@ -3,7 +3,7 @@ title: "Selectors"
 description: "How a block is found. CSS-like selectors, matched over the strategy's tree the way a browser matches them over a web page."
 ---
 
-<Note>**Settled, partly built.** Built in the composer (build plan 6.4a): the tree, the adapter, matching in tree order on the pass's view, and the save checks on the selectors a block writes in `on_pass`. A branch of an `if` is a node with no type, found by its title. `$("…")` in a formula is built (6.5). Not built: the scout's `select` (6.7d), and a mission's live snapshot (6.6a). [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, built.** Built in the composer (build plan 6.4a): the tree, the adapter, matching in tree order on the pass's view, and the save checks on the selectors a block writes in `on_pass`. A branch of an `if` is a node with no type, found by its title. `$("…")` in a formula is built (6.5). The scout's `select` and a mission's live snapshot are built (6.7d and 6.6a). [How to read the spec](/reference/conventions).</Note>
 
 A selector finds blocks and groups in a strategy's tree, written as a CSS-like selector. The composer holds the tree as a tree of nodes, and the selector engine of Servo, Mozilla's browser engine, matches over it, as it does over a web page.
 

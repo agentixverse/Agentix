@@ -3,7 +3,7 @@ title: "Policy"
 description: "The fields of each layer of policy, and the rules the door enforces from them."
 ---
 
-<Note>**Settled, partly built.** Orb and sector limits, thresholds, modes, dust and auto-approve are built. Caps on trades per run and per day are build plan 6.7c. The reserve floor and the tradespace layer are 8.1b. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Orb and sector limits, thresholds, modes, dust and auto-approve are built. Caps on trades per run and per day are build plan 6.7c. The reserve floor and the tradespace layer are 8.1b. The model budget is part of the 9.x screens. [How to read the spec](/reference/conventions).</Note>
 
 A policy is the rules of one place: the tradespace, a sector, an orb or a deployment. [Policy](/concepts/policy) explains why.
 
@@ -15,7 +15,7 @@ A policy is the rules of one place: the tradespace, a sector, an orb or a deploy
 | Sector | `reserve_floor_usd` | the least free money the sector keeps, in USD at 8 places |
 | Sector | `max_open_missions` | how many missions may be `live` or `closing` at once. An exploration isn't counted, since it has no money at stake |
 | Sector | `modes`, `thresholds`, `auto_approve_usd`, `dust_usd` | as built today |
-| Sector | `model_calls_per_day` | each agent role's model budget in this sector, 200 by default ([agents](/concepts/agents)). The agents screen changes it |
+| Sector | `model_calls_per_day` | each agent role's model budget in this sector, 200 by default ([agents](/concepts/agents)). Not built yet, part of the 9.x screens. |
 | Deployment, sector | `max_trades_per_run` | how many trades one mission may open |
 | Sector, orb | `max_trades_per_day` | how many trades may open in a day |
 | Sector, orb | `max_out_per_day` | how much may go into new trades in a day, in USD |

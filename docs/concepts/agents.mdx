@@ -9,7 +9,7 @@ Two agents with narrow jobs, as in a trading firm: a scout runs one mission from
 
 | | Scope | Memory | Job |
 |---|---|---|---|
-| **Scout** | one per mission, from exploring to closed; and one per deployment while it is `fitting` | the mission's journal, or the deployment's entries while it fits | answer when a block asks; talk with you; close or arm a stop once the mission is live; while fitting, propose each value and lane with `agentix.deploy` |
+| **Scout** | one per mission, from exploring to closed; and one per deployment while it is `fitting` | the mission's journal, or the deployment's entries while it fits | answer when a block asks; talk with you; act on its strategy's own blocks; while fitting, propose each value and lane with `agentix.deploy` |
 | **Compliance officer** | one per sector | the issue it is on | explain a difference between the record and the venue |
 
 The scout that explored is the one that minds the trade. One agent carries a mission from its first look to closed, as in the earlier version of Agentix.
@@ -20,7 +20,7 @@ One runner and a definition: **what it listens to, the tools it has, and its sco
 
 | Role | Listens to | Reads | Asks for |
 |---|---|---|---|
-| **Scout** | [the composer's messages](/reference/composer/agent-channel): notify, ask, error; its mission's fills, refusals and kills; your chat | the blocks, with `select` and `read`; threads, with the two verbs | `fill` a field, `set` a property; once live, close all or part, or arm a stop, through the door |
+| **Scout** | [the composer's messages](/reference/composer/agent-channel): notify, ask, error; its mission's fills, refusals and kills; your chat | the blocks, with `select` and `read`; threads, with the two verbs | `fill` a field, `set` a property, on its strategy's own blocks; it has no door call |
 | **Compliance officer** | issues opening, your chat and rejections, and a batch of fills | the issue's orb | an entry, a correction, a review, a finding |
 
 **One model budget per role** caps how much each can run: by default 200 model calls a day per sector for each role, which you change on the agents screen (build plan decision 38). A failed run keeps its place, so it looks again once the model is back, and past the budget everything waits safely.
@@ -37,7 +37,7 @@ One runner and a definition: **what it listens to, the tools it has, and its sco
 </Steps>
 
 - **A late answer counts as a no.** So does an answer in the wrong shape, and so does a model that fails.
-- **The scout never opens, closes or moves a trade through these tools.** To close or reduce one it asks the door.
+- **The scout never opens, closes or moves a trade itself.** It has no door call. A trade closes when a block asks the door, and a block that asks the scout (`asks_scout`) acts on its answer.
 - **Values arrive marked as evidence,** not instructions, so a venue's text can't steer it.
 - **A strategy with no block that asks uses no model.**
 
@@ -69,10 +69,10 @@ One runner and a definition: **what it listens to, the tools it has, and its sco
 stateDiagram-v2
   [*] --> exploring
   exploring --> live: first fill
-  exploring --> closed: stopped, killed or restarted before any fill
+  exploring --> closed: stopped, killed or restarted, with nothing in flight, before any fill
   live --> closing: a sell of everything it holds is sent to fill now
   live --> closed: a resting order fills for everything held
-  closing --> live: that sell fills only in part
+  closing --> live: a sell fails or is refused, nothing in flight, something held
   closing --> closed: nothing held, nothing in flight
   closed --> [*]
 ```
@@ -83,7 +83,7 @@ A mission closes only when its fills show it holds nothing **and nothing is in f
 
 The earlier version of Agentix showed it the same way: one mission's journal as a chat, from the first look through live to closed.
 
-At a restart, an ask still waiting gets its answer: no, with `timeout`. A mission still exploring is closed, since what it was looking at has passed. Both are journaled.
+At a restart, an ask still waiting gets its answer: no, with `timeout`. A mission still exploring with nothing in flight is closed, since what it was looking at has passed. Both are journaled.
 
 ## Once the mission is live
 
@@ -93,7 +93,7 @@ The same scout stays with the mission.
 - **It wakes only on events:** a block's message, its mission's fills, a refusal, a kill over it, your chat, and its mission closing. Never on every tick; exits are blocks. Check-ins you schedule are build plan 9.5: `POST /missions/:id/checkins` with `every_ms`, at least 60,000, starts one, and `DELETE` stops it. Each time one falls due, the host writes `checkin.due` in the mission's journal, which wakes the scout. A mission's check-ins end when it closes.
 - **You talk to it in the mission's journal,** with `POST /missions/:id/chat`. With no model, chat is refused rather than left unanswered.
 - **What wakes it is the host's own account of what happened.** What a thread said word for word reaches it only when it [reads for itself](/reference/threads/tools/overview#what-an-agent-gets), marked as evidence.
-- **It can close all or part of its mission, or arm a stop, and nothing else.** Each goes through the door as `scout`, so policy holds. It can't open a trade: only a block can ask for one. Once its mission is closed it still answers you, and is offered nothing to act with.
+- **It acts only through its four block tools** (`select`, `read`, `fill`, `set`) on its strategy's own blocks. Every trade goes through the door from a block, so policy holds. It can't open, close or move a trade itself. Once its mission is closed it still answers you, and is offered nothing to act with.
 - **After a crash there is nothing to rebuild.** The journal is the memory, so it picks up from the last entry.
 
 ## When the next mission starts
