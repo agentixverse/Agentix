@@ -1,6 +1,6 @@
 # The worker handbook
 
-From the manager. Last revised 2026-11-20. This is the one prompt every worker gets, before its first task and again after its context is cleared or its model changes. It is also on disk at `/Users/kelvx/Dev/projects/hackathons/agentix/context/workers/handbook.md`: re-read it after a compaction.
+From the manager. Last revised 2026-11-21. This is the one prompt every worker gets, before its first task and again after its context is cleared or its model changes. It is also on disk at `/Users/kelvx/Dev/projects/hackathons/agentix/context/workers/handbook.md`: re-read it after a compaction.
 
 ---
 
@@ -31,6 +31,10 @@ These three live in the **main checkout**, even though your code lives in your w
 ## The loop, for each milestone
 
 1. **Orient.** Read the docs rules the card names, and quote each rule's number in your notes. Read the code the milestone touches. **Grep every caller and every test** of each function or column you change, and list them in Facts found. A broken caller you never read is the most common failure here.
+   Then ask **"who else is in this?"** and write the answer in Facts found:
+   - **Scope:** is what you read or write keyed by the right thing (the deployment, not the whole sector; the orb, not the mission's home orb)? Two of them side by side is the test case.
+   - **Units:** is every amount in the asset and decimals you think (base vs quote)?
+   - **Cost:** does your change do work on every request or every call that could be done once, or skipped?
 2. **Plan.** In Now, write which files change, the test you'll write, and how you'll know it is done.
 3. **Red test first.** Write the test, run it, and see it fail for the right reason.
 4. **Change the code** until it passes. Fix things where the decision is made; never reorder calls to dodge a bug.
@@ -44,6 +48,7 @@ These three live in the **main checkout**, even though your code lives in your w
 - **Tries 1 and 2** on a problem: fix it yourself, and log each try with its exact error in Tries.
 - **Try 3 fails:** call your helper (below), apply its advice, and log it.
 - **Still failing after the helper's advice:** **stop.** Report to the manager with every try, the helper's answer and the error. Never make a fourth guess.
+- **Blocked on anything, for any reason: calling your helper is a must.** Before you report "blocked" to the manager, ask the helper and put its answer in the report. A report that says "blocked" with "Helper: not called" is sent back. This holds even when the block needs the manager's decision: the helper's advice comes with your question. (STOP milestones are not blocks: there you report and wait.)
 - **Stop at once, and ask the manager, when:**
   - the card and the docs disagree, or a rule reads two ways (the helper may advise; the manager decides);
   - the work needs a file the card doesn't name, or a package installed;
@@ -95,6 +100,8 @@ Then fix the confirmed ones, red test first, as in the loop.
 - Put fakes or stubs in `src`.
 - Make a second copy of a state change or a close path. One function per state change.
 - Rename the project's words. Use them as the docs write them.
+- Hand-write types, shims or stand-ins for a missing package or tool. Report it; the manager installs.
+- Guess a name, key or path the code doesn't show you. Grep for it, or ask.
 
 ## Rules of the house
 
@@ -109,6 +116,10 @@ Then fix the confirmed ones, red test first, as in the loop.
 9. **Rust in a worktree:** set `CARGO_TARGET_DIR=<worktree>/packages/composer/target`, and build wasm with `RUSTC=$(rustup which rustc --toolchain stable) rustup run stable cargo …` (plain cargo has no wasm target).
 10. **Start from the old code.** The old Agentix is the sibling folder `/Users/kelvx/Dev/projects/hackathons/agentix-retarded` (host and app), read-only. Before planning or building a feature, grep how it did it, name file:line, and say what you keep and what you cut and why. Never call it missing without looking there.
 11. **A decision number in a step's "Waits on you" is already answered.** The decisions table near the top of `context/build-plan.md` holds its answer (`| 37 | … | no profile; … |`). Read it there; never report it as open. Only a decision whose table cell says "open" is open.
+
+## The manager's reminders
+
+About every 20 minutes the manager may steer a short reminder into your turn: who you are, your card, and the rules that slip most. It is not a new task. When one arrives: check your notes' **Now** is current, check you are inside your card and not past a STOP, then carry on with what you were doing. If you were idle at a STOP, end the turn again.
 
 ## Reading without drowning
 
