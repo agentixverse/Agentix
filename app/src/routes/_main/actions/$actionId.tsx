@@ -15,7 +15,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams } from "@/hooks/navigation";
 import { useEffect, useRef, useState } from "react";
 
-import api from "@/api/client";
+import api, { getApiErrorMessage } from "@/api/client";
 
 import {
   useArmStop,
@@ -780,13 +780,16 @@ function EntryRating({ entryId }: { entryId: number }) {
 function AskUser({ tradeId, question }: { tradeId: number; question: OpenQuestion }) {
   const [answered, setAnswered] = useState<"yes" | "no" | null>(null);
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   async function answer(a: "yes" | "no") {
     setSaving(true);
+    setError(null);
     try {
       await api.post(`/missions/${tradeId}/answer`, answerBody(question, a));
       setAnswered(a);
-    } catch {
-      // A press that failed, or came after the deadline, leaves the question up.
+    } catch (e) {
+      // A post that failed shows the host's own sentence so the user can fix it; the question stays up.
+      setError(getApiErrorMessage(e, "The answer could not be recorded. The question is still up."));
     } finally {
       setSaving(false);
     }
@@ -800,6 +803,7 @@ function AskUser({ tradeId, question }: { tradeId: number; question: OpenQuestio
         <Button data-testid="answer-yes" onClick={() => void answer("yes")} disabled={saving} size="sm">Yes</Button>
         <Button data-testid="answer-no" onClick={() => void answer("no")} disabled={saving} size="sm" variant="outline">No</Button>
       </div>
+      {error && <p className="mt-2 text-xs text-destructive" data-testid="user-question-error">{error}</p>}
     </div>
   );
 }

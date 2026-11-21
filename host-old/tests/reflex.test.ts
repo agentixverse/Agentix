@@ -592,11 +592,12 @@ describe("the studio", () => {
   }, 40_000);
 
   // A stop and a take profit inside one bar (build plan 9.4b): the tie. On the fault tape at
-  // interval 1h, bar 16 (verified by offline simulation over the same deterministic prices) is the
-  // tie bar for close(0) * 0.99 / close(0) * 1.05 levels taken at the entry close; with no smaller bars
-  // to read the engine guesses the stop and says so in fidelity_gaps; with 1m bars read by a block it
-  // settles from the smaller bars, whose first touching is the low side, so the stop still fills.
-  test("with no smaller bars to read, a stop and a profit spread over one bar guess: the stop is taken and the report says so", async () => {
+  // interval 1h, bar 16 is the tie bar for close(0) * 0.99 / close(0) * 1.05 levels taken at the
+  // entry close. A test with both levels reads the smaller bars of its own, even when no block reads
+  // them, settling from the smaller bars, whose first touching is the low side, so the stop still
+  // fills and nothing is guessed. (The guess path with no smaller bars at all is exercised directly
+  // by runBatch in tests/tie.test.ts.)
+  test("with no block reading smaller bars, the test fetches them itself and settles from them: the stop fills and nothing is guessed", async () => {
     const { h } = await setup();
     const tpl = { command_id: cmd(), name: "T", blocks: [{ kind: "probe", name: "probe", code: ALWAYS }, { kind: "auto_exit", name: "exit", code: NEVER }], entry: { stop: "close(0) * 0.99", target: "close(0) * 1.05" } };
     const t = (await h.call("POST", "/templates", tpl)).body;
@@ -604,7 +605,7 @@ describe("the studio", () => {
     await until(async () => ["done", "failed"].includes((await h.call("GET", `/tests/${body.id}`)).body.state), 60_000, "the test");
     const r = (await h.call("GET", `/tests/${body.id}`)).body;
     expect(r.report.fills[1].basis).toBe("stop");
-    expect(r.report.fidelity_gaps.some((g: string) => g.includes("stop and a take profit"))).toBe(true);
+    expect(r.report.fidelity_gaps.some((g: string) => g.includes("stop and a take profit"))).toBe(false);
   }, 120_000);
 
   test("with 1m bars read by a block, the tie settles from the smaller bars: the low side touched first, so the stop still fills and nothing is guessed", async () => {
