@@ -760,6 +760,203 @@ Assets in a list, and a trade as its mode's own JSON.
 
 - **Still owed:** a quiescence/acknowledgement protocol and shutdown speedup are owned by 10.2.
 
+### 6.7a · Every journal entry names its mission
+
+*Completed 2026-11-19; worker time was not recorded.*
+
+**What was built.** The journal stays one record per sector, but each entry carries `mission_id` as its own column. Each mission has its own room (`journal.<sector>.<mission>`), and one route reads one mission's journal. Commit `f7e9705` (with 6.7c, 6.7d and 6.7e's host side); evidence is in `context/reports/6.7a.md`.
+
+### 6.7b · The scout remembers through its journal
+
+*Completed 2026-11-20; worker time was not recorded.*
+
+**What was built.** There is one scout per mission, from exploring to closed, and its only memory is its mission's journal. Mastra and the manager are gone. The harness calls the model itself and journals every turn, and the scout acts on a trade only through its strategy's blocks (decision 51). Commit `9b9804c`; evidence is in `context/reports/6.7b.md`.
+
+- **Owner decisions:** decisions 15, 16, 26 and 29.
+- **Still owed:** 9.2a proves exactly one reflection is written on close. On 2026-11-21 the docs were made to agree that the scout has no door call (docs-drift #5).
+
+### 6.7c · A mission's four states, and the caps on its trades
+
+*Completed 2026-11-19; worker time was not recorded.*
+
+**What was built.** A mission keeps one id from exploring to closed and moves through `exploring`, `live`, `closing` and `closed` on its fills. The policy caps trades per mission and per day, and the money out, and the door refuses past a cap. Commit `f7e9705`; evidence is in `context/reports/6.7c.md`.
+
+- **Rulings after the fact:** nobody had recorded D1–D6. Worker 5's as-built report (`context/reports/d1-d6-as-built.md`) went to the Master, who ruled on 2026-11-20.
+  - D1, D2, D4 and D5: the docs follow the code (merged as `a1ccc53`).
+  - D3: a host close journals `by: "host"`.
+  - D6: one `closeExploration`, called on pause, wind-down and a kill.
+- **Still owed:** D3 and D6 are being built on `fix/d3-d6`.
+
+### 6.7d · The agent channel, in the composer
+
+*Completed 2026-11-19; worker time was not recorded.*
+
+**What was built.** The composer's half of talking with the scout: the three messages and the four block tools (`select`, `read`, `fill`, `set`) as mailbox events, built and tested with no host. Commit `f7e9705`; evidence is in `context/reports/6.7d.md`.
+
+- **Owner decisions:** decisions 12, 16 and 27.
+- **Still owed:** the host sends no `gone` notice yet (`cycle.rs` fills `gone: vec![]`). The Master gave it to 9.4a (docs-drift #2).
+
+### 6.7e · A room's message is its shape
+
+*Completed 2026-11-19; worker time was not recorded.*
+
+**What was built.**
+- Every room's message is a list, newest first, and its JSON Schema defines one item. A new message replaces the list whole.
+- A listener names how many items it needs (`last`, required); with fewer published, it gets what there is.
+- The composer reads three names: `body`, newest first; `as_of`; and `age`.
+
+Commits `0a86948` (composer) and `f7e9705` (host); the table is in `context/reports/6.7e.md`.
+
+- **Owner decisions:** the room model, given directly (2026-11-14, corrected 2026-11-15).
+
+### 6.7f · The data plane, and connection modifiers
+
+*Completed 2026-11-20; worker time was not recorded.*
+
+**What was built.** Every piece of data crossing a strategy's edge goes through a connection, in one shape. A modifier, the author's own code between blocks and a connection, runs on the data passing either way. Commit `862d426`, merged in `bf28ecb`.
+
+- **Owner decisions:** decisions 51 and 52.
+
+### 6.7g · The composer's types: records, optional fields and tagged choices
+
+*Completed 2026-11-19; worker time was not recorded.*
+
+**What was built.**
+- Every value a formula reads has a type traced from its sources, and a value passing through keeps its source's schema (decision 53).
+- The three shapes the checker couldn't name are now typed: an object a formula builds, an optional field, and a tagged choice.
+- Refusing a schema that no shape fits moved to the connection.
+
+Commit `4719cc3`, merged in `2c7bc62`; evidence is in `context/reports/6.7g.md`.
+
+### 6.7h · Every refusal and error carries a code
+
+*Completed 2026-11-20; worker time was not recorded.*
+
+**What was built.** Every refusal at save and every error at run carries a stable code beside its words (decision 54), so tests match on codes, not wording. Commit `caa46c4`, merged in `75c04cc`; evidence is in `context/reports/6.7h.md`.
+
+- **Still owed:** `codes.mdx` said `tree.too_deep` was 12 levels while the code allows 16. It was corrected on 2026-11-21 (docs-drift #9).
+
+### 6.7i · A block's id is given once, and kept in the file
+
+*Completed 2026-11-20; worker time was not recorded.*
+
+**What was built.** Each block and group gets an id when it is added, kept in the file, and everything that remembers a block keys it by that id (decision 52). The numbers stay, for people. Commit `7cb30f0`, merged in `ba068d2`; the spike and the Master's review are in `context/reports/6.7i.md` and `6.7ij-master-review.md`.
+
+### 6.7j · The composer's parts as shells
+
+*Completed 2026-11-20; worker time was not recorded.*
+
+**What was built.** Every connection and block has one shape, a shell (decision 52). One runtime holds the store and walks the groups over them, and no strategy's behaviour changed. Modifiers are one more kind of shell. Commit `a16b41f`, merged in `ba068d2`; the spike is `44a874f`, and evidence is in `context/reports/6.7j.md`.
+
+- **Review:** the 6.7 group's review fixes, covering the composer, the spec and the docs, merged in `0be8d31`.
+
+### 6.8a · The door counts trades, not missions
+
+*Completed 2026-11-20; worker time was not recorded.*
+
+**What was built.** A mission can hold several trades on one coin. The door tells an entry from a close by the fills and the side, and sizes every sell to what is held less what is already leaving. It accepts every spot order type. Commit `54db543`, with the docs in `17a27ab`; evidence is in `context/reports/6.8a.md` and `6.8a-docs.md`.
+
+- **Owner decisions:** decisions 2, 28 and 42.
+
+### 6.8b · The composer runs every live strategy
+
+*Completed 2026-11-20; worker time was not recorded.*
+
+**What was built.**
+- One composer program per deployment runs in workerd.
+- A small piece of JavaScript carries its talk with the host: rooms, tools, the door, the journal, the scout and the explore schedule.
+- A kill is the door's refusal, not the program's stop (spike 1, `2e0bef9`).
+- Deploying a strategy file holds its release.
+- The gate ratchets, and `tool.answered` is journaled on each open mission.
+
+The commits run from `ce8c06b` to `b4effae`; evidence is in `context/reports/6.8b*.md`.
+
+- **Owner decisions:** decisions 9, 26, 30 and 55.
+
+### 6.8c · Today's deployments on the composer, and the old live engine gone
+
+*Completed 2026-11-20; worker time was not recorded.*
+
+**What was built.**
+- The ten faults of 2026-11-07 were checked against the code; faults 3 and 5 were fixed (`07f458c`).
+- Every exit goes through the one close path, and a sell owed after a cancel is durable (`307187c`).
+- Old deployments convert at boot to a one-`line` strategy file. The live reflex, `judge()` and `scout_on` are gone (migration 0033). With no model, a scout ask is answered no at once (`030e321`).
+- A release manifest is parsed once per hash, and a cancelled studio test stops where it runs (`805b03c`).
+
+Merged in `321cc58`; evidence is in `context/reports/6.8c-faults.md`, `6.8c-sells.md` and `6.8c-docs.md`.
+
+- **The Master's review 1 of 3** found four faults, all fixed in `70232f2` and merged in `f06918e`:
+  - F1: a conversion issue stays open.
+  - F2: a stop keeps its coin.
+  - F3: a live program can call a tool.
+  - F4: old deployments convert before the host opens.
+
+  The Master then passed the group (with 6.9b) on 2026-11-20.
+- **Still owed:** the studio's old test engine (`step.ts`, `backtest-impl.ts`) goes in 6.10a. It fires every stop at the next open (`backtest-impl.ts` passes `stop_loss` while `fill.js` matches only `stop`). The replay fires stops at their trigger.
+
+### 6.9b · An indicators data thread from TA-Lib, and the fill price on the door's answer
+
+*Completed 2026-11-20; worker time was not recorded.*
+
+**What was built.**
+- `packages/indicators` wraps the `ta-lib` 0.8.3 crate, and `threads/indicators` serves all 237 functions as `pure` tools.
+- Lists are newest first, and too few bars is an error.
+- A data thread's tool is reached with no orb (`declared.ts`).
+- The door's answer carries the fill's `price`.
+
+Commits `34e23e6` and `08a5234`, merged in `d1aa963`.
+
+- **Still owed:** spike 2 in 6.10a compares the replayed indicators with the old Go CEL; `rsi`, `atr` and `ema` are expected to differ.
+
+### 9.1 · The app's frame runs against the real host
+
+*Completed 2026-11-21; worker time was not recorded.*
+
+**What was built.**
+- **The host serves the app's static build** (`app/dist`) on its own port, split by the kind of request (`host-old/src/api/server.ts`):
+  - a file inside the resolved `app/dist` is served on GET or HEAD, and a missing `/assets/` path is 404;
+  - the app shell goes only to a GET page load: `Sec-Fetch-Dest: document`, or no such header, `Accept: text/html` and no Bearer token;
+  - everything else gets the API's bare routes, unchanged, and `/health` and `/ready` always answer JSON;
+  - the shell carries `frame-src 'none'` and `no-store`, and files carry `nosniff`.
+- The host logs `http://127.0.0.1:<port>/#token=…` at start.
+- **The app:**
+  - It reads the token once into `sessionStorage`, strips the address's hash, and sends `Authorization: Bearer`. A 401 clears the token and shows `/welcome`.
+  - It has the frame (sidebar, sector switcher), the sector screens, the orb list and form, welcome slides in the glossary's words, and the theme setting.
+
+Commit `7f4c18e`, merged in `207dfd0`; the docs followed in `81de603`. The plan and the Master's confirmation are in `context/reports/9.1.md`.
+
+- **Decisions:** the manager decided serving by request kind (not an `/api` prefix, not hash routing), and the Master confirmed it with three guardrails.
+- **Checks:**
+  - The full host suite on `7f4c18e` passed: 36 files, 0 failures (`/tmp/claude-501/gate-9.1.txt`).
+  - Seven app test files passed, each run on its own.
+  - The app's check and build passed.
+- **Still owed:** the frame's components were written by hand, not taken from the old app's. The owner directed (2026-11-21) that the UI extend `agentix-retarded`'s components. The old kit's packages landed in `5f35582`/`97e5998`, and the port is 9.2a's K1–K3.
+
+### 9.3 · The control screens
+
+*Completed 2026-11-21; worker time was not recorded.*
+
+**What was built.** These screens sit over the existing routes:
+- **policy:** the two GETs now carry `policy`;
+- **the kill switch:**
+  - kills carry their `lifter` from the registry, and the lift button shows only for you;
+  - reduce and freeze presses;
+  - a flatten that waits for a confirm step worded from `kill-switch.mdx`;
+- **attaching and detaching** extension threads on the sector's orbs page;
+- **revoking:**
+  - `GET /threads` carries a live `waiting` list for a revoking release;
+  - "revoke and flatten" and "flatten later" wait for a confirm step;
+- **the price source;**
+- **`agx test --json <path>`**, which also writes the report to the path, and a page that reads a saved report.
+
+The logic is in `app/src/controls/*.ts`, with tests. Commit `f573ee8`, merged in `b1e8454`; the plan is `context/reports/9.3.md`.
+
+- **Checks:**
+  - The full host suite on the merged branch (`8559156`) passed every file but `parity.test.ts` (13/1). Its failing tests passed when re-run alone on the branch, and the threshold tests passed alone on main too. They were load from the workers' runs in parallel.
+  - Every touched host test file passed when run whole.
+  - The app's control tests passed 23/0.
+- **Still owed:** the screens are hand-drawn. 9.1b's port of the old app redraws them inside the old `settings.tsx` and `observatory/threads.tsx`, as `context/reports/ui-map.md` places them.
+
 ## Panels
 
 The one panel step done so far; the rest is phase 13 of the plan.

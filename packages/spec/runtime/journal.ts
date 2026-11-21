@@ -18,15 +18,16 @@ export const WRITTEN_TYPES = [
   "issue.failed", "review.done", "adjustment.proposed", "adjustment.refused", "adjustment.posted",
   "adjustment.rejected", "reconcile.baseline", "reconcile.posted", "reconcile.position", "reconcile.dust",
   "reconcile.unexplained", "reconcile.disputed", "reconcile.accepted", "reconcile.day_closed", "secret.stored",
+  "template.proposed", "template.approved", "template.rejected",
+  "checkin.due", "user.answered",
+  // Build plan 7.2a: a fitting deployment's entries, written by the host as it enters, completes and stops.
+  "deployment.fitting", "deployment.fitted", "deployment.refused",
 ] as const;
 
-export const UNWRITTEN_TYPES = [
-  "scout.failed", "deployment.fitting", "deployment.fitted", "deployment.refused",
-] as const;
+export const UNWRITTEN_TYPES = ["scout.failed"] as const;
 
 export const LATER_TYPES = [
-  "checkin.due", "template.proposed", "template.approved", "template.rejected",
-  "expectation.drifted", "expectation.missed", "expectation.report", "user.answered",
+  "expectation.drifted", "expectation.missed", "expectation.report",
 ] as const;
 
 export const BY_KINDS = ["thread", "composer", "scout", "compliance", "door", "policy", "user", "host"] as const;

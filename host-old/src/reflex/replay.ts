@@ -1,0 +1,734 @@
+// The replay (build plan 6.10a, Q2): one composer instance and the venue, over the batch's
+// recorded events, in a Bun Worker. The batch is posted in and the report posted out; a cancel
+// is `worker.terminate()`. Fills and stops use the old engine's book and money terms (decision
+// 20), except a stop reaches `firedInBar` in the shape the venue passes (`paper-core.js:376`),
+// so a stop fires at its trigger inside the bar, never at the next open.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { canonicalHash, Money } from "@agentix/kernel";
+import type { Batch, BatchEvent, Costs } from "./backtest-impl";
+import { apply, decideClose, NO_KILLS, missionOf, Refused, type Book } from "../trading/engine";
+import { decimal, e18, firedInBar, moneyOf, slipped, volumeCap } from "../threads/kit/fill.js";
+import { scaled } from "../threads/market";
+import { Amounts } from "@agentix/kernel";
+import { decideStart } from "../trading/engine";
+import { assetRules, doorQuestion, withBuffer, atRisk } from "../trading/instruments";
+import { readTrade, type Ticket } from "../modes";
+import type { MoneyWire } from "@agentix/kernel";
+import type { Instrument } from "../threads/market";
+import type { Quote } from "../threads/market";
+import { notional } from "../threads/kit/fill.js";
+
+type Unit = bigint;
+const REPO_ROOT = join(import.meta.dir, "../../..");
+const WASM_PATH = join(REPO_ROOT, "packages/composer/dist/composer.wasm");
+
+type Link = {
+  load(file: string, saved: string, surface: string): string;
+  take(event: unknown): string;
+  next(): { answer: string; [k: string]: unknown };
+  answer(answers: unknown): string;
+};
+
+/** The wasm calls, in the shape the spike harness used (composer_load/take/next). */
+export async function makeInProcessInstance(): Promise<Link> {
+  const bytes = readFileSync(WASM_PATH);
+  const inst = (await WebAssembly.instantiate(bytes, {})).instance;
+  const ex = inst.exports as Record<string, unknown> & {
+    memory: WebAssembly.Memory;
+    composer_alloc: (len: number) => number;
+    composer_free: (ptr: number, len: number) => void;
+  };
+  const enc = new TextEncoder();
+  const dec = new TextDecoder();
+  const writeStr = (s: string): [number, number] => {
+    const b = enc.encode(s);
+    const p = ex.composer_alloc(b.length);
+    new Uint8Array(ex.memory.buffer, p, b.length).set(b);
+    return [p, b.length];
+  };
+  const readPacked = (packed: bigint): string => {
+    const p = Number((packed >> 32n) & 0xffffffffn);
+    const l = Number(packed & 0xffffffffn);
+    const out = dec.decode(new Uint8Array(ex.memory.buffer, p, l));
+    ex.composer_free(p, l);
+    return out;
+  };
+  const call1 = (fn: string, a: string): string => {
+    const [p, l] = writeStr(a);
+    try {
+      return readPacked((ex[fn] as (...a: unknown[]) => bigint)(p, l));
+    } finally {
+      ex.composer_free(p, l);
+    }
+  };
+  const call3 = (fn: string, a: string, b: string, c: string): string => {
+    const [p, l] = writeStr(a);
+    const [q, m] = writeStr(b);
+    const [r, n] = writeStr(c);
+    try {
+      return readPacked((ex[fn] as (...a: unknown[]) => bigint)(p, l, q, m, r, n));
+    } finally {
+      ex.composer_free(p, l);
+      ex.composer_free(q, m);
+      ex.composer_free(r, n);
+    }
+  };
+  const call0 = (fn: string): string => readPacked((ex[fn] as () => bigint)());
+  return {
+    load: (file, saved, surface) => call3("composer_load", file, saved, surface),
+    take: (event) => call1("composer_take", JSON.stringify(event)),
+    answer: (answers) => call1("composer_answer", JSON.stringify(answers)),
+    next: () => JSON.parse(call0("composer_next")) as { answer: string; [k: string]: unknown },
+  };
+}
+
+/** A coin quantity off an ask (number or string) in whole units of the qty asset, priced as the door-price. Excess
+ * precision is a refusal, never rounded off (door-bridge.ts:68 unitsOf: a value with more places than the qty asset's
+ * decimals is refused, never rounded). */
+function unitsOf(q: number | string, decimals: number, asset: string): bigint {
+  const text = String(q);
+  const [whole, frac = ""] = text.split(".");
+  if (frac.length > decimals) throw new Refused("instrument", `${text} has more places than the ${decimals} decimals of ${asset}`);
+  return scaled(text, decimals);
+}
+function venueStop(ticket: Ticket): Record<string, unknown> {
+  const t = ticket as unknown as { trigger_price?: string; side?: string };
+  return { order_type: "stop", side: t.side ?? "sell", trigger_price: t.trigger_price };
+}
+
+export type Ask = { id: string; mission: number; block: string; block_id?: string; to: string; body: unknown };
+
+/** The replay's report: what the engine did with the batch (angles to the old report where comparable). */
+export type ReplayReport = {
+  costs: Costs;
+  fills: Record<string, unknown>[];
+  refused: { at: number; step: string; reason: string }[];
+  unmatched: { at: number; connection: string; tool: string }[];
+  realized: Record<string, string>;
+  fees: Record<string, string>;
+  still_open: number;
+  held_at_end: string;
+  dust_left: number;
+  hash: string;
+};
+
+type Order = { mission: number; opens: boolean; side: "buy" | "sell"; left: Unit; notBefore: number; firstFill: boolean; filled: Unit; priceSum: bigint };
+type Pending = { askId: string; to: string; order: Order };
+
+async function replayCosts(batch: Batch, costs: Costs, link: Link): Promise<ReplayReport> {
+  const { instrument, ms } = batch;
+  const trade = readTrade(batch.trade);
+  const { mode } = trade;
+  let ticket: Ticket = trade.ticket;
+  const quote = { asset: instrument.quote, decimals: batch.starting?.find((m) => m.asset === instrument.quote)?.decimals ?? 6 };
+  const qty0 = mode.moves(ticket);
+  const toward = (t: Ticket) => (mode.meets(t) === "ask" ? "buy" : "sell");
+  const held: Map<string, Unit> | null = batch.starting ? new Map(batch.starting.map((m) => [m.asset, BigInt(m.amount)])) : null;
+  const realized = new Amounts();
+  const fees = new Amounts();
+  const fills: Record<string, unknown>[] = [];
+  const refused: { at: number; step: string; reason: string }[] = [];
+  const unmatched: { at: number; connection: string; tool: string }[] = [];
+  let spent = 0n;
+  let enteredAt = 0;
+  let lastEventAt = 0;
+  // The batch's recorded mission ids are what the composer reports and asks about, while the book numbers its own from 1 in start order. Keep the two in step so fills, door reports and branch-close lookups carry the recorded ids (decision 20); a book mission takes the recorded id of the next mission event taken before it.
+  const pendingRecorded: number[] = [];
+  const missionAlias = new Map<number, number>(); // book id -> recorded id
+  const missionBook = new Map<number, number>(); // recorded id -> book id
+  const recordedOf = (bookId: number) => missionAlias.get(bookId) ?? bookId;
+  const noteMission = (recorded: number) => { pendingRecorded.push(recorded); };
+  const book: Book = { orb: { id: 0, sectorId: 0, state: "connected", sectorActive: true, traders: 1, rules: batch.rules, kills: NO_KILLS }, missions: new Map(), next: 0 };
+  const openMission = () => {
+    for (const [id, m] of book.missions) {
+      if (m.state !== "closed") return m;
+      book.missions.delete(id);
+    }
+    return null;
+  };
+  const closing = (heldUnits: Unit, trigger?: string) => mode.close(ticket, { amount: String(heldUnits), asset: qty0.asset, decimals: qty0.decimals }, trigger === undefined ? undefined : { type: "stop_loss", trigger_price: trigger });
+  const sellable = (position: Unit) => BigInt(mode.moves(mode.fit(closing(position), instrument, null, "close")).amount);
+  // Whole units back as the decimal string the door's reportOf makes (door-bridge.ts:76, decimalOf), at the instrument's quantity precision (decimal() is the e18 price formatter).
+  const filledOf = (units: Unit): string => {
+    const text = units.toString().padStart(qty0.decimals + 1, "0");
+    const whole = text.slice(0, text.length - qty0.decimals);
+    const frac = text.slice(text.length - qty0.decimals).replace(/0+$/, "");
+    return frac ? `${whole}.${frac}` : whole;
+  };
+
+  let order: Order | null = null;
+  // Resting stops, oldest first. Live admits several resting stops side by side (door.test.ts:899: two 0.7 asks on 1 held
+  // refuse the second when the first already reserved the quantity; 0.7+0.299 both rest) — a replacement would silently
+  // drop the first, so each is armed here separately and each fires on its own crossing bars, never on another's.
+  type ArmedStop = { ticket: Ticket; ask: { id: string; to: string; mission: number }; nextBar: number };
+  const stops: ArmedStop[] = [];
+  // Reserved by an already-resting stop, for the admission check (door.test.ts:899: two 0.7 asks on 1 held refuse the
+  // second when the first reserves the quantity).
+  const reservedBy = (mission: number) => stops.filter((s) => s.ask.mission === mission).reduce((sum, s) => sum + BigInt(mode.moves(s.ticket).amount), 0n);
+  let dust = 0;
+  const pending: Pending[] = [];
+
+  const take = (event: unknown) => {
+    const err = link.take(event);
+    if (err) throw new Error(`composer refused an event: ${err}`);
+  };
+
+  const fill = (mission: number, opens: boolean, side: "buy" | "sell", units: Unit, price: Unit, at: number, basis: string): { refused?: string } => {
+    const s = moneyOf(instrument.kind)({ units, decimals: qty0.decimals, price, quoteDecimals: quote.decimals, side, feeBps: costs.fee_bps, feeIn: opens ? batch.feeIn : "quote" });
+    if (held) {
+      const payer = s.needsAsset === "quote" ? quote.asset : qty0.asset;
+      if ((held.get(payer) ?? 0n) < s.needs) return { refused: `not enough ${payer}: this needs ${s.needs}, and ${held.get(payer) ?? 0n} is free` };
+      held.set(qty0.asset, (held.get(qty0.asset) ?? 0n) + s.base);
+      held.set(quote.asset, (held.get(quote.asset) ?? 0n) + s.quote);
+    }
+    const feeAsset = s.feeAsset === "quote" ? quote : { asset: qty0.asset, decimals: qty0.decimals };
+    const fee = { amount: String(s.fee), asset: feeAsset.asset, decimals: feeAsset.decimals };
+    let pnl: { amount: string; asset: string; decimals: number } | undefined;
+    if (opens) {
+      spent += s.quote;
+      void 0;
+    } else {
+      const position = openMission()?.position ?? units;
+      const share = (spent * units) / (position > 0n ? position : units);
+      pnl = { amount: String(s.quote + share), asset: quote.asset, decimals: quote.decimals };
+      spent -= share;
+      realized.add(Money.from(pnl));
+    }
+    if (s.fee !== 0n) fees.add(Money.from(fee));
+    fills.push({ mission: recordedOf(mission), at, assets: batch.assets, side, qty: { ...qty0, amount: String(units) }, price: decimal(price), fee, ...(pnl ? { pnl } : {}), basis, simulated: true });
+    apply(book, { kind: "filled", mission, opens, qty: opens ? s.base : units });
+    return {};
+  };
+  void 0;
+  const leaveDust = (mission: number) => {
+    const m = book.missions.get(mission);
+    if (!m || m.position === 0n) return;
+    dust++;
+    apply(book, { kind: "sent", mission, closing: true });
+    apply(book, { kind: "filled", mission, opens: false, qty: m.position });
+  };
+
+  let usdAt = 0;
+  let factsRead = "";
+  const facts = (): { open_missions: number; fills: number; realized: Record<string, string> } => ({ open_missions: openMission() ? 1 : 0, fills: fills.length, realized: realized.toRecord() });
+
+  // The book's USD measure, carried on the closesAt-tracked history, as priced does.
+  type Measure = (i: Instrument, held: MoneyWire, venue: Quote | null) => { trade: Unit; committed: () => Unit } | undefined;
+  const measure = (closesAt: number): Measure => (i_, heldQ, venueQ) => {
+    if (!batch.hasUsdLimit || !batch.usd) return undefined;
+    const usdBars = batch.usd.bars;
+    while (usdAt + 1 < usdBars.length && usdBars[usdAt + 1]![0] + batch.usd.ms <= closesAt) usdAt++;
+    const price = usdBars[usdAt];
+    if (!price || price[0] + batch.usd.ms > closesAt) return undefined;
+    const worth = (m: { amount: Unit; decimals: number }) => notional(m.amount, m.decimals, e18(price[4]), 8, true); // priced's measure, as a USD price
+    const risk = atRisk(i_, heldQ, venueQ);
+    return { trade: withBuffer(worth({ amount: risk.amount, decimals: risk.decimals })), committed: () => [...book.missions.values()].reduce((n, m) => n + worth({ amount: m.position, decimals: qty0.decimals }), 0n) };
+  };
+
+  /** The door admits a ticket like priced's ask() does, as of the latest closed bar. With `withStart`, a mission start is decided before and after (entry); a stop rests without starting anything. */
+  const admit = async (t: number, forTrade: typeof trade, withStart: boolean) => {
+    const bar = currentBar();
+    const closesAt = bar[0] + ms;
+    const view = () => ({ ...book.orb, openMissions: openMission() ? 1 : 0 });
+    const start = { assets: batch.assets, mode: mode.name };
+    const refuse = (r: ReturnType<typeof decideStart>) => {
+      if (r) throw new Error(`refuse:${r.step}:${r.reason}`);
+    };
+    try {
+      const answer = await doorQuestion({
+        trade: forTrade,
+        now: closesAt,
+        before() {
+          openMission();
+          if (!withStart) return;
+          refuse(decideStart({ ...view(), usd: { trade: 0n, committed: () => 0n } }, start));
+          if (batch.entry?.stop && !batch.allowed.stop) throw new Error(`refuse:kind:${batch.thread} doesn't declare stop orders`);
+        },
+        rules: () => assetRules(instrument, { thread: batch.thread, assets: batch.assets, kinds: batch.allowed.kinds, modes: batch.allowed.modes, mode: mode.name, simulating: true }),
+        venue: () => ({ bid: bar[4].toFixed(12), ask: bar[4].toFixed(12), as_of: closesAt }),
+        measure: measure(closesAt),
+        thresholds: async () => "",
+        after(_, usd) {
+          if (withStart) refuse(decideStart({ ...view(), ...(usd ? { usd } : {}) }, start));
+        },
+      });
+      ticket = answer.ticket;
+      return true;
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      const m = /^refuse:(scope|mission|kind|kill|policy):(.*)$/.exec(msg);
+      const step = m?.[1] ?? "kind";
+      const reason = m ? m[2]! : msg;
+      refused.push({ at: t, step, reason });
+      return false;
+    }
+  };
+
+  /** A standalone stop's admission: the door's instrument question (thread, mode, assets) and the stop fit. No entry question, no mission start. */
+  const admitStop = async (t: number, ticketForStop: Ticket) => {
+    try {
+      void ticketForStop;
+      await assetRules(instrument, { thread: batch.thread, assets: batch.assets, kinds: batch.allowed.kinds, modes: batch.allowed.modes, mode: mode.name, simulating: true });
+      return true;
+    } catch (error) {
+      refused.push({ at: t, step: "kind", reason: error instanceof Error ? error.message : String(error) });
+      return false;
+    }
+  };
+
+  const currentBar = (): [number, number, number, number, number, number] => {
+    let best: readonly [number, number, number, number, number, number] | undefined;
+    for (const b of batch.bars) if (b[0] + ms <= lastEventAt || best === undefined) best = b as readonly [number, number, number, number, number, number];
+    return (best ?? batch.bars[0]) as [number, number, number, number, number, number];
+  };
+
+/** The door's answer in the bridge's own shape (door-bridge.ts:23): a fill's price is a NUMBER, filled a decimal quantity. */
+type DoorReply = { ask: string; status: string; filled?: string; price?: number; trade?: string; reason?: string };
+
+  /** One door ask: an order opens (or closes, if it sells what is held); a stop rests; a close closes. The ASK's side/qty/type/price are honored, not the batch ticket's. */
+  const doorAsk = async (ask: Ask): Promise<DoorReply> => {
+    const body = ask.body as { order?: { side?: "buy" | "sell"; type?: string; qty?: number | string; price?: number | string; trigger_price?: number | string; stop_loss?: { trigger_price?: number | string; price?: number | string } }; close?: unknown; trades?: string[] };
+    // The mode's own fields from the batch trade, overwriting only what this ask actually names, including the bracket
+    // (door-bridge:156 carries a stop as stop_loss: bracket(...) — so the door's strict entry fit sees an attached trigger
+    // and spot.ts:91 refuses off-tick values instead of rounding them).
+    const askTradeJson = (fragment: { side?: string; qty?: number | string; type?: string; price?: number | string; trigger_price?: number | string; stop_loss?: { trigger_price?: number | string; price?: number | string } }): Record<string, unknown> => {
+      const base = (batch.trade as Record<string, Record<string, unknown>>)[mode.name]!;
+      const frag: Record<string, unknown> = { ...base, ...(fragment.side !== undefined ? { side: fragment.side } : {}), ...(fragment.type !== undefined ? { type: fragment.type } : {}) };
+      if (fragment.qty !== undefined) frag.qty = { amount: String(unitsOf(fragment.qty, qty0.decimals, qty0.asset)), asset: qty0.asset, decimals: qty0.decimals };
+      if (fragment.price !== undefined) frag.price = fragment.price;
+      if (fragment.trigger_price !== undefined) frag.trigger_price = String(fragment.trigger_price);
+      if (fragment.stop_loss !== undefined) frag.stop_loss = { ...fragment.stop_loss, trigger_price: String(fragment.stop_loss.trigger_price ?? "0") };
+      return frag;
+    };
+    if (body.order) {
+      if (body.order.type === "stop_loss") {
+        // A standalone stop rests, admitted without the entry question (doorQuestion runs openProblem, which is entry-only;
+        // the bridge's placeStop validates assets/mode and fits the stop), and armed under its own ask id.
+        let asked;
+        try { asked = readTrade({ [mode.name]: askTradeJson(body.order) }); }
+        catch (error) {
+          const reason = error instanceof Error ? error.message : String(error);
+          const step = error instanceof Refused ? error.step : "instrument";
+          refused.push({ at: lastEventAt, step, reason });
+          return { ask: ask.id, status: "refused", reason };
+        }
+        if (!batch.allowed.stop) {
+          const reason = `${batch.thread} doesn't declare stop_loss orders`;
+          refused.push({ at: lastEventAt, step: "kind", reason });
+          return { ask: ask.id, status: "refused", reason };
+        }
+        if (!(await admitStop(lastEventAt, asked.ticket))) return { ask: ask.id, status: "refused", reason: refused[refused.length - 1]?.reason ?? "the door said no" };
+        // The stop's owner is the asking mission: the live bridge hands it to armStop (door-bridge.ts:178), so the
+        // size is judged against that mission's own open position (never whichever mission is open in the book). Note the
+        // lookup never falls back to the raw ask.mission: a recorded mission id can collide with a DIFFERENT book mission's
+        // internal id (recorded 1 vs mission 7's book id 1) and sell the wrong position.
+        const owner = ask.mission !== undefined
+          ? (missionBook.has(ask.mission) ? (book.missions.get(missionBook.get(ask.mission)!) ?? null) : null)
+          : openMission();
+        if (!owner) {
+          const reason = `mission ${ask.mission ?? ""} has no trade to stop`;
+          refused.push({ at: lastEventAt, step: "mission", reason });
+          return { ask: ask.id, status: "refused", reason };
+        }
+        // The stop's size is admitted like live's decideStop (engine.ts:224), counted raw before the fit so a zero or
+        // oversized stop is refused, never rested as a done/zero-fill: the door refuses those. It is counted against the
+        // owner's closable, like live admission allows (missionOf.closable: nothing in flight), net of what a resting stop
+        // has already reserved (door.test.ts:899: a second ask that would exceed the closable is refused).
+        const closable = owner.state === "live" ? owner.position : 0n;
+        const reserved = reservedBy(owner.id);
+        const requested = BigInt(mode.moves(asked.ticket).amount);
+        if (requested <= 0n) {
+          refused.push({ at: lastEventAt, step: "policy", reason: "nothing is left to lock on this coin" });
+          return { ask: ask.id, status: "refused", reason: "nothing is left to lock on this coin" };
+        }
+        if (requested > closable - reserved) {
+          refused.push({ at: lastEventAt, step: "policy", reason: `only ${closable - reserved} is left to lock on this coin` });
+          return { ask: ask.id, status: "refused", reason: `only ${closable - reserved} is left to lock on this coin` };
+        }
+        let fitted: Ticket;
+        try {
+          fitted = mode.fit(asked.ticket, instrument, null, "stop", true);
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : String(error);
+          const step = error instanceof Refused ? error.step : "instrument";
+          refused.push({ at: lastEventAt, step, reason });
+          return { ask: ask.id, status: "refused", reason };
+        }
+        stops.push({ ticket: fitted, ask: { id: ask.id, to: ask.to, mission: owner.id }, nextBar: containingBar() });
+        return { ask: ask.id, status: "resting", filled: "0" };
+      }
+      const live = openMission();
+      if (body.order.side === "sell") {
+        // A market sell exits the ASK's mission (the live door routes it to the asking mission's own close; it never takes
+        // whichever mission is open in the book — that would sell mission 7's position on mission 1's ask).
+        const owner = ask.mission !== undefined
+          ? (missionBook.has(ask.mission) ? (book.missions.get(missionBook.get(ask.mission)!) ?? null) : null)
+          : openMission();
+        const m = owner && owner.state === "live" && owner.position > 0n ? owner : null;
+        if (!m) {
+          const reason = `mission ${ask.mission ?? ""} has no trade to close`;
+          refused.push({ at: lastEventAt, step: "mission", reason });
+          return { ask: ask.id, status: "refused", reason };
+        }
+        return closeMission(ask, m, body.order);
+      }
+      if (live) {
+        refused.push({ at: lastEventAt, step: "scope", reason: "a trade is already open" });
+        return { ask: ask.id, status: "refused", reason: "a trade is already open" };
+      }
+      let asked;
+      try { asked = readTrade({ [mode.name]: askTradeJson(body.order) }); }
+      catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        const step = error instanceof Refused ? error.step : "instrument";
+        refused.push({ at: lastEventAt, step, reason });
+        return { ask: ask.id, status: "refused", reason };
+      }
+      // An attached stop rests with the entry (door-bridge:156 places it as `stop_loss: bracket(...)` on the ticket).
+      // Live fits it with asked:true (door.ts:369): a bracket the asker wrote must sit on the tick, else the WHOLE entry
+      // is refused (step instrument) — the entry never rests. Validated before admit() so a refusal leaves the book clean.
+      const attachedStop = body.order.stop_loss?.trigger_price;
+      let fittedStop: Ticket | null = null;
+      try {
+        fittedStop = attachedStop !== undefined ? mode.fit(mode.close(asked.ticket, mode.moves(asked.ticket), { type: "stop_loss", trigger_price: String(attachedStop) }), instrument, null, "stop", true) : null;
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        const step = error instanceof Refused ? error.step : "instrument";
+        refused.push({ at: lastEventAt, step, reason });
+        return { ask: ask.id, status: "refused", reason };
+      }
+      if (!(await admit(lastEventAt, asked, true))) return { ask: ask.id, status: "refused", reason: refused[refused.length - 1]?.reason ?? "the door said no" };
+      const m = apply(book, { kind: "started", assets: batch.assets });
+      // The book numbers its own missions from 1 in start order; the batch's recorded ids (what the composer reports and asks about) are what the ask itself carries, so alias by it, never by start order.
+      const noted = ask.mission;
+      missionAlias.set(m.id, noted);
+      missionBook.set(noted, m.id);
+      spent = 0n;
+      apply(book, { kind: "sent", mission: m.id });
+      const qty = mode.moves(asked.ticket);
+      const o: Order = { mission: m.id, opens: true, side: toward(asked.ticket), left: BigInt(qty.amount), notBefore: lastEventAt + costs.delay_ms, firstFill: true, filled: 0n, priceSum: 0n };
+      if (attachedStop !== undefined) stops.push({ ticket: fittedStop!, ask: { id: `stop_${ask.id}`, to: ask.to, mission: m.id }, nextBar: containingBar() });
+      order = o;
+      pending.push({ askId: ask.id, to: ask.to, order: o });
+      return { ask: ask.id, status: "resting", filled: "0" };
+    }
+    if (body.close !== undefined) {
+      const named = ask.mission !== undefined ? (missionBook.has(ask.mission) ? (book.missions.get(missionBook.get(ask.mission)!) ?? null) : null) : openMission();
+      const m = named && named.state !== "closed" ? named : null;
+      if (m && body.trades !== undefined && !body.trades.map((t) => missionBook.get(Number(t)) ?? -1).includes(m.id)) {
+        refused.push({ at: lastEventAt, step: "scope", reason: `the branch close names no trade ${m.id}` });
+        return { ask: ask.id, status: "refused", reason: `the branch close names no trade ${m.id}` };
+      }
+      if (m) return closeMission(ask, m, body.order);
+      refused.push({ at: lastEventAt, step: "scope", reason: "nothing is open to close" });
+      return { ask: ask.id, status: "refused", reason: "nothing is open to close" };
+    }
+    refused.push({ at: lastEventAt, step: "kind", reason: "the venue got an ask it can't read" });
+    return { ask: ask.id, status: "refused", reason: "the venue got an ask it can't read" };
+  };
+
+  /** Charge the armed stop against the bar at `index`. The walk evaluates a bar only once it has closed (a stop is never delivered on a bar's full range before its close; a stop armed mid-bar is still charged to its containing bar); returns false when an open order or a not-yet-live mission blocks it, so the same bar retries on the next walk. */
+  const fireStopUnderBar = (entry: ArmedStop, index: number): boolean => {
+    const { ticket: stop, ask: stopAsk } = entry;
+    // The stop sells its own mission's position (live arms it against the asking mission, door-bridge.ts:178),
+    // never whichever mission happens to be open in the book.
+    const owner = book.missions.get(stopAsk.mission);
+    if (!owner || owner.state !== "live" || order) return false;
+    entry.nextBar = index + 1; // this bar is consumed even when the trigger never enters it
+    const bar = batch.bars[index]!;
+    const fired = firedInBar(venueStop(stop), bar);
+    if (fired === null) return true;
+    // A standalone stop names its own fitted quantity (the door sells the ticket, not the whole position).
+    const stopUnits = BigInt(mode.moves(stop).amount);
+    const units = stopUnits < sellable(owner.position) ? stopUnits : sellable(owner.position);
+    if (units > 0n) {
+      apply(book, { kind: "sent", mission: owner.id, closing: true });
+      const priced = slipped(fired, costs.slippage_bps, toward(stop));
+      const done = fill(owner.id, false, toward(stop), units, priced, bar[0] + ms, "stop");
+      if (done.refused) {
+        apply(book, { kind: "filled", mission: owner.id, opens: false, qty: 0n });
+        refused.push({ at: bar[0] + ms, step: "venue", reason: done.refused });
+        takeConnection(stopAsk.to, { ask: stopAsk.id, status: "failed", reason: done.refused, trade: String(recordedOf(owner.id)) }, stopAsk.id);
+      } else {
+        takeConnection(stopAsk.to, { ask: stopAsk.id, status: "done", filled: filledOf(units), price: Number(decimal(priced)), trade: String(recordedOf(owner.id)) }, stopAsk.id);
+      }
+    } else {
+      refused.push({ at: bar[0] + ms, step: "policy", reason: "nothing is left to lock on this coin" });
+      takeConnection(stopAsk.to, { ask: stopAsk.id, status: "failed", reason: "nothing is left to lock on this coin", trade: String(recordedOf(owner.id)) }, stopAsk.id);
+    }
+    // The dust is only what can't be sold: a sellable remainder stays the mission's position.
+    if (sellable(owner.position) === 0n) leaveDust(owner.id);
+    stops.splice(stops.indexOf(entry), 1);
+    return true;
+  };
+
+  /** An explicit close: the mission's position, down to the lot sellable, bounded by the ask's qty when it names one. */
+  const closeMission = (ask: Ask, m: NonNullable<ReturnType<typeof openMission>>, orderQty?: { qty?: number | string }): DoorReply => {
+    // The quantity conversion is a refusal, not a crash (door-bridge.ts:68 unitsOf throws there; the live door refuses the
+    // ask with that instrument reason instead of killing the replay).
+    let wanted: bigint;
+    try { wanted = orderQty?.qty !== undefined ? unitsOf(orderQty.qty, qty0.decimals, qty0.asset) : m.position; }
+    catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      const step = error instanceof Refused ? error.step : "instrument";
+      refused.push({ at: lastEventAt, step, reason });
+      return { ask: ask.id, status: "refused", reason };
+    }
+    const d = decideClose(book.orb, missionOf(m), "host");
+    if ("refusal" in d) {
+      refused.push({ at: lastEventAt, ...d.refusal });
+      return { ask: ask.id, status: "refused", reason: d.refusal.reason };
+    }
+    if (!d.send || !("close" in d.send)) return { ask: ask.id, status: "resting", filled: "0" };
+    const closeable = sellable(d.send.close);
+    const units = closeable < wanted ? closeable : wanted;
+    // The close removes that mission's resting stops (live arms them against the mission, and closing its position
+    // leaves nothing to stop); other missions' stops still rest.
+    for (let i = stops.length - 1; i >= 0; i--) if (stops[i]!.ask.mission === m.id) stops.splice(i, 1);
+    if (units === 0n) {
+      // Only dust what can't be sold: a sold-nothing close leaves a sellable position open, it is not dust.
+      if (closeable === 0n && m.position > 0n) leaveDust(m.id);
+      return { ask: ask.id, status: "done", filled: "0" };
+    }
+    apply(book, { kind: "sent", mission: m.id, closing: d.closing });
+    const o: Order = { mission: m.id, opens: false, side: toward(closing(units)), left: units, notBefore: lastEventAt + costs.delay_ms, firstFill: false, filled: 0n, priceSum: 0n };
+    order = o;
+    pending.push({ askId: ask.id, to: ask.to, order: o });
+    return { ask: ask.id, status: "resting", filled: "0" };
+  };
+
+  const takeConnection = (connection: string, body: unknown, id: string) => take({ kind: "connection", id, connection, body });
+
+  /** Run one commit's outbox: journal/scout asks are one-way (recorded as unmatched with the ask's own connection name, never answered); venue asks go to the door. */
+  const handleCommit = async (ans: { answer?: string; outbox?: Ask[] }) => {
+    for (const ask of (ans.outbox ?? []) as Ask[]) {
+      if (ask.to === "scout" || ask.to === "journal") {
+        unmatched.push({ at: lastEventAt, connection: ask.to, tool: ask.id });
+        continue;
+      }
+      const report = await doorAsk(ask);
+      takeConnection(ask.to, report, ask.id);
+    }
+  };
+
+  const drain = async () => {
+    for (let guard = 0; guard < 100_000; guard++) {
+      const ans = link.next();
+      if (ans.answer === "idle") return;
+      if (ans.answer === "gather") {
+        const calls = (ans.calls as { connection: string; tool: string; input: unknown }[]) ?? [];
+        const answers: { connection: string; answered_at: number; output?: unknown; error?: { kind: string; message: string } }[] = [];
+        for (const call of calls) {
+          const event = String((ans as { event?: unknown }).event ?? "");
+          const cause = event ? `${event}:${call.connection}:${call.tool}:${canonicalHash(call.input)}` : `${call.connection}:${call.tool}:${canonicalHash(call.input)}`;
+          const hit = batch.toolAnswered[cause];
+          if (hit) answers.push({ connection: call.connection, answered_at: lastEventAt, output: hit.answer });
+          else {
+            unmatched.push({ at: lastEventAt, connection: call.connection, tool: call.tool });
+            answers.push({ connection: call.connection, answered_at: lastEventAt, error: { kind: "tool", message: `no recorded answer for ${call.connection}/${call.tool} in this window` } });
+          }
+        }
+        // The answer returns the completed cycle's commit, outbox and all: run it, don't drop it.
+        const answered = JSON.parse(link.answer({ answers })) as { answer?: string; outbox?: Ask[] };
+        if (answered.answer === "commit") await handleCommit(answered);
+        continue;
+      }
+      if (ans.answer === "commit") {
+        await handleCommit(ans);
+        continue;
+      }
+      if (ans.answer === "refused") throw new Error(`composer refused: ${JSON.stringify(ans)}`);
+      throw new Error(`unknown answer: ${JSON.stringify(ans)}`);
+    }
+    throw new Error("replay drain did not go idle");
+  };
+
+  /** Walk the bars whose open has arrived by time t: orders fill at the first open after their delay, stops at their trigger — fills land when priced does (fill at bar open, delivered before the event at t). */
+  let cursor = -1;
+  /** The latest walk(t) result: a stop armed in the drain after walk(t) belongs to the bar this walk reached. */
+  let walkTime = 0;
+  /** Deliver the terminal report a pending door ask was waiting on (connection `to` the ask named): done only when the order fully filled, price a NUMBER, filled decimal, trade the mission's id. A partial fill never replies. */
+  const deliverPending = (o: Order) => {
+    const i = pending.findIndex((p) => p.order === o);
+    if (i < 0) return;
+    const p = pending.splice(i, 1)[0]!;
+    takeConnection(p.to, { ask: p.askId, status: "done", filled: filledOf(o.filled), ...(o.filled > 0n ? { price: Number(decimal(o.priceSum / o.filled)) } : {}), trade: String(recordedOf(o.mission)) }, p.askId);
+  };
+
+  const failPending = (o: Order, reason: string) => {
+    const i = pending.findIndex((p) => p.order === o);
+    if (i < 0) return;
+    const p = pending.splice(i, 1)[0]!;
+    takeConnection(p.to, { ask: p.askId, status: "failed", reason, trade: String(recordedOf(o.mission)) }, p.askId);
+  };
+  /** The bar that contains the arming moment: the first bar whose close is after the latest time the replay has seen (either a
+   * taken-event time or a walked-to time), so a stop armed in a drain after walk(t) is measured against the bar the walk just
+   * reached, never against an already-ended bar. If no bar closes after the arm (a stop asked after the final bar's close
+   * became visible) it is attributed past the end, so it can never be charged against the final bar. */
+  const containingBar = () => {
+    const seen = Math.max(lastEventAt, walkTime);
+    for (let i = 0; i < batch.bars.length; i++) if (batch.bars[i]![0] + ms > seen) return i;
+    return batch.bars.length;
+  };
+  /** Fill eligible orders at the given bar's open (priced() fills at the open after the venue's stop was charged for the bar). */
+  let barCapIdx = -1;
+  // The per-bar cap budget the order has already used. priced() gives one window per bar; a second fillAt on the
+  // same bar must not refresh the whole cap against it (the walk's per-bar fill and the trailing fill can both touch it).
+  let barCapLeft = 0n;
+  // The bar's own cap, measured off an unbounded size (volumeCap only ever caps it by `left`, so an unbounded `left`
+  // returns the raw cap, which stays what priced() judges the fill against).
+  const barCapFor = (bar: [number, number, number, number, number, number]): bigint =>
+    volumeCap(1n << 2048n, qty0.decimals, bar[5], costs.volume_share_bps);
+  const fillAt = (idx: number) => {
+    const bar = batch.bars[idx]!;
+    if (!(order && order.notBefore <= bar[0])) return;
+    if (barCapIdx !== idx) {
+      barCapIdx = idx;
+      barCapLeft = barCapFor(bar);
+    }
+    const units = barCapLeft < order.left ? barCapLeft : order.left;
+    if (!(units > 0n)) return;
+    const o = order;
+    const e18price = slipped(e18(bar[1]), costs.slippage_bps, o.side);
+    const done = fill(o.mission, o.opens, o.side, units, e18price, bar[0], "open");
+    if (done.refused) {
+      refused.push({ at: bar[0], step: "venue", reason: done.refused });
+      apply(book, { kind: "filled", mission: o.mission, opens: o.opens, qty: 0n });
+      order = null;
+      failPending(o, done.refused);
+    } else {
+      if (o.opens && o.firstFill) enteredAt = bar[0];
+      // An attached stop must not sell before the entry starts filling (priced() checks the stop only after the fill):
+      // advance a pending stop's arm bar at the FIRST partial fill, not only when the order completes, so a later
+      // refused installment can never release the order and backdate the stop to a bar before that first fill.
+      for (const s of stops) if (o.opens && s.nextBar < idx) s.nextBar = idx;
+      o.firstFill = false;
+      o.filled += units;
+      o.priceSum += units * e18price;
+      o.left -= units;
+      barCapLeft -= units;
+      if (o.left === 0n) {
+        deliverPending(o);
+        // An attached stop must not sell before its entry fills (priced() only checks the stop after the fill):
+        // advance a pending stop's arm bar to this fill bar.
+        for (const s of stops) if (o.opens && s.nextBar < idx) s.nextBar = idx;
+        // Only dust what can't be sold: a sellable remainder is not dust, it is still the mission's position.
+        if (!o.opens && sellable(book.missions.get(o.mission)?.position ?? 0n) === 0n) leaveDust(o.mission);
+        order = null;
+      }
+    }
+  };
+  /** Charge armed stops against every bar they are due on, once each bar has closed, oldest first. */
+  const chargeStops = (t: number) => {
+    for (;;) {
+      const armed = stops.find((s) => s.nextBar <= cursor && batch.bars[s.nextBar]![0] + ms <= t);
+      if (!armed) return;
+      if (!fireStopUnderBar(armed, armed.nextBar)) return;
+    }
+  };
+
+  const walk = (t: number) => {
+    walkTime = t;
+    while (cursor + 1 < batch.bars.length && batch.bars[cursor + 1]![0] <= t) {
+      cursor++;
+      // Bars the arm already passed through are charged first, before this bar's open order: the stop sits at the venue ahead of the per-bar open fill (priced() orders "the venue moves first" per bar).
+      for (;;) {
+        const armed = stops.find((s) => s.nextBar < cursor && batch.bars[s.nextBar]![0] + ms <= t);
+        if (!armed) break;
+        if (!fireStopUnderBar(armed, armed.nextBar)) break;
+      }
+      fillAt(cursor);
+      // The bar just walked is charged once it has closed (never on its full range before that).
+      chargeStops(t);
+    }
+    // An order armed during this event's own iteration fills at the current bar's open when its arm time has arrived (priced() makes it eligible at the deciding bar, not the next one).
+    // The cursor can no longer advance past the final bar, yet a stop armed under it still lives by that bar's close: charge it here too (the final `walk(Infinity)` reaches it only through this trailing pass).
+    chargeStops(t);
+    if (cursor >= 0) fillAt(cursor);
+  };
+
+  const loaded = JSON.parse(link.load(batch.file!, "null", batch.surface!)) as { refused?: string[] };
+  if (loaded.refused?.length) throw new Error(`composer load refused: ${loaded.refused.join("; ")}`);
+  // Recorded scout answers belong on the scout connection as their own events (keyed by mission), never as
+  // answers to outbox asks — the composer executes them itself as scout ToolEvents (cycle.rs).
+  // Several scout calls can share a mission-id cause; the journal keeps them in seq order (studio reads ORDER BY seq).
+  // Flattening cause buckets as inserted could replay same-timestamp rows A, B, A as A, A, B, so sort the rows
+  // by (time, seq) before merging; the final sort is stable, so the merge then preserves that order.
+  const scoutRows = Object.values(batch.scoutAnswered)
+    .flatMap((rows) => rows.map((row) => ({ kind: "connection" as const, id: row.cause, connection: "scout", body: { ...(row.mission !== undefined ? { mission: row.mission } : {}), tool: row.tool, input: row.input }, time: row.at, visible_at: row.at, seq: row.seq ?? 0 })))
+    .sort((a, b) => a.time - b.time || a.seq - b.seq);
+  const events = [...batch.events, ...scoutRows].sort((a, b) => (a.visible_at ?? a.time) - (b.visible_at ?? b.time));
+  if (!events.some((e) => e.kind === "connection" && e.connection === "mission")) {
+    noteMission(1);
+    takeConnection("mission", { mission: 1 }, "m1");
+    await drain();
+  }
+  for (const event of events) {
+    const t = event.visible_at ?? event.time;
+    walk(t);
+    await drain();
+    if (event.kind === "connection") {
+      if (event.connection === "mission" && typeof (event.body as { mission?: unknown } | undefined)?.mission === "number") noteMission((event.body as { mission: number }).mission);
+      takeConnection(event.connection, event.body, event.id);
+    } else if (event.kind === "data") take({ kind: "data", id: event.id, room: event.room, time: event.time, visible_at: event.visible_at, body: event.body });
+    else take({ kind: "clock", id: event.id, room: event.room, time: event.time });
+    lastEventAt = t;
+    await drain();
+    walk(t);
+    await drain();
+  }
+  walk(Number.POSITIVE_INFINITY);
+  await drain();
+  const end = openMission();
+  const body: Omit<ReplayReport, "hash"> = {
+    costs,
+    fills,
+    refused,
+    unmatched,
+    realized: realized.toRecord(),
+    fees: fees.toRecord(),
+    still_open: end ? 1 : 0,
+    held_at_end: String(end?.position ?? 0n),
+    dust_left: dust,
+  };
+  return { ...body, hash: canonicalHash(JSON.stringify(body)) };
+}
+
+/** One full replay per costs combination, like `runBatch`. */
+export async function replayBatch(batch: Batch, given?: Link): Promise<ReplayReport[]> {
+  if (!batch.file || !batch.surface) throw new Error("the batch has no program to replay");
+  const links = given ? undefined : await Promise.all(batch.costs.map(() => makeInProcessInstance()));
+  return Promise.all(batch.costs.map((costs, i) => replayCosts(batch, costs, given ?? links![i]!)));
+}
+
+/** The replay module (replayBatch) + its Bun Worker entry live apart: this file must not touch self.* at import in a
+ *  main thread (Bun defines self.postMessage in scripts too, so a guard would keep the process alive). The entry is
+ *  `replay-worker.ts`; keep the wiring there. */
+
+/** Run the batch in a Bun Worker. `stop()` cancels it (`worker.terminate()`). */
+export function runReplay(batch: Batch) {
+  let stop = () => {};
+  const report = new Promise<{ reports: ReplayReport[] }>((resolve, reject) => {
+    let settled = false;
+    const w = new Worker(new URL("./replay-worker.ts", import.meta.url));
+    const finish = (fn: () => void) => {
+      if (settled) return;
+      settled = true;
+      w.terminate();
+      fn();
+    };
+    w.onmessage = (e) => finish(() => resolve((e as { data: { reports: ReplayReport[] } }).data));
+    w.onerror = (e) => finish(() => reject(new Error(`the replay worker errored: ${(e as ErrorEvent).message ?? "unknown"}`)));
+    try {
+      w.postMessage({ batch });
+    } catch (error) {
+      finish(() => reject(error instanceof Error ? error : new Error(String(error))));
+      return;
+    }
+    stop = () => finish(() => reject(new Error("the replay was cancelled before it reported")));
+  });
+  void report.catch(() => {});
+  return { report, stop };
+}
+

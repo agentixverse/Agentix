@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
 import { rows, singleFlight } from "@agentix/kernel";
-import { COUNTER_ACCOUNTS, fillsToReview, heldFor, type Issue, issueSaid, issueView, openIssues, proposeBalance, proposePosition, raiseFinding, raiseReview, reviewed, saidChat } from "../reflex/adjustments";
+import { budgetLeft, COUNTER_ACCOUNTS, fillsToReview, heldFor, type Issue, issueSaid, issueView, openIssues, proposeBalance, proposePosition, raiseFinding, raiseReview, reviewed, saidChat } from "../reflex/adjustments";
 import type { Tools } from "../infrastructure/tools";
 import type { Sandboxes } from "../sandbox/sandboxes";
 import { Refusal } from "../tradespace/errors";
@@ -115,6 +115,8 @@ export function createOfficer(deps: {
         return [];
       });
     const message = [`Case ${i.id}, ${i.kind}: ${i.summary}`, i.blocked ? `It blocks: ${i.blocked}` : "", i.orb_id !== null ? `In suspense on this orb: ${JSON.stringify(heldFor(d, i.orb_id))}` : "", ...words].filter(Boolean).join("\n");
+    // Past the sector's daily model budget the officer waits: its pending events stay unheard until tomorrow.
+    if (budgetLeft(d, "compliance", i.sector_id) <= 0) return;
     const said = await deps.runner.run({ role: "compliance", sectorId: i.sector_id, instructions: INSTRUCTIONS, messages: [...history, { role: "user", content: message }], tools: toolsFor(i) });
     if (said) issueSaid(d, i, said, through);
   }
@@ -124,6 +126,7 @@ export function createOfficer(deps: {
     const d = db();
     const batch = fillsToReview(d, sectorId, reviewEvery);
     if (!batch) return;
+    if (budgetLeft(d, "compliance", sectorId) <= 0) return;
     const said = await deps.runner.run({ role: "compliance", sectorId, instructions: INSTRUCTIONS, messages: [{ role: "user", content: `Fills since your last review, on this sector. Say if anything looks wrong:\n${JSON.stringify(batch.fills)}` }], tools: { raise_review: review(sectorId, null) } });
     if (said) reviewed(d, sectorId, batch.through, said);
   }

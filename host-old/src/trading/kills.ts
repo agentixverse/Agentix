@@ -60,7 +60,7 @@ export type ReasonName = keyof typeof REASONS;
 export const ReasonName = z.custom<ReasonName>((v) => typeof v === "string" && Object.hasOwn(REASONS, v));
 
 const Kill = KillEntry.extend({ reason: ReasonName });
-export type Kill = z.infer<typeof Kill> & { by: By["kind"] };
+export type Kill = z.infer<typeof Kill> & { by: By["kind"]; lifter: Lifter };
 
 export class KillRefused extends Error {}
 
@@ -80,7 +80,7 @@ export function standingKills(db: Database, sectorId: number): Kill[] {
     const c: unknown = JSON.parse(e.content);
     if (e.type === "kill") {
       const k = Kill.parse(c);
-      open.set(k.id, { ...k, by: e.by_kind });
+      open.set(k.id, { ...k, by: e.by_kind, lifter: REASONS[k.reason].lifter });
     } else open.delete(z.object({ id: z.string() }).parse(c).id);
   }
   return [...open.values()];
@@ -108,7 +108,7 @@ export function raiseKill(
   if (standing) return standing;
   const kill = { id, reason: k.reason, scope: k.scope, level, why: k.why };
   append(db, { sector_id: sectorId, mission_id: k.scope.kind === "mission" ? k.scope.id : null, type: "kill", by, content: kill });
-  return { ...kill, by: by.kind };
+  return { ...kill, by: by.kind, lifter: r.lifter };
 }
 
 /**

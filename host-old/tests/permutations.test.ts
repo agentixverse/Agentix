@@ -404,16 +404,16 @@ describe("mission", () => {
     const assets = state === "exploring" ? ["x:lost_request-ok", "x:USDC"] : state === "closing" ? ["x:ok-lost_request", "x:USDC"] : ["x:ok-ok", "x:USDC"];
     const body = { command_id: fresh(), orb_id: orb.id, trade: { spot: { assets, side: "buy", qty: QTY } } };
     const m = (await h.call("POST", "/missions", body)).body;
-    if (state === "closing" || state === "closed") await h.call("POST", `/missions/${m.id}/close`, {});
+    if (state === "closing" || state === "closed") await h.call("POST", `/missions/${m.id}/close`, { part: 1 });
     await until(async () => (await h.call("GET", `/missions/${m.id}`)).body.state === state, `mission ${m.id} to be ${state}`);
     return { id: m.id as number, body, orb, assets };
   }
   const ACTIONS: Record<string, (state: string) => Promise<number>> = {
     "read it": async (s) => (await h.call("GET", `/missions/${(await missionIn(s)).id}`)).status,
     "read it, no token": async (s) => (await h.call("GET", `/missions/${(await missionIn(s)).id}`, undefined, false)).status,
-    "close all of it": async (s) => (await h.call("POST", `/missions/${(await missionIn(s)).id}/close`, {})).status,
-    "close part of it": async (s) => (await h.call("POST", `/missions/${(await missionIn(s)).id}/close`, { qty: "1" })).status,
-    "close more than it holds": async (s) => (await h.call("POST", `/missions/${(await missionIn(s)).id}/close`, { qty: "99" })).status,
+    "close all of it": async (s) => (await h.call("POST", `/missions/${(await missionIn(s)).id}/close`, { part: 1 })).status,
+    "close part of it": async (s) => (await h.call("POST", `/missions/${(await missionIn(s)).id}/close`, { part: 0.1 })).status,
+    "close more than it holds": async (s) => (await h.call("POST", `/missions/${(await missionIn(s)).id}/close`, { part: 2 })).status,
     "arm a stop": async (s) => (await h.call("POST", `/missions/${(await missionIn(s)).id}/stop`, { trigger_price: "0" })).status,
     "a trade past max_trades_per_run": async (s) => {
       const m = await missionIn(s);
@@ -516,7 +516,7 @@ describe("kills", () => {
     },
     "close a mission": async (s) => {
       const { m } = await under(s);
-      return s === "flatten" ? (await h.call("GET", `/missions/${m.id}`)).status : (await h.call("POST", `/missions/${m.id}/close`, {})).status;
+      return s === "flatten" ? (await h.call("GET", `/missions/${m.id}`)).status : (await h.call("POST", `/missions/${m.id}/close`, { part: 1 })).status;
     },
     "arm a stop": async (s) => {
       const { m } = await under(s);

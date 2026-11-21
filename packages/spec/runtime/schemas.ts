@@ -4674,6 +4674,85 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
     "title": "A connection",
     "description": "A named source the blocks read: a value, a room, a tool's answer, or the thread its orders go to; or the scout, the journal or the mission, under their fixed names."
   },
+  "deployment.request": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "deployment.request.schema.json",
+    "type": "object",
+    "properties": {
+      "command_id": {
+        "type": "string",
+        "minLength": 1,
+        "description": "The caller's idempotency key: the same key with the same body answers again, with a different body is refused."
+      },
+      "version_id": {
+        "type": "integer",
+        "minimum": 1,
+        "description": "The template version the deployment runs."
+      },
+      "orb_id": {
+        "type": "integer",
+        "minimum": 1,
+        "description": "The orb it trades on."
+      },
+      "trade": {
+        "type": "object",
+        "description": "What it opens, as its mode's own JSON, such as `{ \"spot\": { ... } }`. The template's own trade if it states one. Its mode checks the rest.",
+        "additionalProperties": true
+      },
+      "interval": {
+        "type": "string",
+        "minLength": 1,
+        "description": "How often it reads bars, such as `\"1s\"`. The template's own if it states one."
+      },
+      "values": {
+        "type": "object",
+        "propertyNames": {
+          "type": "string",
+          "pattern": "^[a-z_][a-z0-9_]*$"
+        },
+        "additionalProperties": {
+          "type": "number"
+        },
+        "description": "The named numbers the template states, by name. What you give wins over the template's own."
+      },
+      "file": {
+        "type": "string",
+        "minLength": 1,
+        "description": "A strategy file as a string, checked against the installed surface before it is stored. The template's newest strategy file if you give none."
+      },
+      "explore": {
+        "description": "How often to check whether to start an exploration, or `\"once\"`: one exploration in this deployment's life. Read once, at deploy, and can be changed for one deployment without a new version.",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "every": {
+                "type": "string",
+                "pattern": "^[1-9][0-9]*[smhdw]$",
+                "description": "A whole number of at least 1 and `s`, `m`, `h`, `d` or `w`, such as `30s`."
+              }
+            },
+            "required": [
+              "every"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "string",
+            "const": "once"
+          }
+        ]
+      }
+    },
+    "required": [
+      "command_id",
+      "version_id",
+      "orb_id"
+    ],
+    "additionalProperties": false,
+    "title": "A deployment request",
+    "description": "What `POST /deployments` takes: which template version runs, where, and this deployment's own values."
+  },
   "error": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$id": "error.schema.json",
@@ -15359,11 +15438,29 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
       },
       "content": {
         "type": "object",
-        "propertyNames": {
-          "type": "string"
+        "properties": {
+          "proposal_id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "The id of the `template.proposed` entry that was approved."
+          },
+          "version": {
+            "type": "string",
+            "description": "The new template version, which is the saved file's hash."
+          },
+          "hash": {
+            "type": "string",
+            "description": "The saved file's hash."
+          }
         },
-        "additionalProperties": {},
-        "description": "Build plan 7.2b."
+        "required": [
+          "proposal_id",
+          "version",
+          "hash"
+        ],
+        "additionalProperties": false,
+        "description": "A proposal that was approved, and the version it saved."
       }
     },
     "required": [
@@ -15720,11 +15817,19 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
       },
       "content": {
         "type": "object",
-        "propertyNames": {
-          "type": "string"
+        "properties": {
+          "proposal_id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "The id of the `template.proposed` entry that was turned down."
+          }
         },
-        "additionalProperties": {},
-        "description": "Build plan 7.2b."
+        "required": [
+          "proposal_id"
+        ],
+        "additionalProperties": false,
+        "description": "A proposal that was turned down. Nothing is saved."
       }
     },
     "required": [
@@ -24928,11 +25033,29 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           },
           "content": {
             "type": "object",
-            "propertyNames": {
-              "type": "string"
+            "properties": {
+              "proposal_id": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991,
+                "description": "The id of the `template.proposed` entry that was approved."
+              },
+              "version": {
+                "type": "string",
+                "description": "The new template version, which is the saved file's hash."
+              },
+              "hash": {
+                "type": "string",
+                "description": "The saved file's hash."
+              }
             },
-            "additionalProperties": {},
-            "description": "Build plan 7.2b."
+            "required": [
+              "proposal_id",
+              "version",
+              "hash"
+            ],
+            "additionalProperties": false,
+            "description": "A proposal that was approved, and the version it saved."
           }
         },
         "required": [
@@ -25285,11 +25408,19 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           },
           "content": {
             "type": "object",
-            "propertyNames": {
-              "type": "string"
+            "properties": {
+              "proposal_id": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991,
+                "description": "The id of the `template.proposed` entry that was turned down."
+              }
             },
-            "additionalProperties": {},
-            "description": "Build plan 7.2b."
+            "required": [
+              "proposal_id"
+            ],
+            "additionalProperties": false,
+            "description": "A proposal that was turned down. Nothing is saved."
           }
         },
         "required": [

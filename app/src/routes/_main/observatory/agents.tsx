@@ -1,0 +1,169 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { Bot, ShieldCheck } from "lucide-react";
+import { useEffect, useState } from "react";
+
+import {
+  useResolvedIssues,
+  useSectorDayCloses,
+  useSectorPolicy,
+  useUpdateSectorPolicy,
+} from "@/api/hooks/use-issues";
+import { EmptyState } from "@/components/molecules/empty-state";
+import { Badge } from "@/components/atoms/badge";
+import { Button } from "@/components/atoms/button";
+import { Card, CardContent } from "@/components/atoms/card";
+import { Input } from "@/components/atoms/input";
+import { Skeleton } from "@/components/atoms/skeleton";
+import { useSectorStore } from "@/stores/sector-store";
+
+export const Route = createFileRoute("/_main/observatory/agents")({
+  component: AgentsPage,
+});
+
+const DEFAULT_MODEL_CALLS = 200;
+
+/**
+ * The agents list (9.1b P3). The old page's population was DERIVED from
+ * deployment state and live missions; both are later steps. The host serves
+ * no agents yet (8.2a) — the page says so.
+ *
+ * 9.2c puts the compliance-officer card here: one budget per ROLE — 200 calls
+ * a day per sector, counted from the journal when it runs, editable through
+ * PUT /sectors/:id/policy. The default comes from the host's own constant and
+ * lives there; the display below is the policy's value, or 200 when unset.
+ */
+function AgentsPage() {
+  const activeSectorId = useSectorStore((s) => s.activeSectorId);
+  const policyState = useSectorPolicy(activeSectorId, { refetchInterval: 30_000 });
+  const policy = policyState.status === "ready" ? policyState.data : null;
+  const saved = typeof policy?.model_calls_per_day === "number" ? policy.model_calls_per_day : DEFAULT_MODEL_CALLS;
+  const [calls, setCalls] = useState(String(saved));
+  const update = useUpdateSectorPolicy();
+  const [error, setError] = useState<string | null>(null);
+  const resolvedState = useResolvedIssues(activeSectorId, { refetchInterval: 30_000 });
+  const closesState = useSectorDayCloses(activeSectorId, { refetchInterval: 30_000 });
+
+  useEffect(() => {
+    if (policyState.status === "ready") setCalls(String(saved));
+  }, [policyState.status, saved]);
+
+  return (
+    <>
+      <section className="mb-6" data-testid="compliance-officer-card">
+        <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold">
+          <ShieldCheck className="size-4" />
+          Compliance officer
+        </h2>
+        {policyState.status === "loading" ? (
+          <Skeleton className="h-24" />
+        ) : policyState.status === "error" ? (
+          <Card>
+            <CardContent className="p-4 text-sm text-red-600">
+              {policyState.message} {policyState.detail ?? ""}
+              <Button size="sm" variant="outline" className="ml-3" onClick={policyState.retry}>
+                Retry
+              </Button>
+            </CardContent>
+          </Card>
+        ) : (
+          <Card>
+            <CardContent className="p-4 space-y-3">
+              <div className="flex items-center gap-2">
+                <Badge variant="secondary">on duty</Badge>
+                <span className="text-xs text-muted-foreground">
+                  one model per role — the compliance officer reads the room without anyone watching
+                </span>
+              </div>
+              <div className="flex items-center gap-3">
+                <label className="text-sm" htmlFor="model-calls-per-day">
+                  Model calls per day (this role, this sector)
+                </label>
+                <Input
+                  id="model-calls-per-day"
+                  value={calls}
+                  onChange={(e) => setCalls(e.target.value)}
+                  inputMode="numeric"
+                  className="h-8 w-28 text-sm"
+                  data-testid="model-calls-per-day"
+                />
+                <Button
+                  size="sm"
+                  disabled={update.isPending || !/^\d+$/.test(calls.trim()) || Number(calls.trim()) === saved}
+                  data-testid="save-model-calls"
+                  onClick={() => {
+                    setError(null);
+                    update.mutate(
+                      {
+                        sectorId: activeSectorId ?? 0,
+                        // setPolicy replaces the sector policy: merge onto what
+                        // the host serves so other levers stay put.
+                        policy: { ...(policy ?? {}), model_calls_per_day: Number(calls.trim()) },
+                      },
+                      { onError: (e) => setError(e instanceof Error ? e.message : "The save failed.") },
+                    );
+                  }}
+                >
+                  {update.isPending ? "Saving…" : "Save"}
+                </Button>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Each of the three roles — scout, manager, compliance officer — is counted
+                on its own against this number, once a day. The spend is metered in calls
+                per role, 200 a day each by default, the same default the host caps by
+                itself.
+              </p>
+              {error && <p className="text-xs text-red-600" data-testid="model-calls-error">{error}</p>}
+            </CardContent>
+          </Card>
+        )}
+      </section>
+
+      {/* Past issues and reviews, and the daily closes: the officer's
+          record. A resolved issue stays here after leaving the pinned top. */}
+      <section className="mb-6" data-testid="past-issues">
+        <h2 className="mb-3 text-sm font-semibold">Past issues and reviews</h2>
+        {resolvedState.status === "ready" ? (
+          resolvedState.data.length === 0 ? (
+            <p className="text-sm text-muted-foreground">Nothing resolved yet.</p>
+          ) : (
+            <ul className="flex flex-col gap-1">
+              {resolvedState.data.map((i) => (
+                <li key={i.id} className="text-sm">
+                  #{i.id} {i.kind} — {i.summary}
+                  <span className="ml-2 text-xs text-muted-foreground">
+                    opened {new Date(i.opened_at).toLocaleDateString()}
+                    {i.closed_at ? `, closed ${new Date(i.closed_at).toLocaleDateString()}` : ""}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )
+        ) : null}
+      </section>
+
+      <section className="mb-6" data-testid="daily-closes">
+        <h2 className="mb-3 text-sm font-semibold">Daily closes</h2>
+        {closesState.status === "ready" ? (
+          closesState.data.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No day closed yet.</p>
+          ) : (
+            <ul className="flex flex-col gap-1">
+              {closesState.data.map((c) => (
+                <li key={c.seq} className="text-sm">
+                  {new Date(c.at).toLocaleDateString()}
+                  <span className="ml-2 text-xs text-muted-foreground">close #{c.seq}</span>
+                </li>
+              ))}
+            </ul>
+          )
+        ) : null}
+      </section>
+
+      <EmptyState
+        icon={Bot}
+        title="Not connected yet: 8.2a"
+        description="The host serves no agents yet (8.2a)."
+      />
+    </>
+  );
+}

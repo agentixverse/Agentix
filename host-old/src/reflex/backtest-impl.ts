@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { AssetList } from "../modes/assets";
 import { Amounts, Money, type MoneyWire } from "@agentix/kernel";
-import { decimal, e18, firedInBar, notional, moneyOf, slipped, volumeCap } from "../threads/kit/fill.js";
+import { decimal, e18, firedInBar, firstTouched, losesMore, notional, moneyOf, slipped, volumeCap } from "../threads/kit/fill.js";
 import type { Instrument } from "../threads/market";
 import { apply, type Book, decideClose, decideStart, type Kills, missionOf, NO_KILLS, orbOf, Refused, type Rules } from "../trading/engine";
 import { doorQuestion, assetRules, withBuffer, atRisk } from "../trading/instruments";
@@ -19,6 +19,12 @@ export type CostName = (typeof COSTS)[number];
 export type Costs = Record<CostName, number>;
 
 export type Item = { visible_at: number; fields: Record<string, number> };
+
+/** One recorded thing for the replay, in visible order (plan 6.10a Q1). */
+export type BatchEvent =
+  | { kind: "data"; id: string; room: string; time: number; visible_at: number; body: unknown[] }
+  | { kind: "clock"; id: string; room: string; time: number; visible_at: number }
+  | { kind: "connection"; id: string; connection: string; time: number; visible_at: number; body: unknown };
 export type Batch = {
   /** The trade's list, read from it by the host. */
   assets: AssetList;
@@ -51,6 +57,15 @@ export type Batch = {
   values: Record<string, number>;
   sweep: Record<string, number>[];
   cost_sources: Partial<Record<CostName, string>>;
+  /** The deployment's program for the replay, when the test replays a deployment (else none). */
+  file: string | null;
+  surface: string | null;
+  /** Rooms from history, in visible_at order, plus the clock and mission connection events (Q1). */
+  events: BatchEvent[];
+  /** Journaled tool answers in the range, by cause. */
+  toolAnswered: Record<string, { cause: string; at: number; connection: string; tool: string; answer: unknown }>; 
+  /** Journaled scout answers in the range, by cause. */
+  scoutAnswered: Record<string, { cause: string; at: number; seq?: number; tool: string | null; input: unknown; mission?: number }[]>;
 };
 
 /** The reflex, in this sandbox: the JSON strings cel_wasm speaks. */
@@ -148,6 +163,7 @@ async function priced(cel: Reflex, run: string, b: Batch, said: Said, costs: Cos
   let enteredAt = 0;
   let entryPrice = 0;
   let stop = nothing<Ticket>();
+  let stopTrigger: string | null = null; // The fitted stop's own trigger price: the price the tie is measured from.
   let target = nothing<string>();
   let qty: MoneyWire = mode.moves(ticket);
   const closing = (held: bigint, trigger?: string) => mode.close(ticket, { ...qty, amount: String(held) }, trigger === undefined ? undefined : { type: "stop_loss", trigger_price: trigger });
@@ -265,14 +281,41 @@ async function priced(cel: Reflex, run: string, b: Batch, said: Said, costs: Cos
     if (live?.state === "live" && !order && stop) {
       const fired = firedInBar(stop, bar);
       if (fired !== null) {
-        const units = sellable(live.position);
-        if (units > 0n) {
-          apply(book, { kind: "sent", mission: live.id, closing: true });
-          if (fill(live.id, false, toward(stop), units, slipped(fired, costs.slippage_bps, toward(stop)), closesAt, "stop").refused) apply(book, { kind: "filled", mission: live.id, opens: false, qty: 0n });
+        // A stop and a take profit in one bar (build plan 9.4b): when the exit on the far side also
+        // reached its level inside this bar, the tie is settled from smaller bars of the coin when the
+        // run read any smaller than its own; with none to read, it fills whichever exit loses more
+        // and says so in fidelity_gaps.
+        if (target && (toward(stop) === "sell" ? e18(bar[2]) >= e18(target) : e18(bar[3]) <= e18(target))) {
+          // (arising as a sell for a long, or a buy for a short).
+          const trigger = stopTrigger!;
+          const stopIsLow = e18(trigger) <= e18(target);
+          const lo = stopIsLow ? trigger : target;
+          const hi = stopIsLow ? target : trigger;
+          const sm = Object.values(b.others ?? {}).filter((o) => o.ms < ms).sort((a, b) => b.ms - a.ms)[0];
+          const small = sm ? sm.bars.filter((r) => r[0] >= t && r[0] < closesAt) : [];
+          const first = firstTouched(small, lo, hi);
+          const takeStop = first === null ? losesMore(trigger, target, toward(stop)) === "a" : (first === "low") === stopIsLow;
+          if (first === null) {
+            const sentence = "A stop and a take profit were both inside one bar, and the engine had no smaller bars of the coin to read: it filled whichever exit loses more.";
+            if (!said.unknowns.some((u) => u === sentence)) said.unknowns.push(sentence);
+          }
+          const units = sellable(live.position);
+          const price = takeStop ? slipped(fired, costs.slippage_bps, toward(stop)) : slipped(e18(target), costs.slippage_bps, toward(stop));
+          if (units > 0n) apply(book, { kind: "sent", mission: live.id, closing: true });
+          if (units > 0n && fill(live.id, false, toward(stop), units, price, closesAt, takeStop ? "stop" : "target").refused) apply(book, { kind: "filled", mission: live.id, opens: false, qty: 0n });
+          leaveDust(live.id);
+          stop = target = stopTrigger = null;
+        } else {
+          // A plain stop, no take profit to tie with.
+          const units = sellable(live.position);
+          if (units > 0n) {
+            apply(book, { kind: "sent", mission: live.id, closing: true });
+            if (fill(live.id, false, toward(stop), units, slipped(fired, costs.slippage_bps, toward(stop)), closesAt, "stop").refused) apply(book, { kind: "filled", mission: live.id, opens: false, qty: 0n });
+          }
+          leaveDust(live.id);
+          stop = target = stopTrigger = null;
         }
-        leaveDust(live.id);
-        stop = target = null;
-      }
+        }
     }
 
     // Thresholds run on each fill and each close, when what they read has changed.
@@ -313,7 +356,7 @@ async function priced(cel: Reflex, run: string, b: Batch, said: Said, costs: Cos
         }
         if (!close.send || !("close" in close.send)) return;
         const units = sellable(close.send.close);
-        stop = target = null;
+        stop = target = stopTrigger = null;
         if (units === 0n) return leaveDust(id);
         apply(book, { kind: "sent", mission: id, closing: close.closing });
         order = { mission: id, opens: false, side: toward(closing(units)), left: units, notBefore: closesAt + costs.delay_ms, firstFill: false };
@@ -379,6 +422,7 @@ async function priced(cel: Reflex, run: string, b: Batch, said: Said, costs: Cos
         order = { mission: m.id, opens: true, side: toward(ticket), left: BigInt(qty.amount), notBefore: closesAt + costs.delay_ms, firstFill: true };
         spent = 0n;
         stop = levels.stop ? mode.fit(closing(BigInt(qty.amount), levels.stop), instrument, null, "stop") : null;
+        stopTrigger = levels.stop ?? null;
         target = levels.target ?? null;
       },
     };

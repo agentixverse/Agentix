@@ -23,7 +23,7 @@ A retried command finds what it already made, by its `command_id`, compared with
 | `actions` | the door's record: one row per action, its trade as [its mode's JSON](/modes/overview#an-order), kept whole, its state, its `trade_id` (the entry it opens or the trade it closes, build plan 6.8a), and its `decided_price` ([expectations](/reference/composer/expectations), build plan 8.2a) |
 | `templates`, `template_versions` | a template and its versions, each with its blocks and its own values; a version never changes |
 | `tests` | tests run in the studio: setup, state and report. A test writes nothing else: its trades are calculated, and appear only in the report |
-| `scouts` | one per mission: its state, and the journal `seq` it has read to |
+| `managers` | one per mission: its state, and the journal `seq` it has read to |
 
 ## Files
 
@@ -32,7 +32,8 @@ A retried command finds what it already made, by its `command_id`, compared with
 | `releases/<hash>/` in the data folder | a release's files, checked against the hash before they run |
 | `sandboxes/` | a running sandbox's files. Removed when it stops or at the next boot |
 | `jobs.db` | background jobs, owned by [bunqueue](https://bunqueue.dev), with no Redis. Every job is written with `durable: true` |
-| `memory.db` | built today, and going in 6.7a to 6.7d: the scout's memory, kept by Mastra. The scout's memory is the journal |
+
+The scout's memory is the journal (6.7b: the scout remembers through its journal). There is no `memory.db` file.
 
 ## Rules
 

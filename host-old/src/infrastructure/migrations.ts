@@ -903,11 +903,101 @@ export const MIGRATIONS: Migration[] = [
     },
   },
   {
+    // Build plan 7.2b. A template version can be a strategy file (what check saved), so the scout's
+    // JSON Patch proposal has a base to apply to and approval a file to save as a new version. A
+    // deployment's pending upgrade (the new version's hash, and the approval hash binding it and
+    // the deployment's values) lives on the deployment, so taking it swaps version_id and file
+    // without moving the deployment's state.
+    id: "0034-template-file",
+    sql: `
+      ALTER TABLE template_versions ADD COLUMN file TEXT;
+      ALTER TABLE deployments ADD COLUMN upgrade_version TEXT;
+      ALTER TABLE deployments ADD COLUMN upgrade_hash TEXT;
+    `,
+    verify(db) {
+      hasColumns(db, "template_versions", ["file"]);
+      hasColumns(db, "deployments", ["upgrade_version", "upgrade_hash"]);
+    },
+  },
+  {
+    // Build plan 9.5: one check-in per mission (agents.mdx, "Once the mission is live").
+    id: "0035-mission-checkins",
+    sql: `
+      CREATE TABLE mission_checkins (
+        mission_id INTEGER PRIMARY KEY REFERENCES missions (id),
+        every_ms INTEGER NOT NULL,
+        next_at INTEGER NOT NULL
+      );
+      CREATE INDEX journal_by_type ON journal (type);
+    `,
+    verify(db) {
+      hasColumns(db, "mission_checkins", ["mission_id", "every_ms", "next_at"]);
+      if (!db.query("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'journal_by_type'").get()) throw new Error("journal_by_type is missing");
+    },
+  },
+  {
+    // Build plan 7.1. A deployment may carry its own `explore`, overriding the strategy file's
+    // (deployments.mdx, Fields: the strategy file's `explore`, or this deployment's own). JSON,
+    // '"once"' or '{"every": "1s"}'; NULL means the file's.
+    id: "0036-deployment-explore",
+    sql: `
+      ALTER TABLE deployments ADD COLUMN explore TEXT;
+    `,
+    verify(db) {
+      hasColumns(db, "deployments", ["explore"]);
+    },
+  },
+  {
+    // Build plan 7.2a. The scout works before approval on entries naming the deployment (decision 31), so a
+    // journal entry carries its deployment_id while that deployment is fitting, null otherwise. A deployment
+    // in fitting has no trade or interval yet, so both columns go nullable (a rebuild, as in 0029).
+    id: "0037-fitting",
+    sql: `
+      PRAGMA defer_foreign_keys = ON;
+      CREATE TEMP TABLE deployments_was AS SELECT * FROM deployments;
+      DROP TABLE deployments;
+      CREATE TABLE deployments (
+        id               INTEGER PRIMARY KEY AUTOINCREMENT,
+        sector_id        INTEGER NOT NULL REFERENCES sectors (id),
+        orb_id           INTEGER NOT NULL REFERENCES orbs (id),
+        version_id       INTEGER NOT NULL REFERENCES template_versions (id),
+        trade            TEXT,
+        interval         TEXT,
+        state            TEXT NOT NULL CHECK (state IN ('fitting', 'awaiting_approval', 'deployed', 'paused', 'winding_down', 'stopped')),
+        sources          TEXT NOT NULL DEFAULT '{}',
+        fitted           TEXT,
+        file             TEXT,
+        save             TEXT,
+        surface          TEXT,
+        surface_hash     TEXT,
+        command_id       TEXT NOT NULL UNIQUE,
+        command_hash     TEXT NOT NULL,
+        created_at       INTEGER NOT NULL,
+        last_bar         INTEGER,
+        upgrade_version  TEXT,
+        upgrade_hash     TEXT,
+        explore          TEXT
+      ) STRICT;
+      INSERT INTO deployments (id, sector_id, orb_id, version_id, trade, interval, state, sources, fitted, file, save, surface, surface_hash, command_id, command_hash, created_at, last_bar, upgrade_version, upgrade_hash, explore)
+      SELECT id, sector_id, orb_id, version_id, trade, interval, state, sources, fitted, file, save, surface, surface_hash, command_id, command_hash, created_at, last_bar, upgrade_version, upgrade_hash, explore FROM deployments_was;
+      DROP TABLE deployments_was;
+      ALTER TABLE journal ADD COLUMN deployment_id INTEGER;
+      CREATE INDEX journal_by_deployment ON journal (sector_id, deployment_id, seq);
+    `,
+    verify(db) {
+      const fk = db.query("PRAGMA foreign_key_check").all();
+      if (fk.length) throw new Error(`foreign key check failed after 0037: ${JSON.stringify(fk)}`);
+      hasColumns(db, "deployments", ["trade", "interval", "explore"]);
+      hasColumns(db, "journal", ["deployment_id"]);
+      if (!db.query("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'journal_by_deployment'").get()) throw new Error("journal_by_deployment is missing");
+    },
+  },
+  {
     // Build plan 6.9: a deployment belongs to its sector, each trade connection has a lane naming an orb.
     // This migration only adds lanes: deployments.orb_id, missions.orb_id and missions.thread_id stay until
-    // 0035 (the last milestone) drops them after every reader is moved. The backfill names one lane per
+    // the last milestone drops them after every reader is moved. The backfill names one lane per
     // trade connection, on the deployment's old orb.
-    id: "0034-deployment-lanes",
+    id: "0038-deployment-lanes",
     sql: `
       CREATE TABLE deployment_lanes (
         deployment_id INTEGER NOT NULL REFERENCES deployments (id),
@@ -931,9 +1021,10 @@ export const MIGRATIONS: Migration[] = [
     `,
     verify(db) {
       const fk = db.query("PRAGMA foreign_key_check").all();
-      if (fk.length) throw new Error(`foreign key check failed after 0034: ${JSON.stringify(fk)}`);
+      if (fk.length) throw new Error(`foreign key check failed after 0038: ${JSON.stringify(fk)}`);
       hasColumns(db, "deployment_lanes", ["deployment_id", "connection", "orb_id", "stopped_at"]);
-      if (db.query("SELECT 1 FROM deployments d WHERE NOT EXISTS (SELECT 1 FROM deployment_lanes l WHERE l.deployment_id = d.id)").get()) throw new Error("a deployment has no lane after 0034");
+      if (db.query("SELECT 1 FROM deployments d WHERE NOT EXISTS (SELECT 1 FROM deployment_lanes l WHERE l.deployment_id = d.id)").get()) throw new Error("a deployment has no lane after 0038");
+
     },
   },
 ];

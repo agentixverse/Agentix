@@ -9,78 +9,577 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as IndexRouteImport } from './routes/index'
-import { Route as AboutRouteImport } from './routes/about'
+import { Route as AuthRouteRouteImport } from './routes/_auth/route'
+import { Route as MainRouteRouteImport } from './routes/_main/route'
+import { Route as AuthIndexRouteImport } from './routes/_auth/index'
+import { Route as AuthOnboardingRouteImport } from './routes/_auth/onboarding'
+import { Route as MainSplatRouteImport } from './routes/_main/$'
+import { Route as MainDashboardRouteImport } from './routes/_main/dashboard'
+import { Route as MainDocumentationRouteImport } from './routes/_main/documentation'
+import { Route as MainHistoryRouteImport } from './routes/_main/history'
+import { Route as MainSettingsRouteImport } from './routes/_main/settings'
+import { Route as ControlsAgxRouteImport } from './routes/controls/agx'
+import { Route as ControlsKillsRouteImport } from './routes/controls/kills'
+import { Route as ControlsPolicyRouteImport } from './routes/controls/policy'
+import { Route as ControlsPriceSourceRouteImport } from './routes/controls/price-source'
+import { Route as ControlsThreadsRouteImport } from './routes/controls/threads'
+import { Route as MainActionsIndexRouteImport } from './routes/_main/actions/index'
+import { Route as MainActionsActionIdRouteImport } from './routes/_main/actions/$actionId'
+import { Route as MainIssuesIdRouteImport } from './routes/_main/issues/$id'
+import { Route as MainObservatoryAgentsRouteImport } from './routes/_main/observatory/agents'
+import { Route as MainObservatoryOrbsIndexRouteImport } from './routes/_main/observatory/orbs/index'
+import { Route as MainObservatoryOrbsOrbIdRouteImport } from './routes/_main/observatory/orbs/$orbId'
+import { Route as MainObservatoryStrategiesIndexRouteImport } from './routes/_main/observatory/strategies/index'
+import { Route as MainObservatoryStrategiesStrategyIdRouteImport } from './routes/_main/observatory/strategies/$strategyId'
+import { Route as MainObservatoryStrategiesNewRouteImport } from './routes/_main/observatory/strategies/new'
+import { Route as MainObservatoryThreadsIndexRouteImport } from './routes/_main/observatory/threads/index'
+import { Route as MainObservatoryThreadsIdRouteImport } from './routes/_main/observatory/threads/$id'
 
-const IndexRoute = IndexRouteImport.update({
+const AuthRouteRoute = AuthRouteRouteImport.update({
+  id: '/_auth',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MainRouteRoute = MainRouteRouteImport.update({
+  id: '/_main',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuthIndexRoute = AuthIndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => AuthRouteRoute,
+} as any)
+const AuthOnboardingRoute = AuthOnboardingRouteImport.update({
+  id: '/onboarding',
+  path: '/onboarding',
+  getParentRoute: () => AuthRouteRoute,
+} as any)
+const MainSplatRoute = MainSplatRouteImport.update({
+  id: '/$',
+  path: '/$',
+  getParentRoute: () => MainRouteRoute,
+} as any)
+const MainDashboardRoute = MainDashboardRouteImport.update({
+  id: '/dashboard',
+  path: '/dashboard',
+  getParentRoute: () => MainRouteRoute,
+} as any)
+const MainDocumentationRoute = MainDocumentationRouteImport.update({
+  id: '/documentation',
+  path: '/documentation',
+  getParentRoute: () => MainRouteRoute,
+} as any)
+const MainHistoryRoute = MainHistoryRouteImport.update({
+  id: '/history',
+  path: '/history',
+  getParentRoute: () => MainRouteRoute,
+} as any)
+const MainSettingsRoute = MainSettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
+  getParentRoute: () => MainRouteRoute,
+} as any)
+const ControlsAgxRoute = ControlsAgxRouteImport.update({
+  id: '/controls/agx',
+  path: '/controls/agx',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AboutRoute = AboutRouteImport.update({
-  id: '/about',
-  path: '/about',
+const ControlsKillsRoute = ControlsKillsRouteImport.update({
+  id: '/controls/kills',
+  path: '/controls/kills',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ControlsPolicyRoute = ControlsPolicyRouteImport.update({
+  id: '/controls/policy',
+  path: '/controls/policy',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ControlsPriceSourceRoute = ControlsPriceSourceRouteImport.update({
+  id: '/controls/price-source',
+  path: '/controls/price-source',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ControlsThreadsRoute = ControlsThreadsRouteImport.update({
+  id: '/controls/threads',
+  path: '/controls/threads',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MainActionsIndexRoute = MainActionsIndexRouteImport.update({
+  id: '/actions/',
+  path: '/actions/',
+  getParentRoute: () => MainRouteRoute,
+} as any)
+const MainActionsActionIdRoute = MainActionsActionIdRouteImport.update({
+  id: '/actions/$actionId',
+  path: '/actions/$actionId',
+  getParentRoute: () => MainRouteRoute,
+} as any)
+const MainIssuesIdRoute = MainIssuesIdRouteImport.update({
+  id: '/issues/$id',
+  path: '/issues/$id',
+  getParentRoute: () => MainRouteRoute,
+} as any)
+const MainObservatoryAgentsRoute = MainObservatoryAgentsRouteImport.update({
+  id: '/observatory/agents',
+  path: '/observatory/agents',
+  getParentRoute: () => MainRouteRoute,
+} as any)
+const MainObservatoryOrbsIndexRoute =
+  MainObservatoryOrbsIndexRouteImport.update({
+    id: '/observatory/orbs/',
+    path: '/observatory/orbs/',
+    getParentRoute: () => MainRouteRoute,
+  } as any)
+const MainObservatoryOrbsOrbIdRoute =
+  MainObservatoryOrbsOrbIdRouteImport.update({
+    id: '/observatory/orbs/$orbId',
+    path: '/observatory/orbs/$orbId',
+    getParentRoute: () => MainRouteRoute,
+  } as any)
+const MainObservatoryStrategiesIndexRoute =
+  MainObservatoryStrategiesIndexRouteImport.update({
+    id: '/observatory/strategies/',
+    path: '/observatory/strategies/',
+    getParentRoute: () => MainRouteRoute,
+  } as any)
+const MainObservatoryStrategiesStrategyIdRoute =
+  MainObservatoryStrategiesStrategyIdRouteImport.update({
+    id: '/observatory/strategies/$strategyId',
+    path: '/observatory/strategies/$strategyId',
+    getParentRoute: () => MainRouteRoute,
+  } as any)
+const MainObservatoryStrategiesNewRoute =
+  MainObservatoryStrategiesNewRouteImport.update({
+    id: '/observatory/strategies/new',
+    path: '/observatory/strategies/new',
+    getParentRoute: () => MainRouteRoute,
+  } as any)
+const MainObservatoryThreadsIndexRoute =
+  MainObservatoryThreadsIndexRouteImport.update({
+    id: '/observatory/threads/',
+    path: '/observatory/threads/',
+    getParentRoute: () => MainRouteRoute,
+  } as any)
+const MainObservatoryThreadsIdRoute =
+  MainObservatoryThreadsIdRouteImport.update({
+    id: '/observatory/threads/$id',
+    path: '/observatory/threads/$id',
+    getParentRoute: () => MainRouteRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
-  '/': typeof IndexRoute
-  '/about': typeof AboutRoute
+  '/': typeof AuthIndexRoute
+  '/onboarding': typeof AuthOnboardingRoute
+  '/$': typeof MainSplatRoute
+  '/dashboard': typeof MainDashboardRoute
+  '/documentation': typeof MainDocumentationRoute
+  '/history': typeof MainHistoryRoute
+  '/settings': typeof MainSettingsRoute
+  '/controls/agx': typeof ControlsAgxRoute
+  '/controls/kills': typeof ControlsKillsRoute
+  '/controls/policy': typeof ControlsPolicyRoute
+  '/controls/price-source': typeof ControlsPriceSourceRoute
+  '/controls/threads': typeof ControlsThreadsRoute
+  '/actions/$actionId': typeof MainActionsActionIdRoute
+  '/issues/$id': typeof MainIssuesIdRoute
+  '/observatory/agents': typeof MainObservatoryAgentsRoute
+  '/actions/': typeof MainActionsIndexRoute
+  '/observatory/orbs/$orbId': typeof MainObservatoryOrbsOrbIdRoute
+  '/observatory/strategies/$strategyId': typeof MainObservatoryStrategiesStrategyIdRoute
+  '/observatory/strategies/new': typeof MainObservatoryStrategiesNewRoute
+  '/observatory/threads/$id': typeof MainObservatoryThreadsIdRoute
+  '/observatory/orbs/': typeof MainObservatoryOrbsIndexRoute
+  '/observatory/strategies/': typeof MainObservatoryStrategiesIndexRoute
+  '/observatory/threads/': typeof MainObservatoryThreadsIndexRoute
 }
 export interface FileRoutesByTo {
-  '/': typeof IndexRoute
-  '/about': typeof AboutRoute
+  '/': typeof AuthIndexRoute
+  '/onboarding': typeof AuthOnboardingRoute
+  '/$': typeof MainSplatRoute
+  '/dashboard': typeof MainDashboardRoute
+  '/documentation': typeof MainDocumentationRoute
+  '/history': typeof MainHistoryRoute
+  '/settings': typeof MainSettingsRoute
+  '/controls/agx': typeof ControlsAgxRoute
+  '/controls/kills': typeof ControlsKillsRoute
+  '/controls/policy': typeof ControlsPolicyRoute
+  '/controls/price-source': typeof ControlsPriceSourceRoute
+  '/controls/threads': typeof ControlsThreadsRoute
+  '/actions/$actionId': typeof MainActionsActionIdRoute
+  '/issues/$id': typeof MainIssuesIdRoute
+  '/observatory/agents': typeof MainObservatoryAgentsRoute
+  '/actions': typeof MainActionsIndexRoute
+  '/observatory/orbs/$orbId': typeof MainObservatoryOrbsOrbIdRoute
+  '/observatory/strategies/$strategyId': typeof MainObservatoryStrategiesStrategyIdRoute
+  '/observatory/strategies/new': typeof MainObservatoryStrategiesNewRoute
+  '/observatory/threads/$id': typeof MainObservatoryThreadsIdRoute
+  '/observatory/orbs': typeof MainObservatoryOrbsIndexRoute
+  '/observatory/strategies': typeof MainObservatoryStrategiesIndexRoute
+  '/observatory/threads': typeof MainObservatoryThreadsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
-  '/': typeof IndexRoute
-  '/about': typeof AboutRoute
+  '/_auth': typeof AuthRouteRouteWithChildren
+  '/_main': typeof MainRouteRouteWithChildren
+  '/_auth/onboarding': typeof AuthOnboardingRoute
+  '/_main/$': typeof MainSplatRoute
+  '/_main/dashboard': typeof MainDashboardRoute
+  '/_main/documentation': typeof MainDocumentationRoute
+  '/_main/history': typeof MainHistoryRoute
+  '/_main/settings': typeof MainSettingsRoute
+  '/controls/agx': typeof ControlsAgxRoute
+  '/controls/kills': typeof ControlsKillsRoute
+  '/controls/policy': typeof ControlsPolicyRoute
+  '/controls/price-source': typeof ControlsPriceSourceRoute
+  '/controls/threads': typeof ControlsThreadsRoute
+  '/_auth/': typeof AuthIndexRoute
+  '/_main/actions/$actionId': typeof MainActionsActionIdRoute
+  '/_main/issues/$id': typeof MainIssuesIdRoute
+  '/_main/observatory/agents': typeof MainObservatoryAgentsRoute
+  '/_main/actions/': typeof MainActionsIndexRoute
+  '/_main/observatory/orbs/$orbId': typeof MainObservatoryOrbsOrbIdRoute
+  '/_main/observatory/strategies/$strategyId': typeof MainObservatoryStrategiesStrategyIdRoute
+  '/_main/observatory/strategies/new': typeof MainObservatoryStrategiesNewRoute
+  '/_main/observatory/threads/$id': typeof MainObservatoryThreadsIdRoute
+  '/_main/observatory/orbs/': typeof MainObservatoryOrbsIndexRoute
+  '/_main/observatory/strategies/': typeof MainObservatoryStrategiesIndexRoute
+  '/_main/observatory/threads/': typeof MainObservatoryThreadsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/about'
+  fullPaths:
+    | '/'
+    | '/onboarding'
+    | '/$'
+    | '/dashboard'
+    | '/documentation'
+    | '/history'
+    | '/settings'
+    | '/controls/agx'
+    | '/controls/kills'
+    | '/controls/policy'
+    | '/controls/price-source'
+    | '/controls/threads'
+    | '/actions/$actionId'
+    | '/issues/$id'
+    | '/observatory/agents'
+    | '/actions/'
+    | '/observatory/orbs/$orbId'
+    | '/observatory/strategies/$strategyId'
+    | '/observatory/strategies/new'
+    | '/observatory/threads/$id'
+    | '/observatory/orbs/'
+    | '/observatory/strategies/'
+    | '/observatory/threads/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/about'
-  id: '__root__' | '/' | '/about'
+  to:
+    | '/'
+    | '/onboarding'
+    | '/$'
+    | '/dashboard'
+    | '/documentation'
+    | '/history'
+    | '/settings'
+    | '/controls/agx'
+    | '/controls/kills'
+    | '/controls/policy'
+    | '/controls/price-source'
+    | '/controls/threads'
+    | '/actions/$actionId'
+    | '/issues/$id'
+    | '/observatory/agents'
+    | '/actions'
+    | '/observatory/orbs/$orbId'
+    | '/observatory/strategies/$strategyId'
+    | '/observatory/strategies/new'
+    | '/observatory/threads/$id'
+    | '/observatory/orbs'
+    | '/observatory/strategies'
+    | '/observatory/threads'
+  id:
+    | '__root__'
+    | '/_auth'
+    | '/_main'
+    | '/_auth/onboarding'
+    | '/_main/$'
+    | '/_main/dashboard'
+    | '/_main/documentation'
+    | '/_main/history'
+    | '/_main/settings'
+    | '/controls/agx'
+    | '/controls/kills'
+    | '/controls/policy'
+    | '/controls/price-source'
+    | '/controls/threads'
+    | '/_auth/'
+    | '/_main/actions/$actionId'
+    | '/_main/issues/$id'
+    | '/_main/observatory/agents'
+    | '/_main/actions/'
+    | '/_main/observatory/orbs/$orbId'
+    | '/_main/observatory/strategies/$strategyId'
+    | '/_main/observatory/strategies/new'
+    | '/_main/observatory/threads/$id'
+    | '/_main/observatory/orbs/'
+    | '/_main/observatory/strategies/'
+    | '/_main/observatory/threads/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
-  IndexRoute: typeof IndexRoute
-  AboutRoute: typeof AboutRoute
+  AuthRouteRoute: typeof AuthRouteRouteWithChildren
+  MainRouteRoute: typeof MainRouteRouteWithChildren
+  ControlsAgxRoute: typeof ControlsAgxRoute
+  ControlsKillsRoute: typeof ControlsKillsRoute
+  ControlsPolicyRoute: typeof ControlsPolicyRoute
+  ControlsPriceSourceRoute: typeof ControlsPriceSourceRoute
+  ControlsThreadsRoute: typeof ControlsThreadsRoute
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/': {
-      id: '/'
-      path: '/'
+    '/_auth': {
+      id: '/_auth'
+      path: ''
       fullPath: '/'
-      preLoaderRoute: typeof IndexRouteImport
+      preLoaderRoute: typeof AuthRouteRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/about': {
-      id: '/about'
-      path: '/about'
-      fullPath: '/about'
-      preLoaderRoute: typeof AboutRouteImport
+    '/_main': {
+      id: '/_main'
+      path: ''
+      fullPath: '/'
+      preLoaderRoute: typeof MainRouteRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/_auth/': {
+      id: '/_auth/'
+      path: '/'
+      fullPath: '/'
+      preLoaderRoute: typeof AuthIndexRouteImport
+      parentRoute: typeof AuthRouteRoute
+    }
+    '/_auth/onboarding': {
+      id: '/_auth/onboarding'
+      path: '/onboarding'
+      fullPath: '/onboarding'
+      preLoaderRoute: typeof AuthOnboardingRouteImport
+      parentRoute: typeof AuthRouteRoute
+    }
+    '/_main/$': {
+      id: '/_main/$'
+      path: '/$'
+      fullPath: '/$'
+      preLoaderRoute: typeof MainSplatRouteImport
+      parentRoute: typeof MainRouteRoute
+    }
+    '/_main/dashboard': {
+      id: '/_main/dashboard'
+      path: '/dashboard'
+      fullPath: '/dashboard'
+      preLoaderRoute: typeof MainDashboardRouteImport
+      parentRoute: typeof MainRouteRoute
+    }
+    '/_main/documentation': {
+      id: '/_main/documentation'
+      path: '/documentation'
+      fullPath: '/documentation'
+      preLoaderRoute: typeof MainDocumentationRouteImport
+      parentRoute: typeof MainRouteRoute
+    }
+    '/_main/history': {
+      id: '/_main/history'
+      path: '/history'
+      fullPath: '/history'
+      preLoaderRoute: typeof MainHistoryRouteImport
+      parentRoute: typeof MainRouteRoute
+    }
+    '/_main/settings': {
+      id: '/_main/settings'
+      path: '/settings'
+      fullPath: '/settings'
+      preLoaderRoute: typeof MainSettingsRouteImport
+      parentRoute: typeof MainRouteRoute
+    }
+    '/controls/agx': {
+      id: '/controls/agx'
+      path: '/controls/agx'
+      fullPath: '/controls/agx'
+      preLoaderRoute: typeof ControlsAgxRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/controls/kills': {
+      id: '/controls/kills'
+      path: '/controls/kills'
+      fullPath: '/controls/kills'
+      preLoaderRoute: typeof ControlsKillsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/controls/policy': {
+      id: '/controls/policy'
+      path: '/controls/policy'
+      fullPath: '/controls/policy'
+      preLoaderRoute: typeof ControlsPolicyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/controls/price-source': {
+      id: '/controls/price-source'
+      path: '/controls/price-source'
+      fullPath: '/controls/price-source'
+      preLoaderRoute: typeof ControlsPriceSourceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/controls/threads': {
+      id: '/controls/threads'
+      path: '/controls/threads'
+      fullPath: '/controls/threads'
+      preLoaderRoute: typeof ControlsThreadsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/_main/actions/': {
+      id: '/_main/actions/'
+      path: '/actions'
+      fullPath: '/actions/'
+      preLoaderRoute: typeof MainActionsIndexRouteImport
+      parentRoute: typeof MainRouteRoute
+    }
+    '/_main/actions/$actionId': {
+      id: '/_main/actions/$actionId'
+      path: '/actions/$actionId'
+      fullPath: '/actions/$actionId'
+      preLoaderRoute: typeof MainActionsActionIdRouteImport
+      parentRoute: typeof MainRouteRoute
+    }
+    '/_main/issues/$id': {
+      id: '/_main/issues/$id'
+      path: '/issues/$id'
+      fullPath: '/issues/$id'
+      preLoaderRoute: typeof MainIssuesIdRouteImport
+      parentRoute: typeof MainRouteRoute
+    }
+    '/_main/observatory/agents': {
+      id: '/_main/observatory/agents'
+      path: '/observatory/agents'
+      fullPath: '/observatory/agents'
+      preLoaderRoute: typeof MainObservatoryAgentsRouteImport
+      parentRoute: typeof MainRouteRoute
+    }
+    '/_main/observatory/orbs/': {
+      id: '/_main/observatory/orbs/'
+      path: '/observatory/orbs'
+      fullPath: '/observatory/orbs/'
+      preLoaderRoute: typeof MainObservatoryOrbsIndexRouteImport
+      parentRoute: typeof MainRouteRoute
+    }
+    '/_main/observatory/orbs/$orbId': {
+      id: '/_main/observatory/orbs/$orbId'
+      path: '/observatory/orbs/$orbId'
+      fullPath: '/observatory/orbs/$orbId'
+      preLoaderRoute: typeof MainObservatoryOrbsOrbIdRouteImport
+      parentRoute: typeof MainRouteRoute
+    }
+    '/_main/observatory/strategies/': {
+      id: '/_main/observatory/strategies/'
+      path: '/observatory/strategies'
+      fullPath: '/observatory/strategies/'
+      preLoaderRoute: typeof MainObservatoryStrategiesIndexRouteImport
+      parentRoute: typeof MainRouteRoute
+    }
+    '/_main/observatory/strategies/$strategyId': {
+      id: '/_main/observatory/strategies/$strategyId'
+      path: '/observatory/strategies/$strategyId'
+      fullPath: '/observatory/strategies/$strategyId'
+      preLoaderRoute: typeof MainObservatoryStrategiesStrategyIdRouteImport
+      parentRoute: typeof MainRouteRoute
+    }
+    '/_main/observatory/strategies/new': {
+      id: '/_main/observatory/strategies/new'
+      path: '/observatory/strategies/new'
+      fullPath: '/observatory/strategies/new'
+      preLoaderRoute: typeof MainObservatoryStrategiesNewRouteImport
+      parentRoute: typeof MainRouteRoute
+    }
+    '/_main/observatory/threads/': {
+      id: '/_main/observatory/threads/'
+      path: '/observatory/threads'
+      fullPath: '/observatory/threads/'
+      preLoaderRoute: typeof MainObservatoryThreadsIndexRouteImport
+      parentRoute: typeof MainRouteRoute
+    }
+    '/_main/observatory/threads/$id': {
+      id: '/_main/observatory/threads/$id'
+      path: '/observatory/threads/$id'
+      fullPath: '/observatory/threads/$id'
+      preLoaderRoute: typeof MainObservatoryThreadsIdRouteImport
+      parentRoute: typeof MainRouteRoute
     }
   }
 }
 
+interface AuthRouteRouteChildren {
+  AuthOnboardingRoute: typeof AuthOnboardingRoute
+  AuthIndexRoute: typeof AuthIndexRoute
+}
+
+const AuthRouteRouteChildren: AuthRouteRouteChildren = {
+  AuthOnboardingRoute: AuthOnboardingRoute,
+  AuthIndexRoute: AuthIndexRoute,
+}
+
+const AuthRouteRouteWithChildren = AuthRouteRoute._addFileChildren(
+  AuthRouteRouteChildren,
+)
+
+interface MainRouteRouteChildren {
+  MainSplatRoute: typeof MainSplatRoute
+  MainDashboardRoute: typeof MainDashboardRoute
+  MainDocumentationRoute: typeof MainDocumentationRoute
+  MainHistoryRoute: typeof MainHistoryRoute
+  MainSettingsRoute: typeof MainSettingsRoute
+  MainActionsActionIdRoute: typeof MainActionsActionIdRoute
+  MainIssuesIdRoute: typeof MainIssuesIdRoute
+  MainObservatoryAgentsRoute: typeof MainObservatoryAgentsRoute
+  MainActionsIndexRoute: typeof MainActionsIndexRoute
+  MainObservatoryOrbsOrbIdRoute: typeof MainObservatoryOrbsOrbIdRoute
+  MainObservatoryStrategiesStrategyIdRoute: typeof MainObservatoryStrategiesStrategyIdRoute
+  MainObservatoryStrategiesNewRoute: typeof MainObservatoryStrategiesNewRoute
+  MainObservatoryThreadsIdRoute: typeof MainObservatoryThreadsIdRoute
+  MainObservatoryOrbsIndexRoute: typeof MainObservatoryOrbsIndexRoute
+  MainObservatoryStrategiesIndexRoute: typeof MainObservatoryStrategiesIndexRoute
+  MainObservatoryThreadsIndexRoute: typeof MainObservatoryThreadsIndexRoute
+}
+
+const MainRouteRouteChildren: MainRouteRouteChildren = {
+  MainSplatRoute: MainSplatRoute,
+  MainDashboardRoute: MainDashboardRoute,
+  MainDocumentationRoute: MainDocumentationRoute,
+  MainHistoryRoute: MainHistoryRoute,
+  MainSettingsRoute: MainSettingsRoute,
+  MainActionsActionIdRoute: MainActionsActionIdRoute,
+  MainIssuesIdRoute: MainIssuesIdRoute,
+  MainObservatoryAgentsRoute: MainObservatoryAgentsRoute,
+  MainActionsIndexRoute: MainActionsIndexRoute,
+  MainObservatoryOrbsOrbIdRoute: MainObservatoryOrbsOrbIdRoute,
+  MainObservatoryStrategiesStrategyIdRoute:
+    MainObservatoryStrategiesStrategyIdRoute,
+  MainObservatoryStrategiesNewRoute: MainObservatoryStrategiesNewRoute,
+  MainObservatoryThreadsIdRoute: MainObservatoryThreadsIdRoute,
+  MainObservatoryOrbsIndexRoute: MainObservatoryOrbsIndexRoute,
+  MainObservatoryStrategiesIndexRoute: MainObservatoryStrategiesIndexRoute,
+  MainObservatoryThreadsIndexRoute: MainObservatoryThreadsIndexRoute,
+}
+
+const MainRouteRouteWithChildren = MainRouteRoute._addFileChildren(
+  MainRouteRouteChildren,
+)
+
 const rootRouteChildren: RootRouteChildren = {
-  IndexRoute: IndexRoute,
-  AboutRoute: AboutRoute,
+  AuthRouteRoute: AuthRouteRouteWithChildren,
+  MainRouteRoute: MainRouteRouteWithChildren,
+  ControlsAgxRoute: ControlsAgxRoute,
+  ControlsKillsRoute: ControlsKillsRoute,
+  ControlsPolicyRoute: ControlsPolicyRoute,
+  ControlsPriceSourceRoute: ControlsPriceSourceRoute,
+  ControlsThreadsRoute: ControlsThreadsRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
-
-import type { getRouter } from './router.tsx'
-import type { createStart } from '@tanstack/react-start'
-declare module '@tanstack/react-start' {
-  interface Register {
-    ssr: true
-    router: Awaited<ReturnType<typeof getRouter>>
-  }
-}

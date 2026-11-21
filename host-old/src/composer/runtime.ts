@@ -9,7 +9,7 @@ import { canonicalHash, row, rows, sqlList } from "@agentix/kernel";
 import { NARRATIVE } from "@agentix/spec";
 import { capped } from "../agents/reads";
 import { DEPLOYMENT_HELD, MISSION_OPEN } from "../lifecycle/machines";
-import { deploymentProgram, writeSave as persistSave } from "./store";
+import { deploymentProgram, deploymentVersions, fileHash, writeSave as persistSave, writeVersionSave } from "./store";
 import { CheckAnswer, composerCheck } from "./wasm";
 
 // What crosses the program's bindings and its `check`, read by shape (shapes.rs), never assumed.
@@ -68,6 +68,10 @@ export type ProgramDeps = {
 export type RunningProgram = {
   handle: ComposerHandle;
   rooms: ComposerRooms["rooms"];
+  /** The version new missions start under, as a file hash (F1). Moves on `addVersion`. */
+  readonly currentVersionHash: string;
+  /** Loads one more version beside the live ones (F1): new missions start it, old missions keep theirs. No restart. */
+  addVersion: (version: { hash: string; file: string; surface: string; save?: string | null }) => Promise<void>;
   /** Delivers an event to `take` and drains the cycle (`next` / `gather` / `commit` / `refused`). */
   deliver: (event: unknown) => Promise<void>;
   /** Drains any pending work (e.g. `resend` outbox after restart). */
@@ -128,8 +132,41 @@ export function prepareRestartSave(db: Database, deploymentId: number, sectorId:
   return JSON.stringify(parsed);
 }
 
+/**
+ * The multi-version restart preparation (F1): exploring missions are closed and journaled once, and stripped
+ * from every version's save, so no version keeps a mission the host has closed.
+ */
+function prepareRestartSaves(db: Database, deploymentId: number, sectorId: number, saves: (string | null)[]): string[] {
+  const parsedSaves = saves.map((raw) => {
+    if (!raw || raw === "null") return null;
+    try { return SavedMissions.parse(JSON.parse(raw)) as { missions?: Record<string, { open_asks?: unknown }> }; } catch { return null; }
+  });
+  const exploring = rows(MissionRow, db.query("SELECT * FROM missions WHERE deployment_id = ? AND state = 'exploring'").all(deploymentId));
+  for (const m of exploring) {
+    if (actionsOf(db, m.id).some(isInFlight)) continue;
+    for (const parsed of parsedSaves) {
+      const entry = parsed?.missions?.[String(m.id)];
+      if (!entry) continue;
+      for (const ask of (entry.open_asks ?? []) as unknown[]) {
+        const askId = typeof ask === "string" ? ask : ((ask as { id?: string })?.id ?? "");
+        if (!askId) continue;
+        append(db, { sector_id: sectorId, mission_id: m.id, type: "block.failed", by: HOST, cause: askId, content: { block: "scout", to: "scout", values: {}, error: { kind: "timeout", message: "host restarted while mission was exploring" } } });
+      }
+      delete parsed.missions![String(m.id)];
+    }
+    closeMission(db, m.id, HOST);
+  }
+  return saves.map((raw, i) => {
+    if (!raw || raw === "null") return "";
+    const parsed = parsedSaves[i];
+    if (!parsed) return raw;
+    return JSON.stringify(parsed);
+  });
+}
+
 function isDoorTo(to: string): boolean {
-  return to !== "scout" && to !== "journal";
+  // The door is the one `to` that is neither the scout, nor you, nor the journal: it takes an order.
+  return to !== "scout" && to !== "user" && to !== "journal";
 }
 
 function alreadyJournaled(db: Database, sectorId: number, cause: string): boolean {
@@ -145,6 +182,20 @@ function alreadyJournaled(db: Database, sectorId: number, cause: string): boolea
 export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
   const prog = deps.readProgram ? deps.readProgram() : deploymentProgram(deps.db, deps.deploymentId);
   if (!prog) throw new Error(`deployment ${deps.deploymentId} has no strategy file`);
+
+  // Every active version (F1): oldest first, current last, so loading in order ends on `current`.
+  // The readProgram override (a single file) loads only that one version.
+  const versions = deps.readProgram
+    ? [{ hash: fileHash(prog.file), file: prog.file, surface: prog.surface, save: prog.save, current: true }]
+    : deploymentVersions(deps.db, deps.deploymentId);
+  const versionsOrSingle = versions.length ? versions : [{ hash: fileHash(prog.file), file: prog.file, surface: prog.surface, save: prog.save, current: true }];
+  let currentVersionHash = versionsOrSingle[versionsOrSingle.length - 1]!.hash;
+  const currentHashNow = (): string | null => {
+    const vid = row(z.object({ version_id: z.number().nullable() }), deps.db.query("SELECT version_id FROM deployments WHERE id = ?").get(deps.deploymentId))?.version_id ?? null;
+    if (vid == null) return currentVersionHash;
+    const hash = row(z.object({ hash: z.string() }), deps.db.query("SELECT hash FROM template_versions WHERE id = ?").get(vid))?.hash;
+    return hash ?? currentVersionHash;
+  };
 
   // Before load and restart: run check(file, surface) against the stored surface (Q4). It answers `composer.check`'s
   // `{ passed, refusals }`, the same shape the deploy-time check reads.
@@ -167,9 +218,10 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
       },
       trade: async (payload) => deps.sendDoorAsk(DoorAsk.parse(payload)),
       storage: async (payload) => {
-        const { save } = z.object({ save: z.string() }).parse(payload);
+        const { save, version } = z.object({ save: z.string(), version: z.string().optional() }).parse(payload);
         if (deps.writeSave) deps.writeSave(save);
-        else persistSave(deps.db, deps.deploymentId, save);
+        else if (typeof version === "string" && version) writeVersionSave(deps.db, deps.deploymentId, fileHash(version), save, currentHashNow());
+        else writeVersionSave(deps.db, deps.deploymentId, currentVersionHash, save, currentHashNow());
         return { ok: true };
       },
       agent: async (payload) => {
@@ -193,11 +245,20 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
   });
 
   try {
-  const preparedSave = prepareRestartSave(deps.db, deps.deploymentId, deps.sectorId, prog.save);
-  const loaded = await handle.load(prog.file, preparedSave, prog.surface);
-  if (loaded.refused && loaded.refused.length > 0) {
-    throw new Error(`composer load refused deployment ${deps.deploymentId}: ${loaded.refused.join("; ")}`);
+  // One `LoadedVersion` per active version (F1): each loads with its own saved state, held answers and
+  // rounds kept apart in the one program. The first goes through `load` (which resets), the rest are added.
+  const preparedSaves = versionsOrSingle.length > 1
+    ? prepareRestartSaves(deps.db, deps.deploymentId, deps.sectorId, versionsOrSingle.map((v) => v.save))
+    : [prepareRestartSave(deps.db, deps.deploymentId, deps.sectorId, versionsOrSingle[0]!.save)];
+  const allRooms = new Map<string, number>();
+  for (const [i, v] of versionsOrSingle.entries()) {
+    const loaded = i === 0 ? await handle.load(v.file, preparedSaves[i]!, v.surface) : await handle.loadVersion(v.file, preparedSaves[i]!, v.surface);
+    if (loaded.refused && loaded.refused.length > 0) {
+      throw new Error(`composer load refused deployment ${deps.deploymentId}: ${loaded.refused.join("; ")}`);
+    }
+    for (const r of loaded.rooms) allRooms.set(r.room, Math.max(allRooms.get(r.room) ?? 0, r.last));
   }
+  const loaded = { rooms: [...allRooms.entries()].map(([room, last]) => ({ room, last })) };
 
   const parsedSurface = (() => {
     try {
@@ -212,7 +273,12 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
   let depEventSeq = 0;
 
   const openMissions = () =>
-    rows(z.object({ id: z.number() }), deps.db.query(`SELECT id FROM missions WHERE deployment_id = ? AND state IN ${sqlList(MISSION_OPEN)} ORDER BY id`).all(deps.deploymentId));
+    rows(z.object({ id: z.number(), hash: z.string().nullable() }), deps.db.query(`SELECT m.id AS id, tv.hash AS hash FROM missions m LEFT JOIN template_versions tv ON tv.id = m.version_id WHERE m.deployment_id = ? AND m.state IN ${sqlList(MISSION_OPEN)} ORDER BY m.id`).all(deps.deploymentId));
+  const missionsForVersion = (version: string | undefined) => {
+    if (!version) return openMissions();
+    const hash = fileHash(version);
+    return openMissions().filter((m) => (m.hash ?? currentVersionHash) === hash);
+  };
 
   async function syncDeploymentState(): Promise<void> {
     const dep = row(z.object({ state: z.string() }), deps.db.query("SELECT state FROM deployments WHERE id = ?").get(deps.deploymentId));
@@ -242,12 +308,13 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
           try {
             const res = ToolAnswer.parse(await handle.callBinding("bus", call));
             const isPure = res.pure ?? parsedSurface.tools?.[call.tool]?.pure ?? false;
-            // An answer for a tool that isn't `pure` goes in the journal of every open mission, since each reads it, so a
-            // replay can read it (runtime "A tool's answer"); its cause names the cycle's event, the call and its input.
+            // An answer for a tool that isn't `pure` goes in the journal of the open missions on this version (F1),
+            // since each reads it, so a replay can read it (runtime "A tool's answer"); its cause names the cycle's
+            // event, the call and its input.
             if (!isPure) {
               const cause = `${ans.event ? `${ans.event}:` : ""}${call.connection}:${call.tool}:${canonicalHash(call.input)}`;
               const answer = capped(JSON.stringify(res.output ?? null));
-              for (const m of openMissions()) {
+              for (const m of missionsForVersion(ans.version)) {
                 append(deps.db, { sector_id: deps.sectorId, mission_id: m.id, type: "tool.answered", by: COMPOSER, cause, content: { connection: call.connection, tool: call.tool, input: call.input, answer } });
               }
             }
@@ -264,8 +331,8 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
         continue;
       }
       if (ans.answer === "commit") {
-        // 1. Write the commit through `agentix:storage` first (runtime rule 7).
-        await handle.callBinding("storage", { save: JSON.stringify(ans.save) });
+        // 1. Write the commit through `agentix:storage` first (runtime rule 7), under its version (F1).
+        await handle.callBinding("storage", { save: JSON.stringify(ans.save), version: ans.version });
         // Test hook: allows simulating a crash between Commit and Send.
         deps.beforeSend?.(ans);
         // 2. Send outbox asks (idempotent by ask.id).
@@ -320,10 +387,14 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
     await drain();
   };
 
-  // Join every room `load` returned (including `clock.1s`).
-  if (deps.subscribeRoom) {
-    let evSeq = 0;
-    for (const r of loaded.rooms) {
+  // Join every room `load` returned (including `clock.1s`). New rooms from an added version join the same way.
+  let evSeq = 0;
+  const subscribed = new Set<string>();
+  const subscribeRooms = (rooms: { room: string; last: number }[]) => {
+    if (!deps.subscribeRoom) return;
+    for (const r of rooms) {
+      if (subscribed.has(r.room)) continue;
+      subscribed.add(r.room);
       offs.push(
         deps.subscribeRoom(r.room, r.last, (msg) => {
           const id = `room:${r.room}:${++evSeq}`;
@@ -335,7 +406,26 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
         })
       );
     }
-  }
+  };
+  subscribeRooms(loaded.rooms);
+
+  const addVersion = async (version: { hash: string; file: string; surface: string; save?: string | null }) => {
+    if (stopped) return;
+    if (version.hash === currentVersionHash) return;
+    const checked = CheckAnswer.parse(deps.checkFile ? await deps.checkFile(version.file, version.surface) : composerCheck(version.file, version.surface));
+    if (checked.passed !== true) {
+      throw new Error(`composer check refused upgraded file for deployment ${deps.deploymentId}: ${checked.refusals?.map((r) => r.reason ?? "refused").join("; ") || "it didn't pass"}`);
+    }
+    const saved = version.save ?? "";
+    const loadedVersion = await handle.loadVersion(version.file, saved, version.surface);
+    if (loadedVersion.refused && loadedVersion.refused.length > 0) {
+      throw new Error(`composer load refused upgraded file for deployment ${deps.deploymentId}: ${loadedVersion.refused.join("; ")}`);
+    }
+    currentVersionHash = version.hash;
+    subscribeRooms(loadedVersion.rooms);
+    // The new version starts fresh; drain so any held data wakes it in this loop, not on the next tick.
+    await drain();
+  };
 
   // Drain immediately on start/restart so any `resend` outbox is sent once.
   await drain();
@@ -343,6 +433,8 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
   return {
     handle,
     rooms: loaded.rooms,
+    get currentVersionHash() { return currentVersionHash; },
+    addVersion,
     deliver,
     drain,
     async stop() {

@@ -552,7 +552,7 @@ describe("the program", () => {
     try {
       await until(async () => {
         const m = db.query("SELECT id, started_by FROM missions WHERE deployment_id = ? ORDER BY id LIMIT 1").get(depRes.body.id) as { id: number; started_by: string } | null;
-        if (!m || m.started_by !== "host") return false;
+        if (!m || m.started_by !== "composer") return false;
         // The buy is the composer's first action, and its own fill is the proof. The stop placed after it can fill at
         // once on fault-dex and close the mission, so a position read at one moment is a race, not a check.
         const a = db.query("SELECT id, started_by FROM actions WHERE mission_id = ? AND started_by = 'composer' ORDER BY created_at, rowid LIMIT 1").get(m.id) as { id: string } | null;
@@ -562,7 +562,7 @@ describe("the program", () => {
       }, "the composer's buy, filled");
 
       const mission = db.query("SELECT id, started_by FROM missions WHERE deployment_id = ? ORDER BY id LIMIT 1").get(depRes.body.id) as { id: number; started_by: string };
-      expect(mission.started_by).toBe("host");
+      expect(mission.started_by).toBe("composer");
       const buy = db.query("SELECT trade FROM actions WHERE mission_id = ? AND started_by = 'composer' ORDER BY created_at, rowid LIMIT 1").get(mission.id) as { trade: string };
       expect(JSON.parse(buy.trade).spot).toMatchObject({ side: "buy", qty: { amount: "5000000000000000000", decimals: 18 } });
 

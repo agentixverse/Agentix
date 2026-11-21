@@ -1,0 +1,60 @@
+/**
+ * Thread release reads (9.1b P2).
+ *
+ * The old registry was the marketplace: rows with `provider_id`,
+ * `supported_networks`, `logic_path`, `ui_entry`, a `thread_type` of
+ * network_infra|dex, and a second mount `thread-registry-assets` serving
+ * cached asset lists. The new host's unit is the INSTALLED release: the
+ * marketplace has no twin (the map, gaps), and the identity differs —
+ * `GET /threads` answers the publicRelease row (server.ts:155): hash, name,
+ * version, state, trusted_by, scan, kind, hosts, permissions, account,
+ * capabilities, custody, listens, calls, panels, journal_types (the last
+ * four arrived in 9.2d for the install screen; older rows read them absent).
+ *
+ * This hook keeps its name and returns the releases as a flat list; the
+ * screens read release fields. The grouped `Record<ThreadType, …>` shape and
+ * the chain-asset machinery (`useNetworkThreads`, `useChainAssets`,
+ * `useThreadAssets`) are cut — no new-host twin, listed in the P2 report.
+ */
+
+import { useQuery, type UseQueryResult } from "@tanstack/react-query";
+
+import api from "@/api/client";
+
+/** One installed release, as `GET /threads` answers it. */
+export interface ThreadRelease {
+  hash: string;
+  name: string;
+  version: string;
+  state: string;
+  trusted_by: string | null;
+  scan: { flags: string[]; checked: string[]; not_checked: string[] } | null;
+  kind: string;
+  hosts: string[];
+  permissions: string[];
+  account: string | null;
+  capabilities: Record<string, unknown>;
+  custody: string | null;
+  listens?: string[];
+  calls?: string[];
+  panels?: string[];
+  journal_types?: string[];
+  // A release mid-revocation: what it is still waiting on (served by the host
+  // only while state is `revoking`, server.ts:436).
+  waiting?: { orb_id: number; message: string }[];
+}
+
+export type UseThreadsResult = UseQueryResult<ThreadRelease[], Error>;
+
+/** The installed releases, newest first — what the host serves at `GET /threads`. */
+export function useThreadRegistry(): UseThreadsResult {
+  return useQuery({
+    queryKey: ["thread-registry"],
+    queryFn: async () => {
+      const { data } = await api.get<ThreadRelease[]>("/threads");
+      return data;
+    },
+    staleTime: 5 * 60 * 1000,
+    refetchOnWindowFocus: false,
+  });
+}

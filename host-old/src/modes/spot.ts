@@ -82,7 +82,7 @@ export const spot: Mode<SpotTrade> = {
   kind: "spot",
   assets: ["base", "quote"],
   settings: z.strictObject({ order_types: z.array(z.enum(["market", "limit", "stop_loss", "stop_loss_limit", "take_profit", "take_profit_limit", "oco"])).min(1), brackets: z.boolean().optional() }),
-  simulates: ["market", "stop_loss"],
+  simulates: ["market", "limit", "stop_loss"],
   trade: Trade,
   openProblem: (t) =>
     t.side !== "buy" ? "spot can't open with a sell: shorting is a mode of its own, and it isn't built"

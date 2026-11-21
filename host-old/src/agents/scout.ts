@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
 import { rows as rowsOf, singleFlight } from "@agentix/kernel";
+import { budgetLeft } from "../reflex/adjustments";
 import { append, journalWindow, KillEntry, type By, type Entry } from "../trading/journal";
 import { covers, missionTarget } from "../trading/kills";
 import { getMission, orbsOf, type Mission } from "../trading/positions";
@@ -21,6 +22,7 @@ const SCOUT_LISTENS = [
   "kill",
   "kill.lifted",
   "chat",
+  "checkin.due",
   "mission.closed",
   "block.notified",
   "block.asked",
@@ -46,6 +48,7 @@ const seenKills = (d: Database, sectorId: number) => {
 
 function describeEntry(type: string, c: Record<string, unknown>): string {
   if (type === "chat") return `The owner wrote: ${String(c.text ?? "")}`;
+  if (type === "checkin.due") return `A check-in you scheduled fell due (every ${String(c.every_ms ?? "")} ms): look at the mission.`;
   if (type === "fill") return `Fill: ${JSON.stringify(c.qty)} at ${String(c.price ?? "")}.`;
   if (type === "fill.not_applied") return `A report about action ${String(c.action_id ?? "")} wasn't applied: ${String(c.reason ?? "")}.`;
   if (type === "refused") return `The door refused a ${String(c.side ?? c.effect ?? "")}: ${String(c.reason ?? "")}.`;
@@ -126,6 +129,8 @@ export function createMissionScouts(deps: {
     const events: { seq: number; type: string; content: Record<string, unknown> }[] = [];
     for (const r of list) {
       const c = RecordShape.parse(JSON.parse(r.content));
+      // A question to you is yours, not the scout's: it never wakes it (agent-channel rule 10).
+      if (r.type === "block.asked" && c.to === "user") continue;
       let mine = r.mission_id === m.id;
       if (r.type === "kill") {
         const scope = KillEntry.shape.scope.safeParse(c.scope);
@@ -173,6 +178,8 @@ export function createMissionScouts(deps: {
       m.state === "closed"
         ? undefined
         : { ...readTools(deps, { by: SCOUT_BY, missionId: m.id, sectorId: m.sector_id, orbId: m.orb_id }), ...blockTools };
+    // Past the sector's daily model budget the scout waits: its pending events stay unheard until tomorrow.
+    if (budgetLeft(d, "scout", m.sector_id) <= 0) return;
     const answer = await deps.runner.run({
       role: "scout",
       sectorId: m.sector_id,
@@ -184,11 +191,9 @@ export function createMissionScouts(deps: {
 
     d.transaction(() => {
       if (!answer || "reason" in answer) {
-        const last = rowsOf(
-          z.object({ type: z.string() }),
-          d.query("SELECT type FROM journal WHERE sector_id = ? AND mission_id = ? AND type IN ('scout.said', 'scout.failed') ORDER BY seq DESC LIMIT 1").all(m.sector_id, m.id)
-        )[0];
-        if (answer && last?.type !== "scout.failed") {
+        // Every failed turn journals (GPT round 2): the budget counts journaled
+        // turns, so a repeat failure is a turn and must be counted.
+        if (answer) {
           append(d, { sector_id: m.sector_id, mission_id: m.id, type: "scout.failed", by: SCOUT_BY, cause: String(m.id), content: { reason: answer.reason, through_seq: through } });
         }
         if (answer) seenSeq.set(m.id, through);
@@ -240,8 +245,9 @@ export function createMissionScouts(deps: {
       const input = { selector: `[number="${block}"]`, name: "go", value: false };
       const go = asksGo(d, m, e.content.id);
       if (go && deps.blockTool) await deps.blockTool(m.id, "fill", input);
-      // The program journals the call as `scout.answered` itself (logic rule 4); this says why.
-      d.transaction(() => append(d, { sector_id: m.sector_id, mission_id: m.id, type: "scout.failed", by: SCOUT_BY, cause: String(m.id), content: { block, reason: NO_MODEL } })).immediate();
+      // The program journals the call as `scout.answered` itself (logic rule 4); this says why. No model call
+      // was spent, so `free` marks it as not-a-turn for the model budget (GPT round 2).
+      d.transaction(() => append(d, { sector_id: m.sector_id, mission_id: m.id, type: "scout.failed", by: SCOUT_BY, cause: String(m.id), content: { block, reason: NO_MODEL, free: true } })).immediate();
     }
     seenSeq.set(m.id, through);
   }

@@ -20,13 +20,14 @@ export type Orb = {
   network: string;
   address: string | null;
   last_error: string | null;
+  policy: unknown;
   state: OrbState;
   threads: Attachment[];
 };
 
 // An explicit list, so a column added later isn't public until someone says so (RC1).
-const COLUMNS = "id, sector_id, command_id, name, context, network, address, last_error, state";
-type Row = Omit<Orb, "threads"> & { command_id: string };
+const COLUMNS = "id, sector_id, command_id, name, context, network, address, last_error, state, policy";
+type Row = Omit<Orb, "threads"> & { command_id: string; policy: string | null };
 
 function attachmentsOf(db: Database, orbId: number): Attachment[] {
   return db
@@ -34,8 +35,8 @@ function attachmentsOf(db: Database, orbId: number): Attachment[] {
     .all(orbId) as Attachment[];
 }
 
-function decode(db: Database, { command_id: _, ...row }: Row): Orb {
-  return { ...row, threads: attachmentsOf(db, row.id) };
+function decode(db: Database, { command_id: _, policy: raw, ...row }: Row): Orb {
+  return { ...row, policy: raw ? JSON.parse(raw) : {}, threads: attachmentsOf(db, row.id) };
 }
 
 export function getOrb(db: Database, id: number): Orb {
@@ -133,7 +134,7 @@ export const statementRead = (db: Database, orbId: number, next: string) => void
 export const setOutsideCare = (db: Database, orbId: number, keys: readonly string[]) => void db.query("UPDATE orbs SET outside_care = ? WHERE id = ?").run(JSON.stringify(keys), orbId);
 
 // Money still depends on these, so they can't be removed from under it.
-function requireNothingOpen(db: Database, orbId: number, threadId?: number) {
+export function requireNothingOpen(db: Database, orbId: number, threadId?: number) {
   const on = threadId === undefined ? "" : " AND thread_id = ?";
   const args = threadId === undefined ? [orbId] : [orbId, threadId];
   const missions = db.query(`SELECT COUNT(*) AS n FROM missions WHERE orb_id = ? AND state != 'closed'${on}`).get(...args) as { n: number };

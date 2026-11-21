@@ -181,4 +181,47 @@ describe("host caps and state moves", () => {
     expect(entry.content.effect).toBeUndefined();
     expect(entry.content.step).toBe("policy");
   }, 30_000);
+  // 9.3 Q1: the control screen reads what it edits — GET /sectors/:id and /orbs/:id carry the policy the PUT wrote.
+  test("GET /sectors/:id and /orbs/:id return the policy the PUT wrote", async () => {
+    const h = await boot();
+    const s = (await h.call("POST", "/sectors", { command_id: cmd(), name: "S", mode: "paper" })).body;
+    const sectorPolicy = { max_open_missions: 2, dust_usd: "50000000", modes: ["spot"] };
+    await h.call("PUT", `/sectors/${s.id}/policy`, sectorPolicy);
+    const o = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: s.id, name: "O", network: "fault-net", extensions: ["fault-dex"] })).body;
+    const orbPolicy = { max_per_trade: { asset: "fiat:usd", amount: "500000000" }, assets: [["x:ok-ok", "x:USDC"]] };
+    await h.call("PUT", `/orbs/${o.id}/policy`, orbPolicy);
+    expect((await h.call("GET", `/sectors/${s.id}`)).body.policy).toEqual(sectorPolicy);
+    expect((await h.call("GET", `/orbs/${o.id}`)).body.policy).toEqual(orbPolicy);
+  }, 30_000);
 });
+
+  test("model_calls_per_day round-trips through the sector policy, and a negative is refused", async () => {
+    const h = await boot();
+    const s = (await h.call("POST", "/sectors", { command_id: cmd(), name: "S", mode: "paper" })).body;
+    const ok = await h.call("PUT", `/sectors/${s.id}/policy`, { model_calls_per_day: 1 });
+    expect(ok.status).toBe(200);
+    expect((await h.call("GET", `/sectors/${s.id}`)).body.policy.model_calls_per_day).toBe(1);
+    const bad = await h.call("PUT", `/sectors/${s.id}/policy`, { model_calls_per_day: -1 });
+    expect(bad.status).toBe(400);
+  }, 30_000);
+
+  // 9.2c Q7: every role carries its own budget of the same number; yesterday's turns and the user's chats are not model turns.
+  test("the model's daily budget is counted per role on today's turns only", async () => {
+    const { Database } = await import("bun:sqlite");
+    const { migrate } = await import("../src/infrastructure/database");
+    const { budgetLeft } = await import("../src/reflex/adjustments");
+    const db = new Database(":memory:");
+    migrate(db);
+    db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'S', 'paper', 'active', '" + "{\"model_calls_per_day\":2}" + "', 's', 'h', 1)").run();
+    const now = Date.now();
+    const day = Math.floor(now / 86_400_000) * 86_400_000;
+    const put = (type: string, by: string, at: number, seq: number) => db.query("INSERT INTO journal (sector_id, mission_id, seq, type, at, visible_at, by_kind, by_id, cause, content) VALUES (1, null, ?, ?, ?, ?, ?, null, null, '{}')").run(seq, type, at, at, by);
+    put("issue.said", "compliance", now, 1);
+    put("issue.said", "compliance", day - 1, 2);
+    put("scout.said", "scout", now, 3);
+    put("scout.failed", "scout", now, 4);
+    put("issue.chat", "user", now, 5);
+    expect(budgetLeft(db, "compliance", 1)).toBe(1);
+    expect(budgetLeft(db, "scout", 1)).toBe(0);
+    expect(budgetLeft(db, "manager", 1)).toBe(2);
+  });

@@ -7093,5 +7093,118 @@
         ]
       }
     ]
+  },
+  {
+    "name": "a block asking you takes a go from a fill, and goes on at its yes",
+    "proves": [
+      "composer/agent-channel.10"
+    ],
+    "strategy": {
+      "agentix": 1,
+      "name": "asks-you",
+      "directions": "A case of the agent channel.",
+      "explore": {
+        "every": "1h"
+      },
+      "connections": {},
+      "tree": {
+        "type": "line",
+        "title": "top",
+        "children": [
+          {
+            "type": "logic",
+            "title": "pick size",
+            "asks_user": "go",
+            "directions": "Ask whether to trade at all.",
+            "ask": {
+              "deadline": "20s",
+              "catch": "up"
+            },
+            "id": "n_1_1"
+          }
+        ],
+        "id": "n_1"
+      }
+    },
+    "script": [
+      {
+        "take": {
+          "kind": "connection",
+          "id": "m1",
+          "connection": "mission",
+          "body": {
+            "mission": 1
+          }
+        }
+      },
+      "next",
+      {
+        "take": {
+          "kind": "connection",
+          "id": "a1",
+          "connection": "scout",
+          "body": {
+            "mission": 1,
+            "tool": "fill",
+            "input": {
+              "selector": "#pick-size",
+              "name": "go",
+              "value": true
+            }
+          }
+        }
+      },
+      "next"
+    ],
+    "expect": [
+      {
+        "answer": "commit",
+        "outbox": [
+          {
+            "to": "user",
+            "block": "1.1",
+            "mission": 1,
+            "body": {
+              "type": "block.asked",
+              "content": {
+                "block": "1.1",
+                "to": "user"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "answer": "commit",
+        "outbox": [
+          {
+            "to": "scout",
+            "block": "-",
+            "mission": 1,
+            "body": {
+              "type": "scout.answered",
+              "content": {
+                "tool": "fill",
+                "changed": [
+                  "1.1"
+                ],
+                "refused": [],
+                "input": {
+                  "selector": "#pick-size",
+                  "name": "go",
+                  "value": true
+                }
+              }
+            }
+          }
+        ],
+        "lines": [
+          {
+            "block": "1.1",
+            "to": "spent"
+          }
+        ]
+      }
+    ]
   }
 ]

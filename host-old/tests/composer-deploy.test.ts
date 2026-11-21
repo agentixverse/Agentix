@@ -30,7 +30,7 @@ function world(): Database {
   db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
   db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o1', 'paper-net', 'Main', 'connected', ?)", [now]);
   db.run("INSERT INTO templates (id, command_id, command_hash, name, created_at) VALUES (1, 'c-t', 'h', 'T', ?)", [now]);
-  db.run("INSERT INTO template_versions (id, template_id, hash, blocks, created_at) VALUES (1, 1, 'v', '[]', ?)", [now]);
+  db.run("INSERT INTO template_versions (id, template_id, hash, blocks, created_at) VALUES (1, 1, 'v', ?, ?)", [JSON.stringify([{ kind: "probe", name: "p", code: "false", hash: "h-p", warm_up: 1 }, { kind: "auto_exit", name: "x", code: "false", hash: "h-x", warm_up: 1 }]), now]);
   db.run(
     "INSERT INTO deployments (id, sector_id, orb_id, version_id, trade, interval, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, '{}', '1m', 'deployed', 'c-d', 'h', ?)",
     [now]
@@ -163,7 +163,7 @@ describe("the explore schedule (Q5)", () => {
     expect(tickExplorations(db, 1000)).toEqual([deployment.id]);
     const mission = db.query("SELECT * FROM missions WHERE deployment_id = ?").get(deployment.id) as { id: number; state: string; started_by: string };
     expect(mission.state).toBe("exploring");
-    expect(mission.started_by).toBe("host");
+    expect(mission.started_by).toBe("composer");
     const started = db.query("SELECT content FROM journal WHERE type = 'mission.started'").get() as { content: string };
     expect(JSON.parse(started.content)).toMatchObject({ deployment_id: deployment.id });
     expect(missionEvent(db, mission.id)).toEqual({ kind: "connection", connection: "mission", body: { mission_id: mission.id } });
@@ -230,7 +230,7 @@ describe("approval binds the file that runs (strategies, Deploying step 3)", () 
 
   test("a deployment with no file keeps the hash it had before files were bound", () => {
     const db = fileWorld();
-    // M4: lanes joined the approval input, so a file-less deployment hashes its lanes too.
-    expect(created(db, undefined, "c-a5").values_hash).toBe("27d89c52270e64b066da406f780019eb66ca315283d3f41eaa39fa3e4abc4eed");
+    // Merged (7.2a + M4): sources feed the hash and lanes join the approval input.
+    expect(created(db, undefined, "c-a5").values_hash).toBe("f687333dc56192addb05636076484330c2ebe39191142e4816a3f5bc9683ead5");
   });
 });

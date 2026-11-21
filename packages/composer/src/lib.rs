@@ -29,6 +29,7 @@ pub mod tree;
 pub mod types;
 
 use serde_json::{json, Value};
+use std::collections::{BTreeMap, HashMap};
 
 /// `check(file, surface)`: passed, with the names and the file as it is saved, or each refusal with its block's number and
 /// the reason. The surface is each
@@ -75,55 +76,100 @@ pub fn check(file: &str, surface: &str) -> String {
     }
 }
 
-thread_local! {
-    /// The deployment's program, made by `load`. WebAssembly runs one thread, so one program is the whole state.
-    static PROGRAM: std::cell::RefCell<Option<cycle::Program>> = const { std::cell::RefCell::new(None) };
+/// The deployment's loaded versions (F1): one `LoadedVersion` per active version, keyed by the file text as passed
+/// to `load`/`load_version`. Each version is a full `cycle::Program` with its own tree, connections, instances,
+/// held answers, rounds and outbox: a mission keeps the version it started under (overview rule 5), while new
+/// missions start on `current`. The host reads `version: <file text>` on each gather/commit, hashes it with
+/// `canonicalHash` (which is the template version's hash) and keeps each version's save apart.
+struct LoadedPrograms {
+    versions: BTreeMap<String, cycle::Program>,
+    current: String,
+    mission_version: HashMap<i64, String>,
 }
 
-/// `load(file, saved, surface)`: the rooms to join, or why the file can't run here. The surface is the
-/// stored one the file was checked against; its store schemas type each block's writes (overview rule 18).
-pub fn load(file: &str, saved: &str, surface: &str) -> String {
+thread_local! {
+    /// The deployment's program, made by `load`. WebAssembly runs one thread, so one program is the whole state.
+    static PROGRAM: std::cell::RefCell<Option<LoadedPrograms>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Build one version from `file`/`saved`/`surface`, or the refusal JSON as the host reads it.
+fn build_program(file: &str, saved: &str, surface: &str) -> Result<cycle::Program, String> {
     let doc: Value = match serde_json::from_str(file) {
         Ok(doc) => doc,
-        Err(e) => {
-            PROGRAM.with(|p| *p.borrow_mut() = None);
-            return json!({ "rooms": [], "refused": [format!("the file isn't JSON: {e}")] }).to_string();
-        }
+        Err(e) => return Err(json!({ "rooms": [], "refused": [format!("the file isn't JSON: {e}")] }).to_string()),
     };
     let saved: Value = if saved.trim().is_empty() { Value::Null } else {
         match serde_json::from_str(saved) {
             Ok(saved) => saved,
-            Err(e) => {
-                PROGRAM.with(|p| *p.borrow_mut() = None);
-                return json!({ "rooms": [], "refused": [format!("the saved state isn't readable: {e}")] }).to_string();
-            }
+            Err(e) => return Err(json!({ "rooms": [], "refused": [format!("the saved state isn't readable: {e}")] }).to_string()),
         }
     };
     let surface: Value = if surface.trim().is_empty() { Value::Null } else {
         match serde_json::from_str(surface) {
             Ok(surface) => surface,
-            Err(e) => {
-                PROGRAM.with(|p| *p.borrow_mut() = None);
-                return json!({ "rooms": [], "refused": [format!("the surface isn't readable: {e}")] }).to_string();
-            }
+            Err(e) => return Err(json!({ "rooms": [], "refused": [format!("the surface isn't readable: {e}")] }).to_string()),
         }
     };
-    match cycle::Program::load(&doc, &saved, &surface) {
+    cycle::Program::load(&doc, &saved, &surface).map_err(|refused| {
+        let refused: Vec<String> = refused.into_iter().map(|r| {
+            let block = r.block.map(|b| format!("{b}: ")).unwrap_or_default();
+            let at = if r.pointer.is_empty() { String::new() } else { format!("{}: ", r.pointer) };
+            format!("{block}{at}{}", r.reason)
+        }).collect();
+        json!({ "rooms": [], "refused": refused }).to_string()
+    })
+}
+
+/// The rooms of a freshly built version, as `load` answers.
+fn rooms_json(program: &cycle::Program) -> String {
+    let rooms: Vec<Value> = program.rooms().into_iter().map(|(room, last)| json!({ "room": room, "last": last })).collect();
+    json!({ "rooms": rooms }).to_string()
+}
+
+/// A mission id as a number arrives: a number CEL gives is a decimal, and a whole one reads as the id (modifiers rule 1).
+fn whole_id(v: &Value) -> Option<i64> {
+    v.as_i64().or_else(|| v.as_f64().filter(|f| f.fract() == 0.0).map(|f| f as i64))
+}
+
+/// `load(file, saved, surface)`: the rooms to join, or why the file can't run here. The surface is the
+/// stored one the file was checked against; its store schemas type each block's writes (overview rule 18).
+pub fn load(file: &str, saved: &str, surface: &str) -> String {
+    match build_program(file, saved, surface) {
         Ok(program) => {
-            let rooms: Vec<Value> = program.rooms().into_iter().map(|(room, last)| json!({ "room": room, "last": last })).collect();
-            PROGRAM.with(|p| *p.borrow_mut() = Some(program));
-            json!({ "rooms": rooms }).to_string()
+            let rooms = rooms_json(&program);
+            let key = file.to_string();
+            let mut mission_version = HashMap::new();
+            for id in program.mission_ids() { mission_version.insert(id, key.clone()); }
+            PROGRAM.with(|p| *p.borrow_mut() = Some(LoadedPrograms { versions: BTreeMap::from([(key.clone(), program)]), current: key, mission_version }));
+            rooms
         }
         Err(refused) => {
             PROGRAM.with(|p| *p.borrow_mut() = None);
-            // Each as the host reads it: the block's number and the pointer where it has them, and why.
-            let refused: Vec<String> = refused.into_iter().map(|r| {
-                let block = r.block.map(|b| format!("{b}: ")).unwrap_or_default();
-                let at = if r.pointer.is_empty() { String::new() } else { format!("{}: ", r.pointer) };
-                format!("{block}{at}{}", r.reason)
-            }).collect();
-            json!({ "rooms": [], "refused": refused }).to_string()
+            refused
         }
+    }
+}
+
+/// `load_version(file, saved, surface)`: add one more version beside the loaded ones (F1), or replace the loaded
+/// one with the same file. The new version becomes `current`, so new missions start on it; every other version
+/// keeps its instances, answers and rounds untouched. A refusal leaves the loaded versions running.
+pub fn load_version(file: &str, saved: &str, surface: &str) -> String {
+    match build_program(file, saved, surface) {
+        Ok(program) => {
+            let rooms = rooms_json(&program);
+            let key = file.to_string();
+            let ids = program.mission_ids();
+            PROGRAM.with(|p| {
+                let mut loaded = p.borrow_mut().take().unwrap_or(LoadedPrograms { versions: BTreeMap::new(), current: String::new(), mission_version: HashMap::new() });
+                // Replace only the same file; other versions keep their state.
+                loaded.versions.insert(key.clone(), program);
+                for id in ids { loaded.mission_version.insert(id, key.clone()); }
+                loaded.current = key;
+                *p.borrow_mut() = Some(loaded);
+            });
+            rooms
+        }
+        Err(refused) => refused,
     }
 }
 
@@ -134,29 +180,101 @@ pub fn take(event: &str) -> String {
         Ok(event) => event,
         Err(e) => return format!("not an event: {e}"),
     };
-    PROGRAM.with(|p| match p.borrow_mut().as_mut() {
-        Some(program) => {
-            profile::span("take", || program.take(event));
-            String::new()
+    PROGRAM.with(|p| {
+        let mut guard = p.borrow_mut();
+        let Some(loaded) = guard.as_mut() else { return "no strategy is loaded".into(); };
+        match &event {
+            shapes::Event::Data(_) | shapes::Event::Clock(_) | shapes::Event::ScoutState(_) | shapes::Event::Deployment(_) => {
+                // Room data, ticks and the deployment/scout state mean the same to every version: fan out.
+                for prog in loaded.versions.values_mut() { profile::span("take", || prog.take(event.clone())); }
+            }
+            shapes::Event::Connection(c) if c.connection == "mission" => {
+                // A mission starts once, on `current`. Record which version owns it for later door/scout replies.
+                let mission = c.body.as_ref().and_then(|b| b.get("mission").or_else(|| b.get("mission_id")).and_then(whole_id)).unwrap_or(0);
+                let current = loaded.current.clone();
+                loaded.mission_version.insert(mission, current.clone());
+                if let Some(prog) = loaded.versions.get_mut(&current) { profile::span("take", || prog.take(event)); }
+            }
+            shapes::Event::Connection(c) => {
+                // Door/scout replies route to the version that owns the mission, or holds the ask.
+                let body = c.body.as_ref();
+                let mission = body.and_then(|b| b.get("mission").or_else(|| b.get("mission_id")).and_then(whole_id));
+                let ask = body.and_then(|b| b.get("ask").and_then(Value::as_str)).or_else(|| c.error.as_ref().and_then(|e| e.ask.as_deref()));
+                let owner = mission.and_then(|id| loaded.mission_version.get(&id).cloned())
+                    .or_else(|| ask.and_then(|a| loaded.versions.iter().find(|(_, prog)| prog.has_ask(a)).map(|(k, _)| k.clone())))
+                    .or_else(|| mission.and_then(|id| loaded.versions.iter().find(|(_, prog)| prog.mission_ids().contains(&id)).map(|(k, _)| k.clone())))
+                    .unwrap_or_else(|| loaded.current.clone());
+                if let Some(prog) = loaded.versions.get_mut(&owner) { profile::span("take", || prog.take(event)); }
+            }
+            shapes::Event::Edit(e) => {
+                let owner = loaded.mission_version.get(&e.mission).cloned()
+                    .or_else(|| loaded.versions.iter().find(|(_, prog)| prog.mission_ids().contains(&e.mission)).map(|(k, _)| k.clone()))
+                    .unwrap_or_else(|| loaded.current.clone());
+                if let Some(prog) = loaded.versions.get_mut(&owner) { profile::span("take", || prog.take(event)); }
+            }
         }
-        None => "no strategy is loaded".into(),
+        String::new()
     })
 }
 
-/// `next()`: one of the four answers (`refused` is a commit too large to save: runtime rule 17). With no program loaded there is nothing to do.
+/// Tag a gather/commit with the version whose program produced it (F1), so the host keeps each version's
+/// held answers, saves and tool journal entries apart. A single version stays untagged, so its answers read
+/// byte for byte as before.
+fn tag(answer: shapes::Answer, version: &str, multi: bool) -> String {
+    let mut answer = answer;
+    if multi {
+        match &mut answer {
+            shapes::Answer::Gather(g) => g.version = Some(version.to_string()),
+            shapes::Answer::Commit(c) => c.version = Some(version.to_string()),
+            _ => {}
+        }
+    }
+    cycle::to_text(&answer)
+}
+
+/// `next()`: the next answer from any loaded version (`refused` is a commit too large to save: runtime rule 17).
+/// A version already gathering goes first, so only one version is ever waiting on tool answers at a time.
 pub fn next() -> String {
-    PROGRAM.with(|p| match p.borrow_mut().as_mut() {
-        Some(program) => cycle::to_text(&profile::span("next", || program.next())),
-        None => json!({ "answer": "idle" }).to_string(),
+    PROGRAM.with(|p| {
+        let mut guard = p.borrow_mut();
+        let Some(loaded) = guard.as_mut() else { return json!({ "answer": "idle" }).to_string(); };
+        let multi = loaded.versions.len() > 1;
+        // A version waiting on tool answers is answered before any version starts new work.
+        let gathering: Vec<String> = loaded.versions.iter().filter(|(_, prog)| prog.is_gathering()).map(|(k, _)| k.clone()).collect();
+        for key in &gathering {
+            if let Some(prog) = loaded.versions.get_mut(key) {
+                let answer = profile::span("next", || prog.next());
+                match &answer { shapes::Answer::Idle(_) => continue, _ => return tag(answer, key, multi), }
+            }
+        }
+        // Current first, then the rest in file order: one answer per call, the host loops until idle.
+        let mut keys: Vec<String> = vec![loaded.current.clone()];
+        keys.extend(loaded.versions.keys().filter(|k| *k != &loaded.current).cloned());
+        for key in keys {
+            if let Some(prog) = loaded.versions.get_mut(&key) {
+                let answer = profile::span("next", || prog.next());
+                match &answer { shapes::Answer::Idle(_) => continue, _ => return tag(answer, &key, multi), }
+            }
+        }
+        json!({ "answer": "idle" }).to_string()
     })
 }
 
 /// `answer(answers)`: the tool answers of the gather, then one of the four answers. Unreadable answers count as
 /// none, so every call goes unanswered and its readers can't say (cycle::answers_of).
 pub fn answer(answers: &str) -> String {
-    PROGRAM.with(|p| match p.borrow_mut().as_mut() {
-        Some(program) => cycle::to_text(&profile::span("answer", || program.answer(cycle::answers_of(answers)))),
-        None => json!({ "answer": "idle" }).to_string(),
+    PROGRAM.with(|p| {
+        let mut guard = p.borrow_mut();
+        let Some(loaded) = guard.as_mut() else { return json!({ "answer": "idle" }).to_string(); };
+        let multi = loaded.versions.len() > 1;
+        let gathering: Vec<String> = loaded.versions.iter().filter(|(_, prog)| prog.is_gathering()).map(|(k, _)| k.clone()).collect();
+        for key in &gathering {
+            if let Some(prog) = loaded.versions.get_mut(key) {
+                let answer = profile::span("answer", || prog.answer(cycle::answers_of(answers)));
+                return tag(answer, key, multi);
+            }
+        }
+        json!({ "answer": "idle" }).to_string()
     })
 }
 
@@ -232,6 +350,13 @@ pub unsafe extern "C" fn composer_check(file: *const u8, file_len: usize, surfac
 #[no_mangle]
 pub unsafe extern "C" fn composer_load(file: *const u8, file_len: usize, saved: *const u8, saved_len: usize, surface: *const u8, surface_len: usize) -> u64 {
     give(load(text(file, file_len), text(saved, saved_len), text(surface, surface_len)))
+}
+
+/// # Safety
+/// As `composer_load`.
+#[no_mangle]
+pub unsafe extern "C" fn composer_load_version(file: *const u8, file_len: usize, saved: *const u8, saved_len: usize, surface: *const u8, surface_len: usize) -> u64 {
+    give(load_version(text(file, file_len), text(saved, saved_len), text(surface, surface_len)))
 }
 
 /// # Safety

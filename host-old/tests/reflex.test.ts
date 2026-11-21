@@ -160,7 +160,8 @@ describe("deploying", () => {
     const d = await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, sector_id: orb.sector_id, file: JSON.stringify(strategyFor()) });
     expect(d.status).toBe(201);
     expect(d.body.state).toBe("awaiting_approval");
-    expect(d.body.from).toEqual({ trade: "template", interval: "template", "lane:venue": "chosen" }); // one orb in the sector: the lane is chosen for you (M4)
+    expect(d.body.sources).toMatchObject({ trade: { source: "template" }, interval: { source: "template" } }); // 6.9 adds lane:<conn> entries
+    expect(d.body.lanes).toEqual({ venue: { orb_id: orb.id, source: "chosen" } }); // one orb in the sector: the lane is chosen for you (M4)
     expect(d.body.assets).toEqual(["x:ok-ok", "x:USDC"]);
     expect(d.body.trade.spot.qty).toEqual(QTY);
     // Nothing runs before you approve.
@@ -178,7 +179,7 @@ describe("deploying", () => {
     const t = (await recipe(h)).body;
     const mine = await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, sector_id: orb.sector_id, interval: "2s" });
     expect(mine.body.interval).toBe("2s");
-    expect(mine.body.from.interval).toBe("you");
+    expect(mine.body.sources.interval.source).toBe("you");
     // A list the template doesn't trade, and a trade spot can't open with, are refused before you approve.
     expect((await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, sector_id: orb.sector_id, trade: { spot: { ...TRADE.spot, assets: ["paper:eth", "paper:usdc"] } } })).status).toBe(400);
     const sell = await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, sector_id: orb.sector_id, trade: { spot: { ...TRADE.spot, side: "sell" } } });
@@ -254,7 +255,7 @@ describe("thresholds", () => {
     });
     await until(async () => (await h.call("GET", `/sectors/${sector.id}/kills`)).body.some((x: any) => x.id === `threshold_reduce:sector-${sector.id}:one-at-a-time`), 8000, "the kill");
     expect((await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, trade: { spot: { assets: ["x:ok-b", "x:USDC"], side: "buy", qty: QTY } } })).status).toBe(409);
-    await h.call("POST", `/missions/${m.id}/close`, {});
+    await h.call("POST", `/missions/${m.id}/close`, { part: 1 });
     await until(async () => !(await h.call("GET", `/sectors/${sector.id}/kills`)).body.length, 8000, "the kill to lift");
   });
 
@@ -328,7 +329,7 @@ describe("reconciliation", () => {
     const { h, orb, sector } = await setup({}, "drift-net", ["fault-dex"]);
     for (let i = 0; i < 5; i++) {
       const m = (await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, pair: `ok-ok${i}/USDC`, side: "buy", qty: QTY })).body;
-      await h.call("POST", `/missions/${m.id}/close`, {});
+      await h.call("POST", `/missions/${m.id}/close`, { part: 1 });
     }
     await Bun.sleep(800);
     expect((await journal(h, sector)).some((e) => e.type === "reconcile.unexplained")).toBe(false);
@@ -505,9 +506,9 @@ describe("the studio", () => {
   test("a deployment fills a named value and pins approval to its values_hash", async () => {
     const { h, orb } = await setup();
     const t = (await h.call("POST", "/templates", { command_id: cmd(), name: "V", values: { level: 1000000 }, blocks: [{ kind: "probe", name: "p", code: "close(0) > level" }, { kind: "auto_exit", name: "x", code: NEVER }] })).body;
-    expect((await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, sector_id: orb.sector_id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1s", values: { nobody: 1 } })).status).toBe(400);
-    const d = (await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, sector_id: orb.sector_id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1s", values: { level: 1 } })).body;
-    expect(d.from.level).toBe("you");
+    expect((await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: orb.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1s", values: { nobody: 1 } })).status).toBe(400);
+    const d = (await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: orb.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1s", values: { level: 1 } })).body;
+    expect(d.sources.level.source).toBe("you");
     // What you approve includes it: another value is another thing to approve.
     const other = (await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, sector_id: orb.sector_id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1s", values: { level: 2 } })).body;
     expect(other.values_hash).not.toBe(d.values_hash);
@@ -589,6 +590,33 @@ describe("the studio", () => {
     await b.call("POST", `/tests/${q.id}/cancel`);
     await until(async () => (await b.call("GET", `/tests/${q.id}`)).body.state === "cancelled", 10_000, "cancelled");
   }, 40_000);
+
+  // A stop and a take profit inside one bar (build plan 9.4b): the tie. On the fault tape at
+  // interval 1h, bar 16 (verified by offline simulation over the same deterministic prices) is the
+  // tie bar for close(0) * 0.99 / close(0) * 1.05 levels taken at the entry close; with no smaller bars
+  // to read the engine guesses the stop and says so in fidelity_gaps; with 1m bars read by a block it
+  // settles from the smaller bars, whose first touching is the low side, so the stop still fills.
+  test("with no smaller bars to read, a stop and a profit spread over one bar guess: the stop is taken and the report says so", async () => {
+    const { h } = await setup();
+    const tpl = { command_id: cmd(), name: "T", blocks: [{ kind: "probe", name: "probe", code: ALWAYS }, { kind: "auto_exit", name: "exit", code: NEVER }], entry: { stop: "close(0) * 0.99", target: "close(0) * 1.05" } };
+    const t = (await h.call("POST", "/templates", tpl)).body;
+    const body = (await h.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "fault-dex", trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: { amount: "100000000000000000", asset: "paper:eth", decimals: 18 } } }, interval: "1h", from: T0, to: T0 + 17 * 3_600_000 })).body;
+    await until(async () => ["done", "failed"].includes((await h.call("GET", `/tests/${body.id}`)).body.state), 60_000, "the test");
+    const r = (await h.call("GET", `/tests/${body.id}`)).body;
+    expect(r.report.fills[1].basis).toBe("stop");
+    expect(r.report.fidelity_gaps.some((g: string) => g.includes("stop and a take profit"))).toBe(true);
+  }, 120_000);
+
+  test("with 1m bars read by a block, the tie settles from the smaller bars: the low side touched first, so the stop still fills and nothing is guessed", async () => {
+    const { h } = await setup();
+    const body = { command_id: cmd(), name: "S", blocks: [{ kind: "probe", name: "p", code: "close(0) > 0 ? close(\"1m\", 0) > 0 : false" }, { kind: "auto_exit", name: "x", code: NEVER }], entry: { stop: "close(0) * 0.99", target: "close(0) * 1.05" } };
+    const t = (await h.call("POST", "/templates", body)).body;
+    const b = (await h.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "fault-dex", trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: { amount: "100000000000000000", asset: "paper:eth", decimals: 18 } } }, interval: "1h", from: T0, to: T0 + 17 * 3_600_000 })).body;
+    await until(async () => ["done", "failed"].includes((await h.call("GET", `/tests/${b.id}`)).body.state), 60_000, "the test");
+    const run = (await h.call("GET", `/tests/${b.id}`)).body;
+    expect(run.report.fills[1].basis).toBe("stop");
+    expect(run.report.fidelity_gaps.some((g: string) => g.includes("stop and a take profit"))).toBe(false);
+  }, 120_000);
 });
 
 describe("paper market data", () => {

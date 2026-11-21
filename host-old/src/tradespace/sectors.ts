@@ -5,11 +5,11 @@ import { append } from "../trading/journal";
 import { Refusal } from "./errors";
 
 export type Mode = "paper" | "live";
-export type Sector = { id: number; name: string; mode: Mode; state: "active" | "archived" };
+export type Sector = { id: number; name: string; mode: Mode; state: "active" | "archived"; policy: unknown };
 
-type Row = { id: number; name: string; mode: Mode; state: Sector["state"] };
-const COLUMNS = "id, name, mode, state";
-const decode = (r: Row): Sector => r;
+type Row = { id: number; name: string; mode: Mode; state: Sector["state"]; policy: string | null };
+const COLUMNS = "id, name, mode, state, policy";
+const decode = (r: Row): Sector => ({ ...r, policy: r.policy ? JSON.parse(r.policy) : {} });
 
 export const listSectors = (db: Database) =>
   (db.query(`SELECT ${COLUMNS} FROM sectors ORDER BY id`).all() as Row[]).map(decode);

@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { timingSafeEqual } from "node:crypto";
+import { join, resolve, sep } from "node:path";
 import { z } from "zod";
 import type { Bus } from "../infrastructure/bus";
 import type { Part } from "../composition/readiness";
@@ -7,28 +8,33 @@ import { type HostState, TEST_CANCELLABLE } from "../lifecycle/machines";
 import { ThreadUnavailable } from "../sandbox/sandboxes";
 import { BlockInput, type Cel, EntryInput } from "../reflex/blocks";
 import { Needs, requireDeclared } from "../reflex/needs";
-import { issueMachine } from "../lifecycle/machines";
+import { issueMachine, missionMachine } from "../lifecycle/machines";
 import { canonicalHash, stateSchema } from "@agentix/kernel";
 import { approveAdjustment, closeReview, issuesList, rejectAdjustment } from "../reflex/adjustments";
 import type { Officer } from "../agents/compliance";
 import type { Sandboxes } from "../sandbox/sandboxes";
 import { AssetId, isOneOf, Money, MoneyWire, stopIfBroken } from "@agentix/kernel";
 import { NoValue, priceSource, setPriceSource, type Valuation } from "../trading/valuation";
-import { approveDeployment, createDeployment, createTemplate, declineDeployment, deploymentView, existingDeployment, fitDeployment, namedValues, readDeployment, readVersion, pauseDeployment, resumeDeployment, undeployDeployment } from "../reflex/commands";
+import { createMoneyViews } from "../trading/figures";
+import { approveDeployment, approveProposal, approveUpgrade, copyGroup, createDeployment, createFromAsk, createTemplate, declineDeployment, deploymentChat, deploymentView, existingDeployment, fitDeployment, holdUpgrade, listDeployments, listTemplateFiles, namedValues, readDeployment, readVersion, pauseDeployment, rejectProposal, resumeDeployment, saveGroupAsTemplate, templateChat, undeployDeployment } from "../reflex/commands";
 import { COSTS, createTest, type CostSettings, moveTest, sweepCombinations } from "../reflex/studio";
 import { kindOf } from "../threads/manifest";
 import { onPaper } from "../threads/paper";
 import { append, joinJournal, journalWatcher, rateEntry, readMissionJournal } from "../trading/journal";
-import { getMission } from "../trading/positions";
+import { getMission, listMissions } from "../trading/positions";
 import { declineRelease, listReleases, trustRelease, type Release } from "../threads/releases";
 import { OrbPolicy, Refused, SectorPolicy } from "../trading/door";
 import { KillRefused, LEVELS, standingKills } from "../trading/kills";
-import { revokeRelease } from "../trading/revoking";
+import { missionsOfSector } from "../trading/mission-list";
+import { revokeRelease, waitingOn } from "../trading/revoking";
 import { KillScope, readJournal } from "../trading/journal";
+import { composerCheck } from "../composer/wasm";
+import { installedSurface } from "../composer/surface";
 import type { Trading } from "../trading/trading";
 import { SecretRefused, type Secrets } from "../sandbox/secrets";
 import { byHash } from "../threads/releases";
 import type { MissionScouts } from "../agents/scout";
+import { answerUserQuestion, setCheckin, stopCheckin } from "../composer/checkins";
 import { Refusal } from "../tradespace/errors";
 import * as orbs from "../tradespace/orbs";
 import * as sectors from "../tradespace/sectors";
@@ -72,10 +78,15 @@ const Attach = z.strictObject({ thread: text });
 const Qty = z.strictObject({ amount: z.string().regex(/^[1-9]\d*$/), asset: AssetId, decimals: z.number().int().min(0).max(36) });
 // A trade is its mode's own JSON, such as { spot: { assets, side, qty } }. Its mode checks the rest.
 const StartMission = z.strictObject({ command_id: commandId, orb_id: z.number().int().positive(), trade: TradeJson });
-const CloseMission = z.strictObject({ qty: z.string().regex(/^[1-9]\d*$/).optional() });
+// The range rule lives at the door (trading.close refuses a part above 1);
+// the route only checks that a part was sent. A part above 1 reaches the
+// door and is refused there (laws/permutations, close-more-than), not here.
+const CloseMission = z.strictObject({ part: z.number().positive() });
 const ArmStop = z.strictObject({ trigger_price: z.string().regex(/^\d+(\.\d+)?$/) });
 const Reject = z.strictObject({ note: z.string().trim().min(1).max(1000).optional() });
 const Chat = z.strictObject({ text: z.string().trim().min(1).max(4000) });
+const Checkin = z.strictObject({ every_ms: z.number().int() });
+const Answer = z.strictObject({ block: z.string().trim().min(1), answer: z.enum(["yes", "no"]) });
 const WriteOff = z.strictObject({ note: z.string().trim().min(1).max(2000) });
 const Blocks = z.array(BlockInput).min(1).max(50);
 const RESERVED = new Set(["open", "high", "low", "close", "volume", "position", "entry_price", "bars_held", "open_missions", "fills", "realized", "assets", "interval", "qty", "trade", "true", "false", "null", "data", "quote"]);
@@ -85,8 +96,14 @@ const ValueName = z.string().regex(/^[a-z_][a-z0-9_]*$/).refine((n) => !RESERVED
 const NamedValues = z.record(ValueName, z.number().finite());
 const Defaults = z.object({ assets: z.array(AssetList).min(1).optional(), interval: text.optional(), trade: TradeJson.optional() }).catchall(z.number().finite());
 const CreateTemplate = z.strictObject({ command_id: commandId, name: text, blocks: Blocks, entry: EntryInput.optional(), values: Defaults.optional(), needs: Needs.optional() });
-const CreateDeployment = z.strictObject({ command_id: commandId, version_id: z.number().int().positive(), sector_id: z.number().int().positive(), lanes: z.record(z.string(), z.number().int().positive()).optional(), trade: TradeJson.optional(), interval: text.optional(), values: NamedValues.optional(), file: z.string().min(1).max(200_000).optional() });
+const CreateDeployment = z.strictObject({ command_id: commandId, version_id: z.number().int().positive().optional(), sector_id: z.number().int().positive().optional(), orb_id: z.number().int().positive().optional(), lanes: z.record(z.string(), z.number().int().positive()).optional(), trade: TradeJson.optional(), interval: text.optional(), values: NamedValues.optional(), file: z.string().min(1).max(200_000).optional(), explore: z.union([z.literal("once"), z.strictObject({ every: text.regex(/^[1-9][0-9]*[smhdw]$/) })]).optional(), ask: z.string().trim().min(1).max(4000).optional() });
 const Approve = z.strictObject({ values_hash: z.string().min(1) });
+const TemplateChat = z.strictObject({ sector_id: z.number().int().positive(), text: z.string().trim().min(1).max(4000) });
+// Copying a group (build plan 7.3): sector_id is the journal's, as on template chat.
+const CopyGroup = z.strictObject({ sector_id: z.number().int().positive(), from: z.strictObject({ version: z.string().min(1), path: z.string() }), to: z.strictObject({ path: z.string() }), rename: z.record(z.string(), z.string()).optional() });
+const SaveGroup = z.strictObject({ command_id: commandId, name: text, group: z.unknown(), connections: z.record(z.string(), z.unknown()).optional() });
+// Offering a template's newest strategy file to a deployment (build plan 7.2b).
+const Upgrade = z.strictObject({ version: z.string().min(1).optional() }).default({});
 const Undeploy = z.strictObject({ close: z.boolean().optional() }).default({});
 const CostValue = z.number().int().min(0).max(100_000);
 const CreateTest = z.strictObject({
@@ -129,6 +146,8 @@ export type Api = {
   secrets: () => Secrets;
   valuation: () => Valuation | null;
   managers: () => Pick<MissionScouts, "chat">;
+  blockTool: () => (missionId: number, name: "fill", input: { selector: string; name: string; value: unknown }) => Promise<unknown>;
+  fitting: () => { available: () => boolean };
   officer: () => Pick<Officer, "chat" | "view">;
   sandboxesForIssues: () => Pick<Sandboxes, "statementOf">;
   studio: () => { dataDir: string; cel: Cel; enqueueTest: (id: number) => Promise<void>; accept: (orb: { id: number; sector_id: number }) => Promise<void>; acceptPosition: (missionId: number, orbId?: number) => Promise<void>; outsideCare: (orb: { id: number; sector_id: number }, assets: AssetList) => void; drill: (orbId: number, drill: unknown) => Promise<unknown> } | null;
@@ -147,6 +166,9 @@ function testView(db: Database, id: number) {
   return { ...t, report: t.report ? JSON.parse(t.report) : null };
 }
 
+// The shell: what GET /threads and the trust buttons answer, line by line from one release.
+// The added slices (9.2d) are the manifest rows the install screen shows: listens/calls
+// and contributes' panels/journal_types (docs/reference/threads/trust.mdx, Step "Trust").
 const publicRelease = (r: Release) => ({
   hash: r.hash,
   name: r.name,
@@ -160,6 +182,10 @@ const publicRelease = (r: Release) => ({
   account: r.manifest.account ?? null,
   capabilities: r.manifest.capabilities,
   custody: r.manifest.network?.custody ?? null,
+  listens: r.manifest.listens?.map((l) => l.room) ?? [],
+  calls: r.manifest.calls ?? [],
+  panels: Object.keys(r.manifest.contributes?.panels ?? {}),
+  journal_types: Object.keys(r.manifest.contributes?.journal_types ?? {}),
 });
 
 function authorized(req: Request, token: string): boolean {
@@ -230,14 +256,93 @@ export function serve(api: Api) {
         const r = createTemplate(db, { ...asked, blocks, ...(entry ? { entry } : {}) });
         return json(r.template, r.created ? 201 : 200);
     },
+    "GET /templates": async ({ db, req, trading }) => {
+        // The studio's list (build plan 9.2e): one entry per distinct strategy file across deployments,
+        // the current sector's first. Instruments are read per entry from the thread's own answer and
+        // simply not answered when the thread won't say — no tick is invented.
+        const page = new URLSearchParams(new URL(req.url).search);
+        const sid = page.get("sector_id");
+        const sectorId = sid !== null && Number.isInteger(Number(sid)) && Number(sid) > 0 ? Number(sid) : undefined;
+        const entries = listTemplateFiles(db, sectorId === undefined ? {} : { sectorId });
+        // The cache holds only what the thread answers (tick/lot/min); `via` is
+        // the pair's own name, attached per pair — two templates sharing this
+        // (orb, assets, mode) must not inherit each other's via.
+        const instrumentsByKey = new Map<string, Promise<{ tick_size: string; lot_step: string; min_qty: string } | null>>();
+        const MAX_IN_FLIGHT = 8;
+        const queue: { run: () => Promise<void> }[] = [];
+        let inFlight = 0;
+        const enqueue = <T,>(fn: () => Promise<T>): Promise<T> =>
+          new Promise<T>((resolve, reject) => {
+            queue.push({ run: () => fn().then(resolve, reject).then(() => {}, () => {}) });
+            pump();
+          });
+        const pump = () => {
+          while (inFlight < MAX_IN_FLIGHT && queue.length) {
+            const item = queue.shift()!;
+            inFlight++;
+            item.run().finally(() => {
+              inFlight--;
+              pump();
+            });
+          }
+        };
+        const out = await Promise.all(
+          entries.map(async (e) => {
+            const instruments: { via: string; tick_size: string; lot_step: string; min_qty: string }[] = [];
+            for (const pair of e.pairs) {
+              try {
+                const key = `${e.orb_id}|${pair.assets.join("|")}|${pair.mode}`;
+                let pending = instrumentsByKey.get(key);
+                if (!pending) {
+                  pending = enqueue(() => trading().instrumentFor(e.orb_id, pair.assets as [string, string], pair.mode)).then(
+                    (i) => ({ tick_size: i.tick_size, lot_step: i.lot_step, min_qty: i.min_qty }),
+                    () => null,
+                  );
+                  instrumentsByKey.set(key, pending);
+                }
+                const hit = await pending;
+                if (hit) instruments.push({ via: pair.via, ...hit });
+              } catch {
+                continue; // this pair, this orb: nothing to show beside the fields. The check is never held up by it.
+              }
+            }
+            return { name: e.name, hash: e.hash, file: e.file, sectors: e.sectors, created_at: e.created_at, template_id: e.template_id, state: e.state, instruments };
+          }),
+        );
+        return json(out);
+    },
+    "POST /templates/check": async ({ db, body }) => {
+        // The studio's save check (9.2e): the file against the installed surface, the composer's answer verbatim.
+        const asked = await body(z.object({ file: z.string() }));
+        return json(composerCheck(asked.file, installedSurface(db).surface));
+    },
     "POST /deployments": async ({ db, requireStudio, body }) => {
         const asked = await body(CreateDeployment);
         // An idempotent retry returns the deployment already made, before fitting: fitting is
         // answered against today's lane world, which may no longer match the original POST.
         const seen = existingDeployment(db, asked.command_id, canonicalHash(asked));
         if (seen) return json(deploymentView(db, seen), 200);
-        const r = createDeployment(db, asked, await fitDeployment(db, requireStudio().cel, asked));
+        if (asked.ask !== undefined) {
+            if (asked.orb_id === undefined) return json({ error: "an ask names its orb" }, 400);
+            const r = createFromAsk(db, { command_id: asked.command_id, orb_id: asked.orb_id, ask: asked.ask }, { modelReady: api.fitting()?.available() ?? false });
+            return json(r.deployment, r.created ? 201 : 200);
+        }
+        if (asked.version_id === undefined) return json({ error: "identifying which template to run is required, or an ask" }, 400);
+        const r = createDeployment(db, { ...asked, version_id: asked.version_id }, await fitDeployment(db, requireStudio().cel, { version_id: asked.version_id, sector_id: asked.sector_id, orb_id: asked.orb_id, lanes: asked.lanes, file: asked.file, ...(asked.values !== undefined ? { values: asked.values } : {}) }), { modelReady: api.fitting()?.available() ?? false });
         return json(r.deployment, r.created ? 201 : 200);
+    },
+    "GET /deployments": async ({ db, req }) => {
+        const page = new URLSearchParams(new URL(req.url).search);
+        const sid = page.get("sector_id");
+        if (sid !== null) {
+            const parsed = Number(sid);
+            if (!Number.isInteger(parsed) || parsed <= 0) return json({ error: "sector_id must be a positive integer" }, 400);
+            return json(listDeployments(db, { sectorId: parsed }));
+        }
+        return json(listDeployments(db, {}));
+    },
+    "POST /deployments/:id/chat": async ({ db, body, num, at }) => {
+        return json(deploymentChat(db, { deployment_id: num(at), text: (await body(Chat)).text }), 202);
     },
     "GET /deployments/:id": async ({ db, num, at }) => {
         return json(readDeployment(db, num(at)));
@@ -259,6 +364,32 @@ export function serve(api: Api) {
         const d = undeployDeployment(db, num(at), close);
         if (close && d.state === "winding_down") await trading().exitScope(d.sector_id, { kind: "strategy", id: d.id }, { kind: "user" });
         return json(readDeployment(db, num(at)));
+    },
+    "POST /deployments/:id/upgrade": async ({ db, body, num, at }) => {
+        const asked = await body(Upgrade);
+        return json(holdUpgrade(db, num(at), asked.version));
+    },
+    "POST /deployments/:id/upgrade/approve": async ({ db, body, num, at }) => {
+        return json(approveUpgrade(db, num(at), (await body(Approve)).values_hash));
+    },
+    "POST /templates/:id/chat": async ({ db, body, num, at }) => {
+        const asked = await body(TemplateChat);
+        return json(templateChat(db, { sector_id: asked.sector_id, template_id: num(at), text: asked.text }), 202);
+    },
+    "POST /templates/:id/copy": async ({ db, body, num, at }) => {
+        const asked = await body(CopyGroup);
+        return json(copyGroup(db, { sector_id: asked.sector_id, template_id: num(at), from: asked.from, to: asked.to, rename: asked.rename }), 202);
+    },
+    "POST /templates/save-group": async ({ db, body }) => {
+        const asked = await body(SaveGroup);
+        const r = saveGroupAsTemplate(db, { command_id: asked.command_id, name: asked.name, group: asked.group, connections: asked.connections });
+        return json(r, r.created ? 201 : 200);
+    },
+    "POST /templates/proposals/:entry/approve": async ({ db, num, at }) => {
+        return json(approveProposal(db, num(at)));
+    },
+    "POST /templates/proposals/:entry/reject": async ({ db, num, at }) => {
+        return json(rejectProposal(db, num(at)));
     },
     "POST /tests": async ({ db, requireStudio, body }) => {
         const asked = await body(CreateTest);
@@ -331,13 +462,21 @@ export function serve(api: Api) {
         const { mission, created } = await trading().startMission(await body(StartMission));
         return json(trading().view(mission), created ? 201 : 200);
     },
+    "GET /missions": async ({ db, req }) => {
+        const page = new URL(req.url).searchParams;
+        const states = (page.get("state") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+        const machine = stateSchema(missionMachine);
+        for (const s of states) if (!machine.safeParse(s).success) throw new Refusal(400, `no mission state ${s}`);
+        const numOr = (k: string) => { const v = page.get(k); return v === null ? undefined : Number(v); };
+        return json(listMissions(db, { states, from: numOr("from"), to: numOr("to"), after: numOr("after") ?? 0, limit: numOr("limit") ?? 500 }));
+    },
     "GET /missions/:id": async ({ db, trading, num, at }) => {
         const m = getMission(db, num(at));
         if (!m) throw new Refusal(404, `no mission ${at}`);
         return json(trading().view(m));
     },
     "POST /missions/:id/close": async ({ trading, body, num, at }) => {
-        return json(trading().view(await trading().close(num(at), (await body(CloseMission)).qty)));
+        return json(trading().view(await trading().close(num(at), undefined, undefined, { part: (await body(CloseMission)).part })));
     },
     "GET /sectors/:id/issues": async ({ db, num, at, issueState }) => {
         return json(issuesList(db, { sectorId: num(at), ...issueState() }));
@@ -363,6 +502,18 @@ export function serve(api: Api) {
     },
     "POST /missions/:id/chat": async ({ body, num, at }) => {
         return json({ seq: api.managers().chat(num(at), (await body(Chat)).text) }, 202);
+    },
+    "POST /missions/:id/checkins": async ({ db, body, num, at }) => {
+        return json(setCheckin(db, num(at), (await body(Checkin)).every_ms));
+    },
+    "DELETE /missions/:id/checkins": async ({ db, num, at }) => {
+        return json(stopCheckin(db, num(at)));
+    },
+    "POST /missions/:id/answer": async ({ db, body, num, at }) => {
+        const a = await body(Answer);
+        const r = await answerUserQuestion(db, num(at), a.block, a.answer, { deliver: api.blockTool() });
+        if (r.late) throw new Refusal(409, "the deadline passed: your answer was recorded as no");
+        return json({ seq: r.seq });
     },
     "GET /missions/:id/journal": async ({ db, req, num, at }) => {
         const mission = num(at);
@@ -409,11 +560,36 @@ export function serve(api: Api) {
           throw error;
         }
     },
+    "GET /sectors/:id/value": async ({ db, num, at }) => {
+        const sector = sectors.getSector(db, num(at));
+        const v = api.valuation();
+        if (!v) throw new Refusal(503, "the host isn't running threads, so nothing can be priced");
+        const views = createMoneyViews({ db, price: async (asset, o) => { try { const { quote, source } = await v.quoteOf(asset, { mode: sector.mode === "paper" ? "paper" : "sector", at: o.at, sectorId: o.sectorId, orbId: o.orbId }); return { usdPerUnit: quote.bid ?? quote.ask ?? "", as_of: quote.as_of, closed: quote.closed === true, source }; } catch { return null; } } });
+        return json(await views.sectorValue(sector.id));
+    },
+    "GET /orbs/:id/value": async ({ db, num, at }) => {
+        const orb = orbs.requireNotArchived(orbs.getOrb(db, num(at)));
+        const v = api.valuation();
+        if (!v) throw new Refusal(503, "the host isn't running threads, so nothing can be priced");
+        const views = createMoneyViews({ db, price: async (asset, o) => { try { const { quote, source } = await v.quoteOf(asset, { mode: sectors.getSector(db, orb.sector_id).mode === "paper" ? "paper" : "sector", at: o.at, sectorId: o.sectorId, orbId: o.orbId }); return { usdPerUnit: quote.bid ?? quote.ask ?? "", as_of: quote.as_of, closed: quote.closed === true, source }; } catch { return null; } } });
+        return json(await views.orbValue(orb.id));
+    },
+    "GET /sectors/:id/figures": async ({ db, num, at }) => {
+        const sector = sectors.getSector(db, num(at));
+        const v = api.valuation();
+        if (!v) throw new Refusal(503, "the host isn't running threads, so nothing can be priced");
+        const views = createMoneyViews({ db, price: async (asset, o) => { try { const { quote, source } = await v.quoteOf(asset, { mode: sector.mode === "paper" ? "paper" : "sector", at: o.at, sectorId: o.sectorId, orbId: o.orbId }); return { usdPerUnit: quote.bid ?? quote.ask ?? "", as_of: quote.as_of, closed: quote.closed === true, source }; } catch { return null; } } });
+        return json(await views.figures(sector.id));
+    },
     "GET /bus": async (_) => {
         return json({ ...(api.bus()?.stats() ?? { subjects: {}, subscribers: [] }), rooms: api.rooms?.()?.listeners() ?? [], room_counts: api.rooms?.()?.counts() ?? {} });
     },
     "GET /sectors/:id/kills": async ({ db, num, at }) => {
         return json(standingKills(db, sectors.getSector(db, num(at)).id));
+    },
+    "GET /sectors/:id/missions": async ({ db, num, at }) => {
+        const sector = sectors.getSector(db, num(at));
+        return json(await missionsOfSector(db, sector.id, api.valuation()));
     },
     "POST /sectors/:id/kill": async ({ db, trading, body, num, at }) => {
         const id = sectors.getSector(db, num(at)).id;
@@ -436,7 +612,7 @@ export function serve(api: Api) {
         return json(orbs.setPolicy(db, orb, await body(OrbPolicy)));
     },
     "GET /threads": async ({ db }) => {
-        return json(listReleases(db).map(publicRelease));
+        return json(listReleases(db).map((r) => ({ ...publicRelease(r), ...(r.state === "revoking" ? { waiting: waitingOn(db, r.hash) } : {}) })));
     },
     "GET /sandboxes": async (_) => {
         return json(api.sandboxes());
@@ -464,7 +640,11 @@ export function serve(api: Api) {
         // It can start a worker, so like any other work it waits for the door.
         const state = api.status().state;
         if (state !== "open") return json({ error: `the host is ${state}` }, 503);
-        return json(await api.balances(orbs.requireNotArchived(orbs.getOrb(db, num(at))).id));
+        const orb = orbs.requireNotArchived(orbs.getOrb(db, num(at)));
+        const v = api.valuation();
+        if (!v) throw new Refusal(503, "the host isn't running threads, so nothing can be priced");
+        const views = createMoneyViews({ db, price: async (asset, o) => { try { const { quote, source } = await v.quoteOf(asset, { mode: sectors.getSector(db, orb.sector_id).mode === "paper" ? "paper" : "sector", at: o.at, sectorId: o.sectorId, orbId: o.orbId }); return { usdPerUnit: quote.bid ?? quote.ask ?? "", as_of: quote.as_of, closed: quote.closed === true, source }; } catch { return null; } } });
+        return json(await views.orbBalances(orb.id));
     },
     "GET /sectors": async ({ db }) => {
         return json(sectors.listSectors(db));
@@ -556,8 +736,10 @@ export function serve(api: Api) {
     }
   };
 
-  const guarded = (handler: (c: Asked) => Promise<Response>) => (req: Request & { params: Record<string, string> }) =>
-    safely(async () => {
+  const guarded = (handler: (c: Asked) => Promise<Response>) => async (req: Request & { params: Record<string, string> }) => {
+    const app = appResponse(req);
+    if (app) return app;
+    return safely(async () => {
       if (!authorized(req, api.token)) return json({ error: "a valid token is required" }, 401);
       const db = api.db();
       if (!db) return json({ error: "the database isn't open" }, 503);
@@ -592,6 +774,69 @@ export function serve(api: Api) {
         },
       });
     })();
+  };
+
+
+  // The app (9.1): only a browser page load gets the app front. A page load is a GET whose
+  // Sec-Fetch-Dest is document, falling back to an Accept starting with text/html when
+  // that header is absent. The app's own fetch calls never set either, so the API keeps
+  // every answer it had — a navigation to an API-shaped path (/sectors/1) gets the
+  // shell, never 401 JSON; a plain fetch there keeps its JSON. Files resolve inside
+  // app/dist only; anything outside falls through to the shell.
+  const APP_DIR = join(import.meta.dir, "../../../app/dist");
+
+  function isPageLoad(req: Request): boolean {
+    const dest = req.headers.get("sec-fetch-dest");
+    if (dest === "document") return true;
+    if (dest !== null) return false;
+    // No sec-fetch metadata (an older browser, a desktop client): an explicit
+    // text/html Accept AND no bearer token. Without the token check, an API
+    // client asking for HTML would get the shell instead of its 401.
+    if ((req.headers.get("authorization") ?? "").startsWith("Bearer ")) return false;
+    return (req.headers.get("accept") ?? "").startsWith("text/html");
+  }
+
+  function appResponse(req: Request): Response | null {
+    // Files first (G1), before the split: a browser <script>/<link>/<img> request
+    // carries Sec-Fetch-Dest: script|style|image, never document, so every existing
+    // file under app/dist answers regardless of the page rule below.
+    if (req.method !== "GET" && req.method !== "HEAD") return null;
+    const pathname = new URL(req.url).pathname;
+    // G2: the page branch is GET only; HEAD never gets the shell.
+    const page = req.method === "GET" && isPageLoad(req);
+    // A file-shaped path (a dot in the last segment, or under /assets/) is looked
+    // up; anything else that is not a page load is an API call, and it skips the
+    // lookup entirely — a fetch to /sectors/1 must never touch the disk.
+    const last = pathname.split("/").pop() ?? "";
+    const fileNamed = last.includes(".") || pathname.startsWith("/assets/");
+    if (!page && !fileNamed) return null;
+    const name = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
+    const file = resolve(APP_DIR, name);
+    const inside = file === join(APP_DIR, "index.html") || file.startsWith(APP_DIR + sep);
+    const real = inside && Bun.file(file).size > 0 ? Bun.file(file) : null;
+    if (real) {
+      const index = file === join(APP_DIR, "index.html");
+      return new Response(real, {
+        headers: {
+          "content-security-policy": "frame-src 'none'",
+          "content-type": real.type,
+          "x-content-type-options": "nosniff",
+          ...(index ? { "cache-control": "no-store" } : {}),
+        },
+      });
+    }
+    // An asset that isn't there is a 404, never the shell with a 200.
+    if (pathname.startsWith("/assets/")) return json({ error: "not found" }, 404);
+    // Only then the page rule: a page load gets the shell for any path.
+    if (page) {
+      const index = Bun.file(join(APP_DIR, "index.html"));
+      if (index.size === 0) return null;
+      return new Response(index, {
+        headers: { "content-security-policy": "frame-src 'none'", "cache-control": "no-store" },
+      });
+    }
+    return null;
+  }
 
   const routes: Record<string, Record<string, ReturnType<typeof guarded>>> = {};
   for (const [key, handler] of Object.entries(ROUTES)) {
@@ -613,7 +858,13 @@ export function serve(api: Api) {
         },
       },
     },
-    // What no route matched: the same answer whether or not it exists, unless you hold the token.
-    fetch: (req) => safely(() => (authorized(req, api.token) ? json({ error: "not found" }, 404) : json({ error: "a valid token is required" }, 401)))(),
+    // What no route matched. The app is served here (9.1), ahead of the token gate:
+    // a browser page load gets the app's shell; every other request keeps the
+    // same answer whether or not it exists, unless you hold the token.
+    fetch: (req) => {
+      const app = appResponse(req);
+      if (app) return app;
+      return safely(() => (authorized(req, api.token) ? json({ error: "not found" }, 404) : json({ error: "a valid token is required" }, 401)))();
+    },
   });
 }

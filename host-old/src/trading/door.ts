@@ -5,7 +5,7 @@ import { Amounts, isOneOf, Money, MoneyWire, move, newActionId, row, rows, sqlLi
 import { MISSION_CLOSABLE, MISSION_HOLDING, missionMachine } from "../lifecycle/machines";
 import { parseStored } from "../threads/manifest";
 import { asJson, declaresOrder, type Exit, type OrderType, type ReadTrade, simulatesOrder } from "../modes";
-import type { Instrument } from "../threads/market";
+import { places, scaled, type Instrument } from "../threads/market";
 import { onPaper } from "../threads/paper";
 import { byHash } from "../threads/releases";
 import { append, type By } from "./journal";
@@ -44,6 +44,8 @@ export const SectorPolicy = z.strictObject({
   auto_approve_usd: z.string().regex(/^\d+$/).optional(),
   // A difference this small is posted and blocks nothing. Unset, any difference goes to suspense.
   dust_usd: z.string().regex(/^\d+$/).optional(),
+  // Each agent role's model budget in this sector, 200 a day by default (docs/reference/laws/policy.mdx).
+  model_calls_per_day: z.number().int().min(0).optional(),
 });
 
 type OrbRow = { id: number; sector_id: number; state: string; policy: string };
@@ -253,8 +255,26 @@ export function admitEntry(db: Database, missionId: number, orbId: number, trade
  * would fire. With no trade named, a sell is split first-in, first-out over the mission's trades.
  * A mission that holds several coins is walked coin by coin, oldest first.
  * Returns what to send; null means there's nothing to do until something settles.
+
  */
-export function admitClose(db: Database, missionId: number, by: By, partial?: bigint, cap?: bigint, tradeId?: string, placed?: Placed, orbId?: number): Action[] | null {
+/** An amount on its venue's lot step, floored down in ticket units: never above the request. */
+function floorLot(amount: bigint, i: Instrument, decimals: number): bigint {
+  if (amount <= 0n) return amount;
+  const at = Math.max(18, decimals, places(i.lot_step), places(i.min_qty ?? "0"));
+  const unit = 10n ** BigInt(at - decimals);
+  const step = scaled(i.lot_step, at);
+  if (step <= 0n) return amount;
+  // An amount is on the grid iff amount × unit ≡ 0 (mod step). With
+  // unit' = unit/g, step' = step/g coprime, that's iff amount ≡ 0 (mod step')
+  // in ticket units. Scaling down from at-units first can produce 1.98 → 1.
+  let gcd = step;
+  let rest = unit;
+  while (rest !== 0n) { const t = gcd % rest; gcd = rest; rest = t; }
+  const stepUnits = step / gcd;
+  return amount - (amount % stepUnits);
+}
+
+export function admitClose(db: Database, missionId: number, by: By, partial?: bigint, cap?: bigint, tradeId?: string, placed?: Placed, orbId?: number, lots?: ReadonlyMap<string, Instrument>): Action[] | null {
   const m = requireOpen(db, missionId);
   let trades = tradesOf(db, m.id);
   if (tradeId !== undefined) {
@@ -307,7 +327,13 @@ export function admitClose(db: Database, missionId: number, by: By, partial?: bi
     const closeQty = (qty: bigint) => (capLeft === undefined ? qty : qty < capLeft ? qty : capLeft);
     for (const entry of group) {
       if (amount <= 0n) break;
-      const qty = closeQty(amount < closableOfTrade(db, entry.id) ? amount : closableOfTrade(db, entry.id));
+      let qty = closeQty(amount < closableOfTrade(db, entry.id) ? amount : closableOfTrade(db, entry.id));
+      // The final order is on its venue's lot step (door rule 13), floored after
+      // both clamps and before minting. A result under one lot is skipped: no
+      // budget is consumed, and the FIFO remainder is debited by what was
+      // actually minted (the bookkeeping below subtracts the floored `qty`).
+      const lot = lots?.get(keyOf(entry));
+      if (lot !== undefined && qty > 0n) qty = floorLot(qty, lot, tradeOf(entry).mode.moves(tradeOf(entry).ticket).decimals);
       if (qty <= 0n) continue;
       out.push(mintClose(db, m, entry, qty, by, placed));
       amount -= qty;

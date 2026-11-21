@@ -163,7 +163,7 @@ async function world(more: (threads: string) => void = () => {}, extra: Record<s
   };
   const mission = async (id: number) => (await h.call("GET", `/missions/${id}`)).body.state as string;
   const close = async (m: number) => {
-    await h.call("POST", `/missions/${m}/close`, {});
+    await h.call("POST", `/missions/${m}/close`, { part: 1 });
     await until(async () => (await mission(m)) === "closed", "closed");
   };
   return { ...h, dir, threads, sector, orb, template, deploy, state, journal, kills, started, firstLive, mission, close, strategyFor };
@@ -310,7 +310,7 @@ describe("undeploy", () => {
     const again = await boot(w.dir, w.threads);
     expect((await again.call("GET", `/deployments/${d.id}`)).body.state).toBe("winding_down");
     expect((await again.call("GET", `/sectors/${w.sector.id}/kills`)).body.map((k: any) => k.reason)).toContain("wound_down");
-    await again.call("POST", `/missions/${m}/close`, {});
+    await again.call("POST", `/missions/${m}/close`, { part: 1 });
     await until(async () => (await again.call("GET", `/deployments/${d.id}`)).body.state === "stopped", "it to stop");
   }, 60_000);
 });
@@ -552,5 +552,30 @@ describe("6.9 M4-2: helper review #1 fixes", () => {
     const again = await w.call("POST", "/deployments", body);
     expect(again.status).toBe(200);
     expect(again.body.id).toBe(id);
+  }, 60_000);
+});
+
+describe("GET /deployments", () => {
+  test("lists deployments in the sector, same view as the single read", async () => {
+    const w = await world();
+    const t = await w.template();
+    const d = await w.deploy(t);
+    expect(d.state).toBe("deployed");
+    const list = (await w.call("GET", `/deployments?sector_id=${w.sector.id}`)).body as any[];
+    expect(list).toHaveLength(1);
+    expect(list[0].id).toBe(d.id);
+    expect(list[0].state).toBe("deployed");
+    expect(list[0].values_hash).toBe(d.values_hash);
+    expect(list[0].orb_id).toBe(w.orb.id);
+    // The host sends `sources` (each value's origin); it never sends a `from`.
+    expect(list[0].sources).toEqual(d.sources);
+    expect(list[0].sources).toMatchObject({ trade: { source: "you" }, interval: { source: "you" } }); // 6.9 adds lane:<conn> entries
+    expect(list[0].from).toBeUndefined();
+    const one = (await w.call("GET", `/deployments/${d.id}`)).body;
+    expect(list[0]).toEqual(one);
+    const other = (await w.call("GET", "/deployments?sector_id=999")).body;
+    expect(other).toEqual([]);
+    const all = (await w.call("GET", "/deployments")).body as any[];
+    expect(all.map((e) => e.id)).toEqual([d.id]);
   }, 60_000);
 });

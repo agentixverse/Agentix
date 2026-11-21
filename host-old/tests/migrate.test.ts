@@ -18,7 +18,7 @@ describe("migrate", () => {
       "0019-secrets",
       "0020-revoking",
       "0021-assets",
-      "0022-trade", "0023-no-bus-log", "0024-thread-store", "0025-spot-order-words", "0026-journal-mission", "0027-mission-exploring", "0028-drop-managers", "0029-door-counts-trades", "0030-deployment-file", "0031-action-ask", "0032-ask-sell", "0033-drop-briefs-and-scout-on", "0034-deployment-lanes"]);
+      "0022-trade", "0023-no-bus-log", "0024-thread-store", "0025-spot-order-words", "0026-journal-mission", "0027-mission-exploring", "0028-drop-managers", "0029-door-counts-trades", "0030-deployment-file", "0031-action-ask", "0032-ask-sell", "0033-drop-briefs-and-scout-on", "0034-template-file", "0035-mission-checkins", "0036-deployment-explore", "0037-fitting", "0038-deployment-lanes"]);
     expect(tables(db)).toContain("boots");
     expect(() => assertChecksMatch(db)).not.toThrow();
   });
@@ -134,10 +134,10 @@ describe("code and database agree on states", () => {
     expect(JSON.parse((db.query("SELECT policy FROM sectors").get() as { policy: string }).policy)).toEqual({ max_open_missions: 2 });
   });
 
-  test("0034 gives one lane per trade connection on the old orb, and keeps every old column", () => {
+  test("0038 gives one lane per trade connection on the old orb, and keeps every old column", () => {
     const db = new Database(":memory:", { strict: true });
     db.run("PRAGMA foreign_keys = ON");
-    migrate(db, MIGRATIONS.slice(0, MIGRATIONS.findIndex((m) => m.id === "0034-deployment-lanes")));
+    migrate(db, MIGRATIONS.slice(0, MIGRATIONS.findIndex((m) => m.id === "0038-deployment-lanes")));
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, policy, created_at) VALUES (1, 1, 'c', 'S', 'paper', 'active', '{}', 1)");
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'o', 'n', 'o', 'connected', 1)");
     db.run("INSERT INTO templates (id, command_id, command_hash, name, created_at) VALUES (1, 't', 'h', 'T', 1)");

@@ -32,13 +32,13 @@ export function proved(): { rule: string; file: string }[] {
   const say = (file: string, list: string) => {
     for (const rule of list.split(",").map((r) => r.trim()).filter(Boolean)) out.push({ rule, file });
   };
-  for (const pattern of ["packages/**/*.test.ts", "packages/**/*.rs", "host/**/*.test.ts", "host-old/**/*.test.ts"]) {
+  for (const pattern of ["packages/**/*.test.ts", "packages/**/*.rs", "host/**/*.test.ts", "host-old/**/*.test.ts", "app/**/*.test.ts"]) {
     for (const file of new Glob(pattern).scanSync(ROOT)) {
       if (file.includes("node_modules")) continue;
       for (const m of readFileSync(join(ROOT, file), "utf8").matchAll(/\/\/ proves: ([^\n]+)/g)) say(file, m[1]!);
     }
   }
-  for (const file of new Glob("packages/spec/cases/*.json").scanSync(ROOT)) {
+  for (const file of new Glob("packages/spec/cases/**/*.json").scanSync(ROOT)) {
     for (const c of JSON.parse(readFileSync(join(ROOT, file), "utf8")) as { proves?: string[] }[]) say(file, (c.proves ?? []).join(","));
   }
   return out;

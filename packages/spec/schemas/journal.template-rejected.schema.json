@@ -96,11 +96,19 @@
     },
     "content": {
       "type": "object",
-      "propertyNames": {
-        "type": "string"
+      "properties": {
+        "proposal_id": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991,
+          "description": "The id of the `template.proposed` entry that was turned down."
+        }
       },
-      "additionalProperties": {},
-      "description": "Build plan 7.2b."
+      "required": [
+        "proposal_id"
+      ],
+      "additionalProperties": false,
+      "description": "A proposal that was turned down. Nothing is saved."
     }
   },
   "required": [

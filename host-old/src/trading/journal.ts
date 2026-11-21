@@ -51,6 +51,7 @@ export type Entry = {
   id: number;
   sector_id: number;
   mission_id: number | null;
+  deployment_id: number | null;
   seq: number;
   type: string;
   at: number;
@@ -70,7 +71,7 @@ export function onAppended(db: Database, listener: () => void) {
 /** Writes one entry whose content has already been checked. The mission must be in the entry's own sector. */
 function insert(
   db: Database,
-  e: { sector_id: number; mission_id: number | null; type: string; by: By; cause?: string | null; content: unknown; at?: number }
+  e: { sector_id: number; mission_id: number | null; deployment_id?: number | null; type: string; by: By; cause?: string | null; content: unknown; at?: number }
 ): number {
   if (!(BY_KINDS as readonly string[]).includes(e.by.kind)) {
     throw new Error(`${e.by.kind} isn't a kind of entry writer: one of ${BY_KINDS.join(", ")}`);
@@ -85,9 +86,9 @@ function insert(
   const { seq } = db.query("SELECT COALESCE(MAX(seq), 0) + 1 AS seq FROM journal WHERE sector_id = ?").get(e.sector_id) as { seq: number };
   const now = Date.now();
   db.query(
-    `INSERT INTO journal (sector_id, mission_id, seq, type, at, visible_at, by_kind, by_id, cause, content)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(e.sector_id, e.mission_id, seq, e.type, e.at ?? now, now, e.by.kind, e.by.id ?? null, e.cause ?? null, JSON.stringify(e.content));
+    `INSERT INTO journal (sector_id, mission_id, deployment_id, seq, type, at, visible_at, by_kind, by_id, cause, content)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(e.sector_id, e.mission_id, e.deployment_id ?? null, seq, e.type, e.at ?? now, now, e.by.kind, e.by.id ?? null, e.cause ?? null, JSON.stringify(e.content));
   const tail = tails.get(db);
   if (tail) queueMicrotask(tail);
   return seq;
@@ -99,7 +100,7 @@ function insert(
  */
 export function append(
   db: Database,
-  e: { sector_id: number; mission_id: number | null; type: EntryType; by: By; cause?: string | null; content: unknown; at?: number }
+  e: { sector_id: number; mission_id: number | null; deployment_id?: number | null; type: EntryType; by: By; cause?: string | null; content: unknown; at?: number }
 ): number {
   if (!Object.hasOwn(SCHEMAS, e.type)) throw new Error(`${e.type} isn't an entry type the host writes`);
   return insert(db, { ...e, content: SCHEMAS[e.type].parse(e.content) });
@@ -127,8 +128,8 @@ function validatorOf(schema: unknown): ValidateFunction | string {
 export function appendAsThread(
   db: Database,
   thread: { name: string; contributes?: { journal_types?: Record<string, unknown> } },
-  e: { sector_id: number; mission_id: number | null; type: string; cause?: string | null; content: unknown; at?: number }
-): number {
+  e: { sector_id: number; mission_id: number | null; deployment_id?: number | null; type: string; cause?: string | null; content: unknown; at?: number }
+) {
   const prefix = `${thread.name}.`;
   if (!e.type.startsWith(prefix) || e.type.length === prefix.length) throw new Error(`${thread.name} writes only ${prefix}<name> entries, not ${e.type}`);
   const declared = thread.contributes?.journal_types?.[e.type.slice(prefix.length)];
@@ -143,6 +144,7 @@ type Row = {
   id: number;
   sector_id: number;
   mission_id: number | null;
+  deployment_id: number | null;
   seq: number;
   type: string;
   at: number;
@@ -169,7 +171,7 @@ const bodyOf = (e: Entry) => ({
   id: e.id,
   sector_id: e.sector_id,
   mission_id: e.mission_id,
-  deployment_id: null,
+  deployment_id: e.deployment_id,
   seq: e.seq,
   at: e.at,
   visible_at: e.visible_at,
@@ -218,7 +220,7 @@ function recentIn(db: Database, sectorId: number, missionId: number | null, coun
  * one message for everything written since the last one: its newest entries, newest first, as many as its longest
  * listener's `last` asks for, and at least one. The message's time is the newest entry's.
  */
-export function relayJournal(db: Database, rooms: Rooms): void {
+export function relayJournal(db: Database, rooms: Rooms, log?: (event: string, detail?: Record<string, unknown>) => void): void {
   let read = (db.query("SELECT COALESCE(MAX(id), 0) AS id FROM journal").get() as { id: number }).id;
   onAppended(db, () => {
     const fresh = db.query("SELECT * FROM journal WHERE id > ? ORDER BY id").all(read) as Row[];
@@ -233,7 +235,16 @@ export function relayJournal(db: Database, rooms: Rooms): void {
     for (const [room, e] of newestIn) {
       const last = wanted.find((w) => w.room === room)?.last ?? 1;
       const items = recentIn(db, e.sector_id, e.mission_id, last);
-      rooms.publish(HOST_PUBLISHER, room, items.map(bodyOf), { time: e.at, visible_at: e.visible_at });
+      try {
+        rooms.publish(HOST_PUBLISHER, room, items.map(bodyOf), { time: e.at, visible_at: e.visible_at });
+      } catch (e) {
+        // One entry that doesn't fit its room's schema must not take the
+        // whole host down: the append is already committed and the cursor
+        // above has advanced, so skip the room and publish the rest.
+        if (!(e instanceof RoomRefused)) throw e;
+        log?.("relay", { room, firstJournalId: items[0]?.id, error: e.message });
+        continue;
+      }
     }
   });
 }
@@ -264,6 +275,7 @@ const JournalRowSchema = z.object({
   id: z.number(),
   sector_id: z.number(),
   mission_id: z.number().nullable(),
+  deployment_id: z.number().nullable(),
   seq: z.number(),
   type: z.string(),
   at: z.number(),
@@ -278,6 +290,14 @@ const JournalRowSchema = z.object({
 export function journalWindow(db: Database, o: { sector_id: number; mission_id: number; limit?: number }): Entry[] {
   const n = Math.min(Math.max(1, Math.floor(o.limit ?? 200)), 200);
   return recentIn(db, o.sector_id, o.mission_id, n).reverse();
+}
+
+/** A fitting deployment's latest `limit` entries, oldest first, as rule 13 does for a mission (journal rule 15). */
+export function deploymentWindow(db: Database, o: { sector_id: number; deployment_id: number; limit?: number }): Entry[] {
+  const n = Math.min(Math.max(1, Math.floor(o.limit ?? 200)), 200);
+  return (db.query("SELECT * FROM journal WHERE sector_id = ? AND deployment_id = ? ORDER BY seq DESC LIMIT ?").all(o.sector_id, o.deployment_id, n) as Row[])
+    .map(decode)
+    .reverse();
 }
 
 /** One compliance issue's latest `limit` entries, oldest first (journal rule 13). */

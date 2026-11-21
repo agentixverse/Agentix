@@ -162,7 +162,8 @@ function quoteOf(assets, atAsked) {
 function tape(assets, interval, from, to) {
   if (!(interval in INTERVAL_MINUTES)) throw new Says(`this tape has no ${interval} bars`, { kind: "refused" });
   const stepMs = INTERVAL_MINUTES[interval] * 60_000;
-  const count = Math.ceil((to - TAPE_EPOCH) / stepMs);
+  // 1m draws from `from`, so the cap is on the range asked; the others walk from the epoch, so they count from it.
+  const count = Math.ceil((interval === "1m" ? to - from : to - TAPE_EPOCH) / stepMs);
   if (count > 500_000) throw new Says("that range is too far from the start of this tape", { kind: "refused" });
   // An asset's own name reads as its symbol, so a price source's history in USD is the same tape.
   const word = (a) => paperSymbol(String(a)) ?? String(a).toUpperCase();

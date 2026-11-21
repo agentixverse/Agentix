@@ -1,0 +1,131 @@
+import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
+import { useEffect } from "react";
+
+import { useAuth } from "@/api/hooks/use-auth";
+import { SidebarInset } from "@/components/atoms/sidebar";
+import { FailureScreen } from "@/components/molecules/failure-screen";
+import Header from "@/components/molecules/header";
+import { AppSidebar } from "@/components/organisms/app-sidebar";
+import { useRouter } from "@/hooks/navigation";
+import { getAuthToken } from "@/utils/auth-token";
+
+export const Route = createFileRoute("/_main")({
+  // Port of middleware.ts: accessing a protected route without a token
+  // redirects to the welcome screen with the login prompt.
+  beforeLoad: () => {
+    if (!getAuthToken()) {
+      throw redirect({ to: "/", search: { auth: "login" } });
+    }
+  },
+  component: MainLayout,
+  /*
+    ── A BROKEN PAGE SHOULD NOT TAKE THE APP WITH IT ─────────────────────────
+    R24 added boundaries at the ROOT, which stopped the white screen — and
+    replaced it with something still too blunt: the root boundary renders
+    outside the shell, so ANY page-level throw wiped the sidebar and header
+    too. The user lost the whole application because one screen failed, with
+    nothing to navigate away with except a single link.
+
+    Which is a smaller version of the bug it was fixing. "Something broke"
+    should be scoped to the thing that broke.
+
+    So the boundary lives HERE, inside the layout: the sidebar, the sector
+    switcher and the breadcrumb all survive, the failure is contained to the
+    content pane, and the user can simply click somewhere else — which is what
+    anyone actually does when a page misbehaves.
+
+    The root boundary stays as the last resort beneath this one. It catches
+    what this cannot: a throw in the provider tree, in the layout itself, or in
+    the router. Two layers, and the outer one is deliberately never the first
+    responder.
+  */
+  errorComponent: MainErrorComponent as never,
+  notFoundComponent: MainNotFound,
+});
+
+function MainShell({ children }: { children: React.ReactNode }) {
+  return (
+    <>
+      <AppSidebar />
+      <SidebarInset className="relative">
+        <Header />
+        {children}
+      </SidebarInset>
+    </>
+  );
+}
+
+function MainErrorComponent({
+  error,
+  reset,
+}: {
+  error: Error;
+  reset: () => void;
+}) {
+  return (
+    <MainShell>
+      <FailureScreen
+        headline="Something broke on this screen."
+        detail={error.message || "No message was attached to the failure."}
+        // Router-level retry: re-renders the route without discarding the app.
+        // A full reload would throw away the sidebar's loaded state to fix a
+        // problem that may only be in one pane.
+        onRetry={reset}
+      />
+    </MainShell>
+  );
+}
+
+function MainNotFound() {
+  return (
+    <MainShell>
+      <FailureScreen
+        headline="There is no page at this address."
+        detail="The link that brought you here points somewhere the app does not have."
+      />
+    </MainShell>
+  );
+}
+
+function MainLayout() {
+  const { isAuthenticated, isLoading } = useAuth();
+  const router = useRouter();
+
+  /*
+    Two ways out of this layout, and they used to disagree.
+
+    `beforeLoad` sends an unauthenticated visitor to `/?auth=login` — the
+    welcome screen WITH the login prompt open. This effect, which catches the
+    other case (a session that dies while you are sitting on a page), sent them
+    to `/` with no search param at all. So expiring mid-session dropped you on
+    a marketing screen with no indication that you had been signed out or what
+    to do about it, while arriving unauthenticated got a prompt.
+
+    Same destination, same reason, two different arrivals. The search param IS
+    the "why you are here", and the path that most needs it was the one
+    dropping it.
+  */
+  useEffect(() => {
+    if (!isLoading && !isAuthenticated) {
+      router.replace("/?auth=login");
+    }
+  }, [isAuthenticated, isLoading, router]);
+
+  if (isLoading) {
+    return (
+      <div className="flex h-screen w-screen items-center justify-center">
+        <div className="text-muted-foreground">Loading...</div>
+      </div>
+    );
+  }
+
+  if (!isAuthenticated) {
+    return null;
+  }
+
+  return (
+    <MainShell>
+      <Outlet />
+    </MainShell>
+  );
+}

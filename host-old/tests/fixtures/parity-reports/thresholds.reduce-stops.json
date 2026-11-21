@@ -1,0 +1,417 @@
+{
+ "name": "thresholds.reduce-stops",
+ "strategy": {
+  "agentix": 1,
+  "name": "parity",
+  "directions": "Converted from template.",
+  "explore": {
+   "every": "1m"
+  },
+  "connections": {
+   "bars": {
+    "room": "market.parity-net.{assets}.bar.1m",
+    "assets": [
+     [
+      "x:OPEN",
+      "x:USDC"
+     ]
+    ],
+    "last": 1,
+    "wake": "each"
+   },
+   "venue": {
+    "trade": "parity-net",
+    "mode": "spot",
+    "assets": [
+     "x:OPEN",
+     "x:USDC"
+    ]
+   }
+  },
+  "tree": {
+   "id": "t_root",
+   "type": "line",
+   "title": "top",
+   "children": [
+    {
+     "id": "t_entry",
+     "type": "logic",
+     "title": "entry",
+     "pass": "true"
+    },
+    {
+     "id": "t_buy",
+     "type": "order",
+     "title": "entry order",
+     "via": "venue",
+     "bound": "once",
+     "fields": {
+      "side": "buy",
+      "type": "market",
+      "qty": {
+       "cel": "1.0"
+      }
+     },
+     "ask": {
+      "deadline": "30s",
+      "catch": {
+       "retry": 3
+      }
+     }
+    },
+    {
+     "id": "t_guard",
+     "type": "all",
+     "title": "guard",
+     "children": [
+      {
+       "id": "t_stop",
+       "type": "order",
+       "title": "stop",
+       "via": "venue",
+       "bound": "once",
+       "fields": {
+        "side": "sell",
+        "type": "stop_loss",
+        "qty": {
+         "cel": "1.0"
+        },
+        "trigger_price": {
+         "cel": "bars.body[0].close * 0.0001"
+        }
+       },
+       "ask": {
+        "deadline": "30s",
+        "catch": {
+         "retry": 3
+        }
+       }
+      },
+      {
+       "id": "t_exit_line",
+       "type": "line",
+       "title": "exit line",
+       "children": [
+        {
+         "id": "t_exit",
+         "type": "logic",
+         "title": "exit",
+         "pass": "true"
+        },
+        {
+         "id": "t_sell",
+         "type": "order",
+         "title": "exit order",
+         "via": "venue",
+         "bound": "once",
+         "fields": {
+          "side": "sell",
+          "type": "market",
+          "qty": {
+           "cel": "1.0"
+          }
+         },
+         "ask": {
+          "deadline": "30s",
+          "catch": {
+           "retry": 3
+          }
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "synthetic_stop": "close(0) * 0.0001, never reached; added so the template converts (composer requires a stop, convert.ts:230)",
+ "setup": {
+  "thread": "parity-net",
+  "interval": "1m",
+  "from": 1780272000000,
+  "to": 1780272300000,
+  "trade": {
+   "spot": {
+    "assets": [
+     "x:OPEN",
+     "x:USDC"
+    ],
+    "side": "buy",
+    "qty": {
+     "amount": "1000000000000000000",
+     "asset": "paper:eth",
+     "decimals": 18
+    }
+   }
+  },
+  "orb_id": 1,
+  "policy": {
+   "sector": {
+    "thresholds": [
+     {
+      "id": "two",
+      "code": "fills >= 2",
+      "effect": "reduce"
+     }
+    ]
+   }
+  }
+ },
+ "result": {
+  "id": 2,
+  "version_id": 2,
+  "state": "done",
+  "report": {
+   "report_hash": "6754102fd1c9db316ec23b90268aac0067305a71c856936b77919dcc0c9075a5",
+   "bars": 5,
+   "fingerprint": "e8650c5347c36e68bdbd3a15be95187ad26bd5be4a73242b6653c3331a415aae",
+   "values": {},
+   "costs": {
+    "fee_bps": 10,
+    "slippage_bps": 5,
+    "delay_ms": 0,
+    "volume_share_bps": 10000
+   },
+   "signals": [
+    1780272000000,
+    1780272060000,
+    1780272120000,
+    1780272180000,
+    1780272240000
+   ],
+   "fills": [
+    {
+     "mission": 1,
+     "at": 1780272060000,
+     "assets": [
+      "x:OPEN",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "100.05",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 1,
+     "at": 1780272120000,
+     "assets": [
+      "x:OPEN",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "99.95",
+     "fee": {
+      "amount": "99851",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-299801",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "stop",
+     "simulated": true
+    }
+   ],
+   "refused": [
+    {
+     "at": 1780272060000,
+     "step": "kill",
+     "reason": "no new risk under reduce: threshold two is violated"
+    },
+    {
+     "at": 1780272120000,
+     "step": "kill",
+     "reason": "no new risk under reduce: threshold two is violated"
+    },
+    {
+     "at": 1780272180000,
+     "step": "kill",
+     "reason": "no new risk under reduce: threshold two is violated"
+    },
+    {
+     "at": 1780272240000,
+     "step": "kill",
+     "reason": "no new risk under reduce: threshold two is violated"
+    }
+   ],
+   "kills": [
+    {
+     "at": 1780272120000,
+     "id": "two",
+     "level": "reduce",
+     "change": "raised"
+    }
+   ],
+   "dust_left": 0,
+   "realized": {
+    "paper:usdc": "-299801"
+   },
+   "fees": {
+    "paper:eth": "1000000000000000",
+    "paper:usdc": "99851"
+   },
+   "still_open": 0,
+   "held_at_end": "0",
+   "cost_sources": {
+    "fee_bps": "this paper orb's setting",
+    "slippage_bps": "a fixed default",
+    "delay_ms": "a fixed default",
+    "volume_share_bps": "a fixed default"
+   },
+   "fidelity_gaps": [
+    "Fills happen at a bar's open, plus slippage. A live fill may be later or partial.",
+    "The venue never rejects, loses a reply or goes down.",
+    "No manager runs, and the scout only as far as its recorded answers go.",
+    "Reads and evaluations take no time.",
+    "Its rules are today's, and whether its market was closed back then isn't known.",
+    "Thresholds read this test's own trades, from nothing, and not the rest of your sector.",
+    "These costs took a fixed default, not your own: slippage_bps, delay_ms, volume_share_bps."
+   ]
+  },
+  "reason": null
+ },
+ "old_engine_fault": "a stop fires at the next bar's open whatever its level (backtest-impl.ts:265-271 passes order_type stop_loss; fill.js:79-87 matches only stop)",
+ "report_without_stop": {
+  "state": "done",
+  "report": {
+   "report_hash": "30beb39fdc3a0b41bb93a4bd1f357237c6528e176d525edb12194d8e435dd96a",
+   "bars": 5,
+   "fingerprint": "e8650c5347c36e68bdbd3a15be95187ad26bd5be4a73242b6653c3331a415aae",
+   "values": {},
+   "costs": {
+    "fee_bps": 10,
+    "slippage_bps": 5,
+    "delay_ms": 0,
+    "volume_share_bps": 10000
+   },
+   "signals": [
+    1780272000000,
+    1780272060000,
+    1780272120000,
+    1780272180000,
+    1780272240000
+   ],
+   "fills": [
+    {
+     "mission": 1,
+     "at": 1780272060000,
+     "assets": [
+      "x:OPEN",
+      "x:USDC"
+     ],
+     "side": "buy",
+     "qty": {
+      "amount": "1000000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "100.05",
+     "fee": {
+      "amount": "1000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "basis": "open",
+     "simulated": true
+    },
+    {
+     "mission": 1,
+     "at": 1780272120000,
+     "assets": [
+      "x:OPEN",
+      "x:USDC"
+     ],
+     "side": "sell",
+     "qty": {
+      "amount": "999000000000000000",
+      "asset": "paper:eth",
+      "decimals": 18
+     },
+     "price": "99.95",
+     "fee": {
+      "amount": "99851",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "pnl": {
+      "amount": "-299801",
+      "asset": "paper:usdc",
+      "decimals": 6
+     },
+     "basis": "open",
+     "simulated": true
+    }
+   ],
+   "refused": [
+    {
+     "at": 1780272120000,
+     "step": "kill",
+     "reason": "no new risk under reduce: threshold two is violated"
+    },
+    {
+     "at": 1780272180000,
+     "step": "kill",
+     "reason": "no new risk under reduce: threshold two is violated"
+    },
+    {
+     "at": 1780272240000,
+     "step": "kill",
+     "reason": "no new risk under reduce: threshold two is violated"
+    }
+   ],
+   "kills": [
+    {
+     "at": 1780272180000,
+     "id": "two",
+     "level": "reduce",
+     "change": "raised"
+    }
+   ],
+   "dust_left": 0,
+   "realized": {
+    "paper:usdc": "-299801"
+   },
+   "fees": {
+    "paper:eth": "1000000000000000",
+    "paper:usdc": "99851"
+   },
+   "still_open": 0,
+   "held_at_end": "0",
+   "cost_sources": {
+    "fee_bps": "this paper orb's setting",
+    "slippage_bps": "a fixed default",
+    "delay_ms": "a fixed default",
+    "volume_share_bps": "a fixed default"
+   },
+   "fidelity_gaps": [
+    "Fills happen at a bar's open, plus slippage. A live fill may be later or partial.",
+    "The venue never rejects, loses a reply or goes down.",
+    "No manager runs, and the scout only as far as its recorded answers go.",
+    "Reads and evaluations take no time.",
+    "Its rules are today's, and whether its market was closed back then isn't known.",
+    "Thresholds read this test's own trades, from nothing, and not the rest of your sector.",
+    "These costs took a fixed default, not your own: slippage_bps, delay_ms, volume_share_bps."
+   ]
+  },
+  "reason": null
+ }
+}

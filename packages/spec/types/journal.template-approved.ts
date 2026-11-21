@@ -36,9 +36,20 @@ export interface JournalTemplateApproved {
   cause: string | null;
   type: "template.approved";
   /**
-   * Build plan 7.2b.
+   * A proposal that was approved, and the version it saved.
    */
   content: {
-    [k: string]: unknown;
+    /**
+     * The id of the `template.proposed` entry that was approved.
+     */
+    proposal_id: number;
+    /**
+     * The new template version, which is the saved file's hash.
+     */
+    version: string;
+    /**
+     * The saved file's hash.
+     */
+    hash: string;
   };
 }

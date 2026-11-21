@@ -445,6 +445,22 @@ impl Program {
         rooms.into_iter().collect()
     }
 
+    /// Whether this program is waiting on tool answers, so the host's `answer` reaches the version that asked (F1).
+    pub fn is_gathering(&self) -> bool {
+        self.gathering.is_some()
+    }
+
+    /// The missions this version holds, by id (F1): for routing a door or scout event to its version.
+    pub fn mission_ids(&self) -> Vec<i64> {
+        self.instances.keys().copied().collect()
+    }
+
+    /// Whether this version holds an open ask or an `if` close with this id (F1): a door answer names only its
+    /// ask, never its mission, so the owning version is found by scanning asks and closes.
+    pub fn has_ask(&self, ask: &str) -> bool {
+        self.instances.values().any(|inst| inst.asks.contains_key(ask) || inst.mission.closes.contains_key(ask))
+    }
+
     /// `take(event)`: a queued event joins the mailbox; room data and clock ticks are held, the newest of each.
     pub fn take(&mut self, event: Event) {
         match event {
@@ -472,7 +488,7 @@ impl Program {
             return Answer::Refused(refused.clone());
         }
         if let Some(cycle) = &self.gathering {
-            return Answer::Gather(Gather { event: cycle.event.clone(), calls: cycle.calls.clone() });
+            return Answer::Gather(Gather { event: cycle.event.clone(), calls: cycle.calls.clone(), version: None });
         }
         if !self.resend.is_empty() {
             return self.resend_outbox();
@@ -951,7 +967,7 @@ impl Program {
         }
         let (event, calls) = (cycle.event.clone(), cycle.calls.clone());
         self.gathering = Some(cycle);
-        Answer::Gather(Gather { event, calls })
+        Answer::Gather(Gather { event, calls, version: None })
     }
 
     /// The pass and the commit. Every mission runs once, in the order they started, on the one snapshot. Then each
@@ -1297,7 +1313,7 @@ impl Program {
             self.refused = Some(refused.clone());
             return Answer::Refused(refused);
         }
-        Answer::Commit(Commit { save, outbox, trace, close_failed })
+        Answer::Commit(Commit { save, outbox, trace, close_failed, version: None })
     }
 
     fn save(&self, outbox: &[Ask]) -> Json {

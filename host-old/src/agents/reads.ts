@@ -12,7 +12,8 @@ import { canonicalHash, rows } from "@agentix/kernel";
 import { impliedTools } from "../infrastructure/declared";
 import type { Rooms } from "../infrastructure/rooms";
 import { CallFailed, CallRefused, type Tools } from "../infrastructure/tools";
-import { installedThreads } from "../reflex/commands";
+import { createDeployment, installedThreads, namedValues, proposeTemplateChange, readDeployment, readVersion, saveStrategyVersionNow } from "../reflex/commands";
+import { deploymentByCommand, orbSector, versionTemplate } from "../composer/store";
 import type { Manifest } from "../threads/manifest";
 import { isSimulated, MONEY_TOOLS } from "../threads/manifest";
 import { onPaper } from "../threads/paper";
@@ -107,6 +108,101 @@ function canReadRoom(who: Reader, room: string): boolean {
   if (room.startsWith("statement.")) return who.orbId !== null && room === `statement.${who.orbId}`;
   if (room.startsWith("orders.")) return who.orbId !== null && room === `orders.${who.orbId}.report`;
   return true;
+}
+
+/**
+ * The scout's write tool (build plan 7.2b): `agentix.propose`, input `{ template_version, patch }`. The host
+ * applies the RFC 6902 patch, runs check(file, surface) on the result, and journals template.proposed;
+ * nothing is saved until the user approves it (strategy-file rules 11-12). Not a read, so never in
+ * readTools: a mission's scout doesn't propose template changes. Handed to the studio scout.
+ */
+export function proposeTools(deps: Deps, who: Reader): ToolSet {
+  return {
+    agentix_propose: tool({
+      description: "Propose a change to a template's strategy file, as an RFC 6902 JSON Patch against one version. The host applies it, checks the result, and records the proposal. Nothing is saved until the user approves it.",
+      inputSchema: z.strictObject({
+        template_version: z.string().min(1),
+        patch: z.array(z.record(z.string(), z.unknown())).min(1).max(100),
+        evidence: z.array(z.number().int()).max(50).optional(),
+      }),
+      execute: async ({ template_version, patch, evidence }) => {
+        const d = deps.db();
+        if (!d) return { failed: "the database is closed" };
+        try {
+          return proposeTemplateChange(d, { sector_id: who.sectorId, template_version, patch, ...(evidence ? { evidence } : {}) });
+        } catch (error) {
+          return { refused: (error as Error).message };
+        }
+      },
+    }),
+  };
+}
+
+/**
+ * Deploying through the scout's tools (build plan 7.1): `agentix.deploy`, input `{ command_id,
+ * template_version, orb_id, file?, values?, trade?, interval?, explore? }`. With a `file`, the strategy
+ * file is checked and saved as a new template version first (refused by the check, by name); the
+ * deployment runs that version. Without one it runs the named version. Either way it lands in
+ * `awaiting_approval`: a trade you ask for starts a deployment you approve (composer/missions.13).
+ * Not a read, so never in readTools, like `agentix.propose`. Handed to the scout.
+ */
+export function deployTools(deps: Deps, who: Reader): ToolSet {
+  return {
+    agentix_deploy: tool({
+      description: "Deploy a template version on an orb, as a deployment you are asked to approve. With a strategy file, it is checked and saved as a new template version first; a strategy with no way out is refused.",
+      inputSchema: z.strictObject({
+        command_id: z.string().min(1),
+        template_version: z.number().int().positive(),
+        orb_id: z.number().int().positive(),
+        file: z.string().min(1).max(200_000).optional(),
+        values: z.record(z.string().regex(/^[a-z_][a-z0-9_]*$/), z.number().finite()).optional(),
+        trade: z.unknown().optional(),
+        interval: z.string().optional(),
+        explore: z.union([z.literal("once"), z.strictObject({ every: z.string().regex(/^[1-9][0-9]*[smhdw]$/) })]).optional(),
+      }),
+      execute: async ({ command_id, template_version, orb_id, file, values, trade, interval, explore }) => {
+        const d = deps.db();
+        if (!d) return { failed: "the database is closed" };
+        // A scout deploys on its own orb and sector, never another's.
+        if (who.orbId !== null && orb_id !== who.orbId) return { refused: `orb ${orb_id} is not this scout's orb` };
+        if (orbSector(d, orb_id) !== who.sectorId) return { refused: `orb ${orb_id} is not in this sector` };
+        // A replayed command answers as it answered before, and saves nothing new.
+        const replay = deploymentByCommand(d, command_id);
+        if (replay) {
+          if (replay.file !== null && file !== undefined && replay.file !== file) return { refused: `command ${command_id} already made a different deployment` };
+          return { id: replay.id, state: replay.state, values_hash: readDeployment(d, replay.id).values_hash };
+        }
+        try {
+          const version = readVersion(d, template_version);
+          if (!version) return { refused: `no template version ${template_version}` };
+          // Values are refused by name if the template states no such value (fitDeployment's rule); what
+          // the tool accepts is stored on the deployment and pinned by values_hash, so approval shows it.
+          const stated = namedValues(version.defaults);
+          for (const name of Object.keys(values ?? {})) if (!(name in stated)) return { refused: `this template states no value called ${name}` };
+          const fitted = Object.keys(values ?? {}).length || Object.keys(stated).length
+            ? { values: { ...stated, ...values }, warm_up: 0, reads: [] as never[] }
+            : null;
+          const ask = { command_id, version_id: template_version, orb_id, ...(trade !== undefined ? { trade } : {}), ...(interval !== undefined ? { interval } : {}), ...(values !== undefined ? { values } : {}), ...(file !== undefined ? { file } : {}), ...(explore !== undefined ? { explore } : {}) };
+          // With a file, save-it-and-deploy-it in one transaction: a deployment that can't be made leaves
+          // no saved version behind.
+          let made;
+          if (file !== undefined) {
+            const templateId = versionTemplate(d, template_version);
+            if (templateId === null) return { refused: `no template version ${template_version}` };
+            made = d.transaction(() => {
+              const saved = saveStrategyVersionNow(d, templateId, file);
+              return createDeployment(d, { ...ask, version_id: saved.id }, fitted);
+            }).immediate();
+          } else {
+            made = createDeployment(d, ask, fitted);
+          }
+          return { id: made.deployment.id, state: made.deployment.state, values_hash: made.deployment.values_hash };
+        } catch (error) {
+          return { refused: (error as Error).message };
+        }
+      },
+    }),
+  };
 }
 
 export function readTools(deps: Deps, who: Reader): ToolSet {

@@ -1,0 +1,42 @@
+tests/agents.test.ts:  14 pass  0 fail 
+tests/agx.test.ts:  41 pass  0 fail 
+tests/binance.test.ts:  41 pass  0 fail 
+tests/books.test.ts:  11 pass  0 fail 
+tests/bus.test.ts:  35 pass  0 fail 
+tests/capabilities.test.ts:  36 pass  0 fail 
+tests/capped.test.ts:  8 pass  0 fail 
+tests/compliance.test.ts:  33 pass  0 fail 
+tests/composer-deploy.test.ts:  16 pass  0 fail 
+tests/composer-host.test.ts:  39 pass  0 fail 
+tests/deployments.test.ts:  14 pass  0 fail 
+tests/door.test.ts:  68 pass  0 fail 
+tests/engine.test.ts:  6 pass  0 fail 
+tests/errors.test.ts:  17 pass  0 fail 
+tests/findings.test.ts:  19 pass  0 fail 
+tests/gateway.test.ts:  16 pass  0 fail 
+tests/host.test.ts:  20 pass  0 fail 
+tests/indicators.test.ts:  5 pass  0 fail 
+tests/journal-rooms.test.ts:  19 pass  0 fail 
+tests/kills.test.ts:  14 pass  0 fail 
+tests/limits.test.ts:  7 pass  0 fail 
+tests/machine.test.ts:  2 pass  0 fail 
+tests/migrate.test.ts:  20 pass  0 fail 
+tests/modes.test.ts:  13 pass  0 fail 
+tests/outbound.test.ts:  22 pass  0 fail 
+tests/paper.test.ts:  37 pass  2 fail 
+(fail) waking and replaying > a spike between two wakes still fires the stop, at the trigger, with the time it happened [5519.58ms]
+error: workerd outlived its test and was killed:
+(fail) (unnamed) [208.99ms]
+tests/parity.test.ts:  13 pass  1 fail 
+error: expect(received).toBeLessThan(expected)
+(fail) a test in its own sandbox > the host keeps answering while a long test runs, and cancelling stops it [78499.76ms]
+tests/permutations.test.ts:  212 pass  0 fail 
+tests/reflex.test.ts:  35 pass  0 fail 
+tests/revoke.test.ts:  13 pass  0 fail 
+tests/rules.test.ts:  10 pass  0 fail 
+tests/sandbox.test.ts:  48 pass  0 fail 
+tests/secrets.test.ts:  29 pass  0 fail 
+tests/tradespace.test.ts:  35 pass  0 fail 
+tests/valuation.test.ts:  18 pass  0 fail 
+tests/venue-shapes.test.ts:  13 pass  0 fail 
+DONE

@@ -113,6 +113,10 @@ export default {
         const { file, saved, surface } = await req.json();
         return json(call3(ex, "composer_load", file, saved, surface ?? ""));
       }
+      if (url.pathname === "/load-version") {
+        const { file, saved, surface } = await req.json();
+        return json(call3(ex, "composer_load_version", file, saved, surface ?? ""));
+      }
       if (url.pathname === "/take") {
         const { event } = await req.json();
         return json(call1(ex, "composer_take", typeof event === "string" ? event : JSON.stringify(event)));

@@ -41,7 +41,7 @@ bun run agx test ./my-thread
 | `--assets` | the list to use, as ids separated by commas: `--assets binance:ETH,binance:USDT`. By default, the first thing a thread lists |
 | `--paper` | runs it with [the paper venue](/reference/threads/paper-venue) in front, as on a paper orb. A thread with no order code of its own, such as `paper-dex`, needs this |
 | `--secrets <file>` | gives it logins, as a JSON object of names and values. They stay out of the report |
-| `--json` | the report for a machine. It exits 0 only with no failures |
+| `--json` | the report for a machine. It exits 0 only with no failures. `--json <path>` writes the report to `<path>` as well, and still prints it |
 
 ## Rules
 

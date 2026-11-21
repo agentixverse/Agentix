@@ -476,6 +476,7 @@ export async function convertOldDeployments(
 
   for (const dep of pending) {
     const version = readVersion(db, dep.version_id);
+    if (dep.state === "fitting") continue; // nothing to convert against: no trade or interval yet (7.2a)
     try {
       if (!version) throw new ConversionRefused(`no template version ${dep.version_id}`);
       const unsupported = unsupportedFeatures(version);
@@ -490,8 +491,8 @@ export async function convertOldDeployments(
       const strategy = convertTemplate({
         name: `dep-${dep.id}`,
         version,
-        trade: dep.trade,
-        interval: dep.interval,
+        trade: dep.trade!,
+        interval: dep.interval!,
         venue,
         values: fitted.values,
         dataThreads,

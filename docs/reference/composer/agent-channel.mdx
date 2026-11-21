@@ -3,7 +3,7 @@ title: "The agent channel"
 description: "How the composer and the scout talk. Messages go one way, and four tools come back the other."
 ---
 
-<Note>**Settled, partly built.** Built in the composer (build plan 6.7d): the three messages, the four tools, notes with no budget, and a late answer as a no. Built in 6.7b: the scout reading rooms and tools, and its memory in the journal. Handing the messages across and the tools back is 6.8b's. A block that asks you (rule 10) is 9.5's. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Built in the composer (build plan 6.7d): the three messages, the four tools, notes with no budget, and a late answer as a no. Built in 6.7b: the scout reading rooms and tools, and its memory in the journal. Handing the messages across and the tools back is 6.8b's. A block that asks you (rule 10) is built in 9.5. [How to read the spec](/reference/conventions).</Note>
 
 The agent channel carries messages from the composer to the scout, and four tools from the scout back to the composer.
 
@@ -43,16 +43,9 @@ An error, including a missing-stop report, carries the values read when the bloc
 | [`fill`](/reference/composer/scout-tools/fill) | sets a field's value, where the field allows it |
 | [`set`](/reference/composer/scout-tools/set) | sets a property, where it may be set |
 
-### What the scout asks the door
+### No door call
 
-Once its mission is live, the scout can also ask [the door](/reference/laws/door), as `scout`, for two things. These aren't block tools. They go through the door's checks like any action, and every limit in your policy still applies.
-
-| Ask | Does |
-|---|---|
-| `close(part)` | sells all of what the mission holds, or the part given, such as `0.5` for half |
-| `arm_stop(trigger_price)` | places a `stop_loss` sell for what the mission holds |
-
-It can't ask the door to open a trade. Only a block can.
+Nothing. The scout acts only through its four block tools (`select`, `read`, `fill`, `set`) on its strategy's own blocks. It has no door call: it can read its money back, but it can't place or close one.
 
 ### Answering a go or no-go
 
@@ -67,9 +60,9 @@ A block with `asks_scout: "go"` is answered with `fill`, on that block, with `go
 5. A note does not wake the scout, even when the scout is down; the scout reads notes when it wants.
 6. Every tool call becomes a `connection` event on `scout` in the mailbox. It waits its turn. A bar does not: the room's newest list replaces the last one.
 7. Every call is checked. The answer lists each block it changed and each it refused, with the reason. A call for a mission that does not exist is refused.
-8. No block tool opens, closes or moves a trade. A block tool changes a block. The block's logic decides. The door checks. The scout's only asks of the door are `close` and `arm_stop`, once the mission is live.
+8. No block tool opens, closes or moves a trade. A block tool changes a block. The block's logic decides. The door checks. The scout has no door call; to trade, it fills a block that asks the door.
 9. The scout reads threads with the same two verbs as everyone ([rooms](/reference/threads/rooms/overview)).
-10. A block with `asks_user` in place of `asks_scout` asks you instead of the scout. Its question is a `block.asked` entry with `to: "user"`, shown pinned at the top of the mission's screen and as a mark on the mission's row, with Yes and No. Your answer is a `user.answered` entry. When the deadline passes with no answer, the block reads no. Build plan 9.5.
+10. A block with `asks_user` in place of `asks_scout` asks you instead of the scout. Its question is a `block.asked` entry with `to: "user"`, shown pinned at the top of the mission's screen and as a mark on the mission's row, with Yes and No. Your answer is a `user.answered` entry. When the deadline passes with no answer, the block reads no. Built in 9.5.
 
 ## Example
 
@@ -93,7 +86,6 @@ These cases are `packages/spec/cases/agent-channel.json`, written and run by bui
 | The scout fills `size` with 500 on a 50..150 range | [`fill`](/reference/composer/scout-tools/fill#rules) refuses it |
 | A field is a value connection set `open` | the user or the scout fills it before deploy. The strategy can't deploy until none is left |
 | A field is a `scout` value with a range | the scout fills it on an ask, each time the block needs it. It is journaled |
-| The scout wants to close a trade | it asks the door. It doesn't use these tools |
 
 ## See also
 

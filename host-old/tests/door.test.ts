@@ -216,7 +216,7 @@ describe("a round trip", () => {
     const m = (await start(h, orb, ["x:ok-ok", "x:USDC"])).body;
     expect(m.state).toBe("live");
     expect(m.position).toBe("10");
-    const closed = (await h.call("POST", `/missions/${m.id}/close`, {})).body;
+    const closed = (await h.call("POST", `/missions/${m.id}/close`, { part: 1 })).body;
     expect(closed.state).toBe("closed");
     expect(closed.position).toBe("0");
     expect(venue(dir, orb.id).positions[JSON.stringify(["x:ok-ok", "x:USDC"])]).toBe("0");
@@ -241,7 +241,7 @@ describe("a round trip", () => {
     const qty = { amount: "250000000000000000", asset: "paper:eth", decimals: 18 };
     const m = (await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, trade: { spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty } } })).body;
     await settled(h, m.id, "live");
-    await h.call("POST", `/missions/${m.id}/close`, {});
+    await h.call("POST", `/missions/${m.id}/close`, { part: 1 });
     await settled(h, m.id, "closed");
     const fills = (await h.call("GET", `/sectors/${sector.id}/journal`)).body.filter((e: any) => e.type === "fill");
     expect(fills.length).toBe(2);
@@ -258,7 +258,7 @@ describe("a round trip", () => {
     const qty = { amount: "250000000000000000000000", asset: "paper:eth", decimals: 0 };
     const m = (await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, trade: { spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty } } })).body;
     await settled(h, m.id, "live");
-    await h.call("POST", `/missions/${m.id}/close`, {});
+    await h.call("POST", `/missions/${m.id}/close`, { part: 1 });
     await settled(h, m.id, "closed");
   }, budget(3, { callMs: 3000 }));
 });
@@ -309,7 +309,7 @@ describe("what can go wrong at the venue", () => {
   test("close 10, the venue fills 5: stays closing, and closes the rest (11 F02)", async () => {
     const { h, orb, dir } = await setup();
     const m = (await start(h, orb, ["x:ok-partial", "x:USDC"])).body;
-    await h.call("POST", `/missions/${m.id}/close`, {});
+    await h.call("POST", `/missions/${m.id}/close`, { part: 1 });
     await settled(h, m.id, "closed");
     const end = await mission(h, m.id);
     expect(end.actions.filter((a: any) => a.kind === "trade" && a.trade?.spot?.side === "sell").map((a: any) => a.filled)).toEqual(["5", "5"]);
@@ -320,7 +320,7 @@ describe("what can go wrong at the venue", () => {
   test("the venue rejects a close: the mission keeps trying until flat", async () => {
     const { h, orb, dir } = await setup();
     const m = (await start(h, orb, ["x:ok-reject", "x:USDC"])).body;
-    const after = (await h.call("POST", `/missions/${m.id}/close`, {})).body;
+    const after = (await h.call("POST", `/missions/${m.id}/close`, { part: 1 })).body;
     expect(after.state).toBe("closing");
     await settled(h, m.id, "closed");
     checkInvariants(dir, orb.id);
@@ -369,7 +369,7 @@ describe("closing safely", () => {
   test("twenty closes at once never flip it short (11 F02)", async () => {
     const { h, orb, dir } = await setup();
     const m = (await start(h, orb, ["x:ok-ok", "x:USDC"])).body;
-    await Promise.all(Array.from({ length: 20 }, () => h.call("POST", `/missions/${m.id}/close`, {})));
+    await Promise.all(Array.from({ length: 20 }, () => h.call("POST", `/missions/${m.id}/close`, { part: 1 })));
     await settled(h, m.id, "closed");
     expect(venue(dir, orb.id).positions[JSON.stringify(["x:ok-ok", "x:USDC"])]).toBe("0");
     checkInvariants(dir, orb.id);
@@ -378,8 +378,8 @@ describe("closing safely", () => {
   test("a close with one still out only covers what's left", async () => {
     const { h, orb, dir } = await setup({ SWEEP_MS: "100000" });
     const m = (await start(h, orb, ["x:ok-lost_reply", "x:USDC"])).body;
-    await h.call("POST", `/missions/${m.id}/close`, {});
-    const again = (await h.call("POST", `/missions/${m.id}/close`, {})).body;
+    await h.call("POST", `/missions/${m.id}/close`, { part: 1 });
+    const again = (await h.call("POST", `/missions/${m.id}/close`, { part: 1 })).body;
     expect(again.closable).toBe("0");
     expect(again.actions.filter((a: any) => a.kind === "trade" && a.trade?.spot?.side === "sell").length).toBe(1);
     expect(venue(dir, orb.id).positions[JSON.stringify(["x:ok-lost_reply", "x:USDC"])]).toBe("0");
@@ -388,8 +388,12 @@ describe("closing safely", () => {
   test("a close can't be more than is held, and a partial stays live", async () => {
     const { h, orb, dir } = await setup();
     const m = (await start(h, orb, ["x:ok-ok", "x:USDC"])).body;
-    expect((await h.call("POST", `/missions/${m.id}/close`, { qty: "11" })).status).toBe(409);
-    const part = (await h.call("POST", `/missions/${m.id}/close`, { qty: "4" })).body;
+    // The route's contract is a fraction (screens rule 7); the door refuses
+    // a part above 1 (laws/permutations, close-more-than). An oversized
+    // absolute quantity is the bridge's path and is refused at the door
+    // (close-part.test.ts).
+    expect((await h.call("POST", `/missions/${m.id}/close`, { part: 1.1 })).status).toBe(409);
+    const part = (await h.call("POST", `/missions/${m.id}/close`, { part: 0.4 })).body;
     expect([part.state, part.position]).toEqual(["live", "6"]);
     checkInvariants(dir, orb.id);
   }, budget(0));
@@ -399,7 +403,7 @@ describe("closing safely", () => {
     const m = await started(h, orb, ["x:ok-ok", "x:USDC"]);
     const armed = (await h.call("POST", `/missions/${m.id}/stop`, { trigger_price: "0" })).body;
     expect(armed.actions.find((a: any) => a.kind === "trade" && a.trade?.spot?.type === "stop_loss").state).toBe("resting");
-    await h.call("POST", `/missions/${m.id}/close`, {});
+    await h.call("POST", `/missions/${m.id}/close`, { part: 1 });
     await settled(h, m.id, "closed");
     const end = await mission(h, m.id);
     expect(end.actions.map((a: any) => a.kind === "cancel" ? "cancel" : a.trade?.spot?.side === "buy" ? "open" : a.trade?.spot?.type === "stop_loss" ? "stop" : "close")).toEqual(["open", "stop", "cancel", "close"]);
@@ -412,7 +416,7 @@ describe("closing safely", () => {
     const { h, orb, dir } = await setup({ SWEEP_MS: "100000000", CALL_MS: "2000" });
     const m = await started(h, orb, ["x:ok-ok", "x:USDC"]);
     await h.call("POST", `/missions/${m.id}/stop`, { trigger_price: "0" });
-    const closed = (await h.call("POST", `/missions/${m.id}/close`, {})).body;
+    const closed = (await h.call("POST", `/missions/${m.id}/close`, { part: 1 })).body;
     expect(closed.state).toBe("closed");
     expect(venue(dir, orb.id).positions[JSON.stringify(["x:ok-ok", "x:USDC"])]).toBe("0");
     checkInvariants(dir, orb.id);
@@ -431,7 +435,7 @@ describe("closing safely", () => {
     const { h, orb } = await setup();
     const m = await started(h, orb, ["x:ok-ok", "x:USDC"]);
     await h.call("POST", `/missions/${m.id}/stop`, { trigger_price: "0" });
-    expect((await h.call("POST", `/missions/${m.id}/close`, { qty: "2" })).status).toBe(409);
+    expect((await h.call("POST", `/missions/${m.id}/close`, { part: 0.2 })).status).toBe(409);
     expect((await h.call("POST", `/missions/${m.id}/stop`, { trigger_price: "0" })).status).toBe(409);
   }, budget(1));
 });
@@ -482,7 +486,7 @@ describe("policy and kills", () => {
     const m = (await start(h, orb, ["x:ok-ok", "x:USDC"])).body;
     const k = (await press(h, sector, { kind: "orb", id: orb.id }, "reduce", "I want to look")).body;
     expect((await start(h, orb, ["x:ok-b", "x:USDC"])).status).toBe(409);
-    expect((await h.call("POST", `/missions/${m.id}/close`, {})).body.state).toBe("closed");
+    expect((await h.call("POST", `/missions/${m.id}/close`, { part: 1 })).body.state).toBe("closed");
     await h.call("POST", `/sectors/${sector.id}/lift`, { id: k.id });
     expect((await start(h, orb, ["x:ok-b", "x:USDC"])).status).toBe(201);
     checkInvariants(dir, orb.id);
@@ -552,7 +556,7 @@ describe("policy and kills", () => {
   test("the journal can't be edited, and final states stay final, even by raw SQL", async () => {
     const { dir, h, orb } = await setup();
     const m = (await start(h, orb, ["x:ok-ok", "x:USDC"])).body;
-    await h.call("POST", `/missions/${m.id}/close`, {});
+    await h.call("POST", `/missions/${m.id}/close`, { part: 1 });
     await h.kill();
     const db = new Database(join(dir, "agentix.db"));
     expect(() => db.run("UPDATE journal SET content = '{}'")).toThrow("append-only");
@@ -568,7 +572,7 @@ describe("policy and kills", () => {
     const dex = orb.threads.find((t: any) => t.name === "fault-dex");
     expect((await h.call("DELETE", `/orbs/${orb.id}/threads/${dex.id}`)).status).toBe(409);
     expect((await h.call("POST", `/orbs/${orb.id}/archive`)).status).toBe(409);
-    await h.call("POST", `/missions/${m.id}/close`, {});
+    await h.call("POST", `/missions/${m.id}/close`, { part: 1 });
     expect((await h.call("POST", `/orbs/${orb.id}/archive`)).status).toBe(200);
   }, budget(0));
 });
@@ -674,7 +678,7 @@ describe("a thread that can't answer at boot", () => {
     expect(b.events.some((e) => e.event === "orb-fenced")).toBe(true);
     const kills = (await b.call("GET", `/sectors/${sector.id}/kills`)).body;
     expect(kills.map((x: any) => x.reason)).toContain("unresolved_at_boot");
-    expect((await b.call("POST", `/missions/${stuck.id}/close`, {})).status).toBe(409);
+    expect((await b.call("POST", `/missions/${stuck.id}/close`, { part: 1 })).status).toBe(409);
     expect((await start(b, orb, ["x:ok-x", "x:USDC"])).status).toBe(409);
     expect(stuck.id).toBeGreaterThan(0);
     await Bun.write(stored, real);
@@ -727,7 +731,7 @@ describe("the fuzzer", () => {
             if (res.status === 201) missions.push(res.body.id);
           } else if (roll < 65 && missions.length) {
             const id = missions[r(missions.length)]!;
-            await h.call("POST", `/missions/${id}/close`, r(3) === 0 ? { qty: "1" } : {});
+            await h.call("POST", `/missions/${id}/close`, r(3) === 0 ? { part: 0.1 } : { part: 1 });
           } else if (roll < 80 && missions.length) {
             await h.call("POST", `/missions/${missions[r(missions.length)]!}/stop`, { trigger_price: r(2) ? "0" : "1" });
           } else if (roll < 88) {
@@ -749,7 +753,7 @@ describe("the fuzzer", () => {
       }
 
       // Everything must be able to finish.
-      for (const id of missions) await h.call("POST", `/missions/${id}/close`, {});
+      for (const id of missions) await h.call("POST", `/missions/${id}/close`, { part: 1 });
       for (const id of missions) await settled(h, id, "closed", 25_000);
       const { actions } = checkInvariants(dir, orb.id);
       expect(actions.every((a) => ["done", "failed"].includes(a.state))).toBe(true);
@@ -909,7 +913,7 @@ describe("6.8a: the door counts trades", () => {
     expect((rest.trade as any).spot.qty.amount).toBe("3");
   });
 
-  test("a limit passes a thread that declares it; paper still refuses it; an attachment needs brackets", () => {
+  test("a limit passes a thread that declares it, and paper simulates it (9.4b); an attachment needs brackets", () => {
     const listed = JSON.parse(JSON.stringify(FAULT_DEX));
     listed.capabilities.trade.spot.order_types = ["market", "limit", "stop_loss", "stop_loss_limit", "take_profit", "take_profit_limit", "oco"];
     listed.capabilities.trade.spot.brackets = true;
@@ -917,7 +921,7 @@ describe("6.8a: the door counts trades", () => {
     const threadId = (live.query("SELECT id FROM threads").get() as { id: number }).id;
     expect(() => requireDeclared(live, threadId, { mode: "spot", type: "limit" })).not.toThrow();
     const paper = world(listed, "paper");
-    expect(refusalOf(() => requireDeclared(paper, threadId, { mode: "spot", type: "limit" })).step).toBe("kind");
+    expect(() => requireDeclared(paper, threadId, { mode: "spot", type: "limit" })).not.toThrow();
     listed.capabilities.trade.spot.brackets = false;
     const noBrackets = world(listed, "live");
     expect(refusalOf(() => requireDeclared(noBrackets, threadId, { mode: "spot", type: "market", brackets: true })).step).toBe("kind");

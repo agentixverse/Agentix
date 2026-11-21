@@ -1,0 +1,26 @@
+{/* Made by packages/spec/build.ts from the shape "deployment.request". Don't edit: run `bun run build` there. */}
+
+<ResponseField name="command_id" type={"string"} required>
+  The caller's idempotency key: the same key with the same body answers again, with a different body is refused.
+</ResponseField>
+<ResponseField name="version_id" type={"integer"} required>
+  The template version the deployment runs.
+</ResponseField>
+<ResponseField name="orb_id" type={"integer"} required>
+  The orb it trades on.
+</ResponseField>
+<ResponseField name="trade" type={"object"}>
+  What it opens, as its mode's own JSON, such as `&#123; "spot": &#123; ... &#125; &#125;`. The template's own trade if it states one. Its mode checks the rest.
+</ResponseField>
+<ResponseField name="interval" type={"string"}>
+  How often it reads bars, such as `"1s"`. The template's own if it states one.
+</ResponseField>
+<ResponseField name="values" type={"object"}>
+  The named numbers the template states, by name. What you give wins over the template's own.
+</ResponseField>
+<ResponseField name="file" type={"string"}>
+  A strategy file as a string, checked against the installed surface before it is stored. The template's newest strategy file if you give none.
+</ResponseField>
+<ResponseField name="explore" type={"object | \"once\""}>
+  How often to check whether to start an exploration, or `"once"`: one exploration in this deployment's life. Read once, at deploy, and can be changed for one deployment without a new version.
+</ResponseField>

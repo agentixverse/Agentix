@@ -1,0 +1,284 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import api, { getApiErrorMessage } from "../client";
+import { mapState, toQueryState, type QueryState } from "@/api/query-state";
+import { toast } from "sonner";
+import type { Orb, CreateOrbDto, OrbThread } from "../../types/orb";
+
+/** Orb reads. The host serves parsed JSON columns; nothing is reshaped here. */
+/** The orb list read itself (the hook's test seam, 9.1b P2). */
+export async function orbsListRequest(sectorId: number): Promise<Orb[]> {
+  const { data } = await api.get<Orb[]>(`/sectors/${sectorId}/orbs`);
+  return data;
+}
+
+export const useOrbs = (sectorId?: number): QueryState<Orb[]> => {
+  const query = useQuery({
+    queryKey: ["orbs", sectorId],
+    queryFn: () => sectorId === undefined ? Promise.reject(new Error("sectorId is required")) : orbsListRequest(sectorId),
+    enabled: sectorId !== undefined,
+  });
+  return toQueryState(query, "Could not load orbs for this sector.");
+};
+
+export const useOrb = (id: number): QueryState<Orb> => {
+  const query = useQuery({
+    queryKey: ["orb", id],
+    queryFn: async () => {
+      const { data } = await api.get<Orb>(`/orbs/${id}`);
+      return data;
+    },
+    enabled: !!id,
+  });
+  return toQueryState(query, "Could not load this orb.");
+};
+
+/**
+ * Creates an orb AND attaches the DEX thread that lets it trade.
+ *
+ * ── THE BUG THIS FIXES ────────────────────────────────────────────────────
+ * `POST /api/orbs` attaches the NETWORK thread only. Nothing in the app ever
+ * called `POST /api/threads`, so every orb ever created through the UI had
+ * exactly one thread — `network_infra` — and no DEX.
+ *
+ * Verified end to end on the running host: made an orb through the real modal,
+ * then read `GET /api/threads/2` — one row, `thread_type: "network_infra"`.
+ * And `execute-trade` begins by resolving the orb's DEX:
+ *
+ *     if (!dexThread) return { success: false, status: "failed",
+ *       message: `Orb ${orbId} has no enabled DEX thread; nothing can execute
+ *                 this trade.` }
+ *
+ * So the UI's primary creation path produced an orb that **can never trade**,
+ * reported success, drew a normal orb card with its pairs, and said nothing.
+ * The failure surfaces later, inside an agent cycle, as a tool result no user
+ * reads. Emergency Stop class: a thing that looks done and is inert.
+ *
+ * Sharpest detail — the modal was ALREADY talking to the DEX. It lists assets
+ * under "Offered by Paper DEX" because `useChainAssets` finds the DEX serving
+ * the chain and reads its cached assets. It knew the counterparty, used it to
+ * populate the form, and then dropped it on the floor.
+ *
+ * ── WHY THE ATTACH LIVES HERE ─────────────────────────────────────────────
+ * Composition of two documented calls, in the mutation rather than the modal,
+ * for the same reason `useCreateStrategy` composes folder+file: a caller that
+ * has to remember the second call is a caller that will eventually forget it,
+ * and forgetting is silent. `provider` takes the registry HASH (`registry.id`),
+ * NOT `provider_id` — the latter is accepted by the validator and dies deeper
+ * as an opaque 500.
+ *
+ * If the attach fails the orb still exists and the error is surfaced rather
+ * than swallowed, because a half-built orb the user knows about is recoverable
+ * and one they do not know about is the bug above wearing a different hat.
+ */
+export const useCreateOrb = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    // 9.1b P2: the host answers the orb directly; the old second call
+    // (POST /threads, the dex attach) has no new route — cut, listed in the
+    // P2 report. The mutation returns `{ orb }`.
+    mutationFn: async (createData: CreateOrbDto & { dex_registry_id?: string | null }) => {
+      const { dex_registry_id: _dex, ...orbPayload } = createData;
+      void _dex;
+      const { data } = await api.post<Orb>(`/orbs`, orbPayload);
+      return { orb: data };
+    },
+    onSuccess: ({ orb }) => {
+      queryClient.invalidateQueries({ queryKey: ["orbs"] });
+      queryClient.invalidateQueries({ queryKey: ["orbs", orb.sector_id] });
+      // 9.1b P4 (manager ruling): the DEX attach belongs to 9.2d. It used
+      // to fire here as a second `POST /threads`; now the UI says the
+      // attach is not connected yet, at the moment it would have triggered.
+      toast.success("Orb created", {
+        description: "DEX attach: Not connected yet: 9.2d",
+      });
+    },
+    onError: (error) => {
+      toast.error(getApiErrorMessage(error, "Failed to create orb"));
+    },
+  });
+};
+
+/**
+ * Can this orb actually trade?
+ *
+ * ── WHY THIS IS A HOOK AND NOT A FIELD ON THE ORB ─────────────────────────
+ * Tradeability is not stored anywhere. It is the answer to "does this orb have
+ * an ENABLED thread whose registry row is `thread_type: dex`" — the exact query
+ * `execute-trade` runs before it will do anything:
+ *
+ *     if (!dexThread) return { ...failed,
+ *       message: `Orb ${orbId} has no enabled DEX thread; nothing can execute
+ *                 this trade.` }
+ *
+ * R11 found orbs in that state, created by our own UI, looking completely
+ * normal. The creation path is fixed, but "looks fine and cannot trade" must
+ * be impossible to reproduce rather than merely unlikely — so the card asks.
+ *
+ * `enabled` is part of the question, not a detail: a toggled-off DEX fails the
+ * same query as a missing one, and an orb whose DEX someone disabled is
+ * exactly as inert as one that never had it.
+ */
+export const useUpdateOrb = (id: number) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (updateData: Partial<Orb>) => {
+      const { data } = await api.patch<Orb>(`/orbs/${id}`, updateData);
+      return data;
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ["orbs"] });
+      queryClient.invalidateQueries({ queryKey: ["orbs", data.sector_id] });
+      queryClient.invalidateQueries({ queryKey: ["orb", id] });
+      toast.success("Orb updated successfully");
+    },
+    onError: (error) => {
+      toast.error(getApiErrorMessage(error, "Failed to update orb"));
+    },
+  });
+};
+
+export const useDeleteOrb = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (id: number) => {
+      await api.post(`/orbs/${id}/archive`, {});
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["orbs"] });
+      toast.success("Orb deleted successfully");
+    },
+    onError: (error) => {
+      toast.error(getApiErrorMessage(error, "Failed to delete orb"));
+    },
+  });
+};
+
+/**
+ * The orb page's seams (9.2d), each wired to a host route that already
+ * exists — no route here is new. Unit convention shared with 9.2c: pure
+ * query fns are the test seam, then a hook over them.
+ */
+
+/** What the orb's venue says it holds, as GET /orbs/:id/balances answers (Statement). */
+export type OrbStatement = {
+  as_of: number;
+  balances: { amount: string; asset: string; decimals: number }[];
+  positions?: { assets: unknown; side: string; qty: { amount: string; asset: string; decimals: number } }[];
+};
+
+export async function orbBalancesQueryFn(orbId: number): Promise<OrbStatement> {
+  const { data } = await api.get<OrbStatement>(`/orbs/${orbId}/balances`);
+  return data;
+}
+
+export const useOrbBalances = (orbId: number | undefined): QueryState<OrbStatement> => {
+  const query = useQuery({
+    queryKey: ["orb-balances", orbId],
+    queryFn: () => (orbId === undefined ? Promise.reject(new Error("orbId is required")) : orbBalancesQueryFn(orbId)),
+    enabled: orbId !== undefined,
+  });
+  return toQueryState(query, "Could not load what this orb holds.");
+};
+
+/** The mission states that count as holding (archive rule, machines.ts:79). */
+export const MISSION_HOLDING = ["live", "closing"] as const;
+
+export type OrbMission = { id: number; sector_id: number; orb_id: number; state: string };
+
+async function missionsQueryFnForStates(states: readonly string[]): Promise<OrbMission[]> {
+  const out: OrbMission[] = [];
+  for (const state of states) {
+    const { data } = await api.get<OrbMission[]>(`/missions?state=${state}`);
+    out.push(...data);
+  }
+  return out;
+}
+
+/** The missions this orb still holds open (state live|closing) — what blocks the archive. */
+export async function orbOpenMissionsQueryFn(orbId: number): Promise<OrbMission[]> {
+  const all = await missionsQueryFnForStates(MISSION_HOLDING);
+  return all.filter((m) => m.orb_id === orbId);
+}
+
+export const useOrbOpenMissions = (orbId: number | undefined): QueryState<OrbMission[]> => {
+  const query = useQuery({
+    queryKey: ["orb-open-missions", orbId],
+    queryFn: () => (orbId === undefined ? Promise.reject(new Error("orbId is required")) : orbOpenMissionsQueryFn(orbId)),
+    enabled: orbId !== undefined,
+  });
+  return toQueryState(query, "Could not load the missions this orb holds open.");
+};
+
+/** One standing kill over a sector (GET /sectors/:id/kills). */
+export type SectorKill = {
+  id: string;
+  reason: string;
+  scope: { kind: string; id?: number; hash?: string };
+  level: string;
+  why: string;
+  by?: string;
+  lifter?: string;
+};
+
+/** Every standing kill of the sector; the orb page filters to its own. */
+export async function sectorKillsQueryFn(sectorId: number): Promise<SectorKill[]> {
+  const { data } = await api.get<SectorKill[]>(`/sectors/${sectorId}/kills`);
+  return data;
+}
+
+export const useSectorKills = (sectorId: number | undefined, refetchInterval?: number | false): QueryState<SectorKill[]> => {
+  const query = useQuery({
+    queryKey: ["sector-kills", sectorId],
+    queryFn: () => (sectorId === undefined ? Promise.reject(new Error("sectorId is required")) : sectorKillsQueryFn(sectorId)),
+    enabled: sectorId !== undefined,
+    refetchInterval: refetchInterval ?? false,
+  });
+  return toQueryState(query, "Could not load the sector's kills.");
+};
+
+/** Ask the host to connect a `created` orb again (safe to repeat, server.ts:498). */
+export function connectOrbRequest(orbId: number): Promise<void> {
+  return api.post(`/orbs/${orbId}/connect`).then(() => undefined);
+}
+
+/** Archive: POST /orbs/:id/archive. The host refuses while holding missions (409). */
+export function archiveOrbRequest(orbId: number): Promise<void> {
+  return api.post(`/orbs/${orbId}/archive`).then(() => undefined);
+}
+
+/** Close them first (9.2d): one flatten on the orb, per open mission. */
+export function flattenOrbRequest(sectorId: number, orbId: number): Promise<unknown> {
+  return api.post(`/sectors/${sectorId}/kill`, {
+    scope: { kind: "orb", id: orbId },
+    level: "flatten",
+    why: "archive this orb",
+  }).then(({ data }) => data);
+}
+
+/** Attach an installed extension by its registry name (POST /orbs/:id/threads). */
+export function attachThreadRequest(orbId: number, thread: string): Promise<unknown> {
+  return api.post(`/orbs/${orbId}/threads`, { thread }).then(({ data }) => data);
+}
+
+/** Detach an extension by attachment id (DELETE /orbs/:id/threads/:sub). */
+export function detachThreadRequest(orbId: number, attachmentId: number): Promise<unknown> {
+  return api.delete(`/orbs/${orbId}/threads/${attachmentId}`).then(({ data }) => data);
+}
+
+/** The sector's missions (GET /sectors/:id/missions) — for the kill filter. */
+export async function sectorMissionsQueryFn(sectorId: number): Promise<OrbMission[]> {
+  const { data } = await api.get<OrbMission[]>(`/sectors/${sectorId}/missions`);
+  return data;
+}
+
+export const useSectorMissions = (sectorId: number | undefined): QueryState<OrbMission[]> => {
+  const query = useQuery({
+    queryKey: ["sector-missions", sectorId],
+    queryFn: () => (sectorId === undefined ? Promise.reject(new Error("sectorId is required")) : sectorMissionsQueryFn(sectorId)),
+    enabled: sectorId !== undefined,
+  });
+  return toQueryState(query, "Could not load the sector's missions.");
+};

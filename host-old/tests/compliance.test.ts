@@ -251,6 +251,18 @@ describe("the officer proposes, and code checks", () => {
     expect(asked.at(-1).tools.map((t: any) => t.function.name).some((n: string) => /approve|post/.test(n))).toBe(false);
   }, 40_000);
 
+  // 9.2c: `model_calls_per_day` is each agent role's daily model budget (decision 38).
+  test("with a budget of one the officer runs once a day, then waits", async () => {
+    const w = await world();
+    await w.call("PUT", `/sectors/${w.sector.id}/policy`, { model_calls_per_day: 1 });
+    w.venue(offBy50);
+    const i = await w.opened("unexplained_money");
+    await w.said(i.id);
+    await w.call("POST", `/issues/${i.id}/chat`, { text: "and now?" });
+    await Bun.sleep(4000);
+    expect((await w.issue(i.id)).messages.filter((m: any) => m.type === "issue.said" || m.type === "issue.failed").length).toBe(1);
+  }, 40_000);
+
   test("you reject it, and the officer hears why", async () => {
     script.calls = [entry()];
     const w = await world();
@@ -494,7 +506,7 @@ describe("nothing calls the officer", () => {
     expect(bus.rooms.map((s: any) => s.name)).toContain("the compliance officer");
   }, 40_000);
 
-  test("a model budget caps it, and everything waits: the block stands and nothing is lost", async () => {
+  test("past the daily model budget the wake waits and the block stands (pending work is preserved)", async () => {
     script.down = true;
     const w = await world({ ...WITH_MODEL, AGENT_BUDGET: "2" });
     w.venue(offBy50);
@@ -502,7 +514,7 @@ describe("nothing calls the officer", () => {
     await w.said(i.id);
     await Bun.sleep(2000);
     expect(asked.length).toBe(2);
-    expect((await w.issue(i.id)).messages.filter((m: any) => m.type === "issue.failed").length).toBe(1);
+    expect((await w.issue(i.id)).messages.filter((m: any) => m.type === "issue.failed").length).toBe(2); // two turns, two rows
     expect((await w.kills()).map((k) => k.reason)).toContain("unexplained_money");
   }, 40_000);
 
@@ -575,5 +587,75 @@ describe("closing the day, and screening fills", () => {
     fill();
     expect(fillsToReview(db, 1, 1_000_000, Date.now())).toBeNull(); // not yet time
     expect(fillsToReview(db, 1, 0, Date.now() + 1)!.fills.length).toBe(1); // only the new one
+    expect(fillsToReview(db, 1, 0, Date.now() + 1)!.fills.length).toBe(1); // only the new one
   });
 });
+
+describe("the sidebar's mission list", () => {
+  test("GET /sectors/:id/missions lists the sector's missions newest first, with the close and a freeze's why", async () => {
+    const w = await world({});
+    type Mission = { id: number; state: string; realized: { amount: string; asset: string; decimals: number }[] | null; by: string | null; realized_usd: unknown; frozen_why: string | null };
+    const t = Date.now();
+    const closedInsert = (id: number, content: object) =>
+      w.db.query("INSERT INTO missions (id, sector_id, orb_id, thread_id, started_by, state, command_id, command_hash, created_at) VALUES (?, ?, ?, ?, 'user', 'closed', ?, 'h', ?)").run(id, w.sector.id, w.orb.id, w.orb.id, `m-${id}`, t);
+    w.db.exec("BEGIN");
+    closedInsert(1, {});
+    closedInsert(2, {});
+    w.db.query("INSERT INTO missions (id, sector_id, orb_id, thread_id, started_by, state, command_id, command_hash, created_at) VALUES (3, ?, ?, ?, 'user', 'live', 'm-3', 'h', ?)").run(w.sector.id, w.orb.id, w.orb.id, t);
+    const seq = (w.db.query("SELECT COALESCE(MAX(seq), 0) + 1 AS seq FROM journal").get() as { seq: number }).seq;
+    w.db.query("INSERT INTO journal (sector_id, mission_id, seq, type, at, visible_at, by_kind, by_id, cause, content) VALUES (?, 1, ?, 'mission.closed', ?, ?, 'host', NULL, '1', ?)").run(w.sector.id, seq, t, t, JSON.stringify({ realized: [{ amount: "45000", asset: "paper:usdc", decimals: 6 }], by: "scout" }));
+    w.db.query("INSERT INTO journal (sector_id, mission_id, seq, type, at, visible_at, by_kind, by_id, cause, content) VALUES (?, 2, ?, 'mission.closed', ?, ?, 'host', NULL, '2', ?)").run(w.sector.id, seq + 1, t, t, JSON.stringify({ realized: null, by: "user" }));
+    w.db.exec("COMMIT");
+    const rows = ((await w.call("GET", `/sectors/${w.sector.id}/missions`)).body) as Mission[];
+    // newest first, with the close attached
+    expect(rows.map((r) => r.id)).toEqual([3, 2, 1]);
+    expect(rows[2]).toMatchObject({ state: "closed", realized: [{ amount: "45000", asset: "paper:usdc", decimals: 6 }], by: "scout", realized_usd: null });
+    expect(rows[1]).toMatchObject({ state: "closed", realized: null, by: "user" });
+    expect(rows[0]).toMatchObject({ state: "live", realized: null, by: null });
+    // A standing freeze over a mission puts its why on the row. A freeze can't
+    // stand on a closed mission — the journal refuses new entries on closed
+    // missions (journal.ts:81) — so this freezes the live one, pressed through
+    // POST /sectors/:id/kill.
+    const k = await w.call("POST", `/sectors/${w.sector.id}/kill`, { scope: { kind: "mission", id: 3 }, level: "freeze", why: "the venue says the position isn't where the record says it is" });
+    expect(k.status).toBe(201);
+    const after = ((await w.call("GET", `/sectors/${w.sector.id}/missions`)).body) as Mission[];
+    expect(after[0]!.frozen_why).toBe("the venue says the position isn't where the record says it is");
+    expect(after[1]!.frozen_why).toBeNull();
+  });
+});
+
+  // 9.2c Q5: the write-off button needs a target — the view names the orb's unanswered actions.
+  test("an unanswered-at-boot issue view names the actions it can write off", async () => {
+    const { Database } = await import("bun:sqlite");
+    const { migrate } = await import("../src/infrastructure/database");
+    const { issueView } = await import("../src/reflex/adjustments");
+    const db = new Database(":memory:");
+    migrate(db);
+    db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'S', 'paper', 'active', '{}', 's', 'h', 1)").run();
+    db.query("INSERT INTO orbs (id, sector_id, state, policy, command_id, command_hash, network, name, created_at) VALUES (2, 1, 'created', '{}', 'c', 'h', 'x', 'o', 1)").run();
+    db.query("INSERT INTO issues (id, sector_id, orb_id, mission_id, key, kind, state, summary, blocked, seen_seq, opened_at) VALUES (1, 1, 2, null, 'unresolved_at_boot:orb-2', 'unresolved_at_boot', 'open', 's', null, 0, 1)").run();
+    db.query("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a1', 1, 2, null, 1, 'trade', '{}', 'a1', 'unknown', 'user', 1)").run();
+    db.query("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a2', 1, 2, null, 1, 'trade', '{}', 'a2', 'sent', 'user', 1)").run();
+    db.query("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a3', 1, 2, null, 1, 'trade', '{}', 'a3', 'done', 'user', 1)").run();
+    // write_off accepts only `unknown` (door rule 24): a `sent` action is not a
+    // target, and neither is a resolved issue's action.
+    expect(issueView(db, 1).action_ids.sort()).toEqual(["a1"]);
+    db.query("UPDATE issues SET state = 'resolved' WHERE id = 1").run();
+    expect(issueView(db, 1).action_ids).toEqual([]);
+  });
+
+  // 9.2c GPT round 1: outside care needs the foreign position's exact asset
+  // list, which the host embeds in the kill detail (the issue key).
+  test("a foreign_position issue view names the exact foreign assets", async () => {
+    const { Database } = await import("bun:sqlite");
+    const { migrate } = await import("../src/infrastructure/database");
+    const { issueView } = await import("../src/reflex/adjustments");
+    const db = new Database(":memory:");
+    migrate(db);
+    db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'S', 'paper', 'active', '{}', 's', 'h', 1)").run();
+    db.query("INSERT INTO orbs (id, sector_id, state, policy, command_id, command_hash, network, name, created_at) VALUES (2, 1, 'created', '{}', 'c', 'h', 'x', 'o', 1)").run();
+    db.query("INSERT INTO issues (id, sector_id, orb_id, mission_id, key, kind, state, summary, blocked, seen_seq, opened_at) VALUES (1, 1, 2, null, 'foreign_position:orb-2:[\"ETH/USDT\"]', 'foreign_position', 'open', 's', null, 0, 1)").run();
+    expect(issueView(db, 1).outside_assets).toEqual(["ETH/USDT"]);
+    db.query("INSERT INTO issues (id, sector_id, orb_id, mission_id, key, kind, state, summary, blocked, seen_seq, opened_at) VALUES (2, 1, 2, null, 'convert_refused:4', 'convert_refused', 'open', 's', null, 0, 1)").run();
+    expect(issueView(db, 2).outside_assets).toEqual(null);
+  });

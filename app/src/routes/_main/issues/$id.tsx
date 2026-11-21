@@ -1,0 +1,511 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { AlertTriangle, Clock, Send } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+
+import { useParams } from "@/hooks/navigation";
+import {
+  acceptBalancesRequest,
+  acceptPositionRequest,
+  adjustmentApproveRequest,
+  adjustmentRejectRequest,
+  issueChatRequest,
+  issueDismissRequest,
+  outsideCareRequest,
+  issueQueryFn,
+  useIssue,
+  writeOffRequest,
+  type IssueView,
+  type ProposedAdjustment,
+} from "@/api/hooks/use-issues";
+import api, { getApiErrorDetail } from "@/api/client";
+import { ErrorState } from "@/components/molecules/data-surface";
+import { EmptyState } from "@/components/molecules/empty-state";
+import { Badge } from "@/components/atoms/badge";
+import { Button } from "@/components/atoms/button";
+import { Card, CardContent } from "@/components/atoms/card";
+import { Input } from "@/components/atoms/input";
+import { Skeleton } from "@/components/atoms/skeleton";
+import { drawEntry } from "@/journal/entries";
+import { streamIssueJournal, type JournalEntry } from "@/journal/stream-issue";
+
+/** The issue's own screen: the same conversation screen as a mission's
+ * (concepts/reconciliation.mdx), with the compliance officer. Typing approves
+ * nothing (laws/reconciliation.4): Approve posts the adjustment through the
+ * door's code path, and the four hand-settling buttons show what they change
+ * before you press them (laws/reconciliation.mdx, "What each case becomes"). */
+export const Route = createFileRoute("/_main/issues/$id")({
+  component: IssueDetailPage,
+});
+
+/** Integer money scaled by its decimals (GPT round 1: raw atoms are not the size). */
+function fmtMoney(amount: string, decimals: number): string {
+  const negative = amount.startsWith("-");
+  const digits = negative ? amount.slice(1) : amount;
+  const scale = BigInt(10) ** BigInt(decimals);
+  const v = BigInt(digits);
+  const whole = v / scale;
+  const frac = v % scale;
+  const padded = frac.toString().padStart(decimals, "0").replace(/0+$/, "");
+  const tail = padded ? `.${padded}` : "";
+  return `${negative ? "-" : ""}${whole.toString()}${tail}`;
+}
+
+const asEntry = (m: Record<string, unknown>): JournalEntry => {
+  const { seq, type, by, at, ...content } = m;
+  return {
+    id: Number(seq),
+    sector_id: 0,
+    mission_id: null,
+    seq: Number(seq),
+    type: String(type),
+    at: Number(at),
+    visible_at: Number(at),
+    by: { kind: String(by) },
+    cause: null,
+    content: content as JournalEntry["content"],
+  };
+};
+
+const ageText = (openedAt: number) => {
+  const hours = Math.max(0, (Date.now() - openedAt) / 3_600_000);
+  return hours >= 1 ? `${Math.floor(hours)}h open` : `${Math.max(1, Math.round(hours * 60))}m open`;
+};
+
+type Note = { label: string; text: string; ok: boolean };
+
+function IssueDetailPage() {
+  const params = useParams();
+  const issueId = Number(params.id);
+  const state = useIssue(issueId, { refetchInterval: 5000 });
+  const issue = state.status === "ready" ? state.data : null;
+  const [text, setText] = useState("");
+  const [rejectNote, setRejectNote] = useState("");
+  const [writeOffNote, setWriteOffNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [notes, setNotes] = useState<Note[]>([]);
+  // The held list exactly as first shown — the preview map. If the live list
+  // moved since, the accept button says so instead of settling unseen money.
+  const [heldPreview, setHeldPreview] = useState<string | null>(null);
+  const endRef = useRef<HTMLDivElement>(null);
+
+  // The issue's conversation kinds... no: join the sector journal room. This
+  // joins the room the host streams (9.2a's truck), keeping only our cause.
+  const [room, setRoom] = useState<JournalEntry[]>([]);
+  useEffect(() => {
+    // A new issue is a fresh conversation (GPT round 2): drop the old room and
+    // sequence state so entries never leak across issues.
+    setRoom([]);
+    if (!issueId || Number.isNaN(issueId)) return;
+    const off = streamIssueJournal(issue?.sector_id ?? -1, issueId, (e) => {
+      setRoom((prev) => {
+        if (prev.some((p) => p.seq === e.seq)) return prev;
+        return [...prev, e];
+      });
+    });
+    return off;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [issue?.sector_id, issueId]);
+
+  useEffect(() => {
+    if (issue?.held != null && heldPreview === null) {
+      setHeldPreview(JSON.stringify(issue.held));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [issue?.held]);
+
+  const rows = useMemo(() => {
+    const seed = (issue?.messages ?? []).map(asEntry);
+    const have = new Set(seed.map((e) => e.seq));
+    const more = room.filter((e) => e.cause === `issue:${issueId}` && !have.has(e.seq));
+    return [...seed, ...more].sort((a, b) => a.seq - b.seq);
+  }, [issue?.messages, room, issueId]);
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [rows.length]);
+
+  // What the position is today, so the accept preview shows the before number.
+  // The mission route is bearer-protected (GPT round 2); the host client's
+  // token (sessionStorage["agentix.token"]) rides along, so no 401.
+  const missionQuery = useQuery({
+    queryKey: ["issue-mission-size", issue?.mission_id],
+    queryFn: async () => {
+      const { data } = await api.get<{
+        position?: string;
+        positions?: { asset: string; position: string; closable: string }[];
+      }>(`/missions/${issue!.mission_id}`);
+      return data;
+    },
+    enabled: issue?.mission_id != null,
+  });
+
+  const open = issue?.state === "open";
+  const held = issue?.held ?? [];
+  const heldJson = JSON.stringify(held);
+  const heldStale = heldPreview !== null && heldJson !== heldPreview;
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [issue?.messages.length]);
+
+  if (state.status === "loading") {
+    return (
+      <div className="flex flex-1 flex-col gap-4 p-4">
+        <Skeleton className="h-8 w-48" />
+        <Skeleton className="h-96" />
+      </div>
+    );
+  }
+  if (state.status === "error") {
+    return (
+      <div className="flex flex-1 flex-col gap-4 p-4 justify-center">
+        <ErrorState message={state.message} detail={state.detail} onRetry={state.retry} />
+      </div>
+    );
+  }
+  if (!issue) {
+    return (
+      <div className="flex flex-1 flex-col gap-4 p-4 justify-center">
+        <EmptyState icon={AlertTriangle} title="Issue Not Found" description="The issue you're looking for doesn't exist or has been resolved." />
+      </div>
+    );
+  }
+
+  const hours = (Date.now() - issue.opened_at) / 3_600_000;
+  const overdue = issue.state === "open" && hours >= 1;
+  const isReview = issue.kind === "review";
+
+  const note = (label: string, text: string, ok: boolean) =>
+    setNotes((prev) => [{ label, text, ok }, ...prev]);
+
+  // Each settle posts one request and surfaces what the host returned — the
+  // refusal text or the resulting kills/view, so no silent 200.
+  const sent = (label: string, fn: () => Promise<unknown>, summarize?: (data: unknown) => string) => async () => {
+    setBusy(true);
+    try {
+      const data = await fn();
+      note(label, summarize?.(data) ?? "OK", true);
+    } catch (e) {
+      note(label, getApiErrorDetail(e) ?? "The request failed.", false);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const short = (data: unknown): string => {
+    if (Array.isArray(data)) {
+      const reasons = data
+        .map((k) => (k && typeof k === "object" && "reason" in k ? String(k.reason) : null))
+        .filter(Boolean) as string[];
+      if (reasons.length) {
+        return `${data.length} standing kill(s): ${reasons.slice(0, 3).join(" / ")}${reasons.length > 3 ? " …" : ""}`;
+      }
+      return `[${data.length} items]`;
+    }
+    if (data && typeof data === "object") {
+      const d = data as Record<string, unknown>;
+      if (Array.isArray(d.kills)) {
+        const reasons = d.kills
+          .map((k) => (k && typeof k === "object" && "reason" in k ? String(k.reason) : null))
+          .filter(Boolean) as string[];
+        return `${d.kills.length} standing kill(s): ${reasons.slice(0, 3).join(" / ")}${reasons.length > 3 ? " …" : ""}`;
+      }
+      return JSON.stringify(d).slice(0, 200);
+    }
+    return String(data ?? "OK");
+  };
+
+  return (
+    <div className="flex flex-1 flex-col h-full overflow-hidden" data-testid="issue-chat-view">
+      <div className="flex items-center gap-4 p-4 pb-3 border-b">
+        <div className="flex-1">
+          <div className="flex items-center gap-2">
+            <h1 className="text-xl font-semibold">
+              {issue.kind} #{issue.id}
+            </h1>
+            <Badge variant={issue.state === "open" ? "destructive" : "secondary"} className="text-xs">
+              {issue.state}
+            </Badge>
+            {overdue && (
+              <Badge variant="outline" className="text-xs border-amber-500/40 bg-amber-500/10 text-amber-600" data-testid="issue-overdue-mark">
+                Overdue — open {Math.floor(hours)}h
+              </Badge>
+            )}
+          </div>
+          <div className="mt-1 text-sm text-muted-foreground">{issue.summary}</div>
+          {issue.blocked && (
+            <div className="mt-1 text-xs text-muted-foreground" data-testid="issue-blocked">
+              {issue.blocked}
+            </div>
+          )}
+          <div className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
+            <Clock className="size-3" />
+            {open ? ageText(issue.opened_at) : `Opened ${new Date(issue.opened_at).toLocaleString()}`}
+          </div>
+        </div>
+      </div>
+
+      {/* What is in suspense, before anything is pressed. */}
+      {held.length > 0 && (
+        <div className="px-4 pt-3" data-testid="issue-held">
+          <div className="text-xs font-semibold text-muted-foreground mb-1">
+            In suspense on this orb{heldStale ? " — this list moved since first shown" : ""}:
+          </div>
+          {held.map((h) => (
+            <div key={h.asset} className="text-sm">
+              {fmtMoney(h.amount, h.decimals)} {h.asset}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Adjustments: the button decides, not the chat. */}
+      {issue.adjustments.length > 0 && (
+        <div className="px-4 pt-3 space-y-2" data-testid="issue-adjustments">
+          {issue.adjustments.map((a: ProposedAdjustment) => (
+            <Card key={a.id}>
+              <CardContent className="p-3 flex items-start gap-3">
+                <div className="flex-1 min-w-0">
+                  <div className="text-sm font-medium">
+                    {a.kind === "balance" ? `Clear ${fmtMoney(a.amount ?? "0", a.decimals ?? 0)} ${a.asset} suspense` : `Correct a position`}
+                  </div>
+                  <div className="text-xs text-muted-foreground">{a.explanation}</div>
+                  <Badge variant="outline" className="mt-1 text-[10px] uppercase">
+                    {a.state}
+                  </Badge>
+                </div>
+                {a.state === "proposed" && (
+                  <div className="flex items-center gap-2">
+                    <Button
+                      size="sm"
+                      disabled={busy}
+                      data-testid={`approve-adjustment-${a.id}`}
+                      onClick={sent(`Approve #${a.id}`, () => adjustmentApproveRequest(a.id), short)}
+                    >
+                      Approve
+                    </Button>
+                    <Input
+                      value={rejectNote}
+                      onChange={(e) => setRejectNote(e.target.value)}
+                      placeholder="Why not"
+                      className="h-8 w-32 text-xs"
+                      data-testid={`reject-note-${a.id}`}
+                    />
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busy || !rejectNote.trim()}
+                      data-testid={`reject-adjustment-${a.id}`}
+                      onClick={sent(`Reject #${a.id}`, () => adjustmentRejectRequest(a.id, rejectNote.trim()), short)}
+                    >
+                      Reject
+                    </Button>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      {/* Dismiss, only for a review. */}
+      {open && isReview && (
+        <div className="px-4 pt-3">
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            data-testid="dismiss-issue-button"
+            onClick={sent("Dismiss", () => issueDismissRequest(issue.id), short)}
+          >
+            Dismiss — you looked, and it is fine
+          </Button>
+        </div>
+      )}
+
+      {/* Settling money by hand, each previewing its change. */}
+      {open && (
+        <div className="px-4 pt-3 space-y-2" data-testid="issue-settle">
+          {issue.orb_id !== null && held.length > 0 && (
+            <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy || heldStale}
+                data-testid="settle-accept-balances"
+                onClick={async () => {
+                  // Fresh read immediately before posting (GPT round 2): the
+                  // route settles whatever suspense exists at POST time, so the
+                  // preview must be the same read the press posts against.
+                  try {
+                    const fresh = await issueQueryFn(issue.id);
+                    const freshHeld = fresh.held ?? [];
+                    if (JSON.stringify(freshHeld) !== heldPreview) {
+                      note("Accept balances", "the suspense moved since the preview — review the fresh list first.", false);
+                      setHeldPreview(JSON.stringify(freshHeld));
+                      return;
+                    }
+                  } catch (e) {
+                    note("Accept balances", getApiErrorDetail(e) ?? "Could not re-read the issue.", false);
+                    return;
+                  }
+                  void sent("Accept balances", () => acceptBalancesRequest(issue.orb_id!), short)();
+                }}
+              >
+                Accept this orb's balances
+              </Button>
+              <span className="text-xs text-muted-foreground">
+                {heldStale
+                  ? "the suspense moved since first shown — the list above is current as of last read; review before pressing"
+                  : "moves the suspense entries above onto the books"}
+              </span>
+              {heldStale && (
+                <Button size="sm" variant="ghost" onClick={() => setHeldPreview(heldJson)}>
+                  Use this list
+                </Button>
+              )}
+            </div>
+          )}
+          {issue.mission_id !== null && issue.kind === "position_disputed" && (
+            <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                data-testid="settle-accept-position"
+                disabled={busy || missionQuery.isLoading || missionQuery.isError}
+                onClick={sent("Accept position", () => acceptPositionRequest(issue.mission_id!), short)}
+              >
+                Accept mission #{issue.mission_id}'s size
+              </Button>
+              <span className="text-xs text-muted-foreground">
+                {missionQuery.isLoading
+                  ? "reading the current position…"
+                  : missionQuery.isError
+                    ? "could not read the current position — do not settle until it reads"
+                    : missionQuery.data?.positions?.length
+                      ? `today the gate holds ${missionQuery.data.positions.map((p) => `${p.position} ${p.asset}`).join(", ")}; this records the size as the venue states it now`
+                      : `today the gate holds ${missionQuery.data?.position ?? "?"}` + "; this records the position as the venue states it now"}
+              </span>
+            </div>
+          )}
+          {issue.orb_id !== null && issue.outside_assets !== null && (
+            <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                data-testid="settle-outside-care"
+                onClick={sent("Outside care", () => outsideCareRequest(issue.orb_id!, issue.outside_assets!), short)}
+              >
+                Mark outside Agentix's care
+              </Button>
+              <span className="text-xs text-muted-foreground" data-testid="outside-care-preview">
+                marks the foreign position ({Array.isArray(issue.outside_assets) ? (issue.outside_assets as unknown[]).flat(Infinity as never).join(", ") : "?"}) as outside Agentix's care
+              </span>
+            </div>
+          )}
+          {issue.action_ids.length > 0 && (
+            <div className="flex items-center gap-2">
+              <Input
+                value={writeOffNote}
+                onChange={(e) => setWriteOffNote(e.target.value)}
+                placeholder="What happened"
+                className="h-8 w-48 text-xs"
+                data-testid="writeoff-note"
+              />
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy || !writeOffNote.trim()}
+                data-testid="settle-write-off"
+                onClick={async () => {
+                  setBusy(true);
+                  for (const id of issue.action_ids) {
+                    try {
+                      const data = (await writeOffRequest(id, writeOffNote.trim())) as { state?: string } | null;
+                      note(`Write off ${id}`, data?.state ? `now ${data.state}` : "OK", true);
+                    } catch (e) {
+                      note(`Write off ${id}`, getApiErrorDetail(e) ?? "The request failed.", false);
+                    }
+                  }
+                  setBusy(false);
+                }}
+              >
+                Write off {issue.action_ids.join(", ")}
+              </Button>
+              <span className="text-xs text-muted-foreground">records each unanswered action as never sent</span>
+            </div>
+          )}
+        </div>
+      )}
+
+      {notes.length > 0 && (
+        <div className="px-4 pt-3" data-testid="issue-results">
+          {notes.map((n, idx) => (
+            <p key={idx} className={`text-xs ${n.ok ? "text-muted-foreground" : "text-red-600"}`}>
+              <strong>{n.label}:</strong> {n.text}
+            </p>
+          ))}
+        </div>
+      )}
+
+      {/* The conversation itself: the same entries table as a mission's, plus
+          the journal room's live tail. */}
+      <div className="flex-1 overflow-auto p-4 space-y-4" data-testid="issue-message-stream">
+        {rows.length === 0 ? (
+          <EmptyState icon={AlertTriangle} title="No conversation yet" description="Say something to the compliance officer." />
+        ) : (
+          rows.map((entry) => {
+            const drawn = drawEntry(entry);
+            return (
+              <div key={entry.seq} className="flex items-start gap-3" data-testid={`issue-message-${entry.seq}`}>
+                <div className="flex-1">
+                  <div className="text-xs font-medium text-muted-foreground">
+                    {drawn.who} — {drawn.title}
+                  </div>
+                  {drawn.body && <p className="text-sm whitespace-pre-wrap">{drawn.body}</p>}
+                </div>
+              </div>
+            );
+          })
+        )}
+        <div ref={endRef} />
+      </div>
+
+      {/* Chat writes words only: no amount of "yes" approves anything. */}
+      <div className="sticky bottom-0 border-t bg-background/95 backdrop-blur p-4">
+        <div className="flex items-end gap-3">
+          <div className="flex-1">
+            <Input
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey && !busy) {
+                  e.preventDefault();
+                  if (text.trim()) {
+                    void sent("Chat", () => issueChatRequest(issue.id, text.trim()), short)().then(() => setText(""));
+                  }
+                }
+              }}
+              placeholder="Say something to the compliance officer (words only — the buttons decide)"
+              className="min-h-[44px]"
+              data-testid="issue-chat-input"
+            />
+          </div>
+          <Button
+            onClick={() => {
+              if (text.trim()) {
+                void sent("Chat", () => issueChatRequest(issue.id, text.trim()), short)().then(() => setText(""));
+              }
+            }}
+            disabled={!text.trim() || busy}
+            data-testid="issue-chat-send"
+          >
+            <Send className="size-4" />
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
