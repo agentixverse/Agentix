@@ -4,14 +4,14 @@ import { AssetList, assetsKey, sameAssets } from "../modes/assets";
 import { Amounts, isOneOf, Money, MoneyWire, move, newActionId, row, rows, sqlList } from "@agentix/kernel";
 import { MISSION_CLOSABLE, MISSION_HOLDING, missionMachine } from "../lifecycle/machines";
 import { parseStored } from "../threads/manifest";
-import { asJson, declaresOrder, type Exit, type OrderType, type ReadTrade, simulatesOrder } from "../modes";
+import { asJson, baseOf, declaresOrder, type Exit, type OrderType, type ReadTrade, simulatesOrder } from "../modes";
 import { places, scaled, type Instrument } from "../threads/market";
 import { onPaper } from "../threads/paper";
 import { byHash } from "../threads/releases";
 import { append, type By } from "./journal";
 import { decideClose, decideEntry, decideStart, decideStop, type Kills, type MissionView, type OrbView, Refused, type Refusal, type UsdMeasure } from "./engine";
 import { killsOver, levelOf, missionTarget, orbTarget, type Target } from "./kills";
-import { type Action, ActionRow, actionsOf, askedOf, closableOf, closableOfTrade, filledOf, getAction, getMission, heldOfTrade, isEntry, isInFlight, type Mission, orbsOf, positionOf, positionsOf, tradeOf, tradesOf } from "./positions";
+import { type Action, ActionRow, actionsOf, askedOf, closableOf, closableOfTrade, filledOf, getAction, getMission, heldOfTrade, isEntry, isInFlight, type Mission, orbsOf, positionOf, positionsOf, quoteSpentOf, tradeOf, tradesOf } from "./positions";
 
 // The only place an action is created. It checks and creates in one transaction, so two
 // requests can't both spend the same room. Everything is rebuilt from the database; nothing a
@@ -112,10 +112,17 @@ export function committedByMission(db: Database, orbId: number) {
   return entries.flatMap((m) =>
     tradesOf(db, m.id)
       .filter((entry) => entry.orb_id === orbId && entry.thread_id === m.thread_id)
-      .map((entry) => {
+      .flatMap((entry) => {
         const { mode, ticket } = tradeOf(entry);
-        const amount = heldOfTrade(db, entry.id) + (isInFlight(entry) ? askedOf(entry) - filledOf(db, entry.id) : 0n);
-        return { ...m, assets: ticket.assets, held: { ...mode.moves(ticket), amount: String(amount) } satisfies MoneyWire };
+        const size = mode.moves(ticket);
+        // An in-flight spend commits what its fills already hold, and the spend that hasn't filled yet: beside each other, never clobbered. The spend remainder never goes below zero.
+        if (size.kind === "spend" && isInFlight(entry)) {
+          const heldBase = heldOfTrade(db, entry.id);
+          const remaining = BigInt(size.spend.amount) - quoteSpentOf(db, entry.id);
+          return [...(heldBase > 0n ? [{ ...baseOf(size), amount: String(heldBase) }] : []), ...(remaining > 0n ? [{ ...size.spend, amount: String(remaining) }] : [])].map((held) => ({ ...m, assets: ticket.assets, held }));
+        }
+        const held = { ...baseOf(size), amount: String(heldOfTrade(db, entry.id) + (size.kind === "spend" ? 0n : (isInFlight(entry) ? askedOf(entry) - filledOf(db, entry.id) : 0n))) };
+        return [{ ...m, assets: ticket.assets, held }];
       })
   );
 }
@@ -182,9 +189,9 @@ export function missionView(db: Database, m: Mission, orbId: number, assets?: As
   const trades = tradesOf(db, m.id).filter((a) => a.orb_id === orbId);
   const tradeAssets = assets ?? (trades[0] ? tradeOf(trades[0]).ticket.assets : []);
   const first = trades.find((a) => sameAssets(tradeOf(a).ticket.assets, tradeAssets)) ?? trades[0];
-  const coin = first ? tradeOf(first).mode.moves(tradeOf(first).ticket).asset : undefined;
+  const coin = first ? baseOf(tradeOf(first).mode.moves(tradeOf(first).ticket)).asset : undefined;
   const stop = activeStop(db, m, coin, orbId);
-  const unknownOpen = coin !== undefined && trades.some((a) => a.state === "unknown" && tradeOf(a).mode.moves(tradeOf(a).ticket).asset === coin);
+  const unknownOpen = coin !== undefined && trades.some((a) => a.state === "unknown" && baseOf(tradeOf(a).mode.moves(tradeOf(a).ticket)).asset === coin);
   return {
     id: m.id,
     assets: tradeAssets,
@@ -232,7 +239,7 @@ const activeStop = (db: Database, m: Mission, coin?: string, orbId?: number) => 
   if (a.kind !== "trade" || a.trade === null || isEntry(a) || !isInFlight(a)) return false;
   if (orbId !== undefined && a.orb_id !== orbId) return false;
   const t = tradeOf(a);
-  return (t.ticket.type === "stop_loss" || t.ticket.type === "stop_loss_limit") && (coin === undefined || t.mode.moves(t.ticket).asset === coin);
+  return (t.ticket.type === "stop_loss" || t.ticket.type === "stop_loss_limit") && (coin === undefined || baseOf(t.mode.moves(t.ticket)).asset === coin);
 });
 
 export function admitEntry(db: Database, missionId: number, orbId: number, trade: ReadTrade, by: By, usd?: UsdMeasure): Action {
@@ -333,7 +340,7 @@ export function admitClose(db: Database, missionId: number, by: By, partial?: bi
       // budget is consumed, and the FIFO remainder is debited by what was
       // actually minted (the bookkeeping below subtracts the floored `qty`).
       const lot = lots?.get(keyOf(entry));
-      if (lot !== undefined && qty > 0n) qty = floorLot(qty, lot, tradeOf(entry).mode.moves(tradeOf(entry).ticket).decimals);
+      if (lot !== undefined && qty > 0n) qty = floorLot(qty, lot, baseOf(tradeOf(entry).mode.moves(tradeOf(entry).ticket)).decimals);
       if (qty <= 0n) continue;
       out.push(mintClose(db, m, entry, qty, by, placed));
       amount -= qty;
@@ -372,7 +379,7 @@ function closingTrade(db: Database, m: Mission, tradeId: string, amount: bigint,
   const entry = getAction(db, tradeId);
   if (!entry || entry.mission_id !== m.id || !isEntry(entry)) throw new Refused("mission", `trade ${tradeId} is not a trade of mission ${m.id}`);
   const { mode, ticket } = tradeOf(entry);
-  const held = { ...mode.moves(ticket), amount: String(amount) };
+  const held = { ...baseOf(mode.moves(ticket)), amount: String(amount) };
   const close = mode.close(ticket, held, placed?.exit);
   if (!placed?.instrument) return asJson(mode, close);
   return asJson(mode, mode.fit(close, placed.instrument, null, STOPS.includes(placed.exit.type) ? "stop" : "close", placed.asked ?? false));

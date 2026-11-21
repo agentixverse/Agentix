@@ -14,6 +14,7 @@ import { admitBranchClose, admitClose, admitEntry, admitStop, checkStart, commit
 import { readTrade } from "../src/modes";
 import { Instrument } from "../src/threads/market";
 import { createTrading } from "../src/trading/trading";
+import { quoteOfPrice } from "../src/trading/positions";
 
 /** What the orb's open missions hold and could still add, in one asset. */
 const committedOn = (db: Database, orbId: number, asset: string) => committedByMission(db, orbId).filter((m) => m.held.asset === asset).reduce((n, m) => n + BigInt(m.held.amount), 0n);
@@ -455,6 +456,22 @@ describe("policy and kills", () => {
     expect(venue(dir, orb.id).positions[JSON.stringify(["x:ok-ok", "x:USDC"])]).toBeUndefined();
   }, budget(0));
 
+  test("two in-flight spend buys can't pass the last of a position limit together (9.4c)", async () => {
+    const { h, orb } = await setup({ SWEEP_MS: "100000" });
+    await h.call("PUT", `/orbs/${orb.id}/policy`, { max_position: USD(11) });
+    const spend = () =>
+      h.call("POST", "/missions", {
+        command_id: cmd(),
+        orb_id: orb.id,
+        trade: { spot: { assets: ["x:lost_reply-ok", "x:USDC"], side: "buy", type: "market", quote_qty: { amount: "10000000", asset: "paper:usdc", decimals: 6 } } },
+      });
+    const a = (await spend()).body;
+    expect(a.actions[0].state).toBe("unknown");
+    const b = await spend();
+    expect(b.status).toBe(409);
+    expect(b.body.error).toContain("limit");
+  }, budget(0));
+
   test("twenty at once against a limit: exposure never passes it", async () => {
     const { h, orb, dir } = await setup();
     await h.call("PUT", `/orbs/${orb.id}/policy`, { max_position: USD(3.5) });
@@ -804,6 +821,54 @@ describe("what's committed on an orb", () => {
     // 10 from the resting entry above, 3 held here; the btc entry is in another asset.
     expect(committedOn(db, 1, "paper:eth")).toBe(13n);
     expect(committedOn(db, 1, "paper:btc")).toBe(50n);
+  });
+
+  test("two in-flight spend buys commit their spend in the quote, never the base", () => {
+    const fresh = new Database(":memory:", { strict: true });
+    migrate(fresh);
+    const t0 = Date.now();
+    fresh.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-sx', 'Desk', 'paper', 'active', ?)", [t0]);
+    fresh.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-ox', 'paper-net', 'Main', 'connected', ?)", [t0]);
+    fresh.run("INSERT INTO thread_registry (id, hash, name, version, manifest, state, found_at) VALUES (1, 'h', 'fault-dex', '1.0.0', '{}', 'installed', ?)", [t0]);
+    fresh.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, 'h', 'fault-dex', 'extension', 'attached', ?)", [t0]);
+    fresh.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, 'user', 'live', 'c-mx', 'x', ?)", [t0]);
+    for (const [id, state] of [["sp_a", "resting"], ["sp_b", "sent"]] as const)
+      fresh.run(
+        "INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES (?, 1, 1, 1, 1, 'trade', ?, ?, ?, 'user', ?)",
+        [id, JSON.stringify({ spot: { assets: ["x:A", "x:B"], side: "buy", type: "market", quote_qty: { amount: "100", asset: "paper:usdc", decimals: 6 }, base: { asset: "paper:eth", decimals: 0 } } }), id, state, t0]
+      );
+    expect(committedOn(fresh, 1, "paper:usdc")).toBe(200n);
+    expect(committedOn(fresh, 1, "paper:eth")).toBe(0n);
+  });
+
+  test("a partially filled spend commits its held base and the spend that hasn't filled yet (9.4c review)", () => {
+    const fresh = new Database(":memory:", { strict: true });
+    migrate(fresh);
+    const t0 = Date.now();
+    fresh.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-sp', 'Desk', 'paper', 'active', ?)", [t0]);
+    fresh.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-op', 'paper-net', 'Main', 'connected', ?)", [t0]);
+    fresh.run("INSERT INTO thread_registry (id, hash, name, version, manifest, state, found_at) VALUES (1, 'h', 'fault-dex', '1.0.0', '{}', 'installed', ?)", [t0]);
+    fresh.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, 'h', 'fault-dex', 'extension', 'attached', ?)", [t0]);
+    fresh.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, 'user', 'live', 'c-mp', 'x', ?)", [t0]);
+    const trade = JSON.stringify({ spot: { assets: ["x:A", "x:B"], side: "buy", type: "market", quote_qty: { amount: "100", asset: "paper:usdc", decimals: 6 }, base: { asset: "paper:eth", decimals: 0 } } });
+    fresh.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('sp_p', 1, 1, 1, 1, 'trade', ?, 'sp_p', 'resting', 'user', ?)", [trade, t0]);
+    const qty = { amount: "50", asset: "paper:eth", decimals: 0 };
+    const spend = JSON.parse(trade);
+    const seq = append(fresh, { sector_id: 1, mission_id: 1, type: "fill", by: { kind: "door" }, cause: "sp_p", content: { action_id: "sp_p", mission_id: 1, assets: ["x:A", "x:B"], trade: spend, qty, price: "100", simulated: true, moved: [{ ...qty }, { amount: "-30", asset: "paper:usdc", decimals: 6 }], fee: { amount: "10", asset: "paper:usdc", decimals: 6 } } });
+    post(fresh, { sectorId: 1, orbId: 1, seq, entry: `fill:sp_p:${seq}`, legs: fillLegs({ missionId: 1, opens: true, qty }) });
+    // The fill spent 30 of the quote, less the 10 quote fee: 20 sits under the spend. Spend left = 80.
+    expect(committedOn(fresh, 1, "paper:usdc")).toBe(80n);
+    // And the 50 of base it already got is still counted, whole.
+    expect(committedOn(fresh, 1, "paper:eth")).toBe(50n);
+  });
+
+  test("a fill's worth at a price: exact integer math, never negative exponents, ceiling only when dividing", () => {
+    // 100 units at 100, quote has 6 decimals: 10000 whole quote = 10^10 units.
+    expect(quoteOfPrice({ amount: "100", asset: "paper:eth", decimals: 0 }, "100", 6)).toBe(10000n * 10n ** 6n);
+    // 1 unit at 100.5, quote 6 decimals: 100.5 quote = 100500000 units, ceiling.
+    expect(quoteOfPrice({ amount: "1", asset: "paper:eth", decimals: 0 }, "100.5", 6)).toBe(100500000n);
+    // Fine price against coarse quote decimals multiplies out (no negative exponent).
+    expect(quoteOfPrice({ amount: "1000000", asset: "paper:eth", decimals: 2 }, "0.005", 2)).toBe(5000n);
   });
 });
 

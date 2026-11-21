@@ -5,7 +5,7 @@ import { decimal, e18, firedInBar, firstTouched, losesMore, notional, moneyOf, s
 import type { Instrument } from "../threads/market";
 import { apply, type Book, decideClose, decideStart, type Kills, missionOf, NO_KILLS, orbOf, Refused, type Rules } from "../trading/engine";
 import { doorQuestion, assetRules, withBuffer, atRisk } from "../trading/instruments";
-import { readTrade, type Ticket, type TradeJson } from "../modes";
+import { baseAmountOf, baseOf, readTrade, type Ticket, type TradeJson } from "../modes";
 import type { Block, Entry, Outcome } from "./blocks";
 import type { Bar } from "./bars";
 import { factVars, type Facts, type OpenTrade, refuseOverThreshold, type Says, stepBar, type Threshold, type TradeImpl } from "./step";
@@ -165,7 +165,8 @@ async function priced(cel: Reflex, run: string, b: Batch, said: Said, costs: Cos
   let stop = nothing<Ticket>();
   let stopTrigger: string | null = null; // The fitted stop's own trigger price: the price the tie is measured from.
   let target = nothing<string>();
-  let qty: MoneyWire = mode.moves(ticket);
+  const mv = mode.moves(ticket);
+  let qty: MoneyWire = { ...baseOf(mv), amount: mv.kind === "size" ? mv.qty.amount : "0" };
   const closing = (held: bigint, trigger?: string) => mode.close(ticket, { ...qty, amount: String(held) }, trigger === undefined ? undefined : { type: "stop_loss", trigger_price: trigger });
 
   const fill = (mission: number, opens: boolean, side: "buy" | "sell", units: bigint, price: bigint, at: number, basis: string): { refused?: string } => {
@@ -205,7 +206,7 @@ async function priced(cel: Reflex, run: string, b: Batch, said: Said, costs: Cos
     apply(book, { kind: "sent", mission, closing: true });
     apply(book, { kind: "filled", mission, opens: false, qty: m.position });
   };
-  const sellable = (position: bigint) => BigInt(mode.moves(mode.fit(closing(position), instrument, null, "close")).amount);
+  const sellable = (position: bigint) => baseAmountOf(mode.moves(mode.fit(closing(position), instrument, null, "close")));
 
   // Thresholds, on what this run has done. It starts from nothing, since it is a question about this strategy.
   const facts = (): Facts => ({ open_missions: book.missions.size && openMission() ? 1 : 0, fills: fillCount, realized: realized.toRecord() });
@@ -408,7 +409,10 @@ async function priced(cel: Reflex, run: string, b: Batch, said: Said, costs: Cos
             },
           });
           ticket = answer.ticket;
-          qty = mode.moves(ticket);
+          const mv = mode.moves(ticket);
+          // A market buy by a set amount of the quote coin can't be replayed (it has no base amount to size by).
+          if (mv.kind === "spend") throw new Refused("kind", "the replay can't size a spend-sized order");
+          qty = mv.qty;
           return true;
         } catch (error) {
           if (!(error instanceof Refused)) throw error;

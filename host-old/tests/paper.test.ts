@@ -529,3 +529,27 @@ test("history bar items contain no id", async () => {
     expect(barItem(1000, 1000, { open: 1, high: 1, low: 1, close: 1, volume: 1 })).toEqual({ time: 1000, visible_at: 2000, body: { open: 1, high: 1, low: 1, close: 1, volume: 1 } });
   }
 });
+describe("market buys by a set amount of the quote coin (9.4c)", () => {
+  test("a spend buy fills under its spend, and the books equal the fill", async () => {
+    const w = await world();
+    const m = (await w.start({ qty: undefined, quote_qty: USDC(1000), type: "market" })).body;
+    await w.settled(m.id, "live");
+    const fill = (await w.journal()).find((e) => e.type === "fill");
+    expect(fill).toBeDefined();
+    const held = BigInt((await w.mission(m.id)).positions[0].position);
+    const baseLeg = fill.content.moved?.find((l: any) => l.asset === "erc20:eth");
+    expect(held).toBe(BigInt(baseLeg.amount));
+    expect(held).toBeGreaterThan(0n);
+    const quoteLeg = fill.content.moved?.find((l: any) => l.asset === "erc20:usdc");
+    const spent = -BigInt(quoteLeg.amount);
+    expect(spent).toBeGreaterThan(0n);
+    expect(spent).toBeLessThanOrEqual(BigInt(USDC(1000).amount));
+  }, 30_000);
+
+  test("a spend in the wrong quote coin is refused, naming the coin", async () => {
+    const w = await world();
+    const r = await w.start({ qty: undefined, quote_qty: { amount: "1000000000", asset: "erc20:pepe", decimals: 6 } });
+    expect(r.status).toBe(409);
+    expect(r.body.error).toContain("erc20:usdc");
+  }, 30_000);
+});

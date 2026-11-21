@@ -31,6 +31,17 @@ export const Exit = z.object({
 });
 export type Exit = z.infer<typeof Exit>;
 
+/** A trade's size: either the base quantity, or a spend in the quote coin with the base coin and its decimals (build plan 9.4c, law B (1): `Mode` says the size explicitly, as a tagged shape every caller must handle). `moves` never returns an amount of `0` for a spend. */
+export type Size = { kind: "size"; qty: MoneyWire } | { kind: "spend"; spend: MoneyWire; base: { asset: string; decimals: number } };
+
+/** The base coin's shape of a size. A size carries it; a spend names it (stamped by `fit`). */
+export const baseOf = (s: Size): { asset: string; decimals: number } => (s.kind === "size" ? s.qty : s.base);
+
+/** The base-unit amount of a size. A spend's base amount isn't known until a fill, so it reads `0` (law B (1)). */
+export const baseAmountOf = (s: Size): bigint => (s.kind === "size" ? BigInt(s.qty.amount) : 0n);
+
+/** What to value a trade by: its quantity, or the spend it makes (the quote coin, valued directly). */
+export const toHeld = (s: Size): MoneyWire => (s.kind === "size" ? s.qty : s.spend);
 export type Mode<T extends Ticket = Ticket> = {
   name: string;
   /** What each place in one position's list means (docs/modes/assets.mdx). */
@@ -46,7 +57,7 @@ export type Mode<T extends Ticket = Ticket> = {
   /** Why this trade can't open a position, or null. */
   openProblem(t: T): string | null;
   /** How much this trade adds to or takes from the position, in the units the books keep it in. */
-  moves(t: T): MoneyWire;
+  moves(t: T): Size;
   /** The trade on the venue's rules: lots, ticks, minimums. Throws Refused. */
   fit(t: T, i: Instrument, venue: Quote | null, as: "open" | "close" | "stop", asked?: boolean): T;
   /** The most a position this size can lose, in the asset to value it in. */

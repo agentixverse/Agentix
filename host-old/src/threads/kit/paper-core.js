@@ -33,6 +33,14 @@ const sameAssets = (a, b) => assetsKey(a) === assetsKey(b);
 
 const intervalMs = (interval) => Number(interval.slice(0, -1)) * UNITS[interval.slice(-1)];
 const money = (amount, asset, decimals) => ({ amount: String(amount), asset, decimals });
+const qt = (m) => m.qty ?? m.base;
+/** A spend order's base amount at a price, floored so its notional never exceeds what was asked to spend. */
+export function unitsForSpend(spend, price, baseDecimals, quoteDecimals, feeBps, feeIn) {
+  const scaled = (spend * 10n ** BigInt(baseDecimals) * 10n ** 18n) / 10n ** BigInt(quoteDecimals);
+  let units = scaled / price;
+  if (feeIn === "quote") units = (units * 10000n) / (10000n + BigInt(feeBps));
+  return units;
+}
 
 export class Conflict extends Error {}
 
@@ -73,11 +81,19 @@ const freeOf = (blob, asset, except) => BigInt(blob.balances[asset]?.amount ?? "
 
 /** The fill's effect on the account, and its report. A refusal changes nothing. */
 function fill(blob, order, f) {
-  const { action_id, assets, side, qty, instrument } = order;
+  const { action_id, assets, side, instrument } = order;
+  const qty = order.qty ?? order.base;
   const held = assetsKey(assets);
   const quoteDecimals = blob.balances[instrument.quote]?.decimals;
   if (quoteDecimals === undefined) return { refused: `this account has never held ${instrument.quote}` };
-  const units = f.units ?? BigInt(qty.amount);
+  const spend = order.quote_qty?.amount ? BigInt(order.quote_qty.amount) : null;
+  let units = f.units ?? null;
+  if (units === null) units = spend !== null && side === "buy" ? unitsForSpend(spend, f.price, qty.decimals, quoteDecimals, blob.costs.fee_bps, blob.costs.fee_in) : BigInt(qty.amount);
+  if (spend !== null && side === "buy") {
+    const capped = unitsForSpend(spend, f.price, qty.decimals, quoteDecimals, blob.costs.fee_bps, blob.costs.fee_in);
+    if (units > capped) units = capped;
+    if (units === 0n) return { refused: "not enough to buy at this price" };
+  }
   const s = moneyOf(instrument.kind)({ units, decimals: qty.decimals, price: f.price, quoteDecimals, side, feeBps: blob.costs.fee_bps, feeIn: blob.costs.fee_in });
   const needsAsset = s.needsAsset === "quote" ? instrument.quote : qty.asset;
   const free = freeOf(blob, needsAsset, action_id);
@@ -129,12 +145,27 @@ async function readQuote(env, thread, assets, size = undefined, more = {}) {
 /** A market order's price now, by the best data its thread serves. Null means it waits for a bar. */
 async function priceNow(env, blob, order, now) {
   const market = await env.prices.market(order.thread);
-  const { side, qty, assets } = order;
-  const units = BigInt(qty.amount);
-  const size = decimal((units * 10n ** 18n) / 10n ** BigInt(qty.decimals));
+  const { side, assets } = order;
+  const qty = order.qty ?? order.base;
+  const spend = order.quote_qty?.amount ? BigInt(order.quote_qty.amount) : null;
+  const units = spend !== null ? 0n : BigInt(qty.amount);
+  const sizeQuote = spend !== null ? { amount: String(spend), asset: order.quote_qty.asset, decimals: order.quote_qty.decimals } : qty;
+  const size = decimal((BigInt(sizeQuote.amount) * 10n ** 18n) / 10n ** BigInt(sizeQuote.decimals));
   if (market?.depth) {
     const depth = await env.prices.depth(order.thread, assets, urgency(order));
     if (now - depth.as_of > MAX_QUOTE_AGE_MS) return { refused: `the book is ${now - depth.as_of} ms old` };
+    if (spend !== null && side === "buy") {
+      // A spend order walks against the top of the book first, sized to the spend at that price; fill() caps it to what the spend actually buys at the walked average.
+      const top = depth.asks?.[0] ? e18(depth.asks[0][0]) : 0n;
+      if (top > 0n) {
+        const quoteDecimals = blob.balances[order.instrument.quote]?.decimals ?? order.quote_qty.decimals;
+        const sized = unitsForSpend(spend, top, qty.decimals, quoteDecimals, blob.costs.fee_bps, blob.costs.fee_in);
+        const walked = walkBook(depth, side, sized, qty.decimals);
+        if (!walked) return { refused: "the book shows nothing on that side" };
+        return { price: walked.price, units: walked.units, at: now, basis: { source: "depth", as_of: depth.as_of } };
+      }
+      return { refused: "the book shows nothing on that side" };
+    }
     const walked = walkBook(depth, side, units, qty.decimals);
     if (!walked) return { refused: "the book shows nothing on that side" };
     return { price: walked.price, units: walked.units, at: now, basis: { source: "depth", as_of: depth.as_of } };
@@ -191,10 +222,10 @@ async function wake(env, blob, now) {
           const fired = firedInBar(order, bar, blob.costs.slippage_bps);
           if (fired === null) continue;
           const price = order.order_type === "limit" ? fired : slipped(fired, blob.costs.slippage_bps, order.side);
-          const units = order.order_type === "market" ? volumeCap(BigInt(order.qty.amount), order.qty.decimals, bar[5], blob.costs.volume_share_bps) : undefined;
+          const units = order.order_type === "market" && !order.quote_qty ? volumeCap(BigInt(order.qty.amount), order.qty.decimals, bar[5], blob.costs.volume_share_bps) : undefined;
           if (units === 0n) continue;
           const done = fill(blob, order, { price, units, at: bar[0] + ms, gap, basis: { source: "bar", as_of: bar[0], bar } });
-          finish(blob, order.action_id, done.report ?? { action_id: order.action_id, state: "cancelled", filled: money(0, order.qty.asset, order.qty.decimals), at: bar[0] + ms, reason: done.refused, simulated: true });
+          finish(blob, order.action_id, done.report ?? { action_id: order.action_id, state: "cancelled", filled: money(0, qt(order).asset, qt(order).decimals), at: bar[0] + ms, reason: done.refused, simulated: true });
         }
         blob.checked_to[key] = bar[0] + ms;
       }
@@ -214,12 +245,12 @@ async function wake(env, blob, now) {
       if (fired === null) continue;
       const price = order.order_type === "limit" ? fired : slipped(fired, blob.costs.slippage_bps, order.side);
       const done = fill(blob, order, { price, at: now, basis: { source: "quote", as_of: quote.as_of, bid: quote.bid, ask: quote.ask } });
-      finish(blob, order.action_id, done.report ?? { action_id: order.action_id, state: "cancelled", filled: money(0, order.qty.asset, order.qty.decimals), at: now, reason: done.refused, simulated: true });
+      finish(blob, order.action_id, done.report ?? { action_id: order.action_id, state: "cancelled", filled: money(0, qt(order).asset, qt(order).decimals), at: now, reason: done.refused, simulated: true });
     }
   }
 }
 
-const rejected = (args, reason, now) => ({ action_id: args.action_id, state: "rejected", filled: money(0, args.qty.asset, args.qty.decimals), at: now, reason, simulated: true });
+const rejected = (args, reason, now) => ({ action_id: args.action_id, state: "rejected", filled: money(0, qt(args).asset, qt(args).decimals), at: now, reason, simulated: true });
 
 function hold(blob, order, price) {
   const quoteDecimals = blob.balances[order.instrument.quote]?.decimals;
@@ -257,8 +288,8 @@ async function tradeNew(env, blob, args, now) {
     blob.drills.reject_next = false;
     return rejected(args, "a drill: the venue refused this order", now);
   }
-  const lot = (e18(instrument.lot_step) * 10n ** BigInt(args.qty.decimals)) / 10n ** 18n;
-  if (lot > 0n && BigInt(args.qty.amount) % lot !== 0n) return rejected(args, `${args.qty.amount} isn't on the lot step of ${instrument.lot_step}`, now);
+  const lot = (e18(instrument.lot_step) * 10n ** BigInt(qt(args).decimals)) / 10n ** 18n;
+  if (!args.quote_qty && lot > 0n && BigInt(args.qty.amount) % lot !== 0n) return rejected(args, `${args.qty.amount} isn't on the lot step of ${instrument.lot_step}`, now);
   const order = { ...args, instrument, order_type, placed_at: now };
 
   if (order_type === "stop") {
@@ -266,7 +297,7 @@ async function tradeNew(env, blob, args, now) {
     const refused = hold(blob, order, reference);
     if (refused) return rejected(args, refused, now);
     blob.resting[action_id] = order;
-    return { action_id, state: "resting", filled: money(0, args.qty.asset, args.qty.decimals), at: now, simulated: true };
+    return { action_id, state: "resting", filled: money(0, qt(args).asset, qt(args).decimals), at: now, simulated: true };
   }
 
   if (order_type === "limit") {
@@ -294,14 +325,14 @@ async function tradeNew(env, blob, args, now) {
     const refused = hold(blob, order, limit);
     if (refused) return rejected(args, refused, now);
     blob.resting[action_id] = order;
-    return { action_id, state: "resting", filled: money(0, args.qty.asset, args.qty.decimals), at: now, simulated: true };
+    return { action_id, state: "resting", filled: money(0, qt(args).asset, qt(args).decimals), at: now, simulated: true };
   }
 
   if (blob.costs.delay_ms > 0) await new Promise((r) => setTimeout(r, blob.costs.delay_ms));
   const priced = await priceNow(env, blob, order, Date.now());
   if (priced === null) {
     blob.resting[action_id] = order;
-    return { action_id, state: "resting", filled: money(0, args.qty.asset, args.qty.decimals), at: now, simulated: true };
+    return { action_id, state: "resting", filled: money(0, qt(args).asset, qt(args).decimals), at: now, simulated: true };
   }
   if (priced.refused) return rejected(args, priced.refused, now);
   const done = fill(blob, order, priced);
@@ -341,7 +372,7 @@ function drill(blob, d, now) {
   else if (d.kind === "close_position") {
     const c = blob.cost[assetsKey(d.assets)];
     if (!c || BigInt(c.units) === 0n) return;
-    for (const order of Object.values(blob.resting)) if (sameAssets(order.assets, d.assets)) finish(blob, order.action_id, { action_id: order.action_id, state: "cancelled", filled: money(0, order.qty.asset, order.qty.decimals), at: now, reason: "a drill: the position is gone", simulated: true });
+    for (const order of Object.values(blob.resting)) if (sameAssets(order.assets, d.assets)) finish(blob, order.action_id, { action_id: order.action_id, state: "cancelled", filled: money(0, qt(order).asset, qt(order).decimals), at: now, reason: "a drill: the position is gone", simulated: true });
     move(blob, c.asset, c.decimals, -BigInt(c.units));
     if (d.explained) line(blob, now, "liquidation", null, [money(-BigInt(c.units), c.asset, c.decimals)], "a drill");
     blob.cost[assetsKey(d.assets)] = { ...c, units: "0", spent: "0" };
@@ -370,7 +401,7 @@ function statement(blob, after, now) {
       ...Object.entries(blob.cost).filter(([, c]) => BigInt(c.units) > 0n).map(([key, c]) => ({ assets: JSON.parse(key), side: "long", qty: money(c.units, c.asset, c.decimals) })),
       ...Object.entries(blob.drills?.foreign ?? {}).map(([key, qty]) => ({ assets: JSON.parse(key), side: "long", qty })),
     ],
-    open_orders: Object.values(blob.resting).map((o) => ({ client_id: o.action_id, assets: o.assets, side: o.side, qty: o.qty, ...(o.trigger_price ? { trigger_price: o.trigger_price } : {}) })),
+    open_orders: Object.values(blob.resting).map((o) => ({ client_id: o.action_id, assets: o.assets, side: o.side, qty: o.qty ?? { ...o.base, amount: "0" }, ...(o.trigger_price ? { trigger_price: o.trigger_price } : {}) })),
     lines,
     simulated: true,
   };
