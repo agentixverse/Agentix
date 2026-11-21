@@ -69,3 +69,54 @@ export function createClient(baseUrl = ""): Client {
 
 /** The served app's client: same origin, so no base at all. */
 export const client: Client = createClient();
+
+// ── The old app's axios-shaped surface (9.1b P2) ─────────────────────────────
+// The old tree's hooks and adapters called a default axios instance with
+// `api.get/post/put/patch/delete` returning `{ data }`, and read the server's
+// own words through `getApiErrorMessage`/`getApiErrorDetail` on an axios error.
+// The manager's ruling (9.1b): give this client those names, so the old call
+// sites barely change; their insides go to the new routes.
+
+/** The server's own words, verbatim, or `null` if it gave none (the detail). */
+export function getApiErrorDetail(error: unknown): string | null {
+  return error instanceof ApiError ? (error.detail ?? null) : null;
+}
+
+/** A toast's one line: the server's words, or the given fallback. */
+export function getApiErrorMessage(error: unknown, fallback: string): string {
+  return getApiErrorDetail(error) ?? fallback;
+}
+
+// The old `api` instance: same request underneath, axios's `{ data }` wrap.
+// The old tree's baseURL was `/api`; the new host has no prefix (9.1 A2).
+type OldConfig = { params?: Record<string, unknown> };
+
+type OldApi = {
+  get: <T>(path: string, config?: OldConfig) => Promise<{ data: T }>;
+  post: <T>(path: string, body?: unknown) => Promise<{ data: T }>;
+  put: <T>(path: string, body?: unknown) => Promise<{ data: T }>;
+  patch: <T>(path: string, body?: unknown) => Promise<{ data: T }>;
+  delete: <T>(path: string) => Promise<{ data: T }>;
+};
+
+/** axios's `{ params }`, appended to the path (the old call sites keep shape). */
+function withParams(path: string, config?: OldConfig): string {
+  const params = config?.params;
+  if (!params) return path;
+  const query = new URLSearchParams(
+    Object.entries(params)
+      .filter(([, v]) => v !== undefined && v !== null)
+      .map(([k, v]) => [k, String(v)]),
+  ).toString();
+  return query ? `${path}${path.includes("?") ? "&" : "?"}${query}` : path;
+}
+
+const api: OldApi = {
+  get: async (path: string, config?: OldConfig) => ({ data: (await client.request(withParams(path, config))) as never }),
+  post: async (path: string, body?: unknown) => ({ data: (await client.request(path, { method: "POST", body })) as never }),
+  put: async (path: string, body?: unknown) => ({ data: (await client.request(path, { method: "PUT", body })) as never }),
+  patch: async (path: string, body?: unknown) => ({ data: (await client.request(path, { method: "PATCH", body })) as never }),
+  delete: async (path: string) => ({ data: (await client.request(path, { method: "DELETE" })) as never }),
+};
+
+export default api;

@@ -89,3 +89,27 @@ export const entries: Record<string, (e: JournalEntry) => DrawnEntry> = {
 export function drawEntry(e: JournalEntry): DrawnEntry {
   return (entries[e.type] ?? defaultRow)(e);
 }
+
+// 9.1b P4 (manager): the OLD journal card still switches on old entry types.
+// One map teaches its switches the new type names (anything unmapped keeps its
+// own name and hits the old default, Clock). entries.test.ts keeps proving
+// drawEntry's words; this map only teaches the old card where the new types
+// belong.
+export const oldType: Record<string, string> = {
+  "scout.said": "AI_ANALYSIS",
+  "scout.answered": "AI_DECISION",
+  "block.asked": "AI_RECOMMENDATION",
+  fill: "TRADE_EXECUTION",
+  chat: "USER_ACTION",
+  "user.feedback": "USER_ACTION",
+  refused: "SYSTEM_ALERT",
+  kill: "SYSTEM_ALERT",
+  "kill.lifted": "SYSTEM_ALERT",
+  "fill.not_applied": "SYSTEM_ALERT",
+  "mission.closed": "POSITION_MONITOR",
+};
+
+/** The old type an entry type draws as. */
+export function entryOldType(entryType: string): string {
+  return oldType[entryType] ?? entryType;
+}

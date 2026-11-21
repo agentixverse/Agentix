@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Map, Snowflake, TrendingDown, TrendingUp, type LucideIcon } from 'lucide-react'
 import { ApiError, client } from '../api/client'
 import { sign, type MissionRow as SignRow } from '../journal/sign'
-import { useActiveSector } from '../sectors/selection'
+import { useSectorStore } from '@/stores/sector-store'
 
 export type MissionRow = SignRow & { by: string | null };
 
@@ -21,8 +21,8 @@ function Row({ row }: { row: MissionRow }) {
   return (
     <li>
       <Link
-        to="/missions/$id"
-        params={{ id: String(row.id) }}
+        to="/actions/$actionId"
+        params={{ actionId: String(row.id) }}
         className="flex items-center gap-2 rounded-md px-3 py-1.5 text-sm text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-800"
       >
         <Icon className={`h-4 w-4 ${className}`} aria-label={label} />
@@ -47,7 +47,9 @@ function Row({ row }: { row: MissionRow }) {
 // The sector's missions in the sidebar (9.2a B2, plan §3): sign, id, frozen
 // mark with `why` a click away, each linking to the mission screen. No cap.
 export default function MissionList() {
-  const activeId = useActiveSector();
+  // 9.1b P4: the rendered shell writes the old store, and nothing in the
+  // rendered shell writes the module singleton, so rows read the store.
+  const activeId = useSectorStore((s) => s.activeSectorId);
 
   const missions = useQuery({
     queryKey: ['missions', activeId],

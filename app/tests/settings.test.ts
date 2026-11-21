@@ -61,8 +61,16 @@ describe("the theme setting", () => {
   });
 
   test("the settings page writes the same key", () => {
-    const settings = readFileSync(join(import.meta.dir, "../src/routes/settings.tsx"), "utf8");
-    expect(settings).toContain("localStorage.setItem('theme'");
-    expect(settings).toContain("setAttribute('data-theme'");
+    // 9.1b: the old app's settings page is the tree (routes/_main/settings.tsx),
+    // themed through next-themes writing both `class` (for Tailwind `.dark`)
+    // and `data-theme`. It writes the `theme` key with light/dark/system,
+    // which the bootstrap in index.html reads (falling back to system on
+    // anything other than light/dark).
+    const page = readFileSync(join(import.meta.dir, "../src/routes/_main/settings.tsx"), "utf8");
+    const providers = readFileSync(join(import.meta.dir, "../src/providers/index.tsx"), "utf8");
+    expect(page).toContain('setTheme("light")');
+    expect(page).toContain('setTheme("dark")');
+    expect(page).toContain('setTheme("system")');
+    expect(providers).toContain('attribute={["class", "data-theme"]}');
   });
 });
