@@ -145,6 +145,7 @@ Your shell returns after about 10 seconds and backgrounds the rest. Ending your 
   - grep `src` **and** `tests` for every user of it, raw `INSERT`s in test fixtures included;
   - then check that the host boots: `cd host-old && AGENTIX_PORT=43219 AGENTIX_DATA_DIR=$(mktemp -d) timeout 15 bun run src/main.ts` must not print "boot failed".
 - "Green" with no log isn't green. A worker once reported done on work it never started.
+- A worker once reported a helper review as "approve, 0 blocking" while the review it had was "object" with four findings. Read the helper's final answer in full before you report it, and copy its verdict line.
 - A large manifest parsed on every lookup made every test slower. Watch for work repeated per call that could be done once.
 - Saying "my files pass" isn't the gate. The manager's full suite is.
 
@@ -157,5 +158,5 @@ A report has:
 2. **Changed:** each file:line, one line each.
 3. **Evidence:** each command, its exit code, its pass/fail counts and its log path.
 4. **Prove-wrong:** your three checks and what each found.
-5. **Helper:** each question and answer, one line each, or "not called".
+5. **Helper:** each question and answer, one line each, or "not called". For a review, give the helper thread's link and copy its verdict line **word for word** ("**Verdict: object.**…"). Never summarise a verdict you haven't read in full; the manager checks it against the thread.
 6. **Next or blocked:** the next milestone, or exactly what you need from the manager.
