@@ -6,6 +6,7 @@ import { isOneOf, move, row, rows } from "@agentix/kernel";
 import { DEPLOYMENT_RUNNING, deploymentMachine } from "../lifecycle/machines";
 import type { By } from "../trading/journal";
 import { liftKill, raiseKill, standingKills } from "../trading/kills";
+import { effectiveExplore } from "../composer/store";
 
 const Row = z.object({ id: z.number(), sector_id: z.number(), state: z.string() });
 const deployment = (db: Database, id: number) => row(Row, db.query("SELECT id, sector_id, state FROM deployments WHERE id = ?").get(id));
@@ -13,10 +14,21 @@ const deployment = (db: Database, id: number) => row(Row, db.query("SELECT id, s
 export const openMissionsOf = (db: Database, deploymentId: number) =>
   rows(z.object({ id: z.number(), orb_id: z.number(), state: z.string() }), db.query("SELECT id, orb_id, state FROM missions WHERE deployment_id = ? AND state != 'closed'").all(deploymentId));
 
-/** Stopped is derived: winding down, with nothing left open. Its kill has done its work, so it goes too. */
+/** Stopped is derived: winding down, with nothing left open. Its kill has done its work, so it goes too.
+ * A one-trade deployment (`explore: "once"`) winds down the moment its one mission is closed: it was
+ * one trade, and the trade is done (composer/missions.12). */
 export function finishWindDown(db: Database, deploymentId: number) {
   const d = deployment(db, deploymentId);
-  if (d?.state !== "winding_down" || openMissionsOf(db, deploymentId).length) return;
+  if (!d) return;
+  if (d.state === "deployed" && effectiveExplore(db, deploymentId) === "once") {
+    const open = openMissionsOf(db, deploymentId);
+    const any = rows(z.object({ id: z.number() }), db.query("SELECT id FROM missions WHERE deployment_id = ?").all(deploymentId));
+    if (any.length && !open.length) {
+      windDown(db, deploymentId, "reduce", "its one mission closed", { kind: "user" });
+      return;
+    }
+  }
+  if (d.state !== "winding_down" || openMissionsOf(db, deploymentId).length) return;
   for (const k of standingKills(db, d.sector_id)) {
     if (k.reason === "wound_down" && k.scope.kind === "strategy" && k.scope.id === d.id) liftKill(db, d.sector_id, k.id, "its last mission has closed", { kind: "host" }, "conditionMet");
   }

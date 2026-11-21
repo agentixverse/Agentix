@@ -108,6 +108,7 @@ const valuesHash = (d: Deployment) =>
   canonicalHash({
     version_id: d.version_id, orb_id: d.orb_id, trade: d.trade, interval: d.interval, values: fittedOf(d).values,
     ...(d.file == null ? {} : { file: JSON.parse(d.file), surface_hash: d.surface_hash }),
+    ...(d.explore == null ? {} : { explore: JSON.parse(d.explore) }),
   });
 export const deploymentView = (d: Deployment) => ({ ...d, from: JSON.parse(d.sources) as Record<string, Source>, values_hash: valuesHash(d) });
 
@@ -248,11 +249,21 @@ function openable(raw: unknown): ReadTrade {
   return trade;
 }
 
+/** A deployment's own `explore` (build plan 7.1, deployments.mdx): `"once"` or a duration, or nothing. Refused by name if it is neither. */
+const Explore = z.union([z.literal("once"), z.strictObject({ every: z.string().regex(/^[1-9][0-9]*[smhdw]$/) })]);
+function exploreOf(raw: unknown): unknown {
+  if (raw === undefined) return null;
+  const answer = Explore.safeParse(raw);
+  if (!answer.success) throw new Refusal(400, `explore must be "once", or {"every": "30s"} with one whole number of s, m, h, d or w`);
+  return answer.data;
+}
+
 /**
  * Each value comes from the first place that has it: what you said, then what the template
  * states. One nobody gave is refused, by name. The deployment then waits for you to approve it.
  */
-export function createDeployment(db: Database, c: { command_id: string; version_id: number; orb_id: number; trade?: unknown; interval?: string; values?: Values; file?: string }, fitted: Fitted | null = null) {
+export function createDeployment(db: Database, c: { command_id: string; version_id: number; orb_id: number; trade?: unknown; interval?: string; values?: Values; file?: string; explore?: unknown }, fitted: Fitted | null = null) {
+  const explore = exploreOf(c.explore);
   const hash = canonicalHash(c);
   const seenRow = db.query("SELECT * FROM deployments WHERE command_id = ?").get(c.command_id);
   if (seenRow) {
@@ -295,10 +306,10 @@ export function createDeployment(db: Database, c: { command_id: string; version_
   }
   const deployment = db
     .query(
-      `INSERT INTO deployments (sector_id, orb_id, version_id, trade, interval, state, sources, fitted, file, surface, surface_hash, command_id, command_hash, created_at)
-       VALUES (?, ?, ?, ?, ?, 'awaiting_approval', ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`
+      `INSERT INTO deployments (sector_id, orb_id, version_id, trade, interval, state, sources, fitted, file, surface, surface_hash, explore, command_id, command_hash, created_at)
+       VALUES (?, ?, ?, ?, ?, 'awaiting_approval', ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`
     )
-    .get(orb.sector_id, c.orb_id, c.version_id, JSON.stringify(trade.json), interval, JSON.stringify(sources), fitted ? JSON.stringify(fitted) : null, program?.file ?? null, program?.surface ?? null, program?.surface_hash ?? null, c.command_id, hash, Date.now());
+    .get(orb.sector_id, c.orb_id, c.version_id, JSON.stringify(trade.json), interval, JSON.stringify(sources), fitted ? JSON.stringify(fitted) : null, program?.file ?? null, program?.surface ?? null, program?.surface_hash ?? null, explore === null ? null : JSON.stringify(explore), c.command_id, hash, Date.now());
   return { created: true, deployment: deploymentView(DeploymentRow.parse(deployment)) };
 }
 
@@ -361,7 +372,7 @@ export function saveStrategyVersion(db: Database, templateId: number, file: stri
 }
 
 /** The insert inside saveStrategyVersion, without its own transaction, for callers already in one. */
-function saveStrategyVersionNow(db: Database, templateId: number, file: string) {
+export function saveStrategyVersionNow(db: Database, templateId: number, file: string) {
   if (!db.query("SELECT 1 FROM templates WHERE id = ?").get(templateId)) throw new Refusal(404, `no template ${templateId}`);
   const { surface } = installedSurface(db);
   const answer = CheckOut.parse(composerCheck(file, surface));
