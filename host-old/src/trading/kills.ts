@@ -4,7 +4,7 @@ import { row, rows } from "@agentix/kernel";
 import type { Level } from "./engine";
 import { BY_KINDS } from "@agentix/spec";
 import { append, type By, KILL_LEVELS, KillEntry, KillScope } from "./journal";
-import { homeOrbOf } from "./positions";
+import { closeExploration, homeOrbOf } from "./positions";
 
 // The kill switch (docs/reference/laws/kill-switch.mdx). One way to stop, for every reason: a kill has a
 // scope, a level, a registered reason and the lifter that reason fixes. Kills are journal entries,
@@ -123,10 +123,39 @@ export function raiseKill(
   if (AGENTS.includes(by.kind) && level === "flatten") throw new KillRefused("an agent can't raise flatten: closing everything isn't a model's call");
   const id = [k.reason, scopeKey(k.scope), ...(k.detail ? [k.detail] : [])].join(":");
   const standing = standingKills(db, sectorId).find((x) => x.id === id);
-  if (standing) return standing;
   const kill = { id, reason: k.reason, scope: k.scope, level, why: k.why };
-  append(db, { sector_id: sectorId, mission_id: k.scope.kind === "mission" ? k.scope.id : null, type: "kill", by, content: kill });
-  return { ...kill, by: by.kind, lifter: r.lifter };
+  if (!standing) append(db, { sector_id: sectorId, mission_id: k.scope.kind === "mission" ? k.scope.id : null, type: "kill", by, content: kill });
+  // A kill never waits on its closes (the manager, 2026-11-22: door rule 23's safety kill outranks missions rule 9's same-commit close).
+  // composer/missions.9: each exploration the kill covers, in every sector it binds, closes in its own savepoint after the kill;
+  // one that fails stays exploring for the next closer (boot, a standing kill's exitScope, the next raise, even of this kill).
+  const scope = standing?.scope ?? k.scope;
+  for (const sid of sectorsBound(db, sectorId, scope)) {
+    for (const m of rows(ExploringRow, db.query("SELECT id, sector_id, deployment_id FROM missions WHERE sector_id = ? AND state = 'exploring'").all(sid))) {
+      if (!explorationCovered(db, m, scope)) continue;
+      try {
+        db.transaction(() => closeExploration(db, m.id, { kind: "policy" }))();
+      } catch (error) {
+        console.log(JSON.stringify({ at: Date.now(), event: "kill-close-failed", kill: id, mission: m.id, reason: error instanceof Error ? error.message : String(error) }));
+      }
+    }
+  }
+  return standing ?? { ...kill, by: by.kind, lifter: r.lifter };
+}
+
+/** The sectors a kill binds: a tradespace kill every active live sector, never paper (build plan 8.1b); any other, its own. */
+export const sectorsBound = (db: Database, sectorId: number, scope: KillScope): number[] =>
+  scope.kind === "tradespace" ? rows(z.object({ id: z.number() }), db.query("SELECT id FROM sectors WHERE mode = 'live' AND state = 'active'").all()).map((r) => r.id) : [sectorId];
+
+const ExploringRow = z.object({ id: z.number(), sector_id: z.number(), deployment_id: z.number().nullable() });
+
+/**
+ * Whether a kill covers an exploration (D6). It has traded nowhere yet, so it has no orb of its own: it is
+ * covered when the kill covers it on every lane its deployment still runs, since on any other lane it can
+ * still find a trade. With no lanes, only the scopes above the orb decide: never an orb it once acted on.
+ */
+export function explorationCovered(db: Database, m: { id: number; sector_id: number; deployment_id: number | null }, scope: KillScope): boolean {
+  const lanes = m.deployment_id === null ? [] : rows(z.object({ orb_id: z.number() }), db.query("SELECT DISTINCT orb_id FROM deployment_lanes WHERE deployment_id = ? AND stopped_at IS NULL").all(m.deployment_id)).map((l) => l.orb_id);
+  return lanes.length ? lanes.every((orb) => covers(scope, missionTarget(db, m, orb))) : covers(scope, { sectorId: m.sector_id, missionId: m.id, strategyId: m.deployment_id });
 }
 
 /**

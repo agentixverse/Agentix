@@ -7,13 +7,32 @@ import type { Batch } from "./replay";
 
 declare const self: {
   postMessage: (m: unknown) => void;
-  onmessage: ((e: { data: { batch: Batch } }) => Promise<void>) | null;
+  onmessage: ((e: { data: { batch: Batch; sweep?: Record<string, number>[] } }) => Promise<void>) | null;
 };
 
 self.onmessage = async (e) => {
   try {
-    const reports = await replayBatch(e.data.batch);
-    self.postMessage(JSON.stringify(reports));
+    const { batch, sweep: combos } = e.data;
+    const reports = await replayBatch(batch);
+    // The sweep runs here, one pair cost per combination, so a cancel terminates the Worker
+    // instead of blocking the host thread with main-thread replays.
+    let ranked: { values: Record<string, number>; realized: string; fills: number }[] | undefined;
+    if (combos?.length && batch.costs[0] !== undefined) {
+      const baseFile = JSON.parse(batch.file!) as { connections: Record<string, { is?: number }> };
+      const rows: { values: Record<string, number>; made: bigint; fills: number }[] = [];
+      for (const combo of combos) {
+        const comboFile = JSON.parse(JSON.stringify(baseFile)) as typeof baseFile;
+        for (const [k, v] of Object.entries(combo)) {
+          const name = `val_${k.toLowerCase().replace(/[^a-z0-9_]/g, "_")}`;
+          if (comboFile.connections[name]) comboFile.connections[name]!.is = v;
+        }
+        const rep = (await replayBatch({ ...batch, values: combo, file: JSON.stringify(comboFile), costs: [batch.costs[0]!] }))[0]!;
+        rows.push({ values: combo, made: BigInt(rep.realized[batch.instrument.quote] ?? "0"), fills: rep.fills.length });
+      }
+      rows.sort((x, y) => (x.made === y.made ? 0 : x.made > y.made ? -1 : 1));
+      ranked = rows.map((r) => ({ values: r.values, realized: String(r.made), fills: r.fills }));
+    }
+    self.postMessage(JSON.stringify({ reports, ...((ranked ?? []).length ? { sweep: ranked } : {}) }));
   } catch (error) {
     self.postMessage(JSON.stringify({ workerError: (error as Error).stack ?? String(error) }));
   }

@@ -141,7 +141,7 @@ stateDiagram-v2
 
 - An exploration has no money at stake, so nothing holds its coins: the policy's caps decide how many trades a mission may open (missions, rule 5).
 - A resting stop or take profit doesn't make a mission `closing`. When one fills for everything held, the mission goes from `live` to `closed` in the same commit as the fill.
-- An open mission, for the caps, is one that is `live` or `closing`. An exploration holds nothing, so it is not counted: whatever stops it (a pause, an undeploy, a kill or a restart) closes it in the same commit when nothing is in flight (missions, rule 9). Archiving an orb that is a strategy's last lane undeploys it, so its exploration closes as an undeploy; archiving one of several lanes leaves the exploration going.
+- An open mission, for the caps, is one that is `live` or `closing`. An exploration holds nothing, so it is not counted: whatever stops it (a pause, an undeploy, a kill or a restart) closes it when nothing is in flight (missions, rule 9). A pause, an undeploy or a restart closes it in the same commit. A kill commits first and its closes follow, each in its own commit; one that fails is retried by the next closer, so a kill never waits on a close. Archiving an orb that is a strategy's last lane undeploys it, so its exploration closes as an undeploy; archiving one of several lanes leaves the exploration going.
 - Missions can't be paused. Pausing stops new entries at the deployment, and exits keep running.
 
 ### Action

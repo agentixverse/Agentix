@@ -50,8 +50,8 @@ When a step finishes, the history records how long it really took, and the guess
 | | |
 |---|---|
 | Built | sectors, orbs, threads in sandboxes, the door (counting trades), the kill switch, reconciliation, the paper venue, and `spot`, which has traded on the Binance test network. The composer runs every live strategy in workerd (6.8b); old deployments are converted and the old live engine is gone (6.8c); mission journals, four mission states, the agent channel and one scout per mission whose memory is its journal (6.7a–6.7d); rooms as lists, the data plane, types, codes, stable ids and shells (6.7e–6.7j); TA-Lib indicators as a data thread (6.9b) |
-| In progress (2026-11-21) | 6.9 (lanes, an orb per action), 6.10a (the replay), 9.2a (missions in the sidebar, and the port of the old app's UI kit), and the 6.7c follow-ups D3 and D6 |
-| Next | 6.10b after 6.10a; 9.2b after 9.2a; group 7 after 6.9 and 6.10 |
+| In progress (2026-11-22) | 6.10a (part 2's Master round-1 fixes, `fix/6.10a-master-r1`), 6.10b (`step/6.10b-mode-test-parts`), 8.2b (`step/8.2b-scout-test`), 9.6a and 9.6b (merged as harness-ready; waiting on the live testnet run and your sign-off), the host test rewrite (Worker 7, planning). Main has 145 tests failing in 22 host files, run one at a time (10.1a's audit) |
+| Next | sort out the failing tests on main; 10.1b (the move) after 10.1a; 9.6a's live run and your sign-off on decisions 22 and 24 and the account stream |
 
 | Phase | Is | Steps | Size |
 |---|---|---|---|
@@ -346,76 +346,6 @@ Gone after this step:
 
 ### 8. Views that tell the truth
 
-#### 8.1b The reserve floor and limits across the tradespace
-
-**What it is.** Two policy layers the spec names and nothing enforces: a sector's reserve floor, and the tradespace's own policy over every sector. The door checks both with the same sums as 8.1a, and a test checks them the same way, priced from your source's history.
-
-**Size.** medium
-
-**Read first.** `docs/concepts/policy.mdx` · `docs/concepts/sector.mdx` · `docs/concepts/how-it-fits.mdx` · `docs/reference/laws/door.mdx`, rules 6 and 7 · `docs/concepts/strategies.mdx#a-test`
-
-**Finished shape.**
-
-Exists after this step:
-- `reserve_floor_usd` in the sector's policy, a whole number at 8 places like every USD limit. A JSON Schema `packages/spec/schemas/policy.schema.json`, with its TypeScript generated into `packages/spec/types/` (new: today's `SectorPolicy` and `OrbPolicy` in `host-old/src/trading/door.ts:24-43` move there as the source). Spec: `reference/laws/policy.mdx`, rule 3.
-- The rule: an entry is refused when, once its cost is counted at 1% above the price (`concepts/policy.mdx`, "An entry is valued 1% above"), the sector's free money in USD would fall below the floor. A close is never refused by it. Enforced by the door, in `decide`. Spec: `laws/policy.3`, `laws/policy.4`.
-- The tradespace policy: a row of its own, `tradespace.policy`, holding `thresholds` and `max_at_risk_usd`, counting live sectors only (decision 32). Routes `GET /tradespace/policy` and `PUT /tradespace/policy`. Every layer must pass (`concepts/policy.mdx`, "Layers"), so it stands alone and no sector copies it. Spec: `laws/policy.5`, `laws/policy.6`, and policy "Fields", the Tradespace row.
-- In a test, a USD limit and the reserve floor are priced from your source's history at each bar, as the door would have priced them; a source with no past refuses every entry. Spec: `concepts/strategies.mdx#a-test`, "A limit in USD is priced from your source's history"; `laws/policy.7`.
-
-Gone after this step:
-- The open-list row "A paper report doesn't list its gaps; a fill's USD value; reserve floor and tradespace limits", with 8.1a.
-
-**Spikes.** None. The sums exist (`host-old/src/trading/valuation.ts`, `atRisk` in `host-old/src/trading/instruments.ts`), and `decide` is already one function.
-
-**Do.**
-- [ ] Move `SectorPolicy` and `OrbPolicy` to `packages/spec/schemas/policy.schema.json` as their one source, with its TypeScript generated into `packages/spec/types/`, and add `reserve_floor_usd`.
-- [ ] The reserve floor in `decide`, with its refusal naming the floor, the free money and the trade's cost, in USD.
-- [ ] The tradespace policy row with `thresholds` and `max_at_risk_usd`, its routes and its database step, read by `decide` as the first layer.
-- [ ] Threshold kills widen to the tradespace: `threshold_reduce` and `threshold_flatten` in `host-old/src/trading/kills.ts` take `scopes: ["sector", "tradespace"]` (the Master, 2026-11-21, docs-drift #6), and `docs/reference/laws/kill-switch.mdx` drops its "(build plan 8.1b)" note.
-- [ ] A test's limits and floor priced from your source's history.
-- [ ] One table of refusals run against both the door and a test, as `host-old/tests/parity.test.ts` does, with the floor and a tradespace limit added.
-
-**Waits on you.** Decision 32.
-
-**Done when.**
-- `bun test host-old/tests/parity.test.ts host-old/tests/limits.test.ts` passes, with a trade that would break the reserve floor refused, in a test and live alike, with the same reason; a close under the floor goes through; a trade that would take the tradespace past `max_at_risk_usd` is refused; a paper sector's trades don't count toward it; `GET /tradespace/policy` gives back what `PUT` set.
-
----
-
-#### 8.2a Every order measured against its expectations
-
-**What it is.** Each order says what it expects once it is sent: how far its fill may be from the price it was decided at, how long the fill may take, how soon its stop must rest, how late a bar may arrive. A measure inside its normal range is met, in the band past it has drifted, and past its limit or drifting too often is missed. This is decision 48: it replaces the test that ran beside live.
-
-**Size.** medium
-
-**Read first.** `docs/reference/composer/expectations.mdx` · `docs/reference/composer/blocks/order.mdx`, rule 12 · `docs/reference/laws/policy.mdx`, rule 8 · `docs/reference/threads/rooms/journal.mdx` · `host-old/src/reflex/backtest-impl.ts` and `host-old/src/reflex/studio.ts` (where slippage and delay are measured from fills today)
-
-**Finished shape.**
-
-Exists after this step:
-- `decided_price` on every action, from your price source, the price the door checked the order's limits with. Spec: `composer/expectations.1`.
-- `expect` on the order block, and `expectations` in the sector's and the orb's policy, each checked when saved. Spec: `composer/expectations.9`; `blocks/order.12`; `laws/policy.8`.
-- The five measures, each taken from the journal's own entries, with the host's defaults. Spec: expectations "The measures" and "Where the ranges come from"; rules 2 to 6.
-- `expectation.drifted`, `expectation.missed` and `expectation.report` in the journal, and `on_miss` opening an issue or waking the scout. Spec: rules 7, 8 and 11; the journal's tables.
-
-Gone after this step: nothing in code; expectations are new. Slippage and delay measured from fills today become the `slippage_bps` and `fill_seconds` measures.
-
-**Spikes.**
-1. *Does every venue thread say when a stop starts resting?* Place a market buy with an attached stop on the Binance testnet and on paper, and read `status` until the stop shows. Decides: if a thread can't say, `stop_resting_seconds` doesn't apply to its orders, and the thread's manifest says so.
-
-**Do.**
-- [ ] Failing tests for `composer/expectations.1` to `.11`, `blocks/order.12` and `laws/policy.8`.
-- [ ] `decided_price` on the action.
-- [ ] `expect` and `expectations`, with the check at save.
-- [ ] The five measures and their bands, with `runs`.
-- [ ] The three entries, and `on_miss`.
-
-**Waits on you.** Nothing: decision 48 settled it.
-
-**Done when.** `bun test` in `packages/spec` counts `composer/expectations.1` to `.11`: a fill 17 basis points from its decided price under a 15 and 50 range writes `expectation.drifted`; a stop not resting 15 seconds after the fill writes `expectation.missed` and opens an issue; 5 drifts in 20 write a miss with `by: "runs"`.
-
----
-
 #### 8.2b What the scout changed, as a test you ask for
 
 **What it is.** A report on what the scout's gates were worth over a period a deployment ran live: the same version tested twice, once with the scout's recorded answers and once with every block that asks the scout disarmed as `pass`.
@@ -444,44 +374,6 @@ Gone after this step: nothing.
 ---
 
 ### 9. The app, and the first small real trade
-
-#### 9.4a Every spot order type, live, moving a stop your way, and taking in a foreign position
-
-**What it is.** The Binance thread places every type of the spot order, a resting stop can be moved only towards the price, a take profit rests with its entry, and a position Agentix never opened can be taken into a mission with your approval.
-
-**Size.** large
-
-**Read first.** `docs/reference/modes/spot/overview.mdx#the-order` and every page in `docs/reference/modes/spot/order-types/` · `docs/reference/laws/door.mdx` · `docs/reference/laws/reconciliation.mdx` · `docs/reference/threads/conformance.mdx` · `docs/reference/threads/tools/trade.mdx` · `docs/reference/threads/tools/cancel.mdx`
-
-**Finished shape.**
-
-Exists after this step:
-- `threads/binance-testnet/logic/worker.js` places `limit`, `stop_loss_limit`, `take_profit`, `take_profit_limit` and `oco`, besides `market` and `stop_loss`. Source: `spot/overview.mdx#the-order`; one page each in `spot/order-types/`. Today `worker.js:182` sends only `MARKET` or `STOP_LOSS`.
-- `agx test --orders --testnet <origin>` checks each of the seven types on the Binance Spot testnet. Source: conformance "What it checks", the row "Each order type it declares is placed and then cancelled"; conformance rule 1 and "Flags".
-- Moving a resting stop: the door sends a cancel, then a new stop, as two actions of the same mission, and refuses a move whose trigger is further from the price than the one resting (lower for a sell stop under a long). The old stop is cancelled before the new one is sent, so the two never rest at once. Source: `door.mdx` rules 27 and 28, already written; `policy.mdx` ("A resting stop is cancelled before anything else sells the same coins").
-- A take profit resting at the venue, attached to its entry where the thread declares its venue places attachments, and placed after the entry fills where it doesn't. Source: `spot/overview.mdx#the-order` (attachments); decision 2.
-- Taking a foreign position into a mission: `POST /orbs/:id/adopt` with the position's assets and size, which you approve, writing `mission.started` and then `mission.live` with the venue's statement as its first fill's evidence, and lifting the "position nobody here opened" kill. Source: `laws/reconciliation.mdx`, "What each case becomes", the row "A position Agentix never opened"; `kill-switch.mdx`, the registry row "A position nobody here opened".
-
-Gone after this step:
-- The `STOP_LOSS`-or-`MARKET` choice at `threads/binance-testnet/logic/worker.js:182`.
-- The refusal "a stop is resting; close the whole position or cancel it first" at `host-old/src/trading/engine.ts:163`, for a move (it stays for a sell that isn't a move).
-- "An exit can't move a stop; no resting targets; adopting a foreign position" in "Still open, and not tied to one feature", and the "adopting a foreign position" owed by "Reconciliation".
-
-**Spikes.**
-1. *Does the Binance Spot testnet accept `OCO` (`POST /api/v3/orderList/oco`) and `TAKE_PROFIT_LIMIT` with the testnet's filters, and does an OCO's fill report name both legs?* One script with your testnet key, placing and cancelling each type on ETHUSDT. Decides: any type the testnet refuses is declared as not placed by this thread, and the door refuses it by rule 4.
-2. *Can a cancel and a new stop leave the position unguarded long enough to matter?* Measure the time between the cancel's acknowledgment and the new stop's on the testnet, ten times. This is a measurement, not a choice: on spot the old stop must go first (door rule 27). The number is written down beside rule 27. Decides: if it is over 1 second, the stop's screen says the position is unguarded for that long while a stop moves.
-
-**Do.**
-- [ ] Run the two spikes.
-- [ ] The five new order types in the Binance thread, each passing `agx test --orders` on the testnet.
-- [ ] Moving a resting stop, by door rules 27 and 28, and their tests.
-- [ ] The take profit attached to its entry, or placed after the fill.
-- [ ] Taking a foreign position into a mission, with your approval.
-- [ ] The `gone` notice (the Master, 2026-11-21, docs-drift #2): when a resting stop ends `cancelled` or `failed` with nothing filled and not by us, the host sends `gone` to the composer (`composer.event.schema.json`; `packages/composer/src/cycle.rs` fills `gone` from it, today `vec![]`), and a test re-arms a venue-dropped stop. Must land before 9.6a; if 9.4a is full, a small 9.4d right after 9.4c owns it.
-
-**Waits on you.** Decision 2 (the spot order's shape).
-
-**Done when.** A test names `laws/door.27` and `laws/door.28`: a move up under a long is accepted, a move down is refused, and a stop never rests twice on the same coins. `bun run agx test --orders --testnet <origin> threads/binance-testnet` passes for all seven types on the testnet. A coin put into a paper orb with `POST /orbs/:id/deposit`, which no mission holds, is a foreign position: approved with `POST /orbs/:id/adopt`, it becomes a mission, and its kill lifts.
 
 #### 9.6a What the testnet really does, measured
 
@@ -556,45 +448,6 @@ Gone after this step:
 ---
 
 ### 10. Move the code to its final home
-
-#### 10.1a The audit and the clean-up before the move: every file of the old host has a destination
-
-**What it is.** Before anything moves, the old host is measured, mapped and cleaned: copies merged, dead code deleted, rules in two places and hidden state machines given one owner, unchecked assumptions checked, import loops marked, and a destination for every file.
-
-**Size.** large
-
-**Read first.** `packages/README.md` · `docs/reference/laws/state-machine.mdx` · `docs/reference/laws/schema.mdx` · `host-old/tests/rules.test.ts` · [the future shape](future-shape.md)
-
-**Finished shape.**
-
-Exists after this step:
-- `context/reports/10.1a.md` with these sections: copies found, dead code deleted, rules with two owners, hidden state machines, unchecked rules, the import graph with its loops, and the starting numbers.
-- The starting numbers, measured by commands written in the report: the number of tests (`bun test` in `host-old`, `packages/*`), how long they take, and the number of type casts. On 2026-11-12, by `grep`, there are 33 test files in `host-old/tests` and 68 type casts in `host-old/src`.
-- `packages/README.md`'s tree updated so every source file in `host-old/src` (68 today) has one destination, or is marked for deletion with the reason. The tree also loses what earlier steps removed: `harness/src/agents/manager.ts` and `harness/src/memory.ts` (6.7b), and `tradespace/src/strategy/reflex/cel_wasm` (Go, 6.10a). Source: `packages/README.md`, rules 1 to 6.
-- Each copy merged, or written down with why it stays. Each dead export, file and dependency deleted. Source: `packages/README.md` rule 1 ("One owner per fact").
-- Each hidden state machine given one owner in `host-old/src/lifecycle/machines.ts` and a row in `state-machine.mdx`. Source: `state-machine.mdx` rule 1 ("Each state is stored, derived or in memory, and never more than one of these").
-
-Gone after this step:
-- Dead code, by name in the report.
-- The stale lines of the tree in `packages/README.md`.
-
-**Spikes.**
-1. *Which copy detector and which dead-code finder work on Bun and TypeScript 6 here?* Run `bunx jscpd host-old/src packages` and `bunx knip` once each. Decides: the tool that runs is used; if neither does, `tsc --noUnusedLocals` and a hand search, and the report says so.
-2. *Does `madge` or `dependency-cruiser` read this repository's imports, `@agentix/kernel` included?* Run `bunx madge --circular host-old/src`. Decides: the tool for the import graph.
-
-**Do.**
-- [ ] Run the two spikes.
-- [ ] Find copies, and merge or explain each.
-- [ ] Find and delete dead code.
-- [ ] Find rules in more than one place, and give each one owner.
-- [ ] Find every hidden state machine, and give each one owner.
-- [ ] Find every rule the code relies on but never checks, and check it or write it down.
-- [ ] Draw what imports what, and mark every loop.
-- [ ] Give every file a destination in `packages/README.md`, and measure the starting numbers.
-
-**Waits on you.** Decision 47 (whether the final host is one Rust process), since it decides some destinations.
-
-**Done when.** `context/reports/10.1a.md` exists with all seven sections. A script in the report, run once, prints every file in `host-old/src` with its destination from `packages/README.md` and prints none without one. `bun test` passes in `host-old` with the same number of tests as before, less the tests of deleted dead code, each listed by name in the report.
 
 #### 10.1b The move: `host-old/` is gone
 
@@ -698,6 +551,11 @@ Gone after this step:
 - [ ] The type casts.
 - [ ] Restart and conversion gaps found in D6's review (2026-11-21, `context/workers/notes/d3-d6.md`): restart prep misses explorations that boot closed, and scout asks race the boot order. Fix with tests.
 - [ ] A thread report settles a mission as `by: venue_order` even when no closing fill made it flat (`trading.ts` `record` passes `{ kind: "thread" }` for every report). Attribute the close to what made the mission flat.
+- [ ] Explorations start without checking kills (`schedule.ts:33`; found in D6's review, 2026-11-22). Under a standing flatten, the sweep could close a new exploration every cycle. The scheduler checks standing kills over the deployment's lanes before it starts one.
+- [ ] The running composer retires an exploration instance that pause or a kill closed, in place and on reload (D6's review #6; the outbox-delivery half is built on `fix/d3-d6b`).
+- [ ] Replaying a recorded ask for a closed mission answers from the record and never dispatches. A cancel-only ask whose follow-up became moot gets a terminal answer from the recorded cancel and the mission state (D6 review round 3, R3-1, `door-bridge.ts:92`, `:238`).
+- [ ] `enter`'s refusal survives its own rollback: after the failed admission unwinds, commit the refusal (on the sector for a closed mission), with the ask id as cause, then rethrow (D6 review round 3, R3-2, `trading.ts:1283`, `door.ts:473`). This predates D6.
+- [ ] **Money path.** A flatten lifted while `exitScope` is mid-pass still acts on its stale scope: on main it can send sells for funded missions in later sectors (`trading.ts:981-1015`), and since D6 it can close a quiet exploration too. `exitScope` rechecks, per mission and inside the transaction, that its kill (`killId`) still stands, and the immediate threshold-flatten path passes its kill id (`reflex.ts:114`). Red test: pause an earlier sector's exit, lift the flatten, then resume the pass; no later sell is sent and no exploration is closed (D6 review round 4, R4-1).
 
 **Waits on you.** Nothing.
 

@@ -1017,6 +1017,61 @@ The logic is in `app/src/controls/*.ts`, with tests. Commit `f573ee8`, merged in
 
 **What was built.** Scheduled check-ins and `asks_user` block across Rust composer (`packages/composer/`), `packages/spec/`, migration `0035-mission-checkins`, `tickCheckins`, `answerUserQuestion` (deliver-before-journal, closed-mission 409), `expireUserAnswers`, and pinned question banner + sidebar mark in `app/`. Commits `7b61ea6`, `96c38bf`, `f3f9665`.
 
+### 8.1b · The reserve floor and limits across the tradespace
+
+*Completed 2026-11-22; Master PASSED (Round 3 at `1fa0750`, merged `b3cc566`).*
+
+**What was built.** `policy.schema.json` as the one source for sector and orb policy, with `reserve_floor_usd`; the reserve floor in `decide`; the tradespace policy row (`GET/PUT /tradespace/policy`, migration `0040`) with `thresholds` and `max_at_risk_usd`, read as the first layer; and threshold kills folded at the tradespace. Commits `a32b8d3`, `e0d5195`, `1fa0750` (Worker 4).
+
+### 9.4a · Every spot order type, live, moving a stop your way, and taking in a foreign position
+
+*Completed 2026-11-22; Master PASSED (Round 2 at `f11d9ca`, merged `2611386`).*
+
+**What was built.** Binance's seven spot order types with `agx test --orders` coverage; moving a resting stop (door rules 27 and 28); the host's `venue_gone` trigger, so a venue-dropped stop is placed again (overview rule 13); a resting take profit and OCO; and `POST /orbs/:id/adopt`. Commits `4035348` to `31ca2b0`, fixes `f11d9ca` (Worker 6).
+
+### 10.1a · The audit and the clean-up before the move
+
+*Completed 2026-11-22; Master PASSED (Round 2 at `3811e2c`, merged `d1ef6fe`).*
+
+**What was built.** The `host-old` audit report and the destination map in `packages/README.md`, plus non-hot dead code removed. Commits `2782026`, `3811e2c` (Worker 1).
+
+- **Still owed:** the serial run in the audit found 145 tests failing in 22 host files, run one at a time (`paper` 29, `reflex` 23, `errors` 15, `findings` 13, `agents` 11, …). Some predate the audit (`errors.test.ts` was red at `df697e5`). This is not owned by a step yet.
+
+### 8.2a · Every order measured against its expectations
+
+*Completed 2026-11-22; Master PASSED (Round 2 at `d82e139`, merged `52b9c3e`).*
+
+**What was built.** Order expectations, measurement, drift and miss, and daily reports. Commits `f1e308a`, `d82e139` (Worker 2).
+
+### 6.7c follow-ups D3 and D6 · A host close is journaled as the host; one way an exploration closes
+
+*Completed 2026-11-22; Sol reviewed four rounds; the manager's touched-file runs matched main's baseline.*
+
+**What was built.**
+- **D3:** `mission.closed.by` gains `host`, and `closedBy` is an exhaustive switch.
+- **D6:** one `closeExploration` closes quiet explorations from boot, a composer restart, archive, pause, wind-down and kills, at every level. A kill commits first, and its closes follow, each in its own commit and retried by the next closer if it fails, so a kill never waits on a close (manager's ruling, round 2).
+- **Fixes from the reviews:**
+  - tradespace kills close across every live sector bound to them;
+  - an exploration with no lanes is targeted without its old orb;
+  - a paused one-shot deployment finishes;
+  - a late fill on a closed mission keeps `fill_for_final`;
+  - restart prep runs in a transaction;
+  - outbox sends skip closed missions and carry on;
+  - `exitScope` catches a failed close per mission.
+- **M4:** an orb goes unverified after 60 s without a statement (the Master, docs-drift #1), with a test override on `deps`.
+
+Worker 2's work (`85d8d68`) was carried onto today's main by Worker 6. Commit `3828500`, merged in `932ef89`.
+
+- **Checks:** run one file at a time under a load of 2–5 other test processes: `composer-host` 68/1, `kills` 53/0, `door` 72/7, `reflex` 14/23, `limits` 20/4, `one-trade` 16/0, `errors` 6/11. All of these match or beat the baseline, `context/reports/test-baseline-2026-11-22.txt`.
+- **Still owed** (build plan 10.1d):
+  - R3-1, a replayed cancel's spurious refusal;
+  - R3-2, `enter`'s refusal lost to its rollback;
+  - **R4-1, a lifted flatten acting on its stale scope (money path)**;
+  - retiring a closed exploration's composer instance;
+  - explorations starting without checking kills (`schedule.ts`).
+
+  `reflex.test.ts` also shows a "socket folders outlived their host" error after all its tests have run. It goes to the test rewrite.
+
 ## Panels
 
 The one panel step done so far; the rest is phase 13 of the plan.

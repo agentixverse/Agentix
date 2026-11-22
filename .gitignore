@@ -16,3 +16,6 @@ coverage/
 
 # host data
 .data/
+
+# live testnet/model run logs (may hold key material)
+context/reports/live/

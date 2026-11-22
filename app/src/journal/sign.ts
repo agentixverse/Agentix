@@ -15,7 +15,7 @@ export type MissionRow = {
   realized: { amount: string; asset: string; decimals: number }[] | null;
   /** Same at your price source, when the close has more than one quote asset and every price could be read. */
   realized_usd: { amount: string; asset: 'fiat:usd'; decimals: 8 } | null;
-  /** The `by` of `mission.closed`: block, scout, user, kill, venue_order. */
+  /** The `by` of `mission.closed`: block, scout, user, kill, venue_order, host. */
   closed_by: string | null;
   /** When a standing freeze covers this mission, its kill's `why` for the mark. */
   frozen_why: string | null;

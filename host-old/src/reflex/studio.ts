@@ -322,7 +322,7 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
       const across = installedThreads(db);
       const dataThreads: Record<string, string> = {};
       for (const r of across) for (const t of r.manifest.capabilities.data?.topics ?? []) dataThreads[t.name] = r.manifest.name;
-      file = JSON.stringify(convertTemplate({ name: `test-${setup.thread}`, version, trade: setup.trade, interval: setup.interval, venue: setup.thread, values, dataThreads, allowNoStop: true }));
+      file = JSON.stringify(convertTemplate({ name: `test-${setup.thread}`, version, trade: setup.trade, interval: setup.interval, venue: setup.thread, values, dataThreads, allowNoStop: true, targetKind: manifest.capabilities.trade?.spot?.order_types?.includes("take_profit") ? "take_profit" : "exit_line" }));
     } catch (error) {
       if (error instanceof ConversionRefused) throw new Refusal(400, error.message);
       throw error;
@@ -365,6 +365,15 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
   for (const extra of [version.entry.stop, version.entry.target]) if (extra) for (const role of dataReadOf(extra)) liveRoles.add(role);
 
   const ms = intervalMs(setup.interval);
+
+  // A stop and a take profit in one bar settle from smaller bars (9.4b): fetch the served
+  // intervals below the run's own, if the venue serves them and has their past.
+  if (version.entry.stop && version.entry.target) {
+    for (const iv of manifest.capabilities.market_data?.intervals ?? []) {
+      const ivMs = intervalMs(iv);
+      if (ivMs >= 60_000 && ivMs < ms) barIv.set(iv, barIv.get(iv) ?? 1);
+    }
+  }
   // The warm-up comes first, so a block sees a window of the same length from its first step.
   const warmUp = barIv.has(setup.interval) ? barIv.get(setup.interval)! : 1;
   const read = await readBars(askThread, setup.thread, assets, setup.interval, setup.from - (warmUp - 1) * ms, setup.to);
@@ -436,6 +445,7 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
       : "a fixed default";
   }
 
+
   const journal = setup.deployment_id !== undefined ? journalForDeployment(db, setup.deployment_id, setup.from, setup.to) : { missions: [], toolAnswered: {} as Batch["toolAnswered"], scoutAnswered: {} as Batch["scoutAnswered"] };
   const events = batchEvents({ file, interval: setup.interval, from: setup.from, to: setup.to, ms, bars, others, data, thread: setup.thread, assets, missions: journal.missions });
   return {
@@ -497,23 +507,37 @@ export async function runInSandbox(deps: { id: number; batch: Batch; cancelled: 
       if (deps.cancelled()) finish(() => reject(new Error("cancelled")));
     }, 250);
   });
-  worker.postMessage({ batch: deps.batch });
+  worker.postMessage({ batch: deps.batch, sweep: deps.batch.sweep });
   const raw = await result;
-  const parsed = JSON.parse(raw) as { workerError?: string } | Record<string, unknown>[];
-  if (parsed && typeof parsed === "object" && !Array.isArray(parsed) && "workerError" in parsed) throw new Error((parsed as { workerError: string }).workerError);
-  // A sweep runs one replay per combination; report the first (headline) one.
-  const replay = (parsed as Record<string, unknown>[])[0];
-  if (!replay) throw new Error("the test's replay reported nothing");
+  const envelope = JSON.parse(raw) as { workerError?: string; reports?: Record<string, unknown>[]; sweep?: { values: Record<string, number>; realized: string; fills: number }[] };
+  const parsed = envelope.reports ?? ([] as Record<string, unknown>[]);
+  if (envelope.workerError) throw new Error(envelope.workerError);
+  // One set of costs is the report itself: its sums up top, and every fill is written once
+  // (from the first). A RANGE keeps each in `results`, and a sweep ranks its combinations by
+  // the first set's realized quote.
+  const head = (parsed as Record<string, unknown>[])[0];
+  if (!head) throw new Error("the test's replay reported nothing");
+  const replay = head;
+  const replayBatches = (parsed as Record<string, unknown>[]).length > 1 ? parsed as Record<string, unknown>[] : null;
+  const sweep = envelope.sweep;
   const fixed = COSTS.filter((c) => deps.batch.cost_sources[c] === "a fixed default");
   const fidelity_gaps = [
     ...GAPS,
+    ...((replay as { fidelity_gaps?: string[] }).fidelity_gaps ?? []),
     ...deps.batch.gaps,
     ...deps.batch.disarmed.map((d) => `${d.block} needs what a test can't give (${d.why}), so it was disarmed, and it ${d.in_test === "block" ? "blocked every entry" : "passed every time, which makes this test bolder than live"}.`),
     ...(fixed.length ? [`These costs took a fixed default, not your own: ${fixed.join(", ")}.`] : []),
     ...(deps.batch.starting ? [] : ["It had no starting balance, so nothing limited what it could buy."]),
     ...(deps.batch.recorded.length ? ["The scout's answers are replayed only for bars where it ran live."] : []),
   ];
-  return JSON.stringify({ bars: deps.batch.bars.length - deps.batch.first, fingerprint: deps.batch.fingerprint, values: deps.batch.values, costs: replay.costs, fills: replay.fills, refused: replay.refused, unmatched: replay.unmatched, kills: replay.kills, dust_left: replay.dust_left, realized: replay.realized, fees: replay.fees, still_open: replay.still_open, held_at_end: replay.held_at_end, cost_sources: deps.batch.cost_sources, fidelity_gaps });
+  return JSON.stringify({
+    bars: deps.batch.bars.length - deps.batch.first, fingerprint: deps.batch.fingerprint, values: deps.batch.values,
+    costs: replay.costs, fills: replay.fills, refused: replay.refused, unmatched: replay.unmatched, kills: replay.kills,
+    dust_left: replay.dust_left, realized: replay.realized, fees: replay.fees, still_open: replay.still_open, held_at_end: replay.held_at_end,
+    cost_sources: deps.batch.cost_sources, fidelity_gaps,
+    ...(replayBatches ? { results: replayBatches } : {}),
+    ...(sweep ? { sweep } : {}),
+  });
 }
 
 

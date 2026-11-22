@@ -140,8 +140,6 @@ describe("the ratchet", () => {
   });
 
   // A trade is its mode's JSON, and only the mode reads inside it (build plan M2b). Each file here says
-  // why it still names a side, and the step that takes it off this list.
-  // A trade is its mode's JSON, and only the mode reads inside it (build plan M2b). Each file here says
   // why it still names a side, and the step that takes it off this list. The scan covers the kit's
   // JavaScript too (the paper venue and the test engine's fill arithmetic), which names no side either.
   const NAMES_A_SIDE: Record<string, string> = {};

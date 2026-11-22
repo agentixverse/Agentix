@@ -1106,3 +1106,167 @@ describe("R4 spike-2 refusals", () => {
     expect(report!.refused.some((r) => r.step === "policy" && r.reason === "x:OPEN / x:USDC isn't allowed on this orb")).toBe(true);
   }, 60_000);
 });
+
+// F1: a cost range preserves `results`, and a value sweep ranks combinations by the first
+// set's realized quote, descending.
+import { runInSandbox } from "../src/reflex/studio";
+import { convertTemplate } from "../src/composer/convert";
+
+const sub = (t: number, o: number, h: number, l: number, c: number) => [t, o, h, l, c, 1] as any;
+
+
+describe("cost ranges and sweeps", () => {
+  const sweepBatch = async (costs: any[], sweep: any[]) => {
+    const t = T0 + 2 * 3_600_000;
+    const bars = [
+      [T0, 100, 100, 100, 100, 1_000_000] as any,
+      [T0 + 3_600_000, 100, 100, 100, 105, 1_000_000] as any,
+      [t, 100, 115, 95, 100, 1_000_000] as any,
+    ];
+    const trade: any = { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: { amount: "1000000000000000000", asset: "paper:eth", decimals: 18 }, type: "market" } };
+    const strategy = convertTemplate({
+      name: "tie",
+      version: { blocks: [{ kind: "probe", name: "p", code: "close(0) > threshold + 90" }, { kind: "auto_exit", name: "x", code: "false" }, { kind: "value", name: "threshold", code: "0", default: 0 }] as any, entry: { stop: "close(0) * 0.99", target: "close(0) * 1.05" }, needs: {}, defaults: { threshold: 3 } },
+      trade, interval: "1h", venue: "parity-net", values: { threshold: 3 },
+      // like the tie fixtures, this entry's target rests as a standing order so replay can settle it;
+      targetKind: "take_profit",
+    });
+    const file = JSON.stringify(strategy);
+    return {
+      assets: ["x:OPEN", "x:USDC"], thread: "parity-net", trade, bars, ms: 3_600_000, first: 0, others: {}, data: {},
+      fingerprint: "x", blocks: [], entry: { stop: "close(0) * 0.99", target: "close(0) * 1.05" }, rules: { orb: {}, sector: {} },
+      allowed: { modes: ["spot"], stop: true, kinds: ["spot"] }, instrument,
+      starting: null, thresholds: [], usd: null, hasUsdLimit: false, recorded: [], disarmed: [], gaps: [],
+      costs, feeIn: "received", values: { threshold: 3 }, sweep, cost_sources: {}, file,
+      surface: "{}", events: batchEvents({ file, interval: "1h", from: T0, to: t + 3_600_000, ms: 3_600_000, bars, others: {}, data: {}, thread: "parity-net", assets: ["x:OPEN", "x:USDC"], missions: [] }),
+      toolAnswered: {}, scoutAnswered: {},
+    } as any;
+  };
+  const head = async (costs: any[], sweep: any[]) => JSON.parse(await runInSandbox({ id: 42, batch: await sweepBatch(costs, sweep), cancelled: () => false }));
+
+  test("a cost range keeps each set in results and the first up top", async () => {
+    const r = await head(
+      [
+        { fee_bps: 0, slippage_bps: 10, delay_ms: 0, volume_share_bps: 10000 },
+        { fee_bps: 0, slippage_bps: 50, delay_ms: 0, volume_share_bps: 10000 },
+      ],
+      [],
+    );
+    expect(r.results).toHaveLength(2);
+    expect(r.results[0].realized["paper:usdc"]).toBe("-1199000");
+    expect(r.results[1].realized["paper:usdc"]).toBe("-1995000");
+    expect(r.realized["paper:usdc"]).toBe("-1199000");
+  });
+
+  test("a parameter sweep ranks combinations by realized quote, descending", async () => {
+    const r = await head(
+      [{ fee_bps: 0, slippage_bps: 10, delay_ms: 0, volume_share_bps: 10000 }],
+      [{ threshold: 3 }, { threshold: 9 }, { threshold: 13 }],
+    );
+    expect(r.sweep).toHaveLength(3);
+    // Ranked by realized quote, descending: threshold 13 (a later entry, exiting at 110.25) earns most.
+    expect(r.sweep.map((x: any) => x.values.threshold)).toEqual([13, 3, 9]);
+    const made = r.sweep.map((x: any) => BigInt(x.realized));
+    for (let i = 1; i < made.length; i++) expect(made[i]! <= made[i - 1]!).toBe(true);
+    expect(r.sweep.every((x: any) => typeof x.fills === "number")).toBe(true);
+  });
+
+  // Round 2 (F1b): the whole sweep runs in the Worker so cancelling it terminates the Worker;
+  // the main thread never replays from studio.ts.
+  test("the host keeps answering through a whole sweep (the sweep runs in the Worker, not here)", async () => {
+    const t = T0 + 2 * 3_600_000;
+    const bars: any[] = [];
+    for (let i = 0; i < 6_000; i++) bars.push([T0 + i * 3_600_000, 100, 100, 100, 100, 1_000_000]);
+    const trade: any = { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: { amount: "1000000000000000000", asset: "paper:eth", decimals: 18 }, type: "market" } };
+    const strategy = convertTemplate({
+      name: "tie",
+      version: { blocks: [{ kind: "probe", name: "p", code: "close(0) > threshold + 90" }, { kind: "auto_exit", name: "x", code: "false" }, { kind: "value", name: "threshold", code: "0", default: 0 }] as any, entry: { stop: "close(0) * 0.99", target: "close(0) * 1.05" }, needs: {}, defaults: { threshold: 3 } },
+      trade, interval: "1h", venue: "parity-net", values: { threshold: 3 }, targetKind: "take_profit",
+    });
+    const file = JSON.stringify(strategy);
+    const batch = {
+      assets: ["x:OPEN", "x:USDC"], thread: "parity-net", trade, bars, ms: 3_600_000, first: 0, others: {}, data: {},
+      fingerprint: "x", blocks: [], entry: { stop: "close(0) * 0.99", target: "close(0) * 1.05" }, rules: { orb: {}, sector: {} },
+      allowed: { modes: ["spot"], stop: true, kinds: ["spot"] }, instrument,
+      starting: null, thresholds: [], usd: null, hasUsdLimit: false, recorded: [], disarmed: [], gaps: [],
+      costs: [{ fee_bps: 0, slippage_bps: 10, delay_ms: 0, volume_share_bps: 10000 }], feeIn: "received", values: { threshold: 3 },
+      sweep: [{ threshold: 3 }, { threshold: 9 }, { threshold: 13 }, { threshold: 5 }, { threshold: 7 }, { threshold: 11 }], cost_sources: {}, file,
+      surface: "{}", events: batchEvents({ file, interval: "1h", from: T0, to: T0 + bars.length * 3_600_000, ms: 3_600_000, bars, others: {}, data: {}, thread: "parity-net", assets: ["x:OPEN", "x:USDC"], missions: [] }),
+      toolAnswered: {}, scoutAnswered: {},
+    } as any;
+    let last = performance.now();
+    let longestGap = 0;
+    const timer = setInterval(() => {
+      const now = performance.now();
+      longestGap = Math.max(longestGap, now - last);
+      last = now;
+    }, 10);
+    const r = JSON.parse(await runInSandbox({ id: 42, batch, cancelled: () => false }));
+    clearInterval(timer);
+    expect(r.sweep).toHaveLength(6);
+    expect(longestGap).toBeLessThan(250);
+  }, 120_000);
+
+  test("a cancelled sweep rejects mid-sweep instead of resolving with a half sweep", async () => {
+    const t = T0 + 2 * 3_600_000;
+    const bars: any[] = [];
+    for (let i = 0; i < 12_000; i++) bars.push([T0 + i * 3_600_000, 100, 100, 100, 100, 1_000_000]);
+    const trade: any = { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: { amount: "1000000000000000000", asset: "paper:eth", decimals: 18 }, type: "market" } };
+    const strategy = convertTemplate({
+      name: "tie",
+      version: { blocks: [{ kind: "probe", name: "p", code: "close(0) > threshold + 90" }, { kind: "auto_exit", name: "x", code: "false" }, { kind: "value", name: "threshold", code: "0", default: 0 }] as any, entry: { stop: "close(0) * 0.99", target: "close(0) * 1.05" }, needs: {}, defaults: { threshold: 3 } },
+      trade, interval: "1h", venue: "parity-net", values: { threshold: 3 }, targetKind: "take_profit",
+    });
+    const file = JSON.stringify(strategy);
+    const batch = {
+      assets: ["x:OPEN", "x:USDC"], thread: "parity-net", trade, bars, ms: 3_600_000, first: 0, others: {}, data: {},
+      fingerprint: "x", blocks: [], entry: { stop: "close(0) * 0.99", target: "close(0) * 1.05" }, rules: { orb: {}, sector: {} },
+      allowed: { modes: ["spot"], stop: true, kinds: ["spot"] }, instrument,
+      starting: null, thresholds: [], usd: null, hasUsdLimit: false, recorded: [], disarmed: [], gaps: [],
+      costs: [{ fee_bps: 0, slippage_bps: 10, delay_ms: 0, volume_share_bps: 10000 }], feeIn: "received", values: { threshold: 3 },
+      sweep: [{ threshold: 3 }, { threshold: 9 }, { threshold: 13 }, { threshold: 5 }, { threshold: 7 }, { threshold: 11 }], cost_sources: {}, file,
+      surface: "{}", events: batchEvents({ file, interval: "1h", from: T0, to: T0 + bars.length * 3_600_000, ms: 3_600_000, bars, others: {}, data: {}, thread: "parity-net", assets: ["x:OPEN", "x:USDC"], missions: [] }),
+      toolAnswered: {}, scoutAnswered: {},
+    } as any;
+    let stop = false;
+    const done = runInSandbox({ id: 42, batch, cancelled: () => stop });
+    setTimeout(() => { stop = true; }, 1500);
+    await expect(done).rejects.toThrow(/cancel/);
+  }, 120_000);
+
+  test("a venue declaring take_profit converts a standing target, so the tie descends on it", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { Manifest } = await import("../src/threads/manifest");
+    const binance = Manifest.parse(JSON.parse(readFileSync(new URL("../../threads/binance-testnet/agx.json", import.meta.url), "utf8")));
+    const kind: "take_profit" | "exit_line" = (binance.capabilities.trade as any)?.spot?.order_types?.includes("take_profit") ? "take_profit" : "exit_line";
+    expect(kind).toBe("take_profit");
+    const strategy = convertTemplate({
+      name: "tie",
+      version: { blocks: [{ kind: "probe", name: "p", code: "close(0) > 99.5" }, { kind: "auto_exit", name: "x", code: "false" }] as any, entry: { stop: "close(0) * 0.99", target: "close(0) * 1.05" }, needs: {}, defaults: {} },
+      trade: { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: { amount: "1000000000000000000", asset: "paper:eth", decimals: 18 }, type: "market" } } as any,
+      interval: "1h", venue: "parity-net", targetKind: kind,
+    });
+    const file = JSON.stringify(strategy);
+    // a standing resting target (never the close line), so the 9.4b tie can settle intra-bar:
+    expect(file).toContain('"type":"take_profit"');
+    expect(file).not.toContain("t_levels");
+    const t = T0 + 2 * 3_600_000;
+    const bars = [
+      [T0, 100, 100, 100, 100, 1_000_000] as any,
+      [T0 + 3_600_000, 100, 100, 100, 95, 1_000_000] as any,
+      [t, 100, 115, 95, 95, 1_000_000] as any,
+    ];
+    const small = [sub(t, 100, 106, 99.5, 100), ...Array.from({ length: 59 }, (_, i) => sub(t + (i + 1) * 60_000, 100, 100, 100, 100))];
+    const batch = {
+      assets: ["x:OPEN", "x:USDC"], thread: "parity-net", trade: { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: { amount: "1000000000000000000", asset: "paper:eth", decimals: 18 }, type: "market" } }, bars, ms: 3_600_000, first: 0, others: { "1m": { ms: 60_000, bars: small } }, data: {},
+      fingerprint: "x", blocks: [], entry: { stop: "close(0) * 0.99", target: "close(0) * 1.05" }, rules: { orb: {}, sector: {} },
+      allowed: { modes: ["spot"], stop: true, kinds: ["spot"] }, instrument,
+      starting: null, thresholds: [], usd: null, hasUsdLimit: false, recorded: [], disarmed: [], gaps: [],
+      costs: [{ fee_bps: 0, slippage_bps: 10, delay_ms: 0, volume_share_bps: 10000 }], feeIn: "received", values: {}, sweep: [], cost_sources: {}, file,
+      surface: "{}", events: batchEvents({ file, interval: "1h", from: T0, to: t + 3_600_000, ms: 3_600_000, bars, others: { "1m": { ms: 60_000, bars: small } }, data: {}, thread: "parity-net", assets: ["x:OPEN", "x:USDC"], missions: [] }),
+      toolAnswered: {}, scoutAnswered: {},
+    } as any;
+    const [report] = await replayBatch(batch);
+    expect((report!.fills as any[]).some((f: any) => f.basis === "target" && f.price === "105")).toBe(true);
+  }, 120_000);
+});

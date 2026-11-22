@@ -422,7 +422,8 @@ export function noticeSilence(d: Database, sandboxes: Pick<Sandboxes, "statement
   const since = sandboxes.statementGateSince(orb.id);
   // A wait isn't silence, and the clock starts again when it ends.
   if (since !== null && now - since <= sandboxes.gateMaxMs) heard.set(orb.id, now);
-  const quiet = since !== null ? now - since > sandboxes.gateMaxMs : now - heard.get(orb.id)! > dueMs;
+  // At the limit counts as silent: 60 seconds is 60 seconds (laws/reconciliation.mdx).
+  const quiet = since !== null ? now - since > sandboxes.gateMaxMs : now - heard.get(orb.id)! >= dueMs;
   if (!quiet) return;
   d.transaction(() => raiseKill(d, orb.sector_id, { reason: "no_statement", scope: { kind: "orb", id: orb.id }, why: `no statement for ${Math.round((now - heard.get(orb.id)!) / 1000)} seconds` }, HOST)).immediate();
 }

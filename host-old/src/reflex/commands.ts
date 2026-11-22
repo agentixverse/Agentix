@@ -7,6 +7,7 @@ import type { Manifest } from "../threads/manifest";
 import { finishWindDown, openMissionsOf, windDown } from "./winding";
 import { Refusal } from "../tradespace/errors";
 import { threadFor } from "../trading/door";
+import { closeExploration } from "../trading/positions";
 import { byHash, installedRelease, installedReleases } from "../threads/releases";
 import { CheckAnswer, composerCheck } from "../composer/wasm";
 import { installedSurface } from "../composer/surface";
@@ -210,6 +211,8 @@ export function pauseDeployment(db: Database, id: number) {
     if (d.state === "paused") return deploymentView(db, d);
     if (d.state !== "deployed") throw new Refusal(409, `deployment ${id} is ${d.state}, so it can't be paused`);
     move(db, deploymentMachine, "deployments", id, "deployed", "paused");
+    // composer/missions.9: a paused deployment's explorations end, unless something is in flight (D6).
+    for (const m of openMissionsOf(db, id)) if (m.state === "exploring") closeExploration(db, m.id, { kind: "user" });
     return readDeployment(db, id);
   }).immediate();
 }
