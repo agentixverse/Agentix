@@ -18,9 +18,10 @@ The grouping follows the old host's areas:
 packages/
   spec/             schemas/ · cases/ · tests/      what the docs show and the code imports
   composer/         the Rust program that runs every strategy, built to WebAssembly (build plan phase 6)
-  kernel/src/       money · ids · hash · rows · machine · clock · refusal · once · single-flight
+  kernel/src/       money · ids · hash · rows · machine · machines · clock · refusal · once · single-flight · rooms
+  modes/            mode registry · assets · trades (moves out of host-old/src/modes/, build plan 10.1c)
   sandbox/          bin/agx
-    src/            threads/     manifest · capabilities · market · statement · report
+    src/            threads/     manifest · capabilities · market · statement · report · paper/
                     registry/    discovery · store · scan · trust · conformance
                     spawner/     workers · workerd · health
                     bindings/    host · storage · bus · wallet · secrets · outbound
@@ -32,7 +33,7 @@ packages/
                                  · compliance/ (propose-adjustment)
                     config · runner · context · tool-authorization · ports
   tradespace/src/   user/        accounts · sectors · orbs · threads · provisioning
-                    strategy/    templates · deployments · reflex (+ reflex/cel_wasm, in Go) · studio
+                    strategy/    templates · deployments · reflex (+ reflex/cel_wasm, in Go) · studio · composer/
                     trading/     engine · door · books · actions · missions · positions · sweep · kill-switch
                                  · policy · reconciliation · portfolio
                     activity/    journal · stream · outbox · notifications

@@ -22,8 +22,6 @@ export const activeLanesOf = (db: Database, deploymentId: number): Lane[] =>
 export const laneMap = (db: Database, deploymentId: number): Record<string, number> =>
   Object.fromEntries(lanesOf(db, deploymentId).map((l) => [l.connection, l.orb_id]));
 
-export const activeLaneMap = (db: Database, deploymentId: number): Record<string, number> =>
-  Object.fromEntries(activeLanesOf(db, deploymentId).map((l) => [l.connection, l.orb_id]));
 
 export type TradeConn = { trade: string; mode: string; assets?: unknown };
 const TradeConnShape = z.looseObject({ trade: z.string(), mode: z.string().default("spot"), assets: z.unknown().optional() });

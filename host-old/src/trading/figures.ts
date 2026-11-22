@@ -33,7 +33,6 @@ export type Price = {
   source?: string;
 } | null;
 
-export type MoneyViews = ReturnType<typeof createMoneyViews>;
 
 const DAY_MS = 86_400_000;
 
@@ -278,9 +277,3 @@ export function createMoneyViews(deps: {
   };
 }
 
-export const FigureSchema = z.object({
-  as_of: z.number(),
-  window_days: z.number(),
-}).loose();
-
-export type Figure = z.infer<typeof FigureSchema>;

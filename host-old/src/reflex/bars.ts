@@ -24,23 +24,6 @@ export const closedBy = (bars: Bar[], interval: string, now: number): Bar[] => {
   return bars.filter((b) => b[0] + ms <= now);
 };
 
-/** Older than its interval allows, as of now. */
-export function isStale(lastBarT: number | undefined, interval: string, now: number): boolean {
-  const ms = intervalMs(interval);
-  return lastBarT === undefined || now - (lastBarT + ms) > 2 * ms;
-}
-
-/** A bar arrived on the bus: where it goes in a window, or null if there is a hole and history has to fill it. */
-export function appendBar(window: readonly Bar[], bar: Bar, ms: number): Bar[] | null {
-  const last = window.at(-1);
-  if (!last) return [bar];
-  if (bar[0] <= last[0]) return [...window];
-  if (bar[0] !== last[0] + ms) return null;
-  return [...window, bar];
-}
-
-/** A window of bars, whichever way it arrived, under the same fingerprint. */
-export const segmentOf = (thread: string, assets: AssetList, interval: string, bars: Bar[], from: number, to: number) => ({ bars, thread, uri: barsAsked(thread, assets, interval, from, to), fingerprint: canonicalHash({ thread, assets, interval, bars }) });
 
 // Reads a range from the thread that trades it, with its `bars` tool. Nothing is stored here: the bars
 // are the thread's, and a decision keeps only this fingerprint of what it read, so a later read can say
