@@ -95,12 +95,6 @@ export type Trade = Readonly<Record<string, TradeSettings>>;
 /** The mode that trades this kind of instrument. A kind has one today: the first with two adds `mode` to `trade`. */
 export const modeOf = (kind: string) => Object.values(MODES).find((m) => m.kind === kind);
 
-/** A list checked against the mode that trades this kind, with its places named. */
-export function assetsFor(kind: string, list: AssetList) {
-  const mode = modeOf(kind);
-  if (!mode) throw new Error(`no mode trades ${kind}`);
-  return readAssets(mode.name, mode.assets, list);
-}
 
 export class TradeRefused extends Error {}
 

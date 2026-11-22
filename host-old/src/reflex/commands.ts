@@ -87,8 +87,6 @@ export function stopDeployments(db: Database, orbId: number) {
   }
 }
 
-/** The last bar a deployment ran. Every closed bar after it runs, in order. */
-export const barRan = (db: Database, deploymentId: number, barT: number) => void db.query("UPDATE deployments SET last_bar = ? WHERE id = ?").run(barT, deploymentId);
 
 function checkInterval(interval: string) {
   try {

@@ -337,11 +337,6 @@ export function raiseFinding(d: Database, issueId: number, f: { scope: "orb" | "
   return raised;
 }
 
-/** An outside assistant you connected stops something. Every kill's issue opens from the journal, so it reaches you with or without a model. */
-export function raiseFromAssistant(d: Database, sectorId: number, f: { orbId: number; scope: "orb" | "sector"; level: "reduce" | "freeze"; why: string }) {
-  const scope = f.scope === "orb" ? { kind: "orb" as const, id: f.orbId } : { kind: "sector" as const, id: sectorId };
-  return d.transaction(() => raiseKill(d, sectorId, { reason: "finding", scope, level: f.level, detail: "assistant", why: f.why }, { kind: "compliance" })).immediate();
-}
 
 /** The officer thinks something looks wrong. It tells you and blocks nothing. */
 export function raiseReview(d: Database, sectorId: number, c: { orbId: number | null; missionId: number | null; why: string }) {
