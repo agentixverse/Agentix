@@ -522,8 +522,10 @@ export async function convertOldDeployments(
         throw new ConversionRefused(err instanceof Error ? err.message : String(err));
       }
       const fitted = fittedOf(dep);
-      // Like tests: a venue declaring take_profit gets a resting target, not the close-triggered exit.
-      const venueThread = installedThreads(db).find((r) => r.name === venue);
+      // Live deployments keep the close-triggered exit line even where the venue declares
+      // take_profit: the door routes a sized target through `close`, and `decideClose` refuses it
+      // while the stop rests, so a standing target would lose the profit exit. Only the studio's
+      // template replay models the intrabar target (studio.ts passes targetKind explicitly).
       const strategy = convertTemplate({
         name: `dep-${dep.id}`,
         version,
@@ -532,7 +534,6 @@ export async function convertOldDeployments(
         venue,
         values: fitted.values,
         dataThreads,
-        targetKind: venueThread?.manifest.capabilities.trade?.spot?.order_types?.includes("take_profit") ? "take_profit" : "exit_line",
       });
       const file = JSON.stringify(strategy);
       const { surface, surface_hash } = installedSurface(db);

@@ -273,7 +273,7 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
   const answered = Instrument.nullable().parse(await sandboxes.instrument(scope, assets));
   if (!answered) throw new Error(`${setup.thread} has no ${assetsText(assets)}`);
   const trade = manifest.capabilities.trade ?? null;
-  const allowed = { modes: Object.keys(trade ?? {}), stop: !!trade && declaresOrder(trade, "stop_loss"), kinds: manifest.capabilities.instruments.kinds };
+  const allowed = { modes: Object.keys(trade ?? {}), stop: !!trade && declaresOrder(trade, "stop_loss"), oco: !!trade && declaresOrder(trade, "oco"), kinds: manifest.capabilities.instruments.kinds };
 
   // What your orb says, read and never touched.
   const rules: Rules = { orb: {}, sector: {} };
@@ -492,7 +492,7 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
  * Bun Worker through the composer (plan 6.10a), and the report comes back as JSON. It writes
  * nothing: the caller saves it, and there is no sector, orb, mission or journal entry to clean up.
  */
-export async function runInSandbox(deps: { id: number; batch: Batch; cancelled: () => boolean }) {
+export async function runInSandbox(deps: { id: number; batch: Batch; cancelled: () => boolean; cancelAfter?: number }) {
   const worker = new Worker(new URL("./replay-worker.ts", import.meta.url));
   // A bare terminate settles in Bun, so the cancel watch here force-rejects explicitly.
   let watch: Timer | null = null;
@@ -511,7 +511,7 @@ export async function runInSandbox(deps: { id: number; batch: Batch; cancelled: 
       if (deps.cancelled()) finish(() => reject(new Error("cancelled")));
     }, 250);
   });
-  worker.postMessage({ batch: deps.batch, sweep: deps.batch.sweep });
+  worker.postMessage({ batch: deps.batch, sweep: deps.batch.sweep, cancelAfter: deps.cancelAfter });
   const raw = await result;
   const envelope = JSON.parse(raw) as { workerError?: string; reports?: Record<string, unknown>[]; sweep?: { values: Record<string, number>; realized: string; fills: number }[] };
   const parsed = envelope.reports ?? ([] as Record<string, unknown>[]);

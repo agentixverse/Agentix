@@ -110,7 +110,7 @@ async function main() {
           ...(setup.policy?.sector?.max_open_missions != null ? { max_open_missions: setup.policy.sector.max_open_missions } : {}),
         },
       },
-      allowed: { modes: ["spot"], stop: true, kinds: ["spot", "perp"] },
+      allowed: { modes: ["spot"], stop: true, oco: false, kinds: ["spot", "perp"] },
       instrument, starting: null,
       thresholds: setup.policy?.sector?.thresholds ?? [],
       usd: (world === "usd.source" || world === "usd.over") ? { asset: assets[0]!, ms, bars: bars.map((b) => [b[0], 250, 250, 250, 250, b[5]] as [number, number, number, number, number, number]) } : null,
