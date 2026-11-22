@@ -1126,6 +1126,26 @@ Commits `b2fc9ef`, `ca62b53`, `f76e5d6` (Worker 5); `f9d46de` and the Master's r
 - **Process:** the Master's Round 3 PASS was not enough on the money path: the real Sol review then found a live regression. Both helpers ran out of quota on the last line, which the manager reviewed.
 - **Still owed** (build plan 10.1d): the ordinal when only one leg executes in the finer bars; a plain `take_profit`'s exact-trigger settle against `take-profit.mdx` rule 3.
 
+### The host test rewrite (and the bugs its review found)
+
+*Completed 2026-11-22; Master P3 PASSED (Round 3 at `599307b`); merged `8d5bd5d`.*
+
+**What was built (Worker 7).** `host-old/tests/` split into `unit/` (29 files, no host and no workerd, about 11 s), `integration/` (12) and `e2e/` (25). Shared fixtures (`test-host`, `in-process`, `fake-venue`, `model-server`, `threads-bundle`, `wait`, `tmp`), all under `tests/fixtures/`. `tests/run.ts`: tiered, parallel, with a per-file timeout that kills the process group. `coverage-map.json` maps every old test to its new one (63 files, 1,301 entries, 135 `// proves:` rules) and is guarded by a test that also checks titles. `context/workers/testing.md` and `host-old/tests/README.md`. Four testing-rule ratchets in `rules.test.ts`. No product edits by the rewrite itself.
+- **The Master's review fixes:** no silent self-heal of a shared host; an `afterEach` health check; LIFO teardown of dedicated hosts that never touches a newer host in the same dir; shared-state tests isolated; realistic e2e timeouts. Bun's per-test timeout kills a test's child processes, the shared host included, so a test that can time out runs on its own host (`testing.md` rule 2).
+- **Bugs the review found and fixed:**
+  - **the `start-trade` fixture** (Worker 4, `b466bcb`) bound every trade to the orb's network thread. It now takes the attached thread that declares `trade`, and `quote_qty`. `permutations` went from a timeout to 206/6;
+  - **a composer socket leak** (Worker 3, `3e2140e`, product): workerd's stderr was piped and never drained, so a stop could hang and the stop walk left folders behind. It now drains, bounds every stop, and has one owner sweeping processes and folders;
+  - **door refusals erased by their rollback** (Worker 4, `72e9f64`, product, money path): `enter()` and its pre-transaction start check now commit the `refused` entry, with the ask as cause, and a replayed refused ask answers from its record (10.1d R3-2);
+  - **kills not blocking new explorations** (`72e9f64`): `decideExploration` checks standing kills (10.1d).
+- **The Master's rulings:** a door-refused exploration stays `exploring` (missions rule 9); a per-day cap starts no exploration and journals nothing (missions rule 5).
+
+- **Checks:** the final full run (`bun tests/run.ts --jobs=3 --timeout=420`) took **872 s (14.5 min)**, against about 50 min serially before. `permutations` hit the 420 s per-file cap in parallel; alone it takes about 300 s at 206/6. Every other file matches or beats the quiet baseline (`context/reports/test-baseline-quiet.txt`), e.g. `deployments` 28/0, `findings` 14/5, `reflex` 17/19, `door` 76/4, `paper` 31/13, `parity` 14/3. `tsc` is clean.
+- **Still owed:**
+  - splitting `permutations` so it fits the per-file cap (Worker 7);
+  - `paper`'s wrong-coin and wrong-decimals spend tests, which need a direct door call;
+  - a strategy-scoped kill not stopping a new exploration (10.1d, money path);
+  - triaging the remaining failures by cause.
+
 ## Panels
 
 The one panel step done so far; the rest is phase 13 of the plan.

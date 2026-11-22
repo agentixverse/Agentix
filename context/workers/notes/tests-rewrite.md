@@ -1,10 +1,18 @@
 # Notes: tests-rewrite   (owner: Worker 7)
 
 ## Now
-Milestone: P1 **ACCEPTED** (`9acc575`). **Standing by for P2 go-ahead** (waiting for Workers 3, 4, 5 to finish and merge).
-Next action: Wait for Manager's signal that Workers 3, 4, 5 are done and merged; then start P2 M0 (quiet baseline of the 20 baseline-failing files → `context/reports/test-baseline-quiet.txt` + `coverage-map.json` + `coverage-map.test.ts`).
-Uncommitted: only this notes file (`context/workers/notes/tests-rewrite.md`).
-Open questions: none (Q1–Q5 all decided by Manager).
+Milestone: P2 **M1 DONE**; starting **M2** (Tier 1 move + `replay-fixtures` single-parse cache + `errors`/`permutations` leak stopgap) in worktree `/Users/kelvx/.t3/worktrees/agentix/tests-rewrite-c3787f86f8854b38`.
+Done in M1:
+- Hardened `tests/fixtures/tmp.ts` (`agx-<pid>-*` < 30 chars, scans both `agx-<12hex>` and `agx-c-<10hex>` composer sockets).
+- Created `tests/fixtures/threads-bundle.ts` (zero-copy symlinked threads cache + `writableThreadsDir`).
+- Created `tests/fixtures/wait.ts` (`openSectorStream` SSE, `waitForJournalRoom` via `rooms.watch`, `waitUntil`).
+- Created `tests/fixtures/test-host.ts` (Tier 3 shared-host harness, `AGENTIX_PORT=0`, `AGENTIX_DRAIN_MS=1500`, drained stdout/stderr, `freshSector`/`freshOrb`/`stream`/`killHard`/`stop`).
+- Created `tests/fixtures/fake-venue.ts`, `tests/fixtures/in-process.ts`, `tests/fixtures/model-server.ts`.
+- Fixed `tests/fixtures/trading-world.ts` (`await trading.stop()` before `db.close()` + `threadsBundle`).
+- Upgraded `tests/fixtures/start-trade.ts` (cached `GET /threads`, 25ms poll, immediate `block.failed` detection).
+- Created `tests/run.ts` (tiered LPT parallel + `--shard=k/n`) and added `test:unit`, `test:integration`, `test:e2e`, `test:parallel` to `host-old/package.json`.
+- Verified: `tests/unit/` (6 pass, 0 fail, 367ms, `/tmp/claude-501/w7-m1-unit.log`) + `tests/e2e/fixtures-probe.test.ts` (1 pass, 0 fail, 220ms test / 2.95s total, `/tmp/claude-501/w7-m1-e2e-probe.log`).
+Next action: M2 — single-parse cache + 15s timeout in `replay-fixtures.test.ts`, move pure/in-memory Tier 1 files into `tests/unit/` (fixing relative `../src/` → `../../src/` imports & updating `coverage-map.json`), fix `afterAll` host leaks in `errors.test.ts` & `permutations.test.ts`, verify `tests/unit/` + `coverage-map.test.ts`, and report M2.
 
 ## Manager decisions (2026-11-22, P1 accepted at `9acc575`)
 - **Q1:** `gate.sh` now globs `tests/**/*.test.ts` recursively → use tier folders (`tests/unit/`, `tests/integration/`, `tests/e2e/`).
