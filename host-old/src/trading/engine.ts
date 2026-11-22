@@ -176,9 +176,11 @@ function policy(o: OrbView, assets: AssetList, mode: string, newMission: boolean
 export const decideStart = (o: OrbView, c: { assets: AssetList; mode: string }): Refusal | null =>
   scope(o) ?? kind(o) ?? killed(o.kills, "start", "user") ?? policy(o, c.assets, c.mode, true);
 
-/** A new exploration's pre-check: the caps only, no pair. `max_trades_per_run` stays with the
- * door: a new exploration has no trades yet (missions rule 5). */
+/** A new exploration's pre-check: standing kills and the caps, no pair. `max_trades_per_run` stays with
+ * the door: a new exploration has no trades yet (missions rules 5 and 9). */
 export function decideExploration(o: OrbView): Refusal | null {
+  const kill = killed(o.kills, "start", "composer");
+  if (kill) return kill;
   if ("unreadable" in o.rules) return refused("policy", `the policy can't be read: ${o.rules.unreadable}`);
   const { orb, sector } = o.rules;
   if (sector.max_open_missions !== undefined && o.openMissions >= sector.max_open_missions) {

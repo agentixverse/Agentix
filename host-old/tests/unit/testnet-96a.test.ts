@@ -551,3 +551,46 @@ describe("9.6a live harness: request builders and read-outs", () => {
     expect(closedMarket(symbols.slice(0, 1))).toBeNull();
   });
 });
+
+describe("a door refusal of an entry is on the record", () => {
+  // proves: concepts/policy.journal: enter's refusal survives its own rollback, with the ask as its cause, and the exploration stays exploring
+  test("a refused enter journals refused on the mission, caused by its ask, and the mission stays exploring", async () => {
+    const w = setupBinanceWorld();
+    w.db.query("UPDATE sectors SET policy = ? WHERE id = ?").run(JSON.stringify({ max_trades_per_run: 0 }), w.sector.id);
+    const missionId = w.newMission("m-refused");
+    const thrown = await w.trading.enter(missionId, w.orb.id, { spot: { assets: PAIR, side: "buy", type: "market", qty: QTY } }, { kind: "composer" } as never, { id: "ask-1", to: "door" }).then(() => null, (e) => e);
+    expect(thrown).toBeInstanceOf(Refused);
+    const refused = w.db.query("SELECT mission_id, cause, content FROM journal WHERE type = 'refused'").all() as { mission_id: number; cause: string; content: string }[];
+    expect(refused.length).toBe(1);
+    expect(refused[0]!.mission_id).toBe(missionId);
+    expect(refused[0]!.cause).toBe("ask-1");
+    expect(JSON.parse(refused[0]!.content).step).toBe("policy");
+    expect(getMission(w.db, missionId)!.state).toBe("exploring");
+  });
+
+  // proves: concepts/policy.journal: a refusal inside admitEntry's transaction is committed, not rolled back with it (10.1d R3-2)
+  test("a second entry past max_trades_per_run is refused inside the transaction, and the refusal is committed", async () => {
+    const w = setupBinanceWorld();
+    w.db.query("UPDATE sectors SET policy = ? WHERE id = ?").run(JSON.stringify({ max_trades_per_run: 1 }), w.sector.id);
+    const missionId = w.newMission("m-second");
+    await w.trading.enter(missionId, w.orb.id, { spot: { assets: PAIR, side: "buy", type: "market", qty: QTY } });
+    const thrown = await w.trading.enter(missionId, w.orb.id, { spot: { assets: PAIR, side: "buy", type: "market", qty: QTY } }, { kind: "composer" } as never, { id: "ask-2", to: "door" }).then(() => null, (e) => e);
+    expect(thrown).toBeInstanceOf(Refused);
+    const refused = w.db.query("SELECT mission_id, cause, content FROM journal WHERE type = 'refused'").all() as { mission_id: number; cause: string; content: string }[];
+    expect(refused.map((r) => [r.mission_id, r.cause, JSON.parse(r.content).step])).toEqual([[missionId, "ask-2", "policy"]]);
+  });
+
+  // proves: composer/runtime.8: a refused ask, replayed, is answered from its record: one refusal, nothing admitted
+  test("the same refused ask, replayed after the cap lifts, is refused again from the record and journaled once", async () => {
+    const w = setupBinanceWorld();
+    w.db.query("UPDATE sectors SET policy = ? WHERE id = ?").run(JSON.stringify({ max_trades_per_run: 0 }), w.sector.id);
+    const missionId = w.newMission("m-replay");
+    const ask = { id: "ask-3", to: "door" };
+    const trade = { spot: { assets: PAIR, side: "buy", type: "market", qty: QTY } };
+    expect(await w.trading.enter(missionId, w.orb.id, trade, { kind: "composer" } as never, ask).then(() => null, (e) => e)).toBeInstanceOf(Refused);
+    w.db.query("UPDATE sectors SET policy = '{}' WHERE id = ?").run(w.sector.id);
+    expect(await w.trading.enter(missionId, w.orb.id, trade, { kind: "composer" } as never, ask).then(() => null, (e) => e)).toBeInstanceOf(Refused);
+    expect((w.db.query("SELECT count(*) n FROM journal WHERE type = 'refused'").get() as { n: number }).n).toBe(1);
+    expect(actionsOf(w.db, missionId).length).toBe(0);
+  });
+});

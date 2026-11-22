@@ -112,6 +112,15 @@ const sectorOn = async (h: Host, mode = "paper") => (await h.call("POST", "/sect
 const orbBody = (sector_id: number, command_id = fresh(), extensions = ["paper-dex"]) => ({ command_id, sector_id, name: "Main", network: "paper-net", starting: [{ amount: "100000000000", asset: "paper:usdc", decimals: 6 }], extensions });
 
 // ── orb ─────────────────────────────────────────────────────────────────────
+
+// startTrade's no-mission answer, checked: the approved deployment opened no exploration and nothing was blocked.
+async function noExploration(h: { call: (m: string, p: string, b?: unknown) => Promise<{ status: number; body: any }> }, sectorId: number, r: { status: number; body: any }) {
+  const dep = Number(/no mission from deployment (\d+)/.exec(String(r.body?.error ?? ""))?.[1]);
+  if (r.status !== 500 || !dep) return false;
+  const journal = (await h.call("GET", `/sectors/${sectorId}/journal`)).body as any[];
+  if ((await h.call("GET", `/deployments/${dep}`)).body?.state !== "deployed") return false;
+  return !journal.some((e: any) => (e.type === "mission.started" && e.content?.deployment_id === dep) || e.type === "blocked" || (e.type === "refused" && e.content?.mission_id == null));
+}
 describe("orb", () => {
   afterAll(drainHosts, 30_000);
   let off: Host; // no thread caller: orbs stay `created`
@@ -443,9 +452,13 @@ describe("mission", () => {
       }
       await h.call("PUT", `/sectors/${sector.id}/policy`, { max_trades_per_run: 0 });
       try {
+        // The exploration starts (a new one has no trades yet), and the door refuses its entry: the refusal is on
+        // the mission's record, and the mission stays exploring, never auto-closed (missions rules 5 and 9).
         const r = await startTrade(h, m.orb, { spot: { assets: m.body.trade.spot.assets, side: "buy", qty: QTY } });
-        const refused = r.body.state === "closed" && (await h.call("GET", `/sectors/${sector.id}/journal`)).body.some((e: any) => e.type === "refused" && e.mission_id === r.body.id);
-        return refused ? 409 : r.status;
+        const journal = (await h.call("GET", `/sectors/${sector.id}/journal`)).body as any[];
+        const refused = journal.some((e: any) => e.type === "refused" && e.mission_id === r.body.id && e.content?.step === "policy");
+        const state = (await h.call("GET", `/missions/${r.body.id}`)).body.state;
+        return refused && state === "exploring" ? 409 : r.status;
       } finally {
         await h.call("PUT", `/sectors/${sector.id}/policy`, {});
       }
@@ -454,9 +467,9 @@ describe("mission", () => {
       const m = await missionIn(s);
       await h.call("PUT", `/sectors/${sector.id}/policy`, { max_trades_per_day: 0 });
       try {
+        // A day cap starts no new exploration, silently: no mission, no entry per tick (missions rule 5; limits.test.ts).
         const r = await startTrade(h, m.orb, { spot: { assets: m.body.trade.spot.assets, side: "buy", qty: QTY } });
-        const refused = r.body.state === "closed" && (await h.call("GET", `/sectors/${sector.id}/journal`)).body.some((e: any) => e.type === "refused" && e.mission_id === r.body.id);
-        return refused ? 409 : r.status;
+        return (await noExploration(h, sector.id, r)) ? 409 : r.status;
       } finally {
         await h.call("PUT", `/sectors/${sector.id}/policy`, {});
       }
@@ -527,9 +540,9 @@ describe("kills", () => {
   const ACTIONS: Record<string, (state: string) => Promise<number>> = {
     "start a mission": async (s) => {
       const { o, sector } = await under(s);
+      // A deployment under a standing kill starts no exploration (missions rule 9).
       const r = await startTrade(h, o, { spot: { assets: ["x:ok-b", "x:USDC"], side: "buy", qty: QTY } });
-      const refused = r.body.state === "closed" && ((await h.call("GET", `/sectors/${sector.id}/journal`)).body as any[]).some((e: any) => e.type === "refused" && e.mission_id === r.body.id);
-      return refused ? 409 : r.status;
+      return (await noExploration(h, sector.id, r)) ? 409 : r.status;
     },
     "close a mission": async (s) => {
       const { m } = await under(s);

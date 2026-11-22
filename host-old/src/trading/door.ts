@@ -470,8 +470,16 @@ function admitStopInner(db: Database, missionId: number, triggerPrice: string, b
   });
 }
 
-export function journalRefusal(db: Database, sectorId: number, missionId: number | null, side: string, r: Refused) {
+/** The door's recorded refusal of one ask on a mission, if it refused it (runtime rule 8: a replay is answered from the record). */
+export function refusalOfAsk(db: Database, missionId: number, askId: string): Refused | null {
+  const r = db.query("SELECT content FROM journal WHERE type = 'refused' AND cause = ? AND (mission_id = ? OR mission_id IS NULL) AND json_extract(content, '$.mission_id') = ? ORDER BY seq LIMIT 1").get(askId, missionId, missionId) as { content: string } | null;
+  if (!r) return null;
+  const c = JSON.parse(r.content) as { step: Refused["step"]; reason: string };
+  return new Refused(c.step, c.reason);
+}
+
+export function journalRefusal(db: Database, sectorId: number, missionId: number | null, side: string, r: Refused, cause?: string) {
   // A closed mission takes no entry (journal law): its refusal goes on the sector, naming the mission (D6).
   const closed = missionId !== null && (db.query("SELECT state FROM missions WHERE id = ?").get(missionId) as { state: string } | null)?.state === "closed";
-  append(db, { sector_id: sectorId, mission_id: closed ? null : missionId, type: "refused", by: { kind: "door" }, cause: missionId === null ? null : String(missionId), content: { mission_id: missionId, side, step: r.step, reason: r.message } });
+  append(db, { sector_id: sectorId, mission_id: closed ? null : missionId, type: "refused", by: { kind: "door" }, cause: cause ?? (missionId === null ? null : String(missionId)), content: { mission_id: missionId, side, step: r.step, reason: r.message } });
 }
