@@ -164,7 +164,7 @@ Your shell returns after about 10 seconds and backgrounds the rest. Ending your 
 
 ## Reporting
 
-Every turn ends with a report to the manager. Send it with `t3_thread_send` to threadId `import:claudeAgent:6aba1dd2-b531-4ed7-8c96-7af30cced28a`, mode `"auto"`. Never end a turn on "running", "waiting" or "launched" without a check-in scheduled.
+Every turn ends with a report to the manager. Send it with `t3_thread_send` to threadId `import:claudeAgent:6aba1dd2-b531-4ed7-8c96-7af30cced28a`, mode `"auto"`. **That is the Manager's thread: never your own thread id, never the Master's.** Reviews go: you, your Sol helper, the manager, then the Master. You never wait for, or ask, the Master yourself. Never end a turn on "running", "waiting" or "launched" without a check-in scheduled.
 
 A report has:
 1. **Milestone:** what is done, and whether it is a STOP.
