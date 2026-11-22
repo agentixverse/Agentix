@@ -1,5 +1,5 @@
 import { type AssetList, assetsKey, assetsText, sameAssets } from "../modes/assets";
-import { places, scaled } from "../threads/market";
+import { DECIMAL, places, scaled } from "../threads/market";
 import { isOneOf } from "@agentix/kernel";
 import { MISSION_CLOSABLE, MISSION_ENTERABLE, MISSION_HOLDING, type MissionState } from "../lifecycle/machines";
 import type { By, KILL_LEVELS } from "./journal";
@@ -253,6 +253,9 @@ export function decideStop(o: OrbView, m: MissionView, by: Who, requested?: bigi
   // resting one (lower for a sell stop under a long), when it is the same, and when it is at or past
   // the current price, where it could not rest. Each refusal names the prices.
   if (move) {
+    if (!DECIMAL.test(move.triggerPrice)) return no(refused("policy", `${move.triggerPrice} isn't a price`));
+    if (!DECIMAL.test(move.restingTrigger)) return no(refused("policy", `${move.restingTrigger} isn't a price`));
+    if (move.currentPrice != null && !DECIMAL.test(move.currentPrice)) return no(refused("policy", `${move.currentPrice} isn't a price`));
     if (cmpDec(move.triggerPrice, move.restingTrigger) < 0) return no(refused("policy", `the new trigger ${move.triggerPrice} is further from the price than the resting ${move.restingTrigger}`));
     if (cmpDec(move.triggerPrice, move.restingTrigger) === 0) return no(refused("policy", `the stop is already at ${move.restingTrigger}`));
     if (move.currentPrice != null && cmpDec(move.triggerPrice, move.currentPrice) >= 0) return no(refused("policy", `trigger ${move.triggerPrice} is at or above the current price ${move.currentPrice}`));

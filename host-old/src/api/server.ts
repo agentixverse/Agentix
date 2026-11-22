@@ -158,7 +158,7 @@ export type Api = {
   fitting: () => { available: () => boolean };
   officer: () => Pick<Officer, "chat" | "view">;
   sandboxesForIssues: () => Pick<Sandboxes, "statementOf">;
-  studio: () => { dataDir: string; cel: Cel; enqueueTest: (id: number) => Promise<void>; accept: (orb: { id: number; sector_id: number }) => Promise<void>; acceptPosition: (missionId: number, orbId?: number) => Promise<void>; outsideCare: (orb: { id: number; sector_id: number }, assets: AssetList) => void; adopt: (orb: { id: number; sector_id: number }, assets: AssetList, qty: z.infer<typeof MoneyWire>, commandId?: string) => Promise<Mission>; drill: (orbId: number, drill: unknown) => Promise<unknown> } | null;
+  studio: () => { dataDir: string; cel: Cel; enqueueTest: (id: number) => Promise<void>; accept: (orb: { id: number; sector_id: number }) => Promise<void>; acceptPosition: (missionId: number, orbId?: number) => Promise<void>; outsideCare: (orb: { id: number; sector_id: number }, assets: AssetList) => void; adopt: (orb: { id: number; sector_id: number }, assets: AssetList, qty: z.infer<typeof MoneyWire>, commandId?: string) => Promise<{ mission: Mission; created: boolean }>; drill: (orbId: number, drill: unknown) => Promise<unknown> } | null;
   sandboxes: () => unknown;
   stopSandboxes: (orbId: number, thread?: string) => Promise<void>;
   leaveRevoked: () => Promise<void>;
@@ -463,8 +463,8 @@ export function serve(api: Api) {
     "POST /orbs/:id/adopt": async ({ db, trading, requireStudio, body, num, at }) => {
         const orb = orbs.requireNotArchived(orbs.getOrb(db, num(at)));
         const { assets, qty, command_id } = await body(Adopt);
-        const mission = await requireStudio().adopt(orb, assets, qty, command_id);
-        return json(trading().view(mission), 201);
+        const { mission, created } = await requireStudio().adopt(orb, assets, qty, command_id);
+        return json(trading().view(mission), created ? 201 : 200);
     },
     "POST /orbs/:id/drills": async ({ db, requireStudio, body, num, at }) => {
         const orb = orbs.requireNotArchived(orbs.getOrb(db, num(at)));

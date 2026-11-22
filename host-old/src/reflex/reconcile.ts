@@ -542,10 +542,20 @@ export async function adoptPosition(
   assets: AssetList,
   qty: MoneyWire,
   commandId?: string,
-): Promise<Mission> {
+): Promise<{ mission: Mission; created: boolean }> {
   const want = BigInt(qty.amount);
   if (want <= 0n) throw new Refusal(400, "adopted quantity must be positive");
   if (assets.length !== 2 || qty.asset !== assets[0]) throw new Refusal(400, `adopted qty asset ${qty.asset} must match base asset ${assets[0] ?? "none"}`);
+  const cmdHash = canonicalHash({ orb_id: orb.id, assets, qty });
+  const findExisting = () => {
+    if (commandId === undefined) return null;
+    const hit = row(z.object({ id: z.number(), command_hash: z.string() }), d.query("SELECT id, command_hash FROM missions WHERE command_id = ?").get(commandId));
+    if (!hit) return null;
+    if (hit.command_hash !== cmdHash) throw new Refusal(409, `command_id ${commandId} was already used with a different adoption`);
+    return { mission: getMission(d, hit.id)!, created: false };
+  };
+  const preExisting = findExisting();
+  if (preExisting) return preExisting;
   const s = await sandboxes.statementOf(orb.id, orbFacts(d, orb.id).statement_next);
   const statedPos = s.positions?.find((p) => sameAssets(p.assets, assets) && p.qty.asset === qty.asset && p.qty.decimals === qty.decimals);
   const statedBal = s.balances.find((b) => b.asset === qty.asset && b.decimals === qty.decimals);
@@ -554,10 +564,11 @@ export async function adoptPosition(
     throw new Refusal(409, `the venue holds ${venueQty} of ${qty.asset}, less than the ${want} asked to adopt`);
   }
   const cmdId = commandId ?? `adopt:${orb.id}:${assetsKey(assets)}:${s.as_of}:${newActionId()}`;
-  const cmdHash = canonicalHash({ orb_id: orb.id, assets, qty });
   const now = Date.now();
   const simulated = onPaper(d, orb.id) || s.simulated === true;
   return d.transaction(() => {
+    const existing = findExisting();
+    if (existing) return existing;
     if (rows(ActionRow, d.query(`SELECT * FROM actions WHERE orb_id = ? AND state IN ${sqlList(UNSETTLED)}`).all(orb.id)).length) {
       throw new Refusal(409, "the orb has actions in flight; wait for them to settle before adopting");
     }
@@ -621,6 +632,9 @@ export async function adoptPosition(
       cause: String(missionId),
       content: { fill: seq },
     });
-    return getMission(d, missionId)!;
+    if (alreadyHeld + want >= venueQty) {
+      liftKill(d, orb.sector_id, `foreign_position:orb-${orb.id}:${assetsKey(assets)}`, "you adopted it into a mission", USER, "conditionMet");
+    }
+    return { mission: getMission(d, missionId)!, created: true };
   }).immediate();
 }

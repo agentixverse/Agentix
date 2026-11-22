@@ -108,6 +108,21 @@ describe("reportFromOco", () => {
   test("all done with nothing executed is cancelled", () => {
     expect(reportFromOco("act_1", LIST("ALL_DONE"), [leg("CANCELED"), leg("CANCELED")], [], QTY).state).toBe("cancelled");
   });
+  test("all done with partial execution is cancelled (not resting)", () => {
+    const list = { listOrderStatus: "ALL_DONE", updateTime: 1_700_000_006_000 };
+    const legs = [
+      { orderId: 1, side: "SELL", status: "CANCELED", executedQty: "0.50000000", baseAsset: "ETH", quoteAsset: "USDT", updateTime: 1_700_000_006_000 },
+      { orderId: 2, side: "SELL", status: "CANCELED", executedQty: "0.00000000", baseAsset: "ETH", quoteAsset: "USDT", updateTime: 1_700_000_006_000 },
+    ];
+    const trades = [
+      { qty: "0.50000000", quoteQty: "1000.00000000", commission: "0", commissionAsset: "USDT" },
+    ];
+    const r = reportFromOco("act_oco_partial_cancel", list, legs, trades, QTY) as any;
+    expect(r.state).toBe("cancelled");
+    expect(r.filled.amount).toBe("50000000");
+    expect(r.price).toBe("2000");
+  });
+
   test("a rejected list is rejected", () => {
     expect(reportFromOco("act_1", LIST("REJECTED"), [leg("REJECTED"), leg("REJECTED")], [], QTY).state).toBe("rejected");
   });

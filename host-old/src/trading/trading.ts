@@ -449,11 +449,23 @@ export function createTrading(deps: {
     d.transaction(() => {
       if (!owingStops(d, "c.id = ?", cancelId)[0]) return;
       d.query("UPDATE actions SET ask_stop = NULL WHERE id = ?").run(cancelId);
-      holder.made = admitStop(d, owed.mission_id, want.trigger_price, { kind: owed.started_by }, instrument, want.qty === undefined ? undefined : BigInt(want.qty), want.trade, want.price, want.coin, want.orbId ?? target.orb_id);
+      try {
+        holder.made = admitStop(d, owed.mission_id, want.trigger_price, { kind: owed.started_by }, instrument, want.qty === undefined ? undefined : BigInt(want.qty), want.trade, want.price, want.coin, want.orbId ?? target.orb_id);
+      } catch (err) {
+        if (err instanceof Refused) {
+          deps.log("stop-after-cancel-refused", { cancel: cancelId, reason: err.message });
+          return;
+        }
+        throw err;
+      }
       const stamped = row(z.object({ ask_id: z.string().nullable(), ask_to: z.string().nullable() }), d.query("SELECT ask_id, ask_to FROM actions WHERE id = ?").get(cancelId));
       if (stamped?.ask_id && stamped.ask_to) d.query("UPDATE actions SET ask_id = ?, ask_to = ? WHERE id = ?").run(stamped.ask_id, stamped.ask_to, holder.made!.id);
     }).immediate();
     if (holder.made) await track(send(holder.made.id));
+    else {
+      const stamped = row(z.object({ ask_id: z.string().nullable(), ask_to: z.string().nullable() }), d.query("SELECT ask_id, ask_to FROM actions WHERE id = ?").get(cancelId));
+      if (stamped?.ask_id && stamped.ask_to) for (const listen of askListeners) listen(owed.mission_id, { id: stamped.ask_id, to: stamped.ask_to });
+    }
   }
 
   function liftResolved(d: Database, sectorId: number, orbId: number, actionId: string) {
@@ -1249,29 +1261,36 @@ export function createTrading(deps: {
               throw error;
             })
           : null;
-      // A resting stop on this coin, when the caller isn't asking for a second stop on free closable:
-      // a move (door rule 27). Its cancel and the owed stop are minted in one transaction below.
+      // Prices are read before the transaction (door rule 7): read the venue's quote when a resting stop exists.
       const coinAsset = first ? baseOf(tradeOf(first).mode.moves(tradeOf(first).ticket)).asset : undefined;
-      const resting = activeStop(d, m, coinAsset, o.orbId);
-      const isMove = !!resting && (o.qty === undefined || o.qty > closableOf(d, m.id, coinAsset, resting.orb_id));
-      // Prices are read before the transaction (door rule 7): the venue's quote for the move check.
-      const moveQuote = isMove ? await venueQuote(resting!.orb_id, resting!.thread_id, tradeOf(resting!).ticket.assets) : null;
-      const moveInfo = isMove ? { restingTrigger: (tradeOf(resting!).ticket as { trigger_price?: string }).trigger_price ?? "", currentPrice: moveQuote ? (moveQuote.bid ?? moveQuote.ask) : null, restingQty: askedOf(resting!) } : null;
+      const preResting = activeStop(d, m, coinAsset, o.orbId);
+      const moveQuote = preResting ? await venueQuote(preResting.orb_id, preResting.thread_id, tradeOf(preResting).ticket.assets) : null;
       let action: Action | null = null;
+      let didMove = false;
       d.transaction(() => {
         if (o.ask !== undefined && actionsOfAsk(d, missionId, o.ask.id).length) return;
+        // Re-read activeStop inside the transaction so a stop that settled during `await venueQuote` is never treated as resting.
+        const freshM = getMission(d, missionId);
+        const resting = freshM ? activeStop(d, freshM, coinAsset, o.orbId) : undefined;
+        const isMove = !!resting && isInFlight(resting) && (o.qty === undefined || o.qty > closableOf(d, m.id, coinAsset, resting.orb_id));
         if (isMove) {
-          action = admitStopMove(d, missionId, triggerPrice, by, resting!, moveInfo!, o.qty, o.trade, o.price, o.coin, o.orbId);
+          const moveInfo = {
+            restingTrigger: (tradeOf(resting!).ticket as { trigger_price?: string }).trigger_price ?? "",
+            currentPrice: moveQuote ? (moveQuote.bid ?? moveQuote.ask) : null,
+            restingQty: askedOf(resting!),
+          };
+          action = admitStopMove(d, missionId, triggerPrice, by, resting!, moveInfo, instrument, o.qty, o.trade, o.price, o.coin, o.orbId);
           stamp(d, o.ask, [action]);
           const owed: StopOwed = { trigger_price: triggerPrice, ...(o.price ? { price: o.price } : {}), ...(o.qty !== undefined ? { qty: String(o.qty) } : {}), ...(o.trade ? { trade: o.trade } : {}), ...(o.coin ? { coin: o.coin } : {}), ...(o.orbId !== undefined ? { orbId: o.orbId } : {}) };
           d.query("UPDATE actions SET ask_stop = ? WHERE id = ?").run(JSON.stringify(owed), action.id);
+          didMove = true;
         } else {
           action = admitStop(d, missionId, triggerPrice, by, instrument, o.qty, o.trade, o.price, o.coin, o.orbId);
           stamp(d, o.ask, [action]);
         }
       }).immediate();
       if (action) await track(send((action as Action).id));
-      if (isMove && action) await stopAfterCancel((action as Action).id).catch((error) => deps.log("stop-after-cancel-failed", { cancel: (action as Action).id, reason: error instanceof Error ? error.message : String(error) }));
+      if (didMove && action) await stopAfterCancel((action as Action).id).catch((error) => deps.log("stop-after-cancel-failed", { cancel: (action as Action).id, reason: error instanceof Error ? error.message : String(error) }));
       return getMission(d, missionId)!;
     },
 

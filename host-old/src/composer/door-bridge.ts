@@ -86,9 +86,22 @@ export function decimalOf(units: bigint, decimals: number): string {
  * while any is, done once any filled, failed only when all failed.
  */
 function reportOf(db: Database, ask: string, made: readonly Action[]): DoorReport {
-  // A resting stop's cancel goes first under a sell's ask; the ask is answered by the sell, never by the cancel.
+  // A resting stop's cancel goes first under a sell's or move's ask; the ask is answered by the trade once placed.
+  // If every cancel is final and nothing is still owed (`ask_stop`/`ask_sell` cleared), the ask failed.
   const actions = made.filter((a) => a.kind !== "cancel");
-  if (!actions.length) return { ask, status: "sent", filled: "0" };
+  if (!actions.length) {
+    const cancels = made.filter((a) => a.kind === "cancel");
+    const allFinal = cancels.length > 0 && cancels.every((c) => c.state === "done" || c.state === "failed");
+    const stillOwed = cancels.some((c) => {
+      const r = row(z.object({ ask_sell: z.string().nullable(), ask_stop: z.string().nullable() }), db.query("SELECT ask_sell, ask_stop FROM actions WHERE id = ?").get(c.id));
+      return !!(r?.ask_sell || r?.ask_stop);
+    });
+    if (allFinal && !stillOwed) {
+      const reason = cancels.map((c) => c.reason).filter(Boolean).join("; ") || "the cancel settled without placing the owed order";
+      return { ask, status: "failed", filled: "0", reason };
+    }
+    return { ask, status: "sent", filled: "0" };
+  }
   const trades = new Set(actions.map((a) => a.trade_id));
   const trade = trades.size === 1 ? { trade: [...trades][0]! } : {};
   const states = new Set(actions.map((a) => a.state));
@@ -204,7 +217,10 @@ export function createDoorBridge(deps: { db: Database; trading: Trading; deploym
   return async (ask: DoorAsk): Promise<DoorReport> => {
     // A resent ask finds what it made the first time (runtime rule 8).
     const made = deps.trading.actionsOfAsk(ask.mission, ask.id);
-    if (made.some((a) => a.kind !== "cancel")) return reportOf(deps.db, ask.id, made);
+    if (made.length) {
+      const rep = reportOf(deps.db, ask.id, made);
+      if (made.some((a) => a.kind !== "cancel") || rep.status === "failed") return rep;
+    }
     try {
       const out = await call(ask);
       if (!Array.isArray(out)) return out;
