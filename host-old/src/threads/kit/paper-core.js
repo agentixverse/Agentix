@@ -255,7 +255,7 @@ async function wake(env, blob, now) {
         }
         // A foreign wake that skips a word-less legacy order must not advance the cursor for that
         // pair: the owner has yet to replay those bars. Order that is no longer resting no longer blocks it.
-        if (!orders.some((o) => blob.resting[o.action_id] && !(o.mode?.fills ?? own))) blob.checked_to[key] = bar[0] + ms;
+        if (!orders.some((o) => blob.resting[o.action_id] && !(o.mode?.fills ?? own(o)))) blob.checked_to[key] = bar[0] + ms;
       }
     }
     if (!market?.quotes) continue;

@@ -144,8 +144,8 @@ describe("the ratchet", () => {
   // JavaScript too (the paper venue and the test engine's fill arithmetic), which names no side either.
   const NAMES_A_SIDE: Record<string, string> = {};
   test("nothing outside a mode names a side, and the list of files that still do never grows", () => {
-  const naming = code.filter((f) => !f.includes("/src/modes/") && /"(buy|sell)"/.test(read(f)));
-  expect(naming).toEqual(Object.keys(NAMES_A_SIDE).filter((f) => naming.includes(f)));
+    const naming = code.filter((f) => !f.includes("/src/modes/") && /"(buy|sell)"/.test(read(f)));
+    expect(naming).toEqual(Object.keys(NAMES_A_SIDE).filter((f) => naming.includes(f)));
     expect(naming.length).toBeLessThanOrEqual(Object.keys(NAMES_A_SIDE).length);
   });
 

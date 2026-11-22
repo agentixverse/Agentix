@@ -288,6 +288,59 @@ describe("a trade is its mode's own JSON", () => {
   });
 });
 
+describe("the paper venue's resting-order cursor scope", () => {
+  const fills = { stopType: "stop_loss", openSide: "buy", closeSide: "sell" } as const;
+  const quote = { bid: "2999", ask: "3001", as_of: Date.now() };
+  const restingEnv = (thread: string, modes: Record<string, { name: string; fills: unknown }>, bars: [number, string, string, string, string, number][]) => {
+    const data = {
+      balances: { "erc20:usdc": { amount: "10000000000", decimals: 6 } },
+      holds: {},
+      resting: {
+        aX: {
+          action_id: "aX", thread: "real-net", assets: ["erc20:eth", "erc20:usdc"], side: "buy",
+          qty: { amount: "1000000", asset: "erc20:eth", decimals: 6 }, order_type: "limit", trigger_price: "3100",
+          placed_at: Date.now() - 10000, instrument: { kind: "spot", quote: "erc20:usdc", lot_step: "0.001" },
+        },
+      },
+      actions: {}, burned: {}, deposits: {}, checked_to: {}, cost: {}, lines: [], line_seq: 0,
+      costs: { fee_bps: 5, fee_in: "", slippage_bps: 5, delay_ms: 0, volume_share_bps: 10000, volume: 0 },
+    };
+    const env = {
+      prices: {
+        instrument: async () => ({ kind: "spot", quote: "erc20:usdc", lot_step: "0.001" }),
+        quote: async () => quote,
+        market: async () => ({ quotes: true, intervals: ["1s"] }),
+        bars: async () => bars,
+      },
+      account: {
+        read: async () => ({ data, version: 0 }),
+        write: async (blob: unknown) => { Object.assign(data, blob as Record<string, unknown>); return true; },
+      },
+      PAPER: { thread, speaks: false, market: { quotes: true }, modes },
+    };
+    return { env, data: () => data as { resting: Record<string, unknown>; checked_to: Record<string, number>; actions: Record<string, { state: string } | undefined> } };
+  };
+
+  // proves: a foreign wake never advances the shared bar cursor over a word-less foreign resting order
+  test("a foreign wake leaves a word-less resting order and the bar cursor; the owning wake retires it", async () => {
+    // @ts-expect-error - paper-core.js is untyped kit JavaScript.
+    const { handle } = await import("../src/threads/kit/paper-core.js");
+    const bar = (t: number): [number, string, string, string, string, number] => [t, "3100", "3100", "3100", "3100", 10];
+    // Foreign wake: it replays a qualifying bar, but the word-less order's cursor must not move.
+    const foreign = restingEnv("extension", {}, [bar(Date.now() - 2000)]);
+    await handle(foreign.env as never, "statement", {});
+    expect(Object.keys(foreign.data().resting)).toEqual(["aX"]);
+    expect(foreign.data().checked_to).toEqual({});
+    expect(foreign.data().actions).toEqual({});
+    // Owning wake: same bar, but its own paper has no modes entry for the word-less order, so it is cancelled and the cursor advances past it.
+    const owner = restingEnv("real-net", {}, [bar(Date.now() - 2000)]);
+    await handle(owner.env as never, "statement", {});
+    expect(Object.keys(owner.data().resting)).toEqual([]);
+    expect(owner.data().actions.aX?.state).toBe("cancelled");
+    expect(Object.keys(owner.data().checked_to)).not.toEqual([]);
+  });
+});
+
 describe("the paper venue's mode map", () => {
   const fills = { stopType: "stop_loss", openSide: "buy", closeSide: "sell" } as const;
   const quote = { bid: "2999", ask: "3001", as_of: Date.now() };
