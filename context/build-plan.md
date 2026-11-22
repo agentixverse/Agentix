@@ -553,6 +553,8 @@ Gone after this step:
 - [ ] A thread report settles a mission as `by: venue_order` even when no closing fill made it flat (`trading.ts` `record` passes `{ kind: "thread" }` for every report). Attribute the close to what made the mission flat.
 - [ ] Explorations start without checking kills (`schedule.ts:33`; found in D6's review, 2026-11-22). Under a standing flatten, the sweep could close a new exploration every cycle. The scheduler checks standing kills over the deployment's lanes before it starts one.
 - [ ] The running composer retires an exploration instance that pause or a kill closed, in place and on reload (D6's review #6; the outbox-delivery half is built on `fix/d3-d6b`).
+- [ ] Replaying a recorded ask for a closed mission answers from the record and never dispatches. A cancel-only ask whose follow-up became moot gets a terminal answer from the recorded cancel and the mission state (D6 review round 3, R3-1, `door-bridge.ts:92`, `:238`).
+- [ ] `enter`'s refusal survives its own rollback: after the failed admission unwinds, commit the refusal (on the sector for a closed mission), with the ask id as cause, then rethrow (D6 review round 3, R3-2, `trading.ts:1283`, `door.ts:473`). This predates D6.
 
 **Waits on you.** Nothing.
 
