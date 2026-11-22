@@ -1043,6 +1043,35 @@ The logic is in `app/src/controls/*.ts`, with tests. Commit `f573ee8`, merged in
 
 **What was built.** Order expectations, measurement, drift and miss, and daily reports. Commits `f1e308a`, `d82e139` (Worker 2).
 
+### 6.7c follow-ups D3 and D6 · A host close is journaled as the host; one way an exploration closes
+
+*Completed 2026-11-22; Sol reviewed four rounds; the manager's touched-file runs matched main's baseline.*
+
+**What was built.**
+- **D3:** `mission.closed.by` gains `host`, and `closedBy` is an exhaustive switch.
+- **D6:** one `closeExploration` closes quiet explorations from boot, a composer restart, archive, pause, wind-down and kills, at every level. A kill commits first, and its closes follow, each in its own commit and retried by the next closer if it fails, so a kill never waits on a close (manager's ruling, round 2).
+- **Fixes from the reviews:**
+  - tradespace kills close across every live sector bound to them;
+  - an exploration with no lanes is targeted without its old orb;
+  - a paused one-shot deployment finishes;
+  - a late fill on a closed mission keeps `fill_for_final`;
+  - restart prep runs in a transaction;
+  - outbox sends skip closed missions and carry on;
+  - `exitScope` catches a failed close per mission.
+- **M4:** an orb goes unverified after 60 s without a statement (the Master, docs-drift #1), with a test override on `deps`.
+
+Worker 2's work (`85d8d68`) was carried onto today's main by Worker 6. Commit `3828500`, merged in `932ef89`.
+
+- **Checks:** run one file at a time under a load of 2–5 other test processes: `composer-host` 68/1, `kills` 53/0, `door` 72/7, `reflex` 14/23, `limits` 20/4, `one-trade` 16/0, `errors` 6/11. All of these match or beat the baseline, `context/reports/test-baseline-2026-11-22.txt`.
+- **Still owed** (build plan 10.1d):
+  - R3-1, a replayed cancel's spurious refusal;
+  - R3-2, `enter`'s refusal lost to its rollback;
+  - **R4-1, a lifted flatten acting on its stale scope (money path)**;
+  - retiring a closed exploration's composer instance;
+  - explorations starting without checking kills (`schedule.ts`).
+
+  `reflex.test.ts` also shows a "socket folders outlived their host" error after all its tests have run. It goes to the test rewrite.
+
 ## Panels
 
 The one panel step done so far; the rest is phase 13 of the plan.

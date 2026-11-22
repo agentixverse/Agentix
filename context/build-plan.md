@@ -50,7 +50,7 @@ When a step finishes, the history records how long it really took, and the guess
 | | |
 |---|---|
 | Built | sectors, orbs, threads in sandboxes, the door (counting trades), the kill switch, reconciliation, the paper venue, and `spot`, which has traded on the Binance test network. The composer runs every live strategy in workerd (6.8b); old deployments are converted and the old live engine is gone (6.8c); mission journals, four mission states, the agent channel and one scout per mission whose memory is its journal (6.7a–6.7d); rooms as lists, the data plane, types, codes, stable ids and shells (6.7e–6.7j); TA-Lib indicators as a data thread (6.9b) |
-| In progress (2026-11-22) | 6.10a (part 2's Master round-1 fixes, `fix/6.10a-master-r1`), 6.10b (`step/6.10b-mode-test-parts`), 8.2b (`step/8.2b-scout-test`), 9.6a and 9.6b (Master round-1 fixes, Worker 6, `fix/9.6-master-r1`; then the live testnet run and your sign-off). Not landed: the 6.7c follow-ups D3 and D6 (`fix/d3-d6`, saved as `85d8d68`, with a `reflex.test.ts` regression still open). Main has 145 tests failing in 22 host files, run one at a time (10.1a's audit) |
+| In progress (2026-11-22) | 6.10a (part 2's Master round-1 fixes, `fix/6.10a-master-r1`), 6.10b (`step/6.10b-mode-test-parts`), 8.2b (`step/8.2b-scout-test`), 9.6a and 9.6b (merged as harness-ready; waiting on the live testnet run and your sign-off), the host test rewrite (Worker 7, planning). Main has 145 tests failing in 22 host files, run one at a time (10.1a's audit) |
 | Next | sort out the failing tests on main; 10.1b (the move) after 10.1a; 9.6a's live run and your sign-off on decisions 22 and 24 and the account stream |
 
 | Phase | Is | Steps | Size |
