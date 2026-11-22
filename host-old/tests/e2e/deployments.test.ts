@@ -645,3 +645,90 @@ describe("F3-R2: a file deployment over HTTP with values and no legacy trade/int
     expect(r.body.sources.trigger).toEqual({ source: "you" });
   }, 60_000);
 });
+
+
+
+
+
+test("stopping a host with a full roster stops every composer and leaves no socket folder", async () => {
+  // Exact and host-scoped: the owners' socket paths come from this host's own `composer.started`
+  // events, so no other host running on the same machine can disturb the assertions.
+  const { existsSync } = await import("node:fs");
+  const { startTestHost } = await import("../fixtures/test-host.js");
+  const h = await startTestHost({ bundles: ["shipped", "fault-threads"] });
+  dedicated.push(h);
+  const socketsOf = (dep: number) => {
+    const hits = h.events.filter((e: any) => e.event === "composer.started" && e.deployment === dep);
+    const raw = hits[0] ? (hits[0] as any).sockets : null;
+    if (raw != null && (typeof raw !== "string" || !raw.includes("agx-c-"))) return null;
+    return raw != null ? String(raw) : null;
+  };
+  const stoppedEvent = (dep: number) => h.events.some((e: any) => e.event === "composer.stopped" && e.deployment === dep);
+  const finish = async () => {
+    try {
+      await h.stop();
+    } finally {
+      // No orphans even when an assertion above throws.
+      if (h.proc.exitCode === null) h.proc.kill("SIGTERM");
+    }
+  };
+  const sector = (await h.call("POST", "/sectors", { command_id: uniqueCmd("dep"), name: "Desk", mode: "paper" })).body;
+  const orb = (await h.call("POST", "/orbs", { command_id: uniqueCmd("dep"), sector_id: sector.id, name: "Main", network: "fault-net", extensions: ["fault-dex"] })).body;
+  await until(async () => (await h.call("GET", `/orbs/${orb.id}`)).body.state === "connected", "connected");
+  const template = async () =>
+    (await h.call("POST", "/templates", {
+      command_id: uniqueCmd("dep"),
+      name: "T",
+      blocks: [{ kind: "probe", name: "p", code: "true" }, { kind: "auto_exit", name: "x", code: "false" }],
+    })).body;
+  const strategy = {
+    agentix: 1,
+    name: "dep",
+    directions: "d",
+    explore: { every: "1s" },
+    connections: { venue: { trade: "fault-dex", mode: "spot", assets: ["x:ok-ok", "x:USDC"] } },
+    tree: {
+      id: "t_root",
+      type: "line",
+      title: "t",
+      children: [
+        { id: "t_buy", type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "5" } }, ask: { deadline: "1h", catch: "up" } },
+        { id: "t_stop", type: "order", title: "stop", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "5" }, trigger_price: { cel: "0.01" } }, ask: { deadline: "1h", catch: "up" } },
+      ],
+    },
+  };
+  const deploys: number[] = [];
+  for (let i = 0; i < 8; i++) {
+    const t = await template();
+    const dr = (await h.call("POST", "/deployments", {
+      command_id: uniqueCmd("dep"),
+      version_id: t.version_id,
+      sector_id: sector.id,
+      trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: { amount: "5", asset: "x:USDC", decimals: 6 } } },
+      interval: "1s",
+      file: JSON.stringify(strategy),
+    })).body;
+    const d = (await h.call("POST", `/deployments/${dr.id}/approve`, { values_hash: dr.values_hash })).body;
+    expect(d.state).toBe("deployed");
+    deploys.push(d.id);
+  }
+  // Run a full roster first; the manager starts one composer per deployed deployment.
+  // (Event-driven: a fixed sleep flakes of the manager's tick under load.)
+  await until(async () => deploys.every((d) => socketsOf(d) !== null), "every deployment started", 30_000);
+  for (const dep of deploys) expect(existsSync(socketsOf(dep)!)).toBe(true);
+  // Some wind down next: their composers stop via the manager's sync (parallel, settled), and
+  // their socket folders must go with them while the host is still running.
+  const dead = deploys.slice(0, 2);
+  expect((await h.call("POST", `/deployments/${dead[0]}/undeploy`, { close: true })).status).toBe(200);
+  expect((await h.call("POST", `/deployments/${dead[1]}/undeploy`, { close: true })).status).toBe(200);
+  await until(async () => dead.every((d) => !existsSync(socketsOf(d)!)), "the undeployed composers' folders are gone", 30_000);
+  for (const dep of dead) expect(stoppedEvent(dep)).toBe(true);
+  // A full roster is the precondition; without it this test proves nothing.
+  const alive = deploys.filter((d) => !dead.includes(d));
+  expect(alive.length).toBeGreaterThanOrEqual(6);
+  for (const dep of alive) expect(existsSync(socketsOf(dep)!)).toBe(true);
+  // `stop()` is the fixture's graceful stop: it throws on a host that does not exit 0, or on any
+  // surviving workerd, so a clean return inside this expectation means both.
+  await finish();
+  for (const dep of deploys) expect(existsSync(socketsOf(dep)!)).toBe(false);
+}, 90_000);
