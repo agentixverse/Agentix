@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # The manager's full host suite, one file at a time. Usage: gate.sh <worktree> <outfile>
 cd "$1/host-old" || exit 1
 : > "$2"
