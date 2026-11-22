@@ -266,14 +266,14 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
   const assets = opens.ticket.assets;
   const scope = { release_hash: setup.release_hash, thread: setup.thread, orb_id: 0, sector_id: 0 };
   const askThread = (tool: string, input: unknown) => {
-    if (cancelled?.()) throw new Refusal(409, "compare's test was cancelled during preparation");
+    if (cancelled?.()) throw new Refusal(409, "the test was cancelled during preparation");
     return sandboxes.ask(scope, tool, input);
   };
 
   // The rules a venue would hold it to. A thread with none can't be tested as a venue.
   if (!manifest.capabilities.instruments) throw new Error(`${setup.thread} declares no instruments, so there are no rules to test against`);
   const answered = Instrument.nullable().parse(await sandboxes.instrument(scope, assets));
-  if (cancelled?.()) throw new Refusal(409, "compare's test was cancelled during preparation");
+  if (cancelled?.()) throw new Refusal(409, "the test was cancelled during preparation");
   if (!answered) throw new Error(`${setup.thread} has no ${assetsText(assets)}`);
   const trade = manifest.capabilities.trade ?? null;
   const allowed = { modes: Object.keys(trade ?? {}), stop: !!trade && declaresOrder(trade, "stop_loss"), kinds: manifest.capabilities.instruments.kinds };

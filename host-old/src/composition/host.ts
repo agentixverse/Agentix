@@ -442,7 +442,6 @@ export function createHost(config: Config, deps: Deps = {}) {
     const d = db;
     if (!d) throw new Refusal(503, "the database isn't open");
     if (stopRequested) throw new Refusal(409, "the host is stopping");
-    if (!d) throw new Refusal(503, "the database isn't open");
     const dep = readDeployment(d, deploymentId);
     if (dep.trade == null) throw new Refusal(400, `deployment ${deploymentId} states no trade to retest`);
     if (dep.interval == null) throw new Refusal(400, `deployment ${deploymentId} states no interval to retest`);
@@ -476,7 +475,7 @@ export function createHost(config: Config, deps: Deps = {}) {
     type Half = { label: "scout" | "pass"; id: number; report?: ReplayReport };
     const halves: Half[] = [];
     const priorHalf = (label: "scout" | "pass") => row(z.object({ id: z.number(), state: z.string(), report: z.string().nullable() }), d.query(
-      "SELECT id, state, report FROM tests WHERE json_extract(setup, '$.deployment_id') = ? AND json_extract(setup, '$.from') = ? AND json_extract(setup, '$.to') = ? AND json_extract(setup, '$.scout_pass') = ? ORDER BY created_at DESC LIMIT 1"
+      "SELECT id, state, report FROM tests WHERE json_extract(setup, '$.deployment_id') = ? AND json_extract(setup, '$.from') = ? AND json_extract(setup, '$.to') = ? AND json_extract(setup, '$.scout_pass') = ? ORDER BY created_at DESC, id DESC LIMIT 1"
     ).get(deploymentId, from, to, label === "pass" ? 1 : 0));
     for (const label of ["scout", "pass"] as const) {
       const prior = priorHalf(label);
