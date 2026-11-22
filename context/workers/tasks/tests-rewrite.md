@@ -53,3 +53,26 @@ The old suite is `host-old/tests/` (62 files). Its baseline, run one at a time o
 - Every claim carries a file:line.
 - Your helper is a must when you're blocked, and worth calling on the structure: `delegate_task` with `target: { providerInstanceId: "codex", model: "gpt-6.2-sol", options: [{ id: "reasoningEffort", value: "medium" }] }`. Report its result only after it has arrived, pasted in full.
 - Read the handbook first: `context/workers/handbook.md`.
+
+
+## Added 2026-11-22: the testing rules get one home (internal)
+
+The way Agentix's tests are written is internal, for the agents who write them, so it does not go in `docs/`. It lives in three places, each with one job:
+- **`context/workers/testing.md`, the rules.** A numbered list, so a rule can be cited ("testing rule 3"):
+  - how to pick a test's tier (1, 2a, 2b or 3);
+  - sharing a host and when a test needs its own;
+  - waiting on events or a pinned clock, never `Bun.sleep`;
+  - a temp folder, data folder and port per file;
+  - the fixture builders to use;
+  - the `// proves:` convention;
+  - red first, and one file at a time.
+
+  The handbook points to it.
+- **`host-old/tests/README.md`, the how-to next to the code:** the fixture builders by name, a short "which tier?" guide, and one example test per tier. It links to `testing.md` and doesn't repeat it.
+- **Ratchets in `rules.test.ts`,** added last, once the old patterns are gone:
+  - no `Bun.sleep`/`setTimeout` outside the shrinking `// clock-11.1a:` list;
+  - `tests/unit/` starts no host and no workerd;
+  - no hard-coded port or data folder;
+  - every `// proves:` rule from before the rewrite is still proved.
+
+Write `testing.md` and the README at **M0**, before rewriting, so the rewrite follows them. The Master reviews them with the rest.

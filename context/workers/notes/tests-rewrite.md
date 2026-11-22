@@ -1,10 +1,19 @@
 # Notes: tests-rewrite   (owner: Worker 7)
 
 ## Now
-Milestone: P1 (the plan, read-only) **DONE — STOP**.
-Next action: Wait for Manager review/approval of `context/reports/tests-rewrite-plan.md` and confirmation that all other workers are done before starting P2.
-Uncommitted: `context/reports/tests-rewrite-plan.md`, `context/workers/tasks/tests-rewrite.md` (P1 box ticked), `context/workers/notes/tests-rewrite.md`. Zero edits to `host-old/`, `packages/`, `threads/`, or `docs/`.
-Open questions: 5 manager decisions listed in `context/reports/tests-rewrite-plan.md` §7.2 (Q1 `gate.sh` recursive glob vs flat names, Q2 keep 509 MB `sandbox.long.json` untouched with single-parse cache, Q3 independence from 10.2/11.1a, Q4 `package.json` scripts, Q5 quiet baseline check of 20 failing files in M0).
+Milestone: P1 **ACCEPTED** (`9acc575`). **Standing by for P2 go-ahead** (waiting for Workers 3, 4, 5 to finish and merge).
+Next action: Wait for Manager's signal that Workers 3, 4, 5 are done and merged; then start P2 M0 (quiet baseline of the 20 baseline-failing files → `context/reports/test-baseline-quiet.txt` + `coverage-map.json` + `coverage-map.test.ts`).
+Uncommitted: only this notes file (`context/workers/notes/tests-rewrite.md`).
+Open questions: none (Q1–Q5 all decided by Manager).
+
+## Manager decisions (2026-11-22, P1 accepted at `9acc575`)
+- **Q1:** `gate.sh` now globs `tests/**/*.test.ts` recursively → use tier folders (`tests/unit/`, `tests/integration/`, `tests/e2e/`).
+- **Q2:** Keep `sandbox.long.json` untouched; single-parse cache + explicit 15 s timeout in `replay-fixtures.test.ts`.
+- **Q3:** Proceed without 10.2 or 11.1a; tag every remaining time wait `// clock-11.1a:`.
+- **Q4:** Keep `bun test` working; add `test:unit`, `test:integration`, `test:e2e`, and `test:parallel` scripts in `host-old/package.json`. Default `"test"` changes only after Master's review passes.
+- **Q5:** At M0 (before editing any test), run the 20 baseline-failing files once each on the quiet machine and freeze the table as `context/reports/test-baseline-quiet.txt`.
+- **Addition 1:** `coverage-map.json` is a checked deliverable: every old test name, baseline result, quiet result, new location, and `// proves:` tags before and after.
+- **Addition 2:** Report to Manager at the end of EVERY P2 milestone (non-STOP milestones: report and carry on in the same turn).
 
 ## Facts found
 - **Suite totals (verified across all 62 `host-old/tests/*.test.ts`):**

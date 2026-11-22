@@ -36,7 +36,7 @@ These three live in the **main checkout**, even though your code lives in your w
    - **Units:** is every amount in the asset and decimals you think (base vs quote)?
    - **Cost:** does your change do work on every request or every call that could be done once, or skipped?
 2. **Plan.** In Now, write which files change, the test you'll write, and how you'll know it is done.
-3. **Red test first.** Write the test, run it, and see it fail for the right reason.
+3. **Red test first.** Write the test by `context/workers/testing.md` (pick its tier first; once that file exists), run it, and see it fail for the right reason.
 4. **Change the code** until it passes. Fix things where the decision is made; never reorder calls to dodge a bug.
 5. **Prove yourself wrong.** List three concrete ways the change could be wrong: a caller, a state you didn't test, a rule read narrowly. Check each one with a test or a grep, and write the three and what you found in your notes.
 6. **Run your files.** Run the test files you added or touched, **one at a time**, each logged.
