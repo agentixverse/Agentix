@@ -236,6 +236,8 @@ struct Cycle {
     scout_down: bool,
     /// The deployment's state as held when this cycle started (overview rule 14).
     deployment: block::Deployment,
+    /// The resting stops the venue says are gone this cycle (overview rule 13).
+    gone: Vec<block::VenueGone>,
 }
 
 impl Cycle {
@@ -244,6 +246,7 @@ impl Cycle {
             agent: None,
             scout_down: false,
             deployment: Default::default(),
+            gone: vec![],
             event,
             now,
             snapshot,
@@ -461,6 +464,13 @@ impl Program {
         self.instances.values().any(|inst| inst.asks.contains_key(ask) || inst.mission.closes.contains_key(ask))
     }
 
+    /// Whether a block in this version placed a resting stop under this ask (overview rule 13).
+    pub fn has_placed_ask(&self, ask: &str) -> bool {
+        self.instances.values().any(|inst| {
+            inst.mission.blocks.values().chain(inst.mission.coins.values().flat_map(|c| c.blocks.values())).any(|p| p.placed.as_deref() == Some(ask))
+        })
+    }
+
     /// `take(event)`: a queued event joins the mailbox; room data and clock ticks are held, the newest of each.
     pub fn take(&mut self, event: Event) {
         match event {
@@ -476,6 +486,7 @@ impl Program {
             }
             Event::Connection(c) => self.mailbox.push(Queued::Connection(c)),
             Event::Edit(e) => self.mailbox.push(Queued::Edit(e)),
+            Event::VenueGone(g) => self.mailbox.push(Queued::VenueGone(g)),
         }
     }
 
@@ -651,6 +662,11 @@ impl Program {
         match event {
             Queued::Connection(c) => self.connection_event(c),
             Queued::Edit(e) => self.unhandled("edit", e.id),
+            Queued::VenueGone(g) => {
+                let mut cycle = Cycle::new(g.id.clone(), self.now, Rc::clone(&self.rows));
+                cycle.gone = g.gone.clone();
+                cycle
+            }
         }
     }
 
@@ -824,9 +840,13 @@ impl Program {
         }
         if let Some(filled) = &d.filled {
             let open = inst.asks.get(&d.ask);
-            let block = open.map(|a| a.block.clone()).unwrap_or_default();
-            let block_id = open.and_then(|a| a.block_id.clone());
-            inst.fills.insert(d.ask.clone(), Fill { side, filled: filled.clone(), coin, block, block_id, trade: d.trade.clone() });
+            let prev = inst.fills.get(&d.ask);
+            let side = if !side.is_empty() { side } else { prev.map(|f| f.side.clone()).unwrap_or_default() };
+            let coin = if !coin.is_empty() { coin } else { prev.map(|f| f.coin.clone()).unwrap_or_default() };
+            let block = open.map(|a| a.block.clone()).or_else(|| prev.map(|f| f.block.clone())).unwrap_or_default();
+            let block_id = open.and_then(|a| a.block_id.clone()).or_else(|| prev.and_then(|f| f.block_id.clone()));
+            let trade = d.trade.clone().or_else(|| prev.and_then(|f| f.trade.clone()));
+            inst.fills.insert(d.ask.clone(), Fill { side, filled: filled.clone(), coin, block, block_id, trade });
         }
         match d.status {
             // An entry with its stop attached: once it fills, its stop rests with it (decision 50, brackets).
@@ -985,6 +1005,17 @@ impl Program {
                 route.extend(blocks.iter().cloned());
             }
         }
+        // A gone stop's block must run this cycle even when no room name changed (overview rule 13):
+        // `settle_gone` re-arms it, and the route would otherwise skip a listening block.
+        if !cycle.gone.is_empty() {
+            for inst in self.instances.values() {
+                for (key, p) in inst.mission.blocks.iter().chain(inst.mission.coins.values().flat_map(|c| c.blocks.iter())) {
+                    if p.placed.as_deref().is_some_and(|ask| cycle.gone.iter().any(|g| g.ask == ask)) {
+                        route.insert(key.clone());
+                    }
+                }
+            }
+        }
         let mut copy_notes = vec![];
         let copies = Rc::new(crate::profile::span("copies", || self.copies(&coins, &cycle, &names, &mut copy_notes)));
         cycle.notes.extend(copy_notes);
@@ -1023,9 +1054,9 @@ impl Program {
                 opened: inst.opened(),
                 sat_out: cycle.sat_out.clone(),
                 unknown_opens: inst.unknown_opens(),
-                // The stops the venue says are gone (6.8a): none until it sends them, so the default holds.
+                // The stops the venue says are gone this cycle (overview rule 13).
                 deployment,
-                gone: vec![],
+                gone: cycle.gone.clone(),
                 scout_down,
                 stores: self.stores.clone(),
             };

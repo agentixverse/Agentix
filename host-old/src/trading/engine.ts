@@ -1,4 +1,5 @@
 import { type AssetList, assetsKey, assetsText, sameAssets } from "../modes/assets";
+import { places, scaled } from "../threads/market";
 import { isOneOf } from "@agentix/kernel";
 import { MISSION_CLOSABLE, MISSION_ENTERABLE, MISSION_HOLDING, type MissionState } from "../lifecycle/machines";
 import type { By, KILL_LEVELS } from "./journal";
@@ -84,7 +85,7 @@ export type MissionView = {
   /** The position less closes already out. */
   closable: bigint;
   /** A stop resting at the venue, and whether its cancel has been asked for. */
-  stop: { id: string; cancelAsked: boolean } | null;
+  stop: { id: string; cancelAsked: boolean; triggerPrice?: string } | null;
   kills: Kills;
   tradesInMission?: number;
   /** An open on this coin is still unknown: no new entry on that coin goes (composer rule 9, copied to the door). */
@@ -233,17 +234,35 @@ export function decideClose(orb: { id: number; state: string }, m: MissionView, 
   return { closing, send: m.closable > 0n ? { close: m.closable } : null };
 }
 
+/** Compare two decimal strings exactly, never as floats: scale both to common places. */
+const cmpDec = (a: string, b: string): number => {
+  const at = Math.max(places(a), places(b));
+  const x = scaled(a, at), y = scaled(b, at);
+  return x < y ? -1 : x > y ? 1 : 0;
+};
+
 /** A stop that rests at the venue, so it holds while Agentix is offline. Several may rest on one coin together. */
-export function decideStop(o: OrbView, m: MissionView, by: Who, requested?: bigint): { refusal: Refusal } | { qty: bigint } {
+export function decideStop(o: OrbView, m: MissionView, by: Who, requested?: bigint, move?: { triggerPrice: string; restingTrigger: string; currentPrice?: string | null; restingQty?: bigint }): { refusal: Refusal } | { qty: bigint } {
   const no = (r: Refusal) => ({ refusal: r });
   if (m.state === "closed") return no(refused("mission", `mission ${m.id} is closed`));
   if (!isOneOf(MISSION_HOLDING, m.state)) return no(refused("mission", `mission ${m.id} is ${m.state}, so it can't close`));
   if (m.state !== "live") return no(refused("mission", `mission ${m.id} is ${m.state}, so it can't arm a stop`));
   const r = scope(o) ?? killed(m.kills, "arm_stop", by);
   if (r) return no(r);
-  const qty = requested ?? m.closable;
+  // Door rule 28: a move is refused when the new trigger is further from the current price than the
+  // resting one (lower for a sell stop under a long), when it is the same, and when it is at or past
+  // the current price, where it could not rest. Each refusal names the prices.
+  if (move) {
+    if (cmpDec(move.triggerPrice, move.restingTrigger) < 0) return no(refused("policy", `the new trigger ${move.triggerPrice} is further from the price than the resting ${move.restingTrigger}`));
+    if (cmpDec(move.triggerPrice, move.restingTrigger) === 0) return no(refused("policy", `the stop is already at ${move.restingTrigger}`));
+    if (move.currentPrice != null && cmpDec(move.triggerPrice, move.currentPrice) >= 0) return no(refused("policy", `trigger ${move.triggerPrice} is at or above the current price ${move.currentPrice}`));
+  }
+  // A move locks what the resting stop locked: its own quantity counts toward the room, so a move is
+  // never refused for closable being spent on the stop it replaces.
+  const effective = m.closable + (move?.restingQty ?? 0n);
+  const qty = requested ?? effective;
   if (qty <= 0n) return no(refused("policy", "nothing is left to lock on this coin"));
-  if (qty > m.closable) return no(refused("policy", `only ${m.closable} is left to lock on this coin`));
+  if (qty > effective) return no(refused("policy", `only ${effective} is left to lock on this coin`));
   return { qty };
 }
 

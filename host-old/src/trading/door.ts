@@ -201,7 +201,7 @@ export function missionView(db: Database, m: Mission, orbId: number, assets?: As
     state: m.state,
     position: coin === undefined ? 0n : positionOf(db, m.id, coin, orbId),
     closable: coin === undefined ? 0n : closableOf(db, m.id, coin, orbId),
-    stop: stop ? { id: stop.id, cancelAsked: actionsOf(db, m.id).some((a) => a.kind === "cancel" && a.target_id === stop.id && a.state !== "failed") } : null,
+    stop: stop ? { id: stop.id, cancelAsked: actionsOf(db, m.id).some((a) => a.kind === "cancel" && a.target_id === stop.id && a.state !== "failed"), triggerPrice: (tradeOf(stop).ticket as { trigger_price?: string }).trigger_price } : null,
     kills: killsOn(db, missionTarget(db, m, orbId)),
     tradesInMission: tradesOf(db, m.id).length,
     unknownOpen,
@@ -238,7 +238,7 @@ function requireOpen(db: Database, missionId: number): Mission {
   return m;
 }
 
-const activeStop = (db: Database, m: Mission, coin?: string, orbId?: number) => actionsOf(db, m.id).find((a) => {
+export const activeStop = (db: Database, m: Mission, coin?: string, orbId?: number) => actionsOf(db, m.id).find((a) => {
   if (a.kind !== "trade" || a.trade === null || isEntry(a) || !isInFlight(a)) return false;
   if (orbId !== undefined && a.orb_id !== orbId) return false;
   const t = tradeOf(a);
@@ -396,6 +396,26 @@ function mintClose(db: Database, m: Mission, entry: Action, qty: bigint, by: By,
 
 /** A stop that rests at the venue, so it holds while Agentix is offline. On the tick when the venue says it. */
 export function admitStop(db: Database, missionId: number, triggerPrice: string, by: By, instrument: Instrument | null = null, requested?: bigint, tradeId?: string, price?: string, coin?: AssetList, orbId?: number): Action {
+  return admitStopInner(db, missionId, triggerPrice, by, instrument, requested, tradeId, price, coin, orbId);
+}
+
+/** The move's first half (door rule 27): the cancel of the resting stop, decided by decideStop with the
+ * move's prices. The new stop never waits on this function's caller: it is owed on the cancel. */
+export function admitStopMove(db: Database, missionId: number, triggerPrice: string, by: By, resting: Action, move: { restingTrigger: string; currentPrice?: string | null; restingQty: bigint }, requested?: bigint, tradeId?: string, price?: string, coin?: AssetList, orbId?: number): Action {
+  const m = requireOpen(db, missionId);
+  if (actionsOf(db, m.id).some((a) => a.kind === "cancel" && a.target_id === resting.id && a.state !== "failed")) throw new Refused("mission", "a stop is already being cancelled");
+  const assets = tradeOf(resting).ticket.assets;
+  const view = missionView(db, m, resting.orb_id, assets);
+  const d = decideStop(orbView(db, resting.orb_id)!, view, by.kind, requested, { triggerPrice, restingTrigger: move.restingTrigger, currentPrice: move.currentPrice ?? null, restingQty: move.restingQty });
+  if ("refusal" in d) throw new Refused(d.refusal.step, d.refusal.reason);
+  return mint(db, {
+    sector_id: m.sector_id, orb_id: resting.orb_id, mission_id: m.id, thread_id: resting.thread_id, kind: "cancel",
+    target_id: resting.id, trade: null, trade_id: resting.trade_id, started_by: by.kind,
+  });
+}
+
+function admitStopInner(db: Database, missionId: number, triggerPrice: string, by: By, instrument: Instrument | null = null, requested?: bigint, tradeId?: string, price?: string, coin?: AssetList, orbId?: number): Action {
+
   const m = requireOpen(db, missionId);
   let trades = tradesOf(db, m.id);
   if (coin !== undefined) trades = trades.filter((a) => sameAssets(tradeOf(a).ticket.assets, coin));

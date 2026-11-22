@@ -228,11 +228,21 @@ export function createDoorBridge(deps: { db: Database; trading: Trading; deploym
  */
 export function answerLater(deps: { db: Database; trading: Trading; program: (missionId: number) => { deliver: (event: unknown) => Promise<void> } | undefined; log?: (event: string, detail?: Record<string, unknown>) => void }) {
   let seq = 0;
-  return deps.trading.onAsk((missionId, ask) => {
+  const offAsk = deps.trading.onAsk((missionId, ask) => {
     const program = deps.program(missionId);
     if (!program) return;
     const report = reportOf(deps.db, ask.id, deps.trading.actionsOfAsk(missionId, ask.id));
     const event = { kind: "connection", id: `door:${ask.id}:later:${++seq}`, connection: ask.to, time: Date.now(), body: report };
     void program.deliver(event).catch((error) => deps.log?.("composer.later-answer-failed", { ask: ask.id, reason: error instanceof Error ? error.message : String(error) }));
   });
+  const offGone = deps.trading.onGone((missionId, gone) => {
+    const program = deps.program(missionId);
+    if (!program) return;
+    const event = { kind: "venue_gone", id: `gone:${gone.ask}:${++seq}`, gone: [gone] };
+    void program.deliver(event).catch((error) => deps.log?.("composer.venue-gone-failed", { ask: gone.ask, reason: error instanceof Error ? error.message : String(error) }));
+  });
+  return () => {
+    offAsk();
+    offGone();
+  };
 }

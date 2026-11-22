@@ -17,7 +17,7 @@ import type { UsdMeasure } from "./engine";
 import { byHash } from "../threads/releases";
 import { onPaper } from "../threads/paper";
 import { isSimulated } from "../threads/manifest";
-import { OrbPolicy, Refused, SectorPolicy, admitBranchClose, admitClose, admitEntry, admitStop, checkStart, committedByMission, journalRefusal, tradespacePolicy, tradespaceFacts, type Placed, sectorFacts, threadFor } from "./door";
+import { OrbPolicy, Refused, SectorPolicy, activeStop, admitBranchClose, admitClose, admitEntry, admitStop, admitStopMove, checkStart, committedByMission, journalRefusal, tradespacePolicy, tradespaceFacts, type Placed, sectorFacts, threadFor } from "./door";
 import { accounts } from "./books";
 import { holdings } from "./figures";
 import { requireEntriesOpen } from "../reflex/winding";
@@ -257,6 +257,7 @@ export function createTrading(deps: {
   }
 
   function record(d: Database, a: Action, r: Report, total: bigint, raw: unknown) {
+    const goneBox: { value: { missionId: number; ask: string; by_us: boolean } | null } = { value: null };
     d.transaction(() => {
       const fresh = getAction(d, a.id)!;
       if (isOneOf(ACTION_FINAL, fresh.state)) {
@@ -298,18 +299,35 @@ export function createTrading(deps: {
       }
       const to =
         r.state === "filled" || r.state === "cancelled" ? "done" : r.state === "resting" ? "resting" : "failed";
+      // Overview rule 13 (9.4a Q9): a resting stop that ended cancelled/failed with nothing filled is
+      // reported as `gone` to the composer; `by_us` is true iff the door minted a non-failed cancel for it.
+      if (fresh.state === "resting" && to !== "resting" && total === 0n && a.mission_id !== null && a.kind === "trade" && a.trade !== null && !isEntry(a)) {
+        const t = tradeOf(a);
+        if (t.ticket.type === "stop_loss" || t.ticket.type === "stop_loss_limit") {
+          const stamped = row(z.object({ ask_id: z.string().nullable() }), d.query("SELECT ask_id FROM actions WHERE id = ?").get(a.id));
+          if (stamped?.ask_id) {
+            const by_us = actionsOf(d, a.mission_id).some((x) => x.kind === "cancel" && x.target_id === a.id && x.state !== "failed");
+            goneBox.value = { missionId: a.mission_id, ask: stamped.ask_id, by_us };
+          }
+        }
+      }
       if (fresh.state !== to) move(d, actionMachine, "actions", a.id, fresh.state, to, { reason: r.reason ?? (r.state === "not_found" ? "the thread says it never arrived" : null) });
       if (a.mission_id !== null) settleMission(d, a.mission_id, { kind: "thread", id: String(a.thread_id) }, !isEntry(a));
       liftResolved(d, a.sector_id, a.orb_id, a.id);
     }).immediate();
     recorded(d, a);
+    if (goneBox.value) {
+      for (const listen of goneListeners) listen(goneBox.value.missionId, { ask: goneBox.value.ask, by_us: goneBox.value.by_us });
+    }
   }
 
   // ── composer asks ──────────────────────────────────────────────────────────
   // An action a composer ask made is answered again each time its state or fill is recorded (order rule 10: fills
   // that come later are door events). `record` is the one place that happens, so it is the one place that tells.
   type AskRef = { id: string; to: string };
+  type GoneRef = { ask: string; by_us: boolean };
   const askListeners = new Set<(missionId: number, ask: AskRef) => void>();
+  const goneListeners = new Set<(missionId: number, gone: GoneRef) => void>();
   /** In-flight sells-owed-after-cancel drivers, one per (mission, ask): an ask about a still-resting
    * stop re-triggers the driver through `recorded`, and without coalescing that pings back and forth
    * forever. A second caller waits on the running driver's own promise, so `recover()` never returns
@@ -343,6 +361,8 @@ export function createTrading(deps: {
     }
     // A stop a sell's cancel was waiting on has settled: the sell goes now, under its ask.
     for (const w of owing(d, "target_id = ?", a.id)) void sellAfterCancel(w.mission_id, w.ask_id).catch((error) => deps.log("sell-after-cancel-failed", { ask: w.ask_id, reason: error instanceof Error ? error.message : String(error) }));
+    for (const w of owingStops(d, "c.target_id = ?", a.id)) void stopAfterCancel(w.id).catch((error) => deps.log("stop-after-cancel-failed", { cancel: w.id, reason: error instanceof Error ? error.message : String(error) }));
+    if (a.kind === "cancel") for (const w of owingStops(d, "c.id = ?", a.id)) void stopAfterCancel(w.id).catch((error) => deps.log("stop-after-cancel-failed", { cancel: w.id, reason: error instanceof Error ? error.message : String(error) }));
   }
 
   /**
@@ -387,6 +407,53 @@ export function createTrading(deps: {
     }).immediate();
     for (const action of made) await track(send(action.id));
     if (made.length && made.every((a) => a.kind === "cancel")) await sellAfterCancelOnce(missionId, askId);
+  }
+
+  /** A stop a move still owes after its cancel: what to place once the resting stop is gone (door rule 27). */
+  const StopOwed = z.object({ trigger_price: z.string(), price: z.string().optional(), qty: z.string().optional(), trade: z.string().optional(), coin: AssetList.optional(), orbId: z.number().optional() });
+  type StopOwed = z.infer<typeof StopOwed>;
+  const owingStops = (d: Database, where: string, ...args: (string | number)[]) =>
+    rows(
+      z.object({ id: z.string(), mission_id: z.number(), target_id: z.string().nullable(), started_by: z.enum(BY_KINDS), ask_stop: z.string() }),
+      d.query(`SELECT id, mission_id, target_id, started_by, ask_stop FROM actions c WHERE kind = 'cancel' AND ask_stop IS NOT NULL AND ${where}`).all(...args)
+    );
+  const owingStopsInFlight = new Map<string, Promise<void>>();
+
+  async function stopAfterCancel(cancelId: string): Promise<void> {
+    const running = owingStopsInFlight.get(cancelId);
+    if (running) return running.then(() => stopAfterCancel(cancelId));
+    const work = stopAfterCancelOnce(cancelId).finally(() => owingStopsInFlight.delete(cancelId));
+    owingStopsInFlight.set(cancelId, work);
+    return work;
+  }
+
+  async function stopAfterCancelOnce(cancelId: string): Promise<void> {
+    const d = db();
+    const owed = owingStops(d, "c.id = ?", cancelId)[0];
+    if (!owed) return;
+    const clear = () => d.transaction(() => d.query("UPDATE actions SET ask_stop = NULL WHERE id = ?").run(cancelId)).immediate();
+    const cancel = getAction(d, cancelId)!;
+    if (cancel.state === "failed") { clear(); return; }
+    if (cancel.state !== "done") return;
+    let target = cancel.target_id === null ? null : getAction(d, cancel.target_id);
+    if (target && isInFlight(target)) { await ask(target).catch(() => {}); target = getAction(d, target.id); }
+    if (target && isInFlight(target)) return;
+    const want = StopOwed.parse(JSON.parse(owed.ask_stop));
+    const mission = getMission(d, owed.mission_id);
+    if (!mission || mission.state !== "live" || !target || filledOf(d, target.id) > 0n) { clear(); return; }
+    const targetTrade = tradeOf(target);
+    const coin = baseOf(targetTrade.mode.moves(targetTrade.ticket)).asset;
+    if (closableOf(d, owed.mission_id, coin, target.orb_id) <= 0n) { clear(); return; }
+    const instrument = await instrumentOf(target.orb_id, target.thread_id, targetTrade.ticket.assets).catch((error) => { if (error instanceof Refused) return null; throw error; });
+    const holder: { made: Action | null } = { made: null };
+    d.transaction(() => {
+      if (!owingStops(d, "c.id = ?", cancelId)[0]) return;
+      d.query("UPDATE actions SET ask_stop = NULL WHERE id = ?").run(cancelId);
+      holder.made = admitStop(d, owed.mission_id, want.trigger_price, { kind: owed.started_by }, instrument, want.qty === undefined ? undefined : BigInt(want.qty), want.trade, want.price, want.coin, want.orbId ?? target.orb_id);
+      const stamped = row(z.object({ ask_id: z.string().nullable(), ask_to: z.string().nullable() }), d.query("SELECT ask_id, ask_to FROM actions WHERE id = ?").get(cancelId));
+      if (stamped?.ask_id && stamped.ask_to) d.query("UPDATE actions SET ask_id = ?, ask_to = ? WHERE id = ?").run(stamped.ask_id, stamped.ask_to, holder.made!.id);
+    }).immediate();
+    if (holder.made) await track(send(holder.made.id));
   }
 
   function liftResolved(d: Database, sectorId: number, orbId: number, actionId: string) {
@@ -920,6 +987,7 @@ export function createTrading(deps: {
       }
       // A sell an ask still owes after its stop's cancel: the boot asks above may have settled the stop, so it goes now.
       for (const w of owing(d, "1 = 1")) await sellAfterCancel(w.mission_id, w.ask_id).catch((error) => deps.log("sell-after-cancel-failed", { ask: w.ask_id, reason: error instanceof Error ? error.message : String(error) }));
+      for (const w of owingStops(d, "1 = 1")) await stopAfterCancel(w.id).catch((error) => deps.log("stop-after-cancel-failed", { cancel: w.id, reason: error instanceof Error ? error.message : String(error) }));
       // D5 (context/reports/6.7c.md:57): close explorations with nothing in flight after the boot asks.
       d.transaction(() => {
         for (const m of rows(MissionRow, d.query("SELECT * FROM missions WHERE state = 'exploring'").all())) {
@@ -1060,6 +1128,12 @@ export function createTrading(deps: {
       return () => void askListeners.delete(listen);
     },
 
+    /** Told when a resting stop ends cancelled or failed with nothing filled (overview rule 13, 9.4a Q9). */
+    onGone(listen: (missionId: number, gone: GoneRef) => void) {
+      goneListeners.add(listen);
+      return () => void goneListeners.delete(listen);
+    },
+
     /**
      * Admits and sends a new entry trade into an existing `exploring` or `live` mission (6.8a Q1 / 6.8b). With `ask`,
      * an ask already sent makes nothing new: its actions are returned.
@@ -1175,13 +1249,29 @@ export function createTrading(deps: {
               throw error;
             })
           : null;
+      // A resting stop on this coin, when the caller isn't asking for a second stop on free closable:
+      // a move (door rule 27). Its cancel and the owed stop are minted in one transaction below.
+      const coinAsset = first ? baseOf(tradeOf(first).mode.moves(tradeOf(first).ticket)).asset : undefined;
+      const resting = activeStop(d, m, coinAsset, o.orbId);
+      const isMove = !!resting && (o.qty === undefined || o.qty > closableOf(d, m.id, coinAsset, resting.orb_id));
+      // Prices are read before the transaction (door rule 7): the venue's quote for the move check.
+      const moveQuote = isMove ? await venueQuote(resting!.orb_id, resting!.thread_id, tradeOf(resting!).ticket.assets) : null;
+      const moveInfo = isMove ? { restingTrigger: (tradeOf(resting!).ticket as { trigger_price?: string }).trigger_price ?? "", currentPrice: moveQuote ? (moveQuote.bid ?? moveQuote.ask) : null, restingQty: askedOf(resting!) } : null;
       let action: Action | null = null;
       d.transaction(() => {
         if (o.ask !== undefined && actionsOfAsk(d, missionId, o.ask.id).length) return;
-        action = admitStop(d, missionId, triggerPrice, by, instrument, o.qty, o.trade, o.price, o.coin, o.orbId);
-        stamp(d, o.ask, [action]);
+        if (isMove) {
+          action = admitStopMove(d, missionId, triggerPrice, by, resting!, moveInfo!, o.qty, o.trade, o.price, o.coin, o.orbId);
+          stamp(d, o.ask, [action]);
+          const owed: StopOwed = { trigger_price: triggerPrice, ...(o.price ? { price: o.price } : {}), ...(o.qty !== undefined ? { qty: String(o.qty) } : {}), ...(o.trade ? { trade: o.trade } : {}), ...(o.coin ? { coin: o.coin } : {}), ...(o.orbId !== undefined ? { orbId: o.orbId } : {}) };
+          d.query("UPDATE actions SET ask_stop = ? WHERE id = ?").run(JSON.stringify(owed), action.id);
+        } else {
+          action = admitStop(d, missionId, triggerPrice, by, instrument, o.qty, o.trade, o.price, o.coin, o.orbId);
+          stamp(d, o.ask, [action]);
+        }
       }).immediate();
       if (action) await track(send((action as Action).id));
+      if (isMove && action) await stopAfterCancel((action as Action).id).catch((error) => deps.log("stop-after-cancel-failed", { cancel: (action as Action).id, reason: error instanceof Error ? error.message : String(error) }));
       return getMission(d, missionId)!;
     },
 
