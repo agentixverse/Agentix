@@ -9,7 +9,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, write
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { z } from "zod";
-import { declaresOrder, modeOf, type Exit, type OrderType } from "../modes";
+import { declaresOrder, modeOf, type Exit, type OrderType, type Ticket } from "../modes";
 import { AssetList, AssetsRefused, assetsSubject, assetsText, readAssets, sameAssets } from "../modes/assets";
 import { createBus } from "../infrastructure/bus";
 import { migrate, openDatabase } from "../infrastructure/database";
@@ -21,7 +21,6 @@ import { sandboxesWithKit } from "../sandbox/kit-host";
 import { Statement, type Sandboxes, type Scope } from "../sandbox/sandboxes";
 import { createSecrets } from "../sandbox/secrets";
 import { DataItems, Instrument, Quote } from "../threads/market";
-import { spot, type SpotTrade } from "../modes/spot";
 import { Manifest, MONEY_TOOLS } from "../threads/manifest";
 import { onPaper } from "../threads/paper";
 import { discoverReleases, installedRelease, listReleases, trustRelease } from "../threads/releases";
@@ -274,10 +273,20 @@ export async function testThread(folder: string, o: TestOptions = {}): Promise<T
     // ── orders ──────────────────────────────────────────
     if (c.trade) {
       const allowed = entry || simulated || (o.testnet && m.hosts.includes(o.testnet));
+      // sample is narrowed by the ladder below (TS sees its assignments elsewhere) — widen once;
+      const narrowKind = (value: Instrument | null) => value?.kind ?? null;
+      const kind = narrowKind(sample);
       if (!o.orders) add("orders", "not_checked", "no orders were sent: pass --orders to test them");
       else if (!allowed) add("orders", "not_checked", `refused: ${m.name} is a real thread. Name the test venue it reaches with --testnet, one of its hosts: ${m.hosts.join(", ") || "none"}`);
       else if (!assets || !sample) add("orders", "not_checked", "it lists nothing to order");
-      else await orders(tools, m.name, scope.orb_id, assets, sample, (['limit', 'stop_loss', 'stop_loss_limit', 'take_profit', 'take_profit_limit', 'oco'] as const).filter((t) => declaresOrder(c.trade!, t)), check, ms);
+      else if (!kind) add("orders", "not_checked", "it lists nothing to order");
+      else {
+        const mode = modeOf(kind);
+        if (!mode) add("orders", "not_checked", `no built mode trades the ${kind} kind: its orders need a built mode`);
+        else if (!mode.test) add("orders", "not_checked", `${mode.name} has no test part: it goes to simulation only`);
+        else if (!mode.sampleOpen) add("orders", "not_checked", `${mode.name} has no sample open: its orders need one`);
+        else await orders(tools, m.name, scope.orb_id, assets, sample, (['limit', 'stop_loss', 'stop_loss_limit', 'take_profit', 'take_profit_limit', 'oco'] as const).filter((t) => declaresOrder(c.trade!, t)), check, ms);
+      }
     }
 
     // ── with its venue down ─────────────────────────────
@@ -418,9 +427,13 @@ async function orders(tools: Pick<Tools, "call">, thread: string, orb: number, a
   const lots = Math.ceil(wanted / Number(i.lot_step));
   const smallest = String(BigInt(Math.round(lots * Number(i.lot_step) * 10 ** 8)) * 10n ** 10n);
   const qty = { amount: smallest, asset: i.qty_asset, decimals };
-  // A trade is its mode's JSON. These checks speak spot, the one built mode: a new mode brings its own.
-  const open: SpotTrade = { assets, side: "buy", qty, type: "market" };
-  const order = (action_id: string, t: SpotTrade = open) => ({ action_id, spot: t });
+  // A trade is its mode's JSON. These checks speak the mode's own sample open, through its test part: a mode with none goes to simulation only.
+  const mode = modeOf(i.kind);
+  if (!mode || !mode.test) return;
+  const sampleOpen = mode.sampleOpen;
+  if (!sampleOpen) return;
+  const open: Ticket = sampleOpen(assets, qty);
+  const order = (action_id: string, t: Ticket = open) => ({ action_id, [mode.name]: t });
   await check("one id twice is one order", async () => {
     const a = id();
     const first = Report.safeParse(await tool("trade", order(a)));
@@ -459,7 +472,7 @@ async function orders(tools: Pick<Tools, "call">, thread: string, orb: number, a
   for (const type of resting) {
     await check(type === "stop_loss" ? "a cancel takes a resting stop off" : `a cancel takes a resting ${type} off`, async () => {
       const a = id();
-      const placed = Report.parse(await tool("trade", order(a, spot.close(open, qty, exits[type]))));
+      const placed = Report.parse(await tool("trade", order(a, mode.close(open, qty, exits[type]))));
       if (placed.state !== "resting") return; // it can't rest here, as a sell with nothing held may not
       const cancelled = Report.parse(await tool("cancel", { action_id: id(), target: a }));
       if (cancelled.state !== "filled") return `the cancel answered ${cancelled.state}`;

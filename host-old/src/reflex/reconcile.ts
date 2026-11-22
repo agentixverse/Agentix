@@ -1,7 +1,8 @@
+import { parseStored } from "../threads/manifest";
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
 import { type AssetList, assetsKey, assetsPath, assetsText, fromKey, sameAssets } from "../modes/assets";
-import { baseOf } from "../modes";
+import { asJson, baseOf, MODES } from "../modes";
 import { Amounts, BrokenRule, canonicalHash, failPoint, Money, type MoneyWire, move, newActionId, row, rows, sqlList } from "@agentix/kernel";
 import { ACTION_FINAL, ACTION_IN_FLIGHT, missionMachine } from "../lifecycle/machines";
 import { type Sandboxes, Statement, ThreadUnavailable } from "../sandbox/sandboxes";
@@ -586,7 +587,13 @@ export async function adoptPosition(
       ).run(orb.sector_id, cmdId, cmdHash, now).lastInsertRowid
     );
     const actionId = newActionId();
-    const trade = { spot: { assets, side: "buy" as const, type: "market" as const, qty } };
+    // The adopted opening is the orb's own trade thread's mode's open, through its sample open (docs/concepts/strategies.mdx).
+    const manifest = row(z.object({ manifest: z.string() }), d.query("SELECT manifest FROM thread_registry WHERE hash = ?").get(thread.release_hash))!;
+    const trading = parseStored(JSON.parse(manifest.manifest)).capabilities.trade;
+    const mode = Object.keys(trading ?? {}).map((n) => MODES[n]).find((m) => m !== undefined);
+    if (!mode) throw new Refusal(400, "the orb's trade thread declares no built trade mode to adopt through");
+    if (!mode.sampleOpen) throw new Refusal(400, `${mode.name} has no sample open to adopt through: adoption cannot open it`);
+    const trade = asJson(mode, mode.sampleOpen(assets, qty));
     d.query(
       `INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, target_id, trade, usd, trade_id, state, started_by, created_at)
        VALUES (?, ?, ?, ?, ?, 'trade', NULL, ?, 0, ?, 'done', 'user', ?)`

@@ -2,18 +2,18 @@
 declare module "*/threads/kit/fill.js" {
   export const decimal: (n: bigint) => string;
   export const e18: (value: string | number) => bigint;
-  export const ceilLimit: (price: string, side: string) => bigint;
+  export const ceilLimit: (price: string, askward: boolean) => bigint;
   export const feeOf: (amount: bigint, bps: number) => bigint;
-  export const firedAtQuote: (order: object, quote: object, slippageBps?: number) => bigint | null;
-  export const firedInBar: (order: object, bar: readonly number[], slippageBps?: number) => bigint | null;
+  export const firedAtQuote: (order: object, quote: object, slippageBps: number, words: { openSide: string; closeSide: string }) => bigint | null;
+  export const firedInBar: (order: object, bar: readonly number[], slippageBps: number, words: { openSide: string; closeSide: string }) => bigint | null;
   export const firstTouched: (smallBars: readonly (readonly number[])[], loLevel: string, hiLevel: string) => "low" | "high" | null;
-  export const losesMore: (priceA: string, priceB: string, side: string) => "a" | "b";
+  export const losesMore: (priceA: string, priceB: string, side: string, words: { openSide: string; closeSide: string }) => "a" | "b";
   export const notional: (units: bigint, unitDecimals: number, price: bigint, quoteDecimals: number, roundUp: boolean) => bigint;
   export const quoteProblem: (quote: object, now: number, maxAgeMs: number) => string | null;
-  export const moneyOf: (mode: string) => (c: { units: bigint; decimals: number; price: bigint; quoteDecimals: number; side: string; feeBps: number; feeIn: string }) => { needs: bigint; needsAsset: "quote" | "base"; fee: bigint; feeAsset: "quote" | "base"; base: bigint; quote: bigint };
-  export const slipped: (price: bigint, bps: number, side: string) => bigint;
+  export const moneyOf: (mode: string) => (c: { units: bigint; decimals: number; price: bigint; quoteDecimals: number; side: string; words: { openSide: string; closeSide: string }; feeBps: number; feeIn: string }) => { needs: bigint; needsAsset: "quote" | "base"; fee: bigint; feeAsset: "quote" | "base"; base: bigint; quote: bigint };
+  export const slipped: (price: bigint, bps: number, askward: boolean) => bigint;
   export const volumeCap: (units: bigint, decimals: number, volume: number, shareBps: number) => bigint;
-  export const walkBook: (depth: object, side: string, units: bigint, decimals: number) => { units: bigint; price: bigint } | null;
+  export const walkBook: (depth: object, askward: boolean, units: bigint, decimals: number) => { units: bigint; price: bigint } | null;
 }
 declare module "*/binance-testnet/logic/binance.js" {
   export const barsFrom: (klines: unknown[][], stepMs: number, from: number, to: number, now: number) => number[][];

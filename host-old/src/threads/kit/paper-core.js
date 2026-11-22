@@ -80,23 +80,27 @@ const heldOf = (blob, asset, except) => Object.entries(blob.holds).reduce((n, [i
 const freeOf = (blob, asset, except) => BigInt(blob.balances[asset]?.amount ?? "0") - heldOf(blob, asset, except);
 
 /** The fill's effect on the account, and its report. A refusal changes nothing. */
-function fill(blob, order, f) {
+function fill(env, blob, order, f) {
   const { action_id, assets, side, instrument } = order;
   const qty = order.qty ?? order.base;
   const held = assetsKey(assets);
   const quoteDecimals = blob.balances[instrument.quote]?.decimals;
   if (quoteDecimals === undefined) return { refused: `this account has never held ${instrument.quote}` };
+  const modeName = order.mode?.name ?? "spot";
+  const words = order.mode?.fills ?? env.PAPER.modes?.[modeName]?.fills ?? env.PAPER.mode?.fills;
+  // The venue settles an order through its persisted mode, else its declared modes map, else the sandbox's own mode.
+  if (!words) return { refused: "this order names no mode the venue can settle" };
   // A spend measured in other whole-units than the account keeps its quote coin in is a different size, never the same money remeasured.
   if (order.quote_qty && order.quote_qty.decimals !== quoteDecimals) return { refused: `this order spends ${instrument.quote} in ${order.quote_qty.decimals} decimals, and the account keeps it in ${quoteDecimals}` };
   const spend = order.quote_qty?.amount ? BigInt(order.quote_qty.amount) : null;
   let units = f.units ?? null;
-  if (units === null) units = spend !== null && side === "buy" ? unitsForSpend(spend, f.price, qty.decimals, quoteDecimals, blob.costs.fee_bps, blob.costs.fee_in) : BigInt(qty.amount);
-  if (spend !== null && side === "buy") {
+  if (units === null) units = spend !== null && side === words.openSide ? unitsForSpend(spend, f.price, qty.decimals, quoteDecimals, blob.costs.fee_bps, blob.costs.fee_in) : BigInt(qty.amount);
+  if (spend !== null && side === words.openSide) {
     const capped = unitsForSpend(spend, f.price, qty.decimals, quoteDecimals, blob.costs.fee_bps, blob.costs.fee_in);
     if (units > capped) units = capped;
     if (units === 0n) return { refused: "not enough to buy at this price" };
   }
-  const s = moneyOf(instrument.kind)({ units, decimals: qty.decimals, price: f.price, quoteDecimals, side, feeBps: blob.costs.fee_bps, feeIn: blob.costs.fee_in });
+  const s = moneyOf(modeName)({ units, decimals: qty.decimals, price: f.price, quoteDecimals, side, words, feeBps: blob.costs.fee_bps, feeIn: blob.costs.fee_in });
   const needsAsset = s.needsAsset === "quote" ? instrument.quote : qty.asset;
   const free = freeOf(blob, needsAsset, action_id);
   if (free < s.needs) return { refused: `not enough ${needsAsset}: this needs ${s.needs}, and ${free} is free` };
@@ -124,7 +128,7 @@ function fill(blob, order, f) {
   // This venue grades its own trade, against the average it paid.
   // What it holds is what it received: a fee in the coin bought never arrived.
   const cost = blob.cost[held] ?? { units: "0", spent: "0", asset: qty.asset, decimals: qty.decimals };
-  if (side === "buy") {
+  if (side === words.openSide) {
     blob.cost[held] = { ...cost, units: String(BigInt(cost.units) + s.base), spent: String(BigInt(cost.spent) - s.quote) };
   } else if (BigInt(cost.units) > 0n) {
     const basis = (BigInt(cost.spent) * units) / BigInt(cost.units);
@@ -149,6 +153,8 @@ async function priceNow(env, blob, order, now) {
   const market = await env.prices.market(order.thread);
   const { side, assets } = order;
   const qty = order.qty ?? order.base;
+  const words = order.mode?.fills ?? env.PAPER?.modes?.[order.mode?.name ?? "spot"]?.fills;
+  if (!words) return { refused: "this order names no mode the venue can settle" };
   const spend = order.quote_qty?.amount ? BigInt(order.quote_qty.amount) : null;
   const units = spend !== null ? 0n : BigInt(qty.amount);
   const sizeQuote = spend !== null ? { amount: String(spend), asset: order.quote_qty.asset, decimals: order.quote_qty.decimals } : qty;
@@ -156,19 +162,19 @@ async function priceNow(env, blob, order, now) {
   if (market?.depth) {
     const depth = await env.prices.depth(order.thread, assets, urgency(order));
     if (now - depth.as_of > MAX_QUOTE_AGE_MS) return { refused: `the book is ${now - depth.as_of} ms old` };
-    if (spend !== null && side === "buy") {
+    if (spend !== null && side === words.openSide) {
       // A spend order walks against the top of the book first, sized to the spend at that price; fill() caps it to what the spend actually buys at the walked average.
       const top = depth.asks?.[0] ? e18(depth.asks[0][0]) : 0n;
       if (top > 0n) {
         const quoteDecimals = blob.balances[order.instrument.quote]?.decimals ?? order.quote_qty.decimals;
         const sized = unitsForSpend(spend, top, qty.decimals, quoteDecimals, blob.costs.fee_bps, blob.costs.fee_in);
-        const walked = walkBook(depth, side, sized, qty.decimals);
+        const walked = walkBook(depth, side === words.openSide, sized, qty.decimals);
         if (!walked) return { refused: "the book shows nothing on that side" };
         return { price: walked.price, units: walked.units, at: now, basis: { source: "depth", as_of: depth.as_of } };
       }
       return { refused: "the book shows nothing on that side" };
     }
-    const walked = walkBook(depth, side, units, qty.decimals);
+    const walked = walkBook(depth, side === words.openSide, units, qty.decimals);
     if (!walked) return { refused: "the book shows nothing on that side" };
     return { price: walked.price, units: walked.units, at: now, basis: { source: "depth", as_of: depth.as_of } };
   }
@@ -176,7 +182,7 @@ async function priceNow(env, blob, order, now) {
     const quote = await readQuote(env, order.thread, assets, market.sized_quotes ? size : undefined, urgency(order));
     const problem = quoteProblem(quote, now, MAX_QUOTE_AGE_MS);
     if (problem) return { refused: problem };
-    return { price: market.sized_quotes ? e18(side === "buy" ? quote.ask : quote.bid) : atQuote(quote, side, blob.costs.slippage_bps), at: now, basis: { source: market.sized_quotes ? "sized_quote" : "quote", as_of: quote.as_of, bid: quote.bid, ask: quote.ask } };
+    return { price: market.sized_quotes ? e18(side === words.openSide ? quote.ask : quote.bid) : atQuote(quote, side === words.openSide, blob.costs.slippage_bps), at: now, basis: { source: market.sized_quotes ? "sized_quote" : "quote", as_of: quote.as_of, bid: quote.bid, ask: quote.ask } };
   }
   if (market?.intervals?.length) return null;
   return { refused: `${order.thread} serves no prices` };
@@ -197,6 +203,18 @@ async function wake(env, blob, now) {
 
   for (const [key, orders] of groups) {
     const { thread, assets } = orders[0];
+    // Before any price read, an order whose mode no declaration supplies can't settle: cancel it with
+    // zero fill. The fallback is only this sandbox's own thread's declared mode of the same name:
+    // sandboxes share the paper account, so one thread's mode mustn't price another's resting order.
+    // Cancellation itself is scoped likewise: only the owning sandbox may retire an order that
+    // names no mode; another sandbox's wake leaves it resting, as does its owner's read failure.
+    const own = (order) => (thread === env.PAPER?.thread ? env.PAPER?.modes?.[order.mode?.name ?? "spot"]?.fills ?? null : null);
+    if (thread === env.PAPER?.thread) {
+      for (const order of orders) {
+        const words = order.mode?.fills ?? own(order);
+        if (!words) finish(blob, order.action_id, { action_id: order.action_id, state: "cancelled", filled: money(0, qt(order).asset, qt(order).decimals), at: now, reason: "resting order names no mode the venue can settle", simulated: true });
+      }
+    }
     let market;
     try {
       market = await env.prices.market(thread);
@@ -220,16 +238,24 @@ async function wake(env, blob, now) {
         expected = bar[0] + ms;
         for (const order of orders) {
           if (!blob.resting[order.action_id] || bar[0] < order.placed_at) continue;
+          const words = order.mode?.fills ?? own(order);
+          if (!words) {
+            // Only the owning sandbox retires an order naming no mode (group-head); a foreign one stays resting.
+            if (thread === env.PAPER?.thread) finish(blob, order.action_id, { action_id: order.action_id, state: "cancelled", filled: money(0, qt(order).asset, qt(order).decimals), at: bar[0] + ms, reason: "resting order names no mode the venue can settle", simulated: true });
+            continue;
+          }
           // A limit's branch returns its fill already slipped and capped; any other order is slipped here, once.
-          const fired = firedInBar(order, bar, blob.costs.slippage_bps);
+          const fired = firedInBar(order, bar, blob.costs.slippage_bps, words);
           if (fired === null) continue;
-          const price = order.order_type === "limit" ? fired : slipped(fired, blob.costs.slippage_bps, order.side);
+          const price = order.order_type === "limit" ? fired : slipped(fired, blob.costs.slippage_bps, order.side === words.openSide);
           const units = order.order_type === "market" && !order.quote_qty ? volumeCap(BigInt(order.qty.amount), order.qty.decimals, bar[5], blob.costs.volume_share_bps) : undefined;
           if (units === 0n) continue;
-          const done = fill(blob, order, { price, units, at: bar[0] + ms, gap, basis: { source: "bar", as_of: bar[0], bar } });
+          const done = fill(env, blob, order, { price, units, at: bar[0] + ms, gap, basis: { source: "bar", as_of: bar[0], bar } });
           finish(blob, order.action_id, done.report ?? { action_id: order.action_id, state: "cancelled", filled: money(0, qt(order).asset, qt(order).decimals), at: bar[0] + ms, reason: done.refused, simulated: true });
         }
-        blob.checked_to[key] = bar[0] + ms;
+        // A foreign wake that skips a word-less legacy order must not advance the cursor for that
+        // pair: the owner has yet to replay those bars. Order that is no longer resting no longer blocks it.
+        if (!orders.some((o) => blob.resting[o.action_id] && !(o.mode?.fills ?? own(o)))) blob.checked_to[key] = bar[0] + ms;
       }
     }
     if (!market?.quotes) continue;
@@ -242,28 +268,39 @@ async function wake(env, blob, now) {
     if (quoteProblem(quote, now, MAX_QUOTE_AGE_MS)) continue;
     for (const order of orders) {
       if (!blob.resting[order.action_id] || now < order.placed_at) continue;
+      const words = order.mode?.fills ?? own(order);
+      if (!words) {
+        // Only the owning sandbox retires an order naming no mode (group-head); a foreign one stays resting.
+        if (thread === env.PAPER?.thread) finish(blob, order.action_id, { action_id: order.action_id, state: "cancelled", filled: money(0, qt(order).asset, qt(order).decimals), at: now, reason: "resting order names no mode the venue can settle", simulated: true });
+        continue;
+      }
       // As in the bar path: a limit's fill is already slipped and capped; any other order is slipped here, once.
-      const fired = firedAtQuote(order, quote, blob.costs.slippage_bps);
+      const fired = firedAtQuote(order, quote, blob.costs.slippage_bps, words);
       if (fired === null) continue;
-      const price = order.order_type === "limit" ? fired : slipped(fired, blob.costs.slippage_bps, order.side);
-      const done = fill(blob, order, { price, at: now, basis: { source: "quote", as_of: quote.as_of, bid: quote.bid, ask: quote.ask } });
+      const price = order.order_type === "limit" ? fired : slipped(fired, blob.costs.slippage_bps, order.side === words.openSide);
+      const done = fill(env, blob, order, { price, at: now, basis: { source: "quote", as_of: quote.as_of, bid: quote.bid, ask: quote.ask } });
       finish(blob, order.action_id, done.report ?? { action_id: order.action_id, state: "cancelled", filled: money(0, qt(order).asset, qt(order).decimals), at: now, reason: done.refused, simulated: true });
     }
   }
 }
 
-const rejected = (args, reason, now) => ({ action_id: args.action_id, state: "rejected", filled: money(0, qt(args).asset, qt(args).decimals), at: now, reason, simulated: true });
+// The rejected report, from whatever size this order names (a quote spend names base, a deposit names amount).
+const rejected = (args, reason, now) => {
+  const size = args.qty ?? args.base ?? args.amount;
+  return { action_id: args.action_id, state: "rejected", ...(size ? { filled: money(0, size.asset, size.decimals) } : {}), at: now, reason, simulated: true };
+};
 
-function hold(blob, order, price) {
+function hold(env, blob, order, price) {
   const quoteDecimals = blob.balances[order.instrument.quote]?.decimals;
-  if (order.side === "sell") {
+  const words = order.mode?.fills ?? env.PAPER?.modes?.[order.mode?.name ?? "spot"]?.fills;
+  if (order.side === words.closeSide) {
     const free = freeOf(blob, order.qty.asset);
     if (free < BigInt(order.qty.amount)) return `not enough ${order.qty.asset}: this holds ${order.qty.amount}, and ${free} is free`;
     blob.holds[order.action_id] = { asset: order.qty.asset, amount: order.qty.amount };
     return null;
   }
   if (quoteDecimals === undefined) return `this account has never held ${order.instrument.quote}`;
-  const s = moneyOf(order.instrument.kind)({ units: BigInt(order.qty.amount), decimals: order.qty.decimals, price, quoteDecimals, side: "buy", feeBps: blob.costs.fee_bps, feeIn: blob.costs.fee_in });
+  const s = moneyOf(order.mode?.name ?? "spot")({ units: BigInt(order.qty.amount), decimals: order.qty.decimals, price, quoteDecimals, side: words.openSide, words, feeBps: blob.costs.fee_bps, feeIn: blob.costs.fee_in });
   const free = freeOf(blob, order.instrument.quote);
   if (free < s.needs) return `not enough ${order.instrument.quote}: this holds ${s.needs}, and ${free} is free`;
   blob.holds[order.action_id] = { asset: order.instrument.quote, amount: String(s.needs) };
@@ -282,6 +319,8 @@ async function trade(env, blob, args, now) {
 
 async function tradeNew(env, blob, args, now) {
   const { action_id, thread, assets } = args;
+  // A trade that names no size never moves money: deposits settle through the deposit command, not a trade.
+  if (!args.qty && !args.quote_qty) return rejected(args, "this order names no qty to move", now);
   const order_type = args.order_type ?? (args.effect === "stop" ? "stop" : "market");
   const instrument = await env.prices.instrument(thread, assets, urgency(args));
   if (!instrument) return rejected(args, `${thread} has no ${assets.join(" / ")}`, now);
@@ -290,20 +329,24 @@ async function tradeNew(env, blob, args, now) {
     blob.drills.reject_next = false;
     return rejected(args, "a drill: the venue refused this order", now);
   }
-  const lot = (e18(instrument.lot_step) * 10n ** BigInt(qt(args).decimals)) / 10n ** 18n;
-  if (!args.quote_qty && lot > 0n && BigInt(args.qty.amount) % lot !== 0n) return rejected(args, `${args.qty.amount} isn't on the lot step of ${instrument.lot_step}`, now);
-  const order = { ...args, instrument, order_type, placed_at: now };
+  const size = args.qty ?? args.base;
+  const lot = size ? (e18(instrument.lot_step) * 10n ** BigInt(size.decimals)) / 10n ** 18n : 0n;
+  if (!args.quote_qty && size && lot > 0n && BigInt(size.amount) % lot !== 0n) return rejected(args, `${size.amount} isn't on the lot step of ${instrument.lot_step}`, now);
+  const order = { ...args, instrument, order_type, placed_at: now, mode: args.mode };
+  const words = order.mode?.fills ?? env.PAPER?.modes?.[order.mode?.name ?? "spot"]?.fills;
+  // A market trade from a mode with no fill words can't be priced: refused, never a crash.
+  if (!words) return rejected(args, "this order names no mode the venue can settle", now);
 
   if (order_type === "stop") {
     const reference = e18(args.trigger_price);
-    const refused = hold(blob, order, reference);
+    const refused = hold(env, blob, order, reference);
     if (refused) return rejected(args, refused, now);
     blob.resting[action_id] = order;
     return { action_id, state: "resting", filled: money(0, qt(args).asset, qt(args).decimals), at: now, simulated: true };
   }
 
   if (order_type === "limit") {
-    const limit = ceilLimit(args.price, order.side);
+    const limit = ceilLimit(args.price, order.side === words.openSide);
     // The trade's own latency, like a market order's: nothing reads or fills before it passes.
     if (blob.costs.delay_ms > 0) await new Promise((r) => setTimeout(r, blob.costs.delay_ms));
     // A quote already through the limit fills at once, unless post_only, which is rejected, not rested.
@@ -314,17 +357,17 @@ async function tradeNew(env, blob, args, now) {
       quote = null; // A read that fails changes nothing: the limit rests.
     }
     if (quote && !quoteProblem(quote, now, MAX_QUOTE_AGE_MS)) {
-      const through = order.side === "buy" ? e18(quote.ask) <= limit : e18(quote.bid) >= limit;
+      const through = order.side === words.openSide ? e18(quote.ask) <= limit : e18(quote.bid) >= limit;
       if (through) {
         if (args.post_only) return rejected(args, "a post_only limit that would fill on the quote is rejected, not rested", now);
-        let price = atQuote(quote, order.side, blob.costs.slippage_bps);
-        if (order.side === "buy" ? price > limit : price < limit) price = limit;
-        const done = fill(blob, order, { price, at: now, basis: { source: "quote", as_of: quote.as_of, bid: quote.bid, ask: quote.ask } });
+        let price = atQuote(quote, order.side === words.openSide, blob.costs.slippage_bps);
+        if (order.side === words.openSide ? price > limit : price < limit) price = limit;
+        const done = fill(env, blob, order, { price, at: now, basis: { source: "quote", as_of: quote.as_of, bid: quote.bid, ask: quote.ask } });
         return done.report ?? rejected(args, done.refused, now);
       }
     }
     if (args.time_in_force === "ioc" || args.time_in_force === "fok") return rejected(args, `a ${args.time_in_force} limit that doesn't fill on the quote is rejected, not rested`, now);
-    const refused = hold(blob, order, limit);
+    const refused = hold(env, blob, order, limit);
     if (refused) return rejected(args, refused, now);
     blob.resting[action_id] = order;
     return { action_id, state: "resting", filled: money(0, qt(args).asset, qt(args).decimals), at: now, simulated: true };
@@ -337,7 +380,7 @@ async function tradeNew(env, blob, args, now) {
     return { action_id, state: "resting", filled: money(0, qt(args).asset, qt(args).decimals), at: now, simulated: true };
   }
   if (priced.refused) return rejected(args, priced.refused, now);
-  const done = fill(blob, order, priced);
+  const done = fill(env, blob, order, priced);
   return done.report ?? rejected(args, done.refused, now);
 }
 
@@ -429,14 +472,22 @@ export async function handle(env, name, args = {}) {
       result = (blob.unreported ?? []).map((id) => blob.actions[id]).filter(Boolean);
       blob.unreported = [];
     } else if (name === "trade") {
-      // A trade is its mode's JSON, keyed by the mode. This venue simulates spot, and keeps a spot
-      // order's own fields; any other mode is refused, as the host never sends one it can't simulate.
-      const { spot, ...envelope } = args;
-      if (!spot) throw new Said(`the paper venue simulates spot trades, and this one names ${Object.keys(envelope).filter((k) => k !== "action_id").join(", ") || "no mode"}`, { kind: "refused" });
-      // The spot order as the spec gives it (tools/trade); the account keeps its own words for it: a stop
-      // rests, a buy opens and a sell closes.
-      const effect = spot.type === "stop_loss" ? "stop" : spot.side === "buy" ? "open" : "close";
-      result = await trade(env, blob, { ...envelope, ...spot, order_type: spot.type === "stop_loss" ? "stop" : spot.type, effect, thread: env.PAPER.thread }, now);
+      // A trade is its mode's JSON, keyed by the mode. This venue simulates the orb's declared modes, each
+      // through its own money sums (MONEY, shared with a test) and, when it has a test part, its fills.
+      // The mode is the envelope key, resolved against the declared modes map: one declared mode's
+      // trade is never refused merely because it isn't the first one declared.
+      const declared = (k) => (env.PAPER.modes && Object.hasOwn(env.PAPER.modes, k) ? env.PAPER.modes[k] : null) ?? (env.PAPER.mode?.name === k ? env.PAPER.mode : null);
+      const modeName = Object.keys(args).find((k) => k !== "action_id" && declared(k));
+      const mode = modeName ? declared(modeName) : null;
+      if (!mode) throw new Said(`the paper venue simulates no trades, and this one names ${Object.keys(args).filter((k) => k !== "action_id").join(", ") || "no mode"}`, { kind: "refused" })
+      const { [modeName]: modeTrade, ...envelope } = args;
+      if (!modeTrade || typeof modeTrade !== "object") throw new Said(`the paper venue simulates ${modeName} trades, and this one sends no ${modeName} order`, { kind: "refused" });
+      // The order as the spec gives it (tools/trade); the account keeps its own words for it: a stop
+      // rests, the open side opens and the close side closes. A mode with no fills (a `test: null`
+      // mode, whose money sums are registered but has no test part) opens, or closes by withdrawal.
+      const fills = mode.fills ?? null;
+      const effect = fills ? (modeTrade.type === fills.stopType ? "stop" : modeTrade.side === fills.openSide ? "open" : "close") : (modeTrade.withdraw ? "close" : "open");
+      result = await trade(env, blob, { ...envelope, ...modeTrade, order_type: fills && modeTrade.type === fills.stopType ? "stop" : modeTrade.type, effect, thread: env.PAPER.thread, mode }, now);
       if (blob.drills?.lose_reply) {
         blob.drills.lose_reply = false;
         lost = true;

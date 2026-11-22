@@ -14,7 +14,7 @@ import { Amounts } from "@agentix/kernel";
 import { type TradeJson } from "../modes";
 import { decideStart } from "../trading/engine";
 import { assetRules, doorQuestion, withBuffer, atRisk } from "../trading/instruments";
-import { baseAmountOf, baseOf, readTrade, type Ticket } from "../modes";
+import { baseAmountOf, baseOf, checkTestable, readTrade, type Ticket } from "../modes";
 import type { MoneyWire } from "@agentix/kernel";
 import type { Instrument } from "../threads/market";
 import type { Quote } from "../threads/market";
@@ -93,9 +93,9 @@ function unitsOf(q: number | string, decimals: number, asset: string): bigint {
   if (frac.length > decimals) throw new Refused("instrument", `${text} has more places than the ${decimals} decimals of ${asset}`);
   return scaled(text, decimals);
 }
-function venueStop(ticket: Ticket): Record<string, unknown> {
+function venueStop(ticket: Ticket, closeSide: string): Record<string, unknown> {
   const t = ticket as unknown as { trigger_price?: string; side?: string };
-  return { order_type: "stop", side: t.side ?? "sell", trigger_price: t.trigger_price };
+  return { order_type: "stop", side: t.side ?? closeSide, trigger_price: t.trigger_price };
 }
 
 import type { AssetList } from "../modes/assets";
@@ -177,18 +177,22 @@ export type ReplayReport = {
   hash: string;
 };
 
-type Order = { mission: number; opens: boolean; side: "buy" | "sell"; left: Unit; notBefore: number; firstFill: boolean; filled: Unit; priceSum: bigint };
+type Order = { mission: number; opens: boolean; side: string; left: Unit; notBefore: number; firstFill: boolean; filled: Unit; priceSum: bigint };
 type Pending = { askId: string; to: string; order: Order };
 
 async function replayCosts(batch: Batch, costs: Costs, link: Link): Promise<ReplayReport> {
   const { instrument, ms } = batch;
   const trade = readTrade(batch.trade);
   const { mode } = trade;
+  // proves: a test of a mode with test: null is refused here, by name, before the engine runs it
+  checkTestable(mode);
+  const testFills = mode.test!.fills;
   let ticket: Ticket = trade.ticket;
   const quote = { asset: instrument.quote, decimals: batch.starting?.find((m) => m.asset === instrument.quote)?.decimals ?? 6 };
   const mv0 = mode.moves(ticket);
   const qty0 = { ...baseOf(mv0), amount: mv0.kind === "size" ? mv0.qty.amount : "0" };
-  const toward = (t: Ticket) => (mode.meets(t) === "ask" ? "buy" : "sell");
+  // The mode names the side that meets the ask and the side that meets the bid, in its own words.
+  const toward = (t: Ticket) => (mode.meets(t) === "ask" ? testFills.openSide : testFills.closeSide);
   const held: Map<string, { amount: Unit; decimals: number }> | null = batch.starting ? new Map(batch.starting.map((m) => [m.asset, { amount: BigInt(m.amount), decimals: m.decimals }])) : null;
   const realized = new Amounts();
   const fees = new Amounts();
@@ -214,7 +218,7 @@ async function replayCosts(batch: Batch, costs: Costs, link: Link): Promise<Repl
     }
     return null;
   };
-  const closing = (heldUnits: Unit, trigger?: string) => mode.close(ticket, { amount: String(heldUnits), asset: qty0.asset, decimals: qty0.decimals }, trigger === undefined ? undefined : { type: "stop_loss", trigger_price: trigger });
+  const closing = (heldUnits: Unit, trigger?: string) => mode.close(ticket, { amount: String(heldUnits), asset: qty0.asset, decimals: qty0.decimals }, trigger === undefined ? undefined : { type: testFills.stopType, trigger_price: trigger });
   const sellable = (position: Unit) => baseAmountOf(mode.moves(mode.fit(closing(position), instrument, null, "close")));
   // Whole units back as the decimal string the door's reportOf makes (door-bridge.ts:76, decimalOf), at the instrument's quantity precision (decimal() is the e18 price formatter).
   const filledOf = (units: Unit): string => {
@@ -245,8 +249,8 @@ async function replayCosts(batch: Batch, costs: Costs, link: Link): Promise<Repl
     if (err) throw new Error(`composer refused an event: ${err}`);
   };
 
-  const fill = (mission: number, opens: boolean, side: "buy" | "sell", units: Unit, price: Unit, at: number, basis: string): { refused?: string } => {
-    const s = moneyOf(instrument.kind)({ units, decimals: qty0.decimals, price, quoteDecimals: quote.decimals, side, feeBps: costs.fee_bps, feeIn: opens ? batch.feeIn : "quote" });
+  const fill = (mission: number, opens: boolean, side: string, units: Unit, price: Unit, at: number, basis: string): { refused?: string } => {
+    const s = moneyOf(mode.name)({ units, decimals: qty0.decimals, price, quoteDecimals: quote.decimals, side, words: testFills, feeBps: costs.fee_bps, feeIn: opens ? batch.feeIn : "quote" });
     if (held) {
       const payer = s.needsAsset === "quote" ? quote.asset : qty0.asset;
       if ((held.get(payer)?.amount ?? 0n) < s.needs) return { refused: `not enough ${payer}: this needs ${s.needs}, and ${held.get(payer)?.amount ?? 0n} is free` };
@@ -319,7 +323,7 @@ async function replayCosts(batch: Batch, costs: Costs, link: Link): Promise<Repl
     }
     setKills();
     if (book.orb.kills.level === "flatten" && openMission()?.state === "live") {
-      closeMission({ mission: openMission()!.id, id: "kill", to: "kill", body: { order: { side: "sell", type: "market" } } } as unknown as Ask, openMission()!, undefined);
+      closeMission({ mission: openMission()!.id, id: "kill", to: "kill", body: { order: { side: testFills.closeSide, type: "market" } } } as unknown as Ask, openMission()!, undefined);
     }
   };
 
@@ -403,7 +407,7 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
 
   /** One door ask: an order opens (or closes, if it sells what is held); a stop rests; a close closes. The ASK's side/qty/type/price are honored, not the batch ticket's. */
   const doorAsk = async (ask: Ask): Promise<DoorReply> => {
-    const body = ask.body as { order?: { side?: "buy" | "sell"; type?: string; qty?: number | string; price?: number | string; trigger_price?: number | string; stop_loss?: { trigger_price?: number | string; price?: number | string } }; close?: unknown; trades?: string[] };
+    const body = ask.body as { order?: { side?: string; type?: string; qty?: number | string; price?: number | string; trigger_price?: number | string; stop_loss?: { trigger_price?: number | string; price?: number | string } }; close?: unknown; trades?: string[] };
     // The mode's own fields from the batch trade, overwriting only what this ask actually names, including the bracket
     // (door-bridge:156 carries a stop as stop_loss: bracket(...) — so the door's strict entry fit sees an attached trigger
     // and spot.ts:91 refuses off-tick values instead of rounding them).
@@ -418,7 +422,7 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
       return frag;
     };
     if (body.order) {
-      if (body.order.type === "stop_loss" || body.order.type === "take_profit" || body.order.type === "oco") {
+      if (body.order.type === testFills.stopType || body.order.type === "take_profit" || body.order.type === "oco") {
         // A standalone stop rests, admitted without the entry question (doorQuestion runs openProblem, which is entry-only;
         // the bridge's placeStop validates assets/mode and fits the stop), and armed under its own ask id.
         let asked;
@@ -494,7 +498,8 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
         return { ask: ask.id, status: "resting", filled: "0" };
       }
       const live = openMission();
-      if (body.order.side === "sell") {
+      // To close is the ask side that meets the bid, in the mode's words (door-bridge.ts:200: never a side's name).
+      if (body.order.side === testFills.closeSide) {
         // A market sell exits the ASK's mission (the live door routes it to the asking mission's own close; it never takes
         // whichever mission is open in the book — that would sell mission 7's position on mission 1's ask).
         const owner = ask.mission !== undefined
@@ -532,7 +537,7 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
       const attachedStop = body.order.stop_loss?.trigger_price;
       let fittedStop: Ticket | null = null;
       try {
-        fittedStop = attachedStop !== undefined ? mode.fit(mode.close(asked.ticket, { ...baseOf(mode.moves(asked.ticket)), amount: String(baseAmountOf(mode.moves(asked.ticket))) }, { type: "stop_loss", trigger_price: String(attachedStop) }), instrument, null, "stop", true) : null;
+        fittedStop = attachedStop !== undefined ? mode.fit(mode.close(asked.ticket, { ...baseOf(mode.moves(asked.ticket)), amount: String(baseAmountOf(mode.moves(asked.ticket))) }, { type: testFills.stopType, trigger_price: String(attachedStop) }), instrument, null, "stop", true) : null;
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
         const step = error instanceof Refused ? error.step : "instrument";
@@ -579,11 +584,11 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
     // walk the smaller intervals until one splits the tie; with none to read, the exit that
     // loses more wins and the run says so in fidelity_gaps.
     // A tie is judged on the bar being charged, both levels against the same one (index).
-    const triggerOf = (e: ArmedStop) => (venueStop(e.ticket) as Record<string, string>).trigger_price ?? "0";
-    const stopFires = (e: ArmedStop) => firedInBar(venueStop(e.ticket), batch.bars[index]!) !== null;
+    const triggerOf = (e: ArmedStop) => (venueStop(e.ticket, testFills.closeSide) as Record<string, string>).trigger_price ?? "0";
+    const stopFires = (e: ArmedStop) => firedInBar(venueStop(e.ticket, testFills.closeSide), batch.bars[index]!, 0, testFills) !== null;
     const targetFires = (e: ArmedStop) => {
       const bar = batch.bars[index]!;
-      return toward(e.ticket) === "sell" ? e18(bar[2]) >= e18(triggerOf(e)) : e18(bar[3]) <= e18(triggerOf(e));
+      return toward(e.ticket) === testFills.closeSide ? e18(bar[2]) >= e18(triggerOf(e)) : e18(bar[3]) <= e18(triggerOf(e));
     };
     const pair = stops.find((s) => s !== entry && s.kind !== entry.kind && s.ask.mission === entry.ask.mission && s.nextBar <= index);
     if (pair && stopFires(pair.kind === "stop" ? pair : entry) && targetFires(pair.kind === "target" ? pair : entry)) {
@@ -602,7 +607,7 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
         first = firstTouched(o.bars.filter((r) => r[0] >= batch.bars[index]![0] && r[0] < closesAt), lo, hi);
         if (first) break;
       }
-      const takeStop = first === null ? losesMore(trigger, targetLevel, toward(stopTicket)) === "a" : (first === "low") === stopIsLow;
+      const takeStop = first === null ? losesMore(trigger, targetLevel, toward(stopTicket), testFills) === "a" : (first === "low") === stopIsLow;
       if (first === null) fidelity_gaps.push("A stop and a take profit were both inside one bar, and the engine had no smaller bars of the coin to read: it filled whichever exit loses more.");
       const owner = owner0;
       if (owner) {
@@ -611,7 +616,7 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
         // The winning exit sells its own fitted quantity, bounded by what the position holds.
         const winnerUnits = baseAmountOf(mode.moves(winning.ticket));
         const units = winnerUnits < sellable(owner.position) ? winnerUnits : sellable(owner.position);
-        const priced = takeStop ? slipped(firedInBar(venueStop(stopTicket), batch.bars[index]!) ?? e18(trigger), costs.slippage_bps, toward(stopTicket)) : e18(targetLevel);
+        const priced = takeStop ? slipped(firedInBar(venueStop(stopTicket, testFills.closeSide), batch.bars[index]!, 0, testFills) ?? e18(trigger), costs.slippage_bps, toward(stopTicket) === testFills.openSide) : e18(targetLevel);
         if (units > 0n) {
           apply(book, { kind: "sent", mission: owner.id, closing: true });
           const done = fill(owner.id, false, toward(winning.ticket), units, priced, batch.bars[index]![0] + ms, takeStop ? "stop" : "target");
@@ -643,7 +648,7 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
     const bar = batch.bars[index]!;
     // A resting take profit's level touches on the side its exit meets: a long's target is
     // reached by a high price, a short's by a low one; its fill settles at the exact level.
-    const fired = entry.kind === "target" ? (targetFires(entry) ? e18(triggerOf(entry)) : null) : firedInBar(venueStop(stop), bar);
+    const fired = entry.kind === "target" ? (targetFires(entry) ? e18(triggerOf(entry)) : null) : firedInBar(venueStop(stop, testFills.closeSide), bar, 0, testFills);
     if (fired === null) return true;
     // A standalone stop names its own fitted quantity (the door sells the ticket, not the whole position).
     const stopUnits = baseAmountOf(mode.moves(stop));
@@ -651,7 +656,7 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
     if (units > 0n) {
       apply(book, { kind: "sent", mission: owner.id, closing: true });
       // A resting take profit settles at the exact level; a stop slips from its trigger.
-      const priced = entry.kind === "target" ? fired : slipped(fired, costs.slippage_bps, toward(stop));
+      const priced = entry.kind === "target" ? fired : slipped(fired, costs.slippage_bps, toward(stop) === testFills.openSide);
       const done = fill(owner.id, false, toward(stop), units, priced, bar[0] + ms, entry.kind === "target" ? "target" : "stop");
       if (done.refused) {
         apply(book, { kind: "filled", mission: owner.id, opens: false, qty: 0n });
@@ -800,7 +805,7 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
     const units = barCapLeft < order.left ? barCapLeft : order.left;
     if (!(units > 0n)) return;
     const o = order;
-    const e18price = slipped(e18(bar[1]), costs.slippage_bps, o.side);
+    const e18price = slipped(e18(bar[1]), costs.slippage_bps, o.side === testFills.openSide);
     const done = fill(o.mission, o.opens, o.side, units, e18price, bar[0], "open");
     if (done.refused) {
       refused.push({ at: bar[0], step: "venue", reason: done.refused });
