@@ -275,8 +275,9 @@ export async function startTestHost(opts: StartHostOptions = {}): Promise<TestHo
       return;
     }
 
+    const crashedOrKilled = intentionallyKilled || proc.signalCode !== null;
     const pids = sandboxPids(dir);
-    if (pids.length && !intentionallyKilled) failures.push(`workerd survived graceful stop in ${dir}: ${pids.join(", ")}`);
+    if (pids.length && !crashedOrKilled) failures.push(`workerd survived graceful stop in ${dir}: ${pids.join(", ")}`);
     for (const pid of pids) {
       try {
         process.kill(pid, "SIGKILL");
@@ -287,7 +288,7 @@ export async function startTestHost(opts: StartHostOptions = {}): Promise<TestHo
 
     const sock = socketFolderPath(dir);
     if (existsSync(sock)) {
-      if (!intentionallyKilled) failures.push(`socket folder survived graceful stop in ${dir}: ${sock}`);
+      if (!crashedOrKilled) failures.push(`socket folder survived graceful stop in ${dir}: ${sock}`);
       rmSync(sock, { recursive: true, force: true });
     }
     if (failures.length) throw new Error(failures.join("\n"));

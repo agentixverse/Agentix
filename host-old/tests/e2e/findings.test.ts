@@ -1,7 +1,8 @@
 // What permuting flows 01–05 found. Each test failed on the code as it stood, and each names the
 // rule it proves. docs/reference/laws/permutations.mdx has the tables they came from.
 import { Database } from "bun:sqlite";
-import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+setDefaultTimeout(30_000);
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,6 +13,9 @@ import { waitUntil } from "../fixtures/wait";
 
 let shared: TestHost | null = null;
 const dedicated: TestHost[] = [];
+beforeAll(async () => {
+  shared = await startTestHost({ bundles: ["shipped", "fault-threads"] });
+}, 30_000);
 afterEach(async () => {
   await stopDedicated(dedicated);
   assertHealthy(shared);

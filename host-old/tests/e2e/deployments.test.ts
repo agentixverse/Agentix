@@ -1,7 +1,8 @@
 // Build plan 4.1a: a strategy's life, against docs/reference/laws/state-machine.mdx#deployment. Pause, resume
 // and undeploy, on a real host with real workerd, and what each does to entries, exits and kills.
 import { Database } from "bun:sqlite";
-import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+setDefaultTimeout(30_000);
 import { assertHealthy, startTestHost, stopDedicated, uniqueCmd, type TestHost } from "../fixtures/test-host";
 import { writableThreadsDir } from "../fixtures/threads-bundle";
 import { waitUntil } from "../fixtures/wait";
@@ -24,6 +25,10 @@ const QTY = { amount: "5", asset: "paper:eth", decimals: 0 };
 let shared: TestHost | null = null;
 const dedicated: TestHost[] = [];
 const cmd = () => uniqueCmd("dep");
+
+beforeAll(async () => {
+  shared = await startTestHost({ bundles: ["shipped", "fault-threads"] });
+}, 30_000);
 
 afterEach(async () => {
   await stopDedicated(dedicated);

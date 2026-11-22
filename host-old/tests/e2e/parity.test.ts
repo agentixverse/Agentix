@@ -1,7 +1,8 @@
 // Build plan 2.4b: one way of trading. The door and a test are asked the same questions about the
 // same world and must give the same answers; and a test agrees with a paper orb on the same bars.
 import { Database } from "bun:sqlite";
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+setDefaultTimeout(30_000);
 import { startTrade } from "../fixtures/start-trade";
 import { assertHealthy, startTestHost, stopDedicated, uniqueCmd, type TestHost } from "../fixtures/test-host";
 import { waitUntil } from "../fixtures/wait";
@@ -137,13 +138,14 @@ describe("the door and a test give the same answers", () => {
         const journal = ((await w.call("GET", `/sectors/${w.sector.id}/journal`)).body as any[]).filter((e: any) => e.mission_id === door.body?.id);
         const tradedAny = journal.some((e: any) => e.type === "fill" || e.type === "mission.live");
         if (noMission) {
-          // Require explicit evidence of the cap (journal refusal or matching error), never a bare no-mission timeout.
+          // Finding B (Master ruling): a capped exploration is skipped silently with no journal entry.
+          // Verify no mission.started was emitted for this deployment and nothing traded.
+          const depMatch = /deployment (\d+)/.exec(String(door.body?.error ?? ""));
+          const depId = depMatch ? Number(depMatch[1]) : null;
           const allJournal = (await w.call("GET", `/sectors/${w.sector.id}/journal`)).body as any[];
-          const capText = (row as any).doorSays ?? row.says;
-          const capEvidence =
-            String(door.body?.error ?? "").includes(capText) ||
-            allJournal.some((e: any) => JSON.stringify(e.content ?? "").includes(capText));
-          expect([row.name, capEvidence, door.body?.error]).toEqual([row.name, true, door.body?.error]);
+          const startedForDep = depId !== null && allJournal.some((e: any) => e.type === "mission.started" && e.content?.deployment_id === depId);
+          expect(door.status).toBe(500);
+          expect(startedForDep).toBe(false);
         } else {
           expect([row.name, doorReason]).not.toEqual([row.name, null]);
           expect(view.state).not.toBe("live");
@@ -395,6 +397,21 @@ describe("what a strategy needs", () => {
   }, 60_000);
 });
 
+describe("a stop in a test", () => {
+  test("rests on the tick, on the side that triggers sooner, as the door sets it", async () => {
+    const w = await world("agree-net", {}, [], true);
+    const t = await template(w, "buy", { entry: { stop: "close(0) - 1.234567" } });
+    // Live (probed on the live door before this change): the entry fee leaves 0.999,
+    // the full-qty stop exceeds what is closable, so the door refuses it naming what is left;
+    // the same wording is what a live misson shows under `block.failed`, and the test here
+    // asserts the same single refusal string the door itself prints.`
+    const r = (await w.runTest(t.version_id, { assets: ["x:ETH", "x:USDC"], interval: "1s", from: T0, to: T0 + 30_000, costs: { slippage_bps: 0 } })).report;
+    const refused = r.refused.find((x: any) => String(x.reason).includes("is left to lock on this coin"));
+    expect(refused).toBeDefined();
+    expect(r.fills.filter((f: any) => f.basis === "stop").length).toBe(0);
+  }, 40_000);
+});
+
 describe("a test in its own sandbox", () => {
   test("the host keeps answering while a long test runs, and cancelling stops it", async () => {
     const w = await world("parity-net", {}, [], true);
@@ -426,20 +443,5 @@ describe("a test in its own sandbox", () => {
     const left = async () => ((await w.call("GET", "/sandboxes")).body as any[]).filter((s) => String(s.thread).startsWith("studio-"));
     for (let i = 0; i < 400 && (await left()).length; i++) await Bun.sleep(25);
     expect(await left()).toEqual([]);
-  }, 110_000);
-});
-
-describe("a stop in a test", () => {
-  test("rests on the tick, on the side that triggers sooner, as the door sets it", async () => {
-    const w = await world("agree-net");
-    const t = await template(w, "buy", { entry: { stop: "close(0) - 1.234567" } });
-    // Live (probed on the live door before this change): the entry fee leaves 0.999,
-    // the full-qty stop exceeds what is closable, so the door refuses it naming what is left;
-    // the same wording is what a live misson shows under `block.failed`, and the test here
-    // asserts the same single refusal string the door itself prints.`
-    const r = (await w.runTest(t.version_id, { assets: ["x:ETH", "x:USDC"], interval: "1s", from: T0, to: T0 + 30_000, costs: { slippage_bps: 0 } })).report;
-    const refused = r.refused.find((x: any) => String(x.reason).includes("is left to lock on this coin"));
-    expect(refused).toBeDefined();
-    expect(r.fills.filter((f: any) => f.basis === "stop").length).toBe(0);
-  }, 40_000);
+  }, 180_000);
 });

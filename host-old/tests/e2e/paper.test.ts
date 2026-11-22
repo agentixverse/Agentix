@@ -1,6 +1,7 @@
 // Build plan 2.1b: the paper venue, against docs/reference/threads/paper-venue.mdx. A real-shaped thread on a paper
 // orb, through a real host and real workerd, with prices the test writes in the thread's storage.
-import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+setDefaultTimeout(30_000);
 import { assertHealthy, startTestHost, stopDedicated, uniqueCmd, type TestHost } from "../fixtures/test-host";
 import { waitUntil } from "../fixtures/wait";
 import { Database } from "bun:sqlite";
@@ -16,6 +17,9 @@ const SPOT = { openSide: "buy", closeSide: "sell" } as const;
 
 let shared: TestHost | null = null;
 const dedicated: TestHost[] = [];
+beforeAll(async () => {
+  shared = await startTestHost({ bundles: ["shipped", "paper-threads"] });
+}, 30_000);
 afterEach(async () => {
   await stopDedicated(dedicated);
   assertHealthy(shared);
@@ -246,7 +250,7 @@ describe("waking and replaying", () => {
 
 describe("making a paper orb", () => {
   test("a venue whose data needs a login stays unconnected, saying why, and no account opens", async () => {
-    const w = await world({ network: "login-net", connect: false });
+    const w = await world({ network: "login-net", connect: false, isolate: true });
     await until(async () => !!(await w.call("GET", `/orbs/${w.orb.id}`)).body.last_error, "a reason", 8000);
     const orb = (await w.call("GET", `/orbs/${w.orb.id}`)).body;
     expect(orb.state).toBe("created");
