@@ -414,31 +414,13 @@ export function measureOrderEnd(d: Database, action: Action, opts: { block: stri
     recordDriftMiss(d, {
       sector_id: action.sector_id, by: opts.by, cause: String(action.id), deployment_id: opts.deployment_id, orb_id: action.orb_id,
       mission_id: action.mission_id, action_id: action.id, block: opts.block,
-      measure: "fill_seconds", value: (stats.lastAt - action.created_at) / 1000, range, at: opts.at,
+      measure: "fill_seconds", value: Math.max(0, (stats.lastAt - action.created_at) / 1000), range, at: opts.at,
     });
   }
   // 3. unfilled_pct: what the order asked minus what filled, over what it asked — at the end.
   // A quote_qty (spend) order: asked in the quote coin, filled as quote spent (positions quoteSpentOf, net of quote fees).
   const spend = tradeOf(action).mode.moves(tradeOf(action).ticket);
   const range = rangeFor(d, { sector_id: action.sector_id, orb_id: action.orb_id, blockExpect: action.expect, measure: "unfilled_pct" });
-  let pct: number | null;
-  if (spend.kind === "spend") {
-    // Integer math throughout (8.2a): converting both to Number first collapses a
-    // 1-unit gap at 10^18 scale to zero unfilled (the wrong kind of "met"). Round UP to the
-    // whole basis point so any positive shortfall counts (a 1-unit gap is not "met" at 0).
-    const asked = BigInt(spend.spend.amount);
-    const spent = quoteSpentOf(d, action.id);
-    const unfilled = asked - spent;
-    pct = asked > 0n && unfilled > 0n ? (Number(unfilled) / Number(asked)) * 100 : 0;
-  } else {
-    // Integer units throughout (base amount, bigint): float subtraction collapses a
-    // 1-unit gap at 10^18 to zero (the verdict's precision finding). Ceiling to a whole
-    // basis point, like the spend path, so any positive shortfall counts.
-    const asked = askedOf(action);
-    const filledB2 = stats.fills.reduce((acc, f) => acc + BigInt(f.qty.amount), 0n);
-    const unfilled = asked - filledB2;
-    pct = asked > 0n && unfilled > 0n ? (Number(unfilled) / Number(asked)) * 100 : 0;
-  }
   {
     const exact = bandExact(
       spend.kind === "spend" ? BigInt(spend.spend.amount) - quoteSpentOf(d, action.id) : askedOf(action) - stats.fills.reduce((acc, f) => acc + BigInt(f.qty.amount), 0n),
@@ -448,7 +430,7 @@ export function measureOrderEnd(d: Database, action: Action, opts: { block: stri
     recordDriftMiss(d, {
       sector_id: action.sector_id, by: opts.by, cause: String(action.id), deployment_id: opts.deployment_id, orb_id: action.orb_id,
       mission_id: action.mission_id, action_id: action.id, block: opts.block,
-      measure: "unfilled_pct", value: pct, range, at: opts.at, banded: exact,
+      measure: "unfilled_pct", value: exact.value, range, at: opts.at, banded: exact,
     });
   }
 }
@@ -466,7 +448,7 @@ export function measureStopResting(
   if (!fills.length) return;
   const firstAt = Math.min(...fills.map((f) => f.at));
   const restedAt = stop.resting_at ?? null;
-  const value = restedAt === null ? (opts.at - firstAt) / 1000 : (restedAt - firstAt) / 1000;
+  const value = Math.max(0, (restedAt ?? opts.at) - firstAt) / 1000;
   const range = rangeFor(d, { sector_id: stop.sector_id, orb_id: stop.orb_id, blockExpect: stop.expect, measure: "stop_resting_seconds" });
   recordDriftMiss(d, {
     sector_id: stop.sector_id, by: opts.by, cause: String(stop.id), deployment_id: opts.deployment_id, orb_id: stop.orb_id,

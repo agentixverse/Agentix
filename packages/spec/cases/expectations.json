@@ -20,7 +20,7 @@
         "limit": 60
       }
     },
-    "refused_by": "normal_over_limit",
+    "refused_by": "expect.normal_over_limit",
     "proves": [
       "composer/expectations.2"
     ]
@@ -91,7 +91,7 @@
       }
     },
     "type_constraint": "stop",
-    "refused_by": "expect.measure_does_not_apply",
+    "refused_by": "expect.inapplicable_measure",
     "proves": [
       "blocks/order.12"
     ]

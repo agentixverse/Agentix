@@ -517,8 +517,8 @@ export function createTrading(deps: {
         }
         throw err;
       }
-      const stamped = row(z.object({ ask_id: z.string().nullable(), ask_to: z.string().nullable() }), d.query("SELECT ask_id, ask_to FROM actions WHERE id = ?").get(cancelId));
-      if (stamped?.ask_id && stamped.ask_to) d.query("UPDATE actions SET ask_id = ?, ask_to = ? WHERE id = ?").run(stamped.ask_id, stamped.ask_to, holder.made!.id);
+      const stamped = row(z.object({ ask_id: z.string().nullable(), ask_to: z.string().nullable(), ask_block: z.string().nullable(), expect: z.string().nullable() }), d.query("SELECT ask_id, ask_to, ask_block, expect FROM actions WHERE id = ?").get(cancelId));
+      if (stamped?.ask_id && stamped.ask_to) d.query("UPDATE actions SET ask_id = ?, ask_to = ?, ask_block = ?, expect = ? WHERE id = ?").run(stamped.ask_id, stamped.ask_to, stamped.ask_block, stamped.expect, holder.made!.id);
     }).immediate();
     if (holder.made) await track(send(holder.made.id));
     else {
@@ -1222,6 +1222,8 @@ export function createTrading(deps: {
       d.transaction(() => {
         try {
           entry = admitEntry(d, missionId, c.orb_id, ready.trade, by, ready.usd);
+          // Build plan 8.2a (composer/expectations.1): the decided price rides on the action.
+          if (ready.decidedPrice !== null) try { d.query("UPDATE actions SET decided_price = ? WHERE id = ?").run(ready.decidedPrice, entry.id); } catch { /* expectation-only: never blocks the send */ }
         } catch (error) {
           if (!(error instanceof Refused)) throw error;
           journalRefusal(d, sectorRow.sector_id, missionId, ready.trade.ticket.side ?? "", error);

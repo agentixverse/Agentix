@@ -39,6 +39,7 @@ import { answerUserQuestion, setCheckin, stopCheckin } from "../composer/checkin
 import { Refusal } from "../tradespace/errors";
 import * as orbs from "../tradespace/orbs";
 import * as sectors from "../tradespace/sectors";
+import { ExpectationTable } from "../trading/expectations";
 import { AssetList } from "../modes/assets";
 import { TradeJson } from "../modes";
 
@@ -624,6 +625,10 @@ export function serve(api: Api) {
     "PUT /sectors/:id/policy": async ({ db, requireStudio, body, num, at }) => {
         const id = sectors.getSector(db, num(at)).id;
         const policy = await body(SectorPolicy);
+        if (policy.expectations !== undefined) {
+            const checked = ExpectationTable.safeParse(policy.expectations);
+            if (!checked.success) throw new Refusal(400, `expectations: ${z.prettifyError(checked.error)}`);
+        }
         // Checked when they change, so one that can't run is refused here, to you, instead of
         // failing on every check after.
         for (const t of policy.thresholds ?? []) await requireStudio().cel.check("threshold", t.id, t.code);
@@ -631,7 +636,12 @@ export function serve(api: Api) {
     },
     "PUT /orbs/:id/policy": async ({ db, body, num, at }) => {
         const orb = orbs.getOrb(db, num(at));
-        return json(orbs.setPolicy(db, orb, await body(OrbPolicy)));
+        const policy = await body(OrbPolicy);
+        if (policy.expectations !== undefined) {
+            const checked = ExpectationTable.safeParse(policy.expectations);
+            if (!checked.success) throw new Refusal(400, `expectations: ${z.prettifyError(checked.error)}`);
+        }
+        return json(orbs.setPolicy(db, orb, policy));
     },
     "GET /threads": async ({ db }) => {
         return json(listReleases(db).map((r) => ({ ...publicRelease(r), ...(r.state === "revoking" ? { waiting: waitingOn(db, r.hash) } : {}) })));

@@ -3,9 +3,15 @@
   "$id": "policy",
   "title": "Policy",
   "anyOf": [
-    { "$ref": "#/$defs/tradespace_policy" },
-    { "$ref": "#/$defs/sector_policy" },
-    { "$ref": "#/$defs/orb_policy" }
+    {
+      "$ref": "#/$defs/tradespace_policy"
+    },
+    {
+      "$ref": "#/$defs/sector_policy"
+    },
+    {
+      "$ref": "#/$defs/orb_policy"
+    }
   ],
   "$defs": {
     "limit": {
@@ -25,7 +31,10 @@
           "description": "Whole units of 1e-8 USD, never a fraction."
         }
       },
-      "required": ["asset", "amount"]
+      "required": [
+        "asset",
+        "amount"
+      ]
     },
     "threshold": {
       "title": "A threshold",
@@ -33,11 +42,30 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "id": { "type": "string", "minLength": 1, "description": "Its name; how it appears in refusals and kills." },
-        "code": { "type": "string", "minLength": 1, "description": "The CEL expression over the layer's facts." },
-        "effect": { "type": "string", "enum": ["reduce", "flatten"], "description": "The level of kill a breach raises." }
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Its name; how it appears in refusals and kills."
+        },
+        "code": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The CEL expression over the layer's facts."
+        },
+        "effect": {
+          "type": "string",
+          "enum": [
+            "reduce",
+            "flatten"
+          ],
+          "description": "The level of kill a breach raises."
+        }
       },
-      "required": ["id", "code", "effect"]
+      "required": [
+        "id",
+        "code",
+        "effect"
+      ]
     },
     "sector_policy": {
       "title": "sector policy",
@@ -71,12 +99,17 @@
         "modes": {
           "type": "array",
           "minItems": 1,
-          "items": { "type": "string", "minLength": 1 },
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
           "description": "The modes this sector may open. Unset, any built mode the thread declares. Shorting is a mode of its own, so this is also where a short is allowed."
         },
         "thresholds": {
           "type": "array",
-          "items": { "$ref": "#/$defs/threshold" },
+          "items": {
+            "$ref": "#/$defs/threshold"
+          },
           "description": "Snippets of code over the sector's facts; the reflex enforces them, on each close and fill."
         },
         "auto_approve_usd": {
@@ -93,6 +126,28 @@
           "type": "integer",
           "minimum": 0,
           "description": "Each agent role's model budget in this sector, 200 a day by default (docs/reference/laws/policy.mdx)."
+        },
+        "expectations": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "How much each expectation measure may wander for orders in this policy. Unset measures take the host default; a sector's are overridden by an orb's, then by an order block's `expect`.",
+          "properties": {
+            "slippage_bps": {
+              "$ref": "#/$defs/expectation_range"
+            },
+            "fill_seconds": {
+              "$ref": "#/$defs/expectation_range"
+            },
+            "unfilled_pct": {
+              "$ref": "#/$defs/expectation_range"
+            },
+            "stop_resting_seconds": {
+              "$ref": "#/$defs/expectation_range"
+            },
+            "bar_late_seconds": {
+              "$ref": "#/$defs/expectation_range"
+            }
+          }
         }
       }
     },
@@ -106,7 +161,14 @@
           "type": "array",
           "items": {
             "type": "array",
-            "prefixItems": [{ "type": "string" }, { "type": "string" }],
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              }
+            ],
             "minItems": 2,
             "maxItems": 2
           },
@@ -128,6 +190,28 @@
         "max_out_per_day": {
           "$ref": "#/$defs/limit",
           "description": "The most money out today on this orb, in USD."
+        },
+        "expectations": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "How much each expectation measure may wander for orders in this policy. Unset measures take the host default; a sector's are overridden by an orb's, then by an order block's `expect`.",
+          "properties": {
+            "slippage_bps": {
+              "$ref": "#/$defs/expectation_range"
+            },
+            "fill_seconds": {
+              "$ref": "#/$defs/expectation_range"
+            },
+            "unfilled_pct": {
+              "$ref": "#/$defs/expectation_range"
+            },
+            "stop_resting_seconds": {
+              "$ref": "#/$defs/expectation_range"
+            },
+            "bar_late_seconds": {
+              "$ref": "#/$defs/expectation_range"
+            }
+          }
         }
       }
     },
@@ -139,7 +223,9 @@
       "properties": {
         "thresholds": {
           "type": "array",
-          "items": { "$ref": "#/$defs/threshold" },
+          "items": {
+            "$ref": "#/$defs/threshold"
+          },
           "description": "Snippets of code over the live sectors, together. Paper sectors don't count (docs/reference/laws/policy.mdx)."
         },
         "max_at_risk_usd": {
@@ -147,6 +233,57 @@
           "description": "At most this much across every live sector may be at risk at once, in USD. Paper sectors don't count."
         }
       }
+    },
+    "expectation_range": {
+      "title": "A range",
+      "description": "How much one expectation measure may wander: at most `normal` is met, then it drifts, and past `limit` it is missed. (composer/expectations.3)",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "normal": {
+          "type": "number",
+          "minimum": 0,
+          "description": "The most the measure may be and still be met, in the measure's unit."
+        },
+        "limit": {
+          "type": "number",
+          "minimum": 0,
+          "description": "The most it may be at all. Past it, the expectation is missed. `normal` \u2264 `limit`."
+        },
+        "on_miss": {
+          "type": "string",
+          "enum": [
+            "note",
+            "issue",
+            "wake"
+          ],
+          "description": "What a miss does: `note` writes it in the journal only; `issue` also opens an issue; `wake` also wakes the mission's scout."
+        },
+        "runs": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "of": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "drifted": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "of",
+            "drifted"
+          ]
+        }
+      },
+      "required": [
+        "normal",
+        "limit"
+      ]
     }
   }
 }

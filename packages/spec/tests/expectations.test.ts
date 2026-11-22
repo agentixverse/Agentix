@@ -23,8 +23,14 @@ const validate = ajv.compile(schema);
 // proves: composer/expectations.3
 // proves: composer/expectations.4
 // proves: composer/expectations.5
+// proves: composer/expectations.6
+// proves: composer/expectations.7
+// proves: composer/expectations.8
 // proves: composer/expectations.9
+// proves: composer/expectations.10
+// proves: composer/expectations.11
 // proves: blocks/order.12
+// proves: laws/policy.8
 describe("expectations (8.2a)", () => {
   for (const c of cases) {
     test(`case: ${c.name}`, () => {
@@ -38,7 +44,7 @@ describe("expectations (8.2a)", () => {
         expect(zodOk).toEqual([false]);
         return;
       }
-      // Refusals the composer owns (normal_over_limit, expect.measure_does_not_apply) name a
+      // Refusals the composer owns (expect.normal_over_limit, expect.inapplicable_measure) name a
       // rule the schema can't express; each range is still a well-formed range, so both
       // validators read them as valid.
       expect(jsonOk).toEqual(ranges.map(() => true));
