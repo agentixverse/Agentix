@@ -1,0 +1,226 @@
+# Quiet baseline of failing files on main (83f2349), run one at a time by Worker 7
+# Machine load at start: 3 bun test procs
+tests/batch-events.test.ts:  6 pass  0 fail [0s, rc=0]
+tests/composer-versions.test.ts:  2 pass  2 fail [1s, rc=1]
+(fail) F1 sort note: current sorts last > current sorts last even when its version id sorts first [27.28ms]
+error: lane venue: orb 1 has no attached thread paper-dex
+(fail) R2 F3: fitted open values are materialized into the runnable file > approved templates/one-trade.json with fitted qty + trigger emits its buy order with that qty [37.73ms]
+tests/rules.test.ts:  4 pass  6 fail [0s, rc=1]
+error: expect(received).toEqual(expected)
+(fail) the ledger > every REST route says what it still owes [2.67ms]
+error: expect(received).toEqual(expected)
+(fail) one owner per table > every table has exactly one owner [0.06ms]
+error: expect(received).toEqual(expected)
+(fail) one owner per table > only its owner writes a table [3.40ms]
+error: expect(received).toEqual(expected)
+(fail) the ratchet > no set of states is spelled out outside its machine's file [13.36ms]
+error: expect(received).toBeLessThanOrEqual(expected)
+(fail) the ratchet > casts never rise [7.85ms]
+error: expect(received).toEqual(expected)
+(fail) the ten faults of 2026-11-07 (build plan 6.8c) > nothing on the live path evaluates CEL (composer/overview.3, build plan 6.8c) [2.53ms]
+tests/indicators.test.ts:  3 pass  2 fail [6s, rc=1]
+(fail) 6.9b: indicators thread and fill price on the door's answer > strategy reading sma(20), macd, and door fill price passes check and runs on a paper orb [2499.50ms]
+error: expect(received).toBe(expected)
+(fail) 6.9b: indicators thread and fill price on the door's answer > a deployment made through the host gathers its sma through the host's tool router [224.59ms]
+tests/host.test.ts:  19 pass  1 fail [20s, rc=1]
+error: expect(received).toBe(expected)
+(fail) the API's routes > a path that doesn't exist, the wrong method, or a bad id: 401 without the token, then 404 [330.87ms]
+tests/capabilities.test.ts:  33 pass  3 fail [14s, rc=1]
+error: expect(received).toBe(expected)
+(fail) through the door, with real workerd > a size the asker wrote off the lot step is refused before it reaches the venue; below the minimum it never reaches it [2563.31ms]
+error: expect(received).toBe(expected)
+(fail) through the door, with real workerd > what the thread didn't declare is refused: a short, a stop, a kind, a pair it doesn't list [2562.27ms]
+error: expect(received).toBe(expected)
+(fail) through the door, with real workerd > a close is never measured against the declaration: it always goes [2564.43ms]
+(fail) through the door, with real workerd > a size the asker wrote off the lot step is refused before it reaches the venue; below the minimum it never reaches it [2563.31ms]
+(fail) through the door, with real workerd > what the thread didn't declare is refused: a short, a stop, a kind, a pair it doesn't list [2562.27ms]
+(fail) through the door, with real workerd > a close is never measured against the declaration: it always goes [2564.43ms]
+tests/deployments.test.ts:  24 pass  3 fail [96s, rc=1]
+error: never: live
+(fail) undeploy > close: only this deployment's missions, through the door [15967.57ms]
+error: never: live
+(fail) undeploy > close, with a mission frozen: it waits for the freeze, then closes by itself [17933.66ms]
+(fail) 6.9 M4: a deployment belongs to its sector > moving a lane changes the values hash; a changed file changes it too; the old hash is refused [2822.53ms]
+(fail) undeploy > close: only this deployment's missions, through the door [15967.57ms]
+(fail) undeploy > close, with a mission frozen: it waits for the freeze, then closes by itself [17933.66ms]
+(fail) 6.9 M4: a deployment belongs to its sector > moving a lane changes the values hash; a changed file changes it too; the old hash is refused [2822.53ms]
+tests/limits.test.ts:  20 pass  4 fail [29s, rc=1]
+error: expect(received).toBe(expected)
+(fail) host caps and state moves > a trade past max_trades_per_day refuses at explore time (build plan 6.9 Q6) [2536.77ms]
+error: expect(received).toBe(expected)
+(fail) host caps and state moves > max_open_missions counts only live and closing, not exploring [2560.53ms]
+error: expect(received).toBe(expected)
+(fail) host caps and state moves > a paper sector's trades aren't measured against the tradespace limit, and GET returns what PUT set [2616.17ms]
+error: expect(received).toBe(expected)
+(fail) host caps and state moves > a second entry into a live mission past max_trades_per_run is journaled refused, and the mission stays live; a start is still blocked [2535.81ms]
+tests/composer-host.test.ts:  68 pass  1 fail [8s, rc=1]
+(fail) the door bridge > a sell of everything whose stop settles later: the sell is minted under its ask then, and answered late [42.53ms]
+(fail) the door bridge > a sell of everything whose stop settles later: the sell is minted under its ask then, and answered late [42.53ms]
+tests/paper-limit.test.ts:  25 pass  4 fail [49s, rc=1]
+error: expect(received).toBe(expected)
+(fail) a limit on paper > a post_only limit that would fill on the quote is rejected, not rested [6461.40ms]
+error: expect(received).toBe(expected)
+(fail) a limit on paper > a stop with its price is still refused on paper, like an oco [2581.40ms]
+error: expect(received).toEqual(expected)
+(fail) a limit on paper > an ioc or fok limit that doesn't fill on the quote is rejected, not rested [8245.94ms]
+error: expect(received).toBeGreaterThan(expected)
+(fail) a limit on paper > the trade's own delay still holds the limit's fill: nothing reads a quote before the delay passes [3294.26ms]
+(fail) a limit on paper > a post_only limit that would fill on the quote is rejected, not rested [6461.40ms]
+(fail) a limit on paper > a stop with its price is still refused on paper, like an oco [2581.40ms]
+(fail) a limit on paper > an ioc or fok limit that doesn't fill on the quote is rejected, not rested [8245.94ms]
+(fail) a limit on paper > the trade's own delay still holds the limit's fill: nothing reads a quote before the delay passes [3294.26ms]
+tests/revoke.test.ts:  7 pass  7 fail [115s, rc=1]
+error: never: live
+(fail) with a position open > nothing new opens, it stays up to close, you can't lift it, and the last close ends it [14623.02ms]
+error: never: live
+(fail) with a position open > a revoking release lists the orbs it waits on, each with why [14629.64ms]
+error: never: live
+(fail) with a position open > flatten closes it without you [14638.39ms]
+error: never: live
+(fail) with a position open > a second revoke moves reduce up to flatten [14625.14ms]
+error: never: live
+(fail) with a position open > a network waits for what trades through its extension, then the orb goes [14621.53ms]
+error: never: live
+(fail) with a position open > it leaves each orb as that orb clears, and ends with the last [14623.97ms]
+error: never: live
+(fail) with a position open > a restart carries on, and a newer version of the name waits for your trust [14627.37ms]
+tests/errors.test.ts:  6 pass  11 fail [82s, rc=1]
+error: never: live
+(fail) a rate limit is a wait > no kill, no missed statement, entries refused with the time left, closes still go, and it reopens [8427.82ms]
+error: expect(received).toBe(expected)
+(fail) a rate limit is a wait > while it is shut, routine reads don't reach the thread [2571.53ms]
+error: never: the gate
+(fail) a rate limit is a wait > with no wait given it starts small, and doubles [8702.56ms]
+error: expect(received).toContain(expected)
+(fail) a rate limit is a wait > the paper venue's drill rehearses it [6151.35ms]
+error: never: action failed
+(fail) a send a thread says never left > ends failed with the reason, not unknown, and the mission keeps exploring [8466.42ms]
+(fail) a send a thread says never left > with no kind it may have left: unknown [484.82ms]
+error: expect(received).toBe(expected)
+(fail) a login or a venue that's the trouble > unauthorized: no new risk, saying so, until a call succeeds [2425.66ms]
+error: expect(received).toBe(expected)
+(fail) a login or a venue that's the trouble > venue_down: no new risk, saying so, until a call succeeds [1996.89ms]
+error: expect(received).toBe(expected)
+(fail) a login or a venue that's the trouble > refused: that request fails, with no kill [454.53ms]
+error: never: live
+(fail) what may stop the host > rubbish from a thread, at every read and tool, leaves the host up and the journal readable [9766.66ms]
+error: never: unverified
+tests/compliance.test.ts:  32 pass  5 fail [152s, rc=1]
+error: never: live
+(fail) a disputed trade > a correction always comes to you, whatever your limit, and moves the trade to what the venue holds [14750.02ms]
+error: never: an open review issue
+(fail) a review > the officer reviews a batch of fills by itself, says what looks wrong, and it blocks nothing until you wave it away [14730.06ms]
+error: never: live
+(fail) a statement has to be of one moment with the record > one read before our newest fill isn't compared, and the next one is [14746.86ms]
+error: expect(received).toEqual(expected)
+(fail) a statement has to be of one moment with the record > one that arrives with an action unanswered isn't compared [4746.71ms]
+error: expect(received).not.toContain(expected)
+(fail) an action stuck unknown > blinds only the two coins of its pair: money moving on another is still found [3539.36ms]
+(fail) a disputed trade > a correction always comes to you, whatever your limit, and moves the trade to what the venue holds [14750.02ms]
+(fail) a review > the officer reviews a batch of fills by itself, says what looks wrong, and it blocks nothing until you wave it away [14730.06ms]
+(fail) a statement has to be of one moment with the record > one read before our newest fill isn't compared, and the next one is [14746.86ms]
+(fail) a statement has to be of one moment with the record > one that arrives with an action unanswered isn't compared [4746.71ms]
+(fail) an action stuck unknown > blinds only the two coins of its pair: money moving on another is still found [3539.36ms]
+tests/agents.test.ts:  4 pass  11 fail [32s, rc=1]
+(fail) mission scouts (6.7b) > a mission's fill wakes its scout, which says so, once, with no direct door tools [2607.91ms]
+(fail) mission scouts (6.7b) > a kill over its mission wakes it, and one elsewhere doesn't [2577.44ms]
+(fail) mission scouts (6.7b) > when its mission closes it writes one reflection, and after close it still answers chat [2578.10ms]
+(fail) mission scouts (6.7b) > its memory is its journal: across a restart the next wake carries prior turns [2572.35ms]
+(fail) mission scouts (6.7b) > a model that fails is on the record and changes nothing else [2580.61ms]
+error: timed out waiting for model called
+(fail) mission scouts (6.7b) > a scout cut off by a crash reads the same events again at the next boot [10603.83ms]
+error: expect(received).toBe(expected)
+(fail) mission scouts (6.7b) > with no model set, chat is refused rather than left unanswered [2595.92ms]
+(fail) 6.7b: the scout remembers through its journal > a model that always fails is called once per new event, not once per tick [2570.43ms]
+(fail) 6.7b: the scout remembers through its journal > a scout.answered entry is written for a tool call the model makes [2583.89ms]
+(fail) 6.7b: the scout remembers through its journal > fault 10: with no model, a block that asks the scout gets a no at once, and the journal says why (agents.mdx:44) [172.53ms]
+error: workerd outlived its test and was killed:
+(fail) (unnamed) [59.75ms]
+tests/findings.test.ts:  9 pass  10 fail [71s, rc=1]
+error: expect(received).toBe(expected)
+(fail) a promise the host made survives a crash > a flatten whose closes never went out still closes everything at the next boot [2606.78ms]
+error: timed out waiting for the close
+(fail) a promise the host made survives a crash > a flatten over a frozen orb waits, and goes ahead once the freeze lifts [10875.07ms]
+error: expect(received).toBe(expected)
+(fail) one bad unit reaches only its own scope > a threshold that fails its checks is refused when you set it [2617.83ms]
+error: expect(received).toBe(expected)
+(fail) one bad unit reaches only its own scope > a report the journal can't hold leaves the action unknown, not stuck, and the host still boots [2601.76ms]
+(fail) one bad unit reaches only its own scope > a price that isn't a number is not a fill [2581.49ms]
+(fail) nothing is removed from under what depends on it > a report of less filled than the record holds is a mismatch, not ignored [7184.59ms]
+error: expect(received).toBe(expected)
+(fail) every kill can end > an unanswering kill from before a crash is gone at boot, since its worker is gone [2857.24ms]
+error: expect(received).toBe(expected)
+(fail) a verdict reads one moment > trades that start and finish during a slow balance read never look unexplained [2728.31ms]
+error: expect(received).toBe(expected)
+(fail) a policy limit is in one unit, USD, so every position counts toward it > a position in another asset counts toward the limit too, at its price [2581.60ms]
+(fail) the studio > a fill is stamped at the open it filled at [2995.48ms]
+tests/paper.test.ts:  30 pass  14 fail [184s, rc=1]
+error: expect(received).toBe(expected)
+(fail) the walls > an order on a real thread never reaches it, and is filled from the thread's prices [3127.70ms]
+error: expect(received).toEqual(expected)
+(fail) its account > an order you can't pay for is rejected, and nothing moves [14850.31ms]
+(fail) its account > a fee in the coin bought: the position is what you hold, and the close leaves it flat [3127.85ms]
+error: expect(received).toBe(expected)
+(fail) its account > a short is refused, and so is a perp, each saying why [2587.86ms]
+error: expect(received).toEqual(expected)
+(fail) its account > a deposit arrives once, however many times it is sent [2588.96ms]
+error: expect(received).toEqual(expected)
+(fail) waking and replaying > a stop rests while nothing moves, and its coins are held [3710.29ms]
+error: never: the drilled orb's gate shut
+(fail) an orb's one account > a venue saying wait to one paper orb doesn't hold up another on the same thread [12728.61ms]
+error: expect(received).toBe(expected)
+(fail) the statement and drills > money with no explanation: suspense, no new risk, and it clears when you accept it [8417.87ms]
+error: expect(received).toBe(expected)
+(fail) the statement and drills > no statement: unverified, no new risk, only closes you start; a statement lifts it [8822.44ms]
+error: never: unknown
+(fail) the statement and drills > a lost reply leaves the action unknown, and the money moved at the venue [12799.02ms]
+(fail) the statement and drills > what's too small to sell stays in the account, on the record, and the trade ends [3196.27ms]
+tests/door.test.ts:  72 pass  7 fail [195s, rc=1]
+error: expect(received).toEqual(expected)
+(fail) a round trip > open, then close: fills in the journal, closed, venue flat [2270.24ms]
+error: timed out waiting the moment to kill
+(fail) crashes > kill -9 with a reply lost: asked at boot, one fill, before the door opens [10657.23ms]
+error: timed out waiting the moment to kill
+(fail) crashes > kill -9 with a request lost: asked at boot, failed, the mission ends [10625.47ms]
+error: expect(received).toBe(expected)
+(fail) crashes > a mission that never tried its entry ends at boot and frees the pair [2875.39ms]
+(fail) a thread that can't answer at boot > its orb is fenced, the door opens anyway, other orbs trade, and it recovers [2679.16ms]
+(fail) what's committed on an orb > two in-flight spend buys commit their spend in the quote, never the base [28.30ms]
+(fail) what's committed on an orb > a partially filled spend commits its held base and the spend that hasn't filled yet (9.4c review) [21.92ms]
+(fail) a round trip > open, then close: fills in the journal, closed, venue flat [2270.24ms]
+(fail) crashes > kill -9 with a reply lost: asked at boot, one fill, before the door opens [10657.23ms]
+(fail) crashes > kill -9 with a request lost: asked at boot, failed, the mission ends [10625.47ms]
+(fail) crashes > a mission that never tried its entry ends at boot and frees the pair [2875.39ms]
+(fail) a thread that can't answer at boot > its orb is fenced, the door opens anyway, other orbs trade, and it recovers [2679.16ms]
+(fail) what's committed on an orb > two in-flight spend buys commit their spend in the quote, never the base [28.30ms]
+(fail) what's committed on an orb > a partially filled spend commits its held base and the spend that hasn't filled yet (9.4c review) [21.92ms]
+tests/parity.test.ts:  14 pass  3 fail [256s, rc=1]
+error: expect(received).toEqual(expected)
+(fail) the tradespace limit and thresholds in a live sector > a live orb is refused by the tradespace max_at_risk limit, and a paper test goes through [3322.32ms]
+error: expect(received).toEqual(expected)
+(fail) the tradespace limit and thresholds in a live sector > a tradespace threshold refuses a live orb's test, and a paper test keeps trading [3322.98ms]
+(fail) a test in its own sandbox > the host keeps answering while a long test runs, and cancelling stops it [112143.30ms]
+tests/reflex.test.ts:  15 pass  21 fail [143s, rc=1]
+error: expect(received).toBe(expected)
+(fail) templates > a block that fails its checks is refused at save, with the reason; the same command twice is one template [2569.03ms]
+(fail) the bus moves it > the app hears the journal as it happens, and the bus shows what moves [22184.46ms]
+(fail) thresholds > a reduce threshold kills new risk while violated and lifts when clear [7190.43ms]
+(fail) thresholds > a flatten threshold closes everything and stands until you lift it [7176.83ms]
+error: timed out waiting for the entry to fill
+(fail) thresholds > a crash after a flatten threshold's kill and before its closes: the kill stands, and the next boot closes (build plans 0.5 and 1.1) [10596.25ms]
+(fail) reconciliation > paper balances move with trades, and agree with the record [7187.36ms]
+error: expect(received).toBe(expected)
+(fail) reconciliation > money that moved with no action kills new risk on the orb until you accept it [2799.91ms]
+(fail) the studio > a test runs, is repeatable to the hash, fills at the next bar's open, and touches no sector [3315.20ms]
+(fail) the studio > an order waits its delay, and a bar fills only its share of volume [2981.58ms]
+error: expect(received).toBe(expected)
+(fail) the studio > a stop rests in the engine and fires inside the bar, ahead of an exit that waits for the close [3003.32ms]
+(fail) the studio > a target closes on the close past it [3006.78ms]
+(fail) the studio > it refuses what live refuses, read and never touched: a sell spot can't open, a mode your policy doesn't allow, and a limit in USD priced from your source's history [2698.44ms]
+(fail) the studio > a gate that reads what a test can't give is disarmed the way its need says, and listed as a gap [2762.25ms]
+error: expect(received).toEqual(expected)
+(fail) the studio > a block can't read what its strategy didn't declare [2567.95ms]
+error: expect(received).toBe(expected)
+tests/permutations.test.ts: [600s, rc=124]
+  (non-zero exit rc=124)
+DONE

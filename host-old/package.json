@@ -7,6 +7,10 @@
     "dev": "bun run src/main.ts",
     "start": "bun run src/main.ts",
     "test": "bun test",
+    "test:unit": "bun test tests/unit/",
+    "test:integration": "bun tests/run.ts --tier=integration --jobs=4",
+    "test:e2e": "bun tests/run.ts --tier=e2e --jobs=3",
+    "test:parallel": "bun tests/run.ts --jobs=3",
     "check": "tsc --noEmit"
   },
   "dependencies": {

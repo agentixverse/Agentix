@@ -39,6 +39,8 @@ const HOST: By = { kind: "host" };
 const COMPOSER: By = { kind: "composer" };
 
 export type ProgramDeps = {
+  /** Ownership token for the sweep registry; every program of one manager shares it. */
+  owner?: symbol;
   db: Database;
   deploymentId: number;
   sectorId: number;
@@ -242,6 +244,7 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
   let stopped = false;
 
   const handle = await spawnComposer({
+    owner: deps.owner,
     deploymentId: deps.deploymentId,
     dataDir: deps.dataDir,
     handlers: {
@@ -324,10 +327,25 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
     if (typeof err === "string" && err.length > 0) throw new Error(`composer take(deployment) refused: ${err}`);
   }
 
+  // A socket failure while stopping is not an error: the stop kills the proc (and its socket),
+  // so a cycle that was mid-flight gets ECONNREFUSED on its next call. Without this swallow the
+  // rejection becomes an unhandled one and the host exits 1 on SIGTERM.
+  const guard = async <T>(fn: () => Promise<T>): Promise<T | undefined> => {
+    try {
+      return await fn();
+    } catch (err) {
+      if (stopped) return undefined;
+      throw err;
+    }
+  };
+
   async function runCycle(): Promise<void> {
     if (stopped) return;
-    await syncDeploymentState();
-    let ans = await handle.next();
+    await guard(() => syncDeploymentState());
+    if (stopped) return;
+    const first = await guard(() => handle.next());
+    if (first === undefined) return;
+    let ans: ComposerAnswer = first;
     while (!stopped && ans.answer !== "idle") {
       if (ans.answer === "refused") {
         stopped = true;
@@ -361,16 +379,22 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
             });
           }
         }
-        ans = await handle.answer({ answers });
+        const answered = await guard(() => handle.answer({ answers }));
+        if (answered === undefined) return;
+        ans = answered;
         continue;
       }
       if (ans.answer === "commit") {
+        // Destructure the narrowed fields first: the guard closures below would otherwise capture `ans`
+        // and widen it back to the full union.
+        const { save, version, outbox } = ans;
         // 1. Write the commit through `agentix:storage` first (runtime rule 7), under its version (F1).
-        await handle.callBinding("storage", { save: JSON.stringify(ans.save), version: ans.version });
+        const wrote = await guard(() => handle.callBinding("storage", { save: JSON.stringify(save), version }));
+        if (wrote === undefined) return;
         // Test hook: allows simulating a crash between Commit and Send.
         deps.beforeSend?.(ans);
         // 2. Send outbox asks (idempotent by ask.id).
-        for (const ask of ans.outbox) {
+        for (const ask of outbox) {
           if (sentAskIds.has(ask.id)) continue;
           sentAskIds.add(ask.id);
           // A pause or a kill may have closed the mission since the commit (D6). Its ask is not sent: it goes on
@@ -381,17 +405,21 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
             continue;
           }
           if (isDoorTo(ask.to)) {
-            const report = DoorReport.parse(await handle.callBinding("trade", ask));
-            const takeErr = await handle.take({
+            const tradeRes = await guard(() => handle.callBinding("trade", ask));
+            if (tradeRes === undefined) return;
+            const report = DoorReport.parse(tradeRes);
+            const takeErr = await guard(() => handle.take({
               kind: "connection",
               id: `door:${ask.id}`,
               connection: ask.to,
               time: Date.now(),
               body: { ask: ask.id, ...report },
-            });
+            }));
+            if (takeErr === undefined) return;
             if (typeof takeErr === "string" && takeErr.length > 0) throw new Error(`composer take(door) refused: ${takeErr}`);
           } else {
-            await handle.callBinding("agent", ask);
+            const sent = await guard(() => handle.callBinding("agent", ask));
+            if (sent === undefined) return;
           }
         }
         // 3. Raise `close_failed` kill once per mission and open an issue via `syncIssues`.
@@ -411,19 +439,29 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
             syncIssues(deps.db, deps.sectorId);
           }
         }
-        ans = await handle.next();
+        const nxt = await guard(() => handle.next());
+        if (nxt === undefined) return;
+        ans = nxt;
       }
     }
   }
 
   const drain = () => {
-    draining = draining.then(runCycle, runCycle);
+    draining = draining
+      .then(runCycle, runCycle)
+      .catch((err) => {
+        // Fire-and-forget delivery (room callbacks) discards this promise: a mid-stop failure
+        // must not become an unhandled rejection that exits the host.
+        if (stopped) return;
+        throw err;
+      });
     return draining;
   };
 
   const deliver = async (event: unknown) => {
     if (stopped) return;
-    const err = await handle.take(event);
+    const err = await guard(() => handle.take(event));
+    if (stopped) return;
     if (typeof err === "string" && err.length > 0) throw new Error(`composer take refused: ${err}`);
     await drain();
   };
