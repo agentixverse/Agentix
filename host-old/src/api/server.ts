@@ -21,7 +21,7 @@ import { COSTS, createTest, type CostSettings, moveTest, sweepCombinations } fro
 import { kindOf } from "../threads/manifest";
 import { onPaper } from "../threads/paper";
 import { append, joinJournal, journalWatcher, rateEntry, readMissionJournal } from "../trading/journal";
-import { getMission, listMissions } from "../trading/positions";
+import { getMission, listMissions, type Mission } from "../trading/positions";
 import { declineRelease, listReleases, trustRelease, type Release } from "../threads/releases";
 import { OrbPolicy, Refused, SectorPolicy, TradespacePolicy } from "../trading/door";
 import * as tradespacePolicy from "../tradespace/policy";
@@ -65,6 +65,7 @@ const CreateOrb = z.strictObject({
 });
 const Deposit = z.strictObject({ command_id: commandId, money: z.array(MoneyWire).min(1).max(50) });
 const OutsideCare = z.strictObject({ assets: AssetList });
+const Adopt = z.strictObject({ assets: AssetList, qty: MoneyWire, command_id: commandId.optional() });
 const Drill = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("lose_reply") }),
   z.strictObject({ kind: z.literal("reject_next") }),
@@ -157,7 +158,7 @@ export type Api = {
   fitting: () => { available: () => boolean };
   officer: () => Pick<Officer, "chat" | "view">;
   sandboxesForIssues: () => Pick<Sandboxes, "statementOf">;
-  studio: () => { dataDir: string; cel: Cel; enqueueTest: (id: number) => Promise<void>; accept: (orb: { id: number; sector_id: number }) => Promise<void>; acceptPosition: (missionId: number, orbId?: number) => Promise<void>; outsideCare: (orb: { id: number; sector_id: number }, assets: AssetList) => void; drill: (orbId: number, drill: unknown) => Promise<unknown> } | null;
+  studio: () => { dataDir: string; cel: Cel; enqueueTest: (id: number) => Promise<void>; accept: (orb: { id: number; sector_id: number }) => Promise<void>; acceptPosition: (missionId: number, orbId?: number) => Promise<void>; outsideCare: (orb: { id: number; sector_id: number }, assets: AssetList) => void; adopt: (orb: { id: number; sector_id: number }, assets: AssetList, qty: z.infer<typeof MoneyWire>, commandId?: string) => Promise<Mission>; drill: (orbId: number, drill: unknown) => Promise<unknown> } | null;
   sandboxes: () => unknown;
   stopSandboxes: (orbId: number, thread?: string) => Promise<void>;
   leaveRevoked: () => Promise<void>;
@@ -458,6 +459,12 @@ export function serve(api: Api) {
         const orb = orbs.requireNotArchived(orbs.getOrb(db, num(at)));
         requireStudio().outsideCare(orb, (await body(OutsideCare)).assets);
         return json(standingKills(db, orb.sector_id));
+    },
+    "POST /orbs/:id/adopt": async ({ db, trading, requireStudio, body, num, at }) => {
+        const orb = orbs.requireNotArchived(orbs.getOrb(db, num(at)));
+        const { assets, qty, command_id } = await body(Adopt);
+        const mission = await requireStudio().adopt(orb, assets, qty, command_id);
+        return json(trading().view(mission), 201);
     },
     "POST /orbs/:id/drills": async ({ db, requireStudio, body, num, at }) => {
         const orb = orbs.requireNotArchived(orbs.getOrb(db, num(at)));

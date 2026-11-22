@@ -15,7 +15,7 @@ import { createSandboxes, type Sandboxes } from "../sandbox/sandboxes";
 import { realThreads } from "../sandbox/caller";
 import { discoverReleases } from "../threads/releases";
 import { createCel, DEFAULT_ENTRY, type Block, type Cel, type Entry } from "../reflex/blocks";
-import { acceptBalances, acceptPosition, markOutsideCare, noticeSilence, statementHeard } from "../reflex/reconcile";
+import { acceptBalances, acceptPosition, adoptPosition, markOutsideCare, noticeSilence, statementHeard } from "../reflex/reconcile";
 import { createThresholds, type ThresholdRunner } from "../reflex/reflex";
 import { createComposerManager, type ComposerManager } from "../composer/manager";
 import { convertOldDeployments } from "../composer/convert";
@@ -258,6 +258,7 @@ export function createHost(config: Config, deps: Deps = {}) {
               accept: async (orb) => acceptBalances(db!, orb),
               acceptPosition: (missionId, orbId) => acceptPosition(db!, sb, missionId, orbId),
               outsideCare: (orb, assets) => markOutsideCare(db!, orb, assets),
+              adopt: (orb, assets, qty, commandId) => adoptPosition(db!, sb, orb, assets, qty, commandId),
               drill: (orbId, drill) => sb.paperDrill(orbId, drill),
             },
       sandboxes: () => sb.list(),

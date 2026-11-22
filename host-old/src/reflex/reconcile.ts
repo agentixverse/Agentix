@@ -2,15 +2,17 @@ import type { Database } from "bun:sqlite";
 import { z } from "zod";
 import { type AssetList, assetsKey, assetsPath, assetsText, fromKey, sameAssets } from "../modes/assets";
 import { baseOf } from "../modes";
-import { Amounts, BrokenRule, failPoint, Money, type MoneyWire, row, rows, sqlList } from "@agentix/kernel";
-import { ACTION_FINAL, ACTION_IN_FLIGHT } from "../lifecycle/machines";
+import { Amounts, BrokenRule, canonicalHash, failPoint, Money, type MoneyWire, move, newActionId, row, rows, sqlList } from "@agentix/kernel";
+import { ACTION_FINAL, ACTION_IN_FLIGHT, missionMachine } from "../lifecycle/machines";
 import { type Sandboxes, Statement, ThreadUnavailable } from "../sandbox/sandboxes";
 import { Instrument } from "../threads/market";
-import { accounts, balancesOf, post, type Leg } from "../trading/books";
+import { onPaper } from "../threads/paper";
+import { accounts, balancesOf, fillLegs, post, type Leg } from "../trading/books";
+import { threadFor } from "../trading/door";
 import { append, type By } from "../trading/journal";
 import { liftKill, raiseKill, standingKills } from "../trading/kills";
 import { Refusal } from "../tradespace/errors";
-import { ActionRow, actionsOf, homeOrbOf, isEntry, type Mission, MissionRow, openingOf, positionOf, positionsOf, settleMission, tradesOf, tradeOf } from "../trading/positions";
+import { ActionRow, actionsOf, getMission, homeOrbOf, isEntry, type Mission, MissionRow, openingOf, positionOf, positionsOf, settleMission, tradesOf, tradeOf } from "../trading/positions";
 import { setOutsideCare, statementRead } from "../tradespace/orbs";
 
 // Reconciliation's code half (docs/reference/laws/reconciliation.mdx#the-process): the record against the
@@ -523,5 +525,102 @@ export function markOutsideCare(d: Database, orb: { id: number; sector_id: numbe
     const outside: string[] = JSON.parse(orbFacts(d, orb.id).outside_care ?? "[]");
     setOutsideCare(d, orb.id, [...new Set([...outside, assetsKey(assets)])]);
     liftKill(d, orb.sector_id, `foreign_position:orb-${orb.id}:${assetsKey(assets)}`, "you marked it as outside Agentix's care", USER, "conditionMet");
+  }).immediate();
+}
+
+/**
+ * You approve taking a foreign position into a mission (build plan 9.4a Q6 / Master A2; reconciliation.mdx):
+ * reads the venue's statement, then in one transaction records the adopted opening action as `done`,
+ * posts `position:<missionId>` against `trading:<coin>` (no `asset:` leg), and journals `mission.started`,
+ * the adoption `fill` citing the statement, and `mission.live`. The `foreign_position` kill lifts on the
+ * next reconcile pass once our missions hold the position.
+ */
+export async function adoptPosition(
+  d: Database,
+  sandboxes: Pick<Sandboxes, "statementOf">,
+  orb: { id: number; sector_id: number },
+  assets: AssetList,
+  qty: MoneyWire,
+  commandId?: string,
+): Promise<Mission> {
+  const want = BigInt(qty.amount);
+  if (want <= 0n) throw new Refusal(400, "adopted quantity must be positive");
+  if (assets.length !== 2 || qty.asset !== assets[0]) throw new Refusal(400, `adopted qty asset ${qty.asset} must match base asset ${assets[0] ?? "none"}`);
+  const s = await sandboxes.statementOf(orb.id, orbFacts(d, orb.id).statement_next);
+  const statedPos = s.positions?.find((p) => sameAssets(p.assets, assets) && p.qty.asset === qty.asset && p.qty.decimals === qty.decimals);
+  const statedBal = s.balances.find((b) => b.asset === qty.asset && b.decimals === qty.decimals);
+  const venueQty = statedPos ? BigInt(statedPos.qty.amount) : statedBal ? BigInt(statedBal.amount) : 0n;
+  if (venueQty < want) {
+    throw new Refusal(409, `the venue holds ${venueQty} of ${qty.asset}, less than the ${want} asked to adopt`);
+  }
+  const cmdId = commandId ?? `adopt:${orb.id}:${assetsKey(assets)}:${s.as_of}:${newActionId()}`;
+  const cmdHash = canonicalHash({ orb_id: orb.id, assets, qty });
+  const now = Date.now();
+  const simulated = onPaper(d, orb.id) || s.simulated === true;
+  return d.transaction(() => {
+    if (rows(ActionRow, d.query(`SELECT * FROM actions WHERE orb_id = ? AND state IN ${sqlList(UNSETTLED)}`).all(orb.id)).length) {
+      throw new Refusal(409, "the orb has actions in flight; wait for them to settle before adopting");
+    }
+    const alreadyHeld = holding(d, orb.id).reduce((sum, m) => sum + positionOf(d, m.id, qty.asset, orb.id), 0n);
+    const adoptable = venueQty - alreadyHeld;
+    if (want > adoptable) {
+      throw new Refusal(409, `only ${adoptable > 0n ? adoptable : 0n} of ${qty.asset} is unowned on orb ${orb.id}`);
+    }
+    const thread = threadFor(d, orb.id, "trade");
+    const missionId = Number(
+      d.query(
+        `INSERT INTO missions (sector_id, deployment_id, version_id, started_by, state, command_id, command_hash, created_at)
+         VALUES (?, NULL, NULL, 'user', 'exploring', ?, ?, ?)`
+      ).run(orb.sector_id, cmdId, cmdHash, now).lastInsertRowid
+    );
+    const actionId = newActionId();
+    const trade = { spot: { assets, side: "buy" as const, type: "market" as const, qty } };
+    d.query(
+      `INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, target_id, trade, usd, trade_id, state, started_by, created_at)
+       VALUES (?, ?, ?, ?, ?, 'trade', NULL, ?, 0, ?, 'done', 'user', ?)`
+    ).run(actionId, orb.sector_id, orb.id, missionId, thread.id, JSON.stringify(trade), actionId, now);
+    append(d, {
+      sector_id: orb.sector_id,
+      mission_id: missionId,
+      type: "mission.started",
+      by: USER,
+      cause: cmdId,
+      content: { deployment_id: 0, version: "0", lane: {} },
+    });
+    const seq = append(d, {
+      sector_id: orb.sector_id,
+      mission_id: missionId,
+      type: "fill",
+      by: USER,
+      cause: actionId,
+      at: s.as_of,
+      content: {
+        action_id: actionId,
+        mission_id: missionId,
+        assets,
+        trade,
+        qty,
+        price: "0",
+        simulated,
+        basis: { source: "statement", as_of: s.as_of },
+      },
+    });
+    post(d, {
+      sectorId: orb.sector_id,
+      orbId: orb.id,
+      seq,
+      entry: `adopt:${actionId}:${seq}`,
+      legs: fillLegs({ missionId, opens: true, qty, moved: [] }),
+    });
+    move(d, missionMachine, "missions", missionId, "exploring", "live");
+    append(d, {
+      sector_id: orb.sector_id,
+      mission_id: missionId,
+      type: "mission.live",
+      by: USER,
+      cause: String(missionId),
+      content: { fill: seq },
+    });
+    return getMission(d, missionId)!;
   }).immediate();
 }
