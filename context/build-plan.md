@@ -49,8 +49,8 @@ When a step finishes, the history records how long it really took, and the guess
 
 | | |
 |---|---|
-| Built | sectors, orbs, threads in sandboxes, the door (counting trades), the kill switch, reconciliation, the paper venue, and `spot`, which has traded on the Binance test network. The composer runs every live strategy in workerd (6.8b); old deployments are converted and the old live engine is gone (6.8c); mission journals, four mission states, the agent channel and one scout per mission whose memory is its journal (6.7a–6.7d); rooms as lists, the data plane, types, codes, stable ids and shells (6.7e–6.7j); TA-Lib indicators as a data thread (6.9b); each mode brings its own test part (6.10b); what the scout changed, as a test you ask for (8.2b) |
-| In progress (2026-11-22) | 6.10a (the Sol round's fixes, `fix/6.10a-sol`), 9.6a and 9.6b (merged as harness-ready; waiting on the live testnet run and your sign-off), the host test rewrite (Worker 7, planning). Main has 145 tests failing in 22 host files, run one at a time (10.1a's audit) |
+| Built | sectors, orbs, threads in sandboxes, the door (counting trades), the kill switch, reconciliation, the paper venue, and `spot`, which has traded on the Binance test network. The composer runs every live strategy in workerd (6.8b); old deployments are converted and the old live engine is gone (6.8c); mission journals, four mission states, the agent channel and one scout per mission whose memory is its journal (6.7a–6.7d); rooms as lists, the data plane, types, codes, stable ids and shells (6.7e–6.7j); TA-Lib indicators as a data thread (6.9b); a test is a replay through the composer, in a worker, and the Go CEL is gone (6.10a); each mode brings its own test part (6.10b); what the scout changed, as a test you ask for (8.2b) |
+| In progress (2026-11-22) | 9.6a and 9.6b (merged as harness-ready; waiting on the live testnet run and your sign-off), the host test rewrite (Worker 7, planning). Main has 145 tests failing in 22 host files, run one at a time (10.1a's audit) |
 | Next | sort out the failing tests on main; 10.1b (the move) after 10.1a; 9.6a's live run and your sign-off on decisions 22 and 24 and the account stream |
 
 | Phase | Is | Steps | Size |
@@ -256,57 +256,9 @@ One file per block and per group, so a new block is one new file and nothing els
 
 ### 6. The composer, and everything it needs
 
-Steps 6.1e and 6.3 to 6.6b build the composer itself, in Rust, and can be tested with no host. Steps 6.2a to 6.2e moved the old host and its threads onto rooms and tools (built). Steps 6.7a to 6.10b join the composer to the host; 6.7a to 6.8c, 6.9b and 6.10b are built (see the build history).
+Steps 6.1e and 6.3 to 6.6b build the composer itself, in Rust, and can be tested with no host. Steps 6.2a to 6.2e moved the old host and its threads onto rooms and tools (built). Steps 6.7a to 6.10b join the composer to the host; 6.7a to 6.8c, 6.9b, 6.10a and 6.10b are built (see the build history).
 
 **The order to build them in.** Mostly by number, with two changes: 6.4a, then 6.5, then 6.3, 6.3c and 6.3b (all five built), then 6.4b and 6.4c (built), since a connection's names are values a formula reads, so formulas come before connections, and both come before blocks run; and 6.7c before 6.7b, since the scout's journal needs the mission's states; 6.2e after 6.2d, which moved the last readers of the old addresses (built), so 6.2e can delete MCP outright. From 6.7a on: 6.7a, 6.7d and 6.7e first (in progress, 2026-11-19), 6.7c after 6.7a; 6.7g beside them in its own worktree; then 6.7e's composer part, 6.7h, 6.7i, 6.7j and 6.7f, all before 6.8a, so the composer is reshaped before it goes on the host. 6.1e needs 6.1a's schemas. 6.1d and 6.2a to 6.2e need nothing from the Rust steps, so a second worker can take them side by side with 6.1e to 6.6b.
-
-#### 6.10a A test is a replay through the composer
-
-**What it is.** A test feeds recorded events to the same composer that runs live, off the host's main thread, and gets the same asks. The studio's old engine and the Go CEL go.
-
-**Size.** large
-
-**Read first.** [Strategies, "Three ways to try a strategy"](../docs/concepts/strategies.mdx#three-ways-to-try-a-strategy) and ["One engine"](../docs/concepts/strategies.mdx#one-engine) · [the runtime, "Cases"](../docs/reference/composer/runtime.mdx#cases) · [tools](../docs/reference/threads/tools/overview.mdx), rule 2 · [the composer's rules](../docs/reference/composer/overview.mdx), rules 20 and 21
-
-**Finished shape.**
-
-Exists after this step:
-- A thread's store is read-only in a test: a write is refused while the thread runs for a replay (`docs/reference/threads/bindings/store.mdx` rule 4; built in 6.2c).
-- A replay reads each room's past from its thread's `history` tool and hands items over in `visible_at` order (runtime "Cases", "A test replays a room's list"; [rooms](../docs/reference/threads/rooms/overview.mdx), Fields, `visible_at`).
-- A `pure` tool is computed again; any other tool's answer is read from `tool.answered` in the journal; an agent's tool call from `scout.answered` (tools.2; runtime "Cases", "A test replays a tool's answer" and "A test replays an agent's tool call").
-- The test's clock publishes in the same clock rooms at the recorded times (runtime "Cases", "A test replays the clock").
-- The replay runs in a worker, never on the host's main thread (strategies "A test").
-- The door's `decide` and the books' apply run in the worker, the same functions the door runs live, so the money sums and the door's refusals match live, and nothing else is promised (strategies "One engine"; decision 20).
-- The report lists every way it couldn't be made the same as live: live quotes, USD limits priced from today's prices, kills, a venue refusing, network timing (composer/overview.21).
-- Thresholds evaluated through the composer's CEL, by its `threshold` call (decision 30).
-- Each decision keeps a fingerprint of the window it read, and a replay that reads different bars says the history changed since live decided (strategies "Live becomes history").
-- A connection with no past is disarmed as its `in_test` says, `pass` or `block`, and listed in the report; one that says nothing refuses the test by name (strategies "What a block needs"; connections "In a test").
-
-Gone after this step:
-- `host-old/src/reflex/step.ts` (`stepBar`), `host-old/src/reflex/blocks.ts`, the studio's call into them in `host-old/src/reflex/backtest-impl.ts` and `studio.ts`, and `runInSandbox`'s `studio-<id>` thread (`studio.ts:315`).
-- `packages/tradespace/src/strategy/reflex/cel_wasm/` whole, with `bun run build:cel` and `bun run test:cel`, and its paragraph in `packages/README.md` (fault 9 ends here).
-
-**Spikes.**
-1. *Where does a long replay run?* Run a year of one-minute bars through the composer program three ways, inside the studio's workerd sandbox, in a Bun worker, and in a child process, and measure the time and whether a kill raised meanwhile on the same host is applied within 1 second. Decides: the fastest that keeps the kill under 1 second; the step's plan is written from it before any other job.
-2. *Does the replay match today's reports?* Run the five report fixtures in `host-old/tests/fixtures` through both engines and diff. Decides: identical, go on; a difference, each one is either a fault of the old engine (written down) or a fault of the replay (fixed) before the old engine goes. A fixture that reads `rsi`, `atr` or `ema` is expected to differ: 6.9b's indicators are TA-Lib's (Wilder-smoothed RSI and ATR, a different EMA seed), not the Go CEL's, as the Master accepted on 2026-11-20. Such a difference is written down as the old engine's, not fixed.
-
-**Carried from 6.8b (the manager, 2026-11-20).** The journal reader gives no `deployment_id` on any entry, though `journal.head` requires it, so a row read back doesn't validate against its own schema (Worker 1's find). A replay reads the journal, so this step makes it whole.
-
-**Do.**
-- [ ] The two spikes, and this step's plan written from spike 1.
-- [ ] Rooms replayed from `history`, in `visible_at` order.
-- [ ] `pure` tools computed again, other answers and the scout's calls read from the journal.
-- [ ] The test's clock.
-- [ ] The replay in its worker, with `decide` and apply.
-- [ ] The report's list of what isn't the same as live; `in_test`; the window's fingerprint.
-- [ ] Thresholds through `threshold`.
-- [ ] The old studio engine and the Go CEL removed.
-
-**Waits on you.** Decisions 20 and 30.
-
-**Done when.**
-- `bun test host-old/tests/engine.test.ts host-old/tests/parity.test.ts` proves: today's test reports come out the same as before; a test running a year of bars doesn't delay a kill on the same host by more than 1 second; the same test twice gives the same report hash; a connection with no past and `in_test: "block"` stops every entry and is listed; a threshold gives the same answer through `threshold` as through the Go CEL before it went.
-- `ls packages/tradespace/src/strategy/reflex/cel_wasm` fails: the folder is gone. Fault 9's test from 6.8c passes.
 
 ---
 
@@ -495,6 +447,8 @@ Gone after this step:
 - [ ] **Money path.** A flatten lifted while `exitScope` is mid-pass still acts on its stale scope: on main it can send sells for funded missions in later sectors (`trading.ts:981-1015`), and since D6 it can close a quiet exploration too. `exitScope` rechecks, per mission and inside the transaction, that its kill (`killId`) still stands, and the immediate threshold-flatten path passes its kill id (`reflex.ts:114`). Red test: pause an earlier sector's exit, lift the flatten, then resume the pass; no later sell is sent and no exploration is closed (D6 review round 4, R4-1).
 - [ ] A compare retried after a failure can pair a half saved in one attempt with a half run fresh in the next. If the venue corrected its bars in between, the two halves read different bars. Reuse a saved half only when its other half was saved in the same attempt, with a test (8.2b's Sol review, M2, `host.ts:463`, 2026-11-22).
 - [ ] A compare of an older version replays it with the deployment's current surface and fitted values, since neither is kept per version. If surfaces or fitted values are ever snapshotted per version, `deploymentProgram(db, id, versionId)` reads that version's own (`composer/store.ts:57`; the Master's 8.2b round 2, note 4, 2026-11-22).
+- [ ] The price-leg ordinal when only one leg executes in the finer bars: today it falls back to trigger-only `firstTouched` without choosing the leg that executed or flagging `guessed`, and narrowing on `win = (es ?? et)` drops the rest of the parent bar when the coarse data is incomplete. Pick the sole executable leg, flag the guess, and keep the window whole, with a test (`replay.ts`, the ordinal descent; the Master's 6.10a addendum, note 1, 2026-11-22).
+- [ ] A plain `take_profit` (no limit `price`) settles at its exact trigger in a test, with no bar-open gap or slippage, matching 9.4b's `tie.test.ts`. But `docs/reference/modes/spot/order-types/take-profit.mdx` rule 3 says "Once fired it is a market order". Decide which is right, then make the replay and the doc agree, gap and slippage applied as for `stop_loss` if the doc stands (the Master's 6.10a addendum, note 2, 2026-11-22).
 
 **Waits on you.** Nothing.
 

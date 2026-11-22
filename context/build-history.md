@@ -1107,6 +1107,25 @@ Commits `b2fc9ef`, `ca62b53`, `f76e5d6` (Worker 5); `f9d46de` and the Master's r
 - **Checks:** full gate (`context/reports/gate-8.2b.txt`) 1,245 pass / 117 fail over 63 files; `compare` 19/0. `batch-events` went 6/0 → 4/2 under the half-open window (its test passed `to = Date.now()` for rows written that millisecond); the test was fixed. `deployments`' "the old hash is refused" flakes, and passes 27/0 alone.
 - **Still owed** (build plan 10.1d): a retry pairing halves from different attempts (Sol M2); an older version replayed with the current surface and fitted values (the Master's note 4).
 
+### 6.10a · A test is a replay through the composer
+
+*Completed 2026-11-22. Part 1 merged `53df656` (Worker 1); part 2 merged `409f3fa`, Master rounds 1–3 (`d1116c9`, `1fbbe23`), then a Sol review of `7ebc124` objected with 5 blockers, one live; ten more review rounds (the last approved by Gemini 4 Neon) and a Master PASS on the addendum; merged `b9d4031` (Worker 3).*
+
+**What was built.**
+- **Part 1:** the batch of recorded events, the replay through the composer in a Bun Worker (spike 1 measured a child process; the worker keeps decision 47 open), and the parity fixtures with spike 2's diff against the old engine (TA-Lib's `rsi`, `atr`, `ema` differ by design, as accepted 2026-11-20).
+- **Part 2:** the bridge's `tool.answered`, thresholds through the composer's `threshold` (decision 30), the journal's `deployment_id`, `in_test`, and the deletions: `step.ts`, `blocks.ts`, `backtest-impl.ts`, the studio's sandbox thread, and the Go `cel_wasm` with its build and test scripts.
+- **Master rounds:** multi-cost results and the sweep in the replay worker; 9.4b's tie descent and `fidelity_gaps` in the replay; `targetKind` from the venue; the door's refusals asserted in parity.
+- **The Sol round (`8c43a48`):**
+  - **the live regression:** since `7ebc124`, converted deployments got a sized `take_profit` the door refuses while a stop rests, so they lost their profit exit. They are back on `exit_line`;
+  - the pinned release is read by `release_hash`, proved end to end through `prepareBatch`;
+  - OCO admitted by `allowed.oco`, both arms fitted atomically, siblings paired by ask, stale arms purged on a solo fill;
+  - the price-leg ordinal: an activation latch, a pre-bar snapshot, a coarse-to-fine descent carrying its prefix; a guessed or exact execution tie takes the worse executable fill and is flagged;
+  - `decimalText` for every price; parity checks the full `doorSays`.
+
+- **Checks:** full gate (`context/reports/gate-6.10a-sol.txt`) 1,236 pass / 113 fail, no file worse than 6.10b's gate; after merging 8.2b, alone: `replay` 46/0, `tie` 17/0, `compare` 19/0, `batch-events` 6/0, `sandbox` 49/0, `tsc` clean. `cel_wasm/` is gone (its ignored `dist/` was removed by hand).
+- **Process:** the Master's Round 3 PASS was not enough on the money path: the real Sol review then found a live regression. Both helpers ran out of quota on the last line, which the manager reviewed.
+- **Still owed** (build plan 10.1d): the ordinal when only one leg executes in the finer bars; a plain `take_profit`'s exact-trigger settle against `take-profit.mdx` rule 3.
+
 ## Panels
 
 The one panel step done so far; the rest is phase 13 of the plan.
