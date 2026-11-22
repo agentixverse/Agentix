@@ -555,6 +555,7 @@ Gone after this step:
 - [ ] The running composer retires an exploration instance that pause or a kill closed, in place and on reload (D6's review #6; the outbox-delivery half is built on `fix/d3-d6b`).
 - [ ] Replaying a recorded ask for a closed mission answers from the record and never dispatches. A cancel-only ask whose follow-up became moot gets a terminal answer from the recorded cancel and the mission state (D6 review round 3, R3-1, `door-bridge.ts:92`, `:238`).
 - [ ] `enter`'s refusal survives its own rollback: after the failed admission unwinds, commit the refusal (on the sector for a closed mission), with the ask id as cause, then rethrow (D6 review round 3, R3-2, `trading.ts:1283`, `door.ts:473`). This predates D6.
+- [ ] **Money path.** A flatten lifted while `exitScope` is mid-pass still acts on its stale scope: on main it can send sells for funded missions in later sectors (`trading.ts:981-1015`), and since D6 it can close a quiet exploration too. `exitScope` rechecks, per mission and inside the transaction, that its kill (`killId`) still stands, and the immediate threshold-flatten path passes its kill id (`reflex.ts:114`). Red test: pause an earlier sector's exit, lift the flatten, then resume the pass; no later sell is sent and no exploration is closed (D6 review round 4, R4-1).
 
 **Waits on you.** Nothing.
 
