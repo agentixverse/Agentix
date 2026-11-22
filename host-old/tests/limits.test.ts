@@ -239,7 +239,9 @@ describe("host caps and state moves", () => {
     // Resting stop fills remaining 6 -> live moves to closed with by: "venue_order"
     const seq3 = append(db, { sector_id: 1, mission_id: 1, type: "fill", by: { kind: "door" }, cause: "a3", content: { action_id: "a3", mission_id: 1, assets: ["x:ETH", "x:USDC"], trade: { spot: { assets: ["x:ETH", "x:USDC"], side: "sell", qty: { amount: "6", asset: "paper:eth", decimals: 0 }, type: "market" } }, qty: { amount: "6", asset: "paper:eth", decimals: 0 }, price: "100", simulated: true, moved: [{ amount: "-6", asset: "paper:eth", decimals: 0 }] } });
     post(db, { sectorId: 1, orbId: 1, seq: seq3, entry: "fill:3", legs: [{ account: accounts.position(1), money: { amount: "-6", asset: "paper:eth", decimals: 0 } }, { account: accounts.platform, money: { amount: "6", asset: "paper:eth", decimals: 0 } }] });
-    expect(settleMission(db, 1, { kind: "host" }, true)).toBe("closed");
+    // The resting fill is the thread's report, so it settles by the thread (trading.ts record), as in production.
+    // D3 (d1-d6-as-built.md): only a thread's fill is `venue_order`; a host close is `host`.
+    expect(settleMission(db, 1, { kind: "thread", id: "1" }, true)).toBe("closed");
     const closed = readMissionJournal(db, 1).find((e) => e.type === "mission.closed")!;
     expect((closed.content as any).by).toBe("venue_order");
   });
@@ -343,7 +345,7 @@ test("a tradespace threshold_flatten breach via the reflex closes missions in bo
     const { setPriceSource } = await import("../src/trading/valuation");
     const { setTradespacePolicy } = await import("../src/tradespace/policy");
     const { createThresholds } = await import("../src/reflex/reflex");
-    const { createCel } = await import("../src/reflex/blocks");
+    const { evaluateThreshold } = await import("../src/composer/wasm");
     const { standingKills } = await import("../src/trading/kills");
     const { append } = await import("../src/trading/journal");
     const { accounts, post } = await import("../src/trading/books");
@@ -364,8 +366,7 @@ test("a tradespace threshold_flatten breach via the reflex closes missions in bo
       post(w.db, { sectorId: sid, orbId: oid, seq, entry: `fill:a${mid}`, legs: [{ account: accounts.position(mid), money: qty }, { account: accounts.platform, money: { amount: "-1", asset: "paper:eth", decimals: 0 } }] });
     }
     setTradespacePolicy(w.db, { thresholds: [{ id: "t1", code: "open_missions > 1", effect: "flatten" }] });
-    const cel = createCel(w.sb, w.dir);
-    const r = createThresholds({ db: () => w.db, trading: w.trading, evaluate: cel.evaluate, log: () => {} });
+    const r = createThresholds({ db: () => w.db, trading: w.trading, evaluate: evaluateThreshold, log: () => {} });
     await r.checkThresholds(sA.id); await r.drain();
     // The kill stands in both live sectors; neither sees it in paper.
     expect(standingKills(w.db, sA.id).map((k: any) => k.id)).toContain("threshold_flatten:tradespace:t1");
@@ -483,7 +484,7 @@ test("a tradespace threshold_flatten breach via the reflex closes missions in bo
     const { setPriceSource } = await import("../src/trading/valuation");
     const { setTradespacePolicy } = await import("../src/tradespace/policy");
     const { createThresholds } = await import("../src/reflex/reflex");
-    const { createCel } = await import("../src/reflex/blocks");
+    const { evaluateThreshold } = await import("../src/composer/wasm");
     const { standingKills } = await import("../src/trading/kills");
     const w = await tradingWorld({ extensions: ["paper-dex"] });
     setPriceSource(w.db, "parity-net");
@@ -494,8 +495,7 @@ test("a tradespace threshold_flatten breach via the reflex closes missions in bo
     // Six open missions in A: the tradespace's open-missions count is 6 > 5.
     for (let i = 1; i <= 6; i++) w.db.run("INSERT INTO missions (id, sector_id, started_by, state, command_id, command_hash, created_at) VALUES (?, ?, 'user', 'live', ?, 'h', ?)", [i, sA.id, `m${i}`, Date.now()]);
     setTradespacePolicy(w.db, { thresholds: [{ id: "t1", code: "open_missions > 5", effect: "reduce" }] });
-    const cel = createCel(w.sb, w.dir);
-    const r = createThresholds({ db: () => w.db, trading: w.trading, evaluate: cel.evaluate, log: () => {} });
+    const r = createThresholds({ db: () => w.db, trading: w.trading, evaluate: evaluateThreshold, log: () => {} });
     const trade = { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: { amount: "1", asset: "paper:eth", decimals: 0 } } };
     expect(standingKills(w.db, sB.id)).toEqual([]);
     // Run the reflex for A: it raises the tradespace kill in A's own journal.

@@ -101,6 +101,8 @@ export const DEPLOYMENT_HELD: readonly DeploymentState[] = ["paused", "winding_d
 export const DEPLOYMENT_WINDABLE = deploymentMachine.into("winding_down");
 /** While a deployment may receive a chat: being fitted, or awaiting approval (7.2a rule: saying what to change). */
 export const DEPLOYMENT_CHATABLE: readonly DeploymentState[] = ["fitting", "awaiting_approval"];
+/** Never approved, so it has no live period (8.2b: compare refuses it). */
+export const DEPLOYMENT_UNAPPROVED: readonly DeploymentState[] = ["fitting", "awaiting_approval"];
 
 export const testMachine = machine("test", {
   queued: ["running", "cancelled"],

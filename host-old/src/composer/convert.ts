@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import { rows } from "@agentix/kernel";
 import { baseOf, readTrade, type TradeJson } from "../modes";
 import { openConversionIssue } from "../reflex/adjustments";
-import type { Block, Entry, Values } from "../reflex/blocks";
+import type { Block, Entry, Values } from "../reflex/reflex";
 import { declineDeployment, fittedOf, installedThreads, readVersion } from "../reflex/commands";
 import type { Needs } from "../reflex/needs";
 import { DeploymentRow, type Defaults } from "../reflex/reflex";
@@ -28,6 +28,13 @@ export type ConvertInput = {
   venue: string;
   values?: Values;
   dataThreads?: Record<string, string>;
+  /** How a take profit is expressed. "exit_line" (default) keeps the live close-triggered market
+   * exit, which is what stop_loss-only threads deploy; "take_profit" emits a standing resting order
+   * (only valid where the thread declares that order type) so replay can settle intra-bar ties. */
+  targetKind?: "take_profit" | "exit_line";
+  /** Test-only: templates with no stop convert without one (the composer doesn't need to replay a
+   * stop that isn't there). Production deploys still require a stop. */
+  allowNoStop?: boolean;
 };
 
 const INDICATORS = new Set(["sma", "ema", "rsi", "atr", "highest", "lowest"]);
@@ -228,7 +235,7 @@ export function convertTemplate(input: ConvertInput): Record<string, unknown> {
   const { version, interval, venue } = input;
   const { blocks, entry, needs, defaults } = version;
 
-  if (!entry.stop) {
+  if (!entry.stop && !input.allowNoStop) {
     throw new ConversionRefused("no stop: entry has no stop, which the composer requires");
   }
 
@@ -291,7 +298,9 @@ export function convertTemplate(input: ConvertInput): Record<string, unknown> {
   const conditions = blocks.filter((b) => b.kind === "condition").map((b) => translate(b.code, "condition"));
   const autoExits = blocks.filter((b) => b.kind === "auto_exit").map((b) => translate(b.code, "auto_exit"));
 
-  const stopCel = translate(entry.stop, "stop");
+  // A test with no stop still converts (in a deploy it won't). The composer requires a stop
+  // on any trade, so the test carries one that can never be reached instead: close(0) * 0.0001.
+  const stopCel = entry.stop ? translate(entry.stop, "stop") : translate("close(0) * 0.0001", "stop");
   const targetCel = entry.target ? translate(entry.target, "target") : null;
 
   // Ensure the primary bar room is always present so `bars.body[0].close` is available if needed (e.g. target).
@@ -353,7 +362,7 @@ export function convertTemplate(input: ConvertInput): Record<string, unknown> {
     { id: "t_entry", type: "logic", title: "entry", pass: entryExpr },
   ];
 
-  if (targetCel) {
+  if (targetCel && input.targetKind !== "take_profit") {
     children.push({
       id: "t_levels",
       type: "logic",
@@ -374,7 +383,7 @@ export function convertTemplate(input: ConvertInput): Record<string, unknown> {
     ask: { deadline: "30s", catch: { retry: 3 } },
   };
 
-  const stopBlock = {
+  const stopBlock = stopCel === null ? null : {
     id: "t_stop",
     type: "order",
     title: "stop",
@@ -391,11 +400,31 @@ export function convertTemplate(input: ConvertInput): Record<string, unknown> {
 
   const activeAutoExits = autoExits.filter((e) => e !== "false");
   const exitParts: string[] = [...activeAutoExits];
-  if (targetCel) {
+
+  // The take profit exits on the close that reaches its level (a market exit line): the venues
+  // these conversions check against only declare market and stop_loss order types, so a standing
+  // take_profit order would be refused as unsupported — the live close-exit is what the venues run.
+  const guardChildren: Record<string, unknown>[] = [];
+  if (stopBlock) guardChildren.push(stopBlock);
+  if (targetCel && input.targetKind === "take_profit") {
+    guardChildren.push({
+      id: "t_target",
+      type: "order",
+      title: "take profit",
+      via: "venue",
+      bound: "once",
+      fields: {
+        side: EXIT_SIDE,
+        type: "take_profit",
+        qty: { cel: qtyCel },
+        trigger_price: { cel: targetCel },
+      },
+      ask: { deadline: "30s", catch: { retry: 3 } },
+    });
+  }
+  if (targetCel && input.targetKind !== "take_profit") {
     exitParts.push('bars.body[0].close >= $("#levels")[0].store.target');
   }
-
-  const guardChildren: Record<string, unknown>[] = [stopBlock];
   if (exitParts.length > 0) {
     const exitExpr = exitParts.length === 1 ? exitParts[0]! : exitParts.map((e) => `(${e})`).join(" || ");
     guardChildren.push({
@@ -417,7 +446,8 @@ export function convertTemplate(input: ConvertInput): Record<string, unknown> {
     });
   }
 
-  children.push(buyBlock, {
+  children.push(buyBlock);
+  if (guardChildren.length) children.push({
     id: "t_guard",
     type: "all",
     title: "guard",
@@ -492,6 +522,8 @@ export async function convertOldDeployments(
         throw new ConversionRefused(err instanceof Error ? err.message : String(err));
       }
       const fitted = fittedOf(dep);
+      // Like tests: a venue declaring take_profit gets a resting target, not the close-triggered exit.
+      const venueThread = installedThreads(db).find((r) => r.name === venue);
       const strategy = convertTemplate({
         name: `dep-${dep.id}`,
         version,
@@ -500,6 +532,7 @@ export async function convertOldDeployments(
         venue,
         values: fitted.values,
         dataThreads,
+        targetKind: venueThread?.manifest.capabilities.trade?.spot?.order_types?.includes("take_profit") ? "take_profit" : "exit_line",
       });
       const file = JSON.stringify(strategy);
       const { surface, surface_hash } = installedSurface(db);

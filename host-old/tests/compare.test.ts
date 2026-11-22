@@ -9,6 +9,7 @@ import { cpSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { append } from "../src/trading/journal";
+import { journalForDeployment } from "../src/reflex/studio";
 
 const FIXTURE = join(import.meta.dir, "fixtures/host.ts");
 const THREADS = join(import.meta.dir, "../../threads");
@@ -169,21 +170,19 @@ const TRADE = { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: { amoun
 // One deployment, deployed and run live over [T0, T0+300s], with the scout's one recorded answer of
 // "no" inside that period. The seeded mission is history, so the live host finishing the deployment
 // (a live mission at present) never enters the compared window.
-async function deployedWithOneNo(withStop = true, extensions?: string[]) {
+async function deployedWithOneNo(extensions?: string[], seedNo = true) {
   const { dir, h, sector, orb } = await setup("fault-net", extensions);
-// The composer requires every entry to have a stop, so the stop strategy stands in every world.
-  const line: typeof LINE = LINE;const _unusedWithStop = withStop;
+  // The composer requires every entry to have a stop, so the stop strategy stands in every world.
+  const line: typeof LINE = LINE;
   const name = "gated";
   const tv = await h.call("POST", "/templates/save-group", { command_id: cmd(), name, group: line, connections: CONNECTIONS });
-  if (tv.status !== 201) console.log("SAVE-FAIL " + tv.status + ":" + JSON.stringify(tv.body).slice(0, 400));
   expect(tv.status).toBe(201);
   const d = await h.call("POST", "/deployments", { command_id: cmd(), version_id: tv.body.template.version_id, orb_id: orb.id, file: JSON.stringify({ agentix: 1, name, explore: { every: "1h" }, directions: "Test.", connections: CONNECTIONS, tree: line }), trade: TRADE, interval: "1m" });
   expect(d.status).toBe(201);
   const ok = await h.call("POST", `/deployments/${d.body.id}/approve`, { values_hash: d.body.values_hash });
   expect(ok.body.state).toBe("deployed");
   // The one recorded "no" (fill Go=false) — written the way the campaign's scout writes it.
-  const db = new Database(join(dir, "agentix.db"), { readonly: false, create: true });
-  db.exec("PRAGMA busy_timeout = 5000"); // the host is writing too
+  const db = openDb(dir);
   db.exec("PRAGMA foreign_keys = OFF");
   const MISSION = 888;
   db.query("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (?, ?, ?, 'composer', 'live', 'm-cmp', 'h', ?)").run(MISSION, sector.id, d.body.id, T0);
@@ -203,13 +202,21 @@ async function deployedWithOneNo(withStop = true, extensions?: string[]) {
   };
   appendOne({ type: "mission.started", kind: "host", content: { deployment_id: d.body.id, version: "1", lane: {} }, at: T0 });
   // The gate is the root line's first child: block 1.1 (composer block numbering).
-  appendOne({ type: "scout.answered", kind: "scout", content: { tool: "fill", input: { selector: '[number="1.1"]', name: "go", value: false }, changed: [], refused: [] }, at: T0 + 60_000 });
+  if (seedNo) appendOne({ type: "scout.answered", kind: "scout", content: { tool: "fill", input: { selector: '[number="1.1"]', name: "go", value: false }, changed: [], refused: [] }, at: T0 + 60_000 });
   db.close();
   return { dir, h, sector, orb, deployment_id: d.body.id };
 }
 
+/** A second handle on the host's database; the host is writing too, so it waits rather than failing busy. */
+function openDb(dir: string): Database {
+  const db = new Database(join(dir, "agentix.db"), { readonly: false, create: true });
+  db.exec("PRAGMA busy_timeout = 5000");
+  return db;
+}
+
 describe("8.2b: the scout's gates, as a test you ask for", () => {
-  test("// proves composer/expectations.12: where the scout answered no once, the two reports (replaying its recorded answers / every scout block disarmed as pass) differ by that trade, both saved, with the difference in USD", async () => {
+  // proves: composer/expectations.12
+  test("where the scout answered no once, the two reports differ by that trade, both saved, with the difference in USD", async () => {
     const { h, deployment_id } = await deployedWithOneNo();
     const r = await h.call("POST", `/deployments/${deployment_id}/compare`, { from: T0, to: T0 + 300_000 });
     expect(r.status).toBe(200);
@@ -242,7 +249,8 @@ describe("8.2b: the scout's gates, as a test you ask for", () => {
     expect(savedWithout.body.report).toEqual(withoutScout.report);
   }, 60_000);
 
-  test("// proves composer/expectations.13: the comparison changes nothing; it is a report you read", async () => {
+  // proves: composer/expectations.13
+  test("the comparison changes nothing; it is a report you read", async () => {
     const { h, sector, deployment_id } = await deployedWithOneNo();
     const before = (await h.call("GET", `/deployments/${deployment_id}`)).body;
     const journalBefore = (await h.call("GET", `/sectors/${sector.id}/journal?limit=5000`)).body;
@@ -271,7 +279,7 @@ describe("8.2b: the scout's gates, as a test you ask for", () => {
 
   test("a deployment that was never approved refuses the comparison by name", async () => {
     const { h, dir, deployment_id } = await deployedWithOneNo();
-    const db = new Database(join(dir, "agentix.db"), { readonly: false, create: true });
+    const db = openDb(dir);
     db.query("UPDATE deployments SET state = 'awaiting_approval' WHERE id = ?").run(deployment_id);
     db.close();
     const r = await h.call("POST", `/deployments/${deployment_id}/compare`, { from: T0, to: T0 + 300_000 });
@@ -281,7 +289,7 @@ describe("8.2b: the scout's gates, as a test you ask for", () => {
 
   test("a lane that was stopped within the window refuses the comparison, naming the lane and its orb", async () => {
     const { h, dir, sector, orb, deployment_id } = await deployedWithOneNo();
-    const db = new Database(join(dir, "agentix.db"), { readonly: false, create: true });
+    const db = openDb(dir);
     db.query("UPDATE deployment_lanes SET stopped_at = ? WHERE deployment_id = ? ORDER BY connection LIMIT 1").run(T0 + 120_000, deployment_id);
     db.close();
     const r = await h.call("POST", `/deployments/${deployment_id}/compare`, { from: T0, to: T0 + 300_000 });
@@ -290,9 +298,36 @@ describe("8.2b: the scout's gates, as a test you ask for", () => {
     expect(r.body.error).toContain(String(orb.id));
   }, 60_000);
 
+  // proves: composer/expectations.12
+  test("a scout answer stamped at the excluded endpoint `to` is not replayed: the window is [from, to)", async () => {
+    // Admission is [from, to), and journalForDeployment reads the same window. The world's
+    // only recorded answer says "yes" and is stamped at `to` — outside. The with-scout half
+    // must see no answer (its gate never opens) exactly like an answer never delivered.
+    const { h, dir, deployment_id } = await deployedWithOneNo(undefined, false);
+    const db = openDb(dir);
+    db.exec("PRAGMA foreign_keys = OFF");
+    const mission = db.query("SELECT id FROM missions WHERE deployment_id = ? AND state = 'live' ORDER BY id").get(deployment_id) as { id: number };
+    const sector_id = (db.query("SELECT sector_id FROM deployments WHERE id = ?").get(deployment_id) as { sector_id: number }).sector_id;
+    let inserted = false;
+    for (let attempt = 0; attempt < 20 && !inserted; attempt++) {
+      try {
+        append(db, { sector_id, mission_id: mission.id, type: "scout.answered", by: { kind: "scout" }, cause: "scout-2", content: { tool: "fill", input: { selector: '[number="1.1"]', name: "go", value: true }, changed: [], refused: [] }, at: T0 + 300_000 });
+        inserted = true;
+      } catch (err) { if ((err as Error).message.includes("UNIQUE constraint")) { Bun.sleepSync(10); continue; } throw err; }
+    }
+    expect(inserted).toBe(true); // the endpoint row itself is written
+    // The journal read that feeds the replay excludes it: window [from, to).
+    const journal = journalForDeployment(db, deployment_id, T0, T0 + 300_000);
+    expect(journal.scoutAnswered["scout-2"] ?? []).toEqual([]);
+    db.close();
+    const r = await h.call("POST", `/deployments/${deployment_id}/compare`, { from: T0, to: T0 + 300_000 });
+    expect(r.status).toBe(200);
+    expect(r.body.with_scout.report.fills.length).toBe(0); // the “yes” at `to` never reached it
+  }, 60_000);
+
   test("a window with no bars the venue can serve is a 400 with the reason, not a 500", async () => {
     const { h, dir, deployment_id } = await deployedWithOneNo();
-    const db = new Database(join(dir, "agentix.db"), { readonly: false, create: true });
+    const db = openDb(dir);
     // A trade asset the venue has no bar tape for.
     const trade = JSON.parse((db.query("SELECT trade FROM deployments WHERE id = ?").get(deployment_id) as { trade: string }).trade);
     trade.spot.assets = ["x:nope-nope", "x:USDC"];
@@ -307,8 +342,8 @@ describe("8.2b: the scout's gates, as a test you ask for", () => {
     // fault-net's statement (patched) follows its storage: fail it as unauthorized now that the orb
     // has connected on a healthy statement. The stop-free strategy keeps the live host from asking
     // statements of its own resting stops, so any statement ask must be the comparison's.
-    const { h, dir, sector, orb, deployment_id } = await deployedWithOneNo(false);
-    const db = new Database(join(dir, "agentix.db"), { readonly: false, create: true });
+    const { h, dir, sector, orb, deployment_id } = await deployedWithOneNo();
+    const db = openDb(dir);
     db.query("INSERT INTO thread_storage (thread, orb_id, data, updated_at, version) VALUES ('fault-net', ?, ?, 1, 1) ON CONFLICT (thread, orb_id) DO UPDATE SET data = excluded.data").run(orb.id, JSON.stringify({ fail: { statement: { kind: "unauthorized" } } }));
     db.close();
     const journalBefore = await h.call("GET", `/sectors/${sector.id}/journal?limit=5000`);
@@ -331,7 +366,7 @@ describe("8.2b: the scout's gates, as a test you ask for", () => {
     expect(d.status).toBe(201);
     const ok = await h.call("POST", `/deployments/${d.body.id}/approve`, { values_hash: d.body.values_hash });
     expect(ok.body.state).toBe("deployed");
-    const db = new Database(join(dir, "agentix.db"), { readonly: false, create: true });
+    const db = openDb(dir);
     db.exec("PRAGMA foreign_keys = OFF");
     db.query("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (?, ?, ?, 'composer', 'live', 'm-cmp-size', 'h', ?)").run(889, sector.id, d.body.id, T0);
     append(db, { sector_id: sector.id, mission_id: 889, type: "mission.started", by: { kind: "host" }, content: { deployment_id: d.body.id, version: "1", lane: {} }, at: T0 });
@@ -342,21 +377,16 @@ describe("8.2b: the scout's gates, as a test you ask for", () => {
     expect(gaps.some((g: string) => g.includes("1.1"))).toBe(true);
   }, 60_000);
 
-  test("an upgrade between comparisons can't change a saved half: reruns read the saved reports", async () => {
-    const { h, dir, deployment_id } = await deployedWithOneNo();
+  test("a same-version rerun reuses the saved reports exactly", async () => {
+    const { h, deployment_id } = await deployedWithOneNo();
     const first = await h.call("POST", `/deployments/${deployment_id}/compare`, { from: T0, to: T0 + 300_000 });
     expect(first.status).toBe(200);
-    const db = new Database(join(dir, "agentix.db"), { readonly: false, create: true });
-    db.exec("PRAGMA foreign_keys = OFF");
-    // A program upgrade after the first compare.
-    db.query("UPDATE deployments SET version_id = version_id WHERE id = ?").run(deployment_id);
-    db.close();
     const second = await h.call("POST", `/deployments/${deployment_id}/compare`, { from: T0, to: T0 + 300_000 });
     expect(second.status).toBe(200);
+    expect(second.body.with_scout.test_id).toBe(first.body.with_scout.test_id);
+    expect(second.body.without_scout.test_id).toBe(first.body.without_scout.test_id);
     expect(second.body.with_scout).toEqual(first.body.with_scout);
     expect(second.body.without_scout).toEqual(first.body.without_scout);
-    const withTest = (await h.call("GET", `/tests/${first.body.with_scout.test_id}`)).body;
-    expect(withTest.version_id).toBe(first.body.with_scout.report ? withTest.version_id : 0);
   }, 60_000);
 
   test("a test the caller asks for can't occupy a comparison half's row", async () => {
@@ -377,7 +407,7 @@ describe("8.2b: the scout's gates, as a test you ask for", () => {
   test("an asset with no price makes difference_usd null with a reason, never a zero amount", async () => {
     // The venue refuses its own price, so no realized asset has a price.
     const { h, dir, orb, deployment_id } = await deployedWithOneNo();
-    const db = new Database(join(dir, "agentix.db"), { readonly: false, create: true });
+    const db = openDb(dir);
     db.exec("PRAGMA busy_timeout = 5000"); // the host is writing too
     db.exec("PRAGMA foreign_keys = OFF");
     db.query("INSERT INTO thread_storage (thread, orb_id, data, updated_at, version) VALUES ('fault-dex', 0, ?, 1, 1) ON CONFLICT (thread, orb_id) DO UPDATE SET data = excluded.data").run(JSON.stringify({ fail: { quote: { kind: "venue_down" } } }));
@@ -426,9 +456,10 @@ describe("8.2b: the scout's gates, as a test you ask for", () => {
     // must refuse: the saved P&L cannot be priced with a guessed scale.
     const { h, dir, orb, deployment_id } = await deployedWithOneNo();
     const first = await h.call("POST", `/deployments/${deployment_id}/compare`, { from: T0, to: T0 + 300_000 });
+    const firstDifference = Number(first.body.difference_usd.amount) / 1e8;
     expect(first.status).toBe(200);
     expect(first.body.difference_usd).not.toBeNull();
-    const db = new Database(join(dir, "agentix.db"), { readonly: false, create: true });
+    const db = openDb(dir);
     db.exec("PRAGMA foreign_keys = OFF");
     db.query("INSERT INTO thread_storage (thread, orb_id, data, updated_at, version) VALUES ('fault-dex', 0, ?, 1, 1) ON CONFLICT (thread, orb_id) DO UPDATE SET data = excluded.data").run(JSON.stringify({ fail: { instrument: { kind: "venue_down" } } }));
     db.close();
@@ -442,8 +473,9 @@ describe("8.2b: the scout's gates, as a test you ask for", () => {
     // both halves come back at the new version, never a saved old one beside a fresh new one.
     const { h, dir, deployment_id } = await deployedWithOneNo();
     const first = await h.call("POST", `/deployments/${deployment_id}/compare`, { from: T0, to: T0 + 300_000 });
+    const firstDifference = Number(first.body.difference_usd.amount) / 1e8;
     expect(first.status).toBe(200);
-    const db = new Database(join(dir, "agentix.db"), { readonly: false, create: true });
+    const db = openDb(dir);
     db.exec("PRAGMA foreign_keys = OFF");
     // A program version that still runs: one interval bar's price wiggled differently is not
     // needed, a version row is enough for prepareBatch's read (the file is short).
@@ -458,6 +490,29 @@ describe("8.2b: the scout's gates, as a test you ask for", () => {
     const withoutRow = (await h.call("GET", `/tests/${second.body.without_scout.test_id}`)).body;
     expect(withRow.version_id).toBe(newer.id);
     expect(withoutRow.version_id).toBe(newer.id);
+  }, 60_000);
+
+
+  test("a realized base asset scales by qty_decimals, never by quote_decimals", async () => {
+    // A saved realized map can hold the base asset (1e18 of paper:eth). At quote_decimals (6)
+    // that would mis-price by 10^12; at the instrument's qty_decimals (18) it is exactly 1 USD.
+    const { h, dir, deployment_id } = await deployedWithOneNo();
+    const first = await h.call("POST", `/deployments/${deployment_id}/compare`, { from: T0, to: T0 + 300_000 });
+    const firstDifference = Number(first.body.difference_usd.amount) / 1e8;
+    expect(first.status).toBe(200);
+    const db = openDb(dir);
+    db.exec("PRAGMA foreign_keys = OFF");
+    // Replace the scout half's realized map with a base-asset leftover of 1e18 (sweep fee dust).
+    const row = db.query("SELECT report FROM tests WHERE id = ?").get(first.body.with_scout.test_id) as { report: string };
+    const report = JSON.parse(row.report) as { realized: Record<string, string> };
+    report.realized = { "paper:eth": "1000000000000000000" };
+    db.query("UPDATE tests SET report = ? WHERE id = ?").run(JSON.stringify(report), first.body.with_scout.test_id);
+    db.close();
+    const second = await h.call("POST", `/deployments/${deployment_id}/compare`, { from: T0, to: T0 + 300_000 });
+    expect(second.status).toBe(200);
+    // The injected 1e18 of paper:eth contributes exactly 1 USD more than it did with no base at all.
+    const delta = Number(second.body.difference_usd.amount) / 1e8 - firstDifference;
+    expect(delta).toBeCloseTo(1, 4);
   }, 60_000);
 
 });

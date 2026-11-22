@@ -13,9 +13,10 @@ export default thread(venue({
   serves: {
     instruments: () => PAIRS,
     quote: ({ assets }) => ({ bid: String(at(assets)), ask: String(at(assets)), as_of: Date.now() }),
-    bars({ assets, from, to }) {
+    bars({ assets, interval, from, to }) {
+      const ms = { "1s": 1_000, "1m": 60_000 }[interval] ?? 60_000;
       const bars = [];
-      for (let t = Math.ceil(from / 60_000) * 60_000; t < to; t += 60_000) bars.push([t, at(assets), at(assets), at(assets), at(assets), 1_000_000]);
+      for (let t = Math.ceil(from / ms) * ms; t < to; t += ms) bars.push([t, at(assets), at(assets), at(assets), at(assets), 1_000_000]);
       return bars;
     },
     status: ({ action_id }) => ({ action_id, state: "not_found" }),

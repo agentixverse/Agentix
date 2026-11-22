@@ -10,7 +10,7 @@ import { join } from "node:path";
 
 import { batchEvents } from "../../src/reflex/studio";
 import { replayBatch } from "../../src/reflex/replay";
-import type { Batch } from "../../src/reflex/backtest-impl";
+import type { Batch } from "../../src/reflex/replay";
 import { Manifest } from "../../src/threads/manifest";
 import { surfaceOf } from "../../src/composer/surface";
 

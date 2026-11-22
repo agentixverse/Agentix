@@ -6,10 +6,7 @@
   "exports": {
     ".": "./src/index.ts"
   },
-  "scripts": {
-    "build": "src/strategy/reflex/cel_wasm/make.sh build",
-    "test:cel": "src/strategy/reflex/cel_wasm/make.sh test"
-  },
+  "scripts": {},
   "dependencies": {
     "@agentix/kernel": "workspace:*",
     "@agentix/sandbox": "workspace:*",

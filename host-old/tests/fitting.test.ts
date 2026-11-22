@@ -23,7 +23,6 @@ import { append } from "../src/trading/journal";
 import { convertOldDeployments } from "../src/composer/convert";
 import { deploymentProgram, deploymentVersions } from "../src/composer/store";
 import { budgetLeft } from "../src/reflex/adjustments";
-import type { Cel } from "../src/reflex/blocks";
 import { Refusal } from "../src/tradespace/errors";
 import { admit } from "../src/threads/releases";
 import { Manifest } from "../src/threads/manifest";
@@ -115,7 +114,7 @@ describe("agentix.deploy", () => {
   test("a scout value shows source scout with a reason, and is inside values_hash", async () => {
     const db = world();
     const d = fittedDeployment(db, 3);
-    const view = await proposeDeploy(db, celStub, { deployment_id: d.id, trade: TRADE, interval: "1m", values: { stop_pct: 7 }, reason: "stop 5% below, you said" });
+    const view = await proposeDeploy(db, { deployment_id: d.id, trade: TRADE, interval: "1m", values: { stop_pct: 7 }, reason: "stop 5% below, you said" });
     expect(view.state).toBe("awaiting_approval");
     expect(view.sources.trade).toEqual({ source: "scout", reason: "stop 5% below, you said" });
     expect(view.sources.stop_pct).toEqual({ source: "scout", reason: "stop 5% below, you said" });
@@ -132,11 +131,11 @@ describe("agentix.deploy", () => {
     const db = world();
     const d = fittedDeployment(db);
     // A value the template never states: refused by name (deployments rule 3 applies to any value).
-    await expect(proposeDeploy(db, celStub, { deployment_id: d.id, trade: TRADE, interval: "1m", values: { no_such_value: 1 }, reason: "r" })).rejects.toThrow(Refusal);
+    await expect(proposeDeploy(db, { deployment_id: d.id, trade: TRADE, interval: "1m", values: { no_such_value: 1 }, reason: "r" })).rejects.toThrow(Refusal);
     // A trade the mode won't open with: refused.
-    await expect(proposeDeploy(db, celStub, { deployment_id: d.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "sell", qty: { amount: "5", asset: "x:ok-ok", decimals: 0 }, type: "market" } }, interval: "1m", reason: "r" })).rejects.toThrow(/spot can't open with a sell/);
+    await expect(proposeDeploy(db, { deployment_id: d.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "sell", qty: { amount: "5", asset: "x:ok-ok", decimals: 0 }, type: "market" } }, interval: "1m", reason: "r" })).rejects.toThrow(/spot can't open with a sell/);
     expect(readDeployment(db, d.id).state).toBe("fitting");
-    const view = await proposeDeploy(db, celStub, { deployment_id: d.id, trade: TRADE, interval: "1m", reason: "fixed" });
+    const view = await proposeDeploy(db, { deployment_id: d.id, trade: TRADE, interval: "1m", reason: "fixed" });
     expect(view.state).toBe("awaiting_approval");
     expect(view.sources.trade).toEqual({ source: "scout", reason: "fixed" });
   });
@@ -144,7 +143,7 @@ describe("agentix.deploy", () => {
   test("a partial proposal stays fitting and says what is still missing", async () => {
     const db = world();
     const d = fittedDeployment(db, 3);
-    const view = await proposeDeploy(db, celStub, { deployment_id: d.id, interval: "1m", reason: "interval first" });
+    const view = await proposeDeploy(db, { deployment_id: d.id, interval: "1m", reason: "interval first" });
     expect(view.state).toBe("fitting");
     expect(view.sources.interval).toEqual({ source: "scout", reason: "interval first" });
     expect(view.trade).toBeNull();
@@ -153,15 +152,10 @@ describe("agentix.deploy", () => {
   test("agentix.deploy while awaiting approval is refused: say what to change in a chat instead", async () => {
     const db = world();
     const d = createDeployment(db, { command_id: "c-approved-xxxxxx", version_id: 2, orb_id: 1 }, FITTED({ stop_pct: 5 })).deployment;
-    await expect(proposeDeploy(db, celStub, { deployment_id: d.id, trade: TRADE, interval: "1m", reason: "too late" })).rejects.toThrow(Refusal);
+    await expect(proposeDeploy(db, { deployment_id: d.id, trade: TRADE, interval: "1m", reason: "too late" })).rejects.toThrow(Refusal);
   });
 });
 
-// fitDeployment's CEL check, stubbed: blocks are empty in these worlds, so checked is the identity on values.
-const celStub = {
-  checked: async (_blocks: unknown, values: Record<string, number> = {}) => [],
-  checkedEntry: async (entry: unknown) => entry,
-} as unknown as Cel;
 
 describe("a trade you ask for", () => {
   test("ask creates a one-trade deployment in fitting whose first entry is your words", async () => {
@@ -214,7 +208,7 @@ describe("journal.deployment_id", () => {
     const db = world();
     const d = fittedDeployment(db);
     deploymentChat(db, { deployment_id: d.id, text: "buy 1 ETH on Main, stop 5% below" });
-    await proposeDeploy(db, celStub, { deployment_id: d.id, trade: TRADE, interval: "1m", reason: "r" });
+    await proposeDeploy(db, { deployment_id: d.id, trade: TRADE, interval: "1m", reason: "r" });
     const withDep = (db.query("SELECT type, deployment_id FROM journal WHERE deployment_id = ? ORDER BY seq").all(d.id) as any[]).map((e) => e.type);
     expect(withDep).toEqual(expect.arrayContaining(["deployment.fitting", "chat", "deployment.fitted"]));
     // A sector entry with no fitting about it carries null.
@@ -255,7 +249,7 @@ describe("the 120s limit (decision 33)", () => {
   test("chatting an awaiting_approval deployment back into fitting restarts the deadline", async () => {
     const db = world();
     const d = fittedDeployment(db);
-    await proposeDeploy(db, celStub, { deployment_id: d.id, trade: TRADE, interval: "1m", reason: "fit" });
+    await proposeDeploy(db, { deployment_id: d.id, trade: TRADE, interval: "1m", reason: "fit" });
     expect(readDeployment(db, d.id).state).toBe("awaiting_approval");
     // The deployment waited in awaiting_approval for longer than the limit.
     const stale = Date.now() - FITTING_MS - 1;
@@ -300,7 +294,7 @@ describe("the fitting scout, with a stubbed model", () => {
     const seen: unknown[] = [];
     const scouts = createFittingScout({
       db: () => db,
-      cel: celStub,
+      
       log: () => {},
       runner: {
         available: () => true,
@@ -342,7 +336,7 @@ describe("the fitting scout, with a stubbed model", () => {
     let now = Date.now();
     const scouts = createFittingScout({
       db: () => db,
-      cel: celStub,
+      
       timeoutMs: 50,
       now: () => now,
       log: () => {},
@@ -369,7 +363,7 @@ describe("the fitting scout, with a stubbed model", () => {
     let now = Date.now();
     const scouts = createFittingScout({
       db: () => db,
-      cel: celStub,
+      
       timeoutMs: 50,
       now: () => now,
       log: () => {},
@@ -395,7 +389,7 @@ describe("the fitting scout, with a stubbed model", () => {
     const d = fittedDeployment(db);
     const scouts = createFittingScout({
       db: () => db,
-      cel: celStub,
+      
       log: () => {},
       runner: {
         available: () => true,
@@ -442,15 +436,15 @@ describe("a strategy file with open values (F3)", () => {
     const db = world();
     const d = createDeployment(db, { command_id: `c-file-prop-${Date.now()}`, version_id: 1, orb_id: 1, trade: TRADE, interval: "1m", file: OPEN_FILE }, null, { modelReady: true }).deployment;
     // qty has exclusiveMinimum 0, size has minimum 50: both outside.
-    await expect(proposeDeploy(db, celStub, { deployment_id: d.id, values: { qty: 0 }, reason: "r" })).rejects.toThrow(Refusal);
-    await expect(proposeDeploy(db, celStub, { deployment_id: d.id, values: { size: 200 }, reason: "r" })).rejects.toThrow(/size/);
-    await expect(proposeDeploy(db, celStub, { deployment_id: d.id, values: { no_such: 1 }, reason: "r" })).rejects.toThrow(/no_such/);
+    await expect(proposeDeploy(db, { deployment_id: d.id, values: { qty: 0 }, reason: "r" })).rejects.toThrow(Refusal);
+    await expect(proposeDeploy(db, { deployment_id: d.id, values: { size: 200 }, reason: "r" })).rejects.toThrow(/size/);
+    await expect(proposeDeploy(db, { deployment_id: d.id, values: { no_such: 1 }, reason: "r" })).rejects.toThrow(/no_such/);
     expect(readDeployment(db, d.id).state).toBe("fitting");
     // A partial proposal stays fitting and says what's still missing; the second completes it.
-    const part = await proposeDeploy(db, celStub, { deployment_id: d.id, values: { qty: 2 }, reason: "qty first" });
+    const part = await proposeDeploy(db, { deployment_id: d.id, values: { qty: 2 }, reason: "qty first" });
     expect(part.state).toBe("fitting");
     expect(part.sources.qty).toEqual({ source: "scout", reason: "qty first" });
-    const view = await proposeDeploy(db, celStub, { deployment_id: d.id, values: { size: 100 }, reason: "mid-range" });
+    const view = await proposeDeploy(db, { deployment_id: d.id, values: { size: 100 }, reason: "mid-range" });
     expect(view.state).toBe("awaiting_approval");
     expect(view.sources.qty).toEqual({ source: "scout", reason: "qty first" });
     expect(view.sources.size).toEqual({ source: "scout", reason: "mid-range" });
@@ -499,7 +493,7 @@ describe("recheck drives fitting timeouts (F4)", () => {
     const d = fittedDeployment(db);
     // No journal event since creation; the clock alone must expire it.
     let now = Date.now();
-    const scouts = createFittingScout({ db: () => db, cel: celStub, timeoutMs: 50, now: () => now, log: () => {}, runner: { available: () => false, judge: async () => null, run: async () => ({ text: "never" }) } });
+    const scouts = createFittingScout({ db: () => db,  timeoutMs: 50, now: () => now, log: () => {}, runner: { available: () => false, judge: async () => null, run: async () => ({ text: "never" }) } });
     now += FITTING_MS; // past the 120s deadline, nothing written
     scouts.tick();
     await scouts.drain();
@@ -521,7 +515,7 @@ describe("the fitting scout's tools and context (F6)", () => {
     const db = world();
     const d = fittedDeployment(db);
     let seen: any;
-    const scouts = createFittingScout({ db: () => db, cel: celStub, log: () => {}, runner: { available: () => true, judge: async () => null, run: async (req: any) => { seen = req; return { text: "reading" }; } }, ...( { tools: () => ({ call: async () => ({}) }) } as object) } as never);
+    const scouts = createFittingScout({ db: () => db,  log: () => {}, runner: { available: () => true, judge: async () => null, run: async (req: any) => { seen = req; return { text: "reading" }; } }, ...( { tools: () => ({ call: async () => ({}) }) } as object) } as never);
     scouts.tick();
     await scouts.drain();
     expect(seen.tools.agentix_deploy).toBeDefined();

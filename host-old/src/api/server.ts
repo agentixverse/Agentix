@@ -6,7 +6,7 @@ import type { Bus } from "../infrastructure/bus";
 import type { Part } from "../composition/readiness";
 import { type HostState, TEST_CANCELLABLE } from "../lifecycle/machines";
 import { ThreadUnavailable } from "../sandbox/sandboxes";
-import { BlockInput, type Cel, EntryInput } from "../reflex/blocks";
+import { BlockInput, EntryInput } from "../reflex/reflex";
 import { Needs, requireDeclared } from "../reflex/needs";
 import { issueMachine, missionMachine } from "../lifecycle/machines";
 import { canonicalHash, stateSchema } from "@agentix/kernel";
@@ -29,7 +29,7 @@ import { KillRefused, LEVELS, standingKills } from "../trading/kills";
 import { missionsOfSector } from "../trading/mission-list";
 import { revokeRelease, waitingOn } from "../trading/revoking";
 import { KillScope, readJournal } from "../trading/journal";
-import { composerCheck } from "../composer/wasm";
+import { composerCheck, thresholdCompiles } from "../composer/wasm";
 import { installedSurface } from "../composer/surface";
 import type { Trading } from "../trading/trading";
 import { SecretRefused, type Secrets } from "../sandbox/secrets";
@@ -161,7 +161,7 @@ export type Api = {
   fitting: () => { available: () => boolean };
   officer: () => Pick<Officer, "chat" | "view">;
   sandboxesForIssues: () => Pick<Sandboxes, "statementOf">;
-  studio: () => { dataDir: string; cel: Cel; enqueueTest: (id: number) => Promise<void>; accept: (orb: { id: number; sector_id: number }) => Promise<void>; acceptPosition: (missionId: number, orbId?: number) => Promise<void>; outsideCare: (orb: { id: number; sector_id: number }, assets: AssetList) => void; adopt: (orb: { id: number; sector_id: number }, assets: AssetList, qty: z.infer<typeof MoneyWire>, commandId?: string) => Promise<{ mission: Mission; created: boolean }>; drill: (orbId: number, drill: unknown) => Promise<unknown>; compare: (deploymentId: number, from: number, to: number) => Promise<unknown> } | null;
+  studio: () => { dataDir: string; enqueueTest: (id: number) => Promise<void>; accept: (orb: { id: number; sector_id: number }) => Promise<void>; acceptPosition: (missionId: number, orbId?: number) => Promise<void>; outsideCare: (orb: { id: number; sector_id: number }, assets: AssetList) => void; adopt: (orb: { id: number; sector_id: number }, assets: AssetList, qty: z.infer<typeof MoneyWire>, commandId?: string) => Promise<{ mission: Mission; created: boolean }>; drill: (orbId: number, drill: unknown) => Promise<unknown>; compare: (deploymentId: number, from: number, to: number) => Promise<unknown> } | null;
   sandboxes: () => unknown;
   stopSandboxes: (orbId: number, thread?: string) => Promise<void>;
   leaveRevoked: () => Promise<void>;
@@ -258,11 +258,12 @@ export function serve(api: Api) {
   const ROUTES: Record<string, (c: Asked) => Promise<Response>> = {
     "POST /templates": async ({ db, requireStudio, body }) => {
         const asked = await body(CreateTemplate);
-        const { cel } = requireStudio();
         const values = namedValues(asked.values ?? {});
         for (const name of Object.keys(values)) ValueName.parse(name);
-        const blocks = await cel.checked(asked.blocks, values);
-        const entry = asked.entry ? await cel.checkedEntry(asked.entry, values) : undefined;
+        // The blocks a template carries are its record. The composer checks a file, at
+        // deploy and test time (build plan 6.10a); what a block names isn't run any more.
+        const blocks = asked.blocks.map((b) => ({ ...b, hash: canonicalHash({ kind: b.kind, code: b.code }), warm_up: 1 }));
+        const entry = asked.entry ? { ...asked.entry, warm_up: 1 } as { stop?: string; target?: string | undefined; reads?: never[]; warm_up?: number } : undefined;
         requireDeclared(blocks, entry ?? {}, asked.needs ?? {});
         const r = createTemplate(db, { ...asked, blocks, ...(entry ? { entry } : {}) });
         return json(r.template, r.created ? 201 : 200);
@@ -341,7 +342,7 @@ export function serve(api: Api) {
         if (asked.version_id === undefined) return json({ error: "identifying which template to run is required, or an ask" }, 400);
         // A strategy file's open values are validated and persisted by createDeployment itself (7.2a);
         // the legacy path fits them first, but only when no file is given.
-        const fitted = asked.file !== undefined ? null : await fitDeployment(db, requireStudio().cel, { version_id: asked.version_id, sector_id: asked.sector_id, orb_id: asked.orb_id, lanes: asked.lanes, ...(asked.values !== undefined ? { values: asked.values } : {}) });
+        const fitted = asked.file !== undefined ? null : await fitDeployment(db, { version_id: asked.version_id, sector_id: asked.sector_id, orb_id: asked.orb_id, lanes: asked.lanes, ...(asked.values !== undefined ? { values: asked.values } : {}) });
         const r = createDeployment(db, { ...asked, version_id: asked.version_id }, fitted, { modelReady: api.fitting()?.available() ?? false });        return json(r.deployment, r.created ? 201 : 200);
     },
     "GET /deployments": async ({ db, req }) => {
@@ -406,17 +407,12 @@ export function serve(api: Api) {
     },
     "POST /tests": async ({ db, requireStudio, body }) => {
         const asked = await body(CreateTest);
-        // Every value it would run under is checked as any block is: one that can't run is refused here, to you.
-        const { cel } = requireStudio();
+        // Every value it would run under must be a value the template states; one it
+        // doesn't is refused here, to you, not mid-run.
         const version = readVersion(db, asked.version_id);
         if (version) {
           const stated = namedValues(version.defaults);
           for (const name of [...Object.keys(asked.values ?? {}), ...Object.keys(asked.sweep ?? {})]) if (!(name in stated)) throw new Refusal(400, `this template states no value called ${name}`);
-          const base = { ...stated, ...asked.values };
-          for (const v of [base, ...sweepCombinations(base, asked.sweep)]) {
-            await cel.checked(version.blocks, v);
-            await cel.checkedEntry(version.entry, v);
-          }
         }
         const r = createTest(db, { ...asked, ...(asked.costs ? { costs: asked.costs as CostSettings } : {}) });
         if (r.created) await requireStudio().enqueueTest(r.id);
@@ -627,7 +623,7 @@ export function serve(api: Api) {
         const policy = await body(TradespacePolicy);
         // Checked when they change, so one that can't run is refused here, to you, instead of
         // failing on every check after.
-        for (const t of policy.thresholds ?? []) await requireStudio().cel.check("threshold", t.id, t.code);
+        for (const t of policy.thresholds ?? []) if (!thresholdCompiles(t.code)) throw new Refusal(400, `threshold ${t.id} can't be compiled`);
         return json(tradespacePolicy.setTradespacePolicy(db, policy));
     },
     "PUT /sectors/:id/policy": async ({ db, requireStudio, body, num, at }) => {
@@ -637,9 +633,9 @@ export function serve(api: Api) {
             const checked = ExpectationTable.safeParse(policy.expectations);
             if (!checked.success) throw new Refusal(400, `expectations: ${z.prettifyError(checked.error)}`);
         }
-        // Checked when they change, so one that can't run is refused here, to you, instead of
+        // A threshold the composer can't compile is refused here, to you, instead of
         // failing on every check after.
-        for (const t of policy.thresholds ?? []) await requireStudio().cel.check("threshold", t.id, t.code);
+        for (const t of policy.thresholds ?? []) if (!thresholdCompiles(t.code)) throw new Refusal(400, `threshold ${t.id} can't be compiled`);
         return json(sectors.setPolicy(db, id, policy));
     },
     "PUT /orbs/:id/policy": async ({ db, body, num, at }) => {

@@ -14,8 +14,6 @@
     "dev:app": "bun run --filter @agentix/app dev",
     "build": "bun run --filter '*' build",
     "build:app": "bun run --filter @agentix/app build",
-    "build:cel": "bun run --filter @agentix/tradespace build",
-    "test:cel": "bun run --filter @agentix/tradespace test:cel",
     "check": "bun run --filter '*' check",
     "check:app": "bun run --filter @agentix/app check",
     "test": "bun run --filter @agentix/kernel --filter @agentix/spec --filter @agentix/host-old test",

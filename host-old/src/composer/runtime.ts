@@ -3,7 +3,7 @@ import { z } from "zod";
 import { syncIssues } from "../reflex/adjustments";
 import { append, type By } from "../trading/journal";
 import { raiseKill, standingKills } from "../trading/kills";
-import { actionsOf, closeMission, isInFlight, MissionRow } from "../trading/positions";
+import { actionsOf, closeExploration, isInFlight, MissionRow } from "../trading/positions";
 import { spawnComposer, type ComposerAnswer, type ComposerHandle, type ComposerRooms } from "../sandbox/composer-spawn";
 import { canonicalHash, row, rows, sqlList } from "@agentix/kernel";
 import { NARRATIVE } from "@agentix/spec";
@@ -83,8 +83,14 @@ export type RunningProgram = {
  * Q6 (runtime case "It restarts while a mission is still exploring"):
  * Close any exploring mission of this deployment with nothing in flight, journal its open scout asks
  * as `timeout`, and strip those closed missions from `save.missions` while keeping `save.outbox` intact.
+ * One commit: the timeouts, the closes and their `mission.closed` entries land together or not at all,
+ * so a failed close leaves the mission exploring for the retry.
  */
 export function prepareRestartSave(db: Database, deploymentId: number, sectorId: number, rawSave: string | null): string {
+  return db.transaction(() => prepareRestartSaveIn(db, deploymentId, sectorId, rawSave))();
+}
+
+function prepareRestartSaveIn(db: Database, deploymentId: number, sectorId: number, rawSave: string | null): string {
   const exploring = rows(
     MissionRow,
     db.query("SELECT * FROM missions WHERE deployment_id = ? AND state = 'exploring'").all(deploymentId)
@@ -124,7 +130,7 @@ export function prepareRestartSave(db: Database, deploymentId: number, sectorId:
       }
       delete missionsMap![String(m.id)];
     }
-    closeMission(db, m.id, HOST);
+    closeExploration(db, m.id, HOST);
     closedIds.add(m.id);
   }
   if (!rawSave || rawSave === "null") return "";
@@ -134,9 +140,13 @@ export function prepareRestartSave(db: Database, deploymentId: number, sectorId:
 
 /**
  * The multi-version restart preparation (F1): exploring missions are closed and journaled once, and stripped
- * from every version's save, so no version keeps a mission the host has closed.
+ * from every version's save, so no version keeps a mission the host has closed. One commit, as above.
  */
 function prepareRestartSaves(db: Database, deploymentId: number, sectorId: number, saves: (string | null)[]): string[] {
+  return db.transaction(() => prepareRestartSavesIn(db, deploymentId, sectorId, saves))();
+}
+
+function prepareRestartSavesIn(db: Database, deploymentId: number, sectorId: number, saves: (string | null)[]): string[] {
   const parsedSaves = saves.map((raw) => {
     if (!raw || raw === "null") return null;
     try { return SavedMissions.parse(JSON.parse(raw)) as { missions?: Record<string, { open_asks?: unknown }> }; } catch { return null; }
@@ -154,7 +164,7 @@ function prepareRestartSaves(db: Database, deploymentId: number, sectorId: numbe
       }
       delete parsed.missions![String(m.id)];
     }
-    closeMission(db, m.id, HOST);
+    closeExploration(db, m.id, HOST);
   }
   return saves.map((raw, i) => {
     if (!raw || raw === "null") return "";
@@ -162,6 +172,25 @@ function prepareRestartSaves(db: Database, deploymentId: number, sectorId: numbe
     if (!parsed) return raw;
     return JSON.stringify(parsed);
   });
+}
+
+const askMadeAction = (db: Database, missionId: number, askId: string) => !!db.query("SELECT 1 FROM actions WHERE mission_id = ? AND ask_id = ? LIMIT 1").get(missionId, askId);
+const missionClosed = (db: Database, id: number) => row(z.object({ state: z.string() }), db.query("SELECT state FROM missions WHERE id = ?").get(id))?.state === "closed";
+
+/** An ask for a mission closed before it was sent: a door ask is journaled `refused` on the sector, and an
+ * agent ask's own entry is written on the sector instead of the closed mission. Nothing is sent. */
+function skipClosed(db: Database, sectorId: number, ask: { id: string; mission: number; block: string; to: string; body: unknown }, door: boolean) {
+  if (alreadyJournaled(db, sectorId, ask.id)) return;
+  if (door) {
+    const side = (ask.body as { order?: { side?: unknown } } | null)?.order?.side;
+    append(db, {
+      sector_id: sectorId, mission_id: null, type: "refused", by: HOST, cause: ask.id,
+      content: { mission_id: ask.mission, ...(side === "buy" || side === "sell" ? { side } : { effect: "close" as const }), step: "send", reason: `mission ${ask.mission} closed before its ask ${ask.id} was sent` },
+    });
+    return;
+  }
+  const a = AgentAsk.parse(ask);
+  append(db, { sector_id: sectorId, mission_id: null, type: a.body.type ?? "block.notified", by: COMPOSER, cause: a.id, content: a.body.content ?? { block: a.block, ...a.body } });
 }
 
 function isDoorTo(to: string): boolean {
@@ -230,9 +259,10 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
         if (!alreadyJournaled(deps.db, deps.sectorId, ask.id)) {
           const type = ask.body.type ?? "block.notified";
           const content = ask.body.content ?? { block: ask.block, ...ask.body };
+          // Rechecked here, after the hop: a pause or a kill may have closed the mission on the way (D6).
           append(deps.db, {
             sector_id: deps.sectorId,
-            mission_id: ask.mission,
+            mission_id: missionClosed(deps.db, ask.mission) ? null : ask.mission,
             type,
             by: COMPOSER,
             cause: ask.id,
@@ -339,6 +369,13 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
         for (const ask of ans.outbox) {
           if (sentAskIds.has(ask.id)) continue;
           sentAskIds.add(ask.id);
+          // A pause or a kill may have closed the mission since the commit (D6). Its ask is not sent: it goes on
+          // the sector's record, and the rest of the outbox, other missions' exits among them, still goes. A door
+          // ask that already made an action is a replay: the door answers it from the record (runtime rule 8).
+          if (missionClosed(deps.db, ask.mission) && !(isDoorTo(ask.to) && askMadeAction(deps.db, ask.mission, ask.id))) {
+            skipClosed(deps.db, deps.sectorId, ask, isDoorTo(ask.to));
+            continue;
+          }
           if (isDoorTo(ask.to)) {
             const report = DoorReport.parse(await handle.callBinding("trade", ask));
             const takeErr = await handle.take({

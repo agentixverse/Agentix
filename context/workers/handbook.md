@@ -36,7 +36,7 @@ These three live in the **main checkout**, even though your code lives in your w
    - **Units:** is every amount in the asset and decimals you think (base vs quote)?
    - **Cost:** does your change do work on every request or every call that could be done once, or skipped?
 2. **Plan.** In Now, write which files change, the test you'll write, and how you'll know it is done.
-3. **Red test first.** Write the test, run it, and see it fail for the right reason.
+3. **Red test first.** Write the test by `context/workers/testing.md` (pick its tier first; once that file exists), run it, and see it fail for the right reason.
 4. **Change the code** until it passes. Fix things where the decision is made; never reorder calls to dodge a bug.
 5. **Prove yourself wrong.** List three concrete ways the change could be wrong: a caller, a state you didn't test, a rule read narrowly. Check each one with a test or a grep, and write the three and what you found in your notes.
 6. **Run your files.** Run the test files you added or touched, **one at a time**, each logged.
@@ -164,7 +164,7 @@ Your shell returns after about 10 seconds and backgrounds the rest. Ending your 
 
 ## Reporting
 
-Every turn ends with a report to the manager. Send it with `t3_thread_send` to threadId `import:claudeAgent:6aba1dd2-b531-4ed7-8c96-7af30cced28a`, mode `"auto"`. Never end a turn on "running", "waiting" or "launched" without a check-in scheduled.
+Every turn ends with a report to the manager. Send it with `t3_thread_send` to threadId `import:claudeAgent:6aba1dd2-b531-4ed7-8c96-7af30cced28a`, mode `"auto"`. **That is the Manager's thread: never your own thread id, never the Master's.** Reviews go: you, your Sol helper, the manager, then the Master. You never wait for, or ask, the Master yourself. Never end a turn on "running", "waiting" or "launched" without a check-in scheduled.
 
 A report has:
 1. **Milestone:** what is done, and whether it is a STOP.

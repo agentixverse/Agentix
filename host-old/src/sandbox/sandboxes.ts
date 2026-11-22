@@ -722,7 +722,11 @@ export function createSandboxes(deps: {
       return call(venue, "deposit", { id, money });
     },
 
-    killWorkers,
+    /** The process's exit: every workerd goes, and so does the socket folder a stop that never finished left. */
+    killWorkers() {
+      killWorkers();
+      removeSocketFolder();
+    },
 
     async stopAll() {
       stopped = true;

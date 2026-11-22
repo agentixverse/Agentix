@@ -354,3 +354,10 @@ code: `fitDeployment` in `reflex/commands.ts:194`).
   request (you, the scout, or a test)") — left as-is; "the scout" as a prompt word for the
   journal writer stands in the code's `By` (messages are written by `By["kind"] =
   "scout"` in `journal.ts` — real word in code, so not stale-word drift).
+
+## The Master's rulings on #1, #2, #5 and #6 (2026-11-21)
+
+1. **#1, silence before an orb goes unverified:** both sides change. It's one host default of **60 seconds**, not set per thread (a host safety law), decoupled from `recheckMs`, with a test override on `deps`. `reconciliation.mdx:87` says "No statement for 60 seconds". The rate-limit extension (`statementGateSince <= gateMaxMs`) stays. Built in `fix/d3-d6b` (M4).
+2. **#2, `gone`:** a real gap. The docs said the host sends it in 6.8a, which was false. Owned by 9.4a (built: the host's `venue_gone` trigger).
+3. **#5, the scout's door asks:** the docs were wrong. The scout acts only through its four block tools. Docs fixed in `docs/drift`.
+4. **#6, threshold-kill scopes:** the docs narrowed to the sector (plus the tradespace, 8.1b). 8.1b widened the code.

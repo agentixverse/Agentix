@@ -54,7 +54,7 @@ function userFeedback(e: JournalEntry): DrawnEntry {
 /** What closed the mission, with the realized figures. */
 function missionClosed(e: JournalEntry): DrawnEntry {
   const c = e.content as { by?: string; realized?: { amount: string; asset: string; decimals: number }[] | null };
-  const by = c.by ? `Closed by ${{ block: 'a block', scout: 'the scout', user: 'you', kill: 'a kill', venue_order: 'an order resting at the venue' }[c.by] ?? c.by}` : 'Closed';
+  const by = c.by ? `Closed by ${{ block: 'a block', scout: 'the scout', user: 'you', kill: 'a kill', venue_order: 'an order resting at the venue', host: 'the host (a restart or a dust close)' }[c.by] ?? c.by}` : 'Closed';
   const realized = (c.realized ?? []).map((m) => `${m.amount} ${m.asset}`).join(', ');
   return { title: by, who: who(e), body: realized };
 }

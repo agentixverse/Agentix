@@ -4737,7 +4737,8 @@
                 "scout",
                 "user",
                 "kill",
-                "venue_order"
+                "venue_order",
+                "host"
               ]
             }
           },

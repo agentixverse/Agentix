@@ -9,12 +9,13 @@ import { acquireLock } from "../infrastructure/lock";
 import { loadToken } from "../infrastructure/token";
 import { createQueue, type HostQueue, type JobHandler } from "../infrastructure/queue";
 import { Money, move, onBrokenRule, row, rows, singleFlight } from "@agentix/kernel";
-import { hostMachine, type HostState } from "../lifecycle/machines";
+import { DEPLOYMENT_UNAPPROVED, TEST_CANCELLABLE, hostMachine, type HostState } from "../lifecycle/machines";
 import { createSecrets } from "../sandbox/secrets";
 import { createSandboxes, type Sandboxes } from "../sandbox/sandboxes";
 import { realThreads } from "../sandbox/caller";
 import { discoverReleases } from "../threads/releases";
-import { createCel, DEFAULT_ENTRY, type Block, type Cel, type Entry } from "../reflex/blocks";
+import { DEFAULT_ENTRY } from "../reflex/reflex";
+import { evaluateThreshold } from "../composer/wasm";
 import { acceptBalances, acceptPosition, adoptPosition, markOutsideCare, noticeSilence, statementHeard } from "../reflex/reconcile";
 import { createThresholds, type ThresholdRunner } from "../reflex/reflex";
 import { createComposerManager, type ComposerManager } from "../composer/manager";
@@ -26,8 +27,7 @@ import { createTemplateScout } from "../agents/template";
 import { toModel } from "../agents/model";
 import { intervalMs } from "../reflex/bars";
 import { createTest, moveTest, prepareBatch, readSetup, runInSandbox, type TestSetup } from "../reflex/studio";
-import { runReplay, type ReplayReport } from "../reflex/replay";
-import type { Batch } from "../reflex/backtest-impl";
+import { runReplay, type ReplayReport, type Batch } from "../reflex/replay";
 import { Refusal } from "../tradespace/errors";
 import { createOfficer, type Officer } from "../agents/compliance";
 import { createRunner } from "../agents/runner";
@@ -77,6 +77,8 @@ type Deps = {
   masterKey?: () => Promise<Buffer | null>;
   sweepMs?: number;
   reflexMs?: number;
+  /** A test's override of the 60 s silence limit, so tests stay fast. */
+  statementSilentMs?: number;
   /** How often the officer reviews a batch of fills. */
   reviewEveryMs?: number;
   agentBudgetPerHour?: number;
@@ -96,13 +98,9 @@ const defaultLog = (event: string, detail: Record<string, unknown> = {}) =>
 // stop() runs it backwards: stop admitting → drain jobs → API → database → lock.
 const Id = z.object({ id: z.number() });
 const OrbIds = z.object({ id: z.number(), sector_id: z.number() });
-// How many rechecks an orb can stay silent before it is unverified: one is a slow thread.
-const SILENT_RECHECKS = 3;
-// A thread says its statement on `clock.1s` at the soonest (clock rule 7), so silence is counted in that, however fast the host rechecks.
-const STATEMENT_EVERY_MS = 1_000;
-
-/** Live compare halves a later retry cancels and awaits (build plan 8.2b). */
-const liveCompares = new Map<number, { stop: () => void; settled: Promise<void> }>();
+// How long an orb may stay silent before it is unverified (laws/reconciliation.mdx): one host safety law, never
+// per thread, and not tied to how often the host rechecks. The Master, 2026-11-21, docs-drift #1.
+export const STATEMENT_SILENT_MS = 60_000;
 
 export function createHost(config: Config, deps: Deps = {}) {
   const log = deps.log ?? defaultLog;
@@ -130,6 +128,8 @@ export function createHost(config: Config, deps: Deps = {}) {
   let previous = "first";
   let starting: Promise<void> | null = null;
   let stopRequested = false;
+  /** Live compare halves a later retry cancels and awaits (build plan 8.2b). Per instance: separate hosts never share workers. */
+  const liveCompares = new Map<number, { stop: () => void; settled: Promise<void> }>();
   let stopping: Promise<void> | null = null;
 
   const go = (to: HostState, also: Record<string, string | number | null> = {}) => {
@@ -197,8 +197,7 @@ export function createHost(config: Config, deps: Deps = {}) {
     const reading = deps.callTimeoutMs === undefined ? {} : { timeoutMs: deps.callTimeoutMs };
     const valuation = createValuation({ db: () => db, sandboxes: sb, timeoutMs: deps.callTimeoutMs });
     valuation_ = valuation;
-    const cel = createCel(sb, config.dataDir);
-    const evaluate = cel.evaluate;
+    const evaluate = evaluateThreshold;
     trading = createTrading({ db: () => db, sandboxes: sb, log, callTimeoutMs: deps.callTimeoutMs, sweepMs: deps.sweepMs, drainMs: config.drainMs, valuation, evaluate, dataDir: config.dataDir });
     const t = trading;
     const model = toModel(config.model);
@@ -207,7 +206,7 @@ export function createHost(config: Config, deps: Deps = {}) {
     composer = cm;
     const mg = createMissionScouts({ db: () => db, runner, tools: () => tools, rooms: () => rooms, blockTool: cm.blockTool, log });
     managers = mg;
-    const fs = createFittingScout({ db: () => db, cel, runner, log, tools: () => tools, rooms: () => rooms });
+    const fs = createFittingScout({ db: () => db, runner, log, tools: () => tools, rooms: () => rooms });
     fitting = fs;
     template = createTemplateScout({ db: () => db, runner, tools: () => tools, rooms: () => rooms, log });
     const off = createOfficer({ db: () => db, runner, sandboxes: sb, tools: () => tools, valuation, log, ...(deps.reviewEveryMs !== undefined ? { reviewEveryMs: deps.reviewEveryMs } : {}) });
@@ -228,7 +227,7 @@ export function createHost(config: Config, deps: Deps = {}) {
     const jobs = {
       ...deps.jobs,
       ...(threads ? { [CONNECT_JOB]: connectHandler(() => db, threads) } : {}),
-      "test.run": async (data: unknown) => runStudioTest((data as { id: number }).id, sb, cel),
+      "test.run": async (data: unknown) => runStudioTest((data as { id: number }).id, sb),
     };
     const q = createQueue(join(config.dataDir, "jobs.db"), jobs);
     await q.open();
@@ -265,13 +264,12 @@ export function createHost(config: Config, deps: Deps = {}) {
           : {
               dataDir: config.dataDir,
               enqueueTest: async (id) => void (await q.add("test.run", { id })),
-              cel,
               accept: async (orb) => acceptBalances(db!, orb),
               acceptPosition: (missionId, orbId) => acceptPosition(db!, sb, missionId, orbId),
               outsideCare: (orb, assets) => markOutsideCare(db!, orb, assets),
               adopt: (orb, assets, qty, commandId) => adoptPosition(db!, sb, orb, assets, qty, commandId),
               drill: (orbId, drill) => sb.paperDrill(orbId, drill),
-              compare: (deploymentId: number, from: number, to: number) => runCompare(deploymentId, from, to, sb, cel, valuation),
+              compare: (deploymentId: number, from: number, to: number) => runCompare(deploymentId, from, to, sb, valuation),
             },
       sandboxes: () => sb.list(),
       stopSandboxes: (orbId, thread) => sb.stopFor(orbId, thread),
@@ -378,7 +376,7 @@ export function createHost(config: Config, deps: Deps = {}) {
       managers?.tick();
       fitting?.tick();
       for (const orb of rows(OrbIds, d.query("SELECT id, sector_id FROM orbs WHERE state = 'connected'").all())) {
-        noticeSilence(d, sb, orb, Math.max(recheckMs, STATEMENT_EVERY_MS) * SILENT_RECHECKS);
+        noticeSilence(d, sb, orb, deps.statementSilentMs ?? STATEMENT_SILENT_MS);
         void sb.listening(orb.id);
       }
       officer?.tick();
@@ -391,7 +389,7 @@ export function createHost(config: Config, deps: Deps = {}) {
     return { release_hash: row.release_hash, name: row.name };
   }
 
-  async function runStudioTest(id: number, sb: Sandboxes, cel: Cel) {
+  async function runStudioTest(id: number, sb: Sandboxes) {
     const d = db;
     if (!d) throw new Error("the database is closed");
     const t = d.query("SELECT state, setup, version_id FROM tests WHERE id = ?").get(id) as { state: string; setup: string; version_id: number };
@@ -409,12 +407,12 @@ export function createHost(config: Config, deps: Deps = {}) {
       untilCancelled.catch(() => {});
       let batch: Awaited<ReturnType<typeof prepareBatch>>;
       try {
-        batch = await Promise.race([prepareBatch(d, sb, cel, setup, readVersion(d, t.version_id)!, cancelled), untilCancelled]);
+        batch = await Promise.race([prepareBatch(d, sb, setup, readVersion(d, t.version_id)!, cancelled), untilCancelled]);
       } finally {
         if (stopWatch) clearInterval(stopWatch);
       }
       if (cancelled()) return;
-      const report = await runInSandbox({ id, batch, sandboxes: sb, cel, cancelled });
+      const report = await runInSandbox({ id, batch, cancelled });
       if (!cancelled()) moveTest(d, id, "running", "done", { report });
     } catch (error) {
       if (stopRequested || !db) return;
@@ -424,13 +422,15 @@ export function createHost(config: Config, deps: Deps = {}) {
   }
 
   /** What the scout's gates were worth over a period a deployment ran live, as two tests (build plan 8.2b). */
-  async function runCompare(deploymentId: number, from: number, to: number, sb: Sandboxes, cel: Cel, valuation: Valuation) {
+  async function runCompare(deploymentId: number, from: number, to: number, sb: Sandboxes, valuation: Valuation) {
     const d = db;
+    if (!d) throw new Refusal(503, "the database isn't open");
+    if (stopRequested) throw new Refusal(409, "the host is stopping");
     if (!d) throw new Refusal(503, "the database isn't open");
     const dep = readDeployment(d, deploymentId);
     if (dep.trade == null) throw new Refusal(400, `deployment ${deploymentId} states no trade to retest`);
     if (dep.interval == null) throw new Refusal(400, `deployment ${deploymentId} states no interval to retest`);
-    if (dep.state === "fitting" || dep.state === "awaiting_approval") throw new Refusal(400, `deployment ${deploymentId} was never approved, so it has no live period to compare`);
+    if (DEPLOYMENT_UNAPPROVED.some((s) => s === dep.state)) throw new Refusal(400, `deployment ${deploymentId} was never approved, so it has no live period to compare`);
     // Refuse with reasons, never a 500: a window the deployment never ran, a lane that stopped inside it,
     // or a venue that has no bars to replay. "Ran" comes from the missions table, whose deployment_id the
     // composer always writes (the journal's deployment_id stays NULL for mission.started entries). A mission
@@ -464,8 +464,9 @@ export function createHost(config: Config, deps: Deps = {}) {
       // Whether the public cancel endpoint tipped it or the run itself is in flight, a retry awaits
       // the old worker's stop and settle before any fresh row is written for that half.
       const live = prior ? liveCompares.get(prior.id) : undefined;
-      if (prior && (prior.state === "queued" || prior.state === "running" || prior.state === "cancelled")) {
-        try { moveTest(d, prior.id, prior.state, "cancelled"); } catch { /* already terminal */ }
+      const cancellable = TEST_CANCELLABLE.find((s) => s === prior?.state);
+      if (prior && cancellable) {
+        try { moveTest(d, prior.id, cancellable, "cancelled"); } catch { /* already terminal */ }
       }
       if (live) { try { live.stop(); } catch { /* the worker is already gone */ } await live.settled; }
       if (prior) liveCompares.delete(prior.id);
@@ -481,17 +482,42 @@ export function createHost(config: Config, deps: Deps = {}) {
       const pending = queued.find((q) => !q.report)!;
       const stored = readSetup((d.query("SELECT setup FROM tests WHERE id = ?").get(pending.id) as { setup: string }).setup);
       const version = (d.query("SELECT version_id FROM tests WHERE id = ?").get(pending.id) as { version_id: number }).version_id;
+      // Registered before preparation starts, so stop() can interrupt a compare that is still
+      // awaiting prepareBatch: its stop sets the flag the cancelled callback reads.
+      let preparationStopped = false;
+      let resolvePrepare: () => void = () => {};
+      const prepareEntry = { stop: () => { preparationStopped = true; }, settled: new Promise<void>((resolve) => { resolvePrepare = resolve; }) };
+      liveCompares.set(pending.id, prepareEntry);
       try {
-        batch = await prepareBatch(d, sb, cel, stored, readVersion(d, version)!);
+        // A terminal state at either half also counts: a cancel during preparation must not
+        // launch a replay afterwards.
+        const terminal = () => queued.some((q) => {
+          if (q.report) return false;
+          const t = d.query("SELECT state FROM tests WHERE id = ?").get(q.id) as { state: string } | null;
+          return t?.state === "cancelled" || t?.state === "failed";
+        });
+        const cancelled = () => preparationStopped || stopRequested || !db || terminal();
+        batch = await prepareBatch(d, sb, stored, readVersion(d, version)!, cancelled);
+        if (cancelled()) throw new Refusal(409, `compare's test ${pending.id} was cancelled`);
       } catch (error) {
-        for (const p of queued) if (!p.report) {
-          const still = (d.query("SELECT state FROM tests WHERE id = ?").get(p.id) as { state: string }).state;
-          if (still === "running") moveTest(d, p.id, "running", "failed", { reason: (error as Error).message });
-        }
-        // Every prepare failure here is a 400 with the reason, never a 500: the wrapper tells the
+        // Cleanup first, for 409s and other failures alike: a cancelled comparison still marks its
+        // running halves failed rather than leaving them running. Tolerated when shutdown already
+        // closed the database.
+        try {
+          for (const p of queued) if (!p.report) {
+            const still = (d.query("SELECT state FROM tests WHERE id = ?").get(p.id) as { state: string }).state;
+            if (still === "running") moveTest(d, p.id, "running", "failed", { reason: (error as Error).message });
+          }
+        } catch { /* the database is closed; the comparison is settling anyway */ }
+        // A cancellation or shutdown 409 passes through untouched: it is not a prepare failure.
+        if (error instanceof Refusal && error.status === 409) throw error;
+        // Every other prepare failure here is a 400 with the reason, never a 500: the wrapper tells the
         // caller what about that window could not be replayed (an empty bar range, the venue's
         // instrument missing, and so on).
         throw new Refusal(400, `compare cannot prepare that window: ${(error as Error).message}`);
+      } finally {
+        if (liveCompares.get(pending.id) === prepareEntry) liveCompares.delete(pending.id);
+        resolvePrepare();
       }
     }
     const replay = async (i: number): Promise<{ test_id: number; report: ReplayReport }> => {
@@ -505,6 +531,7 @@ export function createHost(config: Config, deps: Deps = {}) {
       let timer: ReturnType<typeof setInterval> | null = null;
       const cancelled = new Promise<never>((_res, rej) => {
         timer = setInterval(() => {
+          if (stopRequested || !db) { if (timer) clearInterval(timer); entry.stop(); rej(new Refusal(409, `compare's test ${q.id} shut down`)); return; }
           // Either half's cancel stops this one too: the halves settle or fall together.
           for (const half of queued) {
             const t = d.query("SELECT state FROM tests WHERE id = ?").get(half.id) as { state: string } | null;
@@ -557,23 +584,32 @@ export function createHost(config: Config, deps: Deps = {}) {
       }
       throw error;
     }
-    // The quote's own decimals come from the instrument, on a saved rerun as on a fresh one: never a
-    // hardcoded 6. Values join the deployment's own sector mode through valueInUsd like every money view.
-    let decimals = batch?.instrument.quote_decimals;
-    if (decimals === undefined) {
-      // The instrument read throws when the venue is down: on a saved rerun, a missing scale for a
-      // nonzero difference can't be priced honestly, so the comparison refuses rather than guesses.
+    // Decimals come from the instrument per asset, on a saved rerun as on a fresh one: never a
+    // hardcoded 6, and never the quote's scale applied to a base asset. Values join the deployment's
+    // own sector mode through valueInUsd like every money view.
+    let instrument = batch?.instrument;
+    if (instrument === undefined) {
       const hasDiff = [...Object.keys(withScout.report.realized), ...Object.keys(withoutScout.report.realized)].some((asset) => withScout.report.realized[asset] !== withoutScout.report.realized[asset]);
       const storedSetup = readSetup((d.query("SELECT setup FROM tests WHERE id = ?").get(withScout.test_id) as { setup: string }).setup);
-      let answered: { quote_decimals: number } | null = null;
+      let answered: Instrument | null = null;
       try {
         answered = Instrument.nullable().parse(await sb.instrument({ release_hash: storedSetup.release_hash, thread: storedSetup.thread, orb_id: 0, sector_id: 0 }, readTrade(storedSetup.trade).ticket.assets));
+        if (stopRequested) throw new Refusal(409, `compare's test ${withScout.test_id} shut down`);
       } catch (error) {
+        // A shutdown 409 is not a missing instrument: it settles the comparison, not a refusal to price.
+        if (error instanceof Refusal && error.status === 409) throw error;
+        // The instrument read throws when the venue is down: on a saved rerun, a missing scale for a
+        // nonzero difference can't be priced honestly, so the comparison refuses rather than guesses.
         if (hasDiff) throw new Refusal(400, `compare can't price the saved difference: its venue no longer serves its instrument (${(error as Error).message})`);
       }
       if (answered == null && hasDiff) throw new Refusal(400, "compare can't price the saved difference: its venue no longer serves its instrument");
-      decimals = answered?.quote_decimals ?? 6;
+      instrument = answered ?? undefined;
     }
+    const decimalsOf = (asset: string): number | undefined =>
+      instrument === undefined || instrument === null ? undefined
+        : asset === instrument.quote ? instrument.quote_decimals
+        : asset === instrument.base ? instrument.qty_decimals
+        : undefined;
     const mode = getSector(d, dep.sector_id).mode;
     let total = 0n;
     let source = "paper-dex";
@@ -581,6 +617,8 @@ export function createHost(config: Config, deps: Deps = {}) {
     const unpriced: { asset: string; why: string }[] = [];
     for (const asset of new Set([...Object.keys(withScout.report.realized), ...Object.keys(withoutScout.report.realized)])) {
       const diff = BigInt(withScout.report.realized[asset] ?? "0") - BigInt(withoutScout.report.realized[asset] ?? "0");
+      const decimals = decimalsOf(asset);
+      if (decimals === undefined) { unpriced.push({ asset, why: `the instrument declares no scale for ${asset}` }); continue; }
       try {
         const value = await valuation.value(Money.of(diff.toString(), asset, decimals), { mode, orbId: firstOrb });
         total += value.usd.amount;
@@ -626,6 +664,12 @@ export function createHost(config: Config, deps: Deps = {}) {
 
     /** Synchronous: kills every workerd still running. The process's exit calls it (main.ts). */
     killWorkers(): void {
+      (async () => {
+        // teardown: stop every compare worker too, so a host shutdown never orphans a replay.
+        for (const entry of liveCompares.values()) { try { entry.stop(); } catch { /* the worker is already gone */ } }
+        await Promise.allSettled([...liveCompares.values()].map((e) => e.settled));
+        liveCompares.clear();
+      })();
       sandboxes?.killWorkers();
     },
 
@@ -671,6 +715,15 @@ export function createHost(config: Config, deps: Deps = {}) {
         } catch (error) {
           failure = { error };
         }
+        // Compare workers read the captured database on cancel/failure: stop and settle every
+        // live compare before an earlier teardown step can close it. Retries can register fresh
+        // entries while an old one settles, so drain until the map is empty.
+        while (liveCompares.size) {
+          const snapshot = [...liveCompares.values()];
+          for (const entry of snapshot) { try { entry.stop(); } catch { /* the worker is already gone */ } }
+          await Promise.allSettled(snapshot.map((e) => e.settled));
+        }
+        liveCompares.clear();
         try {
           await composer?.stopAll();
         } catch (error) {

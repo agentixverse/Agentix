@@ -15,15 +15,20 @@ import { installedSurface, surfaceOf } from "../src/composer/surface";
 import { Manifest } from "../src/threads/manifest";
 import { admit } from "../src/threads/releases";
 import { sha256 } from "@agentix/kernel";
-import { stepBar } from "../src/reflex/step";
-import type { Block } from "../src/reflex/blocks";
+import type { Block } from "../src/reflex/reflex";
 import { ThreadUnavailable } from "../src/sandbox/sandboxes";
 import { readMissionJournal } from "../src/trading/journal";
 import { CONTENT } from "@agentix/spec";
 import { deploymentProgram } from "../src/composer/store";
 import { parseComposerBindings, spawnComposer, type ComposerHandle } from "../src/sandbox/composer-spawn";
 import { standingKills } from "../src/trading/kills";
-import { actionsOf, getMission, positionOf } from "../src/trading/positions";
+import { actionsOf, closeMission, getMission, positionOf } from "../src/trading/positions";
+import { pauseDeployment } from "../src/reflex/commands";
+import { windDown } from "../src/reflex/winding";
+import { archiveOrb } from "../src/tradespace/orbs";
+import { killsOver, levelOf, orbTarget, raiseKill } from "../src/trading/kills";
+import { positionsOf } from "../src/trading/positions";
+import { noticeSilence } from "../src/reflex/reconcile";
 import { createTrading } from "../src/trading/trading";
 import { stopHost } from "./fixtures/stop";
 
@@ -577,6 +582,343 @@ describe("the program", () => {
       db.close();
     }
   }, 45_000);
+});
+
+// The 6.7c rulings D3 and D6 (context/reports/d1-d6-as-built.md; task card d3-d6). D3: a host close is
+// journaled `host`, never `venue_order`. D6: an exploration ends when it is stopped and nothing is in flight
+// (composer/missions.9): paused, undeployed, a kill covers it, or the host restarts.
+describe("D3/D6: how an exploration closes", () => {
+  const TRADE = JSON.stringify({ spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty: { amount: "1", asset: "paper:eth", decimals: 18 }, type: "market" } });
+  const inFlight = (db: Database, missionId: number, orbId = 1) =>
+    db.query("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade_id, state, trade, started_by, created_at) VALUES (?, 1, ?, ?, 1, 'open', ?, 'sent', ?, 'composer', 1)").run(`a${missionId}`, orbId, missionId, `t${missionId}`, TRADE);
+  const closedBy = (db: Database, id: number) => (readMissionJournal(db, id).find((e) => e.type === "mission.closed")?.content as { by?: string } | undefined)?.by;
+  // Pause and archive read the deployment's trade, which testDb leaves as {}.
+  const dbWithTrade = () => {
+    const db = testDb();
+    db.query("UPDATE deployments SET trade = ? WHERE id = 1").run(TRADE);
+    return db;
+  };
+  const world = () => {
+    const db = dbWithTrade();
+    const dir = mkdtempSync(join(tmpdir(), "agentix-d36-"));
+    dirs.push(dir);
+    return { db, trading: realTrading(db, { dataDir: dir }) };
+  };
+
+  test("D3: a boot close of a quiet exploration journals mission.closed with by: host", async () => {
+    const { db, trading } = world();
+    insertMission(db, 1, "exploring");
+    await trading.recover();
+    expect(getMission(db, 1)!.state).toBe("closed");
+    expect(closedBy(db, 1)).toBe("host");
+  });
+
+  test("D3: a kind that never closes a mission is refused, never labelled venue_order", () => {
+    const db = dbWithTrade();
+    insertMission(db, 1, "exploring");
+    expect(() => db.transaction(() => closeMission(db, 1, { kind: "door" }))()).toThrow(/never closes a mission/);
+    expect(getMission(db, 1)!.state).toBe("exploring");
+  });
+
+  test("D6: a pause closes the deployment's quiet exploration by user, and leaves one with an entry in flight", () => {
+    const db = dbWithTrade();
+    insertMission(db, 1, "exploring");
+    insertMission(db, 2, "exploring");
+    inFlight(db, 2);
+    pauseDeployment(db, 1);
+    expect(getMission(db, 1)!.state).toBe("closed");
+    expect(closedBy(db, 1)).toBe("user");
+    expect(getMission(db, 2)!.state).toBe("exploring");
+  });
+
+  test("D6: undeploying (windDown) closes the quiet exploration by its wound_down kill, and the deployment stops", () => {
+    const db = dbWithTrade();
+    insertMission(db, 1, "exploring");
+    db.transaction(() => windDown(db, 1, "reduce", "undeployed", { kind: "user" })).immediate();
+    expect(getMission(db, 1)!.state).toBe("closed");
+    expect(closedBy(db, 1)).toBe("kill");
+    expect((db.query("SELECT state FROM deployments WHERE id = 1").get() as { state: string }).state).toBe("stopped");
+  });
+
+  test("D6: a kill at any level that covers every lane closes the quiet exploration by kill; one in flight stays", async () => {
+    const { db, trading } = world();
+    insertMission(db, 1, "exploring");
+    insertMission(db, 2, "exploring");
+    inFlight(db, 2);
+    await trading.kill(1, { kind: "orb", id: 1 }, "freeze", "test");
+    expect(getMission(db, 1)!.state).toBe("closed");
+    expect(closedBy(db, 1)).toBe("kill");
+    expect(getMission(db, 2)!.state).toBe("exploring");
+  });
+
+  test("D6: a kill on another orb, or on one of two lanes, doesn't cover the exploration: it can still trade", async () => {
+    const { db, trading } = world();
+    db.query("INSERT INTO orbs (id, sector_id, name, network, state, policy, command_id, command_hash, created_at) VALUES (2, 1, 'Other', 'paper-net', 'connected', '{}', 'o2', 'h', 1)").run();
+    insertMission(db, 1, "exploring");
+    await trading.kill(1, { kind: "orb", id: 2 }, "flatten", "another orb");
+    expect(getMission(db, 1)!.state).toBe("exploring");
+    db.query("INSERT INTO deployment_lanes (deployment_id, connection, orb_id, stopped_at) VALUES (1, 'second', 2, NULL)").run();
+    await trading.kill(1, { kind: "orb", id: 1 }, "flatten", "one of two lanes");
+    expect(getMission(db, 1)!.state).toBe("exploring");
+  });
+
+  test("D6: a standing flatten's sweep closes a covered exploration that started after the kill", async () => {
+    const { db, trading } = world();
+    await trading.kill(1, { kind: "strategy", id: 1 }, "flatten", "test");
+    insertMission(db, 3, "exploring");
+    await trading.exitScope(1, { kind: "strategy", id: 1 }, { kind: "host" }, true);
+    expect(getMission(db, 3)!.state).toBe("closed");
+    expect(closedBy(db, 3)).toBe("kill");
+  });
+
+  test("D6: a kill never waits on its closes: a failed close leaves the kill standing and the exploration exploring, and the next raise closes it", () => {
+    const db = dbWithTrade();
+    insertMission(db, 1, "exploring");
+    const press = () => raiseKill(db, 1, { reason: "pressed", scope: { kind: "sector", id: 1 }, level: "reduce", detail: "atomic", why: "atomic" }, { kind: "user" });
+    db.exec("CREATE TRIGGER fail_mission_closed BEFORE INSERT ON journal WHEN NEW.type = 'mission.closed' BEGIN SELECT RAISE(ABORT, 'boom'); END");
+    press();
+    expect(standingKills(db, 1)).toHaveLength(1);
+    expect(getMission(db, 1)!.state).toBe("exploring");
+    db.exec("DROP TRIGGER fail_mission_closed");
+    press();
+    expect(standingKills(db, 1)).toHaveLength(1);
+    expect(getMission(db, 1)!.state).toBe("closed");
+  });
+
+  // The Master's review of d3-d6b (Sol, 7 findings), as the manager ruled them, 2026-11-22.
+  const rawMission = (db: Database, id: number, sectorId: number, deploymentId: number | null = null) =>
+    db.query("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (?, ?, ?, 'composer', 'exploring', ?, 'h', 1)").run(id, sectorId, deploymentId, `m${id}`);
+  const liveSectors = (db: Database) => {
+    for (const id of [2, 3]) db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, command_id, command_hash, created_at) VALUES (?, 1, ?, 'live', 'active', '{}', ?, 'h', 1)").run(id, `Live${id}`, `s${id}`);
+    rawMission(db, 11, 2);
+    rawMission(db, 12, 3);
+    insertMission(db, 1, "exploring"); // the paper sector's
+  };
+  const tradespaceKill = (db: Database) =>
+    raiseKill(db, 2, { reason: "threshold_reduce", scope: { kind: "tradespace" }, why: "tradespace limit" }, { kind: "host" });
+
+  test("#1: a tradespace kill closes the explorations of every active live sector, never paper", () => {
+    const db = dbWithTrade();
+    liveSectors(db);
+    tradespaceKill(db);
+    expect(getMission(db, 11)!.state).toBe("closed");
+    expect(getMission(db, 12)!.state).toBe("closed");
+    expect(getMission(db, 1)!.state).toBe("exploring");
+  });
+
+  // A kill never waits on its closes (the manager's ruling on review R2-3, 2026-11-22; it replaces "one commit, with rollback").
+  test("#1: one live sector's close failing leaves the tradespace kill standing and the other closes made; the next raise closes it", () => {
+    const db = dbWithTrade();
+    liveSectors(db);
+    db.exec("CREATE TRIGGER fail_closed_s3 BEFORE INSERT ON journal WHEN NEW.type = 'mission.closed' AND NEW.sector_id = 3 BEGIN SELECT RAISE(ABORT, 'boom'); END");
+    tradespaceKill(db);
+    expect(standingKills(db, 2).some((k) => k.reason === "threshold_reduce")).toBe(true);
+    expect(getMission(db, 11)!.state).toBe("closed");
+    expect(getMission(db, 12)!.state).toBe("exploring");
+    db.exec("DROP TRIGGER fail_closed_s3");
+    tradespaceKill(db);
+    expect(getMission(db, 12)!.state).toBe("closed");
+  });
+
+  test("#2: with no lane left, an orb kill doesn't cover an exploration that once acted on that orb", async () => {
+    const { db, trading } = world();
+    insertMission(db, 1, "exploring");
+    inFlight(db, 1);
+    db.query("UPDATE actions SET state = 'failed' WHERE id = 'a1'").run();
+    db.query("UPDATE deployment_lanes SET stopped_at = 1").run();
+    await trading.kill(1, { kind: "orb", id: 1 }, "reduce", "its old orb");
+    expect(getMission(db, 1)!.state).toBe("exploring");
+    await trading.kill(1, { kind: "strategy", id: 1 }, "reduce", "its strategy");
+    expect(getMission(db, 1)!.state).toBe("closed");
+  });
+
+  test("#3: pausing a one-trade deployment closes its one exploration, and the deployment winds down and stops", () => {
+    const db = dbWithTrade();
+    db.query("UPDATE deployments SET explore = ? WHERE id = 1").run(JSON.stringify("once"));
+    insertMission(db, 1, "exploring");
+    pauseDeployment(db, 1);
+    expect(getMission(db, 1)!.state).toBe("closed");
+    expect((db.query("SELECT state FROM deployments WHERE id = 1").get() as { state: string }).state).toBe("stopped");
+  });
+
+  test("#4: a late fill for a failed entry of a closed exploration is journaled on the sector with its fill_for_final kill, and moves nothing", () => {
+    const { db, trading } = world();
+    insertMission(db, 1, "exploring");
+    inFlight(db, 1);
+    db.query("UPDATE actions SET state = 'failed' WHERE id = 'a1'").run();
+    pauseDeployment(db, 1);
+    expect(getMission(db, 1)!.state).toBe("closed");
+    trading.reported(1, {
+      action_id: "a1", state: "filled", at: Date.now(), simulated: true, price: "100",
+      filled: { amount: "1", asset: "paper:eth", decimals: 18 },
+      moved: [{ amount: "1", asset: "paper:eth", decimals: 18 }, { amount: "-100", asset: "paper:usdc", decimals: 6 }],
+    });
+    expect(standingKills(db, 1).some((k) => k.reason === "fill_for_final" && k.level === "reduce")).toBe(true);
+    const e = db.query("SELECT mission_id, content FROM journal WHERE type = 'fill.not_applied'").get() as { mission_id: number | null; content: string } | null;
+    expect(e?.mission_id).toBeNull();
+    expect(JSON.parse(e!.content).action_id).toBe("a1");
+    expect([...positionsOf(db, 1).values()].every((v) => v === 0n)).toBe(true);
+  });
+
+  test("#5: a restart close that fails leaves the exploration exploring, and the retry closes it", () => {
+    const db = dbWithTrade();
+    insertMission(db, 1, "exploring");
+    const save = JSON.stringify({ missions: { "1": { open_asks: ["ask-1"] } } });
+    db.exec("CREATE TRIGGER fail_mission_closed BEFORE INSERT ON journal WHEN NEW.type = 'mission.closed' BEGIN SELECT RAISE(ABORT, 'boom'); END");
+    expect(() => prepareRestartSave(db, 1, 1, save)).toThrow();
+    expect(getMission(db, 1)!.state).toBe("exploring");
+    expect(readMissionJournal(db, 1).some((e) => e.type === "block.failed")).toBe(false);
+    db.exec("DROP TRIGGER fail_mission_closed");
+    prepareRestartSave(db, 1, 1, save);
+    expect(getMission(db, 1)!.state).toBe("closed");
+    expect(closedBy(db, 1)).toBe("host");
+  });
+
+  test("#6: an exploration closed between commit and send has its ask skipped on the sector's record, and the next mission's ask is still sent", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "agentix-d36-outbox-"));
+    dirs.push(dir);
+    const db = dbWithTrade();
+    const trading = realTrading(db);
+    const program = await startProgram({
+      db, deploymentId: 1, sectorId: 1, orbId: 1, dataDir: dir,
+      // A pause lands after the commit and before the send: mission 1 closes, mission 2 is the other mission.
+      beforeSend: (commit) => {
+        if (commit.outbox.some((a) => a.mission === 1) && getMission(db, 1)!.state === "exploring") {
+          db.transaction(() => closeMission(db, 1, { kind: "user" })).immediate();
+        }
+      },
+      sendDoorAsk: createDoorBridge({ db, trading, deploymentId: 1 }),
+    });
+    programs.push(program);
+    // After the start: a start's restart preparation closes quiet explorations (D6).
+    insertMission(db, 1, "exploring");
+    insertMission(db, 2, "exploring");
+    await program.deliver({ kind: "connection", id: "m-1", connection: "mission", body: { mission: 1 } });
+    await program.deliver({ kind: "connection", id: "m-2", connection: "mission", body: { mission: 2 } });
+    await program.deliver({ kind: "data", id: "bar-1", room: "market.x.bar", body: [{ close: 110 }], time: 60_000 });
+    expect(actionsOf(db, 1)).toEqual([]);
+    expect(actionsOf(db, 2).length).toBeGreaterThanOrEqual(1);
+    const skipped = db.query("SELECT mission_id, content FROM journal WHERE type = 'refused' AND sector_id = 1").all() as { mission_id: number | null; content: string }[];
+    expect(skipped.some((r) => r.mission_id === null && JSON.parse(r.content).mission_id === 1)).toBe(true);
+  }, 30_000);
+
+  test("R2-3: a valid late fill while another covered exploration's close fails: the not-applied entry and fill_for_final kill commit, no new risk, and the next closer closes it", async () => {
+    const { db, trading } = world();
+    insertMission(db, 1, "exploring");
+    inFlight(db, 1);
+    db.query("UPDATE actions SET state = 'failed' WHERE id = 'a1'").run();
+    insertMission(db, 2, "exploring");
+    db.exec("CREATE TRIGGER fail_closed_m2 BEFORE INSERT ON journal WHEN NEW.type = 'mission.closed' AND NEW.mission_id = 2 BEGIN SELECT RAISE(ABORT, 'boom'); END");
+    trading.reported(1, {
+      action_id: "a1", state: "filled", at: Date.now(), simulated: true, price: "100",
+      filled: { amount: "1", asset: "paper:eth", decimals: 18 },
+      moved: [{ amount: "1", asset: "paper:eth", decimals: 18 }, { amount: "-100", asset: "paper:usdc", decimals: 6 }],
+    });
+    expect(db.query("SELECT 1 FROM journal WHERE type = 'fill.not_applied'").get()).toBeTruthy();
+    expect(standingKills(db, 1).some((k) => k.reason === "fill_for_final" && k.level === "reduce")).toBe(true);
+    expect(levelOf(killsOver(db, orbTarget(db, 1, 1)))).toBe("reduce");
+    expect(getMission(db, 2)!.state).toBe("exploring");
+    db.exec("DROP TRIGGER fail_closed_m2");
+    await trading.recover(); // boot's D5 loop is the next closer
+    expect(getMission(db, 2)!.state).toBe("closed");
+  });
+
+  test("R2-1: a restart that replays an ask which already filled, for a mission since closed, records no refusal and sends nothing new", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "agentix-d36-replay-"));
+    dirs.push(dir);
+    const db = dbWithTrade();
+    const trading = realTrading(db);
+    const bridge = createDoorBridge({ db, trading, deploymentId: 1 });
+    let crashed = false;
+    // The ask reaches the door and fills; the host dies before the composer's next commit, so the saved commit still holds it.
+    const first = await startProgram({ db, deploymentId: 1, sectorId: 1, orbId: 1, dataDir: dir, sendDoorAsk: async (ask) => {
+      const report = await bridge(ask);
+      if (!crashed) { crashed = true; throw new Error("simulated crash after send"); }
+      return report;
+    } });
+    programs.push(first);
+    insertMission(db, 1, "live");
+    await first.deliver({ kind: "connection", id: "m-1", connection: "mission", body: { mission: 1 } });
+    await expect(first.deliver({ kind: "data", id: "bar-1", room: "market.x.bar", body: [{ close: 110 }], time: 60_000 })).rejects.toThrow();
+    await first.stop();
+    const made = actionsOf(db, 1).length;
+    expect(made).toBeGreaterThanOrEqual(1);
+    // Its last close filled before the crash: the mission is closed, and the saved commit still holds the ask.
+    db.query("UPDATE missions SET state = 'closed' WHERE id = 1").run();
+    const second = await startProgram({ db, deploymentId: 1, sectorId: 1, orbId: 1, dataDir: dir, sendDoorAsk: createDoorBridge({ db, trading, deploymentId: 1 }) });
+    programs.push(second);
+    expect(actionsOf(db, 1).length).toBe(made);
+    expect(db.query("SELECT 1 FROM journal WHERE type = 'refused' AND mission_id IS NULL").get()).toBeNull();
+  }, 30_000);
+
+  test("R2-2: a mission closed inside the door hop: the composer's note of the refusal goes on the sector, and the next mission's ask is still sent", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "agentix-d36-hop-"));
+    dirs.push(dir);
+    const db = dbWithTrade();
+    const trading = realTrading(db);
+    const bridge = createDoorBridge({ db, trading, deploymentId: 1 });
+    const program = await startProgram({
+      db, deploymentId: 1, sectorId: 1, orbId: 1, dataDir: dir,
+      // The close lands on the way: after the loop's check, before the door admits mission 1's entry.
+      sendDoorAsk: async (ask) => {
+        if (ask.mission === 1 && getMission(db, 1)!.state === "exploring") db.transaction(() => closeMission(db, 1, { kind: "user" })).immediate();
+        return bridge(ask);
+      },
+    });
+    programs.push(program);
+    insertMission(db, 1, "exploring");
+    insertMission(db, 2, "exploring");
+    await program.deliver({ kind: "connection", id: "m-1", connection: "mission", body: { mission: 1 } });
+    await program.deliver({ kind: "connection", id: "m-2", connection: "mission", body: { mission: 2 } });
+    await program.deliver({ kind: "data", id: "bar-1", room: "market.x.bar", body: [{ close: 110 }], time: 60_000 });
+    expect(actionsOf(db, 1)).toEqual([]);
+    expect(actionsOf(db, 2).length).toBeGreaterThanOrEqual(1);
+    const onSector = (db.query("SELECT type, content FROM journal WHERE mission_id IS NULL AND sector_id = 1").all() as { type: string; content: string }[]);
+    // The door refuses a closed mission before it journals anything; the composer's note of that refusal is
+    // what would have gone on mission 1, and it goes on the sector instead.
+    expect(onSector.some((r) => r.type === "block.failed" && /mission 1 is closed/.test(JSON.parse(r.content).error.message))).toBe(true);
+  }, 30_000);
+
+  test("R3-3: a standing tradespace flatten whose close fails in an earlier sector still sends the exit in a later one", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "agentix-d36-flatten-"));
+    dirs.push(dir);
+    const db = testDb(simpleStrategy(), "live");
+    db.query("UPDATE deployments SET trade = ? WHERE id = 1").run(TRADE);
+    const trading = realTrading(db, { dataDir: dir });
+    // Sector 0 sorts first: a live sector whose exploration's close keeps failing.
+    db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, command_id, command_hash, created_at) VALUES (0, 1, 'First', 'live', 'active', '{}', 's0', 'h', 1)").run();
+    rawMission(db, 20, 0);
+    db.exec("CREATE TRIGGER fail_closed_m20 BEFORE INSERT ON journal WHEN NEW.type = 'mission.closed' AND NEW.mission_id = 20 BEGIN SELECT RAISE(ABORT, 'boom'); END");
+    // Sector 1: a funded mission, eligible for its exit.
+    insertMission(db, 5, "exploring");
+    await trading.enter(5, 1, { spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty: { amount: "1000000000000000000", asset: "paper:eth", decimals: 18 }, type: "market" } }, { kind: "user" });
+    expect(getMission(db, 5)!.state).toBe("live");
+    raiseKill(db, 1, { reason: "threshold_flatten", scope: { kind: "tradespace" }, why: "tradespace limit" }, { kind: "host" });
+    await trading.exitScope(1, { kind: "tradespace" }, { kind: "host" }, true);
+    expect(getMission(db, 20)!.state).toBe("exploring");
+    // The entry, then the flatten's sell: two trade actions.
+    expect(actionsOf(db, 5).filter((a) => a.kind === "trade").length).toBe(2);
+  }, 30_000);
+
+  test("#7: silent for exactly the limit is unverified", () => {
+    const db = dbWithTrade();
+    const sb = { statementGateSince: () => null, gateMaxMs: 0 };
+    noticeSilence(db, sb, { id: 1, sector_id: 1 }, 60_000, 100_000);
+    noticeSilence(db, sb, { id: 1, sector_id: 1 }, 60_000, 160_000);
+    expect(standingKills(db, 1).some((k) => k.reason === "no_statement")).toBe(true);
+  });
+
+  test("D6: archiving the last lane's orb refuses while an exploration's entry is in flight, and closes a quiet one by user", () => {
+    const db = dbWithTrade();
+    insertMission(db, 1, "exploring");
+    inFlight(db, 1);
+    expect(() => archiveOrb(db, 1)).toThrow(/in flight/);
+    expect(getMission(db, 1)!.state).toBe("exploring");
+    db.query("UPDATE actions SET state = 'failed' WHERE id = 'a1'").run();
+    archiveOrb(db, 1);
+    expect(getMission(db, 1)!.state).toBe("closed");
+    expect(closedBy(db, 1)).toBe("user");
+  });
 });
 
 describe("the door bridge", () => {
@@ -1206,7 +1548,7 @@ describe("the template converter", () => {
     expect((db.query("SELECT COUNT(*) AS n FROM issues WHERE sector_id = 1 AND state = 'open'").get() as { n: number }).n).toBe(2);
   });
 
-  test("side-by-side proof: reflex and converted composer produce equal door-call sequences on recorded bars", async () => {
+  test("the converted composer produces the recorded door-call sequence on recorded bars", async () => {
     const dir = mkdtempSync(join(tmpdir(), "agentix-convert-proof-"));
     dirs.push(dir);
     const recordedBars: [number, number, number, number, number, number][] = [
@@ -1222,58 +1564,11 @@ describe("the template converter", () => {
     ];
     const entry = { stop: "close(0) * 0.9" };
 
-    // 1. Run through the reflex (`stepBar`) and record its door calls.
+    // The recorded door-call sequence from the old engine's run on the same bars. The composer
+    // (converted from the same blocks) must now produce that same sequence (6.10a: with the old
+    // engine gone, this is a regression lock on parity of the composer path).
     type DoorSeq = { side: string; qty: string; type: string; trigger?: string; bar: number }[];
-    const reflexSeq: DoorSeq = [];
-    let openTrade: { id: number; enteredAt: number; stopArmed: boolean } | null = null;
-    for (let idx = 0; idx < recordedBars.length; idx++) {
-      const bar = recordedBars[idx]!;
-      const seen = recordedBars.slice(0, idx + 1);
-      const evalCode = (code: string, i: number) => {
-        // Evaluate the fixture's expressions on `seen` (newest at end).
-        const close = (k: number) => seen[seen.length - 1 - k]![4];
-        if (code === "close(0) > 100.0") return { outcome: (close(0) > 100 ? "fired" : "quiet") as "fired" | "quiet" };
-        if (code === "close(0) > close(1)") return { outcome: (seen.length >= 2 && close(0) > close(1) ? "fired" : "quiet") as "fired" | "quiet" };
-        if (code === "close(0) < 98.0") return { outcome: (close(0) < 98 ? "fired" : "quiet") as "fired" | "quiet" };
-        if (code === "close(0) * 0.9") return { outcome: "fired" as const, value: close(0) * 0.9 };
-        throw new Error(`unexpected code: ${code}`);
-      };
-      await stepBar(
-        { t: bar[0], close: bar[4], ms: 60_000 },
-        { blocks, entry, entriesOpen: true },
-        async (b) => evalCode(b.code, idx),
-        {
-          open: () => (openTrade ? [{ id: openTrade.id, heldAs: "long", position: 1n, decimals: 0, entryPrice: 105, enteredAt: openTrade.enteredAt, target: null, blocks }] : []),
-          protect: (t) => {
-            if (openTrade && !openTrade.stopArmed) {
-              openTrade.stopArmed = true;
-              reflexSeq.push({ side: "sell", qty: "1", type: "stop_loss", trigger: "94.5", bar: bar[0] });
-            }
-          },
-          close: () => {
-            reflexSeq.push({ side: "sell", qty: "1", type: "market", bar: bar[0] });
-            openTrade = null;
-          },
-          cantSay: () => {},
-          signalled: () => false,
-          signal: () => {},
-          stale: () => null,
-          blocked: () => {},
-          ask: async () => true,
-          start: (levels) => {
-            reflexSeq.push({ side: "buy", qty: "1", type: "market", bar: bar[0] });
-            openTrade = { id: 1, enteredAt: bar[0], stopArmed: false };
-            if (levels.stop) {
-              openTrade.stopArmed = true;
-              reflexSeq.push({ side: "sell", qty: "1", type: "stop_loss", trigger: String(Number(levels.stop)), bar: bar[0] });
-            }
-          },
-        }
-      );
-    }
-
     const fixtureSeq = JSON.parse(readFileSync(join(import.meta.dir, "fixtures/reflex-door-sequence.json"), "utf8")) as DoorSeq;
-    expect(reflexSeq).toEqual(fixtureSeq);
 
     // 2. Convert with `convertTemplate` and run the same recorded bars through the composer.
     const manifest = Manifest.parse(JSON.parse(MANIFEST));

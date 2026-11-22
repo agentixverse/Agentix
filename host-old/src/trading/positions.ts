@@ -199,12 +199,20 @@ export function closableOf(db: Database, missionId: number, asset?: string, orbI
   return [...positionsOf(db, missionId, orbId).keys()].reduce((n, name) => n + coin(name), 0n);
 }
 
-function closedBy(by: By): "block" | "scout" | "user" | "kill" | "venue_order" {
-  if (by.kind === "composer") return "block";
-  if (by.kind === "scout") return "scout";
-  if (by.kind === "user") return "user";
-  if (by.kind === "policy") return "kill";
-  return "venue_order";
+// D3 (context/reports/d1-d6-as-built.md): every kind is named. `host` is a restart or a dust close;
+// `venue_order` is only a thread's fill. The door and the officer never close a mission.
+function closedBy(by: By): "block" | "scout" | "user" | "kill" | "venue_order" | "host" {
+  switch (by.kind) {
+    case "host": return "host";
+    case "thread": return "venue_order";
+    case "composer": return "block";
+    case "scout": return "scout";
+    case "user": return "user";
+    case "policy": return "kill";
+    case "door":
+    case "compliance":
+      throw new Error(`${by.kind} never closes a mission`);
+  }
 }
 
 function realizedOf(db: Database, sectorId: number, missionId: number): { amount: string; asset: string; decimals: number }[] | null {
@@ -231,6 +239,13 @@ export function closeMission(db: Database, missionId: number, by: By = { kind: "
   move(db, missionMachine, "missions", missionId, m.state, "closed");
   append(db, { sector_id: m.sector_id, mission_id: missionId, type: "mission.closed", by, cause: String(missionId), content: { realized: realizedOf(db, m.sector_id, missionId), by: closedBy(by) } });
   if (m.deployment_id !== null) finishWindDown(db, m.deployment_id);
+}
+
+/** The one way an exploration closes (D6, composer/missions.9): only while it is `exploring` and nothing is in flight. */
+export function closeExploration(db: Database, missionId: number, by: By): void {
+  const m = getMission(db, missionId);
+  if (!m || m.state !== "exploring" || actionsOf(db, missionId).some(isInFlight)) return;
+  closeMission(db, missionId, by);
 }
 
 // The mission follows its facts. This runs in the same transaction as whatever changed them, so

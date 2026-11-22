@@ -2,7 +2,7 @@
 # The manager's full host suite, one file at a time. Usage: gate.sh <worktree> <outfile>
 cd "$1/host-old" || exit 1
 : > "$2"
-for f in tests/*.test.ts; do
+shopt -s globstar nullglob; for f in tests/**/*.test.ts; do
   out=$(timeout 600 bun test "$f" 2>&1 | tail -40)
   sum=$(echo "$out" | grep -E '^ *[0-9]+ (pass|fail)' | tr '\n' ' ')
   echo "$f: $sum" >> "$2"
