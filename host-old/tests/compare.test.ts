@@ -185,7 +185,7 @@ async function deployedWithOneNo(extensions?: string[], seedNo = true) {
   const db = openDb(dir);
   db.exec("PRAGMA foreign_keys = OFF");
   const MISSION = 888;
-  db.query("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (?, ?, ?, 'composer', 'live', 'm-cmp', 'h', ?)").run(MISSION, sector.id, d.body.id, T0);
+  db.query("INSERT INTO missions (id, sector_id, deployment_id, version_id, started_by, state, command_id, command_hash, created_at) VALUES (?, ?, ?, ?, 'composer', 'live', 'm-cmp', 'h', ?)").run(MISSION, sector.id, d.body.id, tv.body.template.version_id, T0);
   const appendOne = (body: { type: "mission.started" | "scout.answered"; kind: "host" | "scout"; content: unknown; at: number }) => {
     for (let attempt = 0; ; attempt++) {
       try {
@@ -368,7 +368,7 @@ describe("8.2b: the scout's gates, as a test you ask for", () => {
     expect(ok.body.state).toBe("deployed");
     const db = openDb(dir);
     db.exec("PRAGMA foreign_keys = OFF");
-    db.query("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (?, ?, ?, 'composer', 'live', 'm-cmp-size', 'h', ?)").run(889, sector.id, d.body.id, T0);
+    db.query("INSERT INTO missions (id, sector_id, deployment_id, version_id, started_by, state, command_id, command_hash, created_at) VALUES (?, ?, ?, ?, 'composer', 'live', 'm-cmp-size', 'h', ?)").run(889, sector.id, d.body.id, tv.body.template.version_id, T0);
     append(db, { sector_id: sector.id, mission_id: 889, type: "mission.started", by: { kind: "host" }, content: { deployment_id: d.body.id, version: "1", lane: {} }, at: T0 });
     db.close();
     const r = await h.call("POST", `/deployments/${d.body.id}/compare`, { from: T0, to: T0 + 300_000 });
@@ -468,28 +468,85 @@ describe("8.2b: the scout's gates, as a test you ask for", () => {
     expect(String(second.body.error)).toMatch(/can't price|no instrument/);
   }, 60_000);
 
-  test("a partial save can't mix a saved old-version half with a fresh new one", async () => {
-    // Compare once (both halves done), upgrade the version out from under them, compare again:
-    // both halves come back at the new version, never a saved old one beside a fresh new one.
+  /** Upgrades the deployment to a copy of its version, as an approved upgrade leaves it. Returns both ids. */
+  // V2 has no scout gate, so it behaves differently from V1: replaying V2 by mistake fills where V1's "no" stops it.
+  const upgrade = (dir: string, deployment_id: number) => {
+    const db = openDb(dir);
+    const v = db.query("SELECT version_id, file FROM deployments WHERE id = ?").get(deployment_id) as { version_id: number; file: string };
+    const ungated = v.file.replace('"asks_scout":"go"', '"title":"gate"');
+    expect(ungated).not.toBe(v.file);
+    db.query("INSERT INTO template_versions (template_id, hash, blocks, created_at, defaults, entry, needs, file) SELECT template_id, 'newer-hash', blocks, 1, defaults, entry, needs, ? FROM template_versions WHERE id = ?").run(ungated, v.version_id);
+    const newer = db.query("SELECT MAX(id) AS id FROM template_versions").get() as { id: number };
+    // As an approved upgrade leaves it (commands.ts): the deployment's file is the new version's.
+    db.query("UPDATE deployments SET version_id = ?, file = ? WHERE id = ?").run(newer.id, ungated, deployment_id);
+    db.close();
+    return { older: v.version_id, newer: newer.id };
+  };
+
+  // proves: composer/expectations.12
+  test("a window wholly inside V1, compared after an upgrade to V2, replays V1", async () => {
+    // The comparison is of what ran live in the window: the version its missions started on, never the current one.
     const { h, dir, deployment_id } = await deployedWithOneNo();
-    const first = await h.call("POST", `/deployments/${deployment_id}/compare`, { from: T0, to: T0 + 300_000 });
-    const firstDifference = Number(first.body.difference_usd.amount) / 1e8;
-    expect(first.status).toBe(200);
+    const { older } = upgrade(dir, deployment_id);
+    const r = await h.call("POST", `/deployments/${deployment_id}/compare`, { from: T0, to: T0 + 300_000 });
+    expect(r.status).toBe(200);
+    expect((await h.call("GET", `/tests/${r.body.with_scout.test_id}`)).body.version_id).toBe(older);
+    expect((await h.call("GET", `/tests/${r.body.without_scout.test_id}`)).body.version_id).toBe(older);
+    // V1's program ran, not V2's: the scout's recorded "no" still stops the gated half.
+    expect(r.body.with_scout.report.fills.length).toBe(0);
+    expect(r.body.without_scout.report.fills.length).toBe(2);
+  }, 60_000);
+
+  // proves: composer/expectations.12
+  test("a duplicate request while a compare is live joins it, and cancels nothing", async () => {
+    const { h, dir, deployment_id } = await deployedWithOneNo();
+    const body = { from: T0, to: T0 + 300_000 };
+    const [a, b] = await Promise.all([h.call("POST", `/deployments/${deployment_id}/compare`, body), h.call("POST", `/deployments/${deployment_id}/compare`, body)]);
+    expect(a.status).toBe(200);
+    expect(b.body).toEqual(a.body);
+    const db = openDb(dir);
+    const rows = db.query("SELECT state FROM tests WHERE json_extract(setup, '$.deployment_id') = ?").all(deployment_id) as { state: string }[];
+    db.close();
+    expect(rows.map((r) => r.state)).toEqual(["done", "done"]);
+  }, 60_000);
+
+  // proves: composer/expectations.12
+  test("a duplicate joined to a compare whose half is then cancelled runs once on its own, and answers", async () => {
+    const { h, dir, deployment_id } = await deployedWithOneNo();
+    const body = { from: T0, to: T0 + 300_000 };
+    const first = h.call("POST", `/deployments/${deployment_id}/compare`, body);
+    let runningId = -1;
+    await until(async () => {
+      const db = new Database(join(dir, "agentix.db"), { readonly: true });
+      const row = db.query("SELECT id FROM tests WHERE state = 'running' ORDER BY id LIMIT 1").get() as { id: number } | null;
+      db.close();
+      if (row) runningId = row.id;
+      return row !== null;
+    }, 10_000, "a running compare test");
+    const duplicate = h.call("POST", `/deployments/${deployment_id}/compare`, body);
+    expect((await h.call("POST", `/tests/${runningId}/cancel`, {})).status).toBe(200);
+    expect((await first).status).not.toBe(200);
+    const r = await duplicate;
+    expect(r.status).toBe(200);
+    expect([r.body.with_scout.test_id, r.body.without_scout.test_id]).not.toContain(runningId);
+  }, 60_000);
+
+  // proves: composer/expectations.12
+  test("a window that spans a version change is refused, naming where the change happened", async () => {
+    const { h, dir, sector, deployment_id } = await deployedWithOneNo();
+    const { older, newer } = upgrade(dir, deployment_id);
     const db = openDb(dir);
     db.exec("PRAGMA foreign_keys = OFF");
-    // A program version that still runs: one interval bar's price wiggled differently is not
-    // needed, a version row is enough for prepareBatch's read (the file is short).
-    const v = db.query("SELECT version_id FROM deployments WHERE id = ?").get(deployment_id) as { version_id: number };
-    db.query("INSERT INTO template_versions (template_id, hash, blocks, created_at, defaults, entry, needs, file) VALUES ((SELECT template_id FROM template_versions WHERE id = ?), 'newer-hash', (SELECT blocks FROM template_versions WHERE id = ?), 1, (SELECT defaults FROM template_versions WHERE id = ?), (SELECT entry FROM template_versions WHERE id = ?), (SELECT needs FROM template_versions WHERE id = ?), (SELECT file FROM template_versions WHERE id = ?))").run(v.version_id, v.version_id, v.version_id, v.version_id, v.version_id, v.version_id);
-    const newer = db.query("SELECT MAX(id) AS id FROM template_versions").get() as { id: number };
-    db.query("UPDATE deployments SET version_id = ? WHERE id = ?").run(newer.id, deployment_id);
+    db.query("INSERT INTO missions (id, sector_id, deployment_id, version_id, started_by, state, command_id, command_hash, created_at) VALUES (?, ?, ?, ?, 'composer', 'live', 'm-cmp-v2', 'h', ?)").run(890, sector.id, deployment_id, newer, T0 + 120_000);
+    append(db, { sector_id: sector.id, mission_id: 890, type: "mission.started", by: { kind: "host" }, content: { deployment_id, version: "2", lane: {} }, at: T0 + 120_000 });
     db.close();
-    const second = await h.call("POST", `/deployments/${deployment_id}/compare`, { from: T0, to: T0 + 300_000 });
-    expect(second.status).toBe(200);
-    const withRow = (await h.call("GET", `/tests/${second.body.with_scout.test_id}`)).body;
-    const withoutRow = (await h.call("GET", `/tests/${second.body.without_scout.test_id}`)).body;
-    expect(withRow.version_id).toBe(newer.id);
-    expect(withoutRow.version_id).toBe(newer.id);
+    const r = await h.call("POST", `/deployments/${deployment_id}/compare`, { from: T0, to: T0 + 300_000 });
+    expect(r.status).toBe(400);
+    expect(r.body.error).toBe(`deployment ${deployment_id} ran version ${older} and then version ${newer} from ${T0 + 120_000}, inside that window: split the window there`);
+    // Nothing was written: no test row for either half.
+    const check = openDb(dir);
+    expect((check.query("SELECT COUNT(*) AS n FROM tests WHERE json_extract(setup, '$.deployment_id') = ?").get(deployment_id) as { n: number }).n).toBe(0);
+    check.close();
   }, 60_000);
 
 

@@ -257,7 +257,7 @@ export function batchEvents(input: {
 }
 /** Everything a test can read, read here, so its replay runs without a database or a sandbox.
  * Touching nothing it reads from. */
-export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask" | "instrument" | "statementOf">, setup: TestSetup, version: { blocks: Block[]; entry: Entry; defaults: Defaults; needs: Needs }, cancelled?: () => boolean): Promise<Batch> {
+export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask" | "instrument" | "statementOf">, setup: TestSetup, version: { blocks: Block[]; entry: Entry; defaults: Defaults; needs: Needs }, cancelled?: () => boolean, versionId?: number): Promise<Batch> {
   const manifest = byHash(db, setup.release_hash)?.manifest;
   if (!manifest) throw new Error(`no release ${setup.release_hash}`);
   const opens = readTrade(setup.trade);
@@ -322,7 +322,7 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
 
   // The program, and the check on it: a deployment's stored file, else the template's conversion
   // (allowNoStop for a test whose strategy has no stop). A refusal is refused before anything runs.
-  const program = setup.deployment_id !== undefined ? deploymentProgram(db, setup.deployment_id) : null;
+  const program = setup.deployment_id !== undefined ? deploymentProgram(db, setup.deployment_id, versionId) : null;
   let file = program?.file ?? null;
   if (file === null) {
     try {

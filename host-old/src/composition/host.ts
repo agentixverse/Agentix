@@ -407,7 +407,7 @@ export function createHost(config: Config, deps: Deps = {}) {
       untilCancelled.catch(() => {});
       let batch: Awaited<ReturnType<typeof prepareBatch>>;
       try {
-        batch = await Promise.race([prepareBatch(d, sb, setup, readVersion(d, t.version_id)!, cancelled), untilCancelled]);
+        batch = await Promise.race([prepareBatch(d, sb, setup, readVersion(d, t.version_id)!, cancelled, t.version_id), untilCancelled]);
       } finally {
         if (stopWatch) clearInterval(stopWatch);
       }
@@ -421,8 +421,24 @@ export function createHost(config: Config, deps: Deps = {}) {
     }
   }
 
+  /** A test's state, or null if there is no such test. */
+  const testState = (d: Database, id: number) => row(z.object({ state: z.string() }), d.query("SELECT state FROM tests WHERE id = ?").get(id));
+  const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+  /** Compares in flight, by deployment and window: a duplicate request joins one, never cancels it. */
+  const comparing = new Map<string, { run: ReturnType<typeof compareOnce>; retry: boolean }>();
   /** What the scout's gates were worth over a period a deployment ran live, as two tests (build plan 8.2b). */
-  async function runCompare(deploymentId: number, from: number, to: number, sb: Sandboxes, valuation: Valuation) {
+  function runCompare(deploymentId: number, from: number, to: number, sb: Sandboxes, valuation: Valuation, retry = false): ReturnType<typeof compareOnce> {
+    const key = `${deploymentId}:${from}:${to}`;
+    const live = comparing.get(key);
+    // Joined, never cancelled. If a first run ends without a report (a test of it was cancelled), a duplicate
+    // waiting on it is a retry: the first to see the failure starts one, and the rest join that one. Whoever
+    // joins a retry gets its answer, a failure included, so one failure never makes more than one retry.
+    if (live) return live.retry ? live.run : live.run.catch(() => comparing.get(key)?.run ?? runCompare(deploymentId, from, to, sb, valuation, true));
+    const run = compareOnce(deploymentId, from, to, sb, valuation).finally(() => comparing.delete(key));
+    comparing.set(key, { run, retry });
+    return run;
+  }
+  async function compareOnce(deploymentId: number, from: number, to: number, sb: Sandboxes, valuation: Valuation) {
     const d = db;
     if (!d) throw new Refusal(503, "the database isn't open");
     if (stopRequested) throw new Refusal(409, "the host is stopping");
@@ -435,15 +451,23 @@ export function createHost(config: Config, deps: Deps = {}) {
     // or a venue that has no bars to replay. "Ran" comes from the missions table, whose deployment_id the
     // composer always writes (the journal's deployment_id stays NULL for mission.started entries). A mission
     // started inside the window proves the deployment was approved by then: only launched deployments start one.
-    const ran = d.query("SELECT 1 AS one FROM missions WHERE deployment_id = ? AND created_at >= ? AND created_at < ? LIMIT 1").get(deploymentId, from, to);
-    if (ran == null) throw new Refusal(400, `deployment ${deploymentId} ran nothing between ${from} and ${to}`);
-    const firstOrb = (Object.values(dep.lanes)[0] as { orb_id: number })?.orb_id;
+    // The version replayed is the one that ran in the window, from the version each of its missions started
+    // on (the row mission.started announces): an upgrade since then must not swap in another strategy.
+    // Starts are chosen by their journal time, the same rows the replay reads (journalForDeployment), so a
+    // mission whose row was made just before the window but whose start is journaled inside it counts here too.
+    const ran = rows(z.object({ version_id: z.number().nullable(), first: z.number() }), d.query("SELECT m.version_id, MIN(j.at) AS first FROM journal j JOIN missions m ON m.id = j.mission_id WHERE j.type = 'mission.started' AND m.deployment_id = ? AND j.at >= ? AND j.at < ? GROUP BY m.version_id ORDER BY first").all(deploymentId, from, to));
+    if (!ran.length) throw new Refusal(400, `deployment ${deploymentId} ran nothing between ${from} and ${to}`);
+    const unversioned = ran.find((r) => r.version_id == null);
+    if (unversioned) throw new Refusal(400, `deployment ${deploymentId}'s mission started at ${unversioned.first} records no version, so the comparison can't tell what ran`);
+    if (ran.length > 1) throw new Refusal(400, `deployment ${deploymentId} ran version ${ran[0]!.version_id} and then version ${ran[1]!.version_id} from ${ran[1]!.first}, inside that window: split the window there`);
+    const versionId = ran[0]!.version_id!;
+    const firstOrb = z.object({ orb_id: z.number() }).safeParse(Object.values(dep.lanes)[0]).data?.orb_id;
     if (firstOrb == null) throw new Refusal(400, `deployment ${deploymentId} has no lane to retest on`);
-    const stopped = d.query("SELECT connection, orb_id, stopped_at FROM deployment_lanes WHERE deployment_id = ? AND stopped_at IS NOT NULL AND stopped_at >= ? AND stopped_at < ? LIMIT 1").get(deploymentId, from, to) as { connection: string; orb_id: number; stopped_at: number } | null;
+    const stopped = row(z.object({ connection: z.string(), orb_id: z.number(), stopped_at: z.number() }), d.query("SELECT connection, orb_id, stopped_at FROM deployment_lanes WHERE deployment_id = ? AND stopped_at IS NOT NULL AND stopped_at >= ? AND stopped_at < ? LIMIT 1").get(deploymentId, from, to));
     if (stopped) throw new Refusal(400, `deployment ${deploymentId}'s lane ${stopped.connection} on orb ${stopped.orb_id} was stopped at ${stopped.stopped_at}, inside that window, so the comparison can't cover it`);
     const thread = threadForOrb(d, firstOrb).name;
     // No orb_id: the comparison replays recorded history only, reading no live statement and raising no kill.
-    const base = { version_id: dep.version_id, thread, trade: dep.trade, interval: dep.interval, from, to, deployment_id: deploymentId, values: fittedOf(dep).values };
+    const base = { version_id: versionId, thread, trade: dep.trade, interval: dep.interval, from, to, deployment_id: deploymentId, values: fittedOf(dep).values };
     // One test replays the scout's recorded answers; the other disarms every scout block as pass.
     // Command ids are compare's own and unpredictable, so a caller can't squat them; halves are found
     // again by provenance (deployment_id/from/to/scout_pass in the row's setup, which the public POST /tests
@@ -451,16 +475,16 @@ export function createHost(config: Config, deps: Deps = {}) {
     // awaited before a fresh row is written for that half.
     type Half = { label: "scout" | "pass"; id: number; report?: ReplayReport };
     const halves: Half[] = [];
-    const priorHalf = (label: "scout" | "pass") => d.query(
+    const priorHalf = (label: "scout" | "pass") => row(z.object({ id: z.number(), state: z.string(), report: z.string().nullable() }), d.query(
       "SELECT id, state, report FROM tests WHERE json_extract(setup, '$.deployment_id') = ? AND json_extract(setup, '$.from') = ? AND json_extract(setup, '$.to') = ? AND json_extract(setup, '$.scout_pass') = ? ORDER BY created_at DESC LIMIT 1"
-    ).get(deploymentId, from, to, label === "pass" ? 1 : 0) as { id: number; state: string; report: string | null } | null;
+    ).get(deploymentId, from, to, label === "pass" ? 1 : 0));
     for (const label of ["scout", "pass"] as const) {
       const prior = priorHalf(label);
       // A rerun reads the saved report rather than moving a finished test (none can move done again).
       // The reuse is version-locked: a saved half at another version can't stand beside the fresh half,
       // so a partial save after an upgrade starts the half over.
-      const priorVersion = prior ? (d.query("SELECT version_id FROM tests WHERE id = ?").get(prior.id) as { version_id: number }).version_id : null;
-      if (prior?.state === "done" && priorVersion === dep.version_id) { halves.push({ label, id: prior.id, report: JSON.parse(prior.report!) as ReplayReport }); continue; }
+      const priorVersion = prior ? row(z.object({ version_id: z.number() }), d.query("SELECT version_id FROM tests WHERE id = ?").get(prior.id))!.version_id : null;
+      if (prior?.state === "done" && priorVersion === versionId) { const report: ReplayReport = JSON.parse(prior.report!); halves.push({ label, id: prior.id, report }); continue; }
       // Whether the public cancel endpoint tipped it or the run itself is in flight, a retry awaits
       // the old worker's stop and settle before any fresh row is written for that half.
       const live = prior ? liveCompares.get(prior.id) : undefined;
@@ -480,8 +504,8 @@ export function createHost(config: Config, deps: Deps = {}) {
     let batch: Batch | null = null;
     if (queued.some((q) => !q.report)) {
       const pending = queued.find((q) => !q.report)!;
-      const stored = readSetup((d.query("SELECT setup FROM tests WHERE id = ?").get(pending.id) as { setup: string }).setup);
-      const version = (d.query("SELECT version_id FROM tests WHERE id = ?").get(pending.id) as { version_id: number }).version_id;
+      const stored = readSetup(row(z.object({ setup: z.string() }), d.query("SELECT setup FROM tests WHERE id = ?").get(pending.id))!.setup);
+      const version = row(z.object({ version_id: z.number() }), d.query("SELECT version_id FROM tests WHERE id = ?").get(pending.id))!.version_id;
       // Registered before preparation starts, so stop() can interrupt a compare that is still
       // awaiting prepareBatch: its stop sets the flag the cancelled callback reads.
       let preparationStopped = false;
@@ -493,11 +517,11 @@ export function createHost(config: Config, deps: Deps = {}) {
         // launch a replay afterwards.
         const terminal = () => queued.some((q) => {
           if (q.report) return false;
-          const t = d.query("SELECT state FROM tests WHERE id = ?").get(q.id) as { state: string } | null;
+          const t = testState(d, q.id);
           return t?.state === "cancelled" || t?.state === "failed";
         });
         const cancelled = () => preparationStopped || stopRequested || !db || terminal();
-        batch = await prepareBatch(d, sb, stored, readVersion(d, version)!, cancelled);
+        batch = await prepareBatch(d, sb, stored, readVersion(d, version)!, cancelled, version);
         if (cancelled()) throw new Refusal(409, `compare's test ${pending.id} was cancelled`);
       } catch (error) {
         // Cleanup first, for 409s and other failures alike: a cancelled comparison still marks its
@@ -505,8 +529,8 @@ export function createHost(config: Config, deps: Deps = {}) {
         // closed the database.
         try {
           for (const p of queued) if (!p.report) {
-            const still = (d.query("SELECT state FROM tests WHERE id = ?").get(p.id) as { state: string }).state;
-            if (still === "running") moveTest(d, p.id, "running", "failed", { reason: (error as Error).message });
+            const still = testState(d, p.id)!.state;
+            if (still === "running") moveTest(d, p.id, "running", "failed", { reason: messageOf(error) });
           }
         } catch { /* the database is closed; the comparison is settling anyway */ }
         // A cancellation or shutdown 409 passes through untouched: it is not a prepare failure.
@@ -514,7 +538,7 @@ export function createHost(config: Config, deps: Deps = {}) {
         // Every other prepare failure here is a 400 with the reason, never a 500: the wrapper tells the
         // caller what about that window could not be replayed (an empty bar range, the venue's
         // instrument missing, and so on).
-        throw new Refusal(400, `compare cannot prepare that window: ${(error as Error).message}`);
+        throw new Refusal(400, `compare cannot prepare that window: ${messageOf(error)}`);
       } finally {
         if (liveCompares.get(pending.id) === prepareEntry) liveCompares.delete(pending.id);
         resolvePrepare();
@@ -534,10 +558,10 @@ export function createHost(config: Config, deps: Deps = {}) {
           if (stopRequested || !db) { if (timer) clearInterval(timer); entry.stop(); rej(new Refusal(409, `compare's test ${q.id} shut down`)); return; }
           // Either half's cancel stops this one too: the halves settle or fall together.
           for (const half of queued) {
-            const t = d.query("SELECT state FROM tests WHERE id = ?").get(half.id) as { state: string } | null;
+            const t = testState(d, half.id);
             if (t?.state === "cancelled") {
               for (const other of queued) if (other.id !== half.id && !other.report) {
-                const o = d.query("SELECT state FROM tests WHERE id = ?").get(other.id) as { state: string } | null;
+                const o = testState(d, other.id);
                 if (o?.state === "running") moveTest(d, other.id, "running", "cancelled");
               }
               if (timer) { clearInterval(timer); timer = null; }
@@ -558,8 +582,8 @@ export function createHost(config: Config, deps: Deps = {}) {
         moveTest(d, q.id, "running", "done", { report: JSON.stringify(report) });
         return { test_id: q.id, report };
       } catch (error) {
-        const t = d.query("SELECT state FROM tests WHERE id = ?").get(q.id) as { state: string } | null;
-        if (t?.state === "running") moveTest(d, q.id, "running", "failed", { reason: (error as Error).message });
+        const t = testState(d, q.id);
+        if (t?.state === "running") moveTest(d, q.id, "running", "failed", { reason: messageOf(error) });
         throw error;
       } finally {
         if (timer) clearInterval(timer);
@@ -576,8 +600,8 @@ export function createHost(config: Config, deps: Deps = {}) {
       // A failed first half mustn't leave its sibling running with no poller on it: settle the
       // sibling, and await its worker, before the failure is reported.
       for (const half of queued) if (!half.report) {
-        const t = d.query("SELECT state FROM tests WHERE id = ?").get(half.id) as { state: string } | null;
-        if (t?.state === "running") moveTest(d, half.id, "running", "failed", { reason: (error as Error).message });
+        const t = testState(d, half.id);
+        if (t?.state === "running") moveTest(d, half.id, "running", "failed", { reason: messageOf(error) });
         const live = liveCompares.get(half.id);
         if (live) { try { live.stop(); } catch { /* the worker is already gone */ } await live.settled; }
         liveCompares.delete(half.id);
@@ -590,7 +614,7 @@ export function createHost(config: Config, deps: Deps = {}) {
     let instrument = batch?.instrument;
     if (instrument === undefined) {
       const hasDiff = [...Object.keys(withScout.report.realized), ...Object.keys(withoutScout.report.realized)].some((asset) => withScout.report.realized[asset] !== withoutScout.report.realized[asset]);
-      const storedSetup = readSetup((d.query("SELECT setup FROM tests WHERE id = ?").get(withScout.test_id) as { setup: string }).setup);
+      const storedSetup = readSetup(row(z.object({ setup: z.string() }), d.query("SELECT setup FROM tests WHERE id = ?").get(withScout.test_id))!.setup);
       let answered: Instrument | null = null;
       try {
         answered = Instrument.nullable().parse(await sb.instrument({ release_hash: storedSetup.release_hash, thread: storedSetup.thread, orb_id: 0, sector_id: 0 }, readTrade(storedSetup.trade).ticket.assets));
@@ -600,7 +624,7 @@ export function createHost(config: Config, deps: Deps = {}) {
         if (error instanceof Refusal && error.status === 409) throw error;
         // The instrument read throws when the venue is down: on a saved rerun, a missing scale for a
         // nonzero difference can't be priced honestly, so the comparison refuses rather than guesses.
-        if (hasDiff) throw new Refusal(400, `compare can't price the saved difference: its venue no longer serves its instrument (${(error as Error).message})`);
+        if (hasDiff) throw new Refusal(400, `compare can't price the saved difference: its venue no longer serves its instrument (${messageOf(error)})`);
       }
       if (answered == null && hasDiff) throw new Refusal(400, "compare can't price the saved difference: its venue no longer serves its instrument");
       instrument = answered ?? undefined;

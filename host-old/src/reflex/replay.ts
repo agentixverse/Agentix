@@ -5,6 +5,7 @@
 // so a stop fires at its trigger inside the bar, never at the next open.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { z } from "zod";
 import { composerThreshold, factVars, refuseOverThreshold } from "../composer/wasm";
 import { canonicalHash, Money } from "@agentix/kernel";
 import { apply, decideClose, NO_KILLS, missionOf, Refused, type Book } from "../trading/engine";
@@ -718,19 +719,22 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
   const takeConnection = (connection: string, body: unknown, id: string) => take({ kind: "connection", id, connection, body });
 
   /** What the asked block wants from the scout: "go" for a gate, or the field it named, or null. Walkable by block id. */
+  // A strategy tree's node, as far as finding a block and what it asks the scout.
+  const BlockNode = z.object({ id: z.unknown().optional(), children: z.unknown().optional(), asks_scout: z.unknown().optional() });
   const askSaysScout = (ask: Ask): string | null => {
     if (!ask.block_id || !batch.file) return null;
     const find = (node: unknown): { asks_scout?: unknown } | undefined => {
       if (!node || typeof node !== "object") return undefined;
-      const n = node as { id?: unknown; children?: unknown[]; asks_scout?: unknown };
+      const n = BlockNode.safeParse(node).data;
+      if (!n) return undefined;
       if (n.id === ask.block_id) return n;
-      for (const child of n.children ?? []) {
+      for (const child of Array.isArray(n.children) ? n.children : []) {
         const found = find(child);
         if (found) return found;
       }
       return undefined;
     };
-    const asks = find((JSON.parse(batch.file) as { tree?: unknown }).tree)?.asks_scout;
+    const asks = find(z.object({ tree: z.unknown().optional() }).safeParse(JSON.parse(batch.file)).data?.tree)?.asks_scout;
     return typeof asks === "string" ? asks : null;
   };
   /** One-way journal/scout asks record unmatched with their own connection name, never answered;
@@ -741,7 +745,7 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
       if (ask.to === "scout" || ask.to === "journal") {
         // An ask is a `block.asked` entry the outbox carries; `block.failed` echoes and the scout's
         // answered one-way journal entries (block "-") are echoes, never asks.
-        const type = (ask.body as { type?: unknown } | null)?.type;
+        const type = z.object({ type: z.unknown().optional() }).safeParse(ask.body).data?.type;
         const isAsk = type === "block.asked" && ask.block !== "-";
         const asked = isAsk ? askSaysScout(ask) : null;
         if (isAsk && ask.to === "scout" && batch.scout_pass === true && asked === "go") {

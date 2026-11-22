@@ -185,6 +185,8 @@ export function createSandboxes(deps: {
     }
   };
   // This data folder's own socket folder: a hash of the folder, so ours alone. Removed whole, socket files and all.
+  // Set once stopAll has removed the folder; from then the folder may be a newer host's (killWorkers below).
+  let socketsRemoved = false;
   const removeSocketFolder = () => {
     const dir = socketFolderPath(dataDir);
     if (!existsSync(dir)) return;
@@ -735,19 +737,29 @@ export function createSandboxes(deps: {
     /** The process's exit: every workerd goes, and so does the socket folder a stop that never finished left. */
     killWorkers() {
       killWorkers();
-      removeSocketFolder();
+      // Ordering: the host releases the data folder's lock only after stopAll, which removes the folder first.
+      // Past that, a newer host may hold the lock and the same folder, so the exit leaves it alone; before it,
+      // the lock is still ours, so removing it here can't reach a newer host's sockets.
+      if (!socketsRemoved) removeSocketFolder();
     },
 
     async stopAll() {
       stopped = true;
       clearInterval(idleTimer);
-      await Promise.allSettled([...startingNow.values()]);
-      await Promise.all([...live.values()].map(stop));
-      // A start that failed, or one that began after the walk above, is still running: it goes now.
-      killWorkers();
-      await Promise.allSettled([...spawned].map((p) => p.exited));
-      // Once its sandboxes are gone, so are its socket files and the folder that holds them.
-      removeSocketFolder();
+      try {
+        await Promise.allSettled([...startingNow.values()]);
+        await Promise.all([...live.values()].map(stop));
+      } finally {
+        // A start that failed, or one that began after the walk above, is still running: it goes now.
+        // A stop that failed still ends here, so the host never releases its lock with the folder still up.
+        killWorkers();
+        await Promise.allSettled([...spawned].map((p) => p.exited));
+        // Once its sandboxes are gone, so are its socket files and the folder that holds them.
+        // Set first: if the removal throws, the lock still goes, and the exit must not try again on a folder
+        // a newer host may hold by then. A leftover folder is reaped at the next boot (reapOrphans).
+        socketsRemoved = true;
+        removeSocketFolder();
+      }
     },
 
     /** Stops an orb's workers, or just one thread's. Nothing may run for what was removed. */
