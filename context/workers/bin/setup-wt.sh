@@ -6,5 +6,5 @@ for d in node_modules app/node_modules host-old/node_modules packages/tradespace
   for e in "$M/$d"/*; do n=$(basename "$e"); [ "$n" = "@agentix" ] && continue; [ -e "$d/$n" ] || ln -s "$e" "$d/$n"; done
   if [ -d "$M/$d/@agentix" ]; then mkdir -p "$d/@agentix"; for e in "$M/$d/@agentix"/*; do n=$(basename "$e"); [ -e "$d/@agentix/$n" ] || ln -s "$PWD/packages/$n" "$d/@agentix/$n"; done; fi
 done
-for p in packages/composer/dist packages/tradespace/src/strategy/reflex/cel_wasm/dist; do mkdir -p $p && cp -R $M/$p/. $p/; done
+for p in packages/composer/dist; do mkdir -p $p && cp -R $M/$p/. $p/; done
 (cd packages/spec && bun build.ts >/dev/null 2>&1) && echo "spec built in $W"
