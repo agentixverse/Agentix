@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import { z } from "zod";
 import { Statement as SpecStatement } from "@agentix/spec";
 import { AssetList } from "../modes/assets";
+import { MODES } from "../modes";
 import { instrumentIn } from "../threads/market";
 import { BrokenRule } from "@agentix/kernel";
 import { createSecrets, keychainKey, SecretRefused, type Secrets } from "./secrets";
@@ -365,7 +366,11 @@ export function createSandboxes(deps: {
         modules.push(name);
       }
       paper = { speaks: isNetworkThread };
-      writeFileSync(join(dir, "paper.json"), JSON.stringify({ thread: scope.thread, speaks: paper.speaks, market: manifest.capabilities.market_data ?? null }));
+      // The paper venue settles each mode through its own test part (docs/concepts/strategies.mdx): sandboxed JS
+      // gets nothing but what this file carries, so carry the declared mode's name and part, plain data only.
+      const paperModeName = Object.keys(manifest.capabilities.trade ?? {})[0] ?? null;
+      const paperMode = paperModeName ? MODES[paperModeName] : undefined;
+      writeFileSync(join(dir, "paper.json"), JSON.stringify({ thread: scope.thread, speaks: paper.speaks, market: manifest.capabilities.market_data ?? null, mode: paperMode ? { name: paperMode.name, fills: paperMode.test?.fills ?? null } : null }));
     }
     // A thread runs in one Durable Object that is never evicted, so a push venue's connection lives where
     // the kit's socket does (build plan 6.2c). Its entry exports that object.

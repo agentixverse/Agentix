@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
-import { canonicalHash, type MoneyWire, move, row, rows } from "@agentix/kernel";
+import { canonicalHash, MoneyWire, move, row, rows } from "@agentix/kernel";
 import { testMachine, type TestState } from "../lifecycle/machines";
 import type { Sandboxes } from "../sandbox/sandboxes";
 import { isSimulated } from "../threads/manifest";
@@ -9,7 +9,7 @@ import { byHash, installedRelease } from "../threads/releases";
 import { Refusal } from "../tradespace/errors";
 import { OrbPolicy, SectorPolicy, tradespacePolicy } from "../trading/door";
 import type { Rules } from "../trading/engine";
-import { baseAmountOf, baseOf, declaresOrder, readTrade, type ReadTrade, TradeJson, TradeRefused } from "../modes";
+import { baseAmountOf, baseOf, checkTestable, declaresOrder, MODES, readTrade, type ReadTrade, TradeJson, TradeRefused } from "../modes";
 import { atRisk } from "../trading/instruments";
 import { priceRelease } from "../trading/valuation";
 import { COSTS, type Batch, type BatchEvent, type CostName, type Costs } from "./replay";
@@ -23,7 +23,7 @@ import { surfaceOf } from "../composer/surface";
 import type { Bar } from "./bars";
 import { DATA_WINDOW_MS, matchInTest, Needs, readData, type World } from "./needs";
 import type { Defaults } from "./reflex";
-import { type AssetList, assetsKey, assetsPath, assetsSubject, assetsText } from "../modes/assets";
+import { AssetList, assetsKey, assetsPath, assetsSubject, assetsText } from "../modes/assets";
 
 export { COSTS };
 export type CostSettings = Partial<Record<CostName, number | number[]>>;
@@ -77,10 +77,17 @@ export function sweepCombinations(base: Values, sweep: Record<string, number[]> 
 
 /** A test stored before build plan M2b says `assets` and `qty`, and was spot: it's read as the trade it was. */
 export function readSetup(raw: string): TestSetup {
-  const s = JSON.parse(raw) as TestSetup & { assets?: AssetList; qty?: MoneyWire };
+  const s = JSON.parse(raw) as TestSetup & { assets?: unknown; qty?: unknown };
   if (s.trade) return s;
   const { assets, qty, ...rest } = s;
-  return { ...rest, trade: { spot: { assets, side: "buy", qty, type: "market" } } };
+  // A record from before M2b was spot's own open, whatever the registry's order now, so restore it
+  // through spot's test part; without well-formed assets or qty it's not the record it was.
+   const legacy = MODES["spot"]!;
+   if (assets === undefined || qty === undefined) throw new Error("this pre-M2b record names no assets or qty to open");
+   const parsedAssets = AssetList.parse(assets);
+   const parsedQty = MoneyWire.parse(qty);
+   checkTestable(legacy);
+   return { ...rest, trade: { [legacy.name]: legacy.test!.sampleOpen(parsedAssets, parsedQty) } };
 }
 
 /**
@@ -89,7 +96,10 @@ export function readSetup(raw: string): TestSetup {
  */
 function testTrade(raw: unknown): ReadTrade {
   try {
-    return readTrade(raw);
+    const t = readTrade(raw);
+    // proves: a test of a mode with test: null is refused here, by name, before it is stored
+    checkTestable(t.mode);
+    return t;
   } catch (error) {
     if (error instanceof TradeRefused) throw new Refusal(400, error.message);
     throw error;
@@ -159,7 +169,8 @@ export function measuredCosts(db: Database, thread: string, assets: AssetList): 
     if (!signal.close) return [];
     const moved = ((Number(f.price) - signal.close) / signal.close) * 10_000;
     // A worse price is a higher one for a trade that meets the ask. Fills before M2b say `side`.
-    const paysUp = fill.trade ? readTrade(fill.trade).mode.meets(readTrade(fill.trade).ticket) === "ask" : fill.side === "buy";
+    // A worse price is a higher one for a trade that meets the ask. Fills before M2b name no trade: they were entries, and an entry meets the ask.
+    const paysUp = fill.trade ? readTrade(fill.trade).mode.meets(readTrade(fill.trade).ticket) === "ask" : true;
     return [{ slippage: paysUp ? moved : -moved, delay: f.at - (signal.bar_t + intervalMs(f.interval)) }];
   });
   if (measured.length < FILLS_TO_MEASURE) return null;
@@ -244,6 +255,8 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
   const manifest = byHash(db, setup.release_hash)?.manifest;
   if (!manifest) throw new Error(`no release ${setup.release_hash}`);
   const opens = readTrade(setup.trade);
+  // proves: a test of a mode with test: null is refused here, by name, before the replay runs
+  checkTestable(opens.mode);
   const assets = opens.ticket.assets;
   const scope = { release_hash: setup.release_hash, thread: setup.thread, orb_id: 0, sector_id: 0 };
   const askThread = (tool: string, input: unknown) => {

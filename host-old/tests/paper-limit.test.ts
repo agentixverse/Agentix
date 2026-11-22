@@ -3,8 +3,13 @@
 // otherwise at the limit; a sell is the mirror. Slippage is applied and capped so a buy never fills above
 // its limit and a sell never below. Unit-tested here; the venue's resting and filling is L3's file below.
 import { describe, expect, test } from "bun:test";
-import { ceilLimit, e18, firedAtQuote, firedInBar } from "../src/threads/kit/fill.js";
+import { ceilLimit, e18, firedAtQuote as _firedAtQuote, firedInBar as _firedInBar } from "../src/threads/kit/fill.js";
 import { startTrade } from "./fixtures/start-trade";
+
+// The words these orders speak: the shared fill takes a mode's own sides, so the test names spot's here.
+const SPOT = { openSide: "buy", closeSide: "sell" } as const;
+const firedInBar = (order: unknown, bar: unknown, bps: number = 0) => _firedInBar(order as never, bar as never, bps, SPOT);
+const firedAtQuote = (order: unknown, quote: unknown, bps: number = 0) => _firedAtQuote(order as never, quote as never, bps, SPOT);
 
 const limit = (side: string, price: string) => ({ order_type: "limit", side, price });
 const bar = (open: number, high: number, low: number) => [0, open, high, low, open, 1] as unknown as readonly number[];
@@ -32,8 +37,8 @@ describe("a buy limit in a bar", () => {
     expect(firedInBar(limit("buy", "100"), bar(100, 105, 90))).toBe(e18("100"));
   });
   test("a price with more than 18 decimal places never lets a fill cross its true limit", () => {
-    expect(ceilLimit("1.0000000000000000001", "sell")).toBe(1000000000000000001n);
-    expect(ceilLimit("1.0000000000000000001", "buy")).toBe(e18("1"));
+    expect(ceilLimit("1.0000000000000000001", false)).toBe(1000000000000000001n);
+    expect(ceilLimit("1.0000000000000000001", true)).toBe(e18("1"));
     expect(firedInBar(limit("sell", "1.0000000000000000001"), bar(0.5, 2, 0.5))).toBe(1000000000000000001n);
     expect(firedInBar(limit("buy", "1.0000000000000000001"), bar(2, 2.5, 1))).toBe(e18("1"));
   });

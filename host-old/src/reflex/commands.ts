@@ -17,7 +17,7 @@ import { laneMap, lanesOf, resolveLanes, activeLanesOf, meetsLane, orderRequirem
 import { intervalMs } from "./bars";
 import type { OrderType } from "../modes";
 import { AssetList, assetsText, sameAssets } from "../modes/assets";
-import { readTrade, type ReadTrade, TradeJson, TradeRefused } from "../modes";
+import { MODES, readTrade, type ReadTrade, TradeJson, TradeRefused } from "../modes";
 import { applyPatch } from "fast-json-patch";
 import { append } from "../trading/journal";
 import { readFileSync } from "node:fs";
@@ -27,9 +27,15 @@ import { readFileSync } from "node:fs";
 // it was: spot was the only mode then, and it opened only with a buy.
 const StoredDefaults = z
   .looseObject({ assets: z.array(AssetList).optional(), interval: z.string().optional(), trade: TradeJson.optional(), qty: MoneyWire.optional() })
-  .transform(({ qty, ...d }) =>
-    d.trade || !qty || d.assets?.length !== 1 ? d : { ...d, trade: { spot: { assets: d.assets[0], side: "buy", qty, type: "market" } } }
-  );
+  .transform(({ qty, ...d }) => {
+    // Modern defaults (a trade, no qty, or not one asset) need nothing from a mode: return them
+    // before spot is even looked up, so a mode with no test part can't block them.
+    if (d.trade || !qty || d.assets?.length !== 1) return d;
+    // A record from before M2b was spot's own open, whatever the registry's order now, so restore it through spot's test part.
+    const legacy = MODES["spot"]!;
+    if (!legacy.test) throw new Error("spot has no test part: it goes to simulation only");
+    return { ...d, trade: { [legacy.name]: legacy.test.sampleOpen(d.assets[0]!, qty) } };
+  })
 const VersionRow = z.object({ blocks: z.string(), entry: z.string().nullable(), defaults: z.string(), needs: z.string().nullable() });
 /** A template version, as what it is. Everyone who reads one reads it here. */
 export function readVersion(db: Database, id: number) {
@@ -1131,11 +1137,14 @@ export function templateState(db: Database, templateId: number): "draft" | "read
   const newest = newestFileVersion(db, templateId);
   if (newest?.file) {
     let entry = false, exit = false;
+    // The sides and stop types stored in a template are the modes' own, read through their test parts.
+    const fills = Object.values(MODES).map((m) => m.test?.fills).filter((f): f is NonNullable<typeof f> => !!f);
     walk((JSON.parse(newest.file) as JsonNode).tree, (n) => {
       if (n.type !== "order") return;
       const fields = (n.fields ?? {}) as JsonNode;
-      if (fields.side === "buy") entry = true;
-      if (fields.side === "sell" || fields.type === "stop_loss" || fields.type === "stop_loss_limit") exit = true;
+      if (typeof fields.side === "string" && fills.some((f) => fields.side === f.openSide)) entry = true;
+      if (typeof fields.side === "string" && fills.some((f) => fields.side === f.closeSide)) exit = true;
+      if (typeof fields.type === "string" && fills.some((f) => fields.type === f.stopType || fields.type === `${f.stopType}_limit`)) exit = true;
     });
     return entry && exit ? "ready" : "draft";
   }

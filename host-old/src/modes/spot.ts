@@ -153,4 +153,12 @@ export const spot: Mode<SpotTrade> = {
   matches: (t, said) => (said.side !== undefined && said.side !== t.side ? `the report says ${said.side}` : null),
   heldAs: (open) => (open.side === "buy" ? "long" : "short"),
   meets: (t) => (t.side === "buy" ? "ask" : "bid"),
+  // Its test part (docs/concepts/strategies.mdx, "A test"): spot replays bars, fills at the market's own price
+  // with the same sums in a test and a simulation, and accrues nothing while it is held.
+  test: {
+    reads: "bars",
+    fills: { stopType: "stop_loss", openSide: "buy", closeSide: "sell" },
+    accrues: null,
+    sampleOpen: (assets, qty) => ({ assets, side: "buy", qty, type: "market" }),
+  },
 };

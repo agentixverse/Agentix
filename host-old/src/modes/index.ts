@@ -75,7 +75,31 @@ export type Mode<T extends Ticket = Ticket> = {
   heldAs(open: T): "long" | "short";
   /** Which side of the book this trade meets, so a worse price is known. */
   meets(t: T): "ask" | "bid";
+  // 6.10b: what it reads, how it fills, and what accrues while it is held, through the one code path its trades
+  // settle (docs/concepts/strategies.mdx). Null says it can't be tested honestly, and goes to simulation only.
+  test: TestPart<T> | null;
 };
+
+/** A mode's own test part (docs/concepts/strategies.mdx, "A test"): what it reads, how it fills,
+ * and what accrues while it is held. The test engine and the paper venue refuse every mode without
+ * one, and a mode that can't be tested honestly says `test: null` and goes to simulation only. */
+export type TestPart<T extends Ticket = Ticket> = {
+  /** What it reads: a test replays the cluster's bars at the mode's interval, and the venue reads
+   * the thread's own price feeds (depth, quotes, bars, as the thread's `market_data` serves them). */
+  reads: "bars";
+  /** How it fills, in the venue's words: its resting-stop type, and the side of its own JSON that opens / closes. */
+  fills: { stopType: OrderType; openSide: string; closeSide: string };
+  /** What it accrues while it is held: spot accrues nothing. Borrowed modes will say interest, perps funding. */
+  accrues: null;
+  /** The ticket its conformance checks may place (the open for its order checks and legacy records). */
+  sampleOpen(assets: AssetList, qty: MoneyWire): T;
+};
+
+/** The guard behind every test seam (createTest, prepareBatch, the replay): a mode that has no
+ * test part is refused by name, saying it goes to simulation only. Throws TradeRefused. */
+export function checkTestable(mode: Mode): void {
+  if (mode.test === null) throw new TradeRefused(`${mode.name} can't be tested: it has no test part, so it goes to simulation only`);
+}
 
 /** The modes that are built. Add a file, add it here, and mark it built on its page. */
 export const MODES: Readonly<Record<string, Mode>> = { [spot.name]: spot as unknown as Mode };

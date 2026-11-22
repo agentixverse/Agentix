@@ -9,6 +9,9 @@
 import { describe, expect, test } from "bun:test";
 import { firstTouched, losesMore } from "../src/threads/kit/fill.js";
 
+// The words these exits speak: the shared fill takes a mode's own sides, so the test names spot's here.
+const SPOT = { openSide: "buy", closeSide: "sell" } as const;
+
 // A tie bar of 5 minutes: stop at 95 (the low level), take profit at 108 (the high level).
 // Smaller 1-minute bars over [0, 300s): which one touches a level first decides.
 const SUB = [
@@ -56,13 +59,13 @@ describe("firstTouched", () => {
 // lower one loses more. A short's are buys; the higher loses more.
 describe("losesMore", () => {
   test("a sell-exit pair: the lower price loses more", () => {
-    expect(losesMore("95", "108", "sell")).toBe("a");
-    expect(losesMore("108", "95", "sell")).toBe("b");
+    expect(losesMore("95", "108", "sell", SPOT)).toBe("a");
+    expect(losesMore("108", "95", "sell", SPOT)).toBe("b");
   });
 
   test("a buy-exit pair: the higher price loses more", () => {
-    expect(losesMore("105", "98", "buy")).toBe("a");
-    expect(losesMore("98", "105", "buy")).toBe("b");
+    expect(losesMore("105", "98", "buy", SPOT)).toBe("a");
+    expect(losesMore("98", "105", "buy", SPOT)).toBe("b");
   });
 });
 

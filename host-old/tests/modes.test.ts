@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { Glob } from "bun";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { declaresOrder, type Mode, MODES, modeOf, modeProblem, readTrade, simulatesOrder, SPECCED } from "../src/modes";
+import { checkTestable, declaresOrder, type Mode, MODES, modeOf, modeProblem, readTrade, simulatesOrder, SPECCED } from "../src/modes";
 import { Database } from "bun:sqlite";
 import { z } from "zod";
 import { Money, MoneyWire } from "@agentix/kernel";
@@ -62,7 +62,8 @@ describe("a mode", () => {
     expect(modeProblem("spot", { order_types: ["market"], sides: ["long", "short"] }, ["spot"])).toContain("spot:");
   });
 
-  test("spot opens with a buy, and simulates market and stop, not limit", () => {
+  // Paper simulates limit orders, holding their cost while they rest (docs/reference/threads/paper-venue.mdx, "Its account").
+  test("spot opens with a buy, and simulates market, stop and limit", () => {
     const trade = { spot: { order_types: ["market", "limit"] as const } };
     const open = (side: "buy" | "sell") => spot.openProblem({ assets: ["x:ETH", "x:USDC"], side, qty: { amount: "1", asset: "x:ETH", decimals: 0 }, type: "market" });
     expect([open("buy"), open("sell")]).toEqual([null, "spot can't open with a sell: shorting is a mode of its own, and it isn't built"]);
@@ -76,7 +77,7 @@ describe("a mode", () => {
     expect(() => readTrade({ "perp::isolated": ok })).toThrow("has a spec, but isn't built");
     expect(() => readTrade({ spot: ok, pool: ok })).toThrow("exactly one mode");
     expect([declaresOrder(trade, "limit"), declaresOrder(trade, "stop_loss")]).toEqual([true, false]);
-    expect([simulatesOrder(trade, "stop_loss"), simulatesOrder(trade, "limit")]).toEqual([true, false]);
+    expect([simulatesOrder(trade, "stop_loss"), simulatesOrder(trade, "limit")]).toEqual([true, true]);
   });
 });
 
@@ -168,7 +169,21 @@ describe("a trade is its mode's own JSON", () => {
     matches: () => null,
     heldAs: () => "long",
     meets: () => "ask",
+    // The one mode that can't be tested honestly: no test part, simulation only (docs/concepts/strategies.mdx).
+    test: null,
   };
+
+  // proves: a test of a mode with test: null is refused by name, saying it goes to simulation only
+  test("a test through a mode that says test: null is refused by name, saying simulation only", () => {
+    (MODES as Record<string, Mode>)[deposit.name] = deposit as unknown as Mode;
+    try {
+      const asked = readTrade({ deposit: { assets: ["x:USDC"], amount: { amount: "500", asset: "x:USDC", decimals: 0 }, type: "market" } });
+      expect(() => checkTestable(asked.mode)).toThrow("deposit");
+      expect(() => checkTestable(asked.mode)).toThrow("simulation only");
+    } finally {
+      delete (MODES as Record<string, Mode>)[deposit.name];
+    }
+  });
 
   test("a mode with no side and no qty is admitted and closed by the door, with nothing above modes/ changed", () => {
     (MODES as Record<string, Mode>)[deposit.name] = deposit as unknown as Mode;
