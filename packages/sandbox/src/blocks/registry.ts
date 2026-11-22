@@ -4,7 +4,7 @@
  * Owns:    —
  * Offers:  BlockKind, BlockInput
  * Asks:    —
- * Today:   BlockKind in host-old/src/reflex/blocks.ts
+ * Today:   BlockKind in host-old/src/composer (converted templates carry the blocks)
  * Was:     types/strategy-blocks.ts
  * Spec:    docs/concepts/strategies.mdx#a-block
  * Status:  part built

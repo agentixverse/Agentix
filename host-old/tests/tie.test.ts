@@ -1,8 +1,7 @@
-// 9.4b tie descent (composer era): when a stop and a stop-taking exit could both fire
-// inside one bar — settle from smaller bars; with none to read, the exit that loses more wins.
-// In the composer world a take profit is spent as a close-triggered market sell, so it can only win
-// a bar on its CLOSE, never by touching a wick. The replay charges the armed stop first: the stop
-// always wins a both-touched bar (Gemini ruling, 6.10a part 2). The pure helpers engines use when
+// 9.4b tie descent: when a stop and a take profit could both fire inside one bar — settle
+// from smaller bars; with none to read, the exit that loses more wins. In the composer world a
+// take profit rests like a place order (a resting take_profit ask), so it touches on a wick
+// like the stop does (6.10a-master-r1 restores the 9.4b rule). The pure helpers engines use when
 // a stop and a take profit could both fire in one bar: which price was touched first inside the
 // bar (from smaller bars of the same coin), and, with none, which loses more ("it fills the one
 // that loses more", strategies.mdx).
@@ -90,6 +89,9 @@ const batchOf = async (bars: any[], others: any, entry: any) => {
     trade: TRADE,
     interval: "1h",
     venue: "parity-net",
+    // these fixtures exercise a standing resting target, which relay needs the kind to emit;
+    // production conversions keep the close-triggered exit_line (which the stop_loss-only venues deploy),
+    targetKind: "take_profit",
   });
   const file = JSON.stringify(strategy);
   const events = batchEvents({ file, interval: "1h", from: bars[0][0], to: bars[bars.length - 1][0] + M, ms: M, bars, others, data: {}, thread: "parity-net", assets: ["x:OPEN", "x:USDC"], missions: [] });
@@ -105,20 +107,20 @@ const batchOf = async (bars: any[], others: any, entry: any) => {
 };
 const run = async (bars: any[], others: any, entry: any) => (await replayBatch(await batchOf(bars, others, entry)))[0]!;
 
-describe("the engine, through replayBatch (composer world)", () => {
-  test("take profit touched first in the 1m bars — the stop still wins (decision 6.10a)", async () => {
+describe("the engine, through replayBatch (composer world, 9.4b ties restored)", () => {
+  test("take profit touched first in the 1m bars — the target fills at the exact level", async () => {
     const t = T0 + 2 * M;
     const bars = [bar1h(T0, 100, 100, 100, 100), bar1h(T0 + M, 100, 100, 100, 95), bar1h(t, 100, 115, 95, 95)];
     const small = [sub(t, 100, 106, 99.5, 100), ...Array.from({ length: 59 }, (_, i) => sub(t + (i + 1) * 60_000, 100, 100, 100, 100))];
     const r: any = await run(bars, { "1m": { ms: 60_000, bars: small } }, { stop: "close(0) * 0.99", target: "close(0) * 1.05" });
     expect(r.fills).toHaveLength(2);
-    // The close (95) never reaches the take-profit, so no exit ask; the stop (99) settles the trade.
-    expect(r.fills[1].basis).toBe("stop");
-    expect(r.fills[1].price).toBe("98.901");
+    expect(r.fills[1].basis).toBe("target");
+    expect(r.fills[1].price).toBe("105");
     expect(r.still_open).toBe(0);
+    expect(r.fidelity_gaps.some((g: string) => g.includes("stop and a take profit"))).toBe(false);
   });
 
-  test("no smaller bars: same geometry settles the stop the same way", async () => {
+  test("no smaller bars: the engine guesses the exit that loses more, and says so in fidelity_gaps", async () => {
     const t = T0 + 2 * M;
     const bars = [bar1h(T0, 100, 100, 100, 100), bar1h(T0 + M, 100, 100, 100, 95), bar1h(t, 100, 115, 95, 95)];
     const r: any = await run(bars, {}, { stop: "close(0) * 0.99", target: "close(0) * 1.05" });
@@ -126,6 +128,23 @@ describe("the engine, through replayBatch (composer world)", () => {
     expect(r.fills[1].basis).toBe("stop");
     expect(r.fills[1].price).toBe("98.901");
     expect(r.still_open).toBe(0);
+    expect(r.fidelity_gaps.some((g: string) => g.includes("stop and a take profit"))).toBe(true);
+  });
+
+  test("the 15m bar straddles both levels, so the 1m descends to the same target as the first case", async () => {
+    const t = T0 + 2 * M;
+    const bars = [bar1h(T0, 100, 100, 100, 100), bar1h(T0 + M, 100, 100, 100, 95), bar1h(t, 100, 115, 95, 95)];
+    const small = [sub(t, 100, 106, 99.5, 100), ...Array.from({ length: 59 }, (_, i) => sub(t + (i + 1) * 60_000, 100, 100, 100, 100))];
+    const r: any = await run(
+      bars,
+      { "15m": { ms: 900_000, bars: [[t, 100, 115, 95, 100, 1]] }, "1m": { ms: 60_000, bars: small } },
+      { stop: "close(0) * 0.99", target: "close(0) * 1.05" },
+    );
+    expect(r.fills).toHaveLength(2);
+    expect(r.fills[1].basis).toBe("target");
+    expect(r.fills[1].price).toBe("105");
+    expect(r.still_open).toBe(0);
+    expect(r.fidelity_gaps.some((g: string) => g.includes("stop and a take profit"))).toBe(false);
   });
 
   test("an off-tick stop the door refuses, like live (the old engine fitted it)", async () => {
@@ -135,7 +154,9 @@ describe("the engine, through replayBatch (composer world)", () => {
     const r: any = await run(bars, { "1m": { ms: 60_000, bars: small } }, { stop: "close(0) * 0.99005", target: "close(0) * 1.05" });
     expect(r.refused.some((x: any) => x.reason.includes("isn't on the tick"))).toBe(true);
     expect(r.fills.filter((f: any) => f.basis === "stop")).toEqual([]);
-    expect(r.still_open).toBe(1);
+    // The resting take profit still settles the trade: its level is touched inside the bar.
+    expect(r.fills.some((f: any) => f.basis === "target")).toBe(true);
+    expect(r.still_open).toBe(0);
   });
 
   test("a stop whose trigger is never touched does not fire", async () => {
@@ -146,19 +167,5 @@ describe("the engine, through replayBatch (composer world)", () => {
     expect(r.fills[0].basis).toBe("open");
     expect(r.still_open).toBe(1);
   });
-
-  test("multiple smaller intervals agree: the stop wins on every geometry", async () => {
-    const t = T0 + 2 * M;
-    const bars = [bar1h(T0, 100, 100, 100, 100), bar1h(T0 + M, 100, 100, 100, 95), bar1h(t, 100, 115, 95, 95)];
-    const small = [sub(t, 100, 106, 99.5, 100), ...Array.from({ length: 59 }, (_, i) => sub(t + (i + 1) * 60_000, 100, 100, 100, 100))];
-    const r: any = await run(
-      bars,
-      { "15m": { ms: 900_000, bars: [[t, 100, 115, 95, 100, 1]] }, "1m": { ms: 60_000, bars: small } },
-      { stop: "close(0) * 0.99", target: "close(0) * 1.05" },
-    );
-    expect(r.fills).toHaveLength(2);
-    expect(r.fills[1].basis).toBe("stop");
-    expect(r.fills[1].price).toBe("98.901");
-    expect(r.still_open).toBe(0);
-  });
 });
+

@@ -1106,3 +1106,65 @@ describe("R4 spike-2 refusals", () => {
     expect(report!.refused.some((r) => r.step === "policy" && r.reason === "x:OPEN / x:USDC isn't allowed on this orb")).toBe(true);
   }, 60_000);
 });
+
+// F1: a cost range preserves `results`, and a value sweep ranks combinations by the first
+// set's realized quote, descending.
+import { runInSandbox } from "../src/reflex/studio";
+import { convertTemplate } from "../src/composer/convert";
+
+describe("cost ranges and sweeps", () => {
+  const sweepBatch = async (costs: any[], sweep: any[]) => {
+    const t = T0 + 2 * 3_600_000;
+    const bars = [
+      [T0, 100, 100, 100, 100, 1_000_000] as any,
+      [T0 + 3_600_000, 100, 100, 100, 105, 1_000_000] as any,
+      [t, 100, 115, 95, 100, 1_000_000] as any,
+    ];
+    const trade: any = { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: { amount: "1000000000000000000", asset: "paper:eth", decimals: 18 }, type: "market" } };
+    const strategy = convertTemplate({
+      name: "tie",
+      version: { blocks: [{ kind: "probe", name: "p", code: "close(0) > threshold + 90" }, { kind: "auto_exit", name: "x", code: "false" }, { kind: "value", name: "threshold", code: "0", default: 0 }] as any, entry: { stop: "close(0) * 0.99", target: "close(0) * 1.05" }, needs: {}, defaults: { threshold: 3 } },
+      trade, interval: "1h", venue: "parity-net", values: { threshold: 3 },
+      // like the tie fixtures, this entry's target rests as a standing order so replay can settle it;
+      targetKind: "take_profit",
+    });
+    const file = JSON.stringify(strategy);
+    return {
+      assets: ["x:OPEN", "x:USDC"], thread: "parity-net", trade, bars, ms: 3_600_000, first: 0, others: {}, data: {},
+      fingerprint: "x", blocks: [], entry: { stop: "close(0) * 0.99", target: "close(0) * 1.05" }, rules: { orb: {}, sector: {} },
+      allowed: { modes: ["spot"], stop: true, kinds: ["spot"] }, instrument,
+      starting: null, thresholds: [], usd: null, hasUsdLimit: false, recorded: [], disarmed: [], gaps: [],
+      costs, feeIn: "received", values: { threshold: 3 }, sweep, cost_sources: {}, file,
+      surface: "{}", events: batchEvents({ file, interval: "1h", from: T0, to: t + 3_600_000, ms: 3_600_000, bars, others: {}, data: {}, thread: "parity-net", assets: ["x:OPEN", "x:USDC"], missions: [] }),
+      toolAnswered: {}, scoutAnswered: {},
+    } as any;
+  };
+  const head = async (costs: any[], sweep: any[]) => JSON.parse(await runInSandbox({ id: 42, batch: await sweepBatch(costs, sweep), cancelled: () => false }));
+
+  test("a cost range keeps each set in results and the first up top", async () => {
+    const r = await head(
+      [
+        { fee_bps: 0, slippage_bps: 10, delay_ms: 0, volume_share_bps: 10000 },
+        { fee_bps: 0, slippage_bps: 50, delay_ms: 0, volume_share_bps: 10000 },
+      ],
+      [],
+    );
+    expect(r.results).toHaveLength(2);
+    expect(r.results[0].realized["paper:usdc"]).toBe("-1199000");
+    expect(r.results[1].realized["paper:usdc"]).toBe("-1995000");
+    expect(r.realized["paper:usdc"]).toBe("-1199000");
+  });
+
+  test("a parameter sweep ranks combinations by realized quote, descending", async () => {
+    const r = await head(
+      [{ fee_bps: 0, slippage_bps: 10, delay_ms: 0, volume_share_bps: 10000 }],
+      [{ threshold: 3 }, { threshold: 9 }, { threshold: 13 }],
+    );
+    expect(r.sweep).toHaveLength(3);
+    // Ranked by realized quote, descending: threshold 13 (a later entry, exiting at 110.25) earns most.
+    expect(r.sweep.map((x: any) => x.values.threshold)).toEqual([13, 3, 9]);
+    const made = r.sweep.map((x: any) => BigInt(x.realized));
+    for (let i = 1; i < made.length; i++) expect(made[i]! <= made[i - 1]!).toBe(true);
+    expect(r.sweep.every((x: any) => typeof x.fills === "number")).toBe(true);
+  });
+});

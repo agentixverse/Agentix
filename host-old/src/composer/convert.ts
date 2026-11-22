@@ -28,6 +28,10 @@ export type ConvertInput = {
   venue: string;
   values?: Values;
   dataThreads?: Record<string, string>;
+  /** How a take profit is expressed. "exit_line" (default) keeps the live close-triggered market
+   * exit, which is what stop_loss-only threads deploy; "take_profit" emits a standing resting order
+   * (only valid where the thread declares that order type) so replay can settle intra-bar ties. */
+  targetKind?: "take_profit" | "exit_line";
   /** Test-only: templates with no stop convert without one (the composer doesn't need to replay a
    * stop that isn't there). Production deploys still require a stop. */
   allowNoStop?: boolean;
@@ -358,7 +362,7 @@ export function convertTemplate(input: ConvertInput): Record<string, unknown> {
     { id: "t_entry", type: "logic", title: "entry", pass: entryExpr },
   ];
 
-  if (targetCel) {
+  if (targetCel && input.targetKind !== "take_profit") {
     children.push({
       id: "t_levels",
       type: "logic",
@@ -396,11 +400,31 @@ export function convertTemplate(input: ConvertInput): Record<string, unknown> {
 
   const activeAutoExits = autoExits.filter((e) => e !== "false");
   const exitParts: string[] = [...activeAutoExits];
-  if (targetCel) {
+
+  // The take profit exits on the close that reaches its level (a market exit line): the venues
+  // these conversions check against only declare market and stop_loss order types, so a standing
+  // take_profit order would be refused as unsupported — the live close-exit is what the venues run.
+  const guardChildren: Record<string, unknown>[] = [];
+  if (stopBlock) guardChildren.push(stopBlock);
+  if (targetCel && input.targetKind === "take_profit") {
+    guardChildren.push({
+      id: "t_target",
+      type: "order",
+      title: "take profit",
+      via: "venue",
+      bound: "once",
+      fields: {
+        side: EXIT_SIDE,
+        type: "take_profit",
+        qty: { cel: qtyCel },
+        trigger_price: { cel: targetCel },
+      },
+      ask: { deadline: "30s", catch: { retry: 3 } },
+    });
+  }
+  if (targetCel && input.targetKind !== "take_profit") {
     exitParts.push('bars.body[0].close >= $("#levels")[0].store.target');
   }
-
-  const guardChildren: Record<string, unknown>[] = stopBlock ? [stopBlock] : [];
   if (exitParts.length > 0) {
     const exitExpr = exitParts.length === 1 ? exitParts[0]! : exitParts.map((e) => `(${e})`).join(" || ");
     guardChildren.push({
