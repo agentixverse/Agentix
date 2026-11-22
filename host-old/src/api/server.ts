@@ -133,6 +133,8 @@ const CreateTest = z.strictObject({
   // Each name's range: the test runs once per combination, and ranks them.
   sweep: z.record(ValueName, z.array(z.number().finite()).min(1).max(32)).optional(),
 });
+// What the scout's gates were worth, over a period a deployment ran live (build plan 8.2b).
+const Compare = z.strictObject({ from: z.number().int().positive(), to: z.number().int().positive() });
 // You press the kill switch: a scope in that sector, a level, and why.
 const Revoke = z.strictObject({ flatten: z.literal(true).optional() }).default({});
 const Kill = z.strictObject({ scope: KillScope, level: z.enum(LEVELS), why: z.string().trim().min(1).max(2000) });
@@ -159,7 +161,7 @@ export type Api = {
   fitting: () => { available: () => boolean };
   officer: () => Pick<Officer, "chat" | "view">;
   sandboxesForIssues: () => Pick<Sandboxes, "statementOf">;
-  studio: () => { dataDir: string; cel: Cel; enqueueTest: (id: number) => Promise<void>; accept: (orb: { id: number; sector_id: number }) => Promise<void>; acceptPosition: (missionId: number, orbId?: number) => Promise<void>; outsideCare: (orb: { id: number; sector_id: number }, assets: AssetList) => void; adopt: (orb: { id: number; sector_id: number }, assets: AssetList, qty: z.infer<typeof MoneyWire>, commandId?: string) => Promise<{ mission: Mission; created: boolean }>; drill: (orbId: number, drill: unknown) => Promise<unknown> } | null;
+  studio: () => { dataDir: string; cel: Cel; enqueueTest: (id: number) => Promise<void>; accept: (orb: { id: number; sector_id: number }) => Promise<void>; acceptPosition: (missionId: number, orbId?: number) => Promise<void>; outsideCare: (orb: { id: number; sector_id: number }, assets: AssetList) => void; adopt: (orb: { id: number; sector_id: number }, assets: AssetList, qty: z.infer<typeof MoneyWire>, commandId?: string) => Promise<{ mission: Mission; created: boolean }>; drill: (orbId: number, drill: unknown) => Promise<unknown>; compare: (deploymentId: number, from: number, to: number) => Promise<unknown> } | null;
   sandboxes: () => unknown;
   stopSandboxes: (orbId: number, thread?: string) => Promise<void>;
   leaveRevoked: () => Promise<void>;
@@ -419,6 +421,12 @@ export function serve(api: Api) {
         const r = createTest(db, { ...asked, ...(asked.costs ? { costs: asked.costs as CostSettings } : {}) });
         if (r.created) await requireStudio().enqueueTest(r.id);
         return json(testView(db, r.id), r.created ? 201 : 200);
+    },
+    "POST /deployments/:id/compare": async ({ requireStudio, body, num, at }) => {
+        // What the scout's gates were worth over a period the deployment ran live (build plan 8.2b):
+        // two tests of its version, both reports saved, with the difference in USD.
+        const asked = await body(Compare);
+        return json(await requireStudio().compare(num(at), asked.from, asked.to));
     },
     "GET /tests/:id": async ({ db, num, at }) => {
         return json(testView(db, num(at)));

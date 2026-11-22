@@ -66,6 +66,8 @@ export type Batch = {
   toolAnswered: Record<string, { cause: string; at: number; connection: string; tool: string; answer: unknown }>; 
   /** Journaled scout answers in the range, by cause. */
   scoutAnswered: Record<string, { cause: string; at: number; seq?: number; tool: string | null; input: unknown; mission?: number }[]>;
+  /** Every block that asks the scout is disarmed as pass (build plan 8.2b): each scout ask is answered go=yes at once. */
+  scout_pass?: boolean;
 };
 
 /** The reflex, in this sandbox: the JSON strings cel_wasm speaks. */

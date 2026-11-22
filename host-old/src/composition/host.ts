@@ -8,7 +8,7 @@ import { assertChecksMatch, migrate, openDatabase } from "../infrastructure/data
 import { acquireLock } from "../infrastructure/lock";
 import { loadToken } from "../infrastructure/token";
 import { createQueue, type HostQueue, type JobHandler } from "../infrastructure/queue";
-import { move, onBrokenRule, row, rows, singleFlight } from "@agentix/kernel";
+import { Money, move, onBrokenRule, row, rows, singleFlight } from "@agentix/kernel";
 import { hostMachine, type HostState } from "../lifecycle/machines";
 import { createSecrets } from "../sandbox/secrets";
 import { createSandboxes, type Sandboxes } from "../sandbox/sandboxes";
@@ -25,19 +25,26 @@ import { createFittingScout } from "../agents/fitting";
 import { createTemplateScout } from "../agents/template";
 import { toModel } from "../agents/model";
 import { intervalMs } from "../reflex/bars";
-import { moveTest, prepareBatch, readSetup, runInSandbox } from "../reflex/studio";
+import { createTest, moveTest, prepareBatch, readSetup, runInSandbox, type TestSetup } from "../reflex/studio";
+import { runReplay, type ReplayReport } from "../reflex/replay";
+import type { Batch } from "../reflex/backtest-impl";
+import { Refusal } from "../tradespace/errors";
 import { createOfficer, type Officer } from "../agents/compliance";
 import { createRunner } from "../agents/runner";
 import { clearDust, closeDay, syncIssues } from "../reflex/adjustments";
 import type { Valuation } from "../trading/valuation";
-import { installedThreads, readVersion } from "../reflex/commands";
+import { fittedOf, installedThreads, readDeployment, readVersion } from "../reflex/commands";
 import { z } from "zod";
-import { createValuation } from "../trading/valuation";
+import { createValuation, NoValue, USD } from "../trading/valuation";
 import { createBus, type Bus } from "../infrastructure/bus";
 import { clockFor, startClockRooms } from "../infrastructure/clock";
 import { createGates } from "../infrastructure/gate";
 import { createRooms, RoomRefused, unseenRoomBars, type RoomError, type RoomMessage, type Rooms } from "../infrastructure/rooms";
 import { assetsSubject } from "../modes/assets";
+import { readTrade } from "../modes";
+import { Instrument } from "../threads/market";
+import { getSector } from "../tradespace/sectors";
+import { randomUUID } from "node:crypto";
 import { createTools, type Tools } from "../infrastructure/tools";
 import { declaredRooms, declaredTool, deliverTool } from "../infrastructure/declared";
 import { ThreadError } from "@agentix/spec";
@@ -93,6 +100,9 @@ const OrbIds = z.object({ id: z.number(), sector_id: z.number() });
 const SILENT_RECHECKS = 3;
 // A thread says its statement on `clock.1s` at the soonest (clock rule 7), so silence is counted in that, however fast the host rechecks.
 const STATEMENT_EVERY_MS = 1_000;
+
+/** Live compare halves a later retry cancels and awaits (build plan 8.2b). */
+const liveCompares = new Map<number, { stop: () => void; settled: Promise<void> }>();
 
 export function createHost(config: Config, deps: Deps = {}) {
   const log = deps.log ?? defaultLog;
@@ -261,6 +271,7 @@ export function createHost(config: Config, deps: Deps = {}) {
               outsideCare: (orb, assets) => markOutsideCare(db!, orb, assets),
               adopt: (orb, assets, qty, commandId) => adoptPosition(db!, sb, orb, assets, qty, commandId),
               drill: (orbId, drill) => sb.paperDrill(orbId, drill),
+              compare: (deploymentId: number, from: number, to: number) => runCompare(deploymentId, from, to, sb, cel, valuation),
             },
       sandboxes: () => sb.list(),
       stopSandboxes: (orbId, thread) => sb.stopFor(orbId, thread),
@@ -410,6 +421,191 @@ export function createHost(config: Config, deps: Deps = {}) {
       const still = (d.query("SELECT state FROM tests WHERE id = ?").get(id) as { state: string }).state;
       if (still === "running") moveTest(d, id, "running", "failed", { reason: (error as Error).message });
     }
+  }
+
+  /** What the scout's gates were worth over a period a deployment ran live, as two tests (build plan 8.2b). */
+  async function runCompare(deploymentId: number, from: number, to: number, sb: Sandboxes, cel: Cel, valuation: Valuation) {
+    const d = db;
+    if (!d) throw new Refusal(503, "the database isn't open");
+    const dep = readDeployment(d, deploymentId);
+    if (dep.trade == null) throw new Refusal(400, `deployment ${deploymentId} states no trade to retest`);
+    if (dep.interval == null) throw new Refusal(400, `deployment ${deploymentId} states no interval to retest`);
+    if (dep.state === "fitting" || dep.state === "awaiting_approval") throw new Refusal(400, `deployment ${deploymentId} was never approved, so it has no live period to compare`);
+    // Refuse with reasons, never a 500: a window the deployment never ran, a lane that stopped inside it,
+    // or a venue that has no bars to replay. "Ran" comes from the missions table, whose deployment_id the
+    // composer always writes (the journal's deployment_id stays NULL for mission.started entries). A mission
+    // started inside the window proves the deployment was approved by then: only launched deployments start one.
+    const ran = d.query("SELECT 1 AS one FROM missions WHERE deployment_id = ? AND created_at >= ? AND created_at < ? LIMIT 1").get(deploymentId, from, to);
+    if (ran == null) throw new Refusal(400, `deployment ${deploymentId} ran nothing between ${from} and ${to}`);
+    const firstOrb = (Object.values(dep.lanes)[0] as { orb_id: number })?.orb_id;
+    if (firstOrb == null) throw new Refusal(400, `deployment ${deploymentId} has no lane to retest on`);
+    const stopped = d.query("SELECT connection, orb_id, stopped_at FROM deployment_lanes WHERE deployment_id = ? AND stopped_at IS NOT NULL AND stopped_at >= ? AND stopped_at < ? LIMIT 1").get(deploymentId, from, to) as { connection: string; orb_id: number; stopped_at: number } | null;
+    if (stopped) throw new Refusal(400, `deployment ${deploymentId}'s lane ${stopped.connection} on orb ${stopped.orb_id} was stopped at ${stopped.stopped_at}, inside that window, so the comparison can't cover it`);
+    const thread = threadForOrb(d, firstOrb).name;
+    // No orb_id: the comparison replays recorded history only, reading no live statement and raising no kill.
+    const base = { version_id: dep.version_id, thread, trade: dep.trade, interval: dep.interval, from, to, deployment_id: deploymentId, values: fittedOf(dep).values };
+    // One test replays the scout's recorded answers; the other disarms every scout block as pass.
+    // Command ids are compare's own and unpredictable, so a caller can't squat them; halves are found
+    // again by provenance (deployment_id/from/to/scout_pass in the row's setup, which the public POST /tests
+    // doesn't accept and can't forge). Rows are never deleted: a stale half is cancelled and its worker
+    // awaited before a fresh row is written for that half.
+    type Half = { label: "scout" | "pass"; id: number; report?: ReplayReport };
+    const halves: Half[] = [];
+    const priorHalf = (label: "scout" | "pass") => d.query(
+      "SELECT id, state, report FROM tests WHERE json_extract(setup, '$.deployment_id') = ? AND json_extract(setup, '$.from') = ? AND json_extract(setup, '$.to') = ? AND json_extract(setup, '$.scout_pass') = ? ORDER BY created_at DESC LIMIT 1"
+    ).get(deploymentId, from, to, label === "pass" ? 1 : 0) as { id: number; state: string; report: string | null } | null;
+    for (const label of ["scout", "pass"] as const) {
+      const prior = priorHalf(label);
+      // A rerun reads the saved report rather than moving a finished test (none can move done again).
+      // The reuse is version-locked: a saved half at another version can't stand beside the fresh half,
+      // so a partial save after an upgrade starts the half over.
+      const priorVersion = prior ? (d.query("SELECT version_id FROM tests WHERE id = ?").get(prior.id) as { version_id: number }).version_id : null;
+      if (prior?.state === "done" && priorVersion === dep.version_id) { halves.push({ label, id: prior.id, report: JSON.parse(prior.report!) as ReplayReport }); continue; }
+      // Whether the public cancel endpoint tipped it or the run itself is in flight, a retry awaits
+      // the old worker's stop and settle before any fresh row is written for that half.
+      const live = prior ? liveCompares.get(prior.id) : undefined;
+      if (prior && (prior.state === "queued" || prior.state === "running" || prior.state === "cancelled")) {
+        try { moveTest(d, prior.id, prior.state, "cancelled"); } catch { /* already terminal */ }
+      }
+      if (live) { try { live.stop(); } catch { /* the worker is already gone */ } await live.settled; }
+      if (prior) liveCompares.delete(prior.id);
+      const r = createTest(d, { command_id: `compare:${randomUUID()}:${label === "pass" ? "b" : "a"}`, ...base, scout_pass: label === "pass" });
+      moveTest(d, r.id, "queued", "running");
+      halves.push({ label, id: r.id });
+    }
+    const queued = halves;
+    // One frozen input for both halves: prepare a single batch, then replay it twice. The disarmed half
+    // only drops the recorded scout answers; it reads the same bars, balances and program version.
+    let batch: Batch | null = null;
+    if (queued.some((q) => !q.report)) {
+      const pending = queued.find((q) => !q.report)!;
+      const stored = readSetup((d.query("SELECT setup FROM tests WHERE id = ?").get(pending.id) as { setup: string }).setup);
+      const version = (d.query("SELECT version_id FROM tests WHERE id = ?").get(pending.id) as { version_id: number }).version_id;
+      try {
+        batch = await prepareBatch(d, sb, cel, stored, readVersion(d, version)!);
+      } catch (error) {
+        for (const p of queued) if (!p.report) {
+          const still = (d.query("SELECT state FROM tests WHERE id = ?").get(p.id) as { state: string }).state;
+          if (still === "running") moveTest(d, p.id, "running", "failed", { reason: (error as Error).message });
+        }
+        // Every prepare failure here is a 400 with the reason, never a 500: the wrapper tells the
+        // caller what about that window could not be replayed (an empty bar range, the venue's
+        // instrument missing, and so on).
+        throw new Refusal(400, `compare cannot prepare that window: ${(error as Error).message}`);
+      }
+    }
+    const replay = async (i: number): Promise<{ test_id: number; report: ReplayReport }> => {
+      const q = queued[i]!;
+      if (q.report) return { test_id: q.id, report: q.report };
+      // A live entry a later retry can cancel and await: cancelling either half stops both, and the
+      // interval is cleared on every exit, so a settled comparison leaks no poller.
+      let resolveSettled: () => void = () => {};
+      const entry = { stop: () => {}, settled: new Promise<void>((resolve) => (resolveSettled = resolve)) };
+      liveCompares.set(q.id, entry);
+      let timer: ReturnType<typeof setInterval> | null = null;
+      const cancelled = new Promise<never>((_res, rej) => {
+        timer = setInterval(() => {
+          // Either half's cancel stops this one too: the halves settle or fall together.
+          for (const half of queued) {
+            const t = d.query("SELECT state FROM tests WHERE id = ?").get(half.id) as { state: string } | null;
+            if (t?.state === "cancelled") {
+              for (const other of queued) if (other.id !== half.id && !other.report) {
+                const o = d.query("SELECT state FROM tests WHERE id = ?").get(other.id) as { state: string } | null;
+                if (o?.state === "running") moveTest(d, other.id, "running", "cancelled");
+              }
+              if (timer) { clearInterval(timer); timer = null; }
+              try { entry.stop(); } catch { /* the worker is already gone */ }
+              rej(new Refusal(409, `compare's test ${q.id} was cancelled`));
+              break;
+            }
+          }
+        }, 50);
+      });
+      cancelled.catch(() => {});
+      const rr = runReplay(q.label === "pass" && batch ? { ...batch, scout_pass: true, scoutAnswered: {} } : batch!);
+      entry.stop = rr.stop;
+      try {
+        const { reports } = await Promise.race([rr.report, cancelled]);
+        const report = reports[0]!;
+        if (!report) throw new Error("the replay reported nothing");
+        moveTest(d, q.id, "running", "done", { report: JSON.stringify(report) });
+        return { test_id: q.id, report };
+      } catch (error) {
+        const t = d.query("SELECT state FROM tests WHERE id = ?").get(q.id) as { state: string } | null;
+        if (t?.state === "running") moveTest(d, q.id, "running", "failed", { reason: (error as Error).message });
+        throw error;
+      } finally {
+        if (timer) clearInterval(timer);
+        try { entry.stop(); } catch { /* the worker is already gone */ }
+        liveCompares.delete(q.id);
+        resolveSettled();
+      }
+    };
+    let withScout: { test_id: number; report: ReplayReport }, withoutScout: { test_id: number; report: ReplayReport };
+    try {
+      withScout = await replay(0);
+      withoutScout = await replay(1);
+    } catch (error) {
+      // A failed first half mustn't leave its sibling running with no poller on it: settle the
+      // sibling, and await its worker, before the failure is reported.
+      for (const half of queued) if (!half.report) {
+        const t = d.query("SELECT state FROM tests WHERE id = ?").get(half.id) as { state: string } | null;
+        if (t?.state === "running") moveTest(d, half.id, "running", "failed", { reason: (error as Error).message });
+        const live = liveCompares.get(half.id);
+        if (live) { try { live.stop(); } catch { /* the worker is already gone */ } await live.settled; }
+        liveCompares.delete(half.id);
+      }
+      throw error;
+    }
+    // The quote's own decimals come from the instrument, on a saved rerun as on a fresh one: never a
+    // hardcoded 6. Values join the deployment's own sector mode through valueInUsd like every money view.
+    let decimals = batch?.instrument.quote_decimals;
+    if (decimals === undefined) {
+      // The instrument read throws when the venue is down: on a saved rerun, a missing scale for a
+      // nonzero difference can't be priced honestly, so the comparison refuses rather than guesses.
+      const hasDiff = [...Object.keys(withScout.report.realized), ...Object.keys(withoutScout.report.realized)].some((asset) => withScout.report.realized[asset] !== withoutScout.report.realized[asset]);
+      const storedSetup = readSetup((d.query("SELECT setup FROM tests WHERE id = ?").get(withScout.test_id) as { setup: string }).setup);
+      let answered: { quote_decimals: number } | null = null;
+      try {
+        answered = Instrument.nullable().parse(await sb.instrument({ release_hash: storedSetup.release_hash, thread: storedSetup.thread, orb_id: 0, sector_id: 0 }, readTrade(storedSetup.trade).ticket.assets));
+      } catch (error) {
+        if (hasDiff) throw new Refusal(400, `compare can't price the saved difference: its venue no longer serves its instrument (${(error as Error).message})`);
+      }
+      if (answered == null && hasDiff) throw new Refusal(400, "compare can't price the saved difference: its venue no longer serves its instrument");
+      decimals = answered?.quote_decimals ?? 6;
+    }
+    const mode = getSector(d, dep.sector_id).mode;
+    let total = 0n;
+    let source = "paper-dex";
+    const priced: string[] = [];
+    const unpriced: { asset: string; why: string }[] = [];
+    for (const asset of new Set([...Object.keys(withScout.report.realized), ...Object.keys(withoutScout.report.realized)])) {
+      const diff = BigInt(withScout.report.realized[asset] ?? "0") - BigInt(withoutScout.report.realized[asset] ?? "0");
+      try {
+        const value = await valuation.value(Money.of(diff.toString(), asset, decimals), { mode, orbId: firstOrb });
+        total += value.usd.amount;
+        source = value.source;
+        priced.push(asset);
+      } catch (error) {
+        if (!(error instanceof NoValue)) throw error;
+        unpriced.push({ asset, why: error.message });
+      }
+    }
+    // An asset with no price is a null difference with a reason, never a zero amount.
+    const difference_usd = unpriced.length === 0
+      ? { amount: Money.of(total.toString(), USD.asset, USD.decimals).toWire().amount, asset: USD.asset, decimals: USD.decimals, source, as_of: Date.now(), coverage: { priced, unpriced } }
+      : null;
+    const difference_reason = unpriced.length === 0
+      ? undefined
+      : `no price for ${unpriced.map((u) => u.asset).join(", ")}: ${unpriced[0]!.why}`;
+    return {
+      deployment_id: deploymentId,
+      from, to,
+      with_scout: { test_id: withScout.test_id, report: withScout.report },
+      without_scout: { test_id: withoutScout.test_id, report: withoutScout.report },
+      difference_usd,
+      ...(difference_reason === undefined ? {} : { difference_reason }),
+    };
   }
 
   function teardown() {

@@ -105,6 +105,7 @@ export type ReplayReport = {
   fills: Record<string, unknown>[];
   refused: { at: number; step: string; reason: string }[];
   unmatched: { at: number; connection: string; tool: string }[];
+  fidelity_gaps: string[];
   realized: Record<string, string>;
   fees: Record<string, string>;
   still_open: number;
@@ -508,11 +509,42 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
 
   const takeConnection = (connection: string, body: unknown, id: string) => take({ kind: "connection", id, connection, body });
 
+  const fidelity: string[] = [];
+  // What the asked block wants from the scout: "go" for a gate, or the field it names. The tree is walkable by block id.
+  const askSaysScout = (ask: Ask): string | null => {
+    if (!ask.block_id || !batch.file) return null;
+    const find = (node: unknown): { asks_scout?: unknown } | undefined => {
+      if (!node || typeof node !== "object") return undefined;
+      const n = node as { id?: unknown; children?: unknown[]; asks_scout?: unknown };
+      if (n.id === ask.block_id) return n;
+      for (const child of n.children ?? []) {
+        const found = find(child);
+        if (found) return found;
+      }
+      return undefined;
+    };
+    const asks = find((JSON.parse(batch.file) as { tree?: unknown }).tree)?.asks_scout;
+    return typeof asks === "string" ? asks : null;
+  };
   /** Run one commit's outbox: journal/scout asks are one-way (recorded as unmatched with the ask's own connection name, never answered); venue asks go to the door. */
   const handleCommit = async (ans: { answer?: string; outbox?: Ask[] }) => {
     for (const ask of (ans.outbox ?? []) as Ask[]) {
       if (ask.to === "scout" || ask.to === "journal") {
-        unmatched.push({ at: lastEventAt, connection: ask.to, tool: ask.id });
+        // An ask is a `block.asked` entry the outbox carries; `block.failed` echoes and the scout's
+        // answered one-way journal entries (block "-") are echoes, never asks.
+        const type = (ask.body as { type?: unknown } | null)?.type;
+        const isAsk = type === "block.asked" && ask.block !== "-";
+        const asked = isAsk ? askSaysScout(ask) : null;
+        if (isAsk && ask.to === "scout" && batch.scout_pass === true && asked === "go") {
+          // Disarmed as pass (build plan 8.2b): a go is answered go=yes at once, the scout's “pass”.
+          takeConnection("scout", { mission: ask.mission, tool: "fill", input: { selector: `[number="${ask.block}"]`, name: "go", value: true } }, ask.id);
+        } else if (isAsk && ask.to === "scout" && batch.scout_pass === true && asked !== "go") {
+          // The scout was asked for a named value, and the disarmed pass has no value to answer with.
+          fidelity.push(`block ${ask.block} asked the scout for "${asked ?? "a named value"}", and the disarmed pass has no answer to record: the ask is left unmatched`);
+          unmatched.push({ at: lastEventAt, connection: ask.to, tool: ask.id });
+        } else {
+          unmatched.push({ at: lastEventAt, connection: ask.to, tool: ask.id });
+        }
         continue;
       }
       const report = await doorAsk(ask);
@@ -694,6 +726,7 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
     fills,
     refused,
     unmatched,
+    fidelity_gaps: fidelity,
     realized: realized.toRecord(),
     fees: fees.toRecord(),
     still_open: end ? 1 : 0,
