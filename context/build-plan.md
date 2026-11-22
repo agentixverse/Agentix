@@ -49,8 +49,8 @@ When a step finishes, the history records how long it really took, and the guess
 
 | | |
 |---|---|
-| Built | sectors, orbs, threads in sandboxes, the door (counting trades), the kill switch, reconciliation, the paper venue, and `spot`, which has traded on the Binance test network. The composer runs every live strategy in workerd (6.8b); old deployments are converted and the old live engine is gone (6.8c); mission journals, four mission states, the agent channel and one scout per mission whose memory is its journal (6.7a–6.7d); rooms as lists, the data plane, types, codes, stable ids and shells (6.7e–6.7j); TA-Lib indicators as a data thread (6.9b); each mode brings its own test part (6.10b) |
-| In progress (2026-11-22) | 6.10a (the Sol round's fixes, `fix/6.10a-sol`), 8.2b (`step/8.2b-scout-test`), 9.6a and 9.6b (merged as harness-ready; waiting on the live testnet run and your sign-off), the host test rewrite (Worker 7, planning). Main has 145 tests failing in 22 host files, run one at a time (10.1a's audit) |
+| Built | sectors, orbs, threads in sandboxes, the door (counting trades), the kill switch, reconciliation, the paper venue, and `spot`, which has traded on the Binance test network. The composer runs every live strategy in workerd (6.8b); old deployments are converted and the old live engine is gone (6.8c); mission journals, four mission states, the agent channel and one scout per mission whose memory is its journal (6.7a–6.7d); rooms as lists, the data plane, types, codes, stable ids and shells (6.7e–6.7j); TA-Lib indicators as a data thread (6.9b); each mode brings its own test part (6.10b); what the scout changed, as a test you ask for (8.2b) |
+| In progress (2026-11-22) | 6.10a (the Sol round's fixes, `fix/6.10a-sol`), 9.6a and 9.6b (merged as harness-ready; waiting on the live testnet run and your sign-off), the host test rewrite (Worker 7, planning). Main has 145 tests failing in 22 host files, run one at a time (10.1a's audit) |
 | Next | sort out the failing tests on main; 10.1b (the move) after 10.1a; 9.6a's live run and your sign-off on decisions 22 and 24 and the account stream |
 
 | Phase | Is | Steps | Size |
@@ -310,37 +310,6 @@ Gone after this step:
 
 ---
 
----
-
-### 8. Views that tell the truth
-
-#### 8.2b What the scout changed, as a test you ask for
-
-**What it is.** A report on what the scout's gates were worth over a period a deployment ran live: the same version tested twice, once with the scout's recorded answers and once with every block that asks the scout disarmed as `pass`.
-
-**Size.** small
-
-**Read first.** `docs/reference/composer/expectations.mdx#what-the-scout-changed` · `docs/concepts/strategies.mdx#a-test`
-
-**Finished shape.**
-
-Exists after this step:
-- `POST /deployments/:id/compare` with a period the deployment ran live: two tests of its version, both reports saved, with the difference in USD. Spec: `composer/expectations.12` and `.13`.
-
-Gone after this step: nothing.
-
-**Spikes.** None.
-
-**Do.**
-- [ ] Failing tests for `composer/expectations.12` and `.13`.
-- [ ] The route, running both tests in the test worker.
-
-**Waits on you.** Nothing: decision 48 settled it.
-
-**Done when.** A test names `composer/expectations.12`: over a period where the scout answered no once, the two reports differ by that trade, and nothing in the deployment changed.
-
----
-
 ### 9. The app, and the first small real trade
 
 #### 9.6a What the testnet really does, measured
@@ -525,6 +494,7 @@ Gone after this step:
 - [ ] `enter`'s refusal survives its own rollback: after the failed admission unwinds, commit the refusal (on the sector for a closed mission), with the ask id as cause, then rethrow (D6 review round 3, R3-2, `trading.ts:1283`, `door.ts:473`). This predates D6.
 - [ ] **Money path.** A flatten lifted while `exitScope` is mid-pass still acts on its stale scope: on main it can send sells for funded missions in later sectors (`trading.ts:981-1015`), and since D6 it can close a quiet exploration too. `exitScope` rechecks, per mission and inside the transaction, that its kill (`killId`) still stands, and the immediate threshold-flatten path passes its kill id (`reflex.ts:114`). Red test: pause an earlier sector's exit, lift the flatten, then resume the pass; no later sell is sent and no exploration is closed (D6 review round 4, R4-1).
 - [ ] A compare retried after a failure can pair a half saved in one attempt with a half run fresh in the next. If the venue corrected its bars in between, the two halves read different bars. Reuse a saved half only when its other half was saved in the same attempt, with a test (8.2b's Sol review, M2, `host.ts:463`, 2026-11-22).
+- [ ] A compare of an older version replays it with the deployment's current surface and fitted values, since neither is kept per version. If surfaces or fitted values are ever snapshotted per version, `deploymentProgram(db, id, versionId)` reads that version's own (`composer/store.ts:57`; the Master's 8.2b round 2, note 4, 2026-11-22).
 
 **Waits on you.** Nothing.
 
@@ -1247,7 +1217,7 @@ What is built, how you reach it today, and which step finishes it. A row leaves 
 | The docs test themselves | `bun test` in `packages/spec`: `closure.test.ts` (checks 1, 2, 7 and 8, rule numbering, and every page's cases named), `examples.test.ts` (every JSON example in the reference checked against its schema), and a field snippet per shape in `docs/snippets/schema/` | the case files the Cases pages name, each written by the step its page names (6.3, 6.4b (built), 6.5, 6.6a, 6.7c, 6.7d, 9.2a, 12.3a); field tables beyond the tool pages made from snippets as their shapes gain the tables' words (each owning step) | 6.3, 6.5, 6.6a, 6.7c, 6.7d, 9.2a, 12.3a |
 | The composer's crate | `packages/composer`: one `wasm32-unknown-unknown` module with every library the composer will use, `check` refusing a file its schema refuses with the block's number, its other calls as stubs, tree numbering and selector matching and save checks (6.4a), formulas with `$()`, the five list functions, the cost limit and the names each reads, and `threshold` (6.5), on one engine, vendored cel-core c0ae6f9 + chrono default-features off, with its type checker, every name typed from its schema, stores typed in the order they read each other with unsettled cycles refused, selector stores typed across the blocks found, comparisons mixing whole numbers and decimals exactly, and a module that imports nothing, checked at each build (6.3c), the connections read with the surface, their four names, the wake rules, `each` with `{ jobs }`, and the trade connection's checks (6.3), a whole-number literal above 2^53 refused (6.3), blocks and groups run over one pass of a mission with their seven states, `bound`, sets at commit, `no_return`, the catches, and the order and `if` checks at save (6.4b), stores written by `keep` within 16 values of 1 KB (raised to 64 values of 1 MiB, and a commit of up to 128 MiB, by decision 43's change in 6.6b), `on_pass` setting only `active`, the dead-end checks and the tree's limits (6.4c), structs made from the schemas, and `agx.json` with its four bindings; `cargo test` and `bun run build:composer` | vendored cel-core c0ae6f9 + chrono default-features off; moves to a released cel-core once PR 75 and the chrono change are upstream (a phase 12 step, written when both are released); a pass's holdings and in-flight, from the mission's door events, and the copies of a group under `each` (line rule 2) (6.6a); the door taking an `if`'s ask to close an old branch's trades (6.8a); the loop behind `load`, `take`, `next` and `answer` (6.6a, 6.6b); the agent channel's binding, named `agentix:agent` here, on its page (6.7d); run by the host in workerd, its manifest read, and the strategy cases run through the built module in `bun run test` (6.8b) | 6.6a, 6.6b, 6.7d, 6.8a, 6.8b, 12 |
 | The law pages on the new design | `docs/reference/laws/state-machine.mdx` and `permutations.mdx`: missions that explore and go live, blocks with seven states, one scout with no state; `bun run state:check` | the new machines built, each held to its diagram: blocks (6.4b, built), the runtime's asks (6.6a, 6.6b), missions and the scout (6.7a to 6.7d); S1 to S13 and L1 to L3 checked on the real code by the simulator (11.1a to 11.1c) | 6.6a, 6.6b, 6.7a, 6.7b, 6.7c, 6.7d, 11.1a, 11.1b, 11.1c |
-| Tests in the studio | `POST /tests`, `GET /tests/:id`, `POST /tests/:id/cancel` | a test is the whole deployment, on one pair, in a sandbox: it becomes a replay through the composer. A screen | 6.10a, 9.2e |
+| Tests in the studio | `POST /tests`, `GET /tests/:id`, `POST /tests/:id/cancel`, `POST /deployments/:id/compare` | a test is the whole deployment, on one pair, in a sandbox: it becomes a replay through the composer. A screen | 6.10a, 8.2b, 9.2e |
 | A host's insides | `GET /bus`, `GET /sandboxes`, `POST /orbs/:id/drills` | nothing: for authors and tests, so no screen | — |
 | Outside assistants | nothing: the endpoint and `mcp.token` were removed by decision 46 (6.2d) | nothing | — |
 | Agents' reads | every read-only tool on the orb and of each data thread, through `call`, as evidence cut at 64 KB, recorded as `agent.read` with its tool and input in the sector's journal (6.2d) | in the mission's journal with the answer, `agentix.journal`, and a tool to listen to a room (6.7b). Showing them in the views | 6.7b, 8.1a |

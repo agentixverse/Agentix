@@ -4,11 +4,11 @@
 import type { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { migrate, openDatabase } from "../src/infrastructure/database";
-import { createSandboxes, STORE_QUOTA_BYTES, storeRoute, ThreadUnavailable, type Sandboxes, type Scope } from "../src/sandbox/sandboxes";
+import { createSandboxes, socketFolder, socketFolderPath, STORE_QUOTA_BYTES, storeRoute, ThreadUnavailable, type Sandboxes, type Scope } from "../src/sandbox/sandboxes";
 import { byHash, discoverReleases, installedRelease, listReleases, trustRelease } from "../src/threads/releases";
 import { Manifest } from "../src/threads/manifest";
 import { createOrb } from "../src/tradespace/orbs";
@@ -252,6 +252,20 @@ describe("the process lifecycle (16 F02)", () => {
     await w.sandboxes.stopAll();
     expect(alive(pid)).toBe(false);
     expect(readdirSync(join(w.dataDir, "sandboxes"))).toEqual([]);
+  });
+
+  test("after a finished stop, the exit leaves a newer host's socket folder alone", async () => {
+    // A finished stopAll removed the folder, and then the lock can go to a newer host on the same data folder,
+    // which makes the folder again. This host's exit (killWorkers) must not delete it.
+    const w = world();
+    await w.sandboxes.get(w.scope("probe-net", w.orb("a")));
+    await w.sandboxes.stopAll();
+    const folder = socketFolderPath(w.dataDir);
+    expect(existsSync(folder)).toBe(false);
+    socketFolder(w.dataDir); // the newer host's
+    w.sandboxes.killWorkers();
+    expect(existsSync(folder)).toBe(true);
+    rmSync(folder, { recursive: true, force: true });
   });
 
   test("code that can't start fails with the reason and leaves no process", async () => {

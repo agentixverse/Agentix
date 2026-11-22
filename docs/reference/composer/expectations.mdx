@@ -82,7 +82,9 @@ Every measure's default `runs` is `{ "of": 20, "drifted": 5 }`.
 
 ### What the scout changed
 
-12. **Comparing with the scout is a test you ask for:** `POST /deployments/:id/compare` with a period the deployment ran live. It runs two [tests](/concepts/strategies#a-test) of the deployment's version over that period: one replaying the scout's recorded answers, and one with every block that asks the scout disarmed as `pass`. Both reports are saved, with the difference in USD.
+12. **Comparing with the scout is a test you ask for:** `POST /deployments/:id/compare` with a period the deployment ran live. It runs two [tests](/concepts/strategies#a-test) of the version that ran in that period, the one its missions started on: one replaying the scout's recorded answers, and one with every block that asks the scout disarmed as `pass`. Both reports are saved, with the difference in USD.
+    - A period that spans a version change is refused, naming when the first mission on the newer version started, so you can split it there. Versions are never stitched together.
+    - Disarming a block as `pass` has no answer for an ask for a named value (such as a size). Such an ask is recorded as a fidelity gap, not matched.
 13. **The comparison changes nothing.** It is a report you read.
 
 ## Example

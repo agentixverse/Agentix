@@ -5,6 +5,7 @@
 // so a stop fires at its trigger inside the bar, never at the next open.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { z } from "zod";
 import { composerThreshold, factVars, refuseOverThreshold } from "../composer/wasm";
 import { canonicalHash, Money } from "@agentix/kernel";
 import { apply, decideClose, NO_KILLS, missionOf, Refused, type Book } from "../trading/engine";
@@ -157,6 +158,8 @@ export type Batch = {
   toolAnswered: Record<string, { cause: string; at: number; connection: string; tool: string; answer: unknown }>;
   /** Journaled scout answers in the range, by cause. */
   scoutAnswered: Record<string, { cause: string; at: number; seq?: number; tool: string | null; input: unknown; mission?: number }[]>;
+  /** Build plan 8.2b: disarm every scout go-ask as pass; named-value asks leave fidelity gaps. */
+  scout_pass?: boolean;
 };
 export type Ask = { id: string; mission: number; block: string; block_id?: string; to: string; body: unknown };
 
@@ -875,11 +878,44 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
 
   const takeConnection = (connection: string, body: unknown, id: string) => take({ kind: "connection", id, connection, body });
 
-  /** Run one commit's outbox: journal/scout asks are one-way (recorded as unmatched with the ask's own connection name, never answered); venue asks go to the door. */
+  /** What the asked block wants from the scout: "go" for a gate, or the field it named, or null. Walkable by block id. */
+  // A strategy tree's node, as far as finding a block and what it asks the scout.
+  const BlockNode = z.object({ id: z.unknown().optional(), children: z.unknown().optional(), asks_scout: z.unknown().optional() });
+  const askSaysScout = (ask: Ask): string | null => {
+    if (!ask.block_id || !batch.file) return null;
+    const find = (node: unknown): { asks_scout?: unknown } | undefined => {
+      if (!node || typeof node !== "object") return undefined;
+      const n = BlockNode.safeParse(node).data;
+      if (!n) return undefined;
+      if (n.id === ask.block_id) return n;
+      for (const child of Array.isArray(n.children) ? n.children : []) {
+        const found = find(child);
+        if (found) return found;
+      }
+      return undefined;
+    };
+    const asks = find(z.object({ tree: z.unknown().optional() }).safeParse(JSON.parse(batch.file)).data?.tree)?.asks_scout;
+    return typeof asks === "string" ? asks : null;
+  };
+  /** One-way journal/scout asks record unmatched with their own connection name, never answered;
+   * venue asks go to the door. Build plan 8.2b adds: when batch.scout_pass, a go-ask is disarmed
+   * as pass; any other asks_scout leaves a fidelity gap. */
   const handleCommit = async (ans: { answer?: string; outbox?: Ask[] }) => {
     for (const ask of (ans.outbox ?? []) as Ask[]) {
       if (ask.to === "scout" || ask.to === "journal") {
-        unmatched.push({ at: lastEventAt, connection: ask.to, tool: ask.id });
+        // An ask is a `block.asked` entry the outbox carries; `block.failed` echoes and the scout's
+        // answered one-way journal entries (block "-") are echoes, never asks.
+        const type = z.object({ type: z.unknown().optional() }).safeParse(ask.body).data?.type;
+        const isAsk = type === "block.asked" && ask.block !== "-";
+        const asked = isAsk ? askSaysScout(ask) : null;
+        if (isAsk && ask.to === "scout" && batch.scout_pass === true && asked === "go") {
+          takeConnection("scout", { mission: ask.mission, tool: "fill", input: { selector: "[number=\"" + ask.block + "\"]", name: "go", value: true } }, ask.id);
+        } else if (isAsk && ask.to === "scout" && batch.scout_pass === true && asked !== "go") {
+          fidelity_gaps.push(`block ${ask.block} asked the scout for "${asked ?? "a named value"}", and the disarmed pass has no answer to record: the ask is left unmatched`);
+          unmatched.push({ at: lastEventAt, connection: ask.to, tool: ask.id });
+        } else {
+          unmatched.push({ at: lastEventAt, connection: ask.to, tool: ask.id });
+        }
         continue;
       }
       const report = await doorAsk(ask);
