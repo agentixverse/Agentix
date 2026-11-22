@@ -218,6 +218,9 @@ async function setupWorld() {
     db: () => db,
     sandboxes,
     valuation: { priced: async () => ({ usd: () => 2000n * 10n ** 8n, closed: false }) } as any,
+    drainMs: 1000,
+    evaluate: async () => ({ ok: true, value: false }) as any,
+    dataDir: dir,
     log: () => {},
   });
 
@@ -232,6 +235,7 @@ async function setupWorld() {
     db,
     deploymentId: depId,
     sectorId,
+    orbId,
     dataDir: dir,
     sendDoorAsk,
   });

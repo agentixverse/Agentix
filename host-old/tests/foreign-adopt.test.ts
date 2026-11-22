@@ -118,6 +118,9 @@ function setupAdoptWorld() {
     db: () => db,
     sandboxes,
     valuation: { priced: async () => ({ usd: () => 2000n * 10n ** 8n, closed: false }) } as any,
+    drainMs: 1000,
+    evaluate: async () => ({ ok: true, value: false }) as any,
+    dataDir: dir,
     log: () => {},
   });
 
@@ -140,14 +143,14 @@ function setupAdoptWorld() {
       accept: async () => {},
       acceptPosition: async () => {},
       outsideCare: () => {},
-      adopt: (o, assets, qty, commandId) => adoptPosition(db, sandboxes, o, assets, qty, commandId),
+      adopt: (o: any, assets: any, qty: any, commandId?: string) => adoptPosition(db, sandboxes, o, assets, qty, commandId),
       drill: async () => ({}),
     }),
     sandboxes: () => [],
     stopSandboxes: async () => {},
     leaveRevoked: async () => {},
     balances: async () => ({}),
-    deposit: async (_orbId, _id, money: any[]) => {
+    deposit: async (_orbId: number, _id: string, money: any[]) => {
       for (const m of money) venueState.balances.push(m);
       return { balances: venueState.balances };
     },
@@ -159,7 +162,7 @@ function setupAdoptWorld() {
   } as any);
   stops.push(() => server.stop(true));
 
-  const call = async (method: string, path: string, body?: unknown) => {
+  const call = async (method: string, path: string, body?: unknown): Promise<{ status: number; body: any }> => {
     const res = await fetch(`http://127.0.0.1:${server.port}${path}`, {
       method,
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },

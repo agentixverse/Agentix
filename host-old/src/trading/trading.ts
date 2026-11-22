@@ -257,7 +257,7 @@ export function createTrading(deps: {
   }
 
   function record(d: Database, a: Action, r: Report, total: bigint, raw: unknown) {
-    let venueGone: { missionId: number; ask: string; by_us: boolean } | null = null;
+    const goneBox: { value: { missionId: number; ask: string; by_us: boolean } | null } = { value: null };
     d.transaction(() => {
       const fresh = getAction(d, a.id)!;
       if (isOneOf(ACTION_FINAL, fresh.state)) {
@@ -307,7 +307,7 @@ export function createTrading(deps: {
           const stamped = row(z.object({ ask_id: z.string().nullable() }), d.query("SELECT ask_id FROM actions WHERE id = ?").get(a.id));
           if (stamped?.ask_id) {
             const by_us = actionsOf(d, a.mission_id).some((x) => x.kind === "cancel" && x.target_id === a.id && x.state !== "failed");
-            venueGone = { missionId: a.mission_id, ask: stamped.ask_id, by_us };
+            goneBox.value = { missionId: a.mission_id, ask: stamped.ask_id, by_us };
           }
         }
       }
@@ -316,8 +316,8 @@ export function createTrading(deps: {
       liftResolved(d, a.sector_id, a.orb_id, a.id);
     }).immediate();
     recorded(d, a);
-    if (venueGone) {
-      for (const listen of goneListeners) listen(venueGone.missionId, { ask: venueGone.ask, by_us: venueGone.by_us });
+    if (goneBox.value) {
+      for (const listen of goneListeners) listen(goneBox.value.missionId, { ask: goneBox.value.ask, by_us: goneBox.value.by_us });
     }
   }
 
