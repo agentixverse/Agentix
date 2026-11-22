@@ -2,6 +2,7 @@
 // Usage:
 //   bun tests/run.ts [--tier=unit|integration|e2e|all] [--jobs=3] [--shard=1/4] [--update-timings]
 import { Glob } from "bun";
+import { spawn } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -52,17 +53,24 @@ function shardLpt(files: string[]): string[] {
 
 async function runOne(file: string): Promise<{ file: string; ok: boolean; ms: number; summary: string; failLines: string[] }> {
   const t0 = Date.now();
-  const proc = Bun.spawn(["bun", "test", file], { cwd: ROOT, stdout: "pipe", stderr: "pipe" });
+  const proc = spawn("bun", ["test", file], { cwd: ROOT, detached: true, stdio: ["ignore", "pipe", "pipe"] });
+  let out = "";
+  let err = "";
+  proc.stdout?.on("data", (c) => { out += String(c); });
+  proc.stderr?.on("data", (c) => { err += String(c); });
   let timedOut = false;
   const timer = setTimeout(() => {
     timedOut = true;
+    // Kill the entire detached process group so no workerd or host child is orphaned.
+    if (proc.pid) {
+      try { process.kill(-proc.pid, "SIGKILL"); } catch {}
+    }
     try { proc.kill("SIGKILL"); } catch {}
   }, timeoutMs);
-  const [out, err, code] = await Promise.all([
-    new Response(proc.stdout).text(),
-    new Response(proc.stderr).text(),
-    proc.exited,
-  ]);
+  const code = await new Promise<number>((resolve) => {
+    proc.on("close", (c) => resolve(c ?? 1));
+    proc.on("error", () => resolve(1));
+  });
   clearTimeout(timer);
   const ms = Date.now() - t0;
   const combined = `${out}\n${err}`;

@@ -6,17 +6,18 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startTrade } from "../fixtures/start-trade";
-import { startTestHost, uniqueCmd, type TestHost } from "../fixtures/test-host";
+import { assertHealthy, startTestHost, stopDedicated, uniqueCmd, type TestHost } from "../fixtures/test-host";
 import { threadsBundle } from "../fixtures/threads-bundle";
 import { waitUntil } from "../fixtures/wait";
 
 let shared: TestHost | null = null;
 const dedicated: TestHost[] = [];
 afterEach(async () => {
-  for (const h of dedicated.splice(0)) await h.stop();
+  await stopDedicated(dedicated);
+  assertHealthy(shared);
 }, 30_000);
 afterAll(async () => {
-  await shared?.stop().catch(() => {});
+  await shared?.stop();
 }, 30_000);
 
 const cmd = () => uniqueCmd("find");
@@ -38,10 +39,7 @@ async function until(check: () => Promise<boolean>, ms = 10_000, what = "") {
 async function setup(env: Record<string, string> = {}, network = "fault-net", extensions = ["fault-dex"], isolate = false) {
   let th: TestHost;
   if (!isolate && Object.keys(env).length === 0) {
-    if (!shared || shared.proc.exitCode !== null || shared.events.some((e) => e.event === "stopping" || (e.event === "host" && e.state === "draining"))) {
-      await shared?.stop().catch(() => {});
-      shared = await startTestHost({ bundles: ["shipped", "fault-threads"] });
-    }
+    shared ??= await startTestHost({ bundles: ["shipped", "fault-threads"] });
     th = shared;
   } else {
     const dir = mkdtempSync(join(tmpdir(), "agentix-f-"));

@@ -1,7 +1,7 @@
 // Build plan 2.1b: the paper venue, against docs/reference/threads/paper-venue.mdx. A real-shaped thread on a paper
 // orb, through a real host and real workerd, with prices the test writes in the thread's storage.
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { startTestHost, uniqueCmd, type TestHost } from "../fixtures/test-host";
+import { assertHealthy, startTestHost, stopDedicated, uniqueCmd, type TestHost } from "../fixtures/test-host";
 import { waitUntil } from "../fixtures/wait";
 import { Database } from "bun:sqlite";
 import { cpSync, mkdtempSync, readFileSync } from "node:fs";
@@ -17,7 +17,8 @@ const SPOT = { openSide: "buy", closeSide: "sell" } as const;
 let shared: TestHost | null = null;
 const dedicated: TestHost[] = [];
 afterEach(async () => {
-  for (const h of dedicated.splice(0)) await h.stop();
+  await stopDedicated(dedicated);
+  assertHealthy(shared);
 }, 30_000);
 afterAll(async () => {
   await shared?.stop();
@@ -41,10 +42,7 @@ const cmd = () => uniqueCmd("pv");
 async function world(o: { network?: string; extensions?: string[]; env?: Record<string, string>; costs?: object; starting?: object[]; connect?: boolean; isolate?: boolean } = {}) {
   let th: TestHost;
   if (!o.isolate && !o.env) {
-    if (!shared || shared.proc.exitCode !== null || shared.events.some((e) => e.event === "stopping" || (e.event === "host" && e.state === "draining"))) {
-      await shared?.stop().catch(() => {});
-      shared = await startTestHost({ bundles: ["shipped", "paper-threads"] });
-    }
+    shared ??= await startTestHost({ bundles: ["shipped", "paper-threads"] });
     th = shared;
   } else {
     th = await startTestHost({ bundles: ["shipped", "paper-threads"], env: o.env });
@@ -229,7 +227,7 @@ describe("waking and replaying", () => {
   }, 30_000);
 
   test("off across a stop: on restart the replay fires it, and missing bars mark it", async () => {
-    const w = await world();
+    const w = await world({ isolate: true });
     const m = await armed(w);
     w.proc.kill("SIGTERM");
     await w.proc.exited;

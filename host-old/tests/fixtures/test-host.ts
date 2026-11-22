@@ -49,6 +49,30 @@ export type TestHost = {
   stop: () => Promise<void>;
 };
 
+const dirOwners = new Map<string, number>();
+
+export async function stopDedicated(list: TestHost[]): Promise<void> {
+  const errors: string[] = [];
+  for (const h of list.splice(0).reverse()) {
+    try {
+      await h.stop();
+    } catch (e: any) {
+      errors.push(e?.message ?? String(e));
+    }
+  }
+  if (errors.length) throw new Error(errors.join("\n"));
+}
+
+export function assertHealthy(host: TestHost | null, label = "shared host"): void {
+  if (!host) return;
+  if (host.proc.exitCode !== null || host.proc.signalCode !== null) {
+    throw new Error(`${label} (pid ${host.proc.pid}) died unexpectedly (exitCode=${host.proc.exitCode}, signalCode=${host.proc.signalCode})`);
+  }
+  if (host.events.some((e) => e.event === "stopping" || (e.event === "host" && e.state === "draining"))) {
+    throw new Error(`${label} (pid ${host.proc.pid}) started draining/stopping unexpectedly`);
+  }
+}
+
 export async function startTestHost(opts: StartHostOptions = {}): Promise<TestHost> {
   const dir = opts.dir ?? mkdtempSync(join(tmpdir(), "agx-h-"));
   const threadsDir = opts.threadsDir ?? threadsBundle(opts.bundles ?? ["shipped"]);
@@ -73,6 +97,7 @@ export async function startTestHost(opts: StartHostOptions = {}): Promise<TestHo
   });
 
   const events: Record<string, unknown>[] = [];
+  dirOwners.set(dir, proc.pid);
   const waiters: { pred: (e: Record<string, unknown>) => boolean; resolve: (e: Record<string, unknown>) => void }[] = [];
   let stderrBuf = "";
   let port = 0;
@@ -242,6 +267,12 @@ export async function startTestHost(opts: StartHostOptions = {}): Promise<TestHo
       const graceful = await stopHost(proc);
       if (!graceful) failures.push(`host ${proc.pid} did not stop on SIGTERM`);
       else if (proc.exitCode !== 0) failures.push(`host ${proc.pid} exited with code ${proc.exitCode} on SIGTERM`);
+    }
+
+    // If a later host reused `dir` after this host exited, never inspect or kill the newer host's workers/sockets.
+    if (dirOwners.get(dir) !== proc.pid) {
+      if (failures.length) throw new Error(failures.join("\n"));
+      return;
     }
 
     const pids = sandboxPids(dir);

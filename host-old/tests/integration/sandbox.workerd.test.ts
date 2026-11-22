@@ -106,7 +106,7 @@ function world(extra?: (threads: string) => void, opts: { devMode?: boolean; iso
   }
   return createFreshWorld(extra, opts);
 }
-function createFreshWorld(extra?: (threads: string) => void, opts: { devMode?: boolean } = {}): World {
+function createFreshWorld(extra?: (threads: string) => void, opts: { devMode?: boolean; isolated?: boolean } = {}): World {
   const dataDir = mkdtempSync(join(tmpdir(), "agentix-sb-"));
   const threads = mkdtempSync(join(tmpdir(), "agentix-th-"));
   writeThread(threads, "probe-net", { network: { id: "paper", custody: "thread" }, permissions: ["storage::isolated"] });

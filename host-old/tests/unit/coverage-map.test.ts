@@ -40,13 +40,29 @@ describe("tests-rewrite coverage map", () => {
     expect(map.oldFileCount).toBe(63);
     expect(map.tests.length).toBeGreaterThanOrEqual(1300);
     const missing: string[] = [];
+    const fileCache = new Map<string, string>();
     for (const entry of map.tests) {
       if (entry.status === "dropped") {
         if (!entry.reason || !entry.reason.trim()) missing.push(`${entry.oldFile} :: ${entry.oldTitle} (dropped without reason)`);
         continue;
       }
-      if (!existsSync(join(HOST_OLD, entry.newFile))) {
+      const abs = join(HOST_OLD, entry.newFile);
+      if (!existsSync(abs)) {
         missing.push(`${entry.oldFile} -> ${entry.newFile} (missing file)`);
+        continue;
+      }
+      let src = fileCache.get(abs);
+      if (src === undefined) {
+        src = readFileSync(abs, "utf8");
+        fileCache.set(abs, src);
+      }
+      const sep = entry.newTitle?.indexOf(" > ") ?? -1;
+      const leafTitle = (sep >= 0 ? entry.newTitle.slice(sep + 3) : entry.newTitle ?? "").trim();
+      const hasTestTitle =
+        Boolean(leafTitle) &&
+        (src.includes(`"${leafTitle}"`) || src.includes(`'${leafTitle}'`) || src.includes("`" + leafTitle + "`"));
+      if (!hasTestTitle) {
+        missing.push(`${entry.oldFile} -> ${entry.newFile} :: ${entry.newTitle} (missing title)`);
       }
     }
     expect(missing).toEqual([]);

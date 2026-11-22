@@ -3,7 +3,7 @@
 // files first; POST /templates/check runs the composer's check(file, surface) and answers its refusals.
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { canonicalHash } from "@agentix/kernel";
-import { startTestHost, uniqueCmd, type TestHost } from "../fixtures/test-host";
+import { assertHealthy, startTestHost, stopDedicated, uniqueCmd, type TestHost } from "../fixtures/test-host";
 
 const QTY = { amount: "5", asset: "paper:eth", decimals: 0 };
 const cmd = () => uniqueCmd("tpl");
@@ -14,7 +14,8 @@ beforeAll(async () => {
   shared = await startTestHost({ bundles: ["shipped", "fault-threads"] });
 }, 30_000);
 afterEach(async () => {
-  for (const h of dedicated.splice(0)) await h.stop();
+  await stopDedicated(dedicated);
+  assertHealthy(shared);
 }, 30_000);
 afterAll(async () => {
   await shared?.stop();

@@ -100,16 +100,18 @@ describe("the trigger comparison and bar rounding", () => {
 
 // L3: the limit on the paper venue — rests through hold, fills at once from a through quote, is rejected
 // when post_only says it would fill, and fires in a bar capped at its limit. The harness mirrors paper.test.ts.
-import { afterEach } from "bun:test";
 import { Database } from "bun:sqlite";
 import { cpSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { startTestHost, uniqueCmd, type TestHost } from "../fixtures/test-host";
+import { assertHealthy, startTestHost, uniqueCmd, type TestHost } from "../fixtures/test-host";
 import { waitUntil } from "../fixtures/wait";
 
 let shared: TestHost | null = null;
+afterEach(() => {
+  assertHealthy(shared);
+});
 afterAll(async () => {
   await shared?.stop();
 }, 30_000);
@@ -124,10 +126,7 @@ async function until(check: () => Promise<boolean>, what: string, ms = 15_000) {
 const cmd = () => uniqueCmd("plim");
 
 async function world(o: { network?: string; extensions?: string[]; env?: Record<string, string>; costs?: object; starting?: object[] } = {}) {
-  if (!shared || shared.proc.exitCode !== null || shared.events.some((e) => e.event === "stopping" || (e.event === "host" && e.state === "draining"))) {
-    await shared?.stop().catch(() => {});
-    shared = await startTestHost({ bundles: ["shipped", "paper-threads"] });
-  }
+  shared ??= await startTestHost({ bundles: ["shipped", "paper-threads"] });
   const h = shared;
   const dir = h.dir;
   const threads = h.threadsDir;

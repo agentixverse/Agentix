@@ -3,7 +3,7 @@
 import { Database } from "bun:sqlite";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { startTrade } from "../fixtures/start-trade";
-import { startTestHost, uniqueCmd, type TestHost } from "../fixtures/test-host";
+import { assertHealthy, startTestHost, stopDedicated, uniqueCmd, type TestHost } from "../fixtures/test-host";
 import { waitUntil } from "../fixtures/wait";
 import { migrate } from "../../src/infrastructure/database";
 import { FILLS_TO_MEASURE, measuredCosts } from "../../src/reflex/studio";
@@ -16,7 +16,8 @@ beforeAll(async () => {
 }, 30_000);
 
 afterEach(async () => {
-  for (const h of dedicated.splice(0)) await h.stop();
+  await stopDedicated(dedicated);
+  assertHealthy(shared);
 }, 30_000);
 
 afterAll(async () => {
@@ -31,10 +32,6 @@ const T0 = Date.UTC(2026, 5, 1);
 async function world(network = "parity-net", env: Record<string, string> = {}, extensions: string[] = [], isolate = false) {
   let h: TestHost;
   if (!isolate && Object.keys(env).length === 0 && !extensions.includes("quote-dex")) {
-    if (shared.proc.exitCode !== null || shared.events.some((e) => e.event === "stopping" || (e.event === "host" && e.state === "draining"))) {
-      await shared.stop().catch(() => {});
-      shared = await startTestHost({ bundles: ["shipped", "parity-threads", "fault-threads"] });
-    }
     h = shared;
     await h.call("PUT", "/tradespace/policy", {});
   } else {
@@ -140,8 +137,13 @@ describe("the door and a test give the same answers", () => {
         const journal = ((await w.call("GET", `/sectors/${w.sector.id}/journal`)).body as any[]).filter((e: any) => e.mission_id === door.body?.id);
         const tradedAny = journal.some((e: any) => e.type === "fill" || e.type === "mission.live");
         if (noMission) {
-          expect(door.status).toBe(500);
-          expect(String(door.body.error)).toContain("no mission from deployment");
+          // Require explicit evidence of the cap (journal refusal or matching error), never a bare no-mission timeout.
+          const allJournal = (await w.call("GET", `/sectors/${w.sector.id}/journal`)).body as any[];
+          const capText = (row as any).doorSays ?? row.says;
+          const capEvidence =
+            String(door.body?.error ?? "").includes(capText) ||
+            allJournal.some((e: any) => JSON.stringify(e.content ?? "").includes(capText));
+          expect([row.name, capEvidence, door.body?.error]).toEqual([row.name, true, door.body?.error]);
         } else {
           expect([row.name, doorReason]).not.toEqual([row.name, null]);
           expect(view.state).not.toBe("live");

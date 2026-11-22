@@ -1,7 +1,7 @@
 // Build plan 2.2b: when a thread can't answer (docs/reference/threads/errors.mdx) and what
 // may stop the host (docs/concepts/failures.mdx#what-may-stop-the-host), through a real host.
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { startTestHost, uniqueCmd, type TestHost } from "../fixtures/test-host";
+import { startTestHost, stopDedicated, uniqueCmd, type TestHost } from "../fixtures/test-host";
 import { waitUntil } from "../fixtures/wait";
 import { Database } from "bun:sqlite";
 import { cpSync, mkdtempSync, readFileSync } from "node:fs";
@@ -9,13 +9,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startTrade } from "../fixtures/start-trade";
 
-let shared: TestHost | null = null;
 const dedicated: TestHost[] = [];
 afterEach(async () => {
-  for (const h of dedicated.splice(0)) await h.stop();
-}, 30_000);
-afterAll(async () => {
-  await shared?.stop();
+  await stopDedicated(dedicated);
 }, 30_000);
 
 async function until(check: () => Promise<boolean> | boolean, what: string, ms = 8000) {

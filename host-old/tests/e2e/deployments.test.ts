@@ -2,7 +2,7 @@
 // and undeploy, on a real host with real workerd, and what each does to entries, exits and kills.
 import { Database } from "bun:sqlite";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { startTestHost, uniqueCmd, type TestHost } from "../fixtures/test-host";
+import { assertHealthy, startTestHost, stopDedicated, uniqueCmd, type TestHost } from "../fixtures/test-host";
 import { writableThreadsDir } from "../fixtures/threads-bundle";
 import { waitUntil } from "../fixtures/wait";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -26,7 +26,8 @@ const dedicated: TestHost[] = [];
 const cmd = () => uniqueCmd("dep");
 
 afterEach(async () => {
-  for (const h of dedicated.splice(0)) await h.stop();
+  await stopDedicated(dedicated);
+  assertHealthy(shared);
 }, 30_000);
 afterAll(async () => {
   await shared?.stop();
@@ -45,16 +46,8 @@ async function boot(dir: string, threads: string, extra: Record<string, string> 
 async function world(more?: (threads: string) => void, extra: Record<string, string> = {}, isolate = false) {
   let th: TestHost;
   if (!isolate && !more && Object.keys(extra).length === 0) {
-    const unhealthy =
-      !shared ||
-      shared.proc.exitCode !== null ||
-      shared.proc.signalCode !== null ||
-      shared.events.some((e) => e.event === "stopping" || (e.event === "host" && e.state === "draining"));
-    if (unhealthy) {
-      await shared?.stop().catch(() => {});
-      shared = await startTestHost({ bundles: ["shipped", "fault-threads"] });
-    }
-    th = shared!;
+    shared ??= await startTestHost({ bundles: ["shipped", "fault-threads"] });
+    th = shared;
   } else {
     const threads = more ? writableThreadsDir(["shipped", "fault-threads"]) : undefined;
     if (more && threads) more(threads);
@@ -135,7 +128,7 @@ async function world(more?: (threads: string) => void, extra: Record<string, str
 const post = (w: Awaited<ReturnType<typeof world>>, id: number, what: string, body?: object) => w.call("POST", `/deployments/${id}/${what}`, body);
 
 test("stopping a deployment host also stops its sandbox processes", async () => {
-  const w = await world();
+  const w = await world(undefined, {}, true);
   await until(async () => sandboxPids(w.dir).length > 0, "a sandbox to start");
   expect(await stopHost(w.proc)).toBe(true);
   expect(sandboxPids(w.dir)).toEqual([]);
@@ -264,7 +257,7 @@ describe("undeploy", () => {
   }, 40_000);
 
   test("a crash while winding down carries on: the kill stands, and the last close stops it", async () => {
-    const w = await world();
+    const w = await world(undefined, {}, true);
     const d = await w.deploy(await w.template());
     const m = await w.firstLive(d.id);
     await post(w, d.id, "undeploy", { close: false });
@@ -536,7 +529,7 @@ describe("6.9 M4-2: helper review #1 fixes", () => {
 
 describe("GET /deployments", () => {
   test("lists deployments in the sector, same view as the single read", async () => {
-    const w = await world();
+    const w = await world(undefined, {}, true);
     const t = await w.template();
     const d = await w.deploy(t);
     expect(d.state).toBe("deployed");

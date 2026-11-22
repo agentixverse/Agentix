@@ -1,11 +1,11 @@
 // Flow 05: the reflex. Blocks run in real workerd, live and over history, with the same code.
 import { Database } from "bun:sqlite";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startTrade } from "../fixtures/start-trade";
-import { startTestHost, uniqueCmd, type TestHost } from "../fixtures/test-host";
+import { assertHealthy, startTestHost, stopDedicated, uniqueCmd, type TestHost } from "../fixtures/test-host";
 import { threadsBundle } from "../fixtures/threads-bundle";
 import { waitUntil } from "../fixtures/wait";
 
@@ -17,7 +17,8 @@ beforeAll(async () => {
 }, 30_000);
 
 afterEach(async () => {
-  for (const h of dedicated.splice(0)) await h.stop();
+  await stopDedicated(dedicated);
+  assertHealthy(shared);
 }, 30_000);
 
 afterAll(async () => {
@@ -50,14 +51,6 @@ async function until(check: () => Promise<boolean>, ms = 10_000, what = "") {
 
 async function setup(env: Record<string, string> = {}, network = "fault-net", extensions = ["fault-dex"], isolate = false) {
   if (!isolate && Object.keys(env).length === 0) {
-    const unhealthy =
-      shared.proc.exitCode !== null ||
-      shared.proc.signalCode !== null ||
-      shared.events.some((e) => e.event === "stopping" || (e.event === "host" && e.state === "draining"));
-    if (unhealthy) {
-      await shared.stop().catch(() => {});
-      shared = await startTestHost({ bundles: ["shipped", "fault-threads"] });
-    }
     const { sector, orb } = await shared.freshSector({ network, extensions });
     return { dir: shared.dir, threads: shared.threadsDir, h: wrap(shared), sector, orb };
   }
@@ -194,7 +187,7 @@ describe("the bus moves it", () => {
   test("the app hears the journal as it happens, and the bus shows what moves", async () => {
     const { h, orb, sector, dir } = await setup();
     const token = readFileSync(join(dir, "api.token"), "utf8");
-    const port = h.events.find((e) => e.event === "listening").port;
+    const port = h.events.find((e) => e.event === "listening")!.port;
     const res = await fetch(`http://127.0.0.1:${port}/sectors/${sector.id}/stream`, { headers: { authorization: `Bearer ${token}` } });
     expect(res.headers.get("content-type")).toBe("text/event-stream");
     await startTrade(h, orb, { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } });
@@ -232,7 +225,7 @@ describe("listeners consume what threads broadcast", () => {
 
 describe("thresholds", () => {
   test("a reduce threshold kills new risk while violated and lifts when clear", async () => {
-    const { h, orb, sector } = await setup();
+    const { h, orb, sector } = await setup({}, "fault-net", ["fault-dex"], true);
     // Opened first: with the threshold already there, the door would have refused this trade.
     const m = (await startTrade(h, orb, { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } })).body;
     await h.call("PUT", `/sectors/${sector.id}/policy`, {
@@ -242,10 +235,10 @@ describe("thresholds", () => {
     expect((await startTrade(h, orb, { spot: { assets: ["x:ok-b", "x:USDC"], side: "buy", qty: QTY } })).body.state).toBe("closed");
     await h.call("POST", `/missions/${m.id}/close`, { part: 1 });
     await until(async () => !(await h.call("GET", `/sectors/${sector.id}/kills`)).body.length, 8000, "the kill to lift");
-  });
+  }, 30_000);
 
   test("a flatten threshold closes everything and stands until you lift it", async () => {
-    const { h, orb, sector } = await setup();
+    const { h, orb, sector } = await setup({}, "fault-net", ["fault-dex"], true);
     const m = (await startTrade(h, orb, { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } })).body;
     await h.call("PUT", `/sectors/${sector.id}/policy`, { thresholds: [{ id: "stop-all", code: "fills > 0", effect: "flatten" }] });
     await until(async () => (await h.call("GET", `/missions/${m.id}`)).body.state === "closed", 8000, "the close");
@@ -253,7 +246,7 @@ describe("thresholds", () => {
     expect(kills.map((x: any) => [x.reason, x.level])).toEqual([["threshold_flatten", "flatten"]]);
     // It ends when you say so, not when the threshold clears.
     expect((await h.call("POST", `/sectors/${sector.id}/lift`, { id: kills[0].id })).status).toBe(200);
-  });
+  }, 30_000);
 
   // proves: laws/kill-switch.8
   test("a crash after a flatten threshold's kill and before its closes: the kill stands, and the next boot closes (build plans 0.5 and 1.1)", async () => {

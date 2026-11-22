@@ -3,7 +3,7 @@
 // what a clerk might try.
 import { Database } from "bun:sqlite";
 import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { startTestHost, uniqueCmd, type TestHost } from "../fixtures/test-host";
+import { assertHealthy, startTestHost, stopDedicated, uniqueCmd, type TestHost } from "../fixtures/test-host";
 import { waitUntil } from "../fixtures/wait";
 import { cpSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -54,10 +54,11 @@ beforeEach(() => {
   asked.length = 0;
 });
 afterEach(async () => {
-  for (const h of dedicated.splice(0)) await h.stop();
+  await stopDedicated(dedicated);
+  assertHealthy(sharedNoModel, "sharedNoModel");
 }, 30_000);
 afterAll(async () => {
-  await Promise.allSettled([sharedWithModel?.stop(), sharedNoModel?.stop()]);
+  await sharedNoModel?.stop();
 }, 30_000);
 
 const cmd = () => uniqueCmd("cmp");
@@ -77,29 +78,12 @@ async function boot(dir: string, threads: string, env: Record<string, string>) {
 async function world(env: Record<string, string> = WITH_MODEL, network = "ledger-net", isolate = false) {
   const bundles = ["shipped", "fault-threads", "ledger-threads", "parity-threads"] as const;
   let h: TestHost;
-  const isDefaultModel = !isolate && env === WITH_MODEL;
   const isNoModel = !isolate && Object.keys(env).length === 0;
-  const isDead = async (host: TestHost | null) => {
-    if (!host || host.proc.exitCode !== null || host.events.some((e) => e.event === "stopping" || (e.event === "host" && e.state === "draining"))) return true;
-    try {
-      return (await host.call("GET", "/threads")).status >= 500;
-    } catch {
-      return true;
-    }
-  };
-  if (isDefaultModel) {
-    if (await isDead(sharedWithModel)) {
-      await sharedWithModel?.stop().catch(() => {});
-      sharedWithModel = await startTestHost({ bundles, env: WITH_MODEL });
-    }
-    h = sharedWithModel!;
-  } else if (isNoModel) {
-    if (await isDead(sharedNoModel)) {
-      await sharedNoModel?.stop().catch(() => {});
-      sharedNoModel = await startTestHost({ bundles, env: {} });
-    }
-    h = sharedNoModel!;
+  if (isNoModel) {
+    sharedNoModel ??= await startTestHost({ bundles, env: {} });
+    h = sharedNoModel;
   } else {
+    // Tests with WITH_MODEL (using script.calls) or custom env run on isolated hosts so earlier officer loops cannot eat script.calls.
     h = await startTestHost({ bundles, env });
     dedicated.push(h);
   }
@@ -161,7 +145,7 @@ describe("what needs you", () => {
   }, 40_000);
 
   test("an issue that stood when the host died is still there after, and not twice", async () => {
-    const w = await world({});
+    const w = await world({}, "ledger-net", true);
     w.venue(offBy50);
     const i = await w.opened("unexplained_money");
     w.proc.kill("SIGKILL");
@@ -603,7 +587,7 @@ describe("closing the day, and screening fills", () => {
 
 describe("the sidebar's mission list", () => {
   test("GET /sectors/:id/missions lists the sector's missions newest first, with the close and a freeze's why", async () => {
-    const w = await world({});
+    const w = await world({}, "ledger-net", true);
     type Mission = { id: number; state: string; realized: { amount: string; asset: string; decimals: number }[] | null; by: string | null; realized_usd: unknown; frozen_why: string | null };
     const t = Date.now();
     const closedInsert = (id: number, content: object) =>
