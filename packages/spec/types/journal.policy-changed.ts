@@ -36,10 +36,14 @@ export interface JournalPolicyChanged {
   cause: string | null;
   type: "policy.changed";
   content: {
-    scope: {
-      kind: "sector" | "orb";
-      id: number;
-    };
+    scope:
+      | {
+          kind: "tradespace";
+        }
+      | {
+          kind: "sector" | "orb";
+          id: number;
+        };
     policy: unknown;
   };
 }

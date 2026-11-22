@@ -319,6 +319,8 @@ describe("host caps and state moves", () => {
     // One filled buy in each live sector, so fills = 2 across the tradespace.
     for (const [sid, oid, mid] of [[sA.id, orbA.id, 1], [sB.id, orbB.id, 2]] as const) {
       w.db.run("INSERT INTO missions (id, sector_id, started_by, state, command_id, command_hash, created_at) VALUES (?, ?, 'user', 'live', ?, 'h', ?)", [mid, sid, `m${mid}`, Date.now()]);
+      const tid = (w.db.query("SELECT id FROM threads WHERE orb_id = ? AND role = 'network'").get(oid) as { id: number }).id;
+      w.db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES (?, ?, ?, ?, ?, 'trade', ?, ?, 'done', 'user', ?)", [`a${mid}`, sid, oid, mid, tid, JSON.stringify({ spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: { amount: "1", asset: "paper:eth", decimals: 0 }, type: "market" } }), `a${mid}`, Date.now()]);
       const qty = { amount: "1", asset: "paper:eth", decimals: 0 };
       const seq = append(w.db, { sector_id: sid, mission_id: mid, type: "fill", by: { kind: "door" }, cause: `a${mid}`, content: { action_id: `a${mid}`, mission_id: mid, assets: ["x:OPEN", "x:USDC"], trade: { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty, type: "market" } }, qty, price: "100", simulated: true } });
       post(w.db, { sectorId: sid, orbId: oid, seq, entry: `fill:a${mid}`, legs: [{ account: accounts.position(mid), money: qty }, { account: accounts.platform, money: { amount: "-1", asset: "paper:eth", decimals: 0 } }] });
@@ -329,6 +331,101 @@ describe("host caps and state moves", () => {
       const t = await w.startTrade(trade as any, undefined, oid);
       expect([t.status, String((t.body as any)?.error ?? "").includes("threshold t1")]).toEqual([409, true]);
     }
+    const paper = await w.startTrade({ spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty: { amount: "10", asset: "paper:eth", decimals: 0 } } } as any, undefined, w.orb.id);
+    expect(paper.status).toBe(201);
+    await w.close();
+  }, 30_000);
+
+test("a tradespace threshold_flatten breach via the reflex closes missions in both live sectors and never paper", async () => {
+    const { tradingWorld } = await import("./fixtures/trading-world");
+    const { createSector } = await import("../src/tradespace/sectors");
+    const { createOrb, connected } = await import("../src/tradespace/orbs");
+    const { setPriceSource } = await import("../src/trading/valuation");
+    const { setTradespacePolicy } = await import("../src/tradespace/policy");
+    const { createThresholds } = await import("../src/reflex/reflex");
+    const { createCel } = await import("../src/reflex/blocks");
+    const { standingKills } = await import("../src/trading/kills");
+    const { append } = await import("../src/trading/journal");
+    const { accounts, post } = await import("../src/trading/books");
+    const { actionsOf } = await import("../src/trading/positions");
+    const w = await tradingWorld({ extensions: ["paper-dex"] });
+    setPriceSource(w.db, "parity-net");
+    const sA = createSector(w.db, { command_id: "live-a", name: "A", mode: "live" }).sector;
+    const sB = createSector(w.db, { command_id: "live-b", name: "B", mode: "live" }).sector;
+    const orbA = createOrb(w.db, { command_id: "orb-a", sector_id: sA.id, name: "OA", network: "parity-net", extensions: [] }).orb; connected(w.db, orbA.id, null);
+    const orbB = createOrb(w.db, { command_id: "orb-b", sector_id: sB.id, name: "OB", network: "parity-net", extensions: [] }).orb; connected(w.db, orbB.id, null);
+    // An open mission with a filled buy in each live sector; a paper mission, too.
+    for (const [sid, oid, mid, pair] of [[sA.id, orbA.id, 1, ["x:OPEN", "x:USDC"]], [sB.id, orbB.id, 2, ["x:OPEN", "x:USDC"]], [w.sector.id, w.orb.id, 3, ["paper:eth", "paper:usdc"]]] as const) {
+      w.db.run("INSERT INTO missions (id, sector_id, started_by, state, command_id, command_hash, created_at) VALUES (?, ?, 'user', 'live', ?, 'h', ?)", [mid, sid, `m${mid}`, Date.now()]);
+      const tid = (w.db.query("SELECT id FROM threads WHERE orb_id = ? AND role = 'network'").get(oid) as { id: number }).id;
+      w.db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES (?, ?, ?, ?, ?, 'trade', ?, ?, 'done', 'user', ?)", [`a${mid}`, sid, oid, mid, tid, JSON.stringify({ spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: { amount: "1", asset: "paper:eth", decimals: 0 }, type: "market" } }), `a${mid}`, Date.now()]);
+      const qty = { amount: "1", asset: "paper:eth", decimals: 0 };
+      const seq = append(w.db, { sector_id: sid, mission_id: mid, type: "fill", by: { kind: "door" }, cause: `a${mid}`, content: { action_id: `a${mid}`, mission_id: mid, assets: [...pair], trade: { spot: { assets: [...pair], side: "buy", qty, type: "market" } }, qty, price: "100", simulated: true } });
+      post(w.db, { sectorId: sid, orbId: oid, seq, entry: `fill:a${mid}`, legs: [{ account: accounts.position(mid), money: qty }, { account: accounts.platform, money: { amount: "-1", asset: "paper:eth", decimals: 0 } }] });
+    }
+    setTradespacePolicy(w.db, { thresholds: [{ id: "t1", code: "open_missions > 1", effect: "flatten" }] });
+    const cel = createCel(w.sb, w.dir);
+    const r = createThresholds({ db: () => w.db, trading: w.trading, evaluate: cel.evaluate, log: () => {} });
+    await r.checkThresholds(sA.id); await r.drain();
+    // The kill stands in both live sectors; neither sees it in paper.
+    expect(standingKills(w.db, sA.id).map((k: any) => k.id)).toContain("threshold_flatten:tradespace:t1");
+    expect(standingKills(w.db, sB.id).map((k: any) => k.id)).toContain("threshold_flatten:tradespace:t1");
+    expect(standingKills(w.db, w.sector.id).map((k: any) => k.id)).not.toContain("threshold_flatten:tradespace:t1");
+    // Both live missions collected a close (sell) action; the paper mission did not.
+    const sell = (mid: number) => actionsOf(w.db, mid).some((a: any) => a.trade?.spot?.side === "sell");
+    expect(sell(1)).toBe(true);
+    expect(sell(2)).toBe(true);
+    expect(sell(3)).toBe(false);
+    const paperMission = w.db.query("SELECT state FROM missions WHERE id = 3").get() as { state: string };
+    expect(paperMission.state).toBe("live");
+    // Re-entry is blocked in both live sectors; paper trades on.
+    const trade = { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: { amount: "1", asset: "paper:eth", decimals: 0 } } };
+    for (const oid of [orbA.id, orbB.id]) {
+      const t = await w.startTrade(trade as any, undefined, oid);
+      expect([t.status, String((t.body as any)?.error ?? "").includes("threshold_flatten:tradespace:t1") || String((t.body as any)?.error ?? "").includes("threshold t1")]).toEqual([409, true]);
+    }
+    const paper = await w.startTrade({ spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty: { amount: "10", asset: "paper:eth", decimals: 0 } } } as any, undefined, w.orb.id);
+    expect(paper.status).toBe(201);
+    // Lifting the flatten kill clears both sectors at once.
+    await w.trading.lift(sA.id, "threshold_flatten:tradespace:t1");
+    expect(standingKills(w.db, sA.id)).toEqual([]);
+    expect(standingKills(w.db, sB.id)).toEqual([]);
+    await w.close();
+  }, 30_000);
+
+  test("a real live position in sector A, under the cap alone, makes a fitting trade in sector B over it", async () => {
+    const { tradingWorld } = await import("./fixtures/trading-world");
+    const { createSector } = await import("../src/tradespace/sectors");
+    const { createOrb, connected } = await import("../src/tradespace/orbs");
+    const { setPriceSource } = await import("../src/trading/valuation");
+    const { setTradespacePolicy } = await import("../src/tradespace/policy");
+    const { append } = await import("../src/trading/journal");
+    const { accounts, post } = await import("../src/trading/books");
+    const w = await tradingWorld({ extensions: ["paper-dex"] });
+    setPriceSource(w.db, "parity-net");
+    const sA = createSector(w.db, { command_id: "live-a", name: "A", mode: "live" }).sector;
+    const sB = createSector(w.db, { command_id: "live-b", name: "B", mode: "live" }).sector;
+    const orbA = createOrb(w.db, { command_id: "orb-a", sector_id: sA.id, name: "OA", network: "parity-net", extensions: [] }).orb; connected(w.db, orbA.id, null);
+    const orbB = createOrb(w.db, { command_id: "orb-b", sector_id: sB.id, name: "OB", network: "parity-net", extensions: [] }).orb; connected(w.db, orbB.id, null);
+    // A real live position in A: an open mission, a filled buy (journal + books), whose risk is a
+    // little under 400 USD on parity-net's quote (250 USD per coin + the entry's buffer).
+    w.db.run("INSERT INTO missions (id, sector_id, started_by, state, command_id, command_hash, created_at) VALUES (1, ?, 'user', 'live', 'm1', 'h', ?)", [sA.id, Date.now()]);
+    const tidA = (w.db.query("SELECT id FROM threads WHERE orb_id = ? AND role = 'network'").get(orbA.id) as { id: number }).id;
+    w.db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a1', ?, ?, 1, ?, 'trade', ?, 'a1', 'done', 'user', ?)", [sA.id, orbA.id, tidA, JSON.stringify({ spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: { amount: "1", asset: "paper:eth", decimals: 0 }, type: "market" } }), Date.now()]);
+    const qty = { amount: "1", asset: "paper:eth", decimals: 0 };
+    const seq = append(w.db, { sector_id: sA.id, mission_id: 1, type: "fill", by: { kind: "door" }, cause: "a1", content: { action_id: "a1", mission_id: 1, assets: ["x:OPEN", "x:USDC"], trade: { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty, type: "market" } }, qty, price: "100", simulated: true } });
+    post(w.db, { sectorId: sA.id, orbId: orbA.id, seq, entry: "fill:a1", legs: [{ account: accounts.position(1), money: qty }, { account: accounts.platform, money: { amount: "-1", asset: "paper:eth", decimals: 0 } }] });
+    setTradespacePolicy(w.db, { max_at_risk_usd: { asset: "fiat:usd", amount: "40000000000" } });
+    const trade = { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: { amount: "1", asset: "paper:eth", decimals: 0 } } };
+    // risk(A) alone and risk(this trade in B) alone are each under 400 USD (parity values a coin
+    // at 250 USD; the door adds a buffer), but risk(A) + risk(B) = ~505 > 400: only the tradespace
+    // summation explains the refusal in B.
+    const tB = await w.startTrade(trade as any, undefined, orbB.id);
+    expect([tB.status, String((tB.body as any)?.error ?? "").includes("the tradespace would have")]).toEqual([409, true]);
+    // The same entry is refused in A anyway (the seeded position + this trade would exceed it).
+    const tA = await w.startTrade(trade as any, undefined, orbA.id);
+    expect([tA.status, String((tA.body as any)?.error ?? "").includes("the tradespace would have")]).toEqual([409, true]);
+    // A paper sector trades untouched.
     const paper = await w.startTrade({ spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty: { amount: "10", asset: "paper:eth", decimals: 0 } } } as any, undefined, w.orb.id);
     expect(paper.status).toBe(201);
     await w.close();
@@ -378,6 +475,50 @@ describe("host caps and state moves", () => {
     expect([t2.status, String((t2.body as any)?.error ?? "").includes("threshold t1")]).toEqual([409, true]);
     await w.close();
   }, 30_000);
+
+  test("a tradespace threshold_reduce breach via the reflex blocks both live sectors until either clears it", async () => {
+    const { tradingWorld } = await import("./fixtures/trading-world");
+    const { createSector } = await import("../src/tradespace/sectors");
+    const { createOrb, connected } = await import("../src/tradespace/orbs");
+    const { setPriceSource } = await import("../src/trading/valuation");
+    const { setTradespacePolicy } = await import("../src/tradespace/policy");
+    const { createThresholds } = await import("../src/reflex/reflex");
+    const { createCel } = await import("../src/reflex/blocks");
+    const { standingKills } = await import("../src/trading/kills");
+    const w = await tradingWorld({ extensions: ["paper-dex"] });
+    setPriceSource(w.db, "parity-net");
+    const sA = createSector(w.db, { command_id: "live-a", name: "A", mode: "live" }).sector;
+    const sB = createSector(w.db, { command_id: "live-b", name: "B", mode: "live" }).sector;
+    const orbA = createOrb(w.db, { command_id: "orb-a", sector_id: sA.id, name: "OA", network: "parity-net", extensions: [] }).orb; connected(w.db, orbA.id, null);
+    const orbB = createOrb(w.db, { command_id: "orb-b", sector_id: sB.id, name: "OB", network: "parity-net", extensions: [] }).orb; connected(w.db, orbB.id, null);
+    // Six open missions in A: the tradespace's open-missions count is 6 > 5.
+    for (let i = 1; i <= 6; i++) w.db.run("INSERT INTO missions (id, sector_id, started_by, state, command_id, command_hash, created_at) VALUES (?, ?, 'user', 'live', ?, 'h', ?)", [i, sA.id, `m${i}`, Date.now()]);
+    setTradespacePolicy(w.db, { thresholds: [{ id: "t1", code: "open_missions > 5", effect: "reduce" }] });
+    const cel = createCel(w.sb, w.dir);
+    const r = createThresholds({ db: () => w.db, trading: w.trading, evaluate: cel.evaluate, log: () => {} });
+    const trade = { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: { amount: "1", asset: "paper:eth", decimals: 0 } } };
+    expect(standingKills(w.db, sB.id)).toEqual([]);
+    // Run the reflex for A: it raises the tradespace kill in A's own journal.
+    await r.checkThresholds(sA.id); await r.drain();
+    expect(standingKills(w.db, sA.id).map((k: any) => k.id)).toContain("threshold_reduce:tradespace:t1");
+    // B reads the same kill through the fold: B's entries are blocked, A's too.
+    expect(standingKills(w.db, sB.id).map((k: any) => k.id)).toContain("threshold_reduce:tradespace:t1");
+    for (const oid of [orbA.id, orbB.id]) {
+      const t = await w.startTrade(trade as any, undefined, oid);
+      expect([t.status, String((t.body as any)?.error ?? "").includes("threshold_reduce:tradespace:t1") || String((t.body as any)?.error ?? "").includes("threshold t1")]).toEqual([409, true]);
+    }
+    const paper = await w.startTrade({ spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty: { amount: "10", asset: "paper:eth", decimals: 0 } } } as any, undefined, w.orb.id);
+    expect(paper.status).toBe(201);
+    // Closing two of A's missions brings the count to 4 <= 5; B's reflex run then lifts the kill for both.
+    w.db.run("UPDATE missions SET state = 'closed' WHERE id IN (1, 2)");
+    await r.checkThresholds(sB.id); await r.drain();
+    expect(standingKills(w.db, sA.id)).toEqual([]);
+    expect(standingKills(w.db, sB.id)).toEqual([]);
+    const tA = await w.startTrade(trade as any, undefined, orbA.id);
+    expect(tA.status).toBe(201);
+    await w.close();
+  }, 30_000);
+
 
 });
 

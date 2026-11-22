@@ -31,7 +31,7 @@ async function templateFor(host: Host): Promise<number | null> {
   }
   return mine;
 }
-export async function startTrade(host: Host, orb: any, order: { spot: { assets: readonly string[]; side: string; qty: { amount: string; asset: string; decimals: number }; type?: string; price?: string } }, commandId?: string): Promise<{ status: number; body: any }> {
+export async function startTrade(host: Host, orb: any, order: { spot: { assets: readonly string[]; side: string; qty: { amount: string; asset: string; decimals: number }; type?: string; price?: string } }, commandId?: string, tradeThread?: string): Promise<{ status: number; body: any }> {
   const versionId = await templateFor(host);
   if (versionId === null) {
     const t = await host.call("POST", "/templates", { command_id: cmd(), name: "one-trade", blocks: [{ kind: "probe", name: "p", code: "true" }, { kind: "auto_exit", name: "x", code: "false" }] });
@@ -39,7 +39,9 @@ export async function startTrade(host: Host, orb: any, order: { spot: { assets: 
   }
 
   const file = oneTrade();
-  // The venue's pair comes from the order.
+  // The venue's pair comes from the order. A live orb's own network thread can be named as the
+  // venue (board plan 8.1b parity): paper-dex can never attach to a live orb.
+  if (tradeThread !== undefined) file.connections.venue.trade = tradeThread;
   (file.connections.venue.assets as string[]) = [...order.spot.assets];
   const qtyAmount = BigInt(order.spot.qty.amount);
   const qty = Number(qtyAmount) / 10 ** order.spot.qty.decimals;
