@@ -17,7 +17,7 @@ import type { UsdMeasure } from "./engine";
 import { byHash } from "../threads/releases";
 import { onPaper } from "../threads/paper";
 import { isSimulated } from "../threads/manifest";
-import { OrbPolicy, Refused, SectorPolicy, activeStop, admitBranchClose, admitClose, admitEntry, admitStop, admitStopMove, checkStart, committedByMission, journalRefusal, tradespacePolicy, tradespaceFacts, type Placed, sectorFacts, threadFor } from "./door";
+import { OrbPolicy, Refused, SectorPolicy, activeStop, admitBranchClose, admitClose, admitEntry, admitStop, admitStopMove, checkStart, committedByMission, journalRefusal, refusalOfAsk, tradespacePolicy, tradespaceFacts, type Placed, sectorFacts, threadFor } from "./door";
 import { accounts } from "./books";
 import { holdings } from "./figures";
 import { requireEntriesOpen } from "../reflex/winding";
@@ -1287,10 +1287,27 @@ export function createTrading(deps: {
       const m = getMission(d, missionId);
       if (!m) throw new Refusal(404, `no mission ${missionId}`);
       if (ask !== undefined && actionsOfAsk(d, missionId, ask.id).length) return actionsOfAsk(d, missionId, ask.id);
-      const ready = await prepare({ orb_id: orbId, trade: rawTrade });
+      // An ask the door already refused is answered from its record, never journaled or admitted again (runtime rule 8).
+      const before = ask === undefined ? null : refusalOfAsk(d, missionId, ask.id);
+      if (before) throw before;
+      // The door's question refuses before the transaction too: that refusal is on the record as well.
+      let ready: Prepared;
+      try {
+        ready = await prepare({ orb_id: orbId, trade: rawTrade });
+      } catch (error) {
+        if (!(error instanceof Refused)) throw error;
+        let side = "";
+        try { side = tradeAsked(rawTrade).ticket.side ?? ""; } catch { /* a trade the door can't read has no side */ }
+        d.transaction(() => { if (ask === undefined || !refusalOfAsk(d, missionId, ask.id)) journalRefusal(d, m.sector_id, missionId, side, error, ask?.id); }).immediate();
+        throw error;
+      }
       let made: Action[] = [];
+      // A refusal is journaled and committed, then thrown: a throw inside the transaction would roll its
+      // own record back (concepts/policy; build plan 10.1d R3-2). Its cause is the ask that made it, when there is one.
+      let refusal: Refused | null = null;
       d.transaction(() => {
         if (ask !== undefined && actionsOfAsk(d, missionId, ask.id).length) return;
+        if (ask !== undefined && (refusal = refusalOfAsk(d, missionId, ask.id))) return;
         try {
           made = [admitEntry(d, missionId, orbId, ready.trade, by, ready.usd)];
           // Build plan 8.2a (composer/expectations.1): the decided price rides on the action.
@@ -1298,10 +1315,11 @@ export function createTrading(deps: {
           stamp(d, ask, made);
         } catch (error) {
           if (!(error instanceof Refused)) throw error;
-          journalRefusal(d, m.sector_id, missionId, ready.trade.ticket.side ?? "", error);
-          throw error;
+          journalRefusal(d, m.sector_id, missionId, ready.trade.ticket.side ?? "", error, ask?.id);
+          refusal = error;
         }
       }).immediate();
+      if (refusal) throw refusal;
       for (const action of made) await track(send(action.id));
       return ask !== undefined ? actionsOfAsk(d, missionId, ask.id) : made.map((a) => getAction(d, a.id)!);
     },

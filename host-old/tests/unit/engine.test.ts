@@ -1,6 +1,6 @@
 // Build plan 1.2: the one engine. Decide and apply as plain functions: no database, no clock.
 import { describe, expect, test } from "bun:test";
-import { apply, type Book, decideClose, decideEntry, decideStart, decideStop, type MissionView, missionOf, NO_KILLS, orbOf, type OrbView, settle } from "../../src/trading/engine";
+import { apply, type Book, decideClose, decideEntry, decideExploration, decideStart, decideStop, type MissionView, missionOf, NO_KILLS, orbOf, type OrbView, settle } from "../../src/trading/engine";
 
 const SPOT = "spot";
 const orb = (o: Partial<OrbView> = {}): OrbView => ({
@@ -93,5 +93,15 @@ describe("apply", () => {
     expect(apply(book, { kind: "sent", mission: m.id, closing: true }).state).toBe("closing");
     expect(apply(book, { kind: "filled", mission: m.id, opens: false, qty: 5n }).state).toBe("closed");
     expect(decideStart(orbOf(book), { assets: ["x:a", "x:USDC"], mode: SPOT })).toBeNull();
+  });
+});
+
+describe("a new exploration", () => {
+  // proves: composer/missions.9: a standing kill over the lane starts no new exploration
+  test("starts under no kill, and not under a standing reduce or freeze", () => {
+    expect(decideExploration(orb())).toBeNull();
+    expect(decideExploration(orb({ kills: { level: "reduce", why: ["you pressed it"] } }))).toEqual({ step: "kill", reason: "no new risk under reduce: you pressed it" });
+    expect(decideExploration(orb({ kills: { level: "freeze", why: ["x"] } }))?.step).toBe("kill");
+    expect(decideExploration(orb({ kills: { level: "flatten", why: ["x"] } }))?.step).toBe("kill");
   });
 });

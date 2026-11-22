@@ -9,6 +9,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+type Money = { amount: string; asset: string; decimals: number };
 export type Host = { call: (method: string, path: string, body?: unknown) => Promise<{ status: number; body: any }> };
 
 // How long a deployment may take to open its mission: under bun's 30 s test timeout, which kills the host.
@@ -57,7 +58,7 @@ async function templateFor(host: Host): Promise<number | null> {
   }
   return mine;
 }
-export async function startTrade(host: Host, orb: any, order: { spot: { assets: readonly string[]; side: string; qty: { amount: string; asset: string; decimals: number }; type?: string; price?: string } }, commandId?: string, tradeThread?: string): Promise<{ status: number; body: any }> {
+export async function startTrade(host: Host, orb: any, order: { spot: { assets: readonly string[]; side: string; qty?: Money; quote_qty?: Money; type?: string; price?: string } }, commandId?: string, tradeThread?: string): Promise<{ status: number; body: any }> {
   const versionId = await templateFor(host);
   if (versionId === null) {
     const t = await host.call("POST", "/templates", { command_id: cmd(), name: "one-trade", blocks: [{ kind: "probe", name: "p", code: "true" }, { kind: "auto_exit", name: "x", code: "false" }] });
@@ -71,18 +72,23 @@ export async function startTrade(host: Host, orb: any, order: { spot: { assets: 
   (file.connections.venue.assets as string[]) = [...order.spot.assets];
   const thread = tradeThread ?? (await tradeThreadOf(host, orb));
   file.connections.venue.trade = thread;
-  const qtyAmount = BigInt(order.spot.qty.amount);
-  const qty = Number(qtyAmount) / 10 ** order.spot.qty.decimals;
-  if (!qty || !(qty > 0)) throw new Error(`order qty ${order.spot.qty.amount} is not a positive number of units`);
+  // A buy names its size in the base coin (qty) or a spend in the quote coin (quote_qty, 9.4c), never both.
+  const sized = order.spot.quote_qty ?? order.spot.qty;
+  if (!sized) throw new Error("the order names neither qty nor quote_qty");
+  const units = Number(BigInt(sized.amount)) / 10 ** sized.decimals;
+  if (!units || !(units > 0)) throw new Error(`order ${order.spot.quote_qty ? "quote_qty" : "qty"} ${sized.amount} is not a positive number of units`);
   // The open values are not a named quantity: name the literals in the order fields instead. (Naming them
   // qty/trigger would not deploy: those names are reserved at the route, and an open value must be given.)
   delete file.connections.qty;
   delete file.connections.trigger;
   // The tree's two orders: buy gets the order's side, type and price; the stop stays at a fixed trigger.
+  // A deployed opening must hold a stop (the route refuses one without). A spend buys an amount of the base no
+  // one knows until it fills, so its stop is a token size; at a 0.01 trigger it never fires either way.
   const [buy, stop] = file.tree.children;
   if (buy && stop) {
-    buy.fields = { side: order.spot.side, type: order.spot.type ?? "market", qty: { cel: String(qty) }, ...(order.spot.price !== undefined ? { price: { cel: order.spot.price } } : {}) };
-    if (stop.fields?.qty?.cel === "qty") stop.fields.qty.cel = String(qty);
+    const size = order.spot.quote_qty ? { quote_qty: { cel: String(units) } } : { qty: { cel: String(units) } };
+    buy.fields = { side: order.spot.side, type: order.spot.type ?? "market", ...size, ...(order.spot.price !== undefined ? { price: { cel: order.spot.price } } : {}) };
+    if (stop.fields?.qty?.cel === "qty") stop.fields.qty.cel = order.spot.quote_qty ? "0.0001" : String(units);
     if (stop.fields?.trigger_price?.cel === "trigger") stop.fields.trigger_price.cel = "0.01";
   }
   // The deployment interval must be one the venue serves: prefer 1s, fall back to the first it offers.

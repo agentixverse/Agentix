@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import { row } from "@agentix/kernel";
 import { z } from "zod";
 import { Refusal } from "../tradespace/errors";
-import { Refused } from "../trading/door";
+import { journalRefusal, Refused, refusalOfAsk } from "../trading/door";
 import { fillsOf, type By } from "../trading/journal";
 import { baseOf, Exit, readTrade, TradeRefused } from "../modes";
 import { lanesOf } from "../reflex/lanes";
@@ -250,6 +250,11 @@ export function createDoorBridge(deps: { db: Database; trading: Trading; deploym
       return reportOf(deps.db, ask.id, out);
     } catch (err) {
       if (err instanceof Unsendable || err instanceof Refused || err instanceof Refusal || err instanceof TradeRefused) {
+        // A door refusal raised before `enter` (the instrument lookup) is journaled here; `enter` journals its own.
+        if (err instanceof Refused) {
+          const m = deps.db.query("SELECT sector_id FROM missions WHERE id = ?").get(ask.mission) as { sector_id: number } | null;
+          if (m) deps.db.transaction(() => { if (!refusalOfAsk(deps.db, ask.mission, ask.id)) journalRefusal(deps.db, m.sector_id, ask.mission, String((ask.body as { order?: { side?: unknown } } | null)?.order?.side ?? ""), err, ask.id); }).immediate();
+        }
         return { ask: ask.id, status: "refused", reason: err.message };
       }
       return { ask: ask.id, status: "failed", reason: err instanceof Error ? err.message : String(err) };
