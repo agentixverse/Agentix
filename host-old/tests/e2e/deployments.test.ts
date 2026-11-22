@@ -463,6 +463,8 @@ describe("6.9 M4: a deployment belongs to its sector", () => {
     const shown = d.body.values_hash as string;
     const move = (what: string, arg: unknown) => {
       const db = new Database(join(w.dir, "agentix.db"));
+      // The shared host writes this database in the background; wait for its lock rather than fail.
+      db.exec("PRAGMA busy_timeout = 5000");
       try { db.run(what, [arg as never, d.body.id as never]); } finally { db.close(); }
     };
     move("UPDATE deployment_lanes SET orb_id = ? WHERE deployment_id = ? AND connection = 'venue'", orb2.id);

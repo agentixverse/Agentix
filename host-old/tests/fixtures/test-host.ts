@@ -2,7 +2,7 @@
 // Replaces 18 copy-pasted `boot()` / `until()` / `afterEach()` implementations across the suite.
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { socketFolderPath } from "../../src/sandbox/sandboxes";
 import { sandboxPids, stopHost } from "./stop";
 import { threadsBundle, type ThreadBundleName } from "./threads-bundle";
@@ -269,13 +269,25 @@ export async function startTestHost(opts: StartHostOptions = {}): Promise<TestHo
       else if (proc.exitCode !== 0) failures.push(`host ${proc.pid} exited with code ${proc.exitCode} on SIGTERM`);
     }
 
+    const crashedOrKilled = intentionallyKilled || proc.signalCode !== null;
+    // A killed host never ran its composers' cleanup. Each composer's socket folder is its own (never
+    // shared with a later host in the same dir), so remove the ones this host logged, before the
+    // dir-owner check below. A graceful stop removes none here: a leak there still fails in tmp.ts.
+    if (crashedOrKilled) {
+      for (const e of events) {
+        if (e.event !== "composer.started" || typeof e.sockets !== "string") continue;
+        const folder = e.sockets;
+        if (dirname(folder) !== tmpdir() || !/^agx-c-[0-9a-f]{10}$/.test(basename(folder))) continue;
+        rmSync(folder, { recursive: true, force: true });
+      }
+    }
+
     // If a later host reused `dir` after this host exited, never inspect or kill the newer host's workers/sockets.
     if (dirOwners.get(dir) !== proc.pid) {
       if (failures.length) throw new Error(failures.join("\n"));
       return;
     }
 
-    const crashedOrKilled = intentionallyKilled || proc.signalCode !== null;
     const pids = sandboxPids(dir);
     if (pids.length && !crashedOrKilled) failures.push(`workerd survived graceful stop in ${dir}: ${pids.join(", ")}`);
     for (const pid of pids) {
