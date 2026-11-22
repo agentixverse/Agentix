@@ -1,0 +1,142 @@
+tests/agents.test.ts:  4 pass  11 fail 
+(fail) 6.7b: the scout remembers through its journal > a model that always fails is called once per new event, not once per tick [2600.28ms]
+(fail) 6.7b: the scout remembers through its journal > a scout.answered entry is written for a tool call the model makes [2585.41ms]
+(fail) 6.7b: the scout remembers through its journal > fault 10: with no model, a block that asks the scout gets a no at once, and the journal says why (agents.mdx:44) [178.37ms]
+error: workerd outlived its test and was killed:
+(fail) (unnamed) [58.63ms]
+tests/agx.test.ts:  42 pass  0 fail 
+tests/answer.test.ts:  9 pass  0 fail 
+tests/batch-events.test.ts:  4 pass  2 fail 
+error: expect(received).toEqual(expected)
+(fail) batchEvents (6.10a R2) > two deployments in one sector: the batch holds only its own deployment's missions and answers [36.23ms]
+error: expect(received).toEqual(expected)
+(fail) batchEvents (6.10a R2) > scout rows that share a cause are all kept, in journal order [29.18ms]
+tests/binance-orders.test.ts:  20 pass  0 fail 
+tests/binance.test.ts:  41 pass  0 fail 
+tests/books.test.ts:  91 pass  0 fail 
+tests/bus.test.ts:  35 pass  0 fail 
+tests/capabilities.test.ts:  33 pass  3 fail 
+error: expect(received).toBe(expected)
+(fail) through the door, with real workerd > a size the asker wrote off the lot step is refused before it reaches the venue; below the minimum it never reaches it [2552.17ms]
+error: expect(received).toBe(expected)
+(fail) through the door, with real workerd > what the thread didn't declare is refused: a short, a stop, a kind, a pair it doesn't list [2576.07ms]
+error: expect(received).toBe(expected)
+(fail) through the door, with real workerd > a close is never measured against the declaration: it always goes [2578.38ms]
+tests/capped.test.ts:  8 pass  0 fail 
+tests/checkins.test.ts:  7 pass  0 fail 
+tests/close-part.test.ts:  14 pass  0 fail 
+tests/compare.test.ts:  19 pass  0 fail 
+tests/compliance.test.ts:  32 pass  5 fail 
+(fail) a statement has to be of one moment with the record > one that arrives with an action unanswered isn't compared [4740.99ms]
+error: expect(received).not.toContain(expected)
+(fail) an action stuck unknown > blinds only the two coins of its pair: money moving on another is still found [3414.83ms]
+tests/composer-deploy.test.ts:  16 pass  0 fail 
+tests/composer-host.test.ts:  68 pass  1 fail 
+(fail) the door bridge > a sell of everything whose stop settles later: the sell is minted under its ask then, and answered late [62.23ms]
+tests/composer-user-ask.test.ts:  1 pass  0 fail 
+tests/composer-versions.test.ts:  2 pass  2 fail 
+(fail) F1 sort note: current sorts last > current sorts last even when its version id sorts first [36.43ms]
+error: lane venue: orb 1 has no attached thread paper-dex
+(fail) R2 F3: fitted open values are materialized into the runnable file > approved templates/one-trade.json with fitted qty + trigger emits its buy order with that qty [49.45ms]
+tests/copy.test.ts:  21 pass  0 fail 
+tests/deployments.test.ts:  24 pass  3 fail 
+error: never: live
+(fail) pause and resume > paused, nothing new opens and exits keep running; resuming opens again, and doesn't replay what it missed [17939.40ms]
+error: never: live
+(fail) undeploy > close: only this deployment's missions, through the door [18055.77ms]
+error: never: live
+(fail) undeploy > close, with a mission frozen: it waits for the freeze, then closes by itself [18044.90ms]
+tests/door-stops.test.ts:  8 pass  0 fail 
+tests/door.test.ts:  72 pass  7 fail 
+(fail) crashes > a mission that never tried its entry ends at boot and frees the pair [2957.15ms]
+(fail) a thread that can't answer at boot > its orb is fenced, the door opens anyway, other orbs trade, and it recovers [2828.30ms]
+(fail) what's committed on an orb > two in-flight spend buys commit their spend in the quote, never the base [46.07ms]
+(fail) what's committed on an orb > a partially filled spend commits its held base and the spend that hasn't filled yet (9.4c review) [29.07ms]
+tests/engine.test.ts:  7 pass  0 fail 
+tests/errors.test.ts:  6 pass  11 fail 
+error: expect(received).toBe(expected)
+(fail) a login or a venue that's the trouble > refused: that request fails, with no kill [472.12ms]
+error: never: live
+(fail) what may stop the host > rubbish from a thread, at every read and tool, leaves the host up and the journal readable [9779.93ms]
+error: never: unverified
+(fail) what may stop the host > a statement the record can't hold is no statement, and doesn't stop the check for good [8999.78ms]
+tests/expectations.test.ts:  33 pass  0 fail 
+tests/findings.test.ts:  9 pass  10 fail 
+error: expect(received).toBe(expected)
+(fail) a verdict reads one moment > trades that start and finish during a slow balance read never look unexplained [2716.73ms]
+error: expect(received).toBe(expected)
+(fail) a policy limit is in one unit, USD, so every position counts toward it > a position in another asset counts toward the limit too, at its price [2581.32ms]
+(fail) the studio > a fill is stamped at the open it filled at [3010.00ms]
+tests/fitting.test.ts:  31 pass  0 fail 
+tests/foreign-adopt.test.ts:  4 pass  0 fail 
+tests/gateway.test.ts:  16 pass  0 fail 
+tests/gone.test.ts:  2 pass  0 fail 
+tests/host.test.ts:  19 pass  1 fail 
+error: expect(received).toBe(expected)
+(fail) the API's routes > a path that doesn't exist, the wrong method, or a bad id: 401 without the token, then 404 [332.99ms]
+tests/indicators.test.ts:  3 pass  2 fail 
+(fail) 6.9b: indicators thread and fill price on the door's answer > strategy reading sma(20), macd, and door fill price passes check and runs on a paper orb [2477.11ms]
+error: expect(received).toBe(expected)
+(fail) 6.9b: indicators thread and fill price on the door's answer > a deployment made through the host gathers its sma through the host's tool router [223.07ms]
+tests/journal-rooms.test.ts:  20 pass  0 fail 
+tests/kills.test.ts:  53 pass  0 fail 
+tests/limits.test.ts:  20 pass  4 fail 
+error: expect(received).toBe(expected)
+(fail) host caps and state moves > max_open_missions counts only live and closing, not exploring [2560.08ms]
+error: expect(received).toBe(expected)
+(fail) host caps and state moves > a paper sector's trades aren't measured against the tradespace limit, and GET returns what PUT set [2608.96ms]
+error: expect(received).toBe(expected)
+(fail) host caps and state moves > a second entry into a live mission past max_trades_per_run is journaled refused, and the mission stays live; a start is still blocked [2542.83ms]
+tests/machine.test.ts:  2 pass  0 fail 
+tests/migrate.test.ts:  21 pass  0 fail 
+tests/missions.test.ts:  4 pass  0 fail 
+tests/modes.test.ts:  28 pass  0 fail 
+tests/money-views.test.ts:  10 pass  0 fail 
+tests/officer-96b.test.ts:  3 pass  0 fail 
+tests/one-trade.test.ts:  16 pass  0 fail 
+tests/outbound.test.ts:  22 pass  0 fail 
+tests/paper-dex-tape.test.ts:  2 pass  0 fail 
+tests/paper-limit.test.ts:  25 pass  4 fail 
+(fail) a limit on paper > an ioc or fok limit that doesn't fill on the quote is rejected, not rested [8297.87ms]
+error: expect(received).toBeGreaterThan(expected)
+(fail) a limit on paper > the trade's own delay still holds the limit's fill: nothing reads a quote before the delay passes [3290.78ms]
+tests/paper.test.ts:  30 pass  14 fail 
+(fail) the statement and drills > what's too small to sell stays in the account, on the record, and the trade ends [3207.20ms]
+(fail) market buys by a set amount of the quote coin (9.4c) > a spend buy fills under its spend, and the books equal the fill [2591.50ms]
+(fail) market buys by a set amount of the quote coin (9.4c) > a spend in the wrong quote coin is refused, naming the coin [2586.55ms]
+(fail) market buys by a set amount of the quote coin (9.4c) > a spend in the wrong decimals for the quote coin is refused, naming the decimals (9.4c R1) [2592.54ms]
+tests/parity.test.ts:  14 pass  3 fail 
+(fail) the tradespace limit and thresholds in a live sector > a tradespace threshold refuses a live orb's test, and a paper test keeps trading [3331.40ms]
+(fail) a test in its own sandbox > the host keeps answering while a long test runs, and cancelling stops it [112156.52ms]
+tests/permutations.test.ts: 
+tests/reflex.test.ts:  15 pass  21 fail 
+error: expect(received).toBeGreaterThan(expected)
+(fail) the studio > a test leaves no row but its own, and opens no second database (build plan 0.3) [3017.32ms]
+(fail) the studio > with no block reading smaller bars, the test fetches them itself and settles from them: the stop fills and nothing is guessed [3039.68ms]
+(fail) the studio > with 1m bars read by a block, the tie settles from the smaller bars: the low side touched first, so the stop still fills and nothing is guessed [3185.17ms]
+tests/replay-fixtures.test.ts:  4 pass  0 fail 
+tests/replay.test.ts:  42 pass  0 fail 
+tests/revoke.test.ts:  7 pass  7 fail 
+error: never: live
+(fail) with a position open > a network waits for what trades through its extension, then the orb goes [14646.18ms]
+error: never: live
+(fail) with a position open > it leaves each orb as that orb clears, and ends with the last [14642.46ms]
+error: never: live
+(fail) with a position open > a restart carries on, and a newer version of the name waits for your trust [14632.14ms]
+tests/rules.test.ts:  4 pass  6 fail 
+(fail) the ratchet > no set of states is spelled out outside its machine's file [12.99ms]
+error: expect(received).toBeLessThanOrEqual(expected)
+(fail) the ratchet > casts never rise [6.74ms]
+error: expect(received).toEqual(expected)
+(fail) the ten faults of 2026-11-07 (build plan 6.8c) > nothing on the live path evaluates CEL (composer/overview.3, build plan 6.8c) [2.44ms]
+tests/sandbox.test.ts:  49 pass  0 fail 
+tests/secrets.test.ts:  29 pass  0 fail 
+tests/take-profit.test.ts:  4 pass  0 fail 
+tests/template-proposals.test.ts:  17 pass  0 fail 
+tests/templates.test.ts:  8 pass  0 fail 
+tests/testnet-96a.test.ts:  15 pass  0 fail 
+tests/tie.test.ts:  14 pass  0 fail 
+tests/tradespace.test.ts:  35 pass  0 fail 
+tests/valuation.test.ts:  18 pass  0 fail 
+tests/venue-shapes.test.ts:  13 pass  0 fail 
+DONE
