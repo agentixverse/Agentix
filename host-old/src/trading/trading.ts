@@ -17,7 +17,7 @@ import type { UsdMeasure } from "./engine";
 import { byHash } from "../threads/releases";
 import { onPaper } from "../threads/paper";
 import { isSimulated } from "../threads/manifest";
-import { OrbPolicy, Refused, SectorPolicy, admitBranchClose, admitClose, admitEntry, admitStop, checkStart, committedByMission, journalRefusal, tradespacePolicy, type Placed, sectorFacts, threadFor } from "./door";
+import { OrbPolicy, Refused, SectorPolicy, admitBranchClose, admitClose, admitEntry, admitStop, checkStart, committedByMission, journalRefusal, tradespacePolicy, tradespaceFacts, type Placed, sectorFacts, threadFor } from "./door";
 import { accounts } from "./books";
 import { holdings } from "./figures";
 import { requireEntriesOpen } from "../reflex/winding";
@@ -476,10 +476,12 @@ export function createTrading(deps: {
     const orbLimits = OrbPolicy.safeParse(JSON.parse(orb.policy));
     const sectorLimits = SectorPolicy.safeParse(JSON.parse(orb.sector_policy));
     const tradespaceLimits = tradespacePolicy(d);
+    const needSector = sectorLimits.success && !!sectorLimits.data.reserve_floor_usd;
+    const needLive = orb.mode === "live" && !!tradespaceLimits.max_at_risk_usd;
     const needsMeasure =
-      (orbLimits.success && (orbLimits.data.max_per_trade || orbLimits.data.max_position)) ||
-      (sectorLimits.success && sectorLimits.data.reserve_floor_usd) ||
-      !!tradespaceLimits.max_at_risk_usd;
+      (orbLimits.success && (orbLimits.data.max_per_trade || orbLimits.data.max_position || orbLimits.data.max_out_per_day)) ||
+      (sectorLimits.success && (sectorLimits.data.reserve_floor_usd || sectorLimits.data.max_out_per_day)) ||
+      needLive;
     if (!needsMeasure) return undefined;
     try {
       const open = committedByMission(d, orbId);
@@ -489,16 +491,14 @@ export function createTrading(deps: {
       }
       const riskOf = (list: AssetList, q: MoneyWire) => atRisk(rules.get(assetsKey(list))!.i, q, rules.get(assetsKey(list))!.venue);
       // The whole at-risk universe on the sector and live tradespace, for the floor and the live-sector limit.
-      const sectorOrbs = (d.query("SELECT id FROM orbs WHERE sector_id = ? AND state != 'archived'").all(orb.sector_id) as { id: number }[]).map((r) => r.id);
-      const liveSectorIds = (d.query("SELECT id FROM sectors WHERE mode = 'live' AND state = 'active'").all() as { id: number }[]).map((r) => r.id);
-      const liveOrbs = liveSectorIds.flatMap((sid) => (d.query("SELECT id FROM orbs WHERE sector_id = ? AND state != 'archived'").all(sid) as { id: number }[]).map((r) => r.id));
-      const universe = [...new Set([...sectorOrbs, ...liveOrbs])];
+      const sectorOrbs = needSector ? (d.query("SELECT id FROM orbs WHERE sector_id = ? AND state != 'archived'").all(orb.sector_id) as { id: number }[]).map((r) => r.id) : [];
+      const liveOrbIds = needLive ? (d.query("SELECT o.id FROM orbs o JOIN sectors s ON s.id = o.sector_id WHERE s.mode = 'live' AND s.state = 'active' AND o.state != 'archived'").all() as { id: number }[]).map((r) => r.id) : [];
+      const universe = [...new Set([...sectorOrbs, ...liveOrbIds])];
       const committedEntries = universe.flatMap((id) => committedByMission(d, id).map((m) => ({ orbId: id, m })));
-      for (const { orbId: id, m } of committedEntries) {
-        if (!rules.has(assetsKey(m.assets))) rules.set(assetsKey(m.assets), { i: await instrumentOf(id, m.thread_id, m.assets), venue: await venueQuote(id, m.thread_id, m.assets) });
-      }
-      const holdingsOf = holdings(d, { sectorId: orb.sector_id });
-      const assets = new Set([riskOf(i.assets, held).asset, ...open.map((m) => riskOf(m.assets, m.held).asset), ...committedEntries.map(({ m }) => riskOf(m.assets, m.held).asset), ...holdingsOf.map((h) => h.asset)]);
+      for (const { orbId: id, m } of committedEntries) if (!rules.has(assetsKey(m.assets))) rules.set(assetsKey(m.assets), { i: await instrumentOf(id, m.thread_id, m.assets), venue: await venueQuote(id, m.thread_id, m.assets) });
+      // The holdings' assets inside the floor's sector (asset:% only: coins, never a position).
+      const holdingsAssets = new Set(needSector ? holdings(d, { sectorId: orb.sector_id }).map((h) => h.asset) : []);
+      const assets = new Set([riskOf(i.assets, held).asset, ...open.map((m) => riskOf(m.assets, m.held).asset), ...committedEntries.map(({ m }) => riskOf(m.assets, m.held).asset), ...holdingsAssets]);
       const prices = new Map(await Promise.all([...assets].map(async (asset) => [asset, await deps.valuation.priced(asset, { mode: madeUpMoney(d, orbId) ? "paper" : "live", orbId })] as const)));
       const risk = riskOf(i.assets, held);
       if (prices.get(risk.asset)!.closed) throw new Refused("instrument", `the market for ${risk.asset} is closed, so nothing new opens`);
@@ -513,16 +513,18 @@ export function createTrading(deps: {
         trade: withBuffer(prices.get(risk.asset)!.usd(risk)),
         // Read inside the transaction. A mission opened since on a pair not read above can't be priced, so it refuses.
         committed: () => sumAtRisk([orbId]),
+        // The floor measures inside the transaction, from the coins the last statement says, never a position.
+        // A coin that arrived after the pricing was read can't be priced, so this entry refuses.
         free: () => {
           let money = 0n;
-          for (const h of holdingsOf) {
+          for (const h of holdings(d, { sectorId: orb.sector_id })) {
             const price = prices.get(h.asset);
             if (!price) throw new Refused("policy", `${h.asset} has no price yet`);
             money += price.usd(Money.of(h.amount, h.asset, h.decimals));
           }
           return money - sumAtRisk(sectorOrbs);
         },
-        tradespace: () => sumAtRisk(liveOrbs),
+        tradespace: () => sumAtRisk(liveOrbIds),
       };
     } catch (error) {
       if (!(error instanceof NoValue)) throw error;
@@ -535,12 +537,14 @@ export function createTrading(deps: {
     const d = db();
     const policy = d.query("SELECT policy FROM sectors WHERE id = ?").get(sectorId) as { policy: string };
     const parsed = SectorPolicy.safeParse(JSON.parse(policy.policy));
-    const facts = sectorFacts(d, sectorId);
     const mode = d.query("SELECT mode, state FROM sectors WHERE id = ?").get(sectorId) as { mode: string; state: string };
-    // The tradespace's own thresholds are the first layer (build plan 8.1b), for live sectors only; the sector's own follow.
-    if (mode.mode === "live" && mode.state === "active") await refuseOverThreshold(tradespacePolicy(d).thresholds, facts, (t, vars) => deps.evaluate({ kind: "threshold", code: t.code }, { vars }));
-    await refuseOverThreshold(parsed.success ? (parsed.data.thresholds ?? []) : [], facts, (t, vars) => deps.evaluate({ kind: "threshold", code: t.code }, { vars }));
-    return JSON.stringify(facts);
+    const liveActive = mode.mode === "live" && mode.state === "active";
+    const sector = sectorFacts(d, sectorId);
+    const tradespace = liveActive ? tradespaceFacts(d) : undefined;
+    // The tradespace's own thresholds are the first layer (build plan 8.1b), over the tradespace's facts; the sector's own follow, over its own.
+    if (liveActive) await refuseOverThreshold(tradespacePolicy(d).thresholds, tradespace!, (t, vars) => deps.evaluate({ kind: "threshold", code: t.code }, { vars }));
+    await refuseOverThreshold(parsed.success ? (parsed.data.thresholds ?? []) : [], sector, (t, vars) => deps.evaluate({ kind: "threshold", code: t.code }, { vars }));
+    return JSON.stringify(tradespace === undefined ? { sector } : { sector, tradespace });
   }
 
   /** Everything the door needs that can't be read inside its transaction, and the door's own question. It creates nothing. */
@@ -789,35 +793,39 @@ export function createTrading(deps: {
   /** Closes every open mission a kill's scope covers. A standing order skips what is frozen: it waits. */
   async function exitScope(sectorId: number, scope: KillScope, by: By, standing = false, killId?: string) {
     const d = db();
-    const open = rows(MissionRow, d.query("SELECT * FROM missions WHERE sector_id = ? AND state != 'closed'").all(sectorId));
-    await Promise.all(
-      open.map(async (mission) => {
-        const orbs = orbsOf(d, mission.id);
-        const coveredOrbs = orbs.filter((orbId) => covers(scope, missionTarget(d, mission, orbId)));
-        if (!coveredOrbs.length) return;
-        let actions: Action[] = [];
-        const fits = await closeFits(getMission(d, mission.id)!);
-        d.transaction(() => {
-          const m = getMission(d, mission.id)!;
-          if (!isOneOf(MISSION_CLOSABLE, m.state)) return;
-          for (const orbId of coveredOrbs) {
-            if (standing && levelOf(killsOver(d, missionTarget(d, m, orbId))) === "freeze") continue;
-            try {
-              actions.push(...sendCloses(mission.id, by, fits, undefined, undefined, undefined, undefined, orbId));
-            } catch (error) {
-              if (!(error instanceof Refused)) throw error;
-              const o = openingOf(d, mission.id);
-              const closeSide = o ? (o.mode.close(o.ticket, { ...baseOf(o.mode.moves(o.ticket)), amount: String(baseAmountOf(o.mode.moves(o.ticket))) }) as { side?: string }).side ?? "" : "";
-              journalRefusal(d, sectorId, mission.id, closeSide, error);
+    // The tradespace's kill binds every active live sector, never paper (build plan 8.1b).
+    const sectorIds = scope.kind === "tradespace" ? (d.query("SELECT id FROM sectors WHERE mode = 'live' AND state = 'active'").all() as { id: number }[]).map((r) => r.id) : [sectorId];
+    for (const sid of sectorIds) {
+      const open = rows(MissionRow, d.query("SELECT * FROM missions WHERE sector_id = ? AND state != 'closed'").all(sid));
+      await Promise.all(
+        open.map(async (mission) => {
+          const orbs = orbsOf(d, mission.id);
+          const coveredOrbs = orbs.filter((orbId) => covers(scope, missionTarget(d, mission, orbId)));
+          if (!coveredOrbs.length) return;
+          let actions: Action[] = [];
+          const fits = await closeFits(getMission(d, mission.id)!);
+          d.transaction(() => {
+            const m = getMission(d, mission.id)!;
+            if (!isOneOf(MISSION_CLOSABLE, m.state)) return;
+            for (const orbId of coveredOrbs) {
+              if (standing && levelOf(killsOver(d, missionTarget(d, m, orbId))) === "freeze") continue;
+              try {
+                actions.push(...sendCloses(mission.id, by, fits, undefined, undefined, undefined, undefined, orbId));
+              } catch (error) {
+                if (!(error instanceof Refused)) throw error;
+                const o = openingOf(d, mission.id);
+                const closeSide = o ? (o.mode.close(o.ticket, { ...baseOf(o.mode.moves(o.ticket)), amount: String(baseAmountOf(o.mode.moves(o.ticket))) }) as { side?: string }).side ?? "" : "";
+                journalRefusal(d, sid, mission.id, closeSide, error);
+              }
             }
-          }
-        }).immediate();
-        const intent: PendingIntent = { orbs: new Set(coveredOrbs), killId };
-        registerPending(mission.id, intent);
-        for (const action of actions) await track(send(action.id));
-        await driveClosing(mission.id, by, intent);
-      })
-    );
+          }).immediate();
+          const intent: PendingIntent = { orbs: new Set(coveredOrbs), killId };
+          registerPending(mission.id, intent);
+          for (const action of actions) await track(send(action.id));
+          await driveClosing(mission.id, by, intent);
+        })
+      );
+    }
   }
 
   /** Revoked releases leave the orbs with nothing open, and those workers stop. */
@@ -976,10 +984,12 @@ export function createTrading(deps: {
       let repeat = false;
       let ready: Prepared;
       try {
+        const facts = () => { const s = d.query("SELECT mode, state FROM sectors WHERE id = ?").get(sectorRow.sector_id) as { mode: string; state: string }; const sector = sectorFacts(d, sectorRow.sector_id); return JSON.stringify(s.mode === "live" && s.state === "active" ? { sector, tradespace: tradespaceFacts(d) } : { sector }); };
+        ready = await prepare(c);
         // A fact that moved while it was being read means reading again, not trading on a stale answer.
         for (let tries = 0; ; tries++) {
+          if (facts() === ready.facts || tries === 2) break;
           ready = await prepare(c);
-          if (JSON.stringify(sectorFacts(d, sectorRow.sector_id)) === ready.facts || tries === 2) break;
         }
         d.transaction(() => {
           // The repeat is read again inside the transaction that inserts, so the same command twice at once makes one
@@ -990,7 +1000,7 @@ export function createTrading(deps: {
             repeat = true;
             return;
           }
-          if (JSON.stringify(sectorFacts(d, sectorRow.sector_id)) !== ready.facts) throw new Refused("policy", "the sector changed while its thresholds were being checked");
+          if (facts() !== ready.facts) throw new Refused("policy", "the sector changed while its thresholds were being checked");
           const orb = checkStart(d, { orb_id: c.orb_id, assets, mode: asked.mode.name }, ready.usd);
           const closedTo = c.deployment_id === undefined ? null : requireEntriesOpen(d, c.deployment_id);
           if (closedTo) throw new Refused("scope", closedTo);

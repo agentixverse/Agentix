@@ -134,7 +134,8 @@ async function priced(cel: Reflex, run: string, b: Batch, said: Said, costs: Cos
   /** Which way the kit's fill sums take an order, from the side of the book it meets. */
   const toward = (t: Ticket) => (mode.meets(t) === "ask" ? "buy" : "sell");
   const quote = { asset: instrument.quote, decimals: b.starting?.find((m) => m.asset === instrument.quote)?.decimals ?? 6 };
-  const held: Map<string, bigint> | null = b.starting ? new Map(b.starting.map((m) => [m.asset, BigInt(m.amount)])) : null;
+  // Balances with their decimals, evolving with the fills: a loss or a fee reduces what the reserve floor measures.
+  const balances: Map<string, { amount: bigint; decimals: number }> | null = b.starting ? new Map(b.starting.map((m) => [m.asset, { amount: BigInt(m.amount), decimals: m.decimals }])) : null;
   const recorded = new Map(b.recorded);
   const signals: number[] = [];
   const refused: { at: number; step: string; reason: string }[] = [];
@@ -171,11 +172,11 @@ async function priced(cel: Reflex, run: string, b: Batch, said: Said, costs: Cos
 
   const fill = (mission: number, opens: boolean, side: "buy" | "sell", units: bigint, price: bigint, at: number, basis: string): { refused?: string } => {
     const s = moneyOf(instrument.kind)({ units, decimals: qty.decimals, price, quoteDecimals: quote.decimals, side, feeBps: costs.fee_bps, feeIn: opens ? b.feeIn : "quote" });
-    if (held) {
+    if (balances) {
       const payer = s.needsAsset === "quote" ? quote.asset : qty.asset;
-      if ((held.get(payer) ?? 0n) < s.needs) return { refused: `not enough ${payer}: this needs ${s.needs}, and ${held.get(payer) ?? 0n} is free` };
-      held.set(qty.asset, (held.get(qty.asset) ?? 0n) + s.base);
-      held.set(quote.asset, (held.get(quote.asset) ?? 0n) + s.quote);
+      if ((balances!.get(payer)?.amount ?? 0n) < s.needs) return { refused: `not enough ${payer}: this needs ${s.needs}, and ${balances!.get(payer)?.amount ?? 0n} is free` };
+      balances!.set(qty.asset, { amount: (balances!.get(qty.asset)?.amount ?? 0n) + s.base, decimals: qty.decimals });
+      balances!.set(quote.asset, { amount: (balances!.get(quote.asset)?.amount ?? 0n) + s.quote, decimals: quote.decimals });
     }
     const feeAsset = s.feeAsset === "quote" ? quote : { asset: qty.asset, decimals: qty.decimals };
     const fee = { amount: String(s.fee), asset: feeAsset.asset, decimals: feeAsset.decimals };
@@ -405,8 +406,8 @@ async function priced(cel: Reflex, run: string, b: Batch, said: Said, costs: Cos
               const worth = (m: { amount: bigint; decimals: number }) => notional(m.amount, m.decimals, e18(price[4]), 8, true);
               const risk = atRisk(i_, held, venue);
               const committedSum = () => [...book.missions.values()].reduce((n, m) => n + worth({ amount: m.position, decimals: qty.decimals }), 0n);
-              // Cash already in fiat:usd is the dollar; the base coin is priced by the series.
-              const cashValue = () => (b.starting ?? []).reduce((n, m) => n + (m.asset === "fiat:usd" || m.asset === quote.asset ? BigInt(m.amount) * 10n ** BigInt(8 - m.decimals) : worth({ amount: BigInt(m.amount), decimals: m.decimals })), 0n);
+              // Cash already in fiat:usd is the dollar, rescaled to 8 places whichever way it crosses; the base coin is priced by the series.
+              const cashValue = () => balances === null ? 0n : [...balances].reduce((n, [asset, m]) => n + (asset === "fiat:usd" || asset === quote.asset ? (m.decimals <= 8 ? m.amount * 10n ** BigInt(8 - m.decimals) : m.amount / 10n ** BigInt(m.decimals - 8)) : worth({ amount: m.amount, decimals: m.decimals })), 0n);
               return { trade: withBuffer(worth({ amount: risk.amount, decimals: risk.decimals })), committed: committedSum,
                 free: () => cashValue() - committedSum(),
                 // A test only holds its own leg, as its door's other sectors stood at zero.

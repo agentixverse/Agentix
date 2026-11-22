@@ -3,7 +3,7 @@ import { z } from "zod";
 import { canonicalHash, failPoint, singleFlight } from "@agentix/kernel";
 import { type AssetList } from "../modes/assets";
 import { readTrade, TradeJson } from "../modes";
-import { SectorPolicy, sectorFacts, tradespacePolicy } from "../trading/door";
+import { SectorPolicy, sectorFacts, tradespaceFacts, tradespacePolicy } from "../trading/door";
 import { type By } from "../trading/journal";
 import { liftKill, raiseKill, type ReasonName, standingKills } from "../trading/kills";
 import type { Trading } from "../trading/trading";
@@ -62,13 +62,13 @@ export function createThresholds(deps: {
     const row = d.query("SELECT policy FROM sectors WHERE id = ?").get(sectorId) as { policy: string } | null;
     if (!row) return;
     const list = SectorPolicy.parse(JSON.parse(row.policy)).thresholds ?? [];
-    const facts = sectorFacts(d, sectorId);
-    // The tradespace's own thresholds are the first layer (build plan 8.1b), and they cover every live sector; a paper sector never gets one.
     const sectorMode = d.query("SELECT mode, state FROM sectors WHERE id = ?").get(sectorId) as { mode: string; state: string };
-    const tradespace: typeof list = sectorMode.mode === "live" && sectorMode.state === "active" ? tradespacePolicy(d).thresholds : [];
-    const layers: { thresholds: typeof list; killId: (reason: string, t: string) => string; scope: { kind: "sector"; id: number } | { kind: "tradespace" } }[] = [
-      { thresholds: tradespace, killId: (reason, t) => `${reason}:tradespace:${t}`, scope: { kind: "tradespace" } },
-      { thresholds: list, killId: (reason, t) => `${reason}:sector-${sectorId}:${t}`, scope: { kind: "sector", id: sectorId } },
+    // The tradespace layer reads the summed tradespace facts (build plan 8.1b); the sector layer reads the sector's own.
+    const liveActive = sectorMode.mode === "live" && sectorMode.state === "active";
+    const tradespace = liveActive ? tradespacePolicy(d).thresholds : [];
+    const layers: { thresholds: typeof list; facts: ReturnType<typeof sectorFacts>; killId: (reason: string, t: string) => string; scope: { kind: "sector"; id: number } | { kind: "tradespace" } }[] = [
+      { thresholds: tradespace, facts: liveActive ? tradespaceFacts(d) : sectorFacts(d, sectorId), killId: (reason, t) => `${reason}:tradespace:${t}`, scope: { kind: "tradespace" } },
+      { thresholds: list, facts: sectorFacts(d, sectorId), killId: (reason, t) => `${reason}:sector-${sectorId}:${t}`, scope: { kind: "sector", id: sectorId } },
     ];
     for (const layer of layers) {
       const scope = layer.scope;
@@ -77,7 +77,7 @@ export function createThresholds(deps: {
         const id = layer.killId(reason, t.id);
         let r: Outcome;
         try {
-          r = await deps.evaluate({ kind: "threshold", code: t.code }, { vars: factVars(facts) });
+          r = await deps.evaluate({ kind: "threshold", code: t.code }, { vars: factVars(layer.facts) });
         } catch (error) {
           r = { outcome: "unknown", reason: (error as Error).message };
         }

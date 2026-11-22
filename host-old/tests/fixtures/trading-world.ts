@@ -57,6 +57,8 @@ export async function tradingWorld(opts: { extensions?: string[]; env?: Record<s
   const threads = mkdtempSync(join(tmpdir(), "agx-71p2-t-"));
   cpSync(THREADS_SOURCE, threads, { recursive: true });
   cpSync(FAULT_THREADS, threads, { recursive: true });
+  cpSync(join(import.meta.dir, "parity-threads"), threads, { recursive: true });
+  cpSync(join(import.meta.dir, "quote-threads"), threads, { recursive: true });
 
   const db: Database = new SqliteDb(join(dir, "agentix.db"), { strict: true });
   migrate(db);

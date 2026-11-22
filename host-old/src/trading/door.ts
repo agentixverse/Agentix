@@ -113,6 +113,23 @@ export function sectorFacts(d: Database, sectorId: number) {
   return { open_missions: open, realized: realized.toRecord(), fills: fills.length };
 }
 
+/** Every active live sector's facts, summed: what a tradespace threshold reads. Paper never counts. */
+export function tradespaceFacts(d: Database) {
+  const ids = (d.query("SELECT id FROM sectors WHERE mode = 'live' AND state = 'active'").all() as { id: number }[]).map((r) => r.id);
+  const realized = new Amounts();
+  let open = 0;
+  let fills = 0;
+  for (const id of ids) {
+    for (const r of rows(z.object({ content: z.string() }), d.query("SELECT content FROM journal WHERE sector_id = ? AND type = 'fill'").all(id))) {
+      const pnl = z.object({ pnl: MoneyWire.optional() }).parse(JSON.parse(r.content)).pnl;
+      if (pnl) realized.add(Money.from(pnl));
+      fills++;
+    }
+    open += row(z.object({ n: z.number() }), d.query(`SELECT COUNT(*) AS n FROM missions WHERE sector_id = ? AND state IN ${sqlList(MISSION_HOLDING)}`).get(id))?.n ?? 0;
+  }
+  return { open_missions: open, realized: realized.toRecord(), fills };
+}
+
 
 // The door reads what the engine needs from the database, asks the engine, and writes what it
 // decides. Every check lives in the engine once; a studio test asks the same functions.
