@@ -264,6 +264,30 @@ Steps 6.1e and 6.3 to 6.6b build the composer itself, in Rust, and can be tested
 
 ### 9. The app, and the first small real trade
 
+#### 9.2f Two screens the ledger still owes
+
+**What it is.** Two routes that are built and tested but have no screen: the tradespace's own policy, and adopting a foreign position. Found by the ledger check in the test triage (Worker 6, 2026-11-22).
+
+**Size.** small
+
+**Read first.** `docs/concepts/policy.mdx` (the tradespace layer) · the 9.4a history entry (`POST /orbs/:id/adopt`) · the old app's kit (`agentix-retarded/app`): use its parts, as for every screen.
+
+**Finished shape.**
+
+Exists after this step:
+- A screen for the tradespace's policy: the reserve floor, `max_at_risk_usd` and the thresholds, read with `GET /tradespace/policy` and saved with `PUT /tradespace/policy`.
+- A button on the foreign-position issue's screen that calls `POST /orbs/:id/adopt`, saying what it takes in.
+
+Gone after this step: "no step yet" on the Policy and Reconciliation rows of the ledger.
+
+**Do.**
+- [ ] The tradespace policy screen.
+- [ ] The adopt button on the issue's screen.
+
+**Waits on you.** Nothing.
+
+**Done when.** Both screens work against a running host, and the ledger rows name 9.2f.
+
 #### 9.6a What the testnet really does, measured
 
 **What it is.** Seven things the spec claims about a real venue, each seen on the Binance Spot testnet and its number written down.
