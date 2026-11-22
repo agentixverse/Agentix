@@ -615,7 +615,7 @@ export function serve(api: Api) {
         const policy = await body(TradespacePolicy);
         // Checked when they change, so one that can't run is refused here, to you, instead of
         // failing on every check after.
-        for (const t of policy.thresholds ?? []) await requireStudio().cel.check("threshold", t.id, t.code);
+        for (const t of policy.thresholds ?? []) if (!thresholdCompiles(t.code)) throw new Refusal(400, `threshold ${t.id} can't be compiled`);
         return json(tradespacePolicy.setTradespacePolicy(db, policy));
     },
     "PUT /sectors/:id/policy": async ({ db, requireStudio, body, num, at }) => {
