@@ -1062,4 +1062,17 @@ export const MIGRATIONS: Migration[] = [
       if (!row || row.policy !== "{}") throw new Error("the tradespace policy row is missing after 0040");
     },
   },
+  {
+    // The stop a move still owes after the cancel of the resting stop it replaces (build plan 9.4a, door rule 27):
+    // kept on the cancel, so a restart before the old stop settles still places the new one.
+    id: "0041-action-ask-stop",
+    sql: `
+      ALTER TABLE actions ADD COLUMN ask_stop TEXT;
+    `,
+    verify(db) {
+      hasColumns(db, "actions", ["ask_stop"]);
+      const fk = db.query("PRAGMA foreign_key_check").all();
+      if (fk.length) throw new Error(`foreign key check failed after 0041: ${JSON.stringify(fk)}`);
+    },
+  },
 ];

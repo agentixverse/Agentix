@@ -57,6 +57,19 @@ describe("decide", () => {
     expect(decideStop(orb(), mission({ position: 1n, closable: 3n }), "user", 7n)).toEqual({ refusal: { step: "policy", reason: "only 3 is left to lock on this coin" } });
     expect(decideStop(orb(), mission({ position: 1n, closable: 6n }), "user", 4n)).toEqual({ qty: 4n });
   });
+
+  test("// proves: laws/door.28 — a move up is accepted, down/equal/at-or-past the price are refused naming the prices", () => {
+    const m = mission({ closable: 0n, position: 10n, stop: { id: "act_s", cancelAsked: false, triggerPrice: "0.5" } });
+    const move = (triggerPrice: string, currentPrice: string | null = "1") => ({ triggerPrice, restingTrigger: "0.5", currentPrice, restingQty: 10n });
+    // A move locks what the resting stop locked, so closable 0 is fine.
+    expect(decideStop(orb(), m, "user", undefined, move("0.75"))).toEqual({ qty: 10n });
+    expect(decideStop(orb(), m, "user", undefined, move("0.25"))).toEqual({ refusal: { step: "policy", reason: "the new trigger 0.25 is further from the price than the resting 0.5" } });
+    expect(decideStop(orb(), m, "user", undefined, move("0.5"))).toEqual({ refusal: { step: "policy", reason: "the stop is already at 0.5" } });
+    expect(decideStop(orb(), m, "user", undefined, move("1"))).toEqual({ refusal: { step: "policy", reason: "trigger 1 is at or above the current price 1" } });
+    expect(decideStop(orb(), m, "user", undefined, move("1.5"))).toEqual({ refusal: { step: "policy", reason: "trigger 1.5 is at or above the current price 1" } });
+    // No quote: the resting comparison still applies, the price one doesn't.
+    expect(decideStop(orb(), m, "user", undefined, move("0.75", null))).toEqual({ qty: 10n });
+  });
 });
 
 describe("apply", () => {
