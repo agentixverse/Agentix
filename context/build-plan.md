@@ -551,6 +551,8 @@ Gone after this step:
 - [ ] The type casts.
 - [ ] Restart and conversion gaps found in D6's review (2026-11-21, `context/workers/notes/d3-d6.md`): restart prep misses explorations that boot closed, and scout asks race the boot order. Fix with tests.
 - [ ] A thread report settles a mission as `by: venue_order` even when no closing fill made it flat (`trading.ts` `record` passes `{ kind: "thread" }` for every report). Attribute the close to what made the mission flat.
+- [ ] Explorations start without checking kills (`schedule.ts:33`; found in D6's review, 2026-11-22). Under a standing flatten, the sweep could close a new exploration every cycle. The scheduler checks standing kills over the deployment's lanes before it starts one.
+- [ ] The running composer retires an exploration instance that pause or a kill closed, in place and on reload (D6's review #6; the outbox-delivery half is built on `fix/d3-d6b`).
 
 **Waits on you.** Nothing.
 
