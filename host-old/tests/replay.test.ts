@@ -12,7 +12,7 @@ import { describe, expect, test } from "bun:test";
 
 import { batchEvents } from "../src/reflex/studio";
 import { makeInProcessInstance, replayBatch, runReplay } from "../src/reflex/replay";
-import type { Batch } from "../src/reflex/backtest-impl";
+import type { Batch } from "../src/reflex/replay";
 
 const T0 = 1_700_000_000_000;
 

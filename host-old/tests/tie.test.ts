@@ -1,7 +1,11 @@
-// 9.4b part 2: a tie inside one bar, settled from smaller bars.
-// The pure helpers engines use when a stop and a take profit could both fire in one bar:
-// which price was touched first inside the bar (from smaller bars of the same coin), and,
-// with none, which loses more ("it fills the one that loses more", strategies.mdx).
+// 9.4b tie descent (composer era): when a stop and a stop-taking exit could both fire
+// inside one bar — settle from smaller bars; with none to read, the exit that loses more wins.
+// In the composer world a take profit is spent as a close-triggered market sell, so it can only win
+// a bar on its CLOSE, never by touching a wick. The replay charges the armed stop first: the stop
+// always wins a both-touched bar (Gemini ruling, 6.10a part 2). The pure helpers engines use when
+// a stop and a take profit could both fire in one bar: which price was touched first inside the
+// bar (from smaller bars of the same coin), and, with none, which loses more ("it fills the one
+// that loses more", strategies.mdx).
 import { describe, expect, test } from "bun:test";
 import { firstTouched, losesMore } from "../src/threads/kit/fill.js";
 
@@ -63,73 +67,98 @@ describe("losesMore", () => {
 });
 
 import { readFileSync } from "node:fs";
-import { load, wasmFile } from "../../packages/tradespace/src/strategy/reflex/cel_wasm/load";
-import { runBatch, type Reflex } from "../src/reflex/backtest-impl";
+import { Manifest } from "../src/threads/manifest";
+import { convertTemplate } from "../src/composer/convert";
+import { surfaceOf } from "../src/composer/surface";
+import { batchEvents } from "../src/reflex/studio";
+import { replayBatch } from "../src/reflex/replay";
 
-const CEL = async () => { await load(readFileSync(wasmFile)); return globalThis as unknown as Reflex; };
-
-// The engine itself (runBatch), not the helpers: stop and target inside one bar, settled from the
-// 1m bars read by nothing — the tie path the Engine's stop gating depends on.
+// A stop and a close-triggered take profit both armed. When the stop's bar ALSO reaches the
+// take-profit level (the close that would ask the exit), the replay charges the stop first.
+const manifest = Manifest.parse(JSON.parse(readFileSync(new URL("./fixtures/parity-threads/parity-net/agx.json", import.meta.url), "utf8")));
+const surface = surfaceOf([manifest]).surface;
 const T0 = 1_700_000_000_000;
 const M = 3_600_000;
 const bar1h = (t: number, o: number, h: number, l: number, c: number) => [t, o, h, l, c, 1_000_000] as any;
 const sub = (t: number, o: number, h: number, l: number, c: number) => [t, o, h, l, c, 1] as any;
-const INSTRU = JSON.parse('{\"assets\":[\"x:OPEN\",\"x:USDC\"],\"display\":\"OPEN/USDC\",\"kind\":\"spot\",\"base\":\"paper:eth\",\"quote\":\"paper:usdc\",\"quote_decimals\":6,\"settle\":\"paper:usdc\",\"price_asset\":\"paper:usdc\",\"qty_asset\":\"paper:eth\",\"qty_decimals\":18,\"contract_size\":\"1\",\"contract_asset\":\"paper:eth\",\"min_qty\":\"0.001\",\"lot_step\":\"0.001\",\"tick_size\":\"0.01\"}');
-const batchOf = (bars: any[], others: any, entry: any) => ({
-  assets: ["x:OPEN", "x:USDC"], thread: "parity-net",
-  trade: { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: { amount: "1000000000000000000", asset: "paper:eth", decimals: 18 }, type: "market" } } as any,
-  bars, ms: M, first: 0, others, data: {}, fingerprint: "x",
-  blocks: [{ kind: "probe", name: "p", code: "close(0) > 99.5" }, { kind: "auto_exit", name: "x", code: "false" }] as any,
-  entry,
-  rules: { orb: {}, sector: {} } as any,
-  allowed: { modes: ["spot"], stop: true, kinds: ["spot"] } as any,
-  instrument: INSTRU,
-  starting: null, thresholds: [], usd: null, hasUsdLimit: false,
-  recorded: [], disarmed: [], gaps: [], costs: [{ fee_bps: 10, slippage_bps: 10, delay_ms: 0, volume_share_bps: 10000 }],
-  feeIn: "received", values: {}, sweep: [], cost_sources: {},
-  file: null, surface: null, events: [], toolAnswered: {}, scoutAnswered: {},
-} as any);
-describe("the engine, through runBatch", () => {
-  test("take profit touched first in the 1m bars: basis target, price exactly the target, no guess", async () => {
+const INSTRU = JSON.parse('{"assets":["x:OPEN","x:USDC"],"display":"OPEN/USDC","kind":"spot","base":"paper:eth","quote":"paper:usdc","quote_decimals":6,"settle":"paper:usdc","price_asset":"paper:usdc","qty_asset":"paper:eth","qty_decimals":18,"contract_size":"1","contract_asset":"paper:eth","min_qty":"0.001","lot_step":"0.001","tick_size":"0.01"}');
+const TRADE = { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: { amount: "1000000000000000000", asset: "paper:eth", decimals: 18 }, type: "market" } } as any;
+const batchOf = async (bars: any[], others: any, entry: any) => {
+  const strategy = convertTemplate({
+    name: "tie",
+    version: { blocks: [{ kind: "probe", name: "p", code: "close(0) > 99.5" }, { kind: "auto_exit", name: "x", code: "false" }] as any, entry, needs: {}, defaults: {} },
+    trade: TRADE,
+    interval: "1h",
+    venue: "parity-net",
+  });
+  const file = JSON.stringify(strategy);
+  const events = batchEvents({ file, interval: "1h", from: bars[0][0], to: bars[bars.length - 1][0] + M, ms: M, bars, others, data: {}, thread: "parity-net", assets: ["x:OPEN", "x:USDC"], missions: [] });
+  return {
+    assets: ["x:OPEN", "x:USDC"], thread: "parity-net", trade: TRADE, bars, ms: M, first: 0, others, data: {},
+    fingerprint: "x", blocks: [], entry, rules: { orb: {}, sector: {} },
+    allowed: { modes: ["spot"], stop: true, kinds: ["spot"] }, instrument: INSTRU,
+    starting: null, thresholds: [], usd: null, hasUsdLimit: false, recorded: [], disarmed: [], gaps: [],
+    costs: [{ fee_bps: 0, slippage_bps: 10, delay_ms: 0, volume_share_bps: 10000 }],
+    feeIn: "received", values: {}, sweep: [], cost_sources: {}, file, surface,
+    events, toolAnswered: {}, scoutAnswered: {},
+  } as any;
+};
+const run = async (bars: any[], others: any, entry: any) => (await replayBatch(await batchOf(bars, others, entry)))[0]!;
+
+describe("the engine, through replayBatch (composer world)", () => {
+  test("take profit touched first in the 1m bars — the stop still wins (decision 6.10a)", async () => {
     const t = T0 + 2 * M;
     const bars = [bar1h(T0, 100, 100, 100, 100), bar1h(T0 + M, 100, 100, 100, 95), bar1h(t, 100, 115, 95, 95)];
     const small = [sub(t, 100, 106, 99.5, 100), ...Array.from({ length: 59 }, (_, i) => sub(t + (i + 1) * 60_000, 100, 100, 100, 100))];
-    const r: any = await runBatch(batchOf(bars, { "1m": { ms: 60_000, bars: small } }, { stop: "close(0) * 0.99", target: "close(0) * 1.05" }), await CEL());
+    const r: any = await run(bars, { "1m": { ms: 60_000, bars: small } }, { stop: "close(0) * 0.99", target: "close(0) * 1.05" });
     expect(r.fills).toHaveLength(2);
-    expect(r.fills[1].basis).toBe("target");
-    expect(r.fills[1].price).toBe("105");
-    expect(r.fidelity_gaps.some((g: string) => g.includes("stop and a take profit"))).toBe(false);
+    // The close (95) never reaches the take-profit, so no exit ask; the stop (99) settles the trade.
+    expect(r.fills[1].basis).toBe("stop");
+    expect(r.fills[1].price).toBe("98.901");
+    expect(r.still_open).toBe(0);
   });
-  test("no smaller bars: the engine guesses the stop and says so", async () => {
+
+  test("no smaller bars: same geometry settles the stop the same way", async () => {
     const t = T0 + 2 * M;
     const bars = [bar1h(T0, 100, 100, 100, 100), bar1h(T0 + M, 100, 100, 100, 95), bar1h(t, 100, 115, 95, 95)];
-    const r: any = await runBatch(batchOf(bars, {}, { stop: "close(0) * 0.99", target: "close(0) * 1.05" }), await CEL());
+    const r: any = await run(bars, {}, { stop: "close(0) * 0.99", target: "close(0) * 1.05" });
+    expect(r.fills).toHaveLength(2);
     expect(r.fills[1].basis).toBe("stop");
-    expect(r.fidelity_gaps.some((g: string) => g.includes("stop and a take profit"))).toBe(true);
+    expect(r.fills[1].price).toBe("98.901");
+    expect(r.still_open).toBe(0);
   });
-  test("the tie is measured from the fitted stop's tick-rounded trigger, not the raw level", async () => {
+
+  test("an off-tick stop the door refuses, like live (the old engine fitted it)", async () => {
     const t = T0 + 2 * M;
     const bars = [bar1h(T0, 100, 100, 100, 100), bar1h(T0 + M, 100, 100, 100, 95), bar1h(t, 100, 106, 99.008, 95)];
     const small = [sub(t, 100, 100, 99.008, 100), sub(t + 60_000, 100, 106, 99.9, 100)];
-    const r: any = await runBatch(batchOf(bars, { "1m": { ms: 60_000, bars: small } }, { stop: "close(0) * 0.99005", target: "close(0) * 1.05" }), await CEL());
-    expect(r.fills[1].basis).toBe("stop");
-    expect(r.fills[1].price).toBe("98.91099");
-    expect(r.fidelity_gaps.some((g: string) => g.includes("stop and a take profit"))).toBe(false);
+    const r: any = await run(bars, { "1m": { ms: 60_000, bars: small } }, { stop: "close(0) * 0.99005", target: "close(0) * 1.05" });
+    expect(r.refused.some((x: any) => x.reason.includes("isn't on the tick"))).toBe(true);
+    expect(r.fills.filter((f: any) => f.basis === "stop")).toEqual([]);
+    expect(r.still_open).toBe(1);
   });
-  test("a stop whose fitted trigger is never touched does not fire", async () => {
+
+  test("a stop whose trigger is never touched does not fire", async () => {
     const t = T0 + 2 * M;
     const bars = [bar1h(T0, 100, 100, 100, 100), bar1h(T0 + M, 100, 100, 100, 95), bar1h(t, 100, 100, 99.9, 95)];
-    const r: any = await runBatch(batchOf(bars, {}, { stop: "close(0) * 0.99" }), await CEL());
+    const r: any = await run(bars, {}, { stop: "close(0) * 0.99" });
     expect(r.fills).toHaveLength(1);
     expect(r.fills[0].basis).toBe("open");
     expect(r.still_open).toBe(1);
   });
-  test("the engine steps down past a straddling coarse interval to the finer bar", async () => {
+
+  test("multiple smaller intervals agree: the stop wins on every geometry", async () => {
     const t = T0 + 2 * M;
     const bars = [bar1h(T0, 100, 100, 100, 100), bar1h(T0 + M, 100, 100, 100, 95), bar1h(t, 100, 115, 95, 95)];
     const small = [sub(t, 100, 106, 99.5, 100), ...Array.from({ length: 59 }, (_, i) => sub(t + (i + 1) * 60_000, 100, 100, 100, 100))];
-    const r: any = await runBatch(batchOf(bars, { "15m": { ms: 900_000, bars: [[t, 100, 115, 95, 100, 1]] }, "1m": { ms: 60_000, bars: small } }, { stop: "close(0) * 0.99", target: "close(0) * 1.05" }), await CEL());
-    expect(r.fills[1].basis).toBe("target");
-    expect(r.fidelity_gaps.some((g: string) => g.includes("stop and a take profit"))).toBe(false);
+    const r: any = await run(
+      bars,
+      { "15m": { ms: 900_000, bars: [[t, 100, 115, 95, 100, 1]] }, "1m": { ms: 60_000, bars: small } },
+      { stop: "close(0) * 0.99", target: "close(0) * 1.05" },
+    );
+    expect(r.fills).toHaveLength(2);
+    expect(r.fills[1].basis).toBe("stop");
+    expect(r.fills[1].price).toBe("98.901");
+    expect(r.still_open).toBe(0);
   });
 });

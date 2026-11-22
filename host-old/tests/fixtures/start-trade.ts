@@ -39,8 +39,12 @@ export async function startTrade(host: Host, orb: any, order: { spot: { assets: 
   }
 
   const file = oneTrade();
-  // The venue's pair comes from the order.
+  // The venue's pair comes from the order, and the venue is the orb's attached thread —
+  // the one-trade file's paper-dex isn't.
   (file.connections.venue.assets as string[]) = [...order.spot.assets];
+  // `orb.network` is the network name; the lane names the attached thread.
+  const thread = (orb?.threads ?? []).find((t: any) => t.role === "network")?.name ?? orb?.network;
+  if (thread) (file.connections.venue.trade as string) = thread as string;
   const qtyAmount = BigInt(order.spot.qty.amount);
   const qty = Number(qtyAmount) / 10 ** order.spot.qty.decimals;
   if (!qty || !(qty > 0)) throw new Error(`order qty ${order.spot.qty.amount} is not a positive number of units`);
@@ -55,12 +59,19 @@ export async function startTrade(host: Host, orb: any, order: { spot: { assets: 
     if (stop.fields?.qty?.cel === "qty") stop.fields.qty.cel = String(qty);
     if (stop.fields?.trigger_price?.cel === "trigger") stop.fields.trigger_price.cel = "0.01";
   }
+  // The deployment interval must be one the venue serves: prefer 1s, fall back to the first it offers.
+  let interval = "1s";
+  const releases = ((await host.call("GET", "/threads")).body ?? []) as any[];
+  const release = releases.find((r: any) => r.name === thread);
+  const intervals = release?.capabilities?.market_data?.intervals as string[] | undefined;
+  if (intervals?.includes("1s")) interval = "1s";
+  else if (intervals?.length) interval = intervals[0]!;
   const d = await host.call("POST", "/deployments", {
     command_id: commandId ?? cmd(),
     version_id: versionId,
     orb_id: orb.id,
     trade: order,
-    interval: "1s",
+    interval,
     file: JSON.stringify(file),
     explore: "once",
   });
@@ -98,6 +109,10 @@ export async function startTrade(host: Host, orb: any, order: { spot: { assets: 
   while (Date.now() < until) {
     view = (await host.call("GET", `/missions/${missionId}`)).body;
     if (view && ended.has(view.state)) return { status: 201, body: view };
+    // A door-refused entry closes the mission once it asks: hand that back as soon as the journal says so.
+    const journal = (await host.call("GET", `/sectors/${orb.sector_id}/journal`)).body as any[];
+    const refused = journal?.some((e) => e?.type === "refused" && e?.mission_id === missionId);
+    if (refused) return { status: 201, body: view };
     // A mission held in exploring (e.g. a venue that loses the reply) is the venue's state and correct to
     // hand back: don't sit out the whole budget on it.
     if (view?.state === "exploring") { if (++stableFor >= 15) return { status: 201, body: view }; } else stableFor = 0;

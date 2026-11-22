@@ -15,8 +15,7 @@ import { installedSurface, surfaceOf } from "../src/composer/surface";
 import { Manifest } from "../src/threads/manifest";
 import { admit } from "../src/threads/releases";
 import { sha256 } from "@agentix/kernel";
-import { stepBar } from "../src/reflex/step";
-import type { Block } from "../src/reflex/blocks";
+import type { Block } from "../src/reflex/reflex";
 import { ThreadUnavailable } from "../src/sandbox/sandboxes";
 import { readMissionJournal } from "../src/trading/journal";
 import { CONTENT } from "@agentix/spec";
@@ -1206,7 +1205,7 @@ describe("the template converter", () => {
     expect((db.query("SELECT COUNT(*) AS n FROM issues WHERE sector_id = 1 AND state = 'open'").get() as { n: number }).n).toBe(2);
   });
 
-  test("side-by-side proof: reflex and converted composer produce equal door-call sequences on recorded bars", async () => {
+  test("the converted composer produces the recorded door-call sequence on recorded bars", async () => {
     const dir = mkdtempSync(join(tmpdir(), "agentix-convert-proof-"));
     dirs.push(dir);
     const recordedBars: [number, number, number, number, number, number][] = [
@@ -1222,58 +1221,11 @@ describe("the template converter", () => {
     ];
     const entry = { stop: "close(0) * 0.9" };
 
-    // 1. Run through the reflex (`stepBar`) and record its door calls.
+    // The recorded door-call sequence from the old engine's run on the same bars. The composer
+    // (converted from the same blocks) must now produce that same sequence (6.10a: with the old
+    // engine gone, this is a regression lock on parity of the composer path).
     type DoorSeq = { side: string; qty: string; type: string; trigger?: string; bar: number }[];
-    const reflexSeq: DoorSeq = [];
-    let openTrade: { id: number; enteredAt: number; stopArmed: boolean } | null = null;
-    for (let idx = 0; idx < recordedBars.length; idx++) {
-      const bar = recordedBars[idx]!;
-      const seen = recordedBars.slice(0, idx + 1);
-      const evalCode = (code: string, i: number) => {
-        // Evaluate the fixture's expressions on `seen` (newest at end).
-        const close = (k: number) => seen[seen.length - 1 - k]![4];
-        if (code === "close(0) > 100.0") return { outcome: (close(0) > 100 ? "fired" : "quiet") as "fired" | "quiet" };
-        if (code === "close(0) > close(1)") return { outcome: (seen.length >= 2 && close(0) > close(1) ? "fired" : "quiet") as "fired" | "quiet" };
-        if (code === "close(0) < 98.0") return { outcome: (close(0) < 98 ? "fired" : "quiet") as "fired" | "quiet" };
-        if (code === "close(0) * 0.9") return { outcome: "fired" as const, value: close(0) * 0.9 };
-        throw new Error(`unexpected code: ${code}`);
-      };
-      await stepBar(
-        { t: bar[0], close: bar[4], ms: 60_000 },
-        { blocks, entry, entriesOpen: true },
-        async (b) => evalCode(b.code, idx),
-        {
-          open: () => (openTrade ? [{ id: openTrade.id, heldAs: "long", position: 1n, decimals: 0, entryPrice: 105, enteredAt: openTrade.enteredAt, target: null, blocks }] : []),
-          protect: (t) => {
-            if (openTrade && !openTrade.stopArmed) {
-              openTrade.stopArmed = true;
-              reflexSeq.push({ side: "sell", qty: "1", type: "stop_loss", trigger: "94.5", bar: bar[0] });
-            }
-          },
-          close: () => {
-            reflexSeq.push({ side: "sell", qty: "1", type: "market", bar: bar[0] });
-            openTrade = null;
-          },
-          cantSay: () => {},
-          signalled: () => false,
-          signal: () => {},
-          stale: () => null,
-          blocked: () => {},
-          ask: async () => true,
-          start: (levels) => {
-            reflexSeq.push({ side: "buy", qty: "1", type: "market", bar: bar[0] });
-            openTrade = { id: 1, enteredAt: bar[0], stopArmed: false };
-            if (levels.stop) {
-              openTrade.stopArmed = true;
-              reflexSeq.push({ side: "sell", qty: "1", type: "stop_loss", trigger: String(Number(levels.stop)), bar: bar[0] });
-            }
-          },
-        }
-      );
-    }
-
     const fixtureSeq = JSON.parse(readFileSync(join(import.meta.dir, "fixtures/reflex-door-sequence.json"), "utf8")) as DoorSeq;
-    expect(reflexSeq).toEqual(fixtureSeq);
 
     // 2. Convert with `convertTemplate` and run the same recorded bars through the composer.
     const manifest = Manifest.parse(JSON.parse(MANIFEST));

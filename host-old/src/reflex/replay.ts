@@ -5,12 +5,13 @@
 // so a stop fires at its trigger inside the bar, never at the next open.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { composerThreshold, factVars, refuseOverThreshold } from "../composer/wasm";
 import { canonicalHash, Money } from "@agentix/kernel";
-import type { Batch, BatchEvent, Costs } from "./backtest-impl";
 import { apply, decideClose, NO_KILLS, missionOf, Refused, type Book } from "../trading/engine";
 import { decimal, e18, firedInBar, moneyOf, slipped, volumeCap } from "../threads/kit/fill.js";
 import { scaled } from "../threads/market";
 import { Amounts } from "@agentix/kernel";
+import { type TradeJson } from "../modes";
 import { decideStart } from "../trading/engine";
 import { assetRules, doorQuestion, withBuffer, atRisk } from "../trading/instruments";
 import { baseAmountOf, baseOf, readTrade, type Ticket } from "../modes";
@@ -97,6 +98,66 @@ function venueStop(ticket: Ticket): Record<string, unknown> {
   return { order_type: "stop", side: t.side ?? "sell", trigger_price: t.trigger_price };
 }
 
+import type { AssetList } from "../modes/assets";
+import type { Rules } from "../trading/engine";
+import type { Bar } from "./bars";
+import type { Block, Entry } from "./reflex";
+import type { Threshold } from "../composer/wasm";
+
+export const COSTS = ["fee_bps", "slippage_bps", "delay_ms", "volume_share_bps"] as const;
+export type CostName = (typeof COSTS)[number];
+export type Costs = Record<CostName, number>;
+export type Item = { visible_at: number; fields: Record<string, number> };
+
+/** One recorded thing for the replay, in visible order (plan 6.10a Q1). */
+export type BatchEvent =
+  | { kind: "data"; id: string; room: string; time: number; visible_at: number; body: unknown[] }
+  | { kind: "clock"; id: string; room: string; time: number; visible_at: number }
+  | { kind: "connection"; id: string; connection: string; time: number; visible_at: number; body: unknown };
+/** What a replay runs over (plan 6.10a Q1): recorded bars plus rules, thresholds, costs and
+ * window. It is the Composer file that says what opens now, not the old engine's blocks. */
+export type Batch = {
+  /** The trade's list, read from it by the host. */
+  assets: AssetList;
+  thread: string;
+  /** What each entry opens: its mode's JSON. Every close and stop is its mode's close of it. */
+  trade: TradeJson;
+  bars: readonly Bar[];
+  ms: number;
+  first: number;
+  others: Record<string, { ms: number; bars: readonly Bar[] }>; 
+  data: Record<string, readonly Item[]>;
+  fingerprint: string;
+  blocks: Block[];
+  entry: Entry;
+  rules: Rules;
+  /** What the venue's thread declares, or the paper venue's rules for a thread that only serves prices. */
+  allowed: { modes: readonly string[]; stop: boolean; kinds: readonly string[] };
+  instrument: Instrument;
+  starting: MoneyWire[] | null;
+  thresholds: Threshold[];
+  /** Your price source's history of what a USD limit measures. Absent means nothing can price it. */
+  usd: { asset: string; ms: number; bars: readonly Bar[] } | null;
+  hasUsdLimit: boolean;
+  recorded: [number, boolean][];
+  /** Blocks that read what a test can't give, and how their need says they behave. */
+  disarmed: { block: string; in_test: "pass" | "block"; why: string }[];
+  gaps: string[];
+  costs: Costs[];
+  feeIn: "received" | "quote";
+  values: Record<string, number>;
+  sweep: Record<string, number>[];
+  cost_sources: Partial<Record<CostName, string>>;
+  /** The deployment's program for the replay, when the test replays a deployment (else none). */
+  file: string | null;
+  surface: string | null;
+  /** Rooms from history, in visible_at order, plus the clock and mission connection events (Q1). */
+  events: BatchEvent[];
+  /** Journaled tool answers in the range, by cause. */
+  toolAnswered: Record<string, { cause: string; at: number; connection: string; tool: string; answer: unknown }>;
+  /** Journaled scout answers in the range, by cause. */
+  scoutAnswered: Record<string, { cause: string; at: number; seq?: number; tool: string | null; input: unknown; mission?: number }[]>;
+};
 export type Ask = { id: string; mission: number; block: string; block_id?: string; to: string; body: unknown };
 
 /** The replay's report: what the engine did with the batch (angles to the old report where comparable). */
@@ -105,6 +166,7 @@ export type ReplayReport = {
   fills: Record<string, unknown>[];
   refused: { at: number; step: string; reason: string }[];
   unmatched: { at: number; connection: string; tool: string }[];
+  kills: { at: number; id: string; level: "reduce" | "flatten"; change: "raised" | "lifted" }[];
   realized: Record<string, string>;
   fees: Record<string, string>;
   still_open: number;
@@ -131,6 +193,7 @@ async function replayCosts(batch: Batch, costs: Costs, link: Link): Promise<Repl
   const fills: Record<string, unknown>[] = [];
   const refused: { at: number; step: string; reason: string }[] = [];
   const unmatched: { at: number; connection: string; tool: string }[] = [];
+  const kills: { at: number; id: string; level: "reduce" | "flatten"; change: "raised" | "lifted" }[] = [];
   let spent = 0n;
   let enteredAt = 0;
   let lastEventAt = 0;
@@ -199,6 +262,8 @@ async function replayCosts(batch: Batch, costs: Costs, link: Link): Promise<Repl
     if (s.fee !== 0n) fees.add(Money.from(fee));
     fills.push({ mission: recordedOf(mission), at, assets: batch.assets, side, qty: { ...qty0, amount: String(units) }, price: decimal(price), fee, ...(pnl ? { pnl } : {}), basis, simulated: true });
     apply(book, { kind: "filled", mission, opens, qty: opens ? s.base : units });
+    // A fill changes the facts immediately; a threshold can be violated or lifted the moment it lands.
+    checkThresholds(at + ms);
     return {};
   };
   void 0;
@@ -211,8 +276,45 @@ async function replayCosts(batch: Batch, costs: Costs, link: Link): Promise<Repl
   };
 
   let usdAt = 0;
+  // Thresholds, on what this run has done. It starts from nothing, since this is a question about
+  // this strategy. The door refuses entries while one stands (engine killed()), and the report
+  // records each raise/lift, like the old engine did.
+  const standing = new Map<string, { level: "reduce" | "flatten"; why: string }>();
+  // Thresholds ride a per-bar facts-change walk; factsRead keeps repeats from re-raising.
   let factsRead = "";
+  const setKills = () => {
+    const held = [...standing.values()];
+    book.orb.kills = held.length ? { level: held.some((x) => x.level === "flatten") ? "flatten" as const : "reduce" as const, why: held.map((x) => x.why) } : NO_KILLS;
+  };
+
   const facts = (): { open_missions: number; fills: number; realized: Record<string, string> } => ({ open_missions: openMission() ? 1 : 0, fills: fills.length, realized: realized.toRecord() });
+
+  /** Run the batch's sector thresholds through the composer's threshold (decision 30), as of
+   * the bar that just closed. A crash counts as violated, and names itself. A flatten closes
+   * what is open and stands, as the old engine (decision 32's flatten arm). */
+  const checkThresholds = (closesAt: number) => {
+    const seen = JSON.stringify(facts());
+
+    if (!batch.thresholds.length || seen === factsRead) return;
+    factsRead = seen;
+    const vars = factVars(facts());
+    for (const t of batch.thresholds) {
+      const r = composerThreshold(t.code, vars);
+      const violated = r.outcome !== "quiet";
+      const was = standing.has(t.id);
+      if (violated && !was) {
+        standing.set(t.id, { level: t.effect, why: r.outcome === "unknown" ? `threshold ${t.id} can't be evaluated: ${r.reason}` : `threshold ${t.id} is violated` });
+        kills.push({ at: closesAt, id: t.id, level: t.effect, change: "raised" });
+      } else if (!violated && was && t.effect === "reduce") {
+        standing.delete(t.id);
+        kills.push({ at: closesAt, id: t.id, level: t.effect, change: "lifted" });
+      }
+    }
+    setKills();
+    if (book.orb.kills.level === "flatten" && openMission()?.state === "live") {
+      closeMission({ mission: openMission()!.id, id: "kill", to: "kill", body: { order: { side: "sell", type: "market" } } } as unknown as Ask, openMission()!, undefined);
+    }
+  };
 
   // The book's USD measure, carried on the closesAt-tracked history, as priced does.
   type Measure = (i: Instrument, held: MoneyWire, venue: Quote | null) => { trade: Unit; committed: () => Unit } | undefined;
@@ -249,7 +351,10 @@ async function replayCosts(batch: Batch, costs: Costs, link: Link): Promise<Repl
         rules: () => assetRules(instrument, { thread: batch.thread, assets: batch.assets, kinds: batch.allowed.kinds, modes: batch.allowed.modes, mode: mode.name, simulating: true }),
         venue: () => ({ bid: bar[4].toFixed(12), ask: bar[4].toFixed(12), as_of: closesAt }),
         measure: measure(closesAt),
-        thresholds: async () => "",
+        thresholds: async () => {
+          await refuseOverThreshold(batch.thresholds, facts(), async (t, vars) => composerThreshold(t.code, vars));
+          return "";
+        },
         after(_, usd) {
           if (withStart) refuse(decideStart({ ...view(), ...(usd ? { usd } : {}) }, start));
         },
@@ -601,7 +706,7 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
     if (done.refused) {
       refused.push({ at: bar[0], step: "venue", reason: done.refused });
       apply(book, { kind: "filled", mission: o.mission, opens: o.opens, qty: 0n });
-      order = null;
+      if (order === o) order = null;
       failPending(o, done.refused);
     } else {
       if (o.opens && o.firstFill) enteredAt = bar[0];
@@ -621,7 +726,9 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
         for (const s of stops) if (o.opens && s.nextBar < idx) s.nextBar = idx;
         // Only dust what can't be sold: a sellable remainder is not dust, it is still the mission's position.
         if (!o.opens && sellable(book.missions.get(o.mission)?.position ?? 0n) === 0n) leaveDust(o.mission);
-        order = null;
+        // A flatten (or other nested close) may have re-purposed the slot while this fill ran
+        // (checkThresholds fires inside fill()); only clear the slot if it is still this order.
+        if (order === o) order = null;
       }
     }
   };
@@ -647,6 +754,7 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
       fillAt(cursor);
       // The bar just walked is charged once it has closed (never on its full range before that).
       chargeStops(t);
+      checkThresholds(batch.bars[cursor]![0] + ms);
     }
     // An order armed during this event's own iteration fills at the current bar's open when its arm time has arrived (priced() makes it eligible at the deciding bar, not the next one).
     // The cursor can no longer advance past the final bar, yet a stop armed under it still lives by that bar's close: charge it here too (the final `walk(Infinity)` reaches it only through this trailing pass).
@@ -692,6 +800,7 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
     fills,
     refused,
     unmatched,
+    kills,
     realized: realized.toRecord(),
     fees: fees.toRecord(),
     still_open: end ? 1 : 0,
@@ -724,7 +833,11 @@ export function runReplay(batch: Batch) {
       w.terminate();
       fn();
     };
-    w.onmessage = (e) => finish(() => resolve((e as { data: { reports: ReplayReport[] } }).data));
+    w.onmessage = (e) => {
+      const data = JSON.parse((e as { data: string }).data) as ReplayReport[] | { workerError: string };
+      if (data && typeof data === "object" && !Array.isArray(data) && "workerError" in data) return finish(() => reject(new Error((data as { workerError: string }).workerError)));
+      return finish(() => resolve({ reports: data as ReplayReport[] }));
+    };
     w.onerror = (e) => finish(() => reject(new Error(`the replay worker errored: ${(e as ErrorEvent).message ?? "unknown"}`)));
     try {
       w.postMessage({ batch });

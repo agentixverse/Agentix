@@ -14,7 +14,8 @@ import { createSecrets } from "../sandbox/secrets";
 import { createSandboxes, type Sandboxes } from "../sandbox/sandboxes";
 import { realThreads } from "../sandbox/caller";
 import { discoverReleases } from "../threads/releases";
-import { createCel, DEFAULT_ENTRY, type Block, type Cel, type Entry } from "../reflex/blocks";
+import { DEFAULT_ENTRY } from "../reflex/reflex";
+import { evaluateThreshold } from "../composer/wasm";
 import { acceptBalances, acceptPosition, markOutsideCare, noticeSilence, statementHeard } from "../reflex/reconcile";
 import { createThresholds, type ThresholdRunner } from "../reflex/reflex";
 import { createComposerManager, type ComposerManager } from "../composer/manager";
@@ -186,8 +187,7 @@ export function createHost(config: Config, deps: Deps = {}) {
     const reading = deps.callTimeoutMs === undefined ? {} : { timeoutMs: deps.callTimeoutMs };
     const valuation = createValuation({ db: () => db, sandboxes: sb, timeoutMs: deps.callTimeoutMs });
     valuation_ = valuation;
-    const cel = createCel(sb, config.dataDir);
-    const evaluate = cel.evaluate;
+    const evaluate = evaluateThreshold;
     trading = createTrading({ db: () => db, sandboxes: sb, log, callTimeoutMs: deps.callTimeoutMs, sweepMs: deps.sweepMs, drainMs: config.drainMs, valuation, evaluate, dataDir: config.dataDir });
     const t = trading;
     const model = toModel(config.model);
@@ -196,7 +196,7 @@ export function createHost(config: Config, deps: Deps = {}) {
     composer = cm;
     const mg = createMissionScouts({ db: () => db, runner, tools: () => tools, rooms: () => rooms, blockTool: cm.blockTool, log });
     managers = mg;
-    const fs = createFittingScout({ db: () => db, cel, runner, log, tools: () => tools, rooms: () => rooms });
+    const fs = createFittingScout({ db: () => db, runner, log, tools: () => tools, rooms: () => rooms });
     fitting = fs;
     template = createTemplateScout({ db: () => db, runner, tools: () => tools, rooms: () => rooms, log });
     const off = createOfficer({ db: () => db, runner, sandboxes: sb, tools: () => tools, valuation, log, ...(deps.reviewEveryMs !== undefined ? { reviewEveryMs: deps.reviewEveryMs } : {}) });
@@ -217,7 +217,7 @@ export function createHost(config: Config, deps: Deps = {}) {
     const jobs = {
       ...deps.jobs,
       ...(threads ? { [CONNECT_JOB]: connectHandler(() => db, threads) } : {}),
-      "test.run": async (data: unknown) => runStudioTest((data as { id: number }).id, sb, cel),
+      "test.run": async (data: unknown) => runStudioTest((data as { id: number }).id, sb),
     };
     const q = createQueue(join(config.dataDir, "jobs.db"), jobs);
     await q.open();
@@ -254,7 +254,6 @@ export function createHost(config: Config, deps: Deps = {}) {
           : {
               dataDir: config.dataDir,
               enqueueTest: async (id) => void (await q.add("test.run", { id })),
-              cel,
               accept: async (orb) => acceptBalances(db!, orb),
               acceptPosition: (missionId, orbId) => acceptPosition(db!, sb, missionId, orbId),
               outsideCare: (orb, assets) => markOutsideCare(db!, orb, assets),
@@ -378,7 +377,7 @@ export function createHost(config: Config, deps: Deps = {}) {
     return { release_hash: row.release_hash, name: row.name };
   }
 
-  async function runStudioTest(id: number, sb: Sandboxes, cel: Cel) {
+  async function runStudioTest(id: number, sb: Sandboxes) {
     const d = db;
     if (!d) throw new Error("the database is closed");
     const t = d.query("SELECT state, setup, version_id FROM tests WHERE id = ?").get(id) as { state: string; setup: string; version_id: number };
@@ -396,12 +395,12 @@ export function createHost(config: Config, deps: Deps = {}) {
       untilCancelled.catch(() => {});
       let batch: Awaited<ReturnType<typeof prepareBatch>>;
       try {
-        batch = await Promise.race([prepareBatch(d, sb, cel, setup, readVersion(d, t.version_id)!, cancelled), untilCancelled]);
+        batch = await Promise.race([prepareBatch(d, sb, setup, readVersion(d, t.version_id)!, cancelled), untilCancelled]);
       } finally {
         if (stopWatch) clearInterval(stopWatch);
       }
       if (cancelled()) return;
-      const report = await runInSandbox({ id, batch, sandboxes: sb, cel, cancelled });
+      const report = await runInSandbox({ id, batch, cancelled });
       if (!cancelled()) moveTest(d, id, "running", "done", { report });
     } catch (error) {
       if (stopRequested || !db) return;

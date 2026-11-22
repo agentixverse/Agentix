@@ -12,17 +12,17 @@ import type { Rules } from "../trading/engine";
 import { baseAmountOf, baseOf, declaresOrder, readTrade, type ReadTrade, TradeJson, TradeRefused } from "../modes";
 import { atRisk } from "../trading/instruments";
 import { priceRelease } from "../trading/valuation";
-import { type Batch, COSTS, type CostName, type Costs } from "./backtest-impl";
+import { COSTS, type Batch, type BatchEvent, type CostName, type Costs } from "./replay";
 import { closedBy, intervalMs, readBars } from "./bars";
-import type { Block, Cel, Entry, Values } from "./blocks";
+import type { Block, Entry, Values } from "./reflex";
 import { installedThreads, namedValues } from "./commands";
 import { deploymentProgram } from "../composer/store";
+import { ConversionRefused, convertTemplate } from "../composer/convert";
+import { CheckAnswer, composerCheck, type Threshold } from "../composer/wasm";
+import { surfaceOf } from "../composer/surface";
 import type { Bar } from "./bars";
-import type { BatchEvent } from "./backtest-impl";
 import { DATA_WINDOW_MS, matchInTest, Needs, readData, type World } from "./needs";
 import type { Defaults } from "./reflex";
-import { warmUpOf } from "./reflex";
-import type { Threshold } from "./step";
 import { type AssetList, assetsKey, assetsPath, assetsSubject, assetsText } from "../modes/assets";
 
 export { COSTS };
@@ -31,6 +31,16 @@ const FIXED_DEFAULTS: Costs = { fee_bps: 10, slippage_bps: 5, delay_ms: 0, volum
 const MOST_RUNS = 256;
 // How many of your own fills make a measure, rather than an anecdote.
 export const FILLS_TO_MEASURE = 30;
+const GAPS = [
+  "Fills happen at a bar's open, plus slippage. A live fill may be later or partial.",
+  "The venue never rejects, loses a reply or goes down.",
+  "No manager runs, and the scout only as far as its recorded answers go.",
+  "Reads and evaluations take no time.",
+  "Its rules are today's, and whether its market was closed back then isn't known.",
+];
+
+/** Which data roles a cel fragment reads: `data("role", "field")` (reflex strategies' only way in). */
+const dataReadOf = (code: string) => [...code.matchAll(/data\(\s*"([^"]+)"/g)].map((m) => m[1]!);
 const HOST_TIMEOUT_MS = 3_600_000;
 
 export type TestSetup = {
@@ -218,7 +228,7 @@ export function batchEvents(input: {
   }
   for (let t = input.from; t < input.to; t += input.ms) events.push({ kind: "clock", id: "", room: `clock.${input.interval}`, time: t, visible_at: t });
   for (const m of input.missions) events.push({ kind: "connection", id: "", connection: "mission", time: m.at, visible_at: m.at, body: { mission: m.mission } });
-  const hasEvent = (room: string) => events.some((e) => "room" in e && e.room === room);
+  const hasEvent = (room: string) => events.some((e) => "room" in e && e.room === room.replaceAll("{assets}", assetsSubject(input.assets)));
   for (const [role, c] of Object.entries(parsed.connections ?? {})) {
     if (!c.room || !(c.room.startsWith("market.") || c.room.startsWith("data."))) continue;
     if (c.in_test) continue;
@@ -228,8 +238,9 @@ export function batchEvents(input: {
   for (let i = 0; i < events.length; i++) events[i]!.id = `e${i}`;
   return events;
 }
-/** Everything a test can read, read here, so its sandbox needs no way out. Touches nothing it reads from. */
-export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask" | "instrument" | "statementOf">, cel: Pick<Cel, "checked" | "checkedEntry">, setup: TestSetup, version: { blocks: Block[]; entry: Entry; defaults: Defaults; needs: Needs }, cancelled?: () => boolean): Promise<Batch> {
+/** Everything a test can read, read here, so its replay runs without a database or a sandbox.
+ * Touching nothing it reads from. */
+export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask" | "instrument" | "statementOf">, setup: TestSetup, version: { blocks: Block[]; entry: Entry; defaults: Defaults; needs: Needs }, cancelled?: () => boolean): Promise<Batch> {
   const manifest = byHash(db, setup.release_hash)?.manifest;
   if (!manifest) throw new Error(`no release ${setup.release_hash}`);
   const opens = readTrade(setup.trade);
@@ -278,35 +289,65 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
     for (const r of said) recorded.set(Number(r.cause.split(":").at(-1)), r.go === 1);
   }
 
-  // The values it runs under, and what they make of its blocks: a value can be how far back a block reads.
+  // The values it runs under. The program that runs them is the composer file; the old blocks
+  // and their cel-checked reads are no longer its reads.
   const values: Values = { ...namedValues(version.defaults), ...setup.values };
   const combos = sweepCombinations(values, setup.sweep);
-  const checked = await Promise.all([values, ...combos].map(async (v) => ({ blocks: await cel.checked(version.blocks, v), entry: await cel.checkedEntry(version.entry, v) })));
-  const warmUp = Math.max(...checked.map((c) => warmUpOf(c.blocks, c.entry)));
-  const reach = new Map<string, number>();
-  for (const c of checked) {
-    for (const r of [...c.blocks.flatMap((b) => b.reads ?? []), ...(c.entry.reads ?? [])]) if (r.kind === "bars") reach.set(r.interval!, Math.max(reach.get(r.interval!) ?? 0, r.reach ?? 1));
-  }
-  const { blocks, entry } = checked[0]!;
 
-  // A test with both a stop and a target must also read the smaller bars to settle ties, even when
-  // no block reads them (build plan 9.4b): every served interval smaller than the run's, down to 1m,
-  // over the whole window. The engine steps down from the coarsest to the finest until one splits.
-  const tie = entry.stop && entry.target;
-  if (tie) for (const iv of manifest.capabilities.market_data?.intervals ?? []) {
-    const ivMs = intervalMs(iv);
-    if (ivMs < 60_000 || ivMs >= intervalMs(setup.interval)) continue;
-    reach.set(iv, reach.get(iv) ?? 0);
+  // The program, and the check on it: a deployment's stored file, else the template's conversion
+  // (allowNoStop for a test whose strategy has no stop). A refusal is refused before anything runs.
+  const program = setup.deployment_id !== undefined ? deploymentProgram(db, setup.deployment_id) : null;
+  let file = program?.file ?? null;
+  if (file === null) {
+    try {
+      const across = installedThreads(db);
+      const dataThreads: Record<string, string> = {};
+      for (const r of across) for (const t of r.manifest.capabilities.data?.topics ?? []) dataThreads[t.name] = r.manifest.name;
+      file = JSON.stringify(convertTemplate({ name: `test-${setup.thread}`, version, trade: setup.trade, interval: setup.interval, venue: setup.thread, values, dataThreads, allowNoStop: true }));
+    } catch (error) {
+      if (error instanceof ConversionRefused) throw new Refusal(400, error.message);
+      throw error;
+    }
+  }
+  const surface = program?.surface ?? surfaceOf(installedThreads(db).map((r) => r.manifest)).surface;
+  {
+    // A test must not fail mid-replay for a file the composer's own check would have refused synchronously.
+    const parsed = JSON.parse(file) as { tree?: unknown };
+    if (!parsed.tree) throw new Refusal(400, "the converted strategy file is empty");
+    const answer = CheckAnswer.parse(composerCheck(file, surface));
+    if (answer.passed !== true) throw new Refusal(400, answer.refusals?.[0]?.reason ?? "the strategy file failed its check");
   }
 
-  // What it needs, against what a test can give.
+  // Which rooms the file reads, from its connections: the intervals (with how far back), and the
+  // data roles. Reads come from the file now, not from cel-checked blocks.
+  const parsedFile = JSON.parse(file) as { connections?: Record<string, { room?: string; in_test?: string; last?: number }> };
+  const barIv = new Map<string, number>();
+  for (const c of Object.values(parsedFile.connections ?? {})) {
+    if (typeof c.room !== "string" || !c.room.startsWith("market.")) continue;
+    const iv = c.room.split(".").at(-1);
+    if (iv) barIv.set(iv, Math.max(barIv.get(iv) ?? 0, c.last ?? 1));
+  }
+
+  // What it needs, against what a test can give — the entry's stop can't be disarmed, blocks can,
+  // with the same words the old engine said, so the report can still say them.
   const dataThreads = installedThreads(db);
   const world: World = { market: manifest, trade, dataThreads: dataThreads.map((r) => r.manifest) };
-  const disarmed = matchInTest(blocks, entry, version.needs, world);
-  const off = new Set(disarmed.map((d) => d.block));
+  const scanned = (code: string) => dataReadOf(code).map((role) => ({ kind: "data" as const, role }));
+  const disarmed = matchInTest(
+    version.blocks.map((b) => ({ name: b.name, reads: scanned(b.code) })),
+    { reads: [...scanned(version.entry.stop ?? ""), ...scanned(version.entry.target ?? "")] },
+    version.needs,
+    world,
+  );
+  // A block that's off brings no reads with it: skip data roles no undisarmed block reads.
+  // The entry's stop isn't a block and can't be disarmed, so its data roles fetch too.
+  const liveRoles = new Set(version.blocks.filter((b) => !disarmed.some((d) => d.block === b.name)).flatMap((b) => dataReadOf(b.code)));
+  // The entry's stop and target aren't blocks and can't be disarmed, so their data roles fetch too.
+  for (const extra of [version.entry.stop, version.entry.target]) if (extra) for (const role of dataReadOf(extra)) liveRoles.add(role);
 
   const ms = intervalMs(setup.interval);
   // The warm-up comes first, so a block sees a window of the same length from its first step.
+  const warmUp = barIv.has(setup.interval) ? barIv.get(setup.interval)! : 1;
   const read = await readBars(askThread, setup.thread, assets, setup.interval, setup.from - (warmUp - 1) * ms, setup.to);
   const bars = closedBy(read.bars, setup.interval, setup.to + ms);
   const first = bars.findIndex((b) => b[0] >= setup.from);
@@ -314,29 +355,28 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
 
   const others: Batch["others"] = {};
   const fingerprints: Record<string, string> = {};
-  const asked = new Set<string>();
-  for (const c of checked) for (const r of [...c.blocks.flatMap((b) => b.reads ?? []), ...(c.entry.reads ?? [])]) if (r.kind === "bars") asked.add(r.interval!);
-  for (const [iv, n] of reach) {
-    const blockedOff = blocks.filter((b) => off.has(b.name)).some((b) => b.reads?.some((r) => r.interval === iv));
-    if (blockedOff) continue;
+  for (const [iv, n] of barIv) {
+    if (iv === setup.interval) continue;
     const ivMs = intervalMs(iv);
     // A smaller series read only for a tie may not be served by this thread. Its absence is graceful:
-    // the engine guesses and says so. A block's own read failing is a real error and stays one.
+    // the replay guesses (it says so in fidelity_gaps) and carries on.
     let other;
-    try { other = await readBars(askThread, setup.thread, assets, iv, setup.from - n * ivMs, setup.to); }
-    catch (error) { if (asked.has(iv)) throw error; continue; }
+    try { other = await readBars(askThread, setup.thread, assets, iv, setup.from - (n - 1) * ivMs, setup.to); }
+    catch { continue; }
     others[iv] = { ms: ivMs, bars: other.bars };
     fingerprints[iv] = other.fingerprint;
   }
   const data: Batch["data"] = {};
-  for (const r of blocks.flatMap((b) => (off.has(b.name) ? [] : (b.reads ?? []))).filter((x) => x.kind === "data")) {
-    if (data[r.role!]) continue;
-    const topic = version.needs[r.role!]!.data!;
+  for (const role of Object.keys(version.needs)) {
+    const need = version.needs[role]!;
+    if (!need.data || !liveRoles.has(role)) continue;
+    const topic = need.data;
     const source = dataThreads.find((t) => t.manifest.capabilities.data?.topics.some((x) => x.name === topic))!;
+    if (!source) continue;
     const days = source.manifest.capabilities.data!.topics.find((x) => x.name === topic)!.history_days;
     if (setup.from - DATA_WINDOW_MS < Date.now() - days * 86_400_000) gaps.push(`${source.manifest.name} keeps ${topic} for ${days} days, so the start of this test has none.`);
     const items = await readData((tool, input) => sandboxes.ask({ release_hash: source.hash, thread: source.manifest.name, orb_id: 0, sector_id: 0 }, tool, input), topic, setup.from - DATA_WINDOW_MS, setup.to);
-    data[r.role!] = items;
+    data[role] = items;
     fingerprints[`data:${topic}`] = canonicalHash(items);
   }
 
@@ -377,10 +417,8 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
       : "a fixed default";
   }
 
-  const program = setup.deployment_id !== undefined ? deploymentProgram(db, setup.deployment_id) : null;
-  const file = program?.file ?? null;
   const journal = setup.deployment_id !== undefined ? journalForDeployment(db, setup.deployment_id, setup.from, setup.to) : { missions: [], toolAnswered: {} as Batch["toolAnswered"], scoutAnswered: {} as Batch["scoutAnswered"] };
-  const events = file !== null ? batchEvents({ file, interval: setup.interval, from: setup.from, to: setup.to, ms, bars, others, data, thread: setup.thread, assets, missions: journal.missions }) : [];
+  const events = batchEvents({ file, interval: setup.interval, from: setup.from, to: setup.to, ms, bars, others, data, thread: setup.thread, assets, missions: journal.missions });
   return {
     assets,
     thread: setup.thread,
@@ -391,8 +429,8 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
     others,
     data,
     fingerprint: Object.keys(fingerprints).length ? canonicalHash({ bars: read.fingerprint, ...fingerprints }) : read.fingerprint,
-    blocks,
-    entry,
+    blocks: version.blocks,
+    entry: version.entry,
     rules,
     allowed,
     instrument: answered,
@@ -409,7 +447,7 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
     sweep: combos,
     cost_sources,
     file,
-    surface: program?.surface ?? null,
+    surface,
     events,
     toolAnswered: journal.toolAnswered,
     scoutAnswered: journal.scoutAnswered,
@@ -417,23 +455,48 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
 }
 
 /**
- * A test is a calculation, not a place, and it runs in a sandbox of its own, so it can't hold up the
- * door. The host reads, and the sandbox calculates and names its report by a hash. It writes nothing:
- * the caller saves the report, as text, and there is no sector, orb, mission or journal entry to clean up.
+ * A test is a calculation, not a place, so it can't hold up the door. The batch is replayed in a
+ * Bun Worker through the composer (plan 6.10a), and the report comes back as JSON. It writes
+ * nothing: the caller saves it, and there is no sector, orb, mission or journal entry to clean up.
  */
-export async function runInSandbox(deps: { id: number; batch: Batch; sandboxes: Pick<Sandboxes, "call" | "stopFor">; cel: Pick<Cel, "studioRelease">; cancelled: () => boolean }) {
-  const thread = `studio-${deps.id}`;
-  const scope = { release_hash: await deps.cel.studioRelease(), thread, orb_id: 0, sector_id: 0 };
-  const watch = setInterval(() => {
-    if (deps.cancelled()) void deps.sandboxes.stopFor(0, thread);
-  }, 250);
-  try {
-    return z.object({ report: z.string() }).parse(await deps.sandboxes.call(scope, "run", deps.batch, HOST_TIMEOUT_MS)).report;
-  } finally {
-    clearInterval(watch);
-    await deps.sandboxes.stopFor(0, thread);
-  }
+export async function runInSandbox(deps: { id: number; batch: Batch; cancelled: () => boolean }) {
+  const worker = new Worker(new URL("./replay-worker.ts", import.meta.url));
+  // A bare terminate settles in Bun, so the cancel watch here force-rejects explicitly.
+  let watch: Timer | null = null;
+  let settled = false;
+  const finish = (fn: () => void) => {
+    if (settled) return;
+    settled = true;
+    if (watch) clearInterval(watch);
+    worker.terminate();
+    fn();
+  };
+  const result = new Promise<string>((resolve, reject) => {
+    worker.onmessage = (e) => finish(() => resolve(String(e.data)));
+    worker.onerror = (e) => finish(() => reject(new Error((e as ErrorEvent).message || "replay crashed")));
+    watch = setInterval(() => {
+      if (deps.cancelled()) finish(() => reject(new Error("cancelled")));
+    }, 250);
+  });
+  worker.postMessage({ batch: deps.batch });
+  const raw = await result;
+  const parsed = JSON.parse(raw) as { workerError?: string } | Record<string, unknown>[];
+  if (parsed && typeof parsed === "object" && !Array.isArray(parsed) && "workerError" in parsed) throw new Error((parsed as { workerError: string }).workerError);
+  // A sweep runs one replay per combination; report the first (headline) one.
+  const replay = (parsed as Record<string, unknown>[])[0];
+  if (!replay) throw new Error("the test's replay reported nothing");
+  const fixed = COSTS.filter((c) => deps.batch.cost_sources[c] === "a fixed default");
+  const fidelity_gaps = [
+    ...GAPS,
+    ...deps.batch.gaps,
+    ...deps.batch.disarmed.map((d) => `${d.block} needs what a test can't give (${d.why}), so it was disarmed, and it ${d.in_test === "block" ? "blocked every entry" : "passed every time, which makes this test bolder than live"}.`),
+    ...(fixed.length ? [`These costs took a fixed default, not your own: ${fixed.join(", ")}.`] : []),
+    ...(deps.batch.starting ? [] : ["It had no starting balance, so nothing limited what it could buy."]),
+    ...(deps.batch.recorded.length ? ["The scout's answers are replayed only for bars where it ran live."] : []),
+  ];
+  return JSON.stringify({ bars: deps.batch.bars.length - deps.batch.first, fingerprint: deps.batch.fingerprint, values: deps.batch.values, costs: replay.costs, fills: replay.fills, refused: replay.refused, unmatched: replay.unmatched, kills: replay.kills, dust_left: replay.dust_left, realized: replay.realized, fees: replay.fees, still_open: replay.still_open, held_at_end: replay.held_at_end, cost_sources: deps.batch.cost_sources, fidelity_gaps });
 }
+
 
 export const moveTest = (db: Database, id: number, from: TestState, to: TestState, also: Record<string, string | null> = {}) =>
   move(db, testMachine, "tests", id, from, to, also);

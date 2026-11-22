@@ -9,7 +9,7 @@ import { threadFor } from "../trading/door";
 import { byHash, installedRelease, installedReleases } from "../threads/releases";
 import { CheckAnswer, composerCheck } from "../composer/wasm";
 import { installedSurface } from "../composer/surface";
-import { type Cel, DEFAULT_ENTRY, type Block, type Entry, Read, StoredBlock, StoredEntry, type Values } from "./blocks";
+import { DEFAULT_ENTRY, type Block, type Entry, Read, StoredBlock, StoredEntry, type Values } from "./reflex";
 import { matchAtDeploy, Needs, type World } from "./needs";
 import { DeploymentRow, versionHash, warmUpOf, type Defaults, type Deployment } from "./reflex";
 import { laneMap, lanesOf, resolveLanes, activeLanesOf, meetsLane, orderRequirementsOf, tradeConnectionsOf } from "./lanes";
@@ -253,14 +253,16 @@ export function declineDeployment(db: Database, id: number) {
 }
 
 /** What a deployment's values make of its blocks, and whether the orb can give what they need. */
-export async function fitDeployment(db: Database, cel: Pick<Cel, "checked" | "checkedEntry">, c: { version_id: number; sector_id?: number; orb_id?: number; lanes?: Record<string, number>; file?: string; values?: Values }): Promise<Fitted | null> {
+export async function fitDeployment(db: Database, c: { version_id: number; sector_id?: number; orb_id?: number; lanes?: Record<string, number>; file?: string; values?: Values }): Promise<Fitted | null> {
   const version = readVersion(db, c.version_id);
   if (!version) return null; // createDeployment says so, by name
   const stated = namedValues(version.defaults);
   for (const name of Object.keys(c.values ?? {})) if (!(name in stated)) throw new Refusal(400, `this template states no value called ${name}`);
   const values = { ...stated, ...c.values };
-  const blocks = await cel.checked(version.blocks, values);
-  const entry = await cel.checkedEntry(version.entry, values);
+  // With the composer run in place (6.10a), the blocks a version carries are a plain record,
+  // not something a checker stamps. The fit reads them as saved.
+  const blocks = version.blocks;
+  const entry = version.entry;
   // 6.9: every named lane's orb is fitted; main's single-orb request fits its orb; a sector-only
   // request (the legacy path) fits the lane that resolveLanes would name for it, so needs are still checked.
   const laneOrbs = (sector: number | undefined, file: string, picked: Record<string, number>) => Object.values(resolveLanes(db, sector ?? -1, file, picked).lanes);
@@ -506,7 +508,6 @@ export function createFromAsk(db: Database, c: { command_id: string; orb_id: num
 
 export async function proposeDeploy(
   db: Database,
-  cel: Pick<Cel, "checked" | "checkedEntry">,
   c: { deployment_id: number; trade?: unknown; interval?: string; values?: Values; reason: string }
 ) {
   const d = getDeployment(db, c.deployment_id);
@@ -526,7 +527,7 @@ export async function proposeDeploy(
     }
     fitted = { values, warm_up: 0, reads: [] };
   } else {
-    fitted = await fitDeployment(db, cel, { version_id: d.version_id, orb_id: lanesOf(db, c.deployment_id)[0]?.orb_id ?? 0, values });
+    fitted = await fitDeployment(db, { version_id: d.version_id, orb_id: lanesOf(db, c.deployment_id)[0]?.orb_id ?? 0, values });
   }
   const one = c.trade !== undefined ? openable(c.trade) : null;
   if (one && version.defaults.assets && !version.defaults.assets.some((a) => sameAssets(a, one.ticket.assets))) throw new Refusal(400, `the template trades only ${version.defaults.assets.map(assetsText).join(", ")}`);

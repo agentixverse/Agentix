@@ -4,7 +4,7 @@ import { z } from "zod";
 import { declaresOrder, OrderType } from "../modes";
 import { Refusal } from "../tradespace/errors";
 import type { Bar } from "./bars";
-import type { Block, Entry, Read } from "./blocks";
+import type { Block, Entry, Read } from "./reflex";
 
 // What a strategy needs (docs/concepts/strategies.mdx#what-a-block-needs-and-what-a-test-can-give).
 // The checker reads what a block uses; a strategy only says what it can't: which topic a role is,
@@ -51,13 +51,13 @@ const needOf = (r: Read, needs: Needs): Need | undefined => {
   return Object.values(needs).find((n) => n.bars === r.interval);
 };
 
-const readsOf = (blocks: readonly Pick<Block, "name" | "reads">[], entry: Pick<Entry, "reads">) => [
+const readsOf = (blocks: readonly { name: string; reads?: readonly Read[] }[], entry: { reads?: readonly Read[] }) => [
   ...blocks.flatMap((b) => (b.reads ?? []).map((r) => ({ where: b.name, r, level: false }))),
   ...(entry.reads ?? []).map((r) => ({ where: "the entry", r, level: true })),
 ];
 
 /** At save: a block can only read what its strategy declared, so nothing it needs is a surprise later. */
-export function requireDeclared(blocks: readonly Pick<Block, "name" | "reads">[], entry: Pick<Entry, "reads">, needs: Needs) {
+export function requireDeclared(blocks: readonly { name: string; reads?: readonly Read[] }[], entry: { reads?: readonly Read[] }, needs: Needs) {
   for (const { where, r } of readsOf(blocks, entry)) {
     if (r.kind === "bars") continue; // named in the block, and nothing more to say
     const n = needOf(r, needs);
@@ -67,7 +67,7 @@ export function requireDeclared(blocks: readonly Pick<Block, "name" | "reads">[]
 }
 
 /** At deploy: every need is met by something in the sector, or it is refused by name. */
-export function matchAtDeploy(blocks: readonly Pick<Block, "name" | "reads">[], entry: Pick<Entry, "reads" | "stop">, needs: Needs, w: World) {
+export function matchAtDeploy(blocks: readonly { name: string; reads?: readonly Read[] }[], entry: { reads?: readonly Read[]; stop?: string }, needs: Needs, w: World) {
   for (const { where, r } of readsOf(blocks, entry)) {
     const n = needOf(r, needs);
     if (!INPUTS[r.kind].offered(r, n, w)) throw new Refusal(400, `${where} needs ${INPUTS[r.kind].name(r, n)}, and nothing here offers it`);
@@ -84,7 +84,7 @@ export function matchAtDeploy(blocks: readonly Pick<Block, "name" | "reads">[], 
  * refused, since quietly passing would make it bolder than live. An entry's stop can't be disarmed:
  * there is no such trade.
  */
-export function matchInTest(blocks: readonly Pick<Block, "name" | "reads">[], entry: Pick<Entry, "reads">, needs: Needs, w: World) {
+export function matchInTest(blocks: readonly { name: string; reads?: readonly Read[] }[], entry: { reads?: readonly Read[] }, needs: Needs, w: World) {
   const disarmed: { block: string; in_test: "pass" | "block"; why: string }[] = [];
   for (const { where, r, level } of readsOf(blocks, entry)) {
     const n = needOf(r, needs);

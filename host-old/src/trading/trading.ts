@@ -9,8 +9,8 @@ import { atRisk, assetRules, doorQuestion, withBuffer } from "./instruments";
 import { asJson, baseAmountOf, baseOf, Exit, readTrade, type ReadTrade, TradeRefused } from "../modes";
 import { AssetList, assetsKey, assetsText, sameAssets } from "../modes/assets";
 import { Instrument, Quote, places, scaled } from "../threads/market";
-import type { Evaluate } from "../reflex/blocks";
-import { refuseOverThreshold } from "../reflex/step";
+import type { EvaluateThreshold } from "../composer/wasm";
+import { refuseOverThreshold } from "../composer/wasm";
 import { NoValue, type Valuation } from "./valuation";
 import type { UsdMeasure } from "./engine";
 import { byHash } from "../threads/releases";
@@ -75,8 +75,8 @@ export function createTrading(deps: {
   drainMs: number;
   /** Prices, from your price source. */
   valuation: Valuation;
-  /** A threshold block: the same one the reflex evaluates. */
-  evaluate: Evaluate;
+  /** Thresholds run through the composer threshold (build plan 6.10a, decision 30). */
+  evaluate: EvaluateThreshold;
   dataDir: string;
 }) {
   const callTimeout = deps.callTimeoutMs ?? 10_000;
