@@ -125,7 +125,7 @@ async function replayCosts(batch: Batch, costs: Costs, link: Link): Promise<Repl
   const mv0 = mode.moves(ticket);
   const qty0 = { ...baseOf(mv0), amount: mv0.kind === "size" ? mv0.qty.amount : "0" };
   const toward = (t: Ticket) => (mode.meets(t) === "ask" ? "buy" : "sell");
-  const held: Map<string, Unit> | null = batch.starting ? new Map(batch.starting.map((m) => [m.asset, BigInt(m.amount)])) : null;
+  const held: Map<string, { amount: Unit; decimals: number }> | null = batch.starting ? new Map(batch.starting.map((m) => [m.asset, { amount: BigInt(m.amount), decimals: m.decimals }])) : null;
   const realized = new Amounts();
   const fees = new Amounts();
   const fills: Record<string, unknown>[] = [];
@@ -179,9 +179,9 @@ async function replayCosts(batch: Batch, costs: Costs, link: Link): Promise<Repl
     const s = moneyOf(instrument.kind)({ units, decimals: qty0.decimals, price, quoteDecimals: quote.decimals, side, feeBps: costs.fee_bps, feeIn: opens ? batch.feeIn : "quote" });
     if (held) {
       const payer = s.needsAsset === "quote" ? quote.asset : qty0.asset;
-      if ((held.get(payer) ?? 0n) < s.needs) return { refused: `not enough ${payer}: this needs ${s.needs}, and ${held.get(payer) ?? 0n} is free` };
-      held.set(qty0.asset, (held.get(qty0.asset) ?? 0n) + s.base);
-      held.set(quote.asset, (held.get(quote.asset) ?? 0n) + s.quote);
+      if ((held.get(payer)?.amount ?? 0n) < s.needs) return { refused: `not enough ${payer}: this needs ${s.needs}, and ${held.get(payer)?.amount ?? 0n} is free` };
+      held.set(qty0.asset, { amount: (held.get(qty0.asset)?.amount ?? 0n) + s.base, decimals: qty0.decimals });
+      held.set(quote.asset, { amount: (held.get(quote.asset)?.amount ?? 0n) + s.quote, decimals: quote.decimals });
     }
     const feeAsset = s.feeAsset === "quote" ? quote : { asset: qty0.asset, decimals: qty0.decimals };
     const fee = { amount: String(s.fee), asset: feeAsset.asset, decimals: feeAsset.decimals };
@@ -225,7 +225,7 @@ async function replayCosts(batch: Batch, costs: Costs, link: Link): Promise<Repl
     const worth = (m: { amount: Unit; decimals: number }) => notional(m.amount, m.decimals, e18(price[4]), 8, true); // priced's measure, as a USD price
     const risk = atRisk(i_, heldQ, venueQ);
     const committedSum = () => [...book.missions.values()].reduce((n, m) => n + worth({ amount: m.position, decimals: qty0.decimals }), 0n);
-    const cash0 = (batch.starting ?? []).reduce((n, m) => n + (m.asset === "fiat:usd" || m.asset === quote.asset ? BigInt(m.amount) * 10n ** BigInt(8 - m.decimals) : worth({ amount: BigInt(m.amount), decimals: m.decimals })), 0n);
+    const cash0 = held === null ? 0n : [...held].reduce((n, [asset, m]) => n + (asset === "fiat:usd" || asset === quote.asset ? (m.decimals <= 8 ? m.amount * 10n ** BigInt(8 - m.decimals) : m.amount / 10n ** BigInt(m.decimals - 8)) : worth({ amount: m.amount, decimals: m.decimals })), 0n);
     return { trade: withBuffer(worth({ amount: risk.amount, decimals: risk.decimals })), committed: committedSum, free: () => cash0 - committedSum(), tradespace: () => committedSum() };
   };
 

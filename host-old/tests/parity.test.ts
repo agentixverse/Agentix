@@ -126,6 +126,36 @@ describe("the door and a test give the same answers", () => {
   }, 40_000);
 });
 
+describe("the tradespace limit and thresholds in a live sector", () => {
+  // A live sector's orbs run on parity-net (the only non-simulated thread the bench holds, so not a paper number);
+  // a test orb works like any other, and the tradespace refusals show on the test's report line as on the door's.
+  test("a live orb is refused by the tradespace max_at_risk limit, and a paper test goes through", async () => {
+    const w = await world();
+    const buy = await template(w, "buy");
+    expect((await w.call("PUT", "/price_source", { thread: "parity-net" })).status).toBeLessThan(300);
+    await w.call("PUT", "/tradespace/policy", { max_at_risk_usd: { asset: "fiat:usd", amount: "1" } });
+    const live = (await w.call("POST", "/sectors", { command_id: cmd(), name: "L", mode: "live" })).body;
+    const oLive = (await w.call("POST", "/orbs", { command_id: cmd(), sector_id: live.id, name: "Live Orb", network: "parity-net", extensions: [] })).body;
+    expect(oLive.id).toBeGreaterThan(0);
+    const blocked = await w.runTest(buy.version_id, { assets: ["x:OPEN", "x:USDC"], orb_id: oLive.id });
+    expect(String(blocked.report?.refused?.[0]?.reason ?? "")).toContain("the tradespace would have");
+    const ok = await w.runTest(buy.version_id, { assets: ["x:OPEN", "x:USDC"], orb_id: w.orb.id });
+    expect(ok.report?.refused ?? []).toEqual([]);
+  }, 60_000);
+
+  test("a tradespace threshold refuses a live orb's test, and a paper test keeps trading", async () => {
+    const w = await world();
+    const buy = await template(w, "buy");
+    await w.call("PUT", "/tradespace/policy", { thresholds: [{ id: "t1", code: "open_missions > 0", effect: "reduce" }] });
+    const live = (await w.call("POST", "/sectors", { command_id: cmd(), name: "L", mode: "live" })).body;
+    const oLive = (await w.call("POST", "/orbs", { command_id: cmd(), sector_id: live.id, name: "Live Orb", network: "parity-net", extensions: [] })).body;
+    expect(oLive.id).toBeGreaterThan(0);
+    const blocked = await w.runTest(buy.version_id, { assets: ["x:OPEN", "x:USDC"], orb_id: oLive.id });
+    expect(blocked.report?.refused?.[0]?.reason).toContain("threshold t1");
+    const ok = await w.runTest(buy.version_id, { assets: ["x:OPEN", "x:USDC"], orb_id: w.orb.id });
+    expect(ok.report?.refused ?? []).toEqual([]);
+  }, 60_000);
+});
 describe("thresholds in a test", () => {
   test("a reduce threshold stops entries while it is violated, as live", async () => {
     const w = await world();

@@ -198,15 +198,33 @@ describe("host caps and state moves", () => {
     const m = await startTrade(h, o, { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: { amount: "10", asset: "paper:eth", decimals: 0 } } });
     expect(m.status).toBe(201);
   }, 30_000);
+  test("an open spot position reduces free() once (never twice) and a floor just under the holdings refuses the second entry", async () => {
+    const { tradingWorld } = await import("./fixtures/trading-world");
+    const w = await tradingWorld({ extensions: ["paper-dex"] });
+    const orb = w.orb as { id: number };
+    const trade = { spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty: { amount: "10", asset: "paper:eth", decimals: 0 } } };
+    const m1 = await w.startTrade(trade as any, undefined, orb.id);
+    expect(m1.status).toBe(201);
+    for (let i = 0; i < 200 && (await w.call("GET", `/missions/${m1.body.id}`)).body.state !== "live"; i++) await new Promise((r) => setTimeout(r, 25));
+    expect((await w.call("GET", `/missions/${m1.body.id}`)).body.state).toBe("live");
+    await w.call("PUT", `/sectors/${w.sector.id}/policy`, { reserve_floor_usd: { asset: "fiat:usd", amount: "8000000000000" } }); // $80,000: correctly counted free stays ≈ $100k; a double-counted position would say ≈ $141k and let the second entry through
+    const m2 = await w.startTrade(trade as any, undefined, orb.id);
+    expect(m2.status).toBe(409);
+    expect(String((m2.body as any)?.error ?? "").includes("below the reserve floor")).toBe(true);
+    await w.close();
+  }, 30_000);
+
+
+
 
 
 
   test("a sell that fills in part moves closing back to live, and a full resting fill closes live with by: venue_order", async () => {
-    const { Database } = await import("bun:sqlite");
-    const { migrate } = await import("../src/infrastructure/database");
     const { settleMission } = await import("../src/trading/positions");
     const { append, readMissionJournal } = await import("../src/trading/journal");
     const { accounts, post } = await import("../src/trading/books");
+    const { Database } = await import("bun:sqlite");
+    const { migrate } = await import("../src/infrastructure/database");
     const db = new Database(":memory:");
     migrate(db);
     db.exec("PRAGMA foreign_keys = OFF");
@@ -261,6 +279,106 @@ describe("host caps and state moves", () => {
     expect((await h.call("GET", `/sectors/${s.id}`)).body.policy).toEqual(sectorPolicy);
     expect((await h.call("GET", `/orbs/${o.id}`)).body.policy).toEqual(orbPolicy);
   }, 30_000);
+  test("tradespace.max_at_risk_usd refuses a trade that would cross it across two live sectors, and a paper sector trades untouched", async () => {
+    const { tradingWorld } = await import("./fixtures/trading-world");
+    const { createSector } = await import("../src/tradespace/sectors");
+    const { createOrb, connected } = await import("../src/tradespace/orbs");
+    const { setPriceSource } = await import("../src/trading/valuation");
+    const { setTradespacePolicy } = await import("../src/tradespace/policy");
+    const w = await tradingWorld({ extensions: ["paper-dex"] });
+    setPriceSource(w.db, "parity-net");
+    const sA = createSector(w.db, { command_id: "live-a", name: "A", mode: "live" }).sector;
+    const sB = createSector(w.db, { command_id: "live-b", name: "B", mode: "live" }).sector;
+    const orbA = createOrb(w.db, { command_id: "orb-a", sector_id: sA.id, name: "OA", network: "parity-net", extensions: [] }).orb; connected(w.db, orbA.id, null);
+    const orbB = createOrb(w.db, { command_id: "orb-b", sector_id: sB.id, name: "OB", network: "parity-net", extensions: [] }).orb; connected(w.db, orbB.id, null);
+    setTradespacePolicy(w.db, { max_at_risk_usd: { asset: "fiat:usd", amount: "1" } });
+    const trade = { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: { amount: "1", asset: "paper:eth", decimals: 0 } } };
+    const tA = await w.startTrade(trade as any, undefined, orbA.id);
+    expect([tA.status, String((tA.body as any)?.error ?? "").includes("the tradespace would have")]).toEqual([409, true]);
+    const tB = await w.startTrade(trade as any, undefined, orbB.id);
+    expect([tB.status, String((tB.body as any)?.error ?? "").includes("the tradespace would have")]).toEqual([409, true]);
+    const paper = await w.startTrade({ spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty: { amount: "10", asset: "paper:eth", decimals: 0 } } } as any, undefined, w.orb.id);
+    expect(paper.status).toBe(201);
+    await w.close();
+  }, 30_000);
+
+  test("a tradespace threshold breach reduces both live sectors' entries and leaves paper alone", async () => {
+    const { tradingWorld } = await import("./fixtures/trading-world");
+    const { createSector } = await import("../src/tradespace/sectors");
+    const { createOrb, connected } = await import("../src/tradespace/orbs");
+    const { setPriceSource } = await import("../src/trading/valuation");
+    const { setTradespacePolicy } = await import("../src/tradespace/policy");
+    const { append } = await import("../src/trading/journal");
+    const { accounts, post } = await import("../src/trading/books");
+    const w = await tradingWorld({ extensions: ["paper-dex"] });
+    setPriceSource(w.db, "parity-net");
+    const sA = createSector(w.db, { command_id: "live-a", name: "A", mode: "live" }).sector;
+    const sB = createSector(w.db, { command_id: "live-b", name: "B", mode: "live" }).sector;
+    const orbA = createOrb(w.db, { command_id: "orb-a", sector_id: sA.id, name: "OA", network: "parity-net", extensions: [] }).orb; connected(w.db, orbA.id, null);
+    const orbB = createOrb(w.db, { command_id: "orb-b", sector_id: sB.id, name: "OB", network: "parity-net", extensions: [] }).orb; connected(w.db, orbB.id, null);
+    // One filled buy in each live sector, so fills = 2 across the tradespace.
+    for (const [sid, oid, mid] of [[sA.id, orbA.id, 1], [sB.id, orbB.id, 2]] as const) {
+      w.db.run("INSERT INTO missions (id, sector_id, started_by, state, command_id, command_hash, created_at) VALUES (?, ?, 'user', 'live', ?, 'h', ?)", [mid, sid, `m${mid}`, Date.now()]);
+      const qty = { amount: "1", asset: "paper:eth", decimals: 0 };
+      const seq = append(w.db, { sector_id: sid, mission_id: mid, type: "fill", by: { kind: "door" }, cause: `a${mid}`, content: { action_id: `a${mid}`, mission_id: mid, assets: ["x:OPEN", "x:USDC"], trade: { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty, type: "market" } }, qty, price: "100", simulated: true } });
+      post(w.db, { sectorId: sid, orbId: oid, seq, entry: `fill:a${mid}`, legs: [{ account: accounts.position(mid), money: qty }, { account: accounts.platform, money: { amount: "-1", asset: "paper:eth", decimals: 0 } }] });
+    }
+    setTradespacePolicy(w.db, { thresholds: [{ id: "t1", code: "fills > 0", effect: "reduce" }] });
+    const trade = { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: { amount: "1", asset: "paper:eth", decimals: 0 } } };
+    for (const oid of [orbA.id, orbB.id]) {
+      const t = await w.startTrade(trade as any, undefined, oid);
+      expect([t.status, String((t.body as any)?.error ?? "").includes("threshold t1")]).toEqual([409, true]);
+    }
+    const paper = await w.startTrade({ spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty: { amount: "10", asset: "paper:eth", decimals: 0 } } } as any, undefined, w.orb.id);
+    expect(paper.status).toBe(201);
+    await w.close();
+  }, 30_000);
+
+  test("a live orb holding an unpriceable coin refuses the trade rather than guessing the limit", async () => {
+    const { tradingWorld } = await import("./fixtures/trading-world");
+    const { createSector } = await import("../src/tradespace/sectors");
+    const { createOrb, connected } = await import("../src/tradespace/orbs");
+    const { setPriceSource } = await import("../src/trading/valuation");
+    const { post, accounts } = await import("../src/trading/books");
+    const w = await tradingWorld({ extensions: ["paper-dex"] });
+    setPriceSource(w.db, "quote-dex");
+    const sA = createSector(w.db, { command_id: "live-a", name: "A", mode: "live" }).sector;
+    const orbA = createOrb(w.db, { command_id: "orb-a", sector_id: sA.id, name: "OA", network: "parity-net", extensions: [] }).orb;
+    connected(w.db, orbA.id, null);
+    w.db.query("UPDATE sectors SET policy = ? WHERE id = ?").run(JSON.stringify({ reserve_floor_usd: { asset: "fiat:usd", amount: "1" } }), sA.id);
+    // The sector holds a coin the price source quotes with no bids or asks.
+    post(w.db, { sectorId: sA.id, orbId: orbA.id, seq: 0, entry: "seed", legs: [{ account: accounts.asset("x:SILENT"), money: { amount: "5", asset: "x:SILENT", decimals: 0 } }, { account: accounts.platform, money: { amount: "-5", asset: "x:SILENT", decimals: 0 } }] });
+    const trade = { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: { amount: "1", asset: "paper:eth", decimals: 0 } } };
+    const t = await w.startTrade(trade as any, undefined, orbA.id);
+    expect([t.status, String((t.body as any)?.error ?? "").includes("can't be valued")]).toEqual([409, true]);
+    await w.close();
+  }, 30_000);
+
+  test("a live sector's own threshold reads the sector's facts, not the tradespace's", async () => {
+    const { tradingWorld } = await import("./fixtures/trading-world");
+    const { createSector } = await import("../src/tradespace/sectors");
+    const { createOrb, connected } = await import("../src/tradespace/orbs");
+    const { setPriceSource } = await import("../src/trading/valuation");
+    const { setTradespacePolicy } = await import("../src/tradespace/policy");
+    const w = await tradingWorld({ extensions: ["paper-dex"] });
+    setPriceSource(w.db, "parity-net");
+    const sA = createSector(w.db, { command_id: "live-a", name: "A", mode: "live" }).sector;
+    const sB = createSector(w.db, { command_id: "live-b", name: "B", mode: "live" }).sector;
+    const orbA = createOrb(w.db, { command_id: "orb-a", sector_id: sA.id, name: "OA", network: "parity-net", extensions: [] }).orb; connected(w.db, orbA.id, null);
+    const orbB = createOrb(w.db, { command_id: "orb-b", sector_id: sB.id, name: "OB", network: "parity-net", extensions: [] }).orb; connected(w.db, orbB.id, null);
+    // A live mission sits only in B: the tradespace has one open mission, sector A has none.
+    w.db.run("INSERT INTO missions (id, sector_id, started_by, state, command_id, command_hash, created_at) VALUES (1, ?, 'user', 'live', 'm1', 'h', ?)", [sB.id, Date.now()]);
+    w.db.query("UPDATE sectors SET policy = ? WHERE id = ?").run(JSON.stringify({ thresholds: [{ id: "s1", code: "open_missions > 1", effect: "reduce" }] }), sA.id);
+    const trade = { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: { amount: "1", asset: "paper:eth", decimals: 0 } } };
+    const t = await w.startTrade(trade as any, undefined, orbA.id);
+    expect([t.status, String((t.body as any)?.error ?? "").includes("threshold s1")]).toEqual([201, false]);
+    // With the tradespace threshold added, the same entry reads the shared facts and is refused by t1.
+    setTradespacePolicy(w.db, { thresholds: [{ id: "t1", code: "open_missions > 1", effect: "reduce" }] });
+    const t2 = await w.startTrade(trade as any, undefined, orbA.id);
+    expect([t2.status, String((t2.body as any)?.error ?? "").includes("threshold t1")]).toEqual([409, true]);
+    await w.close();
+  }, 30_000);
+
 });
 
   test("model_calls_per_day round-trips through the sector policy, and a negative is refused", async () => {
@@ -275,9 +393,9 @@ describe("host caps and state moves", () => {
 
   // 9.2c Q7: every role carries its own budget of the same number; yesterday's turns and the user's chats are not model turns.
   test("the model's daily budget is counted per role on today's turns only", async () => {
+    const { budgetLeft } = await import("../src/reflex/adjustments");
     const { Database } = await import("bun:sqlite");
     const { migrate } = await import("../src/infrastructure/database");
-    const { budgetLeft } = await import("../src/reflex/adjustments");
     const db = new Database(":memory:");
     migrate(db);
     db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'S', 'paper', 'active', '" + "{\"model_calls_per_day\":2}" + "', 's', 'h', 1)").run();
@@ -293,3 +411,4 @@ describe("host caps and state moves", () => {
     expect(budgetLeft(db, "scout", 1)).toBe(0);
     expect(budgetLeft(db, "manager", 1)).toBe(2);
   });
+

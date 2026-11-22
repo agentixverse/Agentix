@@ -273,8 +273,9 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
     gaps.push("No orb was named, so your policy and your sector's thresholds weren't applied.");
   }
   const tradespace = tradespacePolicy(db);
-  // A paper sector's trades don't run against the tradespace limit (live only).
+  // A paper sector's trades don't run against the tradespace limit (live only). The tradespace's own thresholds read the test's own trades the same way, appended after the sector's.
   if (tradespace.max_at_risk_usd && orbMode === "live") rules.tradespace = { max_at_risk_usd: tradespace.max_at_risk_usd };
+  if (orbMode === "live") thresholds = [...thresholds, ...tradespace.thresholds];
   if (thresholds.length) gaps.push("Thresholds read this test's own trades, from nothing, and not the rest of your sector.");
 
   const recorded = new Map<number, boolean>();

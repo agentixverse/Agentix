@@ -39,8 +39,9 @@ const DAY_MS = 86_400_000;
 
 type Holding = { asset: string; amount: bigint; decimals: number };
 
+  // Only `asset:` counts: a fill posts both `position:` (an intent) and `asset:` (the coin the statement says), and counting both counts every open spot position twice.
 export function holdings(db: Database, o: { sectorId: number; orbId?: number }): Holding[] {
-  const base = "SELECT asset, decimals, amount FROM postings WHERE (account LIKE 'asset:%' OR account LIKE 'position:%')";
+  const base = "SELECT asset, decimals, amount FROM postings WHERE (account LIKE 'asset:%')";
   const where = o.orbId === undefined ? `${base} AND sector_id = ? ORDER BY id` : `${base} AND sector_id = ? AND orb_id = ? ORDER BY id`;
   const list = rows(
     z.object({ asset: z.string(), decimals: z.number(), amount: z.string() }),
