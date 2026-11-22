@@ -524,6 +524,7 @@ Gone after this step:
 - [ ] Replaying a recorded ask for a closed mission answers from the record and never dispatches. A cancel-only ask whose follow-up became moot gets a terminal answer from the recorded cancel and the mission state (D6 review round 3, R3-1, `door-bridge.ts:92`, `:238`).
 - [ ] `enter`'s refusal survives its own rollback: after the failed admission unwinds, commit the refusal (on the sector for a closed mission), with the ask id as cause, then rethrow (D6 review round 3, R3-2, `trading.ts:1283`, `door.ts:473`). This predates D6.
 - [ ] **Money path.** A flatten lifted while `exitScope` is mid-pass still acts on its stale scope: on main it can send sells for funded missions in later sectors (`trading.ts:981-1015`), and since D6 it can close a quiet exploration too. `exitScope` rechecks, per mission and inside the transaction, that its kill (`killId`) still stands, and the immediate threshold-flatten path passes its kill id (`reflex.ts:114`). Red test: pause an earlier sector's exit, lift the flatten, then resume the pass; no later sell is sent and no exploration is closed (D6 review round 4, R4-1).
+- [ ] A compare retried after a failure can pair a half saved in one attempt with a half run fresh in the next. If the venue corrected its bars in between, the two halves read different bars. Reuse a saved half only when its other half was saved in the same attempt, with a test (8.2b's Sol review, M2, `host.ts:463`, 2026-11-22).
 
 **Waits on you.** Nothing.
 
