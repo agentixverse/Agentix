@@ -2,6 +2,17 @@
 
 You are now the **Manager** of the Agentix build, in the thread `import:claudeAgent:6aba1dd2-b531-4ed7-8c96-7af30cced28a`. Read this file whole, then `context/build-plan.md` ("Where we are"), `context/build-history.md` (the last ~15 entries), `context/workers/handbook.md`, and the memory index the harness gives you.
 
+## Update, 2026-11-22 afternoon (Opus, Manager): read this first
+
+- **Merged and closed today:** 6.10b (`5546047`), 8.2b (`de62a19`), 6.10a part 2 with the Sol round (`b9d4031`). No step worktrees are left; main is the only checkout.
+- **Live take_profit regression on main is fixed** (6.10a, `8c43a48`).
+- **`gate.sh` was broken** from `d0cdc56` to `205eab1`: `/bin/bash` 3.2 has no `globstar`, so it matched no files and wrote only `DONE`. It now runs under `env bash`. The latest full gates are `context/reports/gate-6.10b.txt`, `gate-8.2b.txt` and `gate-6.10a-sol.txt`.
+- **Helpers:** the owner counts Gemini 4 Neon (Low) as equal to Sol medium; either counts as the real review. **Both are out of quota** (Neon for about 138 h from ~15:00; Sol on a ChatGPT usage limit). Until one returns, the Manager reviews small fixes itself and the Master does full rounds.
+- **Worker 7 has the go for P2 of the test rewrite** (sent 2026-11-22). Workers 3, 4 and 5 are standing by. **Nobody else runs host tests** until the rewrite is done.
+- **10.1d gained four items:** 8.2b's M2 and the Master's note 4, and the Master's two 6.10a addendum notes (the one-sided ordinal, and plain `take_profit` against `take-profit.mdx` rule 3).
+- **Worker 3 once used `t3_thread_launch`** for a review (a stray top-level Ember thread). The owner had it shut down. Helpers only ever go through `delegate_task`.
+- **Next** is "After Worker 7 is done" below, unchanged.
+
 ## Update since 07:06 (what Gemini 4 Neon did)
 
 - **Restarted Workers 3, 4, and 5** after all three `pi` (`meta/muse-ember-1.0`) threads failed on provider/network errors (`getaddrinfo ENOTFOUND api.meta.ai`).
