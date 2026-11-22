@@ -28,7 +28,7 @@ packages/
                     mcp/         client · read · act
                     blocks/      registry · run
                     ports
-  harness/src/      agents/      scout · compliance
+  harness/src/      agents/      scout · compliance · fitting · template · model
                     tools/       execution/ (close-mission, arm-stop) · research/ (read-thread)
                                  · compliance/ (propose-adjustment)
                     config · runner · context · tool-authorization · ports
@@ -53,7 +53,7 @@ host/src/           main · composition · readiness
 
 1. **One owner per fact.** Every table, journal entry type and stored machine has one owner. Others ask it through its exports.
 2. **One database.** Every table lives in `agentix.db`, created by the steps in `host/src/infrastructure/database/migrations/`, one file each, run in order at boot. Tables reference across packages both ways, so they can't be split. The queue's `jobs.db` is a separate file, owned by its library. Agents keep no database of their own: a scout's memory is its mission's journal.
-3. **Packages never import each other's code.** `kernel` sits under all of them. `sandbox`, `harness` and `tradespace` are siblings, and `host` wires them together: it answers the `ports.ts` that sandbox and harness declare, and hands tradespace the `act` capability. This is the old plan's rule (`repository-structure.md` §7).
+3. **Packages never import each other's code.** `kernel` sits under all of them. `sandbox`, `harness` and `tradespace` are siblings, and `host` wires them together: it answers the `ports.ts` that sandbox and harness declare, and hands tradespace the `act` capability. `modes` (build plan 10.1c) sits beside `kernel`: both `sandbox` (through `bin/agx`) and `tradespace` import it, so it imports nothing but `kernel` itself. This is the old plan's rule (`repository-structure.md` §7).
 4. **The door holds the only key.** Host hands sandbox's `act` to `trading/door` alone. An agent's tools reach the door through `harness/ports.ts`.
 5. **Imports go through `index.ts` only.**
 6. **There is one tradespace.** A paper sector simulates a whole strategy on the wall clock. A studio test is a replay: a calculation that saves only its report.
