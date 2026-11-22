@@ -1090,6 +1090,23 @@ Commits `c8025e1`, `d6dc55d`, `43ed3c5`, `349602d` (Worker 4).
 - **Checks:** full gate (`context/reports/gate-6.10b.txt`) 1,223 pass / 117 fail against the baseline's 1,173 / 125; solo re-runs after the last fix: `sandbox` 48/0, `modes` 28/0, `deployments` 27/0 (its earlier failures were load: they fail on main too).
 - **Tooling:** `gate.sh` ran under macOS `/bin/bash` 3.2, which has no `globstar`, so since `d0cdc56` it found no files and wrote only `DONE`; fixed in `205eab1`.
 
+### 8.2b · What the scout changed, as a test you ask for
+
+*Completed 2026-11-22; Master PASSED (Round 2 at `f9d46de`); Sol reviewed; merged `de62a19`.*
+
+**What was built.** `POST /deployments/:id/compare` over a window the deployment ran live: the version that ran is tested twice, once with the scout's recorded answers and once with every block that asks the scout disarmed as `pass`. Both reports are saved, with the difference in USD (`composer/expectations.12`, `.13`).
+- The version is the one the window's missions started on (`missions.version_id`), and its own file (`deploymentProgram(db, id, versionId)`). A window that spans a version change is refused, naming where to split it.
+- A duplicate request joins the live run and never cancels it; one retry per failure. Compares are per host, drained on stop, and never touch live state.
+- `difference_usd` prices each realized asset with its own decimals and price source, and is `null` without a price.
+- The deployment journal window is half-open, `[from, to)`.
+- `stopAll` removes the socket folder before the data-dir lock is released.
+- `expectations.mdx` rule 12: the version that ran, the split-window refusal, and a named-value scout ask recorded as a fidelity gap.
+
+Commits `b2fc9ef`, `ca62b53`, `f76e5d6` (Worker 5); `f9d46de` and the Master's round-2 notes (Manager).
+
+- **Checks:** full gate (`context/reports/gate-8.2b.txt`) 1,245 pass / 117 fail over 63 files; `compare` 19/0. `batch-events` went 6/0 → 4/2 under the half-open window (its test passed `to = Date.now()` for rows written that millisecond); the test was fixed. `deployments`' "the old hash is refused" flakes, and passes 27/0 alone.
+- **Still owed** (build plan 10.1d): a retry pairing halves from different attempts (Sol M2); an older version replayed with the current surface and fitted values (the Master's note 4).
+
 ## Panels
 
 The one panel step done so far; the rest is phase 13 of the plan.

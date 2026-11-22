@@ -49,8 +49,8 @@ When a step finishes, the history records how long it really took, and the guess
 
 | | |
 |---|---|
-| Built | sectors, orbs, threads in sandboxes, the door (counting trades), the kill switch, reconciliation, the paper venue, and `spot`, which has traded on the Binance test network. The composer runs every live strategy in workerd (6.8b); old deployments are converted and the old live engine is gone (6.8c); mission journals, four mission states, the agent channel and one scout per mission whose memory is its journal (6.7a–6.7d); rooms as lists, the data plane, types, codes, stable ids and shells (6.7e–6.7j); TA-Lib indicators as a data thread (6.9b); each mode brings its own test part (6.10b) |
-| In progress (2026-11-22) | 6.10a (the Sol round's fixes, `fix/6.10a-sol`), 8.2b (`step/8.2b-scout-test`), 9.6a and 9.6b (merged as harness-ready; waiting on the live testnet run and your sign-off), the host test rewrite (Worker 7, planning). Main has 145 tests failing in 22 host files, run one at a time (10.1a's audit) |
+| Built | sectors, orbs, threads in sandboxes, the door (counting trades), the kill switch, reconciliation, the paper venue, and `spot`, which has traded on the Binance test network. The composer runs every live strategy in workerd (6.8b); old deployments are converted and the old live engine is gone (6.8c); mission journals, four mission states, the agent channel and one scout per mission whose memory is its journal (6.7a–6.7d); rooms as lists, the data plane, types, codes, stable ids and shells (6.7e–6.7j); TA-Lib indicators as a data thread (6.9b); each mode brings its own test part (6.10b); what the scout changed, as a test you ask for (8.2b) |
+| In progress (2026-11-22) | 6.10a (the Sol round's fixes, `fix/6.10a-sol`), 9.6a and 9.6b (merged as harness-ready; waiting on the live testnet run and your sign-off), the host test rewrite (Worker 7, planning). Main has 145 tests failing in 22 host files, run one at a time (10.1a's audit) |
 | Next | sort out the failing tests on main; 10.1b (the move) after 10.1a; 9.6a's live run and your sign-off on decisions 22 and 24 and the account stream |
 
 | Phase | Is | Steps | Size |
@@ -310,37 +310,6 @@ Gone after this step:
 
 ---
 
----
-
-### 8. Views that tell the truth
-
-#### 8.2b What the scout changed, as a test you ask for
-
-**What it is.** A report on what the scout's gates were worth over a period a deployment ran live: the same version tested twice, once with the scout's recorded answers and once with every block that asks the scout disarmed as `pass`.
-
-**Size.** small
-
-**Read first.** `docs/reference/composer/expectations.mdx#what-the-scout-changed` · `docs/concepts/strategies.mdx#a-test`
-
-**Finished shape.**
-
-Exists after this step:
-- `POST /deployments/:id/compare` with a period the deployment ran live: two tests of its version, both reports saved, with the difference in USD. Spec: `composer/expectations.12` and `.13`.
-
-Gone after this step: nothing.
-
-**Spikes.** None.
-
-**Do.**
-- [ ] Failing tests for `composer/expectations.12` and `.13`.
-- [ ] The route, running both tests in the test worker.
-
-**Waits on you.** Nothing: decision 48 settled it.
-
-**Done when.** A test names `composer/expectations.12`: over a period where the scout answered no once, the two reports differ by that trade, and nothing in the deployment changed.
-
----
-
 ### 9. The app, and the first small real trade
 
 #### 9.6a What the testnet really does, measured
@@ -525,6 +494,7 @@ Gone after this step:
 - [ ] `enter`'s refusal survives its own rollback: after the failed admission unwinds, commit the refusal (on the sector for a closed mission), with the ask id as cause, then rethrow (D6 review round 3, R3-2, `trading.ts:1283`, `door.ts:473`). This predates D6.
 - [ ] **Money path.** A flatten lifted while `exitScope` is mid-pass still acts on its stale scope: on main it can send sells for funded missions in later sectors (`trading.ts:981-1015`), and since D6 it can close a quiet exploration too. `exitScope` rechecks, per mission and inside the transaction, that its kill (`killId`) still stands, and the immediate threshold-flatten path passes its kill id (`reflex.ts:114`). Red test: pause an earlier sector's exit, lift the flatten, then resume the pass; no later sell is sent and no exploration is closed (D6 review round 4, R4-1).
 - [ ] A compare retried after a failure can pair a half saved in one attempt with a half run fresh in the next. If the venue corrected its bars in between, the two halves read different bars. Reuse a saved half only when its other half was saved in the same attempt, with a test (8.2b's Sol review, M2, `host.ts:463`, 2026-11-22).
+- [ ] A compare of an older version replays it with the deployment's current surface and fitted values, since neither is kept per version. If surfaces or fitted values are ever snapshotted per version, `deploymentProgram(db, id, versionId)` reads that version's own (`composer/store.ts:57`; the Master's 8.2b round 2, note 4, 2026-11-22).
 
 **Waits on you.** Nothing.
 
