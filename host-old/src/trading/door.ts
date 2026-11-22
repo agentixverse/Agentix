@@ -10,7 +10,6 @@ import { places, scaled, type Instrument } from "../threads/market";
 import { onPaper } from "../threads/paper";
 import { byHash } from "../threads/releases";
 import { append, type By } from "./journal";
-import { ExpectationTable } from "./expectations";
 import { decideClose, decideEntry, decideStart, decideStop, type Kills, type MissionView, type OrbView, Refused, type Refusal, type UsdMeasure } from "./engine";
 import { killsOver, levelOf, missionTarget, orbTarget, type Target } from "./kills";
 import { type Action, ActionRow, actionsOf, askedOf, closableOf, closableOfTrade, filledOf, getAction, getMission, heldOfTrade, isEntry, isInFlight, type Mission, orbsOf, positionOf, positionsOf, quoteSpentOf, tradeOf, tradesOf } from "./positions";

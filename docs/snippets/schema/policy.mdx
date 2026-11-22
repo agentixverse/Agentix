@@ -64,6 +64,121 @@
   <ResponseField name="model_calls_per_day" type={"integer"}>
     Each agent role's model budget in this sector, 200 a day by default (docs/reference/laws/policy.mdx).
   </ResponseField>
+  <ResponseField name="expectations" type={"object"}>
+    How much each expectation measure may wander for orders in this policy. Unset measures take the host default; a sector's are overridden by an orb's, then by an order block's `expect`.
+    <Expandable title="fields">
+      <ResponseField name="slippage_bps" type={"expectation_range"}>
+        How much one expectation measure may wander: at most `normal` is met, then it drifts, and past `limit` it is missed. (composer/expectations.3)
+        <Expandable title="fields">
+          <ResponseField name="normal" type={"number"} required>
+            The most the measure may be and still be met, in the measure's unit.
+          </ResponseField>
+          <ResponseField name="limit" type={"number"} required>
+            The most it may be at all. Past it, the expectation is missed. `normal` ≤ `limit`.
+          </ResponseField>
+          <ResponseField name="on_miss" type={"\"note\" | \"issue\" | \"wake\""}>
+            What a miss does: `note` writes it in the journal only; `issue` also opens an issue; `wake` also wakes the mission's scout.
+          </ResponseField>
+          <ResponseField name="runs" type={"object"}>
+            <Expandable title="fields">
+              <ResponseField name="of" type={"integer"} required>
+              </ResponseField>
+              <ResponseField name="drifted" type={"integer"} required>
+              </ResponseField>
+            </Expandable>
+          </ResponseField>
+        </Expandable>
+      </ResponseField>
+      <ResponseField name="fill_seconds" type={"expectation_range"}>
+        How much one expectation measure may wander: at most `normal` is met, then it drifts, and past `limit` it is missed. (composer/expectations.3)
+        <Expandable title="fields">
+          <ResponseField name="normal" type={"number"} required>
+            The most the measure may be and still be met, in the measure's unit.
+          </ResponseField>
+          <ResponseField name="limit" type={"number"} required>
+            The most it may be at all. Past it, the expectation is missed. `normal` ≤ `limit`.
+          </ResponseField>
+          <ResponseField name="on_miss" type={"\"note\" | \"issue\" | \"wake\""}>
+            What a miss does: `note` writes it in the journal only; `issue` also opens an issue; `wake` also wakes the mission's scout.
+          </ResponseField>
+          <ResponseField name="runs" type={"object"}>
+            <Expandable title="fields">
+              <ResponseField name="of" type={"integer"} required>
+              </ResponseField>
+              <ResponseField name="drifted" type={"integer"} required>
+              </ResponseField>
+            </Expandable>
+          </ResponseField>
+        </Expandable>
+      </ResponseField>
+      <ResponseField name="unfilled_pct" type={"expectation_range"}>
+        How much one expectation measure may wander: at most `normal` is met, then it drifts, and past `limit` it is missed. (composer/expectations.3)
+        <Expandable title="fields">
+          <ResponseField name="normal" type={"number"} required>
+            The most the measure may be and still be met, in the measure's unit.
+          </ResponseField>
+          <ResponseField name="limit" type={"number"} required>
+            The most it may be at all. Past it, the expectation is missed. `normal` ≤ `limit`.
+          </ResponseField>
+          <ResponseField name="on_miss" type={"\"note\" | \"issue\" | \"wake\""}>
+            What a miss does: `note` writes it in the journal only; `issue` also opens an issue; `wake` also wakes the mission's scout.
+          </ResponseField>
+          <ResponseField name="runs" type={"object"}>
+            <Expandable title="fields">
+              <ResponseField name="of" type={"integer"} required>
+              </ResponseField>
+              <ResponseField name="drifted" type={"integer"} required>
+              </ResponseField>
+            </Expandable>
+          </ResponseField>
+        </Expandable>
+      </ResponseField>
+      <ResponseField name="stop_resting_seconds" type={"expectation_range"}>
+        How much one expectation measure may wander: at most `normal` is met, then it drifts, and past `limit` it is missed. (composer/expectations.3)
+        <Expandable title="fields">
+          <ResponseField name="normal" type={"number"} required>
+            The most the measure may be and still be met, in the measure's unit.
+          </ResponseField>
+          <ResponseField name="limit" type={"number"} required>
+            The most it may be at all. Past it, the expectation is missed. `normal` ≤ `limit`.
+          </ResponseField>
+          <ResponseField name="on_miss" type={"\"note\" | \"issue\" | \"wake\""}>
+            What a miss does: `note` writes it in the journal only; `issue` also opens an issue; `wake` also wakes the mission's scout.
+          </ResponseField>
+          <ResponseField name="runs" type={"object"}>
+            <Expandable title="fields">
+              <ResponseField name="of" type={"integer"} required>
+              </ResponseField>
+              <ResponseField name="drifted" type={"integer"} required>
+              </ResponseField>
+            </Expandable>
+          </ResponseField>
+        </Expandable>
+      </ResponseField>
+      <ResponseField name="bar_late_seconds" type={"expectation_range"}>
+        How much one expectation measure may wander: at most `normal` is met, then it drifts, and past `limit` it is missed. (composer/expectations.3)
+        <Expandable title="fields">
+          <ResponseField name="normal" type={"number"} required>
+            The most the measure may be and still be met, in the measure's unit.
+          </ResponseField>
+          <ResponseField name="limit" type={"number"} required>
+            The most it may be at all. Past it, the expectation is missed. `normal` ≤ `limit`.
+          </ResponseField>
+          <ResponseField name="on_miss" type={"\"note\" | \"issue\" | \"wake\""}>
+            What a miss does: `note` writes it in the journal only; `issue` also opens an issue; `wake` also wakes the mission's scout.
+          </ResponseField>
+          <ResponseField name="runs" type={"object"}>
+            <Expandable title="fields">
+              <ResponseField name="of" type={"integer"} required>
+              </ResponseField>
+              <ResponseField name="drifted" type={"integer"} required>
+              </ResponseField>
+            </Expandable>
+          </ResponseField>
+        </Expandable>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
 </Accordion>
 <Accordion title="orb policy">
   <ResponseField name="assets" type={"[string, string][]"}>
@@ -102,6 +217,121 @@
       </ResponseField>
       <ResponseField name="amount" type={"string"} required>
         Whole units of 1e-8 USD, never a fraction.
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+  <ResponseField name="expectations" type={"object"}>
+    How much each expectation measure may wander for orders in this policy. Unset measures take the host default; a sector's are overridden by an orb's, then by an order block's `expect`.
+    <Expandable title="fields">
+      <ResponseField name="slippage_bps" type={"expectation_range"}>
+        How much one expectation measure may wander: at most `normal` is met, then it drifts, and past `limit` it is missed. (composer/expectations.3)
+        <Expandable title="fields">
+          <ResponseField name="normal" type={"number"} required>
+            The most the measure may be and still be met, in the measure's unit.
+          </ResponseField>
+          <ResponseField name="limit" type={"number"} required>
+            The most it may be at all. Past it, the expectation is missed. `normal` ≤ `limit`.
+          </ResponseField>
+          <ResponseField name="on_miss" type={"\"note\" | \"issue\" | \"wake\""}>
+            What a miss does: `note` writes it in the journal only; `issue` also opens an issue; `wake` also wakes the mission's scout.
+          </ResponseField>
+          <ResponseField name="runs" type={"object"}>
+            <Expandable title="fields">
+              <ResponseField name="of" type={"integer"} required>
+              </ResponseField>
+              <ResponseField name="drifted" type={"integer"} required>
+              </ResponseField>
+            </Expandable>
+          </ResponseField>
+        </Expandable>
+      </ResponseField>
+      <ResponseField name="fill_seconds" type={"expectation_range"}>
+        How much one expectation measure may wander: at most `normal` is met, then it drifts, and past `limit` it is missed. (composer/expectations.3)
+        <Expandable title="fields">
+          <ResponseField name="normal" type={"number"} required>
+            The most the measure may be and still be met, in the measure's unit.
+          </ResponseField>
+          <ResponseField name="limit" type={"number"} required>
+            The most it may be at all. Past it, the expectation is missed. `normal` ≤ `limit`.
+          </ResponseField>
+          <ResponseField name="on_miss" type={"\"note\" | \"issue\" | \"wake\""}>
+            What a miss does: `note` writes it in the journal only; `issue` also opens an issue; `wake` also wakes the mission's scout.
+          </ResponseField>
+          <ResponseField name="runs" type={"object"}>
+            <Expandable title="fields">
+              <ResponseField name="of" type={"integer"} required>
+              </ResponseField>
+              <ResponseField name="drifted" type={"integer"} required>
+              </ResponseField>
+            </Expandable>
+          </ResponseField>
+        </Expandable>
+      </ResponseField>
+      <ResponseField name="unfilled_pct" type={"expectation_range"}>
+        How much one expectation measure may wander: at most `normal` is met, then it drifts, and past `limit` it is missed. (composer/expectations.3)
+        <Expandable title="fields">
+          <ResponseField name="normal" type={"number"} required>
+            The most the measure may be and still be met, in the measure's unit.
+          </ResponseField>
+          <ResponseField name="limit" type={"number"} required>
+            The most it may be at all. Past it, the expectation is missed. `normal` ≤ `limit`.
+          </ResponseField>
+          <ResponseField name="on_miss" type={"\"note\" | \"issue\" | \"wake\""}>
+            What a miss does: `note` writes it in the journal only; `issue` also opens an issue; `wake` also wakes the mission's scout.
+          </ResponseField>
+          <ResponseField name="runs" type={"object"}>
+            <Expandable title="fields">
+              <ResponseField name="of" type={"integer"} required>
+              </ResponseField>
+              <ResponseField name="drifted" type={"integer"} required>
+              </ResponseField>
+            </Expandable>
+          </ResponseField>
+        </Expandable>
+      </ResponseField>
+      <ResponseField name="stop_resting_seconds" type={"expectation_range"}>
+        How much one expectation measure may wander: at most `normal` is met, then it drifts, and past `limit` it is missed. (composer/expectations.3)
+        <Expandable title="fields">
+          <ResponseField name="normal" type={"number"} required>
+            The most the measure may be and still be met, in the measure's unit.
+          </ResponseField>
+          <ResponseField name="limit" type={"number"} required>
+            The most it may be at all. Past it, the expectation is missed. `normal` ≤ `limit`.
+          </ResponseField>
+          <ResponseField name="on_miss" type={"\"note\" | \"issue\" | \"wake\""}>
+            What a miss does: `note` writes it in the journal only; `issue` also opens an issue; `wake` also wakes the mission's scout.
+          </ResponseField>
+          <ResponseField name="runs" type={"object"}>
+            <Expandable title="fields">
+              <ResponseField name="of" type={"integer"} required>
+              </ResponseField>
+              <ResponseField name="drifted" type={"integer"} required>
+              </ResponseField>
+            </Expandable>
+          </ResponseField>
+        </Expandable>
+      </ResponseField>
+      <ResponseField name="bar_late_seconds" type={"expectation_range"}>
+        How much one expectation measure may wander: at most `normal` is met, then it drifts, and past `limit` it is missed. (composer/expectations.3)
+        <Expandable title="fields">
+          <ResponseField name="normal" type={"number"} required>
+            The most the measure may be and still be met, in the measure's unit.
+          </ResponseField>
+          <ResponseField name="limit" type={"number"} required>
+            The most it may be at all. Past it, the expectation is missed. `normal` ≤ `limit`.
+          </ResponseField>
+          <ResponseField name="on_miss" type={"\"note\" | \"issue\" | \"wake\""}>
+            What a miss does: `note` writes it in the journal only; `issue` also opens an issue; `wake` also wakes the mission's scout.
+          </ResponseField>
+          <ResponseField name="runs" type={"object"}>
+            <Expandable title="fields">
+              <ResponseField name="of" type={"integer"} required>
+              </ResponseField>
+              <ResponseField name="drifted" type={"integer"} required>
+              </ResponseField>
+            </Expandable>
+          </ResponseField>
+        </Expandable>
       </ResponseField>
     </Expandable>
   </ResponseField>

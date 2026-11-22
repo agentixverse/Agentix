@@ -17353,6 +17353,28 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
             "type": "integer",
             "minimum": 0,
             "description": "Each agent role's model budget in this sector, 200 a day by default (docs/reference/laws/policy.mdx)."
+          },
+          "expectations": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "How much each expectation measure may wander for orders in this policy. Unset measures take the host default; a sector's are overridden by an orb's, then by an order block's `expect`.",
+            "properties": {
+              "slippage_bps": {
+                "$ref": "#/$defs/expectation_range"
+              },
+              "fill_seconds": {
+                "$ref": "#/$defs/expectation_range"
+              },
+              "unfilled_pct": {
+                "$ref": "#/$defs/expectation_range"
+              },
+              "stop_resting_seconds": {
+                "$ref": "#/$defs/expectation_range"
+              },
+              "bar_late_seconds": {
+                "$ref": "#/$defs/expectation_range"
+              }
+            }
           }
         }
       },
@@ -17395,6 +17417,28 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           "max_out_per_day": {
             "$ref": "#/$defs/limit",
             "description": "The most money out today on this orb, in USD."
+          },
+          "expectations": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "How much each expectation measure may wander for orders in this policy. Unset measures take the host default; a sector's are overridden by an orb's, then by an order block's `expect`.",
+            "properties": {
+              "slippage_bps": {
+                "$ref": "#/$defs/expectation_range"
+              },
+              "fill_seconds": {
+                "$ref": "#/$defs/expectation_range"
+              },
+              "unfilled_pct": {
+                "$ref": "#/$defs/expectation_range"
+              },
+              "stop_resting_seconds": {
+                "$ref": "#/$defs/expectation_range"
+              },
+              "bar_late_seconds": {
+                "$ref": "#/$defs/expectation_range"
+              }
+            }
           }
         }
       },
@@ -17416,6 +17460,57 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
             "description": "At most this much across every live sector may be at risk at once, in USD. Paper sectors don't count."
           }
         }
+      },
+      "expectation_range": {
+        "title": "A range",
+        "description": "How much one expectation measure may wander: at most `normal` is met, then it drifts, and past `limit` it is missed. (composer/expectations.3)",
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "normal": {
+            "type": "number",
+            "minimum": 0,
+            "description": "The most the measure may be and still be met, in the measure's unit."
+          },
+          "limit": {
+            "type": "number",
+            "minimum": 0,
+            "description": "The most it may be at all. Past it, the expectation is missed. `normal` ≤ `limit`."
+          },
+          "on_miss": {
+            "type": "string",
+            "enum": [
+              "note",
+              "issue",
+              "wake"
+            ],
+            "description": "What a miss does: `note` writes it in the journal only; `issue` also opens an issue; `wake` also wakes the mission's scout."
+          },
+          "runs": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "of": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "drifted": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "of",
+              "drifted"
+            ]
+          }
+        },
+        "required": [
+          "normal",
+          "limit"
+        ]
       }
     }
   },

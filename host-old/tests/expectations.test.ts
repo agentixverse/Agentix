@@ -3,6 +3,8 @@
 // inserted by hand, so the measurement functions run without the sandbox and the trading machine.
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { decMid } from "../src/trading/dec-mid";
 import { migrate } from "../src/infrastructure/database";
 import {
@@ -15,6 +17,7 @@ import {
   measureStopResting,
   rangeFor,
   recordDriftMiss,
+  measureBarLate,
   sweepTimeouts,
   writeExpectationReport,
   type Measure,
@@ -29,7 +32,7 @@ function makeDb(): { db: Database; sector_id: number; orb_id: number; mission_id
   const user = (db.query("SELECT id FROM users LIMIT 1").get() as { id: number }).id;
   db.query("INSERT INTO sectors (user_id, command_id, name, mode, state, policy, command_hash, created_at) VALUES (?, ?, 's', 'paper', 'active', '{}', 'hash', ?)").run(user, `s-${now}`, now);
   const sector_id = (db.query("SELECT id FROM sectors").get() as { id: number }).id;
-  db.query("INSERT INTO thread_registry (hash, name, version, manifest, scan, state, found_at) VALUES (?, 'fault-dex', '1', '{}', 'scanned', 'installed', ?)").run(`h-${now}`, now);
+  db.query("INSERT INTO thread_registry (hash, name, version, manifest, scan, state, found_at) VALUES (?, 'fault-dex', '1', ?, NULL, 'installed', ?)").run(`h-${now}`, readFileSync(join(import.meta.dir, "fixtures/fault-threads/fault-dex/agx.json"), "utf8"), now);
   db.query("INSERT INTO orbs (sector_id, command_id, network, name, state, context, policy, command_hash, created_at) VALUES (?, ?, 'paper', 'o', 'connected', '', '{}', 'hash', ?)").run(sector_id, `o-${now}`, now);
   const orb_id = (db.query("SELECT id FROM orbs").get() as { id: number }).id;
   const hash = (db.query("SELECT hash FROM thread_registry").get() as { hash: string }).hash;
@@ -638,4 +641,134 @@ describe("8.2a expectations", () => {
     expect(samples[0]!.outcome).toBe("met");
     expect(samples[0]!.value).toBe(0);
   });
+  // proves: laws/policy.8
+  test("PUT policy endpoints accept expectations, reject normal > limit, and orbView proceeds", async () => {
+    const { db, sector_id, orb_id } = makeDb();
+    const { serve } = await import("../src/api/server");
+    const { orbView } = await import("../src/trading/door");
+    const token = "expectations-policy-test";
+    const server = serve({
+      port: 0,
+      token,
+      db: () => db,
+      trading: () => null as any,
+      studio: () => ({ cel: { check: async () => {} } }) as any,
+      valuation: () => null,
+      managers: () => ({}) as any,
+      blockTool: () => (async () => ({})) as any,
+      fitting: () => null,
+      officer: () => ({}) as any,
+      sandboxesForIssues: () => ({}) as any,
+      sandboxes: () => [],
+      stopSandboxes: async () => {},
+      leaveRevoked: async () => {},
+      balances: async () => ({}),
+      deposit: async () => ({}),
+      onOrbCreated: async () => {},
+      status: () => ({ state: "open" }),
+      parts: () => ({}),
+      bus: () => null,
+    } as any);
+    const call = async (method: string, path: string, body?: unknown) => {
+      const res = await fetch(`http://127.0.0.1:${server.port}${path}`, {
+        method,
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      });
+      return { status: res.status, body: (await res.json()) as unknown };
+    };
+    try {
+      const valid = { expectations: { slippage_bps: { normal: 15, limit: 50, on_miss: "note" } } };
+      expect((await call("PUT", `/sectors/${sector_id}/policy`, valid)).status).toBe(200);
+      expect((await call("PUT", `/orbs/${orb_id}/policy`, valid)).status).toBe(200);
+      const bad = { expectations: { slippage_bps: { normal: 51, limit: 50, on_miss: "note" } } };
+      expect((await call("PUT", `/sectors/${sector_id}/policy`, bad)).status).toBe(400);
+      expect((await call("PUT", `/orbs/${orb_id}/policy`, bad)).status).toBe(400);
+      const view = orbView(db, orb_id)!;
+      expect("unreadable" in view.rules).toBe(false);
+      insertAction(db, { sector_id, orb_id, mission_id: (db.query("SELECT id FROM missions").get() as { id: number }).id, id: "policy-measured", trade: buyTrade(), state: "done", decided_price: "100" });
+      fill(db, { action_id: "policy-measured", qty: "1000000000000000000", price: "100.01", at: Date.now() });
+      expect(() => measureOrderEnd(db, actionOf(db, "policy-measured"), { block: "1", at: Date.now(), by: { kind: "door" }, deployment_id: null })).not.toThrow();
+    } finally {
+      await server.stop(true);
+    }
+  });
+  // proves: laws/policy.8
+  test("an expectation miss with on_miss wake wakes the scout; note and issue do not", async () => {
+    const { createMissionScouts } = await import("../src/agents/scout");
+    const { db, sector_id, mission_id } = makeDb();
+    append(db, { sector_id, mission_id, type: "mission.started", by: { kind: "scout" }, cause: "test", content: { deployment_id: 0, version: "0", lane: {} } });
+    let runs = 0;
+    const scout = createMissionScouts({
+      db: () => db,
+      runner: ({ available: () => true, run: async () => ({ text: "noted" }) }) as any,
+      tools: () => ({ call: async () => ({}) }) as any,
+      log: () => {},
+    });
+    recordDriftMiss(db, { sector_id, by: { kind: "scout" }, cause: "a", deployment_id: null, orb_id: null, mission_id, action_id: "wake1", block: "1", measure: "slippage_bps", value: 100, range: { normal: 20, limit: 60, on_miss: "wake", runs: { of: 20, drifted: 5 } }, at: Date.now() });
+    scout.tick(); await scout.drain();
+    expect(counts(db, "scout.said")).toBe(1);
+    recordDriftMiss(db, { sector_id, by: { kind: "scout" }, cause: "a", deployment_id: null, orb_id: null, mission_id, action_id: "note1", block: "1", measure: "slippage_bps", value: 100, range: { normal: 20, limit: 60, on_miss: "note", runs: { of: 20, drifted: 5 } }, at: Date.now() });
+    scout.tick(); await scout.drain();
+    expect(counts(db, "scout.said")).toBe(1);
+    const before = counts(db, "scout.said");
+    append(db, { sector_id, mission_id, type: "mission.started", by: { kind: "scout" }, cause: "test2", content: { deployment_id: 0, version: "0", lane: {} } });
+    recordDriftMiss(db, { sector_id, by: { kind: "scout" }, cause: "a", deployment_id: null, orb_id: null, mission_id, action_id: "issue1", block: "1", measure: "slippage_bps", value: 100, range: { normal: 20, limit: 60, on_miss: "issue", runs: { of: 20, drifted: 5 } }, at: Date.now() });
+    scout.tick(); await scout.drain();
+    expect(counts(db, "scout.said")).toBe(before);
+    expect(counts(db, "issue.opened")).toBe(1);
+    const call = await import("../src/trading/trading");
+    expect(typeof call.createTrading).toBe("function");
+  });
+  // proves: blocks/order.12
+  test("an expectation miss never closes or refuses the order it measured", () => {
+    const { db, sector_id, orb_id, mission_id } = makeDb();
+    insertAction(db, { sector_id, orb_id, mission_id, id: "mush1", trade: buyTrade(), state: "done", decided_price: "100", expect: { slippage_bps: { normal: 0, limit: 1 } } });
+    const now = Date.now();
+    fill(db, { action_id: "mush1", qty: "1000000000000000000", price: "110", at: now }); // 10% adverse: a miss
+    expect(() => measureOrderEnd(db, actionOf(db, "mush1"), { block: "1", at: now, by: { kind: "door" }, deployment_id: null })).not.toThrow();
+    expect(counts(db, "expectation.missed")).toBe(1);
+    expect(counts(db, "refused")).toBe(0);
+    expect(actionOf(db, "mush1").state).toBe("done"); // the order stood, even under a miss (laws/policy.8)
+  });
+
+  // proves: composer/expectations.5
+  test("measureBarLate measures late bars and samples once per deployment/orb", () => {
+    const { db, sector_id, orb_id, mission_id } = makeDb();
+    const now = Date.now();
+    const room = `bar.late.${now}`;
+    db.query("INSERT INTO templates (command_id, command_hash, name, created_at) VALUES (?, 'hash', 't', ?)").run(`tmpl-${now}`, now);
+    const template_id = (db.query("SELECT id FROM templates").get() as { id: number }).id;
+    const file = JSON.stringify({ connections: { bars: { room } } });
+    db.query("INSERT INTO template_versions (template_id, hash, blocks, created_at, file) VALUES (?, ?, '[]', ?, ?)").run(template_id, `tv-${now}`, now, file);
+    const version_id = (db.query("SELECT id FROM template_versions").get() as { id: number }).id;
+    db.query("UPDATE missions SET version_id = ? WHERE id = ?").run(version_id, mission_id);
+    db.query("INSERT INTO missions (sector_id, deployment_id, version_id, started_by, state, command_id, command_hash, created_at) VALUES (?, NULL, ?, 'composer', 'live', ?, 'hash', ?)").run(sector_id, version_id, `m2-${now}`, now);
+    const mission2 = (db.query("SELECT id FROM missions ORDER BY id DESC LIMIT 1").get() as { id: number }).id;
+    insertAction(db, { sector_id, orb_id, mission_id, id: "bar-a", trade: buyTrade(), state: "done" });
+    insertAction(db, { sector_id, orb_id, mission_id: mission2, id: "bar-b", trade: buyTrade(), state: "done" });
+    measureBarLate(db, { room, intervalMs: 60_000, barClose: now - 90_000, sent: now });
+    expect(counts(db, "expectation.missed")).toBe(2); // one miss per mission's journal
+    const samples = (db.query("SELECT COUNT(*) AS n FROM expectation_samples WHERE measure = 'bar_late_seconds'").get() as { n: number }).n;
+    expect(samples).toBe(1); // but one sample in the shared deployment/orb bucket
+    const missed = db.query("SELECT content FROM journal WHERE type = 'expectation.missed'").all() as { content: string }[];
+    expect(JSON.parse(missed[0]!.content).measure).toBe("bar_late_seconds");
+    expect(Number(JSON.parse(missed[0]!.content).value)).toBeGreaterThan(60);
+  });
+
+  // proves: composer/expectations.1
+  test("startMission stamps the decided price on its admitted action", async () => {
+    const { tradingWorld } = await import("./fixtures/trading-world");
+    const w = await tradingWorld();
+    try {
+      const r = await w.start(["x:ok-ok", "x:USDC"], "10");
+      expect(r.status).toBe(201);
+      const row = w.db.query("SELECT decided_price FROM actions WHERE mission_id = ? ORDER BY created_at DESC LIMIT 1").get((r.body as { id: number }).id) as { decided_price: string | null };
+      expect(row.decided_price).toBeTruthy();
+      expect(Number(row.decided_price)).toBeGreaterThan(0);
+    } finally {
+      await w.close();
+    }
+  });
+
 });

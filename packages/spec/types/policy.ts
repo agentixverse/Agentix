@@ -82,6 +82,16 @@ export interface SectorPolicy {
    * Each agent role's model budget in this sector, 200 a day by default (docs/reference/laws/policy.mdx).
    */
   model_calls_per_day?: number;
+  /**
+   * How much each expectation measure may wander for orders in this policy. Unset measures take the host default; a sector's are overridden by an orb's, then by an order block's `expect`.
+   */
+  expectations?: {
+    slippage_bps?: ARange;
+    fill_seconds?: ARange;
+    unfilled_pct?: ARange;
+    stop_resting_seconds?: ARange;
+    bar_late_seconds?: ARange;
+  };
 }
 /**
  * The most money out today, in USD.
@@ -110,6 +120,27 @@ export interface ALimitInUSDWholeAt8Places2 {
   amount: string;
 }
 /**
+ * How much one expectation measure may wander: at most `normal` is met, then it drifts, and past `limit` it is missed. (composer/expectations.3)
+ */
+export interface ARange {
+  /**
+   * The most the measure may be and still be met, in the measure's unit.
+   */
+  normal: number;
+  /**
+   * The most it may be at all. Past it, the expectation is missed. `normal` ≤ `limit`.
+   */
+  limit: number;
+  /**
+   * What a miss does: `note` writes it in the journal only; `issue` also opens an issue; `wake` also wakes the mission's scout.
+   */
+  on_miss?: "note" | "issue" | "wake";
+  runs?: {
+    of: number;
+    drifted: number;
+  };
+}
+/**
  * The finer rules one orb keeps, on top of its sector's (docs/concepts/policy.mdx).
  */
 export interface OrbPolicy {
@@ -124,6 +155,16 @@ export interface OrbPolicy {
    */
   max_trades_per_day?: number;
   max_out_per_day?: ALimitInUSDWholeAt8Places5;
+  /**
+   * How much each expectation measure may wander for orders in this policy. Unset measures take the host default; a sector's are overridden by an orb's, then by an order block's `expect`.
+   */
+  expectations?: {
+    slippage_bps?: ARange;
+    fill_seconds?: ARange;
+    unfilled_pct?: ARange;
+    stop_resting_seconds?: ARange;
+    bar_late_seconds?: ARange;
+  };
 }
 /**
  * The most one trade may cost, in USD.
