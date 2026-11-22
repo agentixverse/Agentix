@@ -23,6 +23,7 @@ import { actionsOf, getAction, getMission } from "../src/trading/positions";
 import { revokeRelease } from "../src/trading/revoking";
 import { createTrading } from "../src/trading/trading";
 import { compareGateWait, computeRoomGaps, computeSlippageAndDelay, formatReportTable } from "./live/metrics";
+import { cancelFor, cancelStopGap, closedMarket, gateShuts, roomArrivals, sellStop, spikeOrders, stopBelowBid } from "./live/requests";
 
 const BINANCE_MANIFEST = JSON.parse(readFileSync(join(import.meta.dir, "../../threads/binance-testnet/agx.json"), "utf8"));
 const PAIR: [string, string] = ["binance:ETH", "binance:USDT"];
@@ -477,5 +478,76 @@ describe("9.6a Row 8: a venue reset raises reconciliation suspense and unexplain
       10_000 + 300_001,
     );
     expect(standingKills(w.db, w.sector.id).some((k) => k.reason === "no_statement")).toBe(true);
+  });
+});
+
+// The live harness's requests, checked offline so a wrong endpoint, field or price side can't slip back
+// in (Master 9.6 R1 F1-F4). They are the thread's own orderRequest, at agx test's prices.
+describe("9.6a live harness: request builders and read-outs", () => {
+  const ETH = { amount: "1000000", asset: "binance:ETH", decimals: 8 };
+  const orders = Object.fromEntries(spikeOrders("ETHUSDT", 2000, "0.01000000", ETH, (t) => `id-${t}`));
+
+  test("Spike 1 sends seven spot types, each resting sell on the side Binance accepts", () => {
+    expect(Object.keys(orders)).toEqual(["market", "limit", "stop_loss", "stop_loss_limit", "take_profit", "take_profit_limit", "oco"]);
+    expect(orders.market!.params).toMatchObject({ side: "BUY", type: "MARKET", quantity: "0.01" });
+    for (const t of ["limit", "stop_loss", "stop_loss_limit", "take_profit", "take_profit_limit"]) {
+      expect(orders[t]!.path).toBe("/api/v3/order");
+      expect(orders[t]!.params.side).toBe("SELL");
+    }
+    // A sell take-profit or limit rests above the ask; a sell stop-loss below it.
+    expect(Number(orders.limit!.params.price)).toBeGreaterThan(2000);
+    expect(Number(orders.take_profit!.params.stopPrice)).toBeGreaterThan(2000);
+    expect(Number(orders.take_profit_limit!.params.stopPrice)).toBeGreaterThan(2000);
+    expect(Number(orders.stop_loss!.params.stopPrice)).toBeLessThan(2000);
+    expect(Number(orders.stop_loss_limit!.params.stopPrice)).toBeLessThan(2000);
+    expect(orders.take_profit!.params).toMatchObject({ type: "TAKE_PROFIT", stopPrice: "2400.00" });
+    expect(orders.stop_loss!.params).toMatchObject({ type: "STOP_LOSS", stopPrice: "1600.00" });
+  });
+
+  test("Spike 1's OCO is the v3 order-list endpoint with above/below legs, and cancels by orderListId", () => {
+    const oco = orders.oco!;
+    expect(oco.path).toBe("/api/v3/orderList/oco");
+    expect(oco.params).toMatchObject({ side: "SELL", aboveType: "LIMIT_MAKER", abovePrice: "2400.00", belowType: "STOP_LOSS", belowStopPrice: "1600.00" });
+    expect(oco.params).not.toHaveProperty("type");
+    expect(oco.params).not.toHaveProperty("stopLimitPrice");
+    expect(cancelFor("ETHUSDT", oco, { orderListId: 77 })).toEqual({ method: "DELETE", path: "/api/v3/orderList", params: { symbol: "ETHUSDT", orderListId: "77" } });
+    expect(cancelFor("ETHUSDT", oco, { orderListId: -1 })).toBeNull();
+    expect(cancelFor("ETHUSDT", orders.limit!, { orderId: 9 })).toEqual({ method: "DELETE", path: "/api/v3/order", params: { symbol: "ETHUSDT", orderId: "9" } });
+    expect(cancelFor("ETHUSDT", orders.limit!, null)).toBeNull();
+  });
+
+  test("Spike 2 moves a sell stop and times cancel-sent to new-stop-acked", () => {
+    expect(sellStop("ETHUSDT", "1600.00", ETH, "s1").params).toMatchObject({ side: "SELL", type: "STOP_LOSS", stopPrice: "1600.00", newClientOrderId: "s1" });
+    expect(cancelStopGap({ cancelSentAt: 1000, cancelAckAt: 1080, stopAckAt: 1150 })).toEqual({ cancelMs: 80, placeMs: 70, uncoveredMs: 150 });
+  });
+
+  test("Row 2's stop trigger is below the bid, snapped down to the tick", () => {
+    expect(stopBelowBid(2000.37, "0.01000000")).toBe("1999.36"); // 2000.37 * 0.9995 = 1999.369, floored
+    expect(Number(stopBelowBid(2000.37, "0.01000000"))).toBeLessThan(2000.37);
+    expect(stopBelowBid(3.14159, "0.00010000", 100)).toBe("3.1101");
+  });
+
+  test("Row 4 keeps one arrival series per room, and counts arrivals coalesced inside one poll", () => {
+    const stamps = new Map<string, number[]>();
+    const coalesced = new Map<string, number>();
+    roomArrivals({ "price.ETH": 1, "clock.5s": 4 }, { "price.ETH": 2, "clock.5s": 4 }, 100, stamps, coalesced);
+    roomArrivals({ "price.ETH": 2, "clock.5s": 4 }, { "price.ETH": 5, "clock.5s": 5, "new.room": 1 }, 200, stamps, coalesced);
+    expect(Object.fromEntries(stamps)).toEqual({ "price.ETH": [100, 200], "clock.5s": [200] });
+    expect(Object.fromEntries(coalesced)).toEqual({ "price.ETH": 2 });
+  });
+
+  test("Row 6 reads the host gate's own gate-shut lines, not a venue burst", () => {
+    const lines = ['{"at":1,"event":"listening","port":1}', '{"at":2,"event":"gate-shut","thread":"binance-testnet","wait_ms":2000}', "not json"];
+    expect(gateShuts(lines)).toEqual([{ thread: "binance-testnet", waitMs: 2000 }]);
+    expect(gateShuts([])).toEqual([]);
+  });
+
+  test("Row 7 tries the closed symbol's own pair, never a trading one", () => {
+    const symbols = [
+      { symbol: "ETHUSDT", status: "TRADING", baseAsset: "ETH", quoteAsset: "USDT" },
+      { symbol: "XRPBUSD", status: "BREAK", baseAsset: "XRP", quoteAsset: "BUSD" },
+    ];
+    expect(closedMarket(symbols)).toEqual({ symbol: "XRPBUSD", status: "BREAK", assets: ["binance:XRP", "binance:BUSD"] });
+    expect(closedMarket(symbols.slice(0, 1))).toBeNull();
   });
 });

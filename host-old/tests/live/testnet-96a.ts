@@ -13,7 +13,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startTrade } from "../fixtures/start-trade";
 import {
-  compareGateWait,
   computeRoomGaps,
   computeSlippageAndDelay,
   formatReportTable,
@@ -21,6 +20,7 @@ import {
   type EntrySample,
   type ReportRow,
 } from "./metrics";
+import { cancelFor, cancelStopGap, closedMarket, gateShuts, roomArrivals, sellStop, spikeOrders, stopBelowBid, type VenueRequest } from "./requests";
 
 // ── keys ──────────────────────────────────────────────────────────────────────
 
@@ -31,7 +31,7 @@ const USAGE = `usage:
   <keys.json> is a JSON file: { "api_key": "...", "api_secret": "..." }
   Create the key at Binance Spot testnet (testnet.binance.vision) — the money there is fake.
   Options: --only=entries,stop,revoke,gaps,lost-reply,rate-limit,closed-market,reset,94a-spikes
-           --entries=30  --gap-seconds=60`;
+           --entries=30  --gap-seconds=60  --stop-wait-seconds=600`;
 
 const args = process.argv.slice(2);
 const keysPath = args.find((a) => !a.startsWith("--"));
@@ -39,6 +39,7 @@ const opt = (name: string): string | undefined => args.find((a) => a.startsWith(
 const only = new Set((opt("only") ?? "entries,stop,revoke,gaps,lost-reply,rate-limit,closed-market,reset,94a-spikes").split(","));
 const ENTRIES = Number(opt("entries") ?? 30);
 const GAP_SECONDS = Number(opt("gap-seconds") ?? 60);
+const STOP_WAIT_SECONDS = Number(opt("stop-wait-seconds") ?? 600);
 
 let keys: { api_key: string; api_secret: string } | null = null;
 if (keysPath) {
@@ -75,6 +76,11 @@ const signed = async (method: string, path: string, params: Record<string, strin
   return { status: r.status, headers: r.headers, body: (await r.json().catch(() => null)) as any };
 };
 const venue = async (path: string) => (await fetch(`${VENUE}${path}`)).json() as Promise<any>;
+const send = (r: VenueRequest) => signed(r.method, r.path, r.params);
+const tickSize = async (symbol: string): Promise<string> => {
+  const s = (await venue(`/api/v3/exchangeInfo?symbol=${symbol}`))?.symbols?.[0];
+  return s?.filters?.find((f: any) => f.filterType === "PRICE_FILTER")?.tickSize ?? "0.01";
+};
 
 // ── host, spawned the way binance-testnet.ts spawns it ───────────────────────
 
@@ -89,6 +95,7 @@ type HostHandle = {
   call: (method: string, path: string, body?: unknown) => Promise<{ status: number; body: any }>;
   until: (what: string, check: () => Promise<boolean>, ms?: number) => Promise<boolean>;
   journal: () => Promise<any[]>;
+  logs: string[];
 };
 
 async function startHost(): Promise<HostHandle> {
@@ -101,12 +108,14 @@ async function startHost(): Promise<HostHandle> {
   let opened!: () => void;
   const open = new Promise<void>((r) => (opened = r));
   let tail = "";
+  const logs: string[] = [];
   void (async () => {
     for await (const c of proc.stdout as ReadableStream<Uint8Array>) {
       tail += new TextDecoder().decode(c);
       const lines = tail.split("\n");
       tail = lines.pop()!;
       for (const l of lines) {
+        logs.push(l);
         try {
           const e = JSON.parse(l);
           if (e.event === "listening") port = e.port;
@@ -135,12 +144,13 @@ async function startHost(): Promise<HostHandle> {
     return false;
   };
   const journal = async () => ((await call("GET", ctx.sectorId ? `/sectors/${ctx.sectorId}/journal` : "/sectors")).body as any[]);
-  return { proc, port, call, until, journal: async () => (Array.isArray(await journal()) ? await journal() : []) };
+  return { proc, port, call, until, logs, journal: async () => (Array.isArray(await journal()) ? await journal() : []) };
 }
 
 async function stopHost(h: HostHandle) {
   h.proc.kill("SIGTERM");
   await h.proc.exited;
+  ctx.logs.push(...h.logs);
 }
 
 const ctx: {
@@ -148,7 +158,8 @@ const ctx: {
   sectorId: number;
   orb: any;
   startedAt: number;
-} = { host: null, sectorId: 0, orb: null, startedAt: Date.now() };
+  logs: string[];
+} = { host: null, sectorId: 0, orb: null, startedAt: Date.now(), logs: [] };
 
 const host = () => ctx.host!;
 const call = (m: string, p: string, b?: unknown) => host().call(m, p, b);
@@ -163,45 +174,37 @@ const QTY = { amount: "1000000", asset: "binance:ETH", decimals: 8 }; // 0.01 ET
 
 async function run94aSpikes() {
   say("== 94a spikes: order types + cancel-then-stop gap ==");
+  // The thread's own requests (requests.ts spikeOrders), at the prices `agx test --orders` uses.
   const book = await venue("/api/v3/ticker/bookTicker?symbol=ETHUSDT");
-  const px = Number(book.askPrice) * 0.98; // a limit/stop away from the touch
-  const base: Record<string, string> = { symbol: "ETHUSDT", quantity: "0.01" };
-  const attempts: Array<[string, string, Record<string, string>]> = [
-    ["market", "POST", { ...base, side: "BUY", type: "MARKET" }],
-    ["limit", "POST", { ...base, side: "BUY", type: "LIMIT", price: px.toFixed(2), timeInForce: "GTC" }],
-    ["stop_loss", "POST", { ...base, side: "SELL", type: "STOP_LOSS", stopPrice: px.toFixed(2) }],
-    ["stop_loss_limit", "POST", { ...base, side: "SELL", type: "STOP_LOSS_LIMIT", stopPrice: px.toFixed(2), price: px.toFixed(2), timeInForce: "GTC" }],
-    ["take_profit", "POST", { ...base, side: "SELL", type: "TAKE_PROFIT", stopPrice: px.toFixed(2) }],
-    ["take_profit_limit", "POST", { ...base, side: "SELL", type: "TAKE_PROFIT_LIMIT", stopPrice: px.toFixed(2), price: px.toFixed(2), timeInForce: "GTC" }],
-  ];
+  const tick = await tickSize("ETHUSDT");
+  const qty = { amount: "1000000", asset: "binance:ETH", decimals: 8 }; // 0.01 ETH
   const statuses: string[] = [];
-  for (const [name, method, params] of attempts) {
-    const r = await signed(method, "/api/v3/order", params);
-    statuses.push(`${name}:${r.status}`);
-    if (r.body?.orderId) await signed("DELETE", "/api/v3/order", { symbol: "ETHUSDT", orderId: String(r.body.orderId) });
+  for (const [name, req] of spikeOrders("ETHUSDT", Number(book.askPrice), tick, qty, (t) => `spk-${t}-${Date.now()}`)) {
+    const r = await send(req);
+    statuses.push(`${name}:${r.status}${r.status === 200 ? "" : `(${r.body?.code} ${String(r.body?.msg ?? "").slice(0, 60)})`}`);
+    // The market buy stays: it is what the sells rest against. Everything that rests is cancelled.
+    const cancel = name === "market" ? null : cancelFor("ETHUSDT", req, r.body);
+    if (cancel) await send(cancel);
   }
-  const oco = await signed("POST", "/api/v3/orderList", {
-    ...base, side: "SELL", type: "OCO",
-    stopPrice: px.toFixed(2), stopLimitPrice: px.toFixed(2), stopLimitTimeInForce: "GTC",
-    price: px.toFixed(2), timeInForce: "GTC",
-  });
-  statuses.push(`oco:${oco.status}`);
-  if (oco.body?.orderListId) await signed("DELETE", "/api/v3/orderList", { symbol: "ETHUSDT", listId: String(oco.body.orderListId) });
   say("order types:", statuses.join(" "));
-  // Spike 2: 10x cancel-then-stop gap in ms.
+  // Spike 2: moving a stop is cancel-then-place; measure the window with no stop resting.
   const gaps: number[] = [];
-  for (let i = 0; i < 10; i++) {
-    const placed = await signed("POST", "/api/v3/order", { ...base, side: "BUY", type: "LIMIT", price: px.toFixed(2), timeInForce: "GTC" });
-    const t0 = Date.now();
-    await signed("DELETE", "/api/v3/order", { symbol: "ETHUSDT", orderId: String(placed.body?.orderId ?? "") });
-    const t1 = Date.now();
-    const stop = await signed("POST", "/api/v3/order", { ...base, side: "SELL", type: "STOP_LOSS", stopPrice: px.toFixed(2) });
-    gaps.push(Date.now() - t1);
-    say(`  cancel->stop #${i + 1}: cancel ${t1 - t0}ms, stop placed at +${gaps[i]}ms (status ${stop.status})`);
-    if (stop.body?.orderId) await signed("DELETE", "/api/v3/order", { symbol: "ETHUSDT", orderId: String(stop.body.orderId) });
+  const bid = Number((await venue("/api/v3/ticker/bookTicker?symbol=ETHUSDT")).bidPrice);
+  let resting = await send(sellStop("ETHUSDT", stopBelowBid(bid, tick, 2000), qty, `spk-s0-${Date.now()}`));
+  for (let i = 0; i < 10 && resting.body?.orderId; i++) {
+    const cancelSentAt = Date.now();
+    await signed("DELETE", "/api/v3/order", { symbol: "ETHUSDT", orderId: String(resting.body.orderId) });
+    const cancelAckAt = Date.now();
+    resting = await send(sellStop("ETHUSDT", stopBelowBid(bid, tick, 2000 + (i + 1) * 10), qty, `spk-s${i + 1}-${Date.now()}`));
+    const g = cancelStopGap({ cancelSentAt, cancelAckAt, stopAckAt: Date.now() });
+    gaps.push(g.uncoveredMs);
+    say(`  cancel->stop #${i + 1}: cancel ${g.cancelMs}ms, place ${g.placeMs}ms, uncovered ${g.uncoveredMs}ms (status ${resting.status})`);
   }
-  row("9.4a Spike 1: all 7 spot order types", "agx trade.spot.order_types (market/limit/stop*/take*/oco)", `placed each via Binance REST; statuses ${statuses.join(", ")}`, `${statuses.filter((s) => s.endsWith(":200")).length}/7 accepted`);
-  row("9.4a Spike 2: cancel-then-stop gap", "no spec number; measured for the report", `10 cancel-then-stop cycles`, `median ${median(gaps).toFixed(0)}ms max ${Math.max(...gaps)}ms`);
+  if (resting.body?.orderId) await signed("DELETE", "/api/v3/order", { symbol: "ETHUSDT", orderId: String(resting.body.orderId) });
+  // Sell back the market buy so the account doesn't drift between runs.
+  await signed("POST", "/api/v3/order", { symbol: "ETHUSDT", side: "SELL", type: "MARKET", quantity: "0.01" });
+  row("9.4a Spike 1: all 7 spot order types", "agx trade.spot.order_types (market/limit/stop*/take*/oco)", `placed each with the thread's orderRequest at agx test's prices, then cancelled; statuses ${statuses.join(", ")}`, `${statuses.filter((s) => /:200$/.test(s)).length}/7 accepted`);
+  row("9.4a Spike 2: cancel-then-stop gap", "no spec number; measured for the report", `${gaps.length} moves of a resting sell stop: cancel sent -> new stop acked`, gaps.length ? `uncovered median ${median(gaps).toFixed(0)}ms max ${Math.max(...gaps)}ms` : "no stop rested");
 }
 
 // ── Row 1: thirty live entries and exits ─────────────────────────────────────
@@ -240,29 +243,43 @@ async function runThirtyEntries() {
 
 async function runStopFiring() {
   say("== stop firing ==");
-  const quote = await venue("/api/v3/ticker/bookTicker?symbol=ETHUSDT");
-  const stopPx = Number(quote.bidPrice) * 1.001; // just above the bid: a buy's stop fires on a small dip
   const m = await startTrade({ call }, ctx.orb, { spot: { assets: ["binance:ETH", "binance:USDT"], side: "buy", qty: QTY } });
   await until("fill", async () => (await journal()).some((e) => e.type === "fill" && e.content?.mission_id === m.body?.id), 30_000);
-  const stop = await signed("POST", "/api/v3/order", { symbol: "ETHUSDT", side: "SELL", type: "STOP_LOSS", quantity: "0.01", stopPrice: stopPx.toFixed(2) });
-  say("resting stop:", stop.status, stop.body?.orderId);
-  const old = host();
-  await stopHost(old);
-  say("host stopped; waiting for the venue to fire the stop…");
+  // Armed through the door, so the host owns a `resting` action that boot recovery asks about.
+  const bid = Number((await venue("/api/v3/ticker/bookTicker?symbol=ETHUSDT")).bidPrice);
+  const trigger = stopBelowBid(bid, await tickSize("ETHUSDT"));
+  const armed = await call("POST", `/missions/${m.body.id}/stop`, { trigger_price: trigger });
+  say("arm stop:", armed.status, trigger);
+  const mission = async () => (await call("GET", `/missions/${m.body.id}`)).body;
+  const restingStop = async () => ((await mission())?.actions ?? []).find((a: any) => a.state === "resting");
+  if (!(await until("the stop resting", async () => !!(await restingStop())))) {
+    row("A stop that fired at the venue", "door.mdx rule 22; state-machine.mdx Host recovery", `arm answered ${armed.status}; the stop never rested`, "error");
+    await call("POST", `/missions/${m.body.id}/close`, {});
+    return;
+  }
+  const stop = await restingStop();
+  await stopHost(host());
+  say(`host stopped; waiting up to ${STOP_WAIT_SECONDS}s for the venue to fire stop ${stop.id} at ${trigger}…`);
   let venueState = "unknown";
-  for (let i = 0; i < 40; i++) {
-    const o = await signed("GET", "/api/v3/order", { symbol: "ETHUSDT", orderId: String(stop.body?.orderId ?? "") });
-    venueState = o.body?.status ?? venueState;
+  const end = Date.now() + STOP_WAIT_SECONDS * 1000;
+  while (Date.now() < end) {
+    venueState = (await signed("GET", "/api/v3/order", { symbol: "ETHUSDT", origClientOrderId: String(stop.id) })).body?.status ?? venueState;
     if (venueState === "FILLED") break;
-    await Bun.sleep(1000);
+    await Bun.sleep(2000);
   }
   say("venue stop state while host down:", venueState);
   ctx.host = await startHost();
-  const recovered = await until("boot recovery", async () =>
-    (await journal()).some((e) => /resting|recovery|reconcile/.test(e.type)));
-  await call("POST", `/missions/${m.body.id}/close`, {});
-  const missionState = (await until("mission closed", async () => (await call("GET", `/missions/${m.body.id}`)).body.state === "closed")) ? "closed" : (await call("GET", `/missions/${m.body.id}`)).body.state;
-  row("A stop that fired at the venue", "door.mdx rule 22; state-machine.mdx Host recovery: resting -> done, mission live -> closed", `host stopped over the firing; venue saw ${venueState}; boot recovery journal seen: ${recovered}`, `venue=${venueState} mission=${missionState}`);
+  const stopState = async () => ((await mission())?.actions ?? []).find((a: any) => a.id === stop.id)?.state;
+  if (venueState === "FILLED") {
+    // No `/close` here: recovery alone must move the stop resting -> done and the mission live -> closed.
+    const done = await until("boot recovery: stop done", async () => (await stopState()) === "done");
+    const closed = await until("boot recovery: mission closed", async () => (await mission())?.state === "closed");
+    row("A stop that fired at the venue", "door.mdx rule 22; state-machine.mdx Host recovery: resting -> done, mission live -> closed", `host down over the firing; venue saw FILLED; after restart the stop is ${await stopState()} and the mission ${(await mission())?.state}, with no close sent`, `stopDone ${done} missionClosed ${closed}`);
+  } else {
+    row("A stop that fired at the venue", "door.mdx rule 22; state-machine.mdx Host recovery", `the stop at ${trigger} did not fire in ${STOP_WAIT_SECONDS}s (venue ${venueState})`, `did not happen in ${STOP_WAIT_SECONDS}s`);
+    await call("POST", `/missions/${m.body.id}/close`, {});
+    await until("closed after a stop that never fired", async () => (await mission())?.state === "closed");
+  }
 }
 
 // ── Row 3: revoke of a release with a real position ─────────────────────────
@@ -273,7 +290,8 @@ async function runRevokeWithPosition() {
   const m = await startTrade({ call }, ctx.orb, { spot: { assets: ["binance:ETH", "binance:USDT"], side: "buy", qty: QTY } });
   await until("its fill", async () => (await journal()).some((e) => e.type === "fill" && e.content?.mission_id === m.body?.id), 30_000);
   const orbView = (await call("GET", `/orbs/${ctx.orb.id}`)).body;
-  const threadHash = orbView?.threads?.find((t: any) => t.role === "network")?.hash ?? orbView?.network ?? ctx.orb.id;
+  const threadHash = orbView?.threads?.find((t: any) => t.role === "network")?.release_hash;
+  if (!threadHash) throw new Error(`orb ${ctx.orb.id} shows no network release_hash`);
   const rev = await call("POST", `/threads/${threadHash}/revoke`, {});
   say("revoke:", rev.status, JSON.stringify(rev.body).slice(0, 200));
   const kills = (await call("GET", `/sectors/${ctx.sectorId}/kills`)).body;
@@ -289,21 +307,26 @@ async function runRevokeWithPosition() {
 
 async function runRoomGaps() {
   say(`== room gaps (${GAP_SECONDS}s) ==`);
-  const stamps: number[] = [];
-  let lastCount = -1;
+  // Per room, from `GET /bus` room_counts (requests.ts roomArrivals): one series per live room.
+  const stamps = new Map<string, number[]>();
+  const coalesced = new Map<string, number>();
+  let prev: Record<string, number> = (await call("GET", "/bus")).body?.room_counts ?? {};
   const end = Date.now() + GAP_SECONDS * 1000;
   while (Date.now() < end) {
-    const bus = (await call("GET", "/bus")).body?.subjects ?? {};
-    const counts = Object.values(bus).reduce((a: number, v: any) => a + (v?.count ?? 0), 0);
-    if (counts !== lastCount) {
-      stamps.push(Date.now());
-      lastCount = counts;
-    }
-    await Bun.sleep(500);
+    await Bun.sleep(100);
+    const next: Record<string, number> = (await call("GET", "/bus")).body?.room_counts ?? {};
+    roomArrivals(prev, next, Date.now(), stamps, coalesced);
+    prev = next;
   }
-  const g = computeRoomGaps(stamps);
-  say("gaps:", JSON.stringify(g));
-  row("Gaps between live room messages", "composer overview rule 10: what makes data stale, measured before any threshold", `${g.samples} bus arrivals observed over ${GAP_SECONDS}s`, `median ${g.medianGapMs.toFixed(0)}ms p95 ${g.p95GapMs.toFixed(0)}ms max ${g.maxGapMs.toFixed(0)}ms spread ${g.spreadMs.toFixed(0)}ms outliers ${g.outliersMs.length}`);
+  if (stamps.size === 0) {
+    row("Gaps between live room messages", "composer overview rule 10: what makes data stale, measured before any threshold", `no room published in ${GAP_SECONDS}s`, "no arrivals");
+    return;
+  }
+  for (const [room, ts] of stamps) {
+    const g = computeRoomGaps(ts);
+    say(`  ${room}:`, JSON.stringify(g), "coalesced", coalesced.get(room) ?? 0);
+    row(`Gaps between live room messages: ${room}`, "composer overview rule 10: what makes data stale, measured before any threshold", `${g.samples} arrivals over ${GAP_SECONDS}s, polled every 100ms; ${coalesced.get(room) ?? 0} more arrived inside one poll`, `median ${g.medianGapMs.toFixed(0)}ms p95 ${g.p95GapMs.toFixed(0)}ms max ${g.maxGapMs.toFixed(0)}ms spread ${g.spreadMs.toFixed(0)}ms outliers ${g.outliersMs.length}`);
+  }
 }
 
 // ── Row 5: a reply lost on the way back ─────────────────────────────────────
@@ -328,37 +351,17 @@ async function runLostReply() {
 
 async function runRateLimitGate() {
   say("== rate-limit gate ==");
-  let retryAfterMs: number | null = null;
-  let observedWaitMs = 0;
-  let got429 = false;
-  for (let i = 0; i < 50 && !got429; i++) {
-    const r = await fetch(`${VENUE}/api/v3/time`);
-    if (r.status === 429) {
-      got429 = true;
-      const h = r.headers.get("retry-after");
-      retryAfterMs = h ? Number(h) * 1000 : null;
-    }
-  }
-  if (got429 && retryAfterMs !== null) {
-    const t0 = Date.now();
-    let ok = false;
-    while (Date.now() - t0 < retryAfterMs + 10_000) {
-      const r = await fetch(`${VENUE}/api/v3/time`);
-      if (r.status === 200) { ok = true; break; }
-      await Bun.sleep(250);
-    }
-    observedWaitMs = Date.now() - t0;
-    say("venue recovered:", ok);
+  // No burst of our own: the gate is the host's, so read what the host's gate did over the whole run
+  // (its `gate-shut` log lines, gate.ts shutFor). The wait it chose is the venue's Retry-After, capped
+  // at 5 minutes, or 1s doubling to 60s when none came (errors.mdx rules 7-10).
+  const shuts = gateShuts([...ctx.logs, ...host().logs]);
+  say("gate shuts:", JSON.stringify(shuts));
+  if (shuts.length === 0) {
+    row("The gate's waits vs Retry-After", "errors.mdx rules 7-10: the wait is the venue's, at most 5 minutes; none given -> 1s doubling to 60s", "the venue sent no 429 or 418 to the host's calls in this run", "no 429 observed");
   } else {
-    // No 429 from a gentle burst: measure the host gate's fallback window by a
-    // single call through the host and report the fallback comparison.
-    const t0 = Date.now();
-    await call("GET", "/bus");
-    observedWaitMs = Date.now() - t0;
+    const waits = shuts.map((x) => x.waitMs);
+    row("The gate's waits vs Retry-After", "errors.mdx rules 7-10: the wait is the venue's, at most 5 minutes; none given -> 1s doubling to 60s", `the host's gate shut ${shuts.length} time(s) on ${[...new Set(shuts.map((x) => x.thread))].join(", ")}`, `waits ${waits.join(",")}ms; max ${Math.max(...waits)}ms (cap 300000)`);
   }
-  const c = compareGateWait(retryAfterMs, observedWaitMs);
-  say("gate:", JSON.stringify(c), "got429", got429);
-  row("The gate's waits vs Retry-After", "errors.mdx rules 7-10: the wait is the venue's, at most 5 minutes; none given -> 1s doubling to 60s", got429 ? "venue answered 429 with Retry-After" : "no 429 in a 50-call burst; fallback window measured", `expected ${c.expectedMs}ms observed ${observedWaitMs}ms delta ${c.deltaMs} withinTolerance ${c.withinTolerance}`);
 }
 
 // ── Row 7: a closed market seen live ────────────────────────────────────────
@@ -366,15 +369,21 @@ async function runRateLimitGate() {
 async function runClosedMarketWatch() {
   say("== closed market ==");
   const info = await venue("/api/v3/exchangeInfo");
-  const closedSyms = (info?.symbols ?? []).filter((s: any) => s.status !== "TRADING").map((s: any) => `${s.symbol}:${s.status}`);
-  say("non-TRADING symbols:", closedSyms.slice(0, 10).join(" ") || "none");
-  if (closedSyms.length === 0) {
+  const closed = closedMarket(info?.symbols ?? []);
+  say("first non-TRADING symbol:", closed ? `${closed.symbol}:${closed.status}` : "none");
+  if (!closed) {
     row("A closed market seen live", "door.mdx rule 6: a closed market is a refusal", "no symbol reported status !== TRADING during the run", "did not happen in this run");
-  } else {
-    // Door refusal: an entry attempt while the market is closed must be refused.
-    const m = await startTrade({ call }, ctx.orb, { spot: { assets: ["binance:ETH", "binance:USDT"], side: "buy", qty: QTY } });
-    row("A closed market seen live", "door.mdx rule 6: a closed market is a refusal", `saw ${closedSyms.slice(0, 3).join(", ")}; entry attempt answered status ${m.status} ${String(m.body?.error ?? m.body?.state ?? "").slice(0, 80)}`, `closedSymbols ${closedSyms.length}`);
+    return;
   }
+  // The entry is on the closed symbol's own pair; the door should refuse it.
+  const m = await startTrade({ call }, ctx.orb, { spot: { assets: closed.assets, side: "buy", qty: { amount: "1000000", asset: closed.assets[0], decimals: 8 } } });
+  const refused = m.status >= 400;
+  if (!refused && m.body?.id) {
+    // Never leave a position behind if it somehow went through.
+    await call("POST", `/missions/${m.body.id}/close`, {});
+    await until("closed after an unexpected entry", async () => (await call("GET", `/missions/${m.body.id}`)).body.state === "closed");
+  }
+  row("A closed market seen live", "door.mdx rule 6: a closed market is a refusal", `${closed.symbol} was ${closed.status}; an entry on [${closed.assets.join(", ")}] answered ${m.status} ${String(m.body?.error ?? m.body?.state ?? "").slice(0, 80)}`, refused ? "refused" : "NOT refused");
 }
 
 // ── Row 8: a venue reset ────────────────────────────────────────────────────

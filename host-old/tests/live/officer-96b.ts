@@ -128,9 +128,13 @@ try {
   if (adjustment?.id) {
     if (decision === "approve") say(`approve adjustment ${adjustment.id}:`, JSON.stringify(await call("POST", `/adjustments/${adjustment.id}/approve`, {})));
     else say(`reject adjustment ${adjustment.id}:`, JSON.stringify(await call("POST", `/adjustments/${adjustment.id}/reject`, { note: "9.6b live run" })));
+  } else if (decision === "approve") {
+    // No proposal: binance-testnet's statementFrom emits no `lines`, so the officer has nothing to cite
+    // (tools/statement.mdx rule 2). Accepting the venue's balances is the user's own settle, and only
+    // on approve; it is not `adjustment.posted`, so build-plan 9.6b's Done-when needs `lines` or a waiver.
+    say("no proposal to decide; accept_balances (approve):", JSON.stringify(await call("POST", `/orbs/${orb.id}/accept_balances`, {})));
   } else {
-    // No proposal: the officer explained why no statement lines exist (tools/statement.mdx rule 2).
-    say("no proposal to decide; accept_balances instead:", JSON.stringify(await call("POST", `/orbs/${orb.id}/accept_balances`, {})));
+    say("no proposal to decide; --decision=reject leaves the difference in suspense and the issue open");
   }
   await Bun.sleep(3000);
   say("issues after decision:", JSON.stringify((await call("GET", `/sectors/${sector.id}/issues?state=open`)).body.map((i: any) => i.kind)));
