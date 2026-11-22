@@ -239,7 +239,9 @@ describe("host caps and state moves", () => {
     // Resting stop fills remaining 6 -> live moves to closed with by: "venue_order"
     const seq3 = append(db, { sector_id: 1, mission_id: 1, type: "fill", by: { kind: "door" }, cause: "a3", content: { action_id: "a3", mission_id: 1, assets: ["x:ETH", "x:USDC"], trade: { spot: { assets: ["x:ETH", "x:USDC"], side: "sell", qty: { amount: "6", asset: "paper:eth", decimals: 0 }, type: "market" } }, qty: { amount: "6", asset: "paper:eth", decimals: 0 }, price: "100", simulated: true, moved: [{ amount: "-6", asset: "paper:eth", decimals: 0 }] } });
     post(db, { sectorId: 1, orbId: 1, seq: seq3, entry: "fill:3", legs: [{ account: accounts.position(1), money: { amount: "-6", asset: "paper:eth", decimals: 0 } }, { account: accounts.platform, money: { amount: "6", asset: "paper:eth", decimals: 0 } }] });
-    expect(settleMission(db, 1, { kind: "host" }, true)).toBe("closed");
+    // The resting fill is the thread's report, so it settles by the thread (trading.ts record), as in production.
+    // D3 (d1-d6-as-built.md): only a thread's fill is `venue_order`; a host close is `host`.
+    expect(settleMission(db, 1, { kind: "thread", id: "1" }, true)).toBe("closed");
     const closed = readMissionJournal(db, 1).find((e) => e.type === "mission.closed")!;
     expect((closed.content as any).by).toBe("venue_order");
   });

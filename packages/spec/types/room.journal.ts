@@ -1627,7 +1627,7 @@ export interface MissionClosed {
      * One amount per quote asset, or null when the venue hasn't said.
      */
     realized: AnAmount5[] | null;
-    by: "block" | "scout" | "user" | "kill" | "venue_order";
+    by: "block" | "scout" | "user" | "kill" | "venue_order" | "host";
   };
 }
 export interface AnAmount5 {

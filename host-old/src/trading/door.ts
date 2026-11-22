@@ -471,5 +471,7 @@ function admitStopInner(db: Database, missionId: number, triggerPrice: string, b
 }
 
 export function journalRefusal(db: Database, sectorId: number, missionId: number | null, side: string, r: Refused) {
-  append(db, { sector_id: sectorId, mission_id: missionId, type: "refused", by: { kind: "door" }, cause: missionId === null ? null : String(missionId), content: { mission_id: missionId, side, step: r.step, reason: r.message } });
+  // A closed mission takes no entry (journal law): its refusal goes on the sector, naming the mission (D6).
+  const closed = missionId !== null && (db.query("SELECT state FROM missions WHERE id = ?").get(missionId) as { state: string } | null)?.state === "closed";
+  append(db, { sector_id: sectorId, mission_id: closed ? null : missionId, type: "refused", by: { kind: "door" }, cause: missionId === null ? null : String(missionId), content: { mission_id: missionId, side, step: r.step, reason: r.message } });
 }

@@ -12453,7 +12453,8 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
               "scout",
               "user",
               "kill",
-              "venue_order"
+              "venue_order",
+              "host"
             ]
           }
         },
@@ -22396,7 +22397,8 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                   "scout",
                   "user",
                   "kill",
-                  "venue_order"
+                  "venue_order",
+                  "host"
                 ]
               }
             },
