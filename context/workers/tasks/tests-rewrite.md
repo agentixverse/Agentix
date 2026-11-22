@@ -26,7 +26,7 @@ The old suite is `host-old/tests/` (62 files). Its baseline, run one at a time o
 
 ## Milestones
 
-- [ ] **P1: the plan.** Write `context/reports/tests-rewrite-plan.md`:
+- [x] **P1: the plan.** Write `context/reports/tests-rewrite-plan.md`:
   1. **The map of today's suite:** every file, with its test count, host boots, sleeps, wall time (from the baseline, or measured on a quiet run if you can get one), and what it proves (`// proves:` tags). Rank the 15 slowest.
   2. **The suspected paths:** the specific patterns that make it slow or flaky, each with file:line examples and the time you think it costs.
   3. **The new structure, the heart of the plan:**
