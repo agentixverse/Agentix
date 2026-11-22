@@ -449,12 +449,12 @@ async function orders(tools: Pick<Tools, "call">, thread: string, orb: number, a
   };
   const exits: Record<OrderType, Exit> = {
     market: { type: "market" },
-    limit: { type: "limit", price: far(10) },
-    stop_loss: { type: "stop_loss", trigger_price: far(0.001) },
-    stop_loss_limit: { type: "stop_loss_limit", trigger_price: far(0.001), price: far(0.0005) },
-    take_profit: { type: "take_profit", trigger_price: far(10) },
-    take_profit_limit: { type: "take_profit_limit", trigger_price: far(10), price: far(9) },
-    oco: { type: "oco", stop_loss: { trigger_price: far(0.001) }, take_profit: { trigger_price: far(10) } },
+    limit: { type: "limit", price: far(1.2) },
+    stop_loss: { type: "stop_loss", trigger_price: far(0.8) },
+    stop_loss_limit: { type: "stop_loss_limit", trigger_price: far(0.8), price: far(0.79) },
+    take_profit: { type: "take_profit", trigger_price: far(1.2) },
+    take_profit_limit: { type: "take_profit_limit", trigger_price: far(1.2), price: far(1.19) },
+    oco: { type: "oco", stop_loss: { trigger_price: far(0.8) }, take_profit: { trigger_price: far(1.2) } },
   };
   for (const type of resting) {
     await check(type === "stop_loss" ? "a cancel takes a resting stop off" : `a cancel takes a resting ${type} off`, async () => {

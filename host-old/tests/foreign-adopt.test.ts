@@ -213,7 +213,10 @@ describe("POST /orbs/:id/adopt (9.4a Q6 / Master A2)", () => {
     expect((fillEntry.content as any).basis?.source).toBe("statement");
     expect((journal[2]!.content as any).fill).toBe(fillEntry.seq);
 
-    // Next reconcile pass sees ours == venue -> foreign_position kill lifts automatically!
+    // Master F2: full adoption lifts foreign_position kill synchronously inside the adoption tx (no wait for statementHeard).
+    expect(standingKills(db, sector.id).some((k) => k.reason === "foreign_position")).toBe(false);
+
+    // Next reconcile pass still agrees -> kill remains lifted.
     await statementHeard(db, sandboxes, orb, await sandboxes.statementOf());
     expect(standingKills(db, sector.id).some((k) => k.reason === "foreign_position")).toBe(false);
 
@@ -228,6 +231,61 @@ describe("POST /orbs/:id/adopt (9.4a Q6 / Master A2)", () => {
       qty: ETH(3),
     });
     expect(dup.status).toBe(409);
+  });
+
+  test("command_id replay returns the existing mission for the same hash and 409 for a different hash", async () => {
+    const { orb, venueState, call } = setupAdoptWorld();
+    venueState.balances.push(ETH(3));
+    venueState.positions.push({ assets: ["paper:eth", "paper:usdc"], side: "long", qty: ETH(3) });
+
+    const first = await call("POST", `/orbs/${orb.id}/adopt`, {
+      command_id: "adopt-idem-1",
+      assets: ["paper:eth", "paper:usdc"],
+      qty: ETH(3),
+    });
+    expect(first.status).toBe(201);
+
+    // Same command_id + same payload -> idempotent replay returning the same mission.
+    const replay = await call("POST", `/orbs/${orb.id}/adopt`, {
+      command_id: "adopt-idem-1",
+      assets: ["paper:eth", "paper:usdc"],
+      qty: ETH(3),
+    });
+    expect(replay.status).toBe(200);
+    expect(replay.body.id).toBe(first.body.id);
+
+    // Same command_id + different payload -> 409 conflict.
+    const conflict = await call("POST", `/orbs/${orb.id}/adopt`, {
+      command_id: "adopt-idem-1",
+      assets: ["paper:eth", "paper:usdc"],
+      qty: ETH(2),
+    });
+    expect(conflict.status).toBe(409);
+  });
+
+  test("partial adoption keeps foreign_position kill standing until the remainder is adopted", async () => {
+    const { db, sector, orb, venueState, sandboxes, call } = setupAdoptWorld();
+    await statementHeard(db, sandboxes, orb, await sandboxes.statementOf());
+    venueState.balances.push(ETH(3));
+    venueState.positions.push({ assets: ["paper:eth", "paper:usdc"], side: "long", qty: ETH(3) });
+    await statementHeard(db, sandboxes, orb, await sandboxes.statementOf());
+    expect(standingKills(db, sector.id).some((k) => k.reason === "foreign_position")).toBe(true);
+
+    // Adopt only 2 of 3 ETH -> 1 ETH still unowned, so foreign_position stays standing.
+    const part1 = await call("POST", `/orbs/${orb.id}/adopt`, {
+      assets: ["paper:eth", "paper:usdc"],
+      qty: ETH(2),
+    });
+    expect(part1.status).toBe(201);
+    expect(standingKills(db, sector.id).some((k) => k.reason === "foreign_position")).toBe(true);
+
+    // Adopt the remaining 1 ETH -> all 3 ETH owned, kill lifts immediately.
+    const part2 = await call("POST", `/orbs/${orb.id}/adopt`, {
+      assets: ["paper:eth", "paper:usdc"],
+      qty: ETH(1),
+    });
+    expect(part2.status).toBe(201);
+    expect(standingKills(db, sector.id).some((k) => k.reason === "foreign_position")).toBe(false);
   });
 
   test("a coin deposited via POST /orbs/:id/deposit with no mission holding it can be adopted via POST /orbs/:id/adopt", async () => {

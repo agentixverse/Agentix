@@ -165,7 +165,7 @@ export function reportFromOco(actionId, list, legOrders, trades, qty) {
   const listStatus = list?.listOrderStatus ?? list?.status ?? "";
   const anyFilled = legOrders.some((o) => o.status === "FILLED");
   const anyRejected = legOrders.some((o) => o.status === "REJECTED") || listStatus === "REJECTED";
-  const state = anyFilled ? "filled" : anyRejected ? "rejected" : listStatus === "ALL_DONE" && executed === 0n ? "cancelled" : "resting";
+  const state = anyFilled ? "filled" : anyRejected ? "rejected" : listStatus === "ALL_DONE" ? "cancelled" : "resting";
   const filled = (executed * 10n ** BigInt(qty.decimals)) / STEP;
   const feeEntry = fees.size ? [...fees.entries()][0] : null;
   return {

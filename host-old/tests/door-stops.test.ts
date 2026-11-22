@@ -149,4 +149,37 @@ describe("moving a resting stop", () => {
     expect(kinds(end)).toEqual(["open", "stop"]);
     expect(triggerOf(restingStops(end)[0])).toBe("0.5");
   }, 60_000);
+
+  test("// proves: laws/door.27 — moving to an undeclared/invalid stop_loss_limit refuses 409 without cancelling the resting stop", async () => {
+    const { w, m } = await live();
+    await stop(w, m.id, "0.5");
+    // fault-dex declares only market and stop_loss (not stop_loss_limit); moving with a limit price must refuse BEFORE cancelling.
+    await expect(w.trading.armStop(m.id, "0.7", { kind: "user" }, { price: "0.69" })).rejects.toThrow(/doesn't declare|doesn't simulate/);
+    const end = await mission(w, m.id);
+    expect(kinds(end)).toEqual(["open", "stop"]);
+    expect(restingStops(end)).toHaveLength(1);
+    expect(triggerOf(restingStops(end)[0])).toBe("0.5");
+  }, 60_000);
+
+  test("// proves: laws/door.27 — a composer ask whose move cancel fails reports status failed instead of sent", async () => {
+    const { w, m } = await live();
+    await stop(w, m.id, "0.5");
+    const first = restingStops(await mission(w, m.id))[0]!;
+    const firstRow = w.db.query("SELECT thread_id, trade_id FROM actions WHERE id = ?").get(first.id) as { thread_id: number; trade_id: string };
+    const askId = "ask_move_cancel_failed";
+    const cancelId = "act_move_cancel_failed";
+    const db = w.db;
+    db.query(
+      `INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, target_id, trade, usd, trade_id, state, started_by, ask_id, ask_to, ask_stop, created_at)
+       VALUES (?, ?, ?, ?, ?, 'cancel', ?, NULL, 0, ?, 'sent', 'composer', ?, 'venue', ?, ?)`
+    ).run(cancelId, w.sector.id, w.orb.id, m.id, firstRow.thread_id, first.id, firstRow.trade_id, askId, JSON.stringify({ trigger_price: "0.7" }), Date.now());
+    // Cancel fails at the venue -> stopAfterCancel clears ask_stop; reportOf must report "failed" (not "sent").
+    w.trading.reported(w.orb.id, { action_id: cancelId, state: "rejected", at: Date.now(), reason: "cancel rejected by venue", simulated: true });
+    await until(async () => (db.query("SELECT ask_stop FROM actions WHERE id = ?").get(cancelId) as { ask_stop: string | null })?.ask_stop === null, 5000, "ask_stop cleared");
+    const { createDoorBridge } = await import("../src/composer/door-bridge");
+    const bridge = createDoorBridge({ db, deploymentId: 1, trading: w.trading });
+    const report = await bridge({ id: askId, mission: m.id, block: "1", to: "venue", body: { order: { side: "sell", type: "stop_loss", trigger_price: 0.7 } } });
+    expect(report.status).toBe("failed");
+    expect(report.reason).toContain("cancel rejected by venue");
+  }, 60_000);
 });

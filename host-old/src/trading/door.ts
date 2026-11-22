@@ -400,14 +400,38 @@ export function admitStop(db: Database, missionId: number, triggerPrice: string,
 }
 
 /** The move's first half (door rule 27): the cancel of the resting stop, decided by decideStop with the
- * move's prices. The new stop never waits on this function's caller: it is owed on the cancel. */
-export function admitStopMove(db: Database, missionId: number, triggerPrice: string, by: By, resting: Action, move: { restingTrigger: string; currentPrice?: string | null; restingQty: bigint }, requested?: bigint, tradeId?: string, price?: string, coin?: AssetList, orbId?: number): Action {
+ * move's prices. Validates declaration, single-trade coverage, and `mode.fit` for the replacement stop
+ * BEFORE minting the cancel so an invalid move refuses without disarming the resting stop. */
+export function admitStopMove(db: Database, missionId: number, triggerPrice: string, by: By, resting: Action, move: { restingTrigger: string; currentPrice?: string | null; restingQty: bigint }, instrument: Instrument | null = null, requested?: bigint, tradeId?: string, price?: string, coin?: AssetList, orbId?: number): Action {
   const m = requireOpen(db, missionId);
+  if (!isInFlight(resting)) throw new Refused("mission", `stop ${resting.id} is no longer resting`);
   if (actionsOf(db, m.id).some((a) => a.kind === "cancel" && a.target_id === resting.id && a.state !== "failed")) throw new Refused("mission", "a stop is already being cancelled");
+  let trades = tradesOf(db, m.id);
+  if (coin !== undefined) trades = trades.filter((a) => sameAssets(tradeOf(a).ticket.assets, coin));
+  if (tradeId !== undefined) {
+    const target = getAction(db, tradeId);
+    if (!target || target.mission_id !== m.id || !isEntry(target) || target.state === "failed") throw new Refused("mission", `trade ${tradeId} is not a trade of mission ${m.id}`);
+    if (coin !== undefined && !sameAssets(tradeOf(target).ticket.assets, coin)) throw new Refused("mission", `trade ${tradeId} is not a trade of mission ${m.id}`);
+    trades = [target];
+  } else {
+    const targetOrb = orbId ?? resting.orb_id;
+    trades = trades.filter((a) => a.orb_id === targetOrb);
+    const coins = new Set(trades.map((entry) => { const t = tradeOf(entry); return `${entry.orb_id}:${assetsKey(t.ticket.assets)} ${t.mode.heldAs(t.ticket)}`; }));
+    if (coins.size > 1) throw new Refused("mission", `stop names no trade: mission ${m.id} holds ${[...coins].join(", ")}`);
+  }
+  if (!trades.length) throw new Refused("mission", `mission ${m.id} has no trade to stop`);
   const assets = tradeOf(resting).ticket.assets;
   const view = missionView(db, m, resting.orb_id, assets);
   const d = decideStop(orbView(db, resting.orb_id)!, view, by.kind, requested, { triggerPrice, restingTrigger: move.restingTrigger, currentPrice: move.currentPrice ?? null, restingQty: move.restingQty });
   if ("refusal" in d) throw new Refused(d.refusal.step, d.refusal.reason);
+  const exit: Exit = price === undefined ? { type: "stop_loss", trigger_price: triggerPrice } : { type: "stop_loss_limit", trigger_price: triggerPrice, price };
+  const roomOf = (entry: Action) => closableOfTrade(db, entry.id) + (entry.id === resting.trade_id ? move.restingQty : 0n);
+  const target = trades.find((entry) => roomOf(entry) >= d.qty);
+  if (!target) throw new Refused("policy", `no single trade holds ${d.qty}; the largest holds ${trades.reduce((n, entry) => { const v = roomOf(entry); return v > n ? v : n; }, 0n)}`);
+  requireDeclared(db, target.thread_id, { type: exit.type });
+  const qty = requested === undefined && d.qty > roomOf(target) ? roomOf(target) : d.qty;
+  // Validate the replacement stop ticket (including mode.fit tick/lot checks) before minting the cancel.
+  closingTrade(db, m, target.id, qty, { exit, instrument, asked: true });
   return mint(db, {
     sector_id: m.sector_id, orb_id: resting.orb_id, mission_id: m.id, thread_id: resting.thread_id, kind: "cancel",
     target_id: resting.id, trade: null, trade_id: resting.trade_id, started_by: by.kind,

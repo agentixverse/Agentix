@@ -87,7 +87,7 @@ Each action carries `trade_id`: an entry's own action id, or the trade a sell cl
 ### Moving a stop
 
 27. A resting stop is moved by cancelling it and then placing the new one, as two actions of the same mission. The new stop is sent only once the cancel is `done`. Several stops may rest on one coin, but together they never lock more than is held.
-28. A move is refused when the new trigger is further from the current price than the resting one: lower for a sell stop under a long, higher for a buy stop under a short. The refusal names both prices. Build plan 9.4a.
+28. A move is refused when the new trigger is further from the current price than the resting one: lower for a sell stop under a long, higher for a buy stop under a short. The refusal names both prices.
 
 ## See also
 
