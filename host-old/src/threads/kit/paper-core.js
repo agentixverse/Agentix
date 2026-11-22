@@ -239,7 +239,8 @@ async function wake(env, blob, now) {
           if (!blob.resting[order.action_id] || bar[0] < order.placed_at) continue;
           const words = order.mode?.fills ?? own;
           if (!words) {
-            finish(blob, order.action_id, { action_id: order.action_id, state: "cancelled", filled: money(0, qt(order).asset, qt(order).decimals), at: bar[0] + ms, reason: "resting order names no mode the venue can settle", simulated: true });
+            // Only the owning sandbox retires an order naming no mode (group-head); a foreign one stays resting.
+            if (thread === env.PAPER?.thread) finish(blob, order.action_id, { action_id: order.action_id, state: "cancelled", filled: money(0, qt(order).asset, qt(order).decimals), at: bar[0] + ms, reason: "resting order names no mode the venue can settle", simulated: true });
             continue;
           }
           // A limit's branch returns its fill already slipped and capped; any other order is slipped here, once.
@@ -266,7 +267,8 @@ async function wake(env, blob, now) {
       if (!blob.resting[order.action_id] || now < order.placed_at) continue;
       const words = order.mode?.fills ?? own;
       if (!words) {
-        finish(blob, order.action_id, { action_id: order.action_id, state: "cancelled", filled: money(0, qt(order).asset, qt(order).decimals), at: now, reason: "resting order names no mode the venue can settle", simulated: true });
+        // Only the owning sandbox retires an order naming no mode (group-head); a foreign one stays resting.
+        if (thread === env.PAPER?.thread) finish(blob, order.action_id, { action_id: order.action_id, state: "cancelled", filled: money(0, qt(order).asset, qt(order).decimals), at: now, reason: "resting order names no mode the venue can settle", simulated: true });
         continue;
       }
       // As in the bar path: a limit's fill is already slipped and capped; any other order is slipped here, once.
@@ -310,6 +312,9 @@ async function trade(env, blob, args, now) {
 
 async function tradeNew(env, blob, args, now) {
   const { action_id, thread, assets } = args;
+  // A trade that names no size never moves money: deposits settle through the deposit command, not a trade.
+  if (!args.qty && !args.quote_qty && !args.amount) return rejected(args, "this order names no qty to move", now);
+  if (!args.qty && !args.quote_qty) return { action_id: args.action_id, state: "rejected", filled: money(0, args.amount.asset, args.amount.decimals), at: now, reason: "a deposit's money does not arrive by a trade", simulated: true };
   const order_type = args.order_type ?? (args.effect === "stop" ? "stop" : "market");
   const instrument = await env.prices.instrument(thread, assets, urgency(args));
   if (!instrument) return rejected(args, `${thread} has no ${assets.join(" / ")}`, now);
@@ -322,6 +327,8 @@ async function tradeNew(env, blob, args, now) {
   if (!args.quote_qty && lot > 0n && BigInt(args.qty.amount) % lot !== 0n) return rejected(args, `${args.qty.amount} isn't on the lot step of ${instrument.lot_step}`, now);
   const order = { ...args, instrument, order_type, placed_at: now, mode: args.mode };
   const words = order.mode?.fills ?? env.PAPER?.mode?.fills;
+  // A market trade from a mode with no fill words can't be priced: refused, never a crash.
+  if (!words) return rejected(args, "this order names no mode the venue can settle", now);
 
   if (order_type === "stop") {
     const reference = e18(args.trigger_price);
