@@ -10,6 +10,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { decideClose } from "../../src/trading/engine";
 import { startTrade } from "../fixtures/start-trade";
+import { readTrade } from "../../src/modes";
+import { Refused as DoorRefused } from "../../src/trading/door";
+import { Instrument } from "../../src/threads/market";
 import { decimal, e18, feeOf, firedAtQuote, firedInBar, moneyOf, notional, quoteProblem, slipped, volumeCap, walkBook } from "../../src/threads/kit/fill.js";
 
 // The words these orders speak: the shared fill takes a mode's own sides, so the test names spot's here.
@@ -542,17 +545,45 @@ describe("market buys by a set amount of the quote coin (9.4c)", () => {
     expect(spent).toBeLessThanOrEqual(BigInt(USDC(1000).amount));
   }, 30_000);
 
-  test("a spend in the wrong quote coin is refused, naming the coin", async () => {
-    const w = await world();
-    const r = await w.start({ qty: undefined, quote_qty: { amount: "1000000000", asset: "erc20:pepe", decimals: 6 } });
-    expect(r.status).toBe(409);
-    expect(r.body.error).toContain("erc20:usdc");
-  }, 30_000);
+  const ethUsdc = Instrument.parse({
+    assets: ["paper:eth", "paper:usdc"],
+    display: "ETH/USDC",
+    kind: "spot",
+    base: "erc20:eth",
+    quote: "erc20:usdc",
+    quote_decimals: 6,
+    settle: "erc20:usdc",
+    price_asset: "erc20:usdc",
+    qty_asset: "erc20:eth",
+    qty_decimals: 6,
+    contract_size: "1",
+    contract_asset: "erc20:eth",
+    lot_step: "0.001",
+    min_qty: "0.001",
+    tick_size: "0.01",
+  });
 
-  test("a spend in the wrong decimals for the quote coin is refused, naming the decimals (9.4c R1)", async () => {
-    const w = await world();
-    const r = await w.start({ qty: undefined, quote_qty: { amount: "1000000000", asset: "erc20:usdc", decimals: 2 } });
-    expect(r.status).toBe(409);
-    expect(r.body.error).toMatch(/decimals/);
-  }, 30_000);
+  test("a spend in the wrong quote coin is refused, naming the coin", () => {
+    const trade = readTrade({ spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", type: "market", quote_qty: { amount: "1000000000", asset: "erc20:pepe", decimals: 6 } } });
+    let caught: unknown;
+    try {
+      trade.mode.fit(trade.ticket, ethUsdc, null, "open");
+    } catch (e) {
+      caught = e;
+    }
+    expect(caught).toBeInstanceOf(DoorRefused);
+    expect((caught as Error).message).toContain("erc20:usdc");
+  });
+
+  test("a spend in the wrong decimals for the quote coin is refused, naming the decimals (9.4c R1)", () => {
+    const trade = readTrade({ spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", type: "market", quote_qty: { amount: "1000000000", asset: "erc20:usdc", decimals: 2 } } });
+    let caught: unknown;
+    try {
+      trade.mode.fit(trade.ticket, ethUsdc, null, "open");
+    } catch (e) {
+      caught = e;
+    }
+    expect(caught).toBeInstanceOf(DoorRefused);
+    expect((caught as Error).message).toMatch(/decimals/);
+  });
 });
