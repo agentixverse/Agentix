@@ -10,7 +10,37 @@ const REPO_ROOT = join(import.meta.dir, "../../..");
 const DEFAULT_AGX_JSON = join(REPO_ROOT, "packages/composer/agx.json");
 const DEFAULT_WASM = join(REPO_ROOT, "packages/composer/dist/composer.wasm");
 const DEFAULT_WORKERD = join(REPO_ROOT, "host-old/node_modules/workerd/bin/workerd");
-const STOP_WAIT_MS = 2000;
+export const STOP_WAIT_MS = 2000;
+
+/** Every composer a host spawned and hasn't reaped yet (the same shape as `sandboxes.ts`' `spawned`):
+ * a stop that never finishes still leaves its process here, and the owner's stopAll sweeps the
+ * survivors with SIGKILL instead of blocking on them. Entries carry the owning manager's token:
+ * a graceful sweep kills only its own composers (two hosts may share one Bun process), while the
+ * process-exit fallback (killComposerProcs) stays process-wide. */
+const spawned = new Set<{ proc: ReturnType<typeof Bun.spawn>; owner: symbol; sockets: string }>();
+
+/**
+ * Sweeps composer processes still in the set: SIGKILL, then wait — bounded per process — for them
+ * to go. Per-process failures never skip the rest; the waits never deadlock the owner.
+ */
+export async function sweepComposerProcs(owner?: symbol): Promise<void> {
+  // The entry carries its socket folder, so ownership begins at creation: the sweep removes
+  // folders of starts that timed out mid-readiness too, which `ownedFolders` could not see yet.
+  const rest = [...spawned].filter((e) => owner === undefined || e.owner === owner);
+  for (const e of rest) if (e.proc.exitCode === null) { try { e.proc.kill("SIGKILL"); } catch { /* already gone */ } }
+  await Promise.allSettled(rest.map((e) => Promise.race([e.proc.exited.then(() => true), Bun.sleep(STOP_WAIT_MS).then(() => false)])));
+  for (const e of rest) {
+    try { rmSync(e.sockets, { recursive: true, force: true }); } catch { /* nothing more to do here */ }
+  }
+}
+
+/** Synchronous: every spawned composer proc still running gets SIGKILL (the host exit handler's shape). */
+export function killComposerProcs(): void {
+  for (const e of [...spawned]) {
+    if (e.proc.exitCode !== null) continue;
+    try { e.proc.kill("SIGKILL"); } catch { /* already gone */ }
+  }
+}
 
 const ALLOWED_BINDINGS: Record<string, ComposerBindingName> = {
   "agentix:bus": "bus",
@@ -59,6 +89,8 @@ export type ComposerAnswer = z.infer<typeof ComposerAnswer>;
 
 export type ComposerHandle = {
   deploymentId: number;
+  /** The socket folder this handle owns; `stop()` removes it. */
+  sockets: string;
   dir: string;
   bindings: readonly ComposerBindingName[];
   check: (file: string, surface: string) => Promise<unknown>;
@@ -71,11 +103,12 @@ export type ComposerHandle = {
   stop: () => Promise<void>;
 };
 
-async function unixFetch(socket: string, path: string, body?: unknown): Promise<unknown> {
+async function unixFetch(socket: string, path: string, body?: unknown, timeoutMs?: number): Promise<unknown> {
+  const signal = timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined;
   const res =
     body === undefined
-      ? await fetch(`http://composer${path}`, { unix: socket })
-      : await fetch(`http://composer${path}`, { unix: socket, method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      ? await fetch(`http://composer${path}`, { unix: socket, signal })
+      : await fetch(`http://composer${path}`, { unix: socket, method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal });
   const text = await res.text();
   if (!res.ok) throw new Error(`composer ${path} (${res.status}): ${text}`);
   return text ? JSON.parse(text) : null;
@@ -86,6 +119,8 @@ async function unixFetch(socket: string, path: string, body?: unknown): Promise<
  * `logic/composer.js` + `logic/composer.wasm`, bindings granted from `agx.json` alone, no `thread_registry` row.
  */
 export async function spawnComposer(opts: {
+  /** Per-host ownership token for the sweep registry (#5). */
+  owner?: symbol;
   deploymentId: number;
   dataDir: string;
   handlers: ComposerHandlers;
@@ -109,44 +144,74 @@ export async function spawnComposer(opts: {
   mkdirSync(sockets, { recursive: true });
 
   const socket = join(sockets, "c.w");
-  const hostSocket = join(sockets, "c.h");
-  rmSync(socket, { force: true });
-  rmSync(hostSocket, { force: true });
+  // Everything past mkdirSync(sockets) is one guarded region: any throw on the way to a handle
+  // (a failed Bun.spawn, a failed server bind, a not-ready worker) removes the socket folder it
+  // just created, so a failed start leaves nothing behind.
+  let hostServer: ReturnType<typeof Bun.serve> | undefined;
+  let spawnedProc: ReturnType<typeof Bun.spawn> | undefined;
+  const cleanup = () => {
+    if (spawnedProc?.exitCode === null) { try { spawnedProc.kill("SIGKILL"); } catch { /* already gone */ } }
+    if (hostServer) { try { hostServer.stop(true); } catch { /* the folder removal below is self-sufficient */ } }
+    try { rmSync(sockets, { recursive: true, force: true }); } catch { /* nothing more to do here */ }
+  };
+  try {
+    const hostSocket = join(sockets, "c.h");
+    rmSync(socket, { force: true });
+    rmSync(hostSocket, { force: true });
 
-  writeFileSync(join(dir, "logic", "composer.js"), COMPOSER_JS);
-  writeFileSync(join(dir, "logic", "composer.wasm"), readFileSync(wasmPath));
-  for (const b of bindings) writeFileSync(join(dir, "ext", `${b}.js`), COMPOSER_BINDINGS[b]);
-  writeFileSync(join(dir, "config.capnp"), composerConfig({ socket, hostSocket, bindings }));
+    writeFileSync(join(dir, "logic", "composer.js"), COMPOSER_JS);
+    writeFileSync(join(dir, "logic", "composer.wasm"), readFileSync(wasmPath));
+    for (const b of bindings) writeFileSync(join(dir, "ext", `${b}.js`), COMPOSER_BINDINGS[b]);
+    writeFileSync(join(dir, "config.capnp"), composerConfig({ socket, hostSocket, bindings }));
 
-  const hostServer = Bun.serve({
-    unix: hostSocket,
-    async fetch(req) {
-      const asked = new URL(req.url).pathname.slice(1);
-      const name = bindings.find((b) => b === asked);
-      if (!name) return new Response(`binding ${asked} not granted`, { status: 403 });
-      try {
-        const payload = await req.json();
-        const result = await opts.handlers[name](payload);
-        return Response.json(result ?? null);
-      } catch (err) {
-        return new Response(err instanceof Error ? err.message : String(err), { status: 500 });
+    hostServer = Bun.serve({
+      unix: hostSocket,
+      async fetch(req) {
+        const asked = new URL(req.url).pathname.slice(1);
+        const name = bindings.find((b) => b === asked);
+        if (!name) return new Response(`binding ${asked} not granted`, { status: 403 });
+        try {
+          const payload = await req.json();
+          const result = await opts.handlers[name](payload);
+          return Response.json(result ?? null);
+        } catch (err) {
+          return new Response(err instanceof Error ? err.message : String(err), { status: 500 });
+        }
+      },
+    });
+
+    spawnedProc = Bun.spawn([binary, "serve", join(dir, "config.capnp")], {
+      stdout: "ignore",
+      stderr: "pipe",
+      env: {}, // RC10: nothing of the host's environment goes in
+      cwd: dir,
+    });
+  } catch (err) {
+    cleanup();
+    throw err;
+  }
+  const proc = spawnedProc;
+  const entry = { proc, owner: opts.owner ?? Symbol("composer-default"), sockets };
+  spawned.add(entry);
+  void proc.exited.then(() => spawned.delete(entry)).catch(() => spawned.delete(entry));
+  // An undrained stderr pipe wedges the child: it blocks on its next write and never exits, and
+  // `proc.exited` never settles with it (sandboxes.ts drains the same pipe for the same reason).
+  void (async () => {
+    try {
+      for await (const _ of proc.stderr as ReadableStream<Uint8Array>) {
+        // discard: the output is diagnostics only and is never load-bearing; draining keeps the child blockable.
       }
-    },
-  });
-
-  const proc = Bun.spawn([binary, "serve", join(dir, "config.capnp")], {
-    stdout: "ignore",
-    stderr: "pipe",
-    env: {}, // RC10: nothing of the host's environment goes in
-    cwd: dir,
-  });
+    } catch {
+      // The process went away mid-drain.
+    }
+  })();
 
   const deadline = Date.now() + 10_000;
   let ready = false;
   while (Date.now() < deadline) {
     if (proc.exitCode !== null) break;
     try {
-      await unixFetch(socket, "/health");
+      await unixFetch(socket, "/health", undefined, 1000);
       ready = true;
       break;
     } catch {
@@ -154,10 +219,13 @@ export async function spawnComposer(opts: {
     }
   }
   if (!ready) {
-    proc.kill("SIGKILL");
-    await proc.exited;
-    hostServer.stop(true);
-    rmSync(sockets, { recursive: true, force: true });
+    // Bounded: a wedged readiness loop waiting on a wedged exited must not hold the owner. A
+    // rejecting exited must not skip the server stop and folder removal either.
+    try { proc.kill("SIGKILL"); } catch { /* already gone */ }
+    await Promise.race([proc.exited.then(() => true, () => true), Bun.sleep(STOP_WAIT_MS).then(() => false)]);
+    const fresh = hostServer!;
+    try { fresh.stop(true); } catch { /* the folder removal below is self-sufficient */ }
+    try { rmSync(sockets, { recursive: true, force: true }); } catch { /* nothing more to do here */ }
     throw new Error(`composer worker for deployment ${opts.deploymentId} failed to become ready`);
   }
 
@@ -165,6 +233,7 @@ export async function spawnComposer(opts: {
   return {
     deploymentId: opts.deploymentId,
     dir,
+    sockets,
     bindings,
     check: (file, surface) => unixFetch(socket, "/check", { file, surface }),
     load: async (file, saved, surface = "") => ComposerRooms.parse(await unixFetch(socket, "/load", { file, saved, surface })),
@@ -176,16 +245,23 @@ export async function spawnComposer(opts: {
     async stop() {
       if (stopped) return;
       stopped = true;
-      if (proc.exitCode === null) {
-        proc.kill("SIGTERM");
-        const exited = await Promise.race([proc.exited.then(() => true), Bun.sleep(STOP_WAIT_MS).then(() => false)]);
-        if (!exited) {
-          proc.kill("SIGKILL");
-          await proc.exited;
+      try {
+        if (proc.exitCode === null) {
+          proc.kill("SIGTERM");
+          const exited = await Promise.race([proc.exited.then(() => true), Bun.sleep(STOP_WAIT_MS).then(() => false)]);
+          if (!exited) {
+            proc.kill("SIGKILL");
+            // Bounded too: a wedged workerd must not hold the owner's walk hostage. Anything left
+            // is swept by `sweepComposerProcs()` (and the host's exit handler SIGKILLs it).
+            await Promise.race([proc.exited.then(() => true), Bun.sleep(STOP_WAIT_MS).then(() => false)]);
+          }
         }
+      } finally {
+        // Breaking here must skip neither the folder removal nor the stop: the owner has the
+        // final sweep over every owned folder (sandboxes.ts model: removal is owner-level).
+        try { hostServer.stop(true); } catch { /* the owner reclaims the folder */ }
+        try { rmSync(sockets, { recursive: true, force: true }); } catch { /* the owner reclaims the folder */ }
       }
-      hostServer.stop(true);
-      rmSync(sockets, { recursive: true, force: true });
     },
   };
 }

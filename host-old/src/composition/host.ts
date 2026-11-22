@@ -19,6 +19,7 @@ import { evaluateThreshold } from "../composer/wasm";
 import { acceptBalances, acceptPosition, adoptPosition, markOutsideCare, noticeSilence, statementHeard } from "../reflex/reconcile";
 import { createThresholds, type ThresholdRunner } from "../reflex/reflex";
 import { createComposerManager, type ComposerManager } from "../composer/manager";
+import { killComposerProcs } from "../sandbox/composer-spawn";
 import { convertOldDeployments } from "../composer/convert";
 import { expireUserAnswers, tickCheckins } from "../composer/checkins";
 import { createMissionScouts, type MissionScouts } from "../agents/scout";
@@ -693,6 +694,8 @@ export function createHost(config: Config, deps: Deps = {}) {
         await Promise.allSettled([...liveCompares.values()].map((e) => e.settled));
         liveCompares.clear();
       })();
+      // A composer left by a wedged stop dies with the host, the same sweep that stopped it (F1).
+      killComposerProcs();
       sandboxes?.killWorkers();
     },
 
