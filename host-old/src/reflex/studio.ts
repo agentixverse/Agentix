@@ -58,6 +58,8 @@ export type TestSetup = {
   orb_id?: number;
   /** Replays the scout's recorded answers over the bars where it ran. */
   deployment_id?: number;
+  /** Disarms every block that asks the scout as `pass` instead (build plan 8.2b). */
+  scout_pass?: boolean;
   /** One value of each name, over the template's own. */
   values?: Values;
   /** Each name's range: the test runs once per combination, and ranks them. */
@@ -112,7 +114,7 @@ function testTrade(raw: unknown): ReadTrade {
 
 export function createTest(
   db: Database,
-  c: { command_id: string; version_id: number; thread: string; trade: TradeJson; interval: string; from: number; to: number; costs?: CostSettings; fee_in?: "received" | "quote"; starting?: MoneyWire[]; orb_id?: number; deployment_id?: number; values?: Values; sweep?: Record<string, number[]> }
+  c: { command_id: string; version_id: number; thread: string; trade: TradeJson; interval: string; from: number; to: number; costs?: CostSettings; fee_in?: "received" | "quote"; starting?: MoneyWire[]; orb_id?: number; deployment_id?: number; scout_pass?: boolean; values?: Values; sweep?: Record<string, number[]> }
 ) {
   const { command_id, version_id, ...rest } = c;
   const hash = canonicalHash(c);
@@ -184,14 +186,14 @@ export function measuredCosts(db: Database, thread: string, assets: AssetList): 
  /** The journal rows a deployment's replay needs (plan 6.10a Q1): its own missions' starts, tool answers and scout answers in range. A sector holds many deployments, so these are scoped by the deployment's missions, never the sector. */
 export function journalForDeployment(db: Database, deploymentId: number, from: number, to: number) {
   const scoped = "mission_id IN (SELECT id FROM missions WHERE deployment_id = ?)";
-  const missions = rows(z.object({ mission_id: z.number(), at: z.number() }), db.query(`SELECT mission_id, at FROM journal WHERE type = 'mission.started' AND mission_id IS NOT NULL AND ${scoped} AND at >= ? AND at <= ?`).all(deploymentId, from, to)).map((r) => ({ at: r.at, mission: r.mission_id }));
+  const missions = rows(z.object({ mission_id: z.number(), at: z.number() }), db.query(`SELECT mission_id, at FROM journal WHERE type = 'mission.started' AND mission_id IS NOT NULL AND ${scoped} AND at >= ? AND at < ?`).all(deploymentId, from, to)).map((r) => ({ at: r.at, mission: r.mission_id }));
   const toolAnswered: Batch["toolAnswered"] = {};
-  for (const r of rows(z.object({ cause: z.string(), at: z.number(), content: z.string() }), db.query(`SELECT cause, at, content FROM journal WHERE type = 'tool.answered' AND mission_id IS NOT NULL AND ${scoped} AND at >= ? AND at <= ?`).all(deploymentId, from, to))) {
+  for (const r of rows(z.object({ cause: z.string(), at: z.number(), content: z.string() }), db.query(`SELECT cause, at, content FROM journal WHERE type = 'tool.answered' AND mission_id IS NOT NULL AND ${scoped} AND at >= ? AND at < ?`).all(deploymentId, from, to))) {
     const body = JSON.parse(r.content) as { connection?: string; tool?: string; answer?: unknown };
     toolAnswered[r.cause] = { cause: r.cause, at: r.at, connection: body.connection ?? "", tool: body.tool ?? "", answer: body.answer };
   }
   const scoutAnswered: Batch["scoutAnswered"] = {};
-  for (const r of rows(z.object({ cause: z.string(), at: z.number(), seq: z.number(), content: z.string(), mission_id: z.number() }), db.query(`SELECT cause, at, seq, content, mission_id FROM journal WHERE type = 'scout.answered' AND mission_id IS NOT NULL AND ${scoped} AND at >= ? AND at <= ? ORDER BY seq`).all(deploymentId, from, to))) {
+  for (const r of rows(z.object({ cause: z.string(), at: z.number(), seq: z.number(), content: z.string(), mission_id: z.number() }), db.query(`SELECT cause, at, seq, content, mission_id FROM journal WHERE type = 'scout.answered' AND mission_id IS NOT NULL AND ${scoped} AND at >= ? AND at < ? ORDER BY seq`).all(deploymentId, from, to))) {
     const body = JSON.parse(r.content) as { tool?: string | null; input?: unknown };
     (scoutAnswered[r.cause] ??= []).push({ cause: r.cause, at: r.at, seq: r.seq, tool: body.tool ?? null, input: body.input, mission: r.mission_id });
   }
@@ -255,7 +257,7 @@ export function batchEvents(input: {
 }
 /** Everything a test can read, read here, so its replay runs without a database or a sandbox.
  * Touching nothing it reads from. */
-export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask" | "instrument" | "statementOf">, setup: TestSetup, version: { blocks: Block[]; entry: Entry; defaults: Defaults; needs: Needs }, cancelled?: () => boolean): Promise<Batch> {
+export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask" | "instrument" | "statementOf">, setup: TestSetup, version: { blocks: Block[]; entry: Entry; defaults: Defaults; needs: Needs }, cancelled?: () => boolean, versionId?: number): Promise<Batch> {
   const manifest = byHash(db, setup.release_hash)?.manifest;
   if (!manifest) throw new Error(`no release ${setup.release_hash}`);
   const opens = readTrade(setup.trade);
@@ -264,13 +266,14 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
   const assets = opens.ticket.assets;
   const scope = { release_hash: setup.release_hash, thread: setup.thread, orb_id: 0, sector_id: 0 };
   const askThread = (tool: string, input: unknown) => {
-    if (cancelled?.()) throw new Error("cancelled");
+    if (cancelled?.()) throw new Refusal(409, "the test was cancelled during preparation");
     return sandboxes.ask(scope, tool, input);
   };
 
   // The rules a venue would hold it to. A thread with none can't be tested as a venue.
   if (!manifest.capabilities.instruments) throw new Error(`${setup.thread} declares no instruments, so there are no rules to test against`);
   const answered = Instrument.nullable().parse(await sandboxes.instrument(scope, assets));
+  if (cancelled?.()) throw new Refusal(409, "the test was cancelled during preparation");
   if (!answered) throw new Error(`${setup.thread} has no ${assetsText(assets)}`);
   const trade = manifest.capabilities.trade ?? null;
   const allowed = { modes: Object.keys(trade ?? {}), stop: !!trade && declaresOrder(trade, "stop_loss"), kinds: manifest.capabilities.instruments.kinds };
@@ -319,7 +322,7 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
 
   // The program, and the check on it: a deployment's stored file, else the template's conversion
   // (allowNoStop for a test whose strategy has no stop). A refusal is refused before anything runs.
-  const program = setup.deployment_id !== undefined ? deploymentProgram(db, setup.deployment_id) : null;
+  const program = setup.deployment_id !== undefined ? deploymentProgram(db, setup.deployment_id, versionId) : null;
   let file = program?.file ?? null;
   if (file === null) {
     try {
@@ -483,7 +486,10 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
     surface,
     events,
     toolAnswered: journal.toolAnswered,
-    scoutAnswered: journal.scoutAnswered,
+    // When the scout is disarmed as pass, its recorded answers are out (build plan 8.2b):
+    // the replay answers each scout ask go=yes itself, so nothing the scout answered may steer it.
+    scoutAnswered: setup.scout_pass === true ? {} : journal.scoutAnswered,
+    ...(setup.scout_pass === true ? { scout_pass: true } : {}),
   };
 }
 

@@ -103,12 +103,12 @@ describe("batchEvents (6.10a R2)", () => {
     append(db, { sector_id: 1, mission_id: 2, type: "tool.answered", by: { kind: "host" }, cause: "ask-2", content: { connection: "news", tool: "fetch", input: {}, answer: { ok: false } } });
     append(db, { sector_id: 1, mission_id: 1, type: "scout.answered", by: { kind: "scout" }, cause: "scout-1", content: { tool: "x", input: {}, changed: [], refused: [] } });
     append(db, { sector_id: 1, mission_id: 2, type: "scout.answered", by: { kind: "scout" }, cause: "scout-2", content: { tool: "x", input: {}, changed: [], refused: [] } });
-    const got = journalForDeployment(db, 7, 0, Date.now());
+    const got = journalForDeployment(db, 7, 0, Date.now() + 1); // the window is half-open, [from, to): rows written this millisecond fall inside it only when to is after them
     expect(got.missions).toEqual([{ at: expect.any(Number), mission: 1 }]);
     expect(Object.keys(got.toolAnswered)).toEqual(["ask-1"]);
     expect(Object.keys(got.scoutAnswered)).toEqual(["scout-1"]);
     expect(got.toolAnswered["ask-1"]!.answer).toEqual({ ok: true });
-    const other = journalForDeployment(db, 8, 0, Date.now());
+    const other = journalForDeployment(db, 8, 0, Date.now() + 1);
     expect(other.missions).toEqual([{ at: expect.any(Number), mission: 2 }]);
     expect(Object.keys(other.toolAnswered)).toEqual(["ask-2"]);
   });
@@ -125,7 +125,7 @@ describe("batchEvents (6.10a R2)", () => {
     append(db, { sector_id: 1, mission_id: 1, type: "mission.started", by: { kind: "host" }, content: { deployment_id: 7, version: "1", lane: {} } });
     append(db, { sector_id: 1, mission_id: 1, type: "scout.answered", by: { kind: "scout" }, cause: "scout-1", content: { tool: "a", input: { n: 1 }, changed: [], refused: [] } });
     append(db, { sector_id: 1, mission_id: 1, type: "scout.answered", by: { kind: "scout" }, cause: "scout-1", content: { tool: "b", input: { n: 2 }, changed: [], refused: [] } });
-    const got = journalForDeployment(db, 7, 0, Date.now());
+    const got = journalForDeployment(db, 7, 0, Date.now() + 1);
     expect(Object.keys(got.scoutAnswered)).toEqual(["scout-1"]);
     expect(got.scoutAnswered["scout-1"]!.map((r) => r.tool)).toEqual(["a", "b"]);
   });

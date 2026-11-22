@@ -48,10 +48,17 @@ function materializeOpen(file: string, values: Record<string, number>): string {
 /** A deployment's program, if it has a strategy file. Null on old rows and missing ones. The save is the
  * current version's: the column holds every version's save (F1), so readers keep seeing the flat shape.
  * Fitted open values are materialized into the file here, at load; the template version's identity is untouched. */
-export function deploymentProgram(db: Database, deploymentId: number): DeploymentProgram | null {
+export function deploymentProgram(db: Database, deploymentId: number, versionId?: number): DeploymentProgram | null {
   const r = row(ProgramRow, db.query("SELECT file, surface, surface_hash, save, fitted FROM deployments WHERE id = ?").get(deploymentId));
   if (!r || r.file === null || r.surface === null || r.surface_hash === null) return null;
   const dep = row(z.object({ version_id: z.number().nullable() }), db.query("SELECT version_id FROM deployments WHERE id = ?").get(deploymentId));
+  // An earlier version it ran (a comparison of a window before an upgrade, 8.2b): that version's own file,
+  // which the upgrade copied in (commands.ts approve), and that version's save. Null once its file is gone.
+  if (versionId !== undefined && versionId !== dep?.version_id) {
+    const v = row(z.object({ hash: z.string(), file: z.string().nullable() }), db.query("SELECT hash, file FROM template_versions WHERE id = ?").get(versionId));
+    if (!v?.file) return null;
+    return { file: materializeOpen(v.file, fittedValuesOf(r.fitted)), surface: r.surface, surface_hash: r.surface_hash, save: readVersionSaves(r.save, null).get(v.hash) ?? null };
+  }
   const currentHash = dep?.version_id ? row(z.object({ hash: z.string() }), db.query("SELECT hash FROM template_versions WHERE id = ?").get(dep.version_id))?.hash ?? fileHash(r.file) : fileHash(r.file);
   return { file: materializeOpen(r.file, fittedValuesOf(r.fitted)), surface: r.surface, surface_hash: r.surface_hash, save: readVersionSaves(r.save, currentHash).get(currentHash) ?? null };
 }
