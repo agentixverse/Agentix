@@ -27,6 +27,7 @@ const SCOUT_LISTENS = [
   "block.notified",
   "block.asked",
   "block.failed",
+  "expectation.missed",
 ] as const;
 
 const MISSION_SCOUT_INSTRUCTIONS = `You are the scout for one trading mission: one position on one orb. You wake when
@@ -58,6 +59,7 @@ function describeEntry(type: string, c: Record<string, unknown>): string {
   if (type === "block.notified") return `Block ${String(c.block ?? "")} notified: ${JSON.stringify(c.values ?? {})}.`;
   if (type === "block.asked") return `Block ${String(c.block ?? "")} asked: ${String(c.question ?? JSON.stringify(c.values ?? {}))}.`;
   if (type === "block.failed") return `Block ${String(c.block ?? "")} failed: ${JSON.stringify(c.error ?? {})}.`;
+  if (type === "expectation.missed") return `An expectation missed: ${String(c.measure ?? "")} was ${c.value === null ? "missing" : String(c.value)} (normal ${String(c.normal ?? "")}, limit ${String(c.limit ?? "")}, by ${String(c.by ?? "")}) on block ${String(c.block ?? "")}; on_miss: ${String(c.on_miss ?? "")}.`;
   return type;
 }
 
@@ -131,6 +133,8 @@ export function createMissionScouts(deps: {
       const c = RecordShape.parse(JSON.parse(r.content));
       // A question to you is yours, not the scout's: it never wakes it (agent-channel rule 10).
       if (r.type === "block.asked" && c.to === "user") continue;
+      // Build plan 8.2a (composer/expectations.8): an expectation miss only wakes when its on_miss says "wake".
+      if (r.type === "expectation.missed" && c.on_miss !== "wake") continue;
       let mine = r.mission_id === m.id;
       if (r.type === "kill") {
         const scope = KillEntry.shape.scope.safeParse(c.scope);
@@ -144,7 +148,10 @@ export function createMissionScouts(deps: {
         mine = rowsOf(z.object({ mission_id: z.number().nullable() }), d.query("SELECT mission_id FROM actions WHERE id = ?").all(String(c.action_id)))[0]?.mission_id === m.id;
       }
       if (!mine) continue;
-      if (m.state === "closed" && r.type !== "chat" && r.type !== "mission.closed") continue;
+      // A closed mission's scout wakes on nothing (its journal has ended) — except `mission.closed`
+      // itself and, crucially, expectation.missed: a wake miss can land on the final fill that closed
+      // the mission, and it must not be dropped just because the fill arrived first (8.2a).
+      if (m.state === "closed" && r.type !== "chat" && r.type !== "mission.closed" && r.type !== "expectation.missed") continue;
       events.push({ seq: r.seq, type: r.type, content: c });
     }
     return { events, through: list.length ? list[list.length - 1]!.seq : since };

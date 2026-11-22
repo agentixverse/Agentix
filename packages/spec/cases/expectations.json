@@ -1,0 +1,99 @@
+[
+  {
+    "name": "a normal range fits",
+    "expect": {
+      "slippage_bps": {
+        "normal": 20,
+        "limit": 60
+      }
+    },
+    "type": "marker",
+    "proves": [
+      "composer/expectations.1"
+    ]
+  },
+  {
+    "name": "a normal past the limit is refused by the composer",
+    "expect": {
+      "slippage_bps": {
+        "normal": 70,
+        "limit": 60
+      }
+    },
+    "refused_by": "normal_over_limit",
+    "proves": [
+      "composer/expectations.2"
+    ]
+  },
+  {
+    "name": "a negative normal is refused by the schema",
+    "expect": {
+      "slippage_bps": {
+        "normal": -1,
+        "limit": 60
+      }
+    },
+    "refused_by": "schema",
+    "proves": [
+      "composer/expectations.3"
+    ]
+  },
+  {
+    "name": "an on_miss the host doesn't know is refused by the schema",
+    "expect": {
+      "slippage_bps": {
+        "normal": 1,
+        "limit": 60,
+        "on_miss": "ignore"
+      }
+    },
+    "refused_by": "schema",
+    "proves": [
+      "composer/expectations.4"
+    ]
+  },
+  {
+    "name": "a stop measure on a stop fits",
+    "expect": {
+      "stop_resting_seconds": {
+        "normal": 5,
+        "limit": 15
+      }
+    },
+    "type": "marker",
+    "proves": [
+      "composer/expectations.5"
+    ]
+  },
+  {
+    "name": "a runs window fits",
+    "expect": {
+      "slippage_bps": {
+        "normal": 20,
+        "limit": 60,
+        "runs": {
+          "of": 20,
+          "drifted": 5
+        }
+      }
+    },
+    "type": "marker",
+    "proves": [
+      "composer/expectations.9"
+    ]
+  },
+  {
+    "name": "slippage and fill measures don't fit a resting stop",
+    "expect": {
+      "slippage_bps": {
+        "normal": 1,
+        "limit": 2
+      }
+    },
+    "type_constraint": "stop",
+    "refused_by": "expect.measure_does_not_apply",
+    "proves": [
+      "blocks/order.12"
+    ]
+  }
+]

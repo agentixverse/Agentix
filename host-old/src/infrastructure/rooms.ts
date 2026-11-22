@@ -1,6 +1,7 @@
 import { Message as SpecMessage, ThreadError } from "@agentix/spec";
 import { stopIfBroken } from "@agentix/kernel";
 import { z } from "zod";
+import { intervalMs as intervalMsOf } from "../reflex/bars";
 
 // Rooms (docs/reference/threads/rooms/overview.mdx): a named place a thread publishes its newest message
 // in. A message is a list, newest first, in a fixed envelope, and a new one replaces the last whole (rule 1).
@@ -81,6 +82,8 @@ export function createRooms(deps: {
   log: (event: string, detail?: Record<string, unknown>) => void;
   /** A thread's rooms with listeners changed, or the `last` they want did (rooms "What the host does"). */
   onWanted?: (thread: string, wanted: { room: string; last: number }[]) => void;
+  /** A bar arrived after it closed (build plan 8.2a's bar_late_seconds). */
+  onBarLate?: (room: string, intervalMs: number, barClose: number, sent: number) => void;
   now?: () => number;
 }) {
   const now = deps.now ?? Date.now;
@@ -183,6 +186,21 @@ export function createRooms(deps: {
         if (why) throw new RoomRefused(`item ${i} of ${name} doesn't fit the room's schema: ${why}`);
       }
       const m: RoomMessage = { room: name, source: by.source, sent: sent(name), time: time.data, ...(seen && seen.data !== time.data ? { visible_at: seen.data } : {}), body: [...body] };
+      // Build plan 8.2a (composer/expectations.5's bar_late_seconds): a declared bar room whose newest bar
+      // arrived after the bar had already closed is late by the difference. The interval comes from the
+      // pattern's own parts, not the room name's suffix.
+      const found = find(name, by.thread);
+      const iv = found?.parts.interval;
+      if (iv !== undefined && deps.onBarLate) {
+        // Every bar in the batch, not just the newest: each closes at its own time (8.2a).
+        for (const item of body) {
+          const first = RoomBarShape.safeParse(item);
+          if (first.success) {
+            // An unknown interval or a failing audit must not block the bar from reaching its readers (8.2a).
+            try { const ms = intervalMsOf(iv); deps.onBarLate(name, ms, first.data.time + ms, m.sent); } catch { /* bar audit never blocks delivery */ }
+          }
+        }
+      }
       deliver(m);
       return m;
     },

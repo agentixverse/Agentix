@@ -172,9 +172,29 @@ pub fn check(doc: &Value, tree: &Tree<Node>) -> Vec<Refusal> {
     for n in in_order(tree) {
         let node = n.value();
         let kind = node.kind.as_deref();
-        // Expectations rule 9: every normal range must fit within its limit.
+        // Expectations rule 9: every normal range must fit within its limit, and the measure
+        // must apply to the block's order type (blocks/order.12). bar_late is never an order's;
+        // stop_resting only to stop kinds; the market-order measures only to non-resting kinds.
         if let Some(expectations) = field(node, "expect").and_then(|v| v.as_object().cloned()) {
+            let order_type = field(node, "fields/type")
+                .and_then(|v| v.as_str().map(String::from))
+                .unwrap_or_default();
+            let resting = ["stop_loss", "stop", "stop_loss_limit", "limit", "take_profit", "take_profit_limit", "oco"].contains(&order_type.as_str());
+            let stop = ["stop_loss", "stop", "stop_loss_limit"].contains(&order_type.as_str())
+                || field(node, "fields/stop_loss").is_some(); // an entry with an attached stop also stops.
             for (measure, range) in expectations {
+                if !["slippage_bps", "fill_seconds", "unfilled_pct", "stop_resting_seconds", "bar_late_seconds"].contains(&measure.as_str()) {
+                    out.push(refuse(node, &format!("expect/{measure}"), "expect.unknown_measure", format!("expectation names no measure {measure}")));
+                } else {
+                    let applies = match measure.as_str() {
+                        "stop_resting_seconds" => stop,
+                        "bar_late_seconds" => false,
+                        _ => !resting,
+                    };
+                    if !applies {
+                        out.push(refuse(node, &format!("expect/{measure}"), "expect.inapplicable_measure", format!("expectation {measure} does not apply to this order")));
+                    }
+                }
                 if let (Some(normal), Some(limit)) = (range.get("normal"), range.get("limit")) {
                     // Compare integer limits exactly; converting two large integers to f64 can collapse their difference.
                     let exceeds = match (normal.as_u64(), limit.as_u64()) {

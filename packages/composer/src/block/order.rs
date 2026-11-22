@@ -67,11 +67,19 @@ impl BlockShell for OrderShell {
                 Err(StopGap::Fail(why)) => return Turned { act: Act::Fail(why), notes: vec![] },
             }
         }
+        // Expectation ranges survive the strict spot-venue schema by riding OUTSIDE the validated
+        // `order` shape (blocks/order.12: an expectation never refuses an order). Rule 9 checks
+        // already ran at save; at order time the door never refuses on them.
         if let Err(why) = validate_resolved(&order) {
             return Turned { act: Act::Fail(why), notes: vec![] };
         }
         let via_name = block.get("via").and_then(Value::as_str).unwrap_or("door").to_string();
         let mut body = json!({ "via": block.get("via").cloned().unwrap_or(Value::Null), "order": order });
+        // Build plan 8.2a (composer/expectations, blocks/order.12): the block's own expectations
+        // ride with the ask so the door can measure this order against them.
+        if let Some(expect) = block.get("expect") {
+            body["expect"] = expect.clone();
+        }
         if let Some(coin) = view.coin_assets() {
             body["coin"] = coin.clone();
         }

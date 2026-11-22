@@ -45,6 +45,7 @@ import { onPaper } from "../threads/paper";
 import { journalRooms, journalWatcher, relayJournal } from "../trading/journal";
 import { readBars } from "../reflex/bars";
 import { createTrading, type Trading } from "../trading/trading";
+import { measureBarLate } from "../trading/expectations";
 import { threadFor } from "../trading/door";
 import { CONNECT_JOB, connectHandler, requeueUnconnected, type ThreadCaller } from "../tradespace/connect";
 
@@ -177,7 +178,7 @@ export function createHost(config: Config, deps: Deps = {}) {
     // The two verbs (build plan 6.2a): rooms, and calls checked on the way in and out, sharing the old calls' gate.
     const gates = createGates({ maxMs: deps.gateMaxMs, log, onPaper: (orbId) => !!db && onPaper(db, orbId) });
     // A thread on the kit hears which of its rooms have listeners whenever that changes (build plan 6.2b).
-    const rm = createRooms({ declared: () => [...declaredRooms(db), ...journalRooms()], log, onWanted: (thread) => sandboxes?.roomsChanged(thread) });
+    const rm = createRooms({ declared: () => [...declaredRooms(db), ...journalRooms()], log, onWanted: (thread) => sandboxes?.roomsChanged(thread), onBarLate: (room, intervalMs_, barClose, sent) => { if (db) measureBarLate(db, { room, intervalMs: intervalMs_, barClose, sent }); } });
     rooms = rm;
     if (config.devMode) log("dev-mode", { says: "threads with hosts can reach this machine and its network" });
     const sb = createSandboxes({ ...(deps.masterKey ? { secrets: createSecrets({ db: () => db, masterKey: deps.masterKey }) } : {}), devMode: config.devMode, dataDir: config.dataDir, db: () => db, log, idleMs: deps.blockIdleMs, gates, kit: { rooms: rm, tools: () => tools, declared: () => declaredRooms(db) }, onHealth: (s, bad) => trading?.healthChanged(s, bad), onThreadSaid: (s, kind, standing) => trading?.threadSaid(s, kind, standing) });

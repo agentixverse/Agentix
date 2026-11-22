@@ -11,7 +11,7 @@ import { AssetList, assetsKey, assetsText, sameAssets } from "../modes/assets";
 import { Instrument, Quote, places, scaled } from "../threads/market";
 import type { Evaluate } from "../reflex/blocks";
 import { refuseOverThreshold } from "../reflex/step";
-import { NoValue, type Valuation } from "./valuation";
+import { NoValue, valueInUsd, type Valuation } from "./valuation";
 import type { UsdMeasure } from "./engine";
 import { byHash } from "../threads/releases";
 import { onPaper } from "../threads/paper";
@@ -24,9 +24,11 @@ import { covers, type KillScope, killsOver, type Level, levelOf, liftKill, missi
 import { fillLegs, post } from "./books";
 import { MoneyWire, append, type By } from "./journal";
 import { ActionRow, actionsOf, askedOf, closableOf, closableOfTrade, closeMission, filledOf, getAction, getMission, isEntry, isInFlight, MissionRow, openingOf, orbsOf, positionOf, positionsOf, quoteOfPrice, quoteSpentOf, settleMission, tradesOf, tradeOf, type Action, type Mission } from "./positions";
+import { measureOrderEnd, measureStopResting, sweepDailyReports, sweepTimeouts, STOP_TYPES, fillsOf } from "./expectations";
+import { decMid } from "./dec-mid";
 
 /** The door's answer before an entry: the trade fitted to the venue's rules, and what it measured. */
-type Prepared = { trade: ReadTrade; usd: UsdMeasure | undefined; facts: string; instrument: Instrument };
+type Prepared = { trade: ReadTrade; usd: UsdMeasure | undefined; facts: string; instrument: Instrument; decidedPrice: string | null };
 
 /** A trade someone asked for, read through its mode, or a 400 saying why it isn't one. */
 function tradeAsked(raw: unknown): ReadTrade {
@@ -254,6 +256,17 @@ export function createTrading(deps: {
     }
   }
 
+  // Build plan 8.2a: an expectation slows nothing and breaks nothing
+  // (policy rule 8). Every measurement attempt runs guarded, so a broken expectation
+  // cannot take the fill (or the venue's standing) down with it.
+  function safeMeasure(run: () => void, what: string): void {
+    try {
+      run();
+    } catch (error) {
+      deps.log?.("expectation-measure-failed", { what, error: String((error as Error)?.message ?? error) });
+    }
+  }
+
   function record(d: Database, a: Action, r: Report, total: bigint, raw: unknown) {
     d.transaction(() => {
       const fresh = getAction(d, a.id)!;
@@ -297,6 +310,49 @@ export function createTrading(deps: {
       const to =
         r.state === "filled" || r.state === "cancelled" ? "done" : r.state === "resting" ? "resting" : "failed";
       if (fresh.state !== to) move(d, actionMachine, "actions", a.id, fresh.state, to, { reason: r.reason ?? (r.state === "not_found" ? "the thread says it never arrived" : null) });
+      // Build plan 8.2a (composer/expectations.1,4): every order measured. Resting stamps the clock;
+      // at order end (done/failed) the measurements run off the journal. Stops off a finished entry
+      // are measured retroactively; already-rested stops are measured when the stop rests.
+      const at = r.at ?? Date.now();
+      const stamped = getAction(d, a.id)!;
+      // Build plan 8.2a (composer/expectations.7,11): the measurement chain joins the runs window
+      // and the daily report under the mission's deployment (or no deployment).
+      const deployment_id = a.mission_id === null ? null : row(z.object({ deployment_id: z.number().nullable() }), d.query("SELECT deployment_id FROM missions WHERE id = ?").get(a.mission_id))?.deployment_id ?? null;
+      if (to === "resting") {
+        // The clock starts at the FIRST resting status (rule 4): a later poll re-states it and
+        // must not re-measure, or polling a stop inflates drift counts across windows.
+        const wasResting = stamped.resting_at !== null;
+        // An entry reporting resting BEFORE any fill (paper holds a market entry while waiting) is not
+        // its attached stop resting: stamp only when there is a fill, or the trade is not an entry.
+        const stampedIsEntry = isEntry(stamped);
+        const stampedFills = stampedIsEntry ? fillsOf(d, a.id).length : 1;
+        if (!wasResting && (!stampedIsEntry || stampedFills > 0)) safeMeasure(() => d.query("UPDATE actions SET resting_at = ? WHERE id = ?").run(at, a.id), "resting_clock");
+        const t = tradeOf(stamped);
+        const tradeType = (t.ticket as { type?: string }).type;
+        if (!wasResting && !isEntry(stamped) && (STOP_TYPES as readonly string[]).includes(tradeType ?? "")) {
+          // The stop's resting time is measured against its entry's first fill.
+          const entry = actionsOf(d, stamped.mission_id ?? -1).find((x) => x.trade_id === stamped.trade_id && isEntry(x));
+          if (entry) safeMeasure(() => measureStopResting(d, stamped, entry, { block: stamped.ask_block ?? (row(z.object({ ask_id: z.string().nullable() }), d.query("SELECT ask_id FROM actions WHERE id = ?").get(stamped.id))?.ask_id ?? "1"), at, by: { kind: "host" }, deployment_id }), "stop_resting_seconds");
+        }
+        // Attached stop (composer/expectations.4): the entry itself carries a stop_loss bracket —
+        // its own resting confirms it, measured against its own first fill.
+        if (!wasResting && isEntry(stamped) && !!(t.ticket as { stop_loss?: unknown }).stop_loss) {
+          safeMeasure(() => measureStopResting(d, stamped, stamped, { block: stamped.ask_block ?? (row(z.object({ ask_id: z.string().nullable() }), d.query("SELECT ask_id FROM actions WHERE id = ?").get(stamped.id))?.ask_id ?? "1"), at, by: { kind: "host" }, deployment_id }), "stop_attached");
+        }
+      } else if (to === "done" || to === "failed") {
+        // Load the row as it stood this report (post-move) and take the end measurements.
+        const freshNow = getAction(d, a.id)!;
+        if (freshNow.mission_id !== null) {
+          safeMeasure(() => measureOrderEnd(d, freshNow, { block: freshNow.ask_block ?? (row(z.object({ ask_id: z.string().nullable() }), d.query("SELECT ask_id FROM actions WHERE id = ?").get(freshNow.id))?.ask_id ?? a.id), at, by: { kind: "host" }, deployment_id }), "order_end");
+          // An entry that ends with stops already resting: measure those too.
+          if (isEntry(freshNow)) {
+            const stopsAlreadyRested = actionsOf(d, freshNow.mission_id).filter((x) => x.trade_id === freshNow.trade_id && x.kind === "trade" && !isEntry(x) && x.resting_at !== null && (STOP_TYPES as readonly string[]).includes(((tradeOf(x).ticket as { type?: string }).type ?? "")));
+            for (const stop of stopsAlreadyRested) {
+              safeMeasure(() => measureStopResting(d, stop, freshNow, { block: stop.ask_block ?? (row(z.object({ ask_id: z.string().nullable() }), d.query("SELECT ask_id FROM actions WHERE id = ?").get(stop.id))?.ask_id ?? "1"), at, by: { kind: "host" }, deployment_id }), "stop_retro");
+            }
+          }
+        }
+      }
       if (a.mission_id !== null) settleMission(d, a.mission_id, { kind: "thread", id: String(a.thread_id) }, !isEntry(a));
       liftResolved(d, a.sector_id, a.orb_id, a.id);
     }).immediate();
@@ -306,7 +362,7 @@ export function createTrading(deps: {
   // ── composer asks ──────────────────────────────────────────────────────────
   // An action a composer ask made is answered again each time its state or fill is recorded (order rule 10: fills
   // that come later are door events). `record` is the one place that happens, so it is the one place that tells.
-  type AskRef = { id: string; to: string };
+  type AskRef = { id: string; to: string; block?: string; expect?: unknown };
   const askListeners = new Set<(missionId: number, ask: AskRef) => void>();
   /** In-flight sells-owed-after-cancel drivers, one per (mission, ask): an ask about a still-resting
    * stop re-triggers the driver through `recorded`, and without coalescing that pings back and forth
@@ -329,8 +385,8 @@ export function createTrading(deps: {
   /** The cancels that still owe their ask's sell: one per ask, with what it owes and who asked. */
   const owing = (d: Database, where: string, ...args: (string | number)[]) =>
     rows(
-      z.object({ mission_id: z.number(), ask_id: z.string(), ask_to: z.string(), started_by: z.enum(BY_KINDS), ask_sell: z.string() }),
-      d.query(`SELECT mission_id, ask_id, ask_to, started_by, ask_sell FROM actions c WHERE kind = 'cancel' AND ask_sell IS NOT NULL AND ${where}
+      z.object({ mission_id: z.number(), ask_id: z.string(), ask_to: z.string(), started_by: z.enum(BY_KINDS), ask_sell: z.string(), ask_block: z.string().nullable(), expect: z.string().nullable() }),
+      d.query(`SELECT mission_id, ask_id, ask_to, started_by, ask_sell, ask_block, expect FROM actions c WHERE kind = 'cancel' AND ask_sell IS NOT NULL AND ${where}
         AND NOT EXISTS (SELECT 1 FROM actions s WHERE s.mission_id = c.mission_id AND s.ask_id = c.ask_id AND s.kind != 'cancel') GROUP BY mission_id, ask_id`).all(...args)
     );
 
@@ -361,7 +417,7 @@ export function createTrading(deps: {
     const d = db();
     const owed = owing(d, "mission_id = ? AND ask_id = ?", missionId, askId)[0];
     if (!owed) return;
-    const want = { missionId, ask: { id: askId, to: owed.ask_to }, by: { kind: owed.started_by }, sell: SellOwed.parse(JSON.parse(owed.ask_sell)) };
+    const want = { missionId, ask: { id: askId, to: owed.ask_to, block: owed.ask_block ?? undefined, expect: owed.expect == null ? undefined : JSON.parse(owed.expect) }, by: { kind: owed.started_by }, sell: SellOwed.parse(JSON.parse(owed.ask_sell)) };
     const sold = () => actionsOfAsk(d, want.missionId, askId).some((a) => a.kind !== "cancel");
     const cancels = actionsOfAsk(d, want.missionId, askId).filter((a) => a.kind === "cancel");
     if (cancels.some((c) => c.state !== "done")) return;
@@ -383,6 +439,9 @@ export function createTrading(deps: {
       stamp(d, want.ask, made);
       owe(d, want.ask, made, sell);
     }).immediate();
+    // Build plan 8.2a (composer/expectations.1): the deferred sell is a composer close too —
+    // it gets its own fresh venue midpoint(s) under the block/expect it carried with it.
+    if (want.ask.block !== undefined && made.length) await stampClosePrices(made);
     for (const action of made) await track(send(action.id));
     if (made.length && made.every((a) => a.kind === "cancel")) await sellAfterCancelOnce(missionId, askId);
   }
@@ -391,6 +450,31 @@ export function createTrading(deps: {
     liftKill(d, sectorId, `keeps_lying:orb-${orbId}:${actionId}`, "it answered correctly", HOST, "conditionMet");
     const unresolved = d.query(`SELECT 1 FROM actions WHERE orb_id = ? AND state IN ${sqlList(ACTION_UNANSWERED)} LIMIT 1`).get(orbId);
     if (!unresolved) liftKill(d, sectorId, `unresolved_at_boot:orb-${orbId}`, "its actions are resolved", HOST, "conditionMet");
+  }
+
+
+  // Build plan 8.2a: the decided price of a bridge close is the venue midpoint of THIS trade's
+  // own orb (composer/expectations.1; a deployment may trade one coin on two lanes).
+  async function stampClosePrices(actions: Action[]): Promise<void> {
+    const d = db();
+    const trades = actions.filter((a) => a.kind === "trade");
+    if (!trades.length) return;
+    const quoted = new Map<string, string | null>();
+    for (const a of trades) {
+      const t = tradeOf(a);
+      const key = `${a.orb_id}|${a.thread_id}|${t.ticket.assets.join("|")}`;
+      if (!quoted.has(key)) {
+        try {
+          const q = await venueQuote(a.orb_id, a.thread_id, t.ticket.assets);
+          const mid = q && q.bid !== null && q.ask !== null ? decMid(q.bid, q.ask) : null;
+          quoted.set(key, mid === null || mid === "0" ? null : mid);
+        } catch {
+          quoted.set(key, null); // no quote: unmeasurable slippage for that lane (rule 3)
+        }
+      }
+      const price = quoted.get(key)!;
+      if (price !== null) try { d.query("UPDATE actions SET decided_price = ? WHERE id = ?").run(price, a.id); } catch { /* expectation-only: never strands a minted close */ }
+    }
   }
 
   // ── sending ────────────────────────────────────────────────────────────────
@@ -481,11 +565,21 @@ export function createTrading(deps: {
       }
       const riskOf = (list: AssetList, q: MoneyWire) => atRisk(rules.get(assetsKey(list))!.i, q, rules.get(assetsKey(list))!.venue);
       const assets = new Set([riskOf(i.assets, held).asset, ...open.map((m) => riskOf(m.assets, m.held).asset)]);
-      const prices = new Map(await Promise.all([...assets].map(async (asset) => [asset, await deps.valuation.priced(asset, { mode: madeUpMoney(d, orbId) ? "paper" : "live", orbId })] as const)));
+      // Build plan 8.2a (composer/expectations.1): the limits are priced through the configured
+      // price source, so the decided price stamped for the entry is the midpoint of THAT quote
+      // (for the risk asset) — the price the USD decision actually used (rule 1), not the venue's.
+      const quotes = new Map(await Promise.all([...assets].map(async (asset) => [asset, await deps.valuation.quoteOf(asset, { mode: madeUpMoney(d, orbId) ? "paper" : "live", orbId })] as const)));
+      const usdOf = (asset: string, m: Parameters<typeof valueInUsd>[0]) => valueInUsd(m, quotes.get(asset)!.quote, { at: Date.now(), maxAgeMs: 60_000, source: quotes.get(asset)!.source }).usd.amount;
+      const prices = new Map([...quotes].map(([asset, q]) => [asset, { closed: q.quote.closed === true, usd: (m: Parameters<typeof valueInUsd>[0]) => usdOf(asset, m) }] as const));
       const risk = riskOf(i.assets, held);
       if (prices.get(risk.asset)!.closed) throw new Refused("instrument", `the market for ${risk.asset} is closed, so nothing new opens`);
+      const rq = quotes.get(risk.asset)!.quote;
       return {
         trade: withBuffer(prices.get(risk.asset)!.usd(risk)),
+        // The midpoint is the pair price only when the risk asset is the pair's base; a spend
+        // sizes in the quote coin, so its risk-asset quote is the quote coin's OWN price (USDC/USD).
+        // Leave it undefined there: prepare() falls back to the venue pair quote (quote coin/base).
+        midpoint: risk.asset !== i.assets[1] && rq.bid !== null && rq.ask !== null ? (decMid(rq.bid, rq.ask) ?? undefined) : undefined,
         // Read inside the transaction. A mission opened since on a pair not read above can't be priced, so it refuses.
         committed: () =>
           committedByMission(d, orbId).reduce((total, m) => {
@@ -537,7 +631,15 @@ export function createTrading(deps: {
         checkStart(d, start, usd);
       },
     });
-    return { trade: { ...trade, ticket: answer.ticket, json: asJson(trade.mode, answer.ticket) }, usd: answer.usd, facts: answer.facts, instrument: answer.instrument };
+    // Build plan 8.2a (composer/expectations.1): the decided price is the price the USD decision
+    // used — the midpoint of the configured price source's quote for the risk asset, which
+    // measureUsd priced the limits with (answer.usd.midpoint). With no USD limits (measureUsd
+    // skipped), the pair's venue quote midpoint is the door's price source (quote rule 10).
+    // No quote at all: no decided price, so the order can't be slip-measured (rule 3).
+    const v = answer.venue;
+    const mid = v && v.bid !== null && v.ask !== null ? decMid(v.bid, v.ask) : null;
+    const decidedPrice = answer.usd?.midpoint ?? mid;
+    return { trade: { ...trade, ticket: answer.ticket, json: asJson(trade.mode, answer.ticket) }, usd: answer.usd, facts: answer.facts, instrument: answer.instrument, decidedPrice };
   }
 
   /** Only a simulated thread can price what it made up. An orb on a real thread uses your source, even on paper. */
@@ -710,9 +812,9 @@ export function createTrading(deps: {
   const actionsOfAsk = (d: Database, missionId: number, ask: string) =>
     rows(ActionRow, d.query("SELECT * FROM actions WHERE mission_id = ? AND ask_id = ? ORDER BY created_at, rowid").all(missionId, ask));
   /** Marks what an ask made, in the transaction that made it, so a resent ask finds them and makes none. */
-  function stamp(d: Database, ask: { id: string; to: string } | undefined, actions: readonly Action[]) {
+  function stamp(d: Database, ask: { id: string; to: string; block?: string; expect?: unknown } | undefined, actions: readonly Action[]) {
     if (ask === undefined) return;
-    for (const a of actions) d.query("UPDATE actions SET ask_id = ?, ask_to = ? WHERE id = ?").run(ask.id, ask.to, a.id);
+    for (const a of actions) d.query("UPDATE actions SET ask_id = ?, ask_to = ?, ask_block = COALESCE(?, ask_block), expect = COALESCE(?, expect) WHERE id = ?").run(ask.id, ask.to, ask.block ?? null, ask.expect == null ? null : JSON.stringify(ask.expect), a.id);
   }
 
   /** A remainder too small to sell stays in the account. The trade doesn't wait for it, and the record says so. */
@@ -835,6 +937,21 @@ export function createTrading(deps: {
         if (!unresolved) d.transaction(() => liftKill(d, s.id, k.id, "its actions are resolved", HOST, "conditionMet")).immediate();
       }
     }
+    // Build plan 8.2a (composer/expectations.6,11): timeouts and the daily report, from this sweep.
+    const now = Date.now();
+    d.transaction(() => {
+      // Build plan 8.2a: expectation sweeps (policy rule 8: they never break the door).
+      try {
+        sweepTimeouts(d, now);
+      } catch (error) {
+        deps.log?.("expectation-sweep-failed", { what: "sweepTimeouts", error: String((error as Error)?.message ?? error) });
+      }
+      try {
+        sweepDailyReports(d, now);
+      } catch (error) {
+        deps.log?.("expectation-sweep-failed", { what: "sweepDailyReports", error: String((error as Error)?.message ?? error) });
+      }
+    }).immediate();
   }
 
   return {
@@ -1034,6 +1151,8 @@ export function createTrading(deps: {
         if (ask !== undefined && actionsOfAsk(d, missionId, ask.id).length) return;
         try {
           made = [admitEntry(d, missionId, orbId, ready.trade, by, ready.usd)];
+          // Build plan 8.2a (composer/expectations.1): the decided price rides on the action.
+          if (ready.decidedPrice !== null) try { d.query("UPDATE actions SET decided_price = ? WHERE id = ?").run(ready.decidedPrice, made[0]!.id); } catch { /* expectation-only: never blocks the send */ }
           stamp(d, ask, made);
         } catch (error) {
           if (!(error instanceof Refused)) throw error;
@@ -1095,12 +1214,17 @@ export function createTrading(deps: {
       // per coin inside the door. 1 stays the whole-close path (no partial).
       const part = o.part;
       const fraction = part !== undefined && part < 1 ? part : undefined;
+      // Build plan 8.2a (composer/expectations.1): a composer-bridge close gets FRESH venue
+      // midpoints, one per produced trade, from that trade's own orb (a deployment may trade one
+      // coin on two lanes — an opener picked without the orb constraint prices the wrong lane);
+      // internal closes get no price, so they're never slip-measured (rule 3).
       d.transaction(() => {
         if (ask !== undefined && actionsOfAsk(d, missionId, ask.id).length) return;
         actions = sendCloses(missionId, by, fits, fraction !== undefined ? undefined : partial, o.coin, placed, fraction, o.orbId);
         stamp(d, ask, actions);
         owe(d, ask, actions, { ...(qty !== undefined ? { qty } : {}), ...(o.coin ? { coin: o.coin } : {}), ...(o.exit ? { exit: o.exit } : {}), ...(o.orbId !== undefined ? { orbId: o.orbId } : {}) });
       }).immediate();
+      if (o.ask?.block !== undefined && actions.length) await stampClosePrices(actions);
       // A whole close (the compose bridge and exits) registers its scope as a settle
       // wake-up; a fractional close leaves the rest live, so it must not (main's part).
       const intent: PendingIntent | undefined = qty === undefined && o.ask === undefined && o.part === undefined ? { orbs: new Set(o.orbId !== undefined ? [o.orbId] : orbsOf(d, missionId)), coin: o.coin } : undefined;
@@ -1138,6 +1262,8 @@ export function createTrading(deps: {
       d.transaction(() => {
         if (o.ask !== undefined && actionsOfAsk(d, missionId, o.ask.id).length) return;
         action = admitStop(d, missionId, triggerPrice, by, instrument, o.qty, o.trade, o.price, o.coin, o.orbId);
+        // Build plan 8.2a (composer/expectations.4): armStop's `resting_at` clock starts when the
+        // stop rests; the stamp carries the block's expect into the row.
         stamp(d, o.ask, [action]);
       }).immediate();
       if (action) await track(send((action as Action).id));

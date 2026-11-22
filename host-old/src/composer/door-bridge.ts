@@ -6,6 +6,7 @@ import { Refused } from "../trading/door";
 import { fillsOf, type By } from "../trading/journal";
 import { baseOf, Exit, readTrade, TradeRefused } from "../modes";
 import { lanesOf } from "../reflex/lanes";
+import { ExpectationTable, measureApplies, type Measure } from "../trading/expectations";
 import { AssetList } from "../modes/assets";
 import { filledOf, tradeOf, type Action } from "../trading/positions";
 import type { Trading } from "../trading/trading";
@@ -43,6 +44,9 @@ const Body = z.object({
   close: z.string().optional(),
   trades: z.array(z.string()).optional(),
   coin: z.unknown().optional(),
+  // Build plan 8.2a: expectation ranges ride outside the strict venue schema so a valid one
+  // survives order runtime (blocks/order.12); validated as a table here, never refused on.
+  expect: z.unknown().optional(),
 });
 const Connection = z.object({ mode: z.string().optional(), assets: z.unknown().optional() });
 
@@ -144,6 +148,23 @@ export function createDoorBridge(deps: { db: Database; trading: Trading; deploym
     const body = Body.safeParse(ask.body ?? {});
     if (!body.success) throw new Unsendable(`the ask's body isn't an order or a close: ${body.error.issues[0]?.message ?? "wrong shape"}`);
     const { order, close, trades } = body.data;
+    const bodyExpect = (body.data as { expect?: unknown }).expect;
+    // Build plan 8.2a (composer/expectations.2, blocks/order.12): the block's own expectation,
+    // validated at save time (rule 9): known measures, normal at most limit, measure applies to
+    // the order type. At order time an expectation never refuses the order (rule 12): a
+    // malformed one is ignored here; save-time check() refuses it by name.
+    const askExpect = bodyExpect !== undefined ? ExpectationTable.safeParse(bodyExpect) : null;
+    // Null-prototype-safe measure filter: drops (never refuses on) measures that don't apply
+    // to this order's type (rule 9); the door measures only what applies from what remains.
+    let askExpectValid: Partial<Record<string, unknown>> | null = null;
+    if (askExpect?.success && order) {
+      const usable: Record<string, unknown> = {};
+      for (const [m, r] of Object.entries(askExpect.data)) {
+        if (m !== "on_miss" && m !== "runs" && !measureApplies(m as Measure, order.type, !!(order as { stop_loss?: unknown }).stop_loss)) continue;
+        usable[m] = r;
+      }
+      askExpectValid = Object.keys(usable).length ? usable : null;
+    }
     // A branch close sells the trades the branch opened (if rule 4). It is never refused, and never guessed.
     if (close !== undefined) {
       if (!trades?.length) return { ask: ask.id, status: "failed", reason: "the branch close names no trades" };
@@ -187,17 +208,17 @@ export function createDoorBridge(deps: { db: Database; trading: Trading; deploym
     const read = readTrade(asked);
     if (read.mode.openProblem(read.ticket) === null) {
       if (amount === undefined && spend === undefined) throw new Unsendable("the order names no qty");
-      return deps.trading.enter(ask.mission, lane.orb_id, asked, COMPOSER, { id: ask.id, to: ask.to });
+      return deps.trading.enter(ask.mission, lane.orb_id, asked, COMPOSER, { id: ask.id, to: ask.to, block: ask.block, expect: askExpectValid });
     }
     // An exit: a stop rests over the trade it guards (`admitStop`); any other type sells what is held, first-in,
     // first-out, placed as asked. Both are the one close path in the door (`closingTrade`).
     const exit = Exit.parse(placed);
     if (exit.type === "stop_loss" || exit.type === "stop_loss_limit") {
       if (exit.trigger_price === undefined) throw new Unsendable("the stop names no trigger_price");
-      await deps.trading.armStop(ask.mission, exit.trigger_price, COMPOSER, { qty: amount, ask: { id: ask.id, to: ask.to }, coin: coin.data, orbId: lane.orb_id, ...(exit.price !== undefined ? { price: exit.price } : {}) });
+      await deps.trading.armStop(ask.mission, exit.trigger_price, COMPOSER, { qty: amount, ask: { id: ask.id, to: ask.to, block: ask.block, expect: askExpectValid }, coin: coin.data, orbId: lane.orb_id, ...(exit.price !== undefined ? { price: exit.price } : {}) });
       return deps.trading.actionsOfAsk(ask.mission, ask.id);
     }
-    await deps.trading.close(ask.mission, amount === undefined ? undefined : String(amount), COMPOSER, { ask: { id: ask.id, to: ask.to }, coin: coin.data, exit, orbId: lane.orb_id });
+    await deps.trading.close(ask.mission, amount === undefined ? undefined : String(amount), COMPOSER, { ask: { id: ask.id, to: ask.to, block: ask.block, expect: askExpectValid }, coin: coin.data, exit, orbId: lane.orb_id });
     return deps.trading.actionsOfAsk(ask.mission, ask.id);
   }
 

@@ -1044,4 +1044,37 @@ export const MIGRATIONS: Migration[] = [
       if (cols("missions").includes("thread_id")) throw new Error("missions.thread_id remains after 0039");
     },
   },
+  {
+    // Build plan 8.2a: every order measured against its expectations (composer/expectations).
+    // Actions carry the price that decided them (rule 1), the block's own expectation JSON (rule 2's
+    // first source), and when a stop last rested (for stop_resting_seconds, rule 4); expectation_samples
+    // records every measurement for the runs window and the daily report (rules 7 and 11).
+    id: "0041-order-expectations",
+    sql: `
+      ALTER TABLE actions ADD COLUMN decided_price TEXT;
+      ALTER TABLE actions ADD COLUMN expect TEXT;
+      ALTER TABLE actions ADD COLUMN ask_block TEXT;
+      ALTER TABLE actions ADD COLUMN resting_at INTEGER;
+      CREATE TABLE expectation_samples (
+        seq           INTEGER PRIMARY KEY AUTOINCREMENT,
+        sector_id     INTEGER NOT NULL REFERENCES sectors (id),
+        deployment_id INTEGER,
+        orb_id        INTEGER,
+        mission_id    INTEGER,
+        action_id     TEXT,
+        measure       TEXT NOT NULL,
+        outcome       TEXT NOT NULL CHECK (outcome IN ('met', 'drifted', 'missed')),
+        value         REAL,
+        at            INTEGER NOT NULL,
+        consumed      INTEGER NOT NULL DEFAULT 0
+      ) STRICT;
+      CREATE INDEX expectation_samples_window ON expectation_samples (sector_id, deployment_id, measure, seq);
+      CREATE INDEX expectation_samples_day ON expectation_samples (deployment_id, at);
+      CREATE INDEX expectation_samples_action_measure ON expectation_samples (action_id, measure);
+    `,
+    verify(db) {
+      hasColumns(db, "actions", ["decided_price", "expect", "ask_block", "resting_at"]);
+      if (!db.query("SELECT 1 FROM sqlite_master WHERE name = 'expectation_samples'").get()) throw new Error("expectation_samples is missing after 0041");
+    },
+  },
 ];

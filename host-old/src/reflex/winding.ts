@@ -6,6 +6,7 @@ import { isOneOf, move, row, rows } from "@agentix/kernel";
 import { DEPLOYMENT_RUNNING, deploymentMachine } from "../lifecycle/machines";
 import type { By } from "../trading/journal";
 import { liftKill, raiseKill, standingKills } from "../trading/kills";
+import { writeExpectationReport } from "../trading/expectations";
 import { effectiveExplore } from "../composer/store";
 
 const Row = z.object({ id: z.number(), sector_id: z.number(), state: z.string() });
@@ -37,6 +38,9 @@ export function finishWindDown(db: Database, deploymentId: number) {
   for (const k of standingKills(db, d.sector_id)) {
     if (k.reason === "wound_down" && k.scope.kind === "strategy" && k.scope.id === d.id) liftKill(db, d.sector_id, k.id, "its last mission has closed", { kind: "host" }, "conditionMet");
   }
+  // Build plan 8.2a (composer/expectations.11): the day's last report goes at shutdown.
+  // Best-effort: a report must not block the wind-down (policy rule 8).
+  for (const t of [Date.now() - 86_400_000, Date.now()]) { try { writeExpectationReport(db, d.id, t); } catch { /* best-effort */ } }
   move(db, deploymentMachine, "deployments", d.id, "winding_down", "stopped");
 }
 
