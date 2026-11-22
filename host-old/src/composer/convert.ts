@@ -522,6 +522,8 @@ export async function convertOldDeployments(
         throw new ConversionRefused(err instanceof Error ? err.message : String(err));
       }
       const fitted = fittedOf(dep);
+      // Like tests: a venue declaring take_profit gets a resting target, not the close-triggered exit.
+      const venueThread = installedThreads(db).find((r) => r.name === venue);
       const strategy = convertTemplate({
         name: `dep-${dep.id}`,
         version,
@@ -530,6 +532,7 @@ export async function convertOldDeployments(
         venue,
         values: fitted.values,
         dataThreads,
+        targetKind: venueThread?.manifest.capabilities.trade?.spot?.order_types?.includes("take_profit") ? "take_profit" : "exit_line",
       });
       const file = JSON.stringify(strategy);
       const { surface, surface_hash } = installedSurface(db);

@@ -12,7 +12,7 @@ import type { Rules } from "../trading/engine";
 import { baseAmountOf, baseOf, declaresOrder, readTrade, type ReadTrade, TradeJson, TradeRefused } from "../modes";
 import { atRisk } from "../trading/instruments";
 import { priceRelease } from "../trading/valuation";
-import { COSTS, replayBatch, type Batch, type BatchEvent, type CostName, type Costs } from "./replay";
+import { COSTS, type Batch, type BatchEvent, type CostName, type Costs } from "./replay";
 import { closedBy, intervalMs, readBars } from "./bars";
 import type { Block, Entry, Values } from "./reflex";
 import { installedThreads, namedValues } from "./commands";
@@ -309,7 +309,7 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
       const across = installedThreads(db);
       const dataThreads: Record<string, string> = {};
       for (const r of across) for (const t of r.manifest.capabilities.data?.topics ?? []) dataThreads[t.name] = r.manifest.name;
-      file = JSON.stringify(convertTemplate({ name: `test-${setup.thread}`, version, trade: setup.trade, interval: setup.interval, venue: setup.thread, values, dataThreads, allowNoStop: true }));
+      file = JSON.stringify(convertTemplate({ name: `test-${setup.thread}`, version, trade: setup.trade, interval: setup.interval, venue: setup.thread, values, dataThreads, allowNoStop: true, targetKind: manifest.capabilities.trade?.spot?.order_types?.includes("take_profit") ? "take_profit" : "exit_line" }));
     } catch (error) {
       if (error instanceof ConversionRefused) throw new Refusal(400, error.message);
       throw error;
@@ -494,10 +494,11 @@ export async function runInSandbox(deps: { id: number; batch: Batch; cancelled: 
       if (deps.cancelled()) finish(() => reject(new Error("cancelled")));
     }, 250);
   });
-  worker.postMessage({ batch: deps.batch });
+  worker.postMessage({ batch: deps.batch, sweep: deps.batch.sweep });
   const raw = await result;
-  const parsed = JSON.parse(raw) as { workerError?: string } | Record<string, unknown>[];
-  if (parsed && typeof parsed === "object" && !Array.isArray(parsed) && "workerError" in parsed) throw new Error((parsed as { workerError: string }).workerError);
+  const envelope = JSON.parse(raw) as { workerError?: string; reports?: Record<string, unknown>[]; sweep?: { values: Record<string, number>; realized: string; fills: number }[] };
+  const parsed = envelope.reports ?? ([] as Record<string, unknown>[]);
+  if (envelope.workerError) throw new Error(envelope.workerError);
   // One set of costs is the report itself: its sums up top, and every fill is written once
   // (from the first). A RANGE keeps each in `results`, and a sweep ranks its combinations by
   // the first set's realized quote.
@@ -505,22 +506,7 @@ export async function runInSandbox(deps: { id: number; batch: Batch; cancelled: 
   if (!head) throw new Error("the test's replay reported nothing");
   const replay = head;
   const replayBatches = (parsed as Record<string, unknown>[]).length > 1 ? parsed as Record<string, unknown>[] : null;
-  let sweep: { values: Record<string, number>; realized: string; fills: number }[] | undefined;
-  if (deps.batch.sweep.length) {
-    const baseFile = JSON.parse(deps.batch.file!) as { connections: Record<string, { is?: number }> };
-    const ranked: { values: Record<string, number>; made: bigint; fills: number }[] = [];
-    for (const combo of deps.batch.sweep) {
-      const comboFile = JSON.parse(JSON.stringify(baseFile)) as typeof baseFile;
-      for (const [k, v] of Object.entries(combo)) {
-        const name = `val_${k.toLowerCase().replace(/[^a-z0-9_]/g, "_")}`;
-        if (comboFile.connections[name]) comboFile.connections[name]!.is = v;
-      }
-      const rep = (await replayBatch({ ...deps.batch, values: combo, file: JSON.stringify(comboFile) }))[0]!;
-      ranked.push({ values: combo, made: BigInt(rep.realized[deps.batch.instrument.quote] ?? "0"), fills: rep.fills.length });
-    }
-    ranked.sort((x, y) => (x.made === y.made ? 0 : x.made > y.made ? -1 : 1));
-    sweep = ranked.map((r) => ({ values: r.values, realized: String(r.made), fills: r.fills }));
-  }
+  const sweep = envelope.sweep;
   const fixed = COSTS.filter((c) => deps.batch.cost_sources[c] === "a fixed default");
   const fidelity_gaps = [
     ...GAPS,
