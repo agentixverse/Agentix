@@ -52,9 +52,9 @@ When a thread says `rate_limited`, its gate shuts for the wait the venue gave. T
 
 | Call | Waiting? |
 |---|---|
-| A close, a cancel, a stop | Never. They go first and are always tried. If the venue refuses, the action fails and the mission retries |
+| A close, a cancel, a stop | Never. They go first and are always tried, with every read they need on the way, such as the instrument or the status of the stop a close cancels. If the venue refuses, the action fails and the mission retries |
 | A new entry | Refused by the door with the time left. Nothing is sent |
-| A statement or a question about an action | Skipped until it opens. Not counted as missed |
+| A statement, or a question about an action asked on its own | Skipped until it opens. Not counted as missed |
 | Any other call | Answered at once with `rate_limited`, without reaching the thread |
 
 Its rules are 7 to 10 below.
