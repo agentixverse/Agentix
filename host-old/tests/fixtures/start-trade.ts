@@ -11,6 +11,8 @@ import { join } from "node:path";
 
 export type Host = { call: (method: string, path: string, body?: unknown) => Promise<{ status: number; body: any }> };
 
+// How long a deployment may take to open its mission: under bun's 30 s test timeout, which kills the host.
+const START_MS = 15_000;
 let n = 0;
 const cmd = () => `p2-${Date.now().toString(36)}-${(n++).toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`;
 
@@ -26,6 +28,22 @@ async function releasesFor(host: Host): Promise<any[]> {
     threadsCache.set(host, cached);
   }
   return cached;
+}
+// The orb's attached thread's release, by its hash when the orb names one; a thread installed after
+// the first lookup is missed by the cache, so a miss refetches once.
+const attached = (orb: any): any[] => (orb?.threads ?? []).filter((t: any) => t.state !== "detached");
+async function releaseOf(host: Host, orb: any, name: string): Promise<any> {
+  const hash = attached(orb).find((t: any) => t.name === name)?.release_hash;
+  const find = (rs: any[]) => rs.find((r: any) => (hash ? r.hash === hash : r.name === name));
+  const hit = find(await releasesFor(host));
+  if (hit) return hit;
+  threadsCache.delete(host);
+  return find(await releasesFor(host));
+}
+async function tradeThreadOf(host: Host, orb: any): Promise<string> {
+  const names: string[] = attached(orb).map((t: any) => t.name);
+  for (const name of names) if ((await releaseOf(host, orb, name))?.capabilities?.trade) return name;
+  throw new Error(`orb ${orb?.id} has no attached thread that declares trade (threads: ${names.join(", ") || "none"})`);
 }
 async function templateFor(host: Host): Promise<number | null> {
   let mine = templateVersions.get(host);
@@ -48,12 +66,11 @@ export async function startTrade(host: Host, orb: any, order: { spot: { assets: 
 
   const file = oneTrade();
   // The venue's pair comes from the order, and the venue is the orb's attached thread —
-  // the one-trade file's paper-dex isn't. A live orb's own network thread can also be named explicitly.
-  if (tradeThread !== undefined) file.connections.venue.trade = tradeThread;
+  // the one-trade file's paper-dex isn't. An explicit tradeThread wins; otherwise it is the attached
+  // thread whose manifest declares `trade` (a network thread need not: fault-net with fault-dex).
   (file.connections.venue.assets as string[]) = [...order.spot.assets];
-  // `orb.network` is the network name; the lane names the attached thread.
-  const thread = (orb?.threads ?? []).find((t: any) => t.role === "network")?.name ?? orb?.network;
-  if (thread) (file.connections.venue.trade as string) = thread as string;
+  const thread = tradeThread ?? (await tradeThreadOf(host, orb));
+  file.connections.venue.trade = thread;
   const qtyAmount = BigInt(order.spot.qty.amount);
   const qty = Number(qtyAmount) / 10 ** order.spot.qty.decimals;
   if (!qty || !(qty > 0)) throw new Error(`order qty ${order.spot.qty.amount} is not a positive number of units`);
@@ -70,8 +87,7 @@ export async function startTrade(host: Host, orb: any, order: { spot: { assets: 
   }
   // The deployment interval must be one the venue serves: prefer 1s, fall back to the first it offers.
   let interval = "1s";
-  const releases = await releasesFor(host);
-  const release = releases.find((r: any) => r.name === thread);
+  const release = await releaseOf(host, orb, thread);
   const intervals = release?.capabilities?.market_data?.intervals as string[] | undefined;
   if (intervals?.includes("1s")) interval = "1s";
   else if (intervals?.length) interval = intervals[0]!;
@@ -88,30 +104,33 @@ export async function startTrade(host: Host, orb: any, order: { spot: { assets: 
   if (d.status >= 300 || !dep?.id) return { status: d.status, body: dep };
   // A replayed command_id returns the deployment already made (200), already approved: don't approve again.
   if (d.status === 200 || dep.state === "deployed") {
-    const until2 = Date.now() + 30_000;
+    const until2 = Date.now() + START_MS;
     while (Date.now() < until2) {
       const journal = (await host.call("GET", `/sectors/${orb.sector_id}/journal`)).body as any[];
       const started = journal?.find((e) => e?.type === "mission.started" && e?.content?.deployment_id === dep.id);
       if (started?.mission_id) return { status: 200, body: (await host.call("GET", `/missions/${started.mission_id}`)).body };
       await Bun.sleep(25);
     }
-    return { status: 200, body: dep };
+    return { status: 500, body: { error: `no mission from deployment ${dep.id} within ${START_MS / 1000}s (dep state: ${dep.state})` } };
   }
   const approved = await host.call("POST", `/deployments/${dep.id}/approve`, { values_hash: dep.values_hash });
   if (approved.status >= 300) return { status: approved.status, body: approved.body };
 
   // The schedule starts the one exploration within a tick; its mission carries the deployment_id.
   // The old route answered with the mission live, so wait (briefly) for that, and return the refusal
-  // view if the door refused instead.
+  // view if the door refused instead. A capped exploration never starts and leaves no record
+  // (schedule.ts), so the start wait stays inside a test's 30 s: a timeout kills the host. It is
+  // still generous, since the schedule awaits the composer's start before it opens an exploration.
+  const startBy = Date.now() + START_MS;
   const until = Date.now() + 30_000;
   let missionId: number | null = null;
-  while (Date.now() < until) {
+  while (Date.now() < startBy) {
     const journal = (await host.call("GET", `/sectors/${orb.sector_id}/journal`)).body as any[];
     const started = journal?.find((e) => e?.type === "mission.started" && e?.content?.deployment_id === dep.id);
     if (started) { missionId = (started as any).mission_id as number; break; }
     await Bun.sleep(25);
   }
-  if (missionId === null) return { status: 500, body: { error: `no mission from deployment ${dep.id} within 30s (dep state: ${(await host.call("GET", `/deployments/${dep.id}`)).body?.state})` } };
+  if (missionId === null) return { status: 500, body: { error: `no mission from deployment ${dep.id} within ${START_MS / 1000}s (dep state: ${(await host.call("GET", `/deployments/${dep.id}`)).body?.state})` } };
   const ended = new Set(["live", "closed", "failed"]);
   let view: any = null;
   let stableFor = 0;
@@ -121,7 +140,12 @@ export async function startTrade(host: Host, orb: any, order: { spot: { assets: 
     // A door-refused or block.failed entry closes or rejects the mission once it asks: hand that back immediately.
     const journal = (await host.call("GET", `/sectors/${orb.sector_id}/journal`)).body as any[];
     const refused = journal?.some((e) => (e?.type === "refused" || e?.type === "block.failed") && e?.mission_id === missionId);
-    if (refused) return { status: 201, body: view };
+    if (refused) {
+      // The refusal is journaled before the mission settles: give it a moment to reach its end state.
+      const settleBy = Math.min(until, Date.now() + 3_000);
+      while (Date.now() < settleBy && !ended.has(view?.state)) { await Bun.sleep(25); view = (await host.call("GET", `/missions/${missionId}`)).body; }
+      return { status: 201, body: view };
+    }
     // A mission held in exploring (e.g. a venue that loses the reply) is the venue's state and correct to
     // hand back: don't sit out the whole budget on it.
     if (view?.state === "exploring") { if (++stableFor >= 20) return { status: 201, body: view }; } else stableFor = 0;
