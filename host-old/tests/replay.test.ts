@@ -62,7 +62,7 @@ function batchFor(trigger: string): Batch {
     trade: { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: { amount: "1000000000000000000", asset: "paper:eth", decimals: 18 }, type: "market" } } as any,
     bars, ms: 60_000, first: 0, others: {}, data: {}, fingerprint: "x",
     blocks: [], entry: null as never, rules: { orb: {}, sector: {} } as never,
-    allowed: { modes: ["spot"], stop: true, kinds: ["spot", "perp"] },
+    allowed: { modes: ["spot"], stop: true, oco: true, kinds: ["spot", "perp"] },
     instrument: instrument as never, starting: null, thresholds: [], usd: null, hasUsdLimit: false,
     recorded: [], disarmed: [], gaps: [], costs: [{ fee_bps: 10, slippage_bps: 5, delay_ms: 0, volume_share_bps: 10_000 }],
     feeIn: "received", values: {}, sweep: [], cost_sources: {},
@@ -697,7 +697,7 @@ function batchForFile(file: string, bars: any[], extra?: Partial<Batch>): Batch 
     trade: { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: { amount: "1000000000000000000", asset: "paper:eth", decimals: 18 }, type: "market" } } as any,
     bars, ms: 60_000, first: 0, others: {}, data: {}, fingerprint: "x",
     blocks: [], entry: null as never, rules: { orb: {}, sector: {} } as never,
-    allowed: { modes: ["spot"], stop: true, kinds: ["spot", "perp"] },
+    allowed: { modes: ["spot"], stop: true, oco: false, kinds: ["spot", "perp"] },
     instrument: instrument as never, starting: null, thresholds: [], usd: null, hasUsdLimit: false,
     recorded: [], disarmed: [], gaps: [], costs: [{ fee_bps: 10, slippage_bps: 5, delay_ms: 0, volume_share_bps: 10_000 }],
     feeIn: "received", values: {}, sweep: [], cost_sources: {},
@@ -872,7 +872,7 @@ describe("fifth-round reds", () => {
       ] },
     });
     const crossBars = [bar(T0, 110, 110, 110, 110), bar(T0 + 60_000, 110, 112, 100, 110), bar(T0 + 120_000, 110, 110, 110, 110)];
-    const batch = { ...batchForFile(file, crossBars), allowed: { modes: ["spot"], stop: false, kinds: ["spot", "perp"] } } as never;
+    const batch = { ...batchForFile(file, crossBars), allowed: { modes: ["spot"], stop: false, oco: false, kinds: ["spot", "perp"] } } as never;
     const [report] = await replayBatch(batch);
     expect(report!.refused.some((r) => r.step === "kind" && r.reason.includes("doesn't declare"))).toBe(true);
     expect(report!.fills.some((f) => f.basis === "stop")).toBe(false);
@@ -1135,7 +1135,7 @@ describe("cost ranges and sweeps", () => {
     return {
       assets: ["x:OPEN", "x:USDC"], thread: "parity-net", trade, bars, ms: 3_600_000, first: 0, others: {}, data: {},
       fingerprint: "x", blocks: [], entry: { stop: "close(0) * 0.99", target: "close(0) * 1.05" }, rules: { orb: {}, sector: {} },
-      allowed: { modes: ["spot"], stop: true, kinds: ["spot"] }, instrument,
+      allowed: { modes: ["spot"], stop: true, oco: false, kinds: ["spot"] }, instrument,
       starting: null, thresholds: [], usd: null, hasUsdLimit: false, recorded: [], disarmed: [], gaps: [],
       costs, feeIn: "received", values: { threshold: 3 }, sweep, cost_sources: {}, file,
       surface: "{}", events: batchEvents({ file, interval: "1h", from: T0, to: t + 3_600_000, ms: 3_600_000, bars, others: {}, data: {}, thread: "parity-net", assets: ["x:OPEN", "x:USDC"], missions: [] }),
@@ -1187,7 +1187,7 @@ describe("cost ranges and sweeps", () => {
     const batch = {
       assets: ["x:OPEN", "x:USDC"], thread: "parity-net", trade, bars, ms: 3_600_000, first: 0, others: {}, data: {},
       fingerprint: "x", blocks: [], entry: { stop: "close(0) * 0.99", target: "close(0) * 1.05" }, rules: { orb: {}, sector: {} },
-      allowed: { modes: ["spot"], stop: true, kinds: ["spot"] }, instrument,
+      allowed: { modes: ["spot"], stop: true, oco: false, kinds: ["spot"] }, instrument,
       starting: null, thresholds: [], usd: null, hasUsdLimit: false, recorded: [], disarmed: [], gaps: [],
       costs: [{ fee_bps: 0, slippage_bps: 10, delay_ms: 0, volume_share_bps: 10000 }], feeIn: "received", values: { threshold: 3 },
       sweep: [{ threshold: 3 }, { threshold: 9 }, { threshold: 13 }, { threshold: 5 }, { threshold: 7 }, { threshold: 11 }], cost_sources: {}, file,
@@ -1207,7 +1207,7 @@ describe("cost ranges and sweeps", () => {
     expect(longestGap).toBeLessThan(250);
   }, 120_000);
 
-  test("a cancelled sweep rejects mid-sweep instead of resolving with a half sweep", async () => {
+  test("a cancel mid-sweep rejects with cancelled and no report", async () => {
     const t = T0 + 2 * 3_600_000;
     const bars: any[] = [];
     for (let i = 0; i < 12_000; i++) bars.push([T0 + i * 3_600_000, 100, 100, 100, 100, 1_000_000]);
@@ -1221,16 +1221,44 @@ describe("cost ranges and sweeps", () => {
     const batch = {
       assets: ["x:OPEN", "x:USDC"], thread: "parity-net", trade, bars, ms: 3_600_000, first: 0, others: {}, data: {},
       fingerprint: "x", blocks: [], entry: { stop: "close(0) * 0.99", target: "close(0) * 1.05" }, rules: { orb: {}, sector: {} },
-      allowed: { modes: ["spot"], stop: true, kinds: ["spot"] }, instrument,
+      allowed: { modes: ["spot"], stop: true, oco: false, kinds: ["spot"] }, instrument,
       starting: null, thresholds: [], usd: null, hasUsdLimit: false, recorded: [], disarmed: [], gaps: [],
       costs: [{ fee_bps: 0, slippage_bps: 10, delay_ms: 0, volume_share_bps: 10000 }], feeIn: "received", values: { threshold: 3 },
       sweep: [{ threshold: 3 }, { threshold: 9 }, { threshold: 13 }, { threshold: 5 }, { threshold: 7 }, { threshold: 11 }], cost_sources: {}, file,
       surface: "{}", events: batchEvents({ file, interval: "1h", from: T0, to: T0 + bars.length * 3_600_000, ms: 3_600_000, bars, others: {}, data: {}, thread: "parity-net", assets: ["x:OPEN", "x:USDC"], missions: [] }),
       toolAnswered: {}, scoutAnswered: {},
     } as any;
-    let stop = false;
-    const done = runInSandbox({ id: 42, batch, cancelled: () => stop });
-    setTimeout(() => { stop = true; }, 1500);
+    // The caller cancels mid-run from the caller's own cancelled callback (runInSandbox's watch,
+    // the same setInterval across the base replay and every sweep combination, phase-uniform by
+    // design: a run that would otherwise report must instead reject with no half sweep).
+    const done = runInSandbox({ id: 42, batch, cancelled: () => true });
+    await expect(done).rejects.toThrow(/cancel/);
+  }, 120_000);
+
+  test("the worker's own cancelAfter path cancels the sweep inside the Worker", async () => {
+    const { runInSandbox } = await import("../src/reflex/studio");
+    const bars = Array.from({ length: 2500 }, (_, i) => [T0 + i * 3_600_000, 100 + (i % 7), 115, 95, 100 + ((i * 7) % 20), 1_000_000] as [number, number, number, number, number, number]);
+    const strategy = convertTemplate({
+      name: "tie",
+      version: { blocks: [{ kind: "probe", name: "p", code: "close(0) > 99.5" }, { kind: "auto_exit", name: "x", code: "false" }] as any, entry: { stop: "close(0) * 0.99", target: "close(0) * 1.05" }, needs: {}, defaults: {} },
+      trade: { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: { amount: "1000000000000000000", asset: "paper:eth", decimals: 18 }, type: "market" } } as any,
+      interval: "1h", venue: "parity-net", values: { threshold: 3 }, targetKind: "take_profit",
+    });
+    const file = JSON.stringify(strategy);
+    const batch = {
+      assets: ["x:OPEN", "x:USDC"], thread: "parity-net", trade: { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: { amount: "1000000000000000000", asset: "paper:eth", decimals: 18 }, type: "market" } }, bars, ms: 3_600_000, first: 0, others: {}, data: {},
+      fingerprint: "x", blocks: [], entry: { stop: "close(0) * 0.99", target: "close(0) * 1.05" }, rules: { orb: {}, sector: {} },
+      allowed: { modes: ["spot"], stop: true, oco: false, kinds: ["spot"] }, instrument,
+      starting: null, thresholds: [], usd: null, hasUsdLimit: false, recorded: [], disarmed: [], gaps: [],
+      costs: [{ fee_bps: 0, slippage_bps: 10, delay_ms: 0, volume_share_bps: 10000 }], feeIn: "received", values: { threshold: 3 },
+      sweep: [{ threshold: 3 }, { threshold: 9 }, { threshold: 13 }], cost_sources: {}, file,
+      surface: "{}", events: batchEvents({ file, interval: "1h", from: T0, to: T0 + bars.length * 3_600_000, ms: 3_600_000, bars, others: {}, data: {}, thread: "parity-net", assets: ["x:OPEN", "x:USDC"], missions: [] }),
+      toolAnswered: {}, scoutAnswered: {},
+    } as any;
+    // cancelAfter: 1 makes the worker itself throw inside its sweep loop; runInSandbox never
+    // touches the caller's watch. A regression that dropped the worker's check would hand back a
+    // full sweep instead of rejecting.
+    const done = runInSandbox({ id: 42, batch, cancelled: () => false, cancelAfter: 1 });
     await expect(done).rejects.toThrow(/cancel/);
   }, 120_000);
 
@@ -1260,7 +1288,7 @@ describe("cost ranges and sweeps", () => {
     const batch = {
       assets: ["x:OPEN", "x:USDC"], thread: "parity-net", trade: { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: { amount: "1000000000000000000", asset: "paper:eth", decimals: 18 }, type: "market" } }, bars, ms: 3_600_000, first: 0, others: { "1m": { ms: 60_000, bars: small } }, data: {},
       fingerprint: "x", blocks: [], entry: { stop: "close(0) * 0.99", target: "close(0) * 1.05" }, rules: { orb: {}, sector: {} },
-      allowed: { modes: ["spot"], stop: true, kinds: ["spot"] }, instrument,
+      allowed: { modes: ["spot"], stop: true, oco: false, kinds: ["spot"] }, instrument,
       starting: null, thresholds: [], usd: null, hasUsdLimit: false, recorded: [], disarmed: [], gaps: [],
       costs: [{ fee_bps: 0, slippage_bps: 10, delay_ms: 0, volume_share_bps: 10000 }], feeIn: "received", values: {}, sweep: [], cost_sources: {}, file,
       surface: "{}", events: batchEvents({ file, interval: "1h", from: T0, to: t + 3_600_000, ms: 3_600_000, bars, others: { "1m": { ms: 60_000, bars: small } }, data: {}, thread: "parity-net", assets: ["x:OPEN", "x:USDC"], missions: [] }),
@@ -1269,4 +1297,126 @@ describe("cost ranges and sweeps", () => {
     const [report] = await replayBatch(batch);
     expect((report!.fills as any[]).some((f: any) => f.basis === "target" && f.price === "105")).toBe(true);
   }, 120_000);
+
+  // Round 3 (Sol #1, live first): the door routes a sized target through `close`, and `decideClose`
+  // refuses it while the stop rests (engine.ts:225), so a live deployment keeps the close-triggered
+  // exit line; only the studio's template replay models the intrabar target.
+  test("deployments keep the close-triggered exit line even on a take_profit venue", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { Manifest } = await import("../src/threads/manifest");
+    const binance = Manifest.parse(JSON.parse(readFileSync(new URL("../../threads/binance-testnet/agx.json", import.meta.url), "utf8")));
+    expect((binance.capabilities.trade as any)?.spot?.order_types?.includes("take_profit")).toBe(true);
+    // the deployment conversion passes no targetKind: the default is the close-triggered exit.
+    const strategy = convertTemplate({
+      name: "tie",
+      version: { blocks: [{ kind: "probe", name: "p", code: "close(0) > 99.5" }, { kind: "auto_exit", name: "x", code: "false" }] as any, entry: { stop: "close(0) * 0.99", target: "close(0) * 1.05" }, needs: {}, defaults: {} },
+      trade: { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: { amount: "1000000000000000000", asset: "paper:eth", decimals: 18 }, type: "market" } } as any,
+      interval: "1h", venue: "parity-net",
+    });
+    const serialized = JSON.stringify(strategy);
+    // The deployment conversion (convertOldDeployments, the only production call site) never passes a
+    // standing target either — a source-level pin, since it needs a live DB to drive directly:
+    const convertSrc = readFileSync(new URL("../src/composer/convert.ts", import.meta.url), "utf8");
+    expect(convertSrc).not.toContain("targetKind: venueThread");
+    expect(serialized).not.toContain("\"type\":\"take_profit\"");
+    expect(serialized).toContain("t_levels");
+    expect(serialized).toContain("t_exit_line");
+  });
 });
+
+  // Round 3 (Sol #3): OCO sibling identity follows placement. With 1 held, a standalone stop for 0.2
+  // arms first, then an OCO for 0.6. When the OCO target wins a tie, only the OCO pair leaves; the
+  // standalone stop stays armed and sells its 0.2 later — never does the first opposite-kind arm get
+  // cancelled in place of the winner's own sibling (OCO rule 1).
+  test("a tie won by an OCO target cancels its own sibling, not the stand-alone stop armed before it", async () => {
+    const file = JSON.stringify({
+      agentix: 1, name: "r3", directions: "t", explore: "once",
+      connections: {
+        bars: { room: "market.parity-net.x:OPEN-x:USDC.bar.1h", assets: [["x:OPEN", "x:USDC"]], last: 1, wake: "each" },
+        venue: { trade: "parity-net", mode: "spot", assets: ["x:OPEN", "x:USDC"] },
+      },
+      tree: { type: "line", title: "t", id: "n_1", children: [
+        { type: "logic", title: "gate", pass: "true", id: "n_1_1" },
+        { type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "1.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_2" },
+        { type: "order", title: "stand-alone stop", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "0.2" }, trigger_price: { cel: "99.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_3" },
+        { type: "order", title: "oco", via: "venue", bound: "once", fields: { side: "sell", type: "oco", qty: { cel: "0.6" }, stop_loss: { trigger_price: { cel: "99.0" } }, take_profit: { trigger_price: { cel: "105.0" } } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_4" },
+      ] },
+    });
+    // bar0 (1h): flat 100 (the buy fills). bar1: 100/115/95/95 touches both OCO levels and the
+    // standalone stop; the 1m descent shows the 106 high before the 99 low, so the OCO target wins.
+    // bar2 touches 99 again so the surviving standalone stop sells.
+    const H = 3_600_000, M = 60_000;
+    const t1 = T0 + H;
+    const flat = [bar(T0, 100, 100, 100, 100), bar(t1, 100, 115, 95, 95), bar(t1 + H, 98, 98, 97, 98), bar(t1 + 2 * H, 98, 98, 97, 98)];
+    const sub = (t: number, o: number, h: number, l: number, c: number) => bar(t, o, h, l, c);
+    const small = [sub(t1, 100, 106, 99.5, 100), ...Array.from({ length: 59 }, (_, i) => sub(t1 + (i + 1) * M, 100, 100, 100, 100))];
+    const events = batchEvents({
+      file, interval: "1h", from: T0, to: T0 + 5 * H, ms: H, bars: flat,
+      others: { "1m": { ms: M, bars: small } }, data: {}, thread: "parity-net", assets: ["x:OPEN", "x:USDC"], missions: [],
+    });
+    const [report] = await replayBatch({ ...batchFor("105.0"), file, events, bars: flat, ms: H, others: { "1m": { ms: M, bars: small } } } as never);
+    const fills = report!.fills as unknown as { basis: string; qty: { amount: string } }[];
+    // The standalone stop charges first and solo-sells 0.2; the OCO pair then tie-charges separately
+    // and its target wins, taking its own sibling with it — never the standalone stop.
+    expect(fills).toHaveLength(3);
+    expect(fills[1]!.basis).toBe("stop");
+    expect(fills[1]!.qty.amount).toBe("200000000000000000");
+    expect(fills[2]!.basis).toBe("target");
+    expect(fills[2]!.qty.amount).toBe("600000000000000000");
+  }, 60_000);
+
+  // Round 3 (Sol #2): the target kind follows the ATTACHED release hash (what the orb is pinned
+  // to), never the newest release installed under the venue's name.
+  // A Sol-round refinement: the test must exercise studio, not duplicate byHash + targetKind.
+  // Driving prepareBatch with release_hash='old' — if studio consulted the newest release by name
+  // (the venue's installed release, whose manifest does NOT declare take_profit), the standing
+  // target would become an exit line and this test would go red.
+  //
+  // Fixture geometry: the pin row carries the take_profit declaration (it must be installed for
+  // prepareBatch's composerCheck surface to accept a standing target), under a DIFFERENT registry
+  // name than the newest installed release. The newest row's registry name is setup.thread itself
+  // ("binance-testnet"), so a lookup keyed by setup.thread — including a newest-by-name lookup
+  // with a fallback to the pin — finds the fault manifest (the no-take_profit row) before any
+  // fallback: the pin alone can produce the standing target, so a by-current lookup goes red.
+  // A lookup by manifest.name cannot be covered by a pin fixture: the only manifest that names
+  // itself "binance-testnet" is the pinned one, so such a lookup resolves to the pin by
+  // construction (production code never selects a test's release by manifest name).
+  test("an orb pinned to an older release decides the target by that release's manifest, not the newest", async () => {
+    const { Database } = await import("bun:sqlite");
+    const { readFileSync } = await import("node:fs");
+    // a manifest that declares take_profit (older pinned release), versus one that doesn't (newest-by-name).
+    const withTp = readFileSync(new URL("../../threads/binance-testnet/agx.json", import.meta.url), "utf8");
+    const withoutTp = readFileSync(new URL("./fixtures/fault-threads/fault-dex/agx.json", import.meta.url), "utf8");
+    const { migrate } = await import("../src/infrastructure/database");
+    const db = new Database(":memory:");
+    migrate(db);
+    db.query("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('new', 'binance-testnet', '2.0.0', ?, 'installed', 2)").run(withoutTp);
+    db.query("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('old', 'venue-pin', '1.0.0', ?, 'installed', 1)").run(withTp);
+    const { prepareBatch } = await import("../src/reflex/studio");
+    // a sandbox that serves the one market series the test reads and the instrument it settles on.
+    const H = 3_600_000;
+    const bars = Array.from({ length: 6 }, (_, i) => ({ time: T0 + i * H, body: { open: 100, high: 100, low: 100, close: 100, volume: 1_000_000 } }));
+    const sandboxes = {
+      ask: async (_scope: unknown, tool: string, _input: unknown) => tool === "bars" ? { items: bars } : { items: [] },
+      instrument: async () => ({ assets: ["x:OPEN", "x:USDC"], display: "OPEN/USDC", kind: "spot", base: "paper:eth", quote: "paper:usdc", quote_decimals: 6, settle: "paper:usdc", price_asset: "paper:usdc", qty_asset: "paper:eth", qty_decimals: 18, contract_size: "1", contract_asset: "paper:eth", min_qty: "0.001", lot_step: "0.001", tick_size: "0.01" }),
+      statementOf: async () => ({ as_of: Date.now(), balances: [], positions: [] }),
+    } as never;
+    const version = {
+      blocks: [{ kind: "probe", name: "p", code: "close(0) > 99.5" }, { kind: "auto_exit", name: "x", code: "false" }] as any,
+      entry: { stop: "close(0) * 0.99", target: "close(0) * 1.05" }, needs: {}, defaults: {},
+    };
+    const setup = (releaseHash: string) => ({
+      thread: "binance-testnet", release_hash: releaseHash,
+      trade: { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: { amount: "1000000000000000000", asset: "paper:eth", decimals: 18 }, type: "market" } } as never,
+      interval: "1h", from: T0, to: T0 + 6 * H,
+    });
+    // pinned to the older release (which declares take_profit): the generated strategy carries the standing target.
+    const pinned = await prepareBatch(db, sandboxes, setup("old"), version);
+    expect(pinned.file ?? "").toContain('"type":"take_profit"');
+    expect(pinned.file ?? "").not.toContain("t_levels");
+    // pinned to the newest release by name (no take_profit): the close-triggered exit returns.
+    const newest = await prepareBatch(db, sandboxes, setup("new"), version);
+    expect(newest.file ?? "").not.toContain('"type":"take_profit"');
+    expect(newest.file ?? "").toContain("t_levels");
+    db.close();
+  });

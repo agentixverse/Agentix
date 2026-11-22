@@ -101,7 +101,7 @@ const batchOf = async (bars: any[], others: any, entry: any) => {
   return {
     assets: ["x:OPEN", "x:USDC"], thread: "parity-net", trade: TRADE, bars, ms: M, first: 0, others, data: {},
     fingerprint: "x", blocks: [], entry, rules: { orb: {}, sector: {} },
-    allowed: { modes: ["spot"], stop: true, kinds: ["spot"] }, instrument: INSTRU,
+    allowed: { modes: ["spot"], stop: true, oco: true, kinds: ["spot"] }, instrument: INSTRU,
     starting: null, thresholds: [], usd: null, hasUsdLimit: false, recorded: [], disarmed: [], gaps: [],
     costs: [{ fee_bps: 0, slippage_bps: 10, delay_ms: 0, volume_share_bps: 10000 }],
     feeIn: "received", values: {}, sweep: [], cost_sources: {}, file, surface,
@@ -118,6 +118,7 @@ describe("the engine, through replayBatch (composer world, 9.4b ties restored)",
     const r: any = await run(bars, { "1m": { ms: 60_000, bars: small } }, { stop: "close(0) * 0.99", target: "close(0) * 1.05" });
     expect(r.fills).toHaveLength(2);
     expect(r.fills[1].basis).toBe("target");
+    // a plain take profit settles at the exact level, no slippage (main's pricing, 7ebc124)
     expect(r.fills[1].price).toBe("105");
     expect(r.still_open).toBe(0);
     expect(r.fidelity_gaps.some((g: string) => g.includes("stop and a take profit"))).toBe(false);
@@ -208,3 +209,94 @@ describe("the engine, through replayBatch (composer world, 9.4b ties restored)",
     expect(done.connection).toBe("venue");
   });
 
+  test("a target limit paired with a stop: tangled minutes resolve by each leg's activation", async () => {
+    // Minutes 104 -> 97 -> 106 inside one bar: the target's trigger (105) is untouched in minute
+    // 1 even though the LIMIT (104) is reached there, so the target must not execute (its limit
+    // is inactive until the trigger touches). The stop (99) is executed in minute 2. Venue order:
+    // stop fills, target cancels. The tie descent measures activation trip by trip in the scan;
+    // a parent-bar latch that leaks into the scan would pre-activate the target in minute 1.
+    const t = T0 + 2 * M;
+    const entryFile = JSON.stringify({
+      agentix: 1, name: "t", directions: "t", explore: "once",
+      connections: {
+        bars: { room: "market.parity-net.x:OPEN-x:USDC.bar.1h", assets: [["x:OPEN", "x:USDC"]], last: 1, wake: "each" },
+        venue: { trade: "parity-net", mode: "spot", assets: ["x:OPEN", "x:USDC"] },
+      },
+      tree: { type: "line", title: "t", id: "n_1", children: [
+        { type: "logic", title: "gate", pass: "true", id: "n_1_1" },
+        { type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "1.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_2" },
+        { type: "order", title: "stand-alone stop", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "0.2" }, trigger_price: { cel: "99.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_3" },
+        { type: "order", title: "oco", via: "venue", bound: "once", fields: { side: "sell", type: "oco", qty: { cel: "0.6" }, stop_loss: { trigger_price: { cel: "99.0" } }, take_profit: { trigger_price: { cel: "105.0" }, price: { cel: "104.0" } } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_4" },
+      ] },
+    });
+    const bars = [bar1h(T0, 100, 100, 100, 100), bar1h(t - M, 104, 106, 97, 106)];
+    const small = [sub(t - M, 104, 104, 104, 104), sub(t - M + 60_000, 97, 97, 97, 97), sub(t - M + 120_000, 106, 106, 106, 106)];
+    const batch: any = await batchOf(bars, { "1m": { ms: 60_000, bars: small } }, { stop: "close(0) * 0.99", target: "close(0) * 1.05" });
+    batch.file = entryFile;
+    const [r] = await replayBatch(batch);
+    expect(r!.fills.filter((f: any) => f.basis === "target")).toEqual([]);
+    expect(r!.fills.some((f: any) => f.basis === "stop" && f.price === "98.901" && f.qty.amount === "600000000000000000")).toBe(true);
+    expect(r!.still_open).toBe(1);
+  });
+  test("a stop limit resting from an earlier bar is executable in this bar from the first minute", async () => {
+    // The stop limit (trigger 99, limit 98) touches its trigger in an earlier bar (low 95, high
+    // 97) and so sits RESTING at the venue when the tie bar arrives: in minute 1 of the tie bar
+    // (99.5) it already executes, before the target's trigger minute (106). The ordinal scan
+    // must seed from the leg's pre-bar activation, not from a latch invented at the gate.
+    const t = T0 + 2 * M;
+    const entryFile = JSON.stringify({
+      agentix: 1, name: "t", directions: "t", explore: "once",
+      connections: {
+        bars: { room: "market.parity-net.x:OPEN-x:USDC.bar.1h", assets: [["x:OPEN", "x:USDC"]], last: 1, wake: "each" },
+        venue: { trade: "parity-net", mode: "spot", assets: ["x:OPEN", "x:USDC"] },
+      },
+      tree: { type: "line", title: "t", id: "n_1", children: [
+        { type: "logic", title: "gate", pass: "true", id: "n_1_1" },
+        { type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "1.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_2" },
+        { type: "order", title: "stand-alone stop", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "0.2" }, trigger_price: { cel: "99.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_3" },
+        { type: "order", title: "oco", via: "venue", bound: "once", fields: { side: "sell", type: "oco", qty: { cel: "0.6" }, stop_loss: { trigger_price: { cel: "99.0" }, price: { cel: "98.0" } }, take_profit: { trigger_price: { cel: "105.0" } } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_4" },
+      ] },
+    });
+    const bars = [bar1h(T0, 100, 100, 100, 100), bar1h(T0 + M, 100, 97, 95, 96), bar1h(t, 99.5, 106, 99, 105)];
+    const small = [sub(t, 99.5, 99.5, 99.5, 99.5), sub(t + 60_000, 106, 106, 106, 106)];
+    // A 15-minute bar straddling both minutes: the coarse bar cannot split the tie (both legs
+    // execute inside it), so the scan must descend to the 1m grid inside that same 15m bar.
+    const bar15 = [t, 99.5, 106, 99.5, 106, 1_000_000];
+    const batch: any = await batchOf(bars, { "1m": { ms: 60_000, bars: small }, "15m": { ms: 900_000, bars: [bar15] } }, { stop: "close(0) * 0.99", target: "close(0) * 1.05" });
+    batch.file = entryFile;
+    const [r] = await replayBatch(batch);
+    expect(r!.fills.filter((f: any) => f.basis === "target")).toEqual([]);
+    expect(r!.fills.some((f: any) => f.basis === "stop" && f.qty.amount === "600000000000000000")).toBe(true);
+    expect(r!.still_open).toBe(1);
+  });
+  test("the latch carries through the descent: a limit resting from a coarse prefix leg executes in the fine grid", async () => {
+    // A stop limit (trigger 99) trips in 15m bar 1 (low 98) and rests at 108 there; the target's
+    // trigger (105) only arrives in 15m bar 2's first minute (106), but the stop's resting limit
+    // executes in its second minute (109). The comparison must descend into minute resolution
+    // carrying the stop's prefix activation with it: the target (minute 1) beats the stop
+    // (minute 2). Reseeding at the narrow window would forget the trip and pick the stop.
+    const t = T0 + 2 * M;
+    const entryFile = JSON.stringify({
+      agentix: 1, name: "t", directions: "t", explore: "once",
+      connections: {
+        bars: { room: "market.parity-net.x:OPEN-x:USDC.bar.1h", assets: [["x:OPEN", "x:USDC"]], last: 1, wake: "each" },
+        venue: { trade: "parity-net", mode: "spot", assets: ["x:OPEN", "x:USDC"] },
+      },
+      tree: { type: "line", title: "t", id: "n_1", children: [
+        { type: "logic", title: "gate", pass: "true", id: "n_1_1" },
+        { type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "1.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_2" },
+        { type: "order", title: "stand-alone stop", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "0.2" }, trigger_price: { cel: "99.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_3" },
+        { type: "order", title: "oco", via: "venue", bound: "once", fields: { side: "sell", type: "oco", qty: { cel: "0.6" }, stop_loss: { trigger_price: { cel: "99.0" }, price: { cel: "108.0" } }, take_profit: { trigger_price: { cel: "105.0" } } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_4" },
+      ] },
+    });
+    const bars = [bar1h(T0, 100, 100, 100, 100), bar1h(t, 100, 109, 98, 106)];
+    const b15 = [t, 101, 102, 98, 100, 1_000_000];
+    const b15b = [t + 900_000, 106, 109, 106, 109, 1_000_000];
+    const small = [sub(t + 900_000, 106, 106, 106, 106), sub(t + 960_000, 109, 109, 109, 109)];
+    const batch: any = await batchOf(bars, { "1m": { ms: 60_000, bars: small }, "15m": { ms: 900_000, bars: [b15, b15b] } }, { stop: "close(0) * 0.99", target: "close(0) * 1.05" });
+    batch.file = entryFile;
+    const [r] = await replayBatch(batch);
+    expect(r!.fills.some((f: any) => f.basis === "target")).toBe(true);
+    expect(r!.fills.filter((f: any) => f.basis === "stop" && f.qty.amount === "600000000000000000")).toEqual([]);
+    expect(r!.still_open).toBe(1);
+  });

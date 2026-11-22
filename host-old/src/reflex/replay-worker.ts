@@ -7,12 +7,12 @@ import type { Batch } from "./replay";
 
 declare const self: {
   postMessage: (m: unknown) => void;
-  onmessage: ((e: { data: { batch: Batch; sweep?: Record<string, number>[] } }) => Promise<void>) | null;
+  onmessage: ((e: { data: { batch: Batch; sweep?: Record<string, number>[]; cancelAfter?: number } }) => Promise<void>) | null;
 };
 
 self.onmessage = async (e) => {
   try {
-    const { batch, sweep: combos } = e.data;
+    const { batch, sweep: combos, cancelAfter } = e.data;
     const reports = await replayBatch(batch);
     // The sweep runs here, one pair cost per combination, so a cancel terminates the Worker
     // instead of blocking the host thread with main-thread replays.
@@ -20,7 +20,10 @@ self.onmessage = async (e) => {
     if (combos?.length && batch.costs[0] !== undefined) {
       const baseFile = JSON.parse(batch.file!) as { connections: Record<string, { is?: number }> };
       const rows: { values: Record<string, number>; made: bigint; fills: number }[] = [];
-      for (const combo of combos) {
+      for (let i = 0; i < combos.length; i++) {
+        // A cancel lands between combinations, never inside one: a cancelled sweep reports the cancel.
+        if (cancelAfter !== undefined && i === cancelAfter) throw new Error("cancelled");
+        const combo = combos[i]!;
         const comboFile = JSON.parse(JSON.stringify(baseFile)) as typeof baseFile;
         for (const [k, v] of Object.entries(combo)) {
           const name = `val_${k.toLowerCase().replace(/[^a-z0-9_]/g, "_")}`;

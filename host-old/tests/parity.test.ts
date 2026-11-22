@@ -75,7 +75,7 @@ const template = async (w: Awaited<ReturnType<typeof world>>, _: "buy", extra: R
 
 describe("the door and a test give the same answers", () => {
   // Every way a thread, a policy or a threshold can refuse an entry. Each row is asked of both.
-  const ROWS: { name: string; assets?: readonly string[]; side?: "buy" | "sell"; qty?: object; orb?: object; sector?: object; tradespace?: object; settles?: boolean; says: string }[] = [
+  const ROWS: { name: string; assets?: readonly string[]; side?: "buy" | "sell"; qty?: object; orb?: object; sector?: object; tradespace?: object; settles?: boolean; says: string; doorSays?: string }[] = [
     { name: "a pair the orb doesn't allow", orb: { assets: [["x:OTHER", "x:USDC"]] }, says: "x:OPEN / x:USDC isn't allowed on this orb" },
     { name: "a sell, which spot can't open with", side: "sell", says: "spot can't open with a sell: shorting is a mode of its own, and it isn't built" },
     { name: "a mode your policy doesn't allow", sector: { modes: ["perp::isolated"] }, says: "your policy doesn't allow spot" },
@@ -88,9 +88,9 @@ describe("the door and a test give the same answers", () => {
     { name: "over a limit, in USD", orb: { max_per_trade: { asset: "fiat:usd", amount: "1" } }, says: "fiat:usd is over the limit of 1 per trade" },
     { name: "the sector at its open missions", sector: { max_open_missions: 0 }, says: "the sector is at its limit of 0 open missions" },
     { name: "the reserve floor", sector: { reserve_floor_usd: { asset: "fiat:usd", amount: "20000000000000" } }, says: "below the reserve floor" },
-    { name: "a threshold it would violate", sector: { thresholds: [{ id: "one", code: "open_missions > 0", effect: "reduce" }] }, says: "this would violate threshold one" },
+    { name: "a threshold it would violate", sector: { thresholds: [{ id: "one", code: "open_missions > 0", effect: "reduce" }] }, says: "this would violate threshold one", doorSays: "no new risk under reduce: threshold one is violated" },
     // Last: this one raises a kill, as it does live, and the kill is what says no once it has.
-    { name: "a threshold that can't answer", sector: { thresholds: [{ id: "bad", code: "1 / 0 > 0", effect: "reduce" }] }, settles: true, says: "no new risk under reduce: threshold bad can't be evaluated" },
+    { name: "a threshold that can't answer", sector: { thresholds: [{ id: "bad", code: "1 / 0 > 0", effect: "reduce" }] }, settles: true, says: "no new risk under reduce: threshold bad can't be evaluated", doorSays: "threshold bad can't be evaluated" },
   ];
 
   test("every row, through a real door and a real test", async () => {
@@ -129,7 +129,7 @@ describe("the door and a test give the same answers", () => {
             const notes = journal
               .filter((e: any) => e.type === "block.failed")
               .map((e: any) => String(e.content?.error?.message ?? ""));
-            const reasons = [...notes, String(door.body?.error ?? "")].filter((m) => m.includes(row.says) || m.includes("threshold one is violated"));
+            const reasons = [...notes, String(door.body?.error ?? "")].filter((m) => m.includes((row as any).doorSays ?? row.says));
             if (reasons.length || journal.some((e: any) => e.type === "mission.closed")) {
               return { reason: reasons[0] ?? "mission.closed", view, noMission: false };
             }
@@ -142,6 +142,8 @@ describe("the door and a test give the same answers", () => {
           return { reason: null, view: last, noMission: false };
         };
         const { reason: doorReason, view, noMission } = await rowDoor();
+        const journal = ((await w.call("GET", `/sectors/${w.sector.id}/journal`)).body as any[]).filter((e: any) => e.mission_id === door.body?.id);
+        const tradedAny = journal.some((e: any) => e.type === "fill" || e.type === "mission.live");
         if (noMission) {
           expect(door.status).toBe(500);
           expect(String(door.body.error)).toContain("no mission from deployment");
@@ -149,7 +151,8 @@ describe("the door and a test give the same answers", () => {
           expect([row.name, doorReason]).not.toEqual([row.name, null]);
           expect(view.state).not.toBe("live");
           expect(view.position).toBe("0");
-          expect(doorReason === "mission.closed" || doorReason!.includes(row.says) || doorReason!.includes("threshold one is violated")).toBe(true);
+          expect(doorReason === "mission.closed" || doorReason!.includes((row as any).doorSays ?? row.says)).toBe(true);
+          expect(tradedAny).toBe(false);
         }
       }
       // Test-side: the refusal either arrives as the first refused entry or, for refusal shapes
