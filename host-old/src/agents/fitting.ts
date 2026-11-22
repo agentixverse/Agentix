@@ -5,7 +5,7 @@ import type { Database } from "bun:sqlite";
 import { z } from "zod";
 import { rows as rowsOf, singleFlight } from "@agentix/kernel";
 import { budgetLeft } from "../reflex/adjustments";
-import type { Cel, Values } from "../reflex/blocks";
+import type { Values } from "../reflex/reflex";
 import { FITTING_MS, fittingDeployments, fittingSinceMs, openValuesOfFile, proposeDeploy, readDeployment, refuseFitting, stopFittingIfTimedOut } from "../reflex/commands";
 import { append, deploymentWindow, type By, type Entry } from "../trading/journal";
 import { TradeJson } from "../modes";
@@ -48,7 +48,6 @@ function toMessages(entries: Entry[]): { role: "user" | "assistant"; content: st
 
 export function createFittingScout(deps: {
   db: () => Database | null;
-  cel?: Pick<Cel, "checked" | "checkedEntry">;
   runner?: Runner | null;
   tools?: () => Pick<Tools, "call"> | null;
   rooms?: () => Pick<Rooms, "newest"> | null;
@@ -98,8 +97,7 @@ export function createFittingScout(deps: {
   async function turn(deploymentId: number) {
     const d = deps.db();
     const runner = deps.runner;
-    const cel = deps.cel;
-    if (!d || !runner || !cel) return;
+    if (!d || !runner) return;
     const dep = (() => {
       try {
         return readDeployment(d, deploymentId);
@@ -165,7 +163,7 @@ export function createFittingScout(deps: {
             if (stopFittingIfTimedOut(d, deploymentId, tNow, timeoutMs)) return { refused: "the deployment timed out" };
             try {
               const values = cmd.values as Values | undefined;
-              await proposeDeploy(d, cel, { deployment_id: deploymentId, trade: cmd.trade, interval: cmd.interval, values, reason: cmd.reason });
+              await proposeDeploy(d, { deployment_id: deploymentId, trade: cmd.trade, interval: cmd.interval, values, reason: cmd.reason });
               return {};
             } catch (error) {
               if (error instanceof Refusal) return { refused: error.message };

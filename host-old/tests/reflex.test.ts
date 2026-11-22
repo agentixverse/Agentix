@@ -639,39 +639,7 @@ describe("paper market data", () => {
   }, 40_000);
 });
 
-describe("the old blocks and their expressions", () => {
-  test("fire on the same bars", async () => {
-    const { load, wasmFile } = await import("../../packages/tradespace/src/strategy/reflex/cel_wasm/load");
-    const cel = await load(await Bun.file(wasmFile).arrayBuffer());
-    // The seeded walk paper-dex serves, shaped so these cross often.
-    let seed = 7;
-    const r = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-    let price = 130;
-    const bars: [number, number, number, number, number, number][] = Array.from({ length: 400 }, (_, i) => {
-      const open = price;
-      price = open * (1 + (r() - 0.5) * 0.04);
-      return [i * 60_000, open, Math.max(open, price) * 1.001, Math.min(open, price) * 0.999, price, 100 + r() * r() * 1000];
-    });
-    const pairs: [string, (b: typeof bars) => boolean][] = [
-      ["close(0) > close(1) && close(0) > 105", (b) => b.at(-1)![4] > b.at(-2)![4] && b.at(-1)![4] > 105],
-      ["close(0) > highest(high, 20, 1)", (b) => b.at(-1)![4] > Math.max(...b.slice(-21, -1).map((x) => x[2]))],
-      ["close(0) < sma(close, 20, 0)", (b) => b.at(-1)![4] < b.slice(-20).reduce((n, x) => n + x[4], 0) / 20],
-      ["volume(0) > 1.5 * sma(volume, 20, 1)", (b) => b.at(-1)![5] > 1.5 * (b.slice(-21, -1).reduce((n, x) => n + x[5], 0) / 20)],
-    ];
-    for (const [code, old] of pairs) {
-      const warm = cel.check("probe", code).warm_up;
-      const inCel: number[] = [];
-      const inJs: number[] = [];
-      for (let i = warm; i <= bars.length; i++) {
-        const seen = bars.slice(i - warm, i);
-        if (cel.evaluate("probe", code, seen).value === true) inCel.push(i);
-        if (old(seen)) inJs.push(i);
-      }
-      expect(inCel.length).toBeGreaterThan(5);
-      expect(inCel).toEqual(inJs);
-    }
-  });
-});
+
 
 test("history reads page back and return bars and data in time order", async () => {
   // proves: threads/tools/bars.7, threads/tools/items.2

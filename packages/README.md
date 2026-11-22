@@ -33,7 +33,7 @@ packages/
                                  · compliance/ (propose-adjustment)
                     config · runner · context · tool-authorization · ports
   tradespace/src/   user/        accounts · sectors · orbs · threads · provisioning
-                    strategy/    templates · deployments · reflex (+ reflex/cel_wasm, in Go) · studio · composer/
+                    strategy/    templates · deployments · reflex · studio · composer/
                     trading/     engine · door · books · actions · missions · positions · sweep · kill-switch
                                  · policy · reconciliation · portfolio
                     activity/    journal · stream · outbox · notifications
@@ -44,8 +44,6 @@ host/src/           main · composition · readiness
                     infrastructure/  config · queue · schedule · lock · token
                                      database/ (connection · migrations/ index and one file per step)
 ```
-
-`tradespace/src/strategy/reflex/cel_wasm` is the one folder in Go: cel-go is the only CEL with a type checker (build plan S1). It sits beside the reflex that runs it. `bun run build:cel` builds it into `dist/cel_wasm.wasm`, which isn't committed, and `bun run test:cel` tests it; and `load.ts` beside it is the only way TypeScript reaches it.
 
 `host/` is the new host, written out like the packages. `host-old/` is the code that runs today; it empties as each part moves. Tests arrive with the code and mirror `src`, as the old host's `tests` mirrored its `src`.
 

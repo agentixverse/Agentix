@@ -3,7 +3,7 @@
 // `globalThis.self.postMessage` in ordinary scripts too, so touching `self.*` at import in the
 // replay module would keep a host process alive waiting for messages.
 import { replayBatch } from "./replay";
-import type { Batch } from "./backtest-impl";
+import type { Batch } from "./replay";
 
 declare const self: {
   postMessage: (m: unknown) => void;
@@ -11,6 +11,10 @@ declare const self: {
 };
 
 self.onmessage = async (e) => {
-  const reports = await replayBatch(e.data.batch);
-  self.postMessage({ type: "report", reports });
+  try {
+    const reports = await replayBatch(e.data.batch);
+    self.postMessage(JSON.stringify(reports));
+  } catch (error) {
+    self.postMessage(JSON.stringify({ workerError: (error as Error).stack ?? String(error) }));
+  }
 };

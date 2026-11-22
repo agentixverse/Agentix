@@ -5,9 +5,8 @@
  * Offers:  —
  * Asks:    —
  * Today:   host-old/src/reflex/studio.ts: reads everything a test can read, and hands it to the sandbox in one batch
- * Today:   host-old/src/reflex/backtest-impl.ts: the engine as an answerer: what the blocks say once over every bar, the door's own question, and fills per set of costs
+ * Today:   host-old/src/reflex/replay.ts: the composer's replay worker, over every closed bar, with the door's own question and fills per set of costs
  * Today:   createTest in host-old/src/reflex/studio.ts
- * Today:   scan.go in cel_wasm: a whole run's bars, held once
  * Was:     services/trading/backtest/backtest-service.ts
  * Was:     services/trading/backtest/invariant-backtester.ts
  * Was:     services/strategy/probe-measurement-service.ts

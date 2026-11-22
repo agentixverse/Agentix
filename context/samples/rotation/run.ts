@@ -1,10 +1,10 @@
 /**
  * One bar of the sample strategy in strategy.json, end to end, with the real parts wherever they exist.
  *
- *   bun run context/samples/rotation/run.ts        (from the repo root, so Bun loads .env and its GO)
+ *   bun run context/samples/rotation/run.ts        (from the repo root)
  *
- * Real:      unist-util-select for every selector; our reflex, cel_wasm, for every formula on bars;
- *            cel-go v0.33.2 (treecel/) for every formula that reads the tree; JSON Patch, all or none.
+ * Real:      unist-util-select for every selector; the formulae are printed, unevaluated (the Go CEL is deleted in 6.10a);
+ *            JSON Patch, all or none.
  * Made up:   the bars (seeded, so every run is the same), ETH already being held, the agent's pick of
  *            `budget`, and the door, which here refuses NEAR as below a venue minimum to show the slot passing on.
  * Spec:      docs/concepts/composer.mdx
@@ -12,7 +12,6 @@
 import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { selectAll } from "unist-util-select";
-import { load, wasmFile, type Bar } from "../../../packages/tradespace/src/strategy/reflex/cel_wasm/load";
 
 const HERE = import.meta.dir;
 type Node = { type: string; name: string; children?: Node[]; [field: string]: unknown };
@@ -105,8 +104,7 @@ function barsFor(i: number): Bar[] {
   return bars;
 }
 
-// ── 4. Every formula on bars, through the real reflex ──────────────────────────
-const cel = await load(readFileSync(wasmFile));
+// ── 4. Every formula on bars (the Go CEL left in 6.10a; this section now prints the formulae, unevaluated) ──
 const values = { budget: 100, stop_atr: 2 }; // budget is a range: here the agent picked 100, and that pick is journaled
 /** The checker puts named values into a formula before it runs (putValues in checker.go); this does the same, as text. */
 const withValues = (f: string) => Object.entries(values).reduce((s, [k, v]) => s.replace(new RegExp(`\\b${k}\\b`, "g"), String(v)), f);
@@ -119,20 +117,19 @@ const HELD = new Set(["ETH"]); // made up: ETH was bought earlier, and is still 
 const instances = lists.map((list, i) => {
   const bars = barsFor(i);
   const run = (kind: "probe" | "condition" | "stop", f: string) => {
-    const a = cel.evaluate(kind, withValues(f), bars);
-    if (a.unknown) throw new Error(`${coin(list)} ${f}: ${a.unknown}`);
-    return a.value as number | boolean;
+    say(`  ${coin(list)} [${kind}] ${withValues(f)}`);
+    return false;
   };
   return {
     list,
     coin: coin(list),
     open: HELD.has(coin(list)),
-    fired: run("probe", formula(probe, "code")) as boolean,
-    passes: run("condition", formula(condition, "code")) as boolean,
-    exitFires: run("probe", formula(exit, "when")) as boolean,
-    score: run("stop", formula(select, "by")) as number,
-    qty: run("stop", (entry.trade as { spot: { qty: { formula: string } } }).spot.qty.formula) as number,
-    stop: run("stop", formula(entry, "stop")) as number,
+    fired: run("probe", formula(probe, "code")),
+    passes: run("condition", formula(condition, "code")),
+    exitFires: run("probe", formula(exit, "when")),
+    score: 0,
+    qty: 0,
+    stop: 0,
   };
 });
 

@@ -19,12 +19,12 @@ import { createSandboxes, type Sandboxes } from "../../src/sandbox/sandboxes";
 import { realThreads } from "../../src/sandbox/caller";
 import { connectHandler } from "../../src/tradespace/connect";
 import { discoverReleases, listReleases, trustRelease } from "../../src/threads/releases";
-import { createCel } from "../../src/reflex/blocks";
 import { readJournal, journalRooms } from "../../src/trading/journal";
 import { getMission } from "../../src/trading/positions";
 import * as orbsMod from "../../src/tradespace/orbs";
 import * as sectorsMod from "../../src/tradespace/sectors";
 import { standingKills } from "../../src/trading/kills";
+import { evaluateThreshold } from "../../src/composer/wasm";
 import { Refused } from "../../src/trading/door";
 
 export const THREADS_SOURCE = join(import.meta.dir, "../../../threads");
@@ -87,7 +87,6 @@ export async function tradingWorld(opts: { extensions?: string[]; env?: Record<s
   } as any);
 
   const valuation = createValuation({ db: () => db, sandboxes: sb });
-  const cel = createCel(sb, dir);
   let tradingRef: any;
   const trading = createTrading({
     db: () => db,
@@ -96,7 +95,7 @@ export async function tradingWorld(opts: { extensions?: string[]; env?: Record<s
     callTimeoutMs: Number(opts.env?.CALL_MS ?? 150),
     sweepMs: Number(opts.env?.SWEEP_MS ?? 60),
     valuation,
-    evaluate: cel.evaluate,
+    evaluate: evaluateThreshold,
     dataDir: dir,
   } as any);
 

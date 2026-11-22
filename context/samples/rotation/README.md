@@ -146,7 +146,7 @@ This is the real output, unedited:
 | Part | Real or made up |
 |---|---|
 | Finding nodes by selector | **real**: `unist-util-select` 5.1.0 |
-| Formulas on bars: the probe, condition, exit, `by`, `qty` and `stop` | **real**: our reflex, `cel_wasm`, the module the host runs today |
+| Formulas on bars: the probe, condition, exit, `by`, `qty` and `stop` | printed, unevaluated (the Go CEL left in 6.10a) |
 | Formulas that read the tree: `root.majors.lane`, `parent.children.exists(…)`, `self.wants` | **real**: cel-go v0.33.2, the version the reflex is built from, with `root`, `parent` and `self` declared as maps. The reflex itself doesn't declare them yet: that's M3a |
 | Edits by selector, checked and applied all or none | **real**, as a small stand-in for JSON Patch: it does `replace` only |
 | Ordering the select, with ties to tree order then list order | **real**, in the host's code |
