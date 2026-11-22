@@ -9,7 +9,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, write
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { z } from "zod";
-import { declaresOrder, modeOf } from "../modes";
+import { declaresOrder, modeOf, type Exit, type OrderType } from "../modes";
 import { AssetList, AssetsRefused, assetsSubject, assetsText, readAssets, sameAssets } from "../modes/assets";
 import { createBus } from "../infrastructure/bus";
 import { migrate, openDatabase } from "../infrastructure/database";
@@ -277,7 +277,7 @@ export async function testThread(folder: string, o: TestOptions = {}): Promise<T
       if (!o.orders) add("orders", "not_checked", "no orders were sent: pass --orders to test them");
       else if (!allowed) add("orders", "not_checked", `refused: ${m.name} is a real thread. Name the test venue it reaches with --testnet, one of its hosts: ${m.hosts.join(", ") || "none"}`);
       else if (!assets || !sample) add("orders", "not_checked", "it lists nothing to order");
-      else await orders(tools, m.name, scope.orb_id, assets, sample, declaresOrder(c.trade, "stop_loss"), check, ms);
+      else await orders(tools, m.name, scope.orb_id, assets, sample, (['limit', 'stop_loss', 'stop_loss_limit', 'take_profit', 'take_profit_limit', 'oco'] as const).filter((t) => declaresOrder(c.trade!, t)), check, ms);
     }
 
     // ── with its venue down ─────────────────────────────
@@ -405,7 +405,7 @@ async function broadcasts(rooms: Rooms, tools: Pick<Tools, "call">, scope: Scope
   for (const off of offs) off();
 }
 
-async function orders(tools: Pick<Tools, "call">, thread: string, orb: number, assets: AssetList, i: Instrument, stops: boolean, check: (n: string, w: () => Promise<string | void>) => Promise<void>, ms: number) {
+async function orders(tools: Pick<Tools, "call">, thread: string, orb: number, assets: AssetList, i: Instrument, resting: readonly OrderType[], check: (n: string, w: () => Promise<string | void>) => Promise<void>, ms: number) {
   // As the door sends them: through `call`, in the tools' own shapes (tools/trade, tools/cancel; build plan 6.2e).
   const door: Caller = { door: true, orb };
   const tool = (name: string, args: object) => tools.call(`${thread}.${name}`, args, door, { deadlineMs: ms });
@@ -413,7 +413,7 @@ async function orders(tools: Pick<Tools, "call">, thread: string, orb: number, a
   const id = () => `act_${randomBytes(14).toString("hex")}`;
   const decimals = 18;
   // Enough to clear the venue's own minimum, on its lot, by what it quotes.
-  const ask = i.min_notional ? Quote.safeParse(await tool("quote", { assets }).catch(() => null)).data?.ask : null;
+  const ask = Quote.safeParse(await tool("quote", { assets }).catch(() => null)).data?.ask ?? null;
   const wanted = Math.max(Number(i.min_qty), ask && i.min_notional ? (Number(i.min_notional) * 1.2) / Number(ask) : 0);
   const lots = Math.ceil(wanted / Number(i.lot_step));
   const smallest = String(BigInt(Math.round(lots * Number(i.lot_step) * 10 ** 8)) * 10n ** 10n);
@@ -438,15 +438,33 @@ async function orders(tools: Pick<Tools, "call">, thread: string, orb: number, a
     const late = Report.parse(await tool("trade", order(a)));
     if (late.state !== "rejected" && late.state !== "not_found") return `an id answered as not found then went through as ${late.state}`;
   });
-  if (stops) {
-    await check("a cancel takes a resting stop off", async () => {
+  // Each resting type it declares, placed far from the quote so it rests, then cancelled.
+  const tickPlaces = (i.tick_size.split(".")[1] ?? "").length;
+  const far = (mult: number) => {
+    const ref = ask ? Number(ask) : NaN;
+    if (!ref || !Number.isFinite(ref)) return mult < 1 ? "0.000001" : "1000000";
+    const tick = Number(i.tick_size) || 0;
+    const snapped = tick > 0 ? Math.max(tick, Math.round((ref * mult) / tick) * tick) : ref * mult;
+    return snapped.toFixed(tickPlaces);
+  };
+  const exits: Record<OrderType, Exit> = {
+    market: { type: "market" },
+    limit: { type: "limit", price: far(10) },
+    stop_loss: { type: "stop_loss", trigger_price: far(0.001) },
+    stop_loss_limit: { type: "stop_loss_limit", trigger_price: far(0.001), price: far(0.0005) },
+    take_profit: { type: "take_profit", trigger_price: far(10) },
+    take_profit_limit: { type: "take_profit_limit", trigger_price: far(10), price: far(9) },
+    oco: { type: "oco", stop_loss: { trigger_price: far(0.001) }, take_profit: { trigger_price: far(10) } },
+  };
+  for (const type of resting) {
+    await check(type === "stop_loss" ? "a cancel takes a resting stop off" : `a cancel takes a resting ${type} off`, async () => {
       const a = id();
-      const placed = Report.parse(await tool("trade", order(a, spot.close(open, qty, { type: "stop_loss", trigger_price: "0.000001" }))));
+      const placed = Report.parse(await tool("trade", order(a, spot.close(open, qty, exits[type]))));
       if (placed.state !== "resting") return; // it can't rest here, as a sell with nothing held may not
       const cancelled = Report.parse(await tool("cancel", { action_id: id(), target: a }));
       if (cancelled.state !== "filled") return `the cancel answered ${cancelled.state}`;
       const after = await status(a);
-      if (after.state !== "cancelled") return `the stop is ${after.state}, after its cancel`;
+      if (after.state !== "cancelled") return `the ${type} is ${after.state}, after its cancel`;
     });
   }
 }

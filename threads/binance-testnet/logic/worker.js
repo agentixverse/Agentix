@@ -8,7 +8,7 @@
  */
 import { thread, publish, publishError, Says } from "agentix:thread";
 import { assetsOfWord, barItem, barList, keep, keptBars } from "./market.js";
-import { assetOf, barsFrom, coinOf, decimalOf, instrumentOf, reportFrom, statementFrom, symbolOf, units, whyFrom } from "./binance.js";
+import { assetOf, barsFrom, coinOf, instrumentOf, orderRequest, reportFrom, reportFromOco, statementFrom, symbolOf, units, whyFrom } from "./binance.js";
 
 const HOST = "https://testnet.binance.vision";
 const STREAM = "https://stream.testnet.binance.vision";
@@ -129,6 +129,20 @@ async function record(env, change) {
 const recorded = async (env) => ({ orders: {}, burned: {}, reported: {}, ...(await env.storage.read()).data });
 
 async function reportOf(env, actionId, placed) {
+  if (placed.oco) {
+    const list = await signed(env, "GET", "/api/v3/orderList", { origClientOrderId: actionId });
+    const s = await symbolInfo(placed.symbol);
+    const legOrders = [];
+    const trades = [];
+    for (const leg of list.orders ?? []) {
+      const order = leg.orderId !== undefined
+        ? await signed(env, "GET", "/api/v3/order", { symbol: placed.symbol, orderId: String(leg.orderId) })
+        : await signed(env, "GET", "/api/v3/order", { symbol: placed.symbol, origClientOrderId: leg.clientOrderId });
+      legOrders.push({ ...order, baseAsset: s.baseAsset, quoteAsset: s.quoteAsset });
+      if (BigInt(units(order.executedQty ?? "0")) > 0n) trades.push(...await signed(env, "GET", "/api/v3/myTrades", { symbol: placed.symbol, orderId: String(order.orderId) }));
+    }
+    return reportFromOco(actionId, list, legOrders, trades, placed.qty);
+  }
   const order = await signed(env, "GET", "/api/v3/order", { symbol: placed.symbol, origClientOrderId: actionId });
   const s = await symbolInfo(placed.symbol);
   const whole = { ...order, baseAsset: s.baseAsset, quoteAsset: s.quoteAsset };
@@ -155,7 +169,7 @@ async function status({ action_id: id }, env) {
 
 async function statement(env, now) {
   const r = await recorded(env);
-  const waiting = [...new Set(Object.values(r.orders).filter((o) => o.stop && !o.done).map((o) => o.symbol))];
+  const waiting = [...new Set(Object.values(r.orders).filter((o) => o.resting && !o.done).map((o) => o.symbol))];
   const open = (await Promise.all(waiting.map((symbol) => signed(env, "GET", "/api/v3/openOrders", { symbol })))).flat();
   const lists = new Map((await exchangeInfo()).map((x) => [x.symbol, [assetOf(x.baseAsset), assetOf(x.quoteAsset)]]));
   return statementFrom(await signed(env, "GET", "/api/v3/account"), open, now, (symbol) => lists.get(symbol) ?? [assetOf(symbol)]);
@@ -176,21 +190,12 @@ async function trade(called, env) {
   const s = await symbolInfo(symbol);
   if (!s) return refused(a, `no ${a.assets.join(" / ")}`);
   // The spot order as the spec gives it (tools/trade).
-  const stop = a.type === "stop_loss";
-  const placed = { symbol, qty: qtso(a), stop };
+  const req = orderRequest(a, symbol);
+  const placed = { symbol, qty: qtso(a), resting: a.type !== "market", ...(a.type === "oco" ? { oco: true } : {}) };
   // Written first: if the reply is lost, it is still asked about by this id, never sent twice.
   await record(env, (x) => ({ ...x, orders: { ...x.orders, [a.action_id]: placed } }));
-  const q = {
-    symbol,
-    side: a.side.toUpperCase(),
-    type: stop ? "STOP_LOSS" : "MARKET",
-    ...(a.quote_qty ? { quoteOrderQty: decimalOf(a.quote_qty.amount, a.quote_qty.decimals) } : { quantity: decimalOf(a.qty.amount, a.qty.decimals) }),
-    newClientOrderId: a.action_id,
-    newOrderRespType: "FULL",
-    ...(stop ? { stopPrice: a.trigger_price } : {}),
-  };
   try {
-    await signed(env, "POST", "/api/v3/order", q);
+    await signed(env, req.method, req.path, req.params);
   } catch (e) {
     if (e instanceof Says) throw e;
     // Binance refuses a repeat of an id: what already happened is the answer.
@@ -210,7 +215,8 @@ async function cancel(a, env) {
   if (!placed) await record(env, (x) => ({ ...x, burned: { ...x.burned, [a.target]: true } }));
   else {
     try {
-      await signed(env, "DELETE", "/api/v3/order", { symbol: placed.symbol, origClientOrderId: a.target });
+      if (placed.oco) await signed(env, "DELETE", "/api/v3/orderList", { symbol: placed.symbol, listClientOrderId: a.target });
+      else await signed(env, "DELETE", "/api/v3/order", { symbol: placed.symbol, origClientOrderId: a.target });
     } catch (e) {
       if (e instanceof Says || e.code !== -2011) throw e; // already gone: the cancel has nothing to do
     }

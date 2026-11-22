@@ -101,6 +101,85 @@ export function reportFrom(actionId, order, trades, qty) {
   };
 }
 
+/** One spot order (`a` is the spec's spot order, merged with the envelope) as Binance wants it. */
+export function orderRequest(a, symbol) {
+  const base = { symbol, side: a.side.toUpperCase(), newClientOrderId: a.action_id, newOrderRespType: "FULL" };
+  const qty = () => decimalOf(a.qty.amount, a.qty.decimals);
+  const tif = () => (a.time_in_force ?? "gtc").toUpperCase();
+  switch (a.type) {
+    case "market":
+      return { method: "POST", path: "/api/v3/order", params: { ...base, type: "MARKET", ...(a.quote_qty ? { quoteOrderQty: decimalOf(a.quote_qty.amount, a.quote_qty.decimals) } : { quantity: qty() }) } };
+    case "limit":
+      return { method: "POST", path: "/api/v3/order", params: { ...base, type: a.post_only ? "LIMIT_MAKER" : "LIMIT", price: a.price, quantity: qty(), ...(a.post_only ? {} : { timeInForce: tif() }) } };
+    case "stop_loss":
+      return { method: "POST", path: "/api/v3/order", params: { ...base, type: "STOP_LOSS", stopPrice: a.trigger_price, quantity: qty() } };
+    case "stop_loss_limit":
+      return { method: "POST", path: "/api/v3/order", params: { ...base, type: "STOP_LOSS_LIMIT", stopPrice: a.trigger_price, price: a.price, timeInForce: tif(), quantity: qty() } };
+    case "take_profit":
+      return { method: "POST", path: "/api/v3/order", params: { ...base, type: "TAKE_PROFIT", stopPrice: a.trigger_price, quantity: qty() } };
+    case "take_profit_limit":
+      return { method: "POST", path: "/api/v3/order", params: { ...base, type: "TAKE_PROFIT_LIMIT", stopPrice: a.trigger_price, price: a.price, timeInForce: tif(), quantity: qty() } };
+    case "oco": {
+      // Spot OCO is a sell: the take-profit leg is above, the stop-loss leg below (oco.mdx rule 3).
+      const leg = (att, limitType, makerType) => att.price !== undefined
+        ? { type: limitType, stopPrice: att.trigger_price, price: att.price, timeInForce: "GTC" }
+        : makerType === "LIMIT_MAKER" ? { type: makerType, price: att.trigger_price } : { type: makerType, stopPrice: att.trigger_price };
+      const above = leg(a.take_profit, "TAKE_PROFIT_LIMIT", "LIMIT_MAKER");
+      const below = leg(a.stop_loss, "STOP_LOSS_LIMIT", "STOP_LOSS");
+      const strip = ({ type, stopPrice, price, timeInForce }) => ({ ...(stopPrice !== undefined ? { stopPrice } : {}), ...(price !== undefined ? { price } : {}), ...(timeInForce !== undefined ? { timeInForce } : {}), type });
+      const a2 = strip(above), b2 = strip(below);
+      return {
+        method: "POST", path: "/api/v3/orderList/oco",
+        params: {
+          symbol, side: a.side.toUpperCase(), quantity: qty(), listClientOrderId: a.action_id, newOrderRespType: "FULL",
+          ...(a2.stopPrice !== undefined ? { aboveStopPrice: a2.stopPrice } : {}), ...(a2.price !== undefined ? { abovePrice: a2.price } : {}), ...(a2.timeInForce !== undefined ? { aboveTimeInForce: a2.timeInForce } : {}), aboveType: a2.type,
+          ...(b2.stopPrice !== undefined ? { belowStopPrice: b2.stopPrice } : {}), ...(b2.price !== undefined ? { belowPrice: b2.price } : {}), ...(b2.timeInForce !== undefined ? { belowTimeInForce: b2.timeInForce } : {}), belowType: b2.type,
+        },
+      };
+    }
+    default:
+      throw new Error(`unknown spot order type: ${a.type}`);
+  }
+}
+
+/** An OCO order list and its legs' trades, as the door reads it: one report for both legs. */
+export function reportFromOco(actionId, list, legOrders, trades, qty) {
+  let executed = 0n;
+  const moved = new Map();
+  const add = (asset, by) => moved.set(asset, (moved.get(asset) ?? 0n) + by);
+  let spent = 0n;
+  const fees = new Map();
+  for (const o of legOrders) executed += units(o.executedQty ?? "0");
+  for (const t of trades) {
+    const q = units(t.qty);
+    const paid = units(t.quoteQty);
+    spent += paid;
+    add(assetOf(t.baseAsset ?? legOrders[0]?.baseAsset), t.side === "BUY" || legOrders[0]?.side !== "SELL" ? q : -q);
+    add(assetOf(t.quoteAsset ?? legOrders[0]?.quoteAsset), t.side === "BUY" || legOrders[0]?.side !== "SELL" ? -paid : paid);
+    const charged = units(t.commission);
+    if (charged > 0n) {
+      add(assetOf(t.commissionAsset), -charged);
+      fees.set(assetOf(t.commissionAsset), (fees.get(assetOf(t.commissionAsset)) ?? 0n) + charged);
+    }
+  }
+  const listStatus = list?.listOrderStatus ?? list?.status ?? "";
+  const anyFilled = legOrders.some((o) => o.status === "FILLED");
+  const anyRejected = legOrders.some((o) => o.status === "REJECTED") || listStatus === "REJECTED";
+  const state = anyFilled ? "filled" : anyRejected ? "rejected" : listStatus === "ALL_DONE" && executed === 0n ? "cancelled" : "resting";
+  const filled = (executed * 10n ** BigInt(qty.decimals)) / STEP;
+  const feeEntry = fees.size ? [...fees.entries()][0] : null;
+  return {
+    action_id: actionId,
+    state,
+    filled: { amount: String(filled), asset: qty.asset, decimals: qty.decimals },
+    ...(executed > 0n ? { price: decimalOf((spent * STEP) / executed, DECIMALS) } : {}),
+    ...(feeEntry ? { fee: { amount: String(feeEntry[1]), asset: feeEntry[0], decimals: DECIMALS } } : {}),
+    ...(trades.length ? { moved: [...moved].map(([asset, amount]) => ({ amount: String(amount), asset, decimals: DECIMALS })) } : {}),
+    at: list?.updateTime ?? list?.transactTime ?? legOrders[0]?.transactTime ?? legOrders[0]?.updateTime ?? legOrders[0]?.time,
+    simulated: true,
+  };
+}
+
 /** The account as a statement: what it holds, its fees, and what is still waiting. */
 /** `listOf` turns Binance's symbol back into its list, from what the exchange said it is. */
 export function statementFrom(account, openOrders, began, listOf) {

@@ -42,7 +42,12 @@
       "spot": {
         "order_types": [
           "market",
-          "stop_loss"
+          "limit",
+          "stop_loss",
+          "stop_loss_limit",
+          "take_profit",
+          "take_profit_limit",
+          "oco"
         ]
       }
     },
