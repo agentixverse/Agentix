@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { composerThreshold, factVars, refuseOverThreshold } from "../composer/wasm";
 import { canonicalHash, Money } from "@agentix/kernel";
 import { apply, decideClose, NO_KILLS, missionOf, Refused, type Book } from "../trading/engine";
-import { decimal, e18, firedInBar, moneyOf, slipped, volumeCap } from "../threads/kit/fill.js";
+import { decimal, e18, firedInBar, firstTouched, losesMore, moneyOf, slipped, volumeCap } from "../threads/kit/fill.js";
 import { scaled } from "../threads/market";
 import { Amounts } from "@agentix/kernel";
 import { type TradeJson } from "../modes";
@@ -172,6 +172,8 @@ export type ReplayReport = {
   still_open: number;
   held_at_end: string;
   dust_left: number;
+  /** 9.4b ties the run could not settle from smaller bars (guessed exits), named. */
+  fidelity_gaps: string[];
   hash: string;
 };
 
@@ -194,6 +196,7 @@ async function replayCosts(batch: Batch, costs: Costs, link: Link): Promise<Repl
   const refused: { at: number; step: string; reason: string }[] = [];
   const unmatched: { at: number; connection: string; tool: string }[] = [];
   const kills: { at: number; id: string; level: "reduce" | "flatten"; change: "raised" | "lifted" }[] = [];
+  const fidelity_gaps: string[] = [];
   let spent = 0n;
   let enteredAt = 0;
   let lastEventAt = 0;
@@ -225,11 +228,15 @@ async function replayCosts(batch: Batch, costs: Costs, link: Link): Promise<Repl
   // Resting stops, oldest first. Live admits several resting stops side by side (door.test.ts:899: two 0.7 asks on 1 held
   // refuse the second when the first already reserved the quantity; 0.7+0.299 both rest) — a replacement would silently
   // drop the first, so each is armed here separately and each fires on its own crossing bars, never on another's.
-  type ArmedStop = { ticket: Ticket; ask: { id: string; to: string; mission: number }; nextBar: number };
+  type ArmedStop = { kind: "stop" | "target"; ticket: Ticket; ask: { id: string; to: string; mission: number }; nextBar: number };
   const stops: ArmedStop[] = [];
   // Reserved by an already-resting stop, for the admission check (door.test.ts:899: two 0.7 asks on 1 held refuse the
   // second when the first reserves the quantity).
+  // Exits guard one position, and a stop and a take profit never compete: each kind reserves
+  // against its own arms, so a stop and a resting take profit can coexist over the full position
+  // (an OCO, or two same-kind exits over it, behave the same as live).
   const reservedBy = (mission: number) => stops.filter((s) => s.ask.mission === mission).reduce((sum, s) => sum + baseAmountOf(mode.moves(s.ticket)), 0n);
+  const reservedKind = (mission: number, kind: "stop" | "target") => stops.filter((s) => s.ask.mission === mission && s.kind === kind).reduce((sum, s) => sum + baseAmountOf(mode.moves(s.ticket)), 0n);
   let dust = 0;
   const pending: Pending[] = [];
 
@@ -400,17 +407,18 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
     // The mode's own fields from the batch trade, overwriting only what this ask actually names, including the bracket
     // (door-bridge:156 carries a stop as stop_loss: bracket(...) — so the door's strict entry fit sees an attached trigger
     // and spot.ts:91 refuses off-tick values instead of rounding them).
-    const askTradeJson = (fragment: { side?: string; qty?: number | string; type?: string; price?: number | string; trigger_price?: number | string; stop_loss?: { trigger_price?: number | string; price?: number | string } }): Record<string, unknown> => {
+    const askTradeJson = (fragment: { side?: string; qty?: number | string; type?: string; price?: number | string; trigger_price?: number | string; stop_loss?: { trigger_price?: number | string; price?: number | string }; take_profit?: { trigger_price?: number | string; price?: number | string } }): Record<string, unknown> => {
       const base = (batch.trade as Record<string, Record<string, unknown>>)[mode.name]!;
       const frag: Record<string, unknown> = { ...base, ...(fragment.side !== undefined ? { side: fragment.side } : {}), ...(fragment.type !== undefined ? { type: fragment.type } : {}) };
       if (fragment.qty !== undefined) frag.qty = { amount: String(unitsOf(fragment.qty, qty0.decimals, qty0.asset)), asset: qty0.asset, decimals: qty0.decimals };
       if (fragment.price !== undefined) frag.price = fragment.price;
       if (fragment.trigger_price !== undefined) frag.trigger_price = String(fragment.trigger_price);
       if (fragment.stop_loss !== undefined) frag.stop_loss = { ...fragment.stop_loss, trigger_price: String(fragment.stop_loss.trigger_price ?? "0") };
+      if (fragment.take_profit !== undefined) frag.take_profit = { ...fragment.take_profit, trigger_price: String(fragment.take_profit.trigger_price ?? "0") };
       return frag;
     };
     if (body.order) {
-      if (body.order.type === "stop_loss") {
+      if (body.order.type === "stop_loss" || body.order.type === "take_profit" || body.order.type === "oco") {
         // A standalone stop rests, admitted without the entry question (doorQuestion runs openProblem, which is entry-only;
         // the bridge's placeStop validates assets/mode and fits the stop), and armed under its own ask id.
         let asked;
@@ -439,12 +447,14 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
           refused.push({ at: lastEventAt, step: "mission", reason });
           return { ask: ask.id, status: "refused", reason };
         }
-        // The stop's size is admitted like live's decideStop (engine.ts:224), counted raw before the fit so a zero or
+        // The exit's size is admitted like live's decideStop (engine.ts:224), counted raw before the fit so a zero or
         // oversized stop is refused, never rested as a done/zero-fill: the door refuses those. It is counted against the
-        // owner's closable, like live admission allows (missionOf.closable: nothing in flight), net of what a resting stop
-        // has already reserved (door.test.ts:899: a second ask that would exceed the closable is refused).
+        // owner's closable, like live admission allows (missionOf.closable: nothing in flight), net of what a resting stop of
+        // ITS OWN KIND has already reserved (door.test.ts:899: a second ask that would exceed the closable is refused).
+        // A stop and a resting take profit of the same position are alternatives (an OCO): each kind's pool guards the whole
+        // position, so a stop and a take profit may both rest over it, never double-counting one lock.
         const closable = owner.state === "live" ? owner.position : 0n;
-        const reserved = reservedBy(owner.id);
+        const reserved = reservedKind(owner.id, body.order.type === "take_profit" ? "target" : "stop");
         const requested = baseAmountOf(mode.moves(asked.ticket));
         if (requested <= 0n) {
           refused.push({ at: lastEventAt, step: "policy", reason: "nothing is left to lock on this coin" });
@@ -463,7 +473,21 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
           refused.push({ at: lastEventAt, step, reason });
           return { ask: ask.id, status: "refused", reason };
         }
-        stops.push({ ticket: fitted, ask: { id: ask.id, to: ask.to, mission: owner.id }, nextBar: containingBar() });
+        // A stop alone arms a stop, a take_profit alone a target, and the bracket (oco) both —
+        // one ask, one lock, two armed entries whose tie the charge settles from smaller bars.
+        if (body.order.type === "take_profit") {
+          stops.push({ kind: "target", ticket: fitted, ask: { id: ask.id, to: ask.to, mission: owner.id }, nextBar: containingBar() });
+        } else if (body.order.type === "oco") {
+          const oco = fitted as unknown as { stop_loss?: { trigger_price?: string }; take_profit?: { trigger_price?: string } };
+          const arm = (kind: "stop" | "target", trig: string | undefined) => {
+            const ticket = mode.fit({ ...(fitted as unknown as Record<string, unknown>), type: kind === "stop" ? "stop_loss" : "take_profit", trigger_price: String(trig ?? "0") } as never, instrument, null, "stop", true);
+            stops.push({ kind, ticket, ask: { id: ask.id, to: ask.to, mission: owner.id }, nextBar: containingBar() });
+          };
+          if (oco.stop_loss) arm("stop", oco.stop_loss.trigger_price);
+          if (oco.take_profit) arm("target", oco.take_profit.trigger_price);
+        } else {
+          stops.push({ kind: "stop", ticket: fitted, ask: { id: ask.id, to: ask.to, mission: owner.id }, nextBar: containingBar() });
+        }
         return { ask: ask.id, status: "resting", filled: "0" };
       }
       const live = openMission();
@@ -521,7 +545,7 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
       spent = 0n;
       apply(book, { kind: "sent", mission: m.id });
       const o: Order = { mission: m.id, opens: true, side: toward(asked.ticket), left: baseAmountOf(mode.moves(asked.ticket)), notBefore: lastEventAt + costs.delay_ms, firstFill: true, filled: 0n, priceSum: 0n };
-      if (attachedStop !== undefined) stops.push({ ticket: fittedStop!, ask: { id: `stop_${ask.id}`, to: ask.to, mission: m.id }, nextBar: containingBar() });
+      if (attachedStop !== undefined) stops.push({ kind: "stop", ticket: fittedStop!, ask: { id: `stop_${ask.id}`, to: ask.to, mission: m.id }, nextBar: containingBar() });
       order = o;
       pending.push({ askId: ask.id, to: ask.to, order: o });
       return { ask: ask.id, status: "resting", filled: "0" };
@@ -543,6 +567,54 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
 
   /** Charge the armed stop against the bar at `index`. The walk evaluates a bar only once it has closed (a stop is never delivered on a bar's full range before its close; a stop armed mid-bar is still charged to its containing bar); returns false when an open order or a not-yet-live mission blocks it, so the same bar retries on the next walk. */
   const fireStopUnderBar = (entry: ArmedStop, index: number): boolean => {
+    // A stop and a take profit both inside one bar settle from smaller bars (9.4b), coarse
+    // A stop and a take profit both inside one bar settle from smaller bars (9.4b), coarse
+    // before fine. Both entries of one mission armed for the same bar, each touched by it,
+    // walk the smaller intervals until one splits the tie; with none to read, the exit that
+    // loses more wins and the run says so in fidelity_gaps.
+    // A tie is judged on the bar being charged, both levels against the same one (index).
+    const triggerOf = (e: ArmedStop) => (venueStop(e.ticket) as Record<string, string>).trigger_price ?? "0";
+    const stopFires = (e: ArmedStop) => firedInBar(venueStop(e.ticket), batch.bars[index]!) !== null;
+    const targetFires = (e: ArmedStop) => {
+      const bar = batch.bars[index]!;
+      return toward(e.ticket) === "sell" ? e18(bar[2]) >= e18(triggerOf(e)) : e18(bar[3]) <= e18(triggerOf(e));
+    };
+    const pair = stops.find((s) => s !== entry && s.kind !== entry.kind && s.ask.mission === entry.ask.mission && s.nextBar <= index);
+    if (pair && stopFires(pair.kind === "stop" ? pair : entry) && targetFires(pair.kind === "target" ? pair : entry)) {
+      const stopEntry = entry.kind === "stop" ? entry : pair;
+      const targetEntry = entry.kind === "stop" ? pair : entry;
+      const stopTicket = stopEntry.ticket;
+      const trigger = triggerOf(stopEntry);
+      const targetLevel = triggerOf(targetEntry);
+      const stopIsLow = e18(trigger) <= e18(targetLevel);
+      const lo = stopIsLow ? trigger : targetLevel;
+      const hi = stopIsLow ? targetLevel : trigger;
+      const closesAt = batch.bars[index]![0] + ms;
+      const smaller = Object.entries(batch.others ?? {}).filter(([, o]) => o.ms < ms).sort((a, b) => b[1].ms - a[1].ms);
+      let first: "low" | "high" | null = null;
+      for (const [, o] of smaller) {
+        first = firstTouched(o.bars.filter((r) => r[0] >= batch.bars[index]![0] && r[0] < closesAt), lo, hi);
+        if (first) break;
+      }
+      const takeStop = first === null ? losesMore(trigger, targetLevel, toward(stopTicket)) === "a" : (first === "low") === stopIsLow;
+      if (first === null) fidelity_gaps.push("A stop and a take profit were both inside one bar, and the engine had no smaller bars of the coin to read: it filled whichever exit loses more.");
+      const owner = book.missions.get(entry.ask.mission);
+      if (owner) {
+        const units = sellable(owner.position);
+        const priced = takeStop ? slipped(firedInBar(venueStop(stopTicket), batch.bars[index]!) ?? e18(trigger), costs.slippage_bps, toward(stopTicket)) : e18(targetLevel);
+        if (units > 0n) {
+          apply(book, { kind: "sent", mission: owner.id, closing: true });
+          const done = fill(owner.id, false, toward(takeStop ? stopTicket : targetEntry.ticket), units, priced, batch.bars[index]![0] + ms, takeStop ? "stop" : "target");
+          if (done.refused) refused.push({ at: batch.bars[index]![0] + ms, step: "venue", reason: done.refused });
+        }
+        if (sellable(owner.position) === 0n) leaveDust(owner.id);
+        stops.splice(stops.indexOf(pair), 1);
+        stops.splice(stops.indexOf(entry), 1);
+        return true;
+      }
+      return false;
+    }
+
     const { ticket: stop, ask: stopAsk } = entry;
     // The stop sells its own mission's position (live arms it against the asking mission, door-bridge.ts:178),
     // never whichever mission happens to be open in the book.
@@ -550,15 +622,18 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
     if (!owner || owner.state !== "live" || order) return false;
     entry.nextBar = index + 1; // this bar is consumed even when the trigger never enters it
     const bar = batch.bars[index]!;
-    const fired = firedInBar(venueStop(stop), bar);
+    // A resting take profit's level touches on the side its exit meets: a long's target is
+    // reached by a high price, a short's by a low one; its fill settles at the exact level.
+    const fired = entry.kind === "target" ? (targetFires(entry) ? e18(triggerOf(entry)) : null) : firedInBar(venueStop(stop), bar);
     if (fired === null) return true;
     // A standalone stop names its own fitted quantity (the door sells the ticket, not the whole position).
     const stopUnits = baseAmountOf(mode.moves(stop));
     const units = stopUnits < sellable(owner.position) ? stopUnits : sellable(owner.position);
     if (units > 0n) {
       apply(book, { kind: "sent", mission: owner.id, closing: true });
-      const priced = slipped(fired, costs.slippage_bps, toward(stop));
-      const done = fill(owner.id, false, toward(stop), units, priced, bar[0] + ms, "stop");
+      // A resting take profit settles at the exact level; a stop slips from its trigger.
+      const priced = entry.kind === "target" ? fired : slipped(fired, costs.slippage_bps, toward(stop));
+      const done = fill(owner.id, false, toward(stop), units, priced, bar[0] + ms, entry.kind === "target" ? "target" : "stop");
       if (done.refused) {
         apply(book, { kind: "filled", mission: owner.id, opens: false, qty: 0n });
         refused.push({ at: bar[0] + ms, step: "venue", reason: done.refused });
@@ -573,6 +648,9 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
     // The dust is only what can't be sold: a sellable remainder stays the mission's position.
     if (sellable(owner.position) === 0n) leaveDust(owner.id);
     stops.splice(stops.indexOf(entry), 1);
+    // A solo exit leaves nothing for its armed sibling (same mission, opposite kind).
+    const sibling = stops.findIndex((s) => s.kind !== entry.kind && s.ask.mission === entry.ask.mission);
+    if (sibling >= 0) stops.splice(sibling, 1);
     return true;
   };
 
@@ -808,6 +886,7 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
     still_open: end ? 1 : 0,
     held_at_end: String(end?.position ?? 0n),
     dust_left: dust,
+    fidelity_gaps,
   };
   return { ...body, hash: canonicalHash(JSON.stringify(body)) };
 }

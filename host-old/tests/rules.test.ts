@@ -143,7 +143,7 @@ describe("the ratchet", () => {
   // why it still names a side, and the step that takes it off this list.
   const NAMES_A_SIDE: Record<string, string> = {
     "host-old/src/agx/test.ts": "its order checks speak spot, until a mode brings its own (the ledger's portfolio modes row)",
-    "host-old/src/reflex/backtest-impl.ts": "the test engine simulates spot's fills, until a mode brings its test part (6.10)",
+    "host-old/src/reflex/replay.ts": "the test engine simulates spot's fills, until a mode brings its test part (6.10)",
     "host-old/src/reflex/commands.ts": "reads a template stored before M2b, which was spot",
     "host-old/src/reflex/studio.ts": "reads a test and a fill stored before M2b, which were spot",
   };

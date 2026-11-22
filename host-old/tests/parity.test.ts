@@ -108,25 +108,38 @@ describe("the door and a test give the same answers", () => {
       const qty = (row.qty ?? QTY) as { amount: string; asset: string; decimals: number };
       const door = await startTrade(w, w.orb, { spot: { assets, side, qty } });
       const inTest = await w.runTest(buy.version_id, { assets, side, orb_id: w.orb.id, ...(row.qty ? { qty: row.qty } : {}) });
-      // The door's refusal lands as a failed block naming the reason (or closed outright), over time.
-      const rowRefusals = async (): Promise<boolean> => {
+      // The door's refusal: the mission proves it never traded (position "0", never `live`)
+      // and names the row's reason in a block.failed, a door error, or a refusal record.
+      // The one row the door admits: COIN counts in paper:other, which the live composer books, so
+      // the mission's position is in that coin — never a refusal at its size.
+      if (row.name === "counted in another coin") {
+        const view = (await w.call("GET", `/missions/${door.body.id}`)).body;
+        expect((view.positions ?? []).map((p: any) => p.asset)).toEqual(["paper:other"]);
+      }
+      // Some shapes never start a mission: a spot sell is refused with a 400 naming the reason. That alone is a refusal.
+      if (String(door.body?.error ?? "").includes(row.says)) {
+        const doorReason = String(door.body.error);
+        expect([row.name, doorReason]).not.toEqual([row.name, null]);
+      } else {
+      const rowDoor = async (): Promise<string | null> => {
         for (let i = 0; i < 2000; i++) {
           const journal = ((await w.call("GET", `/sectors/${w.sector.id}/journal`)).body as any[])
             .filter((e: any) => e.mission_id === door.body?.id);
-          const missionState = (await w.call("GET", `/missions/${door.body.id}`)).body.state;
-          const note = journal.find((e: any) => e.type === "block.failed" && String(e.content?.error?.message ?? "") !== "");
-        if ((note && String(note.content?.error?.message ?? "").includes(row.says)) ||
-            (note && String(note.content?.error?.message ?? "").includes("threshold one is violated")) ||
-              journal.some((e: any) => e.type === "mission.closed") ||
-              String(door.body?.error ?? "").includes(row.says) ||
-              door.body?.status === 400 ||
-              missionState !== "exploring") return true;
+          const view = (await w.call("GET", `/missions/${door.body.id}`)).body;
+          const notes = journal
+            .filter((e: any) => e.type === "block.failed")
+            .map((e: any) => String(e.content?.error?.message ?? ""));
+          const reasons = [...notes, String(door.body?.error ?? "")].filter((m) => m.includes(row.says) || m.includes("threshold one is violated"));
+          if ((reasons.length || journal.some((e: any) => e.type === "mission.closed") || view.state !== "exploring")) {
+            return reasons[0] ?? "mission.closed";
+          }
           await Bun.sleep(25);
         }
-        return false;
+        return null;
       };
-      const refused = await rowRefusals();
-      expect([row.name, refused]).toEqual([row.name, true]);
+      const doorReason = await rowDoor();
+      expect([row.name, doorReason]).not.toEqual([row.name, null]);
+      }
       // Test-side: the refusal either arrives as the first refused entry or, for refusal shapes
       // checked before the run can even start (a sell on spot, an unserved pair), as the test's failure reason.
       const readRefusal = String(inTest.reason ?? "") || String(inTest.report?.refused?.[0]?.reason ?? "");
@@ -148,7 +161,11 @@ describe("the door and a test give the same answers", () => {
     }
     // The refusal reaches the live composer as a door order refusal: it either fails its
     // order block (naming the pair) or closes the mission outright, with no trading anywhere.
+    // The mission proves it never held a position.
     expect(journal.some((e: any) => (e.type === "block.failed" && String(e.content?.error?.message ?? "").includes("x:NOPE / x:USDC")) || e.type === "mission.closed")).toBe(true);
+    const nopeView = (await w.call("GET", `/missions/${door.body.id}`)).body;
+    expect(nopeView.position).toBe("0");
+    expect(nopeView.state).not.toBe("live");
     // The test asks the thread for an instrument it doesn't carry, so it never runs at all (refused at batch prep, names the pair).
     const t = await w.runTest(buy.version_id, { assets: ["x:NOPE", "x:USDC"], orb_id: w.orb.id });
     expect([t.state, t.reason]).toEqual(["failed", "parity-net has no x:NOPE / x:USDC"]);
