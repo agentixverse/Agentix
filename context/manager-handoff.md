@@ -2,6 +2,14 @@
 
 You are now the **Manager** of the Agentix build, in the thread `import:claudeAgent:6aba1dd2-b531-4ed7-8c96-7af30cced28a`. Read this file whole, then `context/build-plan.md` ("Where we are"), `context/build-history.md` (the last ~15 entries), `context/workers/handbook.md`, and the memory index the harness gives you.
 
+## Update, 2026-11-22 night (Opus, Manager): read this first
+
+- **The host test rewrite is merged** (`8d5bd5d`, Master P3 PASS in Round 3). Run the suite with `cd host-old && bun tests/run.ts --jobs=3 --timeout=420`: 14.5 min, against about 50 before. `gate.sh` still runs serially, so prefer `run.ts`. History entry and 10.1d updates are in `1abf8b8`.
+- **Product fixes merged with it:** the composer socket leak (`3e2140e`), door refusals journaled (10.1d R3-2), and kills blocking new explorations (`72e9f64`).
+- **Worker 7:** splitting `permutations` (it hit the 420 s per-file cap) and moving paper's two spend tests to the door directly, on `tests-followup` in its T3 worktree.
+- **Next, waiting on the owner:** triage the remaining failures by cause, suggested for Worker 6 (Opus); the app UI walk-through the owner may want; then 9.6a and 9.6b live (testnet key and model env, via `request_secret`).
+- **Helpers:** Sol has quota again.
+
 ## Update, 2026-11-22 afternoon (Opus, Manager): read this first
 
 - **Merged and closed today:** 6.10b (`5546047`), 8.2b (`de62a19`), 6.10a part 2 with the Sol round (`b9d4031`). No step worktrees are left; main is the only checkout.
