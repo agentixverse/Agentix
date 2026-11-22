@@ -3667,6 +3667,46 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
         ],
         "additionalProperties": false,
         "title": "edit"
+      },
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "venue_gone"
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "gone": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "ask": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "by_us": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "ask",
+                "by_us"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "gone"
+        ],
+        "additionalProperties": false,
+        "title": "venue_gone"
       }
     ],
     "title": "An event",

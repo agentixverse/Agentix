@@ -3,7 +3,7 @@
 /**
  * Everything that can change a strategy, one at a time.
  */
-export type ComposerEvent = Data | Connection | Clock | ScoutState | Deployment | Edit;
+export type ComposerEvent = Data | Connection | Clock | ScoutState | Deployment | Edit | VenueGone;
 
 export interface Data {
   /**
@@ -119,4 +119,12 @@ export interface Edit {
    */
   tool: "select" | "read" | "fill" | "set";
   input: unknown;
+}
+export interface VenueGone {
+  kind: "venue_gone";
+  id: string;
+  gone: {
+    ask: string;
+    by_us: boolean;
+  }[];
 }

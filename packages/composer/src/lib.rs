@@ -212,6 +212,11 @@ pub fn take(event: &str) -> String {
                     .unwrap_or_else(|| loaded.current.clone());
                 if let Some(prog) = loaded.versions.get_mut(&owner) { profile::span("take", || prog.take(event)); }
             }
+            shapes::Event::VenueGone(g) => {
+                // Route to the version owning any gone ask (held ask or placed block), else current.
+                let owner = g.gone.iter().find_map(|entry| loaded.versions.iter().find(|(_, prog)| prog.has_ask(&entry.ask) || prog.has_placed_ask(&entry.ask)).map(|(k, _)| k.clone())).unwrap_or_else(|| loaded.current.clone());
+                if let Some(prog) = loaded.versions.get_mut(&owner) { profile::span("take", || prog.take(event)); }
+            }
         }
         String::new()
     })

@@ -4,7 +4,7 @@
 //! for what it holds (the program's `hold`, in cycle.rs).
 //!
 //! Spec: docs/reference/composer/runtime.mdx, Fields and rules 1 and 13.
-use crate::shapes::{ConnectionEvent, ToolEvent};
+use crate::shapes::{ConnectionEvent, ToolEvent, VenueGoneEvent};
 use std::collections::VecDeque;
 
 /// An event that waits for its cycle, in the order it arrived.
@@ -12,6 +12,7 @@ use std::collections::VecDeque;
 pub enum Queued {
     Connection(ConnectionEvent),
     Edit(ToolEvent),
+    VenueGone(VenueGoneEvent),
 }
 
 #[derive(Default)]

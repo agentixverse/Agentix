@@ -147,12 +147,19 @@ pub struct ToolEvent {
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+pub struct VenueGoneEvent {
+    pub id: String,
+    pub gone: Vec<crate::block::VenueGone>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct MissionEvent {
     pub id: String,
     pub mission: i64,
 }
 
-/// What `take(event)` takes: one of the six kinds of event.
+/// What `take(event)` takes: one of the seven kinds of event.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Event {
@@ -162,6 +169,7 @@ pub enum Event {
     ScoutState(ScoutStateEvent),
     Deployment(DeploymentEvent),
     Edit(ToolEvent),
+    VenueGone(VenueGoneEvent),
 }
 
 /// A tool call the composer needs answered before it can go on.
