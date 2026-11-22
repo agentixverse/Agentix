@@ -71,6 +71,8 @@ type Deps = {
   masterKey?: () => Promise<Buffer | null>;
   sweepMs?: number;
   reflexMs?: number;
+  /** A test's override of the 60 s silence limit, so tests stay fast. */
+  statementSilentMs?: number;
   /** How often the officer reviews a batch of fills. */
   reviewEveryMs?: number;
   agentBudgetPerHour?: number;
@@ -90,10 +92,9 @@ const defaultLog = (event: string, detail: Record<string, unknown> = {}) =>
 // stop() runs it backwards: stop admitting → drain jobs → API → database → lock.
 const Id = z.object({ id: z.number() });
 const OrbIds = z.object({ id: z.number(), sector_id: z.number() });
-// How many rechecks an orb can stay silent before it is unverified: one is a slow thread.
-const SILENT_RECHECKS = 3;
-// A thread says its statement on `clock.1s` at the soonest (clock rule 7), so silence is counted in that, however fast the host rechecks.
-const STATEMENT_EVERY_MS = 1_000;
+// How long an orb may stay silent before it is unverified (laws/reconciliation.mdx): one host safety law, never
+// per thread, and not tied to how often the host rechecks. The Master, 2026-11-21, docs-drift #1.
+export const STATEMENT_SILENT_MS = 60_000;
 
 export function createHost(config: Config, deps: Deps = {}) {
   const log = deps.log ?? defaultLog;
@@ -366,7 +367,7 @@ export function createHost(config: Config, deps: Deps = {}) {
       managers?.tick();
       fitting?.tick();
       for (const orb of rows(OrbIds, d.query("SELECT id, sector_id FROM orbs WHERE state = 'connected'").all())) {
-        noticeSilence(d, sb, orb, Math.max(recheckMs, STATEMENT_EVERY_MS) * SILENT_RECHECKS);
+        noticeSilence(d, sb, orb, deps.statementSilentMs ?? STATEMENT_SILENT_MS);
         void sb.listening(orb.id);
       }
       officer?.tick();

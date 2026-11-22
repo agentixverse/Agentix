@@ -22,7 +22,7 @@ const USDC = (dollars: number) => ({ amount: String(dollars * 1_000_000), asset:
 const ETH = (eth: number) => ({ amount: String(Math.round(eth * 1_000_000)), asset: "erc20:eth", decimals: 6 });
 
 async function boot(dir: string, threads: string, env: Record<string, string> = {}) {
-  const proc = Bun.spawn(["bun", "run", FIXTURE], { env: { ...process.env, AGENTIX_DATA_DIR: dir, AGENTIX_PORT: "0", AGENTIX_THREADS_DIR: threads, CONNECT: "real", SWEEP_MS: "50", REFLEX_MS: "100", ...env }, stdout: "pipe", stderr: "ignore" });
+  const proc = Bun.spawn(["bun", "run", FIXTURE], { env: { ...process.env, AGENTIX_DATA_DIR: dir, AGENTIX_PORT: "0", AGENTIX_THREADS_DIR: threads, CONNECT: "real", SWEEP_MS: "50", REFLEX_MS: "100", STATEMENT_SILENT_MS: "3000", ...env }, stdout: "pipe", stderr: "ignore" });
   procs.push(proc);
   let port = 0;
   let tail = "";

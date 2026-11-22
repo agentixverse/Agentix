@@ -11,6 +11,8 @@ import { append, type By } from "../src/trading/journal";
 import { type Act, KillRefused, killsOver, type Level, levelOf, liftKill, missionTarget, orbTarget, raiseKill, refusal, standingKills } from "../src/trading/kills";
 import { openIssues, syncIssues } from "../src/reflex/adjustments";
 import { actionsOf, getMission } from "../src/trading/positions";
+import { noticeSilence } from "../src/reflex/reconcile";
+import { STATEMENT_SILENT_MS } from "../src/composition/host";
 
 const MANIFEST = readFileSync(join(import.meta.dir, "fixtures/fault-threads/fault-dex/agx.json"), "utf8");
 const USER: By = { kind: "user" };
@@ -922,3 +924,43 @@ describe("9.4c: a spend order's fill is bounded by its spend", () => {
   });
 });
 
+
+// laws/reconciliation.mdx: "No statement for 60 seconds" makes the orb unverified. One host default, not per
+// thread and not tied to the recheck clock; a gate wait is not silence (threads/errors). The Master, 2026-11-21, docs-drift #1.
+describe("silence before an orb goes unverified (M4)", () => {
+  const silentDb = () => {
+    const db = new Database(":memory:");
+    migrate(db);
+    db.exec("PRAGMA foreign_keys = OFF");
+    db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'Desk', 'paper', 'active', '{}', 's1', 'h', 1)").run();
+    return db;
+  };
+  const unverified = (db: Database) => standingKills(db, 1).some((k) => k.reason === "no_statement");
+  const orb = { id: 1, sector_id: 1 };
+
+  test("the host's default is 60 seconds", () => {
+    expect(STATEMENT_SILENT_MS).toBe(60_000);
+  });
+
+  test("silent under the limit stays verified, and at the limit it is unverified", () => {
+    const db = silentDb();
+    const sb = { statementGateSince: () => null, gateMaxMs: 0 };
+    const t0 = 100_000;
+    noticeSilence(db, sb, orb, STATEMENT_SILENT_MS, t0);
+    noticeSilence(db, sb, orb, STATEMENT_SILENT_MS, t0 + STATEMENT_SILENT_MS - 1);
+    expect(unverified(db)).toBe(false);
+    // At the limit is past it: 60 seconds is 60 seconds (the manager's ruling on review #7, 2026-11-22).
+    noticeSilence(db, sb, orb, STATEMENT_SILENT_MS, t0 + STATEMENT_SILENT_MS);
+    expect(unverified(db)).toBe(true);
+  });
+
+  test("a gate wait past the limit but within gateMaxMs stays verified; past gateMaxMs it is unverified", () => {
+    const db = silentDb();
+    const t0 = 100_000;
+    const sb = { statementGateSince: () => t0, gateMaxMs: 5 * STATEMENT_SILENT_MS };
+    noticeSilence(db, sb, orb, STATEMENT_SILENT_MS, t0 + 2 * STATEMENT_SILENT_MS);
+    expect(unverified(db)).toBe(false);
+    noticeSilence(db, sb, orb, STATEMENT_SILENT_MS, t0 + 5 * STATEMENT_SILENT_MS + 1);
+    expect(unverified(db)).toBe(true);
+  });
+});

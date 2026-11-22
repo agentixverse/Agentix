@@ -26,7 +26,8 @@ export const openMissionsOf = (db: Database, deploymentId: number) =>
 export function finishWindDown(db: Database, deploymentId: number) {
   const d = deployment(db, deploymentId);
   if (!d) return;
-  if (d.state === "deployed" && effectiveExplore(db, deploymentId) === "once") {
+  // Paused counts too: a pause closes the one exploration, and nothing would ever start another (composer/missions.12).
+  if ((d.state === "deployed" || d.state === "paused") && effectiveExplore(db, deploymentId) === "once") {
     const open = openMissionsOf(db, deploymentId);
     const any = rows(z.object({ id: z.number() }), db.query("SELECT id FROM missions WHERE deployment_id = ?").all(deploymentId));
     if (any.length && !open.length) {

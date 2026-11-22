@@ -22,10 +22,10 @@ import { accounts } from "./books";
 import { holdings } from "./figures";
 import { requireEntriesOpen } from "../reflex/winding";
 import { finishRevoking } from "./revoking";
-import { covers, type KillScope, killsOver, type Level, levelOf, liftKill, missionTarget, raiseKill, standingKills } from "./kills";
+import { covers, explorationCovered, type KillScope, sectorsBound, killsOver, type Level, levelOf, liftKill, missionTarget, raiseKill, standingKills } from "./kills";
 import { fillLegs, post } from "./books";
 import { MoneyWire, append, type By } from "./journal";
-import { ActionRow, actionsOf, askedOf, closableOf, closableOfTrade, closeMission, filledOf, getAction, getMission, isEntry, isInFlight, MissionRow, openingOf, orbsOf, positionOf, positionsOf, quoteOfPrice, quoteSpentOf, settleMission, tradesOf, tradeOf, type Action, type Mission } from "./positions";
+import { ActionRow, actionsOf, askedOf, closableOf, closableOfTrade, closeExploration, filledOf, getAction, getMission, isEntry, isInFlight, MissionRow, openingOf, orbsOf, positionOf, positionsOf, quoteOfPrice, quoteSpentOf, settleMission, tradesOf, tradeOf, type Action, type Mission } from "./positions";
 import { measureOrderEnd, measureStopResting, sweepDailyReports, sweepTimeouts, STOP_TYPES, fillsOf } from "./expectations";
 import { decMid } from "./dec-mid";
 
@@ -157,7 +157,10 @@ export function createTrading(deps: {
 
   // ── what a thread said ─────────────────────────────────────────────────────
   function notApplied(d: Database, a: Action, reason: string, said: unknown) {
-    append(d, { sector_id: a.sector_id, mission_id: a.mission_id, type: "fill.not_applied", by: DOOR, cause: a.id, content: { action_id: a.id, reason, said } });
+    // A closed mission takes no entry (journal law), so a late fill for one goes on the sector, with its action id,
+    // in the same commit as whatever kill it raises (door rule 23).
+    const closed = a.mission_id !== null && getMission(d, a.mission_id)?.state === "closed";
+    append(d, { sector_id: a.sector_id, mission_id: closed ? null : a.mission_id, type: "fill.not_applied", by: DOOR, cause: a.id, content: { action_id: a.id, reason, said } });
   }
 
   /** A fill no ask made. One mission on the coin takes it and settles; several are named, never guessed. */
@@ -975,11 +978,23 @@ export function createTrading(deps: {
   async function exitScope(sectorId: number, scope: KillScope, by: By, standing = false, killId?: string) {
     const d = db();
     // The tradespace's kill binds every active live sector, never paper (build plan 8.1b).
-    const sectorIds = scope.kind === "tradespace" ? (d.query("SELECT id FROM sectors WHERE mode = 'live' AND state = 'active'").all() as { id: number }[]).map((r) => r.id) : [sectorId];
-    for (const sid of sectorIds) {
+    for (const sid of sectorsBound(d, sectorId, scope)) {
       const open = rows(MissionRow, d.query("SELECT * FROM missions WHERE sector_id = ? AND state != 'closed'").all(sid));
       await Promise.all(
         open.map(async (mission) => {
+          // An exploration holds nothing, so there is nothing to sell: a covering kill ends it (D6), here for
+          // one that started after the kill was raised (raiseKill ends those standing then).
+          if (mission.state === "exploring") {
+            // As in raiseKill: a failed close is logged and left for the next closer, and never holds up the exits.
+            if (explorationCovered(d, mission, scope)) {
+              try {
+                d.transaction(() => closeExploration(d, mission.id, { kind: "policy" })).immediate();
+              } catch (error) {
+                deps.log("kill-close-failed", { mission: mission.id, reason: error instanceof Error ? error.message : String(error) });
+              }
+            }
+            return;
+          }
           const orbs = orbsOf(d, mission.id);
           const coveredOrbs = orbs.filter((orbId) => covers(scope, missionTarget(d, mission, orbId)));
           if (!coveredOrbs.length) return;
@@ -1119,9 +1134,7 @@ export function createTrading(deps: {
       for (const w of owingStops(d, "1 = 1")) await stopAfterCancel(w.id).catch((error) => deps.log("stop-after-cancel-failed", { cancel: w.id, reason: error instanceof Error ? error.message : String(error) }));
       // D5 (context/reports/6.7c.md:57): close explorations with nothing in flight after the boot asks.
       d.transaction(() => {
-        for (const m of rows(MissionRow, d.query("SELECT * FROM missions WHERE state = 'exploring'").all())) {
-          if (!actionsOf(d, m.id).some(isInFlight)) closeMission(d, m.id, HOST);
-        }
+        for (const m of rows(MissionRow, d.query("SELECT * FROM missions WHERE state = 'exploring'").all())) closeExploration(d, m.id, HOST);
       }).immediate();
     },
 

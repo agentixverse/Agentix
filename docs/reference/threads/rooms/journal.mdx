@@ -144,7 +144,7 @@ A thread's own types, from `contributes.journal_types` in its manifest, are publ
 | `mission.started` | the deployment, the strategy's version, and the lane. The mission is exploring |
 | `mission.live` | the first fill. The mission is a run |
 | `mission.closing` | what started the closing: `block`, `scout`, `user` or `kill`, with the block's number or the kill's id |
-| `mission.closed` | the realized profit or loss, one amount per quote asset, or `null` when the venue hasn't said; and `by`: `block`, `scout`, `user`, `kill` or `venue_order`, the last when a resting order closed it |
+| `mission.closed` | the realized profit or loss, one amount per quote asset, or `null` when the venue hasn't said; and `by`: `block`, `scout`, `user`, `kill`, `venue_order` when a resting order closed it, or `host` when the host closed it: a restart or a dust close |
 | `checkin.due` | a check-in you scheduled fell due: `{ every_ms }`. It wakes the scout |
 | `block.cant_say` | the block, the formula, and why it gave no answer: `missing` (a connection it reads has no value) or `error`. `gap` and `deadline` are reserved: no composer writes them until stale data is built (9.6a), which decides both |
 | `connection.missed` | the connection and the coins that missed an `all` deadline this round |

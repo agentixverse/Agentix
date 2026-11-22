@@ -5,7 +5,7 @@ import { ACTION_IN_FLIGHT, attachmentMachine, orbMachine, type OrbState } from "
 import { deploymentsReading, stopDeployments } from "../reflex/commands";
 import { activeLanesOf } from "../reflex/lanes";
 import { append } from "../trading/journal";
-import { closeMission, missionsOnOrb, positionsOf, tradesOf } from "../trading/positions";
+import { closeExploration, missionsOnOrb, positionsOf, tradesOf } from "../trading/positions";
 import { fitsNetwork, isSimulated, kindOf } from "../threads/manifest";
 import { tradesOnPaper } from "../threads/paper";
 import { byHash, installedRelease, type Release } from "../threads/releases";
@@ -250,7 +250,7 @@ export function archiveOrb(db: Database, id: number): Orb {
       for (const { deployment_id } of rows(z.object({ deployment_id: z.number() }), db.query("SELECT DISTINCT deployment_id FROM deployment_lanes WHERE orb_id = ?").all(id))) {
         if (activeLanesOf(db, deployment_id).length) continue;
         for (const m of rows(z.object({ id: z.number() }), db.query("SELECT id FROM missions WHERE deployment_id = ? AND state = 'exploring'").all(deployment_id))) {
-          closeMission(db, m.id, { kind: "user" });
+          closeExploration(db, m.id, { kind: "user" });
         }
       }
       move(db, orbMachine, "orbs", id, orb.state, "archived");
