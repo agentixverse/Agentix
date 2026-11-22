@@ -32,10 +32,9 @@ const StoredDefaults = z
     // Modern defaults (a trade, no qty, or not one asset) need nothing from a mode: return them
     // before spot is even looked up, so a mode with no test part can't block them.
     if (d.trade || !qty || d.assets?.length !== 1) return d;
-    // A record from before M2b was spot's own open, whatever the registry's order now, so restore it through spot's test part.
+    // A record from before M2b was spot's own open, whatever the registry's order now, so restore it through spot's sample open.
     const legacy = MODES["spot"]!;
-    if (!legacy.test) throw new Error("spot has no test part: it goes to simulation only");
-    return { ...d, trade: { [legacy.name]: legacy.test.sampleOpen(d.assets[0]!, qty) } };
+    return { ...d, trade: { [legacy.name]: legacy.sampleOpen!(d.assets[0]!, qty) } };
   })
 const VersionRow = z.object({ blocks: z.string(), entry: z.string().nullable(), defaults: z.string(), needs: z.string().nullable() });
 /** A template version, as what it is. Everyone who reads one reads it here. */

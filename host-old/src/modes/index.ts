@@ -75,6 +75,10 @@ export type Mode<T extends Ticket = Ticket> = {
   heldAs(open: T): "long" | "short";
   /** Which side of the book this trade meets, so a worse price is known. */
   meets(t: T): "ask" | "bid";
+  /** The ticket its conformance checks may place: the open for order checks, legacy records and live
+   * adoption of a foreign position. Independent of the test part (a mode may open live without being
+   * testable); absent on modes that can open nothing (e.g. deposit). */
+  sampleOpen?(assets: AssetList, qty: MoneyWire): T;
   // 6.10b: what it reads, how it fills, and what accrues while it is held, through the one code path its trades
   // settle (docs/concepts/strategies.mdx). Null says it can't be tested honestly, and goes to simulation only.
   test: TestPart<T> | null;
@@ -91,8 +95,6 @@ export type TestPart<T extends Ticket = Ticket> = {
   fills: { stopType: OrderType; openSide: string; closeSide: string };
   /** What it accrues while it is held: spot accrues nothing. Borrowed modes will say interest, perps funding. */
   accrues: null;
-  /** The ticket its conformance checks may place (the open for its order checks and legacy records). */
-  sampleOpen(assets: AssetList, qty: MoneyWire): T;
 };
 
 /** The guard behind every test seam (createTest, prepareBatch, the replay): a mode that has no

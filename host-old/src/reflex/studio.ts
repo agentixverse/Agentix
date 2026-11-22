@@ -82,16 +82,17 @@ export function readSetup(raw: string): TestSetup {
   const { assets, qty, ...rest } = s;
   // A record from before M2b was spot's own open, whatever the registry's order now, so restore it
   // through spot's test part; without well-formed assets or qty it's not the record it was.
-   const legacy = MODES["spot"]!;
-   if (assets === undefined || qty === undefined) throw new Error("this pre-M2b record names no assets or qty to open");
-   const parsedAssets = AssetList.parse(assets);
-   const parsedQty = MoneyWire.parse(qty);
+  const legacy = MODES["spot"]!;
+  if (assets === undefined || qty === undefined) throw new Error("this pre-M2b record names no assets or qty to open");
+  const parsedAssets = AssetList.parse(assets);
+  const parsedQty = MoneyWire.parse(qty);
   checkTestable(legacy);
-   const trade = { [legacy.name]: legacy.test!.sampleOpen(parsedAssets, parsedQty) };
-   // The restored ticket must survive the mode's own reading, as if it had been stored that way.
-   readTrade(trade);
-   return { ...rest, trade };
+  const trade = { [legacy.name]: legacy.sampleOpen!(parsedAssets, parsedQty) };
+  // The restored ticket must survive the mode's own reading, as if it had been stored that way.
+  readTrade(trade);
+  return { ...rest, trade };
 }
+
 
 /**
  * What a test opens: a trade read through its mode, or a 400 saying why it isn't one. One its mode

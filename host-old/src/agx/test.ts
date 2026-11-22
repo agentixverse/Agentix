@@ -429,7 +429,7 @@ async function orders(tools: Pick<Tools, "call">, thread: string, orb: number, a
   // A trade is its mode's JSON. These checks speak the mode's own sample open, through its test part: a mode with none goes to simulation only.
   const mode = modeOf(i.kind);
   if (!mode || !mode.test) return;
-  const open: Ticket = mode.test.sampleOpen(assets, qty);
+  const open: Ticket = mode.sampleOpen!(assets, qty);
   const order = (action_id: string, t: Ticket = open) => ({ action_id, [mode.name]: t });
   await check("one id twice is one order", async () => {
     const a = id();

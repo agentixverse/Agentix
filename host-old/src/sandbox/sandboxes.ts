@@ -366,11 +366,16 @@ export function createSandboxes(deps: {
         modules.push(name);
       }
       paper = { speaks: isNetworkThread };
-      // The paper venue settles each mode through its own test part (docs/concepts/strategies.mdx): sandboxed JS
-      // gets nothing but what this file carries, so carry the declared mode's name and part, plain data only.
-      const paperModeName = Object.keys(manifest.capabilities.trade ?? {})[0] ?? null;
-      const paperMode = paperModeName ? MODES[paperModeName] : undefined;
-      writeFileSync(join(dir, "paper.json"), JSON.stringify({ thread: scope.thread, speaks: paper.speaks, market: manifest.capabilities.market_data ?? null, mode: paperMode ? { name: paperMode.name, fills: paperMode.test?.fills ?? null } : null }));
+      // The paper venue settles each declared mode through its own test part (docs/concepts/strategies.mdx):
+      // sandboxed JS gets nothing but what this file carries, so carry every declared built mode's
+      // name and part, plain data only (a thread may declare several; never just the first).
+      const modes: Record<string, { name: string; fills: unknown }> = {};
+      for (const name of Object.keys(manifest.capabilities.trade ?? {})) {
+        const m = MODES[name];
+        if (!m) continue;
+        modes[name] = { name: m.name, fills: m.test?.fills ?? null };
+      }
+      writeFileSync(join(dir, "paper.json"), JSON.stringify({ thread: scope.thread, speaks: paper.speaks, market: manifest.capabilities.market_data ?? null, modes }));
     }
     // A thread runs in one Durable Object that is never evicted, so a push venue's connection lives where
     // the kit's socket does (build plan 6.2c). Its entry exports that object.

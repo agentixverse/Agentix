@@ -87,8 +87,9 @@ function fill(env, blob, order, f) {
   const quoteDecimals = blob.balances[instrument.quote]?.decimals;
   if (quoteDecimals === undefined) return { refused: `this account has never held ${instrument.quote}` };
   const modeName = order.mode?.name ?? "spot";
-  const words = order.mode?.fills ?? env.PAPER.mode?.fills;
-  if (!words) throw new Said("this order names no mode the venue can settle", { kind: "refused" });
+  const words = order.mode?.fills ?? env.PAPER.modes?.[modeName]?.fills ?? env.PAPER.mode?.fills;
+  // The venue settles an order through its persisted mode, else its declared modes map, else the sandbox's own mode.
+  if (!words) return { refused: "this order names no mode the venue can settle" };
   // A spend measured in other whole-units than the account keeps its quote coin in is a different size, never the same money remeasured.
   if (order.quote_qty && order.quote_qty.decimals !== quoteDecimals) return { refused: `this order spends ${instrument.quote} in ${order.quote_qty.decimals} decimals, and the account keeps it in ${quoteDecimals}` };
   const spend = order.quote_qty?.amount ? BigInt(order.quote_qty.amount) : null;
@@ -152,7 +153,7 @@ async function priceNow(env, blob, order, now) {
   const market = await env.prices.market(order.thread);
   const { side, assets } = order;
   const qty = order.qty ?? order.base;
-  const words = order.mode?.fills ?? env.PAPER?.mode?.fills;
+  const words = order.mode?.fills ?? env.PAPER?.modes?.[order.mode?.name ?? "spot"]?.fills;
   if (!words) return { refused: "this order names no mode the venue can settle" };
   const spend = order.quote_qty?.amount ? BigInt(order.quote_qty.amount) : null;
   const units = spend !== null ? 0n : BigInt(qty.amount);
@@ -203,14 +204,14 @@ async function wake(env, blob, now) {
   for (const [key, orders] of groups) {
     const { thread, assets } = orders[0];
     // Before any price read, an order whose mode no declaration supplies can't settle: cancel it with
-    // zero fill. The fallback is only this sandbox's own thread's mode: sandboxes share the paper
-    // account, so one thread's mode mustn't price another's resting order.
+    // zero fill. The fallback is only this sandbox's own thread's declared mode of the same name:
+    // sandboxes share the paper account, so one thread's mode mustn't price another's resting order.
     // Cancellation itself is scoped likewise: only the owning sandbox may retire an order that
     // names no mode; another sandbox's wake leaves it resting, as does its owner's read failure.
-    const own = thread === env.PAPER?.thread ? env.PAPER?.mode?.fills : null;
+    const own = (order) => (thread === env.PAPER?.thread ? env.PAPER?.modes?.[order.mode?.name ?? "spot"]?.fills ?? null : null);
     if (thread === env.PAPER?.thread) {
       for (const order of orders) {
-        const words = order.mode?.fills ?? own;
+        const words = order.mode?.fills ?? own(order);
         if (!words) finish(blob, order.action_id, { action_id: order.action_id, state: "cancelled", filled: money(0, qt(order).asset, qt(order).decimals), at: now, reason: "resting order names no mode the venue can settle", simulated: true });
       }
     }
@@ -237,7 +238,7 @@ async function wake(env, blob, now) {
         expected = bar[0] + ms;
         for (const order of orders) {
           if (!blob.resting[order.action_id] || bar[0] < order.placed_at) continue;
-          const words = order.mode?.fills ?? own;
+          const words = order.mode?.fills ?? own(order);
           if (!words) {
             // Only the owning sandbox retires an order naming no mode (group-head); a foreign one stays resting.
             if (thread === env.PAPER?.thread) finish(blob, order.action_id, { action_id: order.action_id, state: "cancelled", filled: money(0, qt(order).asset, qt(order).decimals), at: bar[0] + ms, reason: "resting order names no mode the venue can settle", simulated: true });
@@ -267,7 +268,7 @@ async function wake(env, blob, now) {
     if (quoteProblem(quote, now, MAX_QUOTE_AGE_MS)) continue;
     for (const order of orders) {
       if (!blob.resting[order.action_id] || now < order.placed_at) continue;
-      const words = order.mode?.fills ?? own;
+      const words = order.mode?.fills ?? own(order);
       if (!words) {
         // Only the owning sandbox retires an order naming no mode (group-head); a foreign one stays resting.
         if (thread === env.PAPER?.thread) finish(blob, order.action_id, { action_id: order.action_id, state: "cancelled", filled: money(0, qt(order).asset, qt(order).decimals), at: now, reason: "resting order names no mode the venue can settle", simulated: true });
@@ -291,7 +292,7 @@ const rejected = (args, reason, now) => {
 
 function hold(env, blob, order, price) {
   const quoteDecimals = blob.balances[order.instrument.quote]?.decimals;
-  const words = order.mode?.fills ?? env.PAPER?.mode?.fills;
+  const words = order.mode?.fills ?? env.PAPER?.modes?.[order.mode?.name ?? "spot"]?.fills;
   if (order.side === words.closeSide) {
     const free = freeOf(blob, order.qty.asset);
     if (free < BigInt(order.qty.amount)) return `not enough ${order.qty.asset}: this holds ${order.qty.amount}, and ${free} is free`;
@@ -332,7 +333,7 @@ async function tradeNew(env, blob, args, now) {
   const lot = size ? (e18(instrument.lot_step) * 10n ** BigInt(size.decimals)) / 10n ** 18n : 0n;
   if (!args.quote_qty && size && lot > 0n && BigInt(size.amount) % lot !== 0n) return rejected(args, `${size.amount} isn't on the lot step of ${instrument.lot_step}`, now);
   const order = { ...args, instrument, order_type, placed_at: now, mode: args.mode };
-  const words = order.mode?.fills ?? env.PAPER?.mode?.fills;
+  const words = order.mode?.fills ?? env.PAPER?.modes?.[order.mode?.name ?? "spot"]?.fills;
   // A market trade from a mode with no fill words can't be priced: refused, never a crash.
   if (!words) return rejected(args, "this order names no mode the venue can settle", now);
 
@@ -471,11 +472,13 @@ export async function handle(env, name, args = {}) {
       result = (blob.unreported ?? []).map((id) => blob.actions[id]).filter(Boolean);
       blob.unreported = [];
     } else if (name === "trade") {
-      // A trade is its mode's JSON, keyed by the mode. This venue simulates the orb's declared mode,
-      // through its money sums (MONEY, shared with a test) as well as its test part's fills when it has one:
-      // paper must stand behind a `test: null` mode too (simulation only), so the gate is the mode name.
-      const mode = env.PAPER.mode;
-      if (!mode) throw new Said(`the paper venue simulates no trades, and this one names ${Object.keys(args).filter((k) => k !== "action_id").join(", ") || "no mode"}`, { kind: "refused" })
+      // A trade is its mode's JSON, keyed by the mode. This venue simulates the orb's declared modes, each
+      // through its own money sums (MONEY, shared with a test) and, when it has a test part, its fills.
+      // The mode is the envelope key, resolved against the declared modes map: one declared mode's
+      // trade is never refused merely because it isn't the first one declared.
+      const modeName = Object.keys(args).find((k) => k !== "action_id");
+      const mode = modeName ? env.PAPER.modes?.[modeName] ?? (env.PAPER.mode?.name === modeName ? env.PAPER.mode : null) : null;
+      if (!mode) throw new Said(`the paper venue simulates no trades, and this one names ${modeName ?? "no mode"}`, { kind: "refused" })
       const { [mode.name]: modeTrade, ...envelope } = args;
       if (!modeTrade) throw new Said(`the paper venue simulates ${mode.name} trades, and this one names ${Object.keys(envelope).filter((k) => k !== "action_id").join(", ") || "no mode"}`, { kind: "refused" });
       // The order as the spec gives it (tools/trade); the account keeps its own words for it: a stop
