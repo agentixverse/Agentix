@@ -26,6 +26,7 @@ import * as sectorsMod from "../../src/tradespace/sectors";
 import { standingKills } from "../../src/trading/kills";
 import { evaluateThreshold } from "../../src/composer/wasm";
 import { Refused } from "../../src/trading/door";
+import { threadsBundle } from "./threads-bundle";
 
 export const THREADS_SOURCE = join(import.meta.dir, "../../../threads");
 export const FAULT_THREADS = join(import.meta.dir, "fault-threads");
@@ -54,11 +55,7 @@ const QTY = (amount = "10") => ({ amount, asset: "paper:eth", decimals: 0 });
 
 export async function tradingWorld(opts: { extensions?: string[]; env?: Record<string, string>; dir?: string } = {}): Promise<TradingWorld> {
   const dir = opts.dir ?? mkdtempSync(join(tmpdir(), "agx-71p2-"));
-  const threads = mkdtempSync(join(tmpdir(), "agx-71p2-t-"));
-  cpSync(THREADS_SOURCE, threads, { recursive: true });
-  cpSync(FAULT_THREADS, threads, { recursive: true });
-  cpSync(join(import.meta.dir, "parity-threads"), threads, { recursive: true });
-  cpSync(join(import.meta.dir, "quote-threads"), threads, { recursive: true });
+  const threads = threadsBundle(["shipped", "fault-threads", "parity-threads", "quote-threads"]);
 
   const db: Database = new SqliteDb(join(dir, "agentix.db"), { strict: true });
   migrate(db);
@@ -188,7 +185,7 @@ export async function tradingWorld(opts: { extensions?: string[]; env?: Record<s
     start, startQty, startTrade,
     mission: async (id: number) => { const m = getMission(db, id); return m ? trading.view(m) : null; },
     journal: async () => readJournal(db, sector.id, 0, 1000) as any,
-    close: async () => { try { await sb.stopAll(); } catch {} try { db.close(); } catch {} },
-    kill: async () => { try { await sb.stopAll(); } catch {} try { db.close(); } catch {} },
+    close: async () => { try { await trading.stop(); } catch {} try { await sb.stopAll(); } catch {} try { db.close(); } catch {} },
+    kill: async () => { try { await trading.stop(); } catch {} try { await sb.stopAll(); } catch {} try { db.close(); } catch {} },
   };
 }

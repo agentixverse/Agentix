@@ -37,7 +37,7 @@ function killWorkers(folder: string): { pid: number; command: string }[] {
 const roots = [...new Set(["/tmp", tmpdir()])];
 for (const root of roots) {
   for (const name of readdirSync(root)) {
-    const pid = /^agx-run-(\d+)-/.exec(name)?.[1];
+    const pid = /^agx-(?:run-)?(\d+)-/.exec(name)?.[1];
     if (!pid || Number(pid) === process.pid) continue;
     try {
       process.kill(Number(pid), 0);
@@ -48,19 +48,23 @@ for (const root of roots) {
     }
   }
 }
-const run = mkdtempSync(join("/tmp", `agx-run-${process.pid}-`));
+// Keep the prefix short (`/tmp/agx-<pid>-XXXXXX` <= 21 chars even with a 7-digit PID) so
+// `socketFolderPath` (`sandboxes.ts:138`, `< 30` chars) never falls back to shared `/tmp`.
+const run = mkdtempSync(join("/tmp", `agx-${process.pid}-`));
 process.env.TMPDIR = run;
 
 // A preload's afterAll runs once, after every file. `process.on("exit")` doesn't fire under bun test.
 // Anything a host left behind fails the run, naming it, after the folder is gone.
 afterAll(() => {
   const workers = killWorkers(run);
-  // A socket folder that outlived its host: named `agx-` and twelve hex digits, as socketFolderPath makes them.
-  const sockets = readdirSync(run).filter((name) => /^agx-[0-9a-f]{12}$/.test(name));
+  // Socket folders that outlived their host: ordinary (`agx-<12 hex>`) and composer (`agx-c-<10 hex>`).
+  const isSocketDir = (name: string) => /^agx-[0-9a-f]{12}$/.test(name) || /^agx-c-[0-9a-f]{10}$/.test(name);
+  const sockets = readdirSync(run).filter(isSocketDir);
   // Test data directories normally sit directly under the run folder. Hash their paths as socketFolderPath does;
   // do not read their contents, which can hold secrets. A missing or nested directory remains unattributed.
-  const candidates = readdirSync(run, { withFileTypes: true }).filter((entry) => entry.isDirectory() && !/^agx-[0-9a-f]{12}$/.test(entry.name)).map((entry) => join(run, entry.name));
+  const candidates = readdirSync(run, { withFileTypes: true }).filter((entry) => entry.isDirectory() && !isSocketDir(entry.name)).map((entry) => join(run, entry.name));
   const socketDetails = sockets.map((name) => {
+    if (name.startsWith("agx-c-")) return `${name}: composer socket directory`;
     const matches = candidates.filter((dir) => `agx-${createHash("sha256").update(dir).digest("hex").slice(0, 12)}` === name);
     return `${name}: ${matches.length ? matches.join(", ") : "data directory not found among run's direct children"}`;
   });

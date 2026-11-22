@@ -16,9 +16,17 @@ const cmd = () => `p2-${Date.now().toString(36)}-${(n++).toString(36)}${Math.flo
 
 const REPO = join(import.meta.dir, "../../..");
 const oneTrade = (): any => JSON.parse(readFileSync(join(REPO, "templates/one-trade.json"), "utf8"));
-// One template version per host process: the first startTrade on a host saves it, then every later
-// startTrade on the same host reuses it. A test that boots hosts per case pays the save once.
+// One template version and one /threads cache per host process.
 const templateVersions = new WeakMap<Host, Promise<number | null>>();
+const threadsCache = new WeakMap<Host, Promise<any[]>>();
+async function releasesFor(host: Host): Promise<any[]> {
+  let cached = threadsCache.get(host);
+  if (!cached) {
+    cached = host.call("GET", "/threads").then((r) => (Array.isArray(r.body) ? r.body : [])).catch(() => []);
+    threadsCache.set(host, cached);
+  }
+  return cached;
+}
 async function templateFor(host: Host): Promise<number | null> {
   let mine = templateVersions.get(host);
   if (!mine) {
@@ -62,7 +70,7 @@ export async function startTrade(host: Host, orb: any, order: { spot: { assets: 
   }
   // The deployment interval must be one the venue serves: prefer 1s, fall back to the first it offers.
   let interval = "1s";
-  const releases = ((await host.call("GET", "/threads")).body ?? []) as any[];
+  const releases = await releasesFor(host);
   const release = releases.find((r: any) => r.name === thread);
   const intervals = release?.capabilities?.market_data?.intervals as string[] | undefined;
   if (intervals?.includes("1s")) interval = "1s";
@@ -85,7 +93,7 @@ export async function startTrade(host: Host, orb: any, order: { spot: { assets: 
       const journal = (await host.call("GET", `/sectors/${orb.sector_id}/journal`)).body as any[];
       const started = journal?.find((e) => e?.type === "mission.started" && e?.content?.deployment_id === dep.id);
       if (started?.mission_id) return { status: 200, body: (await host.call("GET", `/missions/${started.mission_id}`)).body };
-      await Bun.sleep(200);
+      await Bun.sleep(25);
     }
     return { status: 200, body: dep };
   }
@@ -101,23 +109,23 @@ export async function startTrade(host: Host, orb: any, order: { spot: { assets: 
     const journal = (await host.call("GET", `/sectors/${orb.sector_id}/journal`)).body as any[];
     const started = journal?.find((e) => e?.type === "mission.started" && e?.content?.deployment_id === dep.id);
     if (started) { missionId = (started as any).mission_id as number; break; }
-    await Bun.sleep(200);
+    await Bun.sleep(25);
   }
-  if (missionId === null) return { status: 500, body: { error: `no mission from deployment ${dep.id} within 15s (dep state: ${(await host.call("GET", `/deployments/${dep.id}`)).body?.state})` } };
+  if (missionId === null) return { status: 500, body: { error: `no mission from deployment ${dep.id} within 30s (dep state: ${(await host.call("GET", `/deployments/${dep.id}`)).body?.state})` } };
   const ended = new Set(["live", "closed", "failed"]);
   let view: any = null;
   let stableFor = 0;
   while (Date.now() < until) {
     view = (await host.call("GET", `/missions/${missionId}`)).body;
     if (view && ended.has(view.state)) return { status: 201, body: view };
-    // A door-refused entry closes the mission once it asks: hand that back as soon as the journal says so.
+    // A door-refused or block.failed entry closes or rejects the mission once it asks: hand that back immediately.
     const journal = (await host.call("GET", `/sectors/${orb.sector_id}/journal`)).body as any[];
-    const refused = journal?.some((e) => e?.type === "refused" && e?.mission_id === missionId);
+    const refused = journal?.some((e) => (e?.type === "refused" || e?.type === "block.failed") && e?.mission_id === missionId);
     if (refused) return { status: 201, body: view };
     // A mission held in exploring (e.g. a venue that loses the reply) is the venue's state and correct to
     // hand back: don't sit out the whole budget on it.
-    if (view?.state === "exploring") { if (++stableFor >= 15) return { status: 201, body: view }; } else stableFor = 0;
-    await Bun.sleep(200);
+    if (view?.state === "exploring") { if (++stableFor >= 20) return { status: 201, body: view }; } else stableFor = 0;
+    await Bun.sleep(25);
   }
   return { status: 201, body: view };
 }
