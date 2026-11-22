@@ -13104,26 +13104,43 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
         "type": "object",
         "properties": {
           "scope": {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "sector",
-                  "orb"
-                ]
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "tradespace"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "additionalProperties": false
               },
-              "id": {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "sector",
+                      "orb"
+                    ]
+                  },
+                  "id": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "kind",
+                  "id"
+                ],
+                "additionalProperties": false
               }
-            },
-            "required": [
-              "kind",
-              "id"
-            ],
-            "additionalProperties": false
+            ]
           },
           "policy": {}
         },
@@ -22925,26 +22942,43 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
             "type": "object",
             "properties": {
               "scope": {
-                "type": "object",
-                "properties": {
-                  "kind": {
-                    "type": "string",
-                    "enum": [
-                      "sector",
-                      "orb"
-                    ]
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "tradespace"
+                      }
+                    },
+                    "required": [
+                      "kind"
+                    ],
+                    "additionalProperties": false
                   },
-                  "id": {
-                    "type": "integer",
-                    "minimum": -9007199254740991,
-                    "maximum": 9007199254740991
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "sector",
+                          "orb"
+                        ]
+                      },
+                      "id": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "id"
+                    ],
+                    "additionalProperties": false
                   }
-                },
-                "required": [
-                  "kind",
-                  "id"
-                ],
-                "additionalProperties": false
+                ]
               },
               "policy": {}
             },

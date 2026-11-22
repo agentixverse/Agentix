@@ -70,19 +70,36 @@ const AGENTS: readonly By["kind"][] = ["scout", "compliance"];
 
 const scopeKey = (s: KillScope) => (s.kind === "tradespace" ? "tradespace" : s.kind === "release" ? `release-${s.hash}` : `${s.kind}-${s.id}`);
 
-/** Every kill standing in a sector, read from its journal: raised and not yet lifted. */
+/** Every kill standing in a sector, read from its journal: raised and not yet lifted.
+ *
+ * A tradespace-scoped kill stands in whichever live sector's journal raised it, so an active live
+ * sector folds in the tradespace-scoped kills recorded across every active live sector's journal,
+ * in global journal `id` order: a live sector created while a tradespace kill stands sees it, and a
+ * lift recorded in any active live sector lifts it for all of them. A paper sector never folds:
+ * a tradespace kill is never visible to it. */
 export function standingKills(db: Database, sectorId: number): Kill[] {
+  const me = db.query("SELECT mode, state FROM sectors WHERE id = ?").get(sectorId) as { mode: string; state: string } | null;
+  const fold = me?.mode === "live" && me?.state === "active";
+  const ids = fold ? [sectorId, ...((db.query("SELECT id FROM sectors WHERE mode = 'live' AND state = 'active'").all() as { id: number }[]).map((r) => r.id).filter((id) => id !== sectorId))] : [sectorId];
   const entries = rows(
-    z.object({ type: z.enum(["kill", "kill.lifted"]), by_kind: z.enum(BY_KINDS), content: z.string() }),
-    db.query("SELECT type, by_kind, content FROM journal WHERE sector_id = ? AND type IN ('kill', 'kill.lifted') ORDER BY seq").all(sectorId)
+    z.object({ id: z.number(), sector_id: z.number(), type: z.enum(["kill", "kill.lifted"]), by_kind: z.enum(BY_KINDS), content: z.string() }),
+    db.query(`SELECT id, sector_id, type, by_kind, content FROM journal WHERE sector_id IN (${ids.map(() => "?").join(",")}) AND type IN ('kill', 'kill.lifted') ORDER BY id`).all(...ids)
   );
   const open = new Map<string, Kill>();
   for (const e of entries) {
     const c: unknown = JSON.parse(e.content);
     if (e.type === "kill") {
       const k = Kill.parse(c);
+      if (e.sector_id !== sectorId && k.scope.kind !== "tradespace") continue;
       open.set(k.id, { ...k, by: e.by_kind, lifter: REASONS[k.reason].lifter });
-    } else open.delete(z.object({ id: z.string() }).parse(c).id);
+    } else {
+      const { id } = z.object({ id: z.string() }).parse(c);
+      if (e.sector_id !== sectorId) {
+        const standing = open.get(id);
+        if (!standing || standing.scope.kind !== "tradespace") continue;
+      }
+      open.delete(id);
+    }
   }
   return [...open.values()];
 }

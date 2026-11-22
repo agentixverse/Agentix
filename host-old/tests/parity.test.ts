@@ -133,6 +133,7 @@ describe("the tradespace limit and thresholds in a live sector", () => {
     const w = await world();
     const buy = await template(w, "buy");
     expect((await w.call("PUT", "/price_source", { thread: "parity-net" })).status).toBeLessThan(300);
+    await w.call("PUT", "/price_source", { thread: "parity-net" });
     await w.call("PUT", "/tradespace/policy", { max_at_risk_usd: { asset: "fiat:usd", amount: "1" } });
     const live = (await w.call("POST", "/sectors", { command_id: cmd(), name: "L", mode: "live" })).body;
     const oLive = (await w.call("POST", "/orbs", { command_id: cmd(), sector_id: live.id, name: "Live Orb", network: "parity-net", extensions: [] })).body;
@@ -194,6 +195,36 @@ describe("thresholds in a test", () => {
     const r = (await w.runTest(t.version_id, { assets: ["x:OPEN", "x:USDC"] })).report;
     expect(r.fidelity_gaps.join(" ")).toContain("No orb was named");
   }, 40_000);
+
+  test("on a live orb, the door and a test refuse the same trade for the tradespace's reason", async () => {
+    const w = await world();
+    await w.call("PUT", "/sectors/:live", { name: "Live", mode: "live" }).catch(() => null);
+    const live = (await w.call("POST", "/sectors", { command_id: cmd(), name: "Live", mode: "live" })).body;
+    const oLive = (await w.call("POST", "/orbs", { command_id: cmd(), sector_id: live.id, name: "Live orb", network: "parity-net", extensions: [] })).body;
+    // The host connects its orbs on its own; wait for it the way world() does for its orb.
+    for (let i = 0; i < 600 && (await w.call("GET", `/orbs/${oLive.id}`)).body.state !== "connected"; i++) await Bun.sleep(50);
+    expect((await w.call("GET", `/orbs/${oLive.id}`)).body.state).toBe("connected");
+    await w.call("PUT", "/price_source", { thread: "parity-net" });
+    await w.call("PUT", "/tradespace/policy", { max_at_risk_usd: { asset: "fiat:usd", amount: "1" } });
+    const t = await template(w, "buy");
+    const order = { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: QTY, type: "market" } };
+    // The test on the same live orb refuses by the tradespace limit.
+    const r = (await w.runTest(t.version_id, { assets: ["x:OPEN", "x:USDC"], orb_id: oLive.id })).report;
+    expect(r.refused.map((x: any) => x.reason)).toContain("the tradespace would have 25250000000 fiat:usd at risk, over its limit of 1");
+    // The door on the same live orb refuses the same trade for the same reason. Its venue lane
+    // names the orb's own network (paper-dex can never attach to a live orb).
+    await startTrade(w, oLive, order as any, undefined, "parity-net");
+    // The mission's first short reaches the door and is refused by the tradespace limit, in its
+    // live sector's journal — the same refusal a test on the same orb gave.
+    const until = Date.now() + 20_000;
+    let journal: any[] = [];
+    while (Date.now() < until) {
+      journal = (await w.call("GET", `/sectors/${live.id}/journal`)).body as any[];
+      if (journal.some((e) => String((e.content as any)?.error?.message ?? "").includes("the tradespace would have"))) break;
+      await Bun.sleep(100);
+    }
+    expect(journal.some((e) => String((e.content as any)?.error?.message ?? "").includes("the tradespace would have"))).toBe(true);
+  }, 90_000);
 });
 
 describe("what a close can sell, in a test", () => {
