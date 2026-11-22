@@ -49,8 +49,8 @@ When a step finishes, the history records how long it really took, and the guess
 
 | | |
 |---|---|
-| Built | sectors, orbs, threads in sandboxes, the door (counting trades), the kill switch, reconciliation, the paper venue, and `spot`, which has traded on the Binance test network. The composer runs every live strategy in workerd (6.8b); old deployments are converted and the old live engine is gone (6.8c); mission journals, four mission states, the agent channel and one scout per mission whose memory is its journal (6.7a–6.7d); rooms as lists, the data plane, types, codes, stable ids and shells (6.7e–6.7j); TA-Lib indicators as a data thread (6.9b) |
-| In progress (2026-11-22) | 6.10a (part 2's Master round-1 fixes, `fix/6.10a-master-r1`), 6.10b (`step/6.10b-mode-test-parts`), 8.2b (`step/8.2b-scout-test`), 9.6a and 9.6b (merged as harness-ready; waiting on the live testnet run and your sign-off), the host test rewrite (Worker 7, planning). Main has 145 tests failing in 22 host files, run one at a time (10.1a's audit) |
+| Built | sectors, orbs, threads in sandboxes, the door (counting trades), the kill switch, reconciliation, the paper venue, and `spot`, which has traded on the Binance test network. The composer runs every live strategy in workerd (6.8b); old deployments are converted and the old live engine is gone (6.8c); mission journals, four mission states, the agent channel and one scout per mission whose memory is its journal (6.7a–6.7d); rooms as lists, the data plane, types, codes, stable ids and shells (6.7e–6.7j); TA-Lib indicators as a data thread (6.9b); each mode brings its own test part (6.10b) |
+| In progress (2026-11-22) | 6.10a (the Sol round's fixes, `fix/6.10a-sol`), 8.2b (`step/8.2b-scout-test`), 9.6a and 9.6b (merged as harness-ready; waiting on the live testnet run and your sign-off), the host test rewrite (Worker 7, planning). Main has 145 tests failing in 22 host files, run one at a time (10.1a's audit) |
 | Next | sort out the failing tests on main; 10.1b (the move) after 10.1a; 9.6a's live run and your sign-off on decisions 22 and 24 and the account stream |
 
 | Phase | Is | Steps | Size |
@@ -256,7 +256,7 @@ One file per block and per group, so a new block is one new file and nothing els
 
 ### 6. The composer, and everything it needs
 
-Steps 6.1e and 6.3 to 6.6b build the composer itself, in Rust, and can be tested with no host. Steps 6.2a to 6.2e moved the old host and its threads onto rooms and tools (built). Steps 6.7a to 6.10b join the composer to the host; 6.7a to 6.8c and 6.9b are built (see the build history).
+Steps 6.1e and 6.3 to 6.6b build the composer itself, in Rust, and can be tested with no host. Steps 6.2a to 6.2e moved the old host and its threads onto rooms and tools (built). Steps 6.7a to 6.10b join the composer to the host; 6.7a to 6.8c, 6.9b and 6.10b are built (see the build history).
 
 **The order to build them in.** Mostly by number, with two changes: 6.4a, then 6.5, then 6.3, 6.3c and 6.3b (all five built), then 6.4b and 6.4c (built), since a connection's names are values a formula reads, so formulas come before connections, and both come before blocks run; and 6.7c before 6.7b, since the scout's journal needs the mission's states; 6.2e after 6.2d, which moved the last readers of the old addresses (built), so 6.2e can delete MCP outright. From 6.7a on: 6.7a, 6.7d and 6.7e first (in progress, 2026-11-19), 6.7c after 6.7a; 6.7g beside them in its own worktree; then 6.7e's composer part, 6.7h, 6.7i, 6.7j and 6.7f, all before 6.8a, so the composer is reshaped before it goes on the host. 6.1e needs 6.1a's schemas. 6.1d and 6.2a to 6.2e need nothing from the Rust steps, so a second worker can take them side by side with 6.1e to 6.6b.
 
@@ -310,39 +310,7 @@ Gone after this step:
 
 ---
 
-#### 6.10b Each mode brings its own test part
-
-**What it is.** The test engine, the paper venue and the shared pricing stop assuming spot. Each mode says what a test needs of it, or says it can't be tested.
-
-**Size.** medium
-
-**Read first.** [Strategies, "A test"](../docs/concepts/strategies.mdx#a-test) · [portfolio modes](../docs/modes/overview.mdx) · [the paper venue](../docs/reference/threads/paper-venue.mdx)
-
-**Finished shape.**
-
-Exists after this step:
-- Each mode's own file gains a test part: what it reads, how it fills, and what accrues while it is held; a mode that can't be tested honestly declares `test: null` and goes to simulation only (strategies "A test", "It trades only what can be simulated"; modes overview).
-- The test engine, the paper venue and `agx test`'s order checks call the mode's part instead of reading spot's fields.
-- A test of a mode with `test: null` is refused by name, saying the mode goes to simulation only (strategies "A test").
-
-Gone after this step:
-- Spot's fields read directly in `host-old/src/trading/engine.ts`, `host-old/src/threads/paper.ts`, `host-old/src/reflex/backtest-impl.ts` and `host-old/src/agx/test.ts`, and their entries on the rules test's shrinking list (build history, entry noting "the test engine, the paper venue and `agx test` still speak spot", which names this step).
-
-**Spikes.** None.
-
-**Do.**
-- [ ] The test part on `host-old/src/modes/spot.ts`, and `test: null` allowed in a mode.
-- [ ] The test engine through the mode's part.
-- [ ] The paper venue through the mode's part.
-- [ ] `agx test`'s order checks through the mode's part.
-
-**Waits on you.** Decision 20.
-
-**Done when.** `bun test host-old/tests/modes.test.ts host-old/tests/rules.test.ts` proves: a mode written only in a test with `test: null` is refused by name in a test; the shrinking list of spot-only files is empty.
-
 ---
-
-### 7. Finish strategies
 
 ### 8. Views that tell the truth
 
