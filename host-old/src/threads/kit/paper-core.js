@@ -253,8 +253,8 @@ async function wake(env, blob, now) {
           finish(blob, order.action_id, done.report ?? { action_id: order.action_id, state: "cancelled", filled: money(0, qt(order).asset, qt(order).decimals), at: bar[0] + ms, reason: done.refused, simulated: true });
         }
         // A foreign wake that skips a word-less legacy order must not advance the cursor for that
-        // pair: the owner has yet to replay those bars. The cursor is otherwise shared per group.
-        if (!orders.some((o) => !(o.mode?.fills ?? own))) blob.checked_to[key] = bar[0] + ms;
+        // pair: the owner has yet to replay those bars. Order that is no longer resting no longer blocks it.
+        if (!orders.some((o) => blob.resting[o.action_id] && !(o.mode?.fills ?? own))) blob.checked_to[key] = bar[0] + ms;
       }
     }
     if (!market?.quotes) continue;
@@ -283,10 +283,10 @@ async function wake(env, blob, now) {
   }
 }
 
-// The rejected report, from whatever size this order names (a deposit names amount; a missing size names nothing).
+// The rejected report, from whatever size this order names (a quote spend names base, a deposit names amount).
 const rejected = (args, reason, now) => {
-  const size = args.qty ?? args.amount;
-  return { action_id: args.action_id, state: "rejected", filled: money(0, size?.asset ?? "", size?.decimals ?? 0), at: now, reason, simulated: true };
+  const size = args.qty ?? args.base ?? args.amount;
+  return { action_id: args.action_id, state: "rejected", ...(size ? { filled: money(0, size.asset, size.decimals) } : {}), at: now, reason, simulated: true };
 };
 
 function hold(env, blob, order, price) {
@@ -328,8 +328,9 @@ async function tradeNew(env, blob, args, now) {
     blob.drills.reject_next = false;
     return rejected(args, "a drill: the venue refused this order", now);
   }
-  const lot = (e18(instrument.lot_step) * 10n ** BigInt(qt(args).decimals)) / 10n ** 18n;
-  if (!args.quote_qty && lot > 0n && BigInt(args.qty.amount) % lot !== 0n) return rejected(args, `${args.qty.amount} isn't on the lot step of ${instrument.lot_step}`, now);
+  const size = args.qty ?? args.base;
+  const lot = size ? (e18(instrument.lot_step) * 10n ** BigInt(size.decimals)) / 10n ** 18n : 0n;
+  if (!args.quote_qty && size && lot > 0n && BigInt(size.amount) % lot !== 0n) return rejected(args, `${size.amount} isn't on the lot step of ${instrument.lot_step}`, now);
   const order = { ...args, instrument, order_type, placed_at: now, mode: args.mode };
   const words = order.mode?.fills ?? env.PAPER?.mode?.fills;
   // A market trade from a mode with no fill words can't be priced: refused, never a crash.
