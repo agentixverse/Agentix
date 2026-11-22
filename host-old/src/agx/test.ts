@@ -273,7 +273,9 @@ export async function testThread(folder: string, o: TestOptions = {}): Promise<T
     // ── orders ──────────────────────────────────────────
     if (c.trade) {
       const allowed = entry || simulated || (o.testnet && m.hosts.includes(o.testnet));
-      const kind = (sample as Instrument | null)?.kind ?? null;
+      // sample is narrowed by the ladder below (TS sees its assignments elsewhere) — widen once;
+      const narrowKind = (value: Instrument | null) => value?.kind ?? null;
+      const kind = narrowKind(sample);
       if (!o.orders) add("orders", "not_checked", "no orders were sent: pass --orders to test them");
       else if (!allowed) add("orders", "not_checked", `refused: ${m.name} is a real thread. Name the test venue it reaches with --testnet, one of its hosts: ${m.hosts.join(", ") || "none"}`);
       else if (!assets || !sample) add("orders", "not_checked", "it lists nothing to order");

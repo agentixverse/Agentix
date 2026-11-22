@@ -205,10 +205,14 @@ async function wake(env, blob, now) {
     // Before any price read, an order whose mode no declaration supplies can't settle: cancel it with
     // zero fill. The fallback is only this sandbox's own thread's mode: sandboxes share the paper
     // account, so one thread's mode mustn't price another's resting order.
+    // Cancellation itself is scoped likewise: only the owning sandbox may retire an order that
+    // names no mode; another sandbox's wake leaves it resting, as does its owner's read failure.
     const own = thread === env.PAPER?.thread ? env.PAPER?.mode?.fills : null;
-    for (const order of orders) {
-      const words = order.mode?.fills ?? own;
-      if (!words) finish(blob, order.action_id, { action_id: order.action_id, state: "cancelled", filled: money(0, qt(order).asset, qt(order).decimals), at: now, reason: "resting order names no mode the venue can settle", simulated: true });
+    if (thread === env.PAPER?.thread) {
+      for (const order of orders) {
+        const words = order.mode?.fills ?? own;
+        if (!words) finish(blob, order.action_id, { action_id: order.action_id, state: "cancelled", filled: money(0, qt(order).asset, qt(order).decimals), at: now, reason: "resting order names no mode the venue can settle", simulated: true });
+      }
     }
     let market;
     try {
@@ -454,16 +458,19 @@ export async function handle(env, name, args = {}) {
       result = (blob.unreported ?? []).map((id) => blob.actions[id]).filter(Boolean);
       blob.unreported = [];
     } else if (name === "trade") {
-      // A trade is its mode's JSON, keyed by the mode. This venue simulates the orb's declared mode through
-      // its own test part, which paper.json (written by the host from the mode's data) carries of that mode.
+      // A trade is its mode's JSON, keyed by the mode. This venue simulates the orb's declared mode,
+      // through its money sums (MONEY, shared with a test) as well as its test part's fills when it has one:
+      // paper must stand behind a `test: null` mode too (simulation only), so the gate is the mode name.
       const mode = env.PAPER.mode;
-      if (!mode || !mode.fills) throw new Said(`the paper venue simulates ${mode?.name ?? "no"} trades, and an undeclared or untested mode can't settle here`, { kind: "refused" })
+      if (!mode) throw new Said(`the paper venue simulates no trades, and this one names ${Object.keys(args).filter((k) => k !== "action_id").join(", ") || "no mode"}`, { kind: "refused" })
       const { [mode.name]: modeTrade, ...envelope } = args;
       if (!modeTrade) throw new Said(`the paper venue simulates ${mode.name} trades, and this one names ${Object.keys(envelope).filter((k) => k !== "action_id").join(", ") || "no mode"}`, { kind: "refused" });
       // The order as the spec gives it (tools/trade); the account keeps its own words for it: a stop
-      // rests, the open side opens and the close side closes.
-      const effect = modeTrade.type === mode.fills.stopType ? "stop" : modeTrade.side === mode.fills.openSide ? "open" : "close";
-      result = await trade(env, blob, { ...envelope, ...modeTrade, order_type: modeTrade.type === mode.fills.stopType ? "stop" : modeTrade.type, effect, thread: env.PAPER.thread, mode }, now);
+      // rests, the open side opens and the close side closes. A mode with no fills (a `test: null`
+      // mode, whose money sums are registered but has no test part) opens, or closes by withdrawal.
+      const fills = mode.fills ?? null;
+      const effect = fills ? (modeTrade.type === fills.stopType ? "stop" : modeTrade.side === fills.openSide ? "open" : "close") : (modeTrade.withdraw ? "close" : "open");
+      result = await trade(env, blob, { ...envelope, ...modeTrade, order_type: fills && modeTrade.type === fills.stopType ? "stop" : modeTrade.type, effect, thread: env.PAPER.thread, mode }, now);
       if (blob.drills?.lose_reply) {
         blob.drills.lose_reply = false;
         lost = true;

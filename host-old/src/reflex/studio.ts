@@ -86,8 +86,11 @@ export function readSetup(raw: string): TestSetup {
    if (assets === undefined || qty === undefined) throw new Error("this pre-M2b record names no assets or qty to open");
    const parsedAssets = AssetList.parse(assets);
    const parsedQty = MoneyWire.parse(qty);
-   checkTestable(legacy);
-   return { ...rest, trade: { [legacy.name]: legacy.test!.sampleOpen(parsedAssets, parsedQty) } };
+  checkTestable(legacy);
+   const trade = { [legacy.name]: legacy.test!.sampleOpen(parsedAssets, parsedQty) };
+   // The restored ticket must survive the mode's own reading, as if it had been stored that way.
+   readTrade(trade);
+   return { ...rest, trade };
 }
 
 /**
