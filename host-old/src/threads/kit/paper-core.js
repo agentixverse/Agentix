@@ -476,11 +476,12 @@ export async function handle(env, name, args = {}) {
       // through its own money sums (MONEY, shared with a test) and, when it has a test part, its fills.
       // The mode is the envelope key, resolved against the declared modes map: one declared mode's
       // trade is never refused merely because it isn't the first one declared.
-      const modeName = Object.keys(args).find((k) => k !== "action_id");
-      const mode = modeName ? env.PAPER.modes?.[modeName] ?? (env.PAPER.mode?.name === modeName ? env.PAPER.mode : null) : null;
-      if (!mode) throw new Said(`the paper venue simulates no trades, and this one names ${modeName ?? "no mode"}`, { kind: "refused" })
-      const { [mode.name]: modeTrade, ...envelope } = args;
-      if (!modeTrade) throw new Said(`the paper venue simulates ${mode.name} trades, and this one names ${Object.keys(envelope).filter((k) => k !== "action_id").join(", ") || "no mode"}`, { kind: "refused" });
+      const declared = (k) => (env.PAPER.modes && Object.hasOwn(env.PAPER.modes, k) ? env.PAPER.modes[k] : null) ?? (env.PAPER.mode?.name === k ? env.PAPER.mode : null);
+      const modeName = Object.keys(args).find((k) => k !== "action_id" && declared(k));
+      const mode = modeName ? declared(modeName) : null;
+      if (!mode) throw new Said(`the paper venue simulates no trades, and this one names ${Object.keys(args).filter((k) => k !== "action_id").join(", ") || "no mode"}`, { kind: "refused" })
+      const { [modeName]: modeTrade, ...envelope } = args;
+      if (!modeTrade || typeof modeTrade !== "object") throw new Said(`the paper venue simulates ${modeName} trades, and this one sends no ${modeName} order`, { kind: "refused" });
       // The order as the spec gives it (tools/trade); the account keeps its own words for it: a stop
       // rests, the open side opens and the close side closes. A mode with no fills (a `test: null`
       // mode, whose money sums are registered but has no test part) opens, or closes by withdrawal.

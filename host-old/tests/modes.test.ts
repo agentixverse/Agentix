@@ -371,6 +371,36 @@ describe("the paper venue's mode map", () => {
     const r = await handle(env as never, "trade", { action_id: "s-m", spot: { assets: ["erc20:eth", "erc20:usdc"], side: "buy", qty: { amount: "1000000", asset: "erc20:eth", decimals: 6 }, type: "market" } });
     expect((r as Record<string, unknown>).state).toBe("filled");
   });
+
+  // proves: the mode is the declared-mode key, not the first envelope key: effect/thread before spot still trades
+  test("an envelope with effect and thread before spot still trades", async () => {
+    // @ts-expect-error - paper-core.js is untyped kit JavaScript.
+    const { handle } = await import("../src/threads/kit/paper-core.js");
+    const { env } = envFor({ spot: { name: "spot", fills } });
+    await handle(env as never, "open_account", { starting: [{ amount: "10000000000", asset: "erc20:usdc", decimals: 6 }] });
+    const report = await handle(env as never, "trade", {
+      action_id: "tEnv",
+      effect: "open",
+      thread: "t1",
+      spot: { assets: ["erc20:eth", "erc20:usdc"], side: "buy", type: "market", qty: { amount: "1000000", asset: "erc20:eth", decimals: 6 } },
+    });
+    expect((report as { state?: string }).state).toBe("filled");
+  });
+
+  // proves: an inherited key such as constructor is not a mode, and a declared mode with no order is refused, not thrown
+  test("an inherited key is no mode, and an empty mode order is refused", async () => {
+    // @ts-expect-error - paper-core.js is untyped kit JavaScript.
+    const { handle } = await import("../src/threads/kit/paper-core.js");
+    const { env } = envFor({ spot: { name: "spot", fills } });
+    await handle(env as never, "open_account", { starting: [{ amount: "10000000000", asset: "erc20:usdc", decimals: 6 }] });
+    const report = await handle(env as never, "trade", {
+      action_id: "tInh",
+      constructor: "x",
+      spot: { assets: ["erc20:eth", "erc20:usdc"], side: "buy", type: "market", qty: { amount: "1000000", asset: "erc20:eth", decimals: 6 } },
+    });
+    expect((report as { state?: string }).state).toBe("filled");
+    await expect(handle(env as never, "trade", { action_id: "tNull", spot: null })).rejects.toMatchObject({ kind: "refused" });
+  });
 });
 
 describe("a spend-sized buy fits", () => {
