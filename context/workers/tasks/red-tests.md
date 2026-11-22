@@ -1,5 +1,6 @@
 # Task card: red-tests, why the host tests fail on main
 
+**Superseded 2026-11-22 before it was sent:** the owner chose to rewrite the suite first (Worker 7, `tasks/tests-rewrite.md`) and compare old and new through the Master, instead of investigating the old red files.
 **Owner:** Worker 1 · **Where:** read-only in a fresh worktree of main (`/Users/kelvx/Dev/projects/hackathons/agentix-red`, set up by the manager). Edit only your report and your notes. · **Notes:** `context/workers/notes/red-tests.md` (main checkout) · **Output:** `context/reports/red-tests.md` · **Written by the manager, 2026-11-22.**
 
 ## What it is

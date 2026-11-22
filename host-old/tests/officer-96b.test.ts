@@ -6,8 +6,6 @@ import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:tes
 import { cpSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { startTrade } from "./fixtures/start-trade";
-import { migrate } from "../src/infrastructure/database";
 
 const FIXTURE = join(import.meta.dir, "fixtures/host.ts");
 type Call = { tool: string; args: object };
