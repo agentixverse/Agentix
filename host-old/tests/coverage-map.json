@@ -13974,7 +13974,7 @@
       "quiet": "TIMEOUT",
       "provesBefore": [],
       "provesAfter": [],
-      "newFile": "tests/e2e/permutations.test.ts",
+      "newFile": "tests/e2e/permutations-core.test.ts",
       "newTitle": "orb > set up",
       "tier": "T3",
       "status": "mapped"
@@ -13987,7 +13987,7 @@
       "quiet": "TIMEOUT",
       "provesBefore": [],
       "provesAfter": [],
-      "newFile": "tests/e2e/permutations.test.ts",
+      "newFile": "tests/e2e/permutations-core.test.ts",
       "newTitle": "orb > ${row.label} · ${state}",
       "tier": "T3",
       "status": "mapped"
@@ -14000,7 +14000,7 @@
       "quiet": "TIMEOUT",
       "provesBefore": [],
       "provesAfter": [],
-      "newFile": "tests/e2e/permutations.test.ts",
+      "newFile": "tests/e2e/permutations-core.test.ts",
       "newTitle": "sector > set up",
       "tier": "T3",
       "status": "mapped"
@@ -14013,7 +14013,7 @@
       "quiet": "TIMEOUT",
       "provesBefore": [],
       "provesAfter": [],
-      "newFile": "tests/e2e/permutations.test.ts",
+      "newFile": "tests/e2e/permutations-core.test.ts",
       "newTitle": "sector > ${row.label} · ${state}",
       "tier": "T3",
       "status": "mapped"
@@ -14026,7 +14026,7 @@
       "quiet": "TIMEOUT",
       "provesBefore": [],
       "provesAfter": [],
-      "newFile": "tests/e2e/permutations.test.ts",
+      "newFile": "tests/e2e/permutations-core.test.ts",
       "newTitle": "network > set up",
       "tier": "T3",
       "status": "mapped"
@@ -14039,7 +14039,7 @@
       "quiet": "TIMEOUT",
       "provesBefore": [],
       "provesAfter": [],
-      "newFile": "tests/e2e/permutations.test.ts",
+      "newFile": "tests/e2e/permutations-core.test.ts",
       "newTitle": "network > ${row.label} · ${mode}",
       "tier": "T3",
       "status": "mapped"
@@ -14052,7 +14052,7 @@
       "quiet": "TIMEOUT",
       "provesBefore": [],
       "provesAfter": [],
-      "newFile": "tests/e2e/permutations.test.ts",
+      "newFile": "tests/e2e/permutations-core.test.ts",
       "newTitle": "release > ${row.label} · ${state}",
       "tier": "T3",
       "status": "mapped"
@@ -14065,7 +14065,7 @@
       "quiet": "TIMEOUT",
       "provesBefore": [],
       "provesAfter": [],
-      "newFile": "tests/e2e/permutations.test.ts",
+      "newFile": "tests/e2e/permutations-mission.test.ts",
       "newTitle": "mission > set up",
       "tier": "T3",
       "status": "mapped"
@@ -14078,7 +14078,7 @@
       "quiet": "TIMEOUT",
       "provesBefore": [],
       "provesAfter": [],
-      "newFile": "tests/e2e/permutations.test.ts",
+      "newFile": "tests/e2e/permutations-mission.test.ts",
       "newTitle": "mission > ${row.label} · ${state}",
       "tier": "T3",
       "status": "mapped"
@@ -14091,7 +14091,7 @@
       "quiet": "TIMEOUT",
       "provesBefore": [],
       "provesAfter": [],
-      "newFile": "tests/e2e/permutations.test.ts",
+      "newFile": "tests/e2e/permutations-kills.test.ts",
       "newTitle": "kills > set up",
       "tier": "T3",
       "status": "mapped"
@@ -14104,7 +14104,7 @@
       "quiet": "TIMEOUT",
       "provesBefore": [],
       "provesAfter": [],
-      "newFile": "tests/e2e/permutations.test.ts",
+      "newFile": "tests/e2e/permutations-kills.test.ts",
       "newTitle": "kills > ${row.label} · ${state}",
       "tier": "T3",
       "status": "mapped"
@@ -14117,7 +14117,7 @@
       "quiet": "TIMEOUT",
       "provesBefore": [],
       "provesAfter": [],
-      "newFile": "tests/e2e/permutations.test.ts",
+      "newFile": "tests/e2e/permutations-kills.test.ts",
       "newTitle": "host > ${row.label} · ${state}",
       "tier": "T3",
       "status": "mapped"
