@@ -169,3 +169,39 @@ describe("the engine, through replayBatch (composer world, 9.4b ties restored)",
   });
 });
 
+  test("a tie bar that lands while the entry rests (delay_ms > 0) leaves both exits standing for the next bar", async () => {
+    const t1 = T0 + M;
+    const t2 = T0 + 2 * M;
+    // The entry event fires on bar 0 (close 100, so the stop is 99 and the target 105). One 1h delay
+    // pushes the entry's settlement to t2; the tie bar at t1 is charged while the order is in flight.
+    const bars = [bar1h(T0, 100, 100, 100, 100), bar1h(t1, 100, 115, 95, 95), bar1h(t2, 100, 115, 95, 95)];
+    const small = [sub(t2, 100, 106, 99.5, 100), ...Array.from({ length: 59 }, (_, i) => sub(t2 + (i + 1) * 60_000, 100, 100, 100, 100))];
+    const batch = await batchOf(bars, { "1m": { ms: 60_000, bars: small } }, { stop: "close(0) * 0.99", target: "close(0) * 1.05" });
+    (batch.costs[0] as any).delay_ms = M;
+    const r: any = (await replayBatch(batch))[0]!;
+    // The tie bar during the delay must NOT settle either exit; the second tie bar settles the target.
+    expect(r.fills.filter((f: any) => f.basis === "target").some((f: any) => f.at >= t2)).toBe(true);
+    expect(r.fills.filter((f: any) => f.basis === "target").every((f: any) => f.at >= t2)).toBe(true);
+    expect(r.fills.filter((f: any) => f.basis === "stop")).toEqual([]);
+    expect(r.still_open).toBe(0);
+  });
+
+  test("the composer receives the tie exit's done reply", async () => {
+    const t = T0 + 2 * M;
+    const bars = [bar1h(T0, 100, 100, 100, 100), bar1h(T0 + M, 100, 100, 100, 95), bar1h(t, 100, 115, 95, 95)];
+    const small = [sub(t, 100, 106, 99.5, 100), ...Array.from({ length: 59 }, (_, i) => sub(t + (i + 1) * 60_000, 100, 100, 100, 100))];
+    const batch = await batchOf(bars, { "1m": { ms: 60_000, bars: small } }, { stop: "close(0) * 0.99", target: "close(0) * 1.05" });
+    const { makeInProcessInstance } = await import("../src/reflex/replay");
+    const link = await makeInProcessInstance();
+    const seen: any[] = [];
+    const take = link.take.bind(link);
+    link.take = (e: unknown) => { seen.push(e); return take(e); };
+    const [r] = await replayBatch(batch, link);
+    expect(r).toBeDefined();
+    const exit = (r!.fills as any[]).find((f: any) => f.basis === "target");
+    expect(exit).toBeDefined();
+    const done = seen.find((e: any) => e?.body?.status === "done" && e?.body?.price === Number(exit.price));
+    expect(done).toBeDefined();
+    expect(done.connection).toBe("venue");
+  });
+

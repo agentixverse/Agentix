@@ -108,37 +108,49 @@ describe("the door and a test give the same answers", () => {
       const qty = (row.qty ?? QTY) as { amount: string; asset: string; decimals: number };
       const door = await startTrade(w, w.orb, { spot: { assets, side, qty } });
       const inTest = await w.runTest(buy.version_id, { assets, side, orb_id: w.orb.id, ...(row.qty ? { qty: row.qty } : {}) });
-      // The door's refusal: the mission proves it never traded (position "0", never `live`)
-      // and names the row's reason in a block.failed, a door error, or a refusal record.
-      // The one row the door admits: COIN counts in paper:other, which the live composer books, so
-      // the mission's position is in that coin — never a refusal at its size.
+      // The door's refusal: the mission proves it never traded (never `live`, position "0") and
+      // names the row's reason. The one row the door ADMITS — COIN counts in paper:other, which the
+      // live composer books — asserts that position instead, and never expects a refusal.
+      // Some shapes never start a mission: a spot sell is refused with a 400 naming the reason.
       if (row.name === "counted in another coin") {
         const view = (await w.call("GET", `/missions/${door.body.id}`)).body;
         expect((view.positions ?? []).map((p: any) => p.asset)).toEqual(["paper:other"]);
-      }
-      // Some shapes never start a mission: a spot sell is refused with a 400 naming the reason. That alone is a refusal.
-      if (String(door.body?.error ?? "").includes(row.says)) {
+      } else if (String(door.body?.error ?? "").includes(row.says)) {
         const doorReason = String(door.body.error);
         expect([row.name, doorReason]).not.toEqual([row.name, null]);
       } else {
-      const rowDoor = async (): Promise<string | null> => {
-        for (let i = 0; i < 2000; i++) {
-          const journal = ((await w.call("GET", `/sectors/${w.sector.id}/journal`)).body as any[])
-            .filter((e: any) => e.mission_id === door.body?.id);
-          const view = (await w.call("GET", `/missions/${door.body.id}`)).body;
-          const notes = journal
-            .filter((e: any) => e.type === "block.failed")
-            .map((e: any) => String(e.content?.error?.message ?? ""));
-          const reasons = [...notes, String(door.body?.error ?? "")].filter((m) => m.includes(row.says) || m.includes("threshold one is violated"));
-          if ((reasons.length || journal.some((e: any) => e.type === "mission.closed") || view.state !== "exploring")) {
-            return reasons[0] ?? "mission.closed";
+        const rowDoor = async (): Promise<{ reason: string | null; view: any; noMission: boolean }> => {
+          let last: any = null;
+          for (let i = 0; i < 2000; i++) {
+            const journal = ((await w.call("GET", `/sectors/${w.sector.id}/journal`)).body as any[])
+              .filter((e: any) => e.mission_id === door.body?.id);
+            const view = (await w.call("GET", `/missions/${door.body.id}`)).body;
+            last = view;
+            const notes = journal
+              .filter((e: any) => e.type === "block.failed")
+              .map((e: any) => String(e.content?.error?.message ?? ""));
+            const reasons = [...notes, String(door.body?.error ?? "")].filter((m) => m.includes(row.says) || m.includes("threshold one is violated"));
+            if (reasons.length || journal.some((e: any) => e.type === "mission.closed")) {
+              return { reason: reasons[0] ?? "mission.closed", view, noMission: false };
+            }
+            // A row that slips to live has traded already: fail fast rather than burn the loop.
+            if (view?.state === "live") return { reason: null, view, noMission: false };
+            // The sector is full, so no mission ever opens (startTrade's no-mission): nothing can trade.
+            if (view?.error !== undefined) return { reason: null, view, noMission: true };
+            await Bun.sleep(25);
           }
-          await Bun.sleep(25);
+          return { reason: null, view: last, noMission: false };
+        };
+        const { reason: doorReason, view, noMission } = await rowDoor();
+        if (noMission) {
+          expect(door.status).toBe(500);
+          expect(String(door.body.error)).toContain("no mission from deployment");
+        } else {
+          expect([row.name, doorReason]).not.toEqual([row.name, null]);
+          expect(view.state).not.toBe("live");
+          expect(view.position).toBe("0");
+          expect(doorReason === "mission.closed" || doorReason!.includes(row.says) || doorReason!.includes("threshold one is violated")).toBe(true);
         }
-        return null;
-      };
-      const doorReason = await rowDoor();
-      expect([row.name, doorReason]).not.toEqual([row.name, null]);
       }
       // Test-side: the refusal either arrives as the first refused entry or, for refusal shapes
       // checked before the run can even start (a sell on spot, an unserved pair), as the test's failure reason.

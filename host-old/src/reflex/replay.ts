@@ -454,7 +454,10 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
         // A stop and a resting take profit of the same position are alternatives (an OCO): each kind's pool guards the whole
         // position, so a stop and a take profit may both rest over it, never double-counting one lock.
         const closable = owner.state === "live" ? owner.position : 0n;
-        const reserved = reservedKind(owner.id, body.order.type === "take_profit" ? "target" : "stop");
+        // An oco arms both kinds at once, so it is judged against both pools, whichever is deeper.
+        const reserved = body.order.type === "take_profit" ? reservedKind(owner.id, "target")
+          : body.order.type === "oco" ? (reservedKind(owner.id, "stop") > reservedKind(owner.id, "target") ? reservedKind(owner.id, "stop") : reservedKind(owner.id, "target"))
+          : reservedKind(owner.id, "stop");
         const requested = baseAmountOf(mode.moves(asked.ticket));
         if (requested <= 0n) {
           refused.push({ at: lastEventAt, step: "policy", reason: "nothing is left to lock on this coin" });
@@ -567,7 +570,10 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
 
   /** Charge the armed stop against the bar at `index`. The walk evaluates a bar only once it has closed (a stop is never delivered on a bar's full range before its close; a stop armed mid-bar is still charged to its containing bar); returns false when an open order or a not-yet-live mission blocks it, so the same bar retries on the next walk. */
   const fireStopUnderBar = (entry: ArmedStop, index: number): boolean => {
-    // A stop and a take profit both inside one bar settle from smaller bars (9.4b), coarse
+    // The arm's mission must be live and no order may be in flight: a tie bar that lands while the
+    // entry is pending leaves both exits standing for the next bar instead of firing blind.
+    const owner0 = book.missions.get(entry.ask.mission);
+    if (!owner0 || owner0.state !== "live" || order) return false;
     // A stop and a take profit both inside one bar settle from smaller bars (9.4b), coarse
     // before fine. Both entries of one mission armed for the same bar, each touched by it,
     // walk the smaller intervals until one splits the tie; with none to read, the exit that
@@ -598,14 +604,27 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
       }
       const takeStop = first === null ? losesMore(trigger, targetLevel, toward(stopTicket)) === "a" : (first === "low") === stopIsLow;
       if (first === null) fidelity_gaps.push("A stop and a take profit were both inside one bar, and the engine had no smaller bars of the coin to read: it filled whichever exit loses more.");
-      const owner = book.missions.get(entry.ask.mission);
+      const owner = owner0;
       if (owner) {
-        const units = sellable(owner.position);
+        const winning = takeStop ? stopEntry : targetEntry;
+        const winnerAsk = winning.ask;
+        // The winning exit sells its own fitted quantity, bounded by what the position holds.
+        const winnerUnits = baseAmountOf(mode.moves(winning.ticket));
+        const units = winnerUnits < sellable(owner.position) ? winnerUnits : sellable(owner.position);
         const priced = takeStop ? slipped(firedInBar(venueStop(stopTicket), batch.bars[index]!) ?? e18(trigger), costs.slippage_bps, toward(stopTicket)) : e18(targetLevel);
         if (units > 0n) {
           apply(book, { kind: "sent", mission: owner.id, closing: true });
-          const done = fill(owner.id, false, toward(takeStop ? stopTicket : targetEntry.ticket), units, priced, batch.bars[index]![0] + ms, takeStop ? "stop" : "target");
-          if (done.refused) refused.push({ at: batch.bars[index]![0] + ms, step: "venue", reason: done.refused });
+          const done = fill(owner.id, false, toward(winning.ticket), units, priced, batch.bars[index]![0] + ms, takeStop ? "stop" : "target");
+          if (done.refused) {
+            apply(book, { kind: "filled", mission: owner.id, opens: false, qty: 0n });
+            refused.push({ at: batch.bars[index]![0] + ms, step: "venue", reason: done.refused });
+            takeConnection(winnerAsk.to, { ask: winnerAsk.id, status: "failed", reason: done.refused, trade: String(recordedOf(owner.id)) }, winnerAsk.id);
+          } else {
+            takeConnection(winnerAsk.to, { ask: winnerAsk.id, status: "done", filled: filledOf(units), price: Number(decimal(priced)), trade: String(recordedOf(owner.id)) }, winnerAsk.id);
+          }
+        } else {
+          refused.push({ at: batch.bars[index]![0] + ms, step: "policy", reason: "nothing is left to lock on this coin" });
+          takeConnection(winnerAsk.to, { ask: winnerAsk.id, status: "failed", reason: "nothing is left to lock on this coin", trade: String(recordedOf(owner.id)) }, winnerAsk.id);
         }
         if (sellable(owner.position) === 0n) leaveDust(owner.id);
         stops.splice(stops.indexOf(pair), 1);
@@ -915,9 +934,9 @@ export function runReplay(batch: Batch) {
       fn();
     };
     w.onmessage = (e) => {
-      const data = JSON.parse((e as { data: string }).data) as ReplayReport[] | { workerError: string };
-      if (data && typeof data === "object" && !Array.isArray(data) && "workerError" in data) return finish(() => reject(new Error((data as { workerError: string }).workerError)));
-      return finish(() => resolve({ reports: data as ReplayReport[] }));
+      const envelope = JSON.parse((e as { data: string }).data) as { workerError?: string; reports?: ReplayReport[] };
+      if (envelope.workerError) return finish(() => reject(new Error(envelope.workerError)));
+      return finish(() => resolve({ reports: envelope.reports ?? [] }));
     };
     w.onerror = (e) => finish(() => reject(new Error(`the replay worker errored: ${(e as ErrorEvent).message ?? "unknown"}`)));
     try {
