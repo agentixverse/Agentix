@@ -257,6 +257,7 @@ export function createTrading(deps: {
   }
 
   function record(d: Database, a: Action, r: Report, total: bigint, raw: unknown) {
+    let venueGone: { missionId: number; ask: string; by_us: boolean } | null = null;
     d.transaction(() => {
       const fresh = getAction(d, a.id)!;
       if (isOneOf(ACTION_FINAL, fresh.state)) {
@@ -298,18 +299,35 @@ export function createTrading(deps: {
       }
       const to =
         r.state === "filled" || r.state === "cancelled" ? "done" : r.state === "resting" ? "resting" : "failed";
+      // Overview rule 13 (9.4a Q9): a resting stop that ended cancelled/failed with nothing filled is
+      // reported as `gone` to the composer; `by_us` is true iff the door minted a non-failed cancel for it.
+      if (fresh.state === "resting" && to !== "resting" && total === 0n && a.mission_id !== null && a.kind === "trade" && a.trade !== null && !isEntry(a)) {
+        const t = tradeOf(a);
+        if (t.ticket.type === "stop_loss" || t.ticket.type === "stop_loss_limit") {
+          const stamped = row(z.object({ ask_id: z.string().nullable() }), d.query("SELECT ask_id FROM actions WHERE id = ?").get(a.id));
+          if (stamped?.ask_id) {
+            const by_us = actionsOf(d, a.mission_id).some((x) => x.kind === "cancel" && x.target_id === a.id && x.state !== "failed");
+            venueGone = { missionId: a.mission_id, ask: stamped.ask_id, by_us };
+          }
+        }
+      }
       if (fresh.state !== to) move(d, actionMachine, "actions", a.id, fresh.state, to, { reason: r.reason ?? (r.state === "not_found" ? "the thread says it never arrived" : null) });
       if (a.mission_id !== null) settleMission(d, a.mission_id, { kind: "thread", id: String(a.thread_id) }, !isEntry(a));
       liftResolved(d, a.sector_id, a.orb_id, a.id);
     }).immediate();
     recorded(d, a);
+    if (venueGone) {
+      for (const listen of goneListeners) listen(venueGone.missionId, { ask: venueGone.ask, by_us: venueGone.by_us });
+    }
   }
 
   // ── composer asks ──────────────────────────────────────────────────────────
   // An action a composer ask made is answered again each time its state or fill is recorded (order rule 10: fills
   // that come later are door events). `record` is the one place that happens, so it is the one place that tells.
   type AskRef = { id: string; to: string };
+  type GoneRef = { ask: string; by_us: boolean };
   const askListeners = new Set<(missionId: number, ask: AskRef) => void>();
+  const goneListeners = new Set<(missionId: number, gone: GoneRef) => void>();
   /** In-flight sells-owed-after-cancel drivers, one per (mission, ask): an ask about a still-resting
    * stop re-triggers the driver through `recorded`, and without coalescing that pings back and forth
    * forever. A second caller waits on the running driver's own promise, so `recover()` never returns
@@ -1098,6 +1116,12 @@ export function createTrading(deps: {
     onAsk(listen: (missionId: number, ask: AskRef) => void) {
       askListeners.add(listen);
       return () => void askListeners.delete(listen);
+    },
+
+    /** Told when a resting stop ends cancelled or failed with nothing filled (overview rule 13, 9.4a Q9). */
+    onGone(listen: (missionId: number, gone: GoneRef) => void) {
+      goneListeners.add(listen);
+      return () => void goneListeners.delete(listen);
     },
 
     /**

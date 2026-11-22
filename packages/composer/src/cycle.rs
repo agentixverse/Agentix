@@ -840,9 +840,13 @@ impl Program {
         }
         if let Some(filled) = &d.filled {
             let open = inst.asks.get(&d.ask);
-            let block = open.map(|a| a.block.clone()).unwrap_or_default();
-            let block_id = open.and_then(|a| a.block_id.clone());
-            inst.fills.insert(d.ask.clone(), Fill { side, filled: filled.clone(), coin, block, block_id, trade: d.trade.clone() });
+            let prev = inst.fills.get(&d.ask);
+            let side = if !side.is_empty() { side } else { prev.map(|f| f.side.clone()).unwrap_or_default() };
+            let coin = if !coin.is_empty() { coin } else { prev.map(|f| f.coin.clone()).unwrap_or_default() };
+            let block = open.map(|a| a.block.clone()).or_else(|| prev.map(|f| f.block.clone())).unwrap_or_default();
+            let block_id = open.and_then(|a| a.block_id.clone()).or_else(|| prev.and_then(|f| f.block_id.clone()));
+            let trade = d.trade.clone().or_else(|| prev.and_then(|f| f.trade.clone()));
+            inst.fills.insert(d.ask.clone(), Fill { side, filled: filled.clone(), coin, block, block_id, trade });
         }
         match d.status {
             // An entry with its stop attached: once it fills, its stop rests with it (decision 50, brackets).
