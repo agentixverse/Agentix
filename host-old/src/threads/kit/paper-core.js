@@ -252,7 +252,9 @@ async function wake(env, blob, now) {
           const done = fill(env, blob, order, { price, units, at: bar[0] + ms, gap, basis: { source: "bar", as_of: bar[0], bar } });
           finish(blob, order.action_id, done.report ?? { action_id: order.action_id, state: "cancelled", filled: money(0, qt(order).asset, qt(order).decimals), at: bar[0] + ms, reason: done.refused, simulated: true });
         }
-        blob.checked_to[key] = bar[0] + ms;
+        // A foreign wake that skips a word-less legacy order must not advance the cursor for that
+        // pair: the owner has yet to replay those bars. The cursor is otherwise shared per group.
+        if (!orders.some((o) => !(o.mode?.fills ?? own))) blob.checked_to[key] = bar[0] + ms;
       }
     }
     if (!market?.quotes) continue;
@@ -281,7 +283,11 @@ async function wake(env, blob, now) {
   }
 }
 
-const rejected = (args, reason, now) => ({ action_id: args.action_id, state: "rejected", filled: money(0, qt(args).asset, qt(args).decimals), at: now, reason, simulated: true });
+// The rejected report, from whatever size this order names (a deposit names amount; a missing size names nothing).
+const rejected = (args, reason, now) => {
+  const size = args.qty ?? args.amount;
+  return { action_id: args.action_id, state: "rejected", filled: money(0, size?.asset ?? "", size?.decimals ?? 0), at: now, reason, simulated: true };
+};
 
 function hold(env, blob, order, price) {
   const quoteDecimals = blob.balances[order.instrument.quote]?.decimals;
@@ -313,8 +319,7 @@ async function trade(env, blob, args, now) {
 async function tradeNew(env, blob, args, now) {
   const { action_id, thread, assets } = args;
   // A trade that names no size never moves money: deposits settle through the deposit command, not a trade.
-  if (!args.qty && !args.quote_qty && !args.amount) return rejected(args, "this order names no qty to move", now);
-  if (!args.qty && !args.quote_qty) return { action_id: args.action_id, state: "rejected", filled: money(0, args.amount.asset, args.amount.decimals), at: now, reason: "a deposit's money does not arrive by a trade", simulated: true };
+  if (!args.qty && !args.quote_qty) return rejected(args, "this order names no qty to move", now);
   const order_type = args.order_type ?? (args.effect === "stop" ? "stop" : "market");
   const instrument = await env.prices.instrument(thread, assets, urgency(args));
   if (!instrument) return rejected(args, `${thread} has no ${assets.join(" / ")}`, now);
