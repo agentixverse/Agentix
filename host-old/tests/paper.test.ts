@@ -9,6 +9,9 @@ import { decideClose } from "../src/trading/engine";
 import { startTrade } from "./fixtures/start-trade";
 import { decimal, e18, feeOf, firedAtQuote, firedInBar, moneyOf, notional, quoteProblem, slipped, volumeCap, walkBook } from "../src/threads/kit/fill.js";
 
+// The words these orders speak: the shared fill takes a mode's own sides, so the test names spot's here.
+const SPOT = { openSide: "buy", closeSide: "sell" } as const;
+
 const FIXTURE = join(import.meta.dir, "fixtures/host.ts");
 const procs: ReturnType<typeof Bun.spawn>[] = [];
 // Each host's threads hear the clock, so one left running slows every test after it.
@@ -97,19 +100,19 @@ describe("what an order fills at", () => {
     expect(notional(1n, 6, e18("0.5"), 6, true)).toBe(1n);
     expect(notional(1n, 6, e18("0.5"), 6, false)).toBe(0n);
     expect(feeOf(1n, 10)).toBe(1n);
-    expect(slipped(e18("100"), 100, "buy")).toBe(e18("101"));
-    expect(slipped(e18("100"), 100, "sell")).toBe(e18("99"));
+    expect(slipped(e18("100"), 100, true)).toBe(e18("101"));
+    expect(slipped(e18("100"), 100, false)).toBe(e18("99"));
   });
   test("a stop fills at the trigger, or at the gap when the bar opened past it", () => {
-    expect(firedInBar(order({}), [0, 110, 112, 99, 105, 1])).toBe(e18("100"));
-    expect(firedInBar(order({}), [0, 90, 95, 85, 92, 1])).toBe(e18("90"));
-    expect(firedInBar(order({}), [0, 110, 112, 101, 105, 1])).toBeNull();
+    expect(firedInBar(order({}), [0, 110, 112, 99, 105, 1], 0, SPOT)).toBe(e18("100"));
+    expect(firedInBar(order({}), [0, 90, 95, 85, 92, 1], 0, SPOT)).toBe(e18("90"));
+    expect(firedInBar(order({}), [0, 110, 112, 101, 105, 1], 0, SPOT)).toBeNull();
   });
   test("a book fills what it shows, and no more", () => {
     const depth = { bids: [], asks: [["100", "1"], ["110", "1"]] };
-    expect(walkBook(depth, "buy", 1_500_000n, 6)).toEqual({ units: 1_500_000n, price: (1_000_000n * e18("100") + 500_000n * e18("110") + 1_499_999n) / 1_500_000n });
-    expect(walkBook(depth, "buy", 3_000_000n, 6)!.units).toBe(2_000_000n);
-    expect(walkBook(depth, "sell", 1n, 6)).toBeNull();
+    expect(walkBook(depth, true, 1_500_000n, 6)).toEqual({ units: 1_500_000n, price: (1_000_000n * e18("100") + 500_000n * e18("110") + 1_499_999n) / 1_500_000n });
+    expect(walkBook(depth, true, 3_000_000n, 6)!.units).toBe(2_000_000n);
+    expect(walkBook(depth, false, 1n, 6)).toBeNull();
   });
   test("a bar's fill takes at most your share of its volume", () => {
     expect(volumeCap(5_000_000n, 6, 10, 1000)).toBe(1_000_000n);
@@ -125,8 +128,8 @@ describe("what an order fills at", () => {
   });
   test("a fee can come out of the coin you receive, or out of the quote", () => {
     const c = { units: 1_000_000n, decimals: 6, price: e18("100"), quoteDecimals: 6, side: "buy", feeBps: 10 };
-    expect(moneyOf("spot")({ ...c, feeIn: "received" })).toMatchObject({ base: 999_000n, quote: -100_000_000n, feeAsset: "base", needs: 100_000_000n });
-    expect(moneyOf("spot")({ ...c, feeIn: "quote" })).toMatchObject({ base: 1_000_000n, quote: -100_100_000n, feeAsset: "quote", needs: 100_100_000n });
+    expect(moneyOf("spot")({ ...c, words: SPOT, feeIn: "received" })).toMatchObject({ base: 999_000n, quote: -100_000_000n, feeAsset: "base", needs: 100_000_000n });
+    expect(moneyOf("spot")({ ...c, words: SPOT, feeIn: "quote" })).toMatchObject({ base: 1_000_000n, quote: -100_100_000n, feeAsset: "quote", needs: 100_100_000n });
   });
 });
 

@@ -73,9 +73,9 @@ function scaled(x: number | string): { num: bigint; places: number } {
  * thresholds in integers, so float rounding can't flip an outcome either side of the limit.
  * The journaled `value` stays the approximate float; the outcome is exact. */
 /** Exact slippage banding: adverse bps = |avgFills - decided| / decided * 10000 in integers.
- * Fill price strings and the decided price share a common decimal scale; buy worsens above
- * decided, sell below it. Thresholds compared by cross-multiplication; value scale-first. */
-function bandSlip(fills: { qty: { amount: string; decimals: number }; price: string; at: number }[], decidedStr: string, side: string, range: { normal: number; limit: number }): Banded | null {
+ * Fill price strings and the decided price share a common decimal scale; a worse price is a higher one for a trade
+ * that meets the ask (`meetsAsk`). Thresholds compared by cross-multiplication; value scale-first. */
+function bandSlip(fills: { qty: { amount: string; decimals: number }; price: string; at: number }[], decidedStr: string, meetsAsk: boolean, range: { normal: number; limit: number }): Banded | null {
   if (!fills.length) return null;
   // A non-positive decided price (zero or negative), however small an open decimal points
   // at it, has nothing measurable. scaled() sees the whole decimal, dec() would underflow.
@@ -93,7 +93,7 @@ function bandSlip(fills: { qty: { amount: string; decimals: number }; price: str
     T += q;
   }
   if (T <= 0n || D <= 0n) return null;
-  const adverse = side === "buy" ? A - D * T : D * T - A;
+  const adverse = meetsAsk ? A - D * T : D * T - A;
   const absAdverse = adverse < 0n ? -adverse : adverse;
   // Favorable slippage reports 0, never the ( favorable ) magnitude; an extreme adverse
   // ratio saturates at a finite display so the journal can always record it.
@@ -396,10 +396,9 @@ export function measureOrderEnd(d: Database, action: Action, opts: { block: stri
   const stats = fillStats(d, action.id);
   // 1. slippage_bps — only measurable against a decided price (rule 3).
   if (action.decided_price !== null && stats.averagePrice !== null) {
-    const side = trade.ticket.side;
     const range = rangeFor(d, { sector_id: action.sector_id, orb_id: action.orb_id, blockExpect: action.expect, measure: "slippage_bps" });
     // Exact slippage: adverse difference in integer arithmetic (rule 3).
-    const bandedSlip = bandSlip(stats.fills, action.decided_price ?? "", side ?? "buy", range);
+    const bandedSlip = bandSlip(stats.fills, action.decided_price ?? "", trade.mode.meets(trade.ticket) === "ask", range);
     if (bandedSlip !== null) recordDriftMiss(d, {
       sector_id: action.sector_id, by: opts.by, cause: String(action.id), deployment_id: opts.deployment_id, orb_id: action.orb_id,
       mission_id: action.mission_id, action_id: action.id, block: opts.block,

@@ -8,11 +8,15 @@ import { spawnComposer, type ComposerAnswer, type ComposerHandle, type ComposerR
 import { canonicalHash, row, rows, sqlList } from "@agentix/kernel";
 import { NARRATIVE } from "@agentix/spec";
 import { capped } from "../agents/reads";
+import { MODES } from "../modes";
 import { DEPLOYMENT_HELD, MISSION_OPEN } from "../lifecycle/machines";
 import { deploymentProgram, deploymentVersions, fileHash, writeSave as persistSave, writeVersionSave } from "./store";
 import { CheckAnswer, composerCheck } from "./wasm";
 
 // What crosses the program's bindings and its `check`, read by shape (shapes.rs), never assumed.
+
+// The side names a built mode declares (its test part's fill words): a journaled side is written only if one of these.
+const NAMES_A_SIDE = new Set(Object.values(MODES).flatMap((m) => (m.test ? [m.test.fills.openSide, m.test.fills.closeSide] : [])));
 const SavedMissions = z.looseObject({
   missions: z.record(z.string(), z.looseObject({ open_asks: z.array(z.union([z.string(), z.looseObject({ id: z.string().optional() })])).optional() })).optional(),
 });
@@ -185,7 +189,7 @@ function skipClosed(db: Database, sectorId: number, ask: { id: string; mission: 
     const side = (ask.body as { order?: { side?: unknown } } | null)?.order?.side;
     append(db, {
       sector_id: sectorId, mission_id: null, type: "refused", by: HOST, cause: ask.id,
-      content: { mission_id: ask.mission, ...(side === "buy" || side === "sell" ? { side } : { effect: "close" as const }), step: "send", reason: `mission ${ask.mission} closed before its ask ${ask.id} was sent` },
+      content: { mission_id: ask.mission, ...(typeof side === "string" && NAMES_A_SIDE.has(side) ? { side } : { effect: "close" as const }), step: "send", reason: `mission ${ask.mission} closed before its ask ${ask.id} was sent` },
     });
     return;
   }

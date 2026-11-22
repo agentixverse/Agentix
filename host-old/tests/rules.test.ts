@@ -10,7 +10,7 @@ const ROOT = join(import.meta.dir, "../..");
 const read = (file: string) => readFileSync(join(ROOT, file), "utf8");
 const scan = (...patterns: string[]) => patterns.flatMap((p) => [...new Glob(p).scanSync({ cwd: ROOT })]).sort();
 
-const code = scan("host-old/src/**/*.ts", "packages/*/src/**/*.ts", "host/src/**/*.ts");
+const code = scan("host-old/src/**/*.ts", "host-old/src/threads/kit/**/*.js", "packages/*/src/**/*.ts", "host/src/**/*.ts");
 const layout = scan("packages/*/src/**/*.ts", "host/src/**/*.ts");
 // The schema's steps create every table, and run before anything else; they write nothing else.
 const schema = code.filter((f) => /CREATE TABLE/.test(read(f)));
@@ -140,13 +140,9 @@ describe("the ratchet", () => {
   });
 
   // A trade is its mode's JSON, and only the mode reads inside it (build plan M2b). Each file here says
-  // why it still names a side, and the step that takes it off this list.
-  const NAMES_A_SIDE: Record<string, string> = {
-    "host-old/src/agx/test.ts": "its order checks speak spot, until a mode brings its own (the ledger's portfolio modes row)",
-    "host-old/src/reflex/replay.ts": "the test engine simulates spot's fills, until a mode brings its test part (6.10)",
-    "host-old/src/reflex/commands.ts": "reads a template stored before M2b, which was spot",
-    "host-old/src/reflex/studio.ts": "reads a test and a fill stored before M2b, which were spot",
-  };
+  // why it still names a side, and the step that takes it off this list. The scan covers the kit's
+  // JavaScript too (the paper venue and the test engine's fill arithmetic), which names no side either.
+  const NAMES_A_SIDE: Record<string, string> = {};
   test("nothing outside a mode names a side, and the list of files that still do never grows", () => {
     const naming = code.filter((f) => !f.includes("/src/modes/") && /"(buy|sell)"/.test(read(f)));
     expect(naming).toEqual(Object.keys(NAMES_A_SIDE).filter((f) => naming.includes(f)));

@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { Glob } from "bun";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { declaresOrder, type Mode, MODES, modeOf, modeProblem, readTrade, simulatesOrder, SPECCED } from "../src/modes";
+import { checkTestable, declaresOrder, type Mode, MODES, modeOf, modeProblem, readTrade, simulatesOrder, SPECCED } from "../src/modes";
 import { Database } from "bun:sqlite";
 import { z } from "zod";
 import { Money, MoneyWire } from "@agentix/kernel";
@@ -19,6 +19,8 @@ import { moneyOf } from "../src/threads/kit/fill.js";
 import { Instrument } from "../src/threads/market";
 import { assetRules } from "../src/trading/instruments";
 import { barsAsked } from "../src/reflex/bars";
+import { createTest, prepareBatch } from "../src/reflex/studio";
+import { Refusal } from "../src/tradespace/errors";
 
 const DOCS = join(import.meta.dir, "../../docs/modes");
 const FAULT_DEX = readFileSync(join(import.meta.dir, "fixtures/fault-threads/fault-dex/agx.json"), "utf8");
@@ -62,7 +64,8 @@ describe("a mode", () => {
     expect(modeProblem("spot", { order_types: ["market"], sides: ["long", "short"] }, ["spot"])).toContain("spot:");
   });
 
-  test("spot opens with a buy, and simulates market and stop, not limit", () => {
+  // Paper simulates limit orders, holding their cost while they rest (docs/reference/threads/paper-venue.mdx, "Its account").
+  test("spot opens with a buy, and simulates market, stop and limit", () => {
     const trade = { spot: { order_types: ["market", "limit"] as const } };
     const open = (side: "buy" | "sell") => spot.openProblem({ assets: ["x:ETH", "x:USDC"], side, qty: { amount: "1", asset: "x:ETH", decimals: 0 }, type: "market" });
     expect([open("buy"), open("sell")]).toEqual([null, "spot can't open with a sell: shorting is a mode of its own, and it isn't built"]);
@@ -76,7 +79,7 @@ describe("a mode", () => {
     expect(() => readTrade({ "perp::isolated": ok })).toThrow("has a spec, but isn't built");
     expect(() => readTrade({ spot: ok, pool: ok })).toThrow("exactly one mode");
     expect([declaresOrder(trade, "limit"), declaresOrder(trade, "stop_loss")]).toEqual([true, false]);
-    expect([simulatesOrder(trade, "stop_loss"), simulatesOrder(trade, "limit")]).toEqual([true, false]);
+    expect([simulatesOrder(trade, "stop_loss"), simulatesOrder(trade, "limit")]).toEqual([true, true]);
   });
 });
 
@@ -168,7 +171,66 @@ describe("a trade is its mode's own JSON", () => {
     matches: () => null,
     heldAs: () => "long",
     meets: () => "ask",
+    // The one mode that can't be tested honestly: no test part, simulation only (docs/concepts/strategies.mdx).
+    test: null,
   };
+
+  // proves: a test of a mode with test: null is refused by name, saying it goes to simulation only
+  test("a test through a mode that says test: null is refused by name, saying simulation only", () => {
+    (MODES as Record<string, Mode>)[deposit.name] = deposit as unknown as Mode;
+    try {
+      const asked = readTrade({ deposit: { assets: ["x:USDC"], amount: { amount: "500", asset: "x:USDC", decimals: 0 }, type: "market" } });
+      expect(() => checkTestable(asked.mode)).toThrow("deposit");
+      expect(() => checkTestable(asked.mode)).toThrow("simulation only");
+    } finally {
+      delete (MODES as Record<string, Mode>)[deposit.name];
+    }
+  });
+
+  // proves: the public createTest seam refuses a test: null mode by name, before inserting a row
+  test("createTest refuses a deposit test by name, saying simulation only, and inserts nothing", () => {
+    (MODES as Record<string, Mode>)[deposit.name] = deposit as unknown as Mode;
+    try {
+      const db = new Database(":memory:", { strict: true });
+      migrate(db);
+      const now = Date.now();
+      const manifest = { ...JSON.parse(FAULT_DEX), name: "lend-dex", capabilities: { ...JSON.parse(FAULT_DEX).capabilities, instruments: { kinds: ["pool"] }, trade: { deposit: { order_types: ["market"] } } } };
+      db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
+      db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
+      db.run("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('rel', 'lend-dex', '1.0.0', ?, 'installed', ?)", [JSON.stringify(manifest), now]);
+      db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, 'rel', 'lend-dex', 'extension', 'attached', ?)", [now]);
+      db.run("INSERT INTO template_versions (id, template_id, hash, blocks, created_at) VALUES (1, 1, 'v', '[]', ?)", [now]);
+      const trade = { deposit: { assets: ["x:USDC"], amount: { amount: "500", asset: "x:USDC", decimals: 0 }, type: "market" } };
+      const thrown = (() => { try { createTest(db, { command_id: "t-dep", version_id: 1, thread: "lend-dex", trade: trade as never, interval: "1m", from: now - 1000, to: now }); return null; } catch (e) { return e as Error; } })();
+      expect(thrown).toBeInstanceOf(Refusal);
+      expect((thrown as Error).message).toContain("deposit");
+      expect((thrown as Error).message).toContain("simulation only");
+      expect(db.query("SELECT * FROM tests").all()).toEqual([]);
+    } finally {
+      delete (MODES as Record<string, Mode>)[deposit.name];
+    }
+  });
+
+  // proves: prepareBatch refuses a test: null mode by name, before its replay runs
+  test("prepareBatch refuses a deposit setup by name, saying simulation only", async () => {
+    (MODES as Record<string, Mode>)[deposit.name] = deposit as unknown as Mode;
+    try {
+      const db = new Database(":memory:", { strict: true });
+      migrate(db);
+      const now = Date.now();
+      const manifest = { ...JSON.parse(FAULT_DEX), name: "lend-dex", capabilities: { ...JSON.parse(FAULT_DEX).capabilities, instruments: { kinds: ["pool"] }, trade: { deposit: { order_types: ["market"] } } } };
+      db.run("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('rel', 'lend-dex', '1.0.0', ?, 'installed', ?)", [JSON.stringify(manifest), now]);
+      const setup = { thread: "lend-dex", release_hash: "rel", trade: { deposit: { assets: ["x:USDC"], amount: { amount: "500", asset: "x:USDC", decimals: 0 }, type: "market" } }, interval: "1m", from: now - 1000, to: now } as never;
+      const version = { blocks: [], entry: {}, defaults: {}, needs: {} } as never;
+      const sandboxes = { ask: async () => null, instrument: async () => null, statementOf: async () => null } as never;
+      const thrown = await prepareBatch(db, sandboxes, setup, version).catch((e: Error) => e);
+      expect(thrown instanceof Error).toBe(true);
+      expect((thrown as Error).message).toContain("deposit");
+      expect((thrown as Error).message).toContain("simulation only");
+    } finally {
+      delete (MODES as Record<string, Mode>)[deposit.name];
+    }
+  });
 
   test("a mode with no side and no qty is admitted and closed by the door, with nothing above modes/ changed", () => {
     (MODES as Record<string, Mode>)[deposit.name] = deposit as unknown as Mode;
@@ -199,6 +261,145 @@ describe("a trade is its mode's own JSON", () => {
     } finally {
       delete (MODES as Record<string, Mode>)[deposit.name];
     }
+  });
+
+  // proves: live adopt refuses a mode with no sample open by naming it, without saying "simulation only"
+  test("live adopt through a mode without a sample open refuses by name, never as simulation-only", async () => {
+    (MODES as Record<string, Mode>)[deposit.name] = deposit as unknown as Mode;
+    try {
+      const db = new Database(":memory:", { strict: true });
+      migrate(db);
+      const now = Date.now();
+      const manifest = { ...JSON.parse(FAULT_DEX), name: "lend-dex", capabilities: { ...JSON.parse(FAULT_DEX).capabilities, instruments: { kinds: ["pool"] }, trade: { deposit: { order_types: ["market"] } } } };
+      db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
+      db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
+      db.run("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('rel', 'lend-dex', '1.0.0', ?, 'installed', ?)", [JSON.stringify(manifest), now]);
+      db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, 'rel', 'lend-dex', 'extension', 'attached', ?)", [now]);
+      const { adoptPosition } = await import("../src/reflex/reconcile");
+      const sandboxes = { statementOf: async () => ({ address: null, as_of: Date.now(), next: "1", balances: [{ amount: "500", asset: "x:USDC", decimals: 0 }], positions: [], open_orders: [], lines: [], simulated: true }) } as never;
+      const thrown = await adoptPosition(db, sandboxes, { id: 1, sector_id: 1 }, ["x:USDC", "x:ETH"], { amount: "500", asset: "x:USDC", decimals: 0 }).catch((e: Error) => e);
+      expect(thrown instanceof Error).toBe(true);
+      expect((thrown as Error).message).toContain("deposit");
+      expect((thrown as Error).message).toContain("sample open");
+      expect((thrown as Error).message).not.toContain("simulation only");
+    } finally {
+      delete (MODES as Record<string, Mode>)[deposit.name];
+    }
+  });
+});
+
+describe("the paper venue's resting-order cursor scope", () => {
+  const fills = { stopType: "stop_loss", openSide: "buy", closeSide: "sell" } as const;
+  const quote = { bid: "2999", ask: "3001", as_of: Date.now() };
+  const restingEnv = (thread: string, modes: Record<string, { name: string; fills: unknown }>, bars: [number, string, string, string, string, number][]) => {
+    const data = {
+      balances: { "erc20:usdc": { amount: "10000000000", decimals: 6 } },
+      holds: {},
+      resting: {
+        aX: {
+          action_id: "aX", thread: "real-net", assets: ["erc20:eth", "erc20:usdc"], side: "buy",
+          qty: { amount: "1000000", asset: "erc20:eth", decimals: 6 }, order_type: "limit", trigger_price: "3100",
+          placed_at: Date.now() - 10000, instrument: { kind: "spot", quote: "erc20:usdc", lot_step: "0.001" },
+        },
+      },
+      actions: {}, burned: {}, deposits: {}, checked_to: {}, cost: {}, lines: [], line_seq: 0,
+      costs: { fee_bps: 5, fee_in: "", slippage_bps: 5, delay_ms: 0, volume_share_bps: 10000, volume: 0 },
+    };
+    const env = {
+      prices: {
+        instrument: async () => ({ kind: "spot", quote: "erc20:usdc", lot_step: "0.001" }),
+        quote: async () => quote,
+        market: async () => ({ quotes: true, intervals: ["1s"] }),
+        bars: async () => bars,
+      },
+      account: {
+        read: async () => ({ data, version: 0 }),
+        write: async (blob: unknown) => { Object.assign(data, blob as Record<string, unknown>); return true; },
+      },
+      PAPER: { thread, speaks: false, market: { quotes: true }, modes },
+    };
+    return { env, data: () => data as { resting: Record<string, unknown>; checked_to: Record<string, number>; actions: Record<string, { state: string } | undefined> } };
+  };
+
+  // proves: a foreign wake never advances the shared bar cursor over a word-less foreign resting order
+  test("a foreign wake leaves a word-less resting order and the bar cursor; the owning wake retires it", async () => {
+    // @ts-expect-error - paper-core.js is untyped kit JavaScript.
+    const { handle } = await import("../src/threads/kit/paper-core.js");
+    const bar = (t: number): [number, string, string, string, string, number] => [t, "3100", "3100", "3100", "3100", 10];
+    // Foreign wake: it replays a qualifying bar, but the word-less order's cursor must not move.
+    const foreign = restingEnv("extension", {}, [bar(Date.now() - 2000)]);
+    await handle(foreign.env as never, "statement", {});
+    expect(Object.keys(foreign.data().resting)).toEqual(["aX"]);
+    expect(foreign.data().checked_to).toEqual({});
+    expect(foreign.data().actions).toEqual({});
+    // Owning wake: same bar, but its own paper has no modes entry for the word-less order, so it is cancelled and the cursor advances past it.
+    const owner = restingEnv("real-net", {}, [bar(Date.now() - 2000)]);
+    await handle(owner.env as never, "statement", {});
+    expect(Object.keys(owner.data().resting)).toEqual([]);
+    expect(owner.data().actions.aX?.state).toBe("cancelled");
+    expect(Object.keys(owner.data().checked_to)).not.toEqual([]);
+  });
+});
+
+describe("the paper venue's mode map", () => {
+  const fills = { stopType: "stop_loss", openSide: "buy", closeSide: "sell" } as const;
+  const quote = { bid: "2999", ask: "3001", as_of: Date.now() };
+  const envFor = (modes: Record<string, { name: string; fills: unknown }>) => {
+    let stored: unknown = null;
+    const env = {
+      prices: {
+        instrument: async () => ({ kind: "spot", quote: "erc20:usdc", lot_step: "0.001" }),
+        quote: async () => quote,
+        market: async () => ({ quotes: true, intervals: ["1s"] }),
+        bars: async () => [],
+      },
+      account: {
+        read: async () => ({ data: stored, version: 0 }),
+        write: async (blob: unknown) => { stored = JSON.parse(JSON.stringify(blob)); return true; },
+      },
+      PAPER: { thread: "t1", speaks: false, market: { quotes: true }, modes },
+    };
+    return { env, balances: () => (stored as { balances?: Record<string, { amount: string }> } | null)?.balances ?? {} };
+  };
+
+  // proves: a thread declaring an unbuilt mode before spot still settles its spot trade through the modes map
+  test("a spot trade settles when an unbuilt mode is declared first", async () => {
+    // @ts-expect-error - paper-core.js is untyped kit JavaScript, loaded dynamically.
+    const { handle } = await import("../src/threads/kit/paper-core.js");
+    const { env } = envFor({ spot: { name: "spot", fills } });
+    await handle(env as never, "open_account", { starting: [{ amount: "10000000000", asset: "erc20:usdc", decimals: 6 }] });
+    const r = await handle(env as never, "trade", { action_id: "s-m", spot: { assets: ["erc20:eth", "erc20:usdc"], side: "buy", qty: { amount: "1000000", asset: "erc20:eth", decimals: 6 }, type: "market" } });
+    expect((r as Record<string, unknown>).state).toBe("filled");
+  });
+
+  // proves: the mode is the declared-mode key, not the first envelope key: effect/thread before spot still trades
+  test("an envelope with effect and thread before spot still trades", async () => {
+    // @ts-expect-error - paper-core.js is untyped kit JavaScript.
+    const { handle } = await import("../src/threads/kit/paper-core.js");
+    const { env } = envFor({ spot: { name: "spot", fills } });
+    await handle(env as never, "open_account", { starting: [{ amount: "10000000000", asset: "erc20:usdc", decimals: 6 }] });
+    const report = await handle(env as never, "trade", {
+      action_id: "tEnv",
+      effect: "open",
+      thread: "t1",
+      spot: { assets: ["erc20:eth", "erc20:usdc"], side: "buy", type: "market", qty: { amount: "1000000", asset: "erc20:eth", decimals: 6 } },
+    });
+    expect((report as { state?: string }).state).toBe("filled");
+  });
+
+  // proves: an inherited key such as constructor is not a mode, and a declared mode with no order is refused, not thrown
+  test("an inherited key is no mode, and an empty mode order is refused", async () => {
+    // @ts-expect-error - paper-core.js is untyped kit JavaScript.
+    const { handle } = await import("../src/threads/kit/paper-core.js");
+    const { env } = envFor({ spot: { name: "spot", fills } });
+    await handle(env as never, "open_account", { starting: [{ amount: "10000000000", asset: "erc20:usdc", decimals: 6 }] });
+    const report = await handle(env as never, "trade", {
+      action_id: "tInh",
+      constructor: "x",
+      spot: { assets: ["erc20:eth", "erc20:usdc"], side: "buy", type: "market", qty: { amount: "1000000", asset: "erc20:eth", decimals: 6 } },
+    });
+    expect((report as { state?: string }).state).toBe("filled");
+    await expect(handle(env as never, "trade", { action_id: "tNull", spot: null })).rejects.toMatchObject({ kind: "refused" });
   });
 });
 

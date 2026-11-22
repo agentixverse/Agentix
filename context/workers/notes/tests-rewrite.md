@@ -14,6 +14,15 @@ Open questions: none (Q1–Q5 all decided by Manager).
 - **Q5:** At M0 (before editing any test), run the 20 baseline-failing files once each on the quiet machine and freeze the table as `context/reports/test-baseline-quiet.txt`.
 - **Addition 1:** `coverage-map.json` is a checked deliverable: every old test name, baseline result, quiet result, new location, and `// proves:` tags before and after.
 - **Addition 2:** Report to Manager at the end of EVERY P2 milestone (non-STOP milestones: report and carry on in the same turn).
+- **Addition 3 (owner, 2026-11-22 — `tasks/tests-rewrite.md:58-78`):**
+  - At **M0** (before rewriting anything):
+    - Write `context/workers/testing.md` (internal numbered rules, citable as "testing rule N"): tier choice (1/2a/2b/3), sharing a host & when a test needs its own, waiting on events or pinned clock (never `Bun.sleep`), temp/data/port per file, fixture builders to use, `// proves:` convention, red first & one file at a time. (Handbook already points to it.)
+    - Write `host-old/tests/README.md` (how-to next to code: fixture builders by name, short "which tier?" guide, one example test per tier; links to `testing.md` without repeating it).
+  - **Last (at M12, once old patterns are gone):** add ratchets in `rules.test.ts`:
+    - no `Bun.sleep`/`setTimeout` outside the shrinking `// clock-11.1a:` list;
+    - `tests/unit/` starts no host and no workerd;
+    - no hard-coded port or data folder;
+    - every `// proves:` rule from before the rewrite is still proved.
 
 ## Facts found
 - **Suite totals (verified across all 62 `host-old/tests/*.test.ts`):**

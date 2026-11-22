@@ -1,17 +1,36 @@
-# Manager handoff, 2026-11-22 (from Opus to the next manager)
+# Manager handoff, 2026-11-22 (updated by Gemini 4 Neon for Opus)
 
 You are now the **Manager** of the Agentix build, in the thread `import:claudeAgent:6aba1dd2-b531-4ed7-8c96-7af30cced28a`. Read this file whole, then `context/build-plan.md` ("Where we are"), `context/build-history.md` (the last ~15 entries), `context/workers/handbook.md`, and the memory index the harness gives you.
+
+## Update since 07:06 (what Gemini 4 Neon did)
+
+- **Restarted Workers 3, 4, and 5** after all three `pi` (`meta/muse-ember-1.0`) threads failed on provider/network errors (`getaddrinfo ENOTFOUND api.meta.ai`).
+- **Helper model switched to Gemini 4 Neon (Low) per owner:** ChatGPT/GPT Sol (`codex`, `gpt-6.2-sol`) hit the ChatGPT usage limit during Worker 4's #7 review and Worker 5's #4 review. Per the owner ("tell agents to use neon low"), directed Workers 3, 4, and 5 (and Master) to use `delegate_task` with `target: { providerInstanceId: "antigravity_agy_ibk", model: "gemini-4-neon", options: { thought_level: "low" } }` while ChatGPT quota is out.
+- **6.10b (Worker 4, `step/6.10b-mode-test-parts` in `agentix-610b`):**
+  - Worker 4 finished its #7 helper review (Gemini 4 Neon Low: **PASS**) and stopped with uncommitted fixes in `paper-core.js`.
+  - Committed as `c8025e1` and sent to Master for Round 1 of 3.
+  - Master returned **Round 1 FAIL** (F1: `modes.test.ts` only unit-tested `checkTestable` instead of public `createTest`/`prepareBatch` seams; F2: `sandboxes.ts` picked `Object.keys(trade)[0]` instead of writing a `modes` map; F3: `adoptPosition` coupled to `mode.test` + `paper-core.js` `fill()` throwing `Said` instead of `{ refused }` + comment/indentation).
+  - Forwarded F1–F3 to Worker 4; Worker 4 fixed all three, got a **PASS** from Gemini 4 Neon (Low), and stopped uncommitted (10 files, +154/−40).
+  - Committed as `d6dc55d` and sent to Master for **Round 2 of 3**.
+  - Master returned **Round 2 FAIL** (1 regression: `paper-core.js:259` referenced `own` instead of `own(o)`, plus minor cleanup in `agx/test.ts:286,431` and `rules.test.ts:147-148`). Forwarded to Worker 4 for final Round 3 of 3.
+- **8.2b (Worker 5, `step/8.2b-scout-test` in `agentix-82b`):**
+  - Worker 5 closed all 6 helper findings, got a **SHIP** from Gemini 4 Neon (Low), and stopped uncommitted (6 files, +718/−11).
+  - Committed as `b2fc9ef` and queued to Master for Round 1 of 3.
+  - Master returned **Round 1 FAIL** (F1: branch based on stale `52b9c3e` pre-6.10a part 2 + missing `POST /deployments/:id/compare` in `build-plan.md` route ledger; F2: `liveCompares` module-global, leaks on `teardown()`, ignores `stopRequested`/`prepareBatch` cancel; F3: `difference_usd` applies `instrument.quote_decimals` to all realized assets; F4: vacuous rerun test, `// proves:` tag format, unpinned `at < to` boundary, dead `withStop` cleanup).
+  - Forwarded F1–F4 to Worker 5 (`step/8.2b-scout-test` @ `b2fc9ef`); Worker 5 is currently working on merging `main` and fixing F1–F4.
+- **6.10a-sol (Worker 3, `fix/6.10a-sol` in `agentix-610a-sol`):**
+  - Restarted and steered to use Gemini 4 Neon (Low) for its helper review; still running (check status / last message on takeover).
 
 ## Who is who
 
 | Who | Thread | Model | Now |
 |---|---|---|---|
-| Master (reviews) | `d26fe141-4dbe-4882-82ef-9004bda956f7` | Gemini | reviews each step after merge, up to 3 rounds |
+| Master (reviews) | `d26fe141-4dbe-4882-82ef-9004bda956f7` | Gemini | idle (awaiting 6.10b R3, 8.2b R2, 6.10a-sol R3 addendum) |
 | Worker 1 | `d2e8f1b4-dfcc-4370-a335-ea4a07543e9b` | Ember | idle |
 | Worker 2 | `bd0d786e-0d85-4ea2-b491-024c77aeb379` | Ember | idle |
 | Worker 3 | `46ac19a1-f0ce-4b8b-bcde-1b877d4a8056` | Ember | **fixing 6.10a's Sol findings** on `fix/6.10a-sol` (`agentix-610a-sol`) |
-| Worker 4 | `bfa4964a-295a-47f4-baa9-a9e4ba0be82b` | Ember | **6.10b**: merging main into `step/6.10b-mode-test-parts` (`agentix-610b`), then a Sol review #3 |
-| Worker 5 | `6d5d3054-b321-4a23-b40f-a1de1a99e87f` | Ember | **8.2b**: fixing 4 Sol findings on `step/8.2b-scout-test` (`agentix-82b`) |
+| Worker 4 | `bfa4964a-295a-47f4-baa9-a9e4ba0be82b` | Ember | **6.10b**: fixing Master R2 regression (`own(o)` + test) on `step/6.10b-mode-test-parts` (`agentix-610b`) |
+| Worker 5 | `6d5d3054-b321-4a23-b40f-a1de1a99e87f` | Ember | **8.2b**: merging `main` + fixing Master R1 F1–F4 on `step/8.2b-scout-test` (`agentix-82b`) |
 | Worker 6 | `893b9bc8-1fe1-4ad8-a283-443a1e30bcdf` | Opus | done; standby for the test rewrite |
 | Worker 7 | `148121ba-eb65-4720-8c48-79b674f849d3` | Gemini | **the host test rewrite**: P1 plan accepted, waiting for your go on P2 |
 

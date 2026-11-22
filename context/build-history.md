@@ -1072,6 +1072,24 @@ Worker 2's work (`85d8d68`) was carried onto today's main by Worker 6. Commit `3
 
   `reflex.test.ts` also shows a "socket folders outlived their host" error after all its tests have run. It goes to the test rewrite.
 
+### 6.10b · Each mode brings its own test part
+
+*Completed 2026-11-22; Master PASSED (Round 3 at `43ed3c5`); Sol reviewed; merged `5546047`.*
+
+**What was built.**
+- A mode's file carries its test part (`fills`, `sampleOpen`); `test: null` is allowed, and such a mode is refused by name ("simulation only") through `createTest` and `prepareBatch`.
+- The test engine, the replay, the paper venue (`paper-core.js`, `fill.js`) and `agx test`'s order checks call the mode's part, not spot's fields; the sandbox writes every declared mode into `paper.json` as a `modes` map.
+- `adoptPosition` no longer depends on `mode.test`; the paper `fill()` returns `{ refused }` instead of throwing.
+- `rules.test.ts` scans `threads/kit/**/*.js` and its spot-only list is empty.
+- **Fixes after the reviews:**
+  - a foreign wake over a word-less resting order no longer advances the bar cursor (`own(o)`, Master R2);
+  - the paper trade route resolves its mode as the declared envelope key, not the first key, since `effect` and `thread` ride the envelope (found by the manager's full gate: `sandbox.test.ts` had gone 48/0 → 44/4).
+
+Commits `c8025e1`, `d6dc55d`, `43ed3c5`, `349602d` (Worker 4).
+
+- **Checks:** full gate (`context/reports/gate-6.10b.txt`) 1,223 pass / 117 fail against the baseline's 1,173 / 125; solo re-runs after the last fix: `sandbox` 48/0, `modes` 28/0, `deployments` 27/0 (its earlier failures were load: they fail on main too).
+- **Tooling:** `gate.sh` ran under macOS `/bin/bash` 3.2, which has no `globstar`, so since `d0cdc56` it found no files and wrote only `DONE`; fixed in `205eab1`.
+
 ## Panels
 
 The one panel step done so far; the rest is phase 13 of the plan.

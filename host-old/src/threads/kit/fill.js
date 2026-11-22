@@ -20,14 +20,14 @@ export function decimal(n) {
   return text.slice(0, -PLACES) + (part ? `.${part}` : "");
 }
 
-/** The cap a fill may not cross, at e18: the floor for a buy, the ceiling for a sell.
- * A price with more than 18 decimal places is truncated by e18; a sell fill at the truncated
- * (floored) value would sit below its true limit. Flooring a buy is always safe (the fill is already never above it),
- * and a sell rounds up.
+/** The cap for a fill, at e18: the floor for an open side, the ceiling for a close side.
+ * A price with more than 18 decimal places is truncated by e18; a close fill at the truncated
+ * (floored) value would sit below its true limit. Flooring an open fill is always safe (the fill is already never above it),
+ * and a close rounds up.
  */
-export function ceilLimit(price, side) {
+export function ceilLimit(price, askward) {
   const base = e18(price);
-  if (side === "buy") return base;
+  if (askward) return base;
   const frac = String(price).split(".")[1] ?? "";
   return frac.length > 18 && /[1-9]/.test(frac.slice(18)) ? base + 1n : base;
 }
@@ -55,10 +55,10 @@ export function notional(units, unitDecimals, price, quoteDecimals, roundUp) {
 /** A fee is rounded up: it is never less than the rate. */
 export const feeOf = (amount, bps) => up(amount * BigInt(bps), 10_000n);
 
-/** Worse for whoever is trading: a buy pays more, a sell gets less. */
-export function slipped(price, bps, side) {
+/** Worse for whoever is trading: an open-side fill pays more, a close-side fill gets less. */
+export function slipped(price, bps, askward) {
   const by = up(price * BigInt(bps), 10_000n);
-  return side === "buy" ? price + by : price > by ? price - by : 0n;
+  return askward ? price + by : price > by ? price - by : 0n;
 }
 
 /** Why this quote can't be traded on, or null. */
@@ -72,15 +72,14 @@ export function quoteProblem(quote, now, maxAgeMs) {
   return null;
 }
 
-/** A market order at the far side of the quote. */
-export const atQuote = (quote, side, slippageBps) => slipped(e18(side === "buy" ? quote.ask : quote.bid), slippageBps, side);
+export const atQuote = (quote, askward, slippageBps) => slipped(e18(askward ? quote.ask : quote.bid), slippageBps, askward);
 
 /** Walks a book. What it doesn't show isn't filled. */
-export function walkBook(depth, side, units, decimals) {
+export function walkBook(depth, askward, units, decimals) {
   const one = 10n ** BigInt(decimals);
   let left = units;
   let cost = 0n;
-  for (const [price, size] of side === "buy" ? depth.asks : depth.bids) {
+  for (const [price, size] of askward ? depth.asks : depth.bids) {
     if (left === 0n) break;
     const here = (e18(size) * one) / SCALE;
     const taken = here < left ? here : left;
@@ -89,7 +88,7 @@ export function walkBook(depth, side, units, decimals) {
   }
   const filled = units - left;
   if (filled === 0n) return null;
-  return { units: filled, price: side === "buy" ? up(cost, filled) : cost / filled };
+  return { units: filled, price: askward ? up(cost, filled) : cost / filled };
 }
 
 /** At most this share of a bar's volume. */
@@ -98,48 +97,53 @@ export function volumeCap(units, decimals, volume, shareBps) {
   return cap < units ? cap : units;
 }
 
-/** Did this bar fire a resting order, and at what price? A stop reports before slippage, as its callers slip it; a limit reports the fill, with slippage applied and capped at its limit, so a buy never fills above its limit and a sell never below. */
-export function firedInBar(order, bar, slippageBps = 0) {
+/** Did this bar fire a resting order, and at what price? A stop reports before slippage, as its
+ * callers slip it; a limit reports the fill, with slippage applied and capped at its limit, so an
+ * open side never fills above its limit and a close never below. `words` are the mode's own sides: the
+ * close side fires below, the open side above. */
+export function firedInBar(order, bar, slippageBps = 0, words) {
   const [, open, high, low] = bar.map((n, i) => (i === 0 ? n : e18(n)));
   const trigger = e18(order.trigger_price ?? "0");
+  const close = order.side === words.closeSide;
   if (order.order_type === "stop") {
-    if (order.side === "sell") return low <= trigger ? (open <= trigger ? open : trigger) : null;
+    if (close) return low <= trigger ? (open <= trigger ? open : trigger) : null;
     return high >= trigger ? (open >= trigger ? open : trigger) : null;
   }
   if (order.order_type === "limit") {
-    const limit = ceilLimit(order.price ?? "0", order.side);
-    if (order.side === "buy") {
+    const limit = ceilLimit(order.price ?? "0", !close);
+    if (!close) {
       // The bar's low, rounded up: the fill never fires on a low the bar did not show.
       if (!(q12(bar[3], true) <= limit)) return null;
-      const fill = slipped(open <= limit ? open : limit, slippageBps, "buy");
+      const fill = slipped(open <= limit ? open : limit, slippageBps, true);
       return fill <= limit ? fill : limit;
     }
     // The bar's high, rounded down: the fill never fires on a high the bar did not show.
     if (!(q12(bar[2], false) >= limit)) return null;
-    const fill = slipped(open >= limit ? open : limit, slippageBps, "sell");
+    const fill = slipped(open >= limit ? open : limit, slippageBps, false);
     return fill >= limit ? fill : limit;
   }
   return open; // a market order waiting for a bar fills at its open
 }
 
-/** The same question, of the quote. A stop reports before slippage, as its caller slips it; a limit reports the fill, with slippage applied and capped at the ceiling of its limit, so a buy never fills above its limit and a sell never below. */
-export function firedAtQuote(order, quote, slippageBps = 0) {
+/** The same question, of the quote. A stop reports before slippage, as its caller slips it; a limit reports the fill, with slippage applied and capped at the ceiling of its limit, so an open side never fills above its limit and a close never below. */
+export function firedAtQuote(order, quote, slippageBps = 0, words) {
   const bid = e18(quote.bid);
   const ask = e18(quote.ask);
   const trigger = e18(order.trigger_price ?? "0");
+  const close = order.side === words.closeSide;
   if (order.order_type === "stop") {
-    if (order.side === "sell") return bid <= trigger ? bid : null;
+    if (close) return bid <= trigger ? bid : null;
     return ask >= trigger ? ask : null;
   }
   if (order.order_type === "limit") {
-    const limit = ceilLimit(order.price ?? "0", order.side);
-    if (order.side === "buy") {
+    const limit = ceilLimit(order.price ?? "0", !close);
+    if (!close) {
       if (!(ask <= limit)) return null;
-      const fill = slipped(ask, slippageBps, "buy");
+      const fill = slipped(ask, slippageBps, true);
       return fill <= limit ? fill : limit;
     }
     if (!(bid >= limit)) return null;
-    const fill = slipped(bid, slippageBps, "sell");
+    const fill = slipped(bid, slippageBps, false);
     return fill >= limit ? fill : limit;
   }
   return null;
@@ -167,11 +171,11 @@ export function firstTouched(smallBars, loLevel, hiLevel) {
 /** With no smaller bars, the one that loses more (build plan 9.4b). Between two exit levels of one
  * trade (both sells of a long, or both buys of a short): for sells the LOWER price loses more; for
  * buys the HIGHER one. The "first" of the pair is `priceA`, the "second" is `priceB`. */
-export function losesMore(priceA, priceB, side) {
+export function losesMore(priceA, priceB, side, words) {
   const a = e18(priceA);
   const b = e18(priceB);
   if (a === b) return "a";
-  return (side === "sell" && a < b) || (side === "buy" && a > b) ? "a" : "b";
+  return (side === words.closeSide && a < b) || (side === words.openSide && a > b) ? "a" : "b";
 }
 
 /**
@@ -179,10 +183,10 @@ export function losesMore(priceA, priceB, side) {
  * the coin received, so what you hold is less than what you bought.
  */
 export function settle(c) {
-  const amount = notional(c.units, c.decimals, c.price, c.quoteDecimals, c.side === "buy");
-  const inBase = c.side === "buy" && c.feeIn === "received";
+  const amount = notional(c.units, c.decimals, c.price, c.quoteDecimals, c.side === c.words.openSide);
+  const inBase = c.side === c.words.openSide && c.feeIn === "received";
   const fee = feeOf(inBase ? c.units : amount, c.feeBps);
-  if (c.side === "buy") {
+  if (c.side === c.words.openSide) {
     return inBase
       ? { needs: amount, needsAsset: "quote", fee, feeAsset: "base", base: c.units - fee, quote: -amount }
       : { needs: amount + fee, needsAsset: "quote", fee, feeAsset: "quote", base: c.units, quote: -(amount + fee) };
