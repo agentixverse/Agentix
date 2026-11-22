@@ -38,6 +38,10 @@ export const ActionRow = z.object({
   started_by: z.enum(BY_KINDS),
   mismatches: z.number(),
   reason: z.string().nullable(),
+  decided_price: z.string().nullable(),
+  expect: z.string().nullable(),
+  ask_block: z.string().nullable(),
+  resting_at: z.number().nullable(),
   created_at: z.number(),
 });
 export type Action = z.infer<typeof ActionRow>;

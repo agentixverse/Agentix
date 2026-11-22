@@ -10,6 +10,7 @@ import { places, scaled, type Instrument } from "../threads/market";
 import { onPaper } from "../threads/paper";
 import { byHash } from "../threads/releases";
 import { append, type By } from "./journal";
+import { ExpectationTable } from "./expectations";
 import { decideClose, decideEntry, decideStart, decideStop, type Kills, type MissionView, type OrbView, Refused, type Refusal, type UsdMeasure } from "./engine";
 import { killsOver, levelOf, missionTarget, orbTarget, type Target } from "./kills";
 import { type Action, ActionRow, actionsOf, askedOf, closableOf, closableOfTrade, filledOf, getAction, getMission, heldOfTrade, isEntry, isInFlight, type Mission, orbsOf, positionOf, positionsOf, quoteSpentOf, tradeOf, tradesOf } from "./positions";
@@ -221,12 +222,12 @@ export function checkStart(db: Database, c: { orb_id: number; assets: AssetList;
   return requireOrb(db, c.orb_id);
 }
 
-function mint(db: Database, a: Omit<Action, "id" | "state" | "mismatches" | "reason" | "created_at" | "trade_id"> & { trade_id?: string }, usd = 0n): Action {
+function mint(db: Database, a: Omit<Action, "id" | "state" | "mismatches" | "reason" | "created_at" | "trade_id" | "decided_price" | "expect" | "ask_block" | "resting_at"> & { trade_id?: string }, usd = 0n): Action {
   const id = newActionId();
   const tradeId = a.trade_id ?? id;
   db.query(
-    `INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, target_id, trade, usd, trade_id, state, started_by, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'requested', ?, ?)`
+    `INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, target_id, trade, usd, trade_id, state, started_by, decided_price, expect, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'requested', ?, NULL, NULL, ?)`
   ).run(id, a.sector_id, a.orb_id, a.mission_id, a.thread_id, a.kind, a.target_id, a.trade === null ? null : JSON.stringify(a.trade), Number(usd), tradeId, a.started_by, Date.now());
   return row(ActionRow, db.query("SELECT * FROM actions WHERE id = ?").get(id))!;
 }

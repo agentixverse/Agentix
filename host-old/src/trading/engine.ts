@@ -51,7 +51,7 @@ export type Rules = {
  * A trade in USD, as the door read it before its transaction: this entry, and everything committed
  * on the orb, whole numbers at 8 places. The prices are read first; the quantities are read inside.
  */
-export type UsdMeasure = { trade: bigint; committed: () => bigint; free: () => bigint; tradespace: () => bigint };
+export type UsdMeasure = { trade: bigint; committed: () => bigint; free: () => bigint; tradespace: () => bigint; midpoint?: string };
 /** The strongest kill over a thing, and why each kill over it was raised. */
 export type Kills = { level: Level | null; why: readonly string[]; closesByYouOnly?: boolean };
 export const NO_KILLS: Kills = { level: null, why: [] };

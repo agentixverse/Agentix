@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
 import { canonicalHash, isOneOf, MoneyWire, move, row, rows, sqlList } from "@agentix/kernel";
+import { writeExpectationReport } from "../trading/expectations";
 import { DEPLOYMENT_CHATABLE, DEPLOYMENT_RUNNING, DEPLOYMENT_WINDABLE, deploymentMachine } from "../lifecycle/machines";
 import type { Manifest } from "../threads/manifest";
 import { finishWindDown, openMissionsOf, windDown } from "./winding";
@@ -84,6 +85,14 @@ export function stopDeployments(db: Database, orbId: number) {
     else if (d.state === "winding_down") finishWindDown(db, deployment_id);
     // One still waiting for you will never be approved now.
     else if (d.state === "awaiting_approval") move(db, deploymentMachine, "deployments", deployment_id, "awaiting_approval", "stopped");
+  }
+  // If any of them just stopped, their report writes now (rule 11): yesterday's (in case the
+  // last sweep never ran after midnight) and today's; idempotent per day, gated on existence.
+  for (const { deployment_id } of lanes) {
+    const d = getDeployment(db, deployment_id);
+    if (d.state === "stopped") {
+      for (const t of [Date.now() - 86_400_000, Date.now()]) { try { writeExpectationReport(db, deployment_id, t); } catch { /* best-effort */ } }
+    }
   }
 }
 
@@ -246,6 +255,7 @@ export function declineDeployment(db: Database, id: number) {
     if (d.state === "stopped") return deploymentView(db, d);
     if (d.state !== "awaiting_approval") throw new Refusal(409, `deployment ${id} is ${d.state}; undeploy it instead`);
     move(db, deploymentMachine, "deployments", id, "awaiting_approval", "stopped");
+    for (const t of [Date.now() - 86_400_000, Date.now()]) { try { writeExpectationReport(db, id, t); } catch { /* best-effort */ } }
     return readDeployment(db, id);
   }).immediate();
 }
@@ -600,6 +610,7 @@ export function stopFittingIfTimedOut(db: Database, id: number, nowMs: number, t
     const missing = fittingMissing(d);
     append(db, { sector_id: d.sector_id, mission_id: null, deployment_id: d.id, type: "deployment.refused", by: { kind: "host" }, content: { missing, reason: `no proposal in ${Math.round(timeoutMs / 1000)} seconds` } });
     move(db, deploymentMachine, "deployments", d.id, "fitting", "stopped");
+    for (const t of [Date.now() - 86_400_000, Date.now()]) { try { writeExpectationReport(db, d.id, t); } catch { /* best-effort */ } }
     return true;
   }).immediate();
 }
@@ -612,6 +623,7 @@ export function refuseFitting(db: Database, id: number, reason: string) {
     const missing = fittingMissing(d);
     append(db, { sector_id: d.sector_id, mission_id: null, deployment_id: d.id, type: "deployment.refused", by: { kind: "host" }, content: { missing, reason } });
     move(db, deploymentMachine, "deployments", d.id, "fitting", "stopped");
+    for (const t of [Date.now() - 86_400_000, Date.now()]) { try { writeExpectationReport(db, d.id, t); } catch { /* best-effort */ } }
     return true;
   }).immediate();
 }

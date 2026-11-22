@@ -64,3 +64,28 @@ fn a_refusal_has_its_three_parts_and_no_more() {
     assert!(!fits(json!({ "block": "1.1", "pointer": "/tree", "reason": "x", "severity": "high" })), "no more fields");
     assert!(!fits(json!({ "block": "one", "pointer": "/tree", "reason": "x" })), "a block is a number, such as 1.3a");
 }
+
+// proves: composer/expectations.9
+#[test]
+fn an_order_block_expectation_for_a_measure_it_cannot_carry_is_refused() {
+    // Expectations rule 9: bar_late_seconds is never an order's (it's a bar measure), and
+    // stop_resting_seconds is only a stop's. A market buy carrying either is refused at save
+    // time, naming the block and the measure — the expectation never blocks the order itself.
+    let cases: Vec<Value> = serde_json::from_str(&fs::read_to_string(spec().join("cases/explore-once.json")).unwrap()).unwrap();
+    let strategy = cases[0]["strategy"].clone();
+    let mut bad = strategy.clone();
+    bad["tree"]["children"][0]["expect"] = json!({ "bar_late_seconds": { "normal": 5, "limit": 60 }, "stop_resting_seconds": { "normal": 5, "limit": 15 } });
+    let doc: Value = serde_json::from_str(&bad.to_string()).unwrap();
+    let tree = agentix_composer::tree::read(&doc).expect("the strategy tree reads");
+    let refusals = agentix_composer::check::check(&doc, &tree);
+    let codes: Vec<&str> = refusals.iter().map(|r| r.code.as_str()).collect();
+    assert_eq!(codes.iter().filter(|c| **c == "expect.inapplicable_measure").count(), 2, "the market buy carries two measures it can't: {codes:?}");
+    // The stop_loss child with the same stop_resting expectation saves cleanly.
+    let mut good = strategy.clone();
+    good["tree"]["children"][1]["expect"] = json!({ "stop_resting_seconds": { "normal": 5, "limit": 15 } });
+    let doc: Value = serde_json::from_str(&good.to_string()).unwrap();
+    let tree = agentix_composer::tree::read(&doc).expect("the strategy tree reads");
+    let good_refusals = agentix_composer::check::check(&doc, &tree);
+    let codes: Vec<&str> = good_refusals.iter().map(|r| r.code.as_str()).collect();
+    assert!(!codes.contains(&"expect.inapplicable_measure"), "a stop carrying stop_resting should save: {codes:?}");
+}

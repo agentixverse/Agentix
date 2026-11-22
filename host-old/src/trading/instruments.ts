@@ -77,5 +77,5 @@ export async function doorQuestion<Usd>(c: {
   const usd = await c.measure(instrument, toHeld(mode.moves(ticket)), venue);
   const facts = await c.thresholds();
   c.after(ticket, usd);
-  return { ticket, usd, facts, instrument };
+  return { ticket, usd, facts, instrument, venue };
 }

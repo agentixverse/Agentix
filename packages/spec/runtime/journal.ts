@@ -20,15 +20,14 @@ export const WRITTEN_TYPES = [
   "reconcile.unexplained", "reconcile.disputed", "reconcile.accepted", "reconcile.day_closed", "secret.stored",
   "template.proposed", "template.approved", "template.rejected",
   "checkin.due", "user.answered",
+  // Build plan 8.2a: every order measured against its expectations (composer/expectations.4,.5,.7,.11)
+  "expectation.drifted", "expectation.missed", "expectation.report",
   // Build plan 7.2a: a fitting deployment's entries, written by the host as it enters, completes and stops.
   "deployment.fitting", "deployment.fitted", "deployment.refused",
 ] as const;
 
 export const UNWRITTEN_TYPES = ["scout.failed"] as const;
 
-export const LATER_TYPES = [
-  "expectation.drifted", "expectation.missed", "expectation.report",
-] as const;
 
 export const BY_KINDS = ["thread", "composer", "scout", "compliance", "door", "policy", "user", "host"] as const;
 export const KILL_LEVELS = ["reduce", "flatten", "freeze"] as const;

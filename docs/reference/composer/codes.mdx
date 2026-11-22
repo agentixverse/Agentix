@@ -24,6 +24,8 @@ Every refusal at save (`composer.refusal`) and every composer error at run (`blo
 | `tree.if_no_else` | An `if` group does not end in an unguarded `else` branch | Add a final branch with no `guard` |
 | `tree.if_early_else` | A non-final branch of an `if` group has no `guard` | Add a `guard` to every branch except the last |
 | `expect.normal_over_limit` | `expect.<measure>.normal` exceeds `limit` | Lower `normal` or raise `limit` |
+| `expect.unknown_measure` | `expect` names a measure that is not one of the five (`slippage_bps`, `fill_seconds`, `unfilled_pct`, `stop_resting_seconds`, `bar_late_seconds`) | Use one of the five measures |
+| `expect.inapplicable_measure` | `expect.<measure>` does not apply to this order (e.g. `bar_late_seconds` on an order block, `stop_resting_seconds` on a non-resting order) | Set expectations only for measures this order carries |
 | `on_pass.unknown_property` | `on_pass` sets a property other than `active` | Set only `active` in `on_pass` |
 | `on_pass.bad_value` | `on_pass` sets `active` to a non-boolean | Set `active` to `true` or `false` |
 | `ask.missing` | An `order` or scout-asking block has no `ask` | Add `ask` with `deadline` and `catch` |
