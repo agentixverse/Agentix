@@ -1148,7 +1148,7 @@ Commits `b2fc9ef`, `ca62b53`, `f76e5d6` (Worker 5); `f9d46de` and the Master's r
 
 ### 9.4d · A resting exit sized as everything the trade holds (`qty: "held"`)
 
-*Completed 2026-11-23; merged `2ced4fa`; Master review pending.*
+*Completed 2026-11-23; merged `2ced4fa`; Master PASSED (Round 1), keeping D1–D4.*
 
 **What was built (Worker 4).** A sell order may say `"qty": "held"` on all seven sell types. It's refused at save on a buy (`order.held_buy`) and refused when sent if a modifier turns a sell into a buy. The venue wire schema is unchanged.
 - **The door** resolves it inside admission: the minimum of the mission closable, the trade's `closableOfTrade` and the venue cap, floored onto the lot step, and refused at zero, below `min_qty`, or when two trades hold the coin. `spot.ts` splits `strict` into `strictQty` and `strictPrice`, so prices stay strictly on the tick (decision 42).
