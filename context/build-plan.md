@@ -294,6 +294,28 @@ Gone after this step: parity's two paper-side "only … is left to lock" refusal
 
 **Done when.** The red tests pass, parity's two tradespace tests pass on the paper side, and Sol APPROVEs.
 
+#### 9.4e The replay rests limit-type sells
+
+**What it is.** Today the replay can't rest a `limit`, `stop_loss_limit` or `take_profit_limit` sell. `doorAsk` sends them to `closeMission`, a market sale that ignores the type and the price, so a test can show a fill that live would not make. This predates 9.4d and holds for numeric sells too. Found by Worker 4 in 9.4d's M5 (2026-11-23).
+
+**Size.** medium. **Money path** (replay parity).
+
+**Read first.** `door.mdx` rules 7, 16 and 27 · `host-old/src/reflex/replay.ts` (`doorAsk`) · the paper venue's resting book (`host-old/src/threads/kit/paper-core.js`), whose fill rule the replay should borrow rather than invent.
+
+**Finished shape.**
+
+Exists after this step:
+- The replay rests each limit-type sell at its price, and fills it on the bar that crosses it, by the same rule the paper venue uses. A whole close cancels it first, as live does.
+- Until then (from 9.4d), the replay writes a fidelity gap whenever it turns a limit-type sell into a market sale.
+
+Gone after this step: that fidelity gap.
+
+**Do.**
+- [ ] Red tests: a limit sell above the market rests and doesn't fill until a bar crosses it; a stop_loss_limit triggers, then rests at its limit; replay and paper agree.
+- [ ] The replay's resting branch for the three types.
+
+**Done when.** The red tests pass, `parity` stays green, and Sol APPROVEs.
+
 #### 9.2f Two screens the ledger still owes
 
 **What it is.** Two routes that are built and tested but have no screen: the tradespace's own policy, and adopting a foreign position. Found by the ledger check in the test triage (Worker 6, 2026-11-22).
