@@ -1146,6 +1146,24 @@ Commits `b2fc9ef`, `ca62b53`, `f76e5d6` (Worker 5); `f9d46de` and the Master's r
   - a strategy-scoped kill not stopping a new exploration (10.1d, money path);
   - triaging the remaining failures by cause.
 
+### 9.4d · A resting exit sized as everything the trade holds (`qty: "held"`)
+
+*Completed 2026-11-23; merged `2ced4fa`; Master review pending.*
+
+**What was built (Worker 4).** A sell order may say `"qty": "held"` on all seven sell types. It's refused at save on a buy (`order.held_buy`) and refused when sent if a modifier turns a sell into a buy. The venue wire schema is unchanged.
+- **The door** resolves it inside admission: the minimum of the mission closable, the trade's `closableOfTrade` and the venue cap, floored onto the lot step, and refused at zero, below `min_qty`, or when two trades hold the coin. `spot.ts` splits `strict` into `strictQty` and `strictPrice`, so prices stay strictly on the tick (decision 42).
+- **Moves:** a held move credits the resting stop's unfilled part. A partly filled stop's held or unsized replacement is placed at what's left.
+- **Replay mirrors the door:** a rule-27 move over the oldest resting stop; a held resting exit over a resting stop is refused; an oco's lock is counted once; a fidelity gap whenever a limit-type sell is sold at market (until 9.4e).
+- **`convert.ts`** writes "held" on `t_stop` and `t_sell`, plus a tick-snap `out` modifier fed by the reserved written values `instrument_tick` and `instrument_tick_places`, fitted from the instrument at every start, reload and test. A tick of more than 12 places is refused at fitting. An unfitted version doesn't start. `one-trade.json`'s `ot_stop` is "held".
+- **Docs:** order rule 13, spot rule 8, door rules 27 and 29, `codes.mdx`, and the snap-to-the-tick tutorial (the f64 rounding and its 1e-9 epsilon).
+- **Manager rulings, on the card:** the snap's tick is a written value filled at fitting, not a run-time call, so there's no unprotected window. The studio's numeric `t_target` stays until 9.4f, **a deviation from the Master's point 3**. Limit-type replay resting is 9.4e.
+- **Manager fixes at merge (`3b64da4`):** `strictPrice` treated an undefined `asked` as strict. `errors`' close-during-wait test asserted "every action is an entry", which a now-resting held stop breaks; it now asserts its point: no sell, and the stop cancelled.
+- **Checks:**
+  - **Reviews:** Sol rounds 1–3 objected, and each finding was fixed; round 4 failed on Sol's quota. Opus medium objected in round 4, which was fixed, then APPROVEd the final review.
+  - **Tests run alone:** testnet-96a 35/35, replay 69/69, tie 17/17 (9.4b's numbers unchanged), modes 31/31, fitting 31/31, parity 16/1 and composer-host 71/1 (both 1s also fail on main).
+  - **The full run** (at a load of about 14): no file worse than main once the differing files were re-run alone, apart from the errors test fixed above.
+- **Owed:** 9.4e (replay rests limit-type sells), 9.4f (an oco as an entry's stop; a lost oco re-placed), and 10.1d (fee netting in `closableOfTrade`; a numeric move over a partly filled stop drops the stop; replay keeps a replaced stop while a close is in flight).
+
 ## Panels
 
 The one panel step done so far; the rest is phase 13 of the plan.

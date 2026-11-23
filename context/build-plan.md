@@ -49,8 +49,8 @@ When a step finishes, the history records how long it really took, and the guess
 
 | | |
 |---|---|
-| Built | sectors, orbs, threads in sandboxes, the door (counting trades), the kill switch, reconciliation, the paper venue, and `spot`, which has traded on the Binance test network. The composer runs every live strategy in workerd (6.8b); old deployments are converted and the old live engine is gone (6.8c); mission journals, four mission states, the agent channel and one scout per mission whose memory is its journal (6.7a–6.7d); rooms as lists, the data plane, types, codes, stable ids and shells (6.7e–6.7j); TA-Lib indicators as a data thread (6.9b); a test is a replay through the composer, in a worker, and the Go CEL is gone (6.10a); each mode brings its own test part (6.10b); what the scout changed, as a test you ask for (8.2b) |
-| In progress (2026-11-22) | 9.6a and 9.6b (merged as harness-ready; waiting on the live testnet run and your sign-off), triage of the suite's remaining failures. The host tests are tiered (`unit/`, `integration/`, `e2e/`) and run in parallel with `bun tests/run.ts --jobs=3` in about 14.5 min (the old serial suite took about 50) |
+| Built | sectors, orbs, threads in sandboxes, the door (counting trades), the kill switch, reconciliation, the paper venue, and `spot`, which has traded on the Binance test network. The composer runs every live strategy in workerd (6.8b); old deployments are converted and the old live engine is gone (6.8c); mission journals, four mission states, the agent channel and one scout per mission whose memory is its journal (6.7a–6.7d); rooms as lists, the data plane, types, codes, stable ids and shells (6.7e–6.7j); TA-Lib indicators as a data thread (6.9b); a test is a replay through the composer, in a worker, and the Go CEL is gone (6.10a); each mode brings its own test part (6.10b); what the scout changed, as a test you ask for (8.2b); a resting exit sized `"qty": "held"`, worked out by the door at placing time (9.4d) |
+| In progress (2026-11-23) | 9.4d's Master review; Worker 6 fixing every failing host test (`fix/test-errors`); 9.6a and 9.6b (merged as harness-ready; waiting on the live testnet run and your sign-off), triage of the suite's remaining failures. The host tests are tiered (`unit/`, `integration/`, `e2e/`) and run in parallel with `bun tests/run.ts --jobs=3` in about 14.5 min (the old serial suite took about 50) |
 | Next | sort the remaining failing tests by cause (product bug, outdated test, environment) and fix them; 10.1b (the move) after 10.1a; 9.6a's live run and your sign-off on decisions 22 and 24 and the account stream |
 
 | Phase | Is | Steps | Size |
@@ -263,36 +263,6 @@ Steps 6.1e and 6.3 to 6.6b build the composer itself, in Rust, and can be tested
 ---
 
 ### 9. The app, and the first small real trade
-
-#### 9.4d A resting exit sized as everything the trade holds (`qty: "held"`)
-
-**What it is.** A sell order in a strategy can say `"qty": "held"`, and the door works the amount out at placing time: the trade's unlocked `closable`, floored onto the lot step. Today a resting stop must carry a literal qty, so on a spot buy whose fee is taken in the coin bought (Binance), a stop sized at the entry can never fit, and the door rightly refuses it (composer/overview rule 8). The Master ruled on 2026-11-23; found by Worker 6's test triage (parity's paper-side refusals).
-
-**Size.** medium. **Money path.**
-
-**Read first.** The Master's ruling, in `context/workers/tasks/9.4d.md` · composer/overview rule 8 · decision 42 · `spot/overview.mdx` rules 5 and 8 · `door.mdx` rules 7, 16, 27 and 28 · `policy.mdx:44` · `cel.mdx` rule 9.
-
-**Finished shape.**
-
-Exists after this step:
-- `"qty": "held"` on every **sell** order in the strategy and composer order shape (`block.schema.json`, `composer.order.schema.json`, `packages/composer/src/block/order.rs`): market, limit, stop_loss, stop_loss_limit, take_profit, take_profit_limit, oco. It's refused at save on a buy. The venue wire schema (`spot.order.schema.json`) is unchanged: a thread always gets a concrete qty.
-- The door resolves it inside the admission transaction, to the trade's unlocked `closable` (for a move under rule 27, `closable + restingQty`), and floors it onto the lot step. `trigger_price` and `price` stay strictly on the tick. `spot.ts` and `door.ts` split the one `strict` flag into `strictQty` and `strictPrice`. A resting exit with nothing left after the floor is refused cleanly. A market close follows door rule 16's dust handling.
-- `"held"` is evaluated once, at placing time. A resting order is never re-sized.
-- The replay (`replay.ts`) resolves `"held"` exactly as the door does.
-- `convert.ts` writes `"held"` on converted exits (`t_stop`, `take_profit` when `targetKind === "take_profit"`, `t_exit_sell`), and `templates/one-trade.json`'s `ot_stop` does too. The entry keeps its explicit qty.
-- The docs say all of this.
-
-Gone after this step: parity's two paper-side "only … is left to lock" refusals.
-
-**Do.**
-- [ ] Red tests: a fee-in-base buy plus a `"held"` stop rests for exactly what's held, live and on paper; replay parity; an explicit over-sized numeric qty is still refused; `"held"` on a buy is refused at save; an off-tick trigger with `"held"` is still refused.
-- [ ] Spec docs and schemas; the composer (Rust) and the wasm rebuild.
-- [ ] The door, with `strictQty`/`strictPrice`; the replay.
-- [ ] `convert.ts` and `templates/one-trade.json`.
-
-**Waits on you.** Nothing: the Master ruled.
-
-**Done when.** The red tests pass, parity's two tradespace tests pass on the paper side, and Sol APPROVEs.
 
 #### 9.4e The replay rests limit-type sells
 
