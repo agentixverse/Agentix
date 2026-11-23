@@ -51,6 +51,7 @@ bun run agx test ./my-thread
 4. A write that loses a race is the host's to refuse.
 5. It is not a gate. Installing still runs [the scan](/reference/threads/trust).
 6. Each check waits at most 8 seconds for the thread, unless `--check-ms` gives another number. A check that runs out fails with `timeout`.
+7. It doesn't check that a thread waits before its routine clock-driven calls while its venue is rate limiting it ([errors rule 11](/reference/threads/errors#rules)). By rule 3 it can't make the venue say `rate_limited`, so the thread's own tests prove it.
 
 ## See also
 

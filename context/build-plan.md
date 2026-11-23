@@ -365,6 +365,7 @@ Gone after this step:
 **Spikes.** The step is spikes; each row of the report is one. Decides, for each: the number goes into the rule it tests, and a number the spec gives that the testnet contradicts goes to you before the rule changes.
 
 **Do.**
+- [ ] **Before the live run:** `threads/binance-testnet/logic/worker.js` `onClock` follows errors rule 11. While its own backoff is open, it skips the routine `sayStatement` and quote polls, but keeps `sayReports` and inbound closes, cancels and stops. Unit tests with a 429 double, with and without `retry_after_ms`. On Binance, ignoring 429s on the clock escalates to a 418 IP ban (the Master's ruling, 2026-11-23).
 - [ ] Thirty live entries and exits on the testnet, with slippage and delay worked out.
 - [ ] A stop firing at the venue.
 - [ ] Revoking a release with a real position open.

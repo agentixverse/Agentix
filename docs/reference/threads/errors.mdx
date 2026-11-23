@@ -57,7 +57,7 @@ When a thread says `rate_limited`, its gate shuts for the wait the venue gave. T
 | A statement, or a question about an action asked on its own | Skipped until it opens. Not counted as missed |
 | Any other call | Answered at once with `rate_limited`, without reaching the thread |
 
-Its rules are 7 to 10 below.
+The gate covers the calls the host makes. A thread that calls its venue on the clock waits too, by rule 11. Its rules are 7 to 11 below.
 
 ## Rules
 
@@ -71,6 +71,7 @@ Its rules are 7 to 10 below.
 8. If the venue gave none, the wait starts at 1 second and doubles to at most 60.
 9. A gate shut for more than 5 minutes is no longer treated as a wait. The orb becomes [unverified](/reference/laws/reconciliation#what-each-case-becomes).
 10. On a paper orb, a thread's gate is that orb's alone, and the paper venue's calls to the thread share it.
+11. A thread that calls its venue on `clock.*` for routine reads, such as its statement or a quote, waits the same way before its next one: the venue's wait when it gave one (rule 7), otherwise 1 second doubling to at most 60 (rule 8), starting again once a call succeeds. It never holds back a close, a cancel, a stop, or the paper venue's fill and stop checks. The host doesn't hold back `clock.*`, because the same ticks drive those.
 
 ## See also
 
