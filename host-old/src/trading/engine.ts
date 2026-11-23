@@ -93,7 +93,10 @@ export type MissionView = {
 };
 const refused = (step: Step, reason: string): Refusal => ({ step, reason });
 
-function scope(o: OrbView): Refusal | null {
+/** What `scope` reads of an orb: whether it, and its sector, can act. */
+type OrbScope = Pick<OrbView, "id" | "sectorId" | "state" | "sectorActive">;
+
+function scope(o: OrbScope): Refusal | null {
   if (o.state !== "connected") return refused("scope", `orb ${o.id} is ${o.state}, so it can't act`);
   if (!o.sectorActive) return refused("scope", `sector ${o.sectorId} is archived`);
   return null;
@@ -244,7 +247,7 @@ const cmpDec = (a: string, b: string): number => {
 };
 
 /** A stop that rests at the venue, so it holds while Agentix is offline. Several may rest on one coin together. */
-export function decideStop(o: OrbView, m: MissionView, by: Who, requested?: bigint, move?: { triggerPrice: string; restingTrigger: string; currentPrice?: string | null; restingQty?: bigint }): { refusal: Refusal } | { qty: bigint } {
+export function decideStop(o: OrbScope, m: MissionView, by: Who, requested?: bigint, move?: { triggerPrice: string; restingTrigger: string; currentPrice?: string | null; restingQty?: bigint }): { refusal: Refusal } | { qty: bigint } {
   const no = (r: Refusal) => ({ refusal: r });
   if (m.state === "closed") return no(refused("mission", `mission ${m.id} is closed`));
   if (!isOneOf(MISSION_HOLDING, m.state)) return no(refused("mission", `mission ${m.id} is ${m.state}, so it can't close`));

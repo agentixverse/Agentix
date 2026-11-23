@@ -15,6 +15,8 @@ import { startProgram, type RunningProgram } from "./runtime";
 import { deploymentProgram, deploymentVersions, fitTick, readsTick } from "./store";
 import { tickExplorations } from "./schedule";
 
+// The trade connection a converted strategy names `venue` (convert.ts): its coin and mode, to read its instrument by.
+const VenueOf = z.object({ connections: z.object({ venue: z.object({ assets: z.unknown(), mode: z.string().optional() }).optional() }).optional() });
 const ActiveDep = z.object({ id: z.number(), sector_id: z.number(), orb_id: z.number(), state: z.string() });
 
 /**
@@ -67,7 +69,7 @@ export function createComposerManager(deps: {
       const stored = row(z.object({ file: z.string().nullable() }), d.query("SELECT file FROM deployments WHERE id = ?").get(dep.id))?.file ?? null;
       // Any version it loads may be a conversion that reads the tick (an older active one too).
       if (stored !== null && (readsTick(stored) || deploymentVersions(d, dep.id).some((v) => readsTick(v.file)))) {
-        const venue = (JSON.parse(stored) as { connections?: { venue?: { assets?: unknown; mode?: string } } }).connections?.venue;
+        const venue = VenueOf.parse(JSON.parse(stored)).connections?.venue;
         const i = await tr.instrumentFor(dep.orb_id, AssetList.parse(venue?.assets), venue?.mode);
         fitTick(d, dep.id, i.tick_size);
       }
