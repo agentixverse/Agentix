@@ -313,6 +313,7 @@ Gone after this step: that fidelity gap.
 **Do.**
 - [ ] Red tests: a limit sell above the market rests and doesn't fill until a bar crosses it; a stop_loss_limit triggers, then rests at its limit; replay and paper agree.
 - [ ] The replay's resting branch for the three types.
+- [ ] The replay checks a limit-type sell's type against what the thread declares, as live's admission does. Today the batch knows only stop and oco, so it can't (9.4d round 4, Opus finding 2).
 
 **Done when.** The red tests pass, `parity` stays green, and Sol APPROVEs.
 
