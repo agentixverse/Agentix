@@ -622,7 +622,12 @@ pub fn check(doc: &Json, tree: &Tree<Node>, surface: &Json) -> Vec<Refusal> {
                 }
             }
         }
-        check_modifiers(&connections, surface, &seen, &blocks, &mut out);
+        // The trade connections a sell sized `"held"` goes through: their `out` modifiers also take that form (9.4d).
+        let held_via: BTreeSet<String> = crate::tree::in_order(tree)
+            .filter(|n| doc.pointer(&format!("{}/fields/qty", n.value().pointer)) == Some(&json!("held")))
+            .filter_map(|n| n.value().via.clone())
+            .collect();
+        check_modifiers(&connections, surface, &seen, &blocks, &held_via, &mut out);
     }
     check_modifier_loops(&connections, &mut out);
 
@@ -1086,6 +1091,7 @@ fn check_modifiers(
     surface: &Json,
     seen: &BTreeMap<String, Name>,
     blocks: formula::BlocksAt<'_>,
+    held_via: &BTreeSet<String>,
     out: &mut Vec<Refusal>,
 ) {
     let types = std::sync::Arc::new(crate::types::Types::new());
@@ -1121,31 +1127,90 @@ fn check_modifiers(
         }
         if !c.modifiers.out_mods.is_empty() {
             let target_schema = out_schema(c, surface);
-            let mut data = Name { schema: target_schema.clone().unwrap_or(json!({})), last: None };
-            let last_idx = c.modifiers.out_mods.len() - 1;
-            for (idx, text) in c.modifiers.out_mods.iter().enumerate() {
-                let mut scope = seen.clone();
-                scope.insert("data".into(), data.clone());
-                let pointer = format!("/connections/{name}/modifiers/out/{idx}");
-                if let Some(why) = formula::refused_at(text, &scope, blocks, Wants::Any) {
-                    out.push(Refusal { block: None, pointer, code: formula::code_of_reason(&why).to_string(), reason: format!("the modifier \"{text}\": {why}") });
-                    break;
+            let full = target_schema.clone().unwrap_or(json!({}));
+            // A trade order reaches the modifiers in one of two forms, each its own input: a qty that is a number, and a
+            // sell's written `"held"` (spot rule 8), only on a connection such a sell goes through. Every result is
+            // checked against the whole receiver schema (modifiers rule 3).
+            let inputs = if matches!(c.kind, Kind::Trade { .. }) {
+                let mut forms = vec![qty_form(&full, false)];
+                if held_via.contains(name) {
+                    forms.push(qty_form(&full, true));
                 }
-                if let Ok(f) = formula::compile(text) {
-                    if idx == last_idx {
-                        if let Some(ref target) = target_schema {
-                            if let Some(why) = f.input_refused_at(&scope, blocks, target) {
-                                out.push(Refusal { block: None, pointer, code: "connection.modifier_mismatch".into(), reason: format!("{name}'s out modifier doesn't fit its schema: {why}") });
+                forms
+            } else {
+                vec![full]
+            };
+            let before = out.len();
+            for input in inputs {
+                let mut data = Name { schema: input, last: None };
+                let last_idx = c.modifiers.out_mods.len() - 1;
+                for (idx, text) in c.modifiers.out_mods.iter().enumerate() {
+                    let mut scope = seen.clone();
+                    scope.insert("data".into(), data.clone());
+                    let pointer = format!("/connections/{name}/modifiers/out/{idx}");
+                    if let Some(why) = formula::refused_at(text, &scope, blocks, Wants::Any) {
+                        out.push(Refusal { block: None, pointer, code: formula::code_of_reason(&why).to_string(), reason: format!("the modifier \"{text}\": {why}") });
+                        break;
+                    }
+                    if let Ok(f) = formula::compile(text) {
+                        if idx == last_idx {
+                            if let Some(ref target) = target_schema {
+                                if let Some(why) = f.input_refused_at(&scope, blocks, target) {
+                                    out.push(Refusal { block: None, pointer, code: "connection.modifier_mismatch".into(), reason: format!("{name}'s out modifier doesn't fit its schema: {why}") });
+                                }
                             }
                         }
+                        if let Ok(schema) = f.output_schema(&scope, &|s| blocks(s, None), Wants::Any, &types) {
+                            data = Name { schema, last: None };
+                        }
                     }
-                    if let Ok(schema) = f.output_schema(&scope, &|s| blocks(s, None), Wants::Any, &types) {
-                        data = Name { schema, last: None };
-                    }
+                }
+            }
+            // One fault seen through both forms is said once.
+            let mut said = BTreeSet::new();
+            let mut i = before;
+            while i < out.len() {
+                if said.insert((out[i].pointer.clone(), out[i].reason.clone())) {
+                    i += 1;
+                } else {
+                    out.remove(i);
                 }
             }
         }
     }
+}
+
+/// The composer order schema with each `qty` as one form: a number (`held` false), or a sell's `"held"` (`held` true),
+/// dropping the order types that can't take that form. A union of a number and a string has no CEL type (types rule).
+fn qty_form(schema: &Json, held: bool) -> Json {
+    let mut s = schema.clone();
+    if let Some(branches) = s.get_mut("anyOf").and_then(Json::as_array_mut) {
+        branches.retain_mut(|b| {
+            let Some(q) = b.pointer_mut("/properties/qty") else { return !held };
+            let Some(choices) = q.get("anyOf").and_then(Json::as_array).cloned() else { return !held };
+            let (named, numbers): (Vec<Json>, Vec<Json>) = choices.into_iter().partition(|c| c.get("const") == Some(&json!("held")));
+            if held {
+                if named.is_empty() {
+                    return false;
+                }
+                *q = json!({ "const": "held" });
+                if let Some(required) = b.get_mut("required").and_then(Json::as_array_mut) {
+                    if !required.contains(&json!("qty")) {
+                        required.push(json!("qty"));
+                    }
+                } else {
+                    b["required"] = json!(["qty"]);
+                }
+                if let Some(side) = b.pointer_mut("/properties/side") {
+                    *side = json!({ "type": "string", "const": "sell" });
+                }
+            } else {
+                *q = if numbers.len() == 1 { numbers[0].clone() } else { json!({ "anyOf": numbers }) };
+            }
+            true
+        });
+    }
+    s
 }
 
 pub struct CelModifier {

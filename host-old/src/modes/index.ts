@@ -10,6 +10,10 @@ import type { Instrument, Quote } from "../threads/market";
 import { type AssetList, AssetsRefused, readAssets, type Shape } from "./assets";
 import { spot } from "./spot";
 
+/** What the asker wrote, so the fit refuses it off the lot or the tick instead of moving it. `held` is a qty the door
+ * worked out (`"qty": "held"`, spot rule 8): it floors onto the lot step and must still reach the minimum, while the
+ * prices, which the asker wrote, stay strictly on the tick. */
+export type Asked = boolean | "held";
 export const OrderType = z.enum(["market", "limit", "stop_loss", "stop_loss_limit", "take_profit", "take_profit_limit", "oco"]);
 export type OrderType = z.infer<typeof OrderType>;
 
@@ -64,7 +68,7 @@ export type Mode<T extends Ticket = Ticket> = {
   /** How much this trade adds to or takes from the position, in the units the books keep it in. */
   moves(t: T): Size;
   /** The trade on the venue's rules: lots, ticks, minimums. Throws Refused. */
-  fit(t: T, i: Instrument, venue: Quote | null, as: "open" | "close" | "stop", asked?: boolean): T;
+  fit(t: T, i: Instrument, venue: Quote | null, as: "open" | "close" | "stop", asked?: Asked): T;
   /** The most a position this size can lose, in the asset to value it in. */
   atRisk(i: Instrument, held: MoneyWire, venue: Quote | null): Money;
   /** The trade that closes what this opened, for what is held, placed as the exit asks: at market when none is given. */

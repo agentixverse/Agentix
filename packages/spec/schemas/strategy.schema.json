@@ -1408,6 +1408,11 @@
                   "additionalProperties": false,
                   "title": "a formula",
                   "description": "A CEL formula whose answer is the field's value."
+                },
+                {
+                  "const": "held",
+                  "title": "held",
+                  "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell."
                 }
               ],
               "description": "How much of the base."
@@ -1907,6 +1912,11 @@
                   "additionalProperties": false,
                   "title": "a formula",
                   "description": "A CEL formula whose answer is the field's value."
+                },
+                {
+                  "const": "held",
+                  "title": "held",
+                  "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell."
                 }
               ],
               "description": "How much of the base."
@@ -2249,6 +2259,11 @@
                   "additionalProperties": false,
                   "title": "a formula",
                   "description": "A CEL formula whose answer is the field's value."
+                },
+                {
+                  "const": "held",
+                  "title": "held",
+                  "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell."
                 }
               ],
               "description": "How much of the base."
@@ -2354,6 +2369,11 @@
                   "additionalProperties": false,
                   "title": "a formula",
                   "description": "A CEL formula whose answer is the field's value."
+                },
+                {
+                  "const": "held",
+                  "title": "held",
+                  "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell."
                 }
               ],
               "description": "How much of the base."
@@ -2515,6 +2535,11 @@
                   "additionalProperties": false,
                   "title": "a formula",
                   "description": "A CEL formula whose answer is the field's value."
+                },
+                {
+                  "const": "held",
+                  "title": "held",
+                  "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell."
                 }
               ],
               "description": "How much of the base."
@@ -2620,6 +2645,11 @@
                   "additionalProperties": false,
                   "title": "a formula",
                   "description": "A CEL formula whose answer is the field's value."
+                },
+                {
+                  "const": "held",
+                  "title": "held",
+                  "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell."
                 }
               ],
               "description": "How much of the base."
@@ -2778,6 +2808,11 @@
                   "additionalProperties": false,
                   "title": "a formula",
                   "description": "A CEL formula whose answer is the field's value."
+                },
+                {
+                  "const": "held",
+                  "title": "held",
+                  "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell."
                 }
               ],
               "description": "How much of the base."

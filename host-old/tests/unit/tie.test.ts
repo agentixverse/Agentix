@@ -151,15 +151,16 @@ describe("the engine, through replayBatch (composer world, 9.4b ties restored)",
     expect(r.fidelity_gaps.some((g: string) => g.includes("stop and a take profit"))).toBe(false);
   });
 
-  test("an off-tick stop the door refuses, like live (the old engine fitted it)", async () => {
+  test("an off-tick stop formula is snapped onto the tick by the converted strategy's own modifier, never by the door", async () => {
+    // Manager ruling 2026-11-23 (a): the converted trade connection snaps a sell stop's trigger up onto the tick, the
+    // side that triggers sooner, so the door, which still refuses off the tick (spot rule 8), never sees it off.
+    // 100 × 0.99005 = 99.005 → 99.01, which the 99.008 low reaches: the stop fires there, less its 10 bps slippage.
     const t = T0 + 2 * M;
     const bars = [bar1h(T0, 100, 100, 100, 100), bar1h(T0 + M, 100, 100, 100, 95), bar1h(t, 100, 106, 99.008, 95)];
     const small = [sub(t, 100, 100, 99.008, 100), sub(t + 60_000, 100, 106, 99.9, 100)];
     const r: any = await run(bars, { "1m": { ms: 60_000, bars: small } }, { stop: "close(0) * 0.99005", target: "close(0) * 1.05" });
-    expect(r.refused.some((x: any) => x.reason.includes("isn't on the tick"))).toBe(true);
-    expect(r.fills.filter((f: any) => f.basis === "stop")).toEqual([]);
-    // The resting take profit still settles the trade: its level is touched inside the bar.
-    expect(r.fills.some((f: any) => f.basis === "target")).toBe(true);
+    expect(r.refused.filter((x: any) => x.reason.includes("isn't on the tick"))).toEqual([]);
+    expect(r.fills.filter((f: any) => f.basis === "stop").map((f: any) => f.price)).toEqual(["98.91099"]);
     expect(r.still_open).toBe(0);
   });
 

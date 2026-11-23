@@ -398,7 +398,7 @@ export function createTrading(deps: {
    */
   const SellOwed = z.union([
     z.object({ trades: z.array(z.string()) }),
-    z.object({ qty: z.string().optional(), coin: AssetList.optional(), exit: Exit.optional(), orbId: z.number().optional() }),
+    z.object({ qty: z.string().optional(), coin: AssetList.optional(), exit: Exit.optional(), orbId: z.number().optional(), held: z.boolean().optional() }),
   ]);
   type SellOwed = z.infer<typeof SellOwed>;
   function owe(d: Database, ask: AskRef | undefined, made: readonly Action[], sell: SellOwed) {
@@ -454,7 +454,7 @@ export function createTrading(deps: {
     if (sold()) return;
     const sell = want.sell;
     const fits = "trades" in sell ? null : await closeFits(getMission(d, want.missionId)!);
-    const placed = "trades" in sell ? undefined : await placedOf(getMission(d, want.missionId)!, sell.exit, sell.coin, sell.orbId);
+    const placed = "trades" in sell ? undefined : await placedOf(getMission(d, want.missionId)!, sell.exit, sell.coin, sell.orbId, sell.held);
     let made: Action[] = [];
     d.transaction(() => {
       if (sold()) return;
@@ -502,7 +502,10 @@ export function createTrading(deps: {
     if (target && isInFlight(target)) return;
     const want = StopOwed.parse(JSON.parse(owed.ask_stop));
     const mission = getMission(d, owed.mission_id);
-    if (!mission || mission.state !== "live" || !target || filledOf(d, target.id) > 0n) { clear(); return; }
+    // A stop that sold some of the trade before it went: a set qty no longer fits, so it is dropped; a "held" or unsized
+    // one is sized now, at what is left (door rule 29), so the trade isn't left without its stop.
+    const sized = want.qty !== undefined && want.qty !== "held";
+    if (!mission || mission.state !== "live" || !target || (sized && filledOf(d, target.id) > 0n)) { clear(); return; }
     const targetTrade = tradeOf(target);
     const coin = baseOf(targetTrade.mode.moves(targetTrade.ticket)).asset;
     if (closableOf(d, owed.mission_id, coin, target.orb_id) <= 0n) { clear(); return; }
@@ -512,7 +515,7 @@ export function createTrading(deps: {
       if (!owingStops(d, "c.id = ?", cancelId)[0]) return;
       d.query("UPDATE actions SET ask_stop = NULL WHERE id = ?").run(cancelId);
       try {
-        holder.made = admitStop(d, owed.mission_id, want.trigger_price, { kind: owed.started_by }, instrument, want.qty === undefined ? undefined : BigInt(want.qty), want.trade, want.price, want.coin, want.orbId ?? target.orb_id);
+        holder.made = admitStop(d, owed.mission_id, want.trigger_price, { kind: owed.started_by }, instrument, want.qty === undefined || want.qty === "held" ? want.qty : BigInt(want.qty), want.trade, want.price, want.coin, want.orbId ?? target.orb_id);
       } catch (err) {
         if (err instanceof Refused) {
           deps.log("stop-after-cancel-refused", { cancel: cancelId, reason: err.message });
@@ -917,12 +920,12 @@ export function createTrading(deps: {
   }
 
   /** An exit placed as asked, with the rules of the coin it sells; a sell at market needs neither. */
-  async function placedOf(m: Mission, exit: Exit | undefined, coin: AssetList | undefined, orbId?: number): Promise<Placed | undefined> {
+  async function placedOf(m: Mission, exit: Exit | undefined, coin: AssetList | undefined, orbId?: number, held?: boolean): Promise<Placed | undefined> {
     if (!exit || exit.type === "market") return undefined;
     const first = tradesOf(db(), m.id).find((a) => (orbId === undefined || a.orb_id === orbId) && (!coin || sameAssets(tradeOf(a).ticket.assets, coin)));
     const assets = coin ?? (first ? tradeOf(first).ticket.assets : undefined);
     if (!assets || !first) throw new Refused("mission", `mission ${m.id} has no trade to close`);
-    return { exit, instrument: await instrumentOf(first.orb_id, first.thread_id, assets), asked: true };
+    return { exit, instrument: await instrumentOf(first.orb_id, first.thread_id, assets), asked: held ? "held" : true };
   }
 
   /** The actions a composer ask made (runtime rule 8). One ask can make several: a sell split over trades. */
@@ -1353,7 +1356,7 @@ export function createTrading(deps: {
      * stop in the way is cancelled first; the sell follows under the same ask once it is gone (`sellAfterCancel`), so
      * the ask is answered by the sell and never by the cancel.
      */
-    async close(missionId: number, qty?: string, by: By = USER, o: { ask?: AskRef; coin?: AssetList; exit?: Exit; orbId?: number; part?: number } = {}) {
+    async close(missionId: number, qty?: string, by: By = USER, o: { ask?: AskRef; coin?: AssetList; exit?: Exit; orbId?: number; part?: number; held?: boolean } = {}) {
       const d = db();
       // Amount shapes are exclusive: the bridge/scout sell an absolute qty,
       // the route sells a fraction. Both at once is a caller bug, refused here.
@@ -1368,7 +1371,7 @@ export function createTrading(deps: {
       }
       let actions: Action[] = [];
       const fits = await closeFits(m);
-      const placed = await placedOf(m, o.exit, o.coin, o.orbId);
+      const placed = await placedOf(m, o.exit, o.coin, o.orbId, o.held);
       const partial = qty === undefined ? undefined : BigInt(qty);
       // `part` (screens rule 7): a fraction of what the mission holds, applied
       // per coin inside the door. 1 stays the whole-close path (no partial).
@@ -1382,7 +1385,7 @@ export function createTrading(deps: {
         if (ask !== undefined && actionsOfAsk(d, missionId, ask.id).length) return;
         actions = sendCloses(missionId, by, fits, fraction !== undefined ? undefined : partial, o.coin, placed, fraction, o.orbId);
         stamp(d, ask, actions);
-        owe(d, ask, actions, { ...(qty !== undefined ? { qty } : {}), ...(o.coin ? { coin: o.coin } : {}), ...(o.exit ? { exit: o.exit } : {}), ...(o.orbId !== undefined ? { orbId: o.orbId } : {}) });
+        owe(d, ask, actions, { ...(qty !== undefined ? { qty } : {}), ...(o.coin ? { coin: o.coin } : {}), ...(o.exit ? { exit: o.exit } : {}), ...(o.orbId !== undefined ? { orbId: o.orbId } : {}), ...(o.held ? { held: true } : {}) });
       }).immediate();
       if (o.ask?.block !== undefined && actions.length) await stampClosePrices(actions);
       // A whole close (the compose bridge and exits) registers its scope as a settle
@@ -1398,7 +1401,7 @@ export function createTrading(deps: {
 
 
     /** A stop resting at the venue: `o.qty` of `o.trade`, or as much as the door works out (`admitStop`). */
-    async armStop(missionId: number, triggerPrice: string, by: By = USER, o: { qty?: bigint; trade?: string; ask?: AskRef; price?: string; coin?: AssetList; orbId?: number } = {}) {
+    async armStop(missionId: number, triggerPrice: string, by: By = USER, o: { qty?: bigint | "held"; trade?: string; ask?: AskRef; price?: string; coin?: AssetList; orbId?: number } = {}) {
       const d = db();
       const m = getMission(d, missionId);
       if (!m) throw new Refusal(404, `no mission ${missionId}`);
@@ -1429,12 +1432,13 @@ export function createTrading(deps: {
         // Re-read activeStop inside the transaction so a stop that settled during `await venueQuote` is never treated as resting.
         const freshM = getMission(d, missionId);
         const resting = freshM ? activeStop(d, freshM, coinAsset, o.orbId) : undefined;
-        const isMove = !!resting && isInFlight(resting) && (o.qty === undefined || o.qty > closableOf(d, m.id, coinAsset, resting.orb_id));
+        const isMove = !!resting && isInFlight(resting) && (o.qty === undefined || o.qty === "held" || o.qty > closableOf(d, m.id, coinAsset, resting.orb_id));
         if (isMove) {
           const moveInfo = {
             restingTrigger: (tradeOf(resting!).ticket as { trigger_price?: string }).trigger_price ?? "",
             currentPrice: moveQuote ? (moveQuote.bid ?? moveQuote.ask) : null,
-            restingQty: askedOf(resting!),
+            // What the resting stop still locks: its unfilled rest, as closable counts it (positions.ts closableOf).
+            restingQty: askedOf(resting!) - filledOf(d, resting!.id),
           };
           action = admitStopMove(d, missionId, triggerPrice, by, resting!, moveInfo, instrument, o.qty, o.trade, o.price, o.coin, o.orbId);
           stamp(d, o.ask, [action]);

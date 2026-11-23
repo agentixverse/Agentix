@@ -4,8 +4,11 @@
 //! the tick (order rules 9 and 11, build plan 6.8a). It passes on the door's first answer that the order
 //! stands (order rule 10).
 //!
-//! At save: only the order types its thread declares (order rule 1), and an attachment only with `brackets`
-//! (order rule 6; spot rule 7). That `via` names a trade connection is connections rule 14's check.
+//! A sell's `qty` may be `"held"`, everything the trade holds, passed to the door as written: the door works it out
+//! at placing time and puts it on the lot step (spot rule 8). It is never a number here, so it is refused on a buy.
+//!
+//! At save: only the order types its thread declares (order rule 1), an attachment only with `brackets`
+//! (order rule 6; spot rule 7), and `"held"` only on a sell. That `via` names a trade connection is connections rule 14's check.
 //!
 //! Spec: docs/reference/composer/blocks/order.mdx; docs/reference/modes/spot/overview.mdx rules 3, 7, 8, 9.
 use super::{Act, Deployment, Reply, Run};
@@ -188,7 +191,7 @@ pub fn validate_resolved(v: &Value) -> Result<(), String> {
                 if value.is_number() && matches!(key.as_str(), "qty" | "quote_qty" | "price" | "trigger_price") && !value.as_f64().is_some_and(|n| n.is_finite() && n > 0.0) {
                     return Err(format!("{key} must be above 0, got {value}"));
                 }
-                if value.is_number() && matches!(key.as_str(), "qty" | "quote_qty") {
+                if (value.is_number() && matches!(key.as_str(), "qty" | "quote_qty")) || (key == "qty" && value == "held") {
                     *value = json!({"amount": "1", "asset": "validation", "decimals": 0});
                 } else if value.is_number() && matches!(key.as_str(), "price" | "trigger_price") {
                     *value = json!("1");
@@ -198,6 +201,9 @@ pub fn validate_resolved(v: &Value) -> Result<(), String> {
             }
         }
         Ok(())
+    }
+    if v.get("qty") == Some(&json!("held")) && v.get("side") == Some(&json!("buy")) {
+        return Err("a buy can't be sized \"held\": it sells what is held, and a buy holds nothing yet".into());
     }
     let mut order = v.clone();
     normalized(&mut order)?;
@@ -423,6 +429,9 @@ fn check_one(doc: &Value, tree: &Tree<Node>, surface: &Value, id: NodeId) -> Vec
                 out.push(refuse(&format!("fields/{a}"), "order.no_brackets", format!("an attached {a} needs a thread that declares brackets, and {trade} doesn't: make it its own order block")));
             }
         }
+    }
+    if block.pointer("/fields/qty") == Some(&json!("held")) && block.pointer("/fields/side") == Some(&json!("buy")) {
+        out.push(refuse("fields/qty", "order.held_buy", "a buy can't be sized \"held\": it sells what is held, and a buy holds nothing yet; give the buy its qty".into()));
     }
     if let Some(fields) = block.get("fields") {
         let in_copy = n.ancestors().any(|a| a.value().each.is_some());

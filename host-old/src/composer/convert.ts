@@ -9,7 +9,7 @@ import { DeploymentRow, type Defaults } from "../reflex/reflex";
 import { lanesOf } from "../reflex/lanes";
 import { openMissionsOf, windDown } from "../reflex/winding";
 import { threadFor } from "../trading/door";
-import { storeProgram } from "./store";
+import { storeProgram, TICK, TICK_PLACES } from "./store";
 import { installedSurface } from "./surface";
 import { CheckAnswer, composerCheck } from "./wasm";
 
@@ -36,6 +36,24 @@ export type ConvertInput = {
    * stop that isn't there). Production deploys still require a stop. */
   allowNoStop?: boolean;
 };
+
+/**
+ * The `out` modifier that puts a converted exit's trigger on the tick (docs/tutorials/snap-to-the-tick.mdx), toward the
+ * side that triggers sooner: a sell stop's up, a sell take profit's down; the entry, a market buy, passes as written.
+ * The tick and its decimal places are `open` values the host fits from the instrument when the strategy runs (manager
+ * ruling 2026-11-23, (B)); nothing of the instrument is written here. A whole number of ticks times the tick is a double
+ * that can miss the tick (`3 * 0.07` is `0.21000000000000002`), and the door checks the tick exactly, so the snapped
+ * price is rounded again to the tick's own decimal places.
+ */
+function snapToTick(exitSide: string): string {
+  const scale = `[${Array.from({ length: 13 }, (_, k) => `1.0e${k}`).join(", ")}][int(${TICK_PLACES})]`;
+  const onTick = (steps: string) => `double(int(double(${steps}) * ${TICK} * ${scale} + 0.5)) / ${scale}`;
+  const up = (x: string) => onTick(`int(${x} / ${TICK} + 0.999999999)`);
+  const down = (x: string) => onTick(`int(${x} / ${TICK} + 0.000000001)`);
+  const sell = `data.side == '${exitSide}'`;
+  return `${sell} && data.type == 'stop_loss' ? {'side': data.side, 'type': data.type, 'qty': data.qty, 'trigger_price': ${up("data.trigger_price")}}`
+    + ` : ${sell} && data.type == 'take_profit' ? {'side': data.side, 'type': data.type, 'qty': data.qty, 'trigger_price': ${down("data.trigger_price")}} : data`;
+}
 
 const INDICATORS = new Set(["sma", "ema", "rsi", "atr", "highest", "lowest"]);
 const TRADE_VARS = new Set(["position", "entry_price", "bars_held"]);
@@ -353,7 +371,11 @@ export function convertTemplate(input: ConvertInput): Record<string, unknown> {
     trade: venue,
     mode: parsedTrade.mode.name,
     assets: parsedTrade.ticket.assets,
+    modifiers: { out: [snapToTick(EXIT_SIDE)] },
   };
+  // The instrument's tick, fitted by whoever runs the strategy: the composer manager at each start, a test from its batch.
+  connections[TICK] = { value: { type: "number", exclusiveMinimum: 0 }, set_by: "open" };
+  connections[TICK_PLACES] = { value: { type: "number", minimum: 0, maximum: 12 }, set_by: "open" };
 
   const probeExpr = probes.length === 1 ? probes[0]! : probes.map((p) => `(${p})`).join(" || ");
   const entryExpr = conditions.length === 0 ? probeExpr : `(${probeExpr}) && ${conditions.map((c) => `(${c})`).join(" && ")}`;
@@ -392,7 +414,9 @@ export function convertTemplate(input: ConvertInput): Record<string, unknown> {
     fields: {
       side: EXIT_SIDE,
       type: "stop_loss",
-      qty: { cel: qtyCel },
+      // An exit sells what the trade holds, worked out by the door at placing time (spot rule 8): a fee taken in the
+      // coin bought leaves less than the entry's qty.
+      qty: "held",
       trigger_price: { cel: stopCel },
     },
     ask: { deadline: "30s", catch: { retry: 3 } },
@@ -406,6 +430,8 @@ export function convertTemplate(input: ConvertInput): Record<string, unknown> {
   // take_profit order would be refused as unsupported — the live close-exit is what the venues run.
   const guardChildren: Record<string, unknown>[] = [];
   if (stopBlock) guardChildren.push(stopBlock);
+  // The studio's standing target keeps its numeric size beside the "held" stop, so the 9.4b tie can rest both
+  // (manager ruling 2026-11-23, round 3 (B)): one order holding both legs is an oco, build plan 9.4f.
   if (targetCel && input.targetKind === "take_profit") {
     guardChildren.push({
       id: "t_target",
@@ -439,7 +465,7 @@ export function convertTemplate(input: ConvertInput): Record<string, unknown> {
           title: "exit order",
           via: "venue",
           bound: "once",
-          fields: { side: EXIT_SIDE, type: "market", qty: { cel: qtyCel } },
+          fields: { side: EXIT_SIDE, type: "market", qty: "held" },
           ask: { deadline: "30s", catch: { retry: 3 } },
         },
       ],

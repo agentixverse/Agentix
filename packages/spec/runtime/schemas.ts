@@ -802,6 +802,11 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                     "additionalProperties": false,
                     "title": "a formula",
                     "description": "A CEL formula whose answer is the field's value."
+                  },
+                  {
+                    "const": "held",
+                    "title": "held",
+                    "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell."
                   }
                 ],
                 "description": "How much of the base."
@@ -1301,6 +1306,11 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                     "additionalProperties": false,
                     "title": "a formula",
                     "description": "A CEL formula whose answer is the field's value."
+                  },
+                  {
+                    "const": "held",
+                    "title": "held",
+                    "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell."
                   }
                 ],
                 "description": "How much of the base."
@@ -1643,6 +1653,11 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                     "additionalProperties": false,
                     "title": "a formula",
                     "description": "A CEL formula whose answer is the field's value."
+                  },
+                  {
+                    "const": "held",
+                    "title": "held",
+                    "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell."
                   }
                 ],
                 "description": "How much of the base."
@@ -1748,6 +1763,11 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                     "additionalProperties": false,
                     "title": "a formula",
                     "description": "A CEL formula whose answer is the field's value."
+                  },
+                  {
+                    "const": "held",
+                    "title": "held",
+                    "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell."
                   }
                 ],
                 "description": "How much of the base."
@@ -1909,6 +1929,11 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                     "additionalProperties": false,
                     "title": "a formula",
                     "description": "A CEL formula whose answer is the field's value."
+                  },
+                  {
+                    "const": "held",
+                    "title": "held",
+                    "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell."
                   }
                 ],
                 "description": "How much of the base."
@@ -2014,6 +2039,11 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                     "additionalProperties": false,
                     "title": "a formula",
                     "description": "A CEL formula whose answer is the field's value."
+                  },
+                  {
+                    "const": "held",
+                    "title": "held",
+                    "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell."
                   }
                 ],
                 "description": "How much of the base."
@@ -2172,6 +2202,11 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                     "additionalProperties": false,
                     "title": "a formula",
                     "description": "A CEL formula whose answer is the field's value."
+                  },
+                  {
+                    "const": "held",
+                    "title": "held",
+                    "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell."
                   }
                 ],
                 "description": "How much of the base."
@@ -3753,8 +3788,17 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
             "const": "market"
           },
           "qty": {
-            "type": "number",
-            "exclusiveMinimum": 0
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              {
+                "const": "held",
+                "title": "held",
+                "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell."
+              }
+            ]
           },
           "quote_qty": {
             "type": "number",
@@ -3789,8 +3833,17 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
             "const": "limit"
           },
           "qty": {
-            "type": "number",
-            "exclusiveMinimum": 0
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              {
+                "const": "held",
+                "title": "held",
+                "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell."
+              }
+            ]
           },
           "price": {
             "type": "number",
@@ -3838,8 +3891,17 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
             "const": "stop_loss"
           },
           "qty": {
-            "type": "number",
-            "exclusiveMinimum": 0
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              {
+                "const": "held",
+                "title": "held",
+                "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell."
+              }
+            ]
           },
           "trigger_price": {
             "type": "number",
@@ -3870,8 +3932,17 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
             "const": "stop_loss_limit"
           },
           "qty": {
-            "type": "number",
-            "exclusiveMinimum": 0
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              {
+                "const": "held",
+                "title": "held",
+                "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell."
+              }
+            ]
           },
           "trigger_price": {
             "type": "number",
@@ -3915,8 +3986,17 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
             "const": "take_profit"
           },
           "qty": {
-            "type": "number",
-            "exclusiveMinimum": 0
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              {
+                "const": "held",
+                "title": "held",
+                "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell."
+              }
+            ]
           },
           "trigger_price": {
             "type": "number",
@@ -3947,8 +4027,17 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
             "const": "take_profit_limit"
           },
           "qty": {
-            "type": "number",
-            "exclusiveMinimum": 0
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              {
+                "const": "held",
+                "title": "held",
+                "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell."
+              }
+            ]
           },
           "trigger_price": {
             "type": "number",
@@ -3989,8 +4078,17 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
             "const": "oco"
           },
           "qty": {
-            "type": "number",
-            "exclusiveMinimum": 0
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              {
+                "const": "held",
+                "title": "held",
+                "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell."
+              }
+            ]
           },
           "stop_loss": {
             "$ref": "#/$defs/bracket"
@@ -29543,6 +29641,11 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                     "additionalProperties": false,
                     "title": "a formula",
                     "description": "A CEL formula whose answer is the field's value."
+                  },
+                  {
+                    "const": "held",
+                    "title": "held",
+                    "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell."
                   }
                 ],
                 "description": "How much of the base."
@@ -30042,6 +30145,11 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                     "additionalProperties": false,
                     "title": "a formula",
                     "description": "A CEL formula whose answer is the field's value."
+                  },
+                  {
+                    "const": "held",
+                    "title": "held",
+                    "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell."
                   }
                 ],
                 "description": "How much of the base."
@@ -30384,6 +30492,11 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                     "additionalProperties": false,
                     "title": "a formula",
                     "description": "A CEL formula whose answer is the field's value."
+                  },
+                  {
+                    "const": "held",
+                    "title": "held",
+                    "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell."
                   }
                 ],
                 "description": "How much of the base."
@@ -30489,6 +30602,11 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                     "additionalProperties": false,
                     "title": "a formula",
                     "description": "A CEL formula whose answer is the field's value."
+                  },
+                  {
+                    "const": "held",
+                    "title": "held",
+                    "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell."
                   }
                 ],
                 "description": "How much of the base."
@@ -30650,6 +30768,11 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                     "additionalProperties": false,
                     "title": "a formula",
                     "description": "A CEL formula whose answer is the field's value."
+                  },
+                  {
+                    "const": "held",
+                    "title": "held",
+                    "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell."
                   }
                 ],
                 "description": "How much of the base."
@@ -30755,6 +30878,11 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                     "additionalProperties": false,
                     "title": "a formula",
                     "description": "A CEL formula whose answer is the field's value."
+                  },
+                  {
+                    "const": "held",
+                    "title": "held",
+                    "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell."
                   }
                 ],
                 "description": "How much of the base."
@@ -30913,6 +31041,11 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                     "additionalProperties": false,
                     "title": "a formula",
                     "description": "A CEL formula whose answer is the field's value."
+                  },
+                  {
+                    "const": "held",
+                    "title": "held",
+                    "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell."
                   }
                 ],
                 "description": "How much of the base."

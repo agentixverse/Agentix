@@ -64,11 +64,14 @@ function setupBinanceWorld(opts: {
   onTrade?: (input: any) => Promise<any>;
   onStatus?: (input: any) => Promise<any>;
   onCancel?: (input: any) => Promise<any>;
+  /** A venue whose statement says what each position holds (capabilities.statement.positions). */
+  positions?: boolean;
 } = {}) {
   const { db, dir } = makeDb();
-  const raw = JSON.stringify(BINANCE_MANIFEST);
+  const manifest = opts.positions ? { ...BINANCE_MANIFEST, capabilities: { ...BINANCE_MANIFEST.capabilities, statement: { ...BINANCE_MANIFEST.capabilities.statement, positions: true } } } : BINANCE_MANIFEST;
+  const raw = JSON.stringify(manifest);
   const releaseHash = sha256(raw);
-  admit(db, Manifest.parse(BINANCE_MANIFEST), {}, releaseHash, () => {});
+  admit(db, Manifest.parse(manifest), {}, releaseHash, () => {});
   const { sector } = createSector(db, { command_id: "s-96a", name: "Testnet", mode: opts.mode ?? "paper" });
   const { orb } = createOrb(db, { command_id: "o-96a", sector_id: sector.id, name: "Binance", network: "binance-testnet" });
   db.query("UPDATE orbs SET state = 'connected' WHERE id = ?").run(orb.id);
@@ -592,5 +595,202 @@ describe("a door refusal of an entry is on the record", () => {
     expect(await w.trading.enter(missionId, w.orb.id, trade, { kind: "composer" } as never, ask).then(() => null, (e) => e)).toBeInstanceOf(Refused);
     expect((w.db.query("SELECT count(*) n FROM journal WHERE type = 'refused'").get() as { n: number }).n).toBe(1);
     expect(actionsOf(w.db, missionId).length).toBe(0);
+  });
+});
+
+describe('9.4d a resting exit sized "held": what the trade holds, floored onto the lot', () => {
+  // Binance takes a market buy's fee in the coin bought: 0.05 ETH bought leaves 0.04995 held, off the 0.0001 lot step.
+  const feeInBase = (o: { commission?: string; positions?: boolean } = {}) => setupBinanceWorld({
+    ...(o.positions ? { positions: true } : {}),
+    onTrade: async (input) => {
+      const s = input.spot;
+      if (s.type === "market") {
+        const order = { symbol: "ETHUSDT", baseAsset: "ETH", quoteAsset: "USDT", orderId: 101, clientOrderId: input.action_id, executedQty: "0.05000000", status: "FILLED", side: s.side.toUpperCase(), transactTime: Date.now() };
+        return reportFrom(input.action_id, order, [{ qty: "0.05000000", quoteQty: "100.05000000", price: "2001.00000000", commission: o.commission ?? "0.00005000", commissionAsset: "ETH" }], s.qty);
+      }
+      return reportFrom(input.action_id, { symbol: "ETHUSDT", baseAsset: "ETH", quoteAsset: "USDT", orderId: 201, clientOrderId: input.action_id, executedQty: "0.00000000", status: "NEW", side: s.side.toUpperCase(), transactTime: Date.now() }, [], s.qty);
+    },
+  });
+  const bought = async (w: ReturnType<typeof setupBinanceWorld>) => {
+    const missionId = w.newMission();
+    await w.trading.enter(missionId, w.orb.id, { spot: { assets: PAIR, side: "buy", type: "market", qty: QTY } });
+    expect(getMission(w.db, missionId)!.state).toBe("live");
+    return missionId;
+  };
+  const stopSent = (w: ReturnType<typeof setupBinanceWorld>) => w.calls.filter((c) => c.tool === "trade" && c.input.spot.type === "stop_loss").map((c) => c.input.spot);
+
+  test('a "held" stop over a fee-in-base buy rests for exactly what is held, floored onto the lot step', async () => {
+    // proves: laws/door.29, modes/spot/overview.8
+    const w = feeInBase();
+    const missionId = await bought(w);
+    await w.trading.armStop(missionId, "1950.00", { kind: "composer" } as never, { qty: "held" });
+    const stop = actionsOf(w.db, missionId).find((a) => a.state === "resting");
+    expect(stop).toBeDefined();
+    // 0.04995 held floors to 0.0499 on the 0.0001 lot step; the 0.00005 under the step stays held.
+    expect((stop!.trade as { spot: { qty: unknown } }).spot.qty).toEqual({ amount: "4990000", asset: "binance:ETH", decimals: 8 });
+    expect(stopSent(w).map((s) => [s.qty.amount, s.trigger_price])).toEqual([["4990000", "1950.00"]]);
+  });
+
+  test('a "held" stop with its trigger off the tick is still refused, never moved', async () => {
+    // proves: modes/spot/overview.8
+    const w = feeInBase();
+    const missionId = await bought(w);
+    const thrown = await w.trading.armStop(missionId, "1950.005", { kind: "composer" } as never, { qty: "held" }).then(() => null, (e) => e);
+    expect(thrown).toBeInstanceOf(Refused);
+    expect(String(thrown.message)).toContain("isn't on the tick");
+    expect(stopSent(w)).toEqual([]);
+  });
+
+  test("an explicit stop qty over what is held is still refused, naming what is left", async () => {
+    const w = feeInBase();
+    const missionId = await bought(w);
+    const thrown = await w.trading.armStop(missionId, "1950.00", { kind: "composer" } as never, { qty: 5000000n }).then(() => null, (e) => e);
+    expect(thrown).toBeInstanceOf(Refused);
+    expect(String(thrown.message)).toBe("only 4995000 is left to lock on this coin");
+    expect(stopSent(w)).toEqual([]);
+  });
+
+  test('a "held" stop over a resting stop is a move: it keeps "held", and rests for closable plus what the old stop locked', async () => {
+    // proves: laws/door.29, laws/door.27
+    const w = feeInBase();
+    const missionId = await bought(w);
+    await w.trading.armStop(missionId, "1950.00", { kind: "composer" } as never, { qty: 2000000n });
+    const first = actionsOf(w.db, missionId).find((a) => a.state === "resting")!;
+    expect((first.trade as { spot: { qty: { amount: string } } }).spot.qty.amount).toBe("2000000");
+    await w.trading.armStop(missionId, "1960.00", { kind: "composer" } as never, { qty: "held" });
+    // The cancel goes first (door rule 27); the new stop is sent once it is done, sized then: 2995000 closable + the
+    // 2000000 the old stop locked, floored onto the 0.0001 lot step.
+    expect(actionsOf(w.db, missionId).some((a) => a.kind === "cancel" && a.target_id === first.id)).toBe(true);
+    const moved = actionsOf(w.db, missionId).filter((a) => a.kind === "trade" && a.id !== first.id && (a.trade as { spot: { type: string } } | null)?.spot.type === "stop_loss");
+    expect(moved.map((a) => [(a.trade as { spot: { qty: { amount: string }; trigger_price: string } }).spot.qty.amount, (a.trade as { spot: { trigger_price: string } }).spot.trigger_price])).toEqual([["4990000", "1960.00"]]);
+  });
+
+  test("a move over a partly filled stop credits only its unfilled rest, so a move too big is refused before the cancel", async () => {
+    // proves: laws/door.27
+    const w = feeInBase();
+    const missionId = w.newMission();
+    await w.trading.enter(missionId, w.orb.id, { spot: { assets: PAIR, side: "buy", type: "market", qty: QTY } });
+    await w.trading.armStop(missionId, "1950.00", { kind: "composer" } as never, { qty: 4000000n });
+    const first = actionsOf(w.db, missionId).find((a) => a.state === "resting")!;
+    // The venue reports 0.02 of the stop sold, and the rest still resting.
+    w.trading.reported(w.orb.id, reportFrom(first.id, { symbol: "ETHUSDT", baseAsset: "ETH", quoteAsset: "USDT", orderId: 201, clientOrderId: first.id, executedQty: "0.02000000", status: "PARTIALLY_FILLED", side: "SELL", updateTime: Date.now() }, [{ qty: "0.02000000", quoteQty: "39.00000000", price: "1950.00000000", commission: "0.00000000", commissionAsset: "USDT" }], { amount: "4000000", asset: "binance:ETH", decimals: 8 }));
+    expect(getAction(w.db, first.id)!.state).toBe("resting");
+    // 0.02 of the 0.04 stop sold: 2995000 held, 2000000 of it still locked by the stop. A move can lock 2995000 at most.
+    const thrown = await w.trading.armStop(missionId, "1960.00", { kind: "composer" } as never, { qty: 4000000n }).then(() => null, (e) => e);
+    expect(thrown).toBeInstanceOf(Refused);
+    expect(actionsOf(w.db, missionId).some((a) => a.kind === "cancel" && a.target_id === first.id)).toBe(false);
+  });
+
+  for (const exit of [{ type: "limit", price: "2100.00" }, { type: "take_profit", trigger_price: "2100.00" }] as const) {
+    test(`a "held" ${exit.type} sell rests for what is held, floored onto the lot step, its price as written`, async () => {
+      // proves: laws/door.29
+      const w = feeInBase();
+      const missionId = await bought(w);
+      await w.trading.close(missionId, undefined, { kind: "composer" } as never, { exit, held: true });
+      const sent = w.calls.filter((c) => c.tool === "trade" && c.input.spot.type === exit.type).map((c) => c.input.spot);
+      expect(sent.map((s) => [s.qty.amount, s.price ?? s.trigger_price])).toEqual([["4990000", "2100.00"]]);
+    });
+  }
+
+  for (const exit of [
+    { type: "take_profit_limit", trigger_price: "2100.00", price: "2099.00" },
+    { type: "oco", stop_loss: { trigger_price: "1950.00" }, take_profit: { trigger_price: "2100.00" } },
+  ] as const) {
+    test(`a "held" ${exit.type} sell rests for what is held, floored onto the lot step`, async () => {
+      // proves: laws/door.29
+      const w = feeInBase();
+      const missionId = await bought(w);
+      await w.trading.close(missionId, undefined, { kind: "composer" } as never, { exit: exit as never, held: true });
+      const sent = w.calls.filter((c) => c.tool === "trade" && c.input.spot.type === exit.type).map((c) => c.input.spot.qty.amount);
+      expect(sent).toEqual(["4990000"]);
+    });
+  }
+
+  test('a "held" stop_loss_limit rests for what is held, floored onto the lot step, both prices as written', async () => {
+    const w = feeInBase();
+    const missionId = await bought(w);
+    await w.trading.armStop(missionId, "1950.00", { kind: "composer" } as never, { qty: "held", price: "1949.00" });
+    const sent = w.calls.filter((c) => c.tool === "trade" && c.input.spot.type === "stop_loss_limit").map((c) => [c.input.spot.qty.amount, c.input.spot.trigger_price, c.input.spot.price]);
+    expect(sent).toEqual([["4990000", "1950.00", "1949.00"]]);
+  });
+
+  test('a "held" limit sell is no more than the venue says is held: its statement caps it (door rules 13-15)', async () => {
+    // proves: laws/door.29
+    const w = feeInBase({ positions: true });
+    const missionId = await bought(w);
+    // The venue says the position holds less than the book: 0.03 ETH.
+    w.sandboxes.statementOf = async () => ({ as_of: Date.now(), balances: [], positions: [{ assets: PAIR, side: "long", qty: { amount: "3000000", asset: "binance:ETH", decimals: 8 } }] });
+    await w.trading.close(missionId, undefined, { kind: "composer" } as never, { exit: { type: "limit", price: "2100.00" }, held: true });
+    const sent = w.calls.filter((c) => c.tool === "trade" && c.input.spot.type === "limit").map((c) => c.input.spot.qty.amount);
+    expect(sent).toEqual(["3000000"]);
+  });
+
+  test('a "held" limit sell with its price off the tick is still refused, never moved', async () => {
+    const w = feeInBase();
+    const missionId = await bought(w);
+    const thrown = await w.trading.close(missionId, undefined, { kind: "composer" } as never, { exit: { type: "limit", price: "2100.005" }, held: true }).then(() => null, (e) => e);
+    expect(String(thrown?.message)).toContain("isn't on the tick");
+    expect(w.calls.filter((c) => c.tool === "trade" && c.input.spot.type === "limit")).toEqual([]);
+  });
+
+  test('a "held" limit sell over less than one lot step is refused cleanly, not closed as dust', async () => {
+    const w = feeInBase({ commission: "0.04995000" });
+    const missionId = await bought(w);
+    const thrown = await w.trading.close(missionId, undefined, { kind: "composer" } as never, { exit: { type: "limit", price: "2100.00" }, held: true }).then(() => null, (e) => e);
+    expect(thrown).toBeInstanceOf(Refused);
+    expect(getMission(w.db, missionId)!.state).toBe("live");
+    expect(w.calls.filter((c) => c.tool === "trade" && c.input.spot.type === "limit")).toEqual([]);
+  });
+
+  test('a "held" limit sell names one trade: with two trades on the coin it is refused, not swept over both', async () => {
+    const w = feeInBase();
+    const missionId = await bought(w);
+    await w.trading.enter(missionId, w.orb.id, { spot: { assets: PAIR, side: "buy", type: "market", qty: QTY } });
+    const thrown = await w.trading.close(missionId, undefined, { kind: "composer" } as never, { exit: { type: "limit", price: "2100.00" }, held: true }).then(() => null, (e) => e);
+    expect(thrown).toBeInstanceOf(Refused);
+    expect(w.calls.filter((c) => c.tool === "trade" && c.input.spot.type === "limit")).toEqual([]);
+  });
+
+  test('a "held" move over a partly filled stop still places the new stop, for what is left once the old one is gone', async () => {
+    // proves: laws/door.27, laws/door.29
+    const w = feeInBase();
+    const missionId = await bought(w);
+    await w.trading.armStop(missionId, "1950.00", { kind: "composer" } as never, { qty: 4000000n });
+    const first = actionsOf(w.db, missionId).find((a) => a.state === "resting")!;
+    // The venue reports 0.02 of the 0.04 stop sold; 0.02995 is still held.
+    w.trading.reported(w.orb.id, reportFrom(first.id, { symbol: "ETHUSDT", baseAsset: "ETH", quoteAsset: "USDT", orderId: 201, clientOrderId: first.id, executedQty: "0.02000000", status: "PARTIALLY_FILLED", side: "SELL", updateTime: Date.now() }, [{ qty: "0.02000000", quoteQty: "39.00000000", price: "1950.00000000", commission: "0.00000000", commissionAsset: "USDT" }], { amount: "4000000", asset: "binance:ETH", decimals: 8 }));
+    // Asked after its cancel, the venue says the old stop is cancelled, with its 0.02 sold.
+    const ask = w.sandboxes.ask;
+    w.sandboxes.ask = async (scope: unknown, tool: string, input?: any) => tool === "status" && input?.action_id === first.id
+      ? reportFrom(first.id, { symbol: "ETHUSDT", baseAsset: "ETH", quoteAsset: "USDT", orderId: 201, clientOrderId: first.id, executedQty: "0.02000000", status: "CANCELED", side: "SELL", updateTime: Date.now() }, [{ qty: "0.02000000", quoteQty: "39.00000000", price: "1950.00000000", commission: "0.00000000", commissionAsset: "USDT" }], { amount: "4000000", asset: "binance:ETH", decimals: 8 })
+      : ask(scope, tool, input);
+    await w.trading.armStop(missionId, "1960.00", { kind: "composer" } as never, { qty: "held" });
+    const placed = stopSent(w).filter((s) => s.trigger_price === "1960.00").map((s) => s.qty.amount);
+    // 2995000 held, the old stop gone: floored onto the lot step, 2990000.
+    expect(placed).toEqual(["2990000"]);
+  });
+
+  test('a "held" limit sell with two trades of the coin, one sold out, goes to the other, and no refusal is journaled', async () => {
+    const w = feeInBase();
+    const missionId = await bought(w);
+    await w.trading.enter(missionId, w.orb.id, { spot: { assets: PAIR, side: "buy", type: "market", qty: QTY } });
+    // The first trade is sold out, first in, first out: 0.05 of it.
+    await w.trading.close(missionId, "5000000", { kind: "composer" } as never, {});
+    w.calls.length = 0;
+    await w.trading.close(missionId, undefined, { kind: "composer" } as never, { exit: { type: "limit", price: "2100.00" }, held: true });
+    const sent = w.calls.filter((c) => c.tool === "trade" && c.input.spot.type === "limit").map((c) => c.input.spot.qty.amount);
+    expect(sent).toEqual(["4990000"]);
+    expect((w.db.query("SELECT count(*) n FROM journal WHERE type = 'refused'").get() as { n: number }).n).toBe(0);
+  });
+
+  test('a "held" stop with nothing on the lot step to rest is refused cleanly', async () => {
+    // A fee of all but 0.00005 ETH leaves less than one 0.0001 lot step held.
+    const w = feeInBase({ commission: "0.04995000" });
+    const missionId = await bought(w);
+    const thrown = await w.trading.armStop(missionId, "1950.00", { kind: "composer" } as never, { qty: "held" }).then(() => null, (e) => e);
+    expect(thrown).toBeInstanceOf(Refused);
+    expect(String(thrown.message)).toBe("5000 is below the minimum of 0.0001 on ETH/USDT, once on its lot step of 0.0001");
+    expect(stopSent(w)).toEqual([]);
+    expect(actionsOf(w.db, missionId).filter((a) => a.state === "resting")).toEqual([]);
   });
 });

@@ -401,14 +401,17 @@ describe("a stop in a test", () => {
   test("rests on the tick, on the side that triggers sooner, as the door sets it", async () => {
     const w = await world("agree-net", {}, [], true);
     const t = await template(w, "buy", { entry: { stop: "close(0) - 1.234567" } });
-    // Live (probed on the live door before this change): the entry fee leaves 0.999,
-    // the full-qty stop exceeds what is closable, so the door refuses it naming what is left;
-    // the same wording is what a live misson shows under `block.failed`, and the test here
-    // asserts the same single refusal string the door itself prints.`
+    // The converted stop is sized "held" (the Master's ruling 2026-11-23, point 3), so the entry fee's 0.999 is what it
+    // locks, and its formula trigger is put on the tick by the strategy's own out modifier (manager ruling 2026-11-23,
+    // option a), up, the side that triggers sooner. Nothing is refused: not the size, not the tick.
     const r = (await w.runTest(t.version_id, { assets: ["x:ETH", "x:USDC"], interval: "1s", from: T0, to: T0 + 30_000, costs: { slippage_bps: 0 } })).report;
-    const refused = r.refused.find((x: any) => String(x.reason).includes("is left to lock on this coin"));
-    expect(refused).toBeDefined();
-    expect(r.fills.filter((f: any) => f.basis === "stop").length).toBe(0);
+    expect(r.refused).toEqual([]);
+    // agree-net's closes are whole numbers (100 to 106, a cycle a second), so close(0) - 1.234567 rounds up to n.77; the
+    // stop fires inside the window for the 0.999 the entry fee left.
+    const stops = r.fills.filter((f: any) => f.basis === "stop");
+    expect(stops.length).toBe(1);
+    expect(stops[0].price).toMatch(/^\d+\.77$/);
+    expect(stops[0].qty.amount).toBe("999000000000000000");
   }, 40_000);
 });
 

@@ -10,6 +10,7 @@ import { prepareRestartSave, startProgram, type RunningProgram } from "../../src
 import { answerLater, createDoorBridge } from "../../src/composer/door-bridge";
 import { beginExploration, tickExplorations } from "../../src/composer/schedule";
 import { ConversionRefused, convertOldDeployments, convertTemplate } from "../../src/composer/convert";
+import { fitTick, fitTickInFile } from "../../src/composer/store";
 import { composerCheck } from "../../src/composer/wasm";
 import { installedSurface, surfaceOf } from "../../src/composer/surface";
 import { Manifest } from "../../src/threads/manifest";
@@ -1548,6 +1549,58 @@ describe("the template converter", () => {
     expect((db.query("SELECT COUNT(*) AS n FROM issues WHERE sector_id = 1 AND state = 'open'").get() as { n: number }).n).toBe(2);
   });
 
+  test("a converted strategy whose tick isn't fitted doesn't start: its stop could never be sent", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "agentix-convert-unfit-"));
+    dirs.push(dir);
+    const manifest = Manifest.parse(JSON.parse(MANIFEST));
+    const { surface, surface_hash } = surfaceOf([manifest]);
+    const strategy = convertTemplate({ name: "unfit", version: { blocks: [mkBlock("probe", "p", "true"), mkBlock("auto_exit", "x", "false")], entry: { stop: "close(0) * 0.9" }, needs: {}, defaults: {} }, trade: TRADE, interval: "1m", venue: manifest.name });
+    const db = testDb(strategy, "paper", MANIFEST);
+    db.query("UPDATE deployments SET surface = ?, surface_hash = ? WHERE id = 1").run(surface, surface_hash);
+    const trading = realTrading(db, { dataDir: dir, qtyDecimals: 0 });
+    const started = await startProgram({ db, deploymentId: 1, sectorId: 1, orbId: 1, dataDir: dir, sendDoorAsk: createDoorBridge({ db, trading, deploymentId: 1 }) }).then((p) => { programs.push(p); return null; }, (e) => e as Error);
+    expect(started?.message).toBe("deployment 1's strategy reads its instrument's tick, and it isn't fitted");
+  }, 30_000);
+
+  test("a tick finer than 12 places is refused at fitting: the program doesn't start, and nothing is bought", async () => {
+    // Manager ruling 2026-11-23 (round 3, a): f64 can't land a price on a 7e-18 tick, so the door would refuse the stop.
+    const dir = mkdtempSync(join(tmpdir(), "agentix-convert-fine-"));
+    dirs.push(dir);
+    const manifest = Manifest.parse(JSON.parse(MANIFEST));
+    const { surface, surface_hash } = surfaceOf([manifest]);
+    const strategy = convertTemplate({ name: "fine", version: { blocks: [mkBlock("probe", "p", "true"), mkBlock("auto_exit", "x", "false")], entry: { stop: "close(0) * 0.9" }, needs: {}, defaults: {} }, trade: TRADE, interval: "1m", venue: manifest.name });
+    const db = testDb(strategy, "paper", MANIFEST);
+    db.query("UPDATE deployments SET surface = ?, surface_hash = ? WHERE id = 1").run(surface, surface_hash);
+    expect(() => fitTick(db, 1, "0.000000000000000007")).toThrow("the tick 0.000000000000000007 has 18 decimal places; a stop can be put on a tick of at most 12");
+    const trading = realTrading(db, { dataDir: dir, qtyDecimals: 0 });
+    const asked: unknown[] = [];
+    const bridge = createDoorBridge({ db, trading, deploymentId: 1 });
+    const started = await startProgram({ db, deploymentId: 1, sectorId: 1, orbId: 1, dataDir: dir, sendDoorAsk: async (ask) => { asked.push(ask); return bridge(ask); } }).then((p) => { programs.push(p); return null; }, (e) => e as Error);
+    expect(started?.message).toBe("deployment 1's strategy reads its instrument's tick, and it isn't fitted");
+    expect(asked).toEqual([]);
+  }, 30_000);
+
+  test("an older converted version still run by an open mission, its tick unfitted, is refused at start: nothing is bought", async () => {
+    // A mission still runs an older converted version, whose stop needs its tick as much as the current one's does.
+    const dir = mkdtempSync(join(tmpdir(), "agentix-convert-older-"));
+    dirs.push(dir);
+    const manifest = Manifest.parse(JSON.parse(MANIFEST));
+    const { surface, surface_hash } = surfaceOf([manifest]);
+    const older = convertTemplate({ name: "older", version: { blocks: [mkBlock("probe", "p", "true"), mkBlock("auto_exit", "x", "false")], entry: { stop: "close(0) * 0.9" }, needs: {}, defaults: {} }, trade: TRADE, interval: "1m", venue: manifest.name });
+    // The current version is the same conversion, fitted; only the older version's tick is still open.
+    const current = JSON.parse(fitTickInFile(JSON.stringify(convertTemplate({ name: "current", version: { blocks: [mkBlock("probe", "p", "true"), mkBlock("auto_exit", "x", "false")], entry: { stop: "close(0) * 0.9" }, needs: {}, defaults: {} }, trade: TRADE, interval: "1m", venue: manifest.name })), "0.01"));
+    const db = testDb(current);
+    db.query("UPDATE deployments SET surface = ?, surface_hash = ? WHERE id = 1").run(surface, surface_hash);
+    db.query("INSERT INTO template_versions (id, template_id, hash, blocks, created_at, file) VALUES (2, 1, 'v-older', '[]', 1, ?)").run(JSON.stringify(older));
+    db.query("INSERT INTO missions (id, sector_id, deployment_id, version_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 2, 'composer', 'live', 'm1', 'h', 1)").run();
+    const trading = realTrading(db, { dataDir: dir, qtyDecimals: 0 });
+    const asked: unknown[] = [];
+    const bridge = createDoorBridge({ db, trading, deploymentId: 1 });
+    const started = await startProgram({ db, deploymentId: 1, sectorId: 1, orbId: 1, dataDir: dir, sendDoorAsk: async (ask) => { asked.push(ask); return bridge(ask); } }).then((p) => { programs.push(p); return null; }, (e) => e as Error);
+    expect(started?.message).toBe("deployment 1's strategy reads its instrument's tick, and it isn't fitted");
+    expect(asked).toEqual([]);
+  }, 30_000);
+
   test("the converted composer produces the recorded door-call sequence on recorded bars", async () => {
     const dir = mkdtempSync(join(tmpdir(), "agentix-convert-proof-"));
     dirs.push(dir);
@@ -1582,6 +1635,9 @@ describe("the template converter", () => {
     });
     const db = testDb(strategy, "paper", MANIFEST);
     db.query("UPDATE deployments SET surface = ?, surface_hash = ? WHERE id = 1").run(surface, surface_hash);
+    // The converted strategy reads its instrument's tick as an open value, fitted when it runs (manager ruling
+    // 2026-11-23, (B)): here as the composer manager fits it, from the instrument (tick 0.01).
+    fitTick(db, 1, "0.01");
     const trading = realTrading(db, { dataDir: dir, qtyDecimals: 0 });
     const bridge = createDoorBridge({ db, trading, deploymentId: 1 });
     const composerSeq: DoorSeq = [];
@@ -1623,6 +1679,8 @@ describe("the template converter", () => {
       await prog.deliver({ kind: "data", id: `b-${idx}`, room: "market.fault-dex.paper:eth-paper:usdc.bar.1m", time: bar[0], body: window });
     }
 
-    expect(composerSeq).toEqual(fixtureSeq);
+    // The converted exits now sell what is held (the Master's ruling 2026-11-23, point 3): the recorded sequence's
+    // sells are the same orders, sized "held" for the door to work out.
+    expect(composerSeq).toEqual(fixtureSeq.map((r) => (r.side === "sell" ? { ...r, qty: "held" } : r)));
   }, 30_000);
 });

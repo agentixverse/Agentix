@@ -86,8 +86,9 @@ Each action carries `trade_id`: an entry's own action id, or the trade a sell cl
 
 ### Moving a stop
 
-27. A resting stop is moved by cancelling it and then placing the new one, as two actions of the same mission. The new stop is sent only once the cancel is `done`. Several stops may rest on one coin, but together they never lock more than is held.
+27. A resting stop is moved by cancelling it and then placing the new one, as two actions of the same mission. The new stop is sent only once the cancel is `done`. Several stops may rest on one coin, but together they never lock more than is held. When the old stop partly filled before it went, a new stop of a set qty is dropped, and one sized `"held"` or left unsized is sized then, to what is left.
 28. A move is refused when the new trigger is further from the current price than the resting one: lower for a sell stop under a long, higher for a buy stop under a short. The refusal names both prices.
+29. A sell sized `"held"` is sized inside the transaction (rule 7): a stop to its trade's unlocked closable, and in a move to that plus what the resting stop locked (rule 27); any other resting sell to that trade's unlocked closable, never more than the venue says it holds (rules 13 to 15), and refused while a stop rests; a market sell is the whole close (rule 16). It is put on the lot step once, then, and never re-sized while it rests. A test sizes it the same way.
 
 ## See also
 

@@ -6,7 +6,7 @@
   </ResponseField>
   <ResponseField name="type" type={"\"market\""} required>
   </ResponseField>
-  <ResponseField name="qty" type={"number"}>
+  <ResponseField name="qty" type={"number | \"held\""}>
   </ResponseField>
   <ResponseField name="quote_qty" type={"number"}>
   </ResponseField>
@@ -32,7 +32,7 @@
   </ResponseField>
   <ResponseField name="type" type={"\"limit\""} required>
   </ResponseField>
-  <ResponseField name="qty" type={"number"} required>
+  <ResponseField name="qty" type={"number | \"held\""} required>
   </ResponseField>
   <ResponseField name="price" type={"number"} required>
   </ResponseField>
@@ -62,7 +62,7 @@
   </ResponseField>
   <ResponseField name="type" type={"\"stop_loss\""} required>
   </ResponseField>
-  <ResponseField name="qty" type={"number"} required>
+  <ResponseField name="qty" type={"number | \"held\""} required>
   </ResponseField>
   <ResponseField name="trigger_price" type={"number"} required>
   </ResponseField>
@@ -72,7 +72,7 @@
   </ResponseField>
   <ResponseField name="type" type={"\"stop_loss_limit\""} required>
   </ResponseField>
-  <ResponseField name="qty" type={"number"} required>
+  <ResponseField name="qty" type={"number | \"held\""} required>
   </ResponseField>
   <ResponseField name="trigger_price" type={"number"} required>
   </ResponseField>
@@ -86,7 +86,7 @@
   </ResponseField>
   <ResponseField name="type" type={"\"take_profit\""} required>
   </ResponseField>
-  <ResponseField name="qty" type={"number"} required>
+  <ResponseField name="qty" type={"number | \"held\""} required>
   </ResponseField>
   <ResponseField name="trigger_price" type={"number"} required>
   </ResponseField>
@@ -96,7 +96,7 @@
   </ResponseField>
   <ResponseField name="type" type={"\"take_profit_limit\""} required>
   </ResponseField>
-  <ResponseField name="qty" type={"number"} required>
+  <ResponseField name="qty" type={"number | \"held\""} required>
   </ResponseField>
   <ResponseField name="trigger_price" type={"number"} required>
   </ResponseField>
@@ -110,7 +110,7 @@
   </ResponseField>
   <ResponseField name="type" type={"\"oco\""} required>
   </ResponseField>
-  <ResponseField name="qty" type={"number"} required>
+  <ResponseField name="qty" type={"number | \"held\""} required>
   </ResponseField>
   <ResponseField name="stop_loss" type={"bracket"} required>
     <Expandable title="fields">
