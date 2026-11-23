@@ -123,8 +123,12 @@ describe("a close during a wait", () => {
     await Bun.sleep(1300); // the next statement, on clock.1s (clock rule 7), shuts the gate, so reconciliation can't see this:
     await w.call("POST", `/orbs/${w.orb.id}/drills`, { kind: "close_position", assets: ["x:ETH", "x:USDC"], explained: true });
     await w.call("POST", `/missions/${m.id}/close`, { part: 1 });
-    const actions = w.db.query("SELECT id, trade_id, kind FROM actions WHERE mission_id = ?").all(m.id) as { id: string; trade_id: string; kind: string }[];
-    expect(actions.map((a) => a.trade_id)).toEqual(actions.map((a) => a.id));
+    const actions = w.db.query("SELECT id, trade_id, kind, target_id, trade, state FROM actions WHERE mission_id = ?").all(m.id) as { id: string; trade_id: string; kind: string; target_id: string | null; trade: string | null; state: string }[];
+    // No sell leaves for a position that's gone. The entry's stop (sized "held" since 9.4d, so it rests) is the one
+    // order in the way, and a whole close cancels it first (door rule 16).
+    const sells = actions.filter((a) => a.kind === "trade" && a.trade !== null && JSON.parse(a.trade).spot.side === "sell");
+    expect(sells.map((a) => JSON.parse(a.trade!).spot.type)).toEqual(["stop_loss"]);
+    expect(actions.filter((a) => a.kind === "cancel").map((a) => a.target_id)).toEqual(sells.map((a) => a.id));
   }, 30_000);
 });
 

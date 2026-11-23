@@ -110,7 +110,7 @@ export const spot: Mode<SpotTrade> = {
     // A size the door worked out (`held`) floors onto the lot and must reach the minimum; a size the asker wrote is
     // refused off it. A price the asker wrote is refused off the tick either way (spot rule 8).
     const strictQty = as === "open" || asked === true;
-    const strictPrice = as === "open" || asked !== false;
+    const strictPrice = as === "open" || asked === true || asked === "held";
     const minimum = as === "open" || asked === "held";
     const lotted = (q: MoneyWire) => {
       const fitted = onLot(i, q, minimum, strictQty);
