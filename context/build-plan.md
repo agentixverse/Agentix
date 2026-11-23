@@ -316,6 +316,32 @@ Gone after this step: that fidelity gap.
 
 **Done when.** The red tests pass, `parity` stays green, and Sol APPROVEs.
 
+#### 9.4f An oco is an entry's stop, and a lost oco is re-placed
+
+**What it is.** A stop and a target resting together is an oco, but the composer counts only a `stop_loss` order or attachment as an entry's stop (composer/overview rule 12, `check.rs find_stop`), so a strategy whose only stop is an oco leg can't load. Also a **money-path gap that exists today:** if the venue loses an oco, nothing re-places it. The host emits `gone` only for stop_loss and stop_loss_limit (`trading.ts:318`), the composer's `Gone` re-places only stop_loss (`order.rs:113`), and `activeStop` excludes an oco (`door.ts:190`, `trading.ts:1421`). Found by Worker 4 in 9.4d's round 3 (2026-11-23).
+
+**Size.** large. **Money path.**
+
+**Read first.** composer/overview rules 12 and 13 · `blocks/order.mdx` rules 3 and 4 · `door.mdx` rules 16, 27 and 28 · `context/workers/tasks/9.4d.md` (the round-3 rulings) · the helper's findings linked there.
+
+**Finished shape.**
+
+Exists after this step:
+- The docs: a valid spot oco sell's stop leg is an entry's stop (rules 12 and 13, order rules 3 and 4).
+- The composer: one shared stop classification and trigger lookup, used by `find_stop`, the save check, `stop_price` (`shell.rs:380`) and the wake scan (`cycle.rs:82`). An oco is checked against the venue's `oco` declaration, not `brackets` (`order.rs:420`). wasm rebuilt.
+- A lost oco is re-placed, sized "held", in the host and the composer. That happens only on an unexpected loss: never after a sibling leg executes or after our own cancel, and a partial fill is covered. `activeStop` counts an oco for moves and whole closes.
+- The studio converts stop plus take-profit target as one "held" oco. The 9.4b tie applies to its legs, and `tie.test` and `replay.test` "cost range" keep their numbers.
+
+Gone after this step: the studio's `t_stop` + numeric `t_target` pair (kept by 9.4d as on main).
+
+**Do.**
+- [ ] Red tests: a strategy whose only stop is an oco loads and protects; a lost oco is re-placed, but not after its sibling fills or our cancel; a partial fill; a move over a resting oco.
+- [ ] Docs, then the composer and the wasm, then the host's gone and `activeStop`, then the studio conversion.
+
+**Waits on you.** The docs amendment to rule 12 goes to the Master in this step's bundle.
+
+**Done when.** The red tests pass, `tie`, `replay` and `parity` stay green, and Sol APPROVEs.
+
 #### 9.2f Two screens the ledger still owes
 
 **What it is.** Two routes that are built and tested but have no screen: the tradespace's own policy, and adopting a foreign position. Found by the ledger check in the test triage (Worker 6, 2026-11-22).
