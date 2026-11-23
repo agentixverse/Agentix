@@ -58,7 +58,7 @@ The suite is slow (e2e files take 1–5 minutes), and a worker that waits on a r
 
 Tick each one here when it's done and verified, and report it to the Manager thread as you go. These are reports, not STOPs: carry straight on.
 
-- [ ] **M1 Triage.** Classify every failing test (the table above) in your notes, with evidence, and get Sol's check of the classifications. Report the counts per class and the root-cause groups.
+- [x] **M1 Triage.** Classify every failing test (the table above) in your notes, with evidence, and get Sol's check of the classifications. Report the counts per class and the root-cause groups.
 - [ ] **M2 `rules.test.ts`'s 6** (ledger, table owners, the state and casts ratchets, live CEL). These are code-hygiene rules, mostly fixed in the product.
 - [ ] **M3 `reflex`'s studio group** and every other test written for the old studio engine: one root cause, probably T.
 - [ ] **M4 Product bugs (P),** grouped by cause, money path first. Red test, fix, Sol APPROVE.
@@ -71,3 +71,17 @@ Tick each one here when it's done and verified, and report it to the Manager thr
 
 - `tests/e2e/permutations.test.ts`, and `paper.test.ts`'s two spend tests: Worker 7's.
 - `docs/`: the docs are the law. If one looks wrong, it goes on the Q list.
+
+## Manager ruling: M3 studio questions (2026-11-23)
+
+Source: `docs/concepts/strategies.mdx` lines 36, 65–72, 183; `reference/composer/codes.mdx` `cel.unknown_name`.
+
+- **Q1, an interval no thread serves: P, then T.** strategies.mdx's test table: "No past, and nothing said: the test is refused, by name. Quietly passing is how a test flatters you." A test that asks for 1s bars on a thread that offers 1m..1w has no past, so `POST /tests` must refuse it, naming the interval and the thread. Red test first. Then the studio tests move to an interval the fixture serves (1m), so they test what they mean to test.
+- **Q2, refusals at save: split by what save can know.**
+  - Probe `quote("bid")` with nothing declaring quotes: **P**. Line 36: every formula is checked before save, and "every name it reads exists". `cel.unknown_name` is a save code. Restore the save refusal, red test first.
+  - A block needing 2w bars: **T**. Whether anything serves a connection is matched at deploy ("What nothing meets is refused, by name", line 183) and in a test (line 71), not at save. Rewrite to `POST /deployments` → 400 naming it, and a test → refused naming it.
+  - A `live_only` block: **T if a test refuses it by name** (lines 70–71: no past and no `in_test` → refused), and save still takes it. If `POST /tests` runs it anyway, that's **P**, red test first.
+- **Q3, `highest` has no composer equivalent: an accepted limit for this lane.** Rewrite the year-of-one-minute-bars test to an indicator the converter has (sma), keeping the year and the speed check. The converter gap goes on the 10.1d ledger (Manager adds it).
+- **Q4 (d), report shape: T,** as you said. Assert the fills' own `at` and `basis`, citing `ReplayReport`.
+- **Docs drift, for the Q list, don't edit:** strategies.mdx line 178's Note still says "Not built … a test as a replay through the composer (6.10a and 6.10b). Today a test is the whole deployment, in a sandbox". 6.10a built it.
+- The P fixes aren't money path, but each needs a red test, and they go to Sol with Bundle B final.
