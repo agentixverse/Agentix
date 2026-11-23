@@ -9,14 +9,14 @@ import { z } from "zod";
 import { composerThreshold, factVars, refuseOverThreshold } from "../composer/wasm";
 import { canonicalHash, Money } from "@agentix/kernel";
 import { fitTickInFile, readsTick } from "../composer/store";
-import { apply, decideClose, decideStop, NO_KILLS, missionOf, type OrbView, Refused, type Book } from "../trading/engine";
+import { apply, decideClose, decideStop, NO_KILLS, missionOf, Refused, type Book } from "../trading/engine";
 import { decimal, e18, firedInBar, firstTouched, losesMore, moneyOf, slipped, volumeCap } from "../threads/kit/fill.js";
 import { scaled } from "../threads/market";
 import { Amounts } from "@agentix/kernel";
 import { type TradeJson } from "../modes";
 import { decideStart } from "../trading/engine";
 import { assetRules, doorQuestion, withBuffer, atRisk } from "../trading/instruments";
-import { baseAmountOf, baseOf, checkTestable, type Exit, readTrade, type Ticket } from "../modes";
+import { baseAmountOf, baseOf, checkTestable, Exit, readTrade, type Ticket } from "../modes";
 import type { MoneyWire } from "@agentix/kernel";
 import type { Instrument } from "../threads/market";
 import type { Quote } from "../threads/market";
@@ -107,6 +107,9 @@ const decimalText = (v: number | string): string => {
 /** A coin quantity off an ask (number or string) in whole units of the qty asset, priced as the door-price. Excess
  * precision is a refusal, never rounded off (door-bridge.ts:68 unitsOf: a value with more places than the qty asset's
  * decimals is refused, never rounded). */
+/** A resting order's trigger, as it was fitted: a stop's always has one. */
+const triggerOf = (t: Ticket): string => ("trigger_price" in t && typeof t.trigger_price === "string" ? t.trigger_price : "");
+
 function unitsOf(q: number | string, decimals: number, asset: string): bigint {
   const text = String(q);
   const [whole, frac = ""] = text.split(".");
@@ -511,9 +514,8 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
           }
           if (resting.length && body.order.type === testFills.stopType) {
             replaced = resting[0]!;
-            const restingTrigger = String((replaced.ticket as { trigger_price?: string }).trigger_price ?? "");
-            // decideStop reads only the orb's scope (its state and its sector's), which the book's orb carries.
-            const d = decideStop(book.orb as OrbView, missionOf(owner), "composer", undefined, { triggerPrice: decimalText(body.order.trigger_price ?? "0"), restingTrigger, currentPrice: String(currentBar()[4]), restingQty: baseAmountOf(mode.moves(replaced.ticket)) });
+            const restingTrigger = triggerOf(replaced.ticket);
+            const d = decideStop(book.orb, missionOf(owner), "composer", undefined, { triggerPrice: decimalText(body.order.trigger_price ?? "0"), restingTrigger, currentPrice: String(currentBar()[4]), restingQty: baseAmountOf(mode.moves(replaced.ticket)) });
             if ("refusal" in d) {
               refused.push({ at: lastEventAt, ...d.refusal });
               return { ask: ask.id, status: "refused", reason: d.refusal.reason };
@@ -529,7 +531,7 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
         // Live counts every sell in flight against the trade's closable, a resting take profit too; a move gets back what
         // the stop it replaces locked.
         const heldRoom = closable - lockedBy(owner.id) + (replaced ? baseAmountOf(mode.moves(replaced.ticket)) : 0n);
-        if (held) asked = { ...asked, ticket: { ...(asked.ticket as Record<string, unknown>), qty: { ...qty0, amount: String(heldRoom > 0n ? heldRoom : 0n) } } as never };
+        if (held) asked = readTrade({ [mode.name]: { ...askTradeJson(body.order), qty: { ...qty0, amount: String(heldRoom > 0n ? heldRoom : 0n) } } });
         const requested = baseAmountOf(mode.moves(asked.ticket));
         if (requested <= 0n) {
           refused.push({ at: lastEventAt, step: "policy", reason: "nothing is left to lock on this coin" });
@@ -598,9 +600,8 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
         if (resting.length && body.order.type === "stop_loss_limit") {
           // The move replaces one resting stop, as the door's does (admitStopMove), crediting its lock.
           replaced = resting[0]!;
-          const restingTrigger = String((replaced.ticket as { trigger_price?: string }).trigger_price ?? "");
-          // decideStop reads only the orb's scope (its state and its sector's), which the book's orb carries.
-          const d = decideStop(book.orb as OrbView, missionOf(m), "composer", undefined, { triggerPrice: decimalText(body.order.trigger_price ?? "0"), restingTrigger, currentPrice: String(currentBar()[4]), restingQty: baseAmountOf(mode.moves(replaced.ticket)) });
+          const restingTrigger = triggerOf(replaced.ticket);
+          const d = decideStop(book.orb, missionOf(m), "composer", undefined, { triggerPrice: decimalText(body.order.trigger_price ?? "0"), restingTrigger, currentPrice: String(currentBar()[4]), restingQty: baseAmountOf(mode.moves(replaced.ticket)) });
           if ("refusal" in d) {
             refused.push({ at: lastEventAt, ...d.refusal });
             return { ask: ask.id, status: "refused", reason: d.refusal.reason };
@@ -927,8 +928,8 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
     if (heldResting) {
       // A move gets back what the stop it replaces locked; the order is fitted with its own type and prices.
       const room = m.position - lockedBy(m.id) + (replaced ? baseAmountOf(mode.moves(replaced.ticket)) : 0n);
-      const exit = { type: orderQty.type!, ...(orderQty.price !== undefined ? { price: decimalText(orderQty.price) } : {}), ...(orderQty.trigger_price !== undefined ? { trigger_price: decimalText(orderQty.trigger_price) } : {}) } as Exit;
       try {
+        const exit = Exit.parse({ type: orderQty.type, ...(orderQty.price !== undefined ? { price: decimalText(orderQty.price) } : {}), ...(orderQty.trigger_price !== undefined ? { trigger_price: decimalText(orderQty.trigger_price) } : {}) });
         const own = mode.close(ticket, { amount: String(room > 0n ? room : 0n), asset: qty0.asset, decimals: qty0.decimals }, exit);
         wanted = baseAmountOf(mode.moves(mode.fit(own, instrument, null, orderQty.type!.startsWith("stop_loss") ? "stop" : "close", "held")));
       } catch (error) {

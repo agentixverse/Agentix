@@ -51,9 +51,12 @@ export function tickUnfitted(file: string): boolean {
   return connectionsOf(file)?.[TICK]?.set_by === "open";
 }
 
-function connectionsOf(file: string): Record<string, { set_by?: string }> | undefined {
+const Connections = z.object({ connections: z.record(z.string(), z.record(z.string(), z.unknown())) });
+
+function connectionsOf(file: string): Record<string, { set_by?: unknown }> | undefined {
   try {
-    return (JSON.parse(file) as { connections?: Record<string, { set_by?: string }> }).connections;
+    const read = Connections.safeParse(JSON.parse(file));
+    return read.success ? read.data.connections : undefined;
   } catch {
     return undefined;
   }
@@ -61,7 +64,7 @@ function connectionsOf(file: string): Record<string, { set_by?: string }> | unde
 
 /** The file with its tick fitted from this instrument, whatever it was fitted with before (a test of a deployment). */
 export function fitTickInFile(file: string, tickSize: string): string {
-  const parsed = JSON.parse(file) as { connections: Record<string, Record<string, unknown>> } & Record<string, unknown>;
+  const parsed = Connections.passthrough().parse(JSON.parse(file));
   for (const [name, is] of Object.entries(tickValues(tickSize))) {
     const conn = parsed.connections[name];
     if (conn) parsed.connections[name] = { value: conn.value, set_by: "written", is };
@@ -72,7 +75,7 @@ export function fitTickInFile(file: string, tickSize: string): string {
 /** The deployment's fitted tick, refreshed from its instrument each time its program starts. */
 export function fitTick(db: Database, deploymentId: number, tickSize: string): void {
   const r = row(z.object({ fitted: z.string().nullable() }), db.query("SELECT fitted FROM deployments WHERE id = ?").get(deploymentId));
-  const fitted = r?.fitted ? (JSON.parse(r.fitted) as { values?: Record<string, number> } & Record<string, unknown>) : { values: {}, warm_up: 0, reads: [] };
+  const fitted = r?.fitted ? z.object({ values: z.record(z.string(), z.number()).optional() }).passthrough().parse(JSON.parse(r.fitted)) : { values: {}, warm_up: 0, reads: [] };
   const next = { ...fitted, values: { ...(fitted.values ?? {}), ...tickValues(tickSize) } };
   db.query("UPDATE deployments SET fitted = ? WHERE id = ?").run(JSON.stringify(next), deploymentId);
 }
