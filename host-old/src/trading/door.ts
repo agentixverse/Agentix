@@ -5,7 +5,7 @@ import { AssetList, assetsKey, sameAssets } from "../modes/assets";
 import { Amounts, isOneOf, Money, MoneyWire, move, newActionId, row, rows, sqlList } from "@agentix/kernel";
 import { MISSION_CLOSABLE, MISSION_HOLDING, missionMachine } from "../lifecycle/machines";
 import { parseStored } from "../threads/manifest";
-import { asJson, baseOf, declaresOrder, type Exit, type OrderType, type ReadTrade, simulatesOrder } from "../modes";
+import { asJson, type Asked, baseOf, declaresOrder, type Exit, type OrderType, type ReadTrade, simulatesOrder } from "../modes";
 import { places, scaled, type Instrument } from "../threads/market";
 import { onPaper } from "../threads/paper";
 import { byHash } from "../threads/releases";
@@ -310,6 +310,19 @@ export function admitClose(db: Database, missionId: number, by: By, partial?: bi
     const orb = row(z.object({ id: z.number(), state: z.string() }), db.query("SELECT id, state FROM orbs WHERE id = ?").get(first.orb_id))!;
     const assets = tradeOf(first).ticket.assets;
     const view = missionView(db, m, first.orb_id, assets);
+    // A sell sized `"held"` (door rule 29) is one trade's unlocked closable, worked out here, inside the transaction,
+    // as an unsized stop is (admitStopInner), and never more than the venue says it holds (the cap, rules 13 to 15);
+    // the fit puts it on the lot step and refuses nothing.
+    if (placed?.asked === "held") {
+      const holding = tradesOf(db, m.id).filter((a) => keyOf(a) === keyOf(first) && closableOfTrade(db, a.id) > 0n);
+      if (holding.length > 1) throw new Refused("policy", `a sell sized "held" is of one trade, and mission ${m.id} holds this coin in ${holding.length}`);
+      const own = closableOfTrade(db, first.id);
+      // The one trade that holds it is sized below; another of the coin, sold out, has nothing to send.
+      if (own === 0n && holding.length === 1) continue;
+      const least = [view.closable, own, ...(cap !== undefined ? [cap] : [])].reduce((a, b) => (b < a ? b : a));
+      if (least <= 0n) throw new Refused("policy", "nothing is held to sell");
+      partial = least;
+    }
     const d = decideClose(orb, cap !== undefined && cap < view.closable ? { ...view, closable: cap } : view, by.kind, partial);
     if ("refusal" in d) throw new Refused(d.refusal.step, d.refusal.reason);
     // The flipped `closing` intent is mission-wide: the sweep would take every lane flat. The guard is per-orb:
@@ -371,7 +384,7 @@ export function admitBranchClose(db: Database, missionId: number, by: By, tradeI
 }
 
 /** How an exit is placed, and the venue's rules to put it on: the asker's prices are refused off the tick, never moved. */
-export type Placed = { exit: Exit; instrument: Instrument | null; asked?: boolean };
+export type Placed = { exit: Exit; instrument: Instrument | null; asked?: Asked };
 const STOPS: readonly OrderType[] = ["stop_loss", "stop_loss_limit"];
 
 /**
@@ -395,14 +408,16 @@ function mintClose(db: Database, m: Mission, entry: Action, qty: bigint, by: By,
 }
 
 /** A stop that rests at the venue, so it holds while Agentix is offline. On the tick when the venue says it. */
-export function admitStop(db: Database, missionId: number, triggerPrice: string, by: By, instrument: Instrument | null = null, requested?: bigint, tradeId?: string, price?: string, coin?: AssetList, orbId?: number): Action {
+export function admitStop(db: Database, missionId: number, triggerPrice: string, by: By, instrument: Instrument | null = null, requested?: bigint | "held", tradeId?: string, price?: string, coin?: AssetList, orbId?: number): Action {
   return admitStopInner(db, missionId, triggerPrice, by, instrument, requested, tradeId, price, coin, orbId);
 }
 
 /** The move's first half (door rule 27): the cancel of the resting stop, decided by decideStop with the
  * move's prices. Validates declaration, single-trade coverage, and `mode.fit` for the replacement stop
  * BEFORE minting the cancel so an invalid move refuses without disarming the resting stop. */
-export function admitStopMove(db: Database, missionId: number, triggerPrice: string, by: By, resting: Action, move: { restingTrigger: string; currentPrice?: string | null; restingQty: bigint }, instrument: Instrument | null = null, requested?: bigint, tradeId?: string, price?: string, coin?: AssetList, orbId?: number): Action {
+export function admitStopMove(db: Database, missionId: number, triggerPrice: string, by: By, resting: Action, move: { restingTrigger: string; currentPrice?: string | null; restingQty: bigint }, instrument: Instrument | null = null, asked?: bigint | "held", tradeId?: string, price?: string, coin?: AssetList, orbId?: number): Action {
+  // `"held"` (spot rule 8) is what an unsized stop locks, put on the lot step by the fit below.
+  const requested = asked === "held" ? undefined : asked;
   const m = requireOpen(db, missionId);
   if (!isInFlight(resting)) throw new Refused("mission", `stop ${resting.id} is no longer resting`);
   if (actionsOf(db, m.id).some((a) => a.kind === "cancel" && a.target_id === resting.id && a.state !== "failed")) throw new Refused("mission", "a stop is already being cancelled");
@@ -431,15 +446,17 @@ export function admitStopMove(db: Database, missionId: number, triggerPrice: str
   requireDeclared(db, target.thread_id, { type: exit.type });
   const qty = requested === undefined && d.qty > roomOf(target) ? roomOf(target) : d.qty;
   // Validate the replacement stop ticket (including mode.fit tick/lot checks) before minting the cancel.
-  closingTrade(db, m, target.id, qty, { exit, instrument, asked: true });
+  closingTrade(db, m, target.id, qty, { exit, instrument, asked: asked === "held" ? "held" : true });
   return mint(db, {
     sector_id: m.sector_id, orb_id: resting.orb_id, mission_id: m.id, thread_id: resting.thread_id, kind: "cancel",
     target_id: resting.id, trade: null, trade_id: resting.trade_id, started_by: by.kind,
   });
 }
 
-function admitStopInner(db: Database, missionId: number, triggerPrice: string, by: By, instrument: Instrument | null = null, requested?: bigint, tradeId?: string, price?: string, coin?: AssetList, orbId?: number): Action {
-
+function admitStopInner(db: Database, missionId: number, triggerPrice: string, by: By, instrument: Instrument | null = null, asked?: bigint | "held", tradeId?: string, price?: string, coin?: AssetList, orbId?: number): Action {
+  // `"held"` (spot rule 8): the trade's unlocked closable, the same single-trade amount an unsized stop locks, floored
+  // onto the lot step by the fit (decision 42) while its trigger stays strictly on the tick. Worked out once, here.
+  const requested = asked === "held" ? undefined : asked;
   const m = requireOpen(db, missionId);
   let trades = tradesOf(db, m.id);
   if (coin !== undefined) trades = trades.filter((a) => sameAssets(tradeOf(a).ticket.assets, coin));
@@ -466,7 +483,7 @@ function admitStopInner(db: Database, missionId: number, triggerPrice: string, b
   const qty = requested === undefined && d.qty > closableOfTrade(db, target.id) ? closableOfTrade(db, target.id) : d.qty;
   return mint(db, {
     sector_id: m.sector_id, orb_id: target.orb_id, mission_id: m.id, thread_id: target.thread_id, kind: "trade", trade_id: target.id,
-    target_id: null, trade: closingTrade(db, m, target.id, qty, { exit, instrument, asked: true }), started_by: by.kind,
+    target_id: null, trade: closingTrade(db, m, target.id, qty, { exit, instrument, asked: asked === "held" ? "held" : true }), started_by: by.kind,
   });
 }
 

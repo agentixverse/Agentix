@@ -8,14 +8,15 @@ import { join } from "node:path";
 import { z } from "zod";
 import { composerThreshold, factVars, refuseOverThreshold } from "../composer/wasm";
 import { canonicalHash, Money } from "@agentix/kernel";
-import { apply, decideClose, NO_KILLS, missionOf, Refused, type Book } from "../trading/engine";
+import { fitTickInFile, readsTick } from "../composer/store";
+import { apply, decideClose, decideStop, NO_KILLS, missionOf, type OrbView, Refused, type Book } from "../trading/engine";
 import { decimal, e18, firedInBar, firstTouched, losesMore, moneyOf, slipped, volumeCap } from "../threads/kit/fill.js";
 import { scaled } from "../threads/market";
 import { Amounts } from "@agentix/kernel";
 import { type TradeJson } from "../modes";
 import { decideStart } from "../trading/engine";
 import { assetRules, doorQuestion, withBuffer, atRisk } from "../trading/instruments";
-import { baseAmountOf, baseOf, checkTestable, readTrade, type Ticket } from "../modes";
+import { baseAmountOf, baseOf, checkTestable, type Exit, readTrade, type Ticket } from "../modes";
 import type { MoneyWire } from "@agentix/kernel";
 import type { Instrument } from "../threads/market";
 import type { Quote } from "../threads/market";
@@ -85,6 +86,24 @@ export async function makeInProcessInstance(): Promise<Link> {
   };
 }
 
+// Composer values are JSON numbers: String() of small values is scientific ("1e-8", "1.5e-7"),
+// which no money schema accepts (e18 requires plain decimal text). Expand the exponent.
+const decimalText = (v: number | string): string => {
+  const t = typeof v === "string" ? v : String(v);
+  if (!/[eE]/.test(t)) return t;
+  const [mant, exp] = t.split(/[eE]/) as [string, string];
+  const e = Number(exp);
+  const neg = mant.startsWith("-");
+  const m = neg ? mant.slice(1) : mant;
+  const parts = m.split(".");
+  const whole = parts[0] as string;
+  const frac = parts[1] ?? "";
+  const digits = whole + frac;
+  const point = whole.length + e;
+  if (point <= 0) return (neg ? "-" : "") + "0." + "0".repeat(-point) + digits;
+  if (point >= digits.length) return (neg ? "-" : "") + digits + "0".repeat(point - digits.length);
+  return (neg ? "-" : "") + digits.slice(0, point) + "." + digits.slice(point);
+};
 /** A coin quantity off an ask (number or string) in whole units of the qty asset, priced as the door-price. Excess
  * precision is a refusal, never rounded off (door-bridge.ts:68 unitsOf: a value with more places than the qty asset's
  * decimals is refused, never rounded). */
@@ -235,7 +254,8 @@ async function replayCosts(batch: Batch, costs: Costs, link: Link): Promise<Repl
   // Resting stops, oldest first. Live admits several resting stops side by side (door.test.ts:899: two 0.7 asks on 1 held
   // refuse the second when the first already reserved the quantity; 0.7+0.299 both rest) — a replacement would silently
   // drop the first, so each is armed here separately and each fires on its own crossing bars, never on another's.
-  type ArmedStop = { kind: "stop" | "target"; ticket: Ticket; ask: { id: string; to: string; mission: number }; nextBar: number; resting?: boolean };
+  // `oco`: an arm of an oco, which the door's resting stop (activeStop) never is.
+  type ArmedStop = { kind: "stop" | "target"; ticket: Ticket; ask: { id: string; to: string; mission: number }; nextBar: number; resting?: boolean; oco?: boolean };
   const stops: ArmedStop[] = [];
   // Reserved by an already-resting stop, for the admission check (door.test.ts:899: two 0.7 asks on 1 held refuse the
   // second when the first reserves the quantity).
@@ -243,6 +263,13 @@ async function replayCosts(batch: Batch, costs: Costs, link: Link): Promise<Repl
   // against its own arms, so a stop and a resting take profit can coexist over the full position
   // (an OCO, or two same-kind exits over it, behave the same as live).
   const reservedBy = (mission: number) => stops.filter((s) => s.ask.mission === mission).reduce((sum, s) => sum + baseAmountOf(mode.moves(s.ticket)), 0n);
+  // What every exit resting for the mission locks, each ask once: an oco's two arms are one order, locking its size once,
+  // as the door counts every sell in flight against closable.
+  const lockedBy = (mission: number) => {
+    const once = new Map<string, Unit>();
+    for (const s of stops) if (s.ask.mission === mission && !once.has(s.ask.id)) once.set(s.ask.id, baseAmountOf(mode.moves(s.ticket)));
+    return [...once.values()].reduce((sum, n) => sum + n, 0n);
+  };
   const reservedKind = (mission: number, kind: "stop" | "target") => stops.filter((s) => s.ask.mission === mission && s.kind === kind).reduce((sum, s) => sum + baseAmountOf(mode.moves(s.ticket)), 0n);
   let dust = 0;
   const pending: Pending[] = [];
@@ -414,28 +441,11 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
     // The mode's own fields from the batch trade, overwriting only what this ask actually names, including the bracket
     // (door-bridge:156 carries a stop as stop_loss: bracket(...) — so the door's strict entry fit sees an attached trigger
     // and spot.ts:91 refuses off-tick values instead of rounding them).
-    // Composer values are JSON numbers: String() of small values is scientific ("1e-8", "1.5e-7"),
-    // which no money schema accepts (e18 requires plain decimal text). Expand the exponent.
-    const decimalText = (v: number | string): string => {
-      const t = typeof v === "string" ? v : String(v);
-      if (!/[eE]/.test(t)) return t;
-      const [mant, exp] = t.split(/[eE]/) as [string, string];
-      const e = Number(exp);
-      const neg = mant.startsWith("-");
-      const m = neg ? mant.slice(1) : mant;
-      const parts = m.split(".");
-      const whole = parts[0] as string;
-      const frac = parts[1] ?? "";
-      const digits = whole + frac;
-      const point = whole.length + e;
-      if (point <= 0) return (neg ? "-" : "") + "0." + "0".repeat(-point) + digits;
-      if (point >= digits.length) return (neg ? "-" : "") + digits + "0".repeat(point - digits.length);
-      return (neg ? "-" : "") + digits.slice(0, point) + "." + digits.slice(point);
-    };
     const askTradeJson = (fragment: { side?: string; qty?: number | string; type?: string; price?: number | string; trigger_price?: number | string; stop_loss?: { trigger_price?: number | string; price?: number | string }; take_profit?: { trigger_price?: number | string; price?: number | string } }): Record<string, unknown> => {
       const base = (batch.trade as Record<string, Record<string, unknown>>)[mode.name]!;
       const frag: Record<string, unknown> = { ...base, ...(fragment.side !== undefined ? { side: fragment.side } : {}), ...(fragment.type !== undefined ? { type: fragment.type } : {}) };
-      if (fragment.qty !== undefined) frag.qty = { amount: String(unitsOf(fragment.qty, qty0.decimals, qty0.asset)), asset: qty0.asset, decimals: qty0.decimals };
+      // `"held"` is sized below, from what the owner holds, as the door sizes it (spot rule 8).
+      if (fragment.qty !== undefined && fragment.qty !== "held") frag.qty = { amount: String(unitsOf(fragment.qty, qty0.decimals, qty0.asset)), asset: qty0.asset, decimals: qty0.decimals };
       if (fragment.price !== undefined) frag.price = decimalText(fragment.price);
       if (fragment.trigger_price !== undefined) frag.trigger_price = decimalText(fragment.trigger_price);
       // leg fields are formula products in the composer (numbers), so every money field is stringified
@@ -486,29 +496,61 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
         // A stop and a resting take profit of the same position are alternatives (an OCO): each kind's pool guards the whole
         // position, so a stop and a take profit may both rest over it, never double-counting one lock.
         const closable = owner.state === "live" ? owner.position : 0n;
+        // `"held"` over a resting stop, as the door does it: a stop is a move (door rule 27, decideStop's rule 28 checks) of
+        // the one resting stop, its lock counted again, and it is taken off only once the new one fits; a take profit or an
+        // oco is a sized close, which the door refuses while a stop rests (decideClose, engine.ts), and the stop stays.
+        // Numeric exits keep their pools.
+        let replaced: (typeof stops)[number] | undefined;
+        if (body.order.qty === "held") {
+          // The door's resting stop (activeStop): a stop_loss of the mission, never an oco's arm, the oldest first.
+          const resting = stops.filter((s) => s.ask.mission === owner.id && s.kind === "stop" && !s.oco);
+          if (resting.length && body.order.type !== testFills.stopType) {
+            const reason = "a stop is resting; close the whole position or cancel it first";
+            refused.push({ at: lastEventAt, step: "mission", reason });
+            return { ask: ask.id, status: "refused", reason };
+          }
+          if (resting.length && body.order.type === testFills.stopType) {
+            replaced = resting[0]!;
+            const restingTrigger = String((replaced.ticket as { trigger_price?: string }).trigger_price ?? "");
+            // decideStop reads only the orb's scope (its state and its sector's), which the book's orb carries.
+            const d = decideStop(book.orb as OrbView, missionOf(owner), "composer", undefined, { triggerPrice: decimalText(body.order.trigger_price ?? "0"), restingTrigger, currentPrice: String(currentBar()[4]), restingQty: baseAmountOf(mode.moves(replaced.ticket)) });
+            if ("refusal" in d) {
+              refused.push({ at: lastEventAt, ...d.refusal });
+              return { ask: ask.id, status: "refused", reason: d.refusal.reason };
+            }
+          }
+        }
         // An oco arms both kinds at once, so it is judged against both pools, whichever is deeper.
         const reserved = body.order.type === "take_profit" ? reservedKind(owner.id, "target")
           : body.order.type === "oco" ? (reservedKind(owner.id, "stop") > reservedKind(owner.id, "target") ? reservedKind(owner.id, "stop") : reservedKind(owner.id, "target"))
           : reservedKind(owner.id, "stop");
+        // `"held"`: what is left to lock, the door's unsized stop, floored onto the lot by the fit below (admitStopInner).
+        const held = body.order.qty === "held";
+        // Live counts every sell in flight against the trade's closable, a resting take profit too; a move gets back what
+        // the stop it replaces locked.
+        const heldRoom = closable - lockedBy(owner.id) + (replaced ? baseAmountOf(mode.moves(replaced.ticket)) : 0n);
+        if (held) asked = { ...asked, ticket: { ...(asked.ticket as Record<string, unknown>), qty: { ...qty0, amount: String(heldRoom > 0n ? heldRoom : 0n) } } as never };
         const requested = baseAmountOf(mode.moves(asked.ticket));
         if (requested <= 0n) {
           refused.push({ at: lastEventAt, step: "policy", reason: "nothing is left to lock on this coin" });
           return { ask: ask.id, status: "refused", reason: "nothing is left to lock on this coin" };
         }
-        if (requested > closable - reserved) {
+        if (!held && requested > closable - reserved) {
           refused.push({ at: lastEventAt, step: "policy", reason: `only ${closable - reserved} is left to lock on this coin` });
           return { ask: ask.id, status: "refused", reason: `only ${closable - reserved} is left to lock on this coin` };
         }
         let fitted: Ticket;
         try {
           // an oco has no single trigger to fit (its triggers rest nested: the arming below fits each arm)
-          fitted = body.order.type === "oco" ? asked.ticket : mode.fit(asked.ticket, instrument, null, "stop", true);
+          fitted = body.order.type === "oco" ? asked.ticket : mode.fit(asked.ticket, instrument, null, "stop", held ? "held" : true);
         } catch (error) {
           const reason = error instanceof Error ? error.message : String(error);
           const step = error instanceof Refused ? error.step : "instrument";
           refused.push({ at: lastEventAt, step, reason });
           return { ask: ask.id, status: "refused", reason };
         }
+        // The new stop fits, so the one it replaces comes off now (door rule 27: the cancel, then the new stop).
+        if (replaced) stops.splice(stops.indexOf(replaced), 1);
         // A stop alone arms a stop, a take_profit alone a target, and the bracket (oco) both —
         // one ask, one lock, two armed entries whose tie the charge settles from smaller bars.
         if (body.order.type === "take_profit") {
@@ -519,7 +561,7 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
           // an off-tick arm refuses the whole ask instead of leaving the other arm resting.
           const arms: { kind: "stop" | "target"; ticket: Ticket }[] = [];
           try {
-            const legFit = (kind: "stop" | "target", price: string | undefined, att: { trigger_price?: string } | undefined): Ticket => mode.fit({ ...(fitted as unknown as Record<string, unknown>), type: kind === "stop" ? (price !== undefined ? "stop_loss_limit" : "stop_loss") : (price !== undefined ? "take_profit_limit" : "take_profit"), trigger_price: decimalText(att?.trigger_price ?? "0"), ...(price !== undefined ? { price } : {}) } as never, instrument, null, "stop", true);
+            const legFit = (kind: "stop" | "target", price: string | undefined, att: { trigger_price?: string } | undefined): Ticket => mode.fit({ ...(fitted as unknown as Record<string, unknown>), type: kind === "stop" ? (price !== undefined ? "stop_loss_limit" : "stop_loss") : (price !== undefined ? "take_profit_limit" : "take_profit"), trigger_price: decimalText(att?.trigger_price ?? "0"), ...(price !== undefined ? { price } : {}) } as never, instrument, null, "stop", held ? "held" : true);
             if (oco.stop_loss) arms.push({ kind: "stop", ticket: legFit("stop", oco.stop_loss.price, oco.stop_loss) });
             if (oco.take_profit) arms.push({ kind: "target", ticket: legFit("target", oco.take_profit.price, oco.take_profit) });
           } catch (error) {
@@ -528,7 +570,7 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
             refused.push({ at: lastEventAt, step, reason });
             return { ask: ask.id, status: "refused", reason };
           }
-          for (const a of arms) stops.push({ kind: a.kind, ticket: a.ticket, ask: { id: ask.id, to: ask.to, mission: owner.id }, nextBar: containingBar() });
+          for (const a of arms) stops.push({ kind: a.kind, ticket: a.ticket, ask: { id: ask.id, to: ask.to, mission: owner.id }, nextBar: containingBar(), oco: true });
         } else {
           stops.push({ kind: "stop", ticket: fitted, ask: { id: ask.id, to: ask.to, mission: owner.id }, nextBar: containingBar() });
         }
@@ -548,7 +590,27 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
           refused.push({ at: lastEventAt, step: "mission", reason });
           return { ask: ask.id, status: "refused", reason };
         }
-        return closeMission(ask, m, body.order);
+        // A "held" sell over a resting stop is admitted as the door admits it, before the replay sells anything at market:
+        // a stop_loss_limit is a move (door rules 27-28), any other resting type a sized close the door refuses while a
+        // stop rests (decideClose). A market sale is the whole close, which takes the stop off first.
+        const resting = body.order.qty === "held" ? stops.filter((s) => s.ask.mission === m.id && s.kind === "stop" && !s.oco) : [];
+        let replaced: (typeof stops)[number] | undefined;
+        if (resting.length && body.order.type === "stop_loss_limit") {
+          // The move replaces one resting stop, as the door's does (admitStopMove), crediting its lock.
+          replaced = resting[0]!;
+          const restingTrigger = String((replaced.ticket as { trigger_price?: string }).trigger_price ?? "");
+          // decideStop reads only the orb's scope (its state and its sector's), which the book's orb carries.
+          const d = decideStop(book.orb as OrbView, missionOf(m), "composer", undefined, { triggerPrice: decimalText(body.order.trigger_price ?? "0"), restingTrigger, currentPrice: String(currentBar()[4]), restingQty: baseAmountOf(mode.moves(replaced.ticket)) });
+          if ("refusal" in d) {
+            refused.push({ at: lastEventAt, ...d.refusal });
+            return { ask: ask.id, status: "refused", reason: d.refusal.reason };
+          }
+        } else if (resting.length && body.order.type !== "market") {
+          const reason = "a stop is resting; close the whole position or cancel it first";
+          refused.push({ at: lastEventAt, step: "mission", reason });
+          return { ask: ask.id, status: "refused", reason };
+        }
+        return closeMission(ask, m, body.order, replaced);
       }
       if (live) {
         refused.push({ at: lastEventAt, step: "scope", reason: "a trade is already open" });
@@ -842,16 +904,39 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
     }
     return true;
   };
-  const closeMission = (ask: Ask, m: NonNullable<ReturnType<typeof openMission>>, orderQty?: { qty?: number | string }): DoorReply => {
+  const closeMission = (ask: Ask, m: NonNullable<ReturnType<typeof openMission>>, orderQty?: { qty?: number | string; type?: string; price?: number | string; trigger_price?: number | string }, replaced?: (typeof stops)[number]): DoorReply => {
+    // A sell that would rest at its price is sold at market here: the replay can't rest a limit yet (build plan 9.4e).
+    if (orderQty?.type === "limit" || orderQty?.type === "stop_loss_limit" || orderQty?.type === "take_profit_limit") {
+      const gap = `a ${orderQty.type} sell was replayed as a sale at market: the replay can't rest it at its price yet (build plan 9.4e)`;
+      if (!fidelity_gaps.includes(gap)) fidelity_gaps.push(gap);
+    }
     // The quantity conversion is a refusal, not a crash (door-bridge.ts:68 unitsOf throws there; the live door refuses the
     // ask with that instrument reason instead of killing the replay).
     let wanted: bigint;
-    try { wanted = orderQty?.qty !== undefined ? unitsOf(orderQty.qty, qty0.decimals, qty0.asset) : m.position; }
+    try { wanted = orderQty?.qty !== undefined && orderQty.qty !== "held" ? unitsOf(orderQty.qty, qty0.decimals, qty0.asset) : m.position; }
     catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       const step = error instanceof Refused ? error.step : "instrument";
       refused.push({ at: lastEventAt, step, reason });
       return { ask: ask.id, status: "refused", reason };
+    }
+    // A "held" sell that would rest is sized as the door sizes it (admitClose): what is left after every sell in flight,
+    // a resting take profit too, fitted with "held" so nothing and too little are refused, never left as dust; the
+    // exits it doesn't replace keep resting. A market sale is the whole close.
+    const heldResting = orderQty?.qty === "held" && orderQty.type !== undefined && orderQty.type !== "market";
+    if (heldResting) {
+      // A move gets back what the stop it replaces locked; the order is fitted with its own type and prices.
+      const room = m.position - lockedBy(m.id) + (replaced ? baseAmountOf(mode.moves(replaced.ticket)) : 0n);
+      const exit = { type: orderQty.type!, ...(orderQty.price !== undefined ? { price: decimalText(orderQty.price) } : {}), ...(orderQty.trigger_price !== undefined ? { trigger_price: decimalText(orderQty.trigger_price) } : {}) } as Exit;
+      try {
+        const own = mode.close(ticket, { amount: String(room > 0n ? room : 0n), asset: qty0.asset, decimals: qty0.decimals }, exit);
+        wanted = baseAmountOf(mode.moves(mode.fit(own, instrument, null, orderQty.type!.startsWith("stop_loss") ? "stop" : "close", "held")));
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        const step = error instanceof Refused ? error.step : "instrument";
+        refused.push({ at: lastEventAt, step, reason });
+        return { ask: ask.id, status: "refused", reason };
+      }
     }
     const d = decideClose(book.orb, missionOf(m), "host");
     if ("refusal" in d) {
@@ -862,8 +947,10 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
     const closeable = sellable(d.send.close);
     const units = closeable < wanted ? closeable : wanted;
     // The close removes that mission's resting stops (live arms them against the mission, and closing its position
-    // leaves nothing to stop); other missions' stops still rest.
-    for (let i = stops.length - 1; i >= 0; i--) if (stops[i]!.ask.mission === m.id) stops.splice(i, 1);
+    // leaves nothing to stop); other missions' stops still rest. A sized "held" sell leaves them be.
+    if (!heldResting) for (let i = stops.length - 1; i >= 0; i--) if (stops[i]!.ask.mission === m.id) stops.splice(i, 1);
+    // The new order fits, so the stop it replaces comes off now (door rule 27).
+    if (replaced) stops.splice(stops.indexOf(replaced), 1);
     if (units === 0n) {
       // Only dust what can't be sold: a sold-nothing close leaves a sellable position open, it is not dust.
       if (closeable === 0n && m.position > 0n) leaveDust(m.id);
@@ -1062,7 +1149,10 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
     if (cursor >= 0) fillAt(cursor);
   };
 
-  const loaded = JSON.parse(link.load(batch.file!, "null", batch.surface!)) as { refused?: string[] };
+  // A converted strategy reads its instrument's tick as an open value: a test fits it from its own instrument, as the
+  // composer manager does when a deployment runs (manager ruling 2026-11-23, (B)). Unfitted, its stop could never be sent.
+  const file = readsTick(batch.file!) ? fitTickInFile(batch.file!, instrument.tick_size) : batch.file!;
+  const loaded = JSON.parse(link.load(file, "null", batch.surface!)) as { refused?: string[] };
   if (loaded.refused?.length) throw new Error(`composer load refused: ${loaded.refused.join("; ")}`);
   // Recorded scout answers belong on the scout connection as their own events (keyed by mission), never as
   // answers to outbox asks — the composer executes them itself as scout ToolEvents (cycle.rs).

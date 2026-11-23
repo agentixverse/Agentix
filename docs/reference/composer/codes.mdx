@@ -42,6 +42,7 @@ Every refusal at save (`composer.refusal`) and every composer error at run (`blo
 | `stop.none` | An entry opens a trade with no stop covering its coin (at save or at run) | Attach `stop_loss` or place a covering `stop_loss` order after the entry |
 | `order.unsupported_type` | Order `type` is not declared by the trade thread for that mode | Use an order type declared by the trade thread |
 | `order.no_brackets` | Attached `stop_loss` or `take_profit` used without `brackets` | Make the stop its own order block |
+| `order.held_buy` | A buy's `qty` is `"held"`: only a sell is sized by what is held | Give the buy its qty |
 | `order.door_refused` | The door refused the order at run | Check the door refusal message and order fields |
 | `order.invalid` | Resolved order fields are invalid at run | Fix the order field formula or values |
 

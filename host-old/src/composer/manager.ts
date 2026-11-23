@@ -5,13 +5,14 @@ import { DEPLOYMENT_WATCHED } from "../lifecycle/machines";
 import type { BlockToolName } from "../agents/scout";
 import type { Rooms } from "../infrastructure/rooms";
 import type { Tools } from "../infrastructure/tools";
+import { AssetList } from "../modes/assets";
 import { getMission } from "../trading/positions";
 import type { Trading } from "../trading/trading";
 import { answerLater, createDoorBridge } from "./door-bridge";
 import { rmSync } from "node:fs";
 import { STOP_WAIT_MS, sweepComposerProcs } from "../sandbox/composer-spawn";
 import { startProgram, type RunningProgram } from "./runtime";
-import { deploymentProgram, deploymentVersions } from "./store";
+import { deploymentProgram, deploymentVersions, fitTick, readsTick } from "./store";
 import { tickExplorations } from "./schedule";
 
 const ActiveDep = z.object({ id: z.number(), sector_id: z.number(), orb_id: z.number(), state: z.string() });
@@ -61,6 +62,15 @@ export function createComposerManager(deps: {
     listen(d, tr);
     starting.add(dep.id);
     try {
+      // A converted strategy reads its instrument's tick as an `open` value: fitted here, each time it starts, from the
+      // lane's instrument (manager ruling 2026-11-23, (B)). If the instrument can't be read, the program doesn't start.
+      const stored = row(z.object({ file: z.string().nullable() }), d.query("SELECT file FROM deployments WHERE id = ?").get(dep.id))?.file ?? null;
+      // Any version it loads may be a conversion that reads the tick (an older active one too).
+      if (stored !== null && (readsTick(stored) || deploymentVersions(d, dep.id).some((v) => readsTick(v.file)))) {
+        const venue = (JSON.parse(stored) as { connections?: { venue?: { assets?: unknown; mode?: string } } }).connections?.venue;
+        const i = await tr.instrumentFor(dep.orb_id, AssetList.parse(venue?.assets), venue?.mode);
+        fitTick(d, dep.id, i.tick_size);
+      }
       const prog = await startProgram({
         owner,
         db: d,

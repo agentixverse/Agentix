@@ -40,6 +40,7 @@ An `order` block asks the door to place one order. Its fields are exactly the or
 10. **An order block passes on the door's first answer that the order stands:** filled, in whole or in part, for a type that doesn't rest; resting at the venue for one that does. Its `ask.deadline` covers only that answer. Fills that come later are door events that move the mission, not the block. Every door answer is matched by its ask id against the mission's own record of its asks, whether or not a block still waits on it, so a later fill and a stop that fills at the venue count toward the holding of the coin they trade.
 11. **A price is sent as the strategy gives it.** Agentix never moves a price you wrote or computed onto the tick. Where the thread's `instruments` give a tick, the door refuses a price off it, naming the price, the tick and the block. Putting prices on the tick is the author's own [modifier](/reference/composer/modifiers): see [Snap to the tick](/tutorials/snap-to-the-tick) (decided 2026-11-15, built in 6.7f and 6.8a).
 12. **Every order is measured against its [expectations](/reference/composer/expectations),** from its own `expect`, or else its orb's, its sector's or the host's ranges. An expectation never refuses or closes an order.
+13. **A sell's `qty` may be `"held"`: everything the trade holds.** It is written as that word, never a formula, so the approval screen shows it. The door works the amount out once, when it places the order: the trade's unlocked closable, put on the lot step ([spot rule 8](/reference/modes/spot/overview#rules)). Its prices stay as written. A resting order sized `"held"` is never re-sized; a new placement reads what is held then. A buy sized `"held"` is refused at save (`order.held_buy`), and one a modifier turns into a buy is refused when it is sent (decided 2026-11-23, built in 9.4d).
 
 ## Example
 
@@ -78,6 +79,7 @@ A stop as its own order block, and a close:
 | has a field its type doesn't take | [the order](/reference/modes/spot/overview#refused-when) |
 | has a type its thread didn't declare | rule 1 |
 | attaches a stop to a thread without `brackets` | rule 6 |
+| sizes a buy `"held"` | rule 13 |
 | names a `via` that isn't a `trade` connection | the block has no thread to ask |
 
 ## See also

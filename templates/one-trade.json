@@ -28,7 +28,7 @@
         "title": "stop",
         "via": "venue",
         "bound": "once",
-        "fields": { "side": "sell", "type": "stop_loss", "qty": { "cel": "qty" }, "trigger_price": { "cel": "trigger" } },
+        "fields": { "side": "sell", "type": "stop_loss", "qty": "held", "trigger_price": { "cel": "trigger" } },
         "ask": { "deadline": "1h", "catch": "up" }
       }
     ]

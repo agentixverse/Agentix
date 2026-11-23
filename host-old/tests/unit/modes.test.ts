@@ -455,3 +455,22 @@ describe("a spend whose decimals are the instrument's quote decimals, never the 
     expect(() => baseOf(size as any)).toThrow(/base coin/);
   });
 });
+
+describe('9.4d spot.fit for a size the door worked out ("held")', () => {
+  // A venue with no minimum: a "held" size under one lot step floors to nothing, which is refused, never sent as 0.
+  const free = Instrument.parse({ assets: ["x:ETH", "x:USDC"], display: "ETH/USDC", kind: "spot", base: "eth", quote: "usdc", quote_decimals: 6, settle: "usdc", price_asset: "usdc", qty_asset: "eth", qty_decimals: 18, contract_size: "1", contract_asset: "eth", lot_step: "0.001", min_qty: "0", tick_size: "0.01" });
+  const stop = (amount: string, trigger = "90.00") => ({ assets: ["x:ETH", "x:USDC"], side: "sell", qty: { amount, asset: "eth", decimals: 18 }, type: "stop_loss", trigger_price: trigger }) as never;
+
+  test("floors onto the lot step, keeping the trigger as written", () => {
+    expect((spot.fit(stop("998500000000000000"), free, null, "stop", "held") as any).qty.amount).toBe("998000000000000000");
+  });
+
+  test("refuses one that floors to nothing, even with no minimum", () => {
+    // proves: modes/spot/overview.8
+    expect(() => spot.fit(stop("500000000000000"), free, null, "stop", "held")).toThrow("nothing of 500000000000000 held is a whole lot step of 0.001 on ETH/USDC");
+  });
+
+  test("still refuses a trigger off the tick", () => {
+    expect(() => spot.fit(stop("998500000000000000", "90.005"), free, null, "stop", "held")).toThrow("isn't on the tick");
+  });
+});

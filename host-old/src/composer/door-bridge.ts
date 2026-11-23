@@ -194,7 +194,9 @@ export function createDoorBridge(deps: { db: Database; trading: Trading; deploym
     if (!coin.success) throw new Unsendable(`${ask.to} names no single coin for this order`);
     const i = await deps.trading.instrumentFor(lane.orb_id, coin.data, conn.data.mode);
     if (order.qty !== undefined && order.quote_qty !== undefined) throw new Unsendable("the order names both qty and quote_qty");
-    const amount = order.qty === undefined ? undefined : unitsOf(order.qty, i.qty_decimals, i.qty_asset);
+    // `"held"` (spot rule 8) is a sell's size the door works out at placing time: no amount is sent from here.
+    const held = order.qty === "held";
+    const amount = order.qty === undefined || held ? undefined : unitsOf(order.qty, i.qty_decimals, i.qty_asset);
     const spend = order.quote_qty === undefined ? undefined : unitsOf(order.quote_qty, i.quote_decimals, i.quote);
 
     // Whether it opens is the mode's to say (`openProblem`), never a side's name: one that can open is an entry, and
@@ -220,6 +222,7 @@ export function createDoorBridge(deps: { db: Database; trading: Trading; deploym
     };
     const read = readTrade(asked);
     if (read.mode.openProblem(read.ticket) === null) {
+      if (held) throw new Unsendable("a buy can't be sized \"held\": it holds nothing yet");
       if (amount === undefined && spend === undefined) throw new Unsendable("the order names no qty");
       return deps.trading.enter(ask.mission, lane.orb_id, asked, COMPOSER, { id: ask.id, to: ask.to, block: ask.block, expect: askExpectValid });
     }
@@ -228,10 +231,10 @@ export function createDoorBridge(deps: { db: Database; trading: Trading; deploym
     const exit = Exit.parse(placed);
     if (exit.type === "stop_loss" || exit.type === "stop_loss_limit") {
       if (exit.trigger_price === undefined) throw new Unsendable("the stop names no trigger_price");
-      await deps.trading.armStop(ask.mission, exit.trigger_price, COMPOSER, { qty: amount, ask: { id: ask.id, to: ask.to, block: ask.block, expect: askExpectValid }, coin: coin.data, orbId: lane.orb_id, ...(exit.price !== undefined ? { price: exit.price } : {}) });
+      await deps.trading.armStop(ask.mission, exit.trigger_price, COMPOSER, { qty: held ? "held" : amount, ask: { id: ask.id, to: ask.to, block: ask.block, expect: askExpectValid }, coin: coin.data, orbId: lane.orb_id, ...(exit.price !== undefined ? { price: exit.price } : {}) });
       return deps.trading.actionsOfAsk(ask.mission, ask.id);
     }
-    await deps.trading.close(ask.mission, amount === undefined ? undefined : String(amount), COMPOSER, { ask: { id: ask.id, to: ask.to, block: ask.block, expect: askExpectValid }, coin: coin.data, exit, orbId: lane.orb_id });
+    await deps.trading.close(ask.mission, amount === undefined ? undefined : String(amount), COMPOSER, { ask: { id: ask.id, to: ask.to, block: ask.block, expect: askExpectValid }, coin: coin.data, exit, orbId: lane.orb_id, ...(held ? { held: true } : {}) });
     return deps.trading.actionsOfAsk(ask.mission, ask.id);
   }
 

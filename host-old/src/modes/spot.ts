@@ -107,12 +107,22 @@ export const spot: Mode<SpotTrade> = {
       }
       return { ...t, base: { asset: i.qty_asset, decimals: i.qty_decimals } };
     }
-    const strict = as === "open" || asked;
-    if (as === "stop") return { ...t, qty: onLot(i, t.qty!, false, strict), trigger_price: strict ? requireTick(i, t.trigger_price!) : onTick(i, t.trigger_price!, t.side), ...(t.price !== undefined ? { price: requireTick(i, t.price) } : {}) };
-    const qty = onLot(i, t.qty!, as === "open", strict);
+    // A size the door worked out (`held`) floors onto the lot and must reach the minimum; a size the asker wrote is
+    // refused off it. A price the asker wrote is refused off the tick either way (spot rule 8).
+    const strictQty = as === "open" || asked === true;
+    const strictPrice = as === "open" || asked === true || asked === "held";
+    const minimum = as === "open" || asked === "held";
+    const lotted = (q: MoneyWire) => {
+      const fitted = onLot(i, q, minimum, strictQty);
+      // Nothing left on the lot step is refused, never sent as 0, even where the venue names no minimum.
+      if (asked === "held" && BigInt(fitted.amount) === 0n) throw new Refused("instrument", `nothing of ${q.amount} held is a whole lot step of ${i.lot_step} on ${i.display}`);
+      return fitted;
+    };
+    if (as === "stop") return { ...t, qty: lotted(t.qty!), trigger_price: strictPrice ? requireTick(i, t.trigger_price!) : onTick(i, t.trigger_price!, t.side), ...(t.price !== undefined ? { price: requireTick(i, t.price) } : {}) };
+    const qty = lotted(t.qty!);
     t = { ...t, qty };
     // A price the asker wrote sits on the tick or is refused, never moved: an entry's, and an exit's it asked for.
-    if (strict) {
+    if (strictPrice) {
       const fitted = { ...t };
       if (fitted.price !== undefined) fitted.price = requireTick(i, fitted.price);
       if (fitted.trigger_price !== undefined) fitted.trigger_price = requireTick(i, fitted.trigger_price);

@@ -337,7 +337,8 @@ export function openValuesOfFile(file: string): { name: string; schema: Record<s
     return []; // an unparseable file is refused by the check, never here
   }
   return Object.entries(doc.connections ?? {})
-    .filter(([, k]) => k?.set_by === "open" && typeof k?.value === "object" && k?.value !== null)
+    // The instrument's tick is fitted by the host from the venue, never proposed (composer/store.ts TICK, TICK_PLACES).
+    .filter(([name, k]) => k?.set_by === "open" && typeof k?.value === "object" && k?.value !== null && name !== "instrument_tick" && name !== "instrument_tick_places")
     .map(([name, k]) => ({ name, schema: k.value as Record<string, unknown> }));
 }
 

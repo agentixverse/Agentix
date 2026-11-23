@@ -4,6 +4,34 @@
  * A leaf of the tree: `logic`, `listen` or `order`.
  */
 export type Block = Logic | Listen | Order;
+/**
+ * Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell.
+ */
+export type Held = "held";
+/**
+ * Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell.
+ */
+export type Held1 = "held";
+/**
+ * Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell.
+ */
+export type Held2 = "held";
+/**
+ * Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell.
+ */
+export type Held3 = "held";
+/**
+ * Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell.
+ */
+export type Held4 = "held";
+/**
+ * Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell.
+ */
+export type Held5 = "held";
+/**
+ * Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell.
+ */
+export type Held6 = "held";
 
 export interface Logic {
   /**
@@ -321,7 +349,8 @@ export interface MarketByQuantity {
         decimals: number;
       }
     | number
-    | AFormula;
+    | AFormula
+    | Held;
   /**
    * An order the venue places when this one fills, for the quantity that filled.
    */
@@ -555,7 +584,8 @@ export interface Limit {
         decimals: number;
       }
     | number
-    | AFormula14;
+    | AFormula14
+    | Held1;
   /**
    * A limit price, in the quote.
    */
@@ -705,7 +735,8 @@ export interface StopLoss {
         decimals: number;
       }
     | number
-    | AFormula24;
+    | AFormula24
+    | Held2;
   /**
    * The price that wakes a resting order.
    */
@@ -757,7 +788,8 @@ export interface StopLossLimit {
         decimals: number;
       }
     | number
-    | AFormula26;
+    | AFormula26
+    | Held3;
   /**
    * The price that wakes a resting order.
    */
@@ -832,7 +864,8 @@ export interface TakeProfit {
         decimals: number;
       }
     | number
-    | AFormula30;
+    | AFormula30
+    | Held4;
   /**
    * The price that wakes a resting order.
    */
@@ -884,7 +917,8 @@ export interface TakeProfitLimit {
         decimals: number;
       }
     | number
-    | AFormula32;
+    | AFormula32
+    | Held5;
   /**
    * The price that wakes a resting order.
    */
@@ -959,7 +993,8 @@ export interface Oco {
         decimals: number;
       }
     | number
-    | AFormula36;
+    | AFormula36
+    | Held6;
   /**
    * An order the venue places when this one fills, for the quantity that filled.
    */

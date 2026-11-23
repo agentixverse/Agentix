@@ -1111,6 +1111,7 @@ describe("R4 spike-2 refusals", () => {
 // set's realized quote, descending.
 import { runInSandbox } from "../../src/reflex/studio";
 import { convertTemplate } from "../../src/composer/convert";
+import { materializeOpen, readsTick, tickValues } from "../../src/composer/store";
 
 const sub = (t: number, o: number, h: number, l: number, c: number) => [t, o, h, l, c, 1] as any;
 
@@ -1420,3 +1421,260 @@ describe("cost ranges and sweeps", () => {
     expect(newest.file ?? "").toContain("t_levels");
     db.close();
   });
+
+describe('9.4d a resting exit sized "held", in the replay as at the door', () => {
+  const heldStop = (trigger: string) => JSON.stringify({
+    agentix: 1, name: "r3", directions: "t", explore: "once",
+    connections: {
+      bars: { room: "market.parity-net.x:OPEN-x:USDC.bar.1m", assets: [["x:OPEN", "x:USDC"]], last: 1, wake: "each" },
+      venue: { trade: "parity-net", mode: "spot", assets: ["x:OPEN", "x:USDC"] },
+    },
+    tree: { type: "line", title: "t", id: "n_1", children: [
+      { type: "logic", title: "gate", pass: "true", id: "n_1_1" },
+      { type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "1.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_2" },
+      { type: "order", title: "stop", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: "held", trigger_price: { cel: trigger } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_3" },
+    ] },
+  });
+  const run = async (trigger: string) => {
+    const file = heldStop(trigger);
+    const events = batchEvents({ file, interval: "1m", from: T0, to: T0 + 280_000, ms: 60_000, bars, others: {}, data: {}, thread: "parity-net", assets: ["x:OPEN", "x:USDC"], missions: [] });
+    // A 15 bps fee taken in the coin bought leaves 0.9985 of the 1.0 bought: off the 0.001 lot step.
+    const [report] = await replayBatch({ ...batchFor("105.0"), file, events, costs: [{ fee_bps: 15, slippage_bps: 5, delay_ms: 0, volume_share_bps: 10_000 }] } as never);
+    return report!;
+  };
+
+  test('a "held" stop rests for what the fee left, floored onto the lot step, and fires for it', async () => {
+    // proves: laws/door.29
+    const report = await run("105.0");
+    expect(report.refused).toEqual([]);
+    const stop = (report.fills as unknown as { basis: string; qty: { amount: string } }[]).find((f) => f.basis === "stop");
+    expect(stop).toBeDefined();
+    expect(stop!.qty.amount).toBe("998000000000000000");
+  }, 60_000);
+
+  test('a "held" stop with its trigger off the tick is refused, as the door refuses it', async () => {
+    const report = await run("105.005");
+    expect(report.refused.map((r: { reason: string }) => r.reason)).toEqual(["105.005 isn't on the tick of 0.01 on OPEN/USDC"]);
+    expect((report.fills as unknown as { basis: string }[]).filter((f) => f.basis === "stop")).toEqual([]);
+  }, 60_000);
+});
+
+describe('9.4d a "held" exit over a resting stop, in the replay as at the door', () => {
+  const tree = (exits: object[]) => JSON.stringify({
+    agentix: 1, name: "r3", directions: "t", explore: "once",
+    connections: {
+      bars: { room: "market.parity-net.x:OPEN-x:USDC.bar.1m", assets: [["x:OPEN", "x:USDC"]], last: 1, wake: "each" },
+      venue: { trade: "parity-net", mode: "spot", assets: ["x:OPEN", "x:USDC"] },
+    },
+    tree: { type: "line", title: "t", id: "n_1", children: [
+      { type: "logic", title: "gate", pass: "true", id: "n_1_1" },
+      { type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "1.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_2" },
+      ...exits.map((fields, i) => ({ type: "order", title: `exit${i}`, via: "venue", bound: "once", fields, ask: { deadline: "1h", catch: "up" }, id: `n_1_${i + 3}` })),
+    ] },
+  });
+  const run = async (exits: object[]) => {
+    const file = tree(exits);
+    const events = batchEvents({ file, interval: "1m", from: T0, to: T0 + 280_000, ms: 60_000, bars, others: {}, data: {}, thread: "parity-net", assets: ["x:OPEN", "x:USDC"], missions: [] });
+    const [report] = await replayBatch({ ...batchFor("105.0"), file, events, costs: [{ fee_bps: 15, slippage_bps: 0, delay_ms: 0, volume_share_bps: 10_000 }] } as never);
+    return report!;
+  };
+
+  test('a second "held" stop is a move (door rule 27): the first is cancelled, and the new one rests for all of it', async () => {
+    // proves: laws/door.29, laws/door.27
+    const report = await run([
+      { side: "sell", type: "stop_loss", qty: "held", trigger_price: { cel: "105.0" } },
+      { side: "sell", type: "stop_loss", qty: "held", trigger_price: { cel: "106.0" } },
+    ]);
+    expect(report.refused).toEqual([]);
+    const stops = (report.fills as unknown as { basis: string; qty: { amount: string }; price: string }[]).filter((f) => f.basis === "stop");
+    expect(stops.map((f) => [f.qty.amount, f.price])).toEqual([["998000000000000000", "106"]]);
+  }, 60_000);
+
+  for (const fields of [
+    { side: "sell", type: "limit", qty: "held", price: { cel: "111.0" } },
+    { side: "sell", type: "take_profit_limit", qty: "held", trigger_price: { cel: "111.0" }, price: { cel: "110.5" } },
+  ]) {
+    test(`a "held" ${fields.type} sell over a resting stop is refused, as the door refuses it, before any sale at market`, async () => {
+      const report = await run([{ side: "sell", type: "stop_loss", qty: "held", trigger_price: { cel: "105.0" } }, fields]);
+      expect(report.refused.map((r: { reason: string }) => r.reason)).toContain("a stop is resting; close the whole position or cancel it first");
+      const exits = (report.fills as unknown as { basis: string; qty: { amount: string } }[]).filter((f) => f.basis !== "open");
+      expect(exits.map((f) => [f.basis, f.qty.amount])).toEqual([["stop", "998000000000000000"]]);
+    }, 60_000);
+  }
+
+  test('a "held" move whose new trigger is off the tick is refused before the old stop is taken off: the old one still fires', async () => {
+    const report = await run([
+      { side: "sell", type: "stop_loss", qty: "held", trigger_price: { cel: "105.0" } },
+      { side: "sell", type: "stop_loss", qty: "held", trigger_price: { cel: "106.005" } },
+    ]);
+    expect(report.refused.map((r: { reason: string }) => r.reason)).toContain("106.005 isn't on the tick of 0.01 on OPEN/USDC");
+    const stops = (report.fills as unknown as { basis: string; price: string }[]).filter((f) => f.basis === "stop");
+    expect(stops.map((f) => f.price)).toEqual(["105"]);
+  }, 60_000);
+
+  test('a "held" stop counts what a resting take profit locks: what is left after it is too small to rest', async () => {
+    // Live: the resting take profit is a sell in flight, so the trade's closable is what it leaves: 0.9985 - 0.998.
+    const report = await run([
+      { side: "sell", type: "take_profit", qty: { cel: "0.998" }, trigger_price: { cel: "120.0" } },
+      { side: "sell", type: "stop_loss", qty: "held", trigger_price: { cel: "105.0" } },
+    ]);
+    expect(report.refused.map((r: { reason: string }) => r.reason)).toContain("500000000000000 is below the minimum of 0.001 on OPEN/USDC, once on its lot step of 0.001");
+  }, 60_000);
+
+  test('a "held" limit sell with no stop resting is sized as the door sizes it: net of a resting take profit, refused below the minimum', async () => {
+    // Live: the resting take profit is a sell in flight, so the trade's closable is 0.9985 - 0.998 = 0.0005, under 0.001.
+    const report = await run([
+      { side: "sell", type: "take_profit", qty: { cel: "0.998" }, trigger_price: { cel: "120.0" } },
+      { side: "sell", type: "limit", qty: "held", price: { cel: "111.0" } },
+      { side: "sell", type: "stop_loss", qty: "held", trigger_price: { cel: "50.0" } },
+    ]);
+    expect(report.refused.map((r: { reason: string }) => r.reason)).toContain("500000000000000 is below the minimum of 0.001 on OPEN/USDC, once on its lot step of 0.001");
+    expect((report.fills as unknown as { basis: string }[]).filter((f) => f.basis === "close")).toEqual([]);
+  }, 60_000);
+
+  test('a "held" limit sell is fitted with its own price, as the door fits it: off the tick it is refused, and nothing is sold', async () => {
+    const report = await run([
+      { side: "sell", type: "limit", qty: "held", price: { cel: "111.005" } },
+      { side: "sell", type: "stop_loss", qty: "held", trigger_price: { cel: "50.0" } },
+    ]);
+    expect(report.refused.map((r: { reason: string }) => r.reason)).toContain("111.005 isn't on the tick of 0.01 on OPEN/USDC");
+    expect((report.fills as unknown as { basis: string }[]).filter((f) => f.basis !== "open")).toEqual([]);
+  }, 60_000);
+
+  test('a "held" stop_loss_limit move that passes the door\'s checks replaces the stop: all of it is sold (9.4e), and the old stop no longer rests', async () => {
+    // Live: admitStopMove credits the old stop's lock, cancels it, and rests the new one for all of it; the replay can
+    // only sell it at market (build plan 9.4e), and says so.
+    const report = await run([
+      { side: "sell", type: "stop_loss", qty: "held", trigger_price: { cel: "105.0" } },
+      { side: "sell", type: "stop_loss_limit", qty: "held", trigger_price: { cel: "106.0" }, price: { cel: "105.5" } },
+    ]);
+    expect(report.refused).toEqual([]);
+    // A sale at market fills at the bar's open; the old stop at 105 never fires.
+    const sells = (report.fills as unknown as { side: string; basis: string; qty: { amount: string } }[]).filter((f) => f.side === "sell");
+    expect(sells.map((f) => [f.basis, f.qty.amount])).toEqual([["open", "998000000000000000"]]);
+    expect((report as any).fidelity_gaps).toContain("a stop_loss_limit sell was replayed as a sale at market: the replay can't rest it at its price yet (build plan 9.4e)");
+  }, 60_000);
+
+  test('with two stops resting, a "held" move replaces the oldest, as the door\'s activeStop does', async () => {
+    // The 0.5 at 105 is the oldest; the 0.4 at 104 keeps resting. 0.9985 - 0.9 locked + 0.5 back = 0.5985 → 0.598 at 106.
+    const report = await run([
+      { side: "sell", type: "stop_loss", qty: { cel: "0.5" }, trigger_price: { cel: "105.0" } },
+      { side: "sell", type: "stop_loss", qty: { cel: "0.4" }, trigger_price: { cel: "104.0" } },
+      { side: "sell", type: "stop_loss", qty: "held", trigger_price: { cel: "106.0" } },
+    ]);
+    expect(report.refused).toEqual([]);
+    const stops = (report.fills as unknown as { basis: string; qty: { amount: string }; price: string }[]).filter((f) => f.basis === "stop");
+    expect(stops.map((f) => [f.price, f.qty.amount]).sort()).toEqual([["104", "400000000000000000"], ["106", "598000000000000000"]]);
+  }, 60_000);
+
+  test('a "held" stop over a resting oco is a stop of its own, not a move: no move check, and the oco keeps resting, as it does live', async () => {
+    // Live's activeStop sees no oco, so a stop below the oco's own 95 is admitStop for what the oco leaves, never refused
+    // as a move further from the price: 0.9985 - 0.5 = 0.4985 → 0.498 at 94, which these bars never reach.
+    const report = await run([
+      { side: "sell", type: "oco", qty: { cel: "0.5" }, stop_loss: { trigger_price: { cel: "95.0" } }, take_profit: { trigger_price: { cel: "120.0" } } },
+      { side: "sell", type: "stop_loss", qty: "held", trigger_price: { cel: "94.0" } },
+    ]);
+    expect(report.refused).toEqual([]);
+    expect(report.held_at_end).toBe("998500000000000000");
+  }, 60_000);
+
+  test('a "held" stop_loss_limit over a resting stop is a move, checked as the door checks it: further from the price is refused', async () => {
+    const report = await run([
+      { side: "sell", type: "stop_loss", qty: "held", trigger_price: { cel: "105.0" } },
+      { side: "sell", type: "stop_loss_limit", qty: "held", trigger_price: { cel: "104.0" }, price: { cel: "103.5" } },
+    ]);
+    expect(report.refused.map((r: { reason: string }) => r.reason)).toContain("the new trigger 104 is further from the price than the resting 105");
+    const exits = (report.fills as unknown as { basis: string }[]).filter((f) => f.basis !== "open");
+    expect(exits.map((f) => f.basis)).toEqual(["stop"]);
+  }, 60_000);
+
+  for (const fields of [
+    { side: "sell", type: "limit", qty: "held", price: { cel: "111.0" } },
+    { side: "sell", type: "take_profit_limit", qty: "held", trigger_price: { cel: "111.0" }, price: { cel: "110.5" } },
+  ]) {
+    test(`a ${fields.type} sell the replay can only sell at market is said, as a fidelity gap (build plan 9.4e)`, async () => {
+      // The sell comes before its stop, so no stop rests yet: the door admits it, and the replay can only sell it at market.
+      const report = await run([fields, { side: "sell", type: "stop_loss", qty: "held", trigger_price: { cel: "50.0" } }]);
+      expect((report as any).fidelity_gaps).toContain(`a ${fields.type} sell was replayed as a sale at market: the replay can't rest it at its price yet (build plan 9.4e)`);
+    }, 60_000);
+  }
+
+  test('a "held" take profit over a resting stop is refused, as the door refuses it, and the stop stays to fire', async () => {
+    // Manager ruling 2026-11-23 (round 3, i): mirror the door. A sized close while a stop rests is refused (decideClose).
+    const report = await run([
+      { side: "sell", type: "stop_loss", qty: "held", trigger_price: { cel: "105.0" } },
+      { side: "sell", type: "take_profit", qty: "held", trigger_price: { cel: "111.0" } },
+    ]);
+    expect(report.refused.map((r: { reason: string }) => r.reason)).toContain("a stop is resting; close the whole position or cancel it first");
+    const exits = (report.fills as unknown as { basis: string; qty: { amount: string } }[]).filter((f) => f.basis !== "open");
+    expect(exits.map((f) => [f.basis, f.qty.amount])).toEqual([["stop", "998000000000000000"]]);
+  }, 60_000);
+});
+
+describe("9.4d a converted template's stop: sized held, its trigger snapped onto the tick by its own modifier", () => {
+  // Manager rulings 2026-11-23 ((a), then (B)): the converted trade connection snaps its exits' triggers with an out
+  // modifier reading the `open` values tick and tick_places, which whoever runs it fits from the instrument; the door
+  // never snaps (spot rule 8), and nothing of the instrument is written by the conversion.
+  // Unfitted, the snap can't say, so the stop is never sent: the studio and the composer manager each fit the tick
+  // before the strategy runs, or refuse to run it.
+  const converted = async (tick: string | null, stop = "close(0) - 1.234567", deployedTick?: string) => {
+    const trade: any = { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: { amount: "1000000000000000000", asset: "paper:eth", decimals: 18 }, type: "market" } };
+    const strategy = convertTemplate({
+      name: "snap", version: { blocks: [{ kind: "probe", name: "p", code: "true" }, { kind: "auto_exit", name: "x", code: "false" }] as any, entry: { stop }, needs: {}, defaults: {} },
+      trade, interval: "1m", venue: "parity-net",
+    });
+    let file = JSON.stringify(strategy);
+    if (deployedTick !== undefined) file = materializeOpen(file, tickValues(deployedTick));
+    else if (tick !== null) file = materializeOpen(file, tickValues(tick));
+    const events = batchEvents({ file, interval: "1m", from: T0, to: T0 + 280_000, ms: 60_000, bars, others: {}, data: {}, thread: "parity-net", assets: ["x:OPEN", "x:USDC"], missions: [] });
+    const run = await replayBatch({ ...batchFor("105.0"), trade, instrument: { ...instrument, tick_size: tick ?? instrument.tick_size }, file, events, costs: [{ fee_bps: 15, slippage_bps: 0, delay_ms: 0, volume_share_bps: 10_000 }] } as never).then(([r]) => r!);
+    return { strategy: strategy as any, run };
+  };
+  const stopFill = (report: any) => (report.fills as { basis: string; qty: { amount: string }; price: string }[]).find((f) => f.basis === "stop");
+
+  test("the tick's decimal places come from the instrument's own tick_size text", () => {
+    expect([tickValues("0.01"), tickValues("0.07"), tickValues("0.10"), tickValues("1"), tickValues("0.00000001")]).toEqual([
+      { instrument_tick: 0.01, instrument_tick_places: 2 }, { instrument_tick: 0.07, instrument_tick_places: 2 }, { instrument_tick: 0.1, instrument_tick_places: 1 }, { instrument_tick: 1, instrument_tick_places: 0 }, { instrument_tick: 1e-8, instrument_tick_places: 8 },
+    ]);
+  });
+
+  test("a tick finer than 12 places is refused: f64 can't put a price on it exactly, so the door would refuse its stop", () => {
+    // Manager ruling 2026-11-23 (round 3, a): refused at fitting, so nothing is bought whose stop can't rest.
+    expect(() => tickValues("0.000000000000000007")).toThrow("the tick 0.000000000000000007 has 18 decimal places; a stop can be put on a tick of at most 12");
+  });
+
+  test("only the conversion's own names are fitted: a strategy's own open value named tick is its author's", () => {
+    const own = JSON.stringify({ connections: { tick: { value: { type: "number" }, set_by: "open" } } });
+    expect(readsTick(own)).toBe(false);
+  });
+
+  test("a deployment's file, already fitted, is fitted again from the test's own instrument", async () => {
+    // The deployment ran with a 0.05 tick; the instrument the test reads says 0.01: 108.765433 snaps up to 108.77, not 108.80.
+    const { run } = await converted("0.01", undefined, "0.05");
+    expect([stopFill(run)!.qty.amount, stopFill(run)!.price]).toEqual(["998000000000000000", "108.77"]);
+  }, 60_000);
+
+  test("the conversion writes the tick as open values, never the instrument's own", async () => {
+    const { strategy } = await converted("0.01");
+    expect(strategy.connections.instrument_tick).toEqual({ value: { type: "number", exclusiveMinimum: 0 }, set_by: "open" });
+    expect(strategy.connections.instrument_tick_places).toEqual({ value: { type: "number", minimum: 0, maximum: 12 }, set_by: "open" });
+    expect(JSON.stringify(strategy)).not.toContain("0.01");
+  });
+
+  test("fitted with the instrument's tick, the stop rests on the tick, rounded up, for what is held, and fires", async () => {
+    // proves: laws/door.29
+    const { run } = await converted("0.01");
+    expect(run.refused).toEqual([]);
+    // 110 - 1.234567 = 108.765433 → up to 108.77; it fires at its trigger in bar1 for the 0.998 the fee left.
+    expect([stopFill(run)!.qty.amount, stopFill(run)!.price]).toEqual(["998000000000000000", "108.77"]);
+  }, 60_000);
+
+  test("a tick whose multiples aren't exact doubles still lands on the tick (3 × 0.07 is 0.21, not 0.21000000000000002)", async () => {
+    const { run } = await converted("0.07", "close(0) * 0.0 + 0.2");
+    expect(run.refused).toEqual([]);
+    // 0.2 rounds up to 3 ticks: 0.21. The stop rests there and never fires on these bars.
+    expect(run.refused.filter((r: { reason: string }) => r.reason.includes("tick"))).toEqual([]);
+  }, 60_000);
+
+});
+
