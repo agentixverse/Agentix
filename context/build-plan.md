@@ -529,6 +529,8 @@ Gone after this step:
 - [ ] A plain `take_profit` (no limit `price`) settles at its exact trigger in a test, with no bar-open gap or slippage, matching 9.4b's `tie.test.ts`. But `docs/reference/modes/spot/order-types/take-profit.mdx` rule 3 says "Once fired it is a market order". Decide which is right, then make the replay and the doc agree, gap and slippage applied as for `stop_loss` if the doc stands (the Master's 6.10a addendum, note 2, 2026-11-22).
 - [ ] While the rate-limit gate is shut, `stampClosePrices`' quote read isn't urgent, so the close's `decided_price` stays null (the close itself still goes). Make that read urgent as the stop paths' are, with a test (test-errors Bundle A r5 review, non-blocking, 2026-11-23).
 - [ ] `paper-kit.js`'s statement backoff counts its wait from the answer, not the clock tick, so it waits longer than errors.mdx rule 11 asks (the fixture bug fixed in `tests/fixtures/venue.js`). Time it from the tick, with a test. **Money path** (paper core) (same review, non-blocking).
+- [ ] The converter has no composer equivalent for the `highest` indicator ("indicator highest has no composer equivalent", `composer/convert.ts`), so a strategy using it can't be tested. Add it, with a converted-strategy test (test-errors M3, 2026-11-23).
+- [ ] `docs/concepts/strategies.mdx`'s closing Note on tests still lists "a test as a replay through the composer (6.10a and 6.10b)" as not built, and says a test runs the whole deployment in a sandbox. 6.10a built it. Rewrite the Note (test-errors M3, 2026-11-23).
 
 **Waits on you.** Nothing.
 
