@@ -22,6 +22,25 @@ import type { MoneyWire } from "@agentix/kernel";
 import type { Instrument } from "../threads/market";
 import type { Quote } from "../threads/market";
 import { notional } from "../threads/kit/fill.js";
+import { runPureTool } from "./pure-tools";
+
+const SurfaceTools = z.looseObject({
+  tools: z.record(z.string(), z.looseObject({ pure: z.boolean().optional() })).optional(),
+});
+
+function pureToolsOf(surface: string | null): Set<string> {
+  const out = new Set<string>();
+  if (!surface) return out;
+  try {
+    const parsed = SurfaceTools.safeParse(JSON.parse(surface));
+    if (parsed.success && parsed.data.tools) {
+      for (const [name, spec] of Object.entries(parsed.data.tools)) {
+        if (spec.pure === true) out.add(name);
+      }
+    }
+  } catch { /* invalid surface JSON handled by composer.load */ }
+  return out;
+}
 
 type Unit = bigint;
 const REPO_ROOT = join(import.meta.dir, "../../..");
@@ -1039,6 +1058,8 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
     }
   };
 
+  const pureTools = pureToolsOf(batch.surface);
+
   const drain = async () => {
     for (let guard = 0; guard < 100_000; guard++) {
       const ans = link.next();
@@ -1050,8 +1071,21 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
           const event = String((ans as { event?: unknown }).event ?? "");
           const cause = event ? `${event}:${call.connection}:${call.tool}:${canonicalHash(call.input)}` : `${call.connection}:${call.tool}:${canonicalHash(call.input)}`;
           const hit = batch.toolAnswered[cause];
-          if (hit) answers.push({ connection: call.connection, answered_at: lastEventAt, output: hit.answer });
-          else {
+          if (hit) {
+            answers.push({ connection: call.connection, answered_at: lastEventAt, output: hit.answer });
+          } else if (pureTools.has(call.tool)) {
+            const pureRes = runPureTool(call.tool, call.input);
+            if (pureRes) {
+              answers.push(
+                "error" in pureRes
+                  ? { connection: call.connection, answered_at: lastEventAt, error: pureRes.error }
+                  : { connection: call.connection, answered_at: lastEventAt, output: pureRes.output },
+              );
+            } else {
+              unmatched.push({ at: lastEventAt, connection: call.connection, tool: call.tool });
+              answers.push({ connection: call.connection, answered_at: lastEventAt, error: { kind: "tool", message: `no pure runner for ${call.connection}/${call.tool}` } });
+            }
+          } else {
             unmatched.push({ at: lastEventAt, connection: call.connection, tool: call.tool });
             answers.push({ connection: call.connection, answered_at: lastEventAt, error: { kind: "tool", message: `no recorded answer for ${call.connection}/${call.tool} in this window` } });
           }
