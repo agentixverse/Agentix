@@ -43,6 +43,13 @@ pub fn walk(run: &mut Run, id: NodeId) -> Flow {
             picked = Some(crate::tree::key(run.node(*b)).to_string());
             break;
         };
+        if let Some(outcome) = run.disarmed_formula(guard) {
+            if outcome {
+                picked = Some(crate::tree::key(run.node(*b)).to_string());
+                break;
+            }
+            continue;
+        }
         match run.formula(*b, guard, Wants::Bool) {
             Ok(Value::Bool(true)) => {
                 picked = Some(crate::tree::key(run.node(*b)).to_string());

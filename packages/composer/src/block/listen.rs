@@ -23,14 +23,24 @@ impl BlockShell for ListenShell {
     fn turn(&self, view: &ShellView<'_>) -> Turned {
         let block = view.block_json();
         let on = block.get("on").and_then(Value::as_str).unwrap_or("");
-        if !view.is_new(on) {
-            return Turned { act: Act::Hold(String::new()), notes: vec![] };
-        }
         let pass = block.get("pass").and_then(Value::as_str);
-        match pass.map(|p| view.formula(p, Wants::Bool)) {
-            None | Some(Ok(Value::Bool(true))) => {}
-            Some(Ok(_)) => return Turned { act: Act::Hold(String::new()), notes: vec![] },
-            Some(Err(why)) => return Turned { act: Act::CantSay { formula: pass.unwrap_or_default().to_string(), why }, notes: vec![] },
+        match view.disarmed_listen(on, pass) {
+            Some(false) => return Turned { act: Act::Hold("disarmed: in_test block".into()), notes: vec![] },
+            Some(true) => {
+                if !view.is_unsupplied(on) && !view.is_new(on) {
+                    return Turned { act: Act::Hold(String::new()), notes: vec![] };
+                }
+            }
+            None => {
+                if !view.is_new(on) {
+                    return Turned { act: Act::Hold(String::new()), notes: vec![] };
+                }
+                match pass.map(|p| view.formula(p, Wants::Bool)) {
+                    None | Some(Ok(Value::Bool(true))) => {}
+                    Some(Ok(_)) => return Turned { act: Act::Hold(String::new()), notes: vec![] },
+                    Some(Err(why)) => return Turned { act: Act::CantSay { formula: pass.unwrap_or_default().to_string(), why }, notes: vec![] },
+                }
+            }
         }
         let mut notes = vec![];
         if block.get("notify") == Some(&Value::Bool(true)) {

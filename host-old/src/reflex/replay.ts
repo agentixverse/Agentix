@@ -47,7 +47,7 @@ const REPO_ROOT = join(import.meta.dir, "../../..");
 const WASM_PATH = join(REPO_ROOT, "packages/composer/dist/composer.wasm");
 
 type Link = {
-  load(file: string, saved: string, surface: string): string;
+  load(file: string, saved: string, surface: string, context?: string): string;
   take(event: unknown): string;
   next(): { answer: string; [k: string]: unknown };
   answer(answers: unknown): string;
@@ -97,9 +97,27 @@ export async function makeInProcessInstance(): Promise<Link> {
       ex.composer_free(r, n);
     }
   };
+  const call4 = (fn: string, a: string, b: string, c: string, d: string): string => {
+    const [p, l] = writeStr(a);
+    const [q, m] = writeStr(b);
+    const [r, n] = writeStr(c);
+    const [s, o] = writeStr(d);
+    const target = z.custom<(...args: number[]) => bigint>((f) => typeof f === "function").parse(ex[fn]);
+    try {
+      return readPacked(target(p, l, q, m, r, n, s, o));
+    } finally {
+      ex.composer_free(p, l);
+      ex.composer_free(q, m);
+      ex.composer_free(r, n);
+      ex.composer_free(s, o);
+    }
+  };
   const call0 = (fn: string): string => readPacked((ex[fn] as () => bigint)());
   return {
-    load: (file, saved, surface) => call3("composer_load", file, saved, surface),
+    load: (file, saved, surface, context) =>
+      context !== undefined
+        ? call4("composer_load_with_context", file, saved, surface, context)
+        : call3("composer_load", file, saved, surface),
     take: (event) => call1("composer_take", JSON.stringify(event)),
     answer: (answers) => call1("composer_answer", JSON.stringify(answers)),
     next: () => JSON.parse(call0("composer_next")) as { answer: string; [k: string]: unknown },
@@ -204,6 +222,8 @@ export type Batch = {
   scoutAnswered: Record<string, { cause: string; at: number; seq?: number; tool: string | null; input: unknown; mission?: number }[]>;
   /** Build plan 8.2b: disarm every scout go-ask as pass; named-value asks leave fidelity gaps. */
   scout_pass?: boolean;
+  /** Build plan 10.1d (F21 / D2): exact unsupplied connections for composer load/run context (empty live). */
+  unsupplied?: string[];
 };
 export type Ask = { id: string; mission: number; block: string; block_id?: string; to: string; body: unknown };
 
@@ -1215,7 +1235,8 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
   // A converted strategy reads its instrument's tick as an open value: a test fits it from its own instrument, as the
   // composer manager does when a deployment runs (manager ruling 2026-11-23, (B)). Unfitted, its stop could never be sent.
   const file = readsTick(batch.file!) ? fitTickInFile(batch.file!, instrument.tick_size) : batch.file!;
-  const loaded = JSON.parse(link.load(file, "null", batch.surface!)) as { refused?: string[] };
+  const loadCtx = JSON.stringify({ unsupplied: batch.unsupplied ?? [] });
+  const loaded = JSON.parse(link.load(file, "null", batch.surface!, loadCtx)) as { refused?: string[] };
   if (loaded.refused?.length) throw new Error(`composer load refused: ${loaded.refused.join("; ")}`);
   // Recorded scout answers belong on the scout connection as their own events (keyed by mission), never as
   // answers to outbox asks — the composer executes them itself as scout ToolEvents (cycle.rs).

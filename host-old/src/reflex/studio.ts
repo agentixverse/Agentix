@@ -261,6 +261,82 @@ export function batchEvents(input: {
   for (let i = 0; i < events.length; i++) events[i]!.id = `e${i}`;
   return events;
 }
+
+const StrategyTreeFile = z.looseObject({
+  connections: z.record(z.string(), z.looseObject({
+    room: z.string().optional(),
+    in_test: z.string().optional(),
+  })).optional(),
+  tree: z.unknown().optional(),
+});
+
+function collectCels(value: unknown, out: string[]): void {
+  if (!value || typeof value !== "object") return;
+  if (Array.isArray(value)) {
+    for (const item of value) collectCels(item, out);
+    return;
+  }
+  for (const [k, v] of Object.entries(value)) {
+    if (k === "cel" && typeof v === "string") out.push(v);
+    else collectCels(v, out);
+  }
+}
+
+function walkOrderBlocks(node: unknown, visit: (block: Record<string, unknown>) => void): void {
+  if (!node || typeof node !== "object") return;
+  if (Array.isArray(node)) {
+    for (const item of node) walkOrderBlocks(item, visit);
+    return;
+  }
+  const obj = z.record(z.string(), z.unknown()).safeParse(node);
+  if (!obj.success) return;
+  if (obj.data.type === "order") visit(obj.data);
+  if (obj.data.children) walkOrderBlocks(obj.data.children, visit);
+  if (obj.data.branches) walkOrderBlocks(obj.data.branches, visit);
+  if (obj.data.body) walkOrderBlocks(obj.data.body, visit);
+}
+
+/** Exact unsupplied connections for a test (build plan 10.1d, F21 / D2):
+ * refuses any unsupplied connection with no `in_test`, and any order/stop/target block reading one. */
+export function unsuppliedConnections(file: string, events: readonly BatchEvent[], assets: AssetList): string[] {
+  const parsed = StrategyTreeFile.parse(JSON.parse(file));
+  const suppliedRooms = new Set<string>();
+  for (const e of events) {
+    if ("room" in e) suppliedRooms.add(e.room);
+  }
+  const unsupplied: string[] = [];
+  for (const [role, c] of Object.entries(parsed.connections ?? {})) {
+    if (!c.room || !(c.room.startsWith("market.") || c.room.startsWith("data."))) continue;
+    const resolved = c.room.replaceAll("{assets}", assetsSubject(assets));
+    if (suppliedRooms.has(resolved)) continue;
+    if (c.in_test !== "pass" && c.in_test !== "block") {
+      throw new Refusal(400, `the ${role} connection has no past to replay and does not declare in_test`);
+    }
+    unsupplied.push(role);
+  }
+  if (unsupplied.length > 0 && parsed.tree) {
+    const unsuppliedPatterns = unsupplied.map((name) => ({
+      name,
+      re: new RegExp(`(?<![A-Za-z0-9_$.])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![A-Za-z0-9_$])`),
+    }));
+    walkOrderBlocks(parsed.tree, (block) => {
+      const cels: string[] = [];
+      collectCels(block.fields, cels);
+      if (block.keep && typeof block.keep === "object") {
+        for (const v of Object.values(block.keep)) if (typeof v === "string") cels.push(v);
+      }
+      if (typeof block.pass === "string") cels.push(block.pass);
+      const via = typeof block.via === "string" ? block.via : "";
+      for (const { name, re } of unsuppliedPatterns) {
+        if (via === name || cels.some((cel) => re.test(cel))) {
+          const title = typeof block.title === "string" ? block.title : "order";
+          throw new Refusal(400, `order block "${title}" reads unsupplied connection ${name}, which cannot be disarmed in a test`);
+        }
+      }
+    });
+  }
+  return unsupplied.sort();
+}
 /** Everything a test can read, read here, so its replay runs without a database or a sandbox.
  * Touching nothing it reads from. */
 export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask" | "instrument" | "statementOf">, setup: TestSetup, version: { blocks: Block[]; entry: Entry; defaults: Defaults; needs: Needs }, cancelled?: () => boolean, versionId?: number): Promise<Batch> {
@@ -462,6 +538,7 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
 
   const journal = setup.deployment_id !== undefined ? journalForDeployment(db, setup.deployment_id, setup.from, setup.to) : { missions: [], toolAnswered: {} as Batch["toolAnswered"], scoutAnswered: {} as Batch["scoutAnswered"] };
   const events = batchEvents({ file, interval: setup.interval, from: setup.from, to: setup.to, ms, bars, others, data, thread: setup.thread, assets, missions: journal.missions });
+  const unsupplied = unsuppliedConnections(file, events, assets);
   return {
     assets,
     thread: setup.thread,
@@ -492,6 +569,7 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
     file,
     surface,
     events,
+    unsupplied,
     toolAnswered: journal.toolAnswered,
     // When the scout is disarmed as pass, its recorded answers are out (build plan 8.2b):
     // the replay answers each scout ask go=yes itself, so nothing the scout answered may steer it.

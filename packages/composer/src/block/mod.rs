@@ -335,6 +335,10 @@ pub struct Step {
     /// Empty when the file was checked without a surface: then a write is not checked.
     #[serde(default)]
     pub stores: BTreeMap<String, Value>,
+    /// Unsupplied connections in a test run and their `in_test` policy (`true` = pass, `false` = block).
+    /// Empty in live runs (build plan 10.1d, F21 / D2).
+    #[serde(skip)]
+    pub unsupplied: Rc<BTreeMap<String, bool>>,
 }
 
 /// A block's turn: nothing yet, it passes, or it asks.
@@ -592,6 +596,40 @@ impl<'a> Run<'a> {
             items.push(Value::Array(found.iter().map(|f| self.value_for(f.id, f.coin.as_deref())).collect()));
         }
         f.run_refs(&names, &items, wants)
+    }
+
+    /// Whether a set of connection names is disarmed by `in_test` (build plan 10.1d, F21 / D2).
+    /// Returns `Some(false)` if any unsupplied name has `in_test: "block"` (block wins on mixed),
+    /// `Some(true)` if at least one name is unsupplied and all of them have `in_test: "pass"`,
+    /// and `None` if none of the names are unsupplied.
+    pub fn disarmed_reads<'b>(&self, names: impl IntoIterator<Item = &'b str>) -> Option<bool> {
+        if self.step.unsupplied.is_empty() {
+            return None;
+        }
+        let mut any = false;
+        for name in names {
+            if let Some(&pass) = self.step.unsupplied.get(name) {
+                if !pass {
+                    return Some(false);
+                }
+                any = true;
+            }
+        }
+        if any { Some(true) } else { None }
+    }
+
+    /// Whether a formula is disarmed because it reads at least one unsupplied connection.
+    pub fn disarmed_formula(&self, text: &str) -> Option<bool> {
+        if self.step.unsupplied.is_empty() {
+            return None;
+        }
+        let f = self.programs.get(text).ok()?;
+        self.disarmed_reads(f.reads.iter().map(String::as_str))
+    }
+
+    /// Whether a connection name is in the test's unsupplied set.
+    pub fn is_unsupplied(&self, name: &str) -> bool {
+        self.step.unsupplied.contains_key(name)
     }
 
     /// A name as this pass reads it: inside a copy its coin's own (this mission's answers on the coin, then the coin's
