@@ -25,7 +25,7 @@ function seedDeployment(db: Database) {
   const sectorId = createSector(db, { command_id: "s1", name: "S", mode: "paper" }).sector.id;
   db.exec("PRAGMA foreign_keys = OFF");
   const versionId = Number(
-    db.query("INSERT INTO template_versions (template_id, hash, blocks, entry, file, created_at) VALUES (1, 'vhash1', '[]', '{}', '{}', 1)").run().lastInsertRowid,
+    db.query("INSERT INTO template_versions (template_id, hash, file, created_at) VALUES (1, 'vhash1', '{}', 1)").run().lastInsertRowid,
   );
   const deploymentId = Number(
     db.query("INSERT INTO deployments (sector_id, version_id, trade, interval, state, sources, file, surface, surface_hash, command_id, command_hash, created_at) VALUES (?, ?, '{}', '1m', 'deployed', '{}', '{}', '{}', 'sh', 'd1', 'dh1', 1)").run(sectorId, versionId).lastInsertRowid,

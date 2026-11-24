@@ -407,11 +407,14 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
     if (typeof err === "string" && err.length > 0) throw new Error(`composer take(deployment) refused: ${err}`);
   }
 
-  /** Retire in-place any exploration/mission that pause or a kill closed while the composer was running (F13). */
+  /** Retire in-place any exploration that pause or a kill closed without trading while the composer was running (F13). */
   async function syncClosedMissions(): Promise<void> {
     for (const mid of [...knownOpenMissions]) {
       if (!missionClosed(deps.db, mid)) continue;
       knownOpenMissions.delete(mid);
+      // Only retire explorations (missions that never opened a trade); a traded mission's fills remain in save.
+      const traded = deps.db.query("SELECT 1 FROM actions WHERE mission_id = ? AND kind = 'trade' LIMIT 1").get(mid);
+      if (traded) continue;
       const err = await handle.take({ kind: "connection", id: `mission:closed:${mid}`, connection: "mission", body: { mission: mid, closed: true } });
       if (typeof err === "string" && err.length > 0) throw new Error(`composer take(mission closed) refused: ${err}`);
     }

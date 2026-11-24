@@ -388,7 +388,7 @@ export function createTrading(deps: {
               );
               return last ? { kind: last.by_kind } : HOST;
             })();
-        settleMission(d, a.mission_id, closer, closingFill);
+        settleMission(d, a.mission_id, closer, !isEntry(a));
       }
       liftResolved(d, a.sector_id, a.orb_id, a.id);
     }).immediate();
