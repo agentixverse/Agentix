@@ -30,10 +30,10 @@ An `order` block asks the door to place one order. Its fields are exactly the or
 
 1. The block offers only the order types the connected thread declares.
 2. Every field may be a JSON value or `{ "cel": "<formula>" }`, except `type` and `side`, which are plain values, so the order type and whether it opens or closes are known at save. The schema is checked on the values the formulas give, each time the block asks.
-3. A stop or a take profit is the venue's own order. It is either attached to the entry, with the `stop_loss` and `take_profit` fields, or its own order block of that type.
-4. Getting out is an order block like any other. In `spot` it is a sell: at `market` to get out now, or as a `stop_loss` or `take_profit` resting at the venue. Nothing marks an order as an entry or an exit. What the fills show is held says whether the trade is still open.
+3. A stop or a take profit is the venue's own order. It is either attached to the entry, with the `stop_loss` and `take_profit` fields, its own order block of that type, or paired as a single `oco` order whose plain `stop_loss` leg protects the entry.
+4. Getting out is an order block like any other. In `spot` it is a sell: at `market` to get out now, or as a `stop_loss`, `take_profit`, or `oco` resting at the venue. Nothing marks an order as an entry or an exit. What the fills show is held says whether the trade is still open.
 5. Where a venue can't hold an order waiting for a price, as on most blockchains, a `logic` block watches the price, and then an order block sends a `market` order. That stop is Agentix's own, and it works only while Agentix runs.
-6. An attached stop or take profit needs a thread that declares `brackets`.
+6. An attached stop or take profit needs a thread that declares `brackets`. An `oco` order's own `stop_loss` and `take_profit` legs are checked against the thread's `oco` declaration (rule 1), not `brackets`.
 7. The block asks the door. The door checks the order and the kill switch. The block never acts on its own.
 8. The common rules of [blocks](/reference/composer/blocks/overview#rules) apply.
 9. A quantity given as a plain number is turned into the mode's own amount, `{ amount, asset, decimals }`, just before the door, and is not moved onto the lot step: a plain `qty` is in the coin bought; a plain `quote_qty` is in the quote coin, what to spend. Putting it on the lot step is the author's own [modifier](/reference/composer/modifiers) (decided 2026-11-15, built in 6.7f and 6.8a).

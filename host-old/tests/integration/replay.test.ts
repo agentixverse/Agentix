@@ -1491,14 +1491,14 @@ describe('9.4d a "held" exit over a resting stop, in the replay as at the door',
     expect(stops.map((f) => [f.price, f.qty.amount]).sort()).toEqual([["104", "400000000000000000"], ["106", "598000000000000000"]]);
   }, 60_000);
 
-  test('a "held" stop over a resting oco is a stop of its own, not a move: no move check, and the oco keeps resting, as it does live', async () => {
-    // Live's activeStop sees no oco, so a stop below the oco's own 95 is admitStop for what the oco leaves, never refused
-    // as a move further from the price: 0.9985 - 0.5 = 0.4985 → 0.498 at 94, which these bars never reach.
+  test('a "held" stop over a resting oco is a move (9.4f activeStop counts oco): further from the price is refused and the oco keeps resting, as it does live', async () => {
+    // 9.4f: live's activeStop includes oco, so a "held" stop below the oco's stop leg (95) is refused by door rule 28,
+    // and the oco stays resting.
     const report = await run([
       { side: "sell", type: "oco", qty: { cel: "0.5" }, stop_loss: { trigger_price: { cel: "95.0" } }, take_profit: { trigger_price: { cel: "120.0" } } },
       { side: "sell", type: "stop_loss", qty: "held", trigger_price: { cel: "94.0" } },
     ]);
-    expect(report.refused).toEqual([]);
+    expect(report.refused.map((r: { reason: string }) => r.reason)).toContain("the new trigger 94 is further from the price than the resting 95");
     expect(report.held_at_end).toBe("998500000000000000");
   }, 60_000);
 

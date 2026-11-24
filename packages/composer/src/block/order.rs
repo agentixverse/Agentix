@@ -112,7 +112,8 @@ impl BlockShell for OrderShell {
             },
             SettleInput::Gone(gone) => {
                 let label = view.run_block_key(view.block_number());
-                if view.block_json().pointer("/fields/type") != Some(&json!("stop_loss")) {
+                let order_type = view.block_json().pointer("/fields/type").and_then(Value::as_str);
+                if !matches!(order_type, Some("stop_loss" | "oco")) {
                     return Settle::Gone {
                         replaced: None,
                         turned: None,
@@ -141,7 +142,15 @@ impl BlockShell for OrderShell {
                         note: Some(format!("{label}: its stop is gone, but it is switched off: not placed again")),
                     };
                 }
-                let turned = self.turn(view);
+                let mut turned = self.turn(view);
+                // Overview rule 13 (9.4f): a lost oco is always re-placed sized "held" so any partial fill is covered.
+                if order_type == Some("oco") {
+                    if let Act::Ask(_, ref mut body) = turned.act {
+                        if let Some(order) = body.get_mut("order").and_then(Value::as_object_mut) {
+                            order.insert("qty".into(), json!("held"));
+                        }
+                    }
+                }
                 Settle::Gone {
                     replaced: Some(gone.ask),
                     turned: Some(turned),
@@ -424,7 +433,8 @@ fn check_one(doc: &Value, tree: &Tree<Node>, surface: &Value, id: NodeId) -> Vec
         if !types.contains(&order_type) {
             out.push(refuse("fields/type", "order.unsupported_type", format!("{trade} doesn't declare the order type {order_type} for {mode}: it serves {}", types.join(", "))));
         }
-        if declared.get("brackets") != Some(&Value::Bool(true)) {
+        // An oco's own stop_loss and take_profit legs are checked against the thread's oco declaration (above), not brackets (order rule 6).
+        if order_type != "oco" && declared.get("brackets") != Some(&Value::Bool(true)) {
             for a in ATTACHMENTS.iter().filter(|a| block.pointer(&format!("/fields/{a}")).is_some()) {
                 out.push(refuse(&format!("fields/{a}"), "order.no_brackets", format!("an attached {a} needs a thread that declares brackets, and {trade} doesn't: make it its own order block")));
             }
