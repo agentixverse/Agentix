@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { orderRequest, reportFromOco } from "../../../threads/binance-testnet/logic/binance.js";
+import { createClockBackoff, orderRequest, reportFromOco } from "../../../threads/binance-testnet/logic/binance.js";
 import { Report } from "../../src/trading/trading";
 
 const QTY = { amount: "5000000", asset: "binance:ETH", decimals: 8 };
@@ -133,5 +133,35 @@ describe("binance-testnet manifest", () => {
   test("declares all 7 spot order types and no brackets", () => {
     expect(manifest.capabilities.trade.spot.order_types).toEqual(["market", "limit", "stop_loss", "stop_loss_limit", "take_profit", "take_profit_limit", "oco"]);
     expect(manifest.capabilities.trade.spot.brackets).toBeUndefined();
+  });
+});
+
+// proves: threads/errors.11
+describe("binance-testnet onClock backoff (errors rule 11)", () => {
+  test("backs off from clock tick at: venue retry_after_ms (cap 5m), else 1s doubling to 60s, resets on ok, independent per key", () => {
+    const b = createClockBackoff();
+    expect(b.ready("statement", 10_000)).toBe(true);
+
+    // No retry_after_ms: 1s, then 2s, timed from tick `at`.
+    b.fail("statement", 10_000, { kind: "rate_limited" });
+    expect(b.ready("statement", 10_999)).toBe(false);
+    expect(b.ready("statement", 11_000)).toBe(true);
+    // Independent key is unaffected.
+    expect(b.ready("quote:BTCUSDT", 10_500)).toBe(true);
+
+    b.fail("statement", 11_000, { kind: "unreachable" });
+    expect(b.ready("statement", 12_999)).toBe(false);
+    expect(b.ready("statement", 13_000)).toBe(true);
+
+    // Venue retry_after_ms respected, capped at 5 minutes (300_000 ms).
+    b.fail("statement", 13_000, { kind: "rate_limited", retry_after_ms: 900_000 });
+    expect(b.ready("statement", 312_999)).toBe(false);
+    expect(b.ready("statement", 313_000)).toBe(true);
+
+    // Success resets the wait back to 1s on the next failure.
+    b.ok("statement");
+    b.fail("statement", 400_000, { kind: "rate_limited" });
+    expect(b.ready("statement", 400_999)).toBe(false);
+    expect(b.ready("statement", 401_000)).toBe(true);
   });
 });

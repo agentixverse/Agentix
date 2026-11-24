@@ -1234,6 +1234,56 @@ Commits `b2fc9ef`, `ca62b53`, `f76e5d6` (Worker 5); `f9d46de` and the Master's r
   - **Left red:** only the two speed P reds on 10.1d.
 - **Q list, to the Master:** which refusal names a buying oco on paper (spot "Refused when" has two rows that fit and doesn't rank them); the stale Note at strategies.mdx:178; `in_test` honoured for every strategy; the converter's indicators.
 
+### 10.1e · Old things gone
+
+*Completed 2026-11-24; merged `4868d7ab` (Worker 4, `c57fc448`..`1c4586f1`); manager review.*
+
+- **Ported first (`c57fc448`, `2e122aad`):** every law-proving test ported to native strategy files (`versionFileFor` on current deployment, `openProblem` in `prepareBatch`), and revoking a thread now winds down every strategy reading it across data room, market room, or tool (`864f124b`, Master catch).
+- **Boot check (`7e1f753b`):** `stopOldDeployments` replaces boot conversion — stops `awaiting_approval`/`fitting` old rows, winds down active/paused/winding-down old rows at `reduce` with a named issue, leaves stopped/file rows untouched, and is idempotent on restart.
+- **Deleted bottom-up:**
+  - Step 3 (`7c8e9dc8`): deleted `composer/convert.ts`, `bench/parity-fixtures/generate.ts`, `POST /templates` blocks branch, `convertTemplate` fallback, and Q4 host-fitted tick code.
+  - Step 4 (`cd8e42af`): deleted old template/block/needs/defaults shapes (`BlockKind`, `Needs`, `StoredDefaults`, `createTemplate`, `ONE_TRADE_BLOCKS`, legacy branches).
+  - Step 5 (`da95bb43`): forward migration `0043-old-template-shape` drops `blocks`, `entry`, `defaults`, `needs` from `template_versions`.
+  - Step 6 (`1b6a362f`): removed all 5 Q5 old-data readers (`readSetup` pre-M2b, `withoutOldBus`/`BeforeModes`, flat saves, orb-less dispute keys, word-less paper orders) with forward migration `0044-q5-drop-legacy-data`.
+  - Step 7 (`1c4586f1`): deleted old probe, strategy-blocks, and compile-approval app screens (13 files, 4,733 lines removed), extracted live deployment types to `app/src/types/deployment.ts`, and regenerated `routeTree.gen.ts`.
+- **Checks:** `bun run check` clean (`@agentix/kernel`, `@agentix/app`, `@agentix/host-old`), host-old unit `573/0`, `packages/spec` `1839/0`.
+
+### 10.1d (known faults F0–F22) · Money-path, replay, composer, and speed fixes
+
+*Completed 2026-11-24; merged `9116a6e3` (Worker 6, `fc1b147e`..`fc1f454f`); manager review. The 6 original move-time items of 10.1d remain in `build-plan.md`.*
+
+- **Load-aware runner (F0):** `host-old/tests/run.ts` waits while 1-min load ≥ 8 (cap override only when `active === 0` so high load never stacks concurrent e2e files).
+- **Money path (F1–F9):** `firesAtOnce` on stop moves/second stops; numeric-qty stop move re-placed at remaining qty after partial fill; base-coin fees netted per trade in `heldOfTrade`/`closableOfTrade`; strategy-scoped kills block new explorations; `exitScope` rechecks `killId` inside transaction; `admitClose` `"held"` picks holding trade in group; `stampClosePrices` quote read urgent; `paper-kit.js` statement backoff timed from clock tick; `mission.closed` attributed to closing actor.
+- **Replay, composer & Master D-rulings (F10, F12–F22):** replay `closeMission` returns `failed` while close in flight; restart prep strips boot-closed explorations; running composer retires closed exploration instances in place; replayed asks on closed missions answered from record; compare halves reused only from same attempt; ordinal descent keeps `[lo, hi]` whole and flags `guessed`; plain `take_profit` gets bar-open gap + adverse slippage (D4); compare flags `fidelity_gaps` on older versions (D8); mode shape rules checked before thread declarations/paper simulation (D5); `pure: true` tools execute on replay `gather` (D3); `in_test` enforced & disarmed in composer via `unsupplied: string[]` (D2); compact bars + off-main-thread `canonicalHash` + lazy `streamBatchEvents` in worker (D1 p1: parity host pause 2,821 ms → 496 ms, reflex year test 100.5 s → 81.5 s).
+- **Full-suite wall time:** **16.1 min** (`965.9 s`, down from 23.1 min at M0 and ~50 min old). Report: `context/reports/10.1d/STOP.md`.
+
+### 9.4e · The replay rests limit-type sells
+
+*Completed 2026-11-24; merged `feat/9.4e` (Worker 6, `bef479bd`) + manager tie-breaker fix; manager review.*
+
+- **Resting limit-type sells:** `replay.ts` rests `limit` (close-side), `stop_loss_limit`, and `take_profit_limit` sells using `paper-core.js`/`fill.js`'s `firedInBar` limit rule (slipped and capped at `>= limit`), latches trigger activation across bars, cancels all resting limit-type sells on whole close, and removes the temporary 9.4d fidelity gap.
+- **Declared-type check:** `studio.ts` populates `batch.allowed.orderTypes` from `manifest.capabilities.trade` and `replay.ts` refuses undeclared order types by name.
+- **Manager review catch:** Fixed `replay.ts` tie-breaker (`stopEntry`/`targetEntry` pairing) so a resting `stop` + resting `limit` sell only enters the tie-breaker when the `limit` actually fires (not re-evaluating the stop).
+- **Cleanup:** Mirrored `paper-core.js:274-277` quote-loop removal of `thread === env.PAPER?.thread` (Master Review 2 non-blocking note).
+- **Checks:** `bun run check` clean, `host-old` unit `626/0` (incl. `replay-limit-sells.test.ts` 6/0), `integration/replay.test.ts` `63/0`, `packages/spec` `plan.test.ts` `36/0`.
+
+### 9.2f · Two screens the ledger still owes
+
+*Completed 2026-11-24; merged `feat/9.2f` (Worker 4, `e16a3af5`); manager review.*
+
+- **Tradespace policy screen:** `app/src/controls/policy.ts` + `app/src/routes/controls/policy.tsx` read `GET /tradespace/policy` and save `PUT /tradespace/policy` (`max_at_risk_usd`, `thresholds`) plus sector `reserve_floor_usd`, working even before a sector is selected.
+- **Adopt foreign position button:** `app/src/api/hooks/use-issues.ts` + `app/src/routes/_main/issues/$id.tsx` add `Adopt into Agentix` (`POST /orbs/:id/adopt`) beside `Mark outside Agentix's care`, showing the asset pair and formatted amount.
+- **Checks:** `app/src/controls/policy.test.ts` `3/3`, live host `GET/PUT/GET /tradespace/policy` 200 OK, `packages/spec` `plan.test.ts` green.
+
+### 9.4f · An oco is an entry's stop, and a lost oco is re-placed
+
+*Completed 2026-11-24; merged `feat/9.4f` (Worker 6, `6b2f97f7`); manager review.*
+
+- **Docs:** Amended `composer/overview.mdx` (rules 12 & 13) and `blocks/order.mdx` (rules 3, 4, 6) per Master D7: a valid spot `oco` sell with a plain `stop_loss` leg (no limit `price`) qualifies as an entry's stop, checked against `oco` (not `brackets`), and is re-placed sized `"held"` on unexpected loss.
+- **Composer (`packages/composer` + rebuilt `dist/composer.wasm`):** Shared `is_qualifying_stop_fields` and `stop_trigger_field` across `check.rs`, `shell.rs`, and `cycle.rs`; `order.rs` exempts `oco` from `brackets` and re-places lost `oco` sized `"held"` (`oco_stop.rs` 5/5).
+- **Host (`host-old`):** `door.ts` (`stopTriggerOf`, `activeStop` includes `oco`), `trading.ts` (emits `gone` on unexpected loss or partial-fill-then-loss, never on sibling fill or `by_us`), `expectations.ts`, `lanes.ts`, and `replay.ts` (`oco-stop-and-gone.test.ts` 6/6).
+- **Checks:** `cargo test` 0 fail, `bun run build:composer` (`imports nothing`), `packages/spec` `1837/0`, `bun run check` 0 errors, `host-old` unit `632/0`, `integration/replay.test.ts` `63/0`.
+
 ## Panels
 
 The one panel step done so far; the rest is phase 13 of the plan.

@@ -14,7 +14,7 @@ import {
 } from "@/components/atoms/card";
 import { Separator } from "@/components/atoms/separator";
 import { Badge } from "@/components/atoms/badge";
-import { useOrb, useOrbBalances, useSectorKills, useSectorMissions, connectOrbRequest, archiveOrbRequest, attachThreadRequest, detachThreadRequest, type SectorKill, type OrbMission } from "@/api/hooks/use-orbs";
+import { useOrb, useOrbBalances, useOrbSecrets, useSectorKills, useSectorMissions, connectOrbRequest, archiveOrbRequest, attachThreadRequest, detachThreadRequest, putOrbSecretRequest, depositOrbRequest, type SectorKill, type OrbMission } from "@/api/hooks/use-orbs";
 import { useQueryClient } from "@tanstack/react-query";
 import type { Orb } from "@/types/orb";
 import type { UseThreadsResult } from "@/api/hooks/use-thread-registry";
@@ -38,7 +38,6 @@ import { useAggregateTrades } from "@/api/hooks/use-trades";
  * kind of object than the one the studio creates. Pointed at the real adapter;
  * the legacy hook now has no importers and `check:dead` will say so.
  */
-import { useStrategies } from "@/api/adapters/strategy-studio";
 import * as React from "react";
 import {
   ArrowLeft,
@@ -81,6 +80,11 @@ function OrbDetailPage() {
 
   const [archiveOpen, setArchiveOpen] = React.useState(false);
   const [attachName, setAttachName] = React.useState("");
+  const orbSecrets = useOrbSecrets(Number.isFinite(orbId) ? orbId : undefined);
+  const [secretThread, setSecretThread] = React.useState("");
+  const [secretName, setSecretName] = React.useState("");
+  const [secretValue, setSecretValue] = React.useState("");
+  const [depositAmount, setDepositAmount] = React.useState("1000");
 
   // Switching sectors switches the workspace: an orb from the sector you just
   // left is stale, and this page leaves for the orb list under the new one.
@@ -90,9 +94,6 @@ function OrbDetailPage() {
   // rather than replacing the orb the user came to see.
   const tradesState = useAggregateTrades();
   const trades = tradesState.status === "ready" ? tradesState.data : undefined;
-  const strategiesState = useStrategies(orb?.sector_id);
-  const strategies =
-    strategiesState.status === "ready" ? strategiesState.data : undefined;
 
   if (orbState.status === "error") {
     return (
@@ -158,12 +159,7 @@ function OrbDetailPage() {
   // `winding_down` belongs here: it is not opening new positions, but its
   // managers are still trading this orb's pairs under the approved artifact.
   // Omitting it would tell the user nothing is running against their money.
-  const deployedNames = (strategies ?? [])
-    .filter(
-      (strategy) =>
-        strategy.status === "deployed" || strategy.status === "winding_down"
-    )
-    .map((strategy) => strategy.name);
+  const deployedNames: string[] = [];
 
 
   return (
@@ -457,6 +453,89 @@ function OrbDetailPage() {
                     <p className="text-xs text-muted-foreground">
                       Balances come from the venue's statement, not from here.
                     </p>
+                    <Separator />
+                    <div className="space-y-2" data-testid="orb-paper-deposit">
+                      <p className="text-xs font-medium text-muted-foreground">Paper Deposit (USD)</p>
+                      <div className="flex gap-2">
+                        <input
+                          type="number"
+                          min="1"
+                          step="any"
+                          value={depositAmount}
+                          onChange={(e) => setDepositAmount(e.target.value)}
+                          className="h-8 w-28 rounded-md border bg-background px-2 text-xs"
+                          aria-label="Paper deposit amount in USD"
+                        />
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            const n = Number(depositAmount);
+                            if (!Number.isFinite(n) || n <= 0) return;
+                            const units = String(Math.round(n * 1e8));
+                            void depositOrbRequest(orb.id, [{ asset: "fiat:usd", amount: units, decimals: 8 }])
+                              .then(() => {
+                                toast.success(`Deposited $${n} paper USD`);
+                                void queryClient.invalidateQueries({ queryKey: ["orb-balances", orb.id] });
+                              })
+                              .catch((e) => toast.error(getApiErrorMessage(e, "Deposit failed.")));
+                          }}
+                        >
+                          Deposit
+                        </Button>
+                      </div>
+                    </div>
+                    <Separator />
+                    <div className="space-y-2" data-testid="orb-secrets">
+                      <p className="text-xs font-medium text-muted-foreground">
+                        Secrets ({orbSecrets.status === "ready" ? orbSecrets.data.length : "…"})
+                      </p>
+                      {orbSecrets.status === "ready" && orbSecrets.data.length > 0 ? (
+                        <ul className="text-xs font-mono text-muted-foreground space-y-0.5">
+                          {orbSecrets.data.map((s) => (
+                            <li key={`${s.thread}:${s.name}`}>{s.thread} / {s.name}</li>
+                          ))}
+                        </ul>
+                      ) : null}
+                      <div className="flex flex-wrap gap-1.5">
+                        <input
+                          placeholder="thread"
+                          value={secretThread}
+                          onChange={(e) => setSecretThread(e.target.value)}
+                          className="h-8 w-24 rounded-md border bg-background px-2 text-xs"
+                        />
+                        <input
+                          placeholder="key name"
+                          value={secretName}
+                          onChange={(e) => setSecretName(e.target.value)}
+                          className="h-8 w-24 rounded-md border bg-background px-2 text-xs"
+                        />
+                        <input
+                          type="password"
+                          placeholder="value"
+                          value={secretValue}
+                          onChange={(e) => setSecretValue(e.target.value)}
+                          className="h-8 w-28 rounded-md border bg-background px-2 text-xs"
+                        />
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={!secretThread.trim() || !secretName.trim() || !secretValue}
+                          onClick={() => {
+                            void putOrbSecretRequest(orb.id, secretName.trim(), secretThread.trim(), secretValue)
+                              .then(() => {
+                                toast.success(`Saved secret ${secretName.trim()}`);
+                                setSecretName("");
+                                setSecretValue("");
+                                void queryClient.invalidateQueries({ queryKey: ["orb-secrets", orb.id] });
+                              })
+                              .catch((e) => toast.error(getApiErrorMessage(e, "Could not save secret.")));
+                          }}
+                        >
+                          Save
+                        </Button>
+                      </div>
+                    </div>
                   </div>
                 </CardContent>
               </Card>

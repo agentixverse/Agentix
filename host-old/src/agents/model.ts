@@ -9,7 +9,7 @@ const OPENAI_URL = "https://api.openai.com/v1";
 export function toModel(m: ModelConfig): Model | null {
   if (m === null) return null;
   const url = m.url ?? OPENAI_URL;
-  const id = m.url ? m.id : m.id.slice(m.id.indexOf("/") + 1);
+  const id = m.id.startsWith("openai/") ? m.id.slice("openai/".length) : m.id;
   return {
     id,
     url,

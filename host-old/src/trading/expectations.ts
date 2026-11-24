@@ -4,6 +4,7 @@
 // over the orb over the sector over the host's defaults (rule 2); five measures are measured
 // from the journal and the reports (rule 4). A measurement never refuses nor closes an order
 // (rule 5, blocks/order 12). The door's own on_miss settles the standing of the miss.
+import { versionFileFor } from "../composer/store";
 import type { Database } from "bun:sqlite";
 import { row, rows, sqlList } from "@agentix/kernel";
 import { ACTION_FINAL, ACTION_SENT_OPEN, DEPLOYMENT_RUNNING } from "../lifecycle/machines";
@@ -177,7 +178,7 @@ export const RESTING_TYPES = ["stop_loss", "stop", "stop_loss_limit", "limit", "
 export type RestingType = (typeof RESTING_TYPES)[number];
 /** A stop: the orders a trading engine calls stops — stop-market and stop-limit only. Shares the
  * sweep, the rest hook, and the retroactive hook (composer/expectations.4). */
-export const STOP_TYPES = ["stop_loss", "stop", "stop_loss_limit"] as const;
+export const STOP_TYPES = ["stop_loss", "stop", "stop_loss_limit", "oco"] as const;
 export type StopType = (typeof STOP_TYPES)[number];
 
 export function measureApplies(measure: Measure, orderType: string | undefined, hasAttachedStop = false): boolean {
@@ -752,9 +753,9 @@ export function measureBarLate(d: Database, ctx: { room: string; intervalMs: num
   const sampledDeployments = new Set<string>();
   for (const m of missions) {
     if (m.version_id === null) continue;
-    const version = row(z.object({ file: z.string().nullable() }), d.query("SELECT file FROM template_versions WHERE id = ?").get(m.version_id));
-    if (!version?.file) continue;
-    const parsed = JSON.parse(version.file) as { connections?: Record<string, { room?: string; assets?: unknown }> } | null;
+    const file = versionFileFor(d, m.deployment_id, m.version_id);
+    if (!file) continue;
+    const parsed = JSON.parse(file) as { connections?: Record<string, { room?: string; assets?: unknown }> } | null;
     // The published room name lives in the connection's `room` field, not on its alias; `{assets}`
     // is expanded with the connection's own asset lists (connection.rs), so a pair the mission
     // never subscribed to never gets called out.

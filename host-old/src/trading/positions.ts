@@ -162,15 +162,19 @@ export function positionsOf(db: Database, missionId: number, orbId?: number): Ma
 }
 export const positionOf = (db: Database, missionId: number, asset?: string, orbId?: number): bigint =>
   asset === undefined ? [...positionsOf(db, missionId, orbId).values()].reduce((n, v) => n + v, 0n) : balanceOf(db, accounts.position(missionId), asset, orbId);
-/** How much of one trade its fills hold (entry fills minus the sells that name it). */
+/** How much of one trade its fills hold (entry fills net of any base-coin fee, minus the sells that name it). */
 export function heldOfTrade(db: Database, tradeId: string): bigint {
   const entry = getAction(db, tradeId);
   if (!entry || entry.mission_id === null) return 0n;
-  let n = filledOf(db, tradeId);
+  // Mirror fillLegs (books.ts): a fee taken from the coin bought was never received, so it can't be sold back.
+  let n = fillsOf(db, tradeId).reduce((sum, f) => {
+    const fee = f.fee?.asset === f.qty.asset ? BigInt(f.fee.amount) : 0n;
+    return sum + BigInt(f.qty.amount) - fee;
+  }, 0n);
   for (const a of actionsOf(db, entry.mission_id)) {
     if (a.trade_id === tradeId && !isEntry(a)) n -= filledOf(db, a.id);
   }
-  return n;
+  return n < 0n ? 0n : n;
 }
 /** What one trade can still sell: held, less the sells that name it already in flight. */
 export function closableOfTrade(db: Database, tradeId: string): bigint {

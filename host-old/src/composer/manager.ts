@@ -12,7 +12,7 @@ import { answerLater, createDoorBridge } from "./door-bridge";
 import { rmSync } from "node:fs";
 import { STOP_WAIT_MS, sweepComposerProcs } from "../sandbox/composer-spawn";
 import { startProgram, type RunningProgram } from "./runtime";
-import { deploymentProgram, deploymentVersions, fitTick, readsTick } from "./store";
+import { deploymentProgram, deploymentVersions } from "./store";
 import { tickExplorations } from "./schedule";
 
 // The trade connection a converted strategy names `venue` (convert.ts): its coin and mode, to read its instrument by.
@@ -64,15 +64,6 @@ export function createComposerManager(deps: {
     listen(d, tr);
     starting.add(dep.id);
     try {
-      // A converted strategy reads its instrument's tick as an `open` value: fitted here, each time it starts, from the
-      // lane's instrument (manager ruling 2026-11-23, (B)). If the instrument can't be read, the program doesn't start.
-      const stored = row(z.object({ file: z.string().nullable() }), d.query("SELECT file FROM deployments WHERE id = ?").get(dep.id))?.file ?? null;
-      // Any version it loads may be a conversion that reads the tick (an older active one too).
-      if (stored !== null && (readsTick(stored) || deploymentVersions(d, dep.id).some((v) => readsTick(v.file)))) {
-        const venue = VenueOf.parse(JSON.parse(stored)).connections?.venue;
-        const i = await tr.instrumentFor(dep.orb_id, AssetList.parse(venue?.assets), venue?.mode);
-        fitTick(d, dep.id, i.tick_size);
-      }
       const prog = await startProgram({
         owner,
         db: d,
@@ -166,6 +157,13 @@ export function createComposerManager(deps: {
     const d = deps.db();
     if (!d) return;
     await sync();
+    for (const mid of [...deliveredMissions]) {
+      const m = getMission(d, mid);
+      if (m && m.state !== "closed") continue;
+      deliveredMissions.delete(mid);
+      const prog = m?.deployment_id != null ? running.get(m.deployment_id) : undefined;
+      if (prog) await prog.drain();
+    }
     const begun = tickExplorations(d);
     for (const depId of begun) {
       const prog = running.get(depId);

@@ -14,16 +14,15 @@ import { atRisk } from "../trading/instruments";
 import { priceRelease } from "../trading/valuation";
 import { COSTS, type Batch, type BatchEvent, type CostName, type Costs } from "./replay";
 import { closedBy, intervalMs, readBars } from "./bars";
-import type { Block, Entry, Values } from "./reflex";
-import { installedThreads, namedValues } from "./commands";
-import { deploymentProgram } from "../composer/store";
-import { ConversionRefused, convertTemplate, readsOfCode } from "../composer/convert";
+import type { Values } from "./reflex";
+import { fileOfVersion, installedThreads, openDefaultsOfFile, openValuesOfFile } from "./commands";
+import { deploymentProgram, materializeOpen } from "../composer/store";
 import { CheckAnswer, composerCheck, type Threshold } from "../composer/wasm";
 import { surfaceOf } from "../composer/surface";
 import type { Bar } from "./bars";
-import { DATA_WINDOW_MS, matchInTest, Needs, readData, type World } from "./needs";
-import type { Defaults } from "./reflex";
-import { AssetList, assetsKey, assetsPath, assetsSubject, assetsText } from "../modes/assets";
+import { DATA_WINDOW_MS, readData, type World } from "./needs";
+import { AssetList, assetsKey, assetsPath, assetsSubject, assetsText, sameAssets } from "../modes/assets";
+import { tradeConnectionsOf } from "./lanes";
 
 export { COSTS };
 export type CostSettings = Partial<Record<CostName, number | number[]>>;
@@ -77,22 +76,11 @@ export function sweepCombinations(base: Values, sweep: Record<string, number[]> 
   return names.reduce<Values[]>((all, name) => all.flatMap((v) => sweep[name]!.map((x) => ({ ...v, [name]: x }))), [base]);
 }
 
-/** A test stored before build plan M2b says `assets` and `qty`, and was spot: it's read as the trade it was. */
+/** Parses a stored test setup; a record with no trade is refused by name. */
 export function readSetup(raw: string): TestSetup {
-  const s = JSON.parse(raw) as TestSetup & { assets?: unknown; qty?: unknown };
-  if (s.trade) return s;
-  const { assets, qty, ...rest } = s;
-  // A record from before M2b was spot's own open, whatever the registry's order now, so restore it
-  // through spot's test part; without well-formed assets or qty it's not the record it was.
-  const legacy = MODES["spot"]!;
-  if (assets === undefined || qty === undefined) throw new Error("this pre-M2b record names no assets or qty to open");
-  const parsedAssets = AssetList.parse(assets);
-  const parsedQty = MoneyWire.parse(qty);
-  checkTestable(legacy);
-  const trade = { [legacy.name]: legacy.sampleOpen!(parsedAssets, parsedQty) };
-  // The restored ticket must survive the mode's own reading, as if it had been stored that way.
-  readTrade(trade);
-  return { ...rest, trade };
+  const s = JSON.parse(raw) as TestSetup;
+  if (!s.trade) throw new Error("this test record has no trade: it is from before modes");
+  return s;
 }
 
 
@@ -227,7 +215,7 @@ export function batchEvents(input: {
   }
   for (const [role, items] of Object.entries(input.data)) {
     // The connection a data role reads through is named `data_${role}` (composer/convert.ts:276); its room is `data.<thread>.<topic>`.
-    const room = parsed.connections?.[`data_${role}`]?.room;
+    const room = parsed.connections?.[role]?.room ?? parsed.connections?.[`data_${role}`]?.room;
     if (room) dataHistory.set(room, items);
   }
   const events: BatchEvent[] = [];
@@ -261,12 +249,94 @@ export function batchEvents(input: {
   for (let i = 0; i < events.length; i++) events[i]!.id = `e${i}`;
   return events;
 }
+
+const StrategyTreeFile = z.looseObject({
+  connections: z.record(z.string(), z.looseObject({
+    room: z.string().optional(),
+    in_test: z.string().optional(),
+  })).optional(),
+  tree: z.unknown().optional(),
+});
+
+function collectCels(value: unknown, out: string[]): void {
+  if (!value || typeof value !== "object") return;
+  if (Array.isArray(value)) {
+    for (const item of value) collectCels(item, out);
+    return;
+  }
+  for (const [k, v] of Object.entries(value)) {
+    if (k === "cel" && typeof v === "string") out.push(v);
+    else collectCels(v, out);
+  }
+}
+
+function walkOrderBlocks(node: unknown, visit: (block: Record<string, unknown>) => void): void {
+  if (!node || typeof node !== "object") return;
+  if (Array.isArray(node)) {
+    for (const item of node) walkOrderBlocks(item, visit);
+    return;
+  }
+  const obj = z.record(z.string(), z.unknown()).safeParse(node);
+  if (!obj.success) return;
+  if (obj.data.type === "order") visit(obj.data);
+  if (obj.data.children) walkOrderBlocks(obj.data.children, visit);
+  if (obj.data.branches) walkOrderBlocks(obj.data.branches, visit);
+  if (obj.data.body) walkOrderBlocks(obj.data.body, visit);
+}
+
+/** Exact unsupplied connections for a test (build plan 10.1d, F21 / D2):
+ * refuses any unsupplied connection with no `in_test`, and any order/stop/target block reading one. */
+export function unsuppliedConnectionsFromRooms(file: string, suppliedRooms: ReadonlySet<string>, assets: AssetList): string[] {
+  const parsed = StrategyTreeFile.parse(JSON.parse(file));
+  const unsupplied: string[] = [];
+  for (const [role, c] of Object.entries(parsed.connections ?? {})) {
+    if (!c.room || !(c.room.startsWith("market.") || c.room.startsWith("data."))) continue;
+    const resolved = c.room.replaceAll("{assets}", assetsSubject(assets));
+    if (suppliedRooms.has(resolved)) continue;
+    if (c.in_test !== "pass" && c.in_test !== "block") {
+      throw new Refusal(400, `the ${role} connection has no past to replay and does not declare in_test`);
+    }
+    unsupplied.push(role);
+  }
+  if (unsupplied.length > 0 && parsed.tree) {
+    const unsuppliedPatterns = unsupplied.map((name) => ({
+      name,
+      re: new RegExp(`(?<![A-Za-z0-9_$.])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![A-Za-z0-9_$])`),
+    }));
+    walkOrderBlocks(parsed.tree, (block) => {
+      const cels: string[] = [];
+      collectCels(block.fields, cels);
+      if (block.keep && typeof block.keep === "object") {
+        for (const v of Object.values(block.keep)) if (typeof v === "string") cels.push(v);
+      }
+      if (typeof block.pass === "string") cels.push(block.pass);
+      const via = typeof block.via === "string" ? block.via : "";
+      for (const { name, re } of unsuppliedPatterns) {
+        if (via === name || cels.some((cel) => re.test(cel))) {
+          const title = typeof block.title === "string" ? block.title : "order";
+          throw new Refusal(400, `order block "${title}" reads unsupplied connection ${name}, which cannot be disarmed in a test`);
+        }
+      }
+    });
+  }
+  return unsupplied.sort();
+}
+
+export function unsuppliedConnections(file: string, events: readonly BatchEvent[], assets: AssetList): string[] {
+  const suppliedRooms = new Set<string>();
+  for (const e of events) {
+    if ("room" in e) suppliedRooms.add(e.room);
+  }
+  return unsuppliedConnectionsFromRooms(file, suppliedRooms, assets);
+}
 /** Everything a test can read, read here, so its replay runs without a database or a sandbox.
  * Touching nothing it reads from. */
-export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask" | "instrument" | "statementOf">, setup: TestSetup, version: { blocks: Block[]; entry: Entry; defaults: Defaults; needs: Needs }, cancelled?: () => boolean, versionId?: number): Promise<Batch> {
+export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask" | "instrument" | "statementOf">, setup: TestSetup, cancelled?: () => boolean, versionId?: number): Promise<Batch> {
   const manifest = byHash(db, setup.release_hash)?.manifest;
   if (!manifest) throw new Error(`no release ${setup.release_hash}`);
   const opens = readTrade(setup.trade);
+  const openErr = opens.mode.openProblem(opens.ticket);
+  if (openErr) throw new Error(openErr);
   // proves: a test of a mode with test: null is refused here, by name, before the replay runs
   checkTestable(opens.mode);
   const assets = opens.ticket.assets;
@@ -282,7 +352,11 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
   if (cancelled?.()) throw new Refusal(409, "the test was cancelled during preparation");
   if (!answered) throw new Error(`${setup.thread} has no ${assetsText(assets)}`);
   const trade = manifest.capabilities.trade ?? null;
-  const allowed = { modes: Object.keys(trade ?? {}), stop: !!trade && declaresOrder(trade, "stop_loss"), oco: !!trade && declaresOrder(trade, "oco"), kinds: manifest.capabilities.instruments.kinds };
+  const orderTypes: Record<string, readonly string[]> = {};
+  for (const [m, spec] of Object.entries(trade ?? {})) {
+    if (spec?.order_types) orderTypes[m] = spec.order_types;
+  }
+  const allowed = { modes: Object.keys(trade ?? {}), stop: !!trade && declaresOrder(trade, "stop_loss"), oco: !!trade && declaresOrder(trade, "oco"), orderTypes, kinds: manifest.capabilities.instruments.kinds };
 
   // What your orb says, read and never touched.
   const rules: Rules = { orb: {}, sector: {} };
@@ -321,27 +395,36 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
     for (const r of said) recorded.set(Number(r.cause.split(":").at(-1)), r.go === 1);
   }
 
+  // A template version that is a strategy file (10.1e) runs as written: its own `open` values, each given or
+  // its file's own default, and nothing converted. A deployment's stored program still wins over it.
+  const program = setup.deployment_id !== undefined ? deploymentProgram(db, setup.deployment_id, versionId) : null;
+  const versionFile = program === null && versionId !== undefined ? fileOfVersion(db, versionId) : null;
+
   // The values it runs under. The program that runs them is the composer file; the old blocks
   // and their cel-checked reads are no longer its reads.
-  const values: Values = { ...namedValues(version.defaults), ...setup.values };
+  let values: Values;
+  if (versionFile !== null) {
+    // A file names its venue and pair, and a test runs it as written (10.1e: nothing converts it to the test's
+    // trade). A test asking for another thread or pair is refused by name, never re-pointed.
+    const trades = Object.values(tradeConnectionsOf(versionFile));
+    const same = (c: (typeof trades)[number]) => c.trade === setup.thread && AssetList.safeParse(c.assets).success && sameAssets(AssetList.parse(c.assets), assets);
+    if (trades.length && !trades.some(same)) throw new Refusal(400, `this strategy trades ${trades.map((c) => `${AssetList.safeParse(c.assets).success ? assetsText(AssetList.parse(c.assets)) : "nothing named"} on ${c.trade}`).join(", ")}, not ${assetsText(assets)} on ${setup.thread}`);
+    const open = openValuesOfFile(versionFile).map((o) => o.name);
+    for (const name of [...Object.keys(setup.values ?? {}), ...Object.keys(setup.sweep ?? {})]) if (!open.includes(name)) throw new Refusal(400, `this strategy has no open value called ${name}`);
+    values = { ...openDefaultsOfFile(versionFile), ...setup.values };
+    const missing = open.filter((name) => values[name] === undefined);
+    if (missing.length) throw new Refusal(400, `the strategy has no default for ${missing.join(", ")}, so give ${missing.length > 1 ? "them" : "it"}`);
+  } else {
+    values = { ...setup.values };
+  }
   const combos = sweepCombinations(values, setup.sweep);
 
-  // The program, and the check on it: a deployment's stored file, else the template's conversion
-  // (allowNoStop for a test whose strategy has no stop). A refusal is refused before anything runs.
-  const program = setup.deployment_id !== undefined ? deploymentProgram(db, setup.deployment_id, versionId) : null;
-  let file = program?.file ?? null;
-  if (file === null) {
-    try {
-      const across = installedThreads(db);
-      const dataThreads: Record<string, string> = {};
-      for (const r of across) for (const t of r.manifest.capabilities.data?.topics ?? []) dataThreads[t.name] = r.manifest.name;
-      file = JSON.stringify(convertTemplate({ name: `test-${setup.thread}`, version, trade: setup.trade, interval: setup.interval, venue: setup.thread, values, dataThreads, allowNoStop: true, inTest: true, targetKind: manifest.capabilities.trade?.spot?.order_types?.includes("take_profit") ? "take_profit" : "exit_line" }));
-    } catch (error) {
-      if (error instanceof ConversionRefused) throw new Refusal(400, error.message);
-      throw error;
-    }
-  }
-  const surface = program?.surface ?? surfaceOf(installedThreads(db).map((r) => r.manifest)).surface;
+  // The program, and the check on it: a deployment's stored file, else the version's file.
+  const file = program?.file ?? (versionFile !== null ? materializeOpen(versionFile, values) : null);
+  if (file === null) throw new Refusal(400, "this template version is from the old engine: save it again as a strategy file");
+  // The test's own thread at the release it is pinned to, beside every other installed thread: the file is checked
+  // against what the orb would run it on, never the newest release under that name.
+  const surface = program?.surface ?? surfaceOf([manifest, ...installedThreads(db).map((r) => r.manifest).filter((m) => m.name !== manifest.name)]).surface;
   {
     // A test must not fail mid-replay for a file the composer's own check would have refused synchronously.
     const parsed = JSON.parse(file) as { tree?: unknown };
@@ -360,66 +443,52 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
     if (iv) barIv.set(iv, Math.max(barIv.get(iv) ?? 0, c.last ?? 1));
   }
 
-  // What it needs, against what a test can give — the entry's stop can't be disarmed, blocks can,
-  // with the same words the old engine said, so the report can still say them.
+  // What it needs, against what a test can give: each connection's `in_test` from the file.
   const dataThreads = installedThreads(db);
   const world: World = { market: manifest, trade, dataThreads: dataThreads.map((r) => r.manifest) };
-  // Every read a test may not be able to give: data topics and quotes, by the converter's own scan.
-  const scanned = (code: string) => readsOfCode(code, "condition", {}).filter((r) => r.kind !== "bars");
-  const disarmed = matchInTest(
-    version.blocks.map((b) => ({ name: b.name, reads: scanned(b.code) })),
-    { reads: [...scanned(version.entry.stop ?? ""), ...scanned(version.entry.target ?? "")] },
-    version.needs,
-    world,
-  );
-  // A block that's off brings no reads with it: skip data roles no undisarmed block reads.
-  // The entry's stop isn't a block and can't be disarmed, so its data roles fetch too.
-  const liveRoles = new Set(version.blocks.filter((b) => !disarmed.some((d) => d.block === b.name)).flatMap((b) => dataReadOf(b.code)));
-  // The entry's stop and target aren't blocks and can't be disarmed, so their data roles fetch too.
-  for (const extra of [version.entry.stop, version.entry.target]) if (extra) for (const role of dataReadOf(extra)) liveRoles.add(role);
+  const native = inTestOfFile(file, world);
+  const disarmed = native.disarmed;
 
   const ms = intervalMs(setup.interval);
 
   // A stop and a take profit in one bar settle from smaller bars (9.4b): fetch the served
   // intervals below the run's own, if the venue serves them and has their past.
-  if (version.entry.stop && version.entry.target) {
+  if (competingExits(file)) {
     for (const iv of manifest.capabilities.market_data?.intervals ?? []) {
       const ivMs = intervalMs(iv);
       if (ivMs >= 60_000 && ivMs < ms) barIv.set(iv, barIv.get(iv) ?? 1);
     }
   }
   // The warm-up comes first, so a block sees a window of the same length from its first step.
+  // Skip main-thread canonicalHash here (build plan 10.1d, F22 / D1): the replay worker hashes off the main thread.
   const warmUp = barIv.has(setup.interval) ? barIv.get(setup.interval)! : 1;
-  const read = await readBars(askThread, setup.thread, assets, setup.interval, setup.from - (warmUp - 1) * ms, setup.to);
+  const read = await readBars(askThread, setup.thread, assets, setup.interval, setup.from - (warmUp - 1) * ms, setup.to, { skipFingerprint: true });
   const bars = closedBy(read.bars, setup.interval, setup.to + ms);
   const first = bars.findIndex((b) => b[0] >= setup.from);
   if (first < 0) throw new Error("the thread has no bars in that range");
 
   const others: Batch["others"] = {};
-  const fingerprints: Record<string, string> = {};
   for (const [iv, n] of barIv) {
     if (iv === setup.interval) continue;
     const ivMs = intervalMs(iv);
     // A smaller series read only for a tie may not be served by this thread. Its absence is graceful:
     // the replay guesses (it says so in fidelity_gaps) and carries on.
     let other;
-    try { other = await readBars(askThread, setup.thread, assets, iv, setup.from - (n - 1) * ivMs, setup.to); }
+    try { other = await readBars(askThread, setup.thread, assets, iv, setup.from - (n - 1) * ivMs, setup.to, { skipFingerprint: true }); }
     catch { continue; }
     others[iv] = { ms: ivMs, bars: other.bars };
-    fingerprints[iv] = other.fingerprint;
   }
   const data: Batch["data"] = {};
-  for (const role of Object.keys(version.needs)) {
-    const need = version.needs[role]!;
-    if (!need.data || !liveRoles.has(role)) continue;
-    const topic = need.data;
-    const source = dataThreads.find((t) => t.manifest.capabilities.data?.topics.some((x) => x.name === topic))!;
+  const dataTopics: Record<string, string> = {};
+  // A file's data connections with a past, each by its own name (batchEvents finds its room by that name).
+  for (const { name, thread, topic } of native.data) {
+    const source = dataThreads.find((t) => t.manifest.name === thread && t.manifest.capabilities.data?.topics.some((x) => x.name === topic));
     if (!source) continue;
     const days = source.manifest.capabilities.data!.topics.find((x) => x.name === topic)!.history_days;
     if (setup.from - DATA_WINDOW_MS < Date.now() - days * 86_400_000) gaps.push(`${source.manifest.name} keeps ${topic} for ${days} days, so the start of this test has none.`);
     const items = await readData((tool, input) => sandboxes.ask({ release_hash: source.hash, thread: source.manifest.name, orb_id: 0, sector_id: 0 }, tool, input), topic, setup.from - DATA_WINDOW_MS, setup.to);
-    data[role] = items;
-    fingerprints[`data:${topic}`] = canonicalHash(items);
+    data[name] = items;
+    dataTopics[name] = topic;
   }
 
   // A limit in USD, priced from your source's history at each bar, as the door would price it then.
@@ -461,7 +530,19 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
 
 
   const journal = setup.deployment_id !== undefined ? journalForDeployment(db, setup.deployment_id, setup.from, setup.to) : { missions: [], toolAnswered: {} as Batch["toolAnswered"], scoutAnswered: {} as Batch["scoutAnswered"] };
-  const events = batchEvents({ file, interval: setup.interval, from: setup.from, to: setup.to, ms, bars, others, data, thread: setup.thread, assets, missions: journal.missions });
+  // Build events inside the replay worker from compact bars (build plan 10.1d, F22 / D1):
+  // only compact bars cross postMessage, and unsupplied connections are checked directly from supplied rooms.
+  const suppliedRooms = new Set<string>();
+  const subj = assetsSubject(assets);
+  if (bars.length > 0) suppliedRooms.add(`market.${setup.thread}.${subj}.bar.${setup.interval}`);
+  for (const [iv, o] of Object.entries(others)) {
+    if (o.bars.length > 0) suppliedRooms.add(`market.${setup.thread}.${subj}.bar.${iv}`);
+  }
+  for (const role of Object.keys(data)) {
+    const room = parsedFile.connections?.[role]?.room ?? parsedFile.connections?.[`data_${role}`]?.room;
+    if (room) suppliedRooms.add(room.replaceAll("{assets}", subj));
+  }
+  const unsupplied = unsuppliedConnectionsFromRooms(file, suppliedRooms, assets);
   return {
     assets,
     thread: setup.thread,
@@ -471,9 +552,8 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
     first,
     others,
     data,
-    fingerprint: Object.keys(fingerprints).length ? canonicalHash({ bars: read.fingerprint, ...fingerprints }) : read.fingerprint,
-    blocks: version.blocks,
-    entry: version.entry,
+    dataTopics,
+    fingerprint: "",
     rules,
     allowed,
     instrument: answered,
@@ -491,7 +571,11 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
     cost_sources,
     file,
     surface,
-    events,
+    interval: setup.interval,
+    from: setup.from,
+    to: setup.to,
+    missions: journal.missions,
+    unsupplied,
     toolAnswered: journal.toolAnswered,
     // When the scout is disarmed as pass, its recorded answers are out (build plan 8.2b):
     // the replay answers each scout ask go=yes itself, so nothing the scout answered may steer it.
@@ -526,7 +610,7 @@ export async function runInSandbox(deps: { id: number; batch: Batch; cancelled: 
   });
   worker.postMessage({ batch: deps.batch, sweep: deps.batch.sweep, cancelAfter: deps.cancelAfter });
   const raw = await result;
-  const envelope = JSON.parse(raw) as { workerError?: string; reports?: Record<string, unknown>[]; sweep?: { values: Record<string, number>; realized: string; fills: number }[] };
+  const envelope = JSON.parse(raw) as { workerError?: string; fingerprint?: string; reports?: Record<string, unknown>[]; sweep?: { values: Record<string, number>; realized: string; fills: number }[] };
   const parsed = envelope.reports ?? ([] as Record<string, unknown>[]);
   if (envelope.workerError) throw new Error(envelope.workerError);
   // One set of costs is the report itself: its sums up top, and every fill is written once
@@ -548,7 +632,7 @@ export async function runInSandbox(deps: { id: number; batch: Batch; cancelled: 
     ...(deps.batch.recorded.length ? ["The scout's answers are replayed only for bars where it ran live."] : []),
   ];
   return JSON.stringify({
-    bars: deps.batch.bars.length - deps.batch.first, fingerprint: deps.batch.fingerprint, values: deps.batch.values,
+    bars: deps.batch.bars.length - deps.batch.first, fingerprint: envelope.fingerprint || deps.batch.fingerprint, values: deps.batch.values,
     costs: replay.costs, fills: replay.fills, refused: replay.refused, unmatched: replay.unmatched, kills: replay.kills,
     dust_left: replay.dust_left, realized: replay.realized, fees: replay.fees, still_open: replay.still_open, held_at_end: replay.held_at_end,
     cost_sources: deps.batch.cost_sources, fidelity_gaps,
@@ -560,3 +644,61 @@ export async function runInSandbox(deps: { id: number; batch: Batch; cancelled: 
 
 export const moveTest = (db: Database, id: number, from: TestState, to: TestState, also: Record<string, string | null> = {}) =>
   move(db, testMachine, "tests", id, from, to, also);
+
+/**
+ * What a test can't give a strategy file, connection by connection (10.1e; connections.mdx `in_test`): a room with no
+ * past — a quote, depth, bars the market keeps no history of, a topic that only exists live — is disarmed the way its
+ * `in_test` says, or the test is refused by name. Its data connections with a past are the ones to fetch.
+ */
+export function inTestOfFile(file: string, w: World): { disarmed: Batch["disarmed"]; data: { name: string; thread: string; topic: string }[] } {
+  const conns = z.object({ connections: z.record(z.string(), z.looseObject({ room: z.string().optional(), in_test: z.enum(["pass", "block"]).optional() })).default({}) }).parse(JSON.parse(file)).connections;
+  const disarmed: Batch["disarmed"] = [];
+  const data: { name: string; thread: string; topic: string }[] = [];
+  for (const [name, c] of Object.entries(conns)) {
+    if (!c.room) continue;
+    let what: string | null = null;
+    const market = /^market\.[^.]+\..+\.(bar\.([^.]+)|quote|depth)$/.exec(c.room);
+    const topic = /^data\.([^.]+)\.(.+)$/.exec(c.room);
+    if (market) {
+      if (market[1] === "quote") what = "a quote";
+      else if (market[1] === "depth") what = "depth";
+      else if ((w.market?.capabilities.market_data?.history_days ?? 0) <= 0) what = `${market[2]} bars`;
+    } else if (topic) {
+      const [, thread, name_] = topic;
+      const past = w.dataThreads.some((m) => m.name === thread && (m.capabilities.data?.topics.find((t) => t.name === name_)?.history_days ?? 0) > 0);
+      if (past) data.push({ name, thread: thread!, topic: name_! });
+      else what = `the ${name_} topic`;
+    }
+    if (what === null) continue;
+    if (!c.in_test) throw new Refusal(400, `${name} needs ${what}, which a test can't give, and it doesn't say in_test`);
+    disarmed.push({ block: name, in_test: c.in_test, why: `${what} has no past to replay` });
+  }
+  return { disarmed, data };
+}
+
+/**
+ * Whether a file rests exits that compete within one bar (Master check 2 on 10.1e): an oco, an order with its own
+ * stop_loss or take_profit attached (a bracket), or a resting stop beside a take profit or a limit sell. Only then
+ * does a test fetch the smaller bars that settle which fired first.
+ */
+const TreeNode = z.looseObject({ type: z.unknown().optional(), fields: z.record(z.string(), z.unknown()).optional(), children: z.array(z.unknown()).optional(), branches: z.array(z.unknown()).optional() });
+export function competingExits(file: string): boolean {
+  let stop = false, other = false, both = false;
+  // A limit is an exit when it is on a mode's closing side, read through the modes' own test parts.
+  const closing = new Set(Object.values(MODES).map((m) => m.test?.fills.closeSide).filter((s): s is string => typeof s === "string"));
+  const visit = (n: unknown): void => {
+    const node = TreeNode.safeParse(n);
+    if (!node.success) return;
+    const { type, fields, children, branches } = node.data;
+    if (type === "order" && fields) {
+      const t = String(fields.type ?? "");
+      if (t === "oco" || fields.stop_loss !== undefined || fields.take_profit !== undefined) both = true;
+      if (t.startsWith("stop_loss")) stop = true;
+      if (t.startsWith("take_profit") || (t === "limit" && closing.has(String(fields.side)))) other = true;
+    }
+    for (const c of children ?? []) visit(c);
+    for (const b of branches ?? []) visit(b);
+  };
+  try { visit(z.looseObject({ tree: z.unknown() }).parse(JSON.parse(file)).tree); } catch { return false; }
+  return both || (stop && other);
+}

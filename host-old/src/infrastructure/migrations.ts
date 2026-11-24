@@ -1108,4 +1108,46 @@ export const MIGRATIONS: Migration[] = [
       if (!db.query("SELECT 1 FROM sqlite_master WHERE name = 'expectation_samples'").get()) throw new Error("expectation_samples is missing after 0042");
     },
   },
+  {
+    // Build plan 10.1e: a template is its strategy file; drop the old block/entry/defaults/needs columns
+    // from template_versions. Rows are never wiped; old versions with file IS NULL remain refused by name.
+    id: "0043-old-template-shape",
+    sql: `
+      ALTER TABLE template_versions DROP COLUMN blocks;
+      ALTER TABLE template_versions DROP COLUMN entry;
+      ALTER TABLE template_versions DROP COLUMN defaults;
+      ALTER TABLE template_versions DROP COLUMN needs;
+    `,
+    verify(db) {
+      const cols = (db.query("PRAGMA table_info(template_versions)").all() as { name: string }[]).map((c) => c.name);
+      for (const gone of ["blocks", "entry", "defaults", "needs"]) {
+        if (cols.includes(gone)) throw new Error(`template_versions still has ${gone} after 0043`);
+      }
+      if (!cols.includes("file")) throw new Error("template_versions is missing file after 0043");
+      const fk = db.query("PRAGMA foreign_key_check").all();
+      if (fk.length) throw new Error(`foreign key check failed after 0043: ${JSON.stringify(fk)}`);
+    },
+  },
+  {
+    // Build plan 10.1e (Q5): rewrite any legacy flat deployments.save (`{ version, missions, ... }`) into the
+    // version-hash-keyed map so removing the flat-save reader never leaves an existing row unreadable.
+    id: "0044-q5-drop-legacy-data",
+    sql: `
+      UPDATE deployments
+      SET save = json_object(
+        COALESCE((SELECT hash FROM template_versions WHERE id = deployments.version_id), 'legacy'),
+        save
+      )
+      WHERE save IS NOT NULL
+        AND json_valid(save)
+        AND json_type(save) = 'object'
+        AND (json_extract(save, '$.missions') IS NOT NULL OR json_extract(save, '$.version') IS NOT NULL);
+    `,
+    verify(db) {
+      const flat = db.query(
+        "SELECT id FROM deployments WHERE save IS NOT NULL AND json_valid(save) AND json_type(save) = 'object' AND (json_extract(save, '$.missions') IS NOT NULL OR json_extract(save, '$.version') IS NOT NULL)"
+      ).all();
+      if (flat.length) throw new Error(`legacy flat deployment saves remain after 0044: ${JSON.stringify(flat)}`);
+    },
+  },
 ];

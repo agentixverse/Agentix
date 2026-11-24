@@ -6,7 +6,7 @@ import { ACTION_ASKED_ABOUT, ACTION_FINAL, ACTION_UNANSWERED, actionMachine, MIS
 import { ThreadSaysNo, ThreadUnavailable, type ErrorKind, type Sandboxes, type Scope } from "../sandbox/sandboxes";
 import { Refusal } from "../tradespace/errors";
 import { atRisk, assetRules, doorQuestion, withBuffer } from "./instruments";
-import { asJson, baseAmountOf, baseOf, Exit, readTrade, type ReadTrade, TradeRefused } from "../modes";
+import { asJson, baseAmountOf, baseOf, Exit, readTrade, type ReadTrade, type Ticket, TradeRefused } from "../modes";
 import { AssetList, assetsKey, assetsText, sameAssets } from "../modes/assets";
 import { Instrument, Quote, places, scaled } from "../threads/market";
 import type { EvaluateThreshold } from "../composer/wasm";
@@ -14,11 +14,11 @@ import { refuseOverThreshold } from "../composer/wasm";
 import { NoValue, valueInUsd, type Valuation } from "./valuation";
 import { Money } from "@agentix/kernel";
 import type { UsdMeasure } from "./engine";
-import { exitSideOf, firesAtOnce, priceNowFor } from "../modes/triggers";
+import { exitSideOf, firesAtOnce, priceNowFor, ticketFiresAtOnce } from "../modes/triggers";
 import { byHash } from "../threads/releases";
 import { onPaper } from "../threads/paper";
 import { isSimulated } from "../threads/manifest";
-import { OrbPolicy, Refused, SectorPolicy, activeStop, admitBranchClose, admitClose, admitEntry, admitStop, admitStopMove, checkStart, committedByMission, journalRefusal, refusalOfAsk, tradespacePolicy, tradespaceFacts, type Placed, sectorFacts, threadFor } from "./door";
+import { OrbPolicy, Refused, SectorPolicy, activeStop, admitBranchClose, admitClose, admitEntry, admitStop, admitStopMove, checkStart, committedByMission, journalRefusal, refusalOfAsk, stopTriggerOf, tradespacePolicy, tradespaceFacts, type Placed, sectorFacts, threadFor } from "./door";
 import { accounts } from "./books";
 import { holdings } from "./figures";
 import { requireEntriesOpen } from "../reflex/winding";
@@ -316,11 +316,13 @@ export function createTrading(deps: {
       }
       const to =
         r.state === "filled" || r.state === "cancelled" ? "done" : r.state === "resting" ? "resting" : "failed";
-      // Overview rule 13 (9.4a Q9): a resting stop that ended cancelled/failed with nothing filled is
-      // reported as `gone` to the composer; `by_us` is true iff the door minted a non-failed cancel for it.
-      if (fresh.state === "resting" && to !== "resting" && total === 0n && a.mission_id !== null && a.kind === "trade" && a.trade !== null && !isEntry(a)) {
+      // Overview rule 13 (9.4a Q9, 9.4f): a resting stop or oco that ended cancelled/failed/not_found
+      // without filling completely (never after a sibling leg executes) is reported as `gone` to the composer;
+      // `by_us` is true iff the door minted a non-failed cancel for it. A partial fill before unexpected loss
+      // still reports `gone` so the composer re-places sized "held" to cover what remains.
+      if (fresh.state === "resting" && to !== "resting" && r.state !== "filled" && total < askedOf(a) && a.mission_id !== null && a.kind === "trade" && a.trade !== null && !isEntry(a)) {
         const t = tradeOf(a);
-        if (t.ticket.type === "stop_loss" || t.ticket.type === "stop_loss_limit") {
+        if (t.ticket.type === "stop_loss" || t.ticket.type === "stop_loss_limit" || t.ticket.type === "oco") {
           const stamped = row(z.object({ ask_id: z.string().nullable() }), d.query("SELECT ask_id FROM actions WHERE id = ?").get(a.id));
           if (stamped?.ask_id) {
             const by_us = actionsOf(d, a.mission_id).some((x) => x.kind === "cancel" && x.target_id === a.id && x.state !== "failed");
@@ -372,7 +374,24 @@ export function createTrading(deps: {
           }
         }
       }
-      if (a.mission_id !== null) settleMission(d, a.mission_id, { kind: "thread", id: String(a.thread_id) }, !isEntry(a));
+      if (a.mission_id !== null) {
+        // F9 (10.1d): only a resting order's closing fill closes as `venue_order`; a direct close fill
+        // attributes to its asker (`started_by`), and a 0-fill report (e.g. a cancel) attributes to what
+        // moved the mission into `closing` (or `host`), never `venue_order`.
+        const closingFill = delta > 0n && a.kind === "trade" && !isEntry(a);
+        const closer: By = closingFill
+          ? fresh.state === "resting"
+            ? { kind: "thread", id: String(a.thread_id) }
+            : { kind: a.started_by }
+          : (() => {
+              const last = row(
+                z.object({ by_kind: z.enum(BY_KINDS) }),
+                d.query("SELECT by_kind FROM journal WHERE sector_id = ? AND mission_id = ? AND type = 'mission.closing' ORDER BY seq DESC LIMIT 1").get(a.sector_id, a.mission_id),
+              );
+              return last ? { kind: last.by_kind } : HOST;
+            })();
+        settleMission(d, a.mission_id, closer, !isEntry(a));
+      }
       liftResolved(d, a.sector_id, a.orb_id, a.id);
     }).immediate();
     recorded(d, a);
@@ -503,10 +522,9 @@ export function createTrading(deps: {
     if (target && isInFlight(target)) return;
     const want = StopOwed.parse(JSON.parse(owed.ask_stop));
     const mission = getMission(d, owed.mission_id);
-    // A stop that sold some of the trade before it went: a set qty no longer fits, so it is dropped; a "held" or unsized
-    // one is sized now, at what is left (door rule 29), so the trade isn't left without its stop.
-    const sized = want.qty !== undefined && want.qty !== "held";
-    if (!mission || mission.state !== "live" || !target || (sized && filledOf(d, target.id) > 0n)) { clear(); return; }
+    // A stop that partly filled before it went: never drop the replacement stop; a numeric qty that no longer fits
+    // is capped to what is left (refused by admitStop only if even that doesn't fit).
+    if (!mission || mission.state !== "live" || !target) { clear(); return; }
     const targetTrade = tradeOf(target);
     const coin = baseOf(targetTrade.mode.moves(targetTrade.ticket)).asset;
     if (closableOf(d, owed.mission_id, coin, target.orb_id) <= 0n) { clear(); return; }
@@ -515,8 +533,17 @@ export function createTrading(deps: {
     d.transaction(() => {
       if (!owingStops(d, "c.id = ?", cancelId)[0]) return;
       d.query("UPDATE actions SET ask_stop = NULL WHERE id = ?").run(cancelId);
+      const orbId = want.orbId ?? target.orb_id;
+      const left = want.trade ? closableOfTrade(d, want.trade) : closableOf(d, owed.mission_id, coin, orbId);
+      if (left <= 0n) return;
+      const nextQty: bigint | "held" | undefined =
+        want.qty === undefined || want.qty === "held"
+          ? want.qty
+          : filledOf(d, target.id) > 0n && BigInt(want.qty) > left
+            ? left
+            : BigInt(want.qty);
       try {
-        holder.made = admitStop(d, owed.mission_id, want.trigger_price, { kind: owed.started_by }, instrument, want.qty === undefined || want.qty === "held" ? want.qty : BigInt(want.qty), want.trade, want.price, want.coin, want.orbId ?? target.orb_id);
+        holder.made = admitStop(d, owed.mission_id, want.trigger_price, { kind: owed.started_by }, instrument, nextQty, want.trade, want.price, want.coin, orbId);
       } catch (err) {
         if (err instanceof Refused) {
           deps.log("stop-after-cancel-refused", { cancel: cancelId, reason: err.message });
@@ -553,7 +580,7 @@ export function createTrading(deps: {
       const key = `${a.orb_id}|${a.thread_id}|${t.ticket.assets.join("|")}`;
       if (!quoted.has(key)) {
         try {
-          const q = await venueQuote(a.orb_id, a.thread_id, t.ticket.assets);
+          const q = await venueQuote(a.orb_id, a.thread_id, t.ticket.assets, { urgent: true });
           const mid = q && q.bid !== null && q.ask !== null ? decMid(q.bid, q.ask) : null;
           quoted.set(key, mid === null || mid === "0" ? null : mid);
         } catch {
@@ -930,7 +957,18 @@ export function createTrading(deps: {
     const assets = coin ?? (first ? tradeOf(first).ticket.assets : undefined);
     if (!assets || !first) throw new Refused("mission", `mission ${m.id} has no trade to close`);
     // Getting out never waits on a shut gate (threads/errors.mdx): the read is the caller's, or an urgent one.
-    return { exit, instrument: known ?? (await instrumentOf(first.orb_id, first.thread_id, assets, undefined, { urgent: true })), asked: held ? "held" : true };
+    const instrument = known ?? (await instrumentOf(first.orb_id, first.thread_id, assets, undefined, { urgent: true }));
+    if (exit.type === "oco" || exit.type === "take_profit" || exit.type === "take_profit_limit") {
+      const side = exitSideOf(tradeOf(first).ticket.side);
+      const q = await venueQuote(first.orb_id, first.thread_id, assets, { urgent: true }).catch((error) => {
+        if (error instanceof Refused) return null;
+        throw error;
+      });
+      const price = q ? priceNowFor(side, q) : null;
+      const why = price ? ticketFiresAtOnce(exit as Ticket, side, price) : null;
+      if (why) throw new Refused("policy", why);
+    }
+    return { exit, instrument, asked: held ? "held" : true };
   }
 
   /** The actions a composer ask made (runtime rule 8). One ask can make several: a sell split over trades. */
@@ -985,8 +1023,11 @@ export function createTrading(deps: {
   /** Closes every open mission a kill's scope covers. A standing order skips what is frozen: it waits. */
   async function exitScope(sectorId: number, scope: KillScope, by: By, standing = false, killId?: string) {
     const d = db();
+    // F5 (10.1d): a flatten lifted mid-pass must not act on its stale scope.
+    const killStands = () => killId === undefined || standingKills(d, sectorId).some((k) => k.id === killId);
     // The tradespace's kill binds every active live sector, never paper (build plan 8.1b).
     for (const sid of sectorsBound(d, sectorId, scope)) {
+      if (!killStands()) return;
       const open = rows(MissionRow, d.query("SELECT * FROM missions WHERE sector_id = ? AND state != 'closed'").all(sid));
       await Promise.all(
         open.map(async (mission) => {
@@ -996,7 +1037,10 @@ export function createTrading(deps: {
             // As in raiseKill: a failed close is logged and left for the next closer, and never holds up the exits.
             if (explorationCovered(d, mission, scope)) {
               try {
-                d.transaction(() => closeExploration(d, mission.id, { kind: "policy" })).immediate();
+                d.transaction(() => {
+                  if (!killStands()) return;
+                  closeExploration(d, mission.id, { kind: "policy" });
+                }).immediate();
               } catch (error) {
                 deps.log("kill-close-failed", { mission: mission.id, reason: error instanceof Error ? error.message : String(error) });
               }
@@ -1008,7 +1052,9 @@ export function createTrading(deps: {
           if (!coveredOrbs.length) return;
           let actions: Action[] = [];
           const fits = await closeFits(getMission(d, mission.id)!);
+          let active = true;
           d.transaction(() => {
+            if (!killStands()) { active = false; return; }
             const m = getMission(d, mission.id)!;
             if (!isOneOf(MISSION_CLOSABLE, m.state)) return;
             for (const orbId of coveredOrbs) {
@@ -1023,6 +1069,7 @@ export function createTrading(deps: {
               }
             }
           }).immediate();
+          if (!active) return;
           const intent: PendingIntent = { orbs: new Set(coveredOrbs), killId };
           registerPending(mission.id, intent);
           for (const action of actions) await track(send(action.id));
@@ -1100,7 +1147,7 @@ export function createTrading(deps: {
     leaveRevoked: () => leaveRevoked(db()),
 
     /** Boot recovery. The door isn't open yet, so nothing races this. */
-    async recover() {
+    async recover(beforeCloseExplorations?: () => void) {
       const d = db();
       d.transaction(() => {
         // No worker survives a restart, so no thread is unanswering now. A kill about one that is
@@ -1140,6 +1187,8 @@ export function createTrading(deps: {
       // A sell an ask still owes after its stop's cancel: the boot asks above may have settled the stop, so it goes now.
       for (const w of owing(d, "1 = 1")) await sellAfterCancel(w.mission_id, w.ask_id).catch((error) => deps.log("sell-after-cancel-failed", { ask: w.ask_id, reason: error instanceof Error ? error.message : String(error) }));
       for (const w of owingStops(d, "1 = 1")) await stopAfterCancel(w.id).catch((error) => deps.log("stop-after-cancel-failed", { cancel: w.id, reason: error instanceof Error ? error.message : String(error) }));
+      // F12: fail open scout asks and strip quiet explorations from composer saves BEFORE closing them.
+      beforeCloseExplorations?.();
       // D5 (context/reports/6.7c.md:57): close explorations with nothing in flight after the boot asks.
       d.transaction(() => {
         for (const m of rows(MissionRow, d.query("SELECT * FROM missions WHERE state = 'exploring'").all())) closeExploration(d, m.id, HOST);
@@ -1435,11 +1484,11 @@ export function createTrading(deps: {
       const coinAsset = first ? baseOf(tradeOf(first).mode.moves(tradeOf(first).ticket)).asset : undefined;
       const preResting = activeStop(d, m, coinAsset, o.orbId);
       const moveQuote = preResting ? await venueQuote(preResting.orb_id, preResting.thread_id, tradeOf(preResting).ticket.assets, { urgent: true }) : null;
-      // A first stop on the wrong side of the price now would fire at once: refused, by name (stop-loss "Refused when").
-      // A venue with no quotes, or one that can't quote now, leaves it to the venue: the door can't know the price.
-      if (!preResting && first) {
+      // A stop (first arm, move, or second stop) on the wrong side of the price now would fire at once: refused, by name (stop-loss "Refused when").
+      // Reuses `moveQuote` when a resting stop already read it; a venue with no quotes leaves it to the venue.
+      if (first) {
         const side = exitSideOf(tradeOf(first).ticket.side);
-        const q = await venueQuote(first.orb_id, first.thread_id, assets, { urgent: true }).catch((error) => { if (error instanceof Refused) return null; throw error; });
+        const q = moveQuote ?? await venueQuote(first.orb_id, first.thread_id, assets, { urgent: true }).catch((error) => { if (error instanceof Refused) return null; throw error; });
         const price = q ? priceNowFor(side, q) : null;
         const why = price ? firesAtOnce("stop", side, triggerPrice, price) : null;
         if (why) throw new Refused("policy", why);
@@ -1454,7 +1503,7 @@ export function createTrading(deps: {
         const isMove = !!resting && isInFlight(resting) && (o.qty === undefined || o.qty === "held" || o.qty > closableOf(d, m.id, coinAsset, resting.orb_id));
         if (isMove) {
           const moveInfo = {
-            restingTrigger: (tradeOf(resting!).ticket as { trigger_price?: string }).trigger_price ?? "",
+            restingTrigger: stopTriggerOf(tradeOf(resting!).ticket) ?? "",
             currentPrice: moveQuote ? (moveQuote.bid ?? moveQuote.ask) : null,
             // What the resting stop still locks: its unfilled rest, as closable counts it (positions.ts closableOf).
             restingQty: askedOf(resting!) - filledOf(d, resting!.id),

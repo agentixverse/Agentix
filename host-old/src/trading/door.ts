@@ -148,8 +148,8 @@ export function tradespacePolicy(db: Database): { thresholds: { id: string; code
   const parsed = TradespacePolicy.parse(JSON.parse(text.policy));
   return { thresholds: parsed.thresholds ?? [], ...(parsed.max_at_risk_usd ? { max_at_risk_usd: parsed.max_at_risk_usd } : {}) };
 }
-/** The orb as the engine sees it, or null when there is no such orb. */
-export function orbView(db: Database, orbId: number): OrbView | null {
+/** The orb as the engine sees it, or null when there is no such orb. Pass `strategyId` to include strategy-scoped kills. */
+export function orbView(db: Database, orbId: number, strategyId?: number): OrbView | null {
   const orb = row(
     z.object({ id: z.number(), sector_id: z.number(), sector_mode: z.string(), state: z.string(), policy: z.string(), sector_state: z.string(), sector_policy: z.string() }),
     db.query(
@@ -183,7 +183,7 @@ export function orbView(db: Database, orbId: number): OrbView | null {
     orbOutTodayUsd: BigInt(Math.round(orbToday.usd)),
     sectorOutTodayUsd: BigInt(Math.round(sectorToday.usd)),
     rules,
-    kills: killsOn(db, orbTarget(db, orb.sector_id, orb.id)),
+    kills: killsOn(db, { ...orbTarget(db, orb.sector_id, orb.id), ...(strategyId === undefined ? {} : { strategyId }) }),
   };
 }
 
@@ -201,7 +201,7 @@ export function missionView(db: Database, m: Mission, orbId: number, assets?: As
     state: m.state,
     position: coin === undefined ? 0n : positionOf(db, m.id, coin, orbId),
     closable: coin === undefined ? 0n : closableOf(db, m.id, coin, orbId),
-    stop: stop ? { id: stop.id, cancelAsked: actionsOf(db, m.id).some((a) => a.kind === "cancel" && a.target_id === stop.id && a.state !== "failed"), triggerPrice: (tradeOf(stop).ticket as { trigger_price?: string }).trigger_price } : null,
+    stop: stop ? { id: stop.id, cancelAsked: actionsOf(db, m.id).some((a) => a.kind === "cancel" && a.target_id === stop.id && a.state !== "failed"), triggerPrice: stopTriggerOf(tradeOf(stop).ticket) } : null,
     kills: killsOn(db, missionTarget(db, m, orbId)),
     tradesInMission: tradesOf(db, m.id).length,
     unknownOpen,
@@ -249,11 +249,15 @@ function requireOpen(db: Database, missionId: number): Mission {
   return m;
 }
 
+/** The trigger price of a resting stop or oco's stop leg (overview rule 12, 9.4f). */
+export const stopTriggerOf = (ticket: { type?: string; trigger_price?: string; stop_loss?: { trigger_price?: string } }): string | undefined =>
+  ticket.type === "oco" ? ticket.stop_loss?.trigger_price : ticket.trigger_price;
+
 export const activeStop = (db: Database, m: Mission, coin?: string, orbId?: number) => actionsOf(db, m.id).find((a) => {
   if (a.kind !== "trade" || a.trade === null || isEntry(a) || !isInFlight(a)) return false;
   if (orbId !== undefined && a.orb_id !== orbId) return false;
   const t = tradeOf(a);
-  return (t.ticket.type === "stop_loss" || t.ticket.type === "stop_loss_limit") && (coin === undefined || baseOf(t.mode.moves(t.ticket)).asset === coin);
+  return (t.ticket.type === "stop_loss" || t.ticket.type === "stop_loss_limit" || t.ticket.type === "oco") && (coin === undefined || baseOf(t.mode.moves(t.ticket)).asset === coin);
 });
 
 export function admitEntry(db: Database, missionId: number, orbId: number, trade: ReadTrade, by: By, usd?: UsdMeasure): Action {
@@ -261,6 +265,9 @@ export function admitEntry(db: Database, missionId: number, orbId: number, trade
   const m = requireOpen(db, missionId);
   const o = orbView(db, orbId);
   if (!o) throw new Refused("scope", `no orb ${orbId}`);
+  // Mode shape rules come before thread declarations and paper simulation (spot overview "Refused when", D5).
+  const openWhy = trade.mode.openProblem(trade.ticket);
+  if (openWhy) throw new Refused("kind", openWhy);
   refuse(decideEntry({ ...o, usd }, missionView(db, m, orbId, trade.ticket.assets), trade.mode.name, caller.kind));
   const thread = threadFor(db, orbId, "trade");
   requireDeclared(db, thread.id, { mode: trade.mode.name, type: trade.ticket.type, brackets: !!(trade.ticket.stop_loss || trade.ticket.take_profit) });
@@ -324,17 +331,20 @@ export function admitClose(db: Database, missionId: number, by: By, partial?: bi
     // A sell sized `"held"` (door rule 29) is one trade's unlocked closable, worked out here, inside the transaction,
     // as an unsized stop is (admitStopInner), and never more than the venue says it holds (the cap, rules 13 to 15);
     // the fit puts it on the lot step and refuses nothing.
+    let groupPartial = partial;
     if (placed?.asked === "held") {
       const holding = tradesOf(db, m.id).filter((a) => keyOf(a) === keyOf(first) && closableOfTrade(db, a.id) > 0n);
       if (holding.length > 1) throw new Refused("policy", `a sell sized "held" is of one trade, and mission ${m.id} holds this coin in ${holding.length}`);
-      const own = closableOfTrade(db, first.id);
-      // The one trade that holds it is sized below; another of the coin, sold out, has nothing to send.
-      if (own === 0n && holding.length === 1) continue;
+      // Pick the holding trade inside this group when tradeId wasn't pinned; if this single-trade call targets
+      // a sold-out trade while another holds it, skip it so the holding trade's own call sizes it.
+      const holder = holding.length === 1 ? group.find((a) => a.id === holding[0]!.id) : first;
+      if (!holder) continue;
+      const own = closableOfTrade(db, holder.id);
       const least = [view.closable, own, ...(cap !== undefined ? [cap] : [])].reduce((a, b) => (b < a ? b : a));
       if (least <= 0n) throw new Refused("policy", "nothing is held to sell");
-      partial = least;
+      groupPartial = least;
     }
-    const d = decideClose(orb, cap !== undefined && cap < view.closable ? { ...view, closable: cap } : view, by.kind, partial);
+    const d = decideClose(orb, cap !== undefined && cap < view.closable ? { ...view, closable: cap } : view, by.kind, groupPartial);
     if ("refusal" in d) throw new Refused(d.refusal.step, d.refusal.reason);
     // The flipped `closing` intent is mission-wide: the sweep would take every lane flat. The guard is per-orb:
     // uncovered lanes holding a nonzero position count as holdings even before they would fill, in-flight

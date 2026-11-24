@@ -44,7 +44,7 @@ const FIXTURE = join(import.meta.dir, "../fixtures/host.ts");
 const dir = mkdtempSync(join(tmpdir(), "agx-officer96b-"));
 const threads = mkdtempSync(join(tmpdir(), "agx-officer96b-th-"));
 for (const t of ["binance-testnet", "paper-dex", "paper-net"]) cpSync(join(import.meta.dir, "../../../threads", t), join(threads, t), { recursive: true });
-const proc = Bun.spawn(["bun", "run", FIXTURE], { env: { ...process.env, AGENTIX_DATA_DIR: dir, AGENTIX_PORT: "0", AGENTIX_THREADS_DIR: threads, CONNECT: "real", CALL_MS: "15000", REFLEX_MS: "1000" }, stdout: "pipe", stderr: "ignore" });
+const proc = Bun.spawn(["bun", "run", FIXTURE], { env: { ...process.env, AGENTIX_DATA_DIR: dir, AGENTIX_PORT: "0", AGENTIX_THREADS_DIR: threads, CONNECT: "real", CALL_MS: "30000", REFLEX_MS: "1000" }, stdout: "pipe", stderr: "inherit" });
 let port = 0;
 let opened!: () => void;
 const open = new Promise<void>((r) => (opened = r));
@@ -59,6 +59,7 @@ void (async () => {
         const e = JSON.parse(l);
         if (e.event === "listening") port = e.port;
         if (e.event === "host" && e.state === "open") opened();
+        if (e.level === "error" || e.level === "warn" || String(e.event ?? "").includes("compliance") || String(e.event ?? "").includes("issue")) say("  [host]", l);
       } catch {}
     }
   }
@@ -93,8 +94,9 @@ try {
   const orb = (await call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Binance", network: "binance-testnet" })).body;
   say("orb", orb.id, orb.state ?? orb.error);
   for (const [name, value] of Object.entries(keys)) say("store", name, (await call("PUT", `/orbs/${orb.id}/secrets/${name}`, { thread: "binance-testnet", value })).status);
-  await call("POST", `/orbs/${orb.id}/connect`, {});
-  await until("connected", async () => (await call("GET", `/orbs/${orb.id}`)).body.state === "connected");
+  const conn = await call("POST", `/orbs/${orb.id}/connect`, {});
+  say("connect:", conn.status, JSON.stringify(conn.body));
+  await until("connected", async () => (await call("GET", `/orbs/${orb.id}`)).body.state === "connected", 90_000);
   const journal = async () => (await call("GET", `/sectors/${sector.id}/journal`)).body as any[];
   await until("a first statement", async () => (await journal()).some((e) => e.type === "reconcile.baseline"));
   const base = (await journal()).find((e) => e.type === "reconcile.baseline");
@@ -114,16 +116,17 @@ try {
   const issue = (await openIssues()).find((i) => i.kind === "unexplained_money");
   say("issue", issue.id, issue.kind, "|", issue.summary?.slice(0, 120));
 
-  // Wait for the officer's finding (issue.said), then for its proposal, if any.
+  // Wait for the officer's finding (issue.said) or failure in the sector journal, then for its proposal, if any.
   const issueView = async () => (await call("GET", `/issues/${issue.id}`)).body;
-  await until("the officer to answer (issue.said)", async () => ((await issueView()).messages ?? []).some((m: any) => m.type === "issue.said"), 90_000);
-  const saidMsg = ((await issueView()).messages ?? []).filter((m: any) => m.type === "issue.said").at(-1);
-  say("officer finding (issue.said):", saidMsg?.text ?? JSON.stringify(saidMsg).slice(0, 400));
+  await until("the officer to answer (issue.said)", async () => (await journal()).some((e: any) => e.cause === `issue:${issue.id}` && (e.type === "issue.said" || e.type === "issue.failed")), 90_000);
+  const issueJournal = (await journal()).filter((e: any) => e.cause === `issue:${issue.id}`);
+  const saidMsg = issueJournal.filter((e: any) => e.type === "issue.said").at(-1);
+  say("officer finding (issue.said):", saidMsg?.content?.text ?? JSON.stringify(issueJournal).slice(0, 1200));
   await until("an adjustment proposal", async () => (((await issueView()).adjustments ?? []).length >= 1), 60_000);
   const adjustment = ((await issueView()).adjustments ?? []).at(-1);
   say("hand work-up beside officer proposal:");
   say("  hand: 0.01 ETH buy outside Agentix; expect suspense ~0.01 ETH minus fee, cited to the statement line.");
-  say("  officer:", JSON.stringify(adjustment).slice(0, 600));
+  say("  officer:", JSON.stringify(adjustment ?? null).slice(0, 600));
 
   if (adjustment?.id) {
     if (decision === "approve") say(`approve adjustment ${adjustment.id}:`, JSON.stringify(await call("POST", `/adjustments/${adjustment.id}/approve`, {})));

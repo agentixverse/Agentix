@@ -178,6 +178,20 @@ export async function outsideCareRequest(orbId: number, assets: unknown): Promis
   return data;
 }
 
+export async function adoptPositionRequest(
+  orbId: number,
+  assets: string[],
+  qty: { amount: string; asset: string; decimals: number },
+  commandId?: string,
+): Promise<unknown> {
+  const { data } = await api.post(`/orbs/${orbId}/adopt`, {
+    assets,
+    qty,
+    ...(commandId ? { command_id: commandId } : {}),
+  });
+  return data;
+}
+
 export async function writeOffRequest(actionId: string, note: string): Promise<unknown> {
   const { data } = await api.post(`/actions/${actionId}/write_off`, { note });
   return data;

@@ -480,7 +480,7 @@ describe("8.2b: the scout's gates, as a test you ask for", () => {
     const v = db.query("SELECT version_id, file FROM deployments WHERE id = ?").get(deployment_id) as { version_id: number; file: string };
     const ungated = v.file.replace('"asks_scout":"go"', '"title":"gate"');
     expect(ungated).not.toBe(v.file);
-    db.query("INSERT INTO template_versions (template_id, hash, blocks, created_at, defaults, entry, needs, file) SELECT template_id, 'newer-hash', blocks, 1, defaults, entry, needs, ? FROM template_versions WHERE id = ?").run(ungated, v.version_id);
+    db.query("INSERT INTO template_versions (template_id, hash, created_at, file) SELECT template_id, 'newer-hash', 1, ? FROM template_versions WHERE id = ?").run(ungated, v.version_id);
     const newer = db.query("SELECT MAX(id) AS id FROM template_versions").get() as { id: number };
     // As an approved upgrade leaves it (commands.ts): the deployment's file is the new version's.
     db.query("UPDATE deployments SET version_id = ?, file = ? WHERE id = ?").run(newer.id, ungated, deployment_id);
@@ -500,6 +500,8 @@ describe("8.2b: the scout's gates, as a test you ask for", () => {
     // V1's program ran, not V2's: the scout's recorded "no" still stops the gated half.
     expect(r.body.with_scout.report.fills.length).toBe(0);
     expect(r.body.without_scout.report.fills.length).toBe(2);
+    // D8 (F18): comparing an older version names a fidelity gap for the current surface and fitted values.
+    expect(r.body.fidelity_gaps?.some((g: string) => g.includes("current surface") && g.includes("fitted values"))).toBe(true);
   }, 60_000);
 
   // proves: composer/expectations.12

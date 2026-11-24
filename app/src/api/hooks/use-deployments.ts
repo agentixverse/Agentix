@@ -18,7 +18,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import api, { ApiError } from "@/api/client";
 import { toQueryState, type QueryState } from "@/api/query-state";
-import type { UndeployChoice, UndeployRefusal, UndeployResult } from "@/types/strategy-compile";
+import type { UndeployChoice, UndeployRefusal, UndeployResult } from "@/types/deployment";
 
 /** One deployment as `readDeployment` writes it (reflex/commands.ts): `sources` is each value's origin
  * (`you`, `template`, or `scout` with its reason — deployments.mdx Fields), `values_hash` rides on
@@ -106,6 +106,31 @@ export function pauseDeploymentRequest(id: number): Promise<HostDeployment> {
 }
 export function resumeDeploymentRequest(id: number): Promise<HostDeployment> {
   return post<HostDeployment>(`/deployments/${id}/resume`);
+}
+
+/** `POST /deployments/:id/chat { text }` — talk to the fitting scout for a deployment. */
+export function deploymentChatRequest(id: number, text: string): Promise<{ seq: number }> {
+  return post<{ seq: number }>(`/deployments/${id}/chat`, { text });
+}
+
+/** `POST /deployments/:id/compare` — run a scout-vs-pass comparison replay on a deployment. */
+export function compareDeploymentRequest(
+  id: number,
+  input: {
+    command_id?: string;
+    thread?: string;
+    from: number;
+    to: number;
+    costs?: Record<string, number>;
+  },
+): Promise<unknown> {
+  return post(`/deployments/${id}/compare`, {
+    command_id: input.command_id ?? `cmp:${crypto.randomUUID()}`,
+    ...(input.thread !== undefined ? { thread: input.thread } : {}),
+    from: input.from,
+    to: input.to,
+    ...(input.costs !== undefined ? { costs: input.costs } : {}),
+  });
 }
 
 /** The deployment state after undeploy answers: stopped or winding down. */

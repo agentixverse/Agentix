@@ -11,7 +11,7 @@ import { ExpectationTable, measureApplies, type Measure } from "../trading/expec
 import { AssetList } from "../modes/assets";
 import { filledOf, tradeOf, type Action } from "../trading/positions";
 import type { Trading } from "../trading/trading";
-import { deploymentProgram } from "./store";
+import { deploymentProgram, versionFileFor } from "./store";
 
 // The composer's ask to a trade connection, turned into exactly one call on the door (order rules 7, 9 and 11; door,
 // Fields). The ask's `to` connection picks its lane's orb: a missing or stopped lane is refused by name (6.9, Q9). The ask's fields choose the call: a buy is an entry; a sell names no trade, so it is split first-in,
@@ -97,12 +97,13 @@ function reportOf(db: Database, ask: string, made: readonly Action[]): DoorRepor
   if (!actions.length) {
     const cancels = made.filter((a) => a.kind === "cancel");
     const allFinal = cancels.length > 0 && cancels.every((c) => isOneOf(ACTION_FINAL, c.state));
-    const stillOwed = cancels.some((c) => {
+    const missionClosed = cancels.length > 0 && (row(z.object({ state: z.string() }), db.query("SELECT state FROM missions WHERE id = ?").get(cancels[0]!.mission_id))?.state === "closed");
+    const stillOwed = !missionClosed && cancels.some((c) => {
       const r = row(z.object({ ask_sell: z.string().nullable(), ask_stop: z.string().nullable() }), db.query("SELECT ask_sell, ask_stop FROM actions WHERE id = ?").get(c.id));
       return !!(r?.ask_sell || r?.ask_stop);
     });
-    if (allFinal && !stillOwed) {
-      const reason = cancels.map((c) => c.reason).filter(Boolean).join("; ") || "the cancel settled without placing the owed order";
+    if ((allFinal && !stillOwed) || missionClosed) {
+      const reason = cancels.map((c) => c.reason).filter(Boolean).join("; ") || (missionClosed ? "mission is closed; follow-up order is moot" : "the cancel settled without placing the owed order");
       return { ask, status: "failed", filled: "0", reason };
     }
     return { ask, status: "sent", filled: "0" };
@@ -150,7 +151,8 @@ export function createDoorBridge(deps: { db: Database; trading: Trading; deploym
     const hit = cache.get(vid);
     if (hit) return hit;
     let file: string | null = null;
-    if (vid != null) file = row(z.object({ file: z.string().nullable() }), deps.db.query("SELECT file FROM template_versions WHERE id = ?").get(vid))?.file ?? null;
+    // The deployment's current version runs the deployment's own file; an older one, its own (store.ts versionFileFor).
+    if (vid != null) file = versionFileFor(deps.db, deps.deploymentId, vid);
     if (!file) file = deploymentProgram(deps.db, deps.deploymentId)?.file ?? "{}";
     const parsed = z.object({ connections: z.record(z.string(), z.unknown()).optional() }).safeParse(JSON.parse(file));
     const connections = parsed.success ? (parsed.data.connections ?? {}) : {};
@@ -254,10 +256,12 @@ export function createDoorBridge(deps: { db: Database; trading: Trading; deploym
 
   return async (ask: DoorAsk): Promise<DoorReport> => {
     // A resent ask finds what it made the first time (runtime rule 8).
+    // If the mission is already closed, always answer from the recorded actions and never dispatch again (F14).
     const made = deps.trading.actionsOfAsk(ask.mission, ask.id);
     if (made.length) {
       const rep = reportOf(deps.db, ask.id, made);
-      if (made.some((a) => a.kind !== "cancel") || rep.status === "failed") return rep;
+      const closed = row(z.object({ state: z.string() }), deps.db.query("SELECT state FROM missions WHERE id = ?").get(ask.mission))?.state === "closed";
+      if (closed || made.some((a) => a.kind !== "cancel") || rep.status === "failed") return rep;
     }
     try {
       const out = await call(ask);

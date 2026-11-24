@@ -1,7 +1,7 @@
 // What Binance's answers mean, against replies recorded from the real testnet (2026-11-07). Offline,
 // so nothing here depends on Binance being up. Live: tests/live/binance-testnet.ts, and `agx test`.
 import { describe, expect, test } from "bun:test";
-import { barsFrom, decimalOf, instrumentOf, reportFrom, statementFrom, units, whyFrom } from "../../../threads/binance-testnet/logic/binance.js";
+import { barsFrom, changedTradeSymbols, clockTickAt, decimalOf, instrumentOf, reportFrom, statementFrom, units, whyFrom } from "../../../threads/binance-testnet/logic/binance.js";
 import { Instrument } from "../../src/threads/market";
 import { Statement } from "../../src/sandbox/sandboxes";
 import { Report } from "../../src/trading/trading";
@@ -115,6 +115,50 @@ describe("a statement", () => {
   test("what is still waiting", () => {
     const s = Statement.parse(statementFrom(ACCOUNT, [{ clientOrderId: "act_stop", symbol: "ETHUSDT", side: "SELL" }], 1000, LIST));
     expect(s.open_orders?.[0]?.client_id).toBe("act_stop");
+  });
+  test("myTrades become citable statement lines with net fees folded in", () => {
+    const s = Statement.parse(
+      statementFrom(ACCOUNT, [], 2000, LIST, [
+        { symbol: "ETHUSDT", id: 55120, qty: "0.01000000", quoteQty: "20.00000000", commission: "0.00001000", commissionAsset: "ETH", time: 1900, isBuyer: true },
+        { symbol: "ETHUSDT", id: 55121, qty: "0.01000000", quoteQty: "21.00000000", commission: "0.02100000", commissionAsset: "USDT", time: 1950, isBuyer: false },
+      ]),
+    );
+    expect(s.lines).toEqual([
+      {
+        id: "t-ETHUSDT-55120",
+        at: 1900,
+        kind: "trade",
+        moved: [
+          { amount: "999000", asset: "binance:ETH", decimals: 8 },
+          { amount: "-2000000000", asset: "binance:USDT", decimals: 8 },
+        ],
+      },
+      {
+        id: "t-ETHUSDT-55121",
+        at: 1950,
+        kind: "trade",
+        moved: [
+          { amount: "-1000000", asset: "binance:ETH", decimals: 8 },
+          { amount: "2097900000", asset: "binance:USDT", decimals: 8 },
+        ],
+      },
+    ]);
+  });
+  test("changedTradeSymbols picks only pairs where both base and quote changed", () => {
+    const prev = new Map([["ETH", 100n], ["USDT", 500n], ["BTC", 10n]]);
+    const next = new Map([["ETH", 101n], ["USDT", 480n], ["BTC", 10n]]);
+    const info = [
+      { symbol: "BTCUSDT", baseAsset: "BTC", quoteAsset: "USDT" },
+      { symbol: "ETHUSDT", baseAsset: "ETH", quoteAsset: "USDT" },
+    ];
+    expect(changedTradeSymbols(prev, next, info)).toEqual(["ETHUSDT"]);
+    expect(changedTradeSymbols(null, next, info)).toEqual([]);
+  });
+  test("clockTickAt unwraps agentix:thread { time } delivery objects as well as bare numbers", () => {
+    expect(clockTickAt({ time: 1700000005000 }, 999)).toBe(1700000005000);
+    expect(clockTickAt(1700000001000, 999)).toBe(1700000001000);
+    expect(clockTickAt(undefined, 999)).toBe(999);
+    expect(clockTickAt({}, 999)).toBe(999);
   });
 });
 

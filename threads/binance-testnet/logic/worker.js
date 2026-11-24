@@ -8,7 +8,7 @@
  */
 import { thread, publish, publishError, Says } from "agentix:thread";
 import { assetsOfWord, barItem, barList, keep, keptBars } from "./market.js";
-import { assetOf, barsFrom, coinOf, instrumentOf, orderRequest, reportFrom, reportFromOco, statementFrom, symbolOf, units, whyFrom } from "./binance.js";
+import { assetOf, barsFrom, changedTradeSymbols, clockTickAt, coinOf, createClockBackoff, instrumentOf, orderRequest, reportFrom, reportFromOco, statementFrom, symbolOf, units, whyFrom } from "./binance.js";
 
 const HOST = "https://testnet.binance.vision";
 const STREAM = "https://stream.testnet.binance.vision";
@@ -167,12 +167,30 @@ async function status({ action_id: id }, env) {
   }
 }
 
+let lastBalances = null;
+let firstStatementAt = null;
+const recentTradeSymbols = new Set();
+
 async function statement(env, now) {
   const r = await recorded(env);
   const waiting = [...new Set(Object.values(r.orders).filter((o) => o.resting && !o.done).map((o) => o.symbol))];
-  const open = (await Promise.all(waiting.map((symbol) => signed(env, "GET", "/api/v3/openOrders", { symbol })))).flat();
-  const lists = new Map((await exchangeInfo()).map((x) => [x.symbol, [assetOf(x.baseAsset), assetOf(x.quoteAsset)]]));
-  return statementFrom(await signed(env, "GET", "/api/v3/account"), open, now, (symbol) => lists.get(symbol) ?? [assetOf(symbol)]);
+  const [account, info, open] = await Promise.all([
+    signed(env, "GET", "/api/v3/account"),
+    exchangeInfo(),
+    Promise.all(waiting.map((symbol) => signed(env, "GET", "/api/v3/openOrders", { symbol }))).then((xs) => xs.flat()),
+  ]);
+  const nextBalances = new Map(account.balances.map((b) => [b.asset, units(b.free) + units(b.locked)]));
+  if (firstStatementAt === null) firstStatementAt = now;
+  else for (const sym of changedTradeSymbols(lastBalances, nextBalances, info)) recentTradeSymbols.add(sym);
+  lastBalances = nextBalances;
+  const orderSymbols = Object.values(r.orders).map((o) => o.symbol);
+  const tradeSymbols = [...new Set([...recentTradeSymbols, ...orderSymbols])].slice(0, 5);
+  const trades =
+    tradeSymbols.length && firstStatementAt !== null
+      ? (await Promise.all(tradeSymbols.map((symbol) => signed(env, "GET", "/api/v3/myTrades", { symbol, startTime: String(firstStatementAt), limit: "20" }).catch(() => [])))).flat()
+      : [];
+  const lists = new Map(info.map((x) => [x.symbol, [assetOf(x.baseAsset), assetOf(x.quoteAsset)]]));
+  return statementFrom(account, open, now, (symbol) => lists.get(symbol) ?? [assetOf(symbol)], trades);
 }
 
 // ── tools ────────────────────────────────────────────
@@ -246,12 +264,17 @@ async function sayReports(env) {
   publish("orders.{orb}.report", recentReports, { time: recentReports[0].at ?? Date.now() });
 }
 
-async function sayStatement(env) {
+const clockBackoff = createClockBackoff();
+
+async function sayStatement(env, tickAt) {
+  if (!clockBackoff.ready("statement", tickAt)) return;
   const began = Date.now();
   try {
     const s = await statement(env, began);
+    clockBackoff.ok("statement");
     publish("statement.{orb}", [s], { time: s.as_of });
   } catch (e) {
+    clockBackoff.fail("statement", tickAt, e);
     if (e instanceof Says && e.kind) publishError("statement.{orb}", e);
   }
 }
@@ -298,12 +321,20 @@ async function heardKline(env, message) {
   }
 }
 
-async function onClock(env) {
-  await sayStatement(env);
+async function onClock(env, at) {
+  const tickAt = clockTickAt(at);
+  await sayStatement(env, tickAt);
   for (const r of rooms) {
     if (!r.name.endsWith(".quote")) continue;
-    const q = await quote({ assets: assetsOfWord(r.assets) }, Date.now()).catch(() => null);
-    if (q) publish(r.name, [q], { time: q.as_of });
+    const key = `quote:${r.name}`;
+    if (!clockBackoff.ready(key, tickAt)) continue;
+    try {
+      const q = await quote({ assets: assetsOfWord(r.assets) }, Date.now());
+      clockBackoff.ok(key);
+      if (q) publish(r.name, [q], { time: q.as_of });
+    } catch (e) {
+      clockBackoff.fail(key, tickAt, e);
+    }
   }
   await sayReports(env).catch(() => {});
 }
@@ -323,7 +354,7 @@ export default thread({
     rooms = next;
     await follow(env);
   },
-  async on(room, _ticks, env) {
-    if (room === "clock.5s") await onClock(env);
+  async on(room, _ticks, env, _error, at) {
+    if (room === "clock.5s") await onClock(env, at);
   },
 });

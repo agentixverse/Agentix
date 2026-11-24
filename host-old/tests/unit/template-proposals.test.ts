@@ -54,7 +54,7 @@ function world(): Database {
   db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
   db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o1', 'paper-net', 'Main', 'connected', ?)", [now]);
   db.run("INSERT INTO templates (id, command_id, command_hash, name, created_at) VALUES (1, 'c-t', 'h', 'T', ?)", [now]);
-  db.run("INSERT INTO template_versions (id, template_id, hash, blocks, created_at) VALUES (1, 1, 'v', '[]', ?)", [now]);
+  db.run("INSERT INTO template_versions (id, template_id, hash, created_at) VALUES (1, 1, 'v', ?)", [now]);
   db.run(
     "INSERT INTO deployments (id, sector_id, version_id, trade, interval, state, command_id, command_hash, created_at) VALUES (1, 1, 1, ?, '1m', 'deployed', 'c-d', 'h', ?)",
     [JSON.stringify({ spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty: { amount: "5", asset: "paper:eth", decimals: 0 }, type: "market" } }), now]
@@ -220,8 +220,8 @@ describe("the upgrade offer", () => {
     const fileWith = (conns: Record<string, unknown>) => JSON.stringify({ agentix: 1, name: "t", connections: { venue: { trade: "test", mode: "spot", assets: [] }, ...conns }, tree: { type: "line", id: "t_0", children: [] } });
     const oldFile = fileWith({});
     const newFile = fileWith({ side: { trade: "test", mode: "spot", assets: [] } });
-    db.run("INSERT INTO template_versions (id, template_id, hash, blocks, file, created_at) VALUES (1, 1, 'v-old', '[]', ?, ?)", [oldFile, now]);
-    db.run("INSERT INTO template_versions (id, template_id, hash, blocks, file, created_at) VALUES (2, 1, 'v-new', '[]', ?, ?)", [newFile, now]);
+    db.run("INSERT INTO template_versions (id, template_id, hash, file, created_at) VALUES (1, 1, 'v-old', ?, ?)", [oldFile, now]);
+    db.run("INSERT INTO template_versions (id, template_id, hash, file, created_at) VALUES (2, 1, 'v-new', ?, ?)", [newFile, now]);
     db.run("INSERT INTO deployments (id, sector_id, version_id, trade, interval, state, command_id, command_hash, created_at, file) VALUES (1, 1, 1, ?, '1m', 'deployed', 'c-d', 'h', ?, ?)", [JSON.stringify({ spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty: { amount: "5", asset: "paper:eth", decimals: 0 }, type: "market" } }), now, oldFile]);
     db.run("INSERT INTO deployment_lanes (deployment_id, connection, orb_id, stopped_at) VALUES (1, 'venue', 1, NULL)");
     // venue's lane names a thread the orb doesn't have (test): meetsLane refuses, naming it.

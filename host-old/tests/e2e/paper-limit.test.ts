@@ -210,12 +210,11 @@ describe("a limit on paper", () => {
     expect(bad.status).toBe(400);
     expect(bad.body.error).toContain("paper doesn't simulate stop_loss_limit orders");
     expect((await w.journal()).filter((e) => e.type === "fill")).toEqual([]);
-    // An oco with both its legs, as an entry: refused, by name. Two rows of spot overview's "Refused when" fit it (a
-    // type its thread didn't declare; an oco that buys) and the docs don't rank them, so either may name it. The door's
-    // own paper refusal of an oco at run time is in door.test.
+    // D5 (F19): mode shape rules come before thread declarations and paper simulation (spot overview "Refused when"),
+    // so an oco that buys gets the mode's refusal everywhere, never paper's.
     const oco = await w.start({ type: "oco", stop_loss: { trigger_price: "2500" }, take_profit: { trigger_price: "3500" } });
     expect(oco.status).toBe(400);
-    expect(oco.body.error).toMatch(/paper doesn't simulate oco orders|an oco that buys can't open/);
+    expect(oco.body.error).toContain("an oco that buys can't open");
   }, 30_000);
   test("a resting limit fills on a later quote that gets through, capped at its limit", async () => {
     const w = await world();

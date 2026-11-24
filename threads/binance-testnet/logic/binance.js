@@ -180,9 +180,51 @@ export function reportFromOco(actionId, list, legOrders, trades, qty) {
   };
 }
 
+/** Turns Binance `/api/v3/myTrades` items into statement lines (`tool.statement.output.schema.json`). */
+export function tradeLinesFrom(trades, listOf) {
+  return trades.map((t) => {
+    const [base, quote] = listOf(t.symbol);
+    const deltas = new Map();
+    const add = (asset, amount) => {
+      if (!asset || amount === 0n) return;
+      deltas.set(asset, (deltas.get(asset) ?? 0n) + amount);
+    };
+    const qty = units(t.qty);
+    const quoteQty = units(t.quoteQty);
+    add(base, t.isBuyer ? qty : -qty);
+    add(quote, t.isBuyer ? -quoteQty : quoteQty);
+    if (t.commission) {
+      const fee = units(t.commission);
+      if (fee > 0n && t.commissionAsset) add(assetOf(t.commissionAsset), -fee);
+    }
+    const moved = [...deltas.entries()]
+      .filter(([, amount]) => amount !== 0n)
+      .map(([asset, amount]) => ({ amount: String(amount), asset, decimals: DECIMALS }));
+    return { id: `t-${t.symbol}-${t.id}`, at: t.time, kind: "trade", moved };
+  });
+}
+
+/** Symbols from exchangeInfo whose base and quote balances both changed since the last statement. */
+export function changedTradeSymbols(prev, next, symbols, limit = 5) {
+  if (!prev) return [];
+  const changed = new Set();
+  for (const [asset, amt] of next) if ((prev.get(asset) ?? 0n) !== amt) changed.add(asset);
+  for (const [asset, amt] of prev) if ((next.get(asset) ?? 0n) !== amt) changed.add(asset);
+  if (changed.size < 2) return [];
+  const out = [];
+  for (const s of symbols) {
+    if (changed.has(s.baseAsset) && changed.has(s.quoteAsset)) {
+      out.push(s.symbol);
+      if (out.length >= limit) break;
+    }
+  }
+  return out;
+}
+
 /** The account as a statement: what it holds, its fees, and what is still waiting. */
 /** `listOf` turns Binance's symbol back into its list, from what the exchange said it is. */
-export function statementFrom(account, openOrders, began, listOf) {
+export function statementFrom(account, openOrders, began, listOf, trades = []) {
+  const lines = trades.length ? tradeLinesFrom(trades, listOf) : undefined;
   return {
     address: null,
     as_of: began,
@@ -192,6 +234,40 @@ export function statementFrom(account, openOrders, began, listOf) {
       .filter((b) => b.amount !== "0"),
     fees: { taker_bps: Number(account.commissionRates?.taker ?? 0) * 10_000, fee_in: "received" },
     open_orders: openOrders.map((o) => ({ client_id: o.clientOrderId, assets: listOf(o.symbol), side: o.side.toLowerCase() })),
+    ...(lines ? { lines } : {}),
     simulated: true,
+  };
+}
+
+/** Unwraps `on("clock.*")` delivery timestamp: either a bare number or `{ time }` from `agentix:thread`. */
+export const clockTickAt = (at, now = Date.now()) =>
+  typeof at === "number" ? at : typeof at?.time === "number" ? at.time : now;
+
+/**
+ * Per-read backoff for routine `clock.*` reads (docs/reference/threads/errors.mdx rule 11):
+ * timed from the clock tick `at`, using the venue's `retry_after_ms` (capped at 5 minutes) when given,
+ * otherwise 1 second doubling to at most 60 seconds, resetting once a call succeeds.
+ */
+export function createClockBackoff() {
+  const state = new Map();
+  return {
+    ready(key, at) {
+      const s = state.get(key);
+      return !s || at >= s.nextAt;
+    },
+    ok(key) {
+      state.delete(key);
+    },
+    fail(key, at, error) {
+      const prev = state.get(key)?.waitMs ?? 0;
+      const retry = error?.retry_after_ms;
+      const waitMs =
+        typeof retry === "number" && retry > 0
+          ? Math.min(retry, 300_000)
+          : prev
+            ? Math.min(prev * 2, 60_000)
+            : 1_000;
+      state.set(key, { waitMs, nextAt: at + waitMs });
+    },
   };
 }

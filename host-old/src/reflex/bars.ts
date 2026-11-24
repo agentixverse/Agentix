@@ -34,7 +34,8 @@ export async function readBars(
   assets: AssetList,
   interval: string,
   from: number,
-  to: number
+  to: number,
+  opts?: { skipFingerprint?: boolean },
 ): Promise<{ bars: Bar[]; fingerprint: string; uri: string }> {
   const uri = barsAsked(thread, assets, interval, from, to);
   const bars: Bar[] = [];
@@ -50,5 +51,5 @@ export async function readBars(
     if (page === 999) throw new Error(`${thread} sent too many bars pages`);
   }
   bars.sort((a, b) => a[0] - b[0]);
-  return { bars, fingerprint: canonicalHash({ thread, assets, interval, bars }), uri };
+  return { bars, fingerprint: opts?.skipFingerprint ? "" : canonicalHash({ thread, assets, interval, bars }), uri };
 }

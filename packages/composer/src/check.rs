@@ -105,15 +105,43 @@ pub enum Found<'t> {
     OtherBranch(NodeRef<'t, Node>),
 }
 
-/// The stop of `entry` for `coin` (`None`: any coin), or why there is none. The first `stop_loss` after the entry, in tree order,
-/// that covers the coin and is in its branch is the stop. Otherwise the failure, ranked: a stop that covers the coin in another
-/// branch, then a stop on another coin, then none.
+/// Whether an order's fields (strategy block `fields` or resolved `order`) qualify as an entry's stop
+/// (overview rule 12, Master D7): a plain `stop_loss` order, or a spot `oco` sell whose `stop_loss` leg
+/// carries a `trigger_price` and no limit `price` (a plain stop leg, guaranteed market protection once
+/// triggered; a `stop_loss_limit` leg with a limit `price` does not qualify).
+pub fn is_qualifying_stop_fields(fields: &Value) -> bool {
+    match fields.get("type").and_then(Value::as_str) {
+        Some("stop_loss") => true,
+        Some("oco") => {
+            fields.get("side").and_then(Value::as_str) == Some("sell")
+                && fields.get("stop_loss").is_some_and(Value::is_object)
+                && fields.pointer("/stop_loss/price").is_none()
+        }
+        _ => false,
+    }
+}
+
+/// The trigger_price field of a qualifying stop order: `trigger_price` for `stop_loss`,
+/// or `stop_loss.trigger_price` for `oco`.
+pub fn stop_trigger_field(fields: &Value) -> Option<&Value> {
+    match fields.get("type").and_then(Value::as_str) {
+        Some("stop_loss") => fields.get("trigger_price"),
+        Some("oco") => fields.pointer("/stop_loss/trigger_price"),
+        _ => None,
+    }
+}
+
+/// The stop of `entry` for `coin` (`None`: any coin), or why there is none. The first qualifying stop
+/// (`stop_loss` or qualifying `oco`) after the entry, in tree order, that covers the coin and is in its
+/// branch is the stop. Otherwise the failure, ranked: a stop that covers the coin in another branch,
+/// then a stop on another coin, then none.
 pub fn find_stop<'t>(doc: &Value, tree: &'t Tree<Node>, entry: NodeId, coin: Option<&Value>) -> Found<'t> {
     let Some(entry) = tree.get(entry) else { return Found::NoStop };
     let mut other_coin = false;
     let mut other_branch = None;
     for stop in in_order(tree).skip_while(|n| n.id() != entry.id()).skip(1) {
-        let is_stop = stop.value().kind.as_deref() == Some("order") && doc.pointer(&format!("{}/fields/type", stop.value().pointer)).and_then(Value::as_str) == Some("stop_loss");
+        let fields = doc.pointer(&format!("{}/fields", stop.value().pointer));
+        let is_stop = stop.value().kind.as_deref() == Some("order") && fields.is_some_and(is_qualifying_stop_fields);
         // An entry's stop closes it, so it is on the other side: a sell stop under a buy. A buy stop_loss after a buy is no stop.
         let side = |n: NodeRef<'_, Node>| doc.pointer(&format!("{}/fields/side", n.value().pointer)).and_then(Value::as_str).map(str::to_string);
         if !is_stop || !same_trade(doc, entry, stop) || side(stop) == side(entry) {
@@ -257,7 +285,8 @@ pub fn check(doc: &Value, tree: &Tree<Node>) -> Vec<Refusal> {
                                     out.push(refuse(node, &format!("on_pass/{j}"), "stop.switched_off_by_entry", format!("{} switches off its own stop {} when it passes, so the trade it opens has no stop", node.number, stop.value().number)));
                                 }
                             }
-                            if field(stop.value(), "fields/trigger_price").is_none() && !std::mem::replace(&mut priceless, true) {
+                            let stop_fields = field(stop.value(), "fields");
+                            if stop_fields.as_ref().and_then(stop_trigger_field).is_none() && !std::mem::replace(&mut priceless, true) {
                                 out.push(refuse(node, "", "stop.no_trigger_price", format!("the stop of {} has no trigger_price, so its price can't be worked out", node.number)));
                             }
                         }

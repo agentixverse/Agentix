@@ -4,7 +4,16 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useActiveSector } from '../../sectors/selection'
 import { client } from '../../api/client'
 import { useApiError } from '../../api/use-api-error'
-import { OFFLINE_SENTENCE, POLICY_FIELDS, buildPolicyBody, fieldText, type Layer } from '../../controls/policy'
+import {
+  OFFLINE_SENTENCE,
+  POLICY_FIELDS,
+  buildPolicyBody,
+  buildTradespacePolicyBody,
+  fieldText,
+  policyThresholds,
+  type Layer,
+  type PolicyThreshold,
+} from '../../controls/policy'
 
 export const Route = createFileRoute('/controls/policy')({ component: Policy })
 
@@ -82,10 +91,133 @@ function Form({
   )
 }
 
+function TradespaceForm({ policy }: { policy: Policy }) {
+  const queryClient = useQueryClient()
+  const apiError = useApiError()
+  const [maxAtRisk, setMaxAtRisk] = useState(() => fieldText(policy, 'max_at_risk_usd'))
+  const [thresholds, setThresholds] = useState<PolicyThreshold[]>(() => policyThresholds(policy))
+
+  useEffect(() => {
+    setMaxAtRisk(fieldText(policy, 'max_at_risk_usd'))
+    setThresholds(policyThresholds(policy))
+  }, [policy])
+
+  const save = useMutation({
+    mutationFn: () =>
+      client.request('/tradespace/policy', {
+        method: 'PUT',
+        body: buildTradespacePolicyBody(policy, maxAtRisk, thresholds),
+      }),
+    onSuccess: () => {
+      apiError.clear()
+      void queryClient.invalidateQueries({ queryKey: ['policy', 'tradespace'] })
+    },
+    onError: apiError.set,
+  })
+
+  return (
+    <section
+      data-testid="tradespace-policy-section"
+      className="rounded-lg border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900"
+    >
+      <h2 className="font-medium">Tradespace policy</h2>
+      <p className="mt-1 text-xs text-neutral-500">
+        Applies across every live sector. Paper sectors do not count against tradespace limits.
+      </p>
+      <form
+        className="mt-3 flex flex-col gap-3"
+        onSubmit={(e) => {
+          e.preventDefault()
+          save.mutate()
+        }}
+      >
+        <label className="flex items-center justify-between gap-3 text-sm">
+          <span className="text-neutral-500">
+            Max at risk (USD) <span className="text-xs">(only while Agentix runs)</span>
+          </span>
+          <input
+            data-testid="tradespace-max-at-risk"
+            value={maxAtRisk}
+            onChange={(e) => setMaxAtRisk(e.target.value)}
+            placeholder="whole units of 1e-8 USD"
+            className="w-48 rounded-md border border-neutral-300 px-2 py-1.5 text-sm dark:border-neutral-700 dark:bg-neutral-800"
+          />
+        </label>
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center justify-between">
+            <span className="text-sm text-neutral-500">Thresholds</span>
+            <button
+              type="button"
+              data-testid="tradespace-add-threshold"
+              onClick={() => setThresholds((prev) => [...prev, { id: '', code: '', effect: 'reduce' }])}
+              className="rounded-md border border-neutral-300 px-2 py-1 text-xs dark:border-neutral-700"
+            >
+              Add threshold
+            </button>
+          </div>
+          {thresholds.map((t, i) => (
+            <div key={i} className="flex flex-wrap items-center gap-2 text-xs">
+              <input
+                value={t.id}
+                placeholder="id"
+                onChange={(e) =>
+                  setThresholds((prev) => prev.map((x, j) => (j === i ? { ...x, id: e.target.value } : x)))
+                }
+                className="w-28 rounded-md border border-neutral-300 px-2 py-1 dark:border-neutral-700 dark:bg-neutral-800"
+              />
+              <input
+                value={t.code}
+                placeholder="CEL expression"
+                onChange={(e) =>
+                  setThresholds((prev) => prev.map((x, j) => (j === i ? { ...x, code: e.target.value } : x)))
+                }
+                className="min-w-40 flex-1 rounded-md border border-neutral-300 px-2 py-1 font-mono dark:border-neutral-700 dark:bg-neutral-800"
+              />
+              <select
+                value={t.effect}
+                onChange={(e) =>
+                  setThresholds((prev) =>
+                    prev.map((x, j) => (j === i ? { ...x, effect: e.target.value as 'reduce' | 'flatten' } : x)),
+                  )
+                }
+                className="rounded-md border border-neutral-300 px-2 py-1 dark:border-neutral-700 dark:bg-neutral-800"
+              >
+                <option value="reduce">reduce</option>
+                <option value="flatten">flatten</option>
+              </select>
+              <button
+                type="button"
+                onClick={() => setThresholds((prev) => prev.filter((_, j) => j !== i))}
+                className="rounded-md border border-neutral-300 px-2 py-1 text-red-600 dark:border-neutral-700"
+              >
+                Remove
+              </button>
+            </div>
+          ))}
+        </div>
+        <div>
+          <button
+            type="submit"
+            data-testid="tradespace-policy-save"
+            className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white dark:bg-neutral-100 dark:text-neutral-900"
+          >
+            Save
+          </button>
+        </div>
+      </form>
+      {apiError.value && <p className="mt-2 text-xs text-red-600">{apiError.value.detail ?? apiError.value.message}</p>}
+    </section>
+  )
+}
+
 function Policy() {
   const sectorId = useActiveSector()
   const [orbId, setOrbId] = useState<number | null>(null)
 
+  const tradespace = useQuery({
+    queryKey: ['policy', 'tradespace'],
+    queryFn: async () => (await client.request('/tradespace/policy')) as Policy,
+  })
   const sector = useQuery({
     queryKey: ['policy', 'sector', sectorId],
     queryFn: async () => (await client.request(`/sectors/${sectorId}`)) as { policy?: Policy },
@@ -102,21 +234,18 @@ function Policy() {
     enabled: orbId !== null,
   })
 
-  if (sectorId === null) {
-    return (
-      <main className="mx-auto max-w-xl p-6">
-        <p className="text-sm text-neutral-500">Choose a sector first.</p>
-      </main>
-    )
-  }
-
   return (
     <main className="mx-auto flex max-w-xl flex-col gap-4 p-6">
       <h1 className="text-xl font-semibold">Policy</h1>
       <p className="text-sm text-neutral-500">{OFFLINE_SENTENCE}</p>
-      {sector.data?.policy !== undefined && (
-        <Form layer="sector" title="Sector policy" policy={sector.data.policy} path={`/sectors/${sectorId}/policy`} />
-      )}
+      {tradespace.data !== undefined && <TradespaceForm policy={tradespace.data} />}
+      {sectorId === null ? (
+        <p className="text-sm text-neutral-500">Choose a sector to edit sector and orb policies.</p>
+      ) : (
+        <>
+          {sector.data?.policy !== undefined && (
+            <Form layer="sector" title="Sector policy" policy={sector.data.policy} path={`/sectors/${sectorId}/policy`} />
+          )}
       <section className="rounded-lg border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900">
         <h2 className="font-medium">Orb policy</h2>
         <div className="mt-2 flex items-center gap-2 text-sm">
@@ -142,6 +271,14 @@ function Policy() {
         <p className="text-xs text-red-600">
           {((sector.error ?? orbs.error ?? orb.error) as { detail?: string; message?: string })?.detail ??
             ((sector.error ?? orbs.error ?? orb.error) as Error).message}
+        </p>
+      )}
+        </>
+      )}
+      {tradespace.error && (
+        <p className="text-xs text-red-600">
+          {(tradespace.error as { detail?: string; message?: string })?.detail ??
+            (tradespace.error as Error).message}
         </p>
       )}
     </main>

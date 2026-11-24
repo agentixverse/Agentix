@@ -10,6 +10,7 @@ import { startTrade } from "../fixtures/start-trade";
 import { assertHealthy, startTestHost, stopDedicated, uniqueCmd, type TestHost } from "../fixtures/test-host";
 import { threadsBundle } from "../fixtures/threads-bundle";
 import { waitUntil } from "../fixtures/wait";
+import { saveTemplate, strategy, withQty } from "../fixtures/template";
 
 let shared: TestHost | null = null;
 const dedicated: TestHost[] = [];
@@ -79,8 +80,10 @@ function inject(dir: string, sectorId: number, type: string, content: unknown) {
 const ALWAYS = "true";
 const NEVER = "false";
 const CRASH = "1 / 0 > 0";
-const template = (h: Host, probe: string, exit = NEVER, extra: any[] = []) =>
-  h.call("POST", "/templates", { command_id: cmd(), name: "T", blocks: [{ kind: "probe", name: "probe", code: probe }, { kind: "auto_exit", name: "exit", code: exit }, ...extra] });
+// A template is its file (10.1e). The studio's always-in, always-out run is the shared native file, sized as QTY;
+// every other template is the deployment's own file with `probe` as its gate.
+const template = (h: Host, probe: string, exit = NEVER) =>
+  saveTemplate(h, probe === ALWAYS && exit === ALWAYS ? withQty(strategy("studio-always-always"), 5) : strategyFor(["x:ok-ok", "x:USDC"], probe));
 const strategyFor = (assets: string[], pass = "true") => ({
   agentix: 1,
   name: "findings-test",

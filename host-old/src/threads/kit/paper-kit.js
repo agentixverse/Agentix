@@ -62,9 +62,11 @@ let statementAt = 0;
 let statementWaitMs = 0;
 
 /** The account's statement and its new fills, said once a clock message, one at a time. */
-async function speak(env) {
+async function speak(env, at) {
   if (busy || !env.PAPER.speaks) return;
   busy = true;
+  // Time statement backoff from the clock tick (when the read was asked), not the answer (errors rule 11).
+  const tickAt = typeof at === "number" ? at : Date.now();
   try {
     const says = (room, body, at) => {
       speaking = true;
@@ -74,7 +76,7 @@ async function speak(env) {
         speaking = false;
       }
     };
-    if (Date.now() >= statementAt) try {
+    if (tickAt >= statementAt) try {
       const statement = await attempt(env, "statement", {});
       statementAt = 0;
       statementWaitMs = 0;
@@ -82,7 +84,7 @@ async function speak(env) {
     } catch (error) {
       if (error instanceof Says && error.kind === "rate_limited") {
         statementWaitMs = error.retry_after_ms ? Math.min(error.retry_after_ms, 300_000) : statementWaitMs ? Math.min(statementWaitMs * 2, 60_000) : 1_000;
-        statementAt = Date.now() + statementWaitMs;
+        statementAt = tickAt + statementWaitMs;
       }
       if (error instanceof Says && error.kind) {
         speaking = true;
@@ -116,7 +118,7 @@ export default thread({
   },
   onRooms: (rooms, env) => own.onRooms?.(rooms, threadsEnv(env)),
   on: async (room, body, env, error, at) => {
-    if (room.startsWith("clock.")) await speak(env).catch(() => {});
+    if (room.startsWith("clock.")) await speak(env, at).catch(() => {});
     return own.on?.(room, body, threadsEnv(env), error, at);
   },
 });

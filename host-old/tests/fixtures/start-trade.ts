@@ -8,6 +8,7 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { saveTemplate } from "./template";
 
 type Money = { amount: string; asset: string; decimals: number };
 export type Host = { call: (method: string, path: string, body?: unknown) => Promise<{ status: number; body: any }> };
@@ -21,9 +22,10 @@ const cmd = () => `p2-${Date.now().toString(36)}-${(n++).toString(36)}${Math.flo
 
 const REPO = join(import.meta.dir, "../../..");
 const oneTrade = (): any => JSON.parse(readFileSync(join(REPO, "templates/one-trade.json"), "utf8"));
-// One template version and one /threads cache per host process.
-const templateVersions = new WeakMap<Host, Promise<number | null>>();
+// One /threads cache per host process, and one saved template version per (host, file) so replaying
+// startTrade with the same command_id sends the same version_id (permutations-mission runtime rule 8).
 const threadsCache = new WeakMap<Host, Promise<any[]>>();
+const savedTemplateCache = new WeakMap<Host, Map<string, { status: number; body: any }>>();
 async function releasesFor(host: Host): Promise<any[]> {
   let cached = threadsCache.get(host);
   if (!cached) {
@@ -48,25 +50,7 @@ async function tradeThreadOf(host: Host, orb: any): Promise<string> {
   for (const name of names) if ((await releaseOf(host, orb, name))?.capabilities?.trade) return name;
   throw new Error(`orb ${orb?.id} has no attached thread that declares trade (threads: ${names.join(", ") || "none"})`);
 }
-async function templateFor(host: Host): Promise<number | null> {
-  let mine = templateVersions.get(host);
-  if (!mine) {
-    mine = (async () => {
-      const t = await host.call("POST", "/templates", { command_id: cmd(), name: "one-trade", blocks: [{ kind: "probe", name: "p", code: "true" }, { kind: "auto_exit", name: "x", code: "false" }] });
-      return typeof t.body?.version_id === "number" ? t.body.version_id : null;
-    })().catch(() => null);
-    mine.then((v) => { if (v === null) templateVersions.delete(host); });
-    templateVersions.set(host, mine);
-  }
-  return mine;
-}
 export async function startTrade(host: Host, orb: any, order: { spot: { assets: readonly string[]; side: string; qty?: Money; quote_qty?: Money; type?: string; price?: string; trigger_price?: string; time_in_force?: string; post_only?: boolean; stop_loss?: { trigger_price: string; price?: string }; take_profit?: { trigger_price: string; price?: string } } }, commandId?: string, tradeThread?: string, opts: { sent?: boolean } = {}): Promise<{ status: number; body: any }> {
-  const versionId = await templateFor(host);
-  if (versionId === null) {
-    const t = await host.call("POST", "/templates", { command_id: cmd(), name: "one-trade", blocks: [{ kind: "probe", name: "p", code: "true" }, { kind: "auto_exit", name: "x", code: "false" }] });
-    return { status: t.status, body: t.body };
-  }
-
   const file = oneTrade();
   // The venue's pair comes from the order, and the venue is the orb's attached thread —
   // the one-trade file's paper-dex isn't. An explicit tradeThread wins; otherwise it is the attached
@@ -111,9 +95,20 @@ export async function startTrade(host: Host, orb: any, order: { spot: { assets: 
   const intervals = release?.capabilities?.market_data?.intervals as string[] | undefined;
   if (intervals?.includes("1s")) interval = "1s";
   else if (intervals?.length) interval = intervals[0]!;
+  // The file is its own template version (10.1e: a template is its file); cache successful saves per (host, file)
+  // so a replayed command_id sends the same version_id, while a refused save answers as it is without caching.
+  const fileText = JSON.stringify(file);
+  let mine = savedTemplateCache.get(host);
+  if (!mine) savedTemplateCache.set(host, (mine = new Map()));
+  let saved = mine.get(fileText);
+  if (!saved) {
+    saved = await saveTemplate(host, fileText, { name: "one-trade" });
+    if (saved.status < 300 && typeof saved.body?.version_id === "number") mine.set(fileText, saved);
+  }
+  if (saved.status >= 300 || typeof saved.body?.version_id !== "number") return { status: saved.status, body: saved.body };
   const d = await host.call("POST", "/deployments", {
     command_id: commandId ?? cmd(),
-    version_id: versionId,
+    version_id: saved.body.version_id,
     orb_id: orb.id,
     trade: order,
     interval,

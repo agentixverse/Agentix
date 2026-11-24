@@ -269,6 +269,33 @@ impl<'a> ShellView<'a> {
         run.formula(id, text, wants)
     }
 
+    /// Whether a formula is disarmed by `in_test` (`Some(true)` = pass, `Some(false)` = block, `None` = evaluate).
+    pub fn disarmed_formula(&self, text: &str) -> Option<bool> {
+        self.run.and_then(|r| r.disarmed_formula(text))
+    }
+
+    /// Whether a `listen` block (its `on` connection plus optional `pass` formula) is disarmed by `in_test`.
+    pub fn disarmed_listen(&self, on: &str, pass: Option<&str>) -> Option<bool> {
+        let run = self.run?;
+        if run.step.unsupplied.is_empty() {
+            return None;
+        }
+        let mut reads: Vec<&str> = Vec::new();
+        if !on.is_empty() {
+            reads.push(on);
+        }
+        let compiled = pass.and_then(|p| run.programs.get(p).ok());
+        if let Some(f) = compiled.as_ref() {
+            reads.extend(f.reads.iter().map(String::as_str));
+        }
+        run.disarmed_reads(reads)
+    }
+
+    /// Whether a connection name is in the test's unsupplied set.
+    pub fn is_unsupplied(&self, name: &str) -> bool {
+        self.run.is_some_and(|r| r.is_unsupplied(name))
+    }
+
     /// This block's JSON in the strategy file.
     pub fn block_json(&self) -> &'a Value {
         let run = self.run.expect("block_json requires a Run view");
@@ -388,7 +415,7 @@ impl<'a> ShellView<'a> {
         let price = run
             .json(stop)
             .get("fields")
-            .and_then(|f| f.get("trigger_price"))
+            .and_then(crate::check::stop_trigger_field)
             .cloned()
             .unwrap_or(Value::Null);
         match crate::block::order::resolve_value(run, stop, &price, "trigger_price") {

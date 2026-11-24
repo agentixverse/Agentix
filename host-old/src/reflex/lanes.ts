@@ -4,6 +4,7 @@ import { row, rows } from "@agentix/kernel";
 import type { OrderType } from "../modes";
 import { Refused, requireDeclared } from "../trading/door";
 import { Refusal } from "../tradespace/errors";
+import { byHash, installedReleases } from "../threads/releases";
 
 export const LaneRow = z.object({
   deployment_id: z.number(),
@@ -63,7 +64,7 @@ export function orderRequirementsOf(file: string): Map<string, OrderReq> {
       const f = n.fields;
       if (f && typeof f === "object") {
         if (typeof f.type === "string") req.types.add(f.type as OrderType);
-        if (f.stop_loss !== undefined || f.take_profit !== undefined) req.brackets = true;
+        if (f.type !== "oco" && (f.stop_loss !== undefined || f.take_profit !== undefined)) req.brackets = true;
       }
     }
     if (Array.isArray(n.children)) {
@@ -184,4 +185,47 @@ export function resolveLanes(
     }
   }
   return { lanes, sources };
+}
+
+const RoomConn = z.looseObject({ room: z.string() });
+
+/**
+ * Every room a strategy file reads is served where it runs (concepts/strategies.mdx, "Every connection is met"; 10.1e):
+ * a market room by its thread as attached on one of the deployment's orbs, at the release that orb is pinned to, which
+ * must serve its interval, its quotes or its depth; a data room by an installed data thread that publishes its topic.
+ * The composer's check matches a room against the installed surface's patterns, where `{interval}` matches any interval,
+ * so what one orb serves is checked here. Null means every room is met; a string names the first that isn't.
+ */
+export function meetsRooms(db: Database, file: string, orbIds: readonly number[]): string | null {
+  let conns: Record<string, unknown>;
+  try {
+    conns = z.object({ connections: z.record(z.string(), z.unknown()).default({}) }).parse(JSON.parse(file)).connections;
+  } catch {
+    return null; // an unreadable file is the composer check's to refuse
+  }
+  for (const [name, raw] of Object.entries(conns)) {
+    const c = RoomConn.safeParse(raw);
+    if (!c.success) continue;
+    const room = c.data.room;
+    const market = /^market\.([^.]+)\.(.+)\.(bar\.([^.]+)|quote|depth)$/.exec(room);
+    if (market) {
+      const [, thread, , what, interval] = market;
+      const releases = orbIds.flatMap((orbId) =>
+        rows(z.object({ release_hash: z.string() }), db.query("SELECT release_hash FROM threads WHERE orb_id = ? AND name = ? AND state = 'attached'").all(orbId, thread!))
+      ).map((t) => byHash(db, t.release_hash)?.manifest).filter((m): m is NonNullable<typeof m> => !!m);
+      if (!releases.length) return `${name} reads ${room}, and no orb it runs on has ${thread} attached`;
+      const md = (m: (typeof releases)[number]) => m.capabilities.market_data;
+      if (interval !== undefined && !releases.some((m) => md(m)?.intervals?.includes(interval))) return `${name} needs ${interval} bars, and nothing here offers it`;
+      if (what === "quote" && !releases.some((m) => md(m)?.quotes === true)) return `${name} needs quotes, and nothing here offers them`;
+      if (what === "depth" && !releases.some((m) => md(m)?.depth === true)) return `${name} needs depth, and nothing here offers it`;
+      continue;
+    }
+    const data = /^data\.([^.]+)\.(.+)$/.exec(room);
+    if (data) {
+      const [, thread, topic] = data;
+      const served = installedReleases(db).some((r) => r.manifest.name === thread && (r.manifest.capabilities.data?.topics ?? []).some((t) => t.name === topic));
+      if (!served) return `${name} needs the ${topic} topic, and nothing here offers it`;
+    }
+  }
+  return null;
 }

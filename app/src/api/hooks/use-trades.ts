@@ -206,14 +206,14 @@ export function useRunTradeCycle() {
  * Tracks Last-Event-ID and gracefully recovers on connection interruptions.
  */
 export function useTradeStream(
-  tradeId: number | null,
+  sectorId: number | null,
   options?: { enabled?: boolean }
 ) {
   const client = useQueryClient();
-  const enabled = options?.enabled !== false && tradeId !== null && !Number.isNaN(tradeId);
+  const enabled = options?.enabled !== false && sectorId !== null && !Number.isNaN(sectorId);
 
   React.useEffect(() => {
-    if (!enabled || typeof window === "undefined" || !tradeId) return;
+    if (!enabled || typeof window === "undefined" || !sectorId) return;
 
     const controller = new AbortController();
     let lastEventId: number | null = null;
@@ -233,9 +233,8 @@ export function useTradeStream(
           headers["Last-Event-ID"] = String(lastEventId);
         }
 
-        // 9.1b P2: the stream is the sector room's (no per-trade path);
-        // the caller passes the sector id as the first argument.
-        const res = await fetch(`/sectors/${tradeId}/stream`, {
+        // 9.1b P2: the stream is the sector room's (no per-trade path).
+        const res = await fetch(`/sectors/${sectorId}/stream`, {
           headers,
           signal: controller.signal,
         });
@@ -281,7 +280,7 @@ export function useTradeStream(
 
               if (eventType === "journal_entry") {
                 const entry = parsed as JournalEntry;
-                client.setQueryData<TradeDetail>(["trades", tradeId], (prev) => {
+                client.setQueryData<TradeDetail>(["trades", sectorId], (prev) => {
                   if (!prev) return prev;
                   const journal = prev.journal ?? [];
                   if (journal.some((j) => j.id === entry.id)) return prev;
@@ -292,7 +291,7 @@ export function useTradeStream(
                 });
               } else if (eventType === "status_change") {
                 const update = parsed as Partial<Trade>;
-                client.setQueryData<TradeDetail>(["trades", tradeId], (prev) => {
+                client.setQueryData<TradeDetail>(["trades", sectorId], (prev) => {
                   if (!prev) return prev;
                   return {
                     ...prev,
@@ -309,7 +308,7 @@ export function useTradeStream(
       } catch (_err) {
         if (!controller.signal.aborted && !isCancelled) {
           // Fallback to query invalidation on disconnect
-          void client.invalidateQueries({ queryKey: ["trades", tradeId] });
+          void client.invalidateQueries({ queryKey: ["trades", sectorId] });
         }
       }
     }
@@ -320,6 +319,6 @@ export function useTradeStream(
       isCancelled = true;
       controller.abort();
     };
-  }, [tradeId, enabled, client]);
+  }, [sectorId, enabled, client]);
 }
 

@@ -88,10 +88,18 @@ pub fn references(file: &Json, tree: &Tree<Node>, programs: &formula::Programs) 
             // Every stop that could protect it, for any of its coins: a wake never misses the one a run picks.
             for stop in tree::in_order(tree).skip_while(|m| m.id() != n.id()).skip(1).filter(|m| {
                 m.value().kind.as_deref() == Some("order")
-                    && file.pointer(&m.value().pointer).and_then(|o| o.get("fields")).and_then(|f| f.get("type")).and_then(Json::as_str) == Some("stop_loss")
+                    && file
+                        .pointer(&m.value().pointer)
+                        .and_then(|o| o.get("fields"))
+                        .is_some_and(crate::check::is_qualifying_stop_fields)
                     && crate::check::may_protect(file, n, *m)
             }) {
-                let price = file.pointer(&stop.value().pointer).and_then(|o| o.get("fields")).and_then(|f| f.get("trigger_price")).cloned().unwrap_or(Json::Null);
+                let price = file
+                    .pointer(&stop.value().pointer)
+                    .and_then(|o| o.get("fields"))
+                    .and_then(crate::check::stop_trigger_field)
+                    .cloned()
+                    .unwrap_or(Json::Null);
                 texts.extend(formulas(&json!({ "fields": { "trigger_price": price } })));
             }
         }
@@ -313,6 +321,16 @@ pub struct Program {
     /// Each block's store schema, typed from the surface the file was checked against (overview rule 18).
     /// Empty when the file was checked without a surface: then a write is not checked.
     stores: BTreeMap<String, Json>,
+    /// Unsupplied connections in this test run (`true` = `in_test: "pass"`, `false` = `in_test: "block"`).
+    /// Empty in live runs (build plan 10.1d, F21 / D2).
+    unsupplied: Rc<BTreeMap<String, bool>>,
+}
+
+/// Optional load/run context passed to `Program::load_with_context` (build plan 10.1d, F21 / D2).
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct LoadContext {
+    #[serde(default)]
+    pub unsupplied: Vec<String>,
 }
 
 /// The `all` rounds (connections "The wake rules"): each connection's open round, and the `time` its last round closed on. An item
@@ -327,6 +345,11 @@ impl Program {
     /// Reads the file, the save of the last commit (`Json::Null` for a program that starts now), and the surface
     /// it was checked against. Each refusal names its part; the file runs nowhere it is refused.
     pub fn load(file: &Json, saved: &Json, surface: &Json) -> Result<Program, Vec<Refusal>> {
+        Self::load_with_context(file, saved, surface, &LoadContext::default())
+    }
+
+    /// Reads the file with an explicit load/run context (`unsupplied` connections in a test; empty live).
+    pub fn load_with_context(file: &Json, saved: &Json, surface: &Json, ctx: &LoadContext) -> Result<Program, Vec<Refusal>> {
         // Repeat check's file-only validation. The host must still check the installed surface at deployment (6.8b).
         let checked: Json = serde_json::from_str(&crate::check(&file.to_string(), "{}"))
             .expect("check returns JSON");
@@ -401,6 +424,56 @@ impl Program {
         }
         let each_over = crate::connection::coin_sets_run_each(&tree);
         let order = connection::reading_order(&connections);
+        // Validate `unsupplied` (build plan 10.1d, F21 / D2), failing closed at load:
+        // 1) every unsupplied connection must declare `in_test` ("pass" or "block");
+        // 2) no order block (including its stop / target fields) may read an unsupplied connection.
+        let mut unsupplied_map = BTreeMap::new();
+        if !ctx.unsupplied.is_empty() {
+            let mut in_test_refusals = Vec::new();
+            let unsupplied_set: BTreeSet<String> = ctx.unsupplied.iter().cloned().collect();
+            for name in &unsupplied_set {
+                if let Some(conn) = connections.get(name) {
+                    match conn.in_test.as_deref() {
+                        Some("pass") => { unsupplied_map.insert(name.clone(), true); }
+                        Some("block") => { unsupplied_map.insert(name.clone(), false); }
+                        _ => in_test_refusals.push(refused(
+                            "in_test.missing",
+                            &format!("/connections/{name}"),
+                            format!("connection {name} is unsupplied in this test and does not declare in_test"),
+                        )),
+                    }
+                }
+            }
+            for n in tree::in_order(&tree) {
+                let node = n.value();
+                if node.kind.as_deref() != Some("order") {
+                    continue;
+                }
+                let block = file.pointer(&node.pointer).cloned().unwrap_or(Json::Null);
+                let mut order_reads = BTreeSet::new();
+                if let Some(via) = block.get("via").and_then(Json::as_str) {
+                    order_reads.insert(via.to_string());
+                }
+                for text in formulas(&block) {
+                    if let Ok(f) = programs.get(&text) {
+                        order_reads.extend(f.reads.iter().cloned());
+                    }
+                }
+                for name in order_reads {
+                    if unsupplied_set.contains(&name) {
+                        in_test_refusals.push(Refusal {
+                            block: Some(node.number.clone()),
+                            pointer: node.pointer.clone(),
+                            code: "in_test.order".into(),
+                            reason: format!("order block {} reads unsupplied connection {name}, which cannot be disarmed in a test", node.number),
+                        });
+                    }
+                }
+            }
+            if !in_test_refusals.is_empty() {
+                return Err(in_test_refusals);
+            }
+        }
         Ok(Program {
             file: file.clone(),
             tree,
@@ -427,6 +500,7 @@ impl Program {
             scout_down: false,
             deployment: Default::default(),
             stores,
+            unsupplied: Rc::new(unsupplied_map),
         })
     }
 
@@ -719,8 +793,14 @@ impl Program {
         match c.connection.as_str() {
             "mission" => {
                 let mission = c.body.as_ref().and_then(|b| b.get("mission")).and_then(whole).unwrap_or(0);
+                let closed = c.body.as_ref().and_then(|b| b.get("closed")).and_then(Json::as_bool) == Some(true);
                 let notes = std::mem::take(&mut cycle.notes);
-                *cycle = self.mission(MissionEvent { id: c.id, mission });
+                if closed {
+                    self.instances.remove(&mission);
+                    *cycle = Cycle::new(c.id, self.now, Rc::clone(&self.rows));
+                } else {
+                    *cycle = self.mission(MissionEvent { id: c.id, mission });
+                }
                 cycle.notes = notes;
             }
             "scout" => {
@@ -1059,6 +1139,7 @@ impl Program {
                 gone: cycle.gone.clone(),
                 scout_down,
                 stores: self.stores.clone(),
+                unsupplied: Rc::clone(&self.unsupplied),
             };
             // The scout's tool call, in its mission (agent-channel rule 6): made before the pass, so the pass reads its pick or
             // its set, and a reply to a block that waits reaches it. Its answer goes to the scout, and is journaled.
@@ -1483,10 +1564,12 @@ fn record_asks(inst: &mut Instance, passed: &group::Passed, file: &Json, tree: &
             None => continue,
         };
         let coin = coin_of_ask(ask, file, tree);
-        // A stop is on the other side of the long it protects: a sell stop_loss. An entry whose fields carry a stop_loss is a bracket:
-        // its stop is on its way with it. A buy whose own type is stop_loss is an entry, never a bracket (overview rule 12).
-        let attached = ask.body.pointer("/order/stop_loss").is_some();
-        let stop = (ask.body.pointer("/order/type").and_then(Json::as_str) == Some("stop_loss") && side == "sell") || attached;
+        // A stop is on the other side of the long it protects: a sell stop_loss or qualifying oco.
+        // An entry whose fields carry a stop_loss is a bracket: its stop is on its way with it.
+        // A buy whose own type is stop_loss is an entry, never a bracket (overview rule 12).
+        let order = ask.body.get("order").unwrap_or(&Json::Null);
+        let attached = order.get("type").and_then(Json::as_str) != Some("oco") && order.get("stop_loss").is_some();
+        let stop = (crate::check::is_qualifying_stop_fields(order) && side == "sell") || attached;
         let bracket = attached && side == "buy";
         inst.asks.insert(ask.id.clone(), OpenAsk { side, coin, status: AskStatus::Out, stop, bracket, block: ask.block.clone(), block_id: ask.block_id.clone() });
     }

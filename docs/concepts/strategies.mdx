@@ -203,7 +203,7 @@ Built today are values from you and the file's defaults, matching what the conne
 | | `{ "close": false }` | keep what it holds: it winds down, exits keep running, and the last close stops it |
 | | `{ "close": true }` | close what it holds, through the door. A frozen mission waits for you, and then closes |
 
-An order already on its way when you pause is refused at the door, and journaled. **A strategy can't outlive what it reads:** revoking the only thread that publishes a topic it reads winds it down, keeping what it holds, and an extension publishing one can't be detached while it runs.
+An order already on its way when you pause is refused at the door, and journaled. **A strategy can't outlive what it reads:** revoking a thread it reads from, through any room or function connection that names that thread, winds it down, keeping what it holds, and an extension it reads from can't be detached while it runs.
 
 ## A trade you ask for
 

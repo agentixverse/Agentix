@@ -9,14 +9,11 @@ import { issuesList, syncIssues } from "../../src/reflex/adjustments";
 import { prepareRestartSave, startProgram, type RunningProgram } from "../../src/composer/runtime";
 import { answerLater, createDoorBridge } from "../../src/composer/door-bridge";
 import { beginExploration, tickExplorations } from "../../src/composer/schedule";
-import { ConversionRefused, convertOldDeployments, convertTemplate } from "../../src/composer/convert";
-import { fitTick, fitTickInFile } from "../../src/composer/store";
 import { composerCheck } from "../../src/composer/wasm";
 import { installedSurface, surfaceOf } from "../../src/composer/surface";
 import { Manifest } from "../../src/threads/manifest";
 import { admit } from "../../src/threads/releases";
 import { sha256 } from "@agentix/kernel";
-import type { Block } from "../../src/reflex/reflex";
 import { ThreadUnavailable } from "../../src/sandbox/sandboxes";
 import { readMissionJournal } from "../../src/trading/journal";
 import { CONTENT } from "@agentix/spec";
@@ -32,6 +29,7 @@ import { positionsOf } from "../../src/trading/positions";
 import { noticeSilence } from "../../src/reflex/reconcile";
 import { createTrading } from "../../src/trading/trading";
 import { stopHost } from "../fixtures/stop";
+import { strategy as nativeStrategy } from "../fixtures/template";
 
 // A realistic default for a file that boots a host (testing rule 2); a test that needs longer says why.
 setDefaultTimeout(30_000);
@@ -529,8 +527,6 @@ describe("the program", () => {
     const orb = (await call("POST", "/orbs", { command_id: `o-${Date.now()}`, sector_id: sector.id, name: "Main", network: "fault-net", extensions: ["fault-dex"] })).body;
     await until(async () => (await call("GET", `/orbs/${orb.id}`)).body.state === "connected", "orb connected");
 
-    const tpl = (await call("POST", "/templates", { command_id: `t-${Date.now()}`, name: "T", blocks: [{ kind: "probe", name: "p", code: "false" }, { kind: "auto_exit", name: "x", code: "false" }] })).body;
-
     // Strategy file whose order block buys on its first pass, with explore every 1s.
     const strategy = {
       agentix: 1,
@@ -553,7 +549,8 @@ describe("the program", () => {
 
     const depRes = await call("POST", "/deployments", {
       command_id: `d-${Date.now()}`,
-      version_id: tpl.version_id,
+      // A template is its file (10.1e): saved first, then deployed.
+      version_id: (await call("POST", "/templates", { command_id: `t-${Date.now()}`, name: "T", file: JSON.stringify(strategy) })).body.version_id,
       sector_id: orb.sector_id,
       trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: { amount: "5", asset: "paper:eth", decimals: 0 } } },
       interval: "1s",
@@ -1485,193 +1482,8 @@ describe("the sell owed after a cancel survives a restart", () => {
   });
 });
 
-describe("the template converter", () => {
-  const mkBlock = (kind: Block["kind"], name: string, code: string, warm_up = 1): Block => ({ kind, name, code, hash: `h-${name}`, warm_up });
-  const TRADE = { spot: { assets: ["paper:eth", "paper:usdc"] as [string, string], side: "buy" as const, qty: { amount: "1", asset: "paper:eth", decimals: 0 }, type: "market" as const } };
-
-  test("converts a template with stop, conditions, values, and auto_exit into a valid strategy file", () => {
-    const manifest = Manifest.parse(JSON.parse(MANIFEST));
-    const { surface } = surfaceOf([manifest]);
-    const strategy = convertTemplate({
-      name: "Breakout",
-      version: {
-        blocks: [
-          mkBlock("probe", "p", "close(0) > threshold"),
-          mkBlock("condition", "c", "close(0) > close(1)", 2),
-          mkBlock("auto_exit", "x", "close(0) < 98.0"),
-        ],
-        entry: { stop: "close(0) * 0.9", target: "close(0) * 1.2" },
-        needs: {},
-        defaults: { threshold: 100 },
-      },
-      trade: TRADE,
-      interval: "1m",
-      venue: manifest.name,
-      values: { threshold: 100 },
-    });
-    const checked = composerCheck(JSON.stringify(strategy), surface) as { passed: boolean; refusals?: unknown[] };
-    expect(checked.passed).toBe(true);
-  });
-
-  test("refuses templates with no composer equivalent, naming the feature", () => {
-    const base = { trade: TRADE, interval: "1m", venue: "fault-dex" };
-    expect(() =>
-      convertTemplate({
-        ...base,
-        version: { blocks: [mkBlock("probe", "p", "close(0) > 10.0"), mkBlock("auto_exit", "x", "false")], entry: {}, needs: {}, defaults: {} },
-      })
-    ).toThrow(/no stop/);
-
-    expect(() =>
-      convertTemplate({
-        ...base,
-        version: { blocks: [mkBlock("probe", "p", 'close(0) > sma("close", 20, 0)'), mkBlock("auto_exit", "x", "false")], entry: { stop: "close(0) * 0.9" }, needs: {}, defaults: {} },
-      })
-    ).toThrow(/indicator sma/);
-
-    expect(() =>
-      convertTemplate({
-        ...base,
-        version: { blocks: [mkBlock("probe", "p", "close(0) > 10.0"), mkBlock("auto_exit", "x", "bars_held > 5")], entry: { stop: "close(0) * 0.9" }, needs: {}, defaults: {} },
-      })
-    ).toThrow(/trade variable bars_held/);
-  });
-
-  test("boot conversion stores convertible deployments idempotently and winds down refused ones with an issue", async () => {
-    const db = new Database(":memory:");
-    migrate(db);
-    db.exec("PRAGMA foreign_keys = OFF");
-    const now = Date.now();
-    const manifest = Manifest.parse(JSON.parse(MANIFEST));
-    const hash = sha256("fault-dex-1.0.0");
-    admit(db, manifest, {}, hash, () => {});
-    db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 's1', 'Desk', 'paper', 'active', ?)", [now]);
-    db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'o1', 'paper-net', 'Main', 'connected', ?)", [now]);
-    db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, ?, 'fault-dex', 'extension', 'attached', ?)", [hash, now]);
-    db.run("INSERT INTO templates (id, command_id, command_hash, name, created_at) VALUES (1, 't1', 'h', 'T', ?)", [now]);
-    // Version 1: convertible
-    db.run(
-      "INSERT INTO template_versions (id, template_id, hash, blocks, entry, defaults, needs, created_at) VALUES (1, 1, 'v1', ?, ?, '{}', '{}', ?)",
-      [JSON.stringify([mkBlock("probe", "p", "close(0) > 100.0"), mkBlock("auto_exit", "x", "close(0) < 98.0")]), JSON.stringify({ stop: "close(0) * 0.9" }), now]
-    );
-    // Version 2: refused (no stop, and trade variable bars_held)
-    db.run(
-      "INSERT INTO template_versions (id, template_id, hash, blocks, entry, defaults, needs, created_at) VALUES (2, 1, 'v2', ?, '{}', '{}', '{}', ?)",
-      [JSON.stringify([mkBlock("probe", "p", "close(0) > 100.0"), mkBlock("auto_exit", "x", "bars_held > 5")]), now]
-    );
-    db.run(
-      "INSERT INTO deployments (id, sector_id, version_id, trade, interval, state, sources, command_id, command_hash, created_at) VALUES (1, 1, 1, ?, '1m', 'deployed', '{}', 'd1', 'h1', ?)",
-      [JSON.stringify(TRADE), now]
-    );
-    db.run(
-      "INSERT INTO deployments (id, sector_id, version_id, trade, interval, state, sources, command_id, command_hash, created_at) VALUES (2, 1, 2, ?, '1m', 'deployed', '{}', 'd2', 'h2', ?)",
-      [JSON.stringify(TRADE), now]
-    );
-    db.run("INSERT INTO deployments (id, sector_id, version_id, trade, interval, state, sources, command_id, command_hash, created_at) VALUES (3, 1, 2, ?, '1m', 'deployed', '{}', 'd3', 'h3', ?)",
-      [JSON.stringify(TRADE), now]
-    );
-    // 0039 dropped deployments.orb_id: every deployment names its orb through a lane.
-    db.run("INSERT INTO deployment_lanes (deployment_id, connection, orb_id, stopped_at) VALUES (1, 'venue', 1, NULL), (2, 'venue', 1, NULL), (3, 'venue', 1, NULL)");
-    // Deployment 3 has an open live mission: must wind down at `reduce` (never flatten) and warn about auto_exit.
-    db.run(
-      "INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (10, 1, 3, 'host', 'live', 'm10', 'h', ?)",
-      [now]
-    );
-
-    let exitScopeCalled = false;
-    await convertOldDeployments(db, { exitScope: async () => { exitScopeCalled = true; } });
-    expect(exitScopeCalled).toBe(false);
-
-    const d1 = db.query("SELECT file, surface_hash, state FROM deployments WHERE id = 1").get() as { file: string | null; surface_hash: string | null; state: string };
-    expect(d1.file).not.toBeNull();
-    expect(d1.surface_hash).toBe(installedSurface(db).surface_hash);
-    expect(d1.state).toBe("deployed");
-
-    const d2 = db.query("SELECT file, state FROM deployments WHERE id = 2").get() as { file: string | null; state: string };
-    expect(d2.file).toBeNull();
-    expect(d2.state).toBe("stopped");
-
-    const d3 = db.query("SELECT file, state FROM deployments WHERE id = 3").get() as { file: string | null; state: string };
-    expect(d3.file).toBeNull();
-    expect(d3.state).toBe("winding_down");
-    const kill = db.query("SELECT type, content FROM journal WHERE sector_id = 1 AND type = 'kill' ORDER BY seq DESC LIMIT 1").get() as { content: string };
-    expect(JSON.parse(kill.content).level).toBe("reduce");
-
-    const issues = db.query("SELECT key, kind, summary FROM issues WHERE sector_id = 1 ORDER BY id").all() as { key: string; kind: string; summary: string }[];
-    expect(issues.length).toBe(2);
-    expect(issues[0]!.kind).toBe("convert_refused");
-    expect(issues[0]!.summary).toContain("no stop");
-    expect(issues[0]!.summary).toContain("trade variable bars_held");
-    expect(issues[0]!.summary).toContain("Redeploy it as a strategy file");
-    expect(issues[1]!.summary).toContain("deployment_id=3");
-    expect(issues[1]!.summary).toContain("version_id=2");
-    expect(issues[1]!.summary).toContain("no stop");
-    expect(issues[1]!.summary).toContain("trade variable bars_held");
-    expect(issues[1]!.summary).toContain("auto_exit no longer runs");
-    expect(issues[1]!.summary).toContain("close(0) > 100.0");
-
-    // Idempotent on second boot
-    await convertOldDeployments(db, null);
-    expect((db.query("SELECT COUNT(*) AS n FROM issues WHERE sector_id = 1").get() as { n: number }).n).toBe(2);
-
-    // A conversion issue is not opened by a kill, so a kill clearing must not resolve it (master 6.8 finding 2).
-    syncIssues(db, 1);
-    expect((db.query("SELECT COUNT(*) AS n FROM issues WHERE sector_id = 1 AND state = 'open'").get() as { n: number }).n).toBe(2);
-  });
-
-  test("a converted strategy whose tick isn't fitted doesn't start: its stop could never be sent", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "agentix-convert-unfit-"));
-    dirs.push(dir);
-    const manifest = Manifest.parse(JSON.parse(MANIFEST));
-    const { surface, surface_hash } = surfaceOf([manifest]);
-    const strategy = convertTemplate({ name: "unfit", version: { blocks: [mkBlock("probe", "p", "true"), mkBlock("auto_exit", "x", "false")], entry: { stop: "close(0) * 0.9" }, needs: {}, defaults: {} }, trade: TRADE, interval: "1m", venue: manifest.name });
-    const db = testDb(strategy, "paper", MANIFEST);
-    db.query("UPDATE deployments SET surface = ?, surface_hash = ? WHERE id = 1").run(surface, surface_hash);
-    const trading = realTrading(db, { dataDir: dir, qtyDecimals: 0 });
-    const started = await startProgram({ db, deploymentId: 1, sectorId: 1, orbId: 1, dataDir: dir, sendDoorAsk: createDoorBridge({ db, trading, deploymentId: 1 }) }).then((p) => { programs.push(p); return null; }, (e) => e as Error);
-    expect(started?.message).toBe("deployment 1's strategy reads its instrument's tick, and it isn't fitted");
-  }, 30_000);
-
-  test("a tick finer than 12 places is refused at fitting: the program doesn't start, and nothing is bought", async () => {
-    // Manager ruling 2026-11-23 (round 3, a): f64 can't land a price on a 7e-18 tick, so the door would refuse the stop.
-    const dir = mkdtempSync(join(tmpdir(), "agentix-convert-fine-"));
-    dirs.push(dir);
-    const manifest = Manifest.parse(JSON.parse(MANIFEST));
-    const { surface, surface_hash } = surfaceOf([manifest]);
-    const strategy = convertTemplate({ name: "fine", version: { blocks: [mkBlock("probe", "p", "true"), mkBlock("auto_exit", "x", "false")], entry: { stop: "close(0) * 0.9" }, needs: {}, defaults: {} }, trade: TRADE, interval: "1m", venue: manifest.name });
-    const db = testDb(strategy, "paper", MANIFEST);
-    db.query("UPDATE deployments SET surface = ?, surface_hash = ? WHERE id = 1").run(surface, surface_hash);
-    expect(() => fitTick(db, 1, "0.000000000000000007")).toThrow("the tick 0.000000000000000007 has 18 decimal places; a stop can be put on a tick of at most 12");
-    const trading = realTrading(db, { dataDir: dir, qtyDecimals: 0 });
-    const asked: unknown[] = [];
-    const bridge = createDoorBridge({ db, trading, deploymentId: 1 });
-    const started = await startProgram({ db, deploymentId: 1, sectorId: 1, orbId: 1, dataDir: dir, sendDoorAsk: async (ask) => { asked.push(ask); return bridge(ask); } }).then((p) => { programs.push(p); return null; }, (e) => e as Error);
-    expect(started?.message).toBe("deployment 1's strategy reads its instrument's tick, and it isn't fitted");
-    expect(asked).toEqual([]);
-  }, 30_000);
-
-  test("an older converted version still run by an open mission, its tick unfitted, is refused at start: nothing is bought", async () => {
-    // A mission still runs an older converted version, whose stop needs its tick as much as the current one's does.
-    const dir = mkdtempSync(join(tmpdir(), "agentix-convert-older-"));
-    dirs.push(dir);
-    const manifest = Manifest.parse(JSON.parse(MANIFEST));
-    const { surface, surface_hash } = surfaceOf([manifest]);
-    const older = convertTemplate({ name: "older", version: { blocks: [mkBlock("probe", "p", "true"), mkBlock("auto_exit", "x", "false")], entry: { stop: "close(0) * 0.9" }, needs: {}, defaults: {} }, trade: TRADE, interval: "1m", venue: manifest.name });
-    // The current version is the same conversion, fitted; only the older version's tick is still open.
-    const current = JSON.parse(fitTickInFile(JSON.stringify(convertTemplate({ name: "current", version: { blocks: [mkBlock("probe", "p", "true"), mkBlock("auto_exit", "x", "false")], entry: { stop: "close(0) * 0.9" }, needs: {}, defaults: {} }, trade: TRADE, interval: "1m", venue: manifest.name })), "0.01"));
-    const db = testDb(current);
-    db.query("UPDATE deployments SET surface = ?, surface_hash = ? WHERE id = 1").run(surface, surface_hash);
-    db.query("INSERT INTO template_versions (id, template_id, hash, blocks, created_at, file) VALUES (2, 1, 'v-older', '[]', 1, ?)").run(JSON.stringify(older));
-    db.query("INSERT INTO missions (id, sector_id, deployment_id, version_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 2, 'composer', 'live', 'm1', 'h', 1)").run();
-    const trading = realTrading(db, { dataDir: dir, qtyDecimals: 0 });
-    const asked: unknown[] = [];
-    const bridge = createDoorBridge({ db, trading, deploymentId: 1 });
-    const started = await startProgram({ db, deploymentId: 1, sectorId: 1, orbId: 1, dataDir: dir, sendDoorAsk: async (ask) => { asked.push(ask); return bridge(ask); } }).then((p) => { programs.push(p); return null; }, (e) => e as Error);
-    expect(started?.message).toBe("deployment 1's strategy reads its instrument's tick, and it isn't fitted");
-    expect(asked).toEqual([]);
-  }, 30_000);
-
-  test("the converted composer produces the recorded door-call sequence on recorded bars", async () => {
+describe("recorded door-call sequence", () => {
+  test("the strategy produces the recorded door-call sequence on recorded bars", async () => {
     const dir = mkdtempSync(join(tmpdir(), "agentix-convert-proof-"));
     dirs.push(dir);
     const recordedBars: [number, number, number, number, number, number][] = [
@@ -1680,34 +1492,19 @@ describe("the template converter", () => {
       [180_000, 104, 105, 101, 102, 90],
       [240_000, 101, 102, 96, 97, 110],
     ];
-    const blocks: Block[] = [
-      mkBlock("probe", "p", "close(0) > 100.0"),
-      mkBlock("condition", "c", "close(0) > close(1)", 2),
-      mkBlock("auto_exit", "x", "close(0) < 98.0"),
-    ];
-    const entry = { stop: "close(0) * 0.9" };
-
-    // The recorded door-call sequence from the old engine's run on the same bars. The composer
-    // (converted from the same blocks) must now produce that same sequence (6.10a: with the old
-    // engine gone, this is a regression lock on parity of the composer path).
+    // The recorded door-call sequence, a regression lock on the composer path (6.10a). The strategy is the native file
+    // the converter made of the recorded blocks (tests/fixtures/strategies/door-sequence.json), its stop on a 0.01 tick
+    // by its own `instruments` value (docs/tutorials/snap-to-the-tick.mdx).
     type DoorSeq = { side: string; qty: string; type: string; trigger?: string; bar: number }[];
     const fixtureSeq = JSON.parse(readFileSync(join(import.meta.dir, "../fixtures/reflex-door-sequence.json"), "utf8")) as DoorSeq;
 
-    // 2. Convert with `convertTemplate` and run the same recorded bars through the composer.
+    // 2. Run the same recorded bars through the composer.
     const manifest = Manifest.parse(JSON.parse(MANIFEST));
     const { surface, surface_hash } = surfaceOf([manifest]);
-    const strategy = convertTemplate({
-      name: "proof",
-      version: { blocks, entry, needs: {}, defaults: {} },
-      trade: TRADE,
-      interval: "1m",
-      venue: manifest.name,
-    });
+    const strategy = nativeStrategy("door-sequence");
+    strategy.connections.instruments.is = { tick: 0.01, scale: 100 };
     const db = testDb(strategy, "paper", MANIFEST);
     db.query("UPDATE deployments SET surface = ?, surface_hash = ? WHERE id = 1").run(surface, surface_hash);
-    // The converted strategy reads its instrument's tick as an open value, fitted when it runs (manager ruling
-    // 2026-11-23, (B)): here as the composer manager fits it, from the instrument (tick 0.01).
-    fitTick(db, 1, "0.01");
     const trading = realTrading(db, { dataDir: dir, qtyDecimals: 0 });
     const bridge = createDoorBridge({ db, trading, deploymentId: 1 });
     const composerSeq: DoorSeq = [];

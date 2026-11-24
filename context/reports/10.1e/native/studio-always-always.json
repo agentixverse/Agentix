@@ -1,0 +1,141 @@
+{
+  "agentix": 1,
+  "name": "studio-always-always",
+  "directions": "Converted from template.",
+  "explore": {
+    "every": "1m"
+  },
+  "connections": {
+    "bars": {
+      "room": "market.fault-dex.{assets}.bar.1m",
+      "assets": [
+        [
+          "x:ok-ok",
+          "x:USDC"
+        ]
+      ],
+      "last": 1,
+      "wake": "each"
+    },
+    "venue": {
+      "trade": "fault-dex",
+      "mode": "spot",
+      "assets": [
+        "x:ok-ok",
+        "x:USDC"
+      ],
+      "modifiers": {
+        "out": [
+          "data.side == 'sell' && data.type == 'stop_loss' ? {'side': data.side, 'type': data.type, 'qty': data.qty, 'trigger_price': double(int(double(int(data.trigger_price / instrument_tick + 0.999999999)) * instrument_tick * [1.0e0, 1.0e1, 1.0e2, 1.0e3, 1.0e4, 1.0e5, 1.0e6, 1.0e7, 1.0e8, 1.0e9, 1.0e10, 1.0e11, 1.0e12][int(instrument_tick_places)] + 0.5)) / [1.0e0, 1.0e1, 1.0e2, 1.0e3, 1.0e4, 1.0e5, 1.0e6, 1.0e7, 1.0e8, 1.0e9, 1.0e10, 1.0e11, 1.0e12][int(instrument_tick_places)]} : data.side == 'sell' && data.type == 'take_profit' ? {'side': data.side, 'type': data.type, 'qty': data.qty, 'trigger_price': double(int(double(int(data.trigger_price / instrument_tick + 0.000000001)) * instrument_tick * [1.0e0, 1.0e1, 1.0e2, 1.0e3, 1.0e4, 1.0e5, 1.0e6, 1.0e7, 1.0e8, 1.0e9, 1.0e10, 1.0e11, 1.0e12][int(instrument_tick_places)] + 0.5)) / [1.0e0, 1.0e1, 1.0e2, 1.0e3, 1.0e4, 1.0e5, 1.0e6, 1.0e7, 1.0e8, 1.0e9, 1.0e10, 1.0e11, 1.0e12][int(instrument_tick_places)]} : data"
+        ]
+      }
+    },
+    "instrument_tick": {
+      "value": {
+        "type": "number",
+        "exclusiveMinimum": 0
+      },
+      "set_by": "open"
+    },
+    "instrument_tick_places": {
+      "value": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 12
+      },
+      "set_by": "open"
+    }
+  },
+  "tree": {
+    "id": "t_root",
+    "type": "line",
+    "title": "top",
+    "children": [
+      {
+        "id": "t_entry",
+        "type": "logic",
+        "title": "entry",
+        "pass": "true"
+      },
+      {
+        "id": "t_buy",
+        "type": "order",
+        "title": "entry order",
+        "via": "venue",
+        "bound": "once",
+        "fields": {
+          "side": "buy",
+          "type": "market",
+          "qty": {
+            "cel": "0.1"
+          }
+        },
+        "ask": {
+          "deadline": "30s",
+          "catch": {
+            "retry": 3
+          }
+        }
+      },
+      {
+        "id": "t_guard",
+        "type": "all",
+        "title": "guard",
+        "children": [
+          {
+            "id": "t_stop",
+            "type": "order",
+            "title": "stop",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "sell",
+              "type": "stop_loss",
+              "qty": "held",
+              "trigger_price": {
+                "cel": "bars.body[0].close * 0.0001"
+              }
+            },
+            "ask": {
+              "deadline": "30s",
+              "catch": {
+                "retry": 3
+              }
+            }
+          },
+          {
+            "id": "t_exit_line",
+            "type": "line",
+            "title": "exit line",
+            "children": [
+              {
+                "id": "t_exit",
+                "type": "logic",
+                "title": "exit",
+                "pass": "true"
+              },
+              {
+                "id": "t_sell",
+                "type": "order",
+                "title": "exit order",
+                "via": "venue",
+                "bound": "once",
+                "fields": {
+                  "side": "sell",
+                  "type": "market",
+                  "qty": "held"
+                },
+                "ask": {
+                  "deadline": "30s",
+                  "catch": {
+                    "retry": 3
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

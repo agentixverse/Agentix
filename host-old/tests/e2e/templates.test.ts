@@ -4,6 +4,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test, setDefaultTimeout } from "bun:test";
 import { canonicalHash } from "@agentix/kernel";
 import { assertHealthy, startTestHost, stopDedicated, uniqueCmd, type TestHost } from "../fixtures/test-host";
+import { saveTemplate } from "../fixtures/template";
 
 // A realistic default for a file that boots a host (testing rule 2); a test that needs longer says why.
 setDefaultTimeout(30_000);
@@ -44,9 +45,8 @@ async function world(isolate = false) {
     await until(async () => (await h.call("GET", `/orbs/${orb.id}`)).body.state === "connected", "connected");
     return { sector, orb };
   };
-  const template = async () => {
-    return (await h.call("POST", "/templates", { command_id: cmd(), name: "T", blocks: [{ kind: "probe", name: "p", code: "true" }, { kind: "auto_exit", name: "x", code: "false" }] })).body;
-  };
+  // A template is its file (10.1e): each deployment's template is the file it deploys.
+  const template = async (file: object) => (await saveTemplate(h, file)).body;
   const deployWithFile = async (t: any, file: object, orbId: number) => {
     const d = await h.call("POST", "/deployments", {
       command_id: cmd(),
@@ -89,7 +89,7 @@ describe("GET /templates", () => {
 
     const { sector, orb } = await makeSector("Desk");
     const file = fileFor("first-file");
-    await deployWithFile(await template(), file, orb.id);
+    await deployWithFile(await template(file), file, orb.id);
 
     const list = (await h.call("GET", "/templates")).body as any[];
     expect(list).toHaveLength(1);
@@ -105,8 +105,9 @@ describe("GET /templates", () => {
   test("list entries carry the template_id the chat/copy routes address", async () => {
     const { h, makeSector, template, deployWithFile } = await world(true);
     const { orb } = await makeSector("Desk");
-    const t = await template();
-    await deployWithFile(t, fileFor("identified-file"), orb.id);
+    const file = fileFor("identified-file");
+    const t = await template(file);
+    await deployWithFile(t, file, orb.id);
     const list = (await h.call("GET", "/templates")).body as any[];
     expect(list).toHaveLength(1);
     expect(list[0].template_id).toBe(t.id);
@@ -116,10 +117,10 @@ describe("GET /templates", () => {
     const { h, makeSector, template, deployWithFile } = await world(true);
     const s1 = await makeSector("One");
     const f1 = fileFor("alpha");
-    await deployWithFile(await template(), f1, s1.orb.id);
+    await deployWithFile(await template(f1), f1, s1.orb.id);
     const s2 = await makeSector("Two");
     const f2 = fileFor("beta");
-    await deployWithFile(await template(), f2, s2.orb.id);
+    await deployWithFile(await template(f2), f2, s2.orb.id);
 
     const names = async (sectorId?: number) => (((await h.call("GET", `/templates${sectorId === undefined ? "" : `?sector_id=${sectorId}`}`)).body) as any[]).map((e) => e.name);
     expect(await names(s1.sector.id)).toEqual(["alpha", "beta"]);
@@ -131,9 +132,9 @@ describe("GET /templates", () => {
     const { h, makeSector, template, deployWithFile } = await world(true);
     const s1 = await makeSector("One");
     const f = fileFor("same");
-    await deployWithFile(await template(), f, s1.orb.id);
+    await deployWithFile(await template(f), f, s1.orb.id);
     const s2 = await makeSector("Two");
-    await deployWithFile(await template(), f, s2.orb.id);
+    await deployWithFile(await template(f), f, s2.orb.id);
     const list = (await h.call("GET", "/templates")).body as any[];
     expect(list).toHaveLength(1);
     expect(list[0].sectors).toEqual([s1.sector.id, s2.sector.id]);
@@ -141,11 +142,11 @@ describe("GET /templates", () => {
   test("two templates sharing (orb, assets, mode) each keep their own via (the cache must not carry via)", async () => {
     const { h, makeSector, template, deployWithFile } = await world(true);
     const { orb } = await makeSector("Desk");
-    await deployWithFile(await template(), fileFor("first-file"), orb.id);
+    await deployWithFile(await template(fileFor("first-file")), fileFor("first-file"), orb.id);
     const other = fileFor("second-file") as any;
     other.connections = { venue2: { trade: "fault-dex", mode: "spot", assets: ["x:ok-ok", "x:USDC"] } };
     for (const child of other.tree.children) child.via = "venue2";
-    await deployWithFile(await template(), other, orb.id);
+    await deployWithFile(await template(other), other, orb.id);
 
     const list = (await h.call("GET", "/templates")).body as any[];
     expect(list).toHaveLength(2);

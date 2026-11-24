@@ -70,7 +70,7 @@ describe("losesMore", () => {
 
 import { readFileSync } from "node:fs";
 import { Manifest } from "../../src/threads/manifest";
-import { convertTemplate } from "../../src/composer/convert";
+import { strategy } from "../fixtures/template";
 import { surfaceOf } from "../../src/composer/surface";
 import { batchEvents } from "../../src/reflex/studio";
 import { replayBatch } from "../../src/reflex/replay";
@@ -85,18 +85,17 @@ const bar1h = (t: number, o: number, h: number, l: number, c: number) => [t, o, 
 const sub = (t: number, o: number, h: number, l: number, c: number) => [t, o, h, l, c, 1] as any;
 const INSTRU = JSON.parse('{"assets":["x:OPEN","x:USDC"],"display":"OPEN/USDC","kind":"spot","base":"paper:eth","quote":"paper:usdc","quote_decimals":6,"settle":"paper:usdc","price_asset":"paper:usdc","qty_asset":"paper:eth","qty_decimals":18,"contract_size":"1","contract_asset":"paper:eth","min_qty":"0.001","lot_step":"0.001","tick_size":"0.01"}');
 const TRADE = { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: { amount: "1000000000000000000", asset: "paper:eth", decimals: 18 }, type: "market" } } as any;
-const batchOf = async (bars: any[], others: any, entry: any) => {
-  const strategy = convertTemplate({
-    name: "tie",
-    version: { blocks: [{ kind: "probe", name: "p", code: "close(0) > 99.5" }, { kind: "auto_exit", name: "x", code: "false" }] as any, entry, needs: {}, defaults: {} },
-    trade: TRADE,
-    interval: "1h",
-    venue: "parity-net",
-    // these fixtures exercise a standing resting target, which relay needs the kind to emit;
-    // production conversions keep the close-triggered exit_line (which the stop_loss-only venues deploy),
-    targetKind: "take_profit",
-  });
-  const file = JSON.stringify(strategy);
+// The native strategy each entry runs (tests/fixtures/strategies): a buy above 99.5 with the entry's stop, and its
+// target as a resting take profit. Each file is what the converter made of the same entry, so no number moved.
+const FILES: Record<string, string> = {
+  "close(0) * 0.99|close(0) * 1.05": "tie-engine",
+  "close(0) * 0.99005|close(0) * 1.05": "tie-engine-offtick",
+  "close(0) * 0.99|": "tie-engine-stop-only",
+};
+const batchOf = async (bars: any[], others: any, entry: { stop: string; target?: string }) => {
+  const name = FILES[`${entry.stop}|${entry.target ?? ""}`];
+  if (!name) throw new Error(`no native strategy for the entry ${JSON.stringify(entry)}`);
+  const file = JSON.stringify(strategy(name));
   const events = batchEvents({ file, interval: "1h", from: bars[0][0], to: bars[bars.length - 1][0] + M, ms: M, bars, others, data: {}, thread: "parity-net", assets: ["x:OPEN", "x:USDC"], missions: [] });
   return {
     assets: ["x:OPEN", "x:USDC"], thread: "parity-net", trade: TRADE, bars, ms: M, first: 0, others, data: {},
@@ -118,8 +117,8 @@ describe("the engine, through replayBatch (composer world, 9.4b ties restored)",
     const r: any = await run(bars, { "1m": { ms: 60_000, bars: small } }, { stop: "close(0) * 0.99", target: "close(0) * 1.05" });
     expect(r.fills).toHaveLength(2);
     expect(r.fills[1].basis).toBe("target");
-    // a plain take profit settles at the exact level, no slippage (main's pricing, 7ebc124)
-    expect(r.fills[1].price).toBe("105");
+    // D4 (take-profit.mdx rule 3): a plain take_profit is a market order once fired -> 105 less 10 bps adverse slippage = 104.895
+    expect(r.fills[1].price).toBe("104.895");
     expect(r.still_open).toBe(0);
     expect(r.fidelity_gaps.some((g: string) => g.includes("stop and a take profit"))).toBe(false);
   });
@@ -146,13 +145,14 @@ describe("the engine, through replayBatch (composer world, 9.4b ties restored)",
     );
     expect(r.fills).toHaveLength(2);
     expect(r.fills[1].basis).toBe("target");
-    expect(r.fills[1].price).toBe("105");
+    // D4: trigger 105 less 10 bps adverse slippage = 104.895
+    expect(r.fills[1].price).toBe("104.895");
     expect(r.still_open).toBe(0);
     expect(r.fidelity_gaps.some((g: string) => g.includes("stop and a take profit"))).toBe(false);
   });
 
-  test("an off-tick stop formula is snapped onto the tick by the converted strategy's own modifier, never by the door", async () => {
-    // Manager ruling 2026-11-23 (a): the converted trade connection snaps a sell stop's trigger up onto the tick, the
+  test("an off-tick stop formula is snapped onto the tick by the strategy's own modifier, never by the door", async () => {
+    // Manager ruling 2026-11-23 (a): the trade connection's own modifier snaps a sell stop's trigger up onto the tick, the
     // side that triggers sooner, so the door, which still refuses off the tick (spot rule 8), never sees it off.
     // 100 × 0.99005 = 99.005 → 99.01, which the 99.008 low reaches: the stop fires there, less its 10 bps slippage.
     const t = T0 + 2 * M;

@@ -8,7 +8,6 @@ import { join } from "node:path";
 import { z } from "zod";
 import { composerThreshold, factVars, refuseOverThreshold } from "../composer/wasm";
 import { canonicalHash, Money } from "@agentix/kernel";
-import { fitTickInFile, readsTick } from "../composer/store";
 import { apply, decideClose, decideStop, NO_KILLS, missionOf, Refused, type Book } from "../trading/engine";
 import { ticketFiresAtOnce } from "../modes/triggers";
 import { decimal, e18, firedInBar, firstTouched, losesMore, moneyOf, slipped, volumeCap } from "../threads/kit/fill.js";
@@ -22,13 +21,32 @@ import type { MoneyWire } from "@agentix/kernel";
 import type { Instrument } from "../threads/market";
 import type { Quote } from "../threads/market";
 import { notional } from "../threads/kit/fill.js";
+import { runPureTool } from "./pure-tools";
+
+const SurfaceTools = z.looseObject({
+  tools: z.record(z.string(), z.looseObject({ pure: z.boolean().optional() })).optional(),
+});
+
+function pureToolsOf(surface: string | null): Set<string> {
+  const out = new Set<string>();
+  if (!surface) return out;
+  try {
+    const parsed = SurfaceTools.safeParse(JSON.parse(surface));
+    if (parsed.success && parsed.data.tools) {
+      for (const [name, spec] of Object.entries(parsed.data.tools)) {
+        if (spec.pure === true) out.add(name);
+      }
+    }
+  } catch { /* invalid surface JSON handled by composer.load */ }
+  return out;
+}
 
 type Unit = bigint;
 const REPO_ROOT = join(import.meta.dir, "../../..");
 const WASM_PATH = join(REPO_ROOT, "packages/composer/dist/composer.wasm");
 
 type Link = {
-  load(file: string, saved: string, surface: string): string;
+  load(file: string, saved: string, surface: string, context?: string): string;
   take(event: unknown): string;
   next(): { answer: string; [k: string]: unknown };
   answer(answers: unknown): string;
@@ -78,9 +96,27 @@ export async function makeInProcessInstance(): Promise<Link> {
       ex.composer_free(r, n);
     }
   };
+  const call4 = (fn: string, a: string, b: string, c: string, d: string): string => {
+    const [p, l] = writeStr(a);
+    const [q, m] = writeStr(b);
+    const [r, n] = writeStr(c);
+    const [s, o] = writeStr(d);
+    const target = z.custom<(...args: number[]) => bigint>((f) => typeof f === "function").parse(ex[fn]);
+    try {
+      return readPacked(target(p, l, q, m, r, n, s, o));
+    } finally {
+      ex.composer_free(p, l);
+      ex.composer_free(q, m);
+      ex.composer_free(r, n);
+      ex.composer_free(s, o);
+    }
+  };
   const call0 = (fn: string): string => readPacked((ex[fn] as () => bigint)());
   return {
-    load: (file, saved, surface) => call3("composer_load", file, saved, surface),
+    load: (file, saved, surface, context) =>
+      context !== undefined
+        ? call4("composer_load_with_context", file, saved, surface, context)
+        : call3("composer_load", file, saved, surface),
     take: (event) => call1("composer_take", JSON.stringify(event)),
     answer: (answers) => call1("composer_answer", JSON.stringify(answers)),
     next: () => JSON.parse(call0("composer_next")) as { answer: string; [k: string]: unknown },
@@ -124,11 +160,172 @@ function venueStop(ticket: Ticket, closeSide: string): Record<string, unknown> {
   return { order_type: "stop", side: t.side ?? closeSide, trigger_price: t.trigger_price };
 }
 
-import type { AssetList } from "../modes/assets";
+import { assetsSubject, type AssetList } from "../modes/assets";
 import type { Rules } from "../trading/engine";
 import type { Bar } from "./bars";
-import type { Block, Entry } from "./reflex";
 import type { Threshold } from "../composer/wasm";
+
+const StreamFileSchema = z.looseObject({
+  connections: z.record(z.string(), z.looseObject({
+    room: z.string().optional(),
+    last: z.number().optional(),
+    wake: z.unknown().optional(),
+  })).optional(),
+});
+
+const WakeEvery = z.looseObject({ every: z.string() });
+
+/** Clock rooms the file explicitly subscribes to (via `room: "clock.<iv>"` or `wake: { every: "<iv>" }`). */
+export function subscribedClockRooms(file: string): Set<string> {
+  const out = new Set<string>();
+  const parsed = StreamFileSchema.safeParse(JSON.parse(file));
+  if (!parsed.success || !parsed.data.connections) return out;
+  for (const c of Object.values(parsed.data.connections)) {
+    if (c.room && c.room.startsWith("clock.")) out.add(c.room);
+    const wake = WakeEvery.safeParse(c.wake);
+    if (wake.success) out.add(`clock.${wake.data.every}`);
+  }
+  return out;
+}
+
+type EventStream = {
+  kind: "data" | "clock" | "connection";
+  room: string;
+  peekTime(): number;
+  take(id: string): BatchEvent;
+};
+
+/** Lazy k-way merge of compact bars, data, subscribed clock, and mission streams with per-room sliding windows
+ * (build plan 10.1d, F22 / D1 part 1): zero full-history event array allocation, and no unsubscribed clock events. */
+export function* streamBatchEvents(input: {
+  file: string;
+  interval: string;
+  from: number;
+  to: number;
+  ms: number;
+  bars: readonly Bar[];
+  others: Record<string, { ms: number; bars: readonly Bar[] }>;
+  data: Record<string, readonly Item[]>;
+  thread: string;
+  assets: AssetList;
+  missions: readonly { at: number; mission: number }[];
+  scoutRows?: readonly (BatchEvent & { kind: "connection" })[];
+}): Generator<BatchEvent> {
+  const parsed = StreamFileSchema.parse(JSON.parse(input.file));
+  const subj = assetsSubject(input.assets);
+  const lastOf = new Map<string, number>();
+  for (const c of Object.values(parsed.connections ?? {})) {
+    if (c.room) lastOf.set(c.room.replaceAll("{assets}", subj), c.last ?? 1);
+  }
+  const streams: EventStream[] = [];
+
+  const addBarStream = (iv: string, history: { ms: number; bars: readonly Bar[] }) => {
+    if (history.bars.length === 0) return;
+    const room = `market.${input.thread}.${subj}.bar.${iv}`;
+    const last = lastOf.get(room) ?? 1;
+    const bars = history.bars;
+    const stepMs = history.ms;
+    let idx = 0;
+    const window: { time: number; open: number; high: number; low: number; close: number; volume: number }[] = [];
+    streams.push({
+      kind: "data",
+      room,
+      peekTime: () => (idx < bars.length ? bars[idx]![0] + stepMs : Number.POSITIVE_INFINITY),
+      take: (id) => {
+        const b = bars[idx++]!;
+        window.unshift({ time: b[0], open: b[1], high: b[2], low: b[3], close: b[4], volume: b[5] });
+        if (window.length > last) window.pop();
+        return { kind: "data", id, room, time: b[0] + stepMs, visible_at: b[0] + stepMs, body: window.slice() };
+      },
+    });
+  };
+
+  addBarStream(input.interval, { ms: input.ms, bars: input.bars });
+  for (const [iv, history] of Object.entries(input.others)) addBarStream(iv, history);
+
+  for (const [role, items] of Object.entries(input.data)) {
+    const room = parsed.connections?.[role]?.room ?? parsed.connections?.[`data_${role}`]?.room;
+    if (!room || items.length === 0) continue;
+    const last = lastOf.get(room) ?? 1;
+    let idx = 0;
+    const window: Record<string, number>[] = [];
+    streams.push({
+      kind: "data",
+      room,
+      peekTime: () => (idx < items.length ? items[idx]!.visible_at : Number.POSITIVE_INFINITY),
+      take: (id) => {
+        const item = items[idx++]!;
+        window.unshift({ ...item.fields });
+        if (window.length > last) window.pop();
+        return { kind: "data", id, room, time: item.visible_at, visible_at: item.visible_at, body: window.slice() };
+      },
+    });
+  }
+
+  const clockRoom = `clock.${input.interval}`;
+  if (subscribedClockRooms(input.file).has(clockRoom) && input.ms > 0 && input.from < input.to) {
+    let t = input.from;
+    streams.push({
+      kind: "clock",
+      room: clockRoom,
+      peekTime: () => (t < input.to ? t : Number.POSITIVE_INFINITY),
+      take: (id) => {
+        const cur = t;
+        t += input.ms;
+        return { kind: "clock", id, room: clockRoom, time: cur, visible_at: cur };
+      },
+    });
+  }
+
+  if (input.missions.length > 0) {
+    const sortedMissions = [...input.missions].sort((a, b) => a.at - b.at);
+    let idx = 0;
+    streams.push({
+      kind: "connection",
+      room: "",
+      peekTime: () => (idx < sortedMissions.length ? sortedMissions[idx]!.at : Number.POSITIVE_INFINITY),
+      take: (id) => {
+        const m = sortedMissions[idx++]!;
+        return { kind: "connection", id, connection: "mission", time: m.at, visible_at: m.at, body: { mission: m.mission } };
+      },
+    });
+  }
+
+  if (input.scoutRows && input.scoutRows.length > 0) {
+    const rows = input.scoutRows;
+    let idx = 0;
+    streams.push({
+      kind: "connection",
+      room: "",
+      peekTime: () => (idx < rows.length ? rows[idx]!.visible_at : Number.POSITIVE_INFINITY),
+      take: () => rows[idx++]!,
+    });
+  }
+
+  let seq = 0;
+  while (true) {
+    let bestIdx = -1;
+    let bestTime = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < streams.length; i++) {
+      const s = streams[i]!;
+      const t = s.peekTime();
+      if (t === Number.POSITIVE_INFINITY) continue;
+      if (t < bestTime) {
+        bestTime = t;
+        bestIdx = i;
+      } else if (t === bestTime && bestIdx >= 0) {
+        const cur = streams[bestIdx]!;
+        const cmp =
+          s.room && cur.room
+            ? s.room.localeCompare(cur.room)
+            : s.kind.localeCompare(cur.kind);
+        if (cmp < 0) bestIdx = i;
+      }
+    }
+    if (bestIdx < 0) break;
+    yield streams[bestIdx]!.take(`e${seq++}`);
+  }
+}
 
 export const COSTS = ["fee_bps", "slippage_bps", "delay_ms", "volume_share_bps"] as const;
 export type CostName = (typeof COSTS)[number];
@@ -154,11 +351,9 @@ export type Batch = {
   others: Record<string, { ms: number; bars: readonly Bar[] }>; 
   data: Record<string, readonly Item[]>;
   fingerprint: string;
-  blocks: Block[];
-  entry: Entry;
   rules: Rules;
   /** What the venue's thread declares, or the paper venue's rules for a thread that only serves prices. */
-  allowed: { modes: readonly string[]; stop: boolean; oco: boolean; kinds: readonly string[] };
+  allowed: { modes: readonly string[]; stop: boolean; oco: boolean; orderTypes?: Record<string, readonly string[]>; kinds: readonly string[] };
   instrument: Instrument;
   starting: MoneyWire[] | null;
   thresholds: Threshold[];
@@ -177,14 +372,23 @@ export type Batch = {
   /** The deployment's program for the replay, when the test replays a deployment (else none). */
   file: string | null;
   surface: string | null;
-  /** Rooms from history, in visible_at order, plus the clock and mission connection events (Q1). */
-  events: BatchEvent[];
+  /** Rooms from history, in visible_at order, plus the clock and mission connection events (Q1).
+   * Omitted when compact bar inputs are sent to the worker to build events lazily (build plan 10.1d, F22 / D1). */
+  events?: BatchEvent[];
+  /** Compact inputs for worker-side lazy event building when `events` is omitted (build plan 10.1d, F22 / D1). */
+  interval?: string;
+  from?: number;
+  to?: number;
+  missions?: readonly { at: number; mission: number }[];
+  dataTopics?: Record<string, string>;
   /** Journaled tool answers in the range, by cause. */
   toolAnswered: Record<string, { cause: string; at: number; connection: string; tool: string; answer: unknown }>;
   /** Journaled scout answers in the range, by cause. */
   scoutAnswered: Record<string, { cause: string; at: number; seq?: number; tool: string | null; input: unknown; mission?: number }[]>;
   /** Build plan 8.2b: disarm every scout go-ask as pass; named-value asks leave fidelity gaps. */
   scout_pass?: boolean;
+  /** Build plan 10.1d (F21 / D2): exact unsupplied connections for composer load/run context (empty live). */
+  unsupplied?: string[];
 };
 export type Ask = { id: string; mission: number; block: string; block_id?: string; to: string; body: unknown };
 
@@ -261,7 +465,7 @@ async function replayCosts(batch: Batch, costs: Costs, link: Link): Promise<Repl
   // refuse the second when the first already reserved the quantity; 0.7+0.299 both rest) — a replacement would silently
   // drop the first, so each is armed here separately and each fires on its own crossing bars, never on another's.
   // `oco`: an arm of an oco, which the door's resting stop (activeStop) never is.
-  type ArmedStop = { kind: "stop" | "target"; ticket: Ticket; ask: { id: string; to: string; mission: number }; nextBar: number; resting?: boolean; oco?: boolean };
+  type ArmedStop = { kind: "stop" | "target" | "limit"; ticket: Ticket; ask: { id: string; to: string; mission: number }; nextBar: number; resting?: boolean; oco?: boolean };
   const stops: ArmedStop[] = [];
   // Reserved by an already-resting stop, for the admission check (door.test.ts:899: two 0.7 asks on 1 held refuse the
   // second when the first reserves the quantity).
@@ -276,7 +480,7 @@ async function replayCosts(batch: Batch, costs: Costs, link: Link): Promise<Repl
     for (const s of stops) if (s.ask.mission === mission && !once.has(s.ask.id)) once.set(s.ask.id, baseAmountOf(mode.moves(s.ticket)));
     return [...once.values()].reduce((sum, n) => sum + n, 0n);
   };
-  const reservedKind = (mission: number, kind: "stop" | "target") => stops.filter((s) => s.ask.mission === mission && s.kind === kind).reduce((sum, s) => sum + baseAmountOf(mode.moves(s.ticket)), 0n);
+  const reservedKind = (mission: number, kind: "stop" | "target" | "limit") => stops.filter((s) => s.ask.mission === mission && s.kind === kind).reduce((sum, s) => sum + baseAmountOf(mode.moves(s.ticket)), 0n);
   let dust = 0;
   const pending: Pending[] = [];
 
@@ -395,7 +599,6 @@ async function replayCosts(batch: Batch, costs: Costs, link: Link): Promise<Repl
           openMission();
           if (!withStart) return;
           refuse(decideStart({ ...view(), usd: { trade: 0n, committed: () => 0n, free: () => 2n ** 256n, tradespace: () => 0n } }, start));
-          if (batch.entry?.stop && !batch.allowed.stop) throw new Error(`refuse:kind:${batch.thread} doesn't declare stop orders`);
         },
         rules: () => assetRules(instrument, { thread: batch.thread, assets: batch.assets, kinds: batch.allowed.kinds, modes: batch.allowed.modes, mode: mode.name, simulating: true }),
         venue: () => ({ bid: bar[4].toFixed(12), ask: bar[4].toFixed(12), as_of: closesAt }),
@@ -461,9 +664,13 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
       return frag;
     };
     if (body.order) {
-      if (body.order.type === testFills.stopType || body.order.type === "take_profit" || body.order.type === "oco") {
-        // A standalone stop rests, admitted without the entry question (doorQuestion runs openProblem, which is entry-only;
-        // the bridge's placeStop validates assets/mode and fits the stop), and armed under its own ask id.
+      const orderType = body.order.type;
+      const isStopType = orderType === testFills.stopType || orderType === "stop_loss_limit";
+      const isTargetType = orderType === "take_profit" || orderType === "take_profit_limit";
+      const isLimitClose = orderType === "limit" && body.order.side === testFills.closeSide;
+      if (isStopType || isTargetType || orderType === "oco" || isLimitClose) {
+        // Resting exits (stops, take profits, ocos, and limit-type sells: build plan 9.4e): admitted without
+        // the entry question, checked against the thread's declared order types, fitted, and rested in `stops`.
         let asked;
         try { asked = readTrade({ [mode.name]: askTradeJson(body.order) }); }
         catch (error) {
@@ -472,18 +679,21 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
           refused.push({ at: lastEventAt, step, reason });
           return { ask: ask.id, status: "refused", reason };
         }
-        if (body.order.type === "oco" && !batch.allowed.oco) {
-          const reason = `${batch.thread} doesn't declare oco orders`;
-          refused.push({ at: lastEventAt, step: "kind", reason });
-          return { ask: ask.id, status: "refused", reason };
-        }
-        if (body.order.type !== "oco" && !batch.allowed.stop) {
-          const reason = `${batch.thread} doesn't declare stop_loss orders`;
+        const declaredTypes = batch.allowed.orderTypes?.[mode.name];
+        const declared = declaredTypes
+          ? declaredTypes.includes(orderType!)
+          : orderType === "oco"
+            ? batch.allowed.oco
+            : orderType === testFills.stopType || orderType === "take_profit"
+              ? batch.allowed.stop
+              : true;
+        if (!declared) {
+          const reason = `${batch.thread} doesn't declare ${orderType} orders`;
           refused.push({ at: lastEventAt, step: "kind", reason });
           return { ask: ask.id, status: "refused", reason };
         }
         if (!(await admitStop(lastEventAt, asked.ticket))) return { ask: ask.id, status: "refused", reason: refused[refused.length - 1]?.reason ?? "the door said no" };
-        // The stop's owner is the asking mission: the live bridge hands it to armStop (door-bridge.ts:178), so the
+        // The exit's owner is the asking mission: the live bridge hands it to armStop/close (door-bridge.ts), so the
         // size is judged against that mission's own open position (never whichever mission is open in the book). Note the
         // lookup never falls back to the raw ask.mission: a recorded mission id can collide with a DIFFERENT book mission's
         // internal id (recorded 1 vs mission 7's book id 1) and sell the wrong position.
@@ -502,20 +712,20 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
         // A stop and a resting take profit of the same position are alternatives (an OCO): each kind's pool guards the whole
         // position, so a stop and a take profit may both rest over it, never double-counting one lock.
         const closable = owner.state === "live" ? owner.position : 0n;
-        // `"held"` over a resting stop, as the door does it: a stop is a move (door rule 27, decideStop's rule 28 checks) of
-        // the one resting stop, its lock counted again, and it is taken off only once the new one fits; a take profit or an
-        // oco is a sized close, which the door refuses while a stop rests (decideClose, engine.ts), and the stop stays.
-        // Numeric exits keep their pools.
+        // `"held"` over a resting stop, as the door does it: a stop or stop_loss_limit is a move (door rule 27,
+        // decideStop's rule 28 checks) of the one resting stop, its lock counted again, and it is taken off only once
+        // the new one fits; a limit, take profit, take_profit_limit, or oco is a sized close, which the door refuses
+        // while a stop rests (decideClose, engine.ts), and the stop stays. Numeric exits keep their pools.
         let replaced: (typeof stops)[number] | undefined;
         if (body.order.qty === "held") {
-          // The door's resting stop (activeStop): a stop_loss of the mission, never an oco's arm, the oldest first.
-          const resting = stops.filter((s) => s.ask.mission === owner.id && s.kind === "stop" && !s.oco);
-          if (resting.length && body.order.type !== testFills.stopType) {
+          // The door's resting stop (activeStop): a stop_loss, stop_loss_limit, or oco's stop arm of the mission, oldest first.
+          const resting = stops.filter((s) => s.ask.mission === owner.id && s.kind === "stop");
+          if (resting.length && !isStopType) {
             const reason = "a stop is resting; close the whole position or cancel it first";
             refused.push({ at: lastEventAt, step: "mission", reason });
             return { ask: ask.id, status: "refused", reason };
           }
-          if (resting.length && body.order.type === testFills.stopType) {
+          if (resting.length && isStopType) {
             replaced = resting[0]!;
             const restingTrigger = triggerOf(replaced.ticket);
             const d = decideStop(book.orb, missionOf(owner), "composer", undefined, { triggerPrice: decimalText(body.order.trigger_price ?? "0"), restingTrigger, currentPrice: String(currentBar()[4]), restingQty: baseAmountOf(mode.moves(replaced.ticket)) });
@@ -527,20 +737,21 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
         }
         // A trigger on the wrong side of the price now would fire at once: refused, by name, before any lock is counted,
         // as live refuses it (modes/spot/order-types, stop-loss and take-profit "Refused when"; the door's armStop checks
-        // it before admitStop). The price now is the last close the replay has seen.
+        // it before admitStop). Plain limit sells carry no trigger and return null here.
         const atOnce = ticketFiresAtOnce(asked.ticket, testFills.closeSide, String(currentBar()[4]));
         if (atOnce) {
           refused.push({ at: lastEventAt, step: "policy", reason: atOnce });
           return { ask: ask.id, status: "refused", reason: atOnce };
         }
         // An oco arms both kinds at once, so it is judged against both pools, whichever is deeper.
-        const reserved = body.order.type === "take_profit" ? reservedKind(owner.id, "target")
-          : body.order.type === "oco" ? (reservedKind(owner.id, "stop") > reservedKind(owner.id, "target") ? reservedKind(owner.id, "stop") : reservedKind(owner.id, "target"))
+        const reserved = isTargetType ? reservedKind(owner.id, "target")
+          : isLimitClose ? reservedKind(owner.id, "limit")
+          : orderType === "oco" ? (reservedKind(owner.id, "stop") > reservedKind(owner.id, "target") ? reservedKind(owner.id, "stop") : reservedKind(owner.id, "target"))
           : reservedKind(owner.id, "stop");
         // `"held"`: what is left to lock, the door's unsized stop, floored onto the lot by the fit below (admitStopInner).
         const held = body.order.qty === "held";
-        // Live counts every sell in flight against the trade's closable, a resting take profit too; a move gets back what
-        // the stop it replaces locked.
+        // Live counts every sell in flight against the trade's closable, a resting take profit or limit too; a move gets back
+        // what the stop it replaces locked.
         const heldRoom = closable - lockedBy(owner.id) + (replaced ? baseAmountOf(mode.moves(replaced.ticket)) : 0n);
         if (held) asked = readTrade({ [mode.name]: { ...askTradeJson(body.order), qty: { ...qty0, amount: String(heldRoom > 0n ? heldRoom : 0n) } } });
         const requested = baseAmountOf(mode.moves(asked.ticket));
@@ -555,7 +766,7 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
         let fitted: Ticket;
         try {
           // an oco has no single trigger to fit (its triggers rest nested: the arming below fits each arm)
-          fitted = body.order.type === "oco" ? asked.ticket : mode.fit(asked.ticket, instrument, null, "stop", held ? "held" : true);
+          fitted = orderType === "oco" ? asked.ticket : mode.fit(asked.ticket, instrument, null, isLimitClose ? "close" : "stop", held ? "held" : true);
         } catch (error) {
           const reason = error instanceof Error ? error.message : String(error);
           const step = error instanceof Refused ? error.step : "instrument";
@@ -563,12 +774,23 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
           return { ask: ask.id, status: "refused", reason };
         }
         // The new stop fits, so the one it replaces comes off now (door rule 27: the cancel, then the new stop).
-        if (replaced) stops.splice(stops.indexOf(replaced), 1);
-        // A stop alone arms a stop, a take_profit alone a target, and the bracket (oco) both —
-        // one ask, one lock, two armed entries whose tie the charge settles from smaller bars.
-        if (body.order.type === "take_profit") {
+        // When replacing an oco, both its stop and target legs are cancelled together.
+        if (replaced) {
+          if (replaced.oco) {
+            for (let i = stops.length - 1; i >= 0; i--) {
+              if (stops[i]!.ask.id === replaced.ask.id && stops[i]!.oco) stops.splice(i, 1);
+            }
+          } else {
+            stops.splice(stops.indexOf(replaced), 1);
+          }
+        }
+        // A stop/stop_loss_limit arms a stop, a take_profit/take_profit_limit a target, a limit sell a resting limit,
+        // and the bracket (oco) both stop and target — one ask, one lock, two armed entries whose tie the charge settles.
+        if (isLimitClose) {
+          stops.push({ kind: "limit", ticket: fitted, ask: { id: ask.id, to: ask.to, mission: owner.id }, nextBar: containingBar(), resting: true });
+        } else if (isTargetType) {
           stops.push({ kind: "target", ticket: fitted, ask: { id: ask.id, to: ask.to, mission: owner.id }, nextBar: containingBar() });
-        } else if (body.order.type === "oco") {
+        } else if (orderType === "oco") {
           const oco = fitted as unknown as { stop_loss?: { trigger_price?: string; price?: string }; take_profit?: { trigger_price?: string; price?: string } };
           // Both arms are fitted inside the refusal handler first, and only then is either rested:
           // an off-tick arm refuses the whole ask instead of leaving the other arm resting.
@@ -604,25 +826,14 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
           return { ask: ask.id, status: "refused", reason };
         }
         // A "held" sell over a resting stop is admitted as the door admits it, before the replay sells anything at market:
-        // a stop_loss_limit is a move (door rules 27-28), any other resting type a sized close the door refuses while a
-        // stop rests (decideClose). A market sale is the whole close, which takes the stop off first.
-        const resting = body.order.qty === "held" ? stops.filter((s) => s.ask.mission === m.id && s.kind === "stop" && !s.oco) : [];
-        let replaced: (typeof stops)[number] | undefined;
-        if (resting.length && body.order.type === "stop_loss_limit") {
-          // The move replaces one resting stop, as the door's does (admitStopMove), crediting its lock.
-          replaced = resting[0]!;
-          const restingTrigger = triggerOf(replaced.ticket);
-          const d = decideStop(book.orb, missionOf(m), "composer", undefined, { triggerPrice: decimalText(body.order.trigger_price ?? "0"), restingTrigger, currentPrice: String(currentBar()[4]), restingQty: baseAmountOf(mode.moves(replaced.ticket)) });
-          if ("refusal" in d) {
-            refused.push({ at: lastEventAt, ...d.refusal });
-            return { ask: ask.id, status: "refused", reason: d.refusal.reason };
-          }
-        } else if (resting.length && body.order.type !== "market") {
+        // resting order types were already handled above; here a market sale is the whole close, which takes the stop off first.
+        const resting = body.order.qty === "held" ? stops.filter((s) => s.ask.mission === m.id && s.kind === "stop") : [];
+        if (resting.length && body.order.type !== "market") {
           const reason = "a stop is resting; close the whole position or cancel it first";
           refused.push({ at: lastEventAt, step: "mission", reason });
           return { ask: ask.id, status: "refused", reason };
         }
-        return closeMission(ask, m, body.order, replaced);
+        return closeMission(ask, m, body.order);
       }
       if (live) {
         refused.push({ at: lastEventAt, step: "scope", reason: "a trade is already open" });
@@ -706,23 +917,37 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
     // walk the smaller intervals until one splits the tie; with none to read, the exit that
     // loses more wins and the run says so in fidelity_gaps.
     // A tie is judged on the bar being charged, both levels against the same one (index).
-    const triggerOf = (e: ArmedStop) => (venueStop(e.ticket, testFills.closeSide) as Record<string, string>).trigger_price ?? "0";
-    // A resting leg's fire in `bar`: plain legs fire at their trigger (the caller slips a stop; a
-    // target settles at the exact level). A leg carrying a limit price rests at its limit once its
-    // trigger is touched, and stays resting: it fires only when a bar reaches the limit price too,
-    // at the kit's limit fill (slippage applied and capped there — the caller must not slip it
-    // again, or a sell would fill below its limit). The fired state latches across bars: the venue
-    // holds the resting limit and executes when a later bar reaches the limit, even if the trigger
-    // is never touched again (the trigger gated the activation, not every bar's execution).
+    const ticketPrice = (t: Ticket): string | undefined => z.looseObject({ price: z.string().optional() }).safeParse(t).data?.price;
+    const triggerOf = (e: ArmedStop) => e.kind === "limit" ? (ticketPrice(e.ticket) ?? "0") : ((venueStop(e.ticket, testFills.closeSide) as Record<string, string>).trigger_price ?? "0");
+    // A resting leg's fire in `bar`: plain legs (stop_loss and take_profit) become market orders
+    // once fired (take-profit.mdx rule 3), so both apply bar-open gap (open if already past the
+    // trigger, else trigger) and adverse slippage at the caller. A leg carrying a limit price rests
+    // at its limit once its trigger is touched (or immediately for a plain `limit` sell), and stays
+    // resting: it fires only when a bar reaches the limit price too, at the kit's limit fill (slippage
+    // applied and capped there — the caller must not slip it again, or a sell would fill below its limit).
+    // The fired state latches across bars: the venue holds the resting limit and executes when a later bar
+    // reaches the limit, even if the trigger is never touched again (the trigger gated the activation, not every bar's execution).
     const armFire = (e: ArmedStop, bar = batch.bars[index]!): bigint | null => {
-      const price = (e.ticket as { price?: string }).price;
+      const price = ticketPrice(e.ticket);
+      if (e.kind === "limit") {
+        return firedInBar({ order_type: "limit", side: toward(e.ticket), price }, bar, costs.slippage_bps, testFills);
+      }
+      const trig = e18(triggerOf(e));
+      const isClose = toward(e.ticket) === testFills.closeSide;
       const touched = e.kind === "target"
-        ? (toward(e.ticket) === testFills.closeSide ? e18(bar[2]) >= e18(triggerOf(e)) : e18(bar[3]) <= e18(triggerOf(e)))
+        ? (isClose ? e18(bar[2]) >= trig : e18(bar[3]) <= trig)
         : firedInBar(venueStop(e.ticket, testFills.closeSide), bar, 0, testFills) !== null;
-      if (price === undefined) return touched ? (e.kind === "target" ? e18(triggerOf(e)) : firedInBar(venueStop(e.ticket, testFills.closeSide), bar, 0, testFills)!) : null;
+      if (price === undefined) {
+        if (!touched) return null;
+        if (e.kind === "target") {
+          const open = e18(bar[1]);
+          return isClose ? (open >= trig ? open : trig) : (open <= trig ? open : trig);
+        }
+        return firedInBar(venueStop(e.ticket, testFills.closeSide), bar, 0, testFills)!;
+      }
       if (!touched && !e.resting) return null;
       e.resting = true;
-      return firedInBar({ order_type: "limit", side: toward(e.ticket), price } as any, bar, costs.slippage_bps, testFills);
+      return firedInBar({ order_type: "limit", side: toward(e.ticket), price }, bar, costs.slippage_bps, testFills);
     };
     const stopFires = (e: ArmedStop) => armFire(e) !== null;
     const targetFires = (e: ArmedStop) => armFire(e) !== null;
@@ -738,11 +963,11 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
     const own = stops.find((s) => s !== entry && s.kind !== entry.kind && s.ask.id === entry.ask.id && s.ask.mission === entry.ask.mission);
     let pair: ArmedStop | undefined = own && own.nextBar <= index ? own : undefined;
     if (!pair && !hasOcoSibling(entry)) {
-      pair = stops.find((s) => s !== entry && s.kind !== entry.kind && s.ask.mission === entry.ask.mission && s.nextBar <= index && !hasOcoSibling(s));
+      pair = stops.find((s) => s !== entry && (entry.kind === "stop") !== (s.kind === "stop") && s.ask.mission === entry.ask.mission && s.nextBar <= index && !hasOcoSibling(s));
     }
-    if (pair && stopFires(pair.kind === "stop" ? pair : entry) && targetFires(pair.kind === "target" ? pair : entry)) {
-      const stopEntry = entry.kind === "stop" ? entry : pair;
-      const targetEntry = entry.kind === "stop" ? pair : entry;
+    const stopEntry = entry.kind === "stop" ? entry : pair?.kind === "stop" ? pair : undefined;
+    const targetEntry = stopEntry === entry ? pair : entry;
+    if (pair && stopEntry && targetEntry && stopFires(stopEntry) && targetFires(targetEntry)) {
       const stopTicket = stopEntry.ticket;
       const trigger = triggerOf(stopEntry);
       const targetLevel = triggerOf(targetEntry);
@@ -782,17 +1007,21 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
         // (Sharing armFire here instead would leak the parent-bar gate latch into minute 1; the
         // snapshot seeds each leg, and trips inside the window accumulate per-leg.)
         const execIn = (e: ArmedStop, o: { ms: number; bars: readonly Bar[] }, lo: number, hi: number, armed0: boolean): { t: number | null; armed: boolean } => {
-          let armed = armed0;
-          const price = (e.ticket as { price?: string }).price;
+          let armed = armed0 || e.kind === "limit";
+          const price = ticketPrice(e.ticket);
           for (const b of o.bars) {
             if ((b[0] as number) < lo || (b[0] as number) >= hi) continue;
+            if (e.kind === "limit") {
+              if (firedInBar({ order_type: "limit", side: toward(e.ticket), price }, b, costs.slippage_bps, testFills) !== null) return { t: b[0] as number, armed: true };
+              continue;
+            }
             const triggered = e.kind === "target"
               ? (toward(e.ticket) === testFills.closeSide ? e18(b[2]) >= e18(triggerOf(e)) : e18(b[3]) <= e18(triggerOf(e)))
               : firedInBar(venueStop(e.ticket, testFills.closeSide), b, 0, testFills) !== null;
             if (price === undefined) { if (triggered) return { t: b[0] as number, armed }; continue; }
             if (!triggered && !armed) continue;
             armed = true;
-            if (firedInBar({ order_type: "limit", side: toward(e.ticket), price } as any, b, costs.slippage_bps, testFills) !== null) return { t: b[0] as number, armed };
+            if (firedInBar({ order_type: "limit", side: toward(e.ticket), price }, b, costs.slippage_bps, testFills) !== null) return { t: b[0] as number, armed };
           }
           return { t: null, armed };
         };
@@ -801,23 +1030,31 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
         for (const [, o] of smaller) {
           const a = execIn(stopEntry, o, lo, hi, armS);
           const b = execIn(targetEntry, o, lo, hi, armT);
+          if (a.t === null && b.t === null) continue;
           es = a.t; et = b.t;
           if (es !== null && et !== null && es !== et) break;
-          if (es === null && et === null) continue;
-          // Unresolved at this granularity: narrow into the shared bar and descend. The carried
-          // prefix is the activation strictly BEFORE the narrowed window (trips inside the
-          // window re-derive at the finer granularity) — coarse scans trip on lumped bars whose
-          // evidence doesn't localize, so inheriting them as minute-level activation would
-          // pre-arm a leg in minute 1 that fires only at minute 3. Trips strictly before the
-          // window keep their implication (a coarse trip in a prefix bar localizes a trip before
-          // the window at every finer granularity: bars nest).
-          const win = (es ?? et)!;
+          // Only one leg executed at this granularity (e.g. incomplete coarse bars): keep the
+          // parent window whole so finer bars can still find the other leg elsewhere in the bar.
+          if (es === null || et === null) continue;
+          // Unresolved at this granularity (both executed in the same coarse bar): narrow into
+          // the shared bar and descend. The carried prefix is the activation strictly BEFORE the
+          // narrowed window (trips inside the window re-derive at the finer granularity) — coarse
+          // scans trip on lumped bars whose evidence doesn't localize, so inheriting them as
+          // minute-level activation would pre-arm a leg in minute 1 that fires only at minute 3.
+          // Trips strictly before the window keep their implication (a coarse trip in a prefix bar
+          // localizes a trip before the window at every finer granularity: bars nest).
+          const win = es;
           armS = execIn(stopEntry, o, lo, win, armS).armed;
           armT = execIn(targetEntry, o, lo, win, armT).armed;
           hi = win + o.ms; lo = win;
         }
         if (es !== null && et !== null && es !== et) takeStop = es < et;
-        else if (es === et) {
+        else if ((es !== null) !== (et !== null)) {
+          // Only one leg executed in the available finer bars: pick the sole executable leg and
+          // flag the guess rather than falling back silently to trigger-only firstTouched.
+          takeStop = es !== null;
+          guessed = true;
+        } else if (es === et) {
           // An execution tie on the available grid (same minute, or no finer bar distinguishes):
           // the earlier trigger doesn't decide it — the leg whose usable fill loses more does,
           // and the report names the guess per the venue rule (a fill bettered by the worse
@@ -838,14 +1075,13 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
         const winnerUnits = baseAmountOf(mode.moves(winning.ticket));
         const units = winnerUnits < sellable(owner.position) ? winnerUnits : sellable(owner.position);
         // The winner's fire: a price-carrying winner settles at kit's limit fill (already slipped and
-        // capped at the limit — never below it for a sell); a plain stop slips from its trigger.
-        // A plain target settles at the exact level (its taker fee is already the exit itself, as in
-        // the live door where the target books at its level).
+        // capped at the limit — never below it for a sell); a plain stop or plain target becomes a
+        // market order once fired (take-profit.mdx rule 3) and slips adversely from its fire price.
         const winnerFire = armFire(winning)!;
-        const priced = (winning.ticket as { price?: string }).price !== undefined ? winnerFire : takeStop ? slipped(winnerFire, costs.slippage_bps, toward(winning.ticket) === testFills.openSide) : winnerFire;
+        const priced = (winning.ticket as { price?: string }).price !== undefined ? winnerFire : slipped(winnerFire, costs.slippage_bps, toward(winning.ticket) === testFills.openSide);
         if (units > 0n) {
           apply(book, { kind: "sent", mission: owner.id, closing: true });
-          const done = fill(owner.id, false, toward(winning.ticket), units, priced, batch.bars[index]![0] + ms, takeStop ? "stop" : "target");
+          const done = fill(owner.id, false, toward(winning.ticket), units, priced, batch.bars[index]![0] + ms, takeStop ? "stop" : winning.kind === "limit" ? "limit" : "target");
           if (done.refused) {
             refused.push({ at: batch.bars[index]![0] + ms, step: "venue", reason: done.refused });
             apply(book, { kind: "filled", mission: owner.id, opens: false, qty: 0n });
@@ -885,11 +1121,11 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
     const units = stopUnits < sellable(owner.position) ? stopUnits : sellable(owner.position);
     if (units > 0n) {
       apply(book, { kind: "sent", mission: owner.id, closing: true });
-      // A plain take profit settles at the exact level; a plain stop slips from its trigger.
+      // Plain stops and plain take profits become market orders once fired and slip adversely.
       // A price-carrying winner settles at kit's limit fill (already slipped and capped at the limit
       // — never below it for a sell).
-      const priced = (stop as { price?: string }).price !== undefined ? fired : entry.kind === "target" ? fired : slipped(fired, costs.slippage_bps, toward(stop) === testFills.openSide);
-      const done = fill(owner.id, false, toward(stop), units, priced, bar[0] + ms, entry.kind === "target" ? "target" : "stop");
+      const priced = ticketPrice(stop) !== undefined ? fired : slipped(fired, costs.slippage_bps, toward(stop) === testFills.openSide);
+      const done = fill(owner.id, false, toward(stop), units, priced, bar[0] + ms, entry.kind === "target" ? "target" : entry.kind === "limit" ? "limit" : "stop");
       if (done.refused) {
         apply(book, { kind: "filled", mission: owner.id, opens: false, qty: 0n });
         refused.push({ at: bar[0] + ms, step: "venue", reason: done.refused });
@@ -917,11 +1153,6 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
     return true;
   };
   const closeMission = (ask: Ask, m: NonNullable<ReturnType<typeof openMission>>, orderQty?: { qty?: number | string; type?: string; price?: number | string; trigger_price?: number | string }, replaced?: (typeof stops)[number]): DoorReply => {
-    // A sell that would rest at its price is sold at market here: the replay can't rest a limit yet (build plan 9.4e).
-    if (orderQty?.type === "limit" || orderQty?.type === "stop_loss_limit" || orderQty?.type === "take_profit_limit") {
-      const gap = `a ${orderQty.type} sell was replayed as a sale at market: the replay can't rest it at its price yet (build plan 9.4e)`;
-      if (!fidelity_gaps.includes(gap)) fidelity_gaps.push(gap);
-    }
     // The quantity conversion is a refusal, not a crash (door-bridge.ts:68 unitsOf throws there; the live door refuses the
     // ask with that instrument reason instead of killing the replay).
     let wanted: bigint;
@@ -955,14 +1186,22 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
       refused.push({ at: lastEventAt, ...d.refusal });
       return { ask: ask.id, status: "refused", reason: d.refusal.reason };
     }
-    if (!d.send || !("close" in d.send)) return { ask: ask.id, status: "resting", filled: "0" };
+    if (!d.send || !("close" in d.send)) return { ask: ask.id, status: "failed", reason: "nothing to sell until what is in flight settles" };
     const closeable = sellable(d.send.close);
     const units = closeable < wanted ? closeable : wanted;
     // The close removes that mission's resting stops (live arms them against the mission, and closing its position
     // leaves nothing to stop); other missions' stops still rest. A sized "held" sell leaves them be.
     if (!heldResting) for (let i = stops.length - 1; i >= 0; i--) if (stops[i]!.ask.mission === m.id) stops.splice(i, 1);
     // The new order fits, so the stop it replaces comes off now (door rule 27).
-    if (replaced) stops.splice(stops.indexOf(replaced), 1);
+    if (replaced) {
+      if (replaced.oco) {
+        for (let i = stops.length - 1; i >= 0; i--) {
+          if (stops[i]!.ask.id === replaced.ask.id && stops[i]!.oco) stops.splice(i, 1);
+        }
+      } else {
+        stops.splice(stops.indexOf(replaced), 1);
+      }
+    }
     if (units === 0n) {
       // Only dust what can't be sold: a sold-nothing close leaves a sellable position open, it is not dust.
       if (closeable === 0n && m.position > 0n) leaveDust(m.id);
@@ -1022,6 +1261,8 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
     }
   };
 
+  const pureTools = pureToolsOf(batch.surface);
+
   const drain = async () => {
     for (let guard = 0; guard < 100_000; guard++) {
       const ans = link.next();
@@ -1033,8 +1274,21 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
           const event = String((ans as { event?: unknown }).event ?? "");
           const cause = event ? `${event}:${call.connection}:${call.tool}:${canonicalHash(call.input)}` : `${call.connection}:${call.tool}:${canonicalHash(call.input)}`;
           const hit = batch.toolAnswered[cause];
-          if (hit) answers.push({ connection: call.connection, answered_at: lastEventAt, output: hit.answer });
-          else {
+          if (hit) {
+            answers.push({ connection: call.connection, answered_at: lastEventAt, output: hit.answer });
+          } else if (pureTools.has(call.tool)) {
+            const pureRes = runPureTool(call.tool, call.input);
+            if (pureRes) {
+              answers.push(
+                "error" in pureRes
+                  ? { connection: call.connection, answered_at: lastEventAt, error: pureRes.error }
+                  : { connection: call.connection, answered_at: lastEventAt, output: pureRes.output },
+              );
+            } else {
+              unmatched.push({ at: lastEventAt, connection: call.connection, tool: call.tool });
+              answers.push({ connection: call.connection, answered_at: lastEventAt, error: { kind: "tool", message: `no pure runner for ${call.connection}/${call.tool}` } });
+            }
+          } else {
             unmatched.push({ at: lastEventAt, connection: call.connection, tool: call.tool });
             answers.push({ connection: call.connection, answered_at: lastEventAt, error: { kind: "tool", message: `no recorded answer for ${call.connection}/${call.tool} in this window` } });
           }
@@ -1163,8 +1417,9 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
 
   // A converted strategy reads its instrument's tick as an open value: a test fits it from its own instrument, as the
   // composer manager does when a deployment runs (manager ruling 2026-11-23, (B)). Unfitted, its stop could never be sent.
-  const file = readsTick(batch.file!) ? fitTickInFile(batch.file!, instrument.tick_size) : batch.file!;
-  const loaded = JSON.parse(link.load(file, "null", batch.surface!)) as { refused?: string[] };
+  const file = batch.file!;
+  const loadCtx = JSON.stringify({ unsupplied: batch.unsupplied ?? [] });
+  const loaded = JSON.parse(link.load(file, "null", batch.surface!, loadCtx)) as { refused?: string[] };
   if (loaded.refused?.length) throw new Error(`composer load refused: ${loaded.refused.join("; ")}`);
   // Recorded scout answers belong on the scout connection as their own events (keyed by mission), never as
   // answers to outbox asks — the composer executes them itself as scout ToolEvents (cycle.rs).
@@ -1174,8 +1429,26 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
   const scoutRows = Object.values(batch.scoutAnswered)
     .flatMap((rows) => rows.map((row) => ({ kind: "connection" as const, id: row.cause, connection: "scout", body: { ...(row.mission !== undefined ? { mission: row.mission } : {}), tool: row.tool, input: row.input }, time: row.at, visible_at: row.at, seq: row.seq ?? 0 })))
     .sort((a, b) => a.time - b.time || a.seq - b.seq);
-  const events = [...batch.events, ...scoutRows].sort((a, b) => (a.visible_at ?? a.time) - (b.visible_at ?? b.time));
-  if (!events.some((e) => e.kind === "connection" && e.connection === "mission")) {
+  const events: Iterable<BatchEvent> = batch.events !== undefined
+    ? [...batch.events, ...scoutRows].sort((a, b) => (a.visible_at ?? a.time) - (b.visible_at ?? b.time))
+    : streamBatchEvents({
+        file,
+        interval: batch.interval ?? "1m",
+        from: batch.from ?? (batch.bars[0]?.[0] ?? 0),
+        to: batch.to ?? ((batch.bars[batch.bars.length - 1]?.[0] ?? 0) + ms),
+        ms,
+        bars: batch.bars,
+        others: batch.others,
+        data: batch.data,
+        thread: batch.thread,
+        assets: batch.assets,
+        missions: batch.missions ?? [],
+        scoutRows,
+      });
+  const hasMissionEvent = batch.events !== undefined
+    ? batch.events.some((e) => e.kind === "connection" && e.connection === "mission")
+    : (batch.missions?.length ?? 0) > 0;
+  if (!hasMissionEvent) {
     noteMission(1);
     takeConnection("mission", { mission: 1 }, "m1");
     await drain();
