@@ -1164,6 +1164,36 @@ Commits `b2fc9ef`, `ca62b53`, `f76e5d6` (Worker 5); `f9d46de` and the Master's r
   - **The full run** (at a load of about 14): no file worse than main once the differing files were re-run alone, apart from the errors test fixed above.
 - **Owed:** 9.4e (replay rests limit-type sells), 9.4f (an oco as an entry's stop; a lost oco re-placed), and 10.1d (fee netting in `closableOfTrade`; a numeric move over a partly filled stop drops the stop; replay keeps a replaced stop while a close is in flight).
 
+### Test errors · every failing host test traced, classed and fixed where it was ours
+
+*Completed 2026-11-24; merged `c45f71d` (Worker 6, `894c62f`); manager review. Sol 6.2 was retired as a gate by the owner on 2026-11-24, so no Sol verdict; Bundle A r3–r5 had Opus APPROVEs before the Sol-only rule.*
+
+**What was fixed.** Each failure was classed P (product bug), T (outdated test) or E (environment), and each P fix landed with a failing test first.
+- **Money path (P):**
+  - A trigger on the wrong side of the price now is refused as "it would fire at once" (stop-loss, take-profit and oco "Refused when"). The rule is in `src/modes/triggers.ts`, used by the door's first `armStop` and by the replay before it counts locks.
+  - Getting out never waits on a shut rate-limit gate: the instrument, quote and status reads for closes, cancels, stops and moves are urgent, and an entry's instrument is read once.
+  - The replay's `unitsOf` writes the composer's exponent-form sizes (1e-12) out in full, as the live door does. Before, every buy in a year test was refused.
+  - `paper-kit.js`'s statement read backs off per errors.mdx rule 11.
+- **Composer and studio (P):**
+  - The converter: `t_levels` passes on `target > 0`, quote reads are guarded, and a gate's `in_test` is mapped.
+  - The studio refuses, by name, an interval no thread serves, a quote no need declares (at save), and a 2w deploy.
+  - `batchEvents` keys `last` by room and reads bars only from `.bar.<iv>` rooms.
+- **Tests and fixtures (T):**
+  - Venue fixtures back off per read, timed by the clock tick.
+  - Stops in compare, door and errors now rest before they fire.
+  - Crash-killed hosts' composer folders are removed.
+  - Rust `asks_user` reads the block's stable id; it had been red since f681b4e.
+  - `cases.rs` counts strategy files only.
+- **Checks:**
+  - Main after the merge: tsc 0, unit 570/0. That needed a rebuild of main's composer wasm, which had been stale since 2026-11-22.
+  - Rust 180/0, door-stops.workerd 10/0.
+  - e2e, one file at a time at load under 8: compare 19/0, deployments 28/0, door 80/0, paper-limit 29/0, errors 17/0, paper 44/0, capabilities 36/0.
+  - The report is at `context/reports/test-errors/STOP.md`.
+- **Still red:**
+  - Two known P reds, both on 10.1d for the Master: parity's host pause (1.5–4.0 s against 1.5 s) and the year test's speed (about 110 s against 100 s, about 0.5 s per simulated day).
+  - Twelve e2e reds that also fail on main: agents 4, findings 2, permutations 5, revoke 1. Main's baseline ran on the stale wasm, so whether they were already there is not proven, but they fail on the merged code and are owed now.
+- **Q list, to the Master:** which refusal names a buying oco on paper (spot "Refused when" has two rows that fit and doesn't rank them); the stale Note at strategies.mdx:178; `in_test` honoured for every strategy; the converter's indicators.
+
 ## Panels
 
 The one panel step done so far; the rest is phase 13 of the plan.
