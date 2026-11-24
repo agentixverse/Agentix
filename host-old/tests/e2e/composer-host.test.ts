@@ -14,7 +14,6 @@ import { installedSurface, surfaceOf } from "../../src/composer/surface";
 import { Manifest } from "../../src/threads/manifest";
 import { admit } from "../../src/threads/releases";
 import { sha256 } from "@agentix/kernel";
-import type { Block } from "../../src/reflex/reflex";
 import { ThreadUnavailable } from "../../src/sandbox/sandboxes";
 import { readMissionJournal } from "../../src/trading/journal";
 import { CONTENT } from "@agentix/spec";

@@ -14,7 +14,6 @@ import { createSecrets } from "../sandbox/secrets";
 import { createSandboxes, type Sandboxes } from "../sandbox/sandboxes";
 import { realThreads } from "../sandbox/caller";
 import { discoverReleases } from "../threads/releases";
-import { DEFAULT_ENTRY } from "../reflex/reflex";
 import { evaluateThreshold } from "../composer/wasm";
 import { acceptBalances, acceptPosition, adoptPosition, markOutsideCare, noticeSilence, statementHeard } from "../reflex/reconcile";
 import { createThresholds, type ThresholdRunner } from "../reflex/reflex";
@@ -409,7 +408,7 @@ export function createHost(config: Config, deps: Deps = {}) {
       untilCancelled.catch(() => {});
       let batch: Awaited<ReturnType<typeof prepareBatch>>;
       try {
-        batch = await Promise.race([prepareBatch(d, sb, setup, readVersion(d, t.version_id)!, cancelled, t.version_id), untilCancelled]);
+        batch = await Promise.race([prepareBatch(d, sb, setup, cancelled, t.version_id), untilCancelled]);
       } finally {
         if (stopWatch) clearInterval(stopWatch);
       }
@@ -522,7 +521,7 @@ export function createHost(config: Config, deps: Deps = {}) {
           return t?.state === "cancelled" || t?.state === "failed";
         });
         const cancelled = () => preparationStopped || stopRequested || !db || terminal();
-        batch = await prepareBatch(d, sb, stored, readVersion(d, version)!, cancelled, version);
+        batch = await prepareBatch(d, sb, stored, cancelled, version);
         if (cancelled()) throw new Refusal(409, `compare's test ${pending.id} was cancelled`);
       } catch (error) {
         // Cleanup first, for 409s and other failures alike: a cancelled comparison still marks its

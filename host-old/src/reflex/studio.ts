@@ -14,14 +14,13 @@ import { atRisk } from "../trading/instruments";
 import { priceRelease } from "../trading/valuation";
 import { COSTS, type Batch, type BatchEvent, type CostName, type Costs } from "./replay";
 import { closedBy, intervalMs, readBars } from "./bars";
-import type { Block, Entry, Values } from "./reflex";
-import { fileOfVersion, installedThreads, namedValues, openDefaultsOfFile, openValuesOfFile } from "./commands";
+import type { Values } from "./reflex";
+import { fileOfVersion, installedThreads, openDefaultsOfFile, openValuesOfFile } from "./commands";
 import { deploymentProgram, materializeOpen } from "../composer/store";
 import { CheckAnswer, composerCheck, type Threshold } from "../composer/wasm";
 import { surfaceOf } from "../composer/surface";
 import type { Bar } from "./bars";
-import { DATA_WINDOW_MS, matchInTest, Needs, readData, type World } from "./needs";
-import type { Defaults } from "./reflex";
+import { DATA_WINDOW_MS, readData, type World } from "./needs";
 import { AssetList, assetsKey, assetsPath, assetsSubject, assetsText, sameAssets } from "../modes/assets";
 import { tradeConnectionsOf } from "./lanes";
 
@@ -263,7 +262,7 @@ export function batchEvents(input: {
 }
 /** Everything a test can read, read here, so its replay runs without a database or a sandbox.
  * Touching nothing it reads from. */
-export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask" | "instrument" | "statementOf">, setup: TestSetup, version: { blocks: Block[]; entry: Entry; defaults: Defaults; needs: Needs }, cancelled?: () => boolean, versionId?: number): Promise<Batch> {
+export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask" | "instrument" | "statementOf">, setup: TestSetup, cancelled?: () => boolean, versionId?: number): Promise<Batch> {
   const manifest = byHash(db, setup.release_hash)?.manifest;
   if (!manifest) throw new Error(`no release ${setup.release_hash}`);
   const opens = readTrade(setup.trade);
@@ -343,7 +342,7 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
     const missing = open.filter((name) => values[name] === undefined);
     if (missing.length) throw new Refusal(400, `the strategy has no default for ${missing.join(", ")}, so give ${missing.length > 1 ? "them" : "it"}`);
   } else {
-    values = { ...namedValues(version.defaults), ...setup.values };
+    values = { ...setup.values };
   }
   const combos = sweepCombinations(values, setup.sweep);
 
@@ -469,8 +468,6 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
     others,
     data,
     fingerprint: Object.keys(fingerprints).length ? canonicalHash({ bars: read.fingerprint, ...fingerprints }) : read.fingerprint,
-    blocks: version.blocks,
-    entry: version.entry,
     rules,
     allowed,
     instrument: answered,

@@ -5393,7 +5393,8 @@
       "newFile": "tests/unit/composer-deploy.test.ts",
       "newTitle": "approval binds the file that runs (strategies, Deploying step 3) > a deployment with no file keeps the hash it had before files were bound",
       "tier": "T1",
-      "status": "mapped"
+      "status": "dropped",
+      "reason": "10.1e step 4: deployments without a strategy file are refused."
     },
     {
       "oldFile": "tests/composer-host.test.ts",

@@ -1,7 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
-import { canonicalHash, failPoint, singleFlight } from "@agentix/kernel";
-import type { AssetList } from "../modes/assets";
+import { failPoint, singleFlight } from "@agentix/kernel";
 import { readTrade, TradeJson } from "../modes";
 import { SectorPolicy, sectorFacts, tradespaceFacts, tradespacePolicy } from "../trading/door";
 import { type By } from "../trading/journal";
@@ -12,31 +11,8 @@ import { type EvaluateThreshold, type Outcome, factVars } from "../composer/wasm
 
 const HOST: By = { kind: "host" };
 
-// A block is an expression (docs/concepts/strategies.mdx#a-block): data, handed to the one reflex.
-// The reflex is composer's expression capability; what a block *named* was the old engine's.
-// These schemas parse the JSON stored on templates and versions.
-export const BlockKind = z.enum(["probe", "condition", "auto_exit"]);
-export const BlockInput = z.strictObject({
-  kind: BlockKind,
-  name: z.string().trim().min(1).max(100),
-  code: z.string().min(1).max(20_000),
-});
-/** One thing a block reads beyond its own bars, read from it by the checker. */
-export const Read = z.object({ kind: z.enum(["bars", "data", "quote"]), interval: z.string().optional(), reach: z.number().optional(), role: z.string().optional(), field: z.string().optional() });
-export type Read = z.infer<typeof Read>;
-/** A block as saved, with what the checks read from it. */
-export const StoredBlock = z.object({ kind: BlockKind, name: z.string(), code: z.string(), hash: z.string(), warm_up: z.number(), reads: z.array(Read).optional() });
-export type Block = z.infer<typeof StoredBlock>;
-/** Named numbers a strategy states: they go into its blocks before they are checked. */
+/** Named numbers a strategy's open values carry. */
 export type Values = Record<string, number>;
-
-/** What to send when a probe fires and its conditions pass. A stop and a target are expressions that give prices. */
-// What a strategy opens is its deployment's trade, so an entry says only when and with what levels.
-// Entries stored before build plan M2b carry a `side`, which is read past.
-export const EntryInput = z.strictObject({ stop: z.string().min(1).max(20_000).optional(), target: z.string().min(1).max(20_000).optional() });
-export const StoredEntry = z.object({ stop: z.string().optional(), target: z.string().optional(), warm_up: z.number().optional(), reads: z.array(Read).optional() });
-export type Entry = z.infer<typeof StoredEntry>;
-export const DEFAULT_ENTRY: Entry = {};
 
 export const DeploymentRow = z.object({
   id: z.number(),
@@ -59,11 +35,6 @@ export const DeploymentRow = z.object({
   explore: z.string().nullable().optional(),
 }).transform((d) => ({ ...d, assets: d.trade ? readTrade(d.trade).ticket.assets : null }));
 export type Deployment = z.infer<typeof DeploymentRow>;
-/** What a template states for itself, as a recipe states its quantities. Every value is optional. */
-export type Defaults = { assets?: AssetList[]; interval?: string; trade?: TradeJson } & Record<string, unknown>;
-
-/** The longest lookback any block uses: read from them, so nobody types it. */
-export const warmUpOf = (blocks: readonly Block[], entry: Entry) => Math.max(1, entry.warm_up ?? 1, ...blocks.map((b) => b.warm_up ?? 1));
 
 /** The bars a block may see at `now` are the closed ones in this range: exactly its warm-up, live or in a test. */
 export function lookback(interval: string, now: number, warmUp: number) {
@@ -133,4 +104,4 @@ export function createThresholds(deps: {
 }
 export type ThresholdRunner = ReturnType<typeof createThresholds>;
 
-export const versionHash = (blocks: Block[], entry: Entry, defaults: Defaults, needs: Record<string, unknown> = {}) => canonicalHash({ blocks: blocks.map((b) => ({ kind: b.kind, hash: b.hash })), entry, defaults, needs });
+

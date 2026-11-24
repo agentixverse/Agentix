@@ -116,13 +116,13 @@ export function createFittingScout(deps: {
     }
     if (budgetLeft(d, "scout", sectorId) <= 0) return;
 
-    // What's missing: the legacy lanes, and a strategy file's `open` values not yet proposed (7.2a).
+    // What's missing: a strategy file's `open` values not yet proposed (7.2a).
     const openConns = dep.file ? openValuesOfFile(dep.file) : [];
     const fittedValues: Record<string, number> = (() => {
       if (!dep.fitted) return {};
       try { return (JSON.parse(dep.fitted) as { values?: Record<string, number> }).values ?? {}; } catch { return {}; }
     })();
-    const missing = [dep.trade === null && !dep.file ? "trade" : null, dep.interval === null && !dep.file ? "interval" : null, ...openConns.filter((o) => fittedValues[o.name] === undefined).map((o) => o.name)].filter((m) => m);
+    const missing = openConns.filter((o) => fittedValues[o.name] === undefined).map((o) => o.name);
     const orbRow = d.query("SELECT network, name, context FROM orbs WHERE id = ?").get(dep.orb_id) as { network: string; name: string; context: string } | null;
     const venue = (() => {
       if (!dep.file) return null;

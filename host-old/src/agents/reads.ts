@@ -12,7 +12,7 @@ import { canonicalHash, rows } from "@agentix/kernel";
 import { impliedTools } from "../infrastructure/declared";
 import type { Rooms } from "../infrastructure/rooms";
 import { CallFailed, CallRefused, type Tools } from "../infrastructure/tools";
-import { createDeployment, fileOfVersion, installedThreads, namedValues, proposeTemplateChange, readDeployment, readVersion, saveStrategyVersionNow } from "../reflex/commands";
+import { createDeployment, installedThreads, proposeTemplateChange, readDeployment, readVersion, saveStrategyVersionNow } from "../reflex/commands";
 import { deploymentByCommand, orbSector, versionTemplate } from "../composer/store";
 import type { Manifest } from "../threads/manifest";
 import { isSimulated, MONEY_TOOLS } from "../threads/manifest";
@@ -175,15 +175,6 @@ export function deployTools(deps: Deps, who: Reader): ToolSet {
         try {
           const version = readVersion(d, template_version);
           if (!version) return { refused: `no template version ${template_version}` };
-          // When a strategy file goes in, skip the legacy default-valuation path: createDeployment
-          // validates and persists the file's `open` values itself (openValuesOfFile), exactly as the
-          // HTTP route does (server.ts) — the tool's `values` only supplement what the file states.
-          // A version that is a file states its values as `open` connections, as a given file does (10.1e).
-          const stated = file !== undefined || fileOfVersion(d, template_version) !== null ? null : namedValues(version.defaults);
-          if (stated !== null) for (const name of Object.keys(values ?? {})) if (!(name in stated)) return { refused: `this template states no value called ${name}` };
-          const fitted = stated !== null && (Object.keys(values ?? {}).length || Object.keys(stated).length)
-            ? { values: { ...stated, ...values }, warm_up: 0, reads: [] as never[] }
-            : null;
           const ask = { command_id, version_id: template_version, orb_id, ...(trade !== undefined ? { trade } : {}), ...(interval !== undefined ? { interval } : {}), ...(values !== undefined ? { values } : {}), ...(file !== undefined ? { file } : {}), ...(explore !== undefined ? { explore } : {}) };
           // With a file, save-it-and-deploy-it in one transaction: a deployment that can't be made leaves
           // no saved version behind.
@@ -193,10 +184,10 @@ export function deployTools(deps: Deps, who: Reader): ToolSet {
             if (templateId === null) return { refused: `no template version ${template_version}` };
             made = d.transaction(() => {
               const saved = saveStrategyVersionNow(d, templateId, file);
-              return createDeployment(d, { ...ask, version_id: saved.id }, fitted);
+              return createDeployment(d, { ...ask, version_id: saved.id }, null);
             }).immediate();
           } else {
-            made = createDeployment(d, ask, fitted);
+            made = createDeployment(d, ask, null);
           }
           return { id: made.deployment.id, state: made.deployment.state, values_hash: made.deployment.values_hash };
         } catch (error) {

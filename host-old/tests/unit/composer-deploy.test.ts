@@ -30,7 +30,7 @@ function world(): Database {
   db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
   db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o1', 'paper-net', 'Main', 'connected', ?)", [now]);
   db.run("INSERT INTO templates (id, command_id, command_hash, name, created_at) VALUES (1, 'c-t', 'h', 'T', ?)", [now]);
-  db.run("INSERT INTO template_versions (id, template_id, hash, blocks, created_at) VALUES (1, 1, 'v', ?, ?)", [JSON.stringify([{ kind: "probe", name: "p", code: "false", hash: "h-p", warm_up: 1 }, { kind: "auto_exit", name: "x", code: "false", hash: "h-x", warm_up: 1 }]), now]);
+  db.run("INSERT INTO template_versions (id, template_id, hash, blocks, file, created_at) VALUES (1, 1, 'v', '[]', ?, ?)", [trendTrade(), now]);
   db.run(
     "INSERT INTO deployments (id, sector_id, version_id, trade, interval, state, command_id, command_hash, created_at) VALUES (1, 1, 1, '{}', '1m', 'deployed', 'c-d', 'h', ?)",
     [now]
@@ -226,12 +226,6 @@ describe("approval binds the file that runs (strategies, Deploying step 3)", () 
     // The same JSON with its keys in another order is the same file.
     const reordered = JSON.stringify(Object.fromEntries(Object.entries(JSON.parse(file)).reverse()));
     expect(created(db, reordered, "c-a4").values_hash).toBe(created(db, file, "c-a3").values_hash);
-  });
-
-  test("a deployment with no file keeps the hash it had before files were bound", () => {
-    const db = fileWorld();
-    // Merged (7.2a + M4): sources feed the hash and lanes join the approval input.
-    expect(created(db, undefined, "c-a5").values_hash).toBe("0a17d60b946bd4772177c113ed5ac3a2ddb340f5ad5e11779a679976035cb1d3");
   });
 });
 

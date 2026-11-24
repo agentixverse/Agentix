@@ -1340,9 +1340,9 @@ describe("cost ranges and sweeps", () => {
       trade: { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: { amount: "1000000000000000000", asset: "paper:eth", decimals: 18 }, type: "market" } } as never,
       interval: "1h", from: T0, to: T0 + 6 * H,
     });
-    const pinned = await prepareBatch(db, sandboxes, setup("old"), version, undefined, 1);
+    const pinned = await prepareBatch(db, sandboxes, setup("old"), undefined, 1);
     expect(pinned.file).toContain('"type":"take_profit"');
-    await expect(prepareBatch(db, sandboxes, setup("new"), version, undefined, 1)).rejects.toThrow("take_profit");
+    await expect(prepareBatch(db, sandboxes, setup("new"), undefined, 1)).rejects.toThrow("take_profit");
     db.close();
   });
 
