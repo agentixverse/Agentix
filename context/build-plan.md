@@ -37,11 +37,11 @@ The sizes are guesses, measured against what already happened: the old host, eve
 
 | Size | Steps in phases 6 to 11 | Each | All of them |
 |---|---|---|---|
-| Small | 3 | up to an hour | about 3 hours |
-| Medium | 19 | one to two hours | about 28 hours |
-| Large | 26 | two to four hours | about 78 hours |
+| Small | 1 | up to an hour | about 1 hour |
+| Medium | 7 | one to two hours | about 10 hours |
+| Large | 7 | two to four hours | about 21 hours |
 
-**Phases 6 to 11, 48 steps, about 109 hours, come to about five and a half days of the worker's time.** The steps were split so each holds one finished shape, which made them smaller but more of them; the total is now counted honestly from their sizes. Phase 12 is built only when something needs it, and phase 13, the panels, comes after.
+**Phases 6 to 11, 15 steps still open, about 32 hours, come to about a day and a half of the worker's time.** The steps were split so each holds one finished shape, which made them smaller but more of them; the total is now counted honestly from their sizes. Phase 12 is built only when something needs it, and phase 13, the panels, comes after.
 
 When a step finishes, the history records how long it really took, and the guesses for the steps after it are corrected from that.
 
@@ -50,7 +50,7 @@ When a step finishes, the history records how long it really took, and the guess
 | | |
 |---|---|
 | Built | sectors, orbs, threads in sandboxes, the door (counting trades), the kill switch, reconciliation, the paper venue, and `spot`, which has traded on the Binance test network. The composer runs every live strategy in workerd (6.8b); old deployments are converted and the old live engine is gone (6.8c); mission journals, four mission states, the agent channel and one scout per mission whose memory is its journal (6.7a–6.7d); rooms as lists, the data plane, types, codes, stable ids and shells (6.7e–6.7j); TA-Lib indicators as a data thread (6.9b); a test is a replay through the composer, in a worker, and the Go CEL is gone (6.10a); each mode brings its own test part (6.10b); what the scout changed, as a test you ask for (8.2b); a resting exit sized `"qty": "held"`, worked out by the door at placing time (9.4d) |
-| In progress (2026-11-24) | Every e2e red is fixed (test-errors `c45f71d`, e2e-reds `dd84e2a`) but the two known speed reds on 10.1d (to the Master); 9.6a and 9.6b (merged as harness-ready; waiting on the live testnet run and your sign-off). The host tests are tiered (`unit/`, `integration/`, `e2e/`) and run in parallel with `bun tests/run.ts --jobs=3` in about 14.5 min (the old serial suite took about 50) |
+| In progress (2026-11-24) | Every e2e red is fixed (test-errors `c45f71d`, e2e-reds `dd84e2a`) but the two known speed reds on 10.1d (to the Master); 9.6a and 9.6b (merged as harness-ready; waiting on the live testnet run and your sign-off). The host tests are tiered (`unit/`, `integration/`, `e2e/`) and run in parallel with `bun tests/run.ts --jobs=3` in about fourteen and a half minutes (the old serial suite took about 50) |
 | Next | 9.4e (replay rests limit-type sells); 10.1b (the move) after 10.1a; 9.6a's live run and your sign-off on decisions 22 and 24 and the account stream |
 
 | Phase | Is | Steps | Size |
@@ -280,10 +280,14 @@ Exists after this step:
 
 Gone after this step: that fidelity gap.
 
+**Spikes.** None; the paper venue's resting book is the rule to borrow.
+
 **Do.**
 - [ ] Red tests: a limit sell above the market rests and doesn't fill until a bar crosses it; a stop_loss_limit triggers, then rests at its limit; replay and paper agree.
 - [ ] The replay's resting branch for the three types.
 - [ ] The replay checks a limit-type sell's type against what the thread declares, as live's admission does. Today the batch knows only stop and oco, so it can't (9.4d round 4, Opus finding 2).
+
+**Waits on you.** Nothing.
 
 **Done when.** The red tests pass, `parity` stays green, and Sol APPROVEs.
 
@@ -305,11 +309,15 @@ Exists after this step:
 
 Gone after this step: nothing (the studio's conversion goes in 10.1e).
 
+**Spikes.** None; the Master's D7 ruling settles the rule 12 question.
+
 **Do.**
 - [ ] Red tests: a strategy whose only stop is an oco loads and protects; a lost oco is re-placed, but not after its sibling fills or our cancel; a partial fill; a move over a resting oco.
 - [ ] Docs, then the composer and the wasm, then the host's gone and `activeStop`.
 
 **Ruled.** The Master approved the rule 12 amendment, without the studio conversion (D7, 2026-11-24).
+
+**Waits on you.** Nothing.
 
 **Done when.** The red tests pass, `tie`, `replay` and `parity` stay green, and Sol APPROVEs.
 
@@ -328,6 +336,8 @@ Exists after this step:
 - A button on the foreign-position issue's screen that calls `POST /orbs/:id/adopt`, saying what it takes in.
 
 Gone after this step: "no step yet" on the Policy and Reconciliation rows of the ledger.
+
+**Spikes.** None; both routes are built and tested.
 
 **Do.**
 - [ ] The tradespace policy screen.
@@ -531,7 +541,7 @@ Gone after this step:
 - [ ] `paper-kit.js`'s statement backoff counts its wait from the answer, not the clock tick, so it waits longer than errors.mdx rule 11 asks (the fixture bug fixed in `tests/fixtures/venue.js`). Time it from the tick, with a test. **Money path** (paper core) (same review, non-blocking).
 - [ ] `in_test` at run time is the composer's job (D2) (Master ruling, 2026-11-24). The replay works out the exact unsupplied connections and passes `unsupplied: string[]` in the composer's load and run context (empty live); not a bare boolean. Refused in `prepareBatch` and, failing closed, at composer load: an unsupplied connection with no `in_test`, and an order block, stop or target reading an unsupplied connection. At run time, a logic, guard or listen block reading an unsupplied connection is disarmed without evaluating (`pass` passes, `block` blocks; mixed means `block` wins). Never rewrite the file, never fake data. A native-strategy test of: pass; block; mixed → block; missing `in_test` refused; stop or target reading unsupplied refused; a supplied `pass` connection still `cant_say` before its first event.
 - [ ] Replay speed (D1) (Master ruling, 2026-11-24): the bounds stand (1.5 s host pause, 100 s year test, strategies.mdx's "seconds"). Part 1: build events inside the replay worker from compact bars (only bars cross `postMessage`), merging lazily with a sliding window, hashing off the main thread, and no `clock.<interval>` events no block subscribes to. Measured today: pause 1.5–4.0 s (structured clone 1,429 ms, canonicalHash 206, batchEvents 143, JSON 274 on 1,051,200 events); year about 110 s at about 0.5 s per simulated day. Part 2, its own profiled item: per-day composer throughput (JS↔wasm JSON, redundant walk and drain passes, per-cycle CEL context; see 10.2). parity's long test and reflex's year test stay red, P, until each meets its bound.
-- [ ] The replay runs `pure: true` tools (such as `threads/indicators/`) again on `gather`, as strategies.mdx:62 and indicators.mdx:8 promise ("it is computed again"). Today `replay.ts:1029-1046` only matches journaled answers and marks the rest unmatched, so a native indicator strategy can't backtest. With a native-strategy test (D3: the converter's indicators are void, the converter goes in 10.1e) (Master ruling, 2026-11-24).
+- [ ] The replay runs `pure: true` tools (such as `threads/indicators/`) again on `gather`, as strategies.mdx ("What a block needs, and what a test can give") and the indicators page's opening paragraph promise ("it is computed again"). Today `replay.ts:1029-1046` only matches journaled answers and marks the rest unmatched, so a native indicator strategy can't backtest. With a native-strategy test (D3: the converter's indicators are void, the converter goes in 10.1e) (Master ruling, 2026-11-24).
 - [ ] **Money path.** The "it would fire at once" check runs only on a first stop (`armStop`, `!preResting`, `trading.ts`) and on the replay's stop arm. A move of a resting stop to the wrong side of the price now isn't checked by the door, so the venue alone refuses it, or fires it at once. Check the move's new trigger against the move quote it already reads, with a test (test-errors manager review, 2026-11-24).
 - [ ] `docs/concepts/strategies.mdx`'s closing Note on tests is stale. Worker 5 rewrites it to what is built (6.10a/6.10b composer replay in a worker, 9.4b smaller-bar ties, 8.2a/8.2b expectations and the scout compare) and what is open, and drops "7 to 9 seconds" until D1 meets it (D6) (Master ruling, 2026-11-24).
 - [ ] Refusal order (D5) (Master ruling, 2026-11-24): a mode's own shape rules (`openProblem`: a buying oco, a sell that opens on spot) are checked before thread declarations and paper simulation (`requireDeclared`, `simulatesOrder`), in both `commands.ts` and `door.ts`, so an order illegal on every venue gets the mode's refusal everywhere. Worker 5 adds one ordering sentence to `docs/reference/modes/spot/overview.mdx` "Refused when", first; then `paper-limit.test.ts` asserts the buying-oco refusal alone.
@@ -542,7 +552,11 @@ Gone after this step:
 
 #### 10.1e Old things gone
 
-The owner's ruling (2026-11-24): "holistically destroy all old things." Nothing from the old engine or old data is ported or kept alive. The Master approved this step (2026-11-24): after 10.1d, before 9.4e.
+**What it is.** The owner's ruling (2026-11-24): "holistically destroy all old things." Nothing from the old engine or old data is ported or kept alive. The Master approved this step (2026-11-24): after 10.1d, before 9.4e.
+
+**Size.** large. **Money path** (the boot check winds down live deployments).
+
+**Read first.** `context/reports/10.1e/inventory.md` (Milestone 0, ruled by the Master) · `docs/concepts/composer.mdx` · `docs/project/replaced-tables.mdx` · `docs/reference/composer/strategy-file.mdx`.
 
 **Finished shape.** Gone:
 - `composer/convert.ts`, `convertOldDeployments` at boot (`composition/host.ts:316`), and the studio's `convertTemplate` path and old template shape.
@@ -556,11 +570,17 @@ Exists:
   - Active, paused or winding down: `windDown(…, "reduce", why)`, so nothing new opens and nothing is flattened silently, plus a named issue telling you to close it or redeploy it as a native file. It settles to `stopped` once no mission is open.
   - Rows are never wiped.
 
+**Spikes.** None; the inventory is the plan.
+
 **Do.**
 - [ ] Milestone 0: an inventory, with file:line and what replaces each entry (or "just goes"), for the Master to rule on. Every affected test is marked `delete` (it only tests old things) or `port to native strategy` (it proves a current law: studio replay, sweeps including warm-up and non-whole refusal, ties, `in_test`, compare, needs). Port before deleting; never drop a law's proof. Flag whether a fresh-schema squash is intended.
 - [ ] Docs first (Worker 5): `docs/concepts/composer.mdx`, `docs/project/replaced-tables.mdx`, `docs/tutorials/snap-to-the-tick.mdx`, and the templates wording in `docs/concepts/strategies.mdx`.
 - [ ] Delete bottom-up (Worker 4), tests green at each commit, with any change in the test count explained.
 - [ ] Migrations: recorded migration files are never edited. Dead schema goes in a clean forward migration.
+
+**Waits on you.** Nothing.
+
+**Done when.** Nothing in the inventory is left: no conversion, old block, old-row reader or compat fallback, in code, tests or docs. A deployment with no file is stopped or wound down at boot, with its reason journaled, as above. The tests are green at each commit.
 
 #### 10.2 Fast, against numbers: each slow thing has a target it meets
 

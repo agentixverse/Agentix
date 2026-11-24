@@ -52,7 +52,10 @@ describe("the strategy cases through the built module", () => {
       return JSON.parse(take(result));
     };
 
-    const files = [...new Glob("strategy-*.json").scanSync(CASES)].sort();
+    const files = [...new Glob("strategy-*.json").scanSync(CASES)]
+      // A file of strategies to check: strategy-tie.json (9.4b) is a replay's scenario, with no strategy to check (as cases.rs).
+      .filter((f) => (JSON.parse(readFileSync(join(CASES, f), "utf8")) as { strategy?: unknown }[]).every((c) => c.strategy !== undefined))
+      .sort();
     expect(files).toEqual([
       "strategy-breakout-fifty.json",
       "strategy-news-exit.json",

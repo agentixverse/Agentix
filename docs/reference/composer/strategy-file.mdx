@@ -61,7 +61,7 @@ A branch of an `if` is `{ "id": "ex_13", "guard": "<CEL>", "children": [...] }`,
 
 ## Example
 
-{/* schema: strategy.json, built in 6.7e */}
+{/* schema: strategy.json */}
 ```json trend-trade
 {
   "agentix": 1,
@@ -70,12 +70,12 @@ A branch of an `if` is `{ "id": "ex_13", "guard": "<CEL>", "children": [...] }`,
   "explore": { "every": "1h" },
 
   "connections": {
-    "sol":   { "room": "market.binance.{assets}.bar.1h", "assets": [["binance:SOL", "binance:USDT"]], "wake": "each" },
+    "sol":   { "room": "market.binance.{assets}.bar.1h", "assets": [["binance:SOL", "binance:USDT"]], "last": 50, "wake": "each" },
     "sma50": { "function": "indicators.sma", "when": "sol", "deadline": "2s",
                "input": "{'values': sol.body.map(b, b.close), 'period': 50}" },
     "atr14": { "function": "indicators.atr", "when": "sol", "deadline": "2s",
                "input": "{'bars': sol.body.map(b, b), 'period': 14}" },
-    "news":  { "room": "data.cryptonews.news-sol", "wake": "each" },
+    "news":  { "room": "data.cryptonews.news-sol", "last": 5, "wake": "each" },
     "size":  { "value": { "type": "number", "minimum": 50, "maximum": 150 }, "set_by": "scout" },
     "venue": { "trade": "binance", "mode": "spot", "assets": ["binance:SOL", "binance:USDT"] }
   },
