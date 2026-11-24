@@ -272,8 +272,8 @@ async function wake(env, blob, now) {
       if (!blob.resting[order.action_id] || at < order.placed_at) continue;
       const words = order.mode?.fills ?? own(order);
       if (!words) {
-        // Only the owning sandbox retires an order naming no mode (group-head); a foreign one stays resting.
-        if (thread === env.PAPER?.thread) finish(blob, order.action_id, { action_id: order.action_id, state: "cancelled", filled: money(0, qt(order).asset, qt(order).decimals), at, reason: "resting order names no mode the venue can settle", simulated: true });
+        // Retire any malformed resting order naming no mode immediately on any wake (10.1e Q5), mirroring the bar loop.
+        finish(blob, order.action_id, { action_id: order.action_id, state: "cancelled", filled: money(0, qt(order).asset, qt(order).decimals), at, reason: "resting order names no mode the venue can settle", simulated: true });
         continue;
       }
       // As in the bar path: a limit's fill is already slipped and capped; any other order is slipped here, once.

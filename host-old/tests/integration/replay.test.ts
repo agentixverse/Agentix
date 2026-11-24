@@ -1467,17 +1467,16 @@ describe('9.4d a "held" exit over a resting stop, in the replay as at the door',
   }, 60_000);
 
   test('a "held" stop_loss_limit move that passes the door\'s checks replaces the stop: all of it is sold (9.4e), and the old stop no longer rests', async () => {
-    // Live: admitStopMove credits the old stop's lock, cancels it, and rests the new one for all of it; the replay can
-    // only sell it at market (build plan 9.4e), and says so.
+    // Live & replay (9.4e): admitStopMove credits the old stop's lock, cancels it, and rests the new stop_loss_limit
+    // at trigger 106 / limit 105.5 for all of it; the old stop at 105 never fires, and no 9.4e fidelity gap is emitted.
     const report = await run([
       { side: "sell", type: "stop_loss", qty: "held", trigger_price: { cel: "105.0" } },
       { side: "sell", type: "stop_loss_limit", qty: "held", trigger_price: { cel: "106.0" }, price: { cel: "105.5" } },
     ]);
     expect(report.refused).toEqual([]);
-    // A sale at market fills at the bar's open; the old stop at 105 never fires.
     const sells = (report.fills as unknown as { side: string; basis: string; qty: { amount: string } }[]).filter((f) => f.side === "sell");
-    expect(sells.map((f) => [f.basis, f.qty.amount])).toEqual([["open", "998000000000000000"]]);
-    expect((report as any).fidelity_gaps).toContain("a stop_loss_limit sell was replayed as a sale at market: the replay can't rest it at its price yet (build plan 9.4e)");
+    expect(sells.map((f) => [f.basis, f.qty.amount])).toEqual([["stop", "998000000000000000"]]);
+    expect((report as any).fidelity_gaps).toEqual([]);
   }, 60_000);
 
   test('with two stops resting, a "held" move replaces the oldest, as the door\'s activeStop does', async () => {
@@ -1518,9 +1517,9 @@ describe('9.4d a "held" exit over a resting stop, in the replay as at the door',
     { side: "sell", type: "take_profit_limit", qty: "held", trigger_price: { cel: "111.0" }, price: { cel: "110.5" } },
   ]) {
     test(`a ${fields.type} sell the replay can only sell at market is said, as a fidelity gap (build plan 9.4e)`, async () => {
-      // The sell comes before its stop, so no stop rests yet: the door admits it, and the replay can only sell it at market.
+      // 9.4e: limit and take_profit_limit sells now rest at their price with no market-sale fidelity gap.
       const report = await run([fields, { side: "sell", type: "stop_loss", qty: "held", trigger_price: { cel: "50.0" } }]);
-      expect((report as any).fidelity_gaps).toContain(`a ${fields.type} sell was replayed as a sale at market: the replay can't rest it at its price yet (build plan 9.4e)`);
+      expect((report as any).fidelity_gaps).toEqual([]);
     }, 60_000);
   }
 
