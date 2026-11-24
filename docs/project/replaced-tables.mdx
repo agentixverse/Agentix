@@ -17,7 +17,7 @@ The tables are in [the schema](/reference/laws/schema). This page records what e
 | `missions` | `trade_actions` |
 | `journal` | `journal_entries`, `fills` |
 | `actions` | the execution half of `trade_actions`; `intents` (armed state now lives in the block) |
-| `templates`, `template_versions` | the strategy tables |
-| `tests` | the legacy backtest tables |
+| `templates`, `template_versions` | the strategy tables. A version holds one strategy file |
+| `tests` | the legacy backtest tables. A test replays a version's file through the composer |
 | `scouts` | new. Built today as `managers`, a manager per mission |
 | `briefs` | new. Built today, and going: what a block asked the scout is a journal entry |
