@@ -38,10 +38,10 @@ The sizes are guesses, measured against what already happened: the old host, eve
 | Size | Steps in phases 6 to 11 | Each | All of them |
 |---|---|---|---|
 | Small | 1 | up to an hour | about 1 hour |
-| Medium | 7 | one to two hours | about 10 hours |
+| Medium | 6 | one to two hours | about 9 hours |
 | Large | 6 | two to four hours | about 18 hours |
 
-**Phases 6 to 11, 14 steps still open, about 29 hours, come to about a day and a half of the worker's time.** The steps were split so each holds one finished shape, which made them smaller but more of them; the total is now counted honestly from their sizes. Phase 12 is built only when something needs it, and phase 13, the panels, comes after.
+**Phases 6 to 11, 13 steps still open, about 28 hours, come to about a day and a half of the worker's time.** The steps were split so each holds one finished shape, which made them smaller but more of them; the total is now counted honestly from their sizes. Phase 12 is built only when something needs it, and phase 13, the panels, comes after.
 
 When a step finishes, the history records how long it really took, and the guesses for the steps after it are corrected from that.
 
@@ -49,9 +49,9 @@ When a step finishes, the history records how long it really took, and the guess
 
 | | |
 |---|---|
-| Built | sectors, orbs, threads in sandboxes, the door (counting trades), the kill switch, reconciliation, the paper venue, and `spot`, which has traded on the Binance test network. The composer runs every live strategy in workerd (6.8b); old deployments are converted and the old live engine is gone (6.8c); mission journals, four mission states, the agent channel and one scout per mission whose memory is its journal (6.7a–6.7d); rooms as lists, the data plane, types, codes, stable ids and shells (6.7e–6.7j); TA-Lib indicators as a data thread (6.9b); a test is a replay through the composer, in a worker, and the Go CEL is gone (6.10a); each mode brings its own test part (6.10b); what the scout changed, as a test you ask for (8.2b); a resting exit sized `"qty": "held"`, worked out by the door at placing time (9.4d); old things destroyed — converter, old template/block/needs/defaults shapes, Q5 legacy data shims, and old app strategy screens gone (10.1e); known faults F0–F22 fixed including D1 part 1 replay speed, D2 `in_test`, D3 pure tools in replay, D4 take-profit gap/slippage, D5 refusal order, and D8 compare fidelity gap (10.1d faults) |
-| In progress (2026-11-24) | Builder mockup (Worker 5, waiting on owner edits); 9.6a and 9.6b (merged as harness-ready; waiting on the live testnet run and your sign-off). The host tests are tiered (`unit/`, `integration/`, `e2e/`) and run in parallel with `bun tests/run.ts --jobs=3` in 16.1 min (down from 23.1 min at M0 and ~50 min old) |
-| Next | 9.4e (replay rests limit-type sells) and 9.4f (oco as an entry's stop); 10.1b/c/d (the move); 9.6a's live run and your sign-off on decisions P, Q/24, and R/22 |
+| Built | sectors, orbs, threads in sandboxes, the door (counting trades), the kill switch, reconciliation, the paper venue, and `spot`, which has traded on the Binance test network. The composer runs every live strategy in workerd (6.8b); old deployments are converted and the old live engine is gone (6.8c); mission journals, four mission states, the agent channel and one scout per mission whose memory is its journal (6.7a–6.7d); rooms as lists, the data plane, types, codes, stable ids and shells (6.7e–6.7j); TA-Lib indicators as a data thread (6.9b); a test is a replay through the composer, in a worker, and the Go CEL is gone (6.10a); each mode brings its own test part (6.10b); what the scout changed, as a test you ask for (8.2b); a resting exit sized `"qty": "held"`, worked out by the door at placing time (9.4d); replay rests `limit`, `stop_loss_limit`, and `take_profit_limit` sells with declared-type checks (9.4e); old things destroyed — converter, old template/block/needs/defaults shapes, Q5 legacy data shims, and old app strategy screens gone (10.1e); known faults F0–F22 fixed including D1 part 1 replay speed, D2 `in_test`, D3 pure tools in replay, D4 take-profit gap/slippage, D5 refusal order, and D8 compare fidelity gap (10.1d faults) |
+| In progress (2026-11-24) | 9.6a live testnet (Worker 4); builder mockup (Worker 5, owner working directly with it); 9.6b (harness-ready; waiting on 9.6a numbers and model key). The host tests are tiered (`unit/`, `integration/`, `e2e/`) and run in parallel with `bun tests/run.ts --jobs=3` in 16.1 min (down from 23.1 min at M0 and ~50 min old) |
+| Next | 9.4f (oco as an entry's stop); 10.1b/c/d (the move); 9.6b live officer run and owner sign-off on decisions P, Q/24, and R/22 |
 
 | Phase | Is | Steps | Size |
 |---|---|---|---|
@@ -263,33 +263,6 @@ Steps 6.1e and 6.3 to 6.6b build the composer itself, in Rust, and can be tested
 ---
 
 ### 9. The app, and the first small real trade
-
-#### 9.4e The replay rests limit-type sells
-
-**What it is.** Today the replay can't rest a `limit`, `stop_loss_limit` or `take_profit_limit` sell. `doorAsk` sends them to `closeMission`, a market sale that ignores the type and the price, so a test can show a fill that live would not make. This predates 9.4d and holds for numeric sells too. Found by Worker 4 in 9.4d's M5 (2026-11-23).
-
-**Size.** medium. **Money path** (replay parity).
-
-**Read first.** `door.mdx` rules 7, 16 and 27 · `host-old/src/reflex/replay.ts` (`doorAsk`) · the paper venue's resting book (`host-old/src/threads/kit/paper-core.js`), whose fill rule the replay should borrow rather than invent.
-
-**Finished shape.**
-
-Exists after this step:
-- The replay rests each limit-type sell at its price, and fills it on the bar that crosses it, by the same rule the paper venue uses. A whole close cancels it first, as live does.
-- Until then (from 9.4d), the replay writes a fidelity gap whenever it turns a limit-type sell into a market sale.
-
-Gone after this step: that fidelity gap.
-
-**Spikes.** None; the paper venue's resting book is the rule to borrow.
-
-**Do.**
-- [ ] Red tests: a limit sell above the market rests and doesn't fill until a bar crosses it; a stop_loss_limit triggers, then rests at its limit; replay and paper agree.
-- [ ] The replay's resting branch for the three types.
-- [ ] The replay checks a limit-type sell's type against what the thread declares, as live's admission does. Today the batch knows only stop and oco, so it can't (9.4d round 4, Opus finding 2).
-
-**Waits on you.** Nothing.
-
-**Done when.** The red tests pass, `parity` stays green, and Sol APPROVEs.
 
 #### 9.4f An oco is an entry's stop, and a lost oco is re-placed
 

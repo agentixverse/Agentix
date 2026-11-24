@@ -965,11 +965,11 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
     const own = stops.find((s) => s !== entry && s.kind !== entry.kind && s.ask.id === entry.ask.id && s.ask.mission === entry.ask.mission);
     let pair: ArmedStop | undefined = own && own.nextBar <= index ? own : undefined;
     if (!pair && !hasOcoSibling(entry)) {
-      pair = stops.find((s) => s !== entry && s.kind !== entry.kind && s.ask.mission === entry.ask.mission && s.nextBar <= index && !hasOcoSibling(s));
+      pair = stops.find((s) => s !== entry && (entry.kind === "stop") !== (s.kind === "stop") && s.ask.mission === entry.ask.mission && s.nextBar <= index && !hasOcoSibling(s));
     }
-    if (pair && stopFires(pair.kind === "stop" ? pair : entry) && targetFires(pair.kind === "target" ? pair : entry)) {
-      const stopEntry = entry.kind === "stop" ? entry : pair;
-      const targetEntry = entry.kind === "stop" ? pair : entry;
+    const stopEntry = entry.kind === "stop" ? entry : pair?.kind === "stop" ? pair : undefined;
+    const targetEntry = stopEntry === entry ? pair : entry;
+    if (pair && stopEntry && targetEntry && stopFires(stopEntry) && targetFires(targetEntry)) {
       const stopTicket = stopEntry.ticket;
       const trigger = triggerOf(stopEntry);
       const targetLevel = triggerOf(targetEntry);

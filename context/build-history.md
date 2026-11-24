@@ -1257,6 +1257,16 @@ Commits `b2fc9ef`, `ca62b53`, `f76e5d6` (Worker 5); `f9d46de` and the Master's r
 - **Replay, composer & Master D-rulings (F10, F12–F22):** replay `closeMission` returns `failed` while close in flight; restart prep strips boot-closed explorations; running composer retires closed exploration instances in place; replayed asks on closed missions answered from record; compare halves reused only from same attempt; ordinal descent keeps `[lo, hi]` whole and flags `guessed`; plain `take_profit` gets bar-open gap + adverse slippage (D4); compare flags `fidelity_gaps` on older versions (D8); mode shape rules checked before thread declarations/paper simulation (D5); `pure: true` tools execute on replay `gather` (D3); `in_test` enforced & disarmed in composer via `unsupplied: string[]` (D2); compact bars + off-main-thread `canonicalHash` + lazy `streamBatchEvents` in worker (D1 p1: parity host pause 2,821 ms → 496 ms, reflex year test 100.5 s → 81.5 s).
 - **Full-suite wall time:** **16.1 min** (`965.9 s`, down from 23.1 min at M0 and ~50 min old). Report: `context/reports/10.1d/STOP.md`.
 
+### 9.4e · The replay rests limit-type sells
+
+*Completed 2026-11-24; merged `feat/9.4e` (Worker 6, `bef479bd`) + manager tie-breaker fix; manager review.*
+
+- **Resting limit-type sells:** `replay.ts` rests `limit` (close-side), `stop_loss_limit`, and `take_profit_limit` sells using `paper-core.js`/`fill.js`'s `firedInBar` limit rule (slipped and capped at `>= limit`), latches trigger activation across bars, cancels all resting limit-type sells on whole close, and removes the temporary 9.4d fidelity gap.
+- **Declared-type check:** `studio.ts` populates `batch.allowed.orderTypes` from `manifest.capabilities.trade` and `replay.ts` refuses undeclared order types by name.
+- **Manager review catch:** Fixed `replay.ts` tie-breaker (`stopEntry`/`targetEntry` pairing) so a resting `stop` + resting `limit` sell only enters the tie-breaker when the `limit` actually fires (not re-evaluating the stop).
+- **Cleanup:** Mirrored `paper-core.js:274-277` quote-loop removal of `thread === env.PAPER?.thread` (Master Review 2 non-blocking note).
+- **Checks:** `bun run check` clean, `host-old` unit `626/0` (incl. `replay-limit-sells.test.ts` 6/0), `integration/replay.test.ts` `63/0`, `packages/spec` `plan.test.ts` `36/0`.
+
 ## Panels
 
 The one panel step done so far; the rest is phase 13 of the plan.
