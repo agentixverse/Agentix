@@ -1,11 +1,49 @@
 import * as React from "react";
 import { GripHorizontal } from "lucide-react";
 
-import { ATR, CANDLES, DIP_INDEX, DIP_LOW, EMA50, ENTRY_INDEX, ENTRY_PRICE, SKIP_INDEX, stopPrice, targetPrice } from "./data";
+import { ATR, CANDLES, DIP_INDEX, DIP_LOW, EMA50, ENTRY_INDEX, ENTRY_PRICE, SKIP_INDEX, TICK_SIZE, stopPrice, targetPrice } from "./data";
 import { useBuilder, useNav } from "./state";
 
 const FROM = 74;
 const BARS = CANDLES.slice(FROM);
+
+type CalloutSpec = {
+  id: string;
+  x: number;
+  y: number;
+  estW: number;
+  tone: keyof typeof TONE;
+  onClick: () => void;
+  content: React.ReactNode;
+};
+
+/** Clamp callouts inside chart bounds and repel overlapping boxes vertically so labels stay legible. */
+function layoutCallouts(items: CalloutSpec[], w: number, h: number, padR: number): CalloutSpec[] {
+  const minX = 6;
+  const maxX = Math.max(minX, w - padR - 8);
+  const minY = 4;
+  const maxY = h - 26;
+  const placed: CalloutSpec[] = [];
+
+  for (const item of items) {
+    const x = Math.min(Math.max(minX, item.x), Math.max(minX, maxX - item.estW));
+    let y = Math.min(maxY, Math.max(minY, item.y));
+    for (let pass = 0; pass < 4; pass++) {
+      let collided = false;
+      for (const prev of placed) {
+        const overlapX = x < prev.x + prev.estW + 6 && x + item.estW + 6 > prev.x;
+        const overlapY = Math.abs(y - prev.y) < 26;
+        if (overlapX && overlapY) {
+          collided = true;
+          y = y >= prev.y ? Math.min(maxY, prev.y + 26) : Math.max(minY, prev.y - 26);
+        }
+      }
+      if (!collided) break;
+    }
+    placed.push({ ...item, x, y });
+  }
+  return placed;
+}
 
 /** The chart explains itself: a callout in plain words on each entry, stop, target and skipped signal. */
 export function Chart() {
@@ -43,15 +81,106 @@ export function Chart() {
   const onMove = (e: React.PointerEvent) => {
     if (!dragging) return;
     const rect = (e.currentTarget as SVGElement).getBoundingClientRect();
-    const price = priceAt(e.clientY - rect.top);
-    const atr = Math.round(((DIP_LOW - price) / ATR) * 10) / 10;
+    const rawPrice = priceAt(e.clientY - rect.top);
+    const snapped = Math.round(rawPrice / TICK_SIZE) * TICK_SIZE;
+    const atr = Math.round(((DIP_LOW - snapped) / ATR) * 10) / 10;
     set("stopAtr", Math.min(5, Math.max(0.5, atr)));
   };
 
   const emaPts = BARS.map((_, k) => `${x(FROM + k)},${y(EMA50[FROM + k]!)}`).join(" ");
+  const stopLossPct = (((ENTRY_PRICE - stop) / ENTRY_PRICE) * 100).toFixed(1);
+  const targetGainPct = (((target - ENTRY_PRICE) / ENTRY_PRICE) * 100).toFixed(1);
+
+  const rawCallouts: CalloutSpec[] = [
+    {
+      id: "dip",
+      x: x(DIP_INDEX) - 220,
+      y: y(DIP_LOW) + 8,
+      estW: 210,
+      tone: "primary",
+      onClick: () => go({ block: "dip", tab: "details", mission: undefined, source: undefined }),
+      content: (
+        <>
+          <b>Dip:</b> RSI 32 &lt; {p.rsi}. Low ${DIP_LOW} kept
+        </>
+      ),
+    },
+    {
+      id: "entry",
+      x: x(ENTRY_INDEX) - 40,
+      y: y(CANDLES[ENTRY_INDEX]!.h) - 46,
+      estW: 235,
+      tone: "primary",
+      onClick: () => go({ mission: 41, block: undefined, source: undefined }),
+      content: (
+        <>
+          <b>▲ Bought</b> 2.5 SOL at ${ENTRY_PRICE}: calm, full
+        </>
+      ),
+    },
+    {
+      id: "stop",
+      x: x(ENTRY_INDEX) + 8,
+      y: y(stop) + 4,
+      estW: 245,
+      tone: "red",
+      onClick: () => go({ block: "stop", tab: "details", mission: undefined, source: undefined }),
+      content: (
+        <>
+          <GripHorizontal className="inline size-3" /> <b>{p.stopOrderType === "oco" ? "OCO Stop" : "Stop"}</b> {p.stopAtr.toFixed(1)}× ATR: −{stopLossPct}% · drag
+        </>
+      ),
+    },
+    {
+      id: "target",
+      x: x(ENTRY_INDEX) + 8,
+      y: y(target) - 24,
+      estW: 195,
+      tone: "green",
+      onClick: () => go({ block: "target", tab: "details", mission: undefined, source: undefined }),
+      content: (
+        <>
+          <b>{p.stopOrderType === "oco" ? "★ OCO TP" : "★ Target"}</b> {p.targetAtr}× ATR: +{targetGainPct}%
+        </>
+      ),
+    },
+    {
+      id: "limit",
+      x: limitX != null ? limitX - 110 : w - pad.r - 170,
+      y: pad.t - 6,
+      estW: 165,
+      tone: "amber",
+      onClick: () => go({ block: "stalled", tab: "details", mission: undefined, source: undefined }),
+      content:
+        limitX != null ? (
+          <>
+            <b>⏱ {p.holdH} h</b>: sells if still open
+          </>
+        ) : (
+          <>
+            <b>⏱ {p.holdH} h limit</b> past chart →
+          </>
+        ),
+    },
+    {
+      id: "skip",
+      x: x(SKIP_INDEX) - 60,
+      y: y(CANDLES[SKIP_INDEX]!.h) - 30,
+      estW: 195,
+      tone: "muted",
+      onClick: () => go({ mission: 39, block: undefined, source: undefined }),
+      content: (
+        <>
+          <b>Skipped:</b> news −0.7, no-go
+        </>
+      ),
+    },
+  ];
+
+  const callouts = layoutCallouts(rawCallouts, w, h, pad.r);
 
   return (
-    <div ref={ref} className="relative h-[190px] w-full select-none" data-testid="chart">
+    <div ref={ref} className="relative h-[190px] w-full overflow-hidden select-none" data-testid="chart">
       <svg
         width={w}
         height={h}
@@ -74,8 +203,8 @@ export function Chart() {
         })}
 
         {/* the trade's zone: entry to stop, entry to target */}
-        <rect x={x(ENTRY_INDEX)} width={(limitX ?? w - pad.r) - x(ENTRY_INDEX)} y={y(target)} height={y(ENTRY_PRICE) - y(target)} className="fill-emerald-500/[0.07]" />
-        <rect x={x(ENTRY_INDEX)} width={(limitX ?? w - pad.r) - x(ENTRY_INDEX)} y={y(ENTRY_PRICE)} height={y(stop) - y(ENTRY_PRICE)} className="fill-red-500/[0.07]" />
+        <rect x={x(ENTRY_INDEX)} width={Math.max(0, (limitX ?? w - pad.r) - x(ENTRY_INDEX))} y={y(target)} height={Math.max(0, y(ENTRY_PRICE) - y(target))} className="fill-emerald-500/[0.07]" />
+        <rect x={x(ENTRY_INDEX)} width={Math.max(0, (limitX ?? w - pad.r) - x(ENTRY_INDEX))} y={y(ENTRY_PRICE)} height={Math.max(0, y(stop) - y(ENTRY_PRICE))} className="fill-red-500/[0.07]" />
 
         <polyline points={emaPts} fill="none" className="stroke-sky-500/70" strokeWidth={1.5} />
 
@@ -86,13 +215,13 @@ export function Chart() {
           return (
             <g key={i} className={up ? "fill-emerald-500 stroke-emerald-500" : "fill-red-500 stroke-red-500"}>
               <line x1={x(i)} x2={x(i)} y1={y(c.h)} y2={y(c.l)} strokeWidth={1} />
-              <rect x={x(i) - bw * 0.32} width={bw * 0.64} y={y(Math.max(c.o, c.c))} height={Math.max(1, Math.abs(y(c.o) - y(c.c)))} rx={1} />
+              <rect x={x(i) - bw * 0.32} width={Math.max(1.5, bw * 0.64)} y={y(Math.max(c.o, c.c))} height={Math.max(1, Math.abs(y(c.o) - y(c.c)))} rx={1} />
             </g>
           );
         })}
 
-        {/* target */}
-        <line x1={x(ENTRY_INDEX)} x2={w - pad.r} y1={y(target)} y2={y(target)} className="stroke-emerald-500" strokeWidth={1.5} strokeDasharray="6 4" />
+        {/* target / OCO TP */}
+        <line x1={x(ENTRY_INDEX)} x2={w - pad.r} y1={y(target)} y2={y(target)} className="stroke-emerald-500" strokeWidth={p.stopOrderType === "oco" ? 2 : 1.5} strokeDasharray="6 4" />
         <text x={w - pad.r + 6} y={y(target) + 3} className="fill-emerald-500 text-[10px] font-bold tabular-nums">
           {target.toFixed(2)}
         </text>
@@ -120,31 +249,22 @@ export function Chart() {
         <path d={`M ${x(SKIP_INDEX)} ${y(CANDLES[SKIP_INDEX]!.l) + 8} l -5 8 h 10 z`} className="fill-muted-foreground/60" />
       </svg>
 
-      {/* callouts, in plain words */}
-      <Callout x={x(DIP_INDEX) - 250} y={y(DIP_LOW) + 10} tone="primary" onClick={() => go({ block: "dip", tab: "details", mission: undefined, source: undefined })}>
-        <b>Dip:</b> RSI 32 &lt; {p.rsi}. Low ${DIP_LOW} kept
-      </Callout>
-      <Callout x={x(ENTRY_INDEX) - 40} y={y(CANDLES[ENTRY_INDEX]!.h) - 52} tone="primary" onClick={() => go({ mission: 41, block: undefined, source: undefined })}>
-        <b>▲ Bought</b> 2.5 SOL at ${ENTRY_PRICE}: calm, full size
-      </Callout>
-      <Callout x={x(ENTRY_INDEX) + 8} y={y(stop) + 5} tone="red" onClick={() => go({ block: "stop", tab: "details", mission: undefined, source: undefined })}>
-        <GripHorizontal className="inline size-3" /> <b>Stop</b> {p.stopAtr.toFixed(1)}× ATR: −{(((ENTRY_PRICE - stop) / ENTRY_PRICE) * 100).toFixed(1)}% if hit · drag
-      </Callout>
-      <Callout x={x(ENTRY_INDEX) + 8} y={y(target) - 26} tone="green" onClick={() => go({ block: "target", tab: "details", mission: undefined, source: undefined })}>
-        <b>★ Target</b> {p.targetAtr}× ATR: +{(((target - ENTRY_PRICE) / ENTRY_PRICE) * 100).toFixed(1)}%
-      </Callout>
-      {limitX != null ? (
-        <Callout x={limitX - 110} y={pad.t - 4} tone="amber" onClick={() => go({ block: "stalled", tab: "details", mission: undefined, source: undefined })}>
-          <b>⏱ {p.holdH} h</b>: sells if still open
+      {/* live drag readout badge */}
+      {dragging ? (
+        <div
+          style={{ left: Math.min(w - pad.r - 190, x(ENTRY_INDEX) + 12), top: Math.max(6, y(stop) - 28) }}
+          className="pointer-events-none absolute z-20 rounded-md border border-red-500/50 bg-red-600 px-2 py-0.5 text-[11px] font-semibold text-white tabular-nums shadow-md"
+        >
+          −{stopLossPct}% · {p.stopAtr.toFixed(1)}× ATR · ${stop.toFixed(2)} (tick $0.01)
+        </div>
+      ) : null}
+
+      {/* clamped & repelled callouts */}
+      {callouts.map((c) => (
+        <Callout key={c.id} x={c.x} y={c.y} tone={c.tone} onClick={c.onClick}>
+          {c.content}
         </Callout>
-      ) : (
-        <Callout x={w - pad.r - 160} y={pad.t - 4} tone="amber" onClick={() => go({ block: "stalled", tab: "details", mission: undefined, source: undefined })}>
-          <b>⏱ {p.holdH} h limit</b> is past the chart →
-        </Callout>
-      )}
-      <Callout x={x(SKIP_INDEX) - 60} y={y(CANDLES[SKIP_INDEX]!.h) - 34} tone="muted" onClick={() => go({ mission: 39, block: undefined, source: undefined })}>
-        <b>Skipped:</b> news −0.7, you said no-go
-      </Callout>
+      ))}
     </div>
   );
 }
@@ -162,8 +282,8 @@ function Callout({ x, y, tone, children, onClick }: { x: number; y: number; tone
     <button
       type="button"
       onClick={onClick}
-      style={{ left: Math.max(4, x), top: y }}
-      className={`absolute rounded-lg border px-2 py-1 text-left text-[11px] whitespace-nowrap shadow-sm backdrop-blur transition-transform hover:-translate-y-0.5 ${TONE[tone]}`}
+      style={{ left: x, top: y }}
+      className={`absolute rounded-lg border px-2 py-0.5 text-left text-[11px] whitespace-nowrap shadow-sm backdrop-blur transition-transform duration-150 active:scale-[0.98] [@media(hover:hover)_and_(pointer:fine)]:hover:-translate-y-0.5 ${TONE[tone]}`}
     >
       {children}
     </button>

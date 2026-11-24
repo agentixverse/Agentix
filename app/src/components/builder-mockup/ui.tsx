@@ -31,11 +31,21 @@ export function Stepper({
       onClick={(e) => e.stopPropagation()}
       data-testid={testId}
     >
-      <button type="button" aria-label="less" className="grid size-5 place-items-center rounded-md hover:bg-primary/20" onClick={() => bump(-step)}>
+      <button
+        type="button"
+        aria-label="less"
+        className="grid size-6 place-items-center rounded-md transition-[background-color,transform] duration-150 hover:bg-primary/20 active:scale-[0.92]"
+        onClick={() => bump(-step)}
+      >
         <Minus className="size-3" />
       </button>
       <span className="min-w-9 text-center font-outfit text-[13px] font-semibold tabular-nums">{format(value)}</span>
-      <button type="button" aria-label="more" className="grid size-5 place-items-center rounded-md hover:bg-primary/20" onClick={() => bump(step)}>
+      <button
+        type="button"
+        aria-label="more"
+        className="grid size-6 place-items-center rounded-md transition-[background-color,transform] duration-150 hover:bg-primary/20 active:scale-[0.92]"
+        onClick={() => bump(step)}
+      >
         <Plus className="size-3" />
       </button>
     </span>
@@ -60,7 +70,7 @@ export function InlineSelect<T extends number | string>({
     <span className="nodrag nopan relative inline-flex align-middle" onClick={(e) => e.stopPropagation()}>
       <select
         data-testid={testId}
-        className="cursor-pointer appearance-none rounded-lg border border-primary/30 bg-primary/10 py-0.5 pr-6 pl-2 font-outfit text-[13px] font-semibold text-primary tabular-nums outline-none hover:bg-primary/15"
+        className="cursor-pointer appearance-none rounded-lg border border-primary/30 bg-primary/10 py-0.5 pr-6 pl-2 font-outfit text-[13px] font-semibold text-primary tabular-nums transition-colors duration-150 outline-none hover:bg-primary/15"
         value={String(value)}
         onChange={(e) => {
           const raw = e.target.value;
@@ -91,7 +101,7 @@ export function SourceChip({ id, className }: { id: SourceId; className?: string
         go({ source: id, block: undefined, mission: undefined, tab: "reads" });
       }}
       className={cn(
-        "nodrag inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 align-middle text-[11px] font-medium transition-colors",
+        "nodrag inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 align-middle text-[11px] font-medium transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.97]",
         active ? "border-sky-500/60 bg-sky-500/15 text-sky-600 dark:text-sky-300" : "border-border bg-muted/60 text-muted-foreground hover:text-foreground",
         className,
       )}
@@ -118,7 +128,7 @@ export function StateBadge({ state, className }: { state: LiveState; className?:
   return (
     <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-semibold", s.cls, className)}>
       <span className="relative flex size-1.5">
-        {s.pulse ? <span className={cn("absolute inline-flex size-full animate-ping rounded-full opacity-60", s.dot)} /> : null}
+        {s.pulse ? <span className={cn("absolute inline-flex size-full rounded-full opacity-60 motion-safe:animate-ping", s.dot)} /> : null}
         <span className={cn("relative inline-flex size-1.5 rounded-full", s.dot)} />
       </span>
       {s.label}
