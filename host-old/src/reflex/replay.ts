@@ -801,23 +801,31 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
         for (const [, o] of smaller) {
           const a = execIn(stopEntry, o, lo, hi, armS);
           const b = execIn(targetEntry, o, lo, hi, armT);
+          if (a.t === null && b.t === null) continue;
           es = a.t; et = b.t;
           if (es !== null && et !== null && es !== et) break;
-          if (es === null && et === null) continue;
-          // Unresolved at this granularity: narrow into the shared bar and descend. The carried
-          // prefix is the activation strictly BEFORE the narrowed window (trips inside the
-          // window re-derive at the finer granularity) — coarse scans trip on lumped bars whose
-          // evidence doesn't localize, so inheriting them as minute-level activation would
-          // pre-arm a leg in minute 1 that fires only at minute 3. Trips strictly before the
-          // window keep their implication (a coarse trip in a prefix bar localizes a trip before
-          // the window at every finer granularity: bars nest).
-          const win = (es ?? et)!;
+          // Only one leg executed at this granularity (e.g. incomplete coarse bars): keep the
+          // parent window whole so finer bars can still find the other leg elsewhere in the bar.
+          if (es === null || et === null) continue;
+          // Unresolved at this granularity (both executed in the same coarse bar): narrow into
+          // the shared bar and descend. The carried prefix is the activation strictly BEFORE the
+          // narrowed window (trips inside the window re-derive at the finer granularity) — coarse
+          // scans trip on lumped bars whose evidence doesn't localize, so inheriting them as
+          // minute-level activation would pre-arm a leg in minute 1 that fires only at minute 3.
+          // Trips strictly before the window keep their implication (a coarse trip in a prefix bar
+          // localizes a trip before the window at every finer granularity: bars nest).
+          const win = es;
           armS = execIn(stopEntry, o, lo, win, armS).armed;
           armT = execIn(targetEntry, o, lo, win, armT).armed;
           hi = win + o.ms; lo = win;
         }
         if (es !== null && et !== null && es !== et) takeStop = es < et;
-        else if (es === et) {
+        else if ((es !== null) !== (et !== null)) {
+          // Only one leg executed in the available finer bars: pick the sole executable leg and
+          // flag the guess rather than falling back silently to trigger-only firstTouched.
+          takeStop = es !== null;
+          guessed = true;
+        } else if (es === et) {
           // An execution tie on the available grid (same minute, or no finer bar distinguishes):
           // the earlier trigger doesn't decide it — the leg whose usable fill loses more does,
           // and the report names the guess per the venue rule (a fill bettered by the worse
