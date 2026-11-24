@@ -495,7 +495,7 @@ function OrbDetailPage() {
                     <Separator />
                     {(() => {
                       const netThread = (orb.threads ?? []).find((t) => t.name === orb.network);
-                      const netRelease = registryList.find((r) => r.hash === netThread?.release_hash || r.name === orb.network);
+                      const netRelease = (registry.data ?? []).find((r) => r.hash === netThread?.release_hash || r.name === orb.network);
                       const declaredFields = (
                         (netRelease?.capabilities as { credentials?: { fields?: Array<{ name: string; label: string; placeholder?: string }> } } | undefined)
                           ?.credentials?.fields ?? []

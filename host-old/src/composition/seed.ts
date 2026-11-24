@@ -4,8 +4,11 @@ import { setPriceSource } from "../trading/valuation";
 import * as sectors from "../tradespace/sectors";
 import * as orbs from "../tradespace/orbs";
 import { approveDeployment, createDeployment, createTemplateFile } from "../reflex/commands";
+import { spot } from "../modes/spot";
 
 const BUNDLED_THREADS = ["paper-net", "paper-dex", "indicators", "binance-testnet"] as const;
+const OPEN_SIDE = spot.test!.fills.openSide;
+const CLOSE_SIDE = spot.test!.fills.closeSide;
 
 const SAMPLE_STRATEGY = {
   agentix: 1,
@@ -37,7 +40,7 @@ const SAMPLE_STRATEGY = {
         title: "entry order",
         via: "venue",
         bound: "once",
-        fields: { side: "buy", type: "market", qty: { cel: "0.1" } },
+        fields: { side: OPEN_SIDE, type: "market", qty: { cel: "0.1" } },
         ask: { deadline: "30s", catch: { retry: 3 } },
       },
       {
@@ -52,7 +55,7 @@ const SAMPLE_STRATEGY = {
             via: "venue",
             bound: "once",
             fields: {
-              side: "sell",
+              side: CLOSE_SIDE,
               type: "stop_loss",
               qty: "held",
               trigger_price: { cel: "bars.body[0].close * 0.95" },
@@ -71,7 +74,7 @@ const SAMPLE_STRATEGY = {
                 title: "exit order",
                 via: "venue",
                 bound: "once",
-                fields: { side: "sell", type: "market", qty: "held" },
+                fields: { side: CLOSE_SIDE, type: "market", qty: "held" },
                 ask: { deadline: "30s", catch: { retry: 3 } },
               },
             ],

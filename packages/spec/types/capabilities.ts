@@ -169,5 +169,13 @@ export interface Capabilities {
      * @minItems 1
      */
     kinds: ["api_key" | "cookie" | "oauth_token", ...("api_key" | "cookie" | "oauth_token")[]];
+    /**
+     * Named secret fields rendered by the host outside thread panels for Connect.
+     */
+    fields?: {
+      name: string;
+      label: string;
+      placeholder?: string;
+    }[];
   };
 }
