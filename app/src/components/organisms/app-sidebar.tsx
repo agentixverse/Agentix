@@ -60,6 +60,28 @@ const navData: { platform: NavItem[] } = {
       ],
     },
     {
+      title: "Controls",
+      icon: Settings2,
+      items: [
+        {
+          title: "Policy",
+          url: "/controls/policy",
+        },
+        {
+          title: "Kills",
+          url: "/controls/kills",
+        },
+        {
+          title: "Threads",
+          url: "/controls/threads",
+        },
+        {
+          title: "Price Source",
+          url: "/controls/price-source",
+        },
+      ],
+    },
+    {
       title: "History",
       url: "/history",
       icon: History,

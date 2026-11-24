@@ -74,24 +74,22 @@ export const useCreateOrb = () => {
   const queryClient = useQueryClient();
 
   return useMutation({
-    // 9.1b P2: the host answers the orb directly; the old second call
-    // (POST /threads, the dex attach) has no new route — cut, listed in the
-    // P2 report. The mutation returns `{ orb }`.
-    mutationFn: async (createData: CreateOrbDto & { dex_registry_id?: string | null }) => {
-      const { dex_registry_id: _dex, ...orbPayload } = createData;
-      void _dex;
-      const { data } = await api.post<Orb>(`/orbs`, orbPayload);
+    mutationFn: async (createData: CreateOrbDto & { dex_registry_id?: string | null; extensions?: string[]; command_id?: string }) => {
+      const { dex_registry_id, extensions, command_id, ...orbPayload } = createData;
+      const mergedExtensions = Array.from(
+        new Set([...(extensions ?? []), ...(dex_registry_id ? [dex_registry_id] : [])]),
+      );
+      const { data } = await api.post<Orb>(`/orbs`, {
+        command_id: command_id ?? `orb:${crypto.randomUUID()}`,
+        ...orbPayload,
+        ...(mergedExtensions.length ? { extensions: mergedExtensions } : {}),
+      });
       return { orb: data };
     },
     onSuccess: ({ orb }) => {
       queryClient.invalidateQueries({ queryKey: ["orbs"] });
       queryClient.invalidateQueries({ queryKey: ["orbs", orb.sector_id] });
-      // 9.1b P4 (manager ruling): the DEX attach belongs to 9.2d. It used
-      // to fire here as a second `POST /threads`; now the UI says the
-      // attach is not connected yet, at the moment it would have triggered.
-      toast.success("Orb created", {
-        description: "DEX attach: Not connected yet: 9.2d",
-      });
+      toast.success("Orb created");
     },
     onError: (error) => {
       toast.error(getApiErrorMessage(error, "Failed to create orb"));
@@ -282,3 +280,37 @@ export const useSectorMissions = (sectorId: number | undefined): QueryState<OrbM
   });
   return toQueryState(query, "Could not load the sector's missions.");
 };
+
+/** Secret names held for an orb (GET /orbs/:id/secrets — values are never returned). */
+export interface OrbSecretEntry {
+  thread: string;
+  name: string;
+}
+
+export async function orbSecretsQueryFn(orbId: number): Promise<OrbSecretEntry[]> {
+  const { data } = await api.get<OrbSecretEntry[]>(`/orbs/${orbId}/secrets`);
+  return data;
+}
+
+export const useOrbSecrets = (orbId: number | undefined): QueryState<OrbSecretEntry[]> => {
+  const query = useQuery({
+    queryKey: ["orb-secrets", orbId],
+    queryFn: () => (orbId === undefined ? Promise.reject(new Error("orbId is required")) : orbSecretsQueryFn(orbId)),
+    enabled: orbId !== undefined,
+  });
+  return toQueryState(query, "Could not load this orb's secrets.");
+};
+
+/** Store one secret for an orb's thread (PUT /orbs/:id/secrets/:name). */
+export function putOrbSecretRequest(orbId: number, name: string, thread: string, value: string): Promise<unknown> {
+  return api.put(`/orbs/${orbId}/secrets/${encodeURIComponent(name)}`, { thread, value }).then(({ data }) => data);
+}
+
+/** Paper deposit into an orb (POST /orbs/:id/deposit). */
+export function depositOrbRequest(
+  orbId: number,
+  money: Array<{ asset: string; amount: string; decimals: number }>,
+  commandId = `deposit:${crypto.randomUUID()}`,
+): Promise<unknown> {
+  return api.post(`/orbs/${orbId}/deposit`, { command_id: commandId, money }).then(({ data }) => data);
+}

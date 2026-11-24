@@ -56,6 +56,7 @@ import { createTrading, type Trading } from "../trading/trading";
 import { measureBarLate } from "../trading/expectations";
 import { threadFor } from "../trading/door";
 import { CONNECT_JOB, connectHandler, requeueUnconnected, type ThreadCaller } from "../tradespace/connect";
+import { seedDefaults } from "./seed";
 
 /**
  * Fidelity gaps on a compare report (D8): when comparing an older version of a deployment, surface
@@ -356,6 +357,14 @@ export function createHost(config: Config, deps: Deps = {}) {
     stopOldDeployments(d, openOldDeploymentIssue, log);
     go("open", { opened_at: Date.now() });
     q.start();
+    if (config.seedDefaults) {
+      await seedDefaults(d, {
+        onOrbCreated: async (orbId) => {
+          if (threads) await q.addRetrying(CONNECT_JOB, { orb_id: orbId }, 8, deps.connectBackoffMs ?? 2_000);
+        },
+        log,
+      });
+    }
     if (threads !== null) {
       t.startSweep();
       subscribeUnits(d, r, sb);

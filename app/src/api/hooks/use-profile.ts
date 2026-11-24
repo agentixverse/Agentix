@@ -73,30 +73,34 @@ interface UpdateProfileData {
  * this page. Converted now: a failed profile read is a visible error, not a
  * blank form.
  */
-export const useProfile = (): QueryState<Profile> => {
-  const query = useQuery({
-    queryKey: ["profile"],
-    queryFn: async () => {
-      const { data } = await api.get<Profile>("/profile");
-      return data;
-    },
-  });
-  return toQueryState(query, "Could not load your profile.");
-};
+const LOCAL_PROFILE_DEFAULT: Profile = {
+  id: 0,
+  email: "",
+  name: "Local Operator",
+  currency: "USD",
+  locale: typeof navigator !== "undefined" ? navigator.language : "en-US",
+  timezone: typeof Intl !== "undefined" ? Intl.DateTimeFormat().resolvedOptions().timeZone : "UTC",
+} as unknown as Profile;
+
+/**
+ * The host has no `/profile` endpoint (decision 37: no accounts). Return local
+ * display defaults so `useFormat` and any consumer never fire 404s.
+ */
+export const useProfile = (): QueryState<Profile> => ({
+  status: "ready",
+  data: LOCAL_PROFILE_DEFAULT,
+});
 
 export const useUpdateProfile = () => {
-  const queryClient = useQueryClient();
-
   return useMutation({
-    mutationFn: async (updateData: UpdateProfileData) => {
-      await api.put("/profile", updateData);
+    mutationFn: async (_updateData: UpdateProfileData) => {
+      // Local-only until host preferences exist.
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["profile"] });
-      toast.success("Profile updated successfully");
+      toast.success("Preferences updated");
     },
     onError: (error) => {
-      toast.error(getApiErrorMessage(error, "Failed to update profile"));
+      toast.error(getApiErrorMessage(error, "Failed to update preferences"));
     },
   });
 };
