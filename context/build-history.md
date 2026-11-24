@@ -1267,6 +1267,14 @@ Commits `b2fc9ef`, `ca62b53`, `f76e5d6` (Worker 5); `f9d46de` and the Master's r
 - **Cleanup:** Mirrored `paper-core.js:274-277` quote-loop removal of `thread === env.PAPER?.thread` (Master Review 2 non-blocking note).
 - **Checks:** `bun run check` clean, `host-old` unit `626/0` (incl. `replay-limit-sells.test.ts` 6/0), `integration/replay.test.ts` `63/0`, `packages/spec` `plan.test.ts` `36/0`.
 
+### 9.2f · Two screens the ledger still owes
+
+*Completed 2026-11-24; merged `feat/9.2f` (Worker 4, `e16a3af5`); manager review.*
+
+- **Tradespace policy screen:** `app/src/controls/policy.ts` + `app/src/routes/controls/policy.tsx` read `GET /tradespace/policy` and save `PUT /tradespace/policy` (`max_at_risk_usd`, `thresholds`) plus sector `reserve_floor_usd`, working even before a sector is selected.
+- **Adopt foreign position button:** `app/src/api/hooks/use-issues.ts` + `app/src/routes/_main/issues/$id.tsx` add `Adopt into Agentix` (`POST /orbs/:id/adopt`) beside `Mark outside Agentix's care`, showing the asset pair and formatted amount.
+- **Checks:** `app/src/controls/policy.test.ts` `3/3`, live host `GET/PUT/GET /tradespace/policy` 200 OK, `packages/spec` `plan.test.ts` green.
+
 ## Panels
 
 The one panel step done so far; the rest is phase 13 of the plan.

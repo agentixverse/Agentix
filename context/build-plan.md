@@ -37,11 +37,10 @@ The sizes are guesses, measured against what already happened: the old host, eve
 
 | Size | Steps in phases 6 to 11 | Each | All of them |
 |---|---|---|---|
-| Small | 1 | up to an hour | about 1 hour |
 | Medium | 6 | one to two hours | about 9 hours |
 | Large | 6 | two to four hours | about 18 hours |
 
-**Phases 6 to 11, 13 steps still open, about 28 hours, come to about a day and a half of the worker's time.** The steps were split so each holds one finished shape, which made them smaller but more of them; the total is now counted honestly from their sizes. Phase 12 is built only when something needs it, and phase 13, the panels, comes after.
+**Phases 6 to 11, 12 steps still open, about 27 hours, come to about a day and a half of the worker's time.** The steps were split so each holds one finished shape, which made them smaller but more of them; the total is now counted honestly from their sizes. Phase 12 is built only when something needs it, and phase 13, the panels, comes after.
 
 When a step finishes, the history records how long it really took, and the guesses for the steps after it are corrected from that.
 
@@ -293,32 +292,6 @@ Gone after this step: nothing (the studio's conversion goes in 10.1e).
 **Waits on you.** Nothing.
 
 **Done when.** The red tests pass, `tie`, `replay` and `parity` stay green, and Sol APPROVEs.
-
-#### 9.2f Two screens the ledger still owes
-
-**What it is.** Two routes that are built and tested but have no screen: the tradespace's own policy, and adopting a foreign position. Found by the ledger check in the test triage (Worker 6, 2026-11-22).
-
-**Size.** small
-
-**Read first.** `docs/concepts/policy.mdx` (the tradespace layer) · the 9.4a history entry (`POST /orbs/:id/adopt`) · the old app's kit (`agentix-retarded/app`): use its parts, as for every screen.
-
-**Finished shape.**
-
-Exists after this step:
-- A screen for the tradespace's policy: the reserve floor, `max_at_risk_usd` and the thresholds, read with `GET /tradespace/policy` and saved with `PUT /tradespace/policy`.
-- A button on the foreign-position issue's screen that calls `POST /orbs/:id/adopt`, saying what it takes in.
-
-Gone after this step: "no step yet" on the Policy and Reconciliation rows of the ledger.
-
-**Spikes.** None; both routes are built and tested.
-
-**Do.**
-- [ ] The tradespace policy screen.
-- [ ] The adopt button on the issue's screen.
-
-**Waits on you.** Nothing.
-
-**Done when.** Both screens work against a running host, and the ledger rows name 9.2f.
 
 #### 9.6a What the testnet really does, measured
 
@@ -1204,7 +1177,7 @@ What is built, how you reach it today, and which step finishes it. A row leaves 
 | Issues and corrections | `GET /issues`, `GET /sectors/:id/issues`, `GET /issues/:id`, `POST /issues/:id/chat`, `POST /issues/:id/dismiss`, `POST /adjustments/:id/approve`, `POST /adjustments/:id/reject` | a screen, with reminders | 9.2c |
 | Settling money by hand | `POST /orbs/:id/accept_balances`, `POST /missions/:id/accept_position`, `POST /orbs/:id/outside_care`, `POST /actions/:id/write_off` | buttons on the issue's screen | 9.2c |
 | Kill switch | `GET /sectors/:id/kills`, `POST /sectors/:id/kill`, `POST /sectors/:id/lift` | nothing: the kill screen's press, standing list and lift | — |
-| Policy: limits, thresholds, dust, auto-approve | `PUT /sectors/:id/policy`, `PUT /orbs/:id/policy`, `GET /tradespace/policy`, `PUT /tradespace/policy` | a screen for the tradespace's own policy: the reserve floor and tradespace limits are built (8.1b), and the app reads none of it yet | 9.2f |
+| Policy: limits, thresholds, dust, auto-approve | `PUT /sectors/:id/policy`, `PUT /orbs/:id/policy`, `GET /tradespace/policy`, `PUT /tradespace/policy`, tradespace policy screen (9.2f) | nothing | — |
 | Installing and trusting a release | `GET /threads`, `POST /threads/:id/trust`, `POST /threads/:id/decline` | the install view: account sentence, reads, `hosts`, scan flags, updates that wait | 9.2d |
 | Revoking a release | `POST /threads/:id/revoke` | A revoke of a real position on the testnet | 9.6a |
 | Secrets | `PUT /orbs/:id/secrets/:sub`, `GET /orbs/:id/secrets` | the app's own field, asked for by a `connect` panel; the route's `:sub` renamed `:name`, as `secrets.mdx` writes it | 13.4 |
@@ -1228,7 +1201,7 @@ What is built, how you reach it today, and which step finishes it. A row leaves 
 | Paper orbs | `mode: paper` | report what they can't tell you. Limit orders | 8.1a, 9.4b |
 | Portfolio modes | `modes/`, and `trade` in a manifest. `spot` is built, and 16 others are specs; a trade per coin on a connection, a spot list of two checked through `each` (6.3) | A mode's test part: the test engine and the paper venue still simulate spot's fields, and `agx test`'s order checks speak spot. Showing a thread's modes at install (9.2d). Each mode as trading needs it, with its reads per kind (`marks`, `funding`, `sized_quotes`), `trade` gaining `mode` when a kind has two, its order types checked, and a kill's `flatten` for a mode that can't close at once, such as `stake` (12.1) | 6.10b, 9.2d, 12.1 |
 | `binance-testnet` | shipped with Agentix, attached only when you make an orb on it | the rows in 9.6a and 9.6b. Whether a testnet thread ships to everyone, or moves to the store (decision 24, 9.6b). Its key typed through a `connect` panel (13.4) | 9.6a, 9.6b, 13.4 |
-| Reconciliation | runs by itself; `POST /orbs/:id/adopt` takes in a foreign position (9.4a) | a button for adopting, on the issue's screen: the app doesn't call it yet | 9.2f |
+| Reconciliation | runs by itself; `POST /orbs/:id/adopt` takes in a foreign position (9.4a), with the adopt button on the issue's screen (9.2f) | nothing | — |
 
 ## Still open, and not tied to one feature
 
