@@ -178,7 +178,7 @@ export const RESTING_TYPES = ["stop_loss", "stop", "stop_loss_limit", "limit", "
 export type RestingType = (typeof RESTING_TYPES)[number];
 /** A stop: the orders a trading engine calls stops — stop-market and stop-limit only. Shares the
  * sweep, the rest hook, and the retroactive hook (composer/expectations.4). */
-export const STOP_TYPES = ["stop_loss", "stop", "stop_loss_limit"] as const;
+export const STOP_TYPES = ["stop_loss", "stop", "stop_loss_limit", "oco"] as const;
 export type StopType = (typeof STOP_TYPES)[number];
 
 export function measureApplies(measure: Measure, orderType: string | undefined, hasAttachedStop = false): boolean {

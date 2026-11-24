@@ -415,7 +415,7 @@ impl<'a> ShellView<'a> {
         let price = run
             .json(stop)
             .get("fields")
-            .and_then(|f| f.get("trigger_price"))
+            .and_then(crate::check::stop_trigger_field)
             .cloned()
             .unwrap_or(Value::Null);
         match crate::block::order::resolve_value(run, stop, &price, "trigger_price") {

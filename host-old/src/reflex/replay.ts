@@ -718,8 +718,8 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
         // while a stop rests (decideClose, engine.ts), and the stop stays. Numeric exits keep their pools.
         let replaced: (typeof stops)[number] | undefined;
         if (body.order.qty === "held") {
-          // The door's resting stop (activeStop): a stop_loss or stop_loss_limit of the mission, never an oco's arm, oldest first.
-          const resting = stops.filter((s) => s.ask.mission === owner.id && s.kind === "stop" && !s.oco);
+          // The door's resting stop (activeStop): a stop_loss, stop_loss_limit, or oco's stop arm of the mission, oldest first.
+          const resting = stops.filter((s) => s.ask.mission === owner.id && s.kind === "stop");
           if (resting.length && !isStopType) {
             const reason = "a stop is resting; close the whole position or cancel it first";
             refused.push({ at: lastEventAt, step: "mission", reason });
@@ -774,7 +774,16 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
           return { ask: ask.id, status: "refused", reason };
         }
         // The new stop fits, so the one it replaces comes off now (door rule 27: the cancel, then the new stop).
-        if (replaced) stops.splice(stops.indexOf(replaced), 1);
+        // When replacing an oco, both its stop and target legs are cancelled together.
+        if (replaced) {
+          if (replaced.oco) {
+            for (let i = stops.length - 1; i >= 0; i--) {
+              if (stops[i]!.ask.id === replaced.ask.id && stops[i]!.oco) stops.splice(i, 1);
+            }
+          } else {
+            stops.splice(stops.indexOf(replaced), 1);
+          }
+        }
         // A stop/stop_loss_limit arms a stop, a take_profit/take_profit_limit a target, a limit sell a resting limit,
         // and the bracket (oco) both stop and target — one ask, one lock, two armed entries whose tie the charge settles.
         if (isLimitClose) {
@@ -819,7 +828,7 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
         // A "held" sell over a resting stop is admitted as the door admits it, before the replay sells anything at market:
         // a stop_loss_limit is a move (door rules 27-28), any other resting type a sized close the door refuses while a
         // stop rests (decideClose). A market sale is the whole close, which takes the stop off first.
-        const resting = body.order.qty === "held" ? stops.filter((s) => s.ask.mission === m.id && s.kind === "stop" && !s.oco) : [];
+        const resting = body.order.qty === "held" ? stops.filter((s) => s.ask.mission === m.id && s.kind === "stop") : [];
         let replaced: (typeof stops)[number] | undefined;
         if (resting.length && body.order.type === "stop_loss_limit") {
           // The move replaces one resting stop, as the door's does (admitStopMove), crediting its lock.
@@ -1195,7 +1204,15 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
     // leaves nothing to stop); other missions' stops still rest. A sized "held" sell leaves them be.
     if (!heldResting) for (let i = stops.length - 1; i >= 0; i--) if (stops[i]!.ask.mission === m.id) stops.splice(i, 1);
     // The new order fits, so the stop it replaces comes off now (door rule 27).
-    if (replaced) stops.splice(stops.indexOf(replaced), 1);
+    if (replaced) {
+      if (replaced.oco) {
+        for (let i = stops.length - 1; i >= 0; i--) {
+          if (stops[i]!.ask.id === replaced.ask.id && stops[i]!.oco) stops.splice(i, 1);
+        }
+      } else {
+        stops.splice(stops.indexOf(replaced), 1);
+      }
+    }
     if (units === 0n) {
       // Only dust what can't be sold: a sold-nothing close leaves a sellable position open, it is not dust.
       if (closeable === 0n && m.position > 0n) leaveDust(m.id);

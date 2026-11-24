@@ -88,10 +88,18 @@ pub fn references(file: &Json, tree: &Tree<Node>, programs: &formula::Programs) 
             // Every stop that could protect it, for any of its coins: a wake never misses the one a run picks.
             for stop in tree::in_order(tree).skip_while(|m| m.id() != n.id()).skip(1).filter(|m| {
                 m.value().kind.as_deref() == Some("order")
-                    && file.pointer(&m.value().pointer).and_then(|o| o.get("fields")).and_then(|f| f.get("type")).and_then(Json::as_str) == Some("stop_loss")
+                    && file
+                        .pointer(&m.value().pointer)
+                        .and_then(|o| o.get("fields"))
+                        .is_some_and(crate::check::is_qualifying_stop_fields)
                     && crate::check::may_protect(file, n, *m)
             }) {
-                let price = file.pointer(&stop.value().pointer).and_then(|o| o.get("fields")).and_then(|f| f.get("trigger_price")).cloned().unwrap_or(Json::Null);
+                let price = file
+                    .pointer(&stop.value().pointer)
+                    .and_then(|o| o.get("fields"))
+                    .and_then(crate::check::stop_trigger_field)
+                    .cloned()
+                    .unwrap_or(Json::Null);
                 texts.extend(formulas(&json!({ "fields": { "trigger_price": price } })));
             }
         }
@@ -1556,10 +1564,12 @@ fn record_asks(inst: &mut Instance, passed: &group::Passed, file: &Json, tree: &
             None => continue,
         };
         let coin = coin_of_ask(ask, file, tree);
-        // A stop is on the other side of the long it protects: a sell stop_loss. An entry whose fields carry a stop_loss is a bracket:
-        // its stop is on its way with it. A buy whose own type is stop_loss is an entry, never a bracket (overview rule 12).
-        let attached = ask.body.pointer("/order/stop_loss").is_some();
-        let stop = (ask.body.pointer("/order/type").and_then(Json::as_str) == Some("stop_loss") && side == "sell") || attached;
+        // A stop is on the other side of the long it protects: a sell stop_loss or qualifying oco.
+        // An entry whose fields carry a stop_loss is a bracket: its stop is on its way with it.
+        // A buy whose own type is stop_loss is an entry, never a bracket (overview rule 12).
+        let order = ask.body.get("order").unwrap_or(&Json::Null);
+        let attached = order.get("type").and_then(Json::as_str) != Some("oco") && order.get("stop_loss").is_some();
+        let stop = (crate::check::is_qualifying_stop_fields(order) && side == "sell") || attached;
         let bracket = attached && side == "buy";
         inst.asks.insert(ask.id.clone(), OpenAsk { side, coin, status: AskStatus::Out, stop, bracket, block: ask.block.clone(), block_id: ask.block_id.clone() });
     }

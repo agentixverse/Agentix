@@ -18,7 +18,7 @@ import { exitSideOf, firesAtOnce, priceNowFor } from "../modes/triggers";
 import { byHash } from "../threads/releases";
 import { onPaper } from "../threads/paper";
 import { isSimulated } from "../threads/manifest";
-import { OrbPolicy, Refused, SectorPolicy, activeStop, admitBranchClose, admitClose, admitEntry, admitStop, admitStopMove, checkStart, committedByMission, journalRefusal, refusalOfAsk, tradespacePolicy, tradespaceFacts, type Placed, sectorFacts, threadFor } from "./door";
+import { OrbPolicy, Refused, SectorPolicy, activeStop, admitBranchClose, admitClose, admitEntry, admitStop, admitStopMove, checkStart, committedByMission, journalRefusal, refusalOfAsk, stopTriggerOf, tradespacePolicy, tradespaceFacts, type Placed, sectorFacts, threadFor } from "./door";
 import { accounts } from "./books";
 import { holdings } from "./figures";
 import { requireEntriesOpen } from "../reflex/winding";
@@ -316,11 +316,13 @@ export function createTrading(deps: {
       }
       const to =
         r.state === "filled" || r.state === "cancelled" ? "done" : r.state === "resting" ? "resting" : "failed";
-      // Overview rule 13 (9.4a Q9): a resting stop that ended cancelled/failed with nothing filled is
-      // reported as `gone` to the composer; `by_us` is true iff the door minted a non-failed cancel for it.
-      if (fresh.state === "resting" && to !== "resting" && total === 0n && a.mission_id !== null && a.kind === "trade" && a.trade !== null && !isEntry(a)) {
+      // Overview rule 13 (9.4a Q9, 9.4f): a resting stop or oco that ended cancelled/failed/not_found
+      // without filling completely (never after a sibling leg executes) is reported as `gone` to the composer;
+      // `by_us` is true iff the door minted a non-failed cancel for it. A partial fill before unexpected loss
+      // still reports `gone` so the composer re-places sized "held" to cover what remains.
+      if (fresh.state === "resting" && to !== "resting" && r.state !== "filled" && total < askedOf(a) && a.mission_id !== null && a.kind === "trade" && a.trade !== null && !isEntry(a)) {
         const t = tradeOf(a);
-        if (t.ticket.type === "stop_loss" || t.ticket.type === "stop_loss_limit") {
+        if (t.ticket.type === "stop_loss" || t.ticket.type === "stop_loss_limit" || t.ticket.type === "oco") {
           const stamped = row(z.object({ ask_id: z.string().nullable() }), d.query("SELECT ask_id FROM actions WHERE id = ?").get(a.id));
           if (stamped?.ask_id) {
             const by_us = actionsOf(d, a.mission_id).some((x) => x.kind === "cancel" && x.target_id === a.id && x.state !== "failed");
@@ -1490,7 +1492,7 @@ export function createTrading(deps: {
         const isMove = !!resting && isInFlight(resting) && (o.qty === undefined || o.qty === "held" || o.qty > closableOf(d, m.id, coinAsset, resting.orb_id));
         if (isMove) {
           const moveInfo = {
-            restingTrigger: (tradeOf(resting!).ticket as { trigger_price?: string }).trigger_price ?? "",
+            restingTrigger: stopTriggerOf(tradeOf(resting!).ticket) ?? "",
             currentPrice: moveQuote ? (moveQuote.bid ?? moveQuote.ask) : null,
             // What the resting stop still locks: its unfilled rest, as closable counts it (positions.ts closableOf).
             restingQty: askedOf(resting!) - filledOf(d, resting!.id),

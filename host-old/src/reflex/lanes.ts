@@ -64,7 +64,7 @@ export function orderRequirementsOf(file: string): Map<string, OrderReq> {
       const f = n.fields;
       if (f && typeof f === "object") {
         if (typeof f.type === "string") req.types.add(f.type as OrderType);
-        if (f.stop_loss !== undefined || f.take_profit !== undefined) req.brackets = true;
+        if (f.type !== "oco" && (f.stop_loss !== undefined || f.take_profit !== undefined)) req.brackets = true;
       }
     }
     if (Array.isArray(n.children)) {

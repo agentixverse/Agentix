@@ -201,7 +201,7 @@ export function missionView(db: Database, m: Mission, orbId: number, assets?: As
     state: m.state,
     position: coin === undefined ? 0n : positionOf(db, m.id, coin, orbId),
     closable: coin === undefined ? 0n : closableOf(db, m.id, coin, orbId),
-    stop: stop ? { id: stop.id, cancelAsked: actionsOf(db, m.id).some((a) => a.kind === "cancel" && a.target_id === stop.id && a.state !== "failed"), triggerPrice: (tradeOf(stop).ticket as { trigger_price?: string }).trigger_price } : null,
+    stop: stop ? { id: stop.id, cancelAsked: actionsOf(db, m.id).some((a) => a.kind === "cancel" && a.target_id === stop.id && a.state !== "failed"), triggerPrice: stopTriggerOf(tradeOf(stop).ticket) } : null,
     kills: killsOn(db, missionTarget(db, m, orbId)),
     tradesInMission: tradesOf(db, m.id).length,
     unknownOpen,
@@ -249,11 +249,15 @@ function requireOpen(db: Database, missionId: number): Mission {
   return m;
 }
 
+/** The trigger price of a resting stop or oco's stop leg (overview rule 12, 9.4f). */
+export const stopTriggerOf = (ticket: { type?: string; trigger_price?: string; stop_loss?: { trigger_price?: string } }): string | undefined =>
+  ticket.type === "oco" ? ticket.stop_loss?.trigger_price : ticket.trigger_price;
+
 export const activeStop = (db: Database, m: Mission, coin?: string, orbId?: number) => actionsOf(db, m.id).find((a) => {
   if (a.kind !== "trade" || a.trade === null || isEntry(a) || !isInFlight(a)) return false;
   if (orbId !== undefined && a.orb_id !== orbId) return false;
   const t = tradeOf(a);
-  return (t.ticket.type === "stop_loss" || t.ticket.type === "stop_loss_limit") && (coin === undefined || baseOf(t.mode.moves(t.ticket)).asset === coin);
+  return (t.ticket.type === "stop_loss" || t.ticket.type === "stop_loss_limit" || t.ticket.type === "oco") && (coin === undefined || baseOf(t.mode.moves(t.ticket)).asset === coin);
 });
 
 export function admitEntry(db: Database, missionId: number, orbId: number, trade: ReadTrade, by: By, usd?: UsdMeasure): Action {
