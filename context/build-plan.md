@@ -1148,7 +1148,7 @@ What is built, how you reach it today, and which step finishes it. A row leaves 
 | Settling money by hand | `POST /orbs/:id/accept_balances`, `POST /missions/:id/accept_position`, `POST /orbs/:id/outside_care`, `POST /actions/:id/write_off` | buttons on the issue's screen | 9.2c |
 | Kill switch | `GET /sectors/:id/kills`, `POST /sectors/:id/kill`, `POST /sectors/:id/lift` | nothing: the kill screen's press, standing list and lift | — |
 | Policy: limits, thresholds, dust, auto-approve | `PUT /sectors/:id/policy`, `PUT /orbs/:id/policy`, `GET /tradespace/policy`, `PUT /tradespace/policy`, tradespace policy screen (9.2f) | nothing | — |
-| Installing and trusting a release | `GET /threads`, `POST /threads/:id/trust`, `POST /threads/:id/decline` | the install view: account sentence, reads, `hosts`, scan flags, updates that wait | 9.2d |
+| Installing and trusting a release | `GET /threads`, `POST /threads/:id/trust`, `POST /threads/:id/decline`, `GET /threads/:id/ui/:sub` | the install view: account sentence, reads, `hosts`, scan flags, updates that wait | 9.2d |
 | Revoking a release | `POST /threads/:id/revoke` | A revoke of a real position on the testnet | 9.6a |
 | Secrets | `PUT /orbs/:id/secrets/:sub`, `GET /orbs/:id/secrets` | the app's own field, asked for by a `connect` panel; the route's `:sub` renamed `:name`, as `secrets.mdx` writes it | 13.4 |
 | Your price source | `GET /price_source`, `PUT /price_source` | nothing: the price-source screen, and the cleared-source sentence on revoke | — |

@@ -156,3 +156,5 @@ export const STORED = [
   { machine: deploymentMachine, table: "deployments", column: "state" },
   { machine: testMachine, table: "tests", column: "state" },
 ];
+
+export const RELEASE_UI_BLOCKED = ["revoking", "revoked", "declined"] as const;

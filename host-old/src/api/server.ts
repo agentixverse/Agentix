@@ -4,7 +4,7 @@ import { join, resolve, sep } from "node:path";
 import { z } from "zod";
 import type { Bus } from "../infrastructure/bus";
 import type { Part } from "../composition/readiness";
-import { type HostState, TEST_CANCELLABLE } from "../lifecycle/machines";
+import { type HostState, RELEASE_UI_BLOCKED, TEST_CANCELLABLE } from "../lifecycle/machines";
 import { ThreadUnavailable } from "../sandbox/sandboxes";
 import { issueMachine, missionMachine } from "../lifecycle/machines";
 import { canonicalHash, stateSchema } from "@agentix/kernel";
@@ -31,7 +31,8 @@ import { composerCheck, thresholdCompiles } from "../composer/wasm";
 import { installedSurface } from "../composer/surface";
 import type { Trading } from "../trading/trading";
 import { SecretRefused, type Secrets } from "../sandbox/secrets";
-import { byHash } from "../threads/releases";
+import { byHash, loadRelease } from "../threads/releases";
+import { serveReleasePanel } from "../threads/ui";
 import type { MissionScouts } from "../agents/scout";
 import { answerUserQuestion, setCheckin, stopCheckin } from "../composer/checkins";
 import { Refusal } from "../tradespace/errors";
@@ -736,6 +737,19 @@ export function serve(api: Api) {
         revokeRelease(db, at, await body(Revoke));
         await api.leaveRevoked();
         return json(publicRelease(byHash(db, at)!));
+    },
+    "GET /threads/:id/ui/:sub": async ({ db, requireStudio, at, sub }) => {
+        const rel = byHash(db, at);
+        if (!rel) throw new Refusal(404, `no release ${at}`);
+        if (isOneOf(RELEASE_UI_BLOCKED, rel.state)) {
+          throw new Refusal(409, `release ${rel.hash.slice(0, 12)} is ${rel.state}`);
+        }
+        const { manifest, files } = loadRelease(requireStudio().dataDir, rel.hash);
+        const payload = serveReleasePanel(manifest, files, rel.hash, sub);
+        return Response.json(payload, {
+          status: 200,
+          headers: { "Cache-Control": "public, max-age=31536000, immutable" },
+        });
     },
   };
 
