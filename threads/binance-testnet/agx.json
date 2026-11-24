@@ -57,7 +57,30 @@
     "credentials": {
       "kinds": [
         "api_key"
+      ],
+      "fields": [
+        {
+          "name": "api_key",
+          "label": "API Key",
+          "placeholder": "Paste your Binance Spot Testnet API key"
+        },
+        {
+          "name": "api_secret",
+          "label": "API Secret",
+          "placeholder": "Paste your Binance Spot Testnet API secret"
+        }
       ]
+    }
+  },
+  "ui": {
+    "connect": {
+      "html": "ui/connect.html",
+      "title": "Connect Binance Testnet",
+      "help_url": "https://testnet.binance.vision"
+    },
+    "card": {
+      "html": "ui/card.html",
+      "title": "Binance Testnet"
     }
   },
   "listens": [

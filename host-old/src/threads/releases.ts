@@ -3,6 +3,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, r
 import { dirname, join, relative } from "node:path";
 import { canonicalHash, move, rows, sha256, sqlList } from "@agentix/kernel";
 import { Refusal } from "../tradespace/errors";
+import { checkReleaseUi } from "./ui";
 import { RELEASE_REVOKED, releaseMachine, type ReleaseState } from "../lifecycle/machines";
 import { Manifest, asksForNothingNew, parseStored, releasedRooms } from "./manifest";
 import { scan, type ScanReport } from "./scan";
@@ -187,6 +188,7 @@ export function discoverReleases(db: Database, threadsDir: string, dataDir: stri
       const written: unknown = JSON.parse(readFileSync(join(dir, "agx.json"), "utf8"));
       const manifest = Manifest.parse(written);
       const files = readFolder(dir);
+      checkReleaseUi(manifest, files);
       const hash = hashRelease(written, files);
       storeRelease(dataDir, dir, hash);
       if (byHash(db, hash)) continue;

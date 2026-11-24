@@ -12,6 +12,16 @@
   "capabilities": {
     "simulated": true
   },
+  "ui": {
+    "connect": {
+      "html": "ui/connect.html",
+      "title": "Connect Paper Network"
+    },
+    "card": {
+      "html": "ui/card.html",
+      "title": "Paper Network"
+    }
+  },
   "listens": [
     {
       "room": "clock.1s",

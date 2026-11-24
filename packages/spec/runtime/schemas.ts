@@ -16913,6 +16913,32 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                   ]
                 },
                 "description": "At least one of `api_key`, `cookie`, `oauth_token`."
+              },
+              "fields": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9_]*$"
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
+                    },
+                    "placeholder": {
+                      "type": "string",
+                      "maxLength": 120
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "label"
+                  ],
+                  "additionalProperties": false
+                }
               }
             },
             "required": [

@@ -205,6 +205,11 @@ export interface Manifest {
        * @minItems 1
        */
       kinds: ["api_key" | "cookie" | "oauth_token", ...("api_key" | "cookie" | "oauth_token")[]];
+      fields?: {
+        name: string;
+        label: string;
+        placeholder?: string;
+      }[];
     };
   };
   /**

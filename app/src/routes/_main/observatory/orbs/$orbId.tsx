@@ -15,6 +15,7 @@ import {
 import { Separator } from "@/components/atoms/separator";
 import { Badge } from "@/components/atoms/badge";
 import { useOrb, useOrbBalances, useOrbSecrets, useSectorKills, useSectorMissions, connectOrbRequest, archiveOrbRequest, attachThreadRequest, detachThreadRequest, putOrbSecretRequest, depositOrbRequest, type SectorKill, type OrbMission } from "@/api/hooks/use-orbs";
+import { ThreadPanel } from "@/components/molecules/thread-panel";
 import { useQueryClient } from "@tanstack/react-query";
 import type { Orb } from "@/types/orb";
 import type { UseThreadsResult } from "@/api/hooks/use-thread-registry";
@@ -84,6 +85,8 @@ function OrbDetailPage() {
   const [secretThread, setSecretThread] = React.useState("");
   const [secretName, setSecretName] = React.useState("");
   const [secretValue, setSecretValue] = React.useState("");
+  const [declaredSecrets, setDeclaredSecrets] = React.useState<Record<string, string>>({});
+  const firstSecretInputRef = React.useRef<HTMLInputElement | null>(null);
   const [depositAmount, setDepositAmount] = React.useState("1000");
 
   // Switching sectors switches the workspace: an orb from the sector you just
@@ -490,56 +493,121 @@ function OrbDetailPage() {
                       </>
                     ) : null}
                     <Separator />
-                    <div className="space-y-2" data-testid="orb-secrets">
-                      <p className="text-xs font-medium text-muted-foreground">
-                        Secrets ({orbSecrets.status === "ready" ? orbSecrets.data.length : "…"})
-                      </p>
-                      {orbSecrets.status === "ready" && orbSecrets.data.length > 0 ? (
-                        <ul className="text-xs font-mono text-muted-foreground space-y-0.5">
-                          {orbSecrets.data.map((s) => (
-                            <li key={`${s.thread}:${s.name}`}>{s.thread} / {s.name}</li>
-                          ))}
-                        </ul>
-                      ) : null}
-                      <div className="flex flex-wrap gap-1.5">
-                        <input
-                          placeholder="thread"
-                          value={secretThread}
-                          onChange={(e) => setSecretThread(e.target.value)}
-                          className="h-8 w-24 rounded-md border bg-background px-2 text-xs"
-                        />
-                        <input
-                          placeholder="key name"
-                          value={secretName}
-                          onChange={(e) => setSecretName(e.target.value)}
-                          className="h-8 w-24 rounded-md border bg-background px-2 text-xs"
-                        />
-                        <input
-                          type="password"
-                          placeholder="value"
-                          value={secretValue}
-                          onChange={(e) => setSecretValue(e.target.value)}
-                          className="h-8 w-28 rounded-md border bg-background px-2 text-xs"
-                        />
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={!secretThread.trim() || !secretName.trim() || !secretValue}
-                          onClick={() => {
-                            void putOrbSecretRequest(orb.id, secretName.trim(), secretThread.trim(), secretValue)
-                              .then(() => {
-                                toast.success(`Saved secret ${secretName.trim()}`);
-                                setSecretName("");
-                                setSecretValue("");
-                                void queryClient.invalidateQueries({ queryKey: ["orb-secrets", orb.id] });
-                              })
-                              .catch((e) => toast.error(getApiErrorMessage(e, "Could not save secret.")));
-                          }}
-                        >
-                          Save
-                        </Button>
-                      </div>
-                    </div>
+                    {(() => {
+                      const netThread = (orb.threads ?? []).find((t) => t.name === orb.network);
+                      const netRelease = registryList.find((r) => r.hash === netThread?.release_hash || r.name === orb.network);
+                      const declaredFields = (
+                        (netRelease?.capabilities as { credentials?: { fields?: Array<{ name: string; label: string; placeholder?: string }> } } | undefined)
+                          ?.credentials?.fields ?? []
+                      );
+                      return (
+                        <div className="space-y-3" data-testid="orb-secrets">
+                          {netRelease?.hash ? (
+                            <ThreadPanel
+                              hash={netRelease.hash}
+                              panel="connect"
+                              data={{ name: orb.name, state: orb.state }}
+                              onAsk={() => firstSecretInputRef.current?.focus()}
+                            />
+                          ) : null}
+                          <p className="text-xs font-medium text-muted-foreground">
+                            Secrets ({orbSecrets.status === "ready" ? orbSecrets.data.length : "…"})
+                          </p>
+                          {orbSecrets.status === "ready" && orbSecrets.data.length > 0 ? (
+                            <ul className="text-xs font-mono text-muted-foreground space-y-0.5">
+                              {orbSecrets.data.map((s) => (
+                                <li key={`${s.thread}:${s.name}`}>{s.thread} / {s.name}</li>
+                              ))}
+                            </ul>
+                          ) : null}
+                          {declaredFields.length > 0 ? (
+                            <div className="space-y-2" data-testid="host-secret-form">
+                              {declaredFields.map((field, idx) => (
+                                <div key={field.name} className="space-y-1">
+                                  <label className="text-xs font-medium" htmlFor={`secret-${field.name}`}>
+                                    {field.label}
+                                  </label>
+                                  <input
+                                    ref={idx === 0 ? firstSecretInputRef : undefined}
+                                    id={`secret-${field.name}`}
+                                    type="password"
+                                    placeholder={field.placeholder ?? field.label}
+                                    value={declaredSecrets[field.name] ?? ""}
+                                    onChange={(e) =>
+                                      setDeclaredSecrets((prev) => ({ ...prev, [field.name]: e.target.value }))
+                                    }
+                                    className="h-8 w-full rounded-md border bg-background px-2 text-xs"
+                                  />
+                                </div>
+                              ))}
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={!declaredFields.some((f) => Boolean(declaredSecrets[f.name]?.trim()))}
+                                onClick={() => {
+                                  const entries = declaredFields
+                                    .map((f) => [f.name, declaredSecrets[f.name]?.trim() ?? ""] as const)
+                                    .filter(([, v]) => v.length > 0);
+                                  void Promise.all(
+                                    entries.map(([name, val]) => putOrbSecretRequest(orb.id, name, orb.network, val)),
+                                  )
+                                    .then(() => connectOrbRequest(orb.id))
+                                    .then(() => {
+                                      toast.success("Credentials saved and connect requested");
+                                      setDeclaredSecrets({});
+                                      void queryClient.invalidateQueries({ queryKey: ["orb-secrets", orb.id] });
+                                      void queryClient.invalidateQueries({ queryKey: ["orb", orb.id] });
+                                    })
+                                    .catch((e) => toast.error(getApiErrorMessage(e, "Could not save credentials.")));
+                                }}
+                              >
+                                Save &amp; Connect
+                              </Button>
+                            </div>
+                          ) : (
+                            <div className="flex flex-wrap gap-1.5">
+                              <input
+                                ref={firstSecretInputRef}
+                                placeholder="thread"
+                                value={secretThread}
+                                onChange={(e) => setSecretThread(e.target.value)}
+                                className="h-8 w-24 rounded-md border bg-background px-2 text-xs"
+                              />
+                              <input
+                                placeholder="key name"
+                                value={secretName}
+                                onChange={(e) => setSecretName(e.target.value)}
+                                className="h-8 w-24 rounded-md border bg-background px-2 text-xs"
+                              />
+                              <input
+                                type="password"
+                                placeholder="value"
+                                value={secretValue}
+                                onChange={(e) => setSecretValue(e.target.value)}
+                                className="h-8 w-28 rounded-md border bg-background px-2 text-xs"
+                              />
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={!secretThread.trim() || !secretName.trim() || !secretValue}
+                                onClick={() => {
+                                  void putOrbSecretRequest(orb.id, secretName.trim(), secretThread.trim(), secretValue)
+                                    .then(() => {
+                                      toast.success(`Saved secret ${secretName.trim()}`);
+                                      setSecretName("");
+                                      setSecretValue("");
+                                      void queryClient.invalidateQueries({ queryKey: ["orb-secrets", orb.id] });
+                                    })
+                                    .catch((e) => toast.error(getApiErrorMessage(e, "Could not save secret.")));
+                                }}
+                              >
+                                Save
+                              </Button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
                 </CardContent>
               </Card>
