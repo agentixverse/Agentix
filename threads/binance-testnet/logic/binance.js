@@ -239,6 +239,10 @@ export function statementFrom(account, openOrders, began, listOf, trades = []) {
   };
 }
 
+/** Unwraps `on("clock.*")` delivery timestamp: either a bare number or `{ time }` from `agentix:thread`. */
+export const clockTickAt = (at, now = Date.now()) =>
+  typeof at === "number" ? at : typeof at?.time === "number" ? at.time : now;
+
 /**
  * Per-read backoff for routine `clock.*` reads (docs/reference/threads/errors.mdx rule 11):
  * timed from the clock tick `at`, using the venue's `retry_after_ms` (capped at 5 minutes) when given,

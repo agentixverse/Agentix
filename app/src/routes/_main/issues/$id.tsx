@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import { useParams } from "@/hooks/navigation";
+import { adoptPreviewText } from "@/controls/adopt";
 import {
   acceptBalancesRequest,
   acceptPositionRequest,
@@ -399,6 +400,7 @@ function IssueDetailPage() {
             const heldMatch = (issue.held ?? []).find((h) => h.asset === baseAsset);
             const decimals = heldMatch?.decimals ?? 8;
             const amountText = adoptAmount.trim() || heldMatch?.amount || "";
+            const preview = adoptPreviewText(amountText, decimals, baseAsset, pair, issue.orb_id!, fmtMoney);
             return (
               <div className="flex flex-col gap-2">
                 <div className="flex items-center gap-2">
@@ -427,7 +429,7 @@ function IssueDetailPage() {
                     <Button
                       size="sm"
                       variant="outline"
-                      disabled={busy || !amountText}
+                      disabled={busy || !preview.valid}
                       data-testid="settle-adopt-position"
                       onClick={sent(
                         "Adopt position",
@@ -444,7 +446,7 @@ function IssueDetailPage() {
                       Adopt into Agentix
                     </Button>
                     <span className="text-xs text-muted-foreground" data-testid="adopt-preview">
-                      takes in {amountText ? `${fmtMoney(amountText, decimals)} ${baseAsset}` : baseAsset} on {pair.join(" / ")} as a live mission on orb #{issue.orb_id}
+                      {preview.text}
                     </span>
                   </div>
                 )}

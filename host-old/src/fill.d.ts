@@ -20,7 +20,10 @@ declare module "*/binance-testnet/logic/binance.js" {
   export const decimalOf: (amount: string | bigint, decimals: number) => string;
   export const instrumentOf: (s: unknown) => unknown;
   export const reportFrom: (id: string, order: unknown, trades: unknown[], qty: { amount: string; asset: string; decimals: number }) => { filled: unknown; state: string; price?: string; fee?: unknown; moved: { amount: string; asset: string; decimals: number }[] };
-  export const statementFrom: (account: unknown, open: unknown[], began: number, listOf: (symbol: string) => readonly string[]) => unknown;
+  export const statementFrom: (account: unknown, open: unknown[], began: number, listOf: (symbol: string) => readonly string[], trades?: unknown[]) => unknown;
+  export const changedTradeSymbols: (prev: Map<string, bigint> | null, next: Map<string, bigint>, symbols: { symbol: string; baseAsset: string; quoteAsset: string }[], limit?: number) => string[];
+  export const clockTickAt: (at: number | { time?: number } | undefined, now?: number) => number;
+  export const createClockBackoff: () => { ready: (key: string, at: number) => boolean; ok: (key: string) => void; fail: (key: string, at: number, error?: { kind?: string; retry_after_ms?: number } | null) => void };
   export const units: (decimal: string, decimals?: number) => bigint;
   export const whyFrom: (status: number, retrySeconds: number, body: unknown) => { kind: string; retry_after_ms?: number } | null;
   export const orderRequest: (a: any, symbol: string) => { method: string; path: string; params: Record<string, string> };

@@ -425,4 +425,30 @@ describe("9.4f: activeStop, moves, whole closes, and gone for OCO", () => {
     expect(sells.length, JSON.stringify(report)).toBe(1);
     expect(Number(sells[0]!.price)).toBeCloseTo(102, 1);
   });
+
+  test("live door refuses a wrong-side oco exit (stop or take_profit leg would fire at once)", async () => {
+    const { db } = setupDb();
+    const dispatch = async (_scope: unknown, tool: string) => {
+      if (tool === "quote") return { bid: "100.00", ask: "100.10", as_of: Date.now() };
+      throw new Error(`unexpected tool ${tool}`);
+    };
+    const trading = makeTrading(db, {
+      instrument: async () => INST,
+      ask: dispatch,
+      call: dispatch,
+      statementOf: async () => ({ as_of: Date.now(), balances: [{ amount: "100", asset: "paper:eth", decimals: 0 }] }),
+    });
+    // Quote is bid=100, ask=100.10. A sell oco with stop_loss at 105 (>= bid) would fire at once.
+    await expect(
+      trading.close(1, "user", undefined, {
+        exit: { type: "oco", stop_loss: { trigger_price: "105.00" }, take_profit: { trigger_price: "110.00" } },
+      }),
+    ).rejects.toThrow(/would fire at once/);
+    // A sell oco with take_profit at 99 (<= bid) would also fire at once.
+    await expect(
+      trading.close(1, "user", undefined, {
+        exit: { type: "oco", stop_loss: { trigger_price: "95.00" }, take_profit: { trigger_price: "99.00" } },
+      }),
+    ).rejects.toThrow(/would fire at once/);
+  });
 });

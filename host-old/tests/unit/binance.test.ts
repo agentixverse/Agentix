@@ -1,7 +1,7 @@
 // What Binance's answers mean, against replies recorded from the real testnet (2026-11-07). Offline,
 // so nothing here depends on Binance being up. Live: tests/live/binance-testnet.ts, and `agx test`.
 import { describe, expect, test } from "bun:test";
-import { barsFrom, changedTradeSymbols, decimalOf, instrumentOf, reportFrom, statementFrom, units, whyFrom } from "../../../threads/binance-testnet/logic/binance.js";
+import { barsFrom, changedTradeSymbols, clockTickAt, decimalOf, instrumentOf, reportFrom, statementFrom, units, whyFrom } from "../../../threads/binance-testnet/logic/binance.js";
 import { Instrument } from "../../src/threads/market";
 import { Statement } from "../../src/sandbox/sandboxes";
 import { Report } from "../../src/trading/trading";
@@ -153,6 +153,12 @@ describe("a statement", () => {
     ];
     expect(changedTradeSymbols(prev, next, info)).toEqual(["ETHUSDT"]);
     expect(changedTradeSymbols(null, next, info)).toEqual([]);
+  });
+  test("clockTickAt unwraps agentix:thread { time } delivery objects as well as bare numbers", () => {
+    expect(clockTickAt({ time: 1700000005000 }, 999)).toBe(1700000005000);
+    expect(clockTickAt(1700000001000, 999)).toBe(1700000001000);
+    expect(clockTickAt(undefined, 999)).toBe(999);
+    expect(clockTickAt({}, 999)).toBe(999);
   });
 });
 

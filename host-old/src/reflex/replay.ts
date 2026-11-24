@@ -826,25 +826,14 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
           return { ask: ask.id, status: "refused", reason };
         }
         // A "held" sell over a resting stop is admitted as the door admits it, before the replay sells anything at market:
-        // a stop_loss_limit is a move (door rules 27-28), any other resting type a sized close the door refuses while a
-        // stop rests (decideClose). A market sale is the whole close, which takes the stop off first.
+        // resting order types were already handled above; here a market sale is the whole close, which takes the stop off first.
         const resting = body.order.qty === "held" ? stops.filter((s) => s.ask.mission === m.id && s.kind === "stop") : [];
-        let replaced: (typeof stops)[number] | undefined;
-        if (resting.length && body.order.type === "stop_loss_limit") {
-          // The move replaces one resting stop, as the door's does (admitStopMove), crediting its lock.
-          replaced = resting[0]!;
-          const restingTrigger = triggerOf(replaced.ticket);
-          const d = decideStop(book.orb, missionOf(m), "composer", undefined, { triggerPrice: decimalText(body.order.trigger_price ?? "0"), restingTrigger, currentPrice: String(currentBar()[4]), restingQty: baseAmountOf(mode.moves(replaced.ticket)) });
-          if ("refusal" in d) {
-            refused.push({ at: lastEventAt, ...d.refusal });
-            return { ask: ask.id, status: "refused", reason: d.refusal.reason };
-          }
-        } else if (resting.length && body.order.type !== "market") {
+        if (resting.length && body.order.type !== "market") {
           const reason = "a stop is resting; close the whole position or cancel it first";
           refused.push({ at: lastEventAt, step: "mission", reason });
           return { ask: ask.id, status: "refused", reason };
         }
-        return closeMission(ask, m, body.order, replaced);
+        return closeMission(ask, m, body.order);
       }
       if (live) {
         refused.push({ at: lastEventAt, step: "scope", reason: "a trade is already open" });
@@ -1092,7 +1081,7 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
         const priced = (winning.ticket as { price?: string }).price !== undefined ? winnerFire : slipped(winnerFire, costs.slippage_bps, toward(winning.ticket) === testFills.openSide);
         if (units > 0n) {
           apply(book, { kind: "sent", mission: owner.id, closing: true });
-          const done = fill(owner.id, false, toward(winning.ticket), units, priced, batch.bars[index]![0] + ms, takeStop ? "stop" : "target");
+          const done = fill(owner.id, false, toward(winning.ticket), units, priced, batch.bars[index]![0] + ms, takeStop ? "stop" : winning.kind === "limit" ? "limit" : "target");
           if (done.refused) {
             refused.push({ at: batch.bars[index]![0] + ms, step: "venue", reason: done.refused });
             apply(book, { kind: "filled", mission: owner.id, opens: false, qty: 0n });

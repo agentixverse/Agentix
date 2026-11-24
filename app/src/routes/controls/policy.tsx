@@ -275,6 +275,12 @@ function Policy() {
       )}
         </>
       )}
+      {tradespace.error && (
+        <p className="text-xs text-red-600">
+          {(tradespace.error as { detail?: string; message?: string })?.detail ??
+            (tradespace.error as Error).message}
+        </p>
+      )}
     </main>
   )
 }

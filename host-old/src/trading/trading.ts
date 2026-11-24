@@ -6,7 +6,7 @@ import { ACTION_ASKED_ABOUT, ACTION_FINAL, ACTION_UNANSWERED, actionMachine, MIS
 import { ThreadSaysNo, ThreadUnavailable, type ErrorKind, type Sandboxes, type Scope } from "../sandbox/sandboxes";
 import { Refusal } from "../tradespace/errors";
 import { atRisk, assetRules, doorQuestion, withBuffer } from "./instruments";
-import { asJson, baseAmountOf, baseOf, Exit, readTrade, type ReadTrade, TradeRefused } from "../modes";
+import { asJson, baseAmountOf, baseOf, Exit, readTrade, type ReadTrade, type Ticket, TradeRefused } from "../modes";
 import { AssetList, assetsKey, assetsText, sameAssets } from "../modes/assets";
 import { Instrument, Quote, places, scaled } from "../threads/market";
 import type { EvaluateThreshold } from "../composer/wasm";
@@ -14,7 +14,7 @@ import { refuseOverThreshold } from "../composer/wasm";
 import { NoValue, valueInUsd, type Valuation } from "./valuation";
 import { Money } from "@agentix/kernel";
 import type { UsdMeasure } from "./engine";
-import { exitSideOf, firesAtOnce, priceNowFor } from "../modes/triggers";
+import { exitSideOf, firesAtOnce, priceNowFor, ticketFiresAtOnce } from "../modes/triggers";
 import { byHash } from "../threads/releases";
 import { onPaper } from "../threads/paper";
 import { isSimulated } from "../threads/manifest";
@@ -957,7 +957,18 @@ export function createTrading(deps: {
     const assets = coin ?? (first ? tradeOf(first).ticket.assets : undefined);
     if (!assets || !first) throw new Refused("mission", `mission ${m.id} has no trade to close`);
     // Getting out never waits on a shut gate (threads/errors.mdx): the read is the caller's, or an urgent one.
-    return { exit, instrument: known ?? (await instrumentOf(first.orb_id, first.thread_id, assets, undefined, { urgent: true })), asked: held ? "held" : true };
+    const instrument = known ?? (await instrumentOf(first.orb_id, first.thread_id, assets, undefined, { urgent: true }));
+    if (exit.type === "oco" || exit.type === "take_profit" || exit.type === "take_profit_limit") {
+      const side = exitSideOf(tradeOf(first).ticket.side);
+      const q = await venueQuote(first.orb_id, first.thread_id, assets, { urgent: true }).catch((error) => {
+        if (error instanceof Refused) return null;
+        throw error;
+      });
+      const price = q ? priceNowFor(side, q) : null;
+      const why = price ? ticketFiresAtOnce(exit as Ticket, side, price) : null;
+      if (why) throw new Refused("policy", why);
+    }
+    return { exit, instrument, asked: held ? "held" : true };
   }
 
   /** The actions a composer ask made (runtime rule 8). One ask can make several: a sell split over trades. */
