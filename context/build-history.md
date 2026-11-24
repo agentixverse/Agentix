@@ -1275,6 +1275,15 @@ Commits `b2fc9ef`, `ca62b53`, `f76e5d6` (Worker 5); `f9d46de` and the Master's r
 - **Adopt foreign position button:** `app/src/api/hooks/use-issues.ts` + `app/src/routes/_main/issues/$id.tsx` add `Adopt into Agentix` (`POST /orbs/:id/adopt`) beside `Mark outside Agentix's care`, showing the asset pair and formatted amount.
 - **Checks:** `app/src/controls/policy.test.ts` `3/3`, live host `GET/PUT/GET /tradespace/policy` 200 OK, `packages/spec` `plan.test.ts` green.
 
+### 9.4f · An oco is an entry's stop, and a lost oco is re-placed
+
+*Completed 2026-11-24; merged `feat/9.4f` (Worker 6, `6b2f97f7`); manager review.*
+
+- **Docs:** Amended `composer/overview.mdx` (rules 12 & 13) and `blocks/order.mdx` (rules 3, 4, 6) per Master D7: a valid spot `oco` sell with a plain `stop_loss` leg (no limit `price`) qualifies as an entry's stop, checked against `oco` (not `brackets`), and is re-placed sized `"held"` on unexpected loss.
+- **Composer (`packages/composer` + rebuilt `dist/composer.wasm`):** Shared `is_qualifying_stop_fields` and `stop_trigger_field` across `check.rs`, `shell.rs`, and `cycle.rs`; `order.rs` exempts `oco` from `brackets` and re-places lost `oco` sized `"held"` (`oco_stop.rs` 5/5).
+- **Host (`host-old`):** `door.ts` (`stopTriggerOf`, `activeStop` includes `oco`), `trading.ts` (emits `gone` on unexpected loss or partial-fill-then-loss, never on sibling fill or `by_us`), `expectations.ts`, `lanes.ts`, and `replay.ts` (`oco-stop-and-gone.test.ts` 6/6).
+- **Checks:** `cargo test` 0 fail, `bun run build:composer` (`imports nothing`), `packages/spec` `1837/0`, `bun run check` 0 errors, `host-old` unit `632/0`, `integration/replay.test.ts` `63/0`.
+
 ## Panels
 
 The one panel step done so far; the rest is phase 13 of the plan.

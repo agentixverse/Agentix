@@ -38,9 +38,9 @@ The sizes are guesses, measured against what already happened: the old host, eve
 | Size | Steps in phases 6 to 11 | Each | All of them |
 |---|---|---|---|
 | Medium | 6 | one to two hours | about 9 hours |
-| Large | 6 | two to four hours | about 18 hours |
+| Large | 5 | two to four hours | about 15 hours |
 
-**Phases 6 to 11, 12 steps still open, about 27 hours, come to about a day and a half of the worker's time.** The steps were split so each holds one finished shape, which made them smaller but more of them; the total is now counted honestly from their sizes. Phase 12 is built only when something needs it, and phase 13, the panels, comes after.
+**Phases 6 to 11, 11 steps still open, about 24 hours, come to about a day of the worker's time.** The steps were split so each holds one finished shape, which made them smaller but more of them; the total is now counted honestly from their sizes. Phase 12 is built only when something needs it, and phase 13, the panels, comes after.
 
 When a step finishes, the history records how long it really took, and the guesses for the steps after it are corrected from that.
 
@@ -48,9 +48,9 @@ When a step finishes, the history records how long it really took, and the guess
 
 | | |
 |---|---|
-| Built | sectors, orbs, threads in sandboxes, the door (counting trades), the kill switch, reconciliation, the paper venue, and `spot`, which has traded on the Binance test network. The composer runs every live strategy in workerd (6.8b); old deployments are converted and the old live engine is gone (6.8c); mission journals, four mission states, the agent channel and one scout per mission whose memory is its journal (6.7a–6.7d); rooms as lists, the data plane, types, codes, stable ids and shells (6.7e–6.7j); TA-Lib indicators as a data thread (6.9b); a test is a replay through the composer, in a worker, and the Go CEL is gone (6.10a); each mode brings its own test part (6.10b); what the scout changed, as a test you ask for (8.2b); a resting exit sized `"qty": "held"`, worked out by the door at placing time (9.4d); replay rests `limit`, `stop_loss_limit`, and `take_profit_limit` sells with declared-type checks (9.4e); old things destroyed — converter, old template/block/needs/defaults shapes, Q5 legacy data shims, and old app strategy screens gone (10.1e); known faults F0–F22 fixed including D1 part 1 replay speed, D2 `in_test`, D3 pure tools in replay, D4 take-profit gap/slippage, D5 refusal order, and D8 compare fidelity gap (10.1d faults) |
-| In progress (2026-11-24) | 9.6a live testnet (Worker 4); builder mockup (Worker 5, owner working directly with it); 9.6b (harness-ready; waiting on 9.6a numbers and model key). The host tests are tiered (`unit/`, `integration/`, `e2e/`) and run in parallel with `bun tests/run.ts --jobs=3` in 16.1 min (down from 23.1 min at M0 and ~50 min old) |
-| Next | 9.4f (oco as an entry's stop); 10.1b/c/d (the move); 9.6b live officer run and owner sign-off on decisions P, Q/24, and R/22 |
+| Built | sectors, orbs, threads in sandboxes, the door (counting trades), the kill switch, reconciliation, the paper venue, and `spot`, which has traded on the Binance test network. The composer runs every live strategy in workerd (6.8b); old deployments are converted and the old live engine is gone (6.8c); mission journals, four mission states, the agent channel and one scout per mission whose memory is its journal (6.7a–6.7d); rooms as lists, the data plane, types, codes, stable ids and shells (6.7e–6.7j); TA-Lib indicators as a data thread (6.9b); a test is a replay through the composer, in a worker, and the Go CEL is gone (6.10a); each mode brings its own test part (6.10b); what the scout changed, as a test you ask for (8.2b); a resting exit sized `"qty": "held"`, worked out by the door at placing time (9.4d); replay rests `limit`, `stop_loss_limit`, and `take_profit_limit` sells with declared-type checks (9.4e); qualifying spot `oco` as an entry's stop and lost `oco` re-placed sized `"held"` (9.4f); tradespace policy screen and foreign-position adopt button (9.2f); old things destroyed — converter, old template/block/needs/defaults shapes, Q5 legacy data shims, and old app strategy screens gone (10.1e); known faults F0–F22 fixed including D1 part 1 replay speed, D2 `in_test`, D3 pure tools in replay, D4 take-profit gap/slippage, D5 refusal order, and D8 compare fidelity gap (10.1d faults) |
+| In progress (2026-11-24) | 9.6a live testnet measured (`7bee936e`); 9.6b live officer run in progress; builder mockup (Worker 5, owner working directly with it). The host tests are tiered (`unit/`, `integration/`, `e2e/`) and run in parallel with `bun tests/run.ts --jobs=3` in 16.1 min (down from 23.1 min at M0 and ~50 min old) |
+| Next | 10.1b/c/d (the move); 10.2 (optimise with numbers); owner sign-off on decisions P, Q/24, and R/22 |
 
 | Phase | Is | Steps | Size |
 |---|---|---|---|
@@ -262,36 +262,6 @@ Steps 6.1e and 6.3 to 6.6b build the composer itself, in Rust, and can be tested
 ---
 
 ### 9. The app, and the first small real trade
-
-#### 9.4f An oco is an entry's stop, and a lost oco is re-placed
-
-**What it is.** A stop and a target resting together is an oco, but the composer counts only a `stop_loss` order or attachment as an entry's stop (composer/overview rule 12, `check.rs find_stop`), so a strategy whose only stop is an oco leg can't load. Also a **money-path gap that exists today:** if the venue loses an oco, nothing re-places it. The host emits `gone` only for stop_loss and stop_loss_limit (`trading.ts:318`), the composer's `Gone` re-places only stop_loss (`order.rs:113`), and `activeStop` excludes an oco (`door.ts:190`, `trading.ts:1421`). Found by Worker 4 in 9.4d's round 3 (2026-11-23).
-
-**Size.** large. **Money path.**
-
-**Read first.** composer/overview rules 12 and 13 · `blocks/order.mdx` rules 3 and 4 · `door.mdx` rules 16, 27 and 28 · `context/workers/tasks/9.4d.md` (the round-3 rulings) · the helper's findings linked there.
-
-**Finished shape.**
-
-Exists after this step:
-- The docs: a valid spot oco sell's stop leg is an entry's stop (rules 12 and 13, order rules 3 and 4).
-- The composer: one shared stop classification and trigger lookup, used by `find_stop`, the save check, `stop_price` (`shell.rs:380`) and the wake scan (`cycle.rs:82`). An oco is checked against the venue's `oco` declaration, not `brackets` (`order.rs:420`). wasm rebuilt.
-- A lost oco is re-placed, sized "held", in the host and the composer. That happens only on an unexpected loss: never after a sibling leg executes or after our own cancel, and a partial fill is covered. `activeStop` counts an oco for moves and whole closes.
-- Check (Master D7): the oco's stop leg meets rule 12's stop qualification (whether a `stop_loss_limit` leg counts as guaranteed protection), with the same `stop_price`, wrong-side and tick checks as a plain stop.
-
-Gone after this step: nothing (the studio's conversion goes in 10.1e).
-
-**Spikes.** None; the Master's D7 ruling settles the rule 12 question.
-
-**Do.**
-- [ ] Red tests: a strategy whose only stop is an oco loads and protects; a lost oco is re-placed, but not after its sibling fills or our cancel; a partial fill; a move over a resting oco.
-- [ ] Docs, then the composer and the wasm, then the host's gone and `activeStop`.
-
-**Ruled.** The Master approved the rule 12 amendment, without the studio conversion (D7, 2026-11-24).
-
-**Waits on you.** Nothing.
-
-**Done when.** The red tests pass, `tie`, `replay` and `parity` stay green, and Sol APPROVEs.
 
 #### 9.6a What the testnet really does, measured
 
