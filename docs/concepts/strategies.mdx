@@ -3,7 +3,7 @@ title: "Strategies"
 description: "A strategy is one file of blocks. It is a client of its threads, so the same file runs against a test's threads and against a real venue."
 ---
 
-<Note>**Settled, partly built.** Built today is a strategy as a tree of blocks, run by [the composer](/concepts/composer); every deployment runs on it as one `line`. A strategy on more than one orb is built in build plan 6.9. Tests; deploying with approval; pause, resume and undeploy. Each section below says what of it runs. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Built today is a strategy as a tree of blocks, run by [the composer](/concepts/composer); every deployment is a strategy file, run by it. A strategy on more than one orb is built in build plan 6.9. Tests; deploying with approval; pause, resume and undeploy. Each section below says what of it runs. [How to read the spec](/reference/conventions).</Note>
 
 A strategy is written once, as a **template**: [one JSON file](/reference/composer/strategy-file). It runs as a **deployment** in a sector. The same version runs in a test, in a paper sector and in a live sector, and nothing is rewritten between them.
 
@@ -11,6 +11,7 @@ A strategy is written once, as a **template**: [one JSON file](/reference/compos
 
 ## Templates
 
+- **A template is always a strategy file.** There is no other shape, and nothing is converted into one.
 - **Its version is the hash of the file.** Changing anything makes a new version. A deployment keeps the version it started with, and is offered the upgrade.
 - **You, an agent, your editor or git can work on it,** because it is a file.
 - **It holds two things:** its [connections](/reference/composer/connections), which name what it takes from each thread, and its [tree of blocks](/reference/composer/blocks/overview).
@@ -181,7 +182,7 @@ Nothing runs beside live. This is how a trading desk measures its fills, against
 
 <Steps>
   <Step title="Every connection is met">Each `trade` connection is matched to a lane: an orb whose threads declare its mode and order types. Each room and tool is matched to an installed thread that serves it. What nothing meets is refused, by name.</Step>
-  <Step title="Every value is filled">Each lane and each `open` value, from the first place that has it: what you said, then the template's own value, then the scout's suggestion. A `scout` value stays empty: the scout picks it when a block asks, inside its bounds. A value nobody gave is refused, by name. A list that doesn't fit its mode is refused, by name.</Step>
+  <Step title="Every value is filled">Each lane and each `open` value, from the first place that has it: what you said, then the file's own default, then the scout's suggestion. A `scout` value stays empty: the scout picks it when a block asks, inside its bounds. A value nobody gave is refused, by name. A list that doesn't fit its mode is refused, by name.</Step>
   <Step title="You approve every value">The deployment waits in `awaiting_approval`, showing each value and each match with where it came from, and a `values_hash` of exactly those. Any value chosen for you is labelled as chosen for you, so approving means something. Approving sends that hash back, and is refused if the values aren't the ones you were shown. Declining stops it, and nothing ran.</Step>
   <Step title="The deployment pins the version">It keeps the template's version and the values for this sector. Editing the template later doesn't change it; the deployment is offered the upgrade.</Step>
 </Steps>
@@ -190,7 +191,7 @@ Changing values edits the deployment. Changing logic edits the template and make
 
 **A strategy with no block that asks the scout uses no model at all.** A value set `open` is filled by you or the scout before it deploys, and you approve it either way. With no model set, a block that asks the scout gets a no.
 
-Built today are values from you and the template, matching what the connections ask for, the refusal that names what's missing, and approval pinned to what you saw. Built in 6.9: several lanes, and one approval over all of them. Built in 4.1a: pause, resume and undeploy, below. Not built yet are a one-trade deployment (7.1), the scout filling what's missing (7.2a), the scout writing a change to a template and the upgrade (7.2b), and copying part of a strategy (7.3).
+Built today are values from you and the file's defaults, matching what the connections ask for, the refusal that names what's missing, and approval pinned to what you saw. Built in 6.9: several lanes, and one approval over all of them. Built in 4.1a: pause, resume and undeploy, below. Not built yet are a one-trade deployment (7.1), the scout filling what's missing (7.2a), the scout writing a change to a template and the upgrade (7.2b), and copying part of a strategy (7.3).
 
 ### Pausing and stopping
 
