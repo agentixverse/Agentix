@@ -8,7 +8,6 @@ import { join } from "node:path";
 import { z } from "zod";
 import { composerThreshold, factVars, refuseOverThreshold } from "../composer/wasm";
 import { canonicalHash, Money } from "@agentix/kernel";
-import { fitTickInFile, readsTick } from "../composer/store";
 import { apply, decideClose, decideStop, NO_KILLS, missionOf, Refused, type Book } from "../trading/engine";
 import { ticketFiresAtOnce } from "../modes/triggers";
 import { decimal, e18, firedInBar, firstTouched, losesMore, moneyOf, slipped, volumeCap } from "../threads/kit/fill.js";
@@ -127,7 +126,6 @@ function venueStop(ticket: Ticket, closeSide: string): Record<string, unknown> {
 import type { AssetList } from "../modes/assets";
 import type { Rules } from "../trading/engine";
 import type { Bar } from "./bars";
-import type { Block, Entry } from "./reflex";
 import type { Threshold } from "../composer/wasm";
 
 export const COSTS = ["fee_bps", "slippage_bps", "delay_ms", "volume_share_bps"] as const;
@@ -154,8 +152,6 @@ export type Batch = {
   others: Record<string, { ms: number; bars: readonly Bar[] }>; 
   data: Record<string, readonly Item[]>;
   fingerprint: string;
-  blocks: Block[];
-  entry: Entry;
   rules: Rules;
   /** What the venue's thread declares, or the paper venue's rules for a thread that only serves prices. */
   allowed: { modes: readonly string[]; stop: boolean; oco: boolean; kinds: readonly string[] };
@@ -395,7 +391,6 @@ async function replayCosts(batch: Batch, costs: Costs, link: Link): Promise<Repl
           openMission();
           if (!withStart) return;
           refuse(decideStart({ ...view(), usd: { trade: 0n, committed: () => 0n, free: () => 2n ** 256n, tradespace: () => 0n } }, start));
-          if (batch.entry?.stop && !batch.allowed.stop) throw new Error(`refuse:kind:${batch.thread} doesn't declare stop orders`);
         },
         rules: () => assetRules(instrument, { thread: batch.thread, assets: batch.assets, kinds: batch.allowed.kinds, modes: batch.allowed.modes, mode: mode.name, simulating: true }),
         venue: () => ({ bid: bar[4].toFixed(12), ask: bar[4].toFixed(12), as_of: closesAt }),
@@ -1163,7 +1158,7 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
 
   // A converted strategy reads its instrument's tick as an open value: a test fits it from its own instrument, as the
   // composer manager does when a deployment runs (manager ruling 2026-11-23, (B)). Unfitted, its stop could never be sent.
-  const file = readsTick(batch.file!) ? fitTickInFile(batch.file!, instrument.tick_size) : batch.file!;
+  const file = batch.file!;
   const loaded = JSON.parse(link.load(file, "null", batch.surface!)) as { refused?: string[] };
   if (loaded.refused?.length) throw new Error(`composer load refused: ${loaded.refused.join("; ")}`);
   // Recorded scout answers belong on the scout connection as their own events (keyed by mission), never as

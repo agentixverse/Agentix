@@ -92,35 +92,8 @@ export const Manifest = Shape.superRefine((m, ctx) => {
   for (const message of broken(m)) ctx.addIssue({ code: "custom", message });
 });
 
-/** A release already stored. It isn't held to today's rules: an orb may be using it, and it can't change, because it is named by its bytes. */
-export const parseStored = (raw: unknown): Manifest => {
-  const was = BeforeModes.safeParse(raw);
-  return Shape.parse(withoutOldBus(was.success ? was.data : raw));
-};
-/**
- * A release stored before build plan 6.2e may name the old bus's subjects and reads, which nothing reads
- * any more, and call spot's stop `stop`, which is `stop_loss` now, as the spot order says.
- */
-function withoutOldBus(raw: unknown): unknown {
-  const m = z.record(z.string(), z.unknown()).safeParse(raw);
-  if (!m.success) return raw;
-  const { publishes: _p, subscribes: _s, reads: _r, ...rest } = m.data;
-  // A topic stored before build plan 6.3b may have no body schema. It stays readable; its items are checked
-  // against the empty schema, which takes anything, as they were. A new release must declare one.
-  const data = z.object({ data: z.object({ topics: z.array(z.record(z.string(), z.unknown())) }).passthrough() }).passthrough().safeParse(rest.capabilities);
-  if (data.success) rest.capabilities = { ...data.data, data: { ...data.data.data, topics: data.data.data.topics.map((t) => ({ body: {}, ...t })) } };
-  const caps = z.object({ trade: z.record(z.string(), z.looseObject({ order_types: z.array(z.string()) })) }).passthrough().safeParse(rest.capabilities);
-  if (!caps.success) return rest;
-  const trade = Object.fromEntries(Object.entries(caps.data.trade).map(([mode, settings]) => [mode, { ...settings, order_types: settings.order_types.map((t) => (t === "stop" ? "stop_loss" : t)) }]));
-  return { ...rest, capabilities: { ...caps.data, trade } };
-}
-/** A release stored before modes said `trade: { order_types, sides }`, and everything it traded was spot. */
-const BeforeModes = z.looseObject({
-  capabilities: z.looseObject({ trade: z.strictObject({ order_types: some(OrderType), sides: z.array(z.string()), reduce_only: z.boolean().optional(), brackets: z.boolean().optional() }) }),
-}).transform((m) => {
-  const { order_types, brackets } = m.capabilities.trade;
-  return { ...m, capabilities: { ...m.capabilities, trade: { spot: { order_types, ...(brackets === undefined ? {} : { brackets }) } } } };
-});
+/** A release already stored. */
+export const parseStored = (raw: unknown): Manifest => Shape.parse(raw);
 export type { Trade };
 
 export const kindOf = (m: Manifest) => (m.network ? "network" : m.requires ? "extension" : "data");

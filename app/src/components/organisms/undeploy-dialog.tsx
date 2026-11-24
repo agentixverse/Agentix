@@ -9,7 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/atoms/dialog";
-import type { UndeployRefusal, UndeployResult } from "@/types/strategy-compile";
+import type { UndeployRefusal, UndeployResult } from "@/types/deployment";
 
 /**
  * ── THE BROKER QUESTION ───────────────────────────────────────────────────

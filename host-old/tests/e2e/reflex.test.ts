@@ -9,6 +9,7 @@ import { expectNoExploration, startTrade } from "../fixtures/start-trade";
 import { assertHealthy, startTestHost, stopDedicated, uniqueCmd, type TestHost } from "../fixtures/test-host";
 import { threadsBundle } from "../fixtures/threads-bundle";
 import { waitUntil } from "../fixtures/wait";
+import { atInterval, on, saveTemplate, strategy, withQty } from "../fixtures/template";
 
 let shared: TestHost;
 const dedicated: TestHost[] = [];
@@ -66,8 +67,18 @@ async function setup(env: Record<string, string> = {}, network = "fault-net", ex
 const RISING = "close(0) > close(1) && close(0) > 105";
 const ALWAYS = "true";
 const NEVER = "false";
-const template = (h: Host, probe: string, exit = NEVER, extra: any[] = []) =>
-  h.call("POST", "/templates", { command_id: cmd(), name: "T", blocks: [{ kind: "probe", name: "probe", code: probe }, { kind: "auto_exit", name: "exit", code: exit }, ...extra] });
+// A template is its file (10.1e). Each entry-and-exit pair these tests ran is the native file the converter made of it
+// (tests/fixtures/strategies), on fault-dex at 1m buying 0.1, unless a test moves it.
+const NATIVE: Record<string, string> = {
+  [`${RISING}|${ALWAYS}`]: "studio-rising-exit",
+  [`${ALWAYS}|${ALWAYS}`]: "studio-always-always",
+  [`${ALWAYS}|${NEVER}`]: "studio-always-never",
+};
+const template = (h: Host, probe: string, exit = NEVER) => {
+  const name = NATIVE[`${probe}|${exit}`];
+  if (!name) throw new Error(`no native strategy for ${probe} / ${exit}`);
+  return saveTemplate(h, strategy(name));
+};
 // A deployment waits for you, so these approve exactly what they were shown.
 const deploy = async (h: Host, version_id: number, orb: any, assets = ["x:ok-ok", "x:USDC"], interval = "1s") => {
   const d = await h.call("POST", "/deployments", { command_id: cmd(), version_id, sector_id: orb.sector_id, trade: { spot: { assets: assets, side: "buy", qty: QTY } }, interval });
@@ -76,33 +87,46 @@ const deploy = async (h: Host, version_id: number, orb: any, assets = ["x:ok-ok"
 const journal = async (h: Host, sector: any) => (await h.call("GET", `/sectors/${sector.id}/journal`)).body as any[];
 
 describe("templates", () => {
+  // A template is its file (10.1e), and it is `draft` until it yields an entry and an exit (state-machine #template):
+  // it saves, and nothing deploys it.
   test("a template needs an entry and an exit", async () => {
-    const { h } = await setup();
-    const noExit = await h.call("POST", "/templates", { command_id: cmd(), name: "T", blocks: [{ kind: "probe", name: "p", code: ALWAYS }] });
+    const { h, orb } = await setup();
+    const without = (drop: string) => {
+      const file: any = strategyFor();
+      file.tree.children = file.tree.children.filter((c: any) => c.id !== drop);
+      return saveTemplate(h, file);
+    };
+    // No entry: it saves, as a draft, and nothing deploys it.
+    const noEntry = await without("t_buy");
+    expect([noEntry.status, noEntry.body.state]).toEqual([201, "draft"]);
+    const d = await h.call("POST", "/deployments", { command_id: cmd(), version_id: noEntry.body.version_id, sector_id: orb.sector_id });
+    expect(d.status).toBe(400);
+    expect(d.body.error).toContain("still a draft");
+    // An entry with no exit can't even be saved: a trade it opens needs a stop (the composer's check, stop.none).
+    const noExit = await without("t_stop");
     expect(noExit.status).toBe(400);
-    const noEntry = await h.call("POST", "/templates", { command_id: cmd(), name: "T", blocks: [{ kind: "auto_exit", name: "x", code: NEVER }] });
-    expect(noEntry.status).toBe(400);
+    expect(noExit.body.error).toContain("no stop for x:ok-ok/x:USDC");
   });
 
   test("a block that fails its checks is refused at save, with the reason; the same command twice is one template", async () => {
     const { h } = await setup();
-    for (const [code, says] of [
-      ["close(-1) > close(0)", "the bars back"], // past the bar that just closed
-      ["close(bars_held) > 1", "bars_held"], // an offset that isn't fixed, and a name a probe can't see
-      ["close(0) - 1.0", "must return bool"],
-      ["export function evaluate() { return true; }", "Syntax"], // code isn't a block
-      ["position > 0", "position"], // a probe can't see the trade
+    const gated = (pass: string) => {
+      const file: any = strategyFor();
+      file.tree.children.unshift({ id: "t_gate", type: "logic", title: "gate", pass });
+      return file;
+    };
+    for (const [pass, says] of [
+      ["nope > 1.0", "it reads nope, which is no connection here"], // cel.unknown_name
+      ["1.0 - 1.0", "it answers a number, and true or false is wanted here"], // cel.type
+      ["export function evaluate() { return true; }", "it doesn't parse"], // cel.parse: code isn't a block
     ] as const) {
-      const r = await template(h, code);
+      const r = await saveTemplate(h, gated(pass));
       expect(r.status).toBe(400);
       expect(r.body.error).toContain(says);
     }
-    expect((await template(h, "true", "close(0) > entry_price && bars_held > 2 && position > 0")).status).toBe(201); // an exit can
-    expect((await h.call("POST", "/templates", { command_id: cmd(), name: "T", blocks: [{ kind: "probe", name: "p", code: "true" }, { kind: "auto_exit", name: "x", code: "false" }], entry: { stop: "close(0) > 1" } })).status).toBe(400); // a stop must be a price
     const id = cmd();
-    const body = { command_id: id, name: "T", blocks: [{ kind: "probe", name: "p", code: ALWAYS }, { kind: "auto_exit", name: "x", code: NEVER }] };
-    const a = await h.call("POST", "/templates", body);
-    const b = await h.call("POST", "/templates", body);
+    const a = await saveTemplate(h, strategyFor(), { command_id: id });
+    const b = await saveTemplate(h, strategyFor(), { command_id: id });
     expect([a.status, b.status]).toEqual([201, 200]);
     expect(b.body.version_id).toBe(a.body.version_id);
   });
@@ -128,21 +152,25 @@ const strategyFor = (assets = ["x:ok-ok", "x:USDC"]) => ({
 });
 
 describe("deploying", () => {
-  const TRADE = { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } };
-  const values = { assets: [["x:ok-ok", "x:USDC"]], interval: "1s", trade: TRADE };
-  const recipe = (h: Host, v: unknown = values) =>
-    h.call("POST", "/templates", { command_id: cmd(), name: "T", blocks: [{ kind: "probe", name: "p", code: ALWAYS }, { kind: "auto_exit", name: "x", code: NEVER }], values: v });
+  // A template is its file (10.1e): this one's buy size is an `open` value, with its own default when given one.
+  const sized = (dflt?: number) => {
+    const file: any = strategyFor();
+    file.connections.size = { value: { type: "number", exclusiveMinimum: 0, ...(dflt === undefined ? {} : { default: dflt }) }, set_by: "open" };
+    file.tree.children[0].fields.qty = { cel: "size" };
+    return file;
+  };
+  const recipe = (h: Host, file: object = sized(5)) => saveTemplate(h, file);
 
   test("a template states its values; a deployment takes them, says where each came from, and waits for you", async () => {
     const { h, orb, sector } = await setup();
     const t = (await recipe(h)).body;
-    const d = await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, sector_id: orb.sector_id, file: JSON.stringify(strategyFor()) });
+    const d = await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, sector_id: orb.sector_id });
     expect(d.status).toBe(201);
     expect(d.body.state).toBe("awaiting_approval");
-    expect(d.body.sources).toMatchObject({ trade: { source: "template" }, interval: { source: "template" } }); // 6.9 adds lane:<conn> entries
+    // The open value nobody gave takes the file's own default (deployments.mdx rule 3). 6.9 adds lane:<conn> entries.
+    expect(d.body.sources).toMatchObject({ size: { source: "template" } });
+    expect(JSON.parse(d.body.fitted).values).toEqual({ size: 5 });
     expect(d.body.lanes).toEqual({ venue: { orb_id: orb.id, source: "chosen" } }); // one orb in the sector: the lane is chosen for you (M4)
-    expect(d.body.assets).toEqual(["x:ok-ok", "x:USDC"]);
-    expect(d.body.trade.spot.qty).toEqual(QTY);
     // Nothing runs before you approve.
     await Bun.sleep(1500);
     expect((await journal(h, sector)).some((e) => e.type === "mission.started")).toBe(false);
@@ -156,19 +184,17 @@ describe("deploying", () => {
   test("your value wins over the template's; a value nobody gave is refused, by name", async () => {
     const { h, orb } = await setup();
     const t = (await recipe(h)).body;
-    const mine = await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, sector_id: orb.sector_id, interval: "2s" });
-    expect(mine.body.interval).toBe("2s");
-    expect(mine.body.sources.interval.source).toBe("you");
-    // A list the template doesn't trade, and a trade spot can't open with, are refused before you approve.
-    expect((await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, sector_id: orb.sector_id, trade: { spot: { ...TRADE.spot, assets: ["paper:eth", "paper:usdc"] } } })).status).toBe(400);
-    const sell = await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, sector_id: orb.sector_id, trade: { spot: { ...TRADE.spot, side: "sell" } } });
-    expect(sell.status).toBe(400);
-    expect(sell.body.error).toContain("spot can't open with a sell");
-    const bare = (await recipe(h, {})).body;
+    const mine = await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, sector_id: orb.sector_id, values: { size: 2 } });
+    expect(JSON.parse(mine.body.fitted).values).toEqual({ size: 2 });
+    expect(mine.body.sources.size.source).toBe("you");
+    // A value the strategy doesn't state is refused before you approve.
+    const nobody = await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, sector_id: orb.sector_id, values: { nobody: 1 } });
+    expect([nobody.status, nobody.body.error]).toEqual([400, "this strategy has no open value called nobody"]);
+    // An open value with no default and none given: refused, naming it (no model is set here).
+    const bare = (await recipe(h, sized())).body;
     const missing = await h.call("POST", "/deployments", { command_id: cmd(), version_id: bare.version_id, sector_id: orb.sector_id });
     expect(missing.status).toBe(400);
-    expect(missing.body.error).toContain("interval");
-    expect(missing.body.error).toContain("trade");
+    expect(missing.body.error).toContain("size");
     // Declining ends it; nothing ran.
     const d = (await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, sector_id: orb.sector_id })).body;
     expect((await h.call("POST", `/deployments/${d.id}/decline`)).body.state).toBe("stopped");
@@ -177,10 +203,14 @@ describe("deploying", () => {
 
   test("a deployment that would open with a sell is refused before you approve: spot can't short", async () => {
     const { h, orb } = await setup();
-    const t = (await template(h, ALWAYS, NEVER)).body;
-    const r = await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, sector_id: orb.sector_id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "sell", qty: QTY } }, interval: "1s" });
+    // A file whose only orders sell yields no entry: a draft, which nothing deploys (state-machine #template).
+    const file: any = strategyFor();
+    file.tree.children[0].fields.side = "sell";
+    const t = (await saveTemplate(h, file)).body;
+    expect(t.state).toBe("draft");
+    const r = await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, sector_id: orb.sector_id });
     expect(r.status).toBe(400);
-    expect(r.body.error).toContain("spot can't open with a sell");
+    expect(r.body.error).toContain("still a draft");
   }, 30_000);
 });
 
@@ -399,8 +429,7 @@ describe("the studio", () => {
     const { h } = await setup();
     // A sell stop far above the price would fire at once: refused, naming why (modes/spot/order-types/stop-loss,
     // "Refused when"), in the test as at the live door. The exit says yes on every close, so the trade still ends.
-    const body = { command_id: cmd(), name: "S", blocks: [{ kind: "probe", name: "p", code: ALWAYS }, { kind: "auto_exit", name: "x", code: ALWAYS }], entry: { stop: "close(0) * 100.0" } };
-    const t = (await h.call("POST", "/templates", body)).body;
+    const t = (await saveTemplate(h, strategy("studio-stop-above"))).body;
     const r = (await runStudio(h, t.version_id, T0, T0 + 10 * BAR)).report;
     expect(r.refused.length).toBeGreaterThan(0);
     expect(r.refused.every((x: any) => x.reason.endsWith("it would fire at once"))).toBe(true);
@@ -412,8 +441,7 @@ describe("the studio", () => {
 
   test("a target closes on the close past it", async () => {
     const { h } = await setup();
-    const body = { command_id: cmd(), name: "T", blocks: [{ kind: "probe", name: "p", code: ALWAYS }, { kind: "auto_exit", name: "x", code: NEVER }], entry: { target: "close(0) * 0.5" } };
-    const t = (await h.call("POST", "/templates", body)).body;
+    const t = (await saveTemplate(h, strategy("studio-target"))).body;
     const r = (await runStudio(h, t.version_id, T0, T0 + 10 * BAR)).report;
     expect(r.fills[1].side).toBe("sell");
     expect(r.fills[1].basis).toBe("open");
@@ -457,37 +485,44 @@ describe("the studio", () => {
 
   test("a gate that reads what a test can't give is disarmed the way its need says, and listed as a gap", async () => {
     const { h } = await setup();
-    const make = (needs: any) => h.call("POST", "/templates", { command_id: cmd(), name: "Q", needs, blocks: [{ kind: "probe", name: "p", code: ALWAYS }, { kind: "auto_exit", name: "x", code: NEVER }, { kind: "condition", name: "spread", code: 'quote("bid") > 1.0' }] });
-    const pass = (await runStudio(h, (await make({ book: { quotes: true, in_test: "pass" } })).body.version_id, T0, T0 + 5 * BAR)).report;
+    // The quote connection says what a test does with it (connections.mdx `in_test`), or the test is refused by name.
+    const make = (inTest?: "pass" | "block") => {
+      const file = strategy(inTest === "block" ? "studio-quote-block" : "studio-quote-pass");
+      if (inTest === undefined) delete file.connections.quote.in_test;
+      return saveTemplate(h, file);
+    };
+    const pass = (await runStudio(h, (await make("pass")).body.version_id, T0, T0 + 5 * BAR)).report;
     expect(pass.fills.length).toBe(1);
     expect(pass.fidelity_gaps.join(" ")).toContain("bolder than live");
-    const block = (await runStudio(h, (await make({ book: { quotes: true, in_test: "block" } })).body.version_id, T0, T0 + 5 * BAR)).report;
+    const block = (await runStudio(h, (await make("block")).body.version_id, T0, T0 + 5 * BAR)).report;
     expect(block.fills.length).toBe(0);
     expect(block.fidelity_gaps.join(" ")).toContain("blocked every entry");
     // Nothing said: it isn't quietly let through.
-    const silent = await runStudio(h, (await make({ book: { quotes: true } })).body.version_id, T0, T0 + 5 * BAR);
+    const silent = await runStudio(h, (await make()).body.version_id, T0, T0 + 5 * BAR);
     expect(silent.state).toBe("failed");
     expect(silent.reason).toContain("doesn't say in_test");
   }, 40_000);
 
   test("a block can't read what its strategy didn't declare", async () => {
     const { h } = await setup();
-    const quote = await h.call("POST", "/templates", { command_id: cmd(), name: "Q", blocks: [{ kind: "probe", name: "p", code: 'quote("bid") > 1.0' }, { kind: "auto_exit", name: "x", code: NEVER }] });
-    expect([quote.status, quote.body.error]).toEqual([400, "p reads a quote, and needs has nothing with quotes: true"]);
-    const data = await h.call("POST", "/templates", { command_id: cmd(), name: "Q", blocks: [{ kind: "probe", name: "p", code: 'data("news", "score") > 1.0' }, { kind: "auto_exit", name: "x", code: NEVER }] });
-    expect(data.status).toBe(400);
-    expect(data.body.error).toContain("no news with a data topic");
-    expect((await h.call("POST", "/templates", { command_id: cmd(), name: "Q", blocks: [{ kind: "probe", name: "p", code: ALWAYS, live_only: true }, { kind: "auto_exit", name: "x", code: NEVER }] })).status).toBe(400);
+    // Every name a formula reads is one of the file's own connections (composer check, cel.unknown_name).
+    const reading = (pass: string) => {
+      const file: any = strategyFor();
+      file.tree.children.unshift({ id: "t_gate", type: "logic", title: "gate", pass });
+      return saveTemplate(h, file);
+    };
+    const quote = await reading("quote.body[0].bid > 1.0");
+    expect([quote.status, quote.body.error]).toEqual([400, 'the formula "quote.body[0].bid > 1.0": it reads quote, which is no connection here']);
+    const data = await reading("news.body[0].score > 1.0");
+    expect([data.status, data.body.error]).toEqual([400, 'the formula "news.body[0].score > 1.0": it reads news, which is no connection here']);
   }, 30_000);
 
   test("a sweep runs one strategy over a range of a named value, ranked, each as it runs alone", async () => {
     const { h } = await setup();
-    // A converted template has no lookback value (composer/convert.ts: no indicator converts, close() takes a literal
-    // index, and bars_held has no equivalent), so n is a price level here: nothing to warm up, and no fractional
-    // lookback to refuse. Both of those asserts are on the 10.1d indicator item, and come back when indicators convert
-    // (Manager ruling, M3 ii). The fault tape runs 100 to 120: at n = 2 the exit sells often, at 30 never.
-    const body = { command_id: cmd(), name: "W", values: { n: 2, far: 0.5 }, blocks: [{ kind: "probe", name: "p", code: "close(0) > close(1)" }, { kind: "auto_exit", name: "x", code: "close(0) > 100.0 + n" }], entry: { stop: "close(0) * far" } };
-    const t = (await h.call("POST", "/templates", body)).body;
+    // n and far are the file's open values, each with its own default (deployments.mdx rule 3). n is a price level:
+    // nothing to warm up, and no fractional lookback to refuse (the 10.1d indicator item owns those).
+    // The fault tape runs 100 to 120: at n = 2 the exit sells often, at 30 never.
+    const t = (await saveTemplate(h, strategy("studio-sweep"))).body;
     expect((await h.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "fault-dex", trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1m", from: T0, to: T0 + 5 * BAR, sweep: { nobody: [1] } })).status).toBe(400);
     const r = (await runStudio(h, t.version_id, T0, T0 + 60 * BAR, ["x:ok-ok", "x:USDC"], { sweep: { n: [2, 30] } })).report;
     expect(r.values).toEqual({ n: 2, far: 0.5 });
@@ -506,7 +541,7 @@ describe("the studio", () => {
 
   test("a deployment fills a named value and pins approval to its values_hash", async () => {
     const { h, orb } = await setup();
-    const t = (await h.call("POST", "/templates", { command_id: cmd(), name: "V", values: { level: 1000000 }, blocks: [{ kind: "probe", name: "p", code: "close(0) > level" }, { kind: "auto_exit", name: "x", code: NEVER }] })).body;
+    const t = (await saveTemplate(h, strategy("studio-level"))).body;
     expect((await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: orb.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1m", values: { nobody: 1 } })).status).toBe(400);
     const d = (await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: orb.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1m", values: { level: 1 } })).body;
     expect(d.sources.level.source).toBe("you");
@@ -520,29 +555,39 @@ describe("the studio", () => {
 
   test("every need is met at deploy, or refused by name", async () => {
     const { h, orb } = await setup();
-    const make = (extra: any) => h.call("POST", "/templates", { command_id: cmd(), name: "N", blocks: [{ kind: "probe", name: "p", code: ALWAYS }, { kind: "auto_exit", name: "x", code: NEVER }], ...extra });
-    const deployIt = async (t: any) => h.call("POST", "/deployments", { command_id: cmd(), version_id: t.body.version_id, sector_id: orb.sector_id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1m" });
-    // Whether anything serves a connection is matched at deploy and in a test, not at save (strategies.mdx: "Every
-    // connection is met", and a test's table: no past and nothing said, the test is refused, by name).
-    const weekly = await make({ blocks: [{ kind: "probe", name: "p", code: 'close("2w", 0) > 1.0' }, { kind: "auto_exit", name: "x", code: NEVER }] });
+    // A file reading `extra` connections through a gate: what serves them is matched at deploy (lanes.ts meetsRooms) and
+    // in a test, not at save (strategies.mdx: "Every connection is met", and a test's table: no past and nothing said,
+    // the test is refused, by name).
+    const make = (extra: Record<string, unknown>, pass: string) => {
+      const file: any = strategyFor();
+      Object.assign(file.connections, extra);
+      file.tree.children.unshift({ id: "t_gate", type: "logic", title: "gate", pass });
+      return saveTemplate(h, file);
+    };
+    const deployIt = async (t: any) => h.call("POST", "/deployments", { command_id: cmd(), version_id: t.body.version_id, sector_id: orb.sector_id });
+    const weekly = await make({ bars_2w: { room: "market.fault-dex.{assets}.bar.2w", assets: [["x:ok-ok", "x:USDC"]], last: 1, wake: "each" } }, "bars_2w.body[0].close > 1.0");
     expect(weekly.status).toBe(201);
     const week = await deployIt(weekly);
-    expect([week.status, week.body.error]).toEqual([400, "p needs 2w bars, and nothing here offers it"]);
+    expect([week.status, week.body.error]).toEqual([400, "bars_2w needs 2w bars, and nothing here offers it"]);
     const weekTest = (await h.call("POST", "/tests", { command_id: cmd(), version_id: weekly.body.version_id, thread: "fault-dex", trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1m", from: T0, to: T0 + 5 * BAR })).body;
     await until(async () => ["done", "failed"].includes((await h.call("GET", `/tests/${weekTest.id}`)).body.state), 20_000, "the test");
     const weekRun = (await h.call("GET", `/tests/${weekTest.id}`)).body;
     expect([weekRun.state, weekRun.reason]).toEqual(["failed", "the bars_2w connection has no past to replay"]);
-    const news = await deployIt(await make({ needs: { news: { data: "nobody-publishes", in_test: "pass" } }, blocks: [{ kind: "probe", name: "p", code: 'data("news", "score") > 1.0' }, { kind: "auto_exit", name: "x", code: NEVER }] }));
-    expect([news.status, news.body.error]).toEqual([400, "p needs the nobody-publishes topic, and nothing here offers it"]);
-    const limit = await deployIt(await make({ needs: { spot: { trade: { order_types: ["limit"] } } } }));
-    expect([limit.status, limit.body.error]).toEqual([400, "spot needs limit orders, and the orb's thread doesn't declare them"]);
+    // A room no installed thread has, and an order type the venue doesn't declare, are refused by the check at save.
+    const news = await make({ news: { room: "data.nobody-publishes.news", last: 1, wake: "each", in_test: "pass" } }, "news.body.size() > 0");
+    expect([news.status, news.body.error]).toEqual([400, "news: no installed thread has the room data.nobody-publishes.news"]);
+    const file: any = strategyFor();
+    file.tree.children[0].fields = { side: "buy", type: "limit", qty: { cel: "5" }, price: { cel: "1.0" } };
+    const limit = await saveTemplate(h, file);
+    expect(limit.status).toBe(400);
+    expect(limit.body.error).toContain("doesn't declare the order type limit");
   }, 30_000);
 
   test("a year of one-minute bars runs in one sandbox, and fast", async () => {
     const { h } = await setup();
-    // An indicator-free gate: the converter has no old indicator (highest, sma) to convert, as indicators are tool
-    // threads (concepts/strategies.mdx); that gap is on the 10.1d ledger. The year and its speed are what this proves.
-    const t = (await template(h, "close(0) > close(1) && close(0) > close(2)", "close(0) < close(1)")).body;
+    // An indicator-free gate (indicators are tool threads, concepts/strategies.mdx; that gap is on the 10.1d ledger).
+    // The year and its speed are what this proves: on paper-dex, buying 1e-12 ETH.
+    const t = (await saveTemplate(h, withQty(on(strategy("studio-two-up"), "paper-dex", ["paper:eth", "paper:usdc"]), "0.000000000001"))).body;
     const from = Date.UTC(2025, 0, 1);
     const started = Date.now();
     const run = (await h.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "paper-dex", trade: { spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty: { amount: "1000000", asset: "paper:eth", decimals: 18 } } }, interval: "1m", from, to: from + 365 * 86_400_000 })).body;
@@ -606,16 +651,14 @@ describe("the studio", () => {
     await until(async () => (await b.call("GET", `/tests/${q.id}`)).body.state === "cancelled", 10_000, "cancelled");
   }, 40_000);
 
-  // A stop and a take profit inside one bar (build plan 9.4b): the tie. On the fault tape at
-  // interval 1h, bar 16 is the tie bar for close(0) * 0.99 / close(0) * 1.05 levels taken at the
-  // entry close. A test with both levels reads the smaller bars of its own, even when no block reads
-  // them, settling from the smaller bars, whose first touching is the low side, so the stop still
-  // fills and nothing is guessed. (The guess path with no smaller bars at all is exercised directly
-  // by runBatch in tests/tie.test.ts.)
-  test("with no block reading smaller bars, the test fetches them itself and settles from them: the stop fills and nothing is guessed", async () => {
+  // A stop and a target inside one bar (build plan 9.4b). On the fault tape at interval 1h, bar 16 reaches both the
+  // close(0) * 0.99 stop and the close(0) * 1.05 target taken at the entry close. fault-dex declares no take_profit, so
+  // the target is a close line, not a resting order: nothing competes inside the bar, the test fetches no smaller bars
+  // for it (Master check 2 on 10.1e), the stop fills, and nothing is guessed. The resting tie and its descent are
+  // exercised by tests/tie.test.ts and the replay's tie tests.
+  test("a resting stop and a close-line target in one bar: the stop fills, and nothing is guessed", async () => {
     const { h } = await setup();
-    const tpl = { command_id: cmd(), name: "T", blocks: [{ kind: "probe", name: "probe", code: ALWAYS }, { kind: "auto_exit", name: "exit", code: NEVER }], entry: { stop: "close(0) * 0.99", target: "close(0) * 1.05" } };
-    const t = (await h.call("POST", "/templates", tpl)).body;
+    const t = (await saveTemplate(h, strategy("studio-tie-no-read"))).body;
     const body = (await h.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "fault-dex", trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: { amount: "100000000000000000", asset: "paper:eth", decimals: 18 } } }, interval: "1h", from: T0, to: T0 + 17 * 3_600_000 })).body;
     await until(async () => ["done", "failed"].includes((await h.call("GET", `/tests/${body.id}`)).body.state), 60_000, "the test");
     const r = (await h.call("GET", `/tests/${body.id}`)).body;
@@ -623,10 +666,9 @@ describe("the studio", () => {
     expect(r.report.fidelity_gaps.some((g: string) => g.includes("stop and a take profit"))).toBe(false);
   }, 120_000);
 
-  test("with 1m bars read by a block, the tie settles from the smaller bars: the low side touched first, so the stop still fills and nothing is guessed", async () => {
+  test("with 1m bars read by a block, a resting stop and a close-line target in one bar: the stop fills, and nothing is guessed", async () => {
     const { h } = await setup();
-    const body = { command_id: cmd(), name: "S", blocks: [{ kind: "probe", name: "p", code: "close(0) > 0 ? close(\"1m\", 0) > 0 : false" }, { kind: "auto_exit", name: "x", code: NEVER }], entry: { stop: "close(0) * 0.99", target: "close(0) * 1.05" } };
-    const t = (await h.call("POST", "/templates", body)).body;
+    const t = (await saveTemplate(h, strategy("studio-tie-1m-read"))).body;
     const b = (await h.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "fault-dex", trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: { amount: "100000000000000000", asset: "paper:eth", decimals: 18 } } }, interval: "1h", from: T0, to: T0 + 17 * 3_600_000 })).body;
     await until(async () => ["done", "failed"].includes((await h.call("GET", `/tests/${b.id}`)).body.state), 60_000, "the test");
     const run = (await h.call("GET", `/tests/${b.id}`)).body;
@@ -638,7 +680,7 @@ describe("the studio", () => {
 describe("paper market data", () => {
   test("paper-dex refuses a last-N read and serves from/to the same way every time", async () => {
     const { h, orb } = await setup({}, "paper-net", ["paper-dex"]);
-    const t = (await template(h, ALWAYS, NEVER)).body;
+    const t = (await saveTemplate(h, withQty(atInterval(on(strategy("studio-always-never"), "paper-dex", ["paper:eth", "paper:usdc"]), "1h"), "0.000000000000000001"))).body;
     const from = Date.UTC(2026, 5, 1);
     const run = () => h.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "paper-dex", trade: { spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty: { amount: "1", asset: "paper:eth", decimals: 18 } } }, interval: "1h", from, to: from + 48 * 3_600_000 });
     const a = (await run()).body;

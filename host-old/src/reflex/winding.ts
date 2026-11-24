@@ -3,8 +3,8 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
 import { isOneOf, move, row, rows } from "@agentix/kernel";
-import { DEPLOYMENT_RUNNING, deploymentMachine } from "../lifecycle/machines";
-import type { By } from "../trading/journal";
+import { DEPLOYMENT_RUNNING, DEPLOYMENT_UNAPPROVED, deploymentMachine } from "../lifecycle/machines";
+import { append, type By } from "../trading/journal";
 import { liftKill, raiseKill, standingKills } from "../trading/kills";
 import { writeExpectationReport } from "../trading/expectations";
 import { effectiveExplore } from "../composer/store";
@@ -58,4 +58,32 @@ export function windDown(db: Database, deploymentId: number, level: "reduce" | "
 export function requireEntriesOpen(db: Database, deploymentId: number): string | null {
   const d = deployment(db, deploymentId);
   return d && d.state !== "deployed" ? `deployment ${d.id} is ${d.state}, so nothing new opens` : null;
+}
+
+const OldRow = z.object({ id: z.number(), sector_id: z.number(), version_id: z.number(), state: z.string() });
+
+/**
+ * The boot check for deployments from before strategy files (build plan 10.1e): one that has no file can't run, and
+ * nothing converts it. Before the door opens, each one not stopped is settled, and no row is wiped:
+ * - awaiting approval or fitting: stopped, with the reason journaled;
+ * - deployed, paused or winding down: wound down at `reduce`, so nothing new opens and nothing it holds is closed
+ *   silently, with a named issue saying to close it or redeploy it as a strategy file. It stops once nothing is open.
+ * Running it again changes nothing: a stopped row is skipped, and its issue is opened once.
+ */
+export function stopOldDeployments(db: Database, openIssue: (db: Database, dep: z.infer<typeof OldRow>, openMissions: number) => void, log?: (event: string, detail?: Record<string, unknown>) => void) {
+  const old = rows(OldRow, db.query("SELECT id, sector_id, version_id, state FROM deployments WHERE file IS NULL AND state != 'stopped' ORDER BY id").all());
+  for (const dep of old) {
+    db.transaction(() => {
+      if (isOneOf(DEPLOYMENT_UNAPPROVED, dep.state)) {
+        append(db, { sector_id: dep.sector_id, mission_id: null, deployment_id: dep.id, type: "deployment.refused", by: { kind: "host" }, content: { missing: [], reason: "it is from before strategy files, so it can't run: redeploy it as a strategy file" } });
+        move(db, deploymentMachine, "deployments", dep.id, dep.state, "stopped");
+      } else {
+        // wound_down is raised by the user alone (kills.ts, the kill table), as every wind-down is; the boot conversion
+        // raised it the same way, and nothing here changes who may.
+        windDown(db, dep.id, "reduce", `deployment ${dep.id} is from before strategy files, so it can't run: close it, or redeploy it as a strategy file`, { kind: "user" });
+        openIssue(db, dep, openMissionsOf(db, dep.id).length);
+      }
+    }).immediate();
+    log?.("deployment.old_stopped", { deployment: dep.id, was: dep.state });
+  }
 }

@@ -1,0 +1,140 @@
+{
+  "agentix": 1,
+  "name": "tie-engine-offtick",
+  "directions": "Buy above 99.5 with a stop just under 1% below, off the tick, and a take profit 5% over, both resting.",
+  "explore": {
+    "every": "1h"
+  },
+  "connections": {
+    "bars": {
+      "room": "market.parity-net.{assets}.bar.1h",
+      "assets": [
+        [
+          "x:OPEN",
+          "x:USDC"
+        ]
+      ],
+      "last": 1,
+      "wake": "each"
+    },
+    "venue": {
+      "trade": "parity-net",
+      "mode": "spot",
+      "assets": [
+        "x:OPEN",
+        "x:USDC"
+      ],
+      "modifiers": {
+        "out": [
+          "data.side == 'sell' && data.type == 'stop_loss' ? {'side': data.side, 'type': data.type, 'qty': data.qty, 'trigger_price': double(int(double(int(data.trigger_price / instruments.tick + 0.999999999)) * instruments.tick * instruments.scale + 0.5)) / instruments.scale} : data.side == 'sell' && data.type == 'take_profit' ? {'side': data.side, 'type': data.type, 'qty': data.qty, 'trigger_price': double(int(double(int(data.trigger_price / instruments.tick + 0.000000001)) * instruments.tick * instruments.scale + 0.5)) / instruments.scale} : data"
+        ]
+      }
+    },
+    "instruments": {
+      "value": {
+        "type": "object",
+        "properties": {
+          "tick": {
+            "type": "number"
+          },
+          "scale": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "tick",
+          "scale"
+        ]
+      },
+      "set_by": "written",
+      "is": {
+        "tick": 0.01,
+        "scale": 100.0
+      }
+    }
+  },
+  "tree": {
+    "id": "t_root",
+    "type": "line",
+    "title": "top",
+    "children": [
+      {
+        "id": "t_entry",
+        "type": "logic",
+        "title": "entry",
+        "pass": "bars.body[0].close > 99.5"
+      },
+      {
+        "id": "t_buy",
+        "type": "order",
+        "title": "entry order",
+        "via": "venue",
+        "bound": "once",
+        "fields": {
+          "side": "buy",
+          "type": "market",
+          "qty": {
+            "cel": "1.0"
+          }
+        },
+        "ask": {
+          "deadline": "30s",
+          "catch": {
+            "retry": 3
+          }
+        }
+      },
+      {
+        "id": "t_guard",
+        "type": "all",
+        "title": "guard",
+        "children": [
+          {
+            "id": "t_stop",
+            "type": "order",
+            "title": "stop",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "sell",
+              "type": "stop_loss",
+              "qty": "held",
+              "trigger_price": {
+                "cel": "bars.body[0].close * 0.99005"
+              }
+            },
+            "ask": {
+              "deadline": "30s",
+              "catch": {
+                "retry": 3
+              }
+            }
+          },
+          {
+            "id": "t_target",
+            "type": "order",
+            "title": "take profit",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "sell",
+              "type": "take_profit",
+              "qty": {
+                "cel": "1.0"
+              },
+              "trigger_price": {
+                "cel": "bars.body[0].close * 1.05"
+              }
+            },
+            "ask": {
+              "deadline": "30s",
+              "catch": {
+                "retry": 3
+              }
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

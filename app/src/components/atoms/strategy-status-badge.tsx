@@ -1,7 +1,7 @@
 import * as React from "react";
 import { Badge } from "@/components/atoms/badge";
 import type { StrategyStatus } from "@/types/backtest";
-import type { DeploymentStatus } from "@/types/strategy-compile";
+import type { DeploymentStatus } from "@/types/deployment";
 
 export type AnyStrategyStatus = StrategyStatus | DeploymentStatus;
 

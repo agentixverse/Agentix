@@ -14,13 +14,11 @@ import { createSecrets } from "../sandbox/secrets";
 import { createSandboxes, type Sandboxes } from "../sandbox/sandboxes";
 import { realThreads } from "../sandbox/caller";
 import { discoverReleases } from "../threads/releases";
-import { DEFAULT_ENTRY } from "../reflex/reflex";
 import { evaluateThreshold } from "../composer/wasm";
 import { acceptBalances, acceptPosition, adoptPosition, markOutsideCare, noticeSilence, statementHeard } from "../reflex/reconcile";
 import { createThresholds, type ThresholdRunner } from "../reflex/reflex";
 import { createComposerManager, type ComposerManager } from "../composer/manager";
 import { killComposerProcs } from "../sandbox/composer-spawn";
-import { convertOldDeployments } from "../composer/convert";
 import { expireUserAnswers, tickCheckins } from "../composer/checkins";
 import { createMissionScouts, type MissionScouts } from "../agents/scout";
 import { createFittingScout } from "../agents/fitting";
@@ -32,7 +30,8 @@ import { runReplay, type ReplayReport, type Batch } from "../reflex/replay";
 import { Refusal } from "../tradespace/errors";
 import { createOfficer, type Officer } from "../agents/compliance";
 import { createRunner } from "../agents/runner";
-import { clearDust, closeDay, syncIssues } from "../reflex/adjustments";
+import { clearDust, closeDay, openOldDeploymentIssue, syncIssues } from "../reflex/adjustments";
+import { stopOldDeployments } from "../reflex/winding";
 import type { Valuation } from "../trading/valuation";
 import { fittedOf, installedThreads, readDeployment, readVersion } from "../reflex/commands";
 import { z } from "zod";
@@ -312,8 +311,9 @@ export function createHost(config: Config, deps: Deps = {}) {
     }
     checkStop();
 
-    // Old deployments convert before the door opens: nothing that answers a request or a room has run yet.
-    if (threads !== null) await convertOldDeployments(d, t, log);
+    // Deployments from before strategy files are settled before the door opens (10.1e): nothing that answers a
+    // request or a room has run yet. It reads only the database, so it runs with or without threads.
+    stopOldDeployments(d, openOldDeploymentIssue, log);
     go("open", { opened_at: Date.now() });
     q.start();
     if (threads !== null) {
@@ -408,7 +408,7 @@ export function createHost(config: Config, deps: Deps = {}) {
       untilCancelled.catch(() => {});
       let batch: Awaited<ReturnType<typeof prepareBatch>>;
       try {
-        batch = await Promise.race([prepareBatch(d, sb, setup, readVersion(d, t.version_id)!, cancelled, t.version_id), untilCancelled]);
+        batch = await Promise.race([prepareBatch(d, sb, setup, cancelled, t.version_id), untilCancelled]);
       } finally {
         if (stopWatch) clearInterval(stopWatch);
       }
@@ -521,7 +521,7 @@ export function createHost(config: Config, deps: Deps = {}) {
           return t?.state === "cancelled" || t?.state === "failed";
         });
         const cancelled = () => preparationStopped || stopRequested || !db || terminal();
-        batch = await prepareBatch(d, sb, stored, readVersion(d, version)!, cancelled, version);
+        batch = await prepareBatch(d, sb, stored, cancelled, version);
         if (cancelled()) throw new Refusal(409, `compare's test ${pending.id} was cancelled`);
       } catch (error) {
         // Cleanup first, for 409s and other failures alike: a cancelled comparison still marks its

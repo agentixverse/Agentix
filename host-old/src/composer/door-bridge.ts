@@ -11,7 +11,7 @@ import { ExpectationTable, measureApplies, type Measure } from "../trading/expec
 import { AssetList } from "../modes/assets";
 import { filledOf, tradeOf, type Action } from "../trading/positions";
 import type { Trading } from "../trading/trading";
-import { deploymentProgram } from "./store";
+import { deploymentProgram, versionFileFor } from "./store";
 
 // The composer's ask to a trade connection, turned into exactly one call on the door (order rules 7, 9 and 11; door,
 // Fields). The ask's `to` connection picks its lane's orb: a missing or stopped lane is refused by name (6.9, Q9). The ask's fields choose the call: a buy is an entry; a sell names no trade, so it is split first-in,
@@ -150,7 +150,8 @@ export function createDoorBridge(deps: { db: Database; trading: Trading; deploym
     const hit = cache.get(vid);
     if (hit) return hit;
     let file: string | null = null;
-    if (vid != null) file = row(z.object({ file: z.string().nullable() }), deps.db.query("SELECT file FROM template_versions WHERE id = ?").get(vid))?.file ?? null;
+    // The deployment's current version runs the deployment's own file; an older one, its own (store.ts versionFileFor).
+    if (vid != null) file = versionFileFor(deps.db, deps.deploymentId, vid);
     if (!file) file = deploymentProgram(deps.db, deps.deploymentId)?.file ?? "{}";
     const parsed = z.object({ connections: z.record(z.string(), z.unknown()).optional() }).safeParse(JSON.parse(file));
     const connections = parsed.success ? (parsed.data.connections ?? {}) : {};

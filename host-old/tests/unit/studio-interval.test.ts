@@ -16,7 +16,7 @@ const world = () => {
   migrate(db);
   const now = Date.now();
   db.run("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('rel', 'fault-dex', '1.0.0', ?, 'installed', ?)", [FAULT_DEX, now]);
-  db.run("INSERT INTO template_versions (id, template_id, hash, blocks, created_at) VALUES (1, 1, 'v', '[]', ?)", [now]);
+  db.run("INSERT INTO template_versions (id, template_id, hash, created_at) VALUES (1, 1, 'v', ?)", [now]);
   return { db, now };
 };
 const trade = { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: { amount: "1", asset: "paper:eth", decimals: 18 } } };

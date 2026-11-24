@@ -126,17 +126,7 @@ function DeploymentCard({
     >
       <div className="flex flex-wrap items-center gap-2">
         <StatusPip state={d.state} />
-        {strategyHash ? (
-          <Link
-            href={`/observatory/strategies/${strategyHash}`}
-            className="truncate text-sm font-medium hover:underline"
-            data-testid="deployment-card-link"
-          >
-            {name}
-          </Link>
-        ) : (
-          <span className="truncate text-sm font-medium">{name}</span>
-        )}
+        <span className="truncate text-sm font-medium">{name}</span>
         <span className="text-muted-foreground ml-auto flex items-center gap-1 text-xs">
           <Clock className="size-3" />
           every {d.interval}

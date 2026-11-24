@@ -256,7 +256,7 @@ describe("8.2a expectations", () => {
     // writeExpectationReport requires a deployments row for the sector lookup
     db.query("INSERT INTO templates (command_id, command_hash, name, created_at) VALUES (?, 'hash', 't', ?)").run(`tmpl-${now}`, now);
     const template_id = (db.query("SELECT id FROM templates").get() as { id: number }).id;
-    db.query("INSERT INTO template_versions (template_id, hash, blocks, created_at) VALUES (?, ?, '[]', ?)").run(template_id, `tv-${now}`, now);
+    db.query("INSERT INTO template_versions (template_id, hash, created_at) VALUES (?, ?, ?)").run(template_id, `tv-${now}`, now);
     const version_id = (db.query("SELECT id FROM template_versions").get() as { id: number }).id;
     db.query("INSERT INTO deployments (sector_id, version_id, state, sources, command_id, command_hash, created_at) VALUES (?, ?, 'deployed', '{}', ?, 'hash', ?)").run(sector_id, version_id, `d-${now}`, now - 1000);
     writeExpectationReport(db, deployment_id, now);
@@ -740,7 +740,7 @@ describe("8.2a expectations", () => {
     db.query("INSERT INTO templates (command_id, command_hash, name, created_at) VALUES (?, 'hash', 't', ?)").run(`tmpl-${now}`, now);
     const template_id = (db.query("SELECT id FROM templates").get() as { id: number }).id;
     const file = JSON.stringify({ connections: { bars: { room } } });
-    db.query("INSERT INTO template_versions (template_id, hash, blocks, created_at, file) VALUES (?, ?, '[]', ?, ?)").run(template_id, `tv-${now}`, now, file);
+    db.query("INSERT INTO template_versions (template_id, hash, created_at, file) VALUES (?, ?, ?, ?)").run(template_id, `tv-${now}`, now, file);
     const version_id = (db.query("SELECT id FROM template_versions").get() as { id: number }).id;
     db.query("UPDATE missions SET version_id = ? WHERE id = ?").run(version_id, mission_id);
     db.query("INSERT INTO missions (sector_id, deployment_id, version_id, started_by, state, command_id, command_hash, created_at) VALUES (?, NULL, ?, 'composer', 'live', ?, 'hash', ?)").run(sector_id, version_id, `m2-${now}`, now);
