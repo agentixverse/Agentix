@@ -682,7 +682,9 @@ export function serve(api: Api) {
         if (state !== "open") return json({ error: `the host is ${state}` }, 503);
         const orb = orbs.requireNotArchived(orbs.getOrb(db, num(at)));
         const v = api.valuation();
-        if (!v) throw new Refusal(503, "the host isn't running threads, so nothing can be priced");
+        // Every holding is answered, priced or unpriced with the reason (valuation rule 2; permutations: read balances
+        // on a created orb is 200): with no threads running, nothing can be priced, and each asset says so.
+        if (!v) return json(await createMoneyViews({ db, price: async () => { throw new NoValue("the host isn't running threads, so nothing can be priced"); } }).orbBalances(orb.id));
         const views = createMoneyViews({ db, price: async (asset, o) => { try { const { quote, source } = await v.quoteOf(asset, { mode: sectors.getSector(db, orb.sector_id).mode === "paper" ? "paper" : "sector", at: o.at, sectorId: o.sectorId, orbId: o.orbId }); return { bid: quote.bid, ask: quote.ask, as_of: quote.as_of, closed: quote.closed === true, source }; } catch { return null; } } });
         return json(await views.orbBalances(orb.id));
     },

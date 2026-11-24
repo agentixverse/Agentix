@@ -44,7 +44,9 @@ describe("kills", () => {
     },
     "arm a stop": async (s) => {
       const { m } = await under(s);
-      return (await h.call("POST", `/missions/${m.id}/stop`, { trigger_price: "0" })).status;
+      // startTrade rests a 0.5 stop on fault-dex ($1 quote), so 0.75 is valid both as a first arm (stop-loss.mdx)
+      // and as a move up (laws/door.28) without racing the initial stop.
+      return (await h.call("POST", `/missions/${m.id}/stop`, { trigger_price: "0.75" })).status;
     },
     "read a mission": async (s) => {
       const { m } = await under(s);

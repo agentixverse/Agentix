@@ -103,6 +103,19 @@ describe("mission", () => {
       return (await h.call("DELETE", `/orbs/${m.orb.id}/threads/${dex.id}`)).status;
     },
     "archive its orb": async (s) => {
+      // The exploring cell is an exploration that holds nothing (state-machine.mdx: "an exploration holds nothing";
+      // an orb is archived with "no open mission or action in flight"). The lost request the other exploring cells use
+      // leaves its entry in flight, which rightly refuses an archive, so here the venue rejects the entry instead: it
+      // ends, nothing is in flight, and the mission explores on.
+      if (s === "exploring") {
+        const orb = await freshOrb();
+        const m = (await startTrade(h, orb, { spot: { assets: ["x:reject-ok", "x:USDC"], side: "buy", qty: QTY } }, fresh())).body;
+        if (!m?.id) throw new Error(`startTrade returned no mission id: ${JSON.stringify(m)}`);
+        await until(async () => (await h.call("GET", `/sectors/${sector.id}/journal`)).body.some((e: any) => e.mission_id === m.id && e.type === "block.failed" && e.content?.error?.code === "order.door_refused"), `mission ${m.id}'s entry to be refused`);
+        expect((await h.call("GET", `/missions/${m.id}`)).body.actions.map((a: any) => a.state)).toEqual(["failed"]);
+        expect((await h.call("GET", `/missions/${m.id}`)).body.state).toBe("exploring");
+        return (await h.call("POST", `/orbs/${orb.id}/archive`)).status;
+      }
       const m = await missionIn(s);
       return (await h.call("POST", `/orbs/${m.orb.id}/archive`)).status;
     },
