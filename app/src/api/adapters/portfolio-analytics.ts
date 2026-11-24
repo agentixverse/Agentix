@@ -378,6 +378,53 @@ function project(analytics: SectorAnalytics): PortfolioAnalytics {
  * `data: null` (not an error) when no sector is selected, so widgets keep one
  * uniform "nothing to show" branch.
  */
+export interface HostSectorValue {
+  usd?: { asset: string; amount: string; decimals: number } | null;
+  as_of?: number;
+  source?: string | null;
+  coverage?: unknown;
+}
+
+export interface HostSectorFigures {
+  win_rate?: { wins?: number; losses?: number; breakeven?: number } | null;
+  [key: string]: unknown;
+}
+
+/** Map real host `/sectors/:id/value` + `/sectors/:id/figures` payloads into `SectorAnalytics`. */
+export function mapSectorAnalytics(
+  sectorId: number,
+  figures: HostSectorFigures | null | undefined,
+  val: HostSectorValue | null | undefined,
+): SectorAnalytics {
+  const usd = val?.usd;
+  const rawAmount = usd ? Number(usd.amount) : 0;
+  const decimals = usd ? usd.decimals : 8;
+  const totalUsd = Number.isFinite(rawAmount) ? rawAmount / 10 ** decimals : 0;
+
+  const wr = figures?.win_rate;
+  const wins = wr?.wins ?? 0;
+  const losses = wr?.losses ?? 0;
+  const breakeven = wr?.breakeven ?? 0;
+  const decided = wins + losses + breakeven;
+  const winRatePct = decided > 0 ? (wins / decided) * 100 : 0;
+
+  const zeroBucket = { pnl: 0, pnl_percent: 0, count: 0 };
+  return {
+    sector_id: sectorId,
+    total_value: totalUsd,
+    pnl: { daily: zeroBucket, weekly: zeroBucket, monthly: zeroBucket, all_time: zeroBucket },
+    win_rate: { daily: winRatePct, weekly: winRatePct, monthly: winRatePct, all_time: winRatePct },
+    sharpe_ratio: 0,
+    max_drawdown: 0,
+    volatility: 0,
+    profit_factor: 0,
+    best_trade: null,
+    worst_trade: null,
+    asset_allocation: [],
+    equity_curve: [],
+  } as unknown as SectorAnalytics;
+}
+
 export function usePortfolioAnalytics(
   sectorId: number | null
 ): QueryState<PortfolioAnalytics> {
@@ -385,27 +432,10 @@ export function usePortfolioAnalytics(
     queryKey: ["portfolio", "analytics", sectorId],
     queryFn: async (): Promise<SectorAnalytics> => {
       const [figuresRes, valueRes] = await Promise.all([
-        api.get<Record<string, unknown>>(`/sectors/${sectorId}/figures`),
-        api.get<Record<string, unknown>>(`/sectors/${sectorId}/value`).catch(() => ({ data: {} as Record<string, unknown> })),
+        api.get<HostSectorFigures>(`/sectors/${sectorId}/figures`),
+        api.get<HostSectorValue>(`/sectors/${sectorId}/value`).catch(() => ({ data: {} as HostSectorValue })),
       ]);
-      const figures = figuresRes.data ?? {};
-      const val = valueRes.data ?? {};
-      const totalUsd = Number((val as { total_usd?: unknown }).total_usd ?? (figures as { portfolio_value?: { usd?: unknown } }).portfolio_value?.usd ?? 0) || 0;
-      const zeroBucket = { pnl: 0, pnl_percent: 0, count: 0 };
-      return {
-        sector_id: sectorId!,
-        total_value: totalUsd,
-        pnl: { daily: zeroBucket, weekly: zeroBucket, monthly: zeroBucket, all_time: zeroBucket },
-        win_rate: { daily: 0, weekly: 0, monthly: 0, all_time: 0 },
-        sharpe_ratio: 0,
-        max_drawdown: 0,
-        volatility: 0,
-        profit_factor: 0,
-        best_trade: null,
-        worst_trade: null,
-        asset_allocation: [],
-        equity_curve: [],
-      } as unknown as SectorAnalytics;
+      return mapSectorAnalytics(sectorId!, figuresRes.data, valueRes.data);
     },
     enabled: sectorId !== null,
     staleTime: 60 * 1000,

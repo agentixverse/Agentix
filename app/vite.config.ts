@@ -60,8 +60,22 @@ const config = defineConfig({
   resolve: { tsconfigPaths: true, dedupe: ['react', 'react-dom', 'react/jsx-runtime', 'react-dom/client'] },
   plugins: [devTokenPlugin(), devtools(), tailwindcss(), viteReact()],
   server: {
-    // Dev only: forward all bare host API routes to host-old (default 4848).
-    proxy: Object.fromEntries(HOST_API_PREFIXES.map((prefix) => [prefix, HOST_ORIGIN])),
+    // Dev only: forward all bare host API routes to host-old (default 4848),
+    // while letting browser navigations (GET + Accept: text/html) fall through
+    // to Vite's SPA index.html so deep-links like /issues/1 or /actions/1 work.
+    proxy: Object.fromEntries(
+      HOST_API_PREFIXES.map((prefix) => [
+        prefix,
+        {
+          target: HOST_ORIGIN,
+          bypass(req) {
+            if (req.method === 'GET' && req.headers.accept?.includes('text/html')) {
+              return '/index.html'
+            }
+          },
+        },
+      ]),
+    ),
     // 9.1 Q9: the app is one frame of a party — the dev/preview servers set the
     // same no-frames header the host serves (server.ts appResponse).
     headers: { 'Content-Security-Policy': "frame-src 'none'" },

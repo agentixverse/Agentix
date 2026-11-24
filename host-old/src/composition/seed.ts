@@ -1,6 +1,4 @@
 import type { Database } from "bun:sqlite";
-import { move } from "@agentix/kernel";
-import { orbMachine } from "../lifecycle/machines";
 import { listReleases, trustRelease } from "../threads/releases";
 import { setPriceSource } from "../trading/valuation";
 import * as sectors from "../tradespace/sectors";
@@ -135,8 +133,7 @@ export async function seedDefaults(
     ],
   });
   if (orb.state === "created") {
-    move(db, orbMachine, "orbs", orb.id, "created", "connected");
-    await opts.onOrbCreated?.(orb.id).catch((e) => opts.log?.("seed-orb-connect-error", { message: (e as Error).message }));
+    orbs.connected(db, orb.id, null);
   }
 
   const { template } = createTemplateFile(db, {

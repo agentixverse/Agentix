@@ -453,38 +453,42 @@ function OrbDetailPage() {
                     <p className="text-xs text-muted-foreground">
                       Balances come from the venue's statement, not from here.
                     </p>
-                    <Separator />
-                    <div className="space-y-2" data-testid="orb-paper-deposit">
-                      <p className="text-xs font-medium text-muted-foreground">Paper Deposit (USD)</p>
-                      <div className="flex gap-2">
-                        <input
-                          type="number"
-                          min="1"
-                          step="any"
-                          value={depositAmount}
-                          onChange={(e) => setDepositAmount(e.target.value)}
-                          className="h-8 w-28 rounded-md border bg-background px-2 text-xs"
-                          aria-label="Paper deposit amount in USD"
-                        />
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => {
-                            const n = Number(depositAmount);
-                            if (!Number.isFinite(n) || n <= 0) return;
-                            const units = String(Math.round(n * 1e8));
-                            void depositOrbRequest(orb.id, [{ asset: "fiat:usd", amount: units, decimals: 8 }])
-                              .then(() => {
-                                toast.success(`Deposited $${n} paper USD`);
-                                void queryClient.invalidateQueries({ queryKey: ["orb-balances", orb.id] });
-                              })
-                              .catch((e) => toast.error(getApiErrorMessage(e, "Deposit failed.")));
-                          }}
-                        >
-                          Deposit
-                        </Button>
-                      </div>
-                    </div>
+                    {orb.network.startsWith("paper") ? (
+                      <>
+                        <Separator />
+                        <div className="space-y-2" data-testid="orb-paper-deposit">
+                          <p className="text-xs font-medium text-muted-foreground">Paper Deposit (USD)</p>
+                          <div className="flex gap-2">
+                            <input
+                              type="number"
+                              min="1"
+                              step="any"
+                              value={depositAmount}
+                              onChange={(e) => setDepositAmount(e.target.value)}
+                              className="h-8 w-28 rounded-md border bg-background px-2 text-xs"
+                              aria-label="Paper deposit amount in USD"
+                            />
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => {
+                                const n = Number(depositAmount);
+                                const rawUnits = Math.round(n * 1e8);
+                                if (!Number.isFinite(n) || rawUnits <= 0) return;
+                                void depositOrbRequest(orb.id, [{ asset: "fiat:usd", amount: String(rawUnits), decimals: 8 }])
+                                  .then(() => {
+                                    toast.success(`Deposited $${n} paper USD`);
+                                    void queryClient.invalidateQueries({ queryKey: ["orb-balances", orb.id] });
+                                  })
+                                  .catch((e) => toast.error(getApiErrorMessage(e, "Deposit failed.")));
+                              }}
+                            >
+                              Deposit
+                            </Button>
+                          </div>
+                        </div>
+                      </>
+                    ) : null}
                     <Separator />
                     <div className="space-y-2" data-testid="orb-secrets">
                       <p className="text-xs font-medium text-muted-foreground">
