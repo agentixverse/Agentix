@@ -8,7 +8,8 @@ import {
   useSectorPolicy,
   useUpdateSectorPolicy,
 } from "@/api/hooks/use-issues";
-import { EmptyState } from "@/components/molecules/empty-state";
+import { useDeployments } from "@/api/hooks/use-deployments";
+import { useSectorMissions } from "@/api/hooks/use-orbs";
 import { Badge } from "@/components/atoms/badge";
 import { Button } from "@/components/atoms/button";
 import { Card, CardContent } from "@/components/atoms/card";
@@ -42,6 +43,8 @@ function AgentsPage() {
   const [error, setError] = useState<string | null>(null);
   const resolvedState = useResolvedIssues(activeSectorId, { refetchInterval: 30_000 });
   const closesState = useSectorDayCloses(activeSectorId, { refetchInterval: 30_000 });
+  const deploymentsState = useDeployments(activeSectorId ?? undefined);
+  const missionsState = useSectorMissions(activeSectorId ?? undefined);
 
   useEffect(() => {
     if (policyState.status === "ready") setCalls(String(saved));
@@ -159,11 +162,37 @@ function AgentsPage() {
         ) : null}
       </section>
 
-      <EmptyState
-        icon={Bot}
-        title="Not connected yet: 8.2a"
-        description="The host serves no agents yet (8.2a)."
-      />
+      <section className="mb-6" data-testid="active-deployments-agents">
+        <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold">
+          <Bot className="size-4" />
+          Deployments & Mission Scouts
+        </h2>
+        <Card>
+          <CardContent className="p-4 space-y-3 text-sm">
+            {deploymentsState.status === "ready" ? (
+              deploymentsState.data.length === 0 ? (
+                <p className="text-muted-foreground">No deployments in this sector yet.</p>
+              ) : (
+                <ul className="space-y-1">
+                  {deploymentsState.data.map((d) => (
+                    <li key={d.id} className="flex items-center justify-between">
+                      <span>Deployment #{d.id} · orb #{d.orb_id} ({d.interval})</span>
+                      <Badge variant="outline">{d.state}</Badge>
+                    </li>
+                  ))}
+                </ul>
+              )
+            ) : (
+              <p className="text-muted-foreground">Loading deployments…</p>
+            )}
+            {missionsState.status === "ready" && missionsState.data.length > 0 ? (
+              <p className="text-xs text-muted-foreground">
+                {missionsState.data.length} mission{missionsState.data.length === 1 ? "" : "s"} in this sector.
+              </p>
+            ) : null}
+          </CardContent>
+        </Card>
+      </section>
     </>
   );
 }

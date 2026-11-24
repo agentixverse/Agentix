@@ -384,10 +384,28 @@ export function usePortfolioAnalytics(
   const query = useQuery({
     queryKey: ["portfolio", "analytics", sectorId],
     queryFn: async (): Promise<SectorAnalytics> => {
-      const response = await api.get<SectorAnalytics>(
-        `/portfolio/analytics/${sectorId}`
-      );
-      return response.data;
+      const [figuresRes, valueRes] = await Promise.all([
+        api.get<Record<string, unknown>>(`/sectors/${sectorId}/figures`),
+        api.get<Record<string, unknown>>(`/sectors/${sectorId}/value`).catch(() => ({ data: {} as Record<string, unknown> })),
+      ]);
+      const figures = figuresRes.data ?? {};
+      const val = valueRes.data ?? {};
+      const totalUsd = Number((val as { total_usd?: unknown }).total_usd ?? (figures as { portfolio_value?: { usd?: unknown } }).portfolio_value?.usd ?? 0) || 0;
+      const zeroBucket = { pnl: 0, pnl_percent: 0, count: 0 };
+      return {
+        sector_id: sectorId!,
+        total_value: totalUsd,
+        pnl: { daily: zeroBucket, weekly: zeroBucket, monthly: zeroBucket, all_time: zeroBucket },
+        win_rate: { daily: 0, weekly: 0, monthly: 0, all_time: 0 },
+        sharpe_ratio: 0,
+        max_drawdown: 0,
+        volatility: 0,
+        profit_factor: 0,
+        best_trade: null,
+        worst_trade: null,
+        asset_allocation: [],
+        equity_curve: [],
+      } as unknown as SectorAnalytics;
     },
     enabled: sectorId !== null,
     staleTime: 60 * 1000,

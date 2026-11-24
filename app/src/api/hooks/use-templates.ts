@@ -79,3 +79,47 @@ export async function templateChatRequest(templateId: number, sectorId: number, 
   return data;
 }
 
+/** `POST /templates { command_id, name, file }` — save a new strategy file as a template. */
+export async function createTemplateRequest(input: {
+  command_id?: string;
+  name: string;
+  file: unknown;
+}): Promise<{ id: number; version_id: number; hash: string; state: string }> {
+  const { data } = await api.post<{ id: number; version_id: number; hash: string; state: string }>("/templates", {
+    command_id: input.command_id ?? `tpl:${crypto.randomUUID()}`,
+    name: input.name,
+    file: typeof input.file === "string" ? input.file : JSON.stringify(input.file),
+  });
+  return data;
+}
+
+/** `POST /templates/:id/copy` — copy a group between template versions/paths. */
+export async function copyGroupRequest(
+  templateId: number,
+  input: {
+    sector_id: number;
+    from: { version: string; path: string };
+    to: { path: string };
+    rename?: Record<string, string>;
+  },
+): Promise<unknown> {
+  const { data } = await api.post(`/templates/${templateId}/copy`, input);
+  return data;
+}
+
+/** `POST /templates/save-group` — save a standalone reusable group as a template. */
+export async function saveGroupRequest(input: {
+  command_id?: string;
+  name: string;
+  group: unknown;
+  connections?: Record<string, unknown>;
+}): Promise<unknown> {
+  const { data } = await api.post("/templates/save-group", {
+    command_id: input.command_id ?? `grp:${crypto.randomUUID()}`,
+    name: input.name,
+    group: input.group,
+    ...(input.connections !== undefined ? { connections: input.connections } : {}),
+  });
+  return data;
+}
+
