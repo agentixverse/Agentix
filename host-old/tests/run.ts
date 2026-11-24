@@ -1,11 +1,71 @@
 // Tiered LPT parallel & CI-sharded test runner for host-old (testing rule 4).
 // Usage:
-//   bun tests/run.ts [--tier=unit|integration|e2e|all] [--jobs=3] [--shard=1/4] [--update-timings]
+//   bun tests/run.ts [--tier=unit|integration|e2e|all] [--jobs=3] [--max-load=8] [--shard=1/4] [--update-timings]
 import { Glob } from "bun";
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { loadavg } from "node:os";
 import { join } from "node:path";
 
+export type LoadAwarePoolOpts<T> = {
+  concurrency: number;
+  maxLoad?: number;
+  pollMs?: number;
+  maxWaitMs?: number;
+  loadAvg?: () => number;
+  sleep?: (ms: number) => Promise<void>;
+  now?: () => number;
+  log?: (msg: string) => void;
+  runOne: (file: string) => Promise<T>;
+};
+
+/**
+ * Runs `files` with at most `concurrency` active at once, starting a new file only while the 1-min
+ * system load is strictly below `maxLoad` (default 8). Logs each wait with elapsed time and load,
+ * and caps total wait per launch at `maxWaitMs` so persistently high load never hangs the runner.
+ */
+export async function runLoadAwarePool<T>(files: string[], opts: LoadAwarePoolOpts<T>): Promise<T[]> {
+  const concurrency = Math.max(1, opts.concurrency);
+  const maxLoad = opts.maxLoad ?? 8;
+  const pollMs = opts.pollMs ?? 2_000;
+  const maxWaitMs = opts.maxWaitMs ?? 120_000;
+  const readLoad = opts.loadAvg ?? (() => loadavg()[0] ?? 0);
+  const sleep = opts.sleep ?? ((ms: number) => Bun.sleep(ms));
+  const log = opts.log ?? ((m: string) => console.log(m));
+
+  const queue = [...files];
+  const active = new Set<Promise<void>>();
+  const results: T[] = [];
+  let waitedMs = 0;
+
+  while (queue.length > 0 || active.size > 0) {
+    if (queue.length > 0 && active.size < concurrency) {
+      const load = readLoad();
+      if (load < maxLoad || waitedMs >= maxWaitMs) {
+        const f = queue.shift()!;
+        if (load >= maxLoad) {
+          log(`[e2e:wait-cap] waited ${(waitedMs / 1000).toFixed(1)}s, load=${load.toFixed(2)} >= ${maxLoad}, starting ${f}`);
+        }
+        waitedMs = 0;
+        let p!: Promise<void>;
+        p = opts.runOne(f)
+          .then((r) => { results.push(r); })
+          .finally(() => { active.delete(p); });
+        active.add(p);
+        continue;
+      }
+      const step = Math.min(pollMs, maxWaitMs - waitedMs);
+      log(`[e2e:wait] load=${load.toFixed(2)} >= ${maxLoad} (active=${active.size}, waited=${(waitedMs / 1000).toFixed(1)}s), waiting ${(step / 1000).toFixed(1)}s`);
+      await sleep(step);
+      waitedMs += step;
+      continue;
+    }
+    await Promise.race(active);
+  }
+  return results;
+}
+
+if (import.meta.main) {
 const ROOT = join(import.meta.dir, "..");
 const TIMINGS_PATH = join(import.meta.dir, "timings.json");
 
@@ -17,6 +77,7 @@ for (const a of process.argv.slice(2)) {
 
 const tier = args.get("tier") ?? "all";
 const jobs = Math.max(1, Number(args.get("jobs") ?? "3"));
+const maxLoad = Number(args.get("max-load") ?? "8");
 const timeoutMs = Math.max(10_000, Number(args.get("timeout") ?? "300") * 1000);
 const updateTimings = args.has("update-timings");
 const shardArg = args.get("shard");
@@ -110,7 +171,19 @@ if (unitFiles.length && shardIndex === 1) {
 }
 
 const intResults = await runPool(shardLpt(integrationFiles), Math.min(jobs + 1, 4));
-const e2eResults = await runPool(shardLpt(e2eFiles), jobs);
+const sortedE2e = shardLpt(e2eFiles).sort((a, b) => (timingsData.files[b] ?? 5000) - (timingsData.files[a] ?? 5000));
+const e2eResults = await runLoadAwarePool(sortedE2e, {
+  concurrency: jobs,
+  maxLoad,
+  pollMs: 2_000,
+  maxWaitMs: 120_000,
+  runOne: async (f) => {
+    const r = await runOne(f);
+    console.log(`${r.ok ? "PASS" : "FAIL"} ${r.file} (${(r.ms / 1000).toFixed(1)}s) — ${r.summary}`);
+    for (const fl of r.failLines) console.log(`  ${fl}`);
+    return r;
+  },
+});
 
 for (const r of [...intResults, ...e2eResults]) {
   if (!r.ok) failed++;
@@ -123,3 +196,4 @@ if (updateTimings && failed === 0) {
 
 console.log(`DONE in ${((Date.now() - startedAt) / 1000).toFixed(1)}s (${failed} failed)`);
 process.exit(failed > 0 ? 1 : 0);
+}
