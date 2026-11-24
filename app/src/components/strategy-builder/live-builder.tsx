@@ -33,7 +33,7 @@ import { useThreads } from "@/api/hooks/use-threads";
 import { useSectorStore } from "@/stores/sector-store";
 import { cn } from "@/utils";
 
-import { liftSectorKillRequest, pauseDeploymentRequest, resumeDeploymentRequest } from "./api-extra";
+import { buildTradePayload, liftSectorKillRequest, pauseDeploymentRequest, resumeDeploymentRequest } from "./api-extra";
 import { LiveChart } from "./live-chart";
 import { LiveDetailsPanel } from "./live-details";
 import { LiveFlow } from "./live-flow";
@@ -231,13 +231,7 @@ export function LiveStrategyBuilder({
         to,
         orb_id: selectedOrbId,
         deployment_id: activeDeployment?.id,
-        trade: {
-          mode: tradeConn?.mode ?? "spot",
-          assets: tradeConn?.assets.length ? tradeConn.assets : ["x:ETH", "x:USDC"],
-          side: "buy",
-          type: "market",
-          qty: { asset: tradeConn?.assets[0] ?? "x:ETH", decimals: 8, amount: "10000000" },
-        },
+        trade: buildTradePayload(tradeConn),
       });
       setTestView(started);
       if (mode !== "test") nav.go({ mode: "test" });

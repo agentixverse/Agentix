@@ -61,7 +61,7 @@ function StrategiesListPage() {
           <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
             {deployments.map((d) => {
               const orb = orbs.find((o) => o.id === d.orb_id);
-              const targetTemplate = templates[0];
+              const targetTemplate = templates.find((t) => t.version_id === d.version_id) ?? templates[0];
               return (
                 <Link
                   key={d.id}

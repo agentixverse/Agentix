@@ -83,11 +83,12 @@ export function VelaTradingChart({
 
   const { resolvedTheme } = useTheme();
   const velaTheme = resolvedTheme === "light" ? LIGHT_THEME : DARK_THEME;
+  const hasBars = bars.length > 0;
 
-  // 1. Mount Vela once on client and tear down cleanly on unmount
+  // 1. Mount Vela once bars are available and tear down cleanly on unmount
   React.useEffect(() => {
     const el = containerRef.current;
-    if (!el || bars.length === 0) return;
+    if (!el || !hasBars) return;
 
     let disposed = false;
     const chart = new Vela(el, {
@@ -151,9 +152,9 @@ export function VelaTradingChart({
       chart.destroy();
       chartRef.current = null;
     };
-    // Mount once per container/height; data, theme, and overlays update in-place below.
+    // Mount once per container/height once bars arrive; data, theme, and overlays update in-place below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [height]);
+  }, [height, hasBars]);
 
   // 2. Update bars & timeframe in-place
   React.useEffect(() => {
