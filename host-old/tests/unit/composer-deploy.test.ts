@@ -1,6 +1,7 @@
 // Build plan 6.8b, the host's control half: a deployed strategy file is stored with its
 // surface hash, and the deploy-time check runs the composer's composer_check in Bun.
 import { Database } from "bun:sqlite";
+import { canonicalHash } from "@agentix/kernel";
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { migrate } from "../../src/infrastructure/database";
@@ -46,10 +47,11 @@ describe("a deployment's program", () => {
 
   test("a stored file, surface, hash and save read back", () => {
     const db = world();
-    db.run("UPDATE deployments SET file = ?, surface = ?, surface_hash = ?, save = ? WHERE id = 1", ["f", "s", "h", null]);
-    expect(deploymentProgram(db, 1)).toEqual({ file: "f", surface: "s", surface_hash: "h", save: null });
-    writeSave(db, 1, '{"v":2}');
-    expect(deploymentProgram(db, 1)).toEqual({ file: "f", surface: "s", surface_hash: "h", save: '{"v":2}' });
+    db.run("UPDATE deployments SET file = ?, surface = ?, surface_hash = ?, save = ? WHERE id = 1", ['{"tree":{}}', "s", "h", null]);
+    expect(deploymentProgram(db, 1)).toEqual({ file: '{"tree":{}}', surface: "s", surface_hash: "h", save: null });
+    const keyed = JSON.stringify({ v: '{"v":2}' });
+    writeSave(db, 1, keyed);
+    expect(deploymentProgram(db, 1)).toEqual({ file: '{"tree":{}}', surface: "s", surface_hash: "h", save: '{"v":2}' });
   });
 });
 

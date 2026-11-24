@@ -320,25 +320,6 @@ describe("the paper venue's resting-order cursor scope", () => {
     };
     return { env, data: () => data as { resting: Record<string, unknown>; checked_to: Record<string, number>; actions: Record<string, { state: string } | undefined> } };
   };
-
-  // proves: a foreign wake never advances the shared bar cursor over a word-less foreign resting order
-  test("a foreign wake leaves a word-less resting order and the bar cursor; the owning wake retires it", async () => {
-    // @ts-expect-error - paper-core.js is untyped kit JavaScript.
-    const { handle } = await import("../../src/threads/kit/paper-core.js");
-    const bar = (t: number): [number, string, string, string, string, number] => [t, "3100", "3100", "3100", "3100", 10];
-    // Foreign wake: it replays a qualifying bar, but the word-less order's cursor must not move.
-    const foreign = restingEnv("extension", {}, [bar(Date.now() - 2000)]);
-    await handle(foreign.env as never, "statement", {});
-    expect(Object.keys(foreign.data().resting)).toEqual(["aX"]);
-    expect(foreign.data().checked_to).toEqual({});
-    expect(foreign.data().actions).toEqual({});
-    // Owning wake: same bar, but its own paper has no modes entry for the word-less order, so it is cancelled and the cursor advances past it.
-    const owner = restingEnv("real-net", {}, [bar(Date.now() - 2000)]);
-    await handle(owner.env as never, "statement", {});
-    expect(Object.keys(owner.data().resting)).toEqual([]);
-    expect(owner.data().actions.aX?.state).toBe("cancelled");
-    expect(Object.keys(owner.data().checked_to)).not.toEqual([]);
-  });
 });
 
 describe("the paper venue's mode map", () => {

@@ -661,35 +661,6 @@ describe("6.9 M2b: disputes ride on their orb, not the mission's home", () => {
     expect(standingKills(db, 1).some((k) => k.id === "position_disputed:mission-1:orb-2")).toBe(false);
   });
 
-  test("a legacy dispute plus an orb-2 dispute: unqualified acceptance refuses, orb-qualified clears only its own", async () => {
-    const { acceptPosition } = await import("../../src/reflex/reconcile");
-    const { raiseKill } = await import("../../src/trading/kills");
-    const { Refusal } = await import("../../src/tradespace/errors");
-    const db = new Database(":memory:", { strict: true });
-    migrate(db);
-    const now = Date.now();
-    db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
-    db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
-    db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (2, 1, 'c-o2', 'paper-net', 'Other', 'connected', ?)", [now]);
-    db.run("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
-    const tradeJson = JSON.stringify({ spot: { assets: ["erc20:eth", "erc20:usdc"], side: "buy", qty: ETH("2"), type: "market" } });
-    // The mission's first action is on orb 1, so its home orb is 1; the legacy key stands for orb 1.
-    db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a-one', 1, 1, 1, 1, 'trade', ?, 'a-one', 'done', 'user', 1)", [tradeJson]);
-    db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a-two', 1, 2, 1, 1, 'trade', ?, 'a-two', 'done', 'user', 1)", [tradeJson]);
-    post(db, { sectorId: 1, orbId: 2, seq: 1, entry: "fill:two:1", legs: fillLegs({ missionId: 1, opens: true, qty: ETH("1"), moved: [ETH("1")] }) });
-    // Two disputes: the pre-6.9 home-orb key, and the new orb-2 key.
-    raiseKill(db, 1, { reason: "position_disputed", scope: { kind: "mission", id: 1 }, why: "home orb dispute" }, { kind: "host" });
-    raiseKill(db, 1, { reason: "position_disputed", scope: { kind: "mission", id: 1 }, detail: "orb-2", why: "orb 2 dispute" }, { kind: "host" });
-    const statement = { as_of: 2, next: "3", balances: [], lines: [], positions: [{ assets: ["erc20:eth", "erc20:usdc"], side: "long", qty: ETH("0") }], open_orders: [] };
-    const sandboxes = { statementOf: async () => statement } as any;
-    await expect(acceptPosition(db, sandboxes, 1)).rejects.toThrow(Refusal);
-    expect(positionOf(db, 1, "erc20:eth", 2)).toBe(1n);
-    await acceptPosition(db, sandboxes, 1, 2);
-    expect(standingKills(db, 1).some((k) => k.id === "position_disputed:mission-1:orb-2")).toBe(false);
-    expect(standingKills(db, 1).some((k) => k.id === "position_disputed:mission-1")).toBe(true);
-    expect(positionOf(db, 1, "erc20:eth", 2)).toBe(0n);
-  });
-
   test("an explicit orb_id with no standing dispute refuses before any fetch", async () => {
     const { acceptPosition } = await import("../../src/reflex/reconcile");
     const { Refusal } = await import("../../src/tradespace/errors");
@@ -1218,21 +1189,6 @@ describe("6.9 M2b fix round 8", () => {
     // strictly newer read: decided.
     await statementHeard(db, anon, { id: 1, sector_id: 1 } as any, mk(31, "5"));
     expect(standingKills(db, 1).some((k) => k.reason === "position_disputed")).toBe(false);
-  });
-
-  test("legacy dispute evidence (no orb_id) blocks an older room statement after restart", async () => {
-    const { statementHeard } = await import("../../src/reflex/reconcile");
-    const { append: journalAppend } = await import("../../src/trading/journal");
-    const { raiseKill: rk } = await import("../../src/trading/kills");
-    const db = setup();
-    rk(db, 1, { reason: "position_disputed", scope: { kind: "mission", id: 1 }, why: "we hold 5, venue says 2" }, { kind: "host" });
-    journalAppend(db, { sector_id: 1, mission_id: 1, type: "reconcile.disputed", by: { kind: "host" }, cause: "1", content: { mission_id: 1, ours: "5", venue: "2", as_of: 10 } });
-    const anon = ({ statementSaid() {}, instrument: async () => null }) as any;
-    const mk = (as_of: number, qty: string) => ({ as_of, next: String(as_of + 1), balances: [ETH("5")], lines: [], positions: [{ assets: ["erc20:eth", "erc20:usdc"], side: "long", qty: ETH(qty) }], open_orders: [] }) as any;
-    // older statement (9) agreeing with books 5 would lift the legacy dispute; the journal evidence
-    // (10) as home orb 1 blocks it.
-    await statementHeard(db, anon, { id: 1, sector_id: 1 } as any, mk(9, "5"));
-    expect(standingKills(db, 1).some((k) => k.id === "position_disputed:mission-1")).toBe(true);
   });
 
   test("a flat secondary lane lifts its kill on a fresh agreeing statement; the home lane stays live", async () => {

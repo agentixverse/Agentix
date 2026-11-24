@@ -2179,7 +2179,8 @@
       "newFile": "tests/unit/books.test.ts",
       "newTitle": "6.9 M2b: disputes ride on their orb, not the mission's home > a legacy dispute plus an orb-2 dispute: unqualified acceptance refuses, orb-qualified clears only its own",
       "tier": "T1",
-      "status": "mapped"
+      "status": "dropped",
+      "reason": "10.1e step 6 (Q5): legacy orb-less dispute reader removed."
     },
     {
       "oldFile": "tests/books.test.ts",
@@ -2478,7 +2479,8 @@
       "newFile": "tests/unit/books.test.ts",
       "newTitle": "6.9 M2b fix round 8 > legacy dispute evidence (no orb_id) blocks an older room statement after restart",
       "tier": "T1",
-      "status": "mapped"
+      "status": "dropped",
+      "reason": "10.1e step 6 (Q5): legacy orb-less dispute evidence reader removed."
     },
     {
       "oldFile": "tests/books.test.ts",
@@ -12053,7 +12055,8 @@
       "newFile": "tests/unit/modes.test.ts",
       "newTitle": "the paper venue's resting-order cursor scope > a foreign wake leaves a word-less resting order and the bar cursor; the owning wake retires it",
       "tier": "T1",
-      "status": "mapped"
+      "status": "dropped",
+      "reason": "10.1e step 6 (Q5): word-less legacy paper order shim removed."
     },
     {
       "oldFile": "tests/modes.test.ts",

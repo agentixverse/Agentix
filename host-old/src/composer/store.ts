@@ -74,23 +74,17 @@ export function fileHash(file: string): string {
 }
 
 /**
- * `deployments.save` holds every loaded version's last commit, keyed by version hash (F1). A legacy flat save
- * (`{ version, missions, ... }`) reads as the current version's save, so an old deployment upgrades on read.
+ * `deployments.save` holds every loaded version's last commit, keyed by version hash (F1).
  */
-export function readVersionSaves(raw: string | null, currentHash: string | null): Map<string, string> {
+export function readVersionSaves(raw: string | null, _currentHash: string | null): Map<string, string> {
   if (!raw || raw === "null") return new Map();
   try {
     const parsed = JSON.parse(raw) as unknown;
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      const obj = parsed as Record<string, unknown>;
-      if ("missions" in obj || "version" in obj) {
-        return currentHash ? new Map([[currentHash, raw]]) : new Map();
-      }
-      const entries = Object.entries(obj);
+      const entries = Object.entries(parsed as Record<string, unknown>);
       if (entries.length && entries.every(([, v]) => typeof v === "string")) {
         return new Map(entries as [string, string][]);
       }
-      return currentHash ? new Map([[currentHash, raw]]) : new Map();
     }
   } catch { /* fall through: an unreadable save starts empty */ }
   return new Map();
