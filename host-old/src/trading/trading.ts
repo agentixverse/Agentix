@@ -1134,7 +1134,7 @@ export function createTrading(deps: {
     leaveRevoked: () => leaveRevoked(db()),
 
     /** Boot recovery. The door isn't open yet, so nothing races this. */
-    async recover() {
+    async recover(beforeCloseExplorations?: () => void) {
       const d = db();
       d.transaction(() => {
         // No worker survives a restart, so no thread is unanswering now. A kill about one that is
@@ -1174,6 +1174,8 @@ export function createTrading(deps: {
       // A sell an ask still owes after its stop's cancel: the boot asks above may have settled the stop, so it goes now.
       for (const w of owing(d, "1 = 1")) await sellAfterCancel(w.mission_id, w.ask_id).catch((error) => deps.log("sell-after-cancel-failed", { ask: w.ask_id, reason: error instanceof Error ? error.message : String(error) }));
       for (const w of owingStops(d, "1 = 1")) await stopAfterCancel(w.id).catch((error) => deps.log("stop-after-cancel-failed", { cancel: w.id, reason: error instanceof Error ? error.message : String(error) }));
+      // F12: fail open scout asks and strip quiet explorations from composer saves BEFORE closing them.
+      beforeCloseExplorations?.();
       // D5 (context/reports/6.7c.md:57): close explorations with nothing in flight after the boot asks.
       d.transaction(() => {
         for (const m of rows(MissionRow, d.query("SELECT * FROM missions WHERE state = 'exploring'").all())) closeExploration(d, m.id, HOST);

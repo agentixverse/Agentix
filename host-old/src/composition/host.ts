@@ -19,6 +19,7 @@ import { evaluateThreshold } from "../composer/wasm";
 import { acceptBalances, acceptPosition, adoptPosition, markOutsideCare, noticeSilence, statementHeard } from "../reflex/reconcile";
 import { createThresholds, type ThresholdRunner } from "../reflex/reflex";
 import { createComposerManager, type ComposerManager } from "../composer/manager";
+import { prepareAllRestartSaves } from "../composer/runtime";
 import { killComposerProcs } from "../sandbox/composer-spawn";
 import { convertOldDeployments } from "../composer/convert";
 import { expireUserAnswers, tickCheckins } from "../composer/checkins";
@@ -285,7 +286,7 @@ export function createHost(config: Config, deps: Deps = {}) {
     log("address", { address: `http://127.0.0.1:${server.port}/#token=${token}` });
 
     const recoverers: Recoverer[] = [
-      { name: "actions", run: () => t.recover() },
+      { name: "actions", run: (x: Database) => t.recover(() => prepareAllRestartSaves(x)) },
       {
         name: "issues",
         // What stood when the host went down still needs you.

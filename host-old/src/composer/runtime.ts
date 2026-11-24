@@ -10,7 +10,7 @@ import { NARRATIVE } from "@agentix/spec";
 import { capped } from "../agents/reads";
 import { MODES } from "../modes";
 import { DEPLOYMENT_HELD, MISSION_OPEN } from "../lifecycle/machines";
-import { deploymentProgram, deploymentVersions, fileHash, tickUnfitted, writeSave as persistSave, writeVersionSave } from "./store";
+import { deploymentProgram, deploymentVersions, fileHash, readVersionSaves, tickUnfitted, writeSave as persistSave, writeVersionSave } from "./store";
 import { CheckAnswer, composerCheck } from "./wasm";
 
 // What crosses the program's bindings and its `check`, read by shape (shapes.rs), never assumed.
@@ -96,12 +96,62 @@ export function prepareRestartSave(db: Database, deploymentId: number, sectorId:
   return db.transaction(() => prepareRestartSaveIn(db, deploymentId, sectorId, rawSave))();
 }
 
+function askAlreadyFailed(db: Database, sectorId: number, askId: string): boolean {
+  return !!db.query("SELECT 1 FROM journal WHERE sector_id = ? AND type = 'block.failed' AND cause = ? LIMIT 1").get(sectorId, askId);
+}
+
+function journalRestartAsks(
+  db: Database,
+  sectorId: number,
+  missionId: number | null,
+  openAsks: unknown[] | undefined,
+): void {
+  for (const ask of openAsks ?? []) {
+    const askId = typeof ask === "string" ? ask : ((ask as { id?: string })?.id ?? "");
+    if (!askId || askAlreadyFailed(db, sectorId, askId)) continue;
+    append(db, {
+      sector_id: sectorId,
+      mission_id: missionId,
+      type: "block.failed",
+      by: HOST,
+      cause: askId,
+      content: {
+        block: "scout",
+        to: "scout",
+        values: {},
+        error: { kind: "timeout", message: "host restarted while mission was exploring" },
+      },
+    });
+  }
+}
+
+function stripClosedFromSave(
+  db: Database,
+  sectorId: number,
+  missionsMap: Record<string, { open_asks?: unknown }> | null | undefined,
+): boolean {
+  if (!missionsMap) return false;
+  let changed = false;
+  for (const [key, entry] of Object.entries(missionsMap)) {
+    const mid = Number(key);
+    if (!Number.isFinite(mid)) continue;
+    const state = row(z.object({ state: z.string() }), db.query("SELECT state FROM missions WHERE id = ?").get(mid))?.state;
+    if (state !== undefined && state !== "closed") continue;
+    // Mission was already closed (e.g. by boot recovery, pause or kill) before restart prep ran:
+    // closed missions reject mission-scoped block.failed, so journal any unjournaled open asks on the sector.
+    journalRestartAsks(db, sectorId, null, Array.isArray(entry?.open_asks) ? entry.open_asks : undefined);
+    delete missionsMap[key];
+    changed = true;
+  }
+  return changed;
+}
+
 function prepareRestartSaveIn(db: Database, deploymentId: number, sectorId: number, rawSave: string | null): string {
   const exploring = rows(
     MissionRow,
     db.query("SELECT * FROM missions WHERE deployment_id = ? AND state = 'exploring'").all(deploymentId)
   );
-  const closedIds = new Set<number>();
+  let changed = false;
   let parsed: z.infer<typeof SavedMissions> | null = null;
   if (rawSave && rawSave !== "null") {
     try {
@@ -117,30 +167,15 @@ function prepareRestartSaveIn(db: Database, deploymentId: number, sectorId: numb
     // Journal any open scout asks as `timeout` BEFORE closing the mission (closed missions reject block.failed).
     const entry = missionsMap?.[String(m.id)];
     if (entry) {
-      for (const ask of entry.open_asks ?? []) {
-        const askId = typeof ask === "string" ? ask : (ask.id ?? "");
-        if (!askId) continue;
-        append(db, {
-          sector_id: sectorId,
-          mission_id: m.id,
-          type: "block.failed",
-          by: HOST,
-          cause: askId,
-          content: {
-            block: "scout",
-            to: "scout",
-            values: {},
-            error: { kind: "timeout", message: "host restarted while mission was exploring" },
-          },
-        });
-      }
+      journalRestartAsks(db, sectorId, m.id, entry.open_asks);
       delete missionsMap![String(m.id)];
+      changed = true;
     }
     closeExploration(db, m.id, HOST);
-    closedIds.add(m.id);
   }
+  if (stripClosedFromSave(db, sectorId, missionsMap)) changed = true;
   if (!rawSave || rawSave === "null") return "";
-  if (closedIds.size === 0 || !parsed) return rawSave;
+  if (!changed || !parsed) return rawSave;
   return JSON.stringify(parsed);
 }
 
@@ -163,21 +198,65 @@ function prepareRestartSavesIn(db: Database, deploymentId: number, sectorId: num
     for (const parsed of parsedSaves) {
       const entry = parsed?.missions?.[String(m.id)];
       if (!entry) continue;
-      for (const ask of (entry.open_asks ?? []) as unknown[]) {
-        const askId = typeof ask === "string" ? ask : ((ask as { id?: string })?.id ?? "");
-        if (!askId) continue;
-        append(db, { sector_id: sectorId, mission_id: m.id, type: "block.failed", by: HOST, cause: askId, content: { block: "scout", to: "scout", values: {}, error: { kind: "timeout", message: "host restarted while mission was exploring" } } });
-      }
+      journalRestartAsks(db, sectorId, m.id, Array.isArray(entry.open_asks) ? entry.open_asks : undefined);
       delete parsed.missions![String(m.id)];
     }
     closeExploration(db, m.id, HOST);
   }
+  for (const parsed of parsedSaves) stripClosedFromSave(db, sectorId, parsed?.missions);
   return saves.map((raw, i) => {
     if (!raw || raw === "null") return "";
     const parsed = parsedSaves[i];
     if (!parsed) return raw;
     return JSON.stringify(parsed);
   });
+}
+
+/**
+ * Boot-time restart prep across every deployment with a saved composer state (F12): runs during
+ * `trading.recover()` BEFORE quiet explorations are closed and BEFORE scouts tick, so open scout asks
+ * get `block.failed` on their mission before `mission.closed` and can never race the boot order.
+ */
+export function prepareAllRestartSaves(db: Database): void {
+  const DepSaveRow = z.object({
+    id: z.number(),
+    sector_id: z.number(),
+    save: z.string(),
+    version_id: z.number().nullable(),
+    file: z.string().nullable(),
+  });
+  const deps = rows(
+    DepSaveRow,
+    db.query("SELECT id, sector_id, save, version_id, file FROM deployments WHERE save IS NOT NULL AND save != '' AND save != 'null'").all(),
+  );
+  if (!deps.length) return;
+  db.transaction(() => {
+    for (const dep of deps) {
+      let currentHash: string | null = null;
+      if (dep.version_id != null) {
+        currentHash = row(z.object({ hash: z.string() }), db.query("SELECT hash FROM template_versions WHERE id = ?").get(dep.version_id))?.hash ?? null;
+      }
+      if (!currentHash && dep.file) {
+        try { currentHash = fileHash(dep.file); } catch { currentHash = null; }
+      }
+      const saves = readVersionSaves(dep.save, currentHash);
+      if (!saves.size) {
+        const cleaned = prepareRestartSaveIn(db, dep.id, dep.sector_id, dep.save);
+        if (cleaned !== dep.save) persistSave(db, dep.id, cleaned);
+        continue;
+      }
+      const keys = [...saves.keys()];
+      const values = keys.map((k) => saves.get(k)!);
+      const cleaned = prepareRestartSavesIn(db, dep.id, dep.sector_id, values);
+      const next: Record<string, string> = {};
+      let changed = false;
+      for (let i = 0; i < keys.length; i++) {
+        next[keys[i]!] = cleaned[i]!;
+        if (cleaned[i] !== values[i]) changed = true;
+      }
+      if (changed) persistSave(db, dep.id, JSON.stringify(next));
+    }
+  }).immediate();
 }
 
 const askMadeAction = (db: Database, missionId: number, askId: string) => !!db.query("SELECT 1 FROM actions WHERE mission_id = ? AND ask_id = ? LIMIT 1").get(missionId, askId);
