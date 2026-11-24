@@ -13,10 +13,16 @@ import { waitUntil } from "../fixtures/wait";
 
 let shared: TestHost | null = null;
 const dedicated: TestHost[] = [];
+const sharedDeployments: number[] = [];
 beforeAll(async () => {
   shared = await startTestHost({ bundles: ["shipped", "fault-threads"] });
 }, 30_000);
 afterEach(async () => {
+  // Undeploy strategies left running on the shared host so their `explore: { every: "1s" }` schedules
+  // don't accumulate live missions across later tests (composer/missions.mdx rules 3 and 9).
+  for (const id of sharedDeployments.splice(0)) {
+    if (shared) await shared.call("POST", `/deployments/${id}/undeploy`, { close: true }).catch(() => {});
+  }
   await stopDedicated(dedicated);
   assertHealthy(shared);
 }, 30_000);
@@ -104,7 +110,10 @@ const deploy = async (h: Host, version_id: number, orb: any, assets = ["x:ok-ok"
     interval: "1s",
     file: JSON.stringify(strategyFor(assets, pass)),
   });
-  return d.status >= 300 ? d : h.call("POST", `/deployments/${d.body.id}/approve`, { values_hash: d.body.values_hash });
+  if (d.status >= 300) return d;
+  const approved = await h.call("POST", `/deployments/${d.body.id}/approve`, { values_hash: d.body.values_hash });
+  if (shared && h.proc === shared.proc && approved.status < 300) sharedDeployments.push(d.body.id);
+  return approved;
 };
 const journal = async (h: Host, sector: any) => (await h.call("GET", `/sectors/${sector.id}/journal`)).body as any[];
 const start = (h: Host, orb: any, assets: readonly string[], qty = QTY) => startTrade(h, orb, { spot: { assets, side: "buy", qty } });

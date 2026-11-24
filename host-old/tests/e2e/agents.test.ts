@@ -3,9 +3,9 @@
 import { Database } from "bun:sqlite";
 import { deploymentProgram } from "../../src/composer/store";
 import { afterAll, afterEach, beforeEach, describe, expect, test, setDefaultTimeout } from "bun:test";
-import { cpSync, mkdtempSync, readFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { startTrade } from "../fixtures/start-trade";
 
 // A realistic default for a file that boots a host (testing rule 2); a test that needs longer says why.
@@ -60,7 +60,7 @@ const model = Bun.serve({
 afterAll(() => model.stop(true));
 
 // ── the host ─────────────────────────────────────────────────────────────────
-const hosts: ReturnType<typeof Bun.spawn>[] = [];
+const hosts: { proc: ReturnType<typeof Bun.spawn>; events: any[] }[] = [];
 const dirs: string[] = [];
 beforeEach(() => {
   script.scout = "go";
@@ -68,9 +68,14 @@ beforeEach(() => {
   asked.length = 0;
 });
 afterEach(async () => {
-  for (const h of hosts.splice(0)) {
-    h.kill("SIGTERM");
-    await h.exited;
+  for (const { proc, events } of hosts.splice(0)) {
+    if (proc.signalCode !== null) {
+      // Killed by the test (SIGKILL): its composers never ran stop, so clean their logged socket dirs (as door.test.ts does).
+      for (const e of events) if (e.event === "composer.started" && typeof e.sockets === "string" && /^agx-c-[0-9a-f]{10}$/.test(basename(e.sockets))) rmSync(e.sockets, { recursive: true, force: true });
+      continue;
+    }
+    proc.kill("SIGTERM");
+    await proc.exited;
   }
   const listed = Bun.spawnSync(["ps", "-axo", "pid=,command="]).stdout.toString();
   for (const dir of dirs.splice(0)) {
@@ -90,7 +95,8 @@ async function host(dir: string, threads: string, env: Record<string, string>) {
     stdout: "pipe",
     stderr: "ignore",
   });
-  hosts.push(proc);
+  const events: any[] = [];
+  hosts.push({ proc, events });
   let port = 0;
   let onOpen!: () => void;
   const opened = new Promise<void>((r) => (onOpen = r));
@@ -103,6 +109,7 @@ async function host(dir: string, threads: string, env: Record<string, string>) {
       for (const l of lines) {
         try {
           const e = JSON.parse(l);
+          events.push(e);
           if (process.env.DUMP && /fail|error/i.test(e.event)) console.log("HOST", JSON.stringify(e).slice(0, 400));
           if (e.event === "listening") port = e.port;
           if (e.event === "host" && e.state === "open") onOpen();

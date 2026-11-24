@@ -192,9 +192,10 @@ export function createMoneyViews(deps: {
         unpriced?: string;
       }[] = [];
       for (const h of list) {
-        const quote = await deps.price(h.asset, { at, sectorId: orb.sector_id, orbId });
         const money: MoneyWire = { amount: String(h.amount), asset: h.asset, decimals: h.decimals };
         try {
+          // A price that can't be had says why (NoValue), and the asset is unpriced with that reason (valuation rule 2).
+          const quote = await deps.price(h.asset, { at, sectorId: orb.sector_id, orbId });
           if (!quote) throw new NoValue(`${sectorMode(orb.sector_id) === "paper" ? "paper-dex" : (priceSource(deps.db) ?? "paper-dex")} has no price for ${h.asset}`);
           const value = valueInUsd(Money.of(h.amount, h.asset, h.decimals), { bid: quote.bid, ask: quote.ask, as_of: quote.as_of ?? at, closed: quote.closed === true }, { at, maxAgeMs: 60_000, source: quote.source ?? (sectorMode(orb.sector_id) === "paper" ? "paper-dex" : (priceSource(deps.db) ?? "paper-dex")) });
           out.push({ asset: h.asset, amount: money, usd: value.usd.toWire(), as_of: value.as_of });

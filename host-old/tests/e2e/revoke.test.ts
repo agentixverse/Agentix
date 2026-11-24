@@ -5,7 +5,7 @@ import { afterEach, describe, expect, test, setDefaultTimeout } from "bun:test";
 import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expectNoExploration, startTrade } from "../fixtures/start-trade";
+import { startTrade } from "../fixtures/start-trade";
 import { migrate } from "../../src/infrastructure/database";
 import { MIGRATIONS } from "../../src/infrastructure/migrations";
 import { Refusal } from "../../src/tradespace/errors";
@@ -127,11 +127,15 @@ describe("with a position open", () => {
     expect((await w.call("POST", `/threads/${hash}/revoke`)).body.state).toBe("revoking");
     const [kill] = await w.kills();
     expect([kill.reason, kill.level, kill.scope]).toEqual(["trust_revoked", "reduce", { kind: "release", hash }]);
-    // Nothing new opens: under the revoke's kill the host starts no exploration (composer/missions.5 and .9).
+    // Nothing new opens on its orbs (trust.mdx rule 1). A revoking release is no longer installed (state-machine.mdx:
+    // installed → revoking), so a new trade naming it is refused at deploy, by name (codes.mdx connection.missing_trade:
+    // "No installed thread trades the named mode"), and no mission starts.
     const started = async () => ((await w.call("GET", `/sectors/${w.sector.id}/journal`)).body as any[]).filter((e) => e.type === "mission.started").length;
     const before = await started();
-    const closed = await startTrade(w, w.orb, { spot: { assets: PAIR, side: "buy", qty: QTY } });
-    await expectNoExploration(w, w.orb, closed);
+    const refused = await startTrade(w, w.orb, { spot: { assets: PAIR, side: "buy", qty: QTY } });
+    expect(refused.status).toBe(400);
+    expect(refused.body.error).toContain("no installed thread trades spot as paper-dex");
+    await Bun.sleep(2_500); // schedule ticks pass, and still nothing starts
     expect(await started()).toBe(before);
     expect((await w.call("POST", `/sectors/${w.sector.id}/lift`, { id: kill.id })).status).toBeGreaterThanOrEqual(400);
     expect(await w.kills()).toHaveLength(1);
