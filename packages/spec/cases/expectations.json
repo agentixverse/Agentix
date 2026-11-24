@@ -93,7 +93,7 @@
     "type_constraint": "stop",
     "refused_by": "expect.inapplicable_measure",
     "proves": [
-      "blocks/order.12"
+      "composer/blocks/order.12"
     ]
   }
 ]

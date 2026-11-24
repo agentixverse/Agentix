@@ -175,7 +175,7 @@ describe("a trade is its mode's own JSON", () => {
     test: null,
   };
 
-  // proves: a test of a mode with test: null is refused by name, saying it goes to simulation only
+  // a test of a mode with test: null is refused by name, saying it goes to simulation only
   test("a test through a mode that says test: null is refused by name, saying simulation only", () => {
     (MODES as Record<string, Mode>)[deposit.name] = deposit as unknown as Mode;
     try {
@@ -187,7 +187,7 @@ describe("a trade is its mode's own JSON", () => {
     }
   });
 
-  // proves: the public createTest seam refuses a test: null mode by name, before inserting a row
+  // the public createTest seam refuses a test: null mode by name, before inserting a row
   test("createTest refuses a deposit test by name, saying simulation only, and inserts nothing", () => {
     (MODES as Record<string, Mode>)[deposit.name] = deposit as unknown as Mode;
     try {
@@ -211,7 +211,7 @@ describe("a trade is its mode's own JSON", () => {
     }
   });
 
-  // proves: prepareBatch refuses a test: null mode by name, before its replay runs
+  // prepareBatch refuses a test: null mode by name, before its replay runs
   test("prepareBatch refuses a deposit setup by name, saying simulation only", async () => {
     (MODES as Record<string, Mode>)[deposit.name] = deposit as unknown as Mode;
     try {
@@ -263,7 +263,7 @@ describe("a trade is its mode's own JSON", () => {
     }
   });
 
-  // proves: live adopt refuses a mode with no sample open by naming it, without saying "simulation only"
+  // live adopt refuses a mode with no sample open by naming it, without saying "simulation only"
   test("live adopt through a mode without a sample open refuses by name, never as simulation-only", async () => {
     (MODES as Record<string, Mode>)[deposit.name] = deposit as unknown as Mode;
     try {
@@ -321,7 +321,7 @@ describe("the paper venue's resting-order cursor scope", () => {
     return { env, data: () => data as { resting: Record<string, unknown>; checked_to: Record<string, number>; actions: Record<string, { state: string } | undefined> } };
   };
 
-  // proves: a foreign wake never advances the shared bar cursor over a word-less foreign resting order
+  // a foreign wake never advances the shared bar cursor over a word-less foreign resting order
   test("a foreign wake leaves a word-less resting order and the bar cursor; the owning wake retires it", async () => {
     // @ts-expect-error - paper-core.js is untyped kit JavaScript.
     const { handle } = await import("../../src/threads/kit/paper-core.js");
@@ -362,7 +362,7 @@ describe("the paper venue's mode map", () => {
     return { env, balances: () => (stored as { balances?: Record<string, { amount: string }> } | null)?.balances ?? {} };
   };
 
-  // proves: a thread declaring an unbuilt mode before spot still settles its spot trade through the modes map
+  // a thread declaring an unbuilt mode before spot still settles its spot trade through the modes map
   test("a spot trade settles when an unbuilt mode is declared first", async () => {
     // @ts-expect-error - paper-core.js is untyped kit JavaScript, loaded dynamically.
     const { handle } = await import("../../src/threads/kit/paper-core.js");
@@ -372,7 +372,7 @@ describe("the paper venue's mode map", () => {
     expect((r as Record<string, unknown>).state).toBe("filled");
   });
 
-  // proves: the mode is the declared-mode key, not the first envelope key: effect/thread before spot still trades
+  // the mode is the declared-mode key, not the first envelope key: effect/thread before spot still trades
   test("an envelope with effect and thread before spot still trades", async () => {
     // @ts-expect-error - paper-core.js is untyped kit JavaScript.
     const { handle } = await import("../../src/threads/kit/paper-core.js");
@@ -387,7 +387,7 @@ describe("the paper venue's mode map", () => {
     expect((report as { state?: string }).state).toBe("filled");
   });
 
-  // proves: an inherited key such as constructor is not a mode, and a declared mode with no order is refused, not thrown
+  // an inherited key such as constructor is not a mode, and a declared mode with no order is refused, not thrown
   test("an inherited key is no mode, and an empty mode order is refused", async () => {
     // @ts-expect-error - paper-core.js is untyped kit JavaScript.
     const { handle } = await import("../../src/threads/kit/paper-core.js");

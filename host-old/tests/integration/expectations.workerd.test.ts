@@ -720,7 +720,7 @@ describe("8.2a expectations", () => {
     const call = await import("../../src/trading/trading");
     expect(typeof call.createTrading).toBe("function");
   });
-  // proves: blocks/order.12
+  // proves: composer/blocks/order.12
   test("an expectation miss never closes or refuses the order it measured", () => {
     const { db, sector_id, orb_id, mission_id } = makeDb();
     insertAction(db, { sector_id, orb_id, mission_id, id: "mush1", trade: buyTrade(), state: "done", decided_price: "100", expect: { slippage_bps: { normal: 0, limit: 1 } } });

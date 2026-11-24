@@ -35,7 +35,8 @@ export function proved(): { rule: string; file: string }[] {
   for (const pattern of ["packages/**/*.test.ts", "packages/**/*.rs", "host/**/*.test.ts", "host-old/**/*.test.ts", "app/**/*.test.ts"]) {
     for (const file of new Glob(pattern).scanSync(ROOT)) {
       if (file.includes("node_modules")) continue;
-      for (const m of readFileSync(join(ROOT, file), "utf8").matchAll(/\/\/ proves: ([^\n]+)/g)) say(file, m[1]!);
+      // A proves line is a comment line of its own; "// proves:" inside a test title is prose.
+      for (const m of readFileSync(join(ROOT, file), "utf8").matchAll(/^\s*\/\/ proves: ([^\n]+)/gm)) say(file, m[1]!);
     }
   }
   for (const file of new Glob("packages/spec/cases/**/*.json").scanSync(ROOT)) {
