@@ -993,8 +993,11 @@ export function createTrading(deps: {
   /** Closes every open mission a kill's scope covers. A standing order skips what is frozen: it waits. */
   async function exitScope(sectorId: number, scope: KillScope, by: By, standing = false, killId?: string) {
     const d = db();
+    // F5 (10.1d): a flatten lifted mid-pass must not act on its stale scope.
+    const killStands = () => killId === undefined || standingKills(d, sectorId).some((k) => k.id === killId);
     // The tradespace's kill binds every active live sector, never paper (build plan 8.1b).
     for (const sid of sectorsBound(d, sectorId, scope)) {
+      if (!killStands()) return;
       const open = rows(MissionRow, d.query("SELECT * FROM missions WHERE sector_id = ? AND state != 'closed'").all(sid));
       await Promise.all(
         open.map(async (mission) => {
@@ -1004,7 +1007,10 @@ export function createTrading(deps: {
             // As in raiseKill: a failed close is logged and left for the next closer, and never holds up the exits.
             if (explorationCovered(d, mission, scope)) {
               try {
-                d.transaction(() => closeExploration(d, mission.id, { kind: "policy" })).immediate();
+                d.transaction(() => {
+                  if (!killStands()) return;
+                  closeExploration(d, mission.id, { kind: "policy" });
+                }).immediate();
               } catch (error) {
                 deps.log("kill-close-failed", { mission: mission.id, reason: error instanceof Error ? error.message : String(error) });
               }
@@ -1016,7 +1022,9 @@ export function createTrading(deps: {
           if (!coveredOrbs.length) return;
           let actions: Action[] = [];
           const fits = await closeFits(getMission(d, mission.id)!);
+          let active = true;
           d.transaction(() => {
+            if (!killStands()) { active = false; return; }
             const m = getMission(d, mission.id)!;
             if (!isOneOf(MISSION_CLOSABLE, m.state)) return;
             for (const orbId of coveredOrbs) {
@@ -1031,6 +1039,7 @@ export function createTrading(deps: {
               }
             }
           }).immediate();
+          if (!active) return;
           const intent: PendingIntent = { orbs: new Set(coveredOrbs), killId };
           registerPending(mission.id, intent);
           for (const action of actions) await track(send(action.id));
