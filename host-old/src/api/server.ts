@@ -17,7 +17,7 @@ import type { Sandboxes } from "../sandbox/sandboxes";
 import { AssetId, isOneOf, Money, MoneyWire, stopIfBroken } from "@agentix/kernel";
 import { NoValue, priceSource, setPriceSource, type Valuation } from "../trading/valuation";
 import { createMoneyViews } from "../trading/figures";
-import { approveDeployment, approveProposal, approveUpgrade, copyGroup, createDeployment, createFromAsk, createTemplate, declineDeployment, deploymentChat, deploymentView, existingDeployment, fitDeployment, holdUpgrade, listDeployments, listTemplateFiles, namedValues, readDeployment, readVersion, pauseDeployment, rejectProposal, resumeDeployment, saveGroupAsTemplate, templateChat, undeployDeployment } from "../reflex/commands";
+import { approveDeployment, approveProposal, approveUpgrade, copyGroup, createDeployment, createFromAsk, createTemplate, createTemplateFile, fileOfVersion, openValuesOfFile, declineDeployment, deploymentChat, deploymentView, existingDeployment, fitDeployment, holdUpgrade, listDeployments, listTemplateFiles, namedValues, readDeployment, readVersion, pauseDeployment, rejectProposal, resumeDeployment, saveGroupAsTemplate, templateChat, undeployDeployment } from "../reflex/commands";
 import { COSTS, createTest, type CostSettings, moveTest, sweepCombinations } from "../reflex/studio";
 import { kindOf } from "../threads/manifest";
 import { onPaper } from "../threads/paper";
@@ -98,6 +98,8 @@ const ValueName = z.string().regex(/^[a-z_][a-z0-9_]*$/).refine((n) => !RESERVED
 const NamedValues = z.record(ValueName, z.number().finite());
 const Defaults = z.object({ assets: z.array(AssetList).min(1).optional(), interval: text.optional(), trade: TradeJson.optional() }).catchall(z.number().finite());
 const CreateTemplate = z.strictObject({ command_id: commandId, name: text, blocks: Blocks, entry: EntryInput.optional(), values: Defaults.optional(), needs: Needs.optional() });
+// A template is its strategy file (10.1e): checked at save against the installed surface, stored as its first version.
+const CreateTemplateFile = z.strictObject({ command_id: commandId, name: text, file: z.string() });
 const CreateDeployment = z.strictObject({ command_id: commandId, version_id: z.number().int().positive().optional(), sector_id: z.number().int().positive().optional(), orb_id: z.number().int().positive().optional(), lanes: z.record(z.string(), z.number().int().positive()).optional(), trade: TradeJson.optional(), interval: text.optional(), values: z.record(z.string().regex(/^[a-z_][a-z0-9_]*$/), z.number().finite()).optional(), file: z.string().min(1).max(200_000).optional(), explore: z.union([z.literal("once"), z.strictObject({ every: text.regex(/^[1-9][0-9]*[smhdw]$/) })]).optional(), ask: z.string().trim().min(1).max(4000).optional() }).superRefine((v, ctx) => {
   // A strategy file's open values are named by the file (one-trade.json's `qty`), so reserved names
   // are allowed with a file; without one they stay refused, as before.
@@ -258,7 +260,11 @@ export function serve(api: Api) {
   // Every route, by method and path. Bun matches them; each is guarded the same way by `guarded`.
   const ROUTES: Record<string, (c: Asked) => Promise<Response>> = {
     "POST /templates": async ({ db, requireStudio, body }) => {
-        const asked = await body(CreateTemplate);
+        const asked = await body(z.union([CreateTemplateFile, CreateTemplate]));
+        if ("file" in asked) {
+          const r = createTemplateFile(db, asked);
+          return json({ ...r.template, state: r.state }, r.created ? 201 : 200);
+        }
         const values = namedValues(asked.values ?? {});
         for (const name of Object.keys(values)) ValueName.parse(name);
         // The blocks a template carries are its record. The composer checks a file, at
@@ -346,7 +352,7 @@ export function serve(api: Api) {
         if (asked.version_id === undefined) return json({ error: "identifying which template to run is required, or an ask" }, 400);
         // A strategy file's open values are validated and persisted by createDeployment itself (7.2a);
         // the legacy path fits them first, but only when no file is given.
-        const fitted = asked.file !== undefined ? null : await fitDeployment(db, { version_id: asked.version_id, sector_id: asked.sector_id, orb_id: asked.orb_id, lanes: asked.lanes, ...(asked.values !== undefined ? { values: asked.values } : {}), ...(asked.interval !== undefined ? { interval: asked.interval } : {}) });
+        const fitted = asked.file !== undefined || fileOfVersion(db, asked.version_id) !== null ? null : await fitDeployment(db, { version_id: asked.version_id, sector_id: asked.sector_id, orb_id: asked.orb_id, lanes: asked.lanes, ...(asked.values !== undefined ? { values: asked.values } : {}), ...(asked.interval !== undefined ? { interval: asked.interval } : {}) });
         const r = createDeployment(db, { ...asked, version_id: asked.version_id }, fitted, { modelReady: api.fitting()?.available() ?? false });        return json(r.deployment, r.created ? 201 : 200);
     },
     "GET /deployments": async ({ db, req }) => {
@@ -414,7 +420,12 @@ export function serve(api: Api) {
         // Every value it would run under must be a value the template states; one it
         // doesn't is refused here, to you, not mid-run.
         const version = readVersion(db, asked.version_id);
-        if (version) {
+        // A file version states its `open` values (10.1e): a value or a sweep it doesn't have is refused by name.
+        const versionFile = fileOfVersion(db, asked.version_id);
+        if (versionFile !== null) {
+          const open = openValuesOfFile(versionFile).map((o) => o.name);
+          for (const name of [...Object.keys(asked.values ?? {}), ...Object.keys(asked.sweep ?? {})]) if (!open.includes(name)) throw new Refusal(400, `this strategy has no open value called ${name}`);
+        } else if (version) {
           const stated = namedValues(version.defaults);
           for (const name of [...Object.keys(asked.values ?? {}), ...Object.keys(asked.sweep ?? {})]) if (!(name in stated)) throw new Refusal(400, `this template states no value called ${name}`);
         }

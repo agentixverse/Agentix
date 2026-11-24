@@ -325,7 +325,6 @@ describe("6.9b: indicators thread and fill price on the door's answer", () => {
       const orb = orbAll.body;
       // A lane is met only by a connected orb (reflex/lanes.ts): wait for it before deploying.
       await waitUntil(async () => (await call("GET", `/orbs/${orb.id}`)).body.state === "connected", `orb ${orb.id} connected`, { timeoutMs: 20_000 });
-      const tpl = (await call("POST", "/templates", { command_id: `t-${Date.now()}`, name: "T", blocks: [{ kind: "probe", name: "p", code: "false" }, { kind: "auto_exit", name: "x", code: "false" }] })).body;
       const strategy = {
         agentix: 1,
         name: "host-sma",
@@ -340,12 +339,20 @@ describe("6.9b: indicators thread and fill price on the door's answer", () => {
           id: "t_root",
           type: "line",
           title: "top",
-          children: [{ id: "t_sma", type: "logic", title: "sma positive", pass: "sma20.body[0] > 0.0" }],
+          // An entry and an exit it never reaches: a template is ready to deploy only once it yields both (10.1e,
+          // state-machine #template); this test is about the sma it gathers, so nothing is ever bought.
+          children: [
+            { id: "t_sma", type: "logic", title: "sma positive", pass: "sma20.body[0] > 0.0" },
+            { id: "t_never", type: "logic", title: "never", pass: "false" },
+            { id: "t_buy", type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "0.001" } }, ask: { deadline: "1h", catch: "up" } },
+            { id: "t_stop", type: "order", title: "stop", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: "held", trigger_price: { cel: "1.0" } }, ask: { deadline: "1h", catch: "up" } },
+          ],
         },
       };
       const dep = await call("POST", "/deployments", {
         command_id: `d-${Date.now()}`,
-        version_id: tpl.version_id,
+        // A template is its file (10.1e): saved first, then deployed.
+        version_id: (await call("POST", "/templates", { command_id: `t-${Date.now()}`, name: "T", file: JSON.stringify(strategy) })).body.version_id,
         sector_id: orb.sector_id,
         trade: { spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty: { amount: "1", asset: "paper:eth", decimals: 18 } } },
         interval: "1s",

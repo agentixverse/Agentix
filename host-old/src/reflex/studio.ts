@@ -15,15 +15,16 @@ import { priceRelease } from "../trading/valuation";
 import { COSTS, type Batch, type BatchEvent, type CostName, type Costs } from "./replay";
 import { closedBy, intervalMs, readBars } from "./bars";
 import type { Block, Entry, Values } from "./reflex";
-import { installedThreads, namedValues } from "./commands";
-import { deploymentProgram } from "../composer/store";
+import { fileOfVersion, installedThreads, namedValues, openDefaultsOfFile, openValuesOfFile } from "./commands";
+import { deploymentProgram, materializeOpen } from "../composer/store";
 import { ConversionRefused, convertTemplate, readsOfCode } from "../composer/convert";
 import { CheckAnswer, composerCheck, type Threshold } from "../composer/wasm";
 import { surfaceOf } from "../composer/surface";
 import type { Bar } from "./bars";
 import { DATA_WINDOW_MS, matchInTest, Needs, readData, type World } from "./needs";
 import type { Defaults } from "./reflex";
-import { AssetList, assetsKey, assetsPath, assetsSubject, assetsText } from "../modes/assets";
+import { AssetList, assetsKey, assetsPath, assetsSubject, assetsText, sameAssets } from "../modes/assets";
+import { tradeConnectionsOf } from "./lanes";
 
 export { COSTS };
 export type CostSettings = Partial<Record<CostName, number | number[]>>;
@@ -227,7 +228,7 @@ export function batchEvents(input: {
   }
   for (const [role, items] of Object.entries(input.data)) {
     // The connection a data role reads through is named `data_${role}` (composer/convert.ts:276); its room is `data.<thread>.<topic>`.
-    const room = parsed.connections?.[`data_${role}`]?.room;
+    const room = parsed.connections?.[role]?.room ?? parsed.connections?.[`data_${role}`]?.room;
     if (room) dataHistory.set(room, items);
   }
   const events: BatchEvent[] = [];
@@ -321,15 +322,33 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
     for (const r of said) recorded.set(Number(r.cause.split(":").at(-1)), r.go === 1);
   }
 
+  // A template version that is a strategy file (10.1e) runs as written: its own `open` values, each given or
+  // its file's own default, and nothing converted. A deployment's stored program still wins over it.
+  const program = setup.deployment_id !== undefined ? deploymentProgram(db, setup.deployment_id, versionId) : null;
+  const versionFile = program === null && versionId !== undefined ? fileOfVersion(db, versionId) : null;
+
   // The values it runs under. The program that runs them is the composer file; the old blocks
   // and their cel-checked reads are no longer its reads.
-  const values: Values = { ...namedValues(version.defaults), ...setup.values };
+  let values: Values;
+  if (versionFile !== null) {
+    // A file names its venue and pair, and a test runs it as written (10.1e: nothing converts it to the test's
+    // trade). A test asking for another thread or pair is refused by name, never re-pointed.
+    const trades = Object.values(tradeConnectionsOf(versionFile));
+    const same = (c: (typeof trades)[number]) => c.trade === setup.thread && AssetList.safeParse(c.assets).success && sameAssets(AssetList.parse(c.assets), assets);
+    if (trades.length && !trades.some(same)) throw new Refusal(400, `this strategy trades ${trades.map((c) => `${AssetList.safeParse(c.assets).success ? assetsText(AssetList.parse(c.assets)) : "nothing named"} on ${c.trade}`).join(", ")}, not ${assetsText(assets)} on ${setup.thread}`);
+    const open = openValuesOfFile(versionFile).map((o) => o.name);
+    for (const name of [...Object.keys(setup.values ?? {}), ...Object.keys(setup.sweep ?? {})]) if (!open.includes(name)) throw new Refusal(400, `this strategy has no open value called ${name}`);
+    values = { ...openDefaultsOfFile(versionFile), ...setup.values };
+    const missing = open.filter((name) => values[name] === undefined);
+    if (missing.length) throw new Refusal(400, `the strategy has no default for ${missing.join(", ")}, so give ${missing.length > 1 ? "them" : "it"}`);
+  } else {
+    values = { ...namedValues(version.defaults), ...setup.values };
+  }
   const combos = sweepCombinations(values, setup.sweep);
 
   // The program, and the check on it: a deployment's stored file, else the template's conversion
   // (allowNoStop for a test whose strategy has no stop). A refusal is refused before anything runs.
-  const program = setup.deployment_id !== undefined ? deploymentProgram(db, setup.deployment_id, versionId) : null;
-  let file = program?.file ?? null;
+  let file = program?.file ?? (versionFile !== null ? materializeOpen(versionFile, values) : null);
   if (file === null) {
     try {
       const across = installedThreads(db);
@@ -341,7 +360,9 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
       throw error;
     }
   }
-  const surface = program?.surface ?? surfaceOf(installedThreads(db).map((r) => r.manifest)).surface;
+  // The test's own thread at the release it is pinned to, beside every other installed thread: the file is checked
+  // against what the orb would run it on, never the newest release under that name.
+  const surface = program?.surface ?? surfaceOf([manifest, ...installedThreads(db).map((r) => r.manifest).filter((m) => m.name !== manifest.name)]).surface;
   {
     // A test must not fail mid-replay for a file the composer's own check would have refused synchronously.
     const parsed = JSON.parse(file) as { tree?: unknown };
@@ -366,7 +387,8 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
   const world: World = { market: manifest, trade, dataThreads: dataThreads.map((r) => r.manifest) };
   // Every read a test may not be able to give: data topics and quotes, by the converter's own scan.
   const scanned = (code: string) => readsOfCode(code, "condition", {}).filter((r) => r.kind !== "bars");
-  const disarmed = matchInTest(
+  const native = versionFile !== null ? inTestOfFile(file, world) : null;
+  const disarmed = native?.disarmed ?? matchInTest(
     version.blocks.map((b) => ({ name: b.name, reads: scanned(b.code) })),
     { reads: [...scanned(version.entry.stop ?? ""), ...scanned(version.entry.target ?? "")] },
     version.needs,
@@ -382,7 +404,7 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
 
   // A stop and a take profit in one bar settle from smaller bars (9.4b): fetch the served
   // intervals below the run's own, if the venue serves them and has their past.
-  if (version.entry.stop && version.entry.target) {
+  if (native ? competingExits(file) : version.entry.stop && version.entry.target) {
     for (const iv of manifest.capabilities.market_data?.intervals ?? []) {
       const ivMs = intervalMs(iv);
       if (ivMs >= 60_000 && ivMs < ms) barIv.set(iv, barIv.get(iv) ?? 1);
@@ -409,6 +431,16 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
     fingerprints[iv] = other.fingerprint;
   }
   const data: Batch["data"] = {};
+  // A file's data connections with a past, each by its own name (batchEvents finds its room by that name).
+  for (const { name, thread, topic } of native?.data ?? []) {
+    const source = dataThreads.find((t) => t.manifest.name === thread && t.manifest.capabilities.data?.topics.some((x) => x.name === topic));
+    if (!source) continue;
+    const days = source.manifest.capabilities.data!.topics.find((x) => x.name === topic)!.history_days;
+    if (setup.from - DATA_WINDOW_MS < Date.now() - days * 86_400_000) gaps.push(`${source.manifest.name} keeps ${topic} for ${days} days, so the start of this test has none.`);
+    const items = await readData((tool, input) => sandboxes.ask({ release_hash: source.hash, thread: source.manifest.name, orb_id: 0, sector_id: 0 }, tool, input), topic, setup.from - DATA_WINDOW_MS, setup.to);
+    data[name] = items;
+    fingerprints[`data:${topic}`] = canonicalHash(items);
+  }
   for (const role of Object.keys(version.needs)) {
     const need = version.needs[role]!;
     if (!need.data || !liveRoles.has(role)) continue;
@@ -560,3 +592,60 @@ export async function runInSandbox(deps: { id: number; batch: Batch; cancelled: 
 
 export const moveTest = (db: Database, id: number, from: TestState, to: TestState, also: Record<string, string | null> = {}) =>
   move(db, testMachine, "tests", id, from, to, also);
+
+/**
+ * What a test can't give a strategy file, connection by connection (10.1e; connections.mdx `in_test`): a room with no
+ * past — a quote, depth, bars the market keeps no history of, a topic that only exists live — is disarmed the way its
+ * `in_test` says, or the test is refused by name. Its data connections with a past are the ones to fetch.
+ */
+export function inTestOfFile(file: string, w: World): { disarmed: Batch["disarmed"]; data: { name: string; thread: string; topic: string }[] } {
+  const conns = z.object({ connections: z.record(z.string(), z.looseObject({ room: z.string().optional(), in_test: z.enum(["pass", "block"]).optional() })).default({}) }).parse(JSON.parse(file)).connections;
+  const disarmed: Batch["disarmed"] = [];
+  const data: { name: string; thread: string; topic: string }[] = [];
+  for (const [name, c] of Object.entries(conns)) {
+    if (!c.room) continue;
+    let what: string | null = null;
+    const market = /^market\.[^.]+\..+\.(bar\.([^.]+)|quote|depth)$/.exec(c.room);
+    const topic = /^data\.([^.]+)\.(.+)$/.exec(c.room);
+    if (market) {
+      if (market[1] === "quote") what = "a quote";
+      else if (market[1] === "depth") what = "depth";
+      else if ((w.market?.capabilities.market_data?.history_days ?? 0) <= 0) what = `${market[2]} bars`;
+    } else if (topic) {
+      const [, thread, name_] = topic;
+      const past = w.dataThreads.some((m) => m.name === thread && (m.capabilities.data?.topics.find((t) => t.name === name_)?.history_days ?? 0) > 0);
+      if (past) data.push({ name, thread: thread!, topic: name_! });
+      else what = `the ${name_} topic`;
+    }
+    if (what === null) continue;
+    if (!c.in_test) throw new Refusal(400, `${name} needs ${what}, which a test can't give, and it doesn't say in_test`);
+    disarmed.push({ block: name, in_test: c.in_test, why: `${what} has no past to replay` });
+  }
+  return { disarmed, data };
+}
+
+/**
+ * Whether a file rests exits that compete within one bar (Master check 2 on 10.1e): an oco, an order with its own
+ * stop_loss or take_profit attached (a bracket), or a resting stop beside a take profit or a limit sell. Only then
+ * does a test fetch the smaller bars that settle which fired first.
+ */
+const TreeNode = z.looseObject({ type: z.unknown().optional(), fields: z.record(z.string(), z.unknown()).optional(), children: z.array(z.unknown()).optional() });
+export function competingExits(file: string): boolean {
+  let stop = false, other = false, both = false;
+  // A limit is an exit when it is on a mode's closing side, read through the modes' own test parts.
+  const closing = new Set(Object.values(MODES).map((m) => m.test?.fills.closeSide).filter((s): s is string => typeof s === "string"));
+  const visit = (n: unknown): void => {
+    const node = TreeNode.safeParse(n);
+    if (!node.success) return;
+    const { type, fields, children } = node.data;
+    if (type === "order" && fields) {
+      const t = String(fields.type ?? "");
+      if (t === "oco" || fields.stop_loss !== undefined || fields.take_profit !== undefined) both = true;
+      if (t.startsWith("stop_loss")) stop = true;
+      if (t.startsWith("take_profit") || (t === "limit" && closing.has(String(fields.side)))) other = true;
+    }
+    for (const c of children ?? []) visit(c);
+  };
+  try { visit(z.looseObject({ tree: z.unknown() }).parse(JSON.parse(file)).tree); } catch { return false; }
+  return both || (stop && other);
+}

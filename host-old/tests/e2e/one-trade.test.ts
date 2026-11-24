@@ -23,6 +23,7 @@ import { admit, installedRelease } from "../../src/threads/releases";
 import { Manifest } from "../../src/threads/manifest";
 import { sha256 } from "@agentix/kernel";
 import { sandboxPids, stopHost } from "../fixtures/stop";
+import { saveTemplate } from "../fixtures/template";
 
 // A realistic default for a file that boots a host (testing rule 2); a test that needs longer says why.
 setDefaultTimeout(30_000);
@@ -68,7 +69,8 @@ function memWorld(): Database {
   db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
   db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o1', 'paper-net', 'Main', 'connected', ?)", [now]);
   db.run("INSERT INTO templates (id, command_id, command_hash, name, created_at) VALUES (1, 'c-t', 'h', 'T', ?)", [now]);
-  db.run("INSERT INTO template_versions (id, template_id, hash, blocks, created_at) VALUES (1, 1, 'v', ?, ?)", [JSON.stringify([{ kind: "probe", name: "p", code: "true", hash: "h-p", warm_up: 1 }, { kind: "auto_exit", name: "x", code: "false", hash: "h-x", warm_up: 1 }]), now]);
+  // A template is its file (10.1e): version 1 is the strategy these tests deploy.
+  db.run("INSERT INTO template_versions (id, template_id, hash, blocks, file, created_at) VALUES (1, 1, 'v', '[]', ?, ?)", [strategyFile({ every: "1m" }, ROOM), now]);
   db.run(
     "INSERT INTO deployments (id, sector_id, version_id, trade, interval, state, command_id, command_hash, created_at) VALUES (1, 1, 1, '{}', '1m', 'deployed', 'c-d', 'h', ?)",
     [now]
@@ -357,9 +359,8 @@ async function world() {
   const h = sharedHost;
   const dir = h.dir;
   const { sector, orb } = await h.freshSector({ name: "Desk", mode: "paper", network: "fault-net", extensions: ["fault-dex"] });
-  const template = async () => {
-    return (await h.call("POST", "/templates", { command_id: cmd(), name: "T", blocks: [{ kind: "probe", name: "p", code: "true" }, { kind: "auto_exit", name: "x", code: "false" }] })).body;
-  };
+  // A template is its file (10.1e): the strategy these tests deploy, on the pair each names.
+  const template = async (assets: string[] = ["x:ok-ok", "x:USDC"]) => saveTemplate(h, strategyFor(assets)).then((r) => r.body);
   const strategyFor = (assets: string[]) => ({
     agentix: 1,
     name: "one-test",
@@ -441,11 +442,12 @@ describe("one trade over HTTP", () => {
 
 describe("agentix.deploy hardening (review findings)", () => {
   const versions = (db: Database) => (db.query("SELECT COUNT(*) AS n FROM template_versions").get() as { n: number }).n;
-  // A version whose template states a named number, so values can be given through it.
+  // A version whose file states an open value with its own default, so values can be given through it.
   const withDefaults = () => {
     const db = fileWorld();
-    const blocks = JSON.stringify([{ kind: "probe", name: "p", code: "true", hash: "h-p", warm_up: 1 }, { kind: "auto_exit", name: "x", code: "false", hash: "h-x", warm_up: 1 }]);
-    db.run("INSERT INTO template_versions (id, template_id, hash, blocks, defaults, created_at) VALUES (2, 1, 'v2', ?, '{\"take\":1}', ?)", [blocks, Date.now()]);
+    const file = JSON.parse(strategyFile({ every: "1m" }, ROOM));
+    file.connections.take = { value: { type: "number", default: 1 }, set_by: "open" };
+    db.run("INSERT INTO template_versions (id, template_id, hash, blocks, file, created_at) VALUES (2, 1, 'v2', '[]', ?, ?)", [JSON.stringify(file), Date.now()]);
     return db;
   };
 

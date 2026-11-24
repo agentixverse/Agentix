@@ -18,6 +18,7 @@ import { archiveOrb } from "../../src/tradespace/orbs";
 import { fillLegs, post as postLegs } from "../../src/trading/books";
 import { requireEntriesOpen } from "../../src/reflex/winding";
 import { sandboxPids, stopHost } from "../fixtures/stop";
+import { saveTemplate } from "../fixtures/template";
 
 const FIXTURE = join(import.meta.dir, "fixtures/host.ts");
 const FIXTURES = join(import.meta.dir, "../fixtures");
@@ -65,11 +66,13 @@ async function world(more?: (threads: string) => void, extra: Record<string, str
   const sector = (await h.call("POST", "/sectors", { command_id: cmd(), name: "Desk", mode: "paper" })).body;
   const orb = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Main", network: "fault-net", extensions: ["fault-dex"] })).body;
   await until(async () => (await h.call("GET", `/orbs/${orb.id}`)).body.state === "connected", "connected");
-  const template = async (exit = "false", extra: object = {}, probe = "true") => {
-    const t = (await h.call("POST", "/templates", { command_id: cmd(), name: "T", blocks: [{ kind: "probe", name: "p", code: probe }, { kind: "auto_exit", name: "x", code: exit }], ...extra })).body;
-    return { ...t, exit };
+  // A template is its file (10.1e). `exit` other than "false" sells on the first bar; `reads` names a data thread whose
+  // news-eth room it reads, so its entry waits on news that never comes.
+  const template = async (exit = "false", reads?: string) => {
+    const t = (await saveTemplate(h, strategyFor(["x:ok-ok", "x:USDC"], exit, reads))).body;
+    return { ...t, exit, reads };
   };
-  const strategyFor = (assets: string[], exit: string) => ({
+  const strategyFor = (assets: string[], exit: string, reads?: string) => ({
     agentix: 1,
     name: "dep-test",
     directions: "Test deployment.",
@@ -77,13 +80,15 @@ async function world(more?: (threads: string) => void, extra: Record<string, str
     connections: {
       venue: { trade: "fault-dex", mode: "spot", assets },
       ...(exit === "false" ? {} : { bars: { room: "market.fault-dex.{assets}.bar.1h", assets: [assets], last: 1, wake: "each" } }),
+      ...(reads === undefined ? {} : { news: { room: `data.${reads}.news-eth`, last: 1, wake: "each", in_test: "pass" } }),
     },
     tree: {
       id: "t_root",
       type: "line",
       title: "top",
-      children:
-        exit === "false"
+      children: [
+        ...(reads === undefined ? [] : [{ id: "t_news", type: "logic", title: "news", pass: "news.body.size() > 0 && news.body[0].score > 1.0" }]),
+        ...(exit === "false"
           ? [
               { id: "t_buy", type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "5" } }, ask: { deadline: "1h", catch: "up" } },
               { id: "t_stop", type: "order", title: "stop", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "5" }, trigger_price: { cel: "0.01" } }, ask: { deadline: "1h", catch: "up" } },
@@ -94,7 +99,8 @@ async function world(more?: (threads: string) => void, extra: Record<string, str
               { id: "t_sell", type: "order", title: "sell", via: "venue", bound: "once", fields: { side: "sell", type: "market", qty: { cel: "5" } }, ask: { deadline: "1h", catch: "up" } },
               { id: "t_gate", type: "logic", title: "gate", pass: "false" },
               { id: "t_stop", type: "order", title: "stop", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "5" }, trigger_price: { cel: "0.01" } }, ask: { deadline: "1h", catch: "up" } },
-            ],
+            ]),
+      ],
     },
   });
   const deploy = async (t: any, assets = ["x:ok-ok", "x:USDC"]) => {
@@ -104,7 +110,7 @@ async function world(more?: (threads: string) => void, extra: Record<string, str
       sector_id: sector.id,
       trade: { spot: { assets: assets, side: "buy", qty: QTY } },
       interval: "1s",
-      file: JSON.stringify(strategyFor(assets, t.exit ?? "false")),
+      file: JSON.stringify(strategyFor(assets, t.exit ?? "false", t.reads)),
     });
     expect(d.status).toBeLessThan(300);
     return (await h.call("POST", `/deployments/${d.body.id}/approve`, { values_hash: d.body.values_hash })).body;
@@ -317,32 +323,33 @@ describe("the ten faults of 2026-11-07 (build plan 6.8c)", () => {
 });
 
 describe("what a strategy reads", () => {
-  const NEWS = { needs: { news: { data: "news-eth", in_test: "pass" } } };
   const feed = (threads: string, name: string, more: object) => {
     mkdirSync(join(threads, name, "logic"), { recursive: true });
     writeFileSync(join(threads, name, "logic/worker.js"), `import { thread } from "agentix:thread";\nexport default thread({ serves: { items: () => ({ items: [] }) } });\n`);
     writeFileSync(join(threads, name, "agx.json"), JSON.stringify({ name, version: "1.0.0", author: "t", hosts: [], permissions: [], listens: [], capabilities: { simulated: true, data: { topics: [{ name: "news-eth", history_days: 0, body: { type: "object", properties: { score: { type: "number" } } } }] } }, ...more }));
   };
-  const reading = 'data("news", "score") > 1.0';
-
-  test("revoking the thread it reads winds it down; with another publishing, it carries on", async () => {
+  // A data room names its thread (`data.<thread>.<topic>`, 10.1e): a strategy reads that thread, and another publishing
+  // the same topic doesn't stand in for it. Revoking one winds down only the strategies that read it.
+  test("revoking the thread it reads winds it down; one reading another thread carries on", async () => {
     const w = await world((t) => {
       feed(t, "news-a", {});
       feed(t, "news-b", {});
     });
-    const d = await w.deploy(await w.template("false", NEWS, reading));
+    const a = await w.deploy(await w.template("false", "news-a"));
+    const b = await w.deploy(await w.template("false", "news-b"), ["x:ok-ok", "x:USDT"]);
     const hash = async (name: string) => (await w.call("GET", "/threads")).body.find((t: any) => t.name === name).hash;
     await w.call("POST", `/threads/${await hash("news-a")}/revoke`);
-    expect(await w.state(d.id)).toBe("deployed");
+    expect(await w.state(a.id)).toBe("stopped");
+    expect(await w.state(b.id)).toBe("deployed");
     await w.call("POST", `/threads/${await hash("news-b")}/revoke`);
-    expect(await w.state(d.id)).toBe("stopped");
+    expect(await w.state(b.id)).toBe("stopped");
   }, 40_000);
 
   test("an extension publishing what a running strategy reads can't be detached", async () => {
     const w = await world((t) => feed(t, "news-x", { requires: { network: "paper@^1" } }));
     const orb = (await w.call("POST", `/orbs/${w.orb.id}/threads`, { thread: "news-x" })).body;
     expect(orb.error).toBeUndefined();
-    const d = await w.deploy(await w.template("false", NEWS, reading));
+    const d = await w.deploy(await w.template("false", "news-x"));
     const x = orb.threads.find((t: any) => t.name === "news-x");
     const r = await w.call("DELETE", `/orbs/${w.orb.id}/threads/${x.id}`);
     expect(r.status).toBe(409);
@@ -675,12 +682,8 @@ test("stopping a host with a full roster stops every composer and leaves no sock
   const sector = (await h.call("POST", "/sectors", { command_id: uniqueCmd("dep"), name: "Desk", mode: "paper" })).body;
   const orb = (await h.call("POST", "/orbs", { command_id: uniqueCmd("dep"), sector_id: sector.id, name: "Main", network: "fault-net", extensions: ["fault-dex"] })).body;
   await until(async () => (await h.call("GET", `/orbs/${orb.id}`)).body.state === "connected", "connected");
-  const template = async () =>
-    (await h.call("POST", "/templates", {
-      command_id: uniqueCmd("dep"),
-      name: "T",
-      blocks: [{ kind: "probe", name: "p", code: "true" }, { kind: "auto_exit", name: "x", code: "false" }],
-    })).body;
+  // A template is its file (10.1e): the strategy below, saved as its own template each time.
+  const template = async () => (await saveTemplate(h, strategy)).body;
   const strategy = {
     agentix: 1,
     name: "dep",

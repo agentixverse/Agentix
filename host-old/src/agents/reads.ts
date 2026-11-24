@@ -12,7 +12,7 @@ import { canonicalHash, rows } from "@agentix/kernel";
 import { impliedTools } from "../infrastructure/declared";
 import type { Rooms } from "../infrastructure/rooms";
 import { CallFailed, CallRefused, type Tools } from "../infrastructure/tools";
-import { createDeployment, installedThreads, namedValues, proposeTemplateChange, readDeployment, readVersion, saveStrategyVersionNow } from "../reflex/commands";
+import { createDeployment, fileOfVersion, installedThreads, namedValues, proposeTemplateChange, readDeployment, readVersion, saveStrategyVersionNow } from "../reflex/commands";
 import { deploymentByCommand, orbSector, versionTemplate } from "../composer/store";
 import type { Manifest } from "../threads/manifest";
 import { isSimulated, MONEY_TOOLS } from "../threads/manifest";
@@ -178,7 +178,8 @@ export function deployTools(deps: Deps, who: Reader): ToolSet {
           // When a strategy file goes in, skip the legacy default-valuation path: createDeployment
           // validates and persists the file's `open` values itself (openValuesOfFile), exactly as the
           // HTTP route does (server.ts) — the tool's `values` only supplement what the file states.
-          const stated = file !== undefined ? null : namedValues(version.defaults);
+          // A version that is a file states its values as `open` connections, as a given file does (10.1e).
+          const stated = file !== undefined || fileOfVersion(d, template_version) !== null ? null : namedValues(version.defaults);
           if (stated !== null) for (const name of Object.keys(values ?? {})) if (!(name in stated)) return { refused: `this template states no value called ${name}` };
           const fitted = stated !== null && (Object.keys(values ?? {}).length || Object.keys(stated).length)
             ? { values: { ...stated, ...values }, warm_up: 0, reads: [] as never[] }

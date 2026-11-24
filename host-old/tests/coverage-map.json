@@ -6236,7 +6236,7 @@
       "provesBefore": [],
       "provesAfter": [],
       "newFile": "tests/e2e/composer-host.test.ts",
-      "newTitle": "the template converter > the converted composer produces the recorded door-call sequence on recorded bars",
+      "newTitle": "the template converter > the strategy produces the recorded door-call sequence on recorded bars",
       "tier": "T3",
       "status": "mapped"
     },
@@ -6747,7 +6747,7 @@
       "provesBefore": [],
       "provesAfter": [],
       "newFile": "tests/e2e/deployments.test.ts",
-      "newTitle": "what a strategy reads > revoking the thread it reads winds it down; with another publishing, it carries on",
+      "newTitle": "what a strategy reads > revoking the thread it reads winds it down; one reading another thread carries on",
       "tier": "T3",
       "status": "mapped"
     },
@@ -9047,7 +9047,8 @@
       "newFile": "tests/unit/fitting.test.ts",
       "newTitle": "entering fitting > with a model set, a missing trade and interval enter fitting",
       "tier": "T1",
-      "status": "mapped"
+      "status": "dropped",
+      "reason": "10.1e: a template is its file, so nothing fits a trade and interval; entering fitting on missing open values is proved by \"a strategy file with open values (F3) > with a model set, missing open values enter fitting and the journal names them\""
     },
     {
       "oldFile": "tests/fitting.test.ts",
@@ -9060,7 +9061,8 @@
       "newFile": "tests/unit/fitting.test.ts",
       "newTitle": "entering fitting > with no model set, missing values are refused by name, as today",
       "tier": "T1",
-      "status": "mapped"
+      "status": "dropped",
+      "reason": "10.1e: duplicate of \"a strategy file with open values (F3) > with no model set, missing open values are refused by name\""
     },
     {
       "oldFile": "tests/fitting.test.ts",
@@ -9255,7 +9257,8 @@
       "newFile": "tests/unit/fitting.test.ts",
       "newTitle": "an old deployment without a file converts only once it stops fitting > boot conversion skips a fitting deployment instead of crashing on a missing trade",
       "tier": "T1",
-      "status": "mapped"
+      "status": "dropped",
+      "reason": "10.1e: the converter is gone; a deployment without a file takes its version's file, and the boot check (stopOldDeployments) handles a fitting row with none"
     },
     {
       "oldFile": "tests/fitting.test.ts",
@@ -9396,7 +9399,7 @@
       "provesBefore": [],
       "provesAfter": [],
       "newFile": "tests/unit/fitting.test.ts",
-      "newTitle": "a strategy file with open values (F3) > ask deploys the one-trade file with explore once, not the legacy blocks",
+      "newTitle": "a strategy file with open values (F3) > ask deploys the one-trade file with explore once",
       "tier": "T1",
       "status": "mapped"
     },
@@ -14515,7 +14518,7 @@
       "provesBefore": [],
       "provesAfter": [],
       "newFile": "tests/e2e/reflex.test.ts",
-      "newTitle": "the studio > with no block reading smaller bars, the test fetches them itself and settles from them: the stop fills and nothing is guessed",
+      "newTitle": "the studio > a resting stop and a close-line target in one bar: the stop fills, and nothing is guessed",
       "tier": "T3",
       "status": "mapped"
     },
@@ -14528,7 +14531,7 @@
       "provesBefore": [],
       "provesAfter": [],
       "newFile": "tests/e2e/reflex.test.ts",
-      "newTitle": "the studio > with 1m bars read by a block, the tie settles from the smaller bars: the low side touched first, so the stop still fills and nothing is guessed",
+      "newTitle": "the studio > with 1m bars read by a block, a resting stop and a close-line target in one bar: the stop fills, and nothing is guessed",
       "tier": "T3",
       "status": "mapped"
     },
@@ -15171,7 +15174,7 @@
       "provesBefore": [],
       "provesAfter": [],
       "newFile": "tests/integration/replay.test.ts",
-      "newTitle": "cost ranges and sweeps > a venue declaring take_profit converts a standing target, so the tie descends on it",
+      "newTitle": "cost ranges and sweeps > a resting take profit beside a resting stop: the tie descends on the smaller bars",
       "tier": "T2a",
       "status": "mapped"
     },
@@ -15210,7 +15213,7 @@
       "provesBefore": [],
       "provesAfter": [],
       "newFile": "tests/integration/replay.test.ts",
-      "newTitle": "cost ranges and sweeps > an orb pinned to an older release decides the target by that release's manifest, not the newest",
+      "newTitle": "cost ranges and sweeps > a test is checked against the release its thread is pinned to, not the newest",
       "tier": "T2a",
       "status": "mapped"
     },
@@ -17309,7 +17312,7 @@
       "provesBefore": [],
       "provesAfter": [],
       "newFile": "tests/unit/tie.test.ts",
-      "newTitle": "the engine, through replayBatch (composer world, 9.4b ties restored) > an off-tick stop formula is snapped onto the tick by the converted strategy's own modifier, never by the door",
+      "newTitle": "the engine, through replayBatch (composer world, 9.4b ties restored) > an off-tick stop formula is snapped onto the tick by the strategy's own modifier, never by the door",
       "tier": "T1",
       "status": "mapped"
     },

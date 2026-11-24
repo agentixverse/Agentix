@@ -32,6 +32,7 @@ import { positionsOf } from "../../src/trading/positions";
 import { noticeSilence } from "../../src/reflex/reconcile";
 import { createTrading } from "../../src/trading/trading";
 import { stopHost } from "../fixtures/stop";
+import { strategy as nativeStrategy } from "../fixtures/template";
 
 // A realistic default for a file that boots a host (testing rule 2); a test that needs longer says why.
 setDefaultTimeout(30_000);
@@ -529,8 +530,6 @@ describe("the program", () => {
     const orb = (await call("POST", "/orbs", { command_id: `o-${Date.now()}`, sector_id: sector.id, name: "Main", network: "fault-net", extensions: ["fault-dex"] })).body;
     await until(async () => (await call("GET", `/orbs/${orb.id}`)).body.state === "connected", "orb connected");
 
-    const tpl = (await call("POST", "/templates", { command_id: `t-${Date.now()}`, name: "T", blocks: [{ kind: "probe", name: "p", code: "false" }, { kind: "auto_exit", name: "x", code: "false" }] })).body;
-
     // Strategy file whose order block buys on its first pass, with explore every 1s.
     const strategy = {
       agentix: 1,
@@ -553,7 +552,8 @@ describe("the program", () => {
 
     const depRes = await call("POST", "/deployments", {
       command_id: `d-${Date.now()}`,
-      version_id: tpl.version_id,
+      // A template is its file (10.1e): saved first, then deployed.
+      version_id: (await call("POST", "/templates", { command_id: `t-${Date.now()}`, name: "T", file: JSON.stringify(strategy) })).body.version_id,
       sector_id: orb.sector_id,
       trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: { amount: "5", asset: "paper:eth", decimals: 0 } } },
       interval: "1s",
@@ -1671,7 +1671,7 @@ describe("the template converter", () => {
     expect(asked).toEqual([]);
   }, 30_000);
 
-  test("the converted composer produces the recorded door-call sequence on recorded bars", async () => {
+  test("the strategy produces the recorded door-call sequence on recorded bars", async () => {
     const dir = mkdtempSync(join(tmpdir(), "agentix-convert-proof-"));
     dirs.push(dir);
     const recordedBars: [number, number, number, number, number, number][] = [
@@ -1680,34 +1680,19 @@ describe("the template converter", () => {
       [180_000, 104, 105, 101, 102, 90],
       [240_000, 101, 102, 96, 97, 110],
     ];
-    const blocks: Block[] = [
-      mkBlock("probe", "p", "close(0) > 100.0"),
-      mkBlock("condition", "c", "close(0) > close(1)", 2),
-      mkBlock("auto_exit", "x", "close(0) < 98.0"),
-    ];
-    const entry = { stop: "close(0) * 0.9" };
-
-    // The recorded door-call sequence from the old engine's run on the same bars. The composer
-    // (converted from the same blocks) must now produce that same sequence (6.10a: with the old
-    // engine gone, this is a regression lock on parity of the composer path).
+    // The recorded door-call sequence, a regression lock on the composer path (6.10a). The strategy is the native file
+    // the converter made of the recorded blocks (tests/fixtures/strategies/door-sequence.json), its stop on a 0.01 tick
+    // by its own `instruments` value (docs/tutorials/snap-to-the-tick.mdx).
     type DoorSeq = { side: string; qty: string; type: string; trigger?: string; bar: number }[];
     const fixtureSeq = JSON.parse(readFileSync(join(import.meta.dir, "../fixtures/reflex-door-sequence.json"), "utf8")) as DoorSeq;
 
-    // 2. Convert with `convertTemplate` and run the same recorded bars through the composer.
+    // 2. Run the same recorded bars through the composer.
     const manifest = Manifest.parse(JSON.parse(MANIFEST));
     const { surface, surface_hash } = surfaceOf([manifest]);
-    const strategy = convertTemplate({
-      name: "proof",
-      version: { blocks, entry, needs: {}, defaults: {} },
-      trade: TRADE,
-      interval: "1m",
-      venue: manifest.name,
-    });
+    const strategy = nativeStrategy("door-sequence");
+    strategy.connections.instruments.is = { tick: 0.01, scale: 100 };
     const db = testDb(strategy, "paper", MANIFEST);
     db.query("UPDATE deployments SET surface = ?, surface_hash = ? WHERE id = 1").run(surface, surface_hash);
-    // The converted strategy reads its instrument's tick as an open value, fitted when it runs (manager ruling
-    // 2026-11-23, (B)): here as the composer manager fits it, from the instrument (tick 0.01).
-    fitTick(db, 1, "0.01");
     const trading = realTrading(db, { dataDir: dir, qtyDecimals: 0 });
     const bridge = createDoorBridge({ db, trading, deploymentId: 1 });
     const composerSeq: DoorSeq = [];

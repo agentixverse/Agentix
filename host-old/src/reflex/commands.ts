@@ -15,7 +15,7 @@ import { DEFAULT_ENTRY, type Block, type Entry, Read, StoredBlock, StoredEntry, 
 import { matchAtDeploy, Needs, type World } from "./needs";
 import { readsOfCode } from "../composer/convert";
 import { DeploymentRow, versionHash, warmUpOf, type Defaults, type Deployment } from "./reflex";
-import { laneMap, lanesOf, resolveLanes, activeLanesOf, meetsLane, orderRequirementsOf, tradeConnectionsOf } from "./lanes";
+import { laneMap, lanesOf, resolveLanes, activeLanesOf, meetsLane, meetsRooms, orderRequirementsOf, tradeConnectionsOf } from "./lanes";
 import { intervalMs } from "./bars";
 import type { OrderType } from "../modes";
 import { AssetList, assetsText, sameAssets } from "../modes/assets";
@@ -245,16 +245,26 @@ export function undeployDeployment(db: Database, id: number, close?: boolean) {
   }).immediate();
 }
 
-/** Running deployments that read a topic this release publishes, with nobody else publishing it. */
+/** Running deployments that read a topic this release publishes: a file's data room naming this thread, or (an old row) a need with nobody else publishing it. */
 export function deploymentsReading(db: Database, manifest: Manifest, onOrb?: number): number[] {
   const topics = (manifest.capabilities.data?.topics ?? []).map((t) => t.name);
   if (!topics.length) return [];
   const others = installedThreads(db).filter((r) => r.manifest.name !== manifest.name).flatMap((r) => (r.manifest.capabilities.data?.topics ?? []).map((t) => t.name));
-  const running = rows(z.object({ id: z.number(), version_id: z.number() }), db.query(`SELECT id, version_id FROM deployments WHERE state IN ${sqlList(DEPLOYMENT_RUNNING)}`).all());
+  const running = rows(z.object({ id: z.number(), version_id: z.number(), file: z.string().nullable() }), db.query(`SELECT id, version_id, file FROM deployments WHERE state IN ${sqlList(DEPLOYMENT_RUNNING)}`).all());
   const onOrbLanes = onOrb === undefined ? null : new Set(rows(z.object({ deployment_id: z.number() }), db.query("SELECT DISTINCT deployment_id FROM deployment_lanes WHERE orb_id = ? AND stopped_at IS NULL").all(onOrb)).map((l) => l.deployment_id));
+  // A strategy file's data room names its thread, `data.<thread>.<topic>` (10.1e): it reads that thread, and no other
+  // publishing the same topic stands in for it.
+  const readsThis = (file: string) => {
+    try {
+      const conns = z.object({ connections: z.record(z.string(), z.looseObject({ room: z.string().optional() })).default({}) }).parse(JSON.parse(file)).connections;
+      return Object.values(conns).some((c) => topics.some((t) => c.room === `data.${manifest.name}.${t}`));
+    } catch {
+      return false;
+    }
+  };
   return running
     .filter((d) => onOrbLanes === null || onOrbLanes.has(d.id))
-    .filter((d) => Object.values(readVersion(db, d.version_id)?.needs ?? {}).some((n) => n.data && topics.includes(n.data) && !others.includes(n.data)))
+    .filter((d) => (d.file !== null ? readsThis(d.file) : Object.values(readVersion(db, d.version_id)?.needs ?? {}).some((n) => n.data && topics.includes(n.data) && !others.includes(n.data))))
     .map((d) => d.id);
 }
 
@@ -388,6 +398,11 @@ export function createDeployment(
   const hash = canonicalHash(c);
   const seen = existingDeployment(db, c.command_id, hash);
   if (seen) return { created: false, deployment: deploymentView(db, seen) };
+  // A deployment of a template that is a file runs that file when the request names none (10.1e, Q2).
+  if (c.file === undefined) {
+    const own = fileOfVersion(db, c.version_id);
+    if (own !== null) c = { ...c, file: own };
+  }
   const version = readVersion(db, c.version_id);
   if (!version) throw new Refusal(404, `no template version ${c.version_id}`);
   const tid = db.query("SELECT template_id FROM template_versions WHERE id = ?").get(c.version_id) as { template_id: number } | null;
@@ -404,7 +419,8 @@ export function createDeployment(
       checkValueAgainstSchema(name, conn.schema, value);
     }
   }
-  const fileValues = c.file === undefined ? {} : (c.values ?? {});
+  // An `open` value nobody gave takes the file's own default, sourced `template` (deployments.mdx rule 3).
+  const fileValues = c.file === undefined ? {} : { ...openDefaultsOfFile(c.file), ...(c.values ?? {}) };
   const effectiveFitted: Fitted | null = c.file === undefined || (fitted === null && Object.keys(fileValues).length === 0)
     ? fitted
     : { values: { ...fitted?.values, ...fileValues }, warm_up: fitted?.warm_up ?? 0, reads: fitted?.reads ?? [] };
@@ -482,6 +498,9 @@ export function createDeployment(
     const { surface, surface_hash } = installedSurface(db);
     const answer = CheckAnswer.parse(composerCheck(c.file, surface));
     if (answer.passed !== true) throw new Refusal(400, answer.refusals?.[0]?.reason ?? "the strategy file failed its check");
+    // What the surface can't say: each room is served on the orbs this deployment runs on (10.1e).
+    const unmet = meetsRooms(db, c.file, [...new Set(laneList.map(([, orb]) => orb))]);
+    if (unmet) throw new Refusal(400, unmet);
     program = { file: c.file, surface, surface_hash };
   }
   return db.transaction(() => {
@@ -1161,6 +1180,47 @@ export function templateState(db: Database, templateId: number): "draft" | "read
   const v = db.query("SELECT id FROM template_versions WHERE template_id = ? ORDER BY id DESC LIMIT 1").get(templateId) as { id: number } | null;
   const kinds = v ? readVersion(db, v.id)?.blocks.map((b) => b.kind) ?? [] : [];
   return kinds.includes("probe") && kinds.includes("auto_exit") ? "ready" : "draft";
+}
+
+/**
+ * Saves a template from a strategy file (10.1e: a template is its file). The file is checked against the installed
+ * surface and stored as the template's first version, the way any strategy version is; an entry and an exit are not
+ * required to save it, only to deploy it (state-machine #template: `draft` until it yields both). The same command
+ * twice is one template; a different template under the same command is refused.
+ */
+export function createTemplateFile(db: Database, c: { command_id: string; name: string; file: string }) {
+  let parsed: unknown;
+  try { parsed = JSON.parse(c.file); } catch (error) { throw new Refusal(400, `the strategy file is not json: ${(error as Error).message}`); }
+  const hash = canonicalHash({ name: c.name, file: parsed });
+  const seen = row(z.object({ id: z.number(), command_hash: z.string() }), db.query("SELECT id, command_hash FROM templates WHERE command_id = ?").get(c.command_id));
+  if (seen) {
+    if (seen.command_hash !== hash) throw new Refusal(409, `command ${c.command_id} already made a different template`);
+    const v = row(z.object({ id: z.number(), hash: z.string() }), db.query("SELECT id, hash FROM template_versions WHERE template_id = ? ORDER BY id DESC LIMIT 1").get(seen.id))!;
+    return { created: false, template: { id: seen.id, version_id: v.id, hash: v.hash }, state: templateState(db, seen.id) };
+  }
+  return db.transaction(() => {
+    const t = row(z.object({ id: z.number() }), db.query("INSERT INTO templates (command_id, command_hash, name, created_at) VALUES (?, ?, ?, ?) RETURNING id").get(c.command_id, hash, c.name, Date.now()))!;
+    const version = saveStrategyVersionNow(db, t.id, c.file);
+    return { created: true, template: { id: t.id, version_id: version.id, hash: version.hash }, state: templateState(db, t.id) };
+  }).immediate();
+}
+
+/** A template version's strategy file, or null for a version from before templates were files. */
+export const fileOfVersion = (db: Database, versionId: number): string | null =>
+  row(z.object({ file: z.string().nullable() }), db.query("SELECT file FROM template_versions WHERE id = ?").get(versionId))?.file ?? null;
+
+/** The `open` values a file states for itself: each one's `value.default`, when it has one (deployments.mdx rule 3). */
+export function openDefaultsOfFile(file: string): Values {
+  const out: Values = {};
+  const Open = z.looseObject({ set_by: z.literal("open"), value: z.looseObject({ default: z.number() }) });
+  try {
+    const conns = z.looseObject({ connections: z.record(z.string(), z.unknown()).default({}) }).parse(JSON.parse(file)).connections;
+    for (const [name, raw] of Object.entries(conns)) {
+      const c = Open.safeParse(raw);
+      if (c.success) out[name] = c.data.value.default;
+    }
+  } catch { /* an unreadable file is the check's to refuse */ }
+  return out;
 }
 
 /**

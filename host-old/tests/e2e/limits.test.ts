@@ -5,6 +5,7 @@ import { cpSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startTrade } from "../fixtures/start-trade";
+import { saveTemplate } from "../fixtures/template";
 import { decideClose, decideEntry, decideStart, NO_KILLS, type MissionView, type OrbView } from "../../src/trading/engine";
 
 // A realistic default for a file that boots a host (testing rule 2); a test that needs longer says why.
@@ -153,7 +154,6 @@ describe("host caps and state moves", () => {
     // because the sector is at max_trades_per_day (1). 6.9 Q6: an exploration trades nowhere, so it
     // only starts when the sector caps pass and at least one lane is open. A sector cap fails
     // equally for every lane within a tick.
-    const tpl = (await h.call("POST", "/templates", { command_id: cmd(), name: "T", blocks: [{ kind: "probe", name: "p", code: "true" }, { kind: "auto_exit", name: "x", code: "false" }] })).body;
     const file = JSON.parse(require("fs").readFileSync(join(import.meta.dir, "../../../templates/one-trade.json"), "utf8"));
     (file.connections.venue.assets as string[]) = ["x:ok-ok-2", "x:USDC"];
     file.connections.venue.trade = "fault-dex"; // the orb's attached trade thread meets the lane (concepts/strategies.mdx)
@@ -164,6 +164,8 @@ describe("host caps and state moves", () => {
       if (stop.fields?.qty?.cel === "qty") stop.fields.qty.cel = "10";
       if (stop.fields?.trigger_price?.cel === "trigger") stop.fields.trigger_price.cel = "0.01";
     }
+    // A template is its file (10.1e): saved first, then deployed.
+    const tpl = (await saveTemplate(h, file)).body;
     const dresp = await h.call("POST", "/deployments", { command_id: cmd(), version_id: tpl.version_id, orb_id: o2.id, trade: { spot: { assets: ["x:ok-ok-2", "x:USDC"], side: "buy", qty: { amount: "10", asset: "paper:eth", decimals: 0 } } }, interval: "1s", file: JSON.stringify(file), explore: "once" });
     const dep = dresp.body;
     expect(dep.id).toBeDefined();
