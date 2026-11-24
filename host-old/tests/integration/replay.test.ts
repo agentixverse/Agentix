@@ -1326,7 +1326,7 @@ describe("cost ranges and sweeps", () => {
     db.query("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('new', 'binance-testnet', '9.9.9', ?, 'installed', 2)").run(JSON.stringify(withoutTp));
     const file = JSON.stringify(on(nativeStrategy("tie-engine"), "binance-testnet", ["x:OPEN", "x:USDC"]));
     db.run("INSERT INTO templates (id, command_id, command_hash, name, created_at) VALUES (1, 'c-t', 'h', 'T', 1)");
-    db.run("INSERT INTO template_versions (id, template_id, hash, blocks, defaults, file, created_at) VALUES (1, 1, 'v', '[]', '{}', ?, 1)", [file]);
+    db.run("INSERT INTO template_versions (id, template_id, hash, file, created_at) VALUES (1, 1, 'v', ?, 1)", [file]);
     const H = 3_600_000;
     const bars = Array.from({ length: 6 }, (_, i) => ({ time: T0 + i * H, body: { open: 100, high: 100, low: 100, close: 100, volume: 1_000_000 } }));
     const sandboxes = {

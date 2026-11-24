@@ -212,7 +212,7 @@ describe("6.9b: indicators thread and fill price on the door's answer", () => {
     expect(checked.passed).toBe(true);
 
     db.query("INSERT INTO templates (id, command_id, command_hash, name, created_at) VALUES (1, 'c-t', 'h', 'T', 1)").run();
-    db.query("INSERT INTO template_versions (id, template_id, hash, blocks, created_at) VALUES (1, 1, 'v', '[]', 1)").run();
+    db.query("INSERT INTO template_versions (id, template_id, hash, created_at) VALUES (1, 1, 'v', 1)").run();
     db.query(
       "INSERT INTO deployments (id, sector_id, version_id, trade, interval, state, command_id, command_hash, file, surface, surface_hash, created_at) VALUES (1, ?, 1, '{}', '1h', 'deployed', 'c-d', 'h', ?, ?, ?, 1)"
     ).run(sector.id, JSON.stringify(strategy), surface, surface_hash);

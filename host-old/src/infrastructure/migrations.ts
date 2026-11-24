@@ -1108,4 +1108,24 @@ export const MIGRATIONS: Migration[] = [
       if (!db.query("SELECT 1 FROM sqlite_master WHERE name = 'expectation_samples'").get()) throw new Error("expectation_samples is missing after 0042");
     },
   },
+  {
+    // Build plan 10.1e: a template is its strategy file; drop the old block/entry/defaults/needs columns
+    // from template_versions. Rows are never wiped; old versions with file IS NULL remain refused by name.
+    id: "0043-old-template-shape",
+    sql: `
+      ALTER TABLE template_versions DROP COLUMN blocks;
+      ALTER TABLE template_versions DROP COLUMN entry;
+      ALTER TABLE template_versions DROP COLUMN defaults;
+      ALTER TABLE template_versions DROP COLUMN needs;
+    `,
+    verify(db) {
+      const cols = (db.query("PRAGMA table_info(template_versions)").all() as { name: string }[]).map((c) => c.name);
+      for (const gone of ["blocks", "entry", "defaults", "needs"]) {
+        if (cols.includes(gone)) throw new Error(`template_versions still has ${gone} after 0043`);
+      }
+      if (!cols.includes("file")) throw new Error("template_versions is missing file after 0043");
+      const fk = db.query("PRAGMA foreign_key_check").all();
+      if (fk.length) throw new Error(`foreign key check failed after 0043: ${JSON.stringify(fk)}`);
+    },
+  },
 ];

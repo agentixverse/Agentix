@@ -605,7 +605,7 @@ export function saveStrategyVersionNow(db: Database, templateId: number, file: s
   if (!saved) throw new Refusal(400, "the strategy file failed its check");
   const hash = canonicalHash(JSON.parse(saved));
   const v = db
-    .query("INSERT INTO template_versions (template_id, hash, blocks, defaults, entry, needs, file, created_at) VALUES (?, ?, '[]', '{}', NULL, NULL, ?, ?) RETURNING id")
+    .query("INSERT INTO template_versions (template_id, hash, file, created_at) VALUES (?, ?, ?, ?) RETURNING id")
     .get(templateId, hash, saved, Date.now()) as { id: number };
   return { id: v.id, hash, file: saved };
 }

@@ -70,7 +70,7 @@ function memWorld(): Database {
   db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o1', 'paper-net', 'Main', 'connected', ?)", [now]);
   db.run("INSERT INTO templates (id, command_id, command_hash, name, created_at) VALUES (1, 'c-t', 'h', 'T', ?)", [now]);
   // A template is its file (10.1e): version 1 is the strategy these tests deploy.
-  db.run("INSERT INTO template_versions (id, template_id, hash, blocks, file, created_at) VALUES (1, 1, 'v', '[]', ?, ?)", [strategyFile({ every: "1m" }, ROOM), now]);
+  db.run("INSERT INTO template_versions (id, template_id, hash, file, created_at) VALUES (1, 1, 'v', ?, ?)", [strategyFile({ every: "1m" }, ROOM), now]);
   db.run(
     "INSERT INTO deployments (id, sector_id, version_id, trade, interval, state, command_id, command_hash, created_at) VALUES (1, 1, 1, '{}', '1m', 'deployed', 'c-d', 'h', ?)",
     [now]
@@ -447,7 +447,7 @@ describe("agentix.deploy hardening (review findings)", () => {
     const db = fileWorld();
     const file = JSON.parse(strategyFile({ every: "1m" }, ROOM));
     file.connections.take = { value: { type: "number", default: 1 }, set_by: "open" };
-    db.run("INSERT INTO template_versions (id, template_id, hash, blocks, file, created_at) VALUES (2, 1, 'v2', '[]', ?, ?)", [JSON.stringify(file), Date.now()]);
+    db.run("INSERT INTO template_versions (id, template_id, hash, file, created_at) VALUES (2, 1, 'v2', ?, ?)", [JSON.stringify(file), Date.now()]);
     return db;
   };
 

@@ -43,7 +43,7 @@ function world() {
   const version = (id: number, defaults: Record<string, number>) => {
     const file = oneTradeFile();
     for (const [name, value] of Object.entries(defaults)) file.connections[name].value.default = value;
-    db.run("INSERT INTO template_versions (id, template_id, hash, blocks, defaults, file, created_at) VALUES (?, 1, ?, '[]', '{}', ?, ?)", [id, `v${id}`, JSON.stringify(file), now]);
+    db.run("INSERT INTO template_versions (id, template_id, hash, file, created_at) VALUES (?, 1, ?, ?, ?)", [id, `v${id}`, JSON.stringify(file), now]);
   };
   version(1, {});
   version(2, { qty: 5, trigger: 1 });

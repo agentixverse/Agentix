@@ -289,7 +289,7 @@ describe("a signal already on its way", () => {
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c', 'S', 'paper', 'active', 1)");
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'o', 'n', 'o', 'connected', 1)");
     db.run("INSERT INTO templates (id, command_id, command_hash, name, created_at) VALUES (1, 't', 'h', 'T', 1)");
-    db.run("INSERT INTO template_versions (id, template_id, hash, blocks, created_at) VALUES (1, 1, 'v', '[]', 1)");
+    db.run("INSERT INTO template_versions (id, template_id, hash, created_at) VALUES (1, 1, 'v', 1)");
     const add = (id: number, state: string) => db.run("INSERT INTO deployments (id, sector_id, version_id, command_id, command_hash, trade, interval, state, created_at) VALUES (?, 1, 1, ?, 'h', ?, '1s', ?, 1)", [id, `d${id}`, JSON.stringify({ spot: { assets: ["x:A", "x:B"], side: "buy", qty: { amount: "1", asset: "x:A", decimals: 0 }, type: "market" } }), state]);
     add(1, "deployed");
     add(2, "paused");
@@ -307,7 +307,7 @@ describe("the ten faults of 2026-11-07 (build plan 6.8c)", () => {
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c', 'S', 'paper', 'active', 1)");
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'o', 'n', 'o', 'connected', 1)");
     db.run("INSERT INTO templates (id, command_id, command_hash, name, created_at) VALUES (1, 't', 'h', 'T', 1)");
-    db.run("INSERT INTO template_versions (id, template_id, hash, blocks, created_at) VALUES (1, 1, 'v', '[]', 1)");
+    db.run("INSERT INTO template_versions (id, template_id, hash, created_at) VALUES (1, 1, 'v', 1)");
     db.run("INSERT INTO deployments (id, sector_id, version_id, command_id, command_hash, trade, interval, state, created_at) VALUES (1, 1, 1, 'd1', 'h', ?, '1s', 'deployed', 1)", [JSON.stringify({ spot: { assets: ["x:A", "x:B"], side: "buy", qty: { amount: "1", asset: "x:A", decimals: 0 }, type: "market" } })]);
     db.run("INSERT INTO deployment_lanes (deployment_id, connection, orb_id, stopped_at) VALUES (1, 'trade', 1, 1)");
     stopDeployments(db, 1);
@@ -575,7 +575,7 @@ describe("archiving one lane (6.9): an orb that goes stops only its own lane", (
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'o1', 'n', 'One', 'connected', 1)");
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (2, 1, 'o2', 'n', 'Two', 'connected', 1)");
     db.run("INSERT INTO templates (id, command_id, command_hash, name, created_at) VALUES (1, 't', 'h', 'T', 1)");
-    db.run("INSERT INTO template_versions (id, template_id, hash, blocks, created_at) VALUES (1, 1, 'v', '[]', 1)");
+    db.run("INSERT INTO template_versions (id, template_id, hash, created_at) VALUES (1, 1, 'v', 1)");
     const trade = JSON.stringify({ spot: { assets: ["x:A", "x:B"], side: "buy", qty: { amount: "1", asset: "x:A", decimals: 0 }, type: "market" } });
     db.run("INSERT INTO deployments (id, sector_id, version_id, command_id, command_hash, trade, interval, state, created_at) VALUES (1, 1, 1, 'd1', 'h', ?, '1s', 'deployed', 1)", [trade]);
     db.run("INSERT INTO deployment_lanes (deployment_id, connection, orb_id) VALUES (1, 'venuea', 1)");

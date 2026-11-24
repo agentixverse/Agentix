@@ -16,7 +16,7 @@ function world() {
   db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
   db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o1', 'paper-net', 'Main', 'connected', ?)", [now]);
   db.run("INSERT INTO templates (id, command_id, command_hash, name, created_at) VALUES (1, 'c-t', 'h', 'T', ?)", [now]);
-  db.run("INSERT INTO template_versions (id, template_id, hash, blocks, created_at) VALUES (1, 1, 'v', '[]', ?)", [now]);
+  db.run("INSERT INTO template_versions (id, template_id, hash, created_at) VALUES (1, 1, 'v', ?)", [now]);
   // One old row (no file) in each state that isn't stopped, ids 1 to 5; then an old stopped one, 6, and a file one, 7.
   const add = (id: number, state: string, file: string | null) => {
     db.run("INSERT INTO deployments (id, sector_id, version_id, trade, interval, state, file, command_id, command_hash, created_at) VALUES (?, 1, 1, '{}', '1m', ?, ?, ?, 'h', ?)", [id, state, file, `c-d${id}`, now]);
