@@ -245,26 +245,26 @@ export function undeployDeployment(db: Database, id: number, close?: boolean) {
   }).immediate();
 }
 
-/** Running deployments that read a topic this release publishes: a file's data room naming this thread, or (an old row) a need with nobody else publishing it. */
+/** Running deployments that read this release: a file's connection naming this thread (a data or market room, or a tool), or (an old row) a need with nobody else publishing its topic. */
 export function deploymentsReading(db: Database, manifest: Manifest, onOrb?: number): number[] {
   const topics = (manifest.capabilities.data?.topics ?? []).map((t) => t.name);
-  if (!topics.length) return [];
   const others = installedThreads(db).filter((r) => r.manifest.name !== manifest.name).flatMap((r) => (r.manifest.capabilities.data?.topics ?? []).map((t) => t.name));
   const running = rows(z.object({ id: z.number(), version_id: z.number(), file: z.string().nullable() }), db.query(`SELECT id, version_id, file FROM deployments WHERE state IN ${sqlList(DEPLOYMENT_RUNNING)}`).all());
   const onOrbLanes = onOrb === undefined ? null : new Set(rows(z.object({ deployment_id: z.number() }), db.query("SELECT DISTINCT deployment_id FROM deployment_lanes WHERE orb_id = ? AND stopped_at IS NULL").all(onOrb)).map((l) => l.deployment_id));
-  // A strategy file's data room names its thread, `data.<thread>.<topic>` (10.1e): it reads that thread, and no other
-  // publishing the same topic stands in for it.
+  // A strategy file reads a thread through any connection naming it (10.1e, Master ruling 2026-11-24): a data room
+  // `data.<thread>.…`, a market room `market.<thread>.…`, or a tool `<thread>.<tool>`. No other thread stands in for it.
+  const name = manifest.name;
   const readsThis = (file: string) => {
     try {
-      const conns = z.object({ connections: z.record(z.string(), z.looseObject({ room: z.string().optional() })).default({}) }).parse(JSON.parse(file)).connections;
-      return Object.values(conns).some((c) => topics.some((t) => c.room === `data.${manifest.name}.${t}`));
+      const conns = z.object({ connections: z.record(z.string(), z.looseObject({ room: z.string().optional(), function: z.string().optional() })).default({}) }).parse(JSON.parse(file)).connections;
+      return Object.values(conns).some((c) => !!c.room?.startsWith(`data.${name}.`) || !!c.room?.startsWith(`market.${name}.`) || !!c.function?.startsWith(`${name}.`));
     } catch {
       return false;
     }
   };
   return running
     .filter((d) => onOrbLanes === null || onOrbLanes.has(d.id))
-    .filter((d) => (d.file !== null ? readsThis(d.file) : Object.values(readVersion(db, d.version_id)?.needs ?? {}).some((n) => n.data && topics.includes(n.data) && !others.includes(n.data))))
+    .filter((d) => (d.file !== null ? readsThis(d.file) : topics.length > 0 && Object.values(readVersion(db, d.version_id)?.needs ?? {}).some((n) => n.data && topics.includes(n.data) && !others.includes(n.data))))
     .map((d) => d.id);
 }
 
