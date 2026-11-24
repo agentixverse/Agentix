@@ -955,7 +955,7 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
       refused.push({ at: lastEventAt, ...d.refusal });
       return { ask: ask.id, status: "refused", reason: d.refusal.reason };
     }
-    if (!d.send || !("close" in d.send)) return { ask: ask.id, status: "resting", filled: "0" };
+    if (!d.send || !("close" in d.send)) return { ask: ask.id, status: "failed", reason: "nothing to sell until what is in flight settles" };
     const closeable = sellable(d.send.close);
     const units = closeable < wanted ? closeable : wanted;
     // The close removes that mission's resting stops (live arms them against the mission, and closing its position
