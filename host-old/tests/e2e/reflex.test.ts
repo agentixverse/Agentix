@@ -91,15 +91,21 @@ describe("templates", () => {
   // it saves, and nothing deploys it.
   test("a template needs an entry and an exit", async () => {
     const { h, orb } = await setup();
-    for (const drop of ["t_buy", "t_stop"]) {
+    const without = (drop: string) => {
       const file: any = strategyFor();
       file.tree.children = file.tree.children.filter((c: any) => c.id !== drop);
-      const t = await saveTemplate(h, file);
-      expect([t.status, t.body.state]).toEqual([201, "draft"]);
-      const d = await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.body.version_id, sector_id: orb.sector_id });
-      expect(d.status).toBe(400);
-      expect(d.body.error).toContain("still a draft");
-    }
+      return saveTemplate(h, file);
+    };
+    // No entry: it saves, as a draft, and nothing deploys it.
+    const noEntry = await without("t_buy");
+    expect([noEntry.status, noEntry.body.state]).toEqual([201, "draft"]);
+    const d = await h.call("POST", "/deployments", { command_id: cmd(), version_id: noEntry.body.version_id, sector_id: orb.sector_id });
+    expect(d.status).toBe(400);
+    expect(d.body.error).toContain("still a draft");
+    // An entry with no exit can't even be saved: a trade it opens needs a stop (the composer's check, stop.none).
+    const noExit = await without("t_stop");
+    expect(noExit.status).toBe(400);
+    expect(noExit.body.error).toContain("no stop for x:ok-ok/x:USDC");
   });
 
   test("a block that fails its checks is refused at save, with the reason; the same command twice is one template", async () => {

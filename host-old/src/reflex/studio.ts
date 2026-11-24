@@ -268,6 +268,8 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
   const manifest = byHash(db, setup.release_hash)?.manifest;
   if (!manifest) throw new Error(`no release ${setup.release_hash}`);
   const opens = readTrade(setup.trade);
+  const openErr = opens.mode.openProblem(opens.ticket);
+  if (openErr) throw new Error(openErr);
   // proves: a test of a mode with test: null is refused here, by name, before the replay runs
   checkTestable(opens.mode);
   const assets = opens.ticket.assets;

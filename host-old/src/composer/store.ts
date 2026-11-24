@@ -187,6 +187,9 @@ export function deploymentVersions(db: Database, deploymentId: number): Deployme
     if (m.version_id != null) ids.add(m.version_id);
   }
   for (const id of ids) {
+    // The current version runs the deployment's own file (deployments.file, which an upgrade copies in), never its
+    // template version's: a deployment may bring its own file under a version (10.1e, now that every version is a file).
+    if (id === dep?.version_id) continue;
     const v = row(VersionRow, db.query("SELECT id, file, hash FROM template_versions WHERE id = ?").get(id));
     if (!v?.file) continue;
     const hash = v.hash ?? fileHash(v.file);
@@ -194,7 +197,7 @@ export function deploymentVersions(db: Database, deploymentId: number): Deployme
   }
   const list = [...byId.values()].filter((v): v is DeploymentVersion => v !== null);
   if (!list.some((v) => v.current)) {
-    // No template row for the current file (a reflex conversion): it is the current version on its own.
+    // The current version: the deployment's own file.
     list.push({ versionId: dep?.version_id ?? null, hash: currentHash, file: prog.file, surface: prog.surface, save: saves.get(currentHash) ?? null, current: true });
   }
   return list.sort((a, b) => Number(a.current) - Number(b.current) || (a.versionId ?? 0) - (b.versionId ?? 0));
@@ -240,4 +243,15 @@ const OrbSectorRow = z.object({ sector_id: z.number() });
 export function orbSector(db: Database, orbId: number): number | null {
   const r = row(OrbSectorRow, db.query("SELECT sector_id FROM orbs WHERE id = ?").get(orbId));
   return r?.sector_id ?? null;
+}
+
+/**
+ * The file a mission's version runs as, for its deployment: the deployment's own file when it is the deployment's
+ * current version (a deployment may bring its own file under a version, 10.1e), else that version's file. Null when
+ * neither has one.
+ */
+export function versionFileFor(db: Database, deploymentId: number | null, versionId: number): string | null {
+  const dep = deploymentId === null ? null : row(z.object({ version_id: z.number().nullable(), file: z.string().nullable() }), db.query("SELECT version_id, file FROM deployments WHERE id = ?").get(deploymentId));
+  if (dep && dep.version_id === versionId && dep.file) return dep.file;
+  return row(z.object({ file: z.string().nullable() }), db.query("SELECT file FROM template_versions WHERE id = ?").get(versionId))?.file ?? null;
 }

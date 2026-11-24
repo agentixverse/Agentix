@@ -87,7 +87,7 @@ async function world(more?: (threads: string) => void, extra: Record<string, str
       type: "line",
       title: "top",
       children: [
-        ...(reads === undefined ? [] : [{ id: "t_news", type: "logic", title: "news", pass: "news.body.size() > 0 && news.body[0].score > 1.0" }]),
+        ...(reads === undefined ? [] : [{ id: "t_news", type: "logic", title: "news", pass: "news.body.size() > 0 ? (has(news.body[0].score) ? news.body[0].score > 1.0 : false) : false" }]),
         ...(exit === "false"
           ? [
               { id: "t_buy", type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "5" } }, ask: { deadline: "1h", catch: "up" } },

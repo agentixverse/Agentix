@@ -65,14 +65,19 @@ async function world(network = "parity-net", env: Record<string, string> = {}, e
 
 // A template is its file (10.1e), and a test runs it as written: on the world's thread and the pair a test asks for,
 // buying QTY. The shared files are what the converter made of the same blocks (tests/fixtures/strategies).
-const template = async (w: Awaited<ReturnType<typeof world>>, name = "parity-hold", assets: readonly string[] = ["x:OPEN", "x:USDC"]) =>
-  (await saveTemplate(w, on(strategy(name), w.network, assets))).body;
+// A file's own orders say its side (10.1e): a sell row's file opens with a sell.
+const template = async (w: Awaited<ReturnType<typeof world>>, name = "parity-hold", assets: readonly string[] = ["x:OPEN", "x:USDC"], side: "buy" | "sell" = "buy") => {
+  const file = on(strategy(name), w.network, assets);
+  if (side === "sell") file.tree.children.find((c: any) => c.id === "t_buy").fields.side = "sell";
+  return (await saveTemplate(w, file)).body;
+};
 
 describe("the door and a test give the same answers", () => {
   // Every way a thread, a policy or a threshold can refuse an entry. Each row is asked of both.
   const ROWS: { name: string; assets?: readonly string[]; side?: "buy" | "sell"; qty?: object; orb?: object; sector?: object; tradespace?: object; settles?: boolean; says: string; doorSays?: string }[] = [
     { name: "a pair the orb doesn't allow", orb: { assets: [["x:OTHER", "x:USDC"]] }, says: "x:OPEN / x:USDC isn't allowed on this orb" },
-    { name: "a sell, which spot can't open with", side: "sell", says: "spot can't open with a sell: shorting is a mode of its own, and it isn't built" },
+    // Live, a one-trade whose only order sells yields no entry: a draft, refused at deploy (10.1e, state-machine #template).
+    { name: "a sell, which spot can't open with", side: "sell", says: "spot can't open with a sell: shorting is a mode of its own, and it isn't built", doorSays: "is still a draft: it has no entry or no exit yet" },
     { name: "a mode your policy doesn't allow", sector: { modes: ["perp::isolated"] }, says: "your policy doesn't allow spot" },
     { name: "a perp", assets: ["x:PERP", "x:USDC"], says: "PERP/USDC is perp, and Agentix has no mode that trades it yet" },
     { name: "a kind the thread doesn't declare", assets: ["x:OPTN", "x:USDC"], says: "parity-net doesn't declare option, and OPTN/USDC is one" },
@@ -101,7 +106,7 @@ describe("the door and a test give the same answers", () => {
       const side = row.side ?? "buy";
       const qty = (row.qty ?? QTY) as { amount: string; asset: string; decimals: number };
       const door = await startTrade(w, w.orb, { spot: { assets, side, qty } });
-      const buy = await template(w, "parity-hold", assets);
+      const buy = await template(w, "parity-hold", assets, side);
       const inTest = await w.runTest(buy.version_id, { assets, side, orb_id: w.orb.id, ...(row.qty ? { qty: row.qty } : {}) });
       // The door's refusal: the mission proves it never traded (never `live`, position "0") and
       // names the row's reason. The one row the door ADMITS — COIN counts in paper:other, which the
@@ -110,7 +115,7 @@ describe("the door and a test give the same answers", () => {
       if (row.name === "counted in another coin") {
         const view = (await w.call("GET", `/missions/${door.body.id}`)).body;
         expect((view.positions ?? []).map((p: any) => p.asset)).toEqual(["paper:other"]);
-      } else if (String(door.body?.error ?? "").includes(row.says)) {
+      } else if (String(door.body?.error ?? "").includes(row.doorSays ?? row.says)) {
         const doorReason = String(door.body.error);
         expect([row.name, doorReason]).not.toEqual([row.name, null]);
       } else {
