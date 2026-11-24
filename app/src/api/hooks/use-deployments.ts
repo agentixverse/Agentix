@@ -18,7 +18,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import api, { ApiError } from "@/api/client";
 import { toQueryState, type QueryState } from "@/api/query-state";
-import type { UndeployChoice, UndeployRefusal, UndeployResult } from "@/types/strategy-compile";
+import type { UndeployChoice, UndeployRefusal, UndeployResult } from "@/types/deployment";
 
 /** One deployment as `readDeployment` writes it (reflex/commands.ts): `sources` is each value's origin
  * (`you`, `template`, or `scout` with its reason — deployments.mdx Fields), `values_hash` rides on

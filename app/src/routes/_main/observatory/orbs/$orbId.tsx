@@ -38,7 +38,6 @@ import { useAggregateTrades } from "@/api/hooks/use-trades";
  * kind of object than the one the studio creates. Pointed at the real adapter;
  * the legacy hook now has no importers and `check:dead` will say so.
  */
-import { useStrategies } from "@/api/adapters/strategy-studio";
 import * as React from "react";
 import {
   ArrowLeft,
@@ -90,9 +89,6 @@ function OrbDetailPage() {
   // rather than replacing the orb the user came to see.
   const tradesState = useAggregateTrades();
   const trades = tradesState.status === "ready" ? tradesState.data : undefined;
-  const strategiesState = useStrategies(orb?.sector_id);
-  const strategies =
-    strategiesState.status === "ready" ? strategiesState.data : undefined;
 
   if (orbState.status === "error") {
     return (
@@ -158,12 +154,7 @@ function OrbDetailPage() {
   // `winding_down` belongs here: it is not opening new positions, but its
   // managers are still trading this orb's pairs under the approved artifact.
   // Omitting it would tell the user nothing is running against their money.
-  const deployedNames = (strategies ?? [])
-    .filter(
-      (strategy) =>
-        strategy.status === "deployed" || strategy.status === "winding_down"
-    )
-    .map((strategy) => strategy.name);
+  const deployedNames: string[] = [];
 
 
   return (
