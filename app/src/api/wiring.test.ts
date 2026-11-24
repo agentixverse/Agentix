@@ -63,7 +63,10 @@ describe("app-to-host payload wiring", () => {
       { win_rate: { wins: 3, losses: 1, breakeven: 1 } },
       { usd: { asset: "fiat:usd", amount: "123450000000", decimals: 8 }, as_of: 1_700_000_000_000, source: "paper-net" },
     );
-    expect(analytics.total_value).toBe(1234.5);
-    expect(analytics.win_rate.all_time).toBe(60);
+    expect(analytics.equity).toEqual({ available: true, value: 1234.5 });
+    expect(analytics.win_rate.all_time).toEqual({
+      available: true,
+      value: { rate: 0.75, wins: 3, losses: 1, breakeven: 1, decided: 4 },
+    });
   });
 });

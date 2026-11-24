@@ -397,32 +397,57 @@ export function mapSectorAnalytics(
   val: HostSectorValue | null | undefined,
 ): SectorAnalytics {
   const usd = val?.usd;
-  const rawAmount = usd ? Number(usd.amount) : 0;
+  const rawAmount = usd ? Number(usd.amount) : NaN;
   const decimals = usd ? usd.decimals : 8;
-  const totalUsd = Number.isFinite(rawAmount) ? rawAmount / 10 ** decimals : 0;
+  const equity: Measure<number> =
+    usd && Number.isFinite(rawAmount)
+      ? measured(rawAmount / 10 ** decimals)
+      : unavailable("no_mark_price_source");
 
   const wr = figures?.win_rate;
   const wins = wr?.wins ?? 0;
   const losses = wr?.losses ?? 0;
   const breakeven = wr?.breakeven ?? 0;
-  const decided = wins + losses + breakeven;
-  const winRatePct = decided > 0 ? (wins / decided) * 100 : 0;
+  const decided = wins + losses;
+  const winRateMeasure: Measure<WinRate> =
+    decided > 0
+      ? measured({ rate: wins / decided, wins, losses, breakeven, decided })
+      : unavailable("no_closed_positions_in_window");
 
-  const zeroBucket = { pnl: 0, pnl_percent: 0, count: 0 };
+  const nowIso = new Date(val?.as_of ?? Date.now()).toISOString();
   return {
     sector_id: sectorId,
-    total_value: totalUsd,
-    pnl: { daily: zeroBucket, weekly: zeroBucket, monthly: zeroBucket, all_time: zeroBucket },
-    win_rate: { daily: winRatePct, weekly: winRatePct, monthly: winRatePct, all_time: winRatePct },
-    sharpe_ratio: 0,
-    max_drawdown: 0,
-    volatility: 0,
-    profit_factor: 0,
-    best_trade: null,
-    worst_trade: null,
-    asset_allocation: [],
-    equity_curve: [],
-  } as unknown as SectorAnalytics;
+    sector_name: "",
+    sector_type: "simulated",
+    generated_at: nowIso,
+    equity,
+    equity_as_of: val?.as_of ? new Date(val.as_of).toISOString() : null,
+    open_positions: {
+      count: 0,
+      positions: [],
+      open_risk: unavailable("no_stop_reference"),
+    },
+    pnl: {
+      realized_day: unavailable("no_closed_positions_in_window"),
+      realized_week: unavailable("no_closed_positions_in_window"),
+      realized_month: unavailable("no_closed_positions_in_window"),
+      realized_all_time: unavailable("no_closed_positions_in_window"),
+      unrealized: unavailable("no_mark_price_source"),
+    },
+    win_rate: {
+      window_30d: winRateMeasure,
+      all_time: winRateMeasure,
+    },
+    vs_inflation: {
+      window_30d: unavailable("insufficient_snapshots"),
+      window_90d: unavailable("insufficient_snapshots"),
+    },
+    drawdown: {
+      window_7d: unavailable("insufficient_snapshots"),
+      window_30d: unavailable("insufficient_snapshots"),
+    },
+    per_pair: [],
+  };
 }
 
 export function usePortfolioAnalytics(
