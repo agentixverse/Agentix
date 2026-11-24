@@ -2,15 +2,15 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { loadConfig } from "../src/infrastructure/config";
-import { openDatabase, migrate } from "../src/infrastructure/database";
-import { discoverReleases, listReleases } from "../src/threads/releases";
-import { seedDefaults } from "../src/composition/seed";
-import * as sectors from "../src/tradespace/sectors";
-import * as orbs from "../src/tradespace/orbs";
-import { listDeployments, listTemplateFiles } from "../src/reflex/commands";
+import { loadConfig } from "../../src/infrastructure/config";
+import { openDatabase, migrate } from "../../src/infrastructure/database";
+import { discoverReleases, listReleases } from "../../src/threads/releases";
+import { seedDefaults } from "../../src/composition/seed";
+import * as sectors from "../../src/tradespace/sectors";
+import * as orbs from "../../src/tradespace/orbs";
+import { listDeployments, listTemplateFiles } from "../../src/reflex/commands";
 
-const THREADS_DIR = resolve(import.meta.dir, "../../threads");
+const THREADS_DIR = resolve(import.meta.dir, "../../../threads");
 
 function freshDb() {
   const dir = mkdtempSync(join(tmpdir(), "agx-seed-test-"));
