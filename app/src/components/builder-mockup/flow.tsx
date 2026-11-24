@@ -278,10 +278,10 @@ export function Flow({ mode }: { mode: Mode }) {
 
   const fitOptions = React.useMemo(
     () => ({
-      padding: { top: "44px" as const, left: "12px" as const, right: (insight === "open" ? "252px" : "24px") as `${number}px`, bottom: "52px" as const },
+      padding: { top: "44px" as const, left: "16px" as const, right: (insight === "open" ? "244px" : "24px") as `${number}px`, bottom: (mode === "live" ? "20px" : "52px") as `${number}px` },
       duration: 200,
     }),
-    [insight],
+    [insight, mode],
   );
 
   const fit = React.useCallback(() => void rf.current?.fitView(fitOptions), [fitOptions]);

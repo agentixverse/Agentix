@@ -97,26 +97,26 @@ export function BuilderMockup({ nav }: { nav: Nav }) {
               </section>
               <section className="shrink-0 rounded-2xl border bg-card px-3 pt-2 pb-1">
                 <div className="flex items-center gap-2 px-1 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
-                  <TrendingUp className="size-3.5" />
+                  <TrendingUp className="size-3.5 shrink-0" />
                   {p.eachEnabled ? (
                     <select
                       value={p.selectedAsset}
                       onChange={(e) => set("selectedAsset", e.target.value as AssetPair)}
-                      className="rounded border bg-background px-1.5 py-0.5 text-[11px] font-semibold text-foreground outline-none"
+                      className="shrink-0 rounded border bg-background px-1.5 py-0.5 text-[11px] font-semibold text-foreground outline-none"
                     >
                       <option value="SOL/USDT">SOL/USDT</option>
                       <option value="ETH/USDT">ETH/USDT</option>
                       <option value="BTC/USDT">BTC/USDT</option>
                     </select>
                   ) : (
-                    <span>SOL</span>
+                    <span className="shrink-0">SOL</span>
                   )}
-                  <span>· 1h · what the strategy did, in plain words</span>
-                  <span className="ml-auto font-normal tracking-normal normal-case">
+                  <span className="truncate">· 1h · what the strategy did, in plain words</span>
+                  <span className="ml-auto shrink-0 font-normal tracking-normal whitespace-nowrap normal-case">
                     <span className="mr-3 inline-flex items-center gap-1">
                       <span className="h-0.5 w-3 bg-sky-500" /> EMA 50
                     </span>
-                    drag the red line to move the stop (tick $0.01)
+                    drag red line to move stop
                   </span>
                 </div>
                 <Chart />
@@ -505,18 +505,21 @@ function MissionsList() {
   );
 }
 
-/** What the strategy reads, as a rail of chips along the canvas foot (Build, Test). */
+/** What the strategy reads, as a single-line rail of chips along the canvas foot (Build, Test). */
 function SourcesRail({ mode }: { mode: Mode }) {
   return (
-    <div className="absolute bottom-3 left-3 z-10 flex max-w-[calc(100%-5rem)] flex-wrap items-center gap-1.5 rounded-xl border bg-background/90 px-2.5 py-1.5 shadow-sm backdrop-blur" data-testid="sources-rail">
-      <span className="mr-1 text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">Reads</span>
+    <div
+      className="absolute bottom-2.5 left-3 z-10 flex max-w-[calc(100%-3.5rem)] items-center gap-1 overflow-x-auto rounded-xl border bg-background/92 px-2 py-1 whitespace-nowrap shadow-sm backdrop-blur"
+      data-testid="sources-rail"
+    >
+      <span className="mr-1 shrink-0 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">Reads</span>
       {(Object.keys(SOURCES) as SourceId[]).map((s) => (
-        <span key={s} title={mode === "test" && s === "news_room" ? "in_test: pass (disarmed in replay — see fidelity gaps)" : SOURCES[s].now}>
+        <span key={s} className="shrink-0" title={mode === "test" && s === "news_room" ? "in_test: pass (disarmed in replay — see fidelity gaps)" : SOURCES[s].now}>
           <SourceChip id={s} />
         </span>
       ))}
-      <span className="ml-1 flex items-center gap-1 text-[10.5px] text-emerald-500">
-        <span className="size-1.5 rounded-full bg-emerald-500" /> all connected
+      <span className="ml-1 flex shrink-0 items-center gap-1 text-[10px] text-emerald-500">
+        <span className="size-1.5 rounded-full bg-emerald-500" /> 8 ok
       </span>
     </div>
   );
@@ -536,26 +539,26 @@ function InsightCard() {
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: 8, scale: 0.97 }}
           transition={{ duration: 0.2, ease: EASE_OUT }}
-          className="absolute top-12 right-3 z-10 w-[236px] overflow-hidden rounded-2xl border border-primary/35 bg-card text-card-foreground shadow-xl"
+          className="absolute top-3 right-3 z-10 w-[224px] overflow-hidden rounded-2xl border border-primary/35 bg-card text-card-foreground shadow-xl"
           data-testid="insight"
         >
           <div className="h-1 w-full bg-primary" />
-          <div className="p-4">
-            <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-primary">
+          <div className="p-3.5">
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-primary">
               <Sparkles className="size-3.5" /> Insight · from the scout
             </div>
-            <div className="mt-2 text-[10.5px] text-muted-foreground">Win rate in test</div>
-            <div className="flex items-center gap-3">
-              <span className="font-outfit text-3xl font-medium text-emerald-600 tabular-nums dark:text-emerald-400">+18%</span>
-              <Sparkline values={[3, 4, 3.5, 5, 4.8, 6, 7.5, 7]} className="h-6 w-20 text-primary" />
+            <div className="mt-1.5 text-[10px] text-muted-foreground">Win rate in test</div>
+            <div className="flex items-center gap-2.5">
+              <span className="font-outfit text-2xl font-medium text-emerald-600 tabular-nums dark:text-emerald-400">+18%</span>
+              <Sparkline values={[3, 4, 3.5, 5, 4.8, 6, 7.5, 7]} className="h-5 w-18 text-primary" />
             </div>
-            <div className="mt-2 text-[13.5px] font-semibold">Widen the stop to 2.5 × ATR</div>
-            <p className="mt-1 text-[12px] leading-snug text-muted-foreground">15 of 41 test trades were stopped out and then hit the target. A wider stop keeps 6 of them.</p>
-            <div className="mt-3 grid grid-cols-2 gap-2">
+            <div className="mt-1.5 text-[13px] font-semibold">Widen the stop to 2.5 × ATR</div>
+            <p className="mt-1 text-[11.5px] leading-snug text-muted-foreground">15 of 41 test trades stopped out then hit target. Wider stop keeps 6.</p>
+            <div className="mt-2.5 grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={() => setInsight("later")}
-                className="rounded-lg border bg-background py-1.5 text-[12.5px] font-semibold transition-[background-color,transform] duration-150 hover:bg-muted active:scale-[0.97]"
+                className="rounded-lg border bg-background py-1 text-[12px] font-semibold transition-[background-color,transform] duration-150 hover:bg-muted active:scale-[0.97]"
               >
                 Later
               </button>
@@ -563,7 +566,7 @@ function InsightCard() {
                 type="button"
                 data-testid="insight-review"
                 onClick={() => setReviewing(true)}
-                className="rounded-lg bg-primary py-1.5 text-[12.5px] font-semibold text-primary-foreground transition-[opacity,transform] duration-150 hover:opacity-90 active:scale-[0.97]"
+                className="rounded-lg bg-primary py-1 text-[12px] font-semibold text-primary-foreground transition-[opacity,transform] duration-150 hover:opacity-90 active:scale-[0.97]"
               >
                 Review
               </button>

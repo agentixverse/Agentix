@@ -517,28 +517,28 @@ function MissionPanel({ id }: { id: number }) {
         ) : null}
 
         {m.state === "in_trade" ? (
-          <div className="mt-4 grid grid-cols-3 gap-2">
+          <div className="mt-4 grid grid-cols-3 gap-1.5">
             <button
               type="button"
-              className="flex items-center justify-center gap-1.5 rounded-lg bg-foreground px-2 py-2 text-[12px] font-semibold text-background transition-[opacity,transform] duration-150 hover:opacity-90 active:scale-[0.97]"
+              className="flex items-center justify-center gap-1 rounded-lg bg-foreground px-1.5 py-2 text-[11.5px] font-semibold whitespace-nowrap text-background transition-[opacity,transform] duration-150 hover:opacity-90 active:scale-[0.97]"
             >
-              <XCircle className="size-3.5" /> Close
+              <XCircle className="size-3.5 shrink-0" /> Close
             </button>
             <button
               type="button"
               onClick={() => (setMovingStop((v) => !v), setStopMoveNote(null))}
               className={cn(
-                "flex items-center justify-center gap-1.5 rounded-lg border px-2 py-2 text-[12px] font-semibold transition-[background-color,transform] duration-150 hover:bg-muted/80 active:scale-[0.97]",
+                "flex items-center justify-center gap-1 rounded-lg border px-1.5 py-2 text-[11.5px] font-semibold whitespace-nowrap transition-[background-color,transform] duration-150 hover:bg-muted/80 active:scale-[0.97]",
                 movingStop && "border-primary bg-primary/10 text-primary",
               )}
             >
-              <ShieldAlert className="size-3.5" /> Move stop
+              <ShieldAlert className="size-3.5 shrink-0" /> Move stop
             </button>
             <button
               type="button"
-              className="flex items-center justify-center gap-1.5 rounded-lg border px-2 py-2 text-[12px] font-semibold transition-[background-color,transform] duration-150 hover:bg-muted/80 active:scale-[0.97]"
+              className="flex items-center justify-center gap-1 rounded-lg border px-1.5 py-2 text-[11.5px] font-semibold whitespace-nowrap transition-[background-color,transform] duration-150 hover:bg-muted/80 active:scale-[0.97]"
             >
-              <Pause className="size-3.5" /> Pause
+              <Pause className="size-3.5 shrink-0" /> Pause
             </button>
           </div>
         ) : null}
@@ -634,15 +634,21 @@ function Overview({ mode }: { mode: Mode }) {
       <div className="mt-4 space-y-2 rounded-xl border bg-muted/30 p-3 text-[12px]">
         <div className="text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">Strategy & mode rules</div>
         <label className="flex cursor-pointer items-center justify-between gap-2">
-          <span>Multi-asset fan-out (`each: bars`)</span>
+          <span>
+            Multi-asset fan-out (<code className="rounded bg-muted px-1 py-0.5 font-mono text-[10.5px]">each: bars</code>)
+          </span>
           <input type="checkbox" checked={p.eachEnabled} onChange={(e) => set("eachEnabled", e.target.checked)} className="accent-primary" />
         </label>
         <label className="flex cursor-pointer items-center justify-between gap-2">
-          <span>Open value `max_hold` filled (ready vs draft)</span>
+          <span>
+            Open value <code className="rounded bg-muted px-1 py-0.5 font-mono text-[10.5px]">max_hold</code> filled
+          </span>
           <input type="checkbox" checked={p.openHoldFilled} onChange={(e) => set("openHoldFilled", e.target.checked)} className="accent-primary" />
         </label>
         <label className="flex cursor-pointer items-center justify-between gap-2">
-          <span>Mode supports Studio replay (uncheck = `test: null`)</span>
+          <span>
+            Mode testable (off = <code className="rounded bg-muted px-1 py-0.5 font-mono text-[10.5px]">test: null</code>)
+          </span>
           <input type="checkbox" checked={p.modeTestable} onChange={(e) => set("modeTestable", e.target.checked)} className="accent-primary" />
         </label>
       </div>
