@@ -503,10 +503,9 @@ export function createTrading(deps: {
     if (target && isInFlight(target)) return;
     const want = StopOwed.parse(JSON.parse(owed.ask_stop));
     const mission = getMission(d, owed.mission_id);
-    // A stop that sold some of the trade before it went: a set qty no longer fits, so it is dropped; a "held" or unsized
-    // one is sized now, at what is left (door rule 29), so the trade isn't left without its stop.
-    const sized = want.qty !== undefined && want.qty !== "held";
-    if (!mission || mission.state !== "live" || !target || (sized && filledOf(d, target.id) > 0n)) { clear(); return; }
+    // A stop that partly filled before it went: never drop the replacement stop; a numeric qty that no longer fits
+    // is capped to what is left (refused by admitStop only if even that doesn't fit).
+    if (!mission || mission.state !== "live" || !target) { clear(); return; }
     const targetTrade = tradeOf(target);
     const coin = baseOf(targetTrade.mode.moves(targetTrade.ticket)).asset;
     if (closableOf(d, owed.mission_id, coin, target.orb_id) <= 0n) { clear(); return; }
@@ -515,8 +514,17 @@ export function createTrading(deps: {
     d.transaction(() => {
       if (!owingStops(d, "c.id = ?", cancelId)[0]) return;
       d.query("UPDATE actions SET ask_stop = NULL WHERE id = ?").run(cancelId);
+      const orbId = want.orbId ?? target.orb_id;
+      const left = want.trade ? closableOfTrade(d, want.trade) : closableOf(d, owed.mission_id, coin, orbId);
+      if (left <= 0n) return;
+      const nextQty: bigint | "held" | undefined =
+        want.qty === undefined || want.qty === "held"
+          ? want.qty
+          : filledOf(d, target.id) > 0n && BigInt(want.qty) > left
+            ? left
+            : BigInt(want.qty);
       try {
-        holder.made = admitStop(d, owed.mission_id, want.trigger_price, { kind: owed.started_by }, instrument, want.qty === undefined || want.qty === "held" ? want.qty : BigInt(want.qty), want.trade, want.price, want.coin, want.orbId ?? target.orb_id);
+        holder.made = admitStop(d, owed.mission_id, want.trigger_price, { kind: owed.started_by }, instrument, nextQty, want.trade, want.price, want.coin, orbId);
       } catch (err) {
         if (err instanceof Refused) {
           deps.log("stop-after-cancel-refused", { cancel: cancelId, reason: err.message });
