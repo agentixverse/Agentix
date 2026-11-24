@@ -324,17 +324,20 @@ export function admitClose(db: Database, missionId: number, by: By, partial?: bi
     // A sell sized `"held"` (door rule 29) is one trade's unlocked closable, worked out here, inside the transaction,
     // as an unsized stop is (admitStopInner), and never more than the venue says it holds (the cap, rules 13 to 15);
     // the fit puts it on the lot step and refuses nothing.
+    let groupPartial = partial;
     if (placed?.asked === "held") {
       const holding = tradesOf(db, m.id).filter((a) => keyOf(a) === keyOf(first) && closableOfTrade(db, a.id) > 0n);
       if (holding.length > 1) throw new Refused("policy", `a sell sized "held" is of one trade, and mission ${m.id} holds this coin in ${holding.length}`);
-      const own = closableOfTrade(db, first.id);
-      // The one trade that holds it is sized below; another of the coin, sold out, has nothing to send.
-      if (own === 0n && holding.length === 1) continue;
+      // Pick the holding trade inside this group when tradeId wasn't pinned; if this single-trade call targets
+      // a sold-out trade while another holds it, skip it so the holding trade's own call sizes it.
+      const holder = holding.length === 1 ? group.find((a) => a.id === holding[0]!.id) : first;
+      if (!holder) continue;
+      const own = closableOfTrade(db, holder.id);
       const least = [view.closable, own, ...(cap !== undefined ? [cap] : [])].reduce((a, b) => (b < a ? b : a));
       if (least <= 0n) throw new Refused("policy", "nothing is held to sell");
-      partial = least;
+      groupPartial = least;
     }
-    const d = decideClose(orb, cap !== undefined && cap < view.closable ? { ...view, closable: cap } : view, by.kind, partial);
+    const d = decideClose(orb, cap !== undefined && cap < view.closable ? { ...view, closable: cap } : view, by.kind, groupPartial);
     if ("refusal" in d) throw new Refused(d.refusal.step, d.refusal.reason);
     // The flipped `closing` intent is mission-wide: the sweep would take every lane flat. The guard is per-orb:
     // uncovered lanes holding a nonzero position count as holdings even before they would fill, in-flight
