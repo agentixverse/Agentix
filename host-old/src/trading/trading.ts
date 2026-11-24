@@ -561,7 +561,7 @@ export function createTrading(deps: {
       const key = `${a.orb_id}|${a.thread_id}|${t.ticket.assets.join("|")}`;
       if (!quoted.has(key)) {
         try {
-          const q = await venueQuote(a.orb_id, a.thread_id, t.ticket.assets);
+          const q = await venueQuote(a.orb_id, a.thread_id, t.ticket.assets, { urgent: true });
           const mid = q && q.bid !== null && q.ask !== null ? decMid(q.bid, q.ask) : null;
           quoted.set(key, mid === null || mid === "0" ? null : mid);
         } catch {
