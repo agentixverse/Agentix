@@ -301,15 +301,15 @@ Exists after this step:
 - The docs: a valid spot oco sell's stop leg is an entry's stop (rules 12 and 13, order rules 3 and 4).
 - The composer: one shared stop classification and trigger lookup, used by `find_stop`, the save check, `stop_price` (`shell.rs:380`) and the wake scan (`cycle.rs:82`). An oco is checked against the venue's `oco` declaration, not `brackets` (`order.rs:420`). wasm rebuilt.
 - A lost oco is re-placed, sized "held", in the host and the composer. That happens only on an unexpected loss: never after a sibling leg executes or after our own cancel, and a partial fill is covered. `activeStop` counts an oco for moves and whole closes.
-- The studio converts stop plus take-profit target as one "held" oco. The 9.4b tie applies to its legs, and `tie.test` and `replay.test` "cost range" keep their numbers.
+- Check (Master D7): the oco's stop leg meets rule 12's stop qualification (whether a `stop_loss_limit` leg counts as guaranteed protection), with the same `stop_price`, wrong-side and tick checks as a plain stop.
 
-Gone after this step: the studio's `t_stop` + numeric `t_target` pair (kept by 9.4d as on main).
+Gone after this step: nothing (the studio's conversion goes in 10.1e).
 
 **Do.**
 - [ ] Red tests: a strategy whose only stop is an oco loads and protects; a lost oco is re-placed, but not after its sibling fills or our cancel; a partial fill; a move over a resting oco.
-- [ ] Docs, then the composer and the wasm, then the host's gone and `activeStop`, then the studio conversion.
+- [ ] Docs, then the composer and the wasm, then the host's gone and `activeStop`.
 
-**Waits on you.** The docs amendment to rule 12 goes to the Master in this step's bundle.
+**Ruled.** The Master approved the rule 12 amendment, without the studio conversion (D7, 2026-11-24).
 
 **Done when.** The red tests pass, `tie`, `replay` and `parity` stay green, and Sol APPROVEs.
 
@@ -523,21 +523,44 @@ Gone after this step:
 - [ ] `admitClose` with a "held" exit (`door.ts:316-325`): a direct caller that omits `tradeId`, where the older trade of the coin is sold out and a newer one holds it, hits `continue` on `group[0]` and skips the group. Pick the holding trade instead. Live callers pass `tradeId` today (`sendCloses`, `trading.ts:904`), so this is hardening, with a test (Master note 1 on 9.4d, 2026-11-23).
 - [ ] Hot-upgrading a running non-converted deployment to a converted version that reads `instrument_tick` doesn't call `fitTick` before `addVersion` (`manager.ts:149-160`). It fails closed at `composerCheck`, so it's safe; fit it there, with a test (Master note 2 on 9.4d).
 - [ ] A compare retried after a failure can pair a half saved in one attempt with a half run fresh in the next. If the venue corrected its bars in between, the two halves read different bars. Reuse a saved half only when its other half was saved in the same attempt, with a test (8.2b's Sol review, M2, `host.ts:463`, 2026-11-22).
-- [ ] A compare of an older version replays it with the deployment's current surface and fitted values, since neither is kept per version. If surfaces or fitted values are ever snapshotted per version, `deploymentProgram(db, id, versionId)` reads that version's own (`composer/store.ts:57`; the Master's 8.2b round 2, note 4, 2026-11-22).
+- [ ] A compare of an older version replays it with the deployment's current surface and fitted values, since neither is kept per version (`composer/store.ts:57`). Stays ledgered until versions snapshot them. Now: the compare report names a fidelity gap when an older version is replayed under the current surface and values, so it isn't silent (D8) (Master ruling, 2026-11-24).
 - [ ] **Money path.** A strategy-scoped kill doesn't stop a new exploration: `tickExplorations` (`schedule.ts:110`) builds the lane's kill target from the orb alone, with no deployment, so a kill scoped to the strategy matches no lane and the exploration starts (the door still refuses its order afterwards). Pass the deployment into the lane's kill target, with a red test (found by Worker 4 fixing A2, the Master's test-rewrite P3 round 1, 2026-11-22).
 - [ ] The price-leg ordinal when only one leg executes in the finer bars: today it falls back to trigger-only `firstTouched` without choosing the leg that executed or flagging `guessed`, and narrowing on `win = (es ?? et)` drops the rest of the parent bar when the coarse data is incomplete. Pick the sole executable leg, flag the guess, and keep the window whole, with a test (`replay.ts`, the ordinal descent; the Master's 6.10a addendum, note 1, 2026-11-22).
-- [ ] A plain `take_profit` (no limit `price`) settles at its exact trigger in a test, with no bar-open gap or slippage, matching 9.4b's `tie.test.ts`. But `docs/reference/modes/spot/order-types/take-profit.mdx` rule 3 says "Once fired it is a market order". Decide which is right, then make the replay and the doc agree, gap and slippage applied as for `stop_loss` if the doc stands (the Master's 6.10a addendum, note 2, 2026-11-22).
+- [ ] A plain `take_profit` (no limit `price`) settles at its exact trigger in a test. The doc stands (take-profit.mdx rule 3, a market order once fired): apply the bar-open gap and adverse slippage as for `stop_loss` (a sell fires at `open` if `open >= trigger`, else at the trigger when `high >= trigger`, then `slipped(…, slippage_bps, false)`; mirrored for a buy). `take_profit_limit` keeps its capped rule. Update `tie.test.ts` and the affected replay asserts (D4) (Master ruling, 2026-11-24).
 - [ ] While the rate-limit gate is shut, `stampClosePrices`' quote read isn't urgent, so the close's `decided_price` stays null (the close itself still goes). Make that read urgent as the stop paths' are, with a test (test-errors Bundle A r5 review, non-blocking, 2026-11-23).
 - [ ] `paper-kit.js`'s statement backoff counts its wait from the answer, not the clock tick, so it waits longer than errors.mdx rule 11 asks (the fixture bug fixed in `tests/fixtures/venue.js`). Time it from the tick, with a test. **Money path** (paper core) (same review, non-blocking).
-- [ ] Nothing acts on a connection's `in_test` at run time: the composer parses it (`connection.rs:62`) and never uses it, and the replay only writes the "disarmed" gap text, so `in_test: "pass"` never lets an entry through (`docs/reference/composer/connections.mdx`, "It decides what a block that reads it does in a test"; `concepts/strategies.mdx`, the test table). Test-errors M3 disarms converted templates' gates in the converter as a stopgap; the composer and replay honour `in_test` for every strategy, with a test of a native strategy. Design: goes to the Master (2026-11-23).
-- [ ] A year's test holds the host thread 1.5–4.0 s (parity's long test, bound 1.5 s, red since 6.10a). Measured on 1,051,200 events: `postMessage`'s structured clone of the batch 1,429 ms, `canonicalHash` of the bars 206 ms, `batchEvents` 143 ms, JSON 274 ms. A transferred JSON buffer cut it to 1.56 s, but a paper-dex year (346 MB) then never finished. Build the events inside the replay worker from the compact bars, so only bars cross. And the replay itself runs about 0.5 s per simulated day through the composer (1 day 1.4 s, 7 days 4.9 s), so a year of one-minute bars takes about 3 minutes, against `reflex.test.ts`'s 100 s bound and strategies.mdx's "seconds for a year" (7–9 s was the old engine). Both tests stay red, classed P, until this is done. Design change to 6.10a: goes to the Master (test-errors M3, 2026-11-23).
-- [ ] The converter refuses every old indicator by name (`highest`, `sma`…; `composer/convert.ts`), since indicators are now tool threads, and refuses `close(n)` with a named value as its index. So a converted template has no lookback value. Map old indicators to the indicators thread's tools, and a named lookback to the bars it reads, with a converted-strategy test. Then restore the two sweep asserts test-errors M3 dropped: `sweep: {n: [1.5]}` refused as a non-whole lookback, and the longest swept run reading its warm-up (`reflex.test.ts` studio sweep) (test-errors M3, 2026-11-23).
+- [ ] `in_test` at run time is the composer's job (D2) (Master ruling, 2026-11-24). The replay works out the exact unsupplied connections and passes `unsupplied: string[]` in the composer's load and run context (empty live); not a bare boolean. Refused in `prepareBatch` and, failing closed, at composer load: an unsupplied connection with no `in_test`, and an order block, stop or target reading an unsupplied connection. At run time, a logic, guard or listen block reading an unsupplied connection is disarmed without evaluating (`pass` passes, `block` blocks; mixed means `block` wins). Never rewrite the file, never fake data. A native-strategy test of: pass; block; mixed → block; missing `in_test` refused; stop or target reading unsupplied refused; a supplied `pass` connection still `cant_say` before its first event.
+- [ ] Replay speed (D1) (Master ruling, 2026-11-24): the bounds stand (1.5 s host pause, 100 s year test, strategies.mdx's "seconds"). Part 1: build events inside the replay worker from compact bars (only bars cross `postMessage`), merging lazily with a sliding window, hashing off the main thread, and no `clock.<interval>` events no block subscribes to. Measured today: pause 1.5–4.0 s (structured clone 1,429 ms, canonicalHash 206, batchEvents 143, JSON 274 on 1,051,200 events); year about 110 s at about 0.5 s per simulated day. Part 2, its own profiled item: per-day composer throughput (JS↔wasm JSON, redundant walk and drain passes, per-cycle CEL context; see 10.2). parity's long test and reflex's year test stay red, P, until each meets its bound.
+- [ ] The replay runs `pure: true` tools (such as `threads/indicators/`) again on `gather`, as strategies.mdx:62 and indicators.mdx:8 promise ("it is computed again"). Today `replay.ts:1029-1046` only matches journaled answers and marks the rest unmatched, so a native indicator strategy can't backtest. With a native-strategy test (D3: the converter's indicators are void, the converter goes in 10.1e) (Master ruling, 2026-11-24).
 - [ ] **Money path.** The "it would fire at once" check runs only on a first stop (`armStop`, `!preResting`, `trading.ts`) and on the replay's stop arm. A move of a resting stop to the wrong side of the price now isn't checked by the door, so the venue alone refuses it, or fires it at once. Check the move's new trigger against the move quote it already reads, with a test (test-errors manager review, 2026-11-24).
-- [ ] `docs/concepts/strategies.mdx`'s closing Note on tests still lists "a test as a replay through the composer (6.10a and 6.10b)" as not built, and says a test runs the whole deployment in a sandbox. 6.10a built it. Rewrite the Note (test-errors M3, 2026-11-23).
+- [ ] `docs/concepts/strategies.mdx`'s closing Note on tests is stale. Worker 5 rewrites it to what is built (6.10a/6.10b composer replay in a worker, 9.4b smaller-bar ties, 8.2a/8.2b expectations and the scout compare) and what is open, and drops "7 to 9 seconds" until D1 meets it (D6) (Master ruling, 2026-11-24).
+- [ ] Refusal order (D5) (Master ruling, 2026-11-24): a mode's own shape rules (`openProblem`: a buying oco, a sell that opens on spot) are checked before thread declarations and paper simulation (`requireDeclared`, `simulatesOrder`), in both `commands.ts` and `door.ts`, so an order illegal on every venue gets the mode's refusal everywhere. Worker 5 adds one ordering sentence to `docs/reference/modes/spot/overview.mdx` "Refused when", first; then `paper-limit.test.ts` asserts the buying-oco refusal alone.
 
 **Waits on you.** Nothing.
 
 **Done when.** A test names `laws/kill-switch.8`: stop the host, boot it, and find the `kill` and `kill.lifted` entries. `grep -rn "reflex" packages host --include=*.ts` finds no file name. `bun test` passes.
+
+#### 10.1e Old things gone
+
+The owner's ruling (2026-11-24): "holistically destroy all old things." Nothing from the old engine or old data is ported or kept alive. The Master approved this step (2026-11-24): after 10.1d, before 9.4e.
+
+**Finished shape.** Gone:
+- `composer/convert.ts`, `convertOldDeployments` at boot (`composition/host.ts:316`), and the studio's `convertTemplate` path and old template shape.
+- The old JavaScript blocks, the code readers of old stored rows, every legacy or compat fallback, and the tests, fixtures and docs that exist only for them.
+
+Exists:
+- `readsOfCode` is replaced by the composer's own check and connection scan of a native strategy file, in `commands.ts`, `server.ts` and `studio.ts`. No string or regex scanning is left.
+- The studio tests and deploys native strategy files only.
+- At boot, one check before the door opens finds deployments with `file IS NULL` and a state other than `stopped`:
+  - `awaiting_approval` or `fitting`: stopped, with the reason journaled.
+  - Active, paused or winding down: `windDown(…, "reduce", why)`, so nothing new opens and nothing is flattened silently, plus a named issue telling you to close it or redeploy it as a native file. It settles to `stopped` once no mission is open.
+  - Rows are never wiped.
+
+**Do.**
+- [ ] Milestone 0: an inventory, with file:line and what replaces each entry (or "just goes"), for the Master to rule on. Every affected test is marked `delete` (it only tests old things) or `port to native strategy` (it proves a current law: studio replay, sweeps including warm-up and non-whole refusal, ties, `in_test`, compare, needs). Port before deleting; never drop a law's proof. Flag whether a fresh-schema squash is intended.
+- [ ] Docs first (Worker 5): `docs/concepts/composer.mdx`, `docs/project/replaced-tables.mdx`, `docs/tutorials/snap-to-the-tick.mdx`, and the templates wording in `docs/concepts/strategies.mdx`.
+- [ ] Delete bottom-up (Worker 4), tests green at each commit, with any change in the test count explained.
+- [ ] Migrations: recorded migration files are never edited. Dead schema goes in a clean forward migration.
 
 #### 10.2 Fast, against numbers: each slow thing has a target it meets
 
