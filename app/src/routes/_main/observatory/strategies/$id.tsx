@@ -1,0 +1,35 @@
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+
+import { LiveStrategyBuilder } from "@/components/strategy-builder/live-builder";
+import type { BuilderMode, BuilderSearch, BuilderTab } from "@/components/strategy-builder/types";
+
+const MODES: BuilderMode[] = ["build", "test", "live"];
+const TABS: BuilderTab[] = ["details", "reads", "affects", "activity", "chat"];
+
+export const Route = createFileRoute("/_main/observatory/strategies/$id")({
+  validateSearch: (s: Record<string, unknown>): BuilderSearch => ({
+    mode: MODES.includes(String(s.mode) as BuilderMode) ? (s.mode as BuilderMode) : undefined,
+    block: typeof s.block === "string" ? s.block : undefined,
+    source: typeof s.source === "string" ? s.source : undefined,
+    mission: s.mission != null && !Number.isNaN(Number(s.mission)) ? Number(s.mission) : undefined,
+    tab: TABS.includes(String(s.tab) as BuilderTab) ? (s.tab as BuilderTab) : undefined,
+    dev: s.dev === true || s.dev === "true" ? true : undefined,
+    deployment: s.deployment != null && !Number.isNaN(Number(s.deployment)) ? Number(s.deployment) : undefined,
+  }),
+  component: StrategyDetailPage,
+});
+
+function StrategyDetailPage() {
+  const { id } = Route.useParams();
+  const search = Route.useSearch();
+  const navigate = useNavigate({ from: Route.fullPath });
+  return (
+    <LiveStrategyBuilder
+      templateKey={id}
+      nav={{
+        search,
+        go: (next) => void navigate({ search: (prev: BuilderSearch) => ({ ...prev, ...next }), replace: true }),
+      }}
+    />
+  );
+}
