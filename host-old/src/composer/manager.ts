@@ -166,6 +166,13 @@ export function createComposerManager(deps: {
     const d = deps.db();
     if (!d) return;
     await sync();
+    for (const mid of [...deliveredMissions]) {
+      const m = getMission(d, mid);
+      if (m && m.state !== "closed") continue;
+      deliveredMissions.delete(mid);
+      const prog = m?.deployment_id != null ? running.get(m.deployment_id) : undefined;
+      if (prog) await prog.drain();
+    }
     const begun = tickExplorations(d);
     for (const depId of begun) {
       const prog = running.get(depId);

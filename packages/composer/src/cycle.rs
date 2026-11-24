@@ -719,8 +719,14 @@ impl Program {
         match c.connection.as_str() {
             "mission" => {
                 let mission = c.body.as_ref().and_then(|b| b.get("mission")).and_then(whole).unwrap_or(0);
+                let closed = c.body.as_ref().and_then(|b| b.get("closed")).and_then(Json::as_bool) == Some(true);
                 let notes = std::mem::take(&mut cycle.notes);
-                *cycle = self.mission(MissionEvent { id: c.id, mission });
+                if closed {
+                    self.instances.remove(&mission);
+                    *cycle = Cycle::new(c.id, self.now, Rc::clone(&self.rows));
+                } else {
+                    *cycle = self.mission(MissionEvent { id: c.id, mission });
+                }
                 cycle.notes = notes;
             }
             "scout" => {

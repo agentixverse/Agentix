@@ -395,6 +395,7 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
 
   const openMissions = () =>
     rows(z.object({ id: z.number(), hash: z.string().nullable() }), deps.db.query(`SELECT m.id AS id, tv.hash AS hash FROM missions m LEFT JOIN template_versions tv ON tv.id = m.version_id WHERE m.deployment_id = ? AND m.state IN ${sqlList(MISSION_OPEN)} ORDER BY m.id`).all(deps.deploymentId));
+  const knownOpenMissions = new Set<number>(openMissions().map((m) => m.id));
   const missionsForVersion = (version: string | undefined) => {
     if (!version) return openMissions();
     const hash = fileHash(version);
@@ -409,6 +410,16 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
     lastDeploymentState = state;
     const err = await handle.take({ kind: "deployment", id: `dep:${deps.deploymentId}:${state}:${++depEventSeq}`, state });
     if (typeof err === "string" && err.length > 0) throw new Error(`composer take(deployment) refused: ${err}`);
+  }
+
+  /** Retire in-place any exploration/mission that pause or a kill closed while the composer was running (F13). */
+  async function syncClosedMissions(): Promise<void> {
+    for (const mid of [...knownOpenMissions]) {
+      if (!missionClosed(deps.db, mid)) continue;
+      knownOpenMissions.delete(mid);
+      const err = await handle.take({ kind: "connection", id: `mission:closed:${mid}`, connection: "mission", body: { mission: mid, closed: true } });
+      if (typeof err === "string" && err.length > 0) throw new Error(`composer take(mission closed) refused: ${err}`);
+    }
   }
 
   // A socket failure while stopping is not an error: the stop kills the proc (and its socket),
@@ -426,6 +437,8 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
   async function runCycle(): Promise<void> {
     if (stopped) return;
     await guard(() => syncDeploymentState());
+    if (stopped) return;
+    await guard(() => syncClosedMissions());
     if (stopped) return;
     const first = await guard(() => handle.next());
     if (first === undefined) return;
@@ -544,6 +557,11 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
 
   const deliver = async (event: unknown) => {
     if (stopped) return;
+    const ev = event as { kind?: unknown; connection?: unknown; body?: { mission?: unknown; closed?: unknown } } | null;
+    if (ev?.kind === "connection" && ev.connection === "mission" && typeof ev.body?.mission === "number") {
+      if (ev.body.closed === true) knownOpenMissions.delete(ev.body.mission);
+      else knownOpenMissions.add(ev.body.mission);
+    }
     const err = await guard(() => handle.take(event));
     if (stopped) return;
     if (typeof err === "string" && err.length > 0) throw new Error(`composer take refused: ${err}`);

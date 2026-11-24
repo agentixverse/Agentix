@@ -189,11 +189,20 @@ pub fn take(event: &str) -> String {
                 for prog in loaded.versions.values_mut() { profile::span("take", || prog.take(event.clone())); }
             }
             shapes::Event::Connection(c) if c.connection == "mission" => {
-                // A mission starts once, on `current`. Record which version owns it for later door/scout replies.
                 let mission = c.body.as_ref().and_then(|b| b.get("mission").or_else(|| b.get("mission_id")).and_then(whole_id)).unwrap_or(0);
-                let current = loaded.current.clone();
-                loaded.mission_version.insert(mission, current.clone());
-                if let Some(prog) = loaded.versions.get_mut(&current) { profile::span("take", || prog.take(event)); }
+                if c.body.as_ref().and_then(|b| b.get("closed")).and_then(Value::as_bool) == Some(true) {
+                    // Retire a closed exploration/mission from whichever version owns it (F13).
+                    let owner = loaded.mission_version.remove(&mission)
+                        .or_else(|| loaded.versions.iter().find(|(_, prog)| prog.mission_ids().contains(&mission)).map(|(k, _)| k.clone()));
+                    if let Some(owner) = owner {
+                        if let Some(prog) = loaded.versions.get_mut(&owner) { profile::span("take", || prog.take(event)); }
+                    }
+                } else {
+                    // A mission starts once, on `current`. Record which version owns it for later door/scout replies.
+                    let current = loaded.current.clone();
+                    loaded.mission_version.insert(mission, current.clone());
+                    if let Some(prog) = loaded.versions.get_mut(&current) { profile::span("take", || prog.take(event)); }
+                }
             }
             shapes::Event::Connection(c) => {
                 // Door/scout replies route to the version that owns the mission, or holds the ask.
