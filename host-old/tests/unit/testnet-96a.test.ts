@@ -556,6 +556,7 @@ describe("9.6a live harness: request builders and read-outs", () => {
 });
 
 describe("a door refusal of an entry is on the record", () => {
+  // proves: laws/door.30
   // concepts/policy.journal: enter's refusal survives its own rollback, with the ask as its cause, and the exploration stays exploring
   test("a refused enter journals refused on the mission, caused by its ask, and the mission stays exploring", async () => {
     const w = setupBinanceWorld();
@@ -571,6 +572,7 @@ describe("a door refusal of an entry is on the record", () => {
     expect(getMission(w.db, missionId)!.state).toBe("exploring");
   });
 
+  // proves: laws/door.30
   // concepts/policy.journal: a refusal inside admitEntry's transaction is committed, not rolled back with it (10.1d R3-2)
   test("a second entry past max_trades_per_run is refused inside the transaction, and the refusal is committed", async () => {
     const w = setupBinanceWorld();

@@ -175,6 +175,7 @@ describe("a trade is its mode's own JSON", () => {
     test: null,
   };
 
+  // proves: modes/mode-spec.4
   // a test of a mode with test: null is refused by name, saying it goes to simulation only
   test("a test through a mode that says test: null is refused by name, saying simulation only", () => {
     (MODES as Record<string, Mode>)[deposit.name] = deposit as unknown as Mode;
@@ -187,6 +188,7 @@ describe("a trade is its mode's own JSON", () => {
     }
   });
 
+  // proves: modes/mode-spec.4
   // the public createTest seam refuses a test: null mode by name, before inserting a row
   test("createTest refuses a deposit test by name, saying simulation only, and inserts nothing", () => {
     (MODES as Record<string, Mode>)[deposit.name] = deposit as unknown as Mode;
@@ -211,6 +213,7 @@ describe("a trade is its mode's own JSON", () => {
     }
   });
 
+  // proves: modes/mode-spec.4
   // prepareBatch refuses a test: null mode by name, before its replay runs
   test("prepareBatch refuses a deposit setup by name, saying simulation only", async () => {
     (MODES as Record<string, Mode>)[deposit.name] = deposit as unknown as Mode;
@@ -362,6 +365,7 @@ describe("the paper venue's mode map", () => {
     return { env, balances: () => (stored as { balances?: Record<string, { amount: string }> } | null)?.balances ?? {} };
   };
 
+  // proves: modes/mode-spec.5
   // a thread declaring an unbuilt mode before spot still settles its spot trade through the modes map
   test("a spot trade settles when an unbuilt mode is declared first", async () => {
     // @ts-expect-error - paper-core.js is untyped kit JavaScript, loaded dynamically.
@@ -372,6 +376,7 @@ describe("the paper venue's mode map", () => {
     expect((r as Record<string, unknown>).state).toBe("filled");
   });
 
+  // proves: modes/mode-spec.5
   // the mode is the declared-mode key, not the first envelope key: effect/thread before spot still trades
   test("an envelope with effect and thread before spot still trades", async () => {
     // @ts-expect-error - paper-core.js is untyped kit JavaScript.
@@ -387,6 +392,7 @@ describe("the paper venue's mode map", () => {
     expect((report as { state?: string }).state).toBe("filled");
   });
 
+  // proves: modes/mode-spec.5
   // an inherited key such as constructor is not a mode, and a declared mode with no order is refused, not thrown
   test("an inherited key is no mode, and an empty mode order is refused", async () => {
     // @ts-expect-error - paper-core.js is untyped kit JavaScript.

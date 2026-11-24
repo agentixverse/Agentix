@@ -51,6 +51,8 @@ A mode is named by its family, then how it is held, joined with `::`, such as `s
 1. A family with one obvious way of holding needs no second word.
 2. A mode with no finished spec and code is refused.
 3. Whether an account can hold a mode is the venue's to say. The thread declares the modes it trades, and the venue refuses one the account can't.
+4. **A mode that declares `test: null` can't be tested.** Any test of it is refused by name, saying it goes to simulation only.
+5. **A trade envelope carries one key: its own mode, as the thread declares it.** Any other key is refused, by name, never guessed at, including one inherited from the language, such as `constructor`.
 
 ## See also
 
