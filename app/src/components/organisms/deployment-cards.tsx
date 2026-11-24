@@ -139,7 +139,7 @@ function DeploymentCard({
         says they are advisory — visible without expanding anything.
       */}
       <p className="text-xs text-amber-600" data-testid="deployment-caveat">
-        The agent is instructed by this strategy, not constrained by it — thresholds and auto-exits are advisory.
+        Runs the approved Composer strategy tree on each bar; policy limits, stops, and kill switches are enforced by the host.
       </p>
 
       {isWindingDown && (

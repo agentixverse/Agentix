@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import { createFileRoute } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useActiveSector } from '../../sectors/selection'
-import { client } from '../../api/client'
-import { useApiError } from '../../api/use-api-error'
+import { useSectorStore } from '@/stores/sector-store'
+import { client } from '@/api/client'
+import { useApiError } from '@/api/use-api-error'
 import {
   OFFLINE_SENTENCE,
   POLICY_FIELDS,
@@ -13,9 +13,9 @@ import {
   policyThresholds,
   type Layer,
   type PolicyThreshold,
-} from '../../controls/policy'
+} from '@/controls/policy'
 
-export const Route = createFileRoute('/controls/policy')({ component: Policy })
+export const Route = createFileRoute('/_main/observatory/policy')({ component: Policy })
 
 // The policy screen (9.3 C2): one form per layer the GET returns (plan Q1) —
 // the active sector's policy, and, for a chosen orb, its policy. Save PUTs
@@ -59,7 +59,7 @@ function Form({
   })
 
   return (
-    <section className="rounded-lg border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900">
+    <section className="rounded-lg border border-border bg-card text-card-foreground p-4">
       <h2 className="font-medium">{title}</h2>
       <form
         className="mt-3 flex flex-col gap-3"
@@ -70,18 +70,18 @@ function Form({
       >
         {fields.map((field) => (
           <label key={field.key} className="flex items-center justify-between gap-3 text-sm">
-            <span className="text-neutral-500">
+            <span className="text-muted-foreground">
               {field.label} <span className="text-xs">{field.mark}</span>
             </span>
             <input
               value={values[field.key] ?? ''}
               onChange={(e) => setValues((v) => ({ ...v, [field.key]: e.target.value }))}
-              className="w-48 rounded-md border border-neutral-300 px-2 py-1.5 text-sm dark:border-neutral-700 dark:bg-neutral-800"
+              className="w-48 rounded-md border border-input bg-background px-2.5 py-1.5 text-sm"
             />
           </label>
         ))}
         <div>
-          <button type="submit" className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white dark:bg-neutral-100 dark:text-neutral-900">
+          <button type="submit" className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground">
             Save
           </button>
         </div>
@@ -118,10 +118,10 @@ function TradespaceForm({ policy }: { policy: Policy }) {
   return (
     <section
       data-testid="tradespace-policy-section"
-      className="rounded-lg border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900"
+      className="rounded-lg border border-border bg-card text-card-foreground p-4"
     >
       <h2 className="font-medium">Tradespace policy</h2>
-      <p className="mt-1 text-xs text-neutral-500">
+      <p className="mt-1 text-xs text-muted-foreground">
         Applies across every live sector. Paper sectors do not count against tradespace limits.
       </p>
       <form
@@ -132,7 +132,7 @@ function TradespaceForm({ policy }: { policy: Policy }) {
         }}
       >
         <label className="flex items-center justify-between gap-3 text-sm">
-          <span className="text-neutral-500">
+          <span className="text-muted-foreground">
             Max at risk (USD) <span className="text-xs">(only while Agentix runs)</span>
           </span>
           <input
@@ -140,12 +140,12 @@ function TradespaceForm({ policy }: { policy: Policy }) {
             value={maxAtRisk}
             onChange={(e) => setMaxAtRisk(e.target.value)}
             placeholder="whole units of 1e-8 USD"
-            className="w-48 rounded-md border border-neutral-300 px-2 py-1.5 text-sm dark:border-neutral-700 dark:bg-neutral-800"
+            className="w-48 rounded-md border border-input bg-background px-2.5 py-1.5 text-sm"
           />
         </label>
         <div className="flex flex-col gap-2">
           <div className="flex items-center justify-between">
-            <span className="text-sm text-neutral-500">Thresholds</span>
+            <span className="text-sm text-muted-foreground">Thresholds</span>
             <button
               type="button"
               data-testid="tradespace-add-threshold"
@@ -199,7 +199,7 @@ function TradespaceForm({ policy }: { policy: Policy }) {
           <button
             type="submit"
             data-testid="tradespace-policy-save"
-            className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white dark:bg-neutral-100 dark:text-neutral-900"
+            className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground"
           >
             Save
           </button>
@@ -211,7 +211,7 @@ function TradespaceForm({ policy }: { policy: Policy }) {
 }
 
 function Policy() {
-  const sectorId = useActiveSector()
+  const sectorId = useSectorStore((s) => s.activeSectorId)
   const [orbId, setOrbId] = useState<number | null>(null)
 
   const tradespace = useQuery({
@@ -236,24 +236,24 @@ function Policy() {
 
   return (
     <main className="mx-auto flex max-w-xl flex-col gap-4 p-6">
-      <h1 className="text-xl font-semibold">Policy</h1>
-      <p className="text-sm text-neutral-500">{OFFLINE_SENTENCE}</p>
+      <h1 className="text-2xl font-bold">Policy</h1>
+      <p className="text-sm text-muted-foreground">{OFFLINE_SENTENCE}</p>
       {tradespace.data !== undefined && <TradespaceForm policy={tradespace.data} />}
       {sectorId === null ? (
-        <p className="text-sm text-neutral-500">Choose a sector to edit sector and orb policies.</p>
+        <p className="text-sm text-muted-foreground">Choose a sector to edit sector and orb policies.</p>
       ) : (
         <>
           {sector.data?.policy !== undefined && (
             <Form layer="sector" title="Sector policy" policy={sector.data.policy} path={`/sectors/${sectorId}/policy`} />
           )}
-      <section className="rounded-lg border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900">
+      <section className="rounded-lg border border-border bg-card text-card-foreground p-4">
         <h2 className="font-medium">Orb policy</h2>
         <div className="mt-2 flex items-center gap-2 text-sm">
-          <span className="text-neutral-500">Orb</span>
+          <span className="text-muted-foreground">Orb</span>
           <select
             value={orbId ?? ''}
             onChange={(e) => setOrbId(e.target.value ? Number(e.target.value) : null)}
-            className="rounded-md border border-neutral-300 px-2 py-1.5 text-sm dark:border-neutral-700 dark:bg-neutral-800"
+            className="rounded-md border border-input bg-background px-2.5 py-1.5 text-sm"
           >
             <option value="">Choose an orb</option>
             {(orbs.data ?? []).map((o) => (
