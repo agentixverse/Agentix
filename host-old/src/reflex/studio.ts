@@ -298,12 +298,8 @@ function walkOrderBlocks(node: unknown, visit: (block: Record<string, unknown>) 
 
 /** Exact unsupplied connections for a test (build plan 10.1d, F21 / D2):
  * refuses any unsupplied connection with no `in_test`, and any order/stop/target block reading one. */
-export function unsuppliedConnections(file: string, events: readonly BatchEvent[], assets: AssetList): string[] {
+export function unsuppliedConnectionsFromRooms(file: string, suppliedRooms: ReadonlySet<string>, assets: AssetList): string[] {
   const parsed = StrategyTreeFile.parse(JSON.parse(file));
-  const suppliedRooms = new Set<string>();
-  for (const e of events) {
-    if ("room" in e) suppliedRooms.add(e.room);
-  }
   const unsupplied: string[] = [];
   for (const [role, c] of Object.entries(parsed.connections ?? {})) {
     if (!c.room || !(c.room.startsWith("market.") || c.room.startsWith("data."))) continue;
@@ -336,6 +332,14 @@ export function unsuppliedConnections(file: string, events: readonly BatchEvent[
     });
   }
   return unsupplied.sort();
+}
+
+export function unsuppliedConnections(file: string, events: readonly BatchEvent[], assets: AssetList): string[] {
+  const suppliedRooms = new Set<string>();
+  for (const e of events) {
+    if ("room" in e) suppliedRooms.add(e.room);
+  }
+  return unsuppliedConnectionsFromRooms(file, suppliedRooms, assets);
 }
 /** Everything a test can read, read here, so its replay runs without a database or a sandbox.
  * Touching nothing it reads from. */
@@ -465,26 +469,26 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
     }
   }
   // The warm-up comes first, so a block sees a window of the same length from its first step.
+  // Skip main-thread canonicalHash here (build plan 10.1d, F22 / D1): the replay worker hashes off the main thread.
   const warmUp = barIv.has(setup.interval) ? barIv.get(setup.interval)! : 1;
-  const read = await readBars(askThread, setup.thread, assets, setup.interval, setup.from - (warmUp - 1) * ms, setup.to);
+  const read = await readBars(askThread, setup.thread, assets, setup.interval, setup.from - (warmUp - 1) * ms, setup.to, { skipFingerprint: true });
   const bars = closedBy(read.bars, setup.interval, setup.to + ms);
   const first = bars.findIndex((b) => b[0] >= setup.from);
   if (first < 0) throw new Error("the thread has no bars in that range");
 
   const others: Batch["others"] = {};
-  const fingerprints: Record<string, string> = {};
   for (const [iv, n] of barIv) {
     if (iv === setup.interval) continue;
     const ivMs = intervalMs(iv);
     // A smaller series read only for a tie may not be served by this thread. Its absence is graceful:
     // the replay guesses (it says so in fidelity_gaps) and carries on.
     let other;
-    try { other = await readBars(askThread, setup.thread, assets, iv, setup.from - (n - 1) * ivMs, setup.to); }
+    try { other = await readBars(askThread, setup.thread, assets, iv, setup.from - (n - 1) * ivMs, setup.to, { skipFingerprint: true }); }
     catch { continue; }
     others[iv] = { ms: ivMs, bars: other.bars };
-    fingerprints[iv] = other.fingerprint;
   }
   const data: Batch["data"] = {};
+  const dataTopics: Record<string, string> = {};
   for (const role of Object.keys(version.needs)) {
     const need = version.needs[role]!;
     if (!need.data || !liveRoles.has(role)) continue;
@@ -495,7 +499,7 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
     if (setup.from - DATA_WINDOW_MS < Date.now() - days * 86_400_000) gaps.push(`${source.manifest.name} keeps ${topic} for ${days} days, so the start of this test has none.`);
     const items = await readData((tool, input) => sandboxes.ask({ release_hash: source.hash, thread: source.manifest.name, orb_id: 0, sector_id: 0 }, tool, input), topic, setup.from - DATA_WINDOW_MS, setup.to);
     data[role] = items;
-    fingerprints[`data:${topic}`] = canonicalHash(items);
+    dataTopics[role] = topic;
   }
 
   // A limit in USD, priced from your source's history at each bar, as the door would price it then.
@@ -537,8 +541,20 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
 
 
   const journal = setup.deployment_id !== undefined ? journalForDeployment(db, setup.deployment_id, setup.from, setup.to) : { missions: [], toolAnswered: {} as Batch["toolAnswered"], scoutAnswered: {} as Batch["scoutAnswered"] };
-  const events = batchEvents({ file, interval: setup.interval, from: setup.from, to: setup.to, ms, bars, others, data, thread: setup.thread, assets, missions: journal.missions });
-  const unsupplied = unsuppliedConnections(file, events, assets);
+  // Build events inside the replay worker from compact bars (build plan 10.1d, F22 / D1):
+  // only compact bars cross postMessage, and unsupplied connections are checked directly from supplied rooms.
+  const suppliedRooms = new Set<string>();
+  const subj = assetsSubject(assets);
+  if (bars.length > 0) suppliedRooms.add(`market.${setup.thread}.${subj}.bar.${setup.interval}`);
+  for (const [iv, o] of Object.entries(others)) {
+    if (o.bars.length > 0) suppliedRooms.add(`market.${setup.thread}.${subj}.bar.${iv}`);
+  }
+  for (const [role, items] of Object.entries(data)) {
+    if (items.length === 0) continue;
+    const room = parsedFile.connections?.[`data_${role}`]?.room;
+    if (room) suppliedRooms.add(room.replaceAll("{assets}", subj));
+  }
+  const unsupplied = unsuppliedConnectionsFromRooms(file, suppliedRooms, assets);
   return {
     assets,
     thread: setup.thread,
@@ -548,7 +564,8 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
     first,
     others,
     data,
-    fingerprint: Object.keys(fingerprints).length ? canonicalHash({ bars: read.fingerprint, ...fingerprints }) : read.fingerprint,
+    dataTopics,
+    fingerprint: "",
     blocks: version.blocks,
     entry: version.entry,
     rules,
@@ -568,7 +585,10 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
     cost_sources,
     file,
     surface,
-    events,
+    interval: setup.interval,
+    from: setup.from,
+    to: setup.to,
+    missions: journal.missions,
     unsupplied,
     toolAnswered: journal.toolAnswered,
     // When the scout is disarmed as pass, its recorded answers are out (build plan 8.2b):
@@ -604,7 +624,7 @@ export async function runInSandbox(deps: { id: number; batch: Batch; cancelled: 
   });
   worker.postMessage({ batch: deps.batch, sweep: deps.batch.sweep, cancelAfter: deps.cancelAfter });
   const raw = await result;
-  const envelope = JSON.parse(raw) as { workerError?: string; reports?: Record<string, unknown>[]; sweep?: { values: Record<string, number>; realized: string; fills: number }[] };
+  const envelope = JSON.parse(raw) as { workerError?: string; fingerprint?: string; reports?: Record<string, unknown>[]; sweep?: { values: Record<string, number>; realized: string; fills: number }[] };
   const parsed = envelope.reports ?? ([] as Record<string, unknown>[]);
   if (envelope.workerError) throw new Error(envelope.workerError);
   // One set of costs is the report itself: its sums up top, and every fill is written once
@@ -626,7 +646,7 @@ export async function runInSandbox(deps: { id: number; batch: Batch; cancelled: 
     ...(deps.batch.recorded.length ? ["The scout's answers are replayed only for bars where it ran live."] : []),
   ];
   return JSON.stringify({
-    bars: deps.batch.bars.length - deps.batch.first, fingerprint: deps.batch.fingerprint, values: deps.batch.values,
+    bars: deps.batch.bars.length - deps.batch.first, fingerprint: envelope.fingerprint || deps.batch.fingerprint, values: deps.batch.values,
     costs: replay.costs, fills: replay.fills, refused: replay.refused, unmatched: replay.unmatched, kills: replay.kills,
     dust_left: replay.dust_left, realized: replay.realized, fees: replay.fees, still_open: replay.still_open, held_at_end: replay.held_at_end,
     cost_sources: deps.batch.cost_sources, fidelity_gaps,

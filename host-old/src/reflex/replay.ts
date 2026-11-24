@@ -161,11 +161,173 @@ function venueStop(ticket: Ticket, closeSide: string): Record<string, unknown> {
   return { order_type: "stop", side: t.side ?? closeSide, trigger_price: t.trigger_price };
 }
 
-import type { AssetList } from "../modes/assets";
+import { assetsSubject, type AssetList } from "../modes/assets";
 import type { Rules } from "../trading/engine";
 import type { Bar } from "./bars";
 import type { Block, Entry } from "./reflex";
 import type { Threshold } from "../composer/wasm";
+
+const StreamFileSchema = z.looseObject({
+  connections: z.record(z.string(), z.looseObject({
+    room: z.string().optional(),
+    last: z.number().optional(),
+    wake: z.unknown().optional(),
+  })).optional(),
+});
+
+const WakeEvery = z.looseObject({ every: z.string() });
+
+/** Clock rooms the file explicitly subscribes to (via `room: "clock.<iv>"` or `wake: { every: "<iv>" }`). */
+export function subscribedClockRooms(file: string): Set<string> {
+  const out = new Set<string>();
+  const parsed = StreamFileSchema.safeParse(JSON.parse(file));
+  if (!parsed.success || !parsed.data.connections) return out;
+  for (const c of Object.values(parsed.data.connections)) {
+    if (c.room && c.room.startsWith("clock.")) out.add(c.room);
+    const wake = WakeEvery.safeParse(c.wake);
+    if (wake.success) out.add(`clock.${wake.data.every}`);
+  }
+  return out;
+}
+
+type EventStream = {
+  kind: "data" | "clock" | "connection";
+  room: string;
+  peekTime(): number;
+  take(id: string): BatchEvent;
+};
+
+/** Lazy k-way merge of compact bars, data, subscribed clock, and mission streams with per-room sliding windows
+ * (build plan 10.1d, F22 / D1 part 1): zero full-history event array allocation, and no unsubscribed clock events. */
+export function* streamBatchEvents(input: {
+  file: string;
+  interval: string;
+  from: number;
+  to: number;
+  ms: number;
+  bars: readonly Bar[];
+  others: Record<string, { ms: number; bars: readonly Bar[] }>;
+  data: Record<string, readonly Item[]>;
+  thread: string;
+  assets: AssetList;
+  missions: readonly { at: number; mission: number }[];
+  scoutRows?: readonly (BatchEvent & { kind: "connection" })[];
+}): Generator<BatchEvent> {
+  const parsed = StreamFileSchema.parse(JSON.parse(input.file));
+  const subj = assetsSubject(input.assets);
+  const lastOf = new Map<string, number>();
+  for (const c of Object.values(parsed.connections ?? {})) {
+    if (c.room) lastOf.set(c.room.replaceAll("{assets}", subj), c.last ?? 1);
+  }
+  const streams: EventStream[] = [];
+
+  const addBarStream = (iv: string, history: { ms: number; bars: readonly Bar[] }) => {
+    if (history.bars.length === 0) return;
+    const room = `market.${input.thread}.${subj}.bar.${iv}`;
+    const last = lastOf.get(room) ?? 1;
+    const bars = history.bars;
+    const stepMs = history.ms;
+    let idx = 0;
+    const window: { time: number; open: number; high: number; low: number; close: number; volume: number }[] = [];
+    streams.push({
+      kind: "data",
+      room,
+      peekTime: () => (idx < bars.length ? bars[idx]![0] + stepMs : Number.POSITIVE_INFINITY),
+      take: (id) => {
+        const b = bars[idx++]!;
+        window.unshift({ time: b[0], open: b[1], high: b[2], low: b[3], close: b[4], volume: b[5] });
+        if (window.length > last) window.pop();
+        return { kind: "data", id, room, time: b[0] + stepMs, visible_at: b[0] + stepMs, body: window.slice() };
+      },
+    });
+  };
+
+  addBarStream(input.interval, { ms: input.ms, bars: input.bars });
+  for (const [iv, history] of Object.entries(input.others)) addBarStream(iv, history);
+
+  for (const [role, items] of Object.entries(input.data)) {
+    const room = parsed.connections?.[`data_${role}`]?.room;
+    if (!room || items.length === 0) continue;
+    const last = lastOf.get(room) ?? 1;
+    let idx = 0;
+    const window: Record<string, number>[] = [];
+    streams.push({
+      kind: "data",
+      room,
+      peekTime: () => (idx < items.length ? items[idx]!.visible_at : Number.POSITIVE_INFINITY),
+      take: (id) => {
+        const item = items[idx++]!;
+        window.unshift({ ...item.fields });
+        if (window.length > last) window.pop();
+        return { kind: "data", id, room, time: item.visible_at, visible_at: item.visible_at, body: window.slice() };
+      },
+    });
+  }
+
+  const clockRoom = `clock.${input.interval}`;
+  if (subscribedClockRooms(input.file).has(clockRoom) && input.ms > 0 && input.from < input.to) {
+    let t = input.from;
+    streams.push({
+      kind: "clock",
+      room: clockRoom,
+      peekTime: () => (t < input.to ? t : Number.POSITIVE_INFINITY),
+      take: (id) => {
+        const cur = t;
+        t += input.ms;
+        return { kind: "clock", id, room: clockRoom, time: cur, visible_at: cur };
+      },
+    });
+  }
+
+  if (input.missions.length > 0) {
+    const sortedMissions = [...input.missions].sort((a, b) => a.at - b.at);
+    let idx = 0;
+    streams.push({
+      kind: "connection",
+      room: "",
+      peekTime: () => (idx < sortedMissions.length ? sortedMissions[idx]!.at : Number.POSITIVE_INFINITY),
+      take: (id) => {
+        const m = sortedMissions[idx++]!;
+        return { kind: "connection", id, connection: "mission", time: m.at, visible_at: m.at, body: { mission: m.mission } };
+      },
+    });
+  }
+
+  if (input.scoutRows && input.scoutRows.length > 0) {
+    const rows = input.scoutRows;
+    let idx = 0;
+    streams.push({
+      kind: "connection",
+      room: "",
+      peekTime: () => (idx < rows.length ? rows[idx]!.visible_at : Number.POSITIVE_INFINITY),
+      take: () => rows[idx++]!,
+    });
+  }
+
+  let seq = 0;
+  while (true) {
+    let bestIdx = -1;
+    let bestTime = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < streams.length; i++) {
+      const s = streams[i]!;
+      const t = s.peekTime();
+      if (t === Number.POSITIVE_INFINITY) continue;
+      if (t < bestTime) {
+        bestTime = t;
+        bestIdx = i;
+      } else if (t === bestTime && bestIdx >= 0) {
+        const cur = streams[bestIdx]!;
+        const cmp =
+          s.room && cur.room
+            ? s.room.localeCompare(cur.room)
+            : s.kind.localeCompare(cur.kind);
+        if (cmp < 0) bestIdx = i;
+      }
+    }
+    if (bestIdx < 0) break;
+    yield streams[bestIdx]!.take(`e${seq++}`);
+  }
+}
 
 export const COSTS = ["fee_bps", "slippage_bps", "delay_ms", "volume_share_bps"] as const;
 export type CostName = (typeof COSTS)[number];
@@ -214,8 +376,15 @@ export type Batch = {
   /** The deployment's program for the replay, when the test replays a deployment (else none). */
   file: string | null;
   surface: string | null;
-  /** Rooms from history, in visible_at order, plus the clock and mission connection events (Q1). */
-  events: BatchEvent[];
+  /** Rooms from history, in visible_at order, plus the clock and mission connection events (Q1).
+   * Omitted when compact bar inputs are sent to the worker to build events lazily (build plan 10.1d, F22 / D1). */
+  events?: BatchEvent[];
+  /** Compact inputs for worker-side lazy event building when `events` is omitted (build plan 10.1d, F22 / D1). */
+  interval?: string;
+  from?: number;
+  to?: number;
+  missions?: readonly { at: number; mission: number }[];
+  dataTopics?: Record<string, string>;
   /** Journaled tool answers in the range, by cause. */
   toolAnswered: Record<string, { cause: string; at: number; connection: string; tool: string; answer: unknown }>;
   /** Journaled scout answers in the range, by cause. */
@@ -1246,8 +1415,26 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
   const scoutRows = Object.values(batch.scoutAnswered)
     .flatMap((rows) => rows.map((row) => ({ kind: "connection" as const, id: row.cause, connection: "scout", body: { ...(row.mission !== undefined ? { mission: row.mission } : {}), tool: row.tool, input: row.input }, time: row.at, visible_at: row.at, seq: row.seq ?? 0 })))
     .sort((a, b) => a.time - b.time || a.seq - b.seq);
-  const events = [...batch.events, ...scoutRows].sort((a, b) => (a.visible_at ?? a.time) - (b.visible_at ?? b.time));
-  if (!events.some((e) => e.kind === "connection" && e.connection === "mission")) {
+  const events: Iterable<BatchEvent> = batch.events !== undefined
+    ? [...batch.events, ...scoutRows].sort((a, b) => (a.visible_at ?? a.time) - (b.visible_at ?? b.time))
+    : streamBatchEvents({
+        file,
+        interval: batch.interval ?? "1m",
+        from: batch.from ?? (batch.bars[0]?.[0] ?? 0),
+        to: batch.to ?? ((batch.bars[batch.bars.length - 1]?.[0] ?? 0) + ms),
+        ms,
+        bars: batch.bars,
+        others: batch.others,
+        data: batch.data,
+        thread: batch.thread,
+        assets: batch.assets,
+        missions: batch.missions ?? [],
+        scoutRows,
+      });
+  const hasMissionEvent = batch.events !== undefined
+    ? batch.events.some((e) => e.kind === "connection" && e.connection === "mission")
+    : (batch.missions?.length ?? 0) > 0;
+  if (!hasMissionEvent) {
     noteMission(1);
     takeConnection("mission", { mission: 1 }, "m1");
     await drain();
