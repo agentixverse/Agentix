@@ -45,6 +45,14 @@ describe("batchEvents (6.10a R2)", () => {
     expect(timeOf("data", 150_000)).toBeLessThan(timeOf("data", 180_000));
   });
 
+  // A converted strategy names its room with `{assets}` (composer/convert.ts); its `last` still holds, so a block
+  // reading close(1) sees the bar before (threads/rooms: a room's message is its newest `last` items, newest first).
+  test("a room written with {assets} gets its last items, newest first", () => {
+    const all = batchEvents(base({ connections: { bars: { room: "market.parity-net.{assets}.bar.1m", assets: [assets], last: 2 } } }) as never);
+    const bodies = all.filter((e) => e.kind === "data").map((e) => (e as { body: { time: number }[] }).body.map((b) => b.time));
+    expect(bodies).toEqual([[0], [60_000, 0], [120_000, 60_000], [180_000, 120_000]]);
+  });
+
   test("a clock strategy fires on the same boundaries as live", () => {
     const all = batchEvents(base(strategy) as never);
     const clocks = all.filter((e) => e.kind === "clock").map((e) => e.time);

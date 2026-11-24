@@ -56,6 +56,10 @@ let recentReports = [];
 const MONEY_ROOMS = /^(statement\.|orders\.[^.]+\.report$)/;
 let speaking = false;
 let busy = false;
+// A venue that said wait isn't asked for its statement again until it has waited (errors rule 11): its wait, at
+// most 5 minutes, or 1 second doubling to 60, starting again once one is answered. Fills are never held back.
+let statementAt = 0;
+let statementWaitMs = 0;
 
 /** The account's statement and its new fills, said once a clock message, one at a time. */
 async function speak(env) {
@@ -70,10 +74,16 @@ async function speak(env) {
         speaking = false;
       }
     };
-    try {
+    if (Date.now() >= statementAt) try {
       const statement = await attempt(env, "statement", {});
+      statementAt = 0;
+      statementWaitMs = 0;
       says("statement.{orb}", [statement], { time: statement.as_of });
     } catch (error) {
+      if (error instanceof Says && error.kind === "rate_limited") {
+        statementWaitMs = error.retry_after_ms ? Math.min(error.retry_after_ms, 300_000) : statementWaitMs ? Math.min(statementWaitMs * 2, 60_000) : 1_000;
+        statementAt = Date.now() + statementWaitMs;
+      }
       if (error instanceof Says && error.kind) {
         speaking = true;
         try {

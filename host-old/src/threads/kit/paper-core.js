@@ -161,6 +161,7 @@ async function priceNow(env, blob, order, now) {
   const size = decimal((BigInt(sizeQuote.amount) * 10n ** 18n) / 10n ** BigInt(sizeQuote.decimals));
   if (market?.depth) {
     const depth = await env.prices.depth(order.thread, assets, urgency(order));
+    now = Date.now(); // as of when the book came back: a fill is never dated before what priced it
     if (now - depth.as_of > MAX_QUOTE_AGE_MS) return { refused: `the book is ${now - depth.as_of} ms old` };
     if (spend !== null && side === words.openSide) {
       // A spend order walks against the top of the book first, sized to the spend at that price; fill() caps it to what the spend actually buys at the walked average.
@@ -180,6 +181,7 @@ async function priceNow(env, blob, order, now) {
   }
   if (market?.sized_quotes || market?.quotes) {
     const quote = await readQuote(env, order.thread, assets, market.sized_quotes ? size : undefined, urgency(order));
+    now = Date.now(); // as of when the quote came back: a fill is never dated before what priced it
     const problem = quoteProblem(quote, now, MAX_QUOTE_AGE_MS);
     if (problem) return { refused: problem };
     return { price: market.sized_quotes ? e18(side === words.openSide ? quote.ask : quote.bid) : atQuote(quote, side === words.openSide, blob.costs.slippage_bps), at: now, basis: { source: market.sized_quotes ? "sized_quote" : "quote", as_of: quote.as_of, bid: quote.bid, ask: quote.ask } };
@@ -265,21 +267,23 @@ async function wake(env, blob, now) {
     } catch {
       continue;
     }
-    if (quoteProblem(quote, now, MAX_QUOTE_AGE_MS)) continue;
+    // As of when the quote came back: its age, who is eligible, and the fill's time (never before its quote).
+    const at = Date.now();
+    if (quoteProblem(quote, at, MAX_QUOTE_AGE_MS)) continue;
     for (const order of orders) {
-      if (!blob.resting[order.action_id] || now < order.placed_at) continue;
+      if (!blob.resting[order.action_id] || at < order.placed_at) continue;
       const words = order.mode?.fills ?? own(order);
       if (!words) {
         // Only the owning sandbox retires an order naming no mode (group-head); a foreign one stays resting.
-        if (thread === env.PAPER?.thread) finish(blob, order.action_id, { action_id: order.action_id, state: "cancelled", filled: money(0, qt(order).asset, qt(order).decimals), at: now, reason: "resting order names no mode the venue can settle", simulated: true });
+        if (thread === env.PAPER?.thread) finish(blob, order.action_id, { action_id: order.action_id, state: "cancelled", filled: money(0, qt(order).asset, qt(order).decimals), at, reason: "resting order names no mode the venue can settle", simulated: true });
         continue;
       }
       // As in the bar path: a limit's fill is already slipped and capped; any other order is slipped here, once.
       const fired = firedAtQuote(order, quote, blob.costs.slippage_bps, words);
       if (fired === null) continue;
       const price = order.order_type === "limit" ? fired : slipped(fired, blob.costs.slippage_bps, order.side === words.openSide);
-      const done = fill(env, blob, order, { price, at: now, basis: { source: "quote", as_of: quote.as_of, bid: quote.bid, ask: quote.ask } });
-      finish(blob, order.action_id, done.report ?? { action_id: order.action_id, state: "cancelled", filled: money(0, qt(order).asset, qt(order).decimals), at: now, reason: done.refused, simulated: true });
+      const done = fill(env, blob, order, { price, at, basis: { source: "quote", as_of: quote.as_of, bid: quote.bid, ask: quote.ask } });
+      finish(blob, order.action_id, done.report ?? { action_id: order.action_id, state: "cancelled", filled: money(0, qt(order).asset, qt(order).decimals), at, reason: done.refused, simulated: true });
     }
   }
 }
@@ -356,21 +360,24 @@ async function tradeNew(env, blob, args, now) {
     } catch {
       quote = null; // A read that fails changes nothing: the limit rests.
     }
-    if (quote && !quoteProblem(quote, now, MAX_QUOTE_AGE_MS)) {
+    // As of when the quote came back, after the delay: its age, the fill's time, and, resting, when it may first fill.
+    const at = Date.now();
+    order.placed_at = at;
+    if (quote && !quoteProblem(quote, at, MAX_QUOTE_AGE_MS)) {
       const through = order.side === words.openSide ? e18(quote.ask) <= limit : e18(quote.bid) >= limit;
       if (through) {
-        if (args.post_only) return rejected(args, "a post_only limit that would fill on the quote is rejected, not rested", now);
+        if (args.post_only) return rejected(args, "a post_only limit that would fill on the quote is rejected, not rested", at);
         let price = atQuote(quote, order.side === words.openSide, blob.costs.slippage_bps);
         if (order.side === words.openSide ? price > limit : price < limit) price = limit;
-        const done = fill(env, blob, order, { price, at: now, basis: { source: "quote", as_of: quote.as_of, bid: quote.bid, ask: quote.ask } });
-        return done.report ?? rejected(args, done.refused, now);
+        const done = fill(env, blob, order, { price, at, basis: { source: "quote", as_of: quote.as_of, bid: quote.bid, ask: quote.ask } });
+        return done.report ?? rejected(args, done.refused, at);
       }
     }
-    if (args.time_in_force === "ioc" || args.time_in_force === "fok") return rejected(args, `a ${args.time_in_force} limit that doesn't fill on the quote is rejected, not rested`, now);
+    if (args.time_in_force === "ioc" || args.time_in_force === "fok") return rejected(args, `a ${args.time_in_force} limit that doesn't fill on the quote is rejected, not rested`, at);
     const refused = hold(env, blob, order, limit);
-    if (refused) return rejected(args, refused, now);
+    if (refused) return rejected(args, refused, at);
     blob.resting[action_id] = order;
-    return { action_id, state: "resting", filled: money(0, qt(args).asset, qt(args).decimals), at: now, simulated: true };
+    return { action_id, state: "resting", filled: money(0, qt(args).asset, qt(args).decimals), at, simulated: true };
   }
 
   if (blob.costs.delay_ms > 0) await new Promise((r) => setTimeout(r, blob.costs.delay_ms));

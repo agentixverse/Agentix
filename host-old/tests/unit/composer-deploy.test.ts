@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { migrate } from "../../src/infrastructure/database";
 import { deploymentProgram, writeSave } from "../../src/composer/store";
-import { composerCheck } from "../../src/composer/wasm";
+import { composerCheck, thresholdCompiles } from "../../src/composer/wasm";
 import { installedSurface } from "../../src/composer/surface";
 import { beginExploration, missionEvent, tickExplorations } from "../../src/composer/schedule";
 import { approveDeployment, createDeployment } from "../../src/reflex/commands";
@@ -232,5 +232,16 @@ describe("approval binds the file that runs (strategies, Deploying step 3)", () 
     const db = fileWorld();
     // Merged (7.2a + M4): sources feed the hash and lanes join the approval input.
     expect(created(db, undefined, "c-a5").values_hash).toBe("0a17d60b946bd4772177c113ed5ac3a2ddb340f5ad5e11779a679976035cb1d3");
+  });
+});
+
+// concepts/policy.mdx: a threshold "is checked when it is saved, so it always finishes". The save asks the
+// composer's threshold call over empty facts; what can't be a threshold over the facts is refused there.
+describe("a threshold is checked when it is saved", () => {
+  test("a formula over the facts passes, and one that can't be one is refused", () => {
+    expect(thresholdCompiles("open_missions > 1")).toBe(true);
+    expect(thresholdCompiles("1 +")).toBe(false); // doesn't parse
+    expect(thresholdCompiles("nope > 1")).toBe(false); // no such fact
+    expect(thresholdCompiles("close(0) > 1")).toBe(false); // no such function: a threshold reads no bars
   });
 });

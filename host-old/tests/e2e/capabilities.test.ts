@@ -1,6 +1,6 @@
 // Build plan 1.5: capabilities, against docs/reference/threads/capabilities/overview.mdx. The valid threads, the
 // refused threads and the updates are read from the page, so the page and the code can't drift.
-import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, test, setDefaultTimeout } from "bun:test";
 import { startTestHost, uniqueCmd, type TestHost } from "../fixtures/test-host";
 import { writableThreadsDir } from "../fixtures/threads-bundle";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -15,6 +15,9 @@ import { Instrument } from "../../src/threads/market";
 import { z } from "zod";
 import { startTrade } from "../fixtures/start-trade";
 import { SHAPES } from "@agentix/spec";
+
+// A realistic default for a file that boots a host (testing rule 2); a test that needs longer says why.
+setDefaultTimeout(30_000);
 
 const PAGE = readFileSync(join(import.meta.dir, "../spec-as-built/spec.mdx"), "utf8");
 const section = (title: string) => {
@@ -215,14 +218,35 @@ describe("through the door, with real workerd", () => {
         writeFileSync(join(threads, name, "agx.json"), JSON.stringify({ name, version: "1.0.0", author: "t", hosts: [], account: "A test thread.", ...m }));
       };
       write("live-net", { network: { id: "paper", custody: "thread" }, ...SAYS_STATEMENT, permissions: ["secrets"], capabilities: { statement: {}, credentials: { kinds: ["api_key"] } } });
+      // lots-dex as it ships here trades market orders only (deployments.test refuses a lane on it for that). An
+      // entry can only deploy with a stop that rests (composer/overview.12), so this copy also rests a stop_loss.
+      cpSync(join(threads, "lots-dex"), join(threads, "lots-stops-dex"), { recursive: true });
+      const stops = JSON.parse(readFileSync(join(threads, "lots-stops-dex/agx.json"), "utf8"));
+      writeFileSync(join(threads, "lots-stops-dex/agx.json"), JSON.stringify({ ...stops, name: "lots-stops-dex", capabilities: { ...stops.capabilities, trade: { spot: { order_types: ["market", "stop_loss"] } } } }));
+      const worker = join(threads, "lots-stops-dex/logic/worker.js");
+      writeFileSync(worker, readFileSync(worker, "utf8")
+        .replace("seen.push(a);", 'seen.push(a);\n      if (a.spot.type === "stop_loss") { resting.add(a.action_id); return { action_id: a.action_id, state: "resting", filled: { ...a.spot.qty, amount: "0" }, at: Date.now(), simulated: true }; }')
+        .replace("const seen = [];", "const seen = [];\nconst resting = new Set();\nconst cancelled = new Set();")
+        // Only a stop it rests can be cancelled; any other target stays not_found (tools/cancel rule 2).
+        .replace('cancel: (a) => ({', "cancel: (a) => (resting.has(a.target) && cancelled.add(a.target), {")
+        .replace('status: ({ action_id }) => ({ action_id, state: "not_found" }),', 'status: ({ action_id }) => (cancelled.has(action_id) ? { action_id, state: "cancelled", at: Date.now(), simulated: true } : resting.has(action_id) ? { action_id, state: "resting", at: Date.now(), simulated: true } : { action_id, state: "not_found" }),'));
       write("live-signer", { requires: { network: "paper@^1" }, permissions: ["wallet"], capabilities: { sign: { chains: ["eip155:1"], standards: ["eip712"] } } });
       shared = await startTestHost({ threadsDir: threads });
     }
-    const { sector, orb } = await shared.freshSector({ name: "S", mode: "paper", network: "fault-net", extensions: ["lots-dex"] });
+    const { sector, orb } = await shared.freshSector({ name: "S", mode: "paper", network: "fault-net", extensions: ["lots-stops-dex"] });
     const call = shared.call;
     const start = (spot: { assets?: readonly string[]; side?: string; qty?: { amount: string; asset: string; decimals: number } }) =>
       startTrade({ call }, orb, { spot: { assets: ["x:ETH", "x:USDC"], side: "buy", qty: { amount: "1", asset: "paper:eth", decimals: 2 }, ...spot } });
-    return { call, start, orb, sector };
+    // A trade opens through its one-trade deployment: what the lane can't do is refused at deploy (400, concepts/
+    // strategies.mdx, every connection is met), and what the door refuses at the ask is in the mission's journal,
+    // the mission still exploring (composer/missions.1 and .9; door rule 4 for a size off the lot or below the minimum).
+    const refusedOf = async (id: number) => ((await call("GET", `/sectors/${sector.id}/journal`)).body as any[]).filter((e) => e.type === "refused" && e.mission_id === id).map((e) => String(e.content?.reason ?? ""));
+    const refusedAtAsk = async (r: { status: number; body: any }, says: string) => {
+      expect(r.status).toBe(201);
+      expect(r.body.state).toBe("exploring");
+      expect((await refusedOf(r.body.id)).some((reason) => reason.includes(says))).toBe(true);
+    };
+    return { call, start, orb, sector, refusedAtAsk };
   }
   const QTY = (amount: string) => ({ amount, asset: "paper:eth", decimals: 2 });
 
@@ -235,30 +259,23 @@ describe("through the door, with real workerd", () => {
   }, 30_000);
 
   test("a size the asker wrote off the lot step is refused before it reaches the venue; below the minimum it never reaches it", async () => {
-    const { start } = await world();
-    const below = await start({ qty: QTY("99") });
-    expect(below.status).toBe(409);
-    expect(below.body.error).toContain("below the minimum");
-    const offLot = await start({ qty: QTY("125") });
-    expect(offLot.status).toBe(409);
-    expect(offLot.body.error).toContain("isn't a whole number of lot steps of 0.5");
+    const { start, refusedAtAsk } = await world();
+    await refusedAtAsk(await start({ qty: QTY("99") }), "below the minimum");
+    await refusedAtAsk(await start({ qty: QTY("125") }), "isn't a whole number of lot steps of 0.5");
   }, 30_000);
 
   test("what the thread didn't declare is refused: a short, a stop, a kind, a pair it doesn't list", async () => {
-    const { start, call, sector } = await world();
+    const { start, call, sector, refusedAtAsk } = await world();
     const short = await start({ side: "sell", qty: QTY("100") });
-    expect(short.status).toBe(409);
+    expect(short.status).toBe(400); // spot rule 4: a sell can't open, refused at deploy
     expect(short.body.error).toContain("spot can't open with a sell");
-    const kind = await start({ assets: ["x:FUT", "x:USDC"], qty: { amount: "100", asset: "paper:fut", decimals: 2 } });
-    expect(kind.status).toBe(409);
-    expect(kind.body.error).toContain("doesn't declare perp");
-    const nope = await start({ assets: ["x:NOPE", "x:USDC"], qty: QTY("100") });
-    expect(nope.status).toBe(409);
-    expect(nope.body.error).toContain("has no x:NOPE / x:USDC");
-    const held = await start({ qty: QTY("100") });
-    const stop = await call("POST", `/missions/${held.body.id}/stop`, { trigger_price: "90" });
-    expect(stop.status).toBe(409);
-    expect(stop.body.error).toContain("doesn't declare stop");
+    await refusedAtAsk(await start({ assets: ["x:FUT", "x:USDC"], qty: { amount: "100", asset: "paper:fut", decimals: 2 } }), "doesn't declare perp");
+    await refusedAtAsk(await start({ assets: ["x:NOPE", "x:USDC"], qty: QTY("100") }), "has no x:NOPE / x:USDC");
+    // A stop on the plain lots-dex, which declares market orders only: its lane is refused at deploy (order rule 1).
+    const market = await shared!.freshSector({ name: "M", mode: "paper", network: "fault-net", extensions: ["lots-dex"] });
+    const stop = await startTrade({ call }, market.orb, { spot: { assets: ["x:ETH", "x:USDC"], side: "buy", qty: QTY("100") } });
+    expect(stop.status).toBe(400);
+    expect(stop.body.error).toContain("lots-dex doesn't declare stop_loss");
   }, 30_000);
 
   test("a close is never measured against the declaration: it always goes", async () => {

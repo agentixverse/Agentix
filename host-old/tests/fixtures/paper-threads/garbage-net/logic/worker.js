@@ -32,7 +32,11 @@ const HONEST = {
   quote: () => ({ bid: "100", ask: "100", bid_size: null, ask_size: null, as_of: Date.now() }),
   bars: () => [],
   status: ({ action_id }) => ({ action_id, state: "not_found" }),
-  trade: (a) => ({ action_id: a.action_id, state: "filled", filled: a.spot?.qty, price: "100", at: Date.now() }),
+  // A stop rests until its price is reached; at 100 an entry's stop below it never is (composer/overview.12), so the
+  // trade stays open: filling it at once would close every mission the moment it went live.
+  trade: (a) => a.spot?.type === "stop_loss"
+    ? { action_id: a.action_id, state: "resting", filled: { ...a.spot.qty, amount: "0" }, at: Date.now() }
+    : { action_id: a.action_id, state: "filled", filled: a.spot?.qty, price: "100", at: Date.now() },
   cancel: (a) => ({ action_id: a.action_id, state: "filled", at: Date.now() }),
 };
 const answer = (name) => async (input, env) => {

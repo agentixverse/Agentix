@@ -1,9 +1,12 @@
 // Build plan 9.2e M1: the templates list and the check route, on a real host.
 // GET /templates returns deployments' strategy files, grouped by file hash, the current sector's
 // files first; POST /templates/check runs the composer's check(file, surface) and answers its refusals.
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, test, setDefaultTimeout } from "bun:test";
 import { canonicalHash } from "@agentix/kernel";
 import { assertHealthy, startTestHost, stopDedicated, uniqueCmd, type TestHost } from "../fixtures/test-host";
+
+// A realistic default for a file that boots a host (testing rule 2); a test that needs longer says why.
+setDefaultTimeout(30_000);
 
 const QTY = { amount: "5", asset: "paper:eth", decimals: 0 };
 const cmd = () => uniqueCmd("tpl");

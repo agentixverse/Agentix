@@ -1,11 +1,14 @@
 // Build plan 6.7c: mission four states and the three caps (max_trades_per_run, max_trades_per_day, max_out_per_day).
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test, setDefaultTimeout } from "bun:test";
 import { Database } from "bun:sqlite";
 import { cpSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startTrade } from "../fixtures/start-trade";
 import { decideClose, decideEntry, decideStart, NO_KILLS, type MissionView, type OrbView } from "../../src/trading/engine";
+
+// A realistic default for a file that boots a host (testing rule 2); a test that needs longer says why.
+setDefaultTimeout(30_000);
 const SPOT = "spot";
 
 const FIXTURE = join(import.meta.dir, "../fixtures/host.ts");
@@ -153,6 +156,7 @@ describe("host caps and state moves", () => {
     const tpl = (await h.call("POST", "/templates", { command_id: cmd(), name: "T", blocks: [{ kind: "probe", name: "p", code: "true" }, { kind: "auto_exit", name: "x", code: "false" }] })).body;
     const file = JSON.parse(require("fs").readFileSync(join(import.meta.dir, "../../../templates/one-trade.json"), "utf8"));
     (file.connections.venue.assets as string[]) = ["x:ok-ok-2", "x:USDC"];
+    file.connections.venue.trade = "fault-dex"; // the orb's attached trade thread meets the lane (concepts/strategies.mdx)
     delete file.connections.qty; delete file.connections.trigger;
     const [buy, stop] = file.tree.children;
     if (buy && stop) {

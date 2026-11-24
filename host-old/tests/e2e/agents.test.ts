@@ -1,11 +1,15 @@
 // Flow 06: the scout and managers, through real Mastra, against a model that misbehaves on purpose.
 // The model is an OpenAI-compatible server in this process, so every request is seen and scripted.
 import { Database } from "bun:sqlite";
-import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { deploymentProgram } from "../../src/composer/store";
+import { afterAll, afterEach, beforeEach, describe, expect, test, setDefaultTimeout } from "bun:test";
 import { cpSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startTrade } from "../fixtures/start-trade";
+
+// A realistic default for a file that boots a host (testing rule 2); a test that needs longer says why.
+setDefaultTimeout(30_000);
 
 const FIXTURE = join(import.meta.dir, "../fixtures/host.ts");
 const THREADS = join(import.meta.dir, "../../../threads");
@@ -574,7 +578,8 @@ describe("6.7b: the scout remembers through its journal", () => {
     const asked = db.query("SELECT content FROM journal WHERE mission_id = 1 AND type = 'block.asked'").get() as { content: string } | null;
     expect(asked).toBeTruthy();
     const deadline = JSON.parse(asked!.content).deadline as number;
-    const stateOf = (id: string) => JSON.parse((db.query("SELECT save FROM deployments WHERE id = 1").get() as { save: string }).save).missions["1"].mission.blocks[id].state;
+    // A deployment's save is kept per version (deployments.6); this is the current version's, as the runtime reads it.
+    const stateOf = (id: string) => JSON.parse(deploymentProgram(db, 1)!.save!).missions["1"].mission.blocks[id].state;
     expect(stateOf("t_ask")).toBe("waiting");
 
     // No model: the scout can't think, so the host answers the ask itself, as a no.

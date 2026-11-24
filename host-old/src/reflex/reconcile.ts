@@ -9,7 +9,7 @@ import { type Sandboxes, Statement, ThreadUnavailable } from "../sandbox/sandbox
 import { Instrument } from "../threads/market";
 import { onPaper } from "../threads/paper";
 import { accounts, balancesOf, fillLegs, post, type Leg } from "../trading/books";
-import { threadFor } from "../trading/door";
+import { recordAdopted, threadFor } from "../trading/door";
 import { append, type By } from "../trading/journal";
 import { liftKill, raiseKill, standingKills } from "../trading/kills";
 import { Refusal } from "../tradespace/errors";
@@ -352,6 +352,9 @@ export async function statementHeard(d: Database, sandboxes: Pick<Sandboxes, "st
   const parsed = Statement.safeParse(body);
   if (!parsed.success) return; // rubbish is no statement
   const statement = parsed.data;
+  // A statement the record can't hold, such as one coin in two different decimals, is no statement: decided before
+  // anything here counts it as heard, so an old one can't keep a silent orb verified.
+  if (!holdable(statement)) return;
   // Read before our newest fill, or with something on its way, it isn't of one moment with the
   // record. The thread is alive, so this isn't silence, and the next one decides.
   const unsettled = rows(ActionRow, d.query(`SELECT * FROM actions WHERE orb_id = ? AND state IN ${sqlList(UNSETTLED)}`).all(orb.id));
@@ -413,6 +416,19 @@ export async function statementHeard(d: Database, sandboxes: Pick<Sandboxes, "st
   heardMap(d).set(orb.id, Date.now());
   sandboxes.statementSaid(orb.id, null);
   for (const id of asks) await askAbout?.(id).catch(() => {});
+}
+
+/** Whether the record can hold a statement: each coin in one count of decimals across the money it posts, its balances
+ * and its lines. A position's qty is the venue's own count, compared by its own decimals, and isn't posted. */
+function holdable(s: Statement): boolean {
+  const seen = new Map<string, number>();
+  const money = [...s.balances, ...(s.lines ?? []).flatMap((l) => l.moved ?? [])];
+  for (const m of money) {
+    const was = seen.get(m.asset);
+    if (was !== undefined && was !== m.decimals) return false;
+    seen.set(m.asset, m.decimals);
+  }
+  return true;
 }
 
 /** On the clock: an orb that has said nothing for too long is unverified. A wait isn't silence, until it has gone on so long that nobody can check it. */
@@ -586,7 +602,6 @@ export async function adoptPosition(
          VALUES (?, NULL, NULL, 'user', 'exploring', ?, ?, ?)`
       ).run(orb.sector_id, cmdId, cmdHash, now).lastInsertRowid
     );
-    const actionId = newActionId();
     // The adopted opening is the orb's own trade thread's mode's open, through its sample open (docs/concepts/strategies.mdx).
     const manifest = row(z.object({ manifest: z.string() }), d.query("SELECT manifest FROM thread_registry WHERE hash = ?").get(thread.release_hash))!;
     const trading = parseStored(JSON.parse(manifest.manifest)).capabilities.trade;
@@ -594,10 +609,7 @@ export async function adoptPosition(
     if (!mode) throw new Refusal(400, "the orb's trade thread declares no built trade mode to adopt through");
     if (!mode.sampleOpen) throw new Refusal(400, `${mode.name} has no sample open to adopt through: adoption cannot open it`);
     const trade = asJson(mode, mode.sampleOpen(assets, qty));
-    d.query(
-      `INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, target_id, trade, usd, trade_id, state, started_by, created_at)
-       VALUES (?, ?, ?, ?, ?, 'trade', NULL, ?, 0, ?, 'done', 'user', ?)`
-    ).run(actionId, orb.sector_id, orb.id, missionId, thread.id, JSON.stringify(trade), actionId, now);
+    const actionId = recordAdopted(d, { sector_id: orb.sector_id, orb_id: orb.id, mission_id: missionId, thread_id: thread.id, trade }, now);
     append(d, {
       sector_id: orb.sector_id,
       mission_id: missionId,

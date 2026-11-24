@@ -17,7 +17,7 @@ import { closedBy, intervalMs, readBars } from "./bars";
 import type { Block, Entry, Values } from "./reflex";
 import { installedThreads, namedValues } from "./commands";
 import { deploymentProgram } from "../composer/store";
-import { ConversionRefused, convertTemplate } from "../composer/convert";
+import { ConversionRefused, convertTemplate, readsOfCode } from "../composer/convert";
 import { CheckAnswer, composerCheck, type Threshold } from "../composer/wasm";
 import { surfaceOf } from "../composer/surface";
 import type { Bar } from "./bars";
@@ -126,6 +126,10 @@ export function createTest(
   if (!db.query("SELECT 1 FROM template_versions WHERE id = ?").get(version_id)) throw new Refusal(404, `no template version ${version_id}`);
   const release = installedRelease(db, c.thread);
   if (!release) throw new Refusal(400, `no installed thread called ${c.thread}`);
+  // Bars at an interval the thread doesn't serve have no past, and a test with no past is refused, by name
+  // (concepts/strategies.mdx, a test's table): quietly running on nothing is how a test flatters you.
+  const intervals = release.manifest.capabilities.market_data?.intervals ?? [];
+  if (!intervals.includes(c.interval)) throw new Refusal(400, `${c.thread} serves no ${c.interval} bars${intervals.length ? `; it serves ${intervals.join(", ")}` : ""}, so a test has no past to replay`);
   if (c.to <= c.from) throw new Refusal(400, "to must be after from");
   testTrade(c.trade);
   // A test replays bars that closed. Past now, there are none a real venue could have sent.
@@ -213,7 +217,9 @@ export function batchEvents(input: {
   const lastOf = new Map<string, number>();
   const barHistory = new Map<string, { ms: number; bars: readonly Bar[] }>();
   const dataHistory = new Map<string, readonly { visible_at: number; fields: Record<string, number> }[]>();
-  for (const c of Object.values(parsed.connections ?? {})) if (c.room) lastOf.set(c.room, c.last ?? 1);
+  // A room is named as its connection writes it, `{assets}` and all (composer/convert.ts), and its history by the list it
+  // trades: fill the list in, or every room falls back to one item and a block reading close(1) never sees a value.
+  for (const c of Object.values(parsed.connections ?? {})) if (c.room) lastOf.set(c.room.replaceAll("{assets}", assetsSubject(input.assets)), c.last ?? 1);
   const barEntries: [string, { ms: number; bars: readonly Bar[] }][] = [[input.interval, { ms: input.ms, bars: input.bars }], ...Object.entries(input.others)];
   for (const [iv, history] of barEntries) {
     barHistory.set(`market.${input.thread}.${assetsSubject(input.assets)}.bar.${iv}`, history);
@@ -329,7 +335,7 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
       const across = installedThreads(db);
       const dataThreads: Record<string, string> = {};
       for (const r of across) for (const t of r.manifest.capabilities.data?.topics ?? []) dataThreads[t.name] = r.manifest.name;
-      file = JSON.stringify(convertTemplate({ name: `test-${setup.thread}`, version, trade: setup.trade, interval: setup.interval, venue: setup.thread, values, dataThreads, allowNoStop: true, targetKind: manifest.capabilities.trade?.spot?.order_types?.includes("take_profit") ? "take_profit" : "exit_line" }));
+      file = JSON.stringify(convertTemplate({ name: `test-${setup.thread}`, version, trade: setup.trade, interval: setup.interval, venue: setup.thread, values, dataThreads, allowNoStop: true, inTest: true, targetKind: manifest.capabilities.trade?.spot?.order_types?.includes("take_profit") ? "take_profit" : "exit_line" }));
     } catch (error) {
       if (error instanceof ConversionRefused) throw new Refusal(400, error.message);
       throw error;
@@ -349,8 +355,8 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
   const parsedFile = JSON.parse(file) as { connections?: Record<string, { room?: string; in_test?: string; last?: number }> };
   const barIv = new Map<string, number>();
   for (const c of Object.values(parsedFile.connections ?? {})) {
-    if (typeof c.room !== "string" || !c.room.startsWith("market.")) continue;
-    const iv = c.room.split(".").at(-1);
+    // A bar room ends `.bar.<interval>`; a quote room (`….quote`) is a market room too, and has no interval.
+    const iv = typeof c.room === "string" && c.room.startsWith("market.") ? /\.bar\.([^.]+)$/.exec(c.room)?.[1] : undefined;
     if (iv) barIv.set(iv, Math.max(barIv.get(iv) ?? 0, c.last ?? 1));
   }
 
@@ -358,7 +364,8 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
   // with the same words the old engine said, so the report can still say them.
   const dataThreads = installedThreads(db);
   const world: World = { market: manifest, trade, dataThreads: dataThreads.map((r) => r.manifest) };
-  const scanned = (code: string) => dataReadOf(code).map((role) => ({ kind: "data" as const, role }));
+  // Every read a test may not be able to give: data topics and quotes, by the converter's own scan.
+  const scanned = (code: string) => readsOfCode(code, "condition", {}).filter((r) => r.kind !== "bars");
   const disarmed = matchInTest(
     version.blocks.map((b) => ({ name: b.name, reads: scanned(b.code) })),
     { reads: [...scanned(version.entry.stop ?? ""), ...scanned(version.entry.target ?? "")] },

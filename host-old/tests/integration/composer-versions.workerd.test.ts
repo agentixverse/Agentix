@@ -182,7 +182,7 @@ describe("F1 sort note: current sorts last", () => {
     const v1 = (db.query("SELECT id FROM template_versions WHERE file IS NOT NULL ORDER BY id DESC LIMIT 1").get() as { id: number });
     const v2 = saveStrategyVersion(db, 1, strategyFile("newer"));
     db.run("UPDATE deployments SET version_id = ? WHERE id = 1", [v1.id]);
-    db.run("INSERT INTO missions (sector_id, orb_id, thread_id, deployment_id, version_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, ?, 'composer', 'exploring', 'c-m-sort', 'h-sort', ?)", [v2.id, Date.now()]);
+    db.run("INSERT INTO missions (sector_id, deployment_id, version_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, ?, 'composer', 'exploring', 'c-m-sort', 'h-sort', ?)", [v2.id, Date.now()]);
     const versions = deploymentVersions(db, 1);
     expect(versions.length).toBe(2);
     expect(versions.at(-1)!.current).toBe(true);
@@ -197,6 +197,10 @@ describe("R2 F3: fitted open values are materialized into the runnable file", ()
     const manifest = Manifest.parse(JSON.parse(readFileSync(join(REPO, "threads/paper-dex/agx.json"), "utf8")));
     admit(db, manifest, {}, sha256("paper-dex-1.0.0"), () => {});
     installedRelease(db, "paper-dex");
+    // A lane is met by an orb whose attached thread trades it (concepts/strategies.mdx, every connection is met):
+    // here that is paper-dex, in place of the world's own test thread.
+    db.run("UPDATE threads SET state = 'detached' WHERE id = 1");
+    db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (2, 1, ?, 'paper-dex', 'extension', 'attached', ?)", [sha256("paper-dex-1.0.0"), Date.now()]);
     const file = readFileSync(join(REPO, "templates/one-trade.json"), "utf8");
     const saved = saveStrategyVersion(db, 1, file);
     const made = createDeployment(db, { command_id: "c-one-trade-r2", version_id: saved.id, orb_id: 1, file, values: { qty: 3, trigger: 99 } } as never, null, { modelReady: false });

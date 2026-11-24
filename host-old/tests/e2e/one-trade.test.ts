@@ -5,7 +5,7 @@
 // way out (threads/tools/overview.12, composer/overview.7). The schedule seam is tickExplorations;
 // the winddown seam is finishWindDown, called by closeMission (positions.ts).
 import { Database } from "bun:sqlite";
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, test, setDefaultTimeout } from "bun:test";
 import { startTestHost, uniqueCmd, type TestHost } from "../fixtures/test-host";
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -23,6 +23,9 @@ import { admit, installedRelease } from "../../src/threads/releases";
 import { Manifest } from "../../src/threads/manifest";
 import { sha256 } from "@agentix/kernel";
 import { sandboxPids, stopHost } from "../fixtures/stop";
+
+// A realistic default for a file that boots a host (testing rule 2); a test that needs longer says why.
+setDefaultTimeout(30_000);
 
 const REPO = join(import.meta.dir, "../../..");
 const ROOM = "market.test.prices";

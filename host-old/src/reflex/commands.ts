@@ -13,6 +13,7 @@ import { CheckAnswer, composerCheck } from "../composer/wasm";
 import { installedSurface } from "../composer/surface";
 import { DEFAULT_ENTRY, type Block, type Entry, Read, StoredBlock, StoredEntry, type Values } from "./reflex";
 import { matchAtDeploy, Needs, type World } from "./needs";
+import { readsOfCode } from "../composer/convert";
 import { DeploymentRow, versionHash, warmUpOf, type Defaults, type Deployment } from "./reflex";
 import { laneMap, lanesOf, resolveLanes, activeLanesOf, meetsLane, orderRequirementsOf, tradeConnectionsOf } from "./lanes";
 import { intervalMs } from "./bars";
@@ -269,7 +270,7 @@ export function declineDeployment(db: Database, id: number) {
 }
 
 /** What a deployment's values make of its blocks, and whether the orb can give what they need. */
-export async function fitDeployment(db: Database, c: { version_id: number; sector_id?: number; orb_id?: number; lanes?: Record<string, number>; file?: string; values?: Values }): Promise<Fitted | null> {
+export async function fitDeployment(db: Database, c: { version_id: number; sector_id?: number; orb_id?: number; lanes?: Record<string, number>; file?: string; values?: Values; interval?: string }): Promise<Fitted | null> {
   const version = readVersion(db, c.version_id);
   if (!version) return null; // createDeployment says so, by name
   const stated = namedValues(version.defaults);
@@ -287,7 +288,13 @@ export async function fitDeployment(db: Database, c: { version_id: number; secto
     : c.orb_id !== undefined ? [c.orb_id]
     : c.sector_id !== undefined ? laneOrbs(c.sector_id, c.file ?? "", {})
     : [];
-  for (const orbId of fittedOrbs) if (db.query("SELECT 1 FROM orbs WHERE id = ?").get(orbId)) matchAtDeploy(blocks, entry, version.needs, worldOf(db, orbId));
+  // What each block reads, by the converter's own scan: since 6.10a a saved block carries no reads, so the match would
+  // see none (concepts/strategies.mdx, "Every connection is met": what nothing meets is refused, by name). A bar read
+  // that names no interval reads the deployment's own.
+  const interval = c.interval ?? version.defaults.interval ?? "1m";
+  const reading = blocks.map((b) => ({ name: b.name, reads: readsOfCode(b.code, b.kind, values, interval) }));
+  const levels = [entry.stop, entry.target].flatMap((code, i) => (code ? readsOfCode(code, i ? "target" : "stop", values, interval) : []));
+  for (const orbId of fittedOrbs) if (db.query("SELECT 1 FROM orbs WHERE id = ?").get(orbId)) matchAtDeploy(reading, { ...entry, reads: levels }, version.needs, worldOf(db, orbId));
   return { values, warm_up: warmUpOf(blocks, entry), reads: [...blocks.flatMap((b) => b.reads ?? []), ...(entry.reads ?? [])] };
 }
 
@@ -544,7 +551,7 @@ export async function proposeDeploy(
     }
     fitted = { values, warm_up: 0, reads: [] };
   } else {
-    fitted = await fitDeployment(db, { version_id: d.version_id, orb_id: lanesOf(db, c.deployment_id)[0]?.orb_id ?? 0, values });
+    fitted = await fitDeployment(db, { version_id: d.version_id, orb_id: lanesOf(db, c.deployment_id)[0]?.orb_id ?? 0, values, ...(d.interval ? { interval: d.interval } : {}) });
   }
   const one = c.trade !== undefined ? openable(c.trade) : null;
   if (one && version.defaults.assets && !version.defaults.assets.some((a) => sameAssets(a, one.ticket.assets))) throw new Refusal(400, `the template trades only ${version.defaults.assets.map(assetsText).join(", ")}`);

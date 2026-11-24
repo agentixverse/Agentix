@@ -1,16 +1,19 @@
 // Build plan 3.2c, from docs/reference/laws/kill-switch.mdx#revoking-trust: nothing new opens through a
 // revoked release, it stays up only to close, then it stops and can't run again.
 import { Database } from "bun:sqlite";
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test, setDefaultTimeout } from "bun:test";
 import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { startTrade } from "../fixtures/start-trade";
+import { expectNoExploration, startTrade } from "../fixtures/start-trade";
 import { migrate } from "../../src/infrastructure/database";
 import { MIGRATIONS } from "../../src/infrastructure/migrations";
 import { Refusal } from "../../src/tradespace/errors";
 import { raiseKill } from "../../src/trading/kills";
 import { revokeRelease } from "../../src/trading/revoking";
+
+// A realistic default for a file that boots a host (testing rule 2); a test that needs longer says why.
+setDefaultTimeout(30_000);
 
 const FIXTURE = join(import.meta.dir, "../fixtures/host.ts");
 const QTY = { amount: "100000000000000000", asset: "paper:eth", decimals: 18 };
@@ -124,9 +127,12 @@ describe("with a position open", () => {
     expect((await w.call("POST", `/threads/${hash}/revoke`)).body.state).toBe("revoking");
     const [kill] = await w.kills();
     expect([kill.reason, kill.level, kill.scope]).toEqual(["trust_revoked", "reduce", { kind: "release", hash }]);
+    // Nothing new opens: under the revoke's kill the host starts no exploration (composer/missions.5 and .9).
+    const started = async () => ((await w.call("GET", `/sectors/${w.sector.id}/journal`)).body as any[]).filter((e) => e.type === "mission.started").length;
+    const before = await started();
     const closed = await startTrade(w, w.orb, { spot: { assets: PAIR, side: "buy", qty: QTY } });
-    expect(closed.body.state).toBe("closed");
-    expect(((await w.call("GET", `/sectors/${w.sector.id}/journal`)).body as any[]).some((e: any) => e.type === "refused" && e.mission_id === closed.body.id)).toBe(true);
+    await expectNoExploration(w, w.orb, closed);
+    expect(await started()).toBe(before);
     expect((await w.call("POST", `/sectors/${w.sector.id}/lift`, { id: kill.id })).status).toBeGreaterThanOrEqual(400);
     expect(await w.kills()).toHaveLength(1);
     expect((await w.getOrb()).threads.find((t: any) => t.name === "paper-dex").state).toBe("attached");
@@ -147,7 +153,10 @@ describe("with a position open", () => {
     await w.call("POST", `/threads/${hash}/revoke`);
     const r = await w.release("paper-dex");
     expect(r.state).toBe("revoking");
-    expect(r.waiting).toEqual([expect.objectContaining({ orb_id: w.orb.id, message: expect.stringContaining("open mission") })]);
+    // Each orb it waits on, with why: the why names that orb and the mission whose position holds it open.
+    expect(r.waiting).toEqual([expect.objectContaining({ orb_id: w.orb.id })]);
+    expect(r.waiting[0].message).toContain(`orb ${w.orb.id}`);
+    expect(r.waiting[0].message).toMatch(new RegExp(`\\b${m.id}\\b`));
     await w.close(m.id);
     await until(async () => (await w.release("paper-dex")).state === "revoked", "it to end");
     const ended = await w.release("paper-dex");

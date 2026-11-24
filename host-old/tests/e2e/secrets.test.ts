@@ -2,7 +2,7 @@
 // real keychain test, which cleans up after itself: everything else is given a key.
 import { sandboxesWithKit } from "../../src/sandbox/kit-host";
 import { Database } from "bun:sqlite";
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test, setDefaultTimeout } from "bun:test";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,6 +14,9 @@ import { Manifest } from "../../src/threads/manifest";
 import { discoverReleases, installedRelease } from "../../src/threads/releases";
 import { createOrb } from "../../src/tradespace/orbs";
 import { createSector } from "../../src/tradespace/sectors";
+
+// A realistic default for a file that boots a host (testing rule 2); a test that needs longer says why.
+setDefaultTimeout(30_000);
 
 const SHIPPED = join(import.meta.dir, "../../../threads");
 const MARKER = "SECRET-MARKER-7f3a9c";

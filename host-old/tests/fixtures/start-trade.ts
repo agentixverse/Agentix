@@ -14,6 +14,8 @@ export type Host = { call: (method: string, path: string, body?: unknown) => Pro
 
 // How long a deployment may take to open its mission: under bun's 30 s test timeout, which kills the host.
 const START_MS = 15_000;
+/** How long a started mission's entry may go unanswered before the mission is handed back exploring. */
+const ANSWER_MS = 12_000;
 let n = 0;
 const cmd = () => `p2-${Date.now().toString(36)}-${(n++).toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`;
 
@@ -58,7 +60,7 @@ async function templateFor(host: Host): Promise<number | null> {
   }
   return mine;
 }
-export async function startTrade(host: Host, orb: any, order: { spot: { assets: readonly string[]; side: string; qty?: Money; quote_qty?: Money; type?: string; price?: string } }, commandId?: string, tradeThread?: string): Promise<{ status: number; body: any }> {
+export async function startTrade(host: Host, orb: any, order: { spot: { assets: readonly string[]; side: string; qty?: Money; quote_qty?: Money; type?: string; price?: string; trigger_price?: string; time_in_force?: string; post_only?: boolean; stop_loss?: { trigger_price: string; price?: string }; take_profit?: { trigger_price: string; price?: string } } }, commandId?: string, tradeThread?: string, opts: { sent?: boolean } = {}): Promise<{ status: number; body: any }> {
   const versionId = await templateFor(host);
   if (versionId === null) {
     const t = await host.call("POST", "/templates", { command_id: cmd(), name: "one-trade", blocks: [{ kind: "probe", name: "p", code: "true" }, { kind: "auto_exit", name: "x", code: "false" }] });
@@ -83,13 +85,25 @@ export async function startTrade(host: Host, orb: any, order: { spot: { assets: 
   delete file.connections.trigger;
   // The tree's two orders: buy gets the order's side, type and price; the stop stays at a fixed trigger.
   // A deployed opening must hold a stop (the route refuses one without). A spend buys an amount of the base no
-  // one knows until it fills, so its stop is a token size; at a 0.01 trigger it never fires either way.
+  // one knows until it fills, so its stop is a token size; at a 0.5 trigger it never fires either way.
   const [buy, stop] = file.tree.children;
   if (buy && stop) {
     const size = order.spot.quote_qty ? { quote_qty: { cel: String(units) } } : { qty: { cel: String(units) } };
-    buy.fields = { side: order.spot.side, type: order.spot.type ?? "market", ...size, ...(order.spot.price !== undefined ? { price: { cel: order.spot.price } } : {}) };
+    // Every field the order names goes on the buy as written (composer/blocks/order.2): how it is placed is the asker's.
+    const { trigger_price, time_in_force, post_only, stop_loss, take_profit } = order.spot;
+    buy.fields = {
+      side: order.spot.side,
+      type: order.spot.type ?? "market",
+      ...size,
+      ...(order.spot.price !== undefined ? { price: { cel: order.spot.price } } : {}),
+      ...(trigger_price !== undefined ? { trigger_price: { cel: trigger_price } } : {}),
+      ...(time_in_force !== undefined ? { time_in_force } : {}),
+      ...(post_only !== undefined ? { post_only } : {}),
+      ...(stop_loss !== undefined ? { stop_loss } : {}),
+      ...(take_profit !== undefined ? { take_profit } : {}),
+    };
     if (stop.fields?.qty?.cel === "qty") stop.fields.qty.cel = order.spot.quote_qty ? "0.0001" : String(units);
-    if (stop.fields?.trigger_price?.cel === "trigger") stop.fields.trigger_price.cel = "0.01";
+    if (stop.fields?.trigger_price?.cel === "trigger") stop.fields.trigger_price.cel = "0.5"; // on a 0.5 tick and a 0.01 one, under every fixture price
   }
   // The deployment interval must be one the venue serves: prefer 1s, fall back to the first it offers.
   let interval = "1s";
@@ -117,7 +131,7 @@ export async function startTrade(host: Host, orb: any, order: { spot: { assets: 
       if (started?.mission_id) return { status: 200, body: (await host.call("GET", `/missions/${started.mission_id}`)).body };
       await Bun.sleep(25);
     }
-    return { status: 500, body: { error: `no mission from deployment ${dep.id} within ${START_MS / 1000}s (dep state: ${dep.state})` } };
+    return { status: 500, body: { error: `no mission from deployment ${dep.id} within ${START_MS / 1000}s (dep state: ${dep.state})`, deployment: dep.id, deployment_state: dep.state } };
   }
   const approved = await host.call("POST", `/deployments/${dep.id}/approve`, { values_hash: dep.values_hash });
   if (approved.status >= 300) return { status: approved.status, body: approved.body };
@@ -136,10 +150,13 @@ export async function startTrade(host: Host, orb: any, order: { spot: { assets: 
     if (started) { missionId = (started as any).mission_id as number; break; }
     await Bun.sleep(25);
   }
-  if (missionId === null) return { status: 500, body: { error: `no mission from deployment ${dep.id} within ${START_MS / 1000}s (dep state: ${(await host.call("GET", `/deployments/${dep.id}`)).body?.state})` } };
+  if (missionId === null) {
+    const state = (await host.call("GET", `/deployments/${dep.id}`)).body?.state;
+    return { status: 500, body: { error: `no mission from deployment ${dep.id} within ${START_MS / 1000}s (dep state: ${state})`, deployment: dep.id, deployment_state: state } };
+  }
   const ended = new Set(["live", "closed", "failed"]);
+  const answerBy = Date.now() + ANSWER_MS;
   let view: any = null;
-  let stableFor = 0;
   while (Date.now() < until) {
     view = (await host.call("GET", `/missions/${missionId}`)).body;
     if (view && ended.has(view.state)) return { status: 201, body: view };
@@ -152,10 +169,37 @@ export async function startTrade(host: Host, orb: any, order: { spot: { assets: 
       while (Date.now() < settleBy && !ended.has(view?.state)) { await Bun.sleep(25); view = (await host.call("GET", `/missions/${missionId}`)).body; }
       return { status: 201, body: view };
     }
-    // A mission held in exploring (e.g. a venue that loses the reply) is the venue's state and correct to
-    // hand back: don't sit out the whole budget on it.
-    if (view?.state === "exploring") { if (++stableFor >= 20) return { status: 201, body: view }; } else stableFor = 0;
+    // A mission held in exploring is correct to hand back once its entry has an answer from the door: an
+    // action past `sent` (unknown when the venue lost the reply, resting, done, failed). Never on a poll
+    // count: under load the entry may not have been asked yet (composer/missions.1: exploring until the first fill).
+    if (view?.state === "exploring" && (view.actions as any[] | undefined)?.some((a) => a.state !== "requested" && a.state !== "sent")) return { status: 201, body: view };
+    // By the answer deadline, well inside a test's 30 s (testing rule 2): an entry still `sent` (its reply lost, its
+    // call not yet timed out) is handed back only to a caller that asked for it; no entry at all is a failure, never a
+    // normal start (threads/errors.mdx rule 3: a timed-out action becomes unknown, so the caller waits for that itself).
+    if (view?.state === "exploring" && Date.now() > answerBy) {
+      const entry = (view.actions as any[] | undefined)?.find((a) => a.kind === "trade");
+      if (entry && opts.sent) return { status: 201, body: view };
+      return { status: 500, body: { error: entry ? `mission ${missionId}'s entry is still ${entry.state} after ${ANSWER_MS / 1000}s` : `mission ${missionId} asked for no entry within ${ANSWER_MS / 1000}s` } };
+    }
     await Bun.sleep(25);
   }
   return { status: 201, body: view };
+}
+
+/**
+ * What a standing kill does to a trade asked for while it stands (laws/kill-switch.mdx: nothing new opens;
+ * composer/missions.5: the host starts no exploration). `startTrade`'s answer must be that its deployment was made
+ * and approved, and then, across further schedule ticks, the deployment starts no mission, so no entry can be sent. Anything else (a refused deploy, a failed approval, an unrelated 500) fails, naming what happened.
+ */
+export async function expectNoExploration(host: Host, orb: { id: number; sector_id: number }, r: { status: number; body: any }, ticksMs = 2_500): Promise<void> {
+  if (r.status !== 500 || typeof r.body?.deployment !== "number") throw new Error(`expected a deployment that starts nothing, got ${r.status} ${JSON.stringify(r.body).slice(0, 300)}`);
+  if (r.body.deployment_state !== "deployed") throw new Error(`deployment ${r.body.deployment} is ${r.body.deployment_state}, not deployed: it never got to be held back`);
+  const journal = async () => (await host.call("GET", `/sectors/${orb.sector_id}/journal`)).body as any[];
+  const startedBy = async () => (await journal()).filter((e) => e.type === "mission.started" && e.content?.deployment_id === r.body.deployment).length;
+  const until = Date.now() + ticksMs;
+  while (Date.now() < until) {
+    if (await startedBy()) throw new Error(`deployment ${r.body.deployment} started a mission while the kill stands`);
+    await Bun.sleep(100);
+  }
+  if ((await startedBy()) !== 0) throw new Error(`deployment ${r.body.deployment} started a mission while the kill stands`);
 }

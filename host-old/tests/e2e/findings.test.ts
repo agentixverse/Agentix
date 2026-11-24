@@ -217,7 +217,7 @@ describe("nothing is removed from under what depends on it", () => {
     await until(async () => (await journal(h, sector)).some((e) => e.type === "fill.not_applied"), 8000, "the mismatch");
     const said = (await journal(h, sector)).find((e) => e.type === "fill.not_applied").content.reason;
     expect(said).toContain("the record holds");
-    expect((await h.call("GET", `/missions/${m.id}`)).body.position).toBe("5");
+    expect((await h.call("GET", `/missions/${m.id}`)).body.position).toBe("5000000000000000000"); // 5, in the instrument's 18 decimals (composer.order)
   }, 15_000);
 });
 
@@ -272,7 +272,10 @@ describe("a policy limit is in one unit, USD, so every position counts toward it
     expect((await start(h, orb, ["x:ok-btc", "x:USDC"], { amount: "8", asset: "paper:btc", decimals: 0 })).status).toBe(201);
     await h.call("PUT", `/orbs/${orb.id}/policy`, { max_position: USD(13.5) });
     expect((await start(h, orb, ["x:ok-b", "x:USDC"], { amount: "5", asset: "paper:eth", decimals: 0 })).status).toBe(201);
-    expect((await start(h, orb, ["x:ok-c", "x:USDC"], { amount: "6", asset: "paper:eth", decimals: 0 })).status).toBe(409);
+    // The door refuses the entry that would pass the limit: journaled on its mission, which keeps exploring (composer/missions.1).
+    const over = (await start(h, orb, ["x:ok-c", "x:USDC"], { amount: "6", asset: "paper:eth", decimals: 0 })).body;
+    expect(over.state).toBe("exploring");
+    expect(((await h.call("GET", `/sectors/${over.sector_id}/journal`)).body as any[]).some((e) => e.type === "refused" && e.mission_id === over.id && String(e.content?.reason ?? "").includes("limit"))).toBe(true);
   });
 
   test("a limit in a coin is refused when it is set, so no trade is ever measured against one", async () => {
@@ -305,7 +308,7 @@ describe("the studio", () => {
   test("its workers end when it does", async () => {
     const { h } = await setup({ BLOCK_IDLE_MS: "300" });
     const t = (await template(h, ALWAYS, ALWAYS)).body;
-    const run = (await h.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "fault-dex", trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1s", from: T0, to: T0 + 20_000 })).body;
+    const run = (await h.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "fault-dex", trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1m", from: T0, to: T0 + 20 * 60_000 })).body;
     await until(async () => (await h.call("GET", `/tests/${run.id}`)).body.state === "done", 20_000, "done");
     await until(async () => !(await h.call("GET", "/sandboxes")).body.some((s: any) => s.orb_id === 0), 5000, "no workers for no orb");
   }, 30_000);
@@ -313,17 +316,19 @@ describe("the studio", () => {
   test("a fill is stamped at the open it filled at", async () => {
     const { h } = await setup();
     const t = (await template(h, ALWAYS, ALWAYS)).body;
-    const run = (await h.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "fault-dex", trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1s", from: T0, to: T0 + 10_000 })).body;
+    const run = (await h.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "fault-dex", trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1m", from: T0, to: T0 + 10 * 60_000 })).body;
     await until(async () => (await h.call("GET", `/tests/${run.id}`)).body.state === "done", 20_000, "done");
     const r = (await h.call("GET", `/tests/${run.id}`)).body.report;
-    // A signal on bar t is placed when t closes, and fills at the next bar's open: t + 1s.
-    expect(r.fills[0].at).toBe(r.signals[0] + 1000);
+    // An entry decided when the window's first bar closes fills at the next bar's open, a minute in, and the fill
+    // says so itself (ReplayReport: each fill carries its at and basis). fault-dex serves 1m, not 1s (Q1).
+    expect([r.fills[0].at, r.fills[0].basis]).toEqual([T0 + 60_000, "open"]);
   }, 30_000);
 
   test("a test can't run over bars that haven't closed", async () => {
     const { h } = await setup();
     const t = (await template(h, ALWAYS, ALWAYS)).body;
-    const r = await h.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "fault-dex", trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1s", from: Date.now() - 10_000, to: Date.now() + 60_000 });
+    const r = await h.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "fault-dex", trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1m", from: Date.now() - 10 * 60_000, to: Date.now() + 60_000 });
     expect(r.status).toBe(400);
+    expect(r.body.error).toContain("in the future");
   });
 });

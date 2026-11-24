@@ -1,6 +1,6 @@
 // Step 6.8b: the composer running in workerd, one program per deployment.
 import { Database } from "bun:sqlite";
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test, setDefaultTimeout } from "bun:test";
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -32,6 +32,9 @@ import { positionsOf } from "../../src/trading/positions";
 import { noticeSilence } from "../../src/reflex/reconcile";
 import { createTrading } from "../../src/trading/trading";
 import { stopHost } from "../fixtures/stop";
+
+// A realistic default for a file that boots a host (testing rule 2); a test that needs longer says why.
+setDefaultTimeout(30_000);
 
 const REPO_ROOT = join(import.meta.dir, "../../..");
 const TREND_CASE = join(REPO_ROOT, "packages/spec/cases/strategy-trend-trade.json");
@@ -190,11 +193,15 @@ const insertMission = (db: Database, id = 1, state = "exploring") =>
 const readProg = (db: Database, id = 1) => deploymentProgram(db, id);
 
 /** Real `createTrading` backed by a paper venue responder (fills buys, optional failure on sells). */
-function realTrading(db: Database, opts: { failSells?: boolean; dataDir?: string; qtyDecimals?: number; restStops?: boolean; lateCancel?: boolean; loseBuys?: boolean; stopsGone?: boolean } = {}) {
+function realTrading(db: Database, opts: { failSells?: boolean; dataDir?: string; qtyDecimals?: number; restStops?: boolean; lateCancel?: boolean; loseBuys?: boolean; stopsGone?: boolean; gate?: { shut: boolean; reads?: { urgent: boolean; reached: boolean }[] } } = {}) {
   const cancelled = new Set<string>();
   const sandboxes: any = {
-    gateOf: () => null,
-    instrument: async (_scope: unknown, assets?: string[]) => {
+    gateOf: () => (opts.gate?.shut ? { left_ms: 1000 } : null),
+    // A shut gate answers a read that isn't urgent at once, without reaching the thread (threads/errors.mdx, the gate).
+    instrument: async (_scope: unknown, assets?: string[], o: { urgent?: boolean } = {}) => {
+      const reached = !(opts.gate?.shut && !o.urgent);
+      opts.gate?.reads?.push({ urgent: !!o.urgent, reached });
+      if (!reached) throw new ThreadUnavailable("the venue is rate limited for another 1000 ms");
       const sol = assets?.[0] === "paper:sol";
       return {
         assets: sol ? ["paper:sol", "paper:usdc"] : ["paper:eth", "paper:usdc"],
@@ -212,7 +219,9 @@ function realTrading(db: Database, opts: { failSells?: boolean; dataDir?: string
         tick_size: sol ? "0.1" : "0.01",
       };
     },
-    ask: async (_scope: unknown, kind: string, input: any) => {
+    ask: async (_scope: unknown, kind: string, input: any, o: { urgent?: boolean } = {}) => {
+      // A shut gate answers a status question that isn't urgent at once, without reaching the thread.
+      if (kind === "status" && opts.gate?.shut && !o.urgent) throw new ThreadUnavailable("the venue is rate limited for another 1000 ms");
       if (kind === "quote") return { bid: "100", ask: "100", as_of: Date.now() };
       if (kind === "status" && opts.stopsGone) return { action_id: input.action_id, state: "cancelled", at: Date.now() };
       if (kind === "status" && cancelled.has(input.action_id) && !opts.lateCancel) return { action_id: input.action_id, state: "cancelled", at: Date.now() };
@@ -1070,6 +1079,62 @@ describe("the door bridge", () => {
     expect(answer).toEqual({ ask: "ask-close", status: "done", filled: "1", price: 100, trade: entry!.id });
   });
 
+  // threads/errors.mdx, the gate: a close, a cancel or a stop never waits, and a new entry is refused with nothing sent.
+  // The bridge reads the instrument once, and knows from the ask alone whether it opens.
+  test("while the venue's gate is shut, an exit's instrument read still goes, and an entry's never reaches the thread", async () => {
+    const db = testDb();
+    insertMission(db, 1, "exploring");
+    const gate = { shut: false };
+    const bridge = door(db, realTrading(db, { gate }));
+    expect(await bridge(buy("ask-a", 1))).toMatchObject({ ask: "ask-a", status: "done" });
+    gate.shut = true;
+    expect(await bridge(sell("ask-s", { type: "market", qty: 1 }))).toMatchObject({ ask: "ask-s", status: "done" });
+    const entry = await bridge({ ...buy("ask-b", 1), mission: 1 });
+    expect(entry).toMatchObject({ ask: "ask-b", status: "refused" });
+    expect((entry as { reason: string }).reason).toContain("rate limited");
+    expect(actionsOf(db, 1).filter((a) => a.kind === "trade").length).toBe(2);
+  });
+
+  // threads/errors.mdx, the gate: an exit or a stop placed while the venue's gate is shut is sent then, before the
+  // wait ends, on one urgent read; an entry's read never reaches the thread.
+  test("while the gate is shut, a sell and a stop are each sent on one urgent read, and an entry reads nothing", async () => {
+    const db = testDb();
+    insertMission(db, 1, "exploring");
+    const gate: { shut: boolean; reads: { urgent: boolean; reached: boolean }[] } = { shut: false, reads: [] };
+    const bridge = door(db, realTrading(db, { gate, restStops: true }));
+    expect(await bridge(buy("ask-a", 2))).toMatchObject({ status: "done" });
+    gate.shut = true;
+    gate.reads.length = 0;
+    // A sell of part: read once, by the bridge, handed on to the door, and sent before the wait ends.
+    expect(await bridge(sell("ask-s", { type: "market", qty: 1 }))).toMatchObject({ ask: "ask-s", status: "done" });
+    expect(gate.reads).toEqual([{ urgent: true, reached: true }]);
+    gate.reads.length = 0;
+    // A stop on the rest: the same, and it rests at the venue while the gate is still shut.
+    expect(await bridge(sell("ask-stop", { type: "stop_loss", qty: 1, trigger_price: 90 }))).toMatchObject({ ask: "ask-stop" });
+    expect(gate.reads).toEqual([{ urgent: true, reached: true }]);
+    expect(actionsOf(db, 1).some((a) => a.kind === "trade" && a.state === "resting")).toBe(true);
+    gate.reads.length = 0;
+    const sent = actionsOf(db, 1).length;
+    expect(await bridge(buy("ask-b", 1))).toMatchObject({ ask: "ask-b", status: "refused" });
+    expect(gate.reads.every((r) => !r.reached)).toBe(true);
+    expect(actionsOf(db, 1).length).toBe(sent);
+  });
+
+  // threads/errors.mdx, the gate: a question a close depends on goes with the close. A sell of everything that meets a
+  // resting stop cancels it, asks the venue about the stop, and sells, all while the gate is still shut.
+  test("while the gate is shut, a sell of everything that must first cancel a resting stop still goes through", async () => {
+    const db = testDb();
+    insertMission(db, 1, "exploring");
+    const gate = { shut: false };
+    const bridge = door(db, realTrading(db, { gate, restStops: true }));
+    await bridge(buy("ask-a", 1));
+    await bridge(sell("ask-stop", { type: "stop_loss", qty: 1, trigger_price: 90 }));
+    gate.shut = true;
+    const answer = await bridge(sell("ask-s", { type: "market" }));
+    expect(actionsOf(db, 1).slice(2).map((a) => a.kind)).toEqual(["cancel", "trade"]);
+    expect(answer).toMatchObject({ ask: "ask-s", status: "done", filled: "1" });
+  });
+
   test("a sell of everything whose stop settles later: the sell is minted under its ask then, and answered late", async () => {
     const db = testDb();
     insertMission(db, 1, "exploring");
@@ -1086,9 +1151,14 @@ describe("the door bridge", () => {
     trading.reported(1, { action_id: stop!.id, state: "cancelled", at: Date.now() });
     await until(() => actionsOf(db, 1).length === 4 && actionsOf(db, 1)[3]!.state === "done");
     expect(actionsOf(db, 1)[3]!.trade_id).toBe(entry!.id);
-    await until(() => later.some((e: any) => e.body.ask === "ask-s" && e.body.status === "done"));
-    const last = later.filter((e: any) => e.body.ask === "ask-s").at(-1) as any;
+    // Later answers come on the ask's connection; the stop the sell cancelled also comes, as a `venue_gone` notice
+    // naming its ask and that Agentix cancelled it (composer/overview.13), so the program doesn't place it again.
+    const answers = () => later.filter((e: any) => e.kind === "connection");
+    await until(() => answers().some((e: any) => e.body.ask === "ask-s" && e.body.status === "done"));
+    const last = answers().filter((e: any) => e.body.ask === "ask-s").at(-1) as any;
     expect(last).toMatchObject({ kind: "connection", connection: "venue", body: { ask: "ask-s", status: "done", filled: "1", trade: entry!.id } });
+    // Its own notice, whenever it comes: the stop's ask, gone because Agentix cancelled it.
+    await until(() => later.some((e: any) => e.kind === "venue_gone" && (e.gone as any[]).some((g) => g.ask === "ask-stop" && g.by_us === true)));
     off();
   });
 

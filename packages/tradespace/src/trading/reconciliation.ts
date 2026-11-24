@@ -6,6 +6,7 @@
  * Asks:    —
  * Today:   host-old/src/reflex/reconcile.ts (the code half)
  * Today:   host-old/src/reflex/adjustments.ts (issues, adjusting entries, dust, fill review, the day's close)
+ * Today:   the issue an expectation's miss opens, in host-old/src/trading/expectations.ts (it writes the row itself, to avoid an import cycle)
  * Was:     services/trading/reconciliation-service.ts
  * Spec:    docs/reference/laws/reconciliation.mdx#the-process
  * Status:  built, moving

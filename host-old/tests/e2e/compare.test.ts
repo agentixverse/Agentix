@@ -4,12 +4,15 @@
 // `pass` — saving both reports, with the difference in USD (composer/expectations.12); the comparison
 // changes nothing (composer/expectations.13).
 import { Database } from "bun:sqlite";
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test, setDefaultTimeout } from "bun:test";
 import { cpSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { append } from "../../src/trading/journal";
 import { journalForDeployment } from "../../src/reflex/studio";
+
+// A realistic default for a file that boots a host (testing rule 2); a test that needs longer says why.
+setDefaultTimeout(30_000);
 
 const FIXTURE = join(import.meta.dir, "../fixtures/host.ts");
 const THREADS = join(import.meta.dir, "../../../threads");
@@ -151,6 +154,8 @@ async function setup(network = "fault-net", extensions: string[] = ["fault-dex"]
 }
 
 // A strategy whose gate asks the scout (`asks_scout: "go"`), then buys once with a bracket stop that ends the position.
+// The stop rests below the price and fires later (stop-loss.mdx, Refused when: "it would fire at once"): fault-dex's
+// tape from T0 closes at 103.82, 104.70 and 116.06, then dips to 100.20 in the fourth minute, so 101.0 rests, then fires.
 const LINE = {
   id: "t_root",
   type: "line",
@@ -158,7 +163,7 @@ const LINE = {
   children: [
     { id: "t_gate", type: "logic", title: "gate", asks_scout: "go", directions: "Is this entry wise?", ask: { deadline: "1h", catch: "up" } },
     { id: "t_buy", type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "1.0" } }, ask: { deadline: "1h", catch: "up" } },
-    { id: "t_stop", type: "order", title: "stop", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "0.999" }, trigger_price: { cel: "120.0" } }, ask: { deadline: "1h", catch: "up" } },
+    { id: "t_stop", type: "order", title: "stop", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "0.999" }, trigger_price: { cel: "101.0" } }, ask: { deadline: "1h", catch: "up" } },
   ],
 };
 const CONNECTIONS = {

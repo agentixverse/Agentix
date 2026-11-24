@@ -24,6 +24,8 @@ fn every_strategy_case() {
         .unwrap()
         .map(|e| e.unwrap().path())
         .filter(|p| p.file_name().unwrap().to_string_lossy().starts_with("strategy-"))
+        // A file of strategies to check: strategy-tie.json (9.4b) is a replay's scenario, with no strategy to check.
+        .filter(|p| serde_json::from_str::<Vec<Value>>(&fs::read_to_string(p).unwrap()).unwrap().iter().all(|c| c.get("strategy").is_some()))
         .collect();
     files.sort();
     assert_eq!(files.len(), 4, "the four strategies of build plan 6.1a");
@@ -344,6 +346,11 @@ fn threshold_answers_true_false_or_cant_say() {
     assert_eq!(at("open_missions > 2", json!({ "open_missions": 1 }))["result"], false);
     assert_eq!(at("open_missions > 2", json!({}))["result"], "cant_say");
     assert_eq!(at("open_missions", json!({ "open_missions": 1 }))["result"], "cant_say");
+    // A function nothing offers can't say, before it runs: even behind a branch that never reaches it.
+    let closes = at("close(0) > 1", json!({ "open_missions": 0 }));
+    assert_eq!(closes["result"], "cant_say");
+    assert!(closes["reason"].as_str().unwrap().starts_with("it calls close"), "{closes}");
+    assert_eq!(at("open_missions >= 0 || close(0) > 1", json!({ "open_missions": 0 }))["result"], "cant_say");
     let schema: Value = serde_json::from_str(&fs::read_to_string(spec().join("schemas/composer.threshold.schema.json")).unwrap()).unwrap();
     let (mut schemas, mut compiler) = (boon::Schemas::new(), boon::Compiler::new());
     compiler.add_resource("s.json", schema).unwrap();

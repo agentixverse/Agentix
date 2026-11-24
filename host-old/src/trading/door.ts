@@ -231,6 +231,17 @@ function mint(db: Database, a: Omit<Action, "id" | "state" | "mismatches" | "rea
   return row(ActionRow, db.query("SELECT * FROM actions WHERE id = ?").get(id))!;
 }
 
+/** An adopted position's opening (reconciliation.mdx, adopting): the door records it as done, from the statement, and
+ * sends nothing. Only the door creates an action (door rule 1). The caller holds the transaction. */
+export function recordAdopted(db: Database, a: { sector_id: number; orb_id: number; mission_id: number; thread_id: number; trade: unknown }, at: number): string {
+  const id = newActionId();
+  db.query(
+    `INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, target_id, trade, usd, trade_id, state, started_by, created_at)
+     VALUES (?, ?, ?, ?, ?, 'trade', NULL, ?, 0, ?, 'done', 'user', ?)`
+  ).run(id, a.sector_id, a.orb_id, a.mission_id, a.thread_id, JSON.stringify(a.trade), id, at);
+  return id;
+}
+
 function requireOpen(db: Database, missionId: number): Mission {
   const m = getMission(db, missionId);
   if (!m) throw new Refused("mission", `no mission ${missionId}`);

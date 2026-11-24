@@ -63,6 +63,8 @@ export const ACTION_FINAL = actionMachine.final;
 export const ACTION_IN_FLIGHT = actionMachine.states.filter((s) => !ACTION_FINAL.includes(s));
 /** It may have left the box and nothing has answered: its orb stays frozen until it is resolved. */
 export const ACTION_UNANSWERED: readonly ActionState[] = ["sent", "unknown"];
+/** Sent and not final: it may already have reached the venue. */
+export const ACTION_SENT_OPEN = ACTION_IN_FLIGHT.filter((s) => s !== "requested");
 /** Asked about again: a reply that was lost, or an order the venue holds. */
 export const ACTION_ASKED_ABOUT: readonly ActionState[] = ["unknown", "resting"];
 

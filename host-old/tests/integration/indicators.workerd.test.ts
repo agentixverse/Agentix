@@ -1,5 +1,7 @@
 // Build plan 6.9b: indicators data thread (TA-Lib 0.8.3 in wasm) and fill price on the door's answer.
 import { Database } from "bun:sqlite";
+import { deploymentProgram } from "../../src/composer/store";
+import { waitUntil } from "../fixtures/wait";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -260,7 +262,8 @@ describe("6.9b: indicators thread and fill price on the door's answer", () => {
     await prog.deliver({ kind: "data", id: "b-1", room: "market.paper-dex.paper:eth-paper:usdc.bar.1h", time: Date.now(), body: risingBars });
 
     expect(positionOf(db, 1, "paper:eth")).toBe(999_000_000_000_000_000n);
-    const save = JSON.parse((db.query("SELECT save FROM deployments WHERE id = 1").get() as { save: string }).save);
+    // A deployment's save is kept per version (deployments.6); this is the current version's, as the runtime reads it.
+    const save = JSON.parse(deploymentProgram(db, 1)!.save!);
     const buyAnswer = save.missions["1"].answers.venue[0].find((a: { status: string; price?: number }) => a.status === "done");
     expect(buyAnswer?.price).toBeGreaterThan(0);
     expect(save.missions["1"].mission.blocks.t_filled.runs).toBeGreaterThan(0);
@@ -318,7 +321,10 @@ describe("6.9b: indicators thread and fill price on the door's answer", () => {
       const sectorAll = await call("POST", "/sectors", { command_id: `s-${Date.now()}`, name: "Desk", mode: "paper" });
       const sector = sectorAll.body;
       const orbAll = await call("POST", "/orbs", { command_id: `o-${Date.now()}`, sector_id: sector.id, name: "Paper", network: "paper-net", extensions: ["paper-dex"], starting: [{ amount: "100000000000", asset: "paper:usdc", decimals: 6 }] });
+      expect(orbAll.status).toBe(201);
       const orb = orbAll.body;
+      // A lane is met only by a connected orb (reflex/lanes.ts): wait for it before deploying.
+      await waitUntil(async () => (await call("GET", `/orbs/${orb.id}`)).body.state === "connected", `orb ${orb.id} connected`, { timeoutMs: 20_000 });
       const tpl = (await call("POST", "/templates", { command_id: `t-${Date.now()}`, name: "T", blocks: [{ kind: "probe", name: "p", code: "false" }, { kind: "auto_exit", name: "x", code: "false" }] })).body;
       const strategy = {
         agentix: 1,
@@ -353,8 +359,9 @@ describe("6.9b: indicators thread and fill price on the door's answer", () => {
         const end = Date.now() + 400_000;
         let passed = false;
         while (Date.now() < end && !passed) {
-          const row = db.query("SELECT save FROM deployments WHERE id = ?").get(dep.body.id) as { save: string } | null;
-          const save = row?.save ? JSON.parse(row.save) : null;
+          // A deployment's save is kept per version (deployments.6); this is the current version's, as the runtime reads it.
+          const raw = deploymentProgram(db, dep.body.id)?.save;
+          const save = raw ? JSON.parse(raw) : null;
           passed = Array.isArray(save?.answers?.sma20?.value) && save.answers.sma20.value.length > 0;
           if (!passed) await Bun.sleep(500);
         }
