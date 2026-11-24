@@ -645,6 +645,7 @@ export function saveStrategyVersion(db: Database, templateId: number, file: stri
 /** The insert inside saveStrategyVersion, without its own transaction, for callers already in one. */
 export function saveStrategyVersionNow(db: Database, templateId: number, file: string) {
   if (!db.query("SELECT 1 FROM templates WHERE id = ?").get(templateId)) throw new Refusal(404, `no template ${templateId}`);
+  checkFileOrderShapes(file);
   const { surface } = installedSurface(db);
   const answer = CheckOut.parse(composerCheck(file, surface));
   if (answer.passed !== true) throw new Refusal(400, answer.refusals?.[0]?.reason ?? "the strategy file failed its check");

@@ -22,8 +22,10 @@ const cmd = () => `p2-${Date.now().toString(36)}-${(n++).toString(36)}${Math.flo
 
 const REPO = join(import.meta.dir, "../../..");
 const oneTrade = (): any => JSON.parse(readFileSync(join(REPO, "templates/one-trade.json"), "utf8"));
-// One /threads cache per host process. Template versions are cached by the template helper, per file.
+// One /threads cache per host process, and one saved template version per (host, file) so replaying
+// startTrade with the same command_id sends the same version_id (permutations-mission runtime rule 8).
 const threadsCache = new WeakMap<Host, Promise<any[]>>();
+const savedTemplateCache = new WeakMap<Host, Map<string, { status: number; body: any }>>();
 async function releasesFor(host: Host): Promise<any[]> {
   let cached = threadsCache.get(host);
   if (!cached) {
@@ -93,8 +95,16 @@ export async function startTrade(host: Host, orb: any, order: { spot: { assets: 
   const intervals = release?.capabilities?.market_data?.intervals as string[] | undefined;
   if (intervals?.includes("1s")) interval = "1s";
   else if (intervals?.length) interval = intervals[0]!;
-  // The file is its own template version (10.1e: a template is its file); a refused save answers as it is.
-  const saved = await saveTemplate(host, file, { name: "one-trade" });
+  // The file is its own template version (10.1e: a template is its file); cache successful saves per (host, file)
+  // so a replayed command_id sends the same version_id, while a refused save answers as it is without caching.
+  const fileText = JSON.stringify(file);
+  let mine = savedTemplateCache.get(host);
+  if (!mine) savedTemplateCache.set(host, (mine = new Map()));
+  let saved = mine.get(fileText);
+  if (!saved) {
+    saved = await saveTemplate(host, fileText, { name: "one-trade" });
+    if (saved.status < 300 && typeof saved.body?.version_id === "number") mine.set(fileText, saved);
+  }
   if (saved.status >= 300 || typeof saved.body?.version_id !== "number") return { status: saved.status, body: saved.body };
   const d = await host.call("POST", "/deployments", {
     command_id: commandId ?? cmd(),

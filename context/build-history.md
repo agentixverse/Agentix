@@ -1248,6 +1248,15 @@ Commits `b2fc9ef`, `ca62b53`, `f76e5d6` (Worker 5); `f9d46de` and the Master's r
   - Step 7 (`1c4586f1`): deleted old probe, strategy-blocks, and compile-approval app screens (13 files, 4,733 lines removed), extracted live deployment types to `app/src/types/deployment.ts`, and regenerated `routeTree.gen.ts`.
 - **Checks:** `bun run check` clean (`@agentix/kernel`, `@agentix/app`, `@agentix/host-old`), host-old unit `573/0`, `packages/spec` `1839/0`.
 
+### 10.1d (known faults F0–F22) · Money-path, replay, composer, and speed fixes
+
+*Completed 2026-11-24; merged `9116a6e3` (Worker 6, `fc1b147e`..`fc1f454f`); manager review. The 6 original move-time items of 10.1d remain in `build-plan.md`.*
+
+- **Load-aware runner (F0):** `host-old/tests/run.ts` waits while 1-min load ≥ 8 (cap override only when `active === 0` so high load never stacks concurrent e2e files).
+- **Money path (F1–F9):** `firesAtOnce` on stop moves/second stops; numeric-qty stop move re-placed at remaining qty after partial fill; base-coin fees netted per trade in `heldOfTrade`/`closableOfTrade`; strategy-scoped kills block new explorations; `exitScope` rechecks `killId` inside transaction; `admitClose` `"held"` picks holding trade in group; `stampClosePrices` quote read urgent; `paper-kit.js` statement backoff timed from clock tick; `mission.closed` attributed to closing actor.
+- **Replay, composer & Master D-rulings (F10, F12–F22):** replay `closeMission` returns `failed` while close in flight; restart prep strips boot-closed explorations; running composer retires closed exploration instances in place; replayed asks on closed missions answered from record; compare halves reused only from same attempt; ordinal descent keeps `[lo, hi]` whole and flags `guessed`; plain `take_profit` gets bar-open gap + adverse slippage (D4); compare flags `fidelity_gaps` on older versions (D8); mode shape rules checked before thread declarations/paper simulation (D5); `pure: true` tools execute on replay `gather` (D3); `in_test` enforced & disarmed in composer via `unsupplied: string[]` (D2); compact bars + off-main-thread `canonicalHash` + lazy `streamBatchEvents` in worker (D1 p1: parity host pause 2,821 ms → 496 ms, reflex year test 100.5 s → 81.5 s).
+- **Full-suite wall time:** **16.1 min** (`965.9 s`, down from 23.1 min at M0 and ~50 min old). Report: `context/reports/10.1d/STOP.md`.
+
 ## Panels
 
 The one panel step done so far; the rest is phase 13 of the plan.

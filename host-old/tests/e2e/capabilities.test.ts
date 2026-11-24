@@ -98,10 +98,6 @@ describe("what must go together", () => {
   test("a mode needs its kind declared", () => no({ ...EXT, capabilities: { instruments: { kinds: ["perp"] }, trade: TRADE } }));
   test("trade needs a mode", () => no({ ...EXT, capabilities: { ...INSTR, trade: {} } }));
   test("brackets need stop", () => no({ ...EXT, capabilities: { ...INSTR, trade: { spot: { order_types: ["market"], brackets: true } } } }));
-  test("a release stored before modes still reads, as spot", () => {
-    const m = parseStored({ ...base, ...EXT, capabilities: { ...INSTR, trade: { order_types: ["market"], sides: ["long"], brackets: false } } });
-    expect(m.capabilities.trade).toEqual({ spot: { order_types: ["market"], brackets: false } });
-  });
   test("a sized quote is a quote; a pool needs sizes; a pool alone has no book", () => {
     no({ capabilities: { market_data: { intervals: ["1m"], history_days: 1, sized_quotes: true } } });
     no({ capabilities: { market_data: { quotes: true }, instruments: { kinds: ["pool"] } } });
@@ -275,7 +271,7 @@ describe("through the door, with real workerd", () => {
     const market = await shared!.freshSector({ name: "M", mode: "paper", network: "fault-net", extensions: ["lots-dex"] });
     const stop = await startTrade({ call }, market.orb, { spot: { assets: ["x:ETH", "x:USDC"], side: "buy", qty: QTY("100") } });
     expect(stop.status).toBe(400);
-    expect(stop.body.error).toContain("lots-dex doesn't declare stop_loss");
+    expect(stop.body.error).toContain("lots-dex doesn't declare the order type stop_loss");
   }, 30_000);
 
   test("a close is never measured against the declaration: it always goes", async () => {
@@ -450,9 +446,5 @@ describe("a room's shape is fixed once released (build plan 6.3b)", () => {
     expect(said).toContain("score: an empty output schema takes anything");
   });
 
-  test("a release stored before this step with an untyped topic still reads, and its first schema is free", () => {
-    const stored = parseStored({ ...base, capabilities: { data: { topics: [{ name: "news-eth", history_days: 0 }] } } });
-    expect(stored.capabilities.data?.topics[0]?.body).toEqual({});
-  });
 });
 

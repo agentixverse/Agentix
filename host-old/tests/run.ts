@@ -41,10 +41,10 @@ export async function runLoadAwarePool<T>(files: string[], opts: LoadAwarePoolOp
   while (queue.length > 0 || active.size > 0) {
     if (queue.length > 0 && active.size < concurrency) {
       const load = readLoad();
-      if (load < maxLoad || waitedMs >= maxWaitMs) {
+      if (load < maxLoad || (active.size === 0 && waitedMs >= maxWaitMs)) {
         const f = queue.shift()!;
         if (load >= maxLoad) {
-          log(`[e2e:wait-cap] waited ${(waitedMs / 1000).toFixed(1)}s, load=${load.toFixed(2)} >= ${maxLoad}, starting ${f}`);
+          log(`[e2e:wait-cap] waited ${(waitedMs / 1000).toFixed(1)}s, load=${load.toFixed(2)} >= ${maxLoad} (active=0), starting ${f}`);
         }
         waitedMs = 0;
         let p!: Promise<void>;

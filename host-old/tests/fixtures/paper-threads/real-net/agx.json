@@ -31,7 +31,8 @@
         "order_types": [
           "market",
           "limit",
-          "stop_loss"
+          "stop_loss",
+          "stop_loss_limit"
         ]
       }
     },
