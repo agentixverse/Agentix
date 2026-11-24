@@ -26,60 +26,6 @@ function fittedValuesOf(raw: string | null): Record<string, number> {
   }
 }
 
-/** The values a converted strategy's snap modifier reads (convert.ts): the instrument's tick, and its decimal places.
- * Names of the conversion's own, so a strategy's own value called `tick` is never fitted over. */
-export const TICK = "instrument_tick";
-export const TICK_PLACES = "instrument_tick_places";
-/** The finest tick a snap can land on exactly: a double holds about 15 significant digits. */
-const MOST_PLACES = 12;
-
-/** The tick and its decimal places, from the instrument's own `tick_size` text (manager ruling 2026-11-23, (B)). A tick
- * finer than 12 places is refused: no double puts a price on it exactly, so the door would refuse the stop. */
-export function tickValues(tickSize: string): Record<string, number> {
-  const fraction = tickSize.includes(".") ? tickSize.split(".")[1]!.replace(/0+$/, "") : "";
-  if (fraction.length > MOST_PLACES) throw new Error(`the tick ${tickSize} has ${fraction.length} decimal places; a stop can be put on a tick of at most ${MOST_PLACES}`);
-  return { [TICK]: Number(tickSize), [TICK_PLACES]: fraction.length };
-}
-
-/** Whether a strategy file is a conversion that reads the instrument's tick, so whoever runs it fits the tick first. */
-export function readsTick(file: string): boolean {
-  return connectionsOf(file)?.[TICK] !== undefined;
-}
-
-/** Whether the file's tick is still to be fitted: unfitted, its stop could never be sent. */
-export function tickUnfitted(file: string): boolean {
-  return connectionsOf(file)?.[TICK]?.set_by === "open";
-}
-
-const Connections = z.object({ connections: z.record(z.string(), z.record(z.string(), z.unknown())) });
-
-function connectionsOf(file: string): Record<string, { set_by?: unknown }> | undefined {
-  try {
-    const read = Connections.safeParse(JSON.parse(file));
-    return read.success ? read.data.connections : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/** The file with its tick fitted from this instrument, whatever it was fitted with before (a test of a deployment). */
-export function fitTickInFile(file: string, tickSize: string): string {
-  const parsed = Connections.passthrough().parse(JSON.parse(file));
-  for (const [name, is] of Object.entries(tickValues(tickSize))) {
-    const conn = parsed.connections[name];
-    if (conn) parsed.connections[name] = { value: conn.value, set_by: "written", is };
-  }
-  return JSON.stringify(parsed);
-}
-
-/** The deployment's fitted tick, refreshed from its instrument each time its program starts. */
-export function fitTick(db: Database, deploymentId: number, tickSize: string): void {
-  const r = row(z.object({ fitted: z.string().nullable() }), db.query("SELECT fitted FROM deployments WHERE id = ?").get(deploymentId));
-  const fitted = r?.fitted ? z.object({ values: z.record(z.string(), z.number()).optional() }).passthrough().parse(JSON.parse(r.fitted)) : { values: {}, warm_up: 0, reads: [] };
-  const next = { ...fitted, values: { ...(fitted.values ?? {}), ...tickValues(tickSize) } };
-  db.query("UPDATE deployments SET fitted = ? WHERE id = ?").run(JSON.stringify(next), deploymentId);
-}
-
 /** Turns fitted open values into written connections: the runnable file the composer loads. */
 export function materializeOpen(file: string, values: Record<string, number>): string {
   try {

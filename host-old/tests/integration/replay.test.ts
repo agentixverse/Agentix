@@ -1110,9 +1110,8 @@ describe("R4 spike-2 refusals", () => {
 // F1: a cost range preserves `results`, and a value sweep ranks combinations by the first
 // set's realized quote, descending.
 import { runInSandbox } from "../../src/reflex/studio";
-import { convertTemplate } from "../../src/composer/convert";
 import { strategy as nativeStrategy } from "../fixtures/template";
-import { materializeOpen, readsTick, tickValues } from "../../src/composer/store";
+import { materializeOpen } from "../../src/composer/store";
 
 const sub = (t: number, o: number, h: number, l: number, c: number) => [t, o, h, l, c, 1] as any;
 
@@ -1174,12 +1173,7 @@ describe("cost ranges and sweeps", () => {
     const bars: any[] = [];
     for (let i = 0; i < 6_000; i++) bars.push([T0 + i * 3_600_000, 100, 100, 100, 100, 1_000_000]);
     const trade: any = { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: { amount: "1000000000000000000", asset: "paper:eth", decimals: 18 }, type: "market" } };
-    const strategy = convertTemplate({
-      name: "tie",
-      version: { blocks: [{ kind: "probe", name: "p", code: "close(0) > threshold + 90" }, { kind: "auto_exit", name: "x", code: "false" }, { kind: "value", name: "threshold", code: "0", default: 0 }] as any, entry: { stop: "close(0) * 0.99", target: "close(0) * 1.05" }, needs: {}, defaults: { threshold: 3 } },
-      trade, interval: "1h", venue: "parity-net", values: { threshold: 3 }, targetKind: "take_profit",
-    });
-    const file = JSON.stringify(strategy);
+    const file = materializeOpen(JSON.stringify(nativeStrategy("replay-sweep")), { threshold: 3 });
     const batch = {
       assets: ["x:OPEN", "x:USDC"], thread: "parity-net", trade, bars, ms: 3_600_000, first: 0, others: {}, data: {},
       fingerprint: "x", blocks: [], entry: { stop: "close(0) * 0.99", target: "close(0) * 1.05" }, rules: { orb: {}, sector: {} },
@@ -1208,12 +1202,7 @@ describe("cost ranges and sweeps", () => {
     const bars: any[] = [];
     for (let i = 0; i < 12_000; i++) bars.push([T0 + i * 3_600_000, 100, 100, 100, 100, 1_000_000]);
     const trade: any = { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: { amount: "1000000000000000000", asset: "paper:eth", decimals: 18 }, type: "market" } };
-    const strategy = convertTemplate({
-      name: "tie",
-      version: { blocks: [{ kind: "probe", name: "p", code: "close(0) > threshold + 90" }, { kind: "auto_exit", name: "x", code: "false" }, { kind: "value", name: "threshold", code: "0", default: 0 }] as any, entry: { stop: "close(0) * 0.99", target: "close(0) * 1.05" }, needs: {}, defaults: { threshold: 3 } },
-      trade, interval: "1h", venue: "parity-net", values: { threshold: 3 }, targetKind: "take_profit",
-    });
-    const file = JSON.stringify(strategy);
+    const file = materializeOpen(JSON.stringify(nativeStrategy("replay-sweep")), { threshold: 3 });
     const batch = {
       assets: ["x:OPEN", "x:USDC"], thread: "parity-net", trade, bars, ms: 3_600_000, first: 0, others: {}, data: {},
       fingerprint: "x", blocks: [], entry: { stop: "close(0) * 0.99", target: "close(0) * 1.05" }, rules: { orb: {}, sector: {} },
@@ -1234,13 +1223,7 @@ describe("cost ranges and sweeps", () => {
   test("the worker's own cancelAfter path cancels the sweep inside the Worker", async () => {
     const { runInSandbox } = await import("../../src/reflex/studio");
     const bars = Array.from({ length: 2500 }, (_, i) => [T0 + i * 3_600_000, 100 + (i % 7), 115, 95, 100 + ((i * 7) % 20), 1_000_000] as [number, number, number, number, number, number]);
-    const strategy = convertTemplate({
-      name: "tie",
-      version: { blocks: [{ kind: "probe", name: "p", code: "close(0) > 99.5" }, { kind: "auto_exit", name: "x", code: "false" }] as any, entry: { stop: "close(0) * 0.99", target: "close(0) * 1.05" }, needs: {}, defaults: {} },
-      trade: { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: { amount: "1000000000000000000", asset: "paper:eth", decimals: 18 }, type: "market" } } as any,
-      interval: "1h", venue: "parity-net", values: { threshold: 3 }, targetKind: "take_profit",
-    });
-    const file = JSON.stringify(strategy);
+    const file = materializeOpen(JSON.stringify(nativeStrategy("replay-sweep")), { threshold: 3 });
     const batch = {
       assets: ["x:OPEN", "x:USDC"], thread: "parity-net", trade: { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: { amount: "1000000000000000000", asset: "paper:eth", decimals: 18 }, type: "market" } }, bars, ms: 3_600_000, first: 0, others: {}, data: {},
       fingerprint: "x", blocks: [], entry: { stop: "close(0) * 0.99", target: "close(0) * 1.05" }, rules: { orb: {}, sector: {} },
@@ -1281,31 +1264,6 @@ describe("cost ranges and sweeps", () => {
     const [report] = await replayBatch(batch);
     expect((report!.fills as any[]).some((f: any) => f.basis === "target" && f.price === "105")).toBe(true);
   }, 120_000);
-
-  // Round 3 (Sol #1, live first): the door routes a sized target through `close`, and `decideClose`
-  // refuses it while the stop rests (engine.ts:225), so a live deployment keeps the close-triggered
-  // exit line; only the studio's template replay models the intrabar target.
-  test("deployments keep the close-triggered exit line even on a take_profit venue", async () => {
-    const { readFileSync } = await import("node:fs");
-    const { Manifest } = await import("../../src/threads/manifest");
-    const binance = Manifest.parse(JSON.parse(readFileSync(new URL("../../../threads/binance-testnet/agx.json", import.meta.url), "utf8")));
-    expect((binance.capabilities.trade as any)?.spot?.order_types?.includes("take_profit")).toBe(true);
-    // the deployment conversion passes no targetKind: the default is the close-triggered exit.
-    const strategy = convertTemplate({
-      name: "tie",
-      version: { blocks: [{ kind: "probe", name: "p", code: "close(0) > 99.5" }, { kind: "auto_exit", name: "x", code: "false" }] as any, entry: { stop: "close(0) * 0.99", target: "close(0) * 1.05" }, needs: {}, defaults: {} },
-      trade: { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: { amount: "1000000000000000000", asset: "paper:eth", decimals: 18 }, type: "market" } } as any,
-      interval: "1h", venue: "parity-net",
-    });
-    const serialized = JSON.stringify(strategy);
-    // The deployment conversion (convertOldDeployments, the only production call site) never passes a
-    // standing target either — a source-level pin, since it needs a live DB to drive directly:
-    const convertSrc = readFileSync(new URL("../../src/composer/convert.ts", import.meta.url), "utf8");
-    expect(convertSrc).not.toContain("targetKind: venueThread");
-    expect(serialized).not.toContain("\"type\":\"take_profit\"");
-    expect(serialized).toContain("t_levels");
-    expect(serialized).toContain("t_exit_line");
-  });
 });
 
   // Round 3 (Sol #3): OCO sibling identity follows placement. With 1 held, a standalone stop for 0.2
@@ -1577,72 +1535,7 @@ describe('9.4d a "held" exit over a resting stop, in the replay as at the door',
   }, 60_000);
 });
 
-describe("9.4d a converted template's stop: sized held, its trigger snapped onto the tick by its own modifier", () => {
-  // Manager rulings 2026-11-23 ((a), then (B)): the converted trade connection snaps its exits' triggers with an out
-  // modifier reading the `open` values tick and tick_places, which whoever runs it fits from the instrument; the door
-  // never snaps (spot rule 8), and nothing of the instrument is written by the conversion.
-  // Unfitted, the snap can't say, so the stop is never sent: the studio and the composer manager each fit the tick
-  // before the strategy runs, or refuse to run it.
-  const converted = async (tick: string | null, stop = "close(0) - 1.234567", deployedTick?: string) => {
-    const trade: any = { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: { amount: "1000000000000000000", asset: "paper:eth", decimals: 18 }, type: "market" } };
-    const strategy = convertTemplate({
-      name: "snap", version: { blocks: [{ kind: "probe", name: "p", code: "true" }, { kind: "auto_exit", name: "x", code: "false" }] as any, entry: { stop }, needs: {}, defaults: {} },
-      trade, interval: "1m", venue: "parity-net",
-    });
-    let file = JSON.stringify(strategy);
-    if (deployedTick !== undefined) file = materializeOpen(file, tickValues(deployedTick));
-    else if (tick !== null) file = materializeOpen(file, tickValues(tick));
-    const events = batchEvents({ file, interval: "1m", from: T0, to: T0 + 280_000, ms: 60_000, bars, others: {}, data: {}, thread: "parity-net", assets: ["x:OPEN", "x:USDC"], missions: [] });
-    const run = await replayBatch({ ...batchFor("105.0"), trade, instrument: { ...instrument, tick_size: tick ?? instrument.tick_size }, file, events, costs: [{ fee_bps: 15, slippage_bps: 0, delay_ms: 0, volume_share_bps: 10_000 }] } as never).then(([r]) => r!);
-    return { strategy: strategy as any, run };
-  };
-  const stopFill = (report: any) => (report.fills as { basis: string; qty: { amount: string }; price: string }[]).find((f) => f.basis === "stop");
 
-  test("the tick's decimal places come from the instrument's own tick_size text", () => {
-    expect([tickValues("0.01"), tickValues("0.07"), tickValues("0.10"), tickValues("1"), tickValues("0.00000001")]).toEqual([
-      { instrument_tick: 0.01, instrument_tick_places: 2 }, { instrument_tick: 0.07, instrument_tick_places: 2 }, { instrument_tick: 0.1, instrument_tick_places: 1 }, { instrument_tick: 1, instrument_tick_places: 0 }, { instrument_tick: 1e-8, instrument_tick_places: 8 },
-    ]);
-  });
-
-  test("a tick finer than 12 places is refused: f64 can't put a price on it exactly, so the door would refuse its stop", () => {
-    // Manager ruling 2026-11-23 (round 3, a): refused at fitting, so nothing is bought whose stop can't rest.
-    expect(() => tickValues("0.000000000000000007")).toThrow("the tick 0.000000000000000007 has 18 decimal places; a stop can be put on a tick of at most 12");
-  });
-
-  test("only the conversion's own names are fitted: a strategy's own open value named tick is its author's", () => {
-    const own = JSON.stringify({ connections: { tick: { value: { type: "number" }, set_by: "open" } } });
-    expect(readsTick(own)).toBe(false);
-  });
-
-  test("a deployment's file, already fitted, is fitted again from the test's own instrument", async () => {
-    // The deployment ran with a 0.05 tick; the instrument the test reads says 0.01: 108.765433 snaps up to 108.77, not 108.80.
-    const { run } = await converted("0.01", undefined, "0.05");
-    expect([stopFill(run)!.qty.amount, stopFill(run)!.price]).toEqual(["998000000000000000", "108.77"]);
-  }, 60_000);
-
-  test("the conversion writes the tick as open values, never the instrument's own", async () => {
-    const { strategy } = await converted("0.01");
-    expect(strategy.connections.instrument_tick).toEqual({ value: { type: "number", exclusiveMinimum: 0 }, set_by: "open" });
-    expect(strategy.connections.instrument_tick_places).toEqual({ value: { type: "number", minimum: 0, maximum: 12 }, set_by: "open" });
-    expect(JSON.stringify(strategy)).not.toContain("0.01");
-  });
-
-  test("fitted with the instrument's tick, the stop rests on the tick, rounded up, for what is held, and fires", async () => {
-    // proves: laws/door.29
-    const { run } = await converted("0.01");
-    expect(run.refused).toEqual([]);
-    // 110 - 1.234567 = 108.765433 → up to 108.77; it fires at its trigger in bar1 for the 0.998 the fee left.
-    expect([stopFill(run)!.qty.amount, stopFill(run)!.price]).toEqual(["998000000000000000", "108.77"]);
-  }, 60_000);
-
-  test("a tick whose multiples aren't exact doubles still lands on the tick (3 × 0.07 is 0.21, not 0.21000000000000002)", async () => {
-    const { run } = await converted("0.07", "close(0) * 0.0 + 0.2");
-    expect(run.refused).toEqual([]);
-    // 0.2 rounds up to 3 ticks: 0.21. The stop rests there and never fires on these bars.
-    expect(run.refused.filter((r: { reason: string }) => r.reason.includes("tick"))).toEqual([]);
-  }, 60_000);
-
-});
 
 
 describe("a stop on the tick: the author's own instruments value and modifier (docs/tutorials/snap-to-the-tick.mdx)", () => {

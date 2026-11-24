@@ -13,7 +13,6 @@ import { CheckAnswer, composerCheck } from "../composer/wasm";
 import { installedSurface } from "../composer/surface";
 import { DEFAULT_ENTRY, type Block, type Entry, Read, StoredBlock, StoredEntry, type Values } from "./reflex";
 import { matchAtDeploy, Needs, type World } from "./needs";
-import { readsOfCode } from "../composer/convert";
 import { DeploymentRow, versionHash, warmUpOf, type Defaults, type Deployment } from "./reflex";
 import { laneMap, lanesOf, resolveLanes, activeLanesOf, meetsLane, meetsRooms, orderRequirementsOf, tradeConnectionsOf } from "./lanes";
 import { intervalMs } from "./bars";
@@ -279,48 +278,6 @@ export function declineDeployment(db: Database, id: number) {
   }).immediate();
 }
 
-/** What a deployment's values make of its blocks, and whether the orb can give what they need. */
-export async function fitDeployment(db: Database, c: { version_id: number; sector_id?: number; orb_id?: number; lanes?: Record<string, number>; file?: string; values?: Values; interval?: string }): Promise<Fitted | null> {
-  const version = readVersion(db, c.version_id);
-  if (!version) return null; // createDeployment says so, by name
-  const stated = namedValues(version.defaults);
-  for (const name of Object.keys(c.values ?? {})) if (!(name in stated)) throw new Refusal(400, `this template states no value called ${name}`);
-  const values = { ...stated, ...c.values };
-  // With the composer run in place (6.10a), the blocks a version carries are a plain record,
-  // not something a checker stamps. The fit reads them as saved.
-  const blocks = version.blocks;
-  const entry = version.entry;
-  // 6.9: every named lane's orb is fitted; main's single-orb request fits its orb; a sector-only
-  // request (the legacy path) fits the lane that resolveLanes would name for it, so needs are still checked.
-  const laneOrbs = (sector: number | undefined, file: string, picked: Record<string, number>) => Object.values(resolveLanes(db, sector ?? -1, file, picked).lanes);
-  const fittedOrbs = c.lanes !== undefined
-    ? laneOrbs(c.sector_id ?? (db.query("SELECT sector_id FROM orbs WHERE id = ?").get(c.orb_id!) as { sector_id: number } | null)?.sector_id ?? -1, c.file ?? "", c.lanes)
-    : c.orb_id !== undefined ? [c.orb_id]
-    : c.sector_id !== undefined ? laneOrbs(c.sector_id, c.file ?? "", {})
-    : [];
-  // What each block reads, by the converter's own scan: since 6.10a a saved block carries no reads, so the match would
-  // see none (concepts/strategies.mdx, "Every connection is met": what nothing meets is refused, by name). A bar read
-  // that names no interval reads the deployment's own.
-  const interval = c.interval ?? version.defaults.interval ?? "1m";
-  const reading = blocks.map((b) => ({ name: b.name, reads: readsOfCode(b.code, b.kind, values, interval) }));
-  const levels = [entry.stop, entry.target].flatMap((code, i) => (code ? readsOfCode(code, i ? "target" : "stop", values, interval) : []));
-  for (const orbId of fittedOrbs) if (db.query("SELECT 1 FROM orbs WHERE id = ?").get(orbId)) matchAtDeploy(reading, { ...entry, reads: levels }, version.needs, worldOf(db, orbId));
-  return { values, warm_up: warmUpOf(blocks, entry), reads: [...blocks.flatMap((b) => b.reads ?? []), ...(entry.reads ?? [])] };
-}
-
-/** What a sector offers an orb's strategies: its trading thread's market and orders, and every installed data thread. */
-function worldOf(db: Database, orbId: number): World {
-  const thread = (() => {
-    try {
-      return threadFor(db, orbId, "trade");
-    } catch {
-      return null;
-    }
-  })();
-  const manifest = thread ? (byHash(db, thread.release_hash)?.manifest ?? null) : null;
-  return { market: manifest, trade: manifest?.capabilities.trade ?? null, dataThreads: installedThreads(db).map((r) => r.manifest) };
-}
-
 /** A trade a strategy can open with, read through its mode, or a 400 saying why not. */
 function openable(raw: unknown): ReadTrade {
   let trade: ReadTrade;
@@ -354,8 +311,7 @@ export function openValuesOfFile(file: string): { name: string; schema: Record<s
     return []; // an unparseable file is refused by the check, never here
   }
   return Object.entries(doc.connections ?? {})
-    // The instrument's tick is fitted by the host from the venue, never proposed (composer/store.ts TICK, TICK_PLACES).
-    .filter(([name, k]) => k?.set_by === "open" && typeof k?.value === "object" && k?.value !== null && name !== "instrument_tick" && name !== "instrument_tick_places")
+    .filter(([, k]) => k?.set_by === "open" && typeof k?.value === "object" && k?.value !== null)
     .map(([name, k]) => ({ name, schema: k.value as Record<string, unknown> }));
 }
 
@@ -558,20 +514,14 @@ export async function proposeDeploy(
   const version = readVersion(db, d.version_id)!;
   const values = { ...fittedOf(d).values, ...c.values };
   // A strategy file's values are its `open` connections (deployments.mdx rule 3): each is checked against
-  // its schema and range, refused never clamped. A file version states no defaults, so its values never go
-  // through fitDeployment's named check; they are stored as fitted, which values_hash pins.
+  // its schema and range, refused never clamped; they are stored as fitted, which values_hash pins.
   const openConns = d.file ? openValuesOfFile(d.file) : [];
-  let fitted: Fitted | null;
-  if (openConns.length) {
-    for (const [name, value] of Object.entries(c.values ?? {})) {
-      const conn = openConns.find((o) => o.name === name);
-      if (!conn) throw new Refusal(400, `this strategy has no open value called ${name}`);
-      checkValueAgainstSchema(name, conn.schema, value);
-    }
-    fitted = { values, warm_up: 0, reads: [] };
-  } else {
-    fitted = await fitDeployment(db, { version_id: d.version_id, orb_id: lanesOf(db, c.deployment_id)[0]?.orb_id ?? 0, values, ...(d.interval ? { interval: d.interval } : {}) });
+  for (const [name, value] of Object.entries(c.values ?? {})) {
+    const conn = openConns.find((o) => o.name === name);
+    if (!conn) throw new Refusal(400, `this strategy has no open value called ${name}`);
+    checkValueAgainstSchema(name, conn.schema, value);
   }
+  const fitted: Fitted = { values, warm_up: 0, reads: [] };
   const one = c.trade !== undefined ? openable(c.trade) : null;
   if (one && version.defaults.assets && !version.defaults.assets.some((a) => sameAssets(a, one.ticket.assets))) throw new Refusal(400, `the template trades only ${version.defaults.assets.map(assetsText).join(", ")}`);
   const interval = c.interval ?? d.interval ?? undefined;

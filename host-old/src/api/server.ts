@@ -7,8 +7,7 @@ import type { Part } from "../composition/readiness";
 import { type HostState, TEST_CANCELLABLE } from "../lifecycle/machines";
 import { ThreadUnavailable } from "../sandbox/sandboxes";
 import { BlockInput, EntryInput } from "../reflex/reflex";
-import { Needs, requireDeclared } from "../reflex/needs";
-import { readsOfCode } from "../composer/convert";
+import { Needs } from "../reflex/needs";
 import { issueMachine, missionMachine } from "../lifecycle/machines";
 import { canonicalHash, stateSchema } from "@agentix/kernel";
 import { approveAdjustment, closeReview, issuesList, rejectAdjustment } from "../reflex/adjustments";
@@ -17,7 +16,7 @@ import type { Sandboxes } from "../sandbox/sandboxes";
 import { AssetId, isOneOf, Money, MoneyWire, stopIfBroken } from "@agentix/kernel";
 import { NoValue, priceSource, setPriceSource, type Valuation } from "../trading/valuation";
 import { createMoneyViews } from "../trading/figures";
-import { approveDeployment, approveProposal, approveUpgrade, copyGroup, createDeployment, createFromAsk, createTemplate, createTemplateFile, fileOfVersion, openValuesOfFile, declineDeployment, deploymentChat, deploymentView, existingDeployment, fitDeployment, holdUpgrade, listDeployments, listTemplateFiles, namedValues, readDeployment, readVersion, pauseDeployment, rejectProposal, resumeDeployment, saveGroupAsTemplate, templateChat, undeployDeployment } from "../reflex/commands";
+import { approveDeployment, approveProposal, approveUpgrade, copyGroup, createDeployment, createFromAsk, createTemplateFile, fileOfVersion, openValuesOfFile, declineDeployment, deploymentChat, deploymentView, existingDeployment, holdUpgrade, listDeployments, listTemplateFiles, namedValues, readDeployment, readVersion, pauseDeployment, rejectProposal, resumeDeployment, saveGroupAsTemplate, templateChat, undeployDeployment } from "../reflex/commands";
 import { COSTS, createTest, type CostSettings, moveTest, sweepCombinations } from "../reflex/studio";
 import { kindOf } from "../threads/manifest";
 import { onPaper } from "../threads/paper";
@@ -259,24 +258,10 @@ export function serve(api: Api) {
 
   // Every route, by method and path. Bun matches them; each is guarded the same way by `guarded`.
   const ROUTES: Record<string, (c: Asked) => Promise<Response>> = {
-    "POST /templates": async ({ db, requireStudio, body }) => {
-        const asked = await body(z.union([CreateTemplateFile, CreateTemplate]));
-        if ("file" in asked) {
-          const r = createTemplateFile(db, asked);
-          return json({ ...r.template, state: r.state }, r.created ? 201 : 200);
-        }
-        const values = namedValues(asked.values ?? {});
-        for (const name of Object.keys(values)) ValueName.parse(name);
-        // The blocks a template carries are its record. The composer checks a file, at
-        // deploy and test time (build plan 6.10a); what a block names isn't run any more.
-        const blocks = asked.blocks.map((b) => ({ ...b, hash: canonicalHash({ kind: b.kind, code: b.code }), warm_up: 1 }));
-        const entry = asked.entry ? { ...asked.entry, warm_up: 1 } as { stop?: string; target?: string | undefined; reads?: never[]; warm_up?: number } : undefined;
-        // Every name a formula reads exists before it is saved (concepts/strategies.mdx; codes.mdx cel.unknown_name):
-        // a quote or a data topic it reads must be one its needs declare. What serves them is matched at deploy.
-        const reads = blocks.map((b) => ({ name: b.name, reads: readsOfCode(b.code, b.kind, values) }));
-        requireDeclared(reads, {}, asked.needs ?? {});
-        const r = createTemplate(db, { ...asked, blocks, ...(entry ? { entry } : {}) });
-        return json(r.template, r.created ? 201 : 200);
+    "POST /templates": async ({ db, body }) => {
+        const asked = await body(CreateTemplateFile);
+        const r = createTemplateFile(db, asked);
+        return json({ ...r.template, state: r.state }, r.created ? 201 : 200);
     },
     "GET /templates": async ({ db, req, trading }) => {
         // The studio's list (build plan 9.2e): one entry per distinct strategy file across deployments,
@@ -350,10 +335,8 @@ export function serve(api: Api) {
             return json(r.deployment, r.created ? 201 : 200);
         }
         if (asked.version_id === undefined) return json({ error: "identifying which template to run is required, or an ask" }, 400);
-        // A strategy file's open values are validated and persisted by createDeployment itself (7.2a);
-        // the legacy path fits them first, but only when no file is given.
-        const fitted = asked.file !== undefined || fileOfVersion(db, asked.version_id) !== null ? null : await fitDeployment(db, { version_id: asked.version_id, sector_id: asked.sector_id, orb_id: asked.orb_id, lanes: asked.lanes, ...(asked.values !== undefined ? { values: asked.values } : {}), ...(asked.interval !== undefined ? { interval: asked.interval } : {}) });
-        const r = createDeployment(db, { ...asked, version_id: asked.version_id }, fitted, { modelReady: api.fitting()?.available() ?? false });        return json(r.deployment, r.created ? 201 : 200);
+        const r = createDeployment(db, { ...asked, version_id: asked.version_id }, null, { modelReady: api.fitting()?.available() ?? false });
+        return json(r.deployment, r.created ? 201 : 200);
     },
     "GET /deployments": async ({ db, req }) => {
         const page = new URLSearchParams(new URL(req.url).search);

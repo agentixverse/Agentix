@@ -10,7 +10,7 @@ import { NARRATIVE } from "@agentix/spec";
 import { capped } from "../agents/reads";
 import { MODES } from "../modes";
 import { DEPLOYMENT_HELD, MISSION_OPEN } from "../lifecycle/machines";
-import { deploymentProgram, deploymentVersions, fileHash, tickUnfitted, writeSave as persistSave, writeVersionSave } from "./store";
+import { deploymentProgram, deploymentVersions, fileHash, writeSave as persistSave, writeVersionSave } from "./store";
 import { CheckAnswer, composerCheck } from "./wasm";
 
 // What crosses the program's bindings and its `check`, read by shape (shapes.rs), never assumed.
@@ -217,9 +217,6 @@ function alreadyJournaled(db: Database, sectorId: number, cause: string): boolea
 export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
   const prog = deps.readProgram ? deps.readProgram() : deploymentProgram(deps.db, deps.deploymentId);
   if (!prog) throw new Error(`deployment ${deps.deploymentId} has no strategy file`);
-  // A converted strategy's tick is an open value its snap reads to send the stop: unfitted, the stop could never be
-  // sent, so the program doesn't start (manager ruling 2026-11-23, (B): it fails closed).
-  if (tickUnfitted(prog.file)) throw new Error(`deployment ${deps.deploymentId}'s strategy reads its instrument's tick, and it isn't fitted`);
 
   // Every active version (F1): oldest first, current last, so loading in order ends on `current`.
   // The readProgram override (a single file) loads only that one version.
@@ -227,8 +224,6 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
     ? [{ hash: fileHash(prog.file), file: prog.file, surface: prog.surface, save: prog.save, current: true }]
     : deploymentVersions(deps.db, deps.deploymentId);
   const versionsOrSingle = versions.length ? versions : [{ hash: fileHash(prog.file), file: prog.file, surface: prog.surface, save: prog.save, current: true }];
-  // Every version it loads, not only the current one: an older converted version's stop needs its tick as much.
-  if (versionsOrSingle.some((v) => tickUnfitted(v.file))) throw new Error(`deployment ${deps.deploymentId}'s strategy reads its instrument's tick, and it isn't fitted`);
   let currentVersionHash = versionsOrSingle[versionsOrSingle.length - 1]!.hash;
   const currentHashNow = (): string | null => {
     const vid = row(z.object({ version_id: z.number().nullable() }), deps.db.query("SELECT version_id FROM deployments WHERE id = ?").get(deps.deploymentId))?.version_id ?? null;

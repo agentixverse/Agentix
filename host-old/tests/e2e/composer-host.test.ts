@@ -9,8 +9,6 @@ import { issuesList, syncIssues } from "../../src/reflex/adjustments";
 import { prepareRestartSave, startProgram, type RunningProgram } from "../../src/composer/runtime";
 import { answerLater, createDoorBridge } from "../../src/composer/door-bridge";
 import { beginExploration, tickExplorations } from "../../src/composer/schedule";
-import { ConversionRefused, convertTemplate } from "../../src/composer/convert";
-import { fitTick, fitTickInFile } from "../../src/composer/store";
 import { composerCheck } from "../../src/composer/wasm";
 import { installedSurface, surfaceOf } from "../../src/composer/surface";
 import { Manifest } from "../../src/threads/manifest";
@@ -1485,110 +1483,7 @@ describe("the sell owed after a cancel survives a restart", () => {
   });
 });
 
-describe("the template converter", () => {
-  const mkBlock = (kind: Block["kind"], name: string, code: string, warm_up = 1): Block => ({ kind, name, code, hash: `h-${name}`, warm_up });
-  const TRADE = { spot: { assets: ["paper:eth", "paper:usdc"] as [string, string], side: "buy" as const, qty: { amount: "1", asset: "paper:eth", decimals: 0 }, type: "market" as const } };
-
-  test("converts a template with stop, conditions, values, and auto_exit into a valid strategy file", () => {
-    const manifest = Manifest.parse(JSON.parse(MANIFEST));
-    const { surface } = surfaceOf([manifest]);
-    const strategy = convertTemplate({
-      name: "Breakout",
-      version: {
-        blocks: [
-          mkBlock("probe", "p", "close(0) > threshold"),
-          mkBlock("condition", "c", "close(0) > close(1)", 2),
-          mkBlock("auto_exit", "x", "close(0) < 98.0"),
-        ],
-        entry: { stop: "close(0) * 0.9", target: "close(0) * 1.2" },
-        needs: {},
-        defaults: { threshold: 100 },
-      },
-      trade: TRADE,
-      interval: "1m",
-      venue: manifest.name,
-      values: { threshold: 100 },
-    });
-    const checked = composerCheck(JSON.stringify(strategy), surface) as { passed: boolean; refusals?: unknown[] };
-    expect(checked.passed).toBe(true);
-  });
-
-  test("refuses templates with no composer equivalent, naming the feature", () => {
-    const base = { trade: TRADE, interval: "1m", venue: "fault-dex" };
-    expect(() =>
-      convertTemplate({
-        ...base,
-        version: { blocks: [mkBlock("probe", "p", "close(0) > 10.0"), mkBlock("auto_exit", "x", "false")], entry: {}, needs: {}, defaults: {} },
-      })
-    ).toThrow(/no stop/);
-
-    expect(() =>
-      convertTemplate({
-        ...base,
-        version: { blocks: [mkBlock("probe", "p", 'close(0) > sma("close", 20, 0)'), mkBlock("auto_exit", "x", "false")], entry: { stop: "close(0) * 0.9" }, needs: {}, defaults: {} },
-      })
-    ).toThrow(/indicator sma/);
-
-    expect(() =>
-      convertTemplate({
-        ...base,
-        version: { blocks: [mkBlock("probe", "p", "close(0) > 10.0"), mkBlock("auto_exit", "x", "bars_held > 5")], entry: { stop: "close(0) * 0.9" }, needs: {}, defaults: {} },
-      })
-    ).toThrow(/trade variable bars_held/);
-  });
-
-  test("a converted strategy whose tick isn't fitted doesn't start: its stop could never be sent", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "agentix-convert-unfit-"));
-    dirs.push(dir);
-    const manifest = Manifest.parse(JSON.parse(MANIFEST));
-    const { surface, surface_hash } = surfaceOf([manifest]);
-    const strategy = convertTemplate({ name: "unfit", version: { blocks: [mkBlock("probe", "p", "true"), mkBlock("auto_exit", "x", "false")], entry: { stop: "close(0) * 0.9" }, needs: {}, defaults: {} }, trade: TRADE, interval: "1m", venue: manifest.name });
-    const db = testDb(strategy, "paper", MANIFEST);
-    db.query("UPDATE deployments SET surface = ?, surface_hash = ? WHERE id = 1").run(surface, surface_hash);
-    const trading = realTrading(db, { dataDir: dir, qtyDecimals: 0 });
-    const started = await startProgram({ db, deploymentId: 1, sectorId: 1, orbId: 1, dataDir: dir, sendDoorAsk: createDoorBridge({ db, trading, deploymentId: 1 }) }).then((p) => { programs.push(p); return null; }, (e) => e as Error);
-    expect(started?.message).toBe("deployment 1's strategy reads its instrument's tick, and it isn't fitted");
-  }, 30_000);
-
-  test("a tick finer than 12 places is refused at fitting: the program doesn't start, and nothing is bought", async () => {
-    // Manager ruling 2026-11-23 (round 3, a): f64 can't land a price on a 7e-18 tick, so the door would refuse the stop.
-    const dir = mkdtempSync(join(tmpdir(), "agentix-convert-fine-"));
-    dirs.push(dir);
-    const manifest = Manifest.parse(JSON.parse(MANIFEST));
-    const { surface, surface_hash } = surfaceOf([manifest]);
-    const strategy = convertTemplate({ name: "fine", version: { blocks: [mkBlock("probe", "p", "true"), mkBlock("auto_exit", "x", "false")], entry: { stop: "close(0) * 0.9" }, needs: {}, defaults: {} }, trade: TRADE, interval: "1m", venue: manifest.name });
-    const db = testDb(strategy, "paper", MANIFEST);
-    db.query("UPDATE deployments SET surface = ?, surface_hash = ? WHERE id = 1").run(surface, surface_hash);
-    expect(() => fitTick(db, 1, "0.000000000000000007")).toThrow("the tick 0.000000000000000007 has 18 decimal places; a stop can be put on a tick of at most 12");
-    const trading = realTrading(db, { dataDir: dir, qtyDecimals: 0 });
-    const asked: unknown[] = [];
-    const bridge = createDoorBridge({ db, trading, deploymentId: 1 });
-    const started = await startProgram({ db, deploymentId: 1, sectorId: 1, orbId: 1, dataDir: dir, sendDoorAsk: async (ask) => { asked.push(ask); return bridge(ask); } }).then((p) => { programs.push(p); return null; }, (e) => e as Error);
-    expect(started?.message).toBe("deployment 1's strategy reads its instrument's tick, and it isn't fitted");
-    expect(asked).toEqual([]);
-  }, 30_000);
-
-  test("an older converted version still run by an open mission, its tick unfitted, is refused at start: nothing is bought", async () => {
-    // A mission still runs an older converted version, whose stop needs its tick as much as the current one's does.
-    const dir = mkdtempSync(join(tmpdir(), "agentix-convert-older-"));
-    dirs.push(dir);
-    const manifest = Manifest.parse(JSON.parse(MANIFEST));
-    const { surface, surface_hash } = surfaceOf([manifest]);
-    const older = convertTemplate({ name: "older", version: { blocks: [mkBlock("probe", "p", "true"), mkBlock("auto_exit", "x", "false")], entry: { stop: "close(0) * 0.9" }, needs: {}, defaults: {} }, trade: TRADE, interval: "1m", venue: manifest.name });
-    // The current version is the same conversion, fitted; only the older version's tick is still open.
-    const current = JSON.parse(fitTickInFile(JSON.stringify(convertTemplate({ name: "current", version: { blocks: [mkBlock("probe", "p", "true"), mkBlock("auto_exit", "x", "false")], entry: { stop: "close(0) * 0.9" }, needs: {}, defaults: {} }, trade: TRADE, interval: "1m", venue: manifest.name })), "0.01"));
-    const db = testDb(current);
-    db.query("UPDATE deployments SET surface = ?, surface_hash = ? WHERE id = 1").run(surface, surface_hash);
-    db.query("INSERT INTO template_versions (id, template_id, hash, blocks, created_at, file) VALUES (2, 1, 'v-older', '[]', 1, ?)").run(JSON.stringify(older));
-    db.query("INSERT INTO missions (id, sector_id, deployment_id, version_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 2, 'composer', 'live', 'm1', 'h', 1)").run();
-    const trading = realTrading(db, { dataDir: dir, qtyDecimals: 0 });
-    const asked: unknown[] = [];
-    const bridge = createDoorBridge({ db, trading, deploymentId: 1 });
-    const started = await startProgram({ db, deploymentId: 1, sectorId: 1, orbId: 1, dataDir: dir, sendDoorAsk: async (ask) => { asked.push(ask); return bridge(ask); } }).then((p) => { programs.push(p); return null; }, (e) => e as Error);
-    expect(started?.message).toBe("deployment 1's strategy reads its instrument's tick, and it isn't fitted");
-    expect(asked).toEqual([]);
-  }, 30_000);
-
+describe("recorded door-call sequence", () => {
   test("the strategy produces the recorded door-call sequence on recorded bars", async () => {
     const dir = mkdtempSync(join(tmpdir(), "agentix-convert-proof-"));
     dirs.push(dir);

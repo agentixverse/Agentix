@@ -8,7 +8,6 @@ import { join } from "node:path";
 import { z } from "zod";
 import { composerThreshold, factVars, refuseOverThreshold } from "../composer/wasm";
 import { canonicalHash, Money } from "@agentix/kernel";
-import { fitTickInFile, readsTick } from "../composer/store";
 import { apply, decideClose, decideStop, NO_KILLS, missionOf, Refused, type Book } from "../trading/engine";
 import { ticketFiresAtOnce } from "../modes/triggers";
 import { decimal, e18, firedInBar, firstTouched, losesMore, moneyOf, slipped, volumeCap } from "../threads/kit/fill.js";
@@ -1163,7 +1162,7 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
 
   // A converted strategy reads its instrument's tick as an open value: a test fits it from its own instrument, as the
   // composer manager does when a deployment runs (manager ruling 2026-11-23, (B)). Unfitted, its stop could never be sent.
-  const file = readsTick(batch.file!) ? fitTickInFile(batch.file!, instrument.tick_size) : batch.file!;
+  const file = batch.file!;
   const loaded = JSON.parse(link.load(file, "null", batch.surface!)) as { refused?: string[] };
   if (loaded.refused?.length) throw new Error(`composer load refused: ${loaded.refused.join("; ")}`);
   // Recorded scout answers belong on the scout connection as their own events (keyed by mission), never as

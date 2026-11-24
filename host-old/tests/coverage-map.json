@@ -6199,7 +6199,8 @@
       "newFile": "tests/e2e/composer-host.test.ts",
       "newTitle": "the template converter > converts a template with stop, conditions, values, and auto_exit into a valid strategy file",
       "tier": "T3",
-      "status": "mapped"
+      "status": "dropped",
+      "reason": "10.1e step 3: the converter (composer/convert.ts) is deleted."
     },
     {
       "oldFile": "tests/composer-host.test.ts",
@@ -6212,7 +6213,8 @@
       "newFile": "tests/e2e/composer-host.test.ts",
       "newTitle": "the template converter > refuses templates with no composer equivalent, naming the feature",
       "tier": "T3",
-      "status": "mapped"
+      "status": "dropped",
+      "reason": "10.1e step 3: the converter (composer/convert.ts) is deleted."
     },
     {
       "oldFile": "tests/composer-host.test.ts",
@@ -15190,7 +15192,8 @@
       "newFile": "tests/integration/replay.test.ts",
       "newTitle": "cost ranges and sweeps > deployments keep the close-triggered exit line even on a take_profit venue",
       "tier": "T2a",
-      "status": "mapped"
+      "status": "dropped",
+      "reason": "10.1e step 3: converter-only targetKind choice; native strategy files declare their own exit order type."
     },
     {
       "oldFile": "tests/replay.test.ts",

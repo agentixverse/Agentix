@@ -17,7 +17,6 @@ import { closedBy, intervalMs, readBars } from "./bars";
 import type { Block, Entry, Values } from "./reflex";
 import { fileOfVersion, installedThreads, namedValues, openDefaultsOfFile, openValuesOfFile } from "./commands";
 import { deploymentProgram, materializeOpen } from "../composer/store";
-import { ConversionRefused, convertTemplate, readsOfCode } from "../composer/convert";
 import { CheckAnswer, composerCheck, type Threshold } from "../composer/wasm";
 import { surfaceOf } from "../composer/surface";
 import type { Bar } from "./bars";
@@ -348,20 +347,9 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
   }
   const combos = sweepCombinations(values, setup.sweep);
 
-  // The program, and the check on it: a deployment's stored file, else the template's conversion
-  // (allowNoStop for a test whose strategy has no stop). A refusal is refused before anything runs.
-  let file = program?.file ?? (versionFile !== null ? materializeOpen(versionFile, values) : null);
-  if (file === null) {
-    try {
-      const across = installedThreads(db);
-      const dataThreads: Record<string, string> = {};
-      for (const r of across) for (const t of r.manifest.capabilities.data?.topics ?? []) dataThreads[t.name] = r.manifest.name;
-      file = JSON.stringify(convertTemplate({ name: `test-${setup.thread}`, version, trade: setup.trade, interval: setup.interval, venue: setup.thread, values, dataThreads, allowNoStop: true, inTest: true, targetKind: manifest.capabilities.trade?.spot?.order_types?.includes("take_profit") ? "take_profit" : "exit_line" }));
-    } catch (error) {
-      if (error instanceof ConversionRefused) throw new Refusal(400, error.message);
-      throw error;
-    }
-  }
+  // The program, and the check on it: a deployment's stored file, else the version's file.
+  const file = program?.file ?? (versionFile !== null ? materializeOpen(versionFile, values) : null);
+  if (file === null) throw new Refusal(400, "this template version is from the old engine: save it again as a strategy file");
   // The test's own thread at the release it is pinned to, beside every other installed thread: the file is checked
   // against what the orb would run it on, never the newest release under that name.
   const surface = program?.surface ?? surfaceOf([manifest, ...installedThreads(db).map((r) => r.manifest).filter((m) => m.name !== manifest.name)]).surface;
@@ -383,30 +371,17 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
     if (iv) barIv.set(iv, Math.max(barIv.get(iv) ?? 0, c.last ?? 1));
   }
 
-  // What it needs, against what a test can give — the entry's stop can't be disarmed, blocks can,
-  // with the same words the old engine said, so the report can still say them.
+  // What it needs, against what a test can give: each connection's `in_test` from the file.
   const dataThreads = installedThreads(db);
   const world: World = { market: manifest, trade, dataThreads: dataThreads.map((r) => r.manifest) };
-  // Every read a test may not be able to give: data topics and quotes, by the converter's own scan.
-  const scanned = (code: string) => readsOfCode(code, "condition", {}).filter((r) => r.kind !== "bars");
-  const native = versionFile !== null ? inTestOfFile(file, world) : null;
-  const disarmed = native?.disarmed ?? matchInTest(
-    version.blocks.map((b) => ({ name: b.name, reads: scanned(b.code) })),
-    { reads: [...scanned(version.entry.stop ?? ""), ...scanned(version.entry.target ?? "")] },
-    version.needs,
-    world,
-  );
-  // A block that's off brings no reads with it: skip data roles no undisarmed block reads.
-  // The entry's stop isn't a block and can't be disarmed, so its data roles fetch too.
-  const liveRoles = new Set(version.blocks.filter((b) => !disarmed.some((d) => d.block === b.name)).flatMap((b) => dataReadOf(b.code)));
-  // The entry's stop and target aren't blocks and can't be disarmed, so their data roles fetch too.
-  for (const extra of [version.entry.stop, version.entry.target]) if (extra) for (const role of dataReadOf(extra)) liveRoles.add(role);
+  const native = inTestOfFile(file, world);
+  const disarmed = native.disarmed;
 
   const ms = intervalMs(setup.interval);
 
   // A stop and a take profit in one bar settle from smaller bars (9.4b): fetch the served
   // intervals below the run's own, if the venue serves them and has their past.
-  if (native ? competingExits(file) : version.entry.stop && version.entry.target) {
+  if (competingExits(file)) {
     for (const iv of manifest.capabilities.market_data?.intervals ?? []) {
       const ivMs = intervalMs(iv);
       if (ivMs >= 60_000 && ivMs < ms) barIv.set(iv, barIv.get(iv) ?? 1);
@@ -434,25 +409,13 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
   }
   const data: Batch["data"] = {};
   // A file's data connections with a past, each by its own name (batchEvents finds its room by that name).
-  for (const { name, thread, topic } of native?.data ?? []) {
+  for (const { name, thread, topic } of native.data) {
     const source = dataThreads.find((t) => t.manifest.name === thread && t.manifest.capabilities.data?.topics.some((x) => x.name === topic));
     if (!source) continue;
     const days = source.manifest.capabilities.data!.topics.find((x) => x.name === topic)!.history_days;
     if (setup.from - DATA_WINDOW_MS < Date.now() - days * 86_400_000) gaps.push(`${source.manifest.name} keeps ${topic} for ${days} days, so the start of this test has none.`);
     const items = await readData((tool, input) => sandboxes.ask({ release_hash: source.hash, thread: source.manifest.name, orb_id: 0, sector_id: 0 }, tool, input), topic, setup.from - DATA_WINDOW_MS, setup.to);
     data[name] = items;
-    fingerprints[`data:${topic}`] = canonicalHash(items);
-  }
-  for (const role of Object.keys(version.needs)) {
-    const need = version.needs[role]!;
-    if (!need.data || !liveRoles.has(role)) continue;
-    const topic = need.data;
-    const source = dataThreads.find((t) => t.manifest.capabilities.data?.topics.some((x) => x.name === topic))!;
-    if (!source) continue;
-    const days = source.manifest.capabilities.data!.topics.find((x) => x.name === topic)!.history_days;
-    if (setup.from - DATA_WINDOW_MS < Date.now() - days * 86_400_000) gaps.push(`${source.manifest.name} keeps ${topic} for ${days} days, so the start of this test has none.`);
-    const items = await readData((tool, input) => sandboxes.ask({ release_hash: source.hash, thread: source.manifest.name, orb_id: 0, sector_id: 0 }, tool, input), topic, setup.from - DATA_WINDOW_MS, setup.to);
-    data[role] = items;
     fingerprints[`data:${topic}`] = canonicalHash(items);
   }
 
