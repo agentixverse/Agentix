@@ -1192,6 +1192,16 @@ Commits `b2fc9ef`, `ca62b53`, `f76e5d6` (Worker 5); `f9d46de` and the Master's r
 - **Still red:**
   - Two known P reds, both on 10.1d for the Master: parity's host pause (1.5–4.0 s against 1.5 s) and the year test's speed (about 110 s against 100 s, about 0.5 s per simulated day).
   - Twelve e2e reds that also fail on main: agents 4, findings 2, permutations 5, revoke 1. Main's baseline ran on the stale wasm, so whether they were already there is not proven, but they fail on the merged code and are owed now.
+- **The 12 reds, closed (`dd84e2a`, 2026-11-24; Worker 6, Opus then Neon; manager review).**
+  - **P, money views:** `GET /orbs/:id/balances` with no threads running answers 200, with each asset unpriced and why (valuation rule 2), not 503. `orbBalances` prices inside its try, and only a NoValue makes an asset unpriced.
+  - **T:**
+    - findings undeploys the strategies it left on the shared host, whose 1 s explorations had piled up about 90 missions.
+    - agents cleans the composer dirs of hosts it SIGKILLed (as door's G6 does); a SIGTERM leak still fails.
+    - kills' "arm a stop" uses 0.75, valid as a first arm and as a move up.
+    - permutations-mission's archive cell uses `x:reject-ok`.
+    - revoke asserts `400 connection.missing_trade` and that no mission starts.
+  - **Checks, one file at a time:** permutations-core 124/0, -kills 39/0, -mission 49/0, revoke 14/0, findings 19/0, agents 14/0. On main after the merge: tsc 0, unit 570/0. The report is at `context/reports/e2e-reds/STOP.md`.
+  - **Left red:** only the two speed P reds on 10.1d.
 - **Q list, to the Master:** which refusal names a buying oco on paper (spot "Refused when" has two rows that fit and doesn't rank them); the stale Note at strategies.mdx:178; `in_test` honoured for every strategy; the converter's indicators.
 
 ## Panels
