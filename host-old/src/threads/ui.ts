@@ -4,7 +4,7 @@ import * as csstree from "css-tree";
 import { Refusal } from "../tradespace/errors";
 import type { Files } from "./releases";
 
-type UiManifest = { name: string; ui?: Record<string, unknown> };
+type UiManifest = { name: string; hosts?: string[]; ui?: Record<string, unknown> };
 
 const MAX_BYTES = 64 * 1024;
 const MAX_DEPTH = 60;
@@ -55,8 +55,6 @@ const ALLOWED_TAGS = new Set([
   "sub",
   "sup",
   "mark",
-  "progress",
-  "meter",
 ]);
 
 const ALLOWED_ATTRS = new Set([
@@ -105,7 +103,20 @@ function assertSafeKey(attr: string, raw: string) {
   }
 }
 
-function checkCss(css: string) {
+const ALLOWED_PSEUDO_CLASSES = new Set(["hover", "focus", "first-child", "last-child"]);
+const FORBIDDEN_CSS_PROPS = new Set([
+  "content",
+  "filter",
+  "backdrop-filter",
+  "mask",
+  "mask-image",
+  "animation",
+  "direction",
+  "unicode-bidi",
+  "user-select",
+]);
+
+function checkCss(css: string): string {
   let ast: csstree.CssNode;
   try {
     ast = csstree.parse(css, {
@@ -120,9 +131,15 @@ function checkCss(css: string) {
   csstree.walk(ast, {
     enter(node: csstree.CssNode) {
       if (node.type === "Atrule") {
+        throw new Refusal(400, `panel CSS forbids @${node.name}`);
+      }
+      if (node.type === "PseudoElementSelector") {
+        throw new Refusal(400, `panel CSS forbids pseudo-element ::${node.name}`);
+      }
+      if (node.type === "PseudoClassSelector") {
         const name = node.name.toLowerCase();
-        if (name === "import" || name === "font-face") {
-          throw new Refusal(400, `panel CSS forbids @${name}`);
+        if (!ALLOWED_PSEUDO_CLASSES.has(name)) {
+          throw new Refusal(400, `panel CSS forbids pseudo-class :${node.name}`);
         }
       }
       if (node.type === "Url") {
@@ -135,22 +152,27 @@ function checkCss(css: string) {
         }
       }
       if (node.type === "AttributeSelector") {
-        throw new Refusal(400, "panel CSS forbids attribute selectors");
+        const attrName = node.name?.name?.toLowerCase() ?? "";
+        if (attrName !== "data-state" || node.matcher !== "=") {
+          throw new Refusal(400, "panel CSS only allows exact [data-state=\"...\"] attribute selectors");
+        }
       }
       if (node.type === "Declaration") {
         const prop = node.property.toLowerCase();
-        if (prop === "content") {
-          throw new Refusal(400, "panel CSS forbids content declarations");
+        if (FORBIDDEN_CSS_PROPS.has(prop) || prop.startsWith("animation-")) {
+          throw new Refusal(400, `panel CSS forbids property "${prop}"`);
         }
         if (prop === "position") {
           const val = csstree.generate(node.value).trim().toLowerCase();
-          if (val === "fixed") {
-            throw new Refusal(400, "panel CSS forbids position: fixed");
+          if (val === "fixed" || val === "sticky") {
+            throw new Refusal(400, `panel CSS forbids position: ${val}`);
           }
         }
       }
     },
   });
+
+  return csstree.generate(ast);
 }
 
 function walkHtml(
@@ -180,7 +202,8 @@ function walkHtml(
       const css = (el.childNodes ?? [])
         .map((c) => ("value" in c ? String((c as parse5.DefaultTreeAdapterTypes.TextNode).value) : ""))
         .join("");
-      checkCss(css);
+      const canonicalCss = checkCss(css);
+      el.childNodes = [{ nodeName: "#text", value: canonicalCss, parentNode: el } as parse5.DefaultTreeAdapterTypes.TextNode];
     }
 
     for (const attr of el.attrs ?? []) {
@@ -240,6 +263,7 @@ var remAttr=Element.prototype.removeAttribute;
 var setText=Object.getOwnPropertyDescriptor(Node.prototype,"textContent").set;
 var hasOwn=Object.hasOwn;
 var FORBID={"__proto__":1,"constructor":1,"prototype":1};
+var stateKeys=new WeakMap();
 var port=null;
 function read(obj,path){
   if(!obj||typeof obj!=="object")return undefined;
@@ -262,7 +286,9 @@ function apply(data){
   var states=qsa.call(document,"[data-state]");
   for(var j=0;j<states.length;j++){
     var sel=states[j];
-    var sv=read(data,"state");
+    var sk=stateKeys.get(sel);
+    if(sk===undefined){sk=getAttr.call(sel,"data-state")||"";stateKeys.set(sel,sk);}
+    var sv=read(data,sk);
     if(sv!==undefined)setAttr.call(sel,"data-state",String(sv));
   }
   var ifs=qsa.call(document,"[data-if]");
@@ -309,7 +335,7 @@ export function resolvePanelPath(relPath: string): string {
   return relPath;
 }
 
-export function parsePanelSpec(raw: unknown, slot: string): PanelSpec {
+export function parsePanelSpec(raw: unknown, slot: string, allowedHosts?: string[]): PanelSpec {
   if (!raw || typeof raw !== "object") {
     throw new Refusal(400, `ui.${slot} must be an object`);
   }
@@ -323,10 +349,33 @@ export function parsePanelSpec(raw: unknown, slot: string): PanelSpec {
   const html = resolvePanelPath(obj.html);
   let help_url: string | undefined;
   if (obj.help_url !== undefined) {
-    if (typeof obj.help_url !== "string" || !obj.help_url.startsWith("https://")) {
-      throw new Refusal(400, `ui.${slot}.help_url must be an https:// URL`);
+    if (typeof obj.help_url !== "string") {
+      throw new Refusal(400, `ui.${slot}.help_url must be a string`);
     }
-    help_url = obj.help_url;
+    let parsed: URL;
+    try {
+      parsed = new URL(obj.help_url);
+    } catch {
+      throw new Refusal(400, `ui.${slot}.help_url is not a valid URL`);
+    }
+    if (parsed.protocol !== "https:" || parsed.username || parsed.password) {
+      throw new Refusal(400, `ui.${slot}.help_url must be a clean https:// URL without credentials`);
+    }
+    if (allowedHosts && allowedHosts.length > 0) {
+      const allowedOrigins = new Set(
+        allowedHosts.map((h) => {
+          try {
+            return new URL(h).origin;
+          } catch {
+            return h;
+          }
+        }),
+      );
+      if (!allowedOrigins.has(parsed.origin)) {
+        throw new Refusal(400, `ui.${slot}.help_url origin "${parsed.origin}" is not in manifest.hosts`);
+      }
+    }
+    help_url = parsed.href;
   }
   return { html, title: obj.title.trim(), ...(help_url ? { help_url } : {}) };
 }
@@ -336,7 +385,7 @@ export function checkReleaseUi(manifest: UiManifest, files: Files): void {
   const ui = manifest.ui;
   if (!ui || typeof ui !== "object") return;
   for (const [slot, raw] of Object.entries(ui)) {
-    const spec = parsePanelSpec(raw, slot);
+    const spec = parsePanelSpec(raw, slot, manifest.hosts);
     const bytes = files[spec.html];
     if (!bytes) {
       throw new Refusal(400, `ui.${slot} references missing file "${spec.html}"`);
@@ -356,7 +405,7 @@ export function serveReleasePanel(
   if (!ui || !Object.hasOwn(ui, slot)) {
     throw new Refusal(404, `thread ${manifest.name} has no ui.${slot} panel`);
   }
-  const spec = parsePanelSpec(ui[slot], slot);
+  const spec = parsePanelSpec(ui[slot], slot, manifest.hosts);
   const bytes = files[spec.html];
   if (!bytes) {
     throw new Refusal(404, `panel file "${spec.html}" is missing from release`);

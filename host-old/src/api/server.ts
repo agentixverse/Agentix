@@ -748,7 +748,7 @@ export function serve(api: Api) {
         const payload = serveReleasePanel(manifest, files, rel.hash, sub);
         return Response.json(payload, {
           status: 200,
-          headers: { "Cache-Control": "public, max-age=31536000, immutable" },
+          headers: { "Cache-Control": "private, max-age=31536000, immutable" },
         });
     },
   };

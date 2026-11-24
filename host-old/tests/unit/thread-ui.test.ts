@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { Manifest } from "@agentix/spec";
-import { checkPanelHtml, checkReleaseUi, resolvePanelPath, serveReleasePanel } from "../../src/threads/ui";
+import { checkPanelHtml, checkReleaseUi, parsePanelSpec, resolvePanelPath, serveReleasePanel } from "../../src/threads/ui";
 
 const THREADS_DIR = resolve(import.meta.dir, "../../../threads");
 
@@ -16,7 +16,14 @@ describe("Thread UI v1 allow-list AST checker (U0 hostile suite)", () => {
     ["CSS attribute value selector + url()", `<style>input[value^="a"]{background:url(https://evil.example/a)}</style><p>x</p>`],
     ["CSS @import", `<style>@import url("https://evil.example/a.css");</style><p>x</p>`],
     ["CSS @font-face", `<style>@font-face{font-family:x;src:local(Arial)}</style><p>x</p>`],
+    ["CSS @media", `<style>@media (max-width: 600px){.x{color:red}}</style><div class="x">x</div>`],
+    ["CSS @keyframes", `<style>@keyframes spin{from{opacity:0}to{opacity:1}}</style><p>x</p>`],
+    ["CSS :has()", `<style>div:has(span){color:red}</style><div><span>x</span></div>`],
+    ["CSS ::before", `<style>.x::before{color:red}</style><div class="x"></div>`],
+    ["CSS animation", `<style>.x{animation:spin 1s infinite}</style><div class="x">x</div>`],
+    ["CSS unicode-bidi", `<style>.x{unicode-bidi:bidi-override}</style><div class="x">x</div>`],
     ["CSS position: fixed", `<style>.x{position:fixed;top:0}</style><div class="x">x</div>`],
+    ["CSS position: sticky", `<style>.x{position:sticky;top:0}</style><div class="x">x</div>`],
     ["CSS ::before content", `<style>.x::before{content:"spoof"}</style><div class="x"></div>`],
     ["DOM clobbering <img name=querySelectorAll>", `<img name="querySelectorAll">`],
     ["id attribute", `<div id="querySelectorAll">x</div>`],
@@ -52,6 +59,21 @@ describe("Thread UI v1 allow-list AST checker (U0 hostile suite)", () => {
     expect(() => checkPanelHtml(huge)).toThrow();
   });
 
+  test("accepts exact [data-state=\"connected\"] CSS selector and canonically re-serializes CSS", () => {
+    const res = checkPanelHtml(`<style>.pill[data-state="connected"] { color: #10b981; }</style><span class="pill" data-state="state">connected</span>`);
+    expect(res.canonicalHtml).toContain(`.pill[data-state="connected"]`);
+    expect(res.srcdoc).toContain(`stateKeys=new WeakMap()`);
+  });
+
+  test("validates help_url protocol, userinfo, and manifest.hosts origin", () => {
+    expect(() => parsePanelSpec({ html: "ui/connect.html", title: "T", help_url: "not-a-url" }, "connect", ["https://testnet.binance.vision"])).toThrow();
+    expect(() => parsePanelSpec({ html: "ui/connect.html", title: "T", help_url: "http://testnet.binance.vision" }, "connect", ["https://testnet.binance.vision"])).toThrow();
+    expect(() => parsePanelSpec({ html: "ui/connect.html", title: "T", help_url: "https://user:pass@testnet.binance.vision" }, "connect", ["https://testnet.binance.vision"])).toThrow();
+    expect(() => parsePanelSpec({ html: "ui/connect.html", title: "T", help_url: "https://evil.example/phish" }, "connect", ["https://testnet.binance.vision"])).toThrow();
+    const ok = parsePanelSpec({ html: "ui/connect.html", title: "T", help_url: "https://testnet.binance.vision" }, "connect", ["https://testnet.binance.vision"]);
+    expect(ok.help_url).toBe("https://testnet.binance.vision/");
+  });
+
   test("validates binance-testnet and paper-net panels end-to-end and builds CSP-hashed srcdoc", () => {
     for (const threadName of ["binance-testnet", "paper-net"]) {
       const dir = resolve(THREADS_DIR, threadName);
@@ -72,7 +94,7 @@ describe("Thread UI v1 allow-list AST checker (U0 hostile suite)", () => {
       expect(connect.srcdoc).toContain(`e.source!==window.parent`);
       expect(connect.srcdoc).toContain(`e.isTrusted`);
       if (threadName === "binance-testnet") {
-        expect(connect.help_url).toBe("https://testnet.binance.vision");
+        expect(connect.help_url).toBe("https://testnet.binance.vision/");
       }
 
       const card = serveReleasePanel(manifest, files, "deadbeef1234", "card");

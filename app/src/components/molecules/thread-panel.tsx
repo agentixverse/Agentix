@@ -18,20 +18,39 @@ export interface ThreadPanelProps {
   className?: string;
 }
 
+function safeHttpsUrl(raw: string | undefined): string | null {
+  if (!raw) return null;
+  try {
+    const u = new URL(raw);
+    if (u.protocol !== "https:" || u.username || u.password) return null;
+    return u.href;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Sandboxed Thread UI v1 panel renderer:
  * - `<iframe sandbox="allow-scripts" srcDoc={...} />` (opaque origin)
  * - Transfers one `MessagePort` on first load
  * - Immediately unmounts & marks panel unwell if a second `load` ever fires
+ * - Gates `postMessage` on serialized bound data so unrelated re-renders (e.g. password keystrokes) never leak timing
  * - Enforces strict `data-ask` slot authorization (`connect` only in `slot === "connect"`)
- * - Renders `help_url` (`https:` only) outside the iframe as a host-owned link
+ * - Renders `help_url` (`https:` only, no userinfo) outside the iframe as a host-owned link
  */
 export function ThreadPanel({ hash, panel, data, onAsk, className }: ThreadPanelProps) {
   const iframeRef = React.useRef<HTMLIFrameElement | null>(null);
   const portRef = React.useRef<MessagePort | null>(null);
   const readyRef = React.useRef(false);
   const loadCountRef = React.useRef(0);
+  const dataRef = React.useRef(data);
+  const onAskRef = React.useRef(onAsk);
   const [unwell, setUnwell] = React.useState(false);
+
+  dataRef.current = data;
+  onAskRef.current = onAsk;
+
+  const serializedData = JSON.stringify(data ?? null);
 
   const query = useQuery({
     queryKey: ["thread-ui", hash, panel],
@@ -55,10 +74,10 @@ export function ThreadPanel({ hash, panel, data, onAsk, className }: ThreadPanel
   }, [hash, panel, query.data?.srcdoc]);
 
   React.useEffect(() => {
-    if (readyRef.current && portRef.current && data) {
-      portRef.current.postMessage({ type: "data", data });
+    if (readyRef.current && portRef.current && dataRef.current) {
+      portRef.current.postMessage({ type: "data", data: dataRef.current });
     }
-  }, [data]);
+  }, [serializedData]);
 
   const handleLoad = React.useCallback(() => {
     loadCountRef.current += 1;
@@ -79,16 +98,16 @@ export function ThreadPanel({ hash, panel, data, onAsk, className }: ThreadPanel
       if (!msg || typeof msg !== "object") return;
       if (msg.type === "ready") {
         readyRef.current = true;
-        if (data) channel.port1.postMessage({ type: "data", data });
+        if (dataRef.current) channel.port1.postMessage({ type: "data", data: dataRef.current });
       } else if (msg.type === "ask") {
         // Strict slot authorization: `connect` only in `slot === "connect"`; drop unknown actions.
         if (panel === "connect" && msg.action === "connect") {
-          onAsk?.("connect");
+          onAskRef.current?.("connect");
         }
       }
     };
     win.postMessage({ type: "init" }, "*", [channel.port2]);
-  }, [data, onAsk, panel]);
+  }, [panel]);
 
   if (!hash || query.isError || !query.data) return null;
 
@@ -100,10 +119,7 @@ export function ThreadPanel({ hash, panel, data, onAsk, className }: ThreadPanel
     );
   }
 
-  const safeHelpUrl =
-    query.data.help_url && query.data.help_url.startsWith("https://")
-      ? query.data.help_url
-      : null;
+  const safeHelpUrl = safeHttpsUrl(query.data.help_url);
 
   return (
     <div className={className ?? "space-y-2"} data-testid={`thread-panel-${panel}`}>
