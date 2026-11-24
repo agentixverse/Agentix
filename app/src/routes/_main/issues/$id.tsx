@@ -9,6 +9,7 @@ import {
   acceptPositionRequest,
   adjustmentApproveRequest,
   adjustmentRejectRequest,
+  adoptPositionRequest,
   issueChatRequest,
   issueDismissRequest,
   outsideCareRequest,
@@ -82,6 +83,7 @@ function IssueDetailPage() {
   const [text, setText] = useState("");
   const [rejectNote, setRejectNote] = useState("");
   const [writeOffNote, setWriteOffNote] = useState("");
+  const [adoptAmount, setAdoptAmount] = useState("");
   const [busy, setBusy] = useState(false);
   const [notes, setNotes] = useState<Note[]>([]);
   // The held list exactly as first shown — the preview map. If the live list
@@ -389,22 +391,66 @@ function IssueDetailPage() {
               </span>
             </div>
           )}
-          {issue.orb_id !== null && issue.outside_assets !== null && (
-            <div className="flex items-center gap-2">
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={busy}
-                data-testid="settle-outside-care"
-                onClick={sent("Outside care", () => outsideCareRequest(issue.orb_id!, issue.outside_assets!), short)}
-              >
-                Mark outside Agentix's care
-              </Button>
-              <span className="text-xs text-muted-foreground" data-testid="outside-care-preview">
-                marks the foreign position ({Array.isArray(issue.outside_assets) ? (issue.outside_assets as unknown[]).flat(Infinity as never).join(", ") : "?"}) as outside Agentix's care
-              </span>
-            </div>
-          )}
+          {issue.orb_id !== null && issue.outside_assets !== null && (() => {
+            const pair = Array.isArray(issue.outside_assets)
+              ? (issue.outside_assets as unknown[]).flat(Infinity as never).map(String)
+              : [];
+            const baseAsset = pair[0] ?? "";
+            const heldMatch = (issue.held ?? []).find((h) => h.asset === baseAsset);
+            const decimals = heldMatch?.decimals ?? 8;
+            const amountText = adoptAmount.trim() || heldMatch?.amount || "";
+            return (
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    data-testid="settle-outside-care"
+                    onClick={sent("Outside care", () => outsideCareRequest(issue.orb_id!, issue.outside_assets!), short)}
+                  >
+                    Mark outside Agentix's care
+                  </Button>
+                  <span className="text-xs text-muted-foreground" data-testid="outside-care-preview">
+                    marks the foreign position ({pair.length ? pair.join(", ") : "?"}) as outside Agentix's care
+                  </span>
+                </div>
+                {pair.length >= 2 && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Input
+                      value={adoptAmount}
+                      onChange={(e) => setAdoptAmount(e.target.value)}
+                      placeholder={heldMatch ? heldMatch.amount : "amount (atoms)"}
+                      className="h-8 w-44 text-xs font-mono"
+                      data-testid="adopt-amount"
+                    />
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busy || !amountText}
+                      data-testid="settle-adopt-position"
+                      onClick={sent(
+                        "Adopt position",
+                        () =>
+                          adoptPositionRequest(
+                            issue.orb_id!,
+                            pair,
+                            { amount: amountText, asset: baseAsset, decimals },
+                            `adopt-${issue.id}-${Date.now()}`,
+                          ),
+                        short,
+                      )}
+                    >
+                      Adopt into Agentix
+                    </Button>
+                    <span className="text-xs text-muted-foreground" data-testid="adopt-preview">
+                      takes in {amountText ? `${fmtMoney(amountText, decimals)} ${baseAsset}` : baseAsset} on {pair.join(" / ")} as a live mission on orb #{issue.orb_id}
+                    </span>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
           {issue.action_ids.length > 0 && (
             <div className="flex items-center gap-2">
               <Input

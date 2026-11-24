@@ -2,7 +2,13 @@
 // offline line, and the PUT body. Mirror of the host's SectorPolicy /
 // OrbPolicy (host-old/src/trading/door.ts:24-47) — the app can't import them,
 // so the keys live here, mirrored; the tests below pin both layers' fields.
-export type Layer = "sector" | "orb";
+export type Layer = "tradespace" | "sector" | "orb";
+
+export type PolicyThreshold = {
+  id: string;
+  code: string;
+  effect: "reduce" | "flatten";
+};
 
 export type PolicyField = {
   key: string;
@@ -17,11 +23,15 @@ const ONLY_RUNNING = "(only while Agentix runs)";
 // Sector layer (door.ts:33-48): the USD caps and counts. `thresholds` is not
 // a field — its CEL code is carried through untouched by buildPolicyBody.
 export const POLICY_FIELDS: Record<Layer, PolicyField[]> = {
+  tradespace: [
+    { key: "max_at_risk_usd", label: "Max at risk (USD)", kind: "usd", mark: ONLY_RUNNING },
+  ],
   sector: [
     { key: "max_open_missions", label: "Max open missions", kind: "count", mark: ONLY_RUNNING },
     { key: "max_trades_per_run", label: "Max trades per run", kind: "count", mark: ONLY_RUNNING },
     { key: "max_trades_per_day", label: "Max trades per day", kind: "count", mark: ONLY_RUNNING },
     { key: "max_out_per_day", label: "Max out per day (USD)", kind: "usd", mark: ONLY_RUNNING },
+    { key: "reserve_floor_usd", label: "Reserve floor (USD)", kind: "usd", mark: ONLY_RUNNING },
     { key: "modes", label: "Modes", kind: "modes", mark: ONLY_RUNNING },
     { key: "auto_approve_usd", label: "Auto-approve (USD)", kind: "usd", mark: ONLY_RUNNING },
     { key: "dust_usd", label: "Dust (USD)", kind: "usd", mark: ONLY_RUNNING },
@@ -79,5 +89,33 @@ export function buildPolicyBody(
     else if (field?.kind === "modes") body[key] = value.split(",").map((s) => s.trim()).filter((s) => s.length > 0);
     else body[key] = value;
   }
+  return body;
+}
+
+/** Reads the thresholds list from a loaded policy object. */
+export function policyThresholds(policy: Record<string, unknown>): PolicyThreshold[] {
+  const raw = policy.thresholds;
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((t): t is Record<string, unknown> => typeof t === "object" && t !== null)
+    .map((t) => ({
+      id: String(t.id ?? ""),
+      code: String(t.code ?? ""),
+      effect: t.effect === "flatten" ? "flatten" : "reduce",
+    }));
+}
+
+/** Builds the PUT /tradespace/policy body from max_at_risk_usd + thresholds. */
+export function buildTradespacePolicyBody(
+  loaded: Record<string, unknown>,
+  maxAtRiskUsd: string,
+  thresholds: PolicyThreshold[],
+): Record<string, unknown> {
+  const body = buildPolicyBody(loaded, { max_at_risk_usd: maxAtRiskUsd }, POLICY_FIELDS.tradespace);
+  const cleaned = thresholds
+    .map((t) => ({ id: t.id.trim(), code: t.code.trim(), effect: t.effect }))
+    .filter((t) => t.id.length > 0 || t.code.length > 0);
+  if (cleaned.length > 0) body.thresholds = cleaned;
+  else delete body.thresholds;
   return body;
 }
