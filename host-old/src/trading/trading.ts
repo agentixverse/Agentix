@@ -1435,11 +1435,11 @@ export function createTrading(deps: {
       const coinAsset = first ? baseOf(tradeOf(first).mode.moves(tradeOf(first).ticket)).asset : undefined;
       const preResting = activeStop(d, m, coinAsset, o.orbId);
       const moveQuote = preResting ? await venueQuote(preResting.orb_id, preResting.thread_id, tradeOf(preResting).ticket.assets, { urgent: true }) : null;
-      // A first stop on the wrong side of the price now would fire at once: refused, by name (stop-loss "Refused when").
-      // A venue with no quotes, or one that can't quote now, leaves it to the venue: the door can't know the price.
-      if (!preResting && first) {
+      // A stop (first arm, move, or second stop) on the wrong side of the price now would fire at once: refused, by name (stop-loss "Refused when").
+      // Reuses `moveQuote` when a resting stop already read it; a venue with no quotes leaves it to the venue.
+      if (first) {
         const side = exitSideOf(tradeOf(first).ticket.side);
-        const q = await venueQuote(first.orb_id, first.thread_id, assets, { urgent: true }).catch((error) => { if (error instanceof Refused) return null; throw error; });
+        const q = moveQuote ?? await venueQuote(first.orb_id, first.thread_id, assets, { urgent: true }).catch((error) => { if (error instanceof Refused) return null; throw error; });
         const price = q ? priceNowFor(side, q) : null;
         const why = price ? firesAtOnce("stop", side, triggerPrice, price) : null;
         if (why) throw new Refused("policy", why);

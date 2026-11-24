@@ -217,4 +217,22 @@ describe("moving a resting stop", () => {
     expect(report.status).toBe("failed");
     expect(report.reason).toContain("cancel rejected by venue");
   }, 60_000);
+
+  test("F1: moving a resting stop or arming a second stop on the wrong side of the price now is refused with 'it would fire at once'", async () => {
+    const { w, m } = await live();
+    // Arm first stop on half the position (5 of 10) at 0.5; fault-dex quotes 1.
+    await w.trading.armStop(m.id, "0.5", { kind: "user" }, { qty: 5n });
+    expect(restingStops(await mission(w, m.id))).toHaveLength(1);
+
+    // Moving the resting stop to 1.5 (above price 1) must be refused by firesAtOnce before cancelling.
+    const moveRes = await stop(w, m.id, "1.5");
+    expect(moveRes.status).toBe(409);
+    expect(moveRes.body.error).toContain("it would fire at once");
+
+    // Arming a second additive stop on the remaining 5 at 1.5 while preResting exists must also be refused by firesAtOnce.
+    await expect(w.trading.armStop(m.id, "1.5", { kind: "user" }, { qty: 5n })).rejects.toThrow(/it would fire at once/);
+    const end = await mission(w, m.id);
+    expect(restingStops(end)).toHaveLength(1);
+    expect(triggerOf(restingStops(end)[0])).toBe("0.5");
+  }, 60_000);
 });
