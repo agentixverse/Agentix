@@ -8,6 +8,7 @@ import { type HostState, TEST_CANCELLABLE } from "../lifecycle/machines";
 import { ThreadUnavailable } from "../sandbox/sandboxes";
 import { BlockInput, EntryInput } from "../reflex/reflex";
 import { Needs, requireDeclared } from "../reflex/needs";
+import { readsOfCode } from "../composer/convert";
 import { issueMachine, missionMachine } from "../lifecycle/machines";
 import { canonicalHash, stateSchema } from "@agentix/kernel";
 import { approveAdjustment, closeReview, issuesList, rejectAdjustment } from "../reflex/adjustments";
@@ -264,7 +265,10 @@ export function serve(api: Api) {
         // deploy and test time (build plan 6.10a); what a block names isn't run any more.
         const blocks = asked.blocks.map((b) => ({ ...b, hash: canonicalHash({ kind: b.kind, code: b.code }), warm_up: 1 }));
         const entry = asked.entry ? { ...asked.entry, warm_up: 1 } as { stop?: string; target?: string | undefined; reads?: never[]; warm_up?: number } : undefined;
-        requireDeclared(blocks, entry ?? {}, asked.needs ?? {});
+        // Every name a formula reads exists before it is saved (concepts/strategies.mdx; codes.mdx cel.unknown_name):
+        // a quote or a data topic it reads must be one its needs declare. What serves them is matched at deploy.
+        const reads = blocks.map((b) => ({ name: b.name, reads: readsOfCode(b.code, b.kind, values) }));
+        requireDeclared(reads, {}, asked.needs ?? {});
         const r = createTemplate(db, { ...asked, blocks, ...(entry ? { entry } : {}) });
         return json(r.template, r.created ? 201 : 200);
     },
@@ -342,7 +346,7 @@ export function serve(api: Api) {
         if (asked.version_id === undefined) return json({ error: "identifying which template to run is required, or an ask" }, 400);
         // A strategy file's open values are validated and persisted by createDeployment itself (7.2a);
         // the legacy path fits them first, but only when no file is given.
-        const fitted = asked.file !== undefined ? null : await fitDeployment(db, { version_id: asked.version_id, sector_id: asked.sector_id, orb_id: asked.orb_id, lanes: asked.lanes, ...(asked.values !== undefined ? { values: asked.values } : {}) });
+        const fitted = asked.file !== undefined ? null : await fitDeployment(db, { version_id: asked.version_id, sector_id: asked.sector_id, orb_id: asked.orb_id, lanes: asked.lanes, ...(asked.values !== undefined ? { values: asked.values } : {}), ...(asked.interval !== undefined ? { interval: asked.interval } : {}) });
         const r = createDeployment(db, { ...asked, version_id: asked.version_id }, fitted, { modelReady: api.fitting()?.available() ?? false });        return json(r.deployment, r.created ? 201 : 200);
     },
     "GET /deployments": async ({ db, req }) => {
@@ -581,21 +585,21 @@ export function serve(api: Api) {
         const sector = sectors.getSector(db, num(at));
         const v = api.valuation();
         if (!v) throw new Refusal(503, "the host isn't running threads, so nothing can be priced");
-        const views = createMoneyViews({ db, price: async (asset, o) => { try { const { quote, source } = await v.quoteOf(asset, { mode: sector.mode === "paper" ? "paper" : "sector", at: o.at, sectorId: o.sectorId, orbId: o.orbId }); return { usdPerUnit: quote.bid ?? quote.ask ?? "", as_of: quote.as_of, closed: quote.closed === true, source }; } catch { return null; } } });
+        const views = createMoneyViews({ db, price: async (asset, o) => { try { const { quote, source } = await v.quoteOf(asset, { mode: sector.mode === "paper" ? "paper" : "sector", at: o.at, sectorId: o.sectorId, orbId: o.orbId }); return { bid: quote.bid, ask: quote.ask, as_of: quote.as_of, closed: quote.closed === true, source }; } catch { return null; } } });
         return json(await views.sectorValue(sector.id));
     },
     "GET /orbs/:id/value": async ({ db, num, at }) => {
         const orb = orbs.requireNotArchived(orbs.getOrb(db, num(at)));
         const v = api.valuation();
         if (!v) throw new Refusal(503, "the host isn't running threads, so nothing can be priced");
-        const views = createMoneyViews({ db, price: async (asset, o) => { try { const { quote, source } = await v.quoteOf(asset, { mode: sectors.getSector(db, orb.sector_id).mode === "paper" ? "paper" : "sector", at: o.at, sectorId: o.sectorId, orbId: o.orbId }); return { usdPerUnit: quote.bid ?? quote.ask ?? "", as_of: quote.as_of, closed: quote.closed === true, source }; } catch { return null; } } });
+        const views = createMoneyViews({ db, price: async (asset, o) => { try { const { quote, source } = await v.quoteOf(asset, { mode: sectors.getSector(db, orb.sector_id).mode === "paper" ? "paper" : "sector", at: o.at, sectorId: o.sectorId, orbId: o.orbId }); return { bid: quote.bid, ask: quote.ask, as_of: quote.as_of, closed: quote.closed === true, source }; } catch { return null; } } });
         return json(await views.orbValue(orb.id));
     },
     "GET /sectors/:id/figures": async ({ db, num, at }) => {
         const sector = sectors.getSector(db, num(at));
         const v = api.valuation();
         if (!v) throw new Refusal(503, "the host isn't running threads, so nothing can be priced");
-        const views = createMoneyViews({ db, price: async (asset, o) => { try { const { quote, source } = await v.quoteOf(asset, { mode: sector.mode === "paper" ? "paper" : "sector", at: o.at, sectorId: o.sectorId, orbId: o.orbId }); return { usdPerUnit: quote.bid ?? quote.ask ?? "", as_of: quote.as_of, closed: quote.closed === true, source }; } catch { return null; } } });
+        const views = createMoneyViews({ db, price: async (asset, o) => { try { const { quote, source } = await v.quoteOf(asset, { mode: sector.mode === "paper" ? "paper" : "sector", at: o.at, sectorId: o.sectorId, orbId: o.orbId }); return { bid: quote.bid, ask: quote.ask, as_of: quote.as_of, closed: quote.closed === true, source }; } catch { return null; } } });
         return json(await views.figures(sector.id));
     },
     "GET /bus": async (_) => {
@@ -679,7 +683,7 @@ export function serve(api: Api) {
         const orb = orbs.requireNotArchived(orbs.getOrb(db, num(at)));
         const v = api.valuation();
         if (!v) throw new Refusal(503, "the host isn't running threads, so nothing can be priced");
-        const views = createMoneyViews({ db, price: async (asset, o) => { try { const { quote, source } = await v.quoteOf(asset, { mode: sectors.getSector(db, orb.sector_id).mode === "paper" ? "paper" : "sector", at: o.at, sectorId: o.sectorId, orbId: o.orbId }); return { usdPerUnit: quote.bid ?? quote.ask ?? "", as_of: quote.as_of, closed: quote.closed === true, source }; } catch { return null; } } });
+        const views = createMoneyViews({ db, price: async (asset, o) => { try { const { quote, source } = await v.quoteOf(asset, { mode: sectors.getSector(db, orb.sector_id).mode === "paper" ? "paper" : "sector", at: o.at, sectorId: o.sectorId, orbId: o.orbId }); return { bid: quote.bid, ask: quote.ask, as_of: quote.as_of, closed: quote.closed === true, source }; } catch { return null; } } });
         return json(await views.orbBalances(orb.id));
     },
     "GET /sectors": async ({ db }) => {

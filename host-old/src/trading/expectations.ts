@@ -5,7 +5,8 @@
 // from the journal and the reports (rule 4). A measurement never refuses nor closes an order
 // (rule 5, blocks/order 12). The door's own on_miss settles the standing of the miss.
 import type { Database } from "bun:sqlite";
-import { row, rows } from "@agentix/kernel";
+import { row, rows, sqlList } from "@agentix/kernel";
+import { ACTION_FINAL, ACTION_SENT_OPEN, DEPLOYMENT_RUNNING } from "../lifecycle/machines";
 import { z } from "zod";
 import { append, type By } from "./journal";
 import { filledOf, quoteSpentOf, tradeOf, isEntry, askedOf, type Action } from "./positions";
@@ -573,7 +574,7 @@ export function sweepTimeouts(d: Database, now: number): void {
     // Open actions never age out. A finished action stays only while some applicable stop is
     // still unmeasured: its own attached bracket, or any STOP_TYPES sibling. A measured sibling
     // releases nothing by itself (several stops may hang on one trade).
-    d.query("SELECT id, sector_id, orb_id, mission_id, kind, trade, state, decided_price, expect, ask_block, created_at, resting_at FROM actions WHERE kind = 'trade' AND (state IN ('sent', 'unknown', 'resting') OR (state IN ('done','failed') AND EXISTS (SELECT 1 FROM journal WHERE type = 'fill' AND cause = actions.id) AND ((json_extract(trade, '$.spot.stop_loss') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM expectation_samples WHERE action_id = actions.id AND measure = 'stop_resting_seconds')) OR EXISTS (SELECT 1 FROM actions sib WHERE sib.trade_id = actions.id AND sib.kind = 'trade' AND sib.id != actions.id AND json_extract(sib.trade, '$.spot.type') IN ('stop_loss','stop','stop_loss_limit') AND NOT EXISTS (SELECT 1 FROM expectation_samples WHERE action_id = sib.id AND measure = 'stop_resting_seconds')))))").all(),
+    d.query(`SELECT id, sector_id, orb_id, mission_id, kind, trade, state, decided_price, expect, ask_block, created_at, resting_at FROM actions WHERE kind = 'trade' AND (state IN ${sqlList(ACTION_SENT_OPEN)} OR (state IN ${sqlList(ACTION_FINAL)} AND EXISTS (SELECT 1 FROM journal WHERE type = 'fill' AND cause = actions.id) AND ((json_extract(trade, '$.spot.stop_loss') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM expectation_samples WHERE action_id = actions.id AND measure = 'stop_resting_seconds')) OR EXISTS (SELECT 1 FROM actions sib WHERE sib.trade_id = actions.id AND sib.kind = 'trade' AND sib.id != actions.id AND json_extract(sib.trade, '$.spot.type') IN ('stop_loss','stop','stop_loss_limit') AND NOT EXISTS (SELECT 1 FROM expectation_samples WHERE action_id = sib.id AND measure = 'stop_resting_seconds')))))`).all(),
   );
   // One action's failure (e.g. its journal rejects a closed mission) must not skip the rest.
   for (const a of open) try {
@@ -695,7 +696,7 @@ function timerAlready(d: Database, action_id: string, measure: Measure): boolean
 export function sweepDailyReports(d: Database, now: number): void {
   const deployments = rows(
     z.object({ id: z.number(), created_at: z.number() }),
-    d.query("SELECT id, created_at FROM deployments WHERE state IN ('deployed', 'paused')").all(),
+    d.query(`SELECT id, created_at FROM deployments WHERE state IN ${sqlList(DEPLOYMENT_RUNNING)}`).all(),
   );
   for (const dep of deployments) {
     // Never write a report dated before the deployment existed.

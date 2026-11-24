@@ -24,7 +24,8 @@
     "trade": {
       "spot": {
         "order_types": [
-          "market"
+          "market",
+          "stop_loss"
         ]
       }
     },

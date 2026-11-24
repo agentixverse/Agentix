@@ -118,7 +118,7 @@ export const evaluateThreshold: EvaluateThreshold = async (block, input) => comp
 // compiles but crashes when run (1 / 0) or reads facts it doesn't have at run time. The door
 // treats those crashes as violations; a policy write treats them as fine — they come to
 // cant_say with a run-time reason, which these prefixes tell apart from parse/overload:
-const COMPILE_ERRORS = ["it doesn't parse", "no matching overload", "undeclared reference", "no fact ", "it answered", "wasn't"] as const;
+const COMPILE_ERRORS = ["it doesn't parse", "no matching overload", "undeclared reference", "no fact ", "it answered", "wasn't", "it calls "] as const;
 
 /** Whether a policy write can accept this formula: it must compile. Run-time failures are
  * still refused when they happen, with `threshold <id> can't be evaluated` (decision 30). */

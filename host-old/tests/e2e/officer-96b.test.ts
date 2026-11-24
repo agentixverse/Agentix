@@ -2,7 +2,7 @@
 // A real host and real workerd, with a venue whose statement the test writes and a model that scripts
 // what a clerk might try. Same Bun.serve + boot + world pattern as compliance.test.ts.
 import { Database } from "bun:sqlite";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, setDefaultTimeout } from "bun:test";
 import { cpSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -37,6 +37,9 @@ afterAll(() => model.stop(true));
 
 import { startTestHost, uniqueCmd, type TestHost } from "../fixtures/test-host";
 import { waitUntil } from "../fixtures/wait";
+
+// A realistic default for a file that boots a host (testing rule 2); a test that needs longer says why.
+setDefaultTimeout(30_000);
 let shared: TestHost;
 beforeAll(async () => {
   shared = await startTestHost({ bundles: ["shipped", "fault-threads", "ledger-threads", "parity-threads"], env: WITH_MODEL });

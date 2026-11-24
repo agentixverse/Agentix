@@ -1,9 +1,12 @@
 // Real processes, real migrations, real signals. Nothing here mocks the thing it's testing.
 import { Database } from "bun:sqlite";
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test, setDefaultTimeout } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+// A realistic default for a file that boots a host (testing rule 2); a test that needs longer says why.
+setDefaultTimeout(30_000);
 
 const FIXTURE = join(import.meta.dir, "../fixtures/host.ts");
 const MAIN = join(import.meta.dir, "../../src/main.ts");
@@ -258,7 +261,8 @@ describe("the API's routes", () => {
     expect(await ask("GET", "/ready")).toBe(200);
     expect(await ask("GET", "/nope", token)).toBe(404);
     expect(await ask("DELETE", "/sectors", token)).toBe(404);
-    expect(await ask("GET", "/templates", token)).toBe(404);
+    expect(await ask("GET", "/templates", token)).toBe(200); // the Studio's template list, a route since 9.2e (concepts/strategies.mdx)
+    expect(await ask("GET", "/templates/x/nope", token)).toBe(404);
     expect(await ask("GET", "/sectors/0", token)).toBe(404);
     expect(await ask("GET", "/sectors/x", token)).toBe(404);
     expect(await ask("GET", "/sectors", token)).toBe(200);

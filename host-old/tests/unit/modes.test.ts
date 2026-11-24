@@ -474,3 +474,82 @@ describe('9.4d spot.fit for a size the door worked out ("held")', () => {
     expect(() => spot.fit(stop("998500000000000000", "90.005"), free, null, "stop", "held")).toThrow("isn't on the tick");
   });
 });
+
+// threads/paper-venue.mdx (costs: delay) and valuation rule 6: a paper fill is dated when it was priced, never before
+// the quote or book that priced it, and an order's delay holds it: nothing fills it from before the delay ends.
+describe("a paper fill is dated after what priced it", () => {
+  const fills = { stopType: "stop_loss", openSide: "buy", closeSide: "sell" } as const;
+  const envFor = (o: { readMs?: number; bars?: unknown[][] } = {}) => {
+    let stored: unknown = null;
+    const quotes: number[] = [];
+    const env = {
+      prices: {
+        instrument: async () => ({ kind: "spot", quote: "erc20:usdc", lot_step: "0.001" }),
+        // A read that takes a while: its quote is stamped when it comes back.
+        quote: async () => {
+          await Bun.sleep(o.readMs ?? 0); // clock-11.1a: the read's own latency is the subject here
+          const as_of = Date.now();
+          quotes.push(as_of);
+          return { bid: "2999", ask: "3001", as_of };
+        },
+        market: async () => ({ quotes: true, intervals: ["1s"] }),
+        bars: async () => o.bars ?? [],
+      },
+      account: {
+        read: async () => ({ data: stored, version: 0 }),
+        write: async (blob: unknown) => { stored = JSON.parse(JSON.stringify(blob)); return true; },
+      },
+      PAPER: { thread: "t1", speaks: false, market: { quotes: true, intervals: ["1s"] }, modes: { spot: { name: "spot", fills } } },
+    };
+    return { env, quotes };
+  };
+  const buy = (over: object) => ({ action_id: `b-${Math.random()}`, spot: { assets: ["erc20:eth", "erc20:usdc"], side: "buy", qty: { amount: "1000000", asset: "erc20:eth", decimals: 6 }, ...over } });
+  const open = async (handle: (e: never, n: string, a?: object) => Promise<unknown>, env: object, costs: object = {}) =>
+    handle(env as never, "open_account", { starting: [{ amount: "10000000000", asset: "erc20:usdc", decimals: 6 }], costs });
+
+  test("a limit through the quote, and a market order, are dated no earlier than their quote", async () => {
+    // @ts-expect-error - paper-core.js is untyped kit JavaScript, loaded dynamically.
+    const { handle } = await import("../../src/threads/kit/paper-core.js");
+    for (const type of ["limit", "market"] as const) {
+      const { env, quotes } = envFor({ readMs: 60 });
+      await open(handle, env);
+      const r = (await handle(env as never, "trade", buy(type === "limit" ? { type, price: "3100" } : { type }))) as { state: string; at: number };
+      expect(r.state).toBe("filled");
+      expect(r.at).toBeGreaterThanOrEqual(quotes.at(-1)!);
+    }
+  });
+
+  test("a resting limit the quote later meets is dated no earlier than that quote", async () => {
+    // @ts-expect-error - paper-core.js is untyped kit JavaScript, loaded dynamically.
+    const { handle } = await import("../../src/threads/kit/paper-core.js");
+    const { env, quotes } = envFor({ readMs: 60 });
+    await open(handle, env);
+    const placed = (await handle(env as never, "trade", buy({ type: "limit", price: "2900" }))) as { state: string; action_id: string };
+    expect(placed.state).toBe("resting");
+    // The quote moves through the limit; the next call wakes the account, which reads it.
+    (env.prices as { quote: () => Promise<unknown> }).quote = async () => {
+      await Bun.sleep(60); // clock-11.1a: the read's own latency is the subject here
+      const as_of = Date.now();
+      quotes.push(as_of);
+      return { bid: "2800", ask: "2850", as_of };
+    };
+    const status = (await handle(env as never, "status", { action_id: placed.action_id })) as { state: string; at: number };
+    expect(status.state).toBe("filled");
+    expect(status.at).toBeGreaterThanOrEqual(quotes.at(-1)!);
+  });
+
+  test("a limit's delay holds it: a bar from before the delay ends can't fill it", async () => {
+    // @ts-expect-error - paper-core.js is untyped kit JavaScript, loaded dynamically.
+    const { handle } = await import("../../src/threads/kit/paper-core.js");
+    const t0 = Date.now();
+    // One closed 1s bar that began after the order was sent and before its 1.5 s delay ended, through the limit.
+    const barStart = Math.floor(t0 / 1000) * 1000 + 1000;
+    const { env } = envFor({ bars: [[barStart, 2900, 2900, 2800, 2850, 1000]] });
+    await open(handle, env, { delay_ms: 1500 });
+    const placed = (await handle(env as never, "trade", buy({ type: "limit", price: "2890" }))) as { state: string; action_id: string };
+    expect(placed.state).toBe("resting");
+    await Bun.sleep(Math.max(0, barStart + 1000 - Date.now()) + 50); // clock-11.1a: until the bar has closed
+    const status = (await handle(env as never, "status", { action_id: placed.action_id })) as { state: string };
+    expect(status.state).toBe("resting");
+  });
+});

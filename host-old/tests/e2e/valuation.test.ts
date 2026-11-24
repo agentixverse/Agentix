@@ -1,6 +1,6 @@
 // Build plan 1.4: any Money to USD as of a time, from your price source, refusing when it can't.
 import { Database } from "bun:sqlite";
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test, setDefaultTimeout } from "bun:test";
 import { cpSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,6 +8,9 @@ import { Money } from "@agentix/kernel";
 import { migrate } from "../../src/infrastructure/database";
 import { revokeRelease } from "../../src/trading/revoking";
 import { createValuation, NoValue, setPriceSource, valueInUsd } from "../../src/trading/valuation";
+
+// A realistic default for a file that boots a host (testing rule 2); a test that needs longer says why.
+setDefaultTimeout(30_000);
 
 const NOW = 1_800_000_000_000;
 const ETH = (amount: bigint | string) => Money.of(amount, "erc20:eth", 18);

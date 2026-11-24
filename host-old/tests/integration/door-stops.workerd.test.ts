@@ -61,6 +61,32 @@ describe("moving a resting stop", () => {
     expect(moved.position).toBe("10");
   }, 60_000);
 
+  test("// proves: threads/errors gate table (a close, a cancel, a stop: never waits, with every read on the way) — moving a stop reads the instrument urgently, for the cancel's owed stop too", async () => {
+    const { w, m } = await live();
+    await stop(w, m.id, "0");
+    const asked: (boolean | undefined)[] = [];
+    const reads: [string, boolean | undefined][] = [];
+    const instrument = w.sb.instrument;
+    const ask = w.sb.ask;
+    w.sb.instrument = (scope, assets, o) => { asked.push(o?.urgent); return instrument(scope, assets, o); };
+    w.sb.ask = (scope, name, input, o) => { reads.push([name, o?.urgent]); return ask(scope, name, input, o); };
+    try {
+      const moved = (await stop(w, m.id, "0.5")).body;
+      expect(restingStops(moved)).toHaveLength(1);
+    } finally {
+      w.sb.instrument = instrument;
+      w.sb.ask = ask;
+    }
+    // armStop's read and the owed stop's read after the cancel (door rule 29): each one urgent, so a shut gate holds none.
+    expect(asked.length).toBeGreaterThanOrEqual(2);
+    expect(asked.every((u) => u === true)).toBe(true);
+    // And the move's quote: it doesn't wait on a shut gate either. (The sweep's status asks are asked on their own, so they
+    // wait, as the gate table says; they aren't the move's.)
+    const quotes = reads.filter(([name]) => name === "quote");
+    expect(quotes.length).toBeGreaterThan(0);
+    expect(quotes.filter(([, urgent]) => urgent !== true)).toEqual([]);
+  }, 60_000);
+
   test("// proves: laws/door.27 — if the cancel fails, the owed stop is cleared and never placed", async () => {
     const { w, m } = await live();
     await stop(w, m.id, "0");
@@ -110,6 +136,16 @@ describe("moving a resting stop", () => {
     expect(restingStops(end)).toHaveLength(0);
     const row = w.db.query("SELECT ask_stop FROM actions WHERE id = ?").get(cancelId) as any;
     expect(row.ask_stop).toBeNull();
+  }, 60_000);
+
+  test("// proves: modes/spot/order-types/stop-loss \"Refused when\" — a sell stop at or above the price now is refused when armed, naming why: it would fire at once", async () => {
+    const { w, m } = await live();
+    const res = await stop(w, m.id, "1000000");
+    expect(res.status).toBe(409);
+    expect(res.body.error).toContain("it would fire at once");
+    const end = await mission(w, m.id);
+    expect(restingStops(end)).toHaveLength(0);
+    expect(end.position).toBe("10");
   }, 60_000);
 
   test("// proves: laws/door.28 — moving a sell stop down is refused naming both prices, and the resting stop is untouched", async () => {

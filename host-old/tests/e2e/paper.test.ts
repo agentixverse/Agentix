@@ -9,7 +9,7 @@ import { cpSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { decideClose } from "../../src/trading/engine";
-import { startTrade } from "../fixtures/start-trade";
+import { expectNoExploration, startTrade } from "../fixtures/start-trade";
 import { readTrade } from "../../src/modes";
 import { Refused as DoorRefused } from "../../src/trading/door";
 import { Instrument } from "../../src/threads/market";
@@ -80,7 +80,11 @@ async function world(o: { network?: string; extensions?: string[]; env?: Record<
   const mission = async (id: number) => (await h.call("GET", `/missions/${id}`)).body;
   const settled = (id: number, state: string) => until(async () => (await mission(id)).state === state, `mission ${state}`);
   const journal = async () => (await h.call("GET", `/sectors/${sector.id}/journal`)).body as any[];
-  return { ...h, dir, threads, db, sector, orb, stored, writePrices, start, mission, settled, journal };
+  // GET /orbs/:id/balances: each asset held, read from the books, with its usd or why it is unpriced
+  // (valuation.mdx, routes and rule 5); a holding of nothing isn't listed. `money` is each row's amount.
+  const balances = async () => (await h.call("GET", `/orbs/${orb.id}/balances`)).body as { asset: string; amount: { amount: string; asset: string; decimals: number } }[];
+  const money = async () => (await balances()).map((b) => b.amount);
+  return { ...h, balances, money, dir, threads, db, sector, orb, stored, writePrices, start, mission, settled, journal };
 }
 
 describe("what an order fills at", () => {
@@ -138,7 +142,9 @@ describe("the walls", () => {
     expect(Number(fill.content.price)).toBeGreaterThan(3001); // the ask, plus slippage
     expect(fill.content.basis).toMatchObject({ source: "quote", bid: "3000", ask: "3001" });
     expect(w.stored().reached).toBeUndefined();
-    expect((await w.call("GET", `/orbs/${w.orb.id}/balances`)).body.simulated).toBe(true);
+    // The fill is the paper venue's, marked simulated (above); the balance is the books', which hold what it filled
+    // less its fee in the coin bought (10 bps): sized in the instrument's own units (composer.order), 18 decimals.
+    expect((await w.balances()).find((b) => b.asset === "erc20:eth")?.amount).toEqual({ ...fill.content.qty, amount: "999000000000000000" });
   }, 30_000);
 });
 
@@ -149,20 +155,18 @@ describe("its account", () => {
     await w.settled(m.id, "closed").catch(() => {});
     const actions = (await w.call("GET", `/missions/${m.id}`)).body;
     expect(actions.state).not.toBe("live");
-    const bal = (await w.call("GET", `/orbs/${w.orb.id}/balances`)).body.balances;
-    expect(bal).toEqual([USDC(100)]);
+    expect(await w.money()).toEqual([USDC(100)]);
   }, 30_000);
 
   test("a fee in the coin bought: the position is what you hold, and the close leaves it flat", async () => {
     const w = await world();
     const m = (await w.start({})).body;
     await w.settled(m.id, "live");
-    const held = (await w.call("GET", `/orbs/${w.orb.id}/balances`)).body.balances.find((b: any) => b.asset === "erc20:eth");
-    expect(held.amount).toBe("999000");
+    const held = (await w.money()).find((b) => b.asset === "erc20:eth");
+    expect(held?.amount).toBe("999000000000000000"); // 0.999 ETH in the instrument's 18 decimals (composer.order)
     expect(await w.call("POST", `/missions/${m.id}/close`, { part: 1 })).toMatchObject({ status: 200 });
     await w.settled(m.id, "closed");
-    const after = (await w.call("GET", `/orbs/${w.orb.id}/balances`)).body.balances.find((b: any) => b.asset === "erc20:eth");
-    expect(after.amount).toBe("0");
+    expect((await w.money()).find((b) => b.asset === "erc20:eth")).toBeUndefined(); // flat: nothing held, so not listed
     const fills = (await w.journal()).filter((e) => e.type === "fill");
     expect(fills[1].content.pnl.amount.startsWith("-")).toBe(true); // bought high, sold low, paid twice
   }, 30_000);
@@ -170,20 +174,32 @@ describe("its account", () => {
   test("a short is refused, and so is a perp, each saying why", async () => {
     const w = await world();
     const short = await w.start({ side: "sell" });
-    expect(short.status).toBe(409);
+    expect(short.status).toBe(400); // spot rule 4, refused at deploy: a trade opens through its one-trade deployment
     expect(short.body.error).toContain("spot can't open with a sell");
+    // A pair no mode trades deploys (its lane names spot), and the door refuses its entry: journaled, still exploring.
     const perp = await w.start({ assets: ["x:ETH", "x:USDC-USDC-perp"] });
-    expect(perp.status).toBe(409);
-    expect(perp.body.error).toContain("no mode that trades it");
+    expect(perp.status).toBe(201);
+    expect(perp.body.state).toBe("exploring");
+    expect((await w.journal()).some((e) => e.type === "refused" && e.mission_id === perp.body.id && String(e.content?.reason ?? "").includes("no mode that trades it"))).toBe(true);
   }, 30_000);
 
   test("a deposit arrives once, however many times it is sent", async () => {
     const w = await world();
+    // The books open from the first statement (valuation rule 5): a deposit sent before it is in the opening, not posted.
+    await until(async () => (await w.journal()).some((e) => e.type === "reconcile.baseline"), "a first statement");
     const money = [USDC(5)];
     expect((await w.call("POST", `/orbs/${w.orb.id}/deposit`, { command_id: "dep-1-aaaa", money })).status).toBe(200);
     expect((await w.call("POST", `/orbs/${w.orb.id}/deposit`, { command_id: "dep-1-aaaa", money })).status).toBe(200);
-    const bal = (await w.call("GET", `/orbs/${w.orb.id}/balances`)).body.balances;
-    expect(bal).toEqual([USDC(10_005)]);
+    // A repeated command finds what it made (schema.mdx): the venue took one deposit for it, and the books, which learn
+    // it from the statement (valuation.mdx rule 5), posted it once against the outside world.
+    await until(async () => JSON.stringify(await w.money()) === JSON.stringify([USDC(10_005)]), "the deposit on the books");
+    await Bun.sleep(2500); // clock-11.1a: two more statements (clock.1s) go by, so a second posting would have landed
+    const account = JSON.parse((w.db.query("SELECT data FROM thread_storage WHERE thread = 'paper' AND orb_id = ?").get(w.orb.id) as { data: string }).data);
+    const fives = (account.lines as any[]).filter((l) => l.kind === "deposit" && l.moved.some((m: any) => m.asset === "erc20:usdc" && m.amount === "5000000"));
+    expect(fives).toHaveLength(1);
+    const posted = w.db.query("SELECT amount FROM postings WHERE orb_id = ? AND account = 'external' AND asset = 'erc20:usdc' AND ABS(CAST(amount AS INTEGER)) = 5000000").all(w.orb.id);
+    expect(posted).toHaveLength(1);
+    expect(await w.money()).toEqual([USDC(10_005)]);
   }, 30_000);
 });
 
@@ -230,7 +246,7 @@ describe("waking and replaying", () => {
     await Bun.sleep(400);
     expect((await w.journal()).filter((e) => e.type === "fill").length).toBe(1);
     const stored = JSON.parse((w.db.query("SELECT data FROM thread_storage WHERE thread = 'paper' AND orb_id = ?").get(w.orb.id) as { data: string }).data);
-    expect(Object.values(stored.holds)).toEqual([{ asset: "erc20:eth", amount: "999000" }]);
+    expect(Object.values(stored.holds)).toEqual([{ asset: "erc20:eth", amount: "999000000000000000" }]); // in the instrument's 18 decimals
   }, 30_000);
 
   test("off across a stop: on restart the replay fires it, and missing bars mark it", async () => {
@@ -306,22 +322,28 @@ describe("an orb's one account", () => {
 
   test("a venue saying wait to one paper orb doesn't hold up another on the same thread", async () => {
     const w = await world();
-    const other = (await w.call("POST", "/orbs", { command_id: cmd(), sector_id: w.sector.id, name: "Other", network: "real-net", starting: [USDC(10)] })).body;
+    const other = (await w.call("POST", "/orbs", { command_id: cmd(), sector_id: w.sector.id, name: "Other", network: "real-net", starting: [USDC(10_000)] })).body;
     await until(async () => (await w.call("GET", `/orbs/${other.id}`)).body.state === "connected", "connected");
     await w.call("POST", `/orbs/${w.orb.id}/drills`, { kind: "rate_limit", retry_after_ms: 20_000 });
     // The drill is the venue's next answer, whoever asks: a balances read, or the kit's own statement on clock.1s
     // (threads/kit/paper-kit.js `speak`), whose error shuts the gate when the host hears it on statement.{orb}. So wait
     // for the gate itself, not for one read to be the one that meets the drill.
-    await until(async () => (await w.call("GET", `/orbs/${w.orb.id}/balances`)).status === 502, "the drilled orb's gate shut", 10_000);
-    expect((await w.call("GET", `/orbs/${other.id}/balances`)).status).toBe(200);
-    // The gate holds for the venue's wait, so the drilled orb is still shut while the other one answers.
-    expect((await w.call("GET", `/orbs/${w.orb.id}/balances`)).status).toBe(502);
+    // Balances are read from the books now (valuation rule 5), so the gate shows where it acts: the drilled orb's entry
+    // is refused with the time left, nothing sent (threads/errors.mdx, the gate), while the other orb still trades.
+    const refusedForWait = async (m: { id: number }) => (await w.journal()).some((e) => e.type === "refused" && e.mission_id === m.id && /rate limited for another \d+ ms/.test(String(e.content?.reason ?? "")));
+    // 15 s, not 10: each try is a whole one-trade deployment (deploy, approve, the composer's ask), seconds each.
+    await until(async () => refusedForWait((await w.start({})).body), "the drilled orb's gate shut", 15_000);
+    const theirs = (await startTrade({ call: w.call }, other, { spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty: ETH(1) } })).body;
+    await w.settled(theirs.id, "live");
+    // The gate holds for the venue's wait, so the drilled orb is still shut while the other one trades.
+    expect(await refusedForWait((await w.start({})).body)).toBe(true);
   }, 30_000);
 });
 
 describe("the statement and drills", () => {
   const kills = async (w: Awaited<ReturnType<typeof world>>) => ((await w.call("GET", `/sectors/${w.sector.id}/kills`)).body as any[]).map((k) => k.reason);
-  const fast = { env: { REFLEX_MS: "20" } };
+  // Silence is 60 s on a real host (STATEMENT_SILENT_MS, 3828500); these tests shorten it, as errors.test does.
+  const fast = { env: { REFLEX_MS: "20", STATEMENT_SILENT_MS: "3000" } };
   const live = async (w: Awaited<ReturnType<typeof world>>, body: object = {}) => {
     const m = (await w.start(body)).body;
     await w.settled(m.id, "live");
@@ -335,7 +357,10 @@ describe("the statement and drills", () => {
     await live(w);
     expect((await drill(w, { kind: "change_balance", money: { amount: "-5000000", asset: "erc20:usdc", decimals: 6 } })).status).toBe(200);
     await until(async () => (await kills(w)).includes("unexplained_money"), "the kill");
-    expect((await w.start({ assets: ["paper:eth", "paper:usdc"] })).status).toBe(409);
+    // No new risk: while the kill stands the host starts no exploration (composer/missions.5 and .9), so no mission is made.
+    const started = (await w.journal()).filter((e) => e.type === "mission.started").length;
+    await expectNoExploration(w, w.orb, await w.start({ assets: ["paper:eth", "paper:usdc"] }));
+    expect((await w.journal()).filter((e) => e.type === "mission.started").length).toBe(started);
     const entry = (await w.journal()).find((e) => e.type === "reconcile.unexplained");
     expect(entry.content.asset).toBe("erc20:usdc");
     const posted = w.db.query("SELECT amount FROM postings WHERE account = 'suspense' AND orb_id = ?").all(w.orb.id) as { amount: string }[];
@@ -426,8 +451,12 @@ describe("the statement and drills", () => {
     await w.call("POST", `/missions/${m.id}/close`, { part: 1 });
     await Bun.sleep(300);
     expect((await w.journal()).filter((e) => e.type === "fill").length).toBe(1);
-    const actions = w.db.query("SELECT id, trade_id, kind FROM actions WHERE mission_id = ?").all(m.id) as { id: string; trade_id: string; kind: string }[];
-    expect(actions.map((a) => a.trade_id)).toEqual(actions.map((a) => a.id));
+    // No sell leaves for a position that's gone. The entry's stop (sized "held" since 9.4d, so it rests) is the one
+    // order in the way, and a whole close cancels it first (door rule 16).
+    const actions = w.db.query("SELECT id, kind, target_id, trade FROM actions WHERE mission_id = ?").all(m.id) as { id: string; kind: string; target_id: string | null; trade: string | null }[];
+    const sells = actions.filter((a) => a.kind === "trade" && a.trade !== null && JSON.parse(a.trade).spot.side === "sell");
+    expect(sells.map((a) => JSON.parse(a.trade!).spot.type)).toEqual(["stop_loss"]);
+    expect(actions.filter((a) => a.kind === "cancel").map((a) => a.target_id)).toEqual(sells.map((a) => a.id));
   }, 30_000);
 
   test("a waiting stop no longer blinds the check", async () => {
@@ -457,7 +486,8 @@ describe("the statement and drills", () => {
     const m = await live(w);
     await drill(w, { kind: "silence", on: true });
     await until(async () => (await kills(w)).includes("no_statement"), "unverified");
-    expect((await w.start({ assets: ["paper:eth", "paper:usdc"] })).status).toBe(409);
+    // No new risk: the host starts no exploration while the kill stands (composer/missions.5 and .9).
+    await expectNoExploration(w, w.orb, await w.start({ assets: ["paper:eth", "paper:usdc"] }));
     await drill(w, { kind: "silence", on: false });
     await until(async () => !(await kills(w)).includes("no_statement"), "it lifting");
     expect((await w.mission(m.id)).state).toBe("live");
@@ -470,17 +500,25 @@ describe("the statement and drills", () => {
     const m = (await w.start({})).body;
     await w.settled(m.id, "live");
     expect((await w.journal()).filter((e) => e.type === "fill").length).toBe(1);
-    const actions = w.db.query("SELECT state FROM actions WHERE mission_id = ?").all(m.id) as { state: string }[];
-    expect(actions.map((a) => a.state)).toEqual(["done"]);
+    // The entry, done once, and its stop resting beside it (one-trade deployments, 9.4d: the stop rests, composer/overview.12).
+    const rows = () => w.db.query("SELECT state, trade FROM actions WHERE mission_id = ?").all(m.id) as { state: string; trade: string }[];
+    await until(async () => rows().some((a) => a.state === "resting"), "its stop resting");
+    const actions = rows();
+    expect(actions.map((a) => [JSON.parse(a.trade).spot.type, a.state])).toEqual([["market", "done"], ["stop_loss", "resting"]]);
   }, 30_000);
 
   test("a lost reply leaves the action unknown, and the money moved at the venue", async () => {
     const w = await world({ env: { SWEEP_MS: "60000" } }); // nobody asks about it yet
     await drill(w, { kind: "lose_reply" });
     const m = (await w.start({})).body;
-    await until(async () => (w.db.query("SELECT state FROM actions WHERE mission_id = ?").get(m.id) as { state: string }).state === "unknown", "unknown");
+    // The entry may not be asked yet when the mission is handed back: wait for its action, and for it to be unknown.
+    // 15 s, not 8: a lost reply turns unknown only at the call's own timeout, 10 s by default (trading.ts callTimeout).
+    await until(async () => (w.db.query("SELECT state FROM actions WHERE mission_id = ?").get(m.id) as { state: string } | null)?.state === "unknown", "unknown", 15_000);
     expect((await w.journal()).filter((e) => e.type === "fill").length).toBe(0);
-    expect((await w.call("GET", `/orbs/${w.orb.id}/balances`)).body.balances.find((b: any) => b.asset === "erc20:eth").amount).toBe("999000");
+    // The money moved at the venue: the paper account holds it, while the books, with no fill, don't yet (valuation rule 5).
+    const account = JSON.parse((w.db.query("SELECT data FROM thread_storage WHERE thread = 'paper' AND orb_id = ?").get(w.orb.id) as { data: string }).data);
+    expect(account.balances["erc20:eth"]?.amount).toBe("999000000000000000"); // the instrument's 18 decimals
+    expect((await w.money()).find((b) => b.asset === "erc20:eth")).toBeUndefined();
   }, 30_000);
 
   test("only closes you start: no agent, reflex or sweep closes on an orb nobody can check", () => {
@@ -509,8 +547,8 @@ describe("the statement and drills", () => {
     await w.call("POST", `/missions/${m.id}/close`, { part: 1 });
     await w.settled(m.id, "closed");
     expect((await w.journal()).some((e) => e.type === "position.dust")).toBe(true);
-    const eth = (await w.call("GET", `/orbs/${w.orb.id}/balances`)).body.balances.find((b: any) => b.asset === "erc20:eth");
-    expect(eth.amount).toBe("9000"); // 0.999 held, 0.99 sold
+    const eth = (await w.money()).find((b) => b.asset === "erc20:eth");
+    expect(eth?.amount).toBe("9000000000000000"); // 0.999 held, 0.99 sold: 0.009 in the instrument's 18 decimals
   }, 30_000);
 
   test("only a paper orb runs drills", async () => {

@@ -10,6 +10,7 @@ import { composerThreshold, factVars, refuseOverThreshold } from "../composer/wa
 import { canonicalHash, Money } from "@agentix/kernel";
 import { fitTickInFile, readsTick } from "../composer/store";
 import { apply, decideClose, decideStop, NO_KILLS, missionOf, Refused, type Book } from "../trading/engine";
+import { ticketFiresAtOnce } from "../modes/triggers";
 import { decimal, e18, firedInBar, firstTouched, losesMore, moneyOf, slipped, volumeCap } from "../threads/kit/fill.js";
 import { scaled } from "../threads/market";
 import { Amounts } from "@agentix/kernel";
@@ -111,7 +112,9 @@ const decimalText = (v: number | string): string => {
 const triggerOf = (t: Ticket): string => ("trigger_price" in t && typeof t.trigger_price === "string" ? t.trigger_price : "");
 
 function unitsOf(q: number | string, decimals: number, asset: string): bigint {
-  const text = String(q);
+  // A small size comes out of the composer as a number like 1e-12: written out first, as the live door does
+  // (door-bridge.ts unitsOf), or a test refuses what live sends.
+  const text = decimalText(q);
   const [whole, frac = ""] = text.split(".");
   if (frac.length > decimals) throw new Refused("instrument", `${text} has more places than the ${decimals} decimals of ${asset}`);
   return scaled(text, decimals);
@@ -521,6 +524,14 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
               return { ask: ask.id, status: "refused", reason: d.refusal.reason };
             }
           }
+        }
+        // A trigger on the wrong side of the price now would fire at once: refused, by name, before any lock is counted,
+        // as live refuses it (modes/spot/order-types, stop-loss and take-profit "Refused when"; the door's armStop checks
+        // it before admitStop). The price now is the last close the replay has seen.
+        const atOnce = ticketFiresAtOnce(asked.ticket, testFills.closeSide, String(currentBar()[4]));
+        if (atOnce) {
+          refused.push({ at: lastEventAt, step: "policy", reason: atOnce });
+          return { ask: ask.id, status: "refused", reason: atOnce };
         }
         // An oco arms both kinds at once, so it is judged against both pools, whichever is deeper.
         const reserved = body.order.type === "take_profit" ? reservedKind(owner.id, "target")

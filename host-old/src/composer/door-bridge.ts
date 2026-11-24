@@ -1,10 +1,11 @@
 import type { Database } from "bun:sqlite";
-import { row } from "@agentix/kernel";
+import { isOneOf, row } from "@agentix/kernel";
 import { z } from "zod";
 import { Refusal } from "../tradespace/errors";
 import { journalRefusal, Refused, refusalOfAsk } from "../trading/door";
 import { fillsOf, type By } from "../trading/journal";
 import { baseOf, Exit, readTrade, TradeRefused } from "../modes";
+import { ACTION_FINAL } from "../lifecycle/machines";
 import { lanesOf } from "../reflex/lanes";
 import { ExpectationTable, measureApplies, type Measure } from "../trading/expectations";
 import { AssetList } from "../modes/assets";
@@ -95,7 +96,7 @@ function reportOf(db: Database, ask: string, made: readonly Action[]): DoorRepor
   const actions = made.filter((a) => a.kind !== "cancel");
   if (!actions.length) {
     const cancels = made.filter((a) => a.kind === "cancel");
-    const allFinal = cancels.length > 0 && cancels.every((c) => c.state === "done" || c.state === "failed");
+    const allFinal = cancels.length > 0 && cancels.every((c) => isOneOf(ACTION_FINAL, c.state));
     const stillOwed = cancels.some((c) => {
       const r = row(z.object({ ask_sell: z.string().nullable(), ask_stop: z.string().nullable() }), db.query("SELECT ask_sell, ask_stop FROM actions WHERE id = ?").get(c.id));
       return !!(r?.ask_sell || r?.ask_stop);
@@ -192,13 +193,6 @@ export function createDoorBridge(deps: { db: Database; trading: Trading; deploym
     if (lane.stopped_at !== null) throw new Unsendable(`lane ${ask.to} on orb ${lane.orb_id} is stopped`);
     const coin = AssetList.safeParse(body.data.coin ?? conn.data.assets);
     if (!coin.success) throw new Unsendable(`${ask.to} names no single coin for this order`);
-    const i = await deps.trading.instrumentFor(lane.orb_id, coin.data, conn.data.mode);
-    if (order.qty !== undefined && order.quote_qty !== undefined) throw new Unsendable("the order names both qty and quote_qty");
-    // `"held"` (spot rule 8) is a sell's size the door works out at placing time: no amount is sent from here.
-    const held = order.qty === "held";
-    const amount = order.qty === undefined || held ? undefined : unitsOf(order.qty, i.qty_decimals, i.qty_asset);
-    const spend = order.quote_qty === undefined ? undefined : unitsOf(order.quote_qty, i.quote_decimals, i.quote);
-
     // Whether it opens is the mode's to say (`openProblem`), never a side's name: one that can open is an entry, and
     // anything else gets out of what is held. An order with no size is asked about at none, and can't open.
     const bracket = (b: z.infer<typeof Bracket>) => ({ trigger_price: decimalText(b.trigger_price), ...(b.price !== undefined ? { price: decimalText(b.price) } : {}) });
@@ -211,6 +205,25 @@ export function createDoorBridge(deps: { db: Database; trading: Trading; deploym
       ...(order.stop_loss ? { stop_loss: bracket(order.stop_loss) } : {}),
       ...(order.take_profit ? { take_profit: bracket(order.take_profit) } : {}),
     };
+
+    // Whether it opens is known from the ask alone, placed as written (the mode reads its side, type, prices and
+    // brackets; no size is needed), so the one instrument read is decided here: an exit or a stop goes past a shut gate,
+    // an entry never reaches the thread behind one (threads/errors.mdx, the gate). An ask the mode can't read is an entry.
+    const exits = (() => {
+      try {
+        const probe = readTrade({ [conn.data.mode ?? "spot"]: { assets: coin.data, side: order.side, qty: { amount: "0", asset: coin.data[0], decimals: 0 }, ...placed } });
+        return probe.mode.openProblem(probe.ticket) !== null;
+      } catch {
+        return false;
+      }
+    })();
+    const i = await deps.trading.instrumentFor(lane.orb_id, coin.data, conn.data.mode, { urgent: exits });
+    if (order.qty !== undefined && order.quote_qty !== undefined) throw new Unsendable("the order names both qty and quote_qty");
+    // `"held"` (spot rule 8) is a sell's size the door works out at placing time: no amount is sent from here.
+    const held = order.qty === "held";
+    const amount = order.qty === undefined || held ? undefined : unitsOf(order.qty, i.qty_decimals, i.qty_asset);
+    const spend = order.quote_qty === undefined ? undefined : unitsOf(order.quote_qty, i.quote_decimals, i.quote);
+
     const asked = {
       [conn.data.mode ?? "spot"]: {
         assets: coin.data,
@@ -224,17 +237,18 @@ export function createDoorBridge(deps: { db: Database; trading: Trading; deploym
     if (read.mode.openProblem(read.ticket) === null) {
       if (held) throw new Unsendable("a buy can't be sized \"held\": it holds nothing yet");
       if (amount === undefined && spend === undefined) throw new Unsendable("the order names no qty");
-      return deps.trading.enter(ask.mission, lane.orb_id, asked, COMPOSER, { id: ask.id, to: ask.to, block: ask.block, expect: askExpectValid });
+      // The read above is the door's too: it is handed on, never made twice.
+      return deps.trading.enter(ask.mission, lane.orb_id, asked, COMPOSER, { id: ask.id, to: ask.to, block: ask.block, expect: askExpectValid }, i);
     }
     // An exit: a stop rests over the trade it guards (`admitStop`); any other type sells what is held, first-in,
     // first-out, placed as asked. Both are the one close path in the door (`closingTrade`).
     const exit = Exit.parse(placed);
     if (exit.type === "stop_loss" || exit.type === "stop_loss_limit") {
       if (exit.trigger_price === undefined) throw new Unsendable("the stop names no trigger_price");
-      await deps.trading.armStop(ask.mission, exit.trigger_price, COMPOSER, { qty: held ? "held" : amount, ask: { id: ask.id, to: ask.to, block: ask.block, expect: askExpectValid }, coin: coin.data, orbId: lane.orb_id, ...(exit.price !== undefined ? { price: exit.price } : {}) });
+      await deps.trading.armStop(ask.mission, exit.trigger_price, COMPOSER, { qty: held ? "held" : amount, ask: { id: ask.id, to: ask.to, block: ask.block, expect: askExpectValid }, coin: coin.data, orbId: lane.orb_id, instrument: i, ...(exit.price !== undefined ? { price: exit.price } : {}) });
       return deps.trading.actionsOfAsk(ask.mission, ask.id);
     }
-    await deps.trading.close(ask.mission, amount === undefined ? undefined : String(amount), COMPOSER, { ask: { id: ask.id, to: ask.to, block: ask.block, expect: askExpectValid }, coin: coin.data, exit, orbId: lane.orb_id, ...(held ? { held: true } : {}) });
+    await deps.trading.close(ask.mission, amount === undefined ? undefined : String(amount), COMPOSER, { ask: { id: ask.id, to: ask.to, block: ask.block, expect: askExpectValid }, coin: coin.data, exit, orbId: lane.orb_id, instrument: i, ...(held ? { held: true } : {}) });
     return deps.trading.actionsOfAsk(ask.mission, ask.id);
   }
 

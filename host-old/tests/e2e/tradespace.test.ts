@@ -1,11 +1,14 @@
 // Flow 02: real host process, real migrations, the real threads folder, real kills. The only
 // stand-in is the sandbox, which doesn't exist until Flow 03.
 import { Database } from "bun:sqlite";
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test, setDefaultTimeout } from "bun:test";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { canonicalHash } from "@agentix/kernel";
+
+// A realistic default for a file that boots a host (testing rule 2); a test that needs longer says why.
+setDefaultTimeout(30_000);
 
 const FIXTURE = join(import.meta.dir, "../fixtures/host.ts");
 const THREADS = join(import.meta.dir, "../../../threads");

@@ -298,6 +298,12 @@ pub fn threshold(formula: &str, facts: &str) -> String {
     if let Some(missing) = f.reads.iter().find(|n| !facts.contains_key(*n)) {
         return cant(format!("no fact {missing}"));
     }
+    // A function nothing offers is refused before it runs, as at save (cel rule 1): a branch that never
+    // reaches it would otherwise hide it from every check.
+    let unknown = f.unknown_functions();
+    if !unknown.is_empty() {
+        return cant(formula::not_offered(&unknown));
+    }
     match f.run(&facts, &[], formula::Wants::Bool) {
         Ok(v) => json!({ "result": v }).to_string(),
         Err(why) => cant(why),

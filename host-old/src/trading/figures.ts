@@ -26,8 +26,11 @@ export const INFLATION = {
   proration: "simple" as const,
 };
 
+/** The price source's quote in USD, both sides as it gave them: valueInUsd takes the midpoint, and refuses a
+ * quote with one side or crossed (valuation rule 4, quote rules 10 and 12). */
 export type Price = {
-  usdPerUnit: string | number;
+  bid: string | null;
+  ask: string | null;
   as_of?: number;
   closed?: boolean;
   source?: string;
@@ -72,10 +75,9 @@ export function createMoneyViews(deps: {
       const quote = await deps.price(h.asset, { at: o.at, sectorId: o.sectorId, orbId: o.orbId });
       try {
         if (!quote) throw new NoValue(`${source} has no price for ${h.asset}`);
-        const p = String(quote.usdPerUnit);
         const value = valueInUsd(
           Money.of(h.amount, h.asset, h.decimals),
-          { bid: p, ask: p, as_of: quote.as_of ?? o.at, closed: quote.closed === true },
+          { bid: quote.bid, ask: quote.ask, as_of: quote.as_of ?? o.at, closed: quote.closed === true },
           { at: o.at, maxAgeMs: 60_000, source: quote.source ?? source },
         );
         total += value.usd.amount;
@@ -144,10 +146,9 @@ export function createMoneyViews(deps: {
       const quote = await deps.price(w.asset, { at: o.at, sectorId: o.sectorId });
       try {
         if (!quote) throw new NoValue(`${source} has no price for ${w.asset}`);
-        const p = String(quote.usdPerUnit);
         const value = valueInUsd(
           Money.of(abs, w.asset, w.decimals),
-          { bid: p, ask: p, as_of: quote.as_of ?? o.at, closed: quote.closed === true },
+          { bid: quote.bid, ask: quote.ask, as_of: quote.as_of ?? o.at, closed: quote.closed === true },
           { at: o.at, maxAgeMs: 60_000, source: quote.source ?? source },
         );
         total += sign * value.usd.amount;
@@ -195,8 +196,7 @@ export function createMoneyViews(deps: {
         const money: MoneyWire = { amount: String(h.amount), asset: h.asset, decimals: h.decimals };
         try {
           if (!quote) throw new NoValue(`${sectorMode(orb.sector_id) === "paper" ? "paper-dex" : (priceSource(deps.db) ?? "paper-dex")} has no price for ${h.asset}`);
-          const p = String(quote.usdPerUnit);
-          const value = valueInUsd(Money.of(h.amount, h.asset, h.decimals), { bid: p, ask: p, as_of: quote.as_of ?? at, closed: quote.closed === true }, { at, maxAgeMs: 60_000, source: quote.source ?? (sectorMode(orb.sector_id) === "paper" ? "paper-dex" : (priceSource(deps.db) ?? "paper-dex")) });
+          const value = valueInUsd(Money.of(h.amount, h.asset, h.decimals), { bid: quote.bid, ask: quote.ask, as_of: quote.as_of ?? at, closed: quote.closed === true }, { at, maxAgeMs: 60_000, source: quote.source ?? (sectorMode(orb.sector_id) === "paper" ? "paper-dex" : (priceSource(deps.db) ?? "paper-dex")) });
           out.push({ asset: h.asset, amount: money, usd: value.usd.toWire(), as_of: value.as_of });
         } catch (error) {
           if (!(error instanceof NoValue)) throw error;

@@ -2,7 +2,7 @@
 // A real host and real workerd, with a venue whose statement the test writes and a model that scripts
 // what a clerk might try.
 import { Database } from "bun:sqlite";
-import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, describe, expect, test, setDefaultTimeout } from "bun:test";
 import { assertHealthy, startTestHost, stopDedicated, uniqueCmd, type TestHost } from "../fixtures/test-host";
 import { waitUntil } from "../fixtures/wait";
 import { cpSync, mkdtempSync, readFileSync } from "node:fs";
@@ -15,6 +15,9 @@ import { post } from "../../src/trading/books";
 import { liftKill, raiseKill, KillRefused } from "../../src/trading/kills";
 import { append } from "../../src/trading/journal";
 import { NoValue } from "../../src/trading/valuation";
+
+// A realistic default for a file that boots a host (testing rule 2); a test that needs longer says why.
+setDefaultTimeout(30_000);
 
 const FIXTURE = join(import.meta.dir, "fixtures/host.ts");
 type Call = { tool: string; args: object };

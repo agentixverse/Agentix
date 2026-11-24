@@ -14382,7 +14382,7 @@
       "provesBefore": [],
       "provesAfter": [],
       "newFile": "tests/e2e/reflex.test.ts",
-      "newTitle": "the studio > a stop rests in the engine and fires inside the bar, ahead of an exit that waits for the close",
+      "newTitle": "the studio > a stop above a long's price is refused by name, as live refuses it, and the exit still closes at the next open",
       "tier": "T3",
       "status": "kept_red_bug"
     },
@@ -14460,7 +14460,7 @@
       "provesBefore": [],
       "provesAfter": [],
       "newFile": "tests/e2e/reflex.test.ts",
-      "newTitle": "the studio > a sweep runs one strategy over a range of a named value, ranked, with its warm-up right for each",
+      "newTitle": "the studio > a sweep runs one strategy over a range of a named value, ranked, each as it runs alone",
       "tier": "T3",
       "status": "mapped"
     },
@@ -17345,7 +17345,7 @@
       "provesBefore": [],
       "provesAfter": [],
       "newFile": "tests/unit/tie.test.ts",
-      "newTitle": "the engine, through replayBatch (composer world, 9.4b ties restored) > an off-tick stop the door refuses, like live (the old engine fitted it)",
+      "newTitle": "the engine, through replayBatch (composer world, 9.4b ties restored) > an off-tick stop formula is snapped onto the tick by the converted strategy's own modifier, never by the door",
       "tier": "T1",
       "status": "mapped"
     },

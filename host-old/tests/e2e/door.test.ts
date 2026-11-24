@@ -2,10 +2,10 @@
 // host process and real kills. Every invariant is checked against the venue's own book, not
 // against what Agentix believes.
 import { Database } from "bun:sqlite";
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test, setDefaultTimeout } from "bun:test";
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { ACTION_IN_FLIGHT } from "../../src/lifecycle/machines";
 import { socketFolderPath } from "../../src/sandbox/sandboxes";
 import { sandboxPids, stopHost } from "../fixtures/stop";
@@ -23,10 +23,13 @@ const committedOn = (db: Database, orbId: number, asset: string) => committedByM
 import { append } from "../../src/trading/journal";
 import { fillLegs, post } from "../../src/trading/books";
 
+// A realistic default for a file that boots a host (testing rule 2); a test that needs longer says why.
+setDefaultTimeout(30_000);
+
 const FIXTURE = join(import.meta.dir, "../fixtures/host.ts");
 const THREADS = join(import.meta.dir, "../../../threads");
 const FAULT = join(import.meta.dir, "../fixtures/fault-threads");
-const hosts: { proc: ReturnType<typeof Bun.spawn>; dir: string }[] = [];
+const hosts: { proc: ReturnType<typeof Bun.spawn>; dir: string; events: any[] }[] = [];
 const dirs: string[] = [];
 const worlds: TradingWorld[] = [];
 // Runs after every test, even one that threw or timed out. A host still up is stopped the way the app stops:
@@ -37,8 +40,13 @@ afterEach(async () => {
   for (const w of worlds.splice(0)) await w.close().catch(() => {});
   const failures: string[] = [];
   const stopped = new Set<string>();
-  for (const { proc, dir } of hosts.splice(0)) {
-    if (proc.signalCode !== null) continue; // killed: its leftovers are cleaned below, quietly
+  for (const { proc, dir, events } of hosts.splice(0)) {
+    if (proc.signalCode !== null) {
+      // Killed: its leftovers are cleaned here and below, quietly. A killed host never ran its composers' stop, so
+      // their socket folders, which it logged as it started each one, go too (as test-host.ts does for its hosts).
+      for (const e of events) if (e.event === "composer.started" && typeof e.sockets === "string" && /^agx-c-[0-9a-f]{10}$/.test(basename(e.sockets))) rmSync(e.sockets, { recursive: true, force: true });
+      continue;
+    }
     stopped.add(dir);
     if (!(await stopHost(proc))) failures.push(`host ${proc.pid} did not stop on SIGTERM`);
   }
@@ -77,9 +85,9 @@ async function host(dir: string, threads: string, env: Record<string, string> = 
     stdout: "pipe",
     stderr: "ignore",
   });
-  hosts.push({ proc, dir });
-  let port = 0;
   const events: any[] = [];
+  hosts.push({ proc, dir, events });
+  let port = 0;
   let onOpen!: () => void;
   const opened = new Promise<void>((r) => (onOpen = r));
   (async () => {
@@ -237,8 +245,17 @@ describe("a round trip", () => {
     expect(closed.position).toBe("0");
     expect(venue(dir, orb.id).positions[JSON.stringify(["x:ok-ok", "x:USDC"])]).toBe("0");
     // Reconciliation hears each fill and writes on its own account, so it isn't counted.
-    const types = (await h.call("GET", `/sectors/${sector.id}/journal`)).body.map((e: any) => e.type).filter((t: string) => !t.startsWith("reconcile"));
-    expect(types).toEqual(["mission.started", "fill", "mission.live", "mission.closing", "fill", "mission.closed"]);
+    const journal = (await h.call("GET", `/sectors/${sector.id}/journal`)).body as any[];
+    const types = journal.map((e: any) => e.type).filter((t: string) => !t.startsWith("reconcile"));
+    // The mission's own story, in order; what is measured is told beside it (composer/expectations.2).
+    expect(types.filter((t: string) => !t.startsWith("expectation."))).toEqual(["mission.started", "fill", "mission.live", "mission.closing", "fill", "mission.closed"]);
+    // fault-dex quotes 1 and fills the buy at 100: its slippage is far past the default limit of 60 bps, so the buy's
+    // own action is missed by limit (rules 2 and 5), and nothing else changes (rule 8).
+    const buyAction = journal.find((e: any) => e.type === "fill").content.action_id;
+    const missed = journal.filter((e: any) => e.type === "expectation.missed" && e.cause === buyAction && e.content?.measure === "slippage_bps");
+    expect(missed).toHaveLength(1);
+    expect(missed[0].content).toMatchObject({ by: "limit", limit: 60 });
+    expect(missed[0].content.value).toBeGreaterThan(60);
     checkInvariants(dir, orb.id);
   }, budget(0));
 
@@ -442,7 +459,7 @@ describe("closing safely", () => {
   test("a stop that fires at the venue lands as a fill, and the mission closes", async () => {
     const { h, orb, dir } = await setupLocal();
     const m = await started(h, orb, ["x:ok-ok", "x:USDC"]);
-    await h.call("POST", `/missions/${m.id}/stop`, { trigger_price: "1" });
+    await h.call("POST", `/missions/${m.id}/stop`, { trigger_price: "0.99" });
     await settled(h, m.id, "closed");
     expect(venue(dir, orb.id).positions[JSON.stringify(["x:ok-ok", "x:USDC"])]).toBe("0");
     checkInvariants(dir, orb.id);
@@ -646,7 +663,7 @@ describe("crashes", () => {
     worlds.splice(worlds.indexOf(w0), 1);
     await w0.kill();
     const b1 = await host(dir, threads, { SWEEP_MS: "100000" });
-    await b1.call("POST", `/missions/${m.id}/stop`, { trigger_price: "1" });
+    await b1.call("POST", `/missions/${m.id}/stop`, { trigger_price: "0.99" });
     await b1.kill();
     const b = await host(dir, threads);
     const end = (await b.call("GET", `/missions/${m.id}`)).body;
@@ -858,7 +875,7 @@ describe("what's committed on an orb", () => {
     fresh.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-ox', 'paper-net', 'Main', 'connected', ?)", [t0]);
     fresh.run("INSERT INTO thread_registry (id, hash, name, version, manifest, state, found_at) VALUES (1, 'h', 'fault-dex', '1.0.0', '{}', 'installed', ?)", [t0]);
     fresh.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, 'h', 'fault-dex', 'extension', 'attached', ?)", [t0]);
-    fresh.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, 'user', 'live', 'c-mx', 'x', ?)", [t0]);
+    fresh.run("INSERT INTO missions (id, sector_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 'user', 'live', 'c-mx', 'x', ?)", [t0]); // a mission's orb is on its trades (0039)
     for (const [id, state] of [["sp_a", "resting"], ["sp_b", "sent"]] as const)
       fresh.run(
         "INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES (?, 1, 1, 1, 1, 'trade', ?, ?, ?, 'user', ?)",
@@ -876,7 +893,7 @@ describe("what's committed on an orb", () => {
     fresh.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-op', 'paper-net', 'Main', 'connected', ?)", [t0]);
     fresh.run("INSERT INTO thread_registry (id, hash, name, version, manifest, state, found_at) VALUES (1, 'h', 'fault-dex', '1.0.0', '{}', 'installed', ?)", [t0]);
     fresh.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, 'h', 'fault-dex', 'extension', 'attached', ?)", [t0]);
-    fresh.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, 'user', 'live', 'c-mp', 'x', ?)", [t0]);
+    fresh.run("INSERT INTO missions (id, sector_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 'user', 'live', 'c-mp', 'x', ?)", [t0]); // a mission's orb is on its trades (0039)
     const trade = JSON.stringify({ spot: { assets: ["x:A", "x:B"], side: "buy", type: "market", quote_qty: { amount: "100", asset: "paper:usdc", decimals: 6 }, base: { asset: "paper:eth", decimals: 0 } } });
     fresh.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('sp_p', 1, 1, 1, 1, 'trade', ?, 'sp_p', 'resting', 'user', ?)", [trade, t0]);
     const qty = { amount: "50", asset: "paper:eth", decimals: 0 };
@@ -1017,6 +1034,27 @@ describe("6.8a: the door counts trades", () => {
     listed.capabilities.trade.spot.brackets = false;
     const noBrackets = world(listed, "live");
     expect(refusalOf(() => requireDeclared(noBrackets, threadId, { mode: "spot", type: "market", brackets: true })).step).toBe("kind");
+  });
+
+  // threads/paper-venue.mdx (the door checks both declarations) and laws/door.mdx rule 4: at the door, at run time,
+  // apart from any check made when it was deployed: an order paper can't simulate, or one the thread doesn't declare,
+  // is refused by name before anything is minted or sent.
+  test("at the door: an order paper can't simulate, and one the thread doesn't declare, are refused by name", () => {
+    const listed = JSON.parse(JSON.stringify(FAULT_DEX));
+    listed.capabilities.trade.spot.order_types = ["market", "limit", "stop_loss", "stop_loss_limit", "oco"];
+    const paper = world(listed, "paper");
+    const threadId = (paper.query("SELECT id FROM threads").get() as { id: number }).id;
+    for (const type of ["stop_loss_limit", "oco"] as const) {
+      const refused = refusalOf(() => requireDeclared(paper, threadId, { mode: "spot", type }));
+      expect([refused.step, refused.message]).toEqual(["kind", `paper doesn't simulate ${type} orders`]);
+    }
+    const marketOnly = JSON.parse(JSON.stringify(FAULT_DEX));
+    marketOnly.capabilities.trade.spot.order_types = ["market"];
+    const live = world(marketOnly, "live");
+    const liveThread = (live.query("SELECT id, name FROM threads").get() as { id: number; name: string });
+    const stop = refusalOf(() => requireDeclared(live, liveThread.id, { mode: "spot", type: "stop_loss" }));
+    expect([stop.step, stop.message]).toEqual(["kind", `${liveThread.name} doesn't declare stop_loss orders`]);
+    expect((live.query("SELECT COUNT(*) AS n FROM actions").get() as { n: number }).n).toBe(0);
   });
 
   test("a trigger off the tick is refused naming the tick, and 2400.01 goes through unchanged", () => {

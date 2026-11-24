@@ -2,7 +2,7 @@
 // A buy fires when the bar's range reaches its limit, at the open when the open is already through it,
 // otherwise at the limit; a sell is the mirror. Slippage is applied and capped so a buy never fills above
 // its limit and a sell never below. Unit-tested here; the venue's resting and filling is L3's file below.
-import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, test, setDefaultTimeout } from "bun:test";
 import { ceilLimit, e18, firedAtQuote as _firedAtQuote, firedInBar as _firedInBar } from "../../src/threads/kit/fill.js";
 import { startTrade } from "../fixtures/start-trade";
 
@@ -108,6 +108,9 @@ import { join } from "node:path";
 import { assertHealthy, startTestHost, uniqueCmd, type TestHost } from "../fixtures/test-host";
 import { waitUntil } from "../fixtures/wait";
 
+// A realistic default for a file that boots a host (testing rule 2); a test that needs longer says why.
+setDefaultTimeout(30_000);
+
 let shared: TestHost | null = null;
 afterEach(() => {
   assertHealthy(shared);
@@ -201,15 +204,18 @@ describe("a limit on paper", () => {
 
   test("a stop with its price is still refused on paper, like an oco", async () => {
     const w = await world();
+    // The door checks both declarations (paper-venue.mdx): an order must be one that can be simulated. A trade
+    // opens through its one-trade deployment, so its lane is refused at deploy, naming the type, and nothing fills.
     const bad = await w.start({ type: "stop_loss_limit", trigger_price: "2500", price: "2400" });
-    expect(bad.status).toBe(201);
-    await until(async () => (await w.journal()).some((e) => e.type === "refused"), "the refusal", 10_000);
-    const refused = (await w.journal()).filter((e) => e.type === "refused");
-    expect(refused[0].content.reason).toContain("stop_loss_limit");
-    expect((await w.mission(bad.body.id)).state).toBe("exploring");
+    expect(bad.status).toBe(400);
+    expect(bad.body.error).toContain("paper doesn't simulate stop_loss_limit orders");
     expect((await w.journal()).filter((e) => e.type === "fill")).toEqual([]);
+    // An oco with both its legs, as an entry: refused, by name. Two rows of spot overview's "Refused when" fit it (a
+    // type its thread didn't declare; an oco that buys) and the docs don't rank them, so either may name it. The door's
+    // own paper refusal of an oco at run time is in door.test.
     const oco = await w.start({ type: "oco", stop_loss: { trigger_price: "2500" }, take_profit: { trigger_price: "3500" } });
-    expect(oco.status).toBeGreaterThanOrEqual(400);
+    expect(oco.status).toBe(400);
+    expect(oco.body.error).toMatch(/paper doesn't simulate oco orders|an oco that buys can't open/);
   }, 30_000);
   test("a resting limit fills on a later quote that gets through, capped at its limit", async () => {
     const w = await world();

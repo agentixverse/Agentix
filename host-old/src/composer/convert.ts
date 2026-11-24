@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import { rows } from "@agentix/kernel";
 import { baseOf, readTrade, type TradeJson } from "../modes";
 import { openConversionIssue } from "../reflex/adjustments";
-import type { Block, Entry, Values } from "../reflex/reflex";
+import type { Block, Entry, Read, Values } from "../reflex/reflex";
 import { declineDeployment, fittedOf, installedThreads, readVersion } from "../reflex/commands";
 import type { Needs } from "../reflex/needs";
 import { DeploymentRow, type Defaults } from "../reflex/reflex";
@@ -35,6 +35,9 @@ export type ConvertInput = {
   /** Test-only: templates with no stop convert without one (the composer doesn't need to replay a
    * stop that isn't there). Production deploys still require a stop. */
   allowNoStop?: boolean;
+  /** A test's conversion: a gate that reads a quote, which no thread serves from the past, follows its need's
+   * `in_test` (connections.mdx: it decides what a block that reads it does in a test), `pass` or `block`. */
+  inTest?: boolean;
 };
 
 /**
@@ -91,6 +94,30 @@ type ScanCtx = {
   useData: (role: string) => string;
   useQuote: () => string;
 };
+
+/**
+ * What a block's formula reads, found by the same scan that converts it: quotes and data topics, so the save can
+ * check each against what the strategy declared (concepts/strategies.mdx: every name a formula reads exists, before
+ * it is saved). A formula the converter would refuse reads what it read up to there; converting it is the deploy's.
+ */
+export function readsOfCode(code: string, kind: ScanCtx["kind"], values: Values, interval = "1m"): Read[] {
+  const reads: Read[] = [];
+  const ctx: ScanCtx = {
+    kind,
+    defaultInterval: interval,
+    values,
+    valueConnName: (k) => k,
+    useBars: (interval) => { reads.push({ kind: "bars", interval }); return "bars"; },
+    useData: (role) => { reads.push({ kind: "data", role }); return "data"; },
+    useQuote: () => { reads.push({ kind: "quote" }); return "quote"; },
+  };
+  try {
+    translateCel(code, ctx);
+  } catch (error) {
+    if (!(error instanceof ConversionRefused)) throw error;
+  }
+  return reads;
+}
 
 /**
  * Translates an old reflex Go-CEL expression into composer CEL.
@@ -220,7 +247,8 @@ function translateCel(src: string, ctx: ScanCtx): string {
           if (src[i] !== ")") throw new ConversionRefused("unsupported quote(...) syntax");
           i++;
           const conn = ctx.useQuote();
-          out += `${conn}.body[0].${side}`;
+          // A quote's sides are text (room.quote: bid and ask are strings), and the old quote("bid") was a number.
+          out += `double(${conn}.body[0].${side})`;
           continue;
         }
       } else {
@@ -306,8 +334,19 @@ export function convertTemplate(input: ConvertInput): Record<string, unknown> {
 
   const valueConnName = (k: string) => `val_${k.toLowerCase().replace(/[^a-z0-9_]/g, "_")}`;
 
-  const translate = (code: string, kind: ScanCtx["kind"]) =>
-    translateCel(code, { kind, defaultInterval: interval, values, valueConnName, useBars, useData, useQuote });
+  const translate = (code: string, kind: ScanCtx["kind"]) => {
+    const out = translateCel(code, { kind, defaultInterval: interval, values, valueConnName, useBars, useData, useQuote });
+    // A quote's sides may be absent (room.quote: bid and ask are string | null), and the composer reads an optional
+    // name only behind its has() (cel.mdx). A gate with no quote says no: that blocks an entry and holds an exit, as a
+    // formula that can't say does (composer/overview.11). A stop or target has no price without one, so it is refused.
+    const read = [...new Set([...out.matchAll(/double\(([a-z_]+\.body\[0\]\.(?:bid|ask))\)/g)].map((m) => m[1]!))];
+    if (!read.length) return out;
+    if (kind === "stop" || kind === "target") throw new ConversionRefused(`a ${kind} that reads a quote has no price when the venue gives none`);
+    // In a test, the block is disarmed the way its need says (strategies.mdx, a test's table).
+    const inTest = input.inTest ? Object.values(needs).find((n) => n.quotes)?.in_test : undefined;
+    if (inTest) return inTest === "pass" ? "true" : "false";
+    return `${read.map((r) => `has(${r})`).join(" && ")} && (${out})`;
+  };
 
   const probes = blocks.filter((b) => b.kind === "probe").map((b) => translate(b.code, "probe"));
   if (!probes.length) {
@@ -390,7 +429,9 @@ export function convertTemplate(input: ConvertInput): Record<string, unknown> {
       type: "logic",
       title: "levels",
       bound: "once",
-      pass: "true",
+      // It passes once the target can be worked out, not before: a kept value its formula can't say isn't written
+      // (blocks/overview, Store), and a once-bound block that passed early would leave the exit line reading nothing.
+      pass: `${targetCel} > 0.0`,
       keep: { target: targetCel },
     });
   }

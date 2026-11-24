@@ -2,6 +2,7 @@
 // host/. Who owns a table is read from the write-ups' Owns lines, so there is no second list to
 // drift. Build plan 0.3 is the first rule.
 import { Glob } from "bun";
+import ts from "typescript";
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -106,7 +107,9 @@ import * as machines from "../../src/lifecycle/machines";
 
 const stateNames = new Set(Object.values(machines).flatMap((m) => (m && typeof m === "object" && "states" in m ? [...(m as { states: readonly string[] }).states] : [])));
 const MACHINES = /^host-old\/src\/lifecycle\/machines\.ts$/;
-const CASTS_AT_MOST = 133; // build plan 0.4; every later step lowers it, never raises it
+// Frozen at the count on 2026-11-22 (the manager's ruling): it may only go down. Taking it back to 133 (build
+// plan 0.4) is build plan 10.1d's "The type casts" item. Every later step lowers it, never raises it.
+const CASTS_AT_MOST = 347;
 
 function spelledOut(text: string): string[] {
   const found: string[] = [];
@@ -155,7 +158,48 @@ describe("the ratchet", () => {
   });
 });
 
+/**
+ * Each `evaluate(...)` call that isn't the composer's threshold call: the callee must be `deps.evaluate` (the
+ * EvaluateThreshold the host is wired with, composer/wasm.ts), and its first argument an object literal whose
+ * effective `kind` is "threshold": the last `kind` written, with no spread after it that could override it.
+ */
+function notAThreshold(file: string, text: string): string[] {
+  const wrong: string[] = [];
+  const effectiveKind = (arg: ts.Expression | undefined): string | null => {
+    if (!arg || !ts.isObjectLiteralExpression(arg)) return null;
+    let kind: string | null = null;
+    for (const p of arg.properties) {
+      if (ts.isSpreadAssignment(p)) kind = null; // a spread may set kind: unknown from here on
+      else if (ts.isPropertyAssignment(p) && p.name.getText() === "kind") kind = ts.isStringLiteral(p.initializer) ? p.initializer.text : null;
+    }
+    return kind;
+  };
+  const visit = (n: ts.Node) => {
+    if (ts.isCallExpression(n)) {
+      const callee = ts.isPropertyAccessExpression(n.expression) ? n.expression.name.text : ts.isIdentifier(n.expression) ? n.expression.text : null;
+      if (callee === "evaluate") {
+        const bound = n.expression.getText() === "deps.evaluate";
+        if (!bound || effectiveKind(n.arguments[0]) !== "threshold") wrong.push(`${file}: ${n.getText().slice(0, 60)}`);
+      }
+    }
+    ts.forEachChild(n, visit);
+  };
+  visit(ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true));
+  return wrong;
+}
+
 describe("the ten faults of 2026-11-07 (build plan 6.8c)", () => {
+  test("the live-CEL guard reads calls, not text: a string or a comment hides none and fakes none", () => {
+    expect(notAThreshold("x.ts", 'if (url.startsWith("https://")) evaluate(strategy);')).toEqual(["x.ts: evaluate(strategy)"]);
+    expect(notAThreshold("x.ts", '// evaluate(strategy)\nconst s = "evaluate(strategy)";')).toEqual([]);
+    expect(notAThreshold("x.ts", 'await deps.evaluate({ kind: "threshold", code }, { vars });')).toEqual([]);
+    expect(notAThreshold("x.ts", 'deps.evaluate({ kind: "probe", code });')).toEqual(['x.ts: deps.evaluate({ kind: "probe", code })']);
+    // An evaluator that isn't the composer's threshold call, and a spread that overrides the kind, are both caught.
+    expect(notAThreshold("x.ts", 'strategyEngine.evaluate({ kind: "threshold", code });')).toEqual(['x.ts: strategyEngine.evaluate({ kind: "threshold", code })']);
+    expect(notAThreshold("x.ts", 'deps.evaluate({ kind: "threshold", ...block });')).toEqual(['x.ts: deps.evaluate({ kind: "threshold", ...block })']);
+    expect(notAThreshold("x.ts", 'deps.evaluate({ ...block, kind: "threshold", code });')).toEqual([]);
+  });
+
   // Fault 7: the reflex's boot scans every `signal` ever written (reflex/reflex.ts, `recover`). The composer has no
   // signal: a restart reads the deployment's save (runtime rule 8), so there is nothing to scan.
   test("fault 7: nothing on the composer's path writes or reads a signal", () => {
@@ -164,12 +208,15 @@ describe("the ten faults of 2026-11-07 (build plan 6.8c)", () => {
     expect(composer.filter((f) => /type:\s*"signal"|type = 'signal'/.test(read(f)))).toEqual([]);
   });
 
-  // Ended in 6.10a: with the Go CEL deleted, nothing outside the trading door evaluates CEL at all.
+  // Ended in 6.10a: the Go CEL is deleted, so no host code has an evaluator of its own, the door included. The host
+  // runs no strategy logic (composer/overview.3); what it evaluates is policy: a threshold over the facts, on every bar
+  // close and fill and at the door (concepts/policy.mdx), through the composer's one `threshold` call (decision 30).
   test("nothing on the live path evaluates CEL (composer/overview.3, build plan 6.8c)", () => {
-    const liveCel = scan("host-old/src/**/*.ts").filter(
-      (f) => !f.startsWith("host-old/src/trading/") && /\bcelEvaluate\b|\bcreateCel\b|\bevaluate\s*\(/.test(read(f))
-    );
-    expect(liveCel).toEqual([]);
+    const files = scan("host-old/src/**/*.ts");
+    expect(files.filter((f) => /\bcelEvaluate\b|\bcreateCel\b/.test(read(f)))).toEqual([]);
+    // Every other evaluate( call hands the composer a threshold, and nothing else: read from the syntax tree, so a
+    // string or a comment can't hide a call (or fake one).
+    expect(files.flatMap((f) => notAThreshold(f, read(f)))).toEqual([]);
   });
 });
 

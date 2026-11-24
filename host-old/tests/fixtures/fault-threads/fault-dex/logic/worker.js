@@ -177,8 +177,9 @@ async function status(actionId, env) {
   return retry(async () => {
     const { blob, etag } = await read(env);
     const stop = blob.resting[actionId];
-    // trigger_price "1" means it fires the moment it's asked about; anything else never does.
-    if (stop && stop.trigger_price === "1") {
+    // trigger_price "0.99" means it fires the moment it's asked about; anything else never does. It sits below the $1
+    // quote, so it rests when armed and fires later: a sell stop at or above the price is refused (stop-loss.mdx).
+    if (stop && stop.trigger_price === "0.99") {
       delete blob.resting[actionId];
       const report = act(blob, stop, stop.qty.amount);
       await write(env, etag, blob);

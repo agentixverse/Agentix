@@ -18,14 +18,18 @@ function world() {
   db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c', 'S', 'paper', 'active', 1)");
   db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'o', 'n', 'o', 'connected', 1)");
   const prices = new Map<string, number>();
+  // A two-sided quote, as the price source gives it; `prices` is one with bid and ask the same.
+  const quotes = new Map<string, { bid: string | null; ask: string | null }>();
   const views = createMoneyViews({
     db,
     price: async (asset) => {
+      const q = quotes.get(asset);
+      if (q) return { ...q, as_of: NOW };
       const p = prices.get(asset);
-      return p === undefined ? null : { usdPerUnit: p };
+      return p === undefined ? null : { bid: String(p), ask: String(p) };
     },
   });
-  return { db, prices, views };
+  return { db, prices, quotes, views };
 }
 
 function posting(db: Database, asset: string, amount: bigint, decimals = 18) {
@@ -42,6 +46,26 @@ function posting(db: Database, asset: string, amount: bigint, decimals = 18) {
 }
 
 describe("money views", () => {
+  // valuation.mdx rule 4, by quote.mdx rules 10 and 12: valued at the midpoint between bid and ask, and a quote
+  // with one side, or crossed, is refused: the holding is unpriced, never guessed.
+  test("a holding is valued at the midpoint, and a one-sided or crossed quote leaves it unpriced", async () => {
+    const { db, quotes, views } = world();
+    quotes.set("paper:eth", { bid: "99", ask: "101" });
+    quotes.set("paper:btc", { bid: null, ask: "50000" });
+    quotes.set("paper:sol", { bid: "21", ask: "20" });
+    posting(db, "paper:eth", 1n * 10n ** 18n);
+    posting(db, "paper:btc", 1n * 10n ** 18n);
+    posting(db, "paper:sol", 1n * 10n ** 18n);
+    const view = await views.sectorValue(1, NOW);
+    expect(view.usd.amount).toBe("10000000000"); // 1 ETH at 100, the midpoint, at 8 decimals
+    expect(view.coverage.priced).toEqual(["paper:eth"]);
+    expect(view.coverage.unpriced.map((u) => u.asset).sort()).toEqual(["paper:btc", "paper:sol"]);
+    const rows = await views.orbBalances(1, NOW);
+    expect(rows.find((r) => r.asset === "paper:eth")!.usd!.amount).toBe("10000000000");
+    expect(rows.find((r) => r.asset === "paper:btc")!.unpriced).toContain("one side");
+    expect(rows.find((r) => r.asset === "paper:sol")!.unpriced).toContain("crossed");
+  });
+
   test("a holding with no price adds nothing to usd and is named in coverage.unpriced", async () => {
     const { db, prices, views } = world();
     prices.set("paper:eth", 100);

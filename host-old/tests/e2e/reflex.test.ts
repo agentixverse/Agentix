@@ -5,7 +5,7 @@ setDefaultTimeout(30_000);
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { startTrade } from "../fixtures/start-trade";
+import { expectNoExploration, startTrade } from "../fixtures/start-trade";
 import { assertHealthy, startTestHost, stopDedicated, uniqueCmd, type TestHost } from "../fixtures/test-host";
 import { threadsBundle } from "../fixtures/threads-bundle";
 import { waitUntil } from "../fixtures/wait";
@@ -233,7 +233,8 @@ describe("thresholds", () => {
       thresholds: [{ id: "one-at-a-time", code: "open_missions > 0", effect: "reduce" }],
     });
     await until(async () => (await h.call("GET", `/sectors/${sector.id}/kills`)).body.some((x: any) => x.id === `threshold_reduce:sector-${sector.id}:one-at-a-time`), 8000, "the kill");
-    expect((await startTrade(h, orb, { spot: { assets: ["x:ok-b", "x:USDC"], side: "buy", qty: QTY } })).body.state).toBe("closed");
+    // Nothing new opens: while the kill stands the host starts no exploration (composer/missions.5 and .9).
+    await expectNoExploration(h, orb, await startTrade(h, orb, { spot: { assets: ["x:ok-b", "x:USDC"], side: "buy", qty: QTY } }));
     await h.call("POST", `/missions/${m.id}/close`, { part: 1 });
     await until(async () => !(await h.call("GET", `/sectors/${sector.id}/kills`)).body.length, 8000, "the kill to lift");
   }, 30_000);
@@ -254,7 +255,8 @@ describe("thresholds", () => {
     const { h, orb, sector, dir, threads } = await setup({ AGENTIX_FAIL_POINTS: "reflex.threshold.before-close=crash" });
     const m = (await startTrade(h, orb, { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } })).body;
     await until(async () => (await h.call("GET", `/missions/${m.id}`)).body.state === "live", 8000, "the entry to fill");
-    await h.call("PUT", `/sectors/${sector.id}/policy`, { thresholds: [{ id: "stop-all", code: "fills > 0", effect: "flatten" }] });
+    // The policy change is checked at once, so the host may die inside this very request, before it answers.
+    await h.call("PUT", `/sectors/${sector.id}/policy`, { thresholds: [{ id: "stop-all", code: "fills > 0", effect: "flatten" }] }).catch(() => {});
     // The host dies after the kill is on the record and before a single close goes out.
     await Promise.race([h.proc.exited, Bun.sleep(8000)]);
     expect(h.proc.signalCode).toBe("SIGKILL");
@@ -282,9 +284,10 @@ describe("reconciliation", () => {
     const qty = { amount: "250000000000000000", asset: "paper:eth", decimals: 18 };
     const m = (await startTrade(h, orb, { spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty } })).body;
     await until(async () => (await h.call("GET", `/missions/${m.id}`)).body.state === "live", 8000, "live");
-    const bal = (await h.call("GET", `/orbs/${orb.id}/balances`)).body.balances;
-    expect(bal.find((b: any) => b.asset === "paper:eth").amount).toBe("249750000000000000"); // less the fee, taken from the coin bought
-    expect(BigInt(bal.find((b: any) => b.asset === "paper:usdc").amount)).toBeLessThan(100000000000n);
+    // Each asset held, from the books, as `{ asset, amount: money, usd | unpriced }` (valuation.mdx, routes and rule 5).
+    const bal = (await h.call("GET", `/orbs/${orb.id}/balances`)).body as any[];
+    expect(bal.find((b: any) => b.asset === "paper:eth").amount.amount).toBe("249750000000000000"); // less the fee, taken from the coin bought
+    expect(BigInt(bal.find((b: any) => b.asset === "paper:usdc").amount.amount)).toBeLessThan(100000000000n);
     await Bun.sleep(600);
     expect((await h.call("GET", `/sectors/${sector.id}/kills`)).body).toEqual([]);
     expect((await journal(h, sector)).some((e) => e.type === "reconcile.baseline")).toBe(true);
@@ -298,7 +301,8 @@ describe("reconciliation", () => {
     db.close();
     await until(async () => (await h.call("GET", `/sectors/${sector.id}/kills`)).body.some((x: any) => x.reason === "unexplained_money"), 8000, "the kill");
     expect((await journal(h, sector)).find((e) => e.type === "reconcile.unexplained").content.asset).toBe("paper:usdc");
-    expect((await startTrade(h, orb, { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } })).body.state).toBe("closed");
+    // No new risk on the orb: while the kill stands the host starts no exploration (composer/missions.5 and .9).
+    await expectNoExploration(h, orb, await startTrade(h, orb, { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }));
     await h.call("POST", `/orbs/${orb.id}/accept_balances`);
     expect((await h.call("GET", `/sectors/${sector.id}/kills`)).body).toEqual([]);
     expect((await startTrade(h, orb, { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } })).status).toBe(201);
@@ -319,11 +323,13 @@ describe("the studio", () => {
   const runStudio = async (h: Host, version_id: number, from: number, to: number, assets = ["x:ok-ok", "x:USDC"], extra: Record<string, unknown> = {}) => {
     const { side = "buy", ...rest } = extra;
     // Far under a bar's volume, and big enough that a fee is a fraction of it.
-    const t = (await h.call("POST", "/tests", { command_id: cmd(), version_id, thread: "fault-dex", trade: { spot: { assets, side, qty: { amount: "100000000000000000", asset: "paper:eth", decimals: 18 } } }, interval: "1s", from, to, ...rest })).body;
+    const t = (await h.call("POST", "/tests", { command_id: cmd(), version_id, thread: "fault-dex", trade: { spot: { assets, side, qty: { amount: "100000000000000000", asset: "paper:eth", decimals: 18 } } }, interval: "1m", from, to, ...rest })).body;
     await until(async () => ["done", "failed"].includes((await h.call("GET", `/tests/${t.id}`)).body.state), 20_000, "the test");
     return (await h.call("GET", `/tests/${t.id}`)).body;
   };
   const T0 = Date.UTC(2026, 5, 1);
+  // A minute bar: fault-dex serves 1m..1w, and a test at an interval its thread doesn't serve is refused (Q1).
+  const BAR = 60_000;
 
   test("a test runs, is repeatable to the hash, fills at the next bar's open, and touches no sector", async () => {
     const { h, sector } = await setup();
@@ -332,23 +338,28 @@ describe("the studio", () => {
     // own schedule, so it isn't counted.
     const traces = async () => (await journal(h, sector)).filter((e) => !e.type.startsWith("reconcile")).length;
     const before = await traces();
-    const a = await runStudio(h, t.version_id, T0, T0 + 120_000);
-    const b = await runStudio(h, t.version_id, T0, T0 + 120_000);
+    const a = await runStudio(h, t.version_id, T0, T0 + 120 * BAR);
+    const b = await runStudio(h, t.version_id, T0, T0 + 120 * BAR);
     expect(a.state).toBe("done");
-    expect(a.report.signals.length).toBeGreaterThan(0);
     expect(a.report.fills.length).toBeGreaterThan(1);
-    expect(b.report.report_hash).toBe(a.report.report_hash);
+    // Repeatable: a test is a replay, and the same program given the same events makes the same asks
+    // (composer/overview.20), so the whole report is the same, not only a hash of it.
+    expect(b.report).toEqual(a.report);
     expect(a.report.fidelity_gaps.length).toBeGreaterThan(0);
-    // The first fill happens the bar after the signal, at that bar's open plus slippage.
-    const firstSignal = a.report.signals[0];
-    expect(a.report.fills[0].at).toBe(firstSignal + 1000);
+    // Every fill is at a bar's open, the bar after the close that decided it (ReplayReport fills carry basis and at):
+    // never inside the window's first bar, and always on a bar boundary.
+    for (const f of a.report.fills) {
+      expect(f.basis).toBe("open");
+      expect((f.at - T0) % BAR).toBe(0);
+      expect(f.at).toBeGreaterThan(T0);
+    }
     expect(await traces()).toBe(before);
   }, 60_000);
 
   test("a cost you leave out takes a default the report names; one you set, you see", async () => {
     const { h } = await setup();
     const t = (await template(h, ALWAYS, ALWAYS)).body;
-    const r = (await runStudio(h, t.version_id, T0, T0 + 10_000, ["x:ok-ok", "x:USDC"], { costs: { fee_bps: 25 } })).report;
+    const r = (await runStudio(h, t.version_id, T0, T0 + 10 * BAR, ["x:ok-ok", "x:USDC"], { costs: { fee_bps: 25 } })).report;
     expect(r.costs).toEqual({ fee_bps: 25, slippage_bps: 5, delay_ms: 0, volume_share_bps: 10000 });
     expect(r.cost_sources).toEqual({ fee_bps: "you", slippage_bps: "a fixed default", delay_ms: "a fixed default", volume_share_bps: "a fixed default" });
     expect(r.fidelity_gaps.join(" ")).toContain("slippage_bps");
@@ -358,7 +369,7 @@ describe("the studio", () => {
   test("a range gives one result per combination, with the same trades in each", async () => {
     const { h } = await setup();
     const t = (await template(h, ALWAYS, ALWAYS)).body;
-    const r = (await runStudio(h, t.version_id, T0, T0 + 20_000, ["x:ok-ok", "x:USDC"], { costs: { fee_bps: [0, 50], slippage_bps: [0, 10] } })).report;
+    const r = (await runStudio(h, t.version_id, T0, T0 + 20 * BAR, ["x:ok-ok", "x:USDC"], { costs: { fee_bps: [0, 50], slippage_bps: [0, 10] } })).report;
     expect(r.results.length).toBe(4);
     const when = (x: any) => x.fills.map((f: any) => [f.at, f.side, f.qty.amount]);
     for (const x of r.results) {
@@ -373,28 +384,37 @@ describe("the studio", () => {
   test("an order waits its delay, and a bar fills only its share of volume", async () => {
     const { h } = await setup();
     const t = (await template(h, ALWAYS, NEVER)).body;
-    const r = (await runStudio(h, t.version_id, T0, T0 + 20_000, ["x:ok-ok", "x:USDC"], { costs: { delay_ms: 3000 } })).report;
-    expect(r.fills[0].at).toBe(r.signals[0] + 1000 + 3000);
-    // A bar here trades 1 ETH, and this order is 0.1: at 2.5% of the volume it takes four bars.
-    const part = (await runStudio(h, t.version_id, T0, T0 + 20_000, ["x:ok-ok", "x:USDC"], { costs: { volume_share_bps: 250 } })).report;
+    // The same entry with no delay fills at the first open after it is decided; fills happen only at a bar's open
+    // (ReplayReport; the report's own fidelity gap says so), so a 3 s delay pushes it to the next bar's open.
+    const now = (await runStudio(h, t.version_id, T0, T0 + 20 * BAR)).report;
+    const r = (await runStudio(h, t.version_id, T0, T0 + 20 * BAR, ["x:ok-ok", "x:USDC"], { costs: { delay_ms: 3000 } })).report;
+    expect(r.fills[0].at).toBe(now.fills[0].at + BAR);
+    // A bar here trades 1 ETH, and this order is 0.1: at 2.5% of the volume it takes four bars, one open each.
+    const part = (await runStudio(h, t.version_id, T0, T0 + 20 * BAR, ["x:ok-ok", "x:USDC"], { costs: { volume_share_bps: 250 } })).report;
     expect(part.fills.slice(0, 4).map((f: any) => f.qty.amount)).toEqual(["25000000000000000", "25000000000000000", "25000000000000000", "25000000000000000"]);
-    expect(part.fills.slice(0, 4).map((f: any) => f.at - r.signals[0])).toEqual([1000, 2000, 3000, 4000]);
+    expect(part.fills.slice(0, 4).map((f: any) => f.at - now.fills[0].at)).toEqual([0, BAR, 2 * BAR, 3 * BAR]);
   }, 30_000);
 
-  test("a stop rests in the engine and fires inside the bar, ahead of an exit that waits for the close", async () => {
+  test("a stop above a long's price is refused by name, as live refuses it, and the exit still closes at the next open", async () => {
     const { h } = await setup();
-    // A stop far above a long fires on the next bar, and the exit says yes on every close too.
+    // A sell stop far above the price would fire at once: refused, naming why (modes/spot/order-types/stop-loss,
+    // "Refused when"), in the test as at the live door. The exit says yes on every close, so the trade still ends.
     const body = { command_id: cmd(), name: "S", blocks: [{ kind: "probe", name: "p", code: ALWAYS }, { kind: "auto_exit", name: "x", code: ALWAYS }], entry: { stop: "close(0) * 100.0" } };
     const t = (await h.call("POST", "/templates", body)).body;
-    const r = (await runStudio(h, t.version_id, T0, T0 + 10_000)).report;
-    expect(r.fills[1].basis).toBe("stop");
+    const r = (await runStudio(h, t.version_id, T0, T0 + 10 * BAR)).report;
+    expect(r.refused.length).toBeGreaterThan(0);
+    expect(r.refused.every((x: any) => x.reason.endsWith("it would fire at once"))).toBe(true);
+    expect(r.fills.some((f: any) => f.basis === "stop")).toBe(false);
+    // The entry, then the exit: a market sell at the next bar's open (ReplayReport fills carry their own basis and at).
+    expect(r.fills.map((f: any) => [f.side, f.basis])).toEqual([["buy", "open"], ["sell", "open"]]);
+    expect(r.fills[1].at - r.fills[0].at).toBe(BAR);
   }, 30_000);
 
   test("a target closes on the close past it", async () => {
     const { h } = await setup();
     const body = { command_id: cmd(), name: "T", blocks: [{ kind: "probe", name: "p", code: ALWAYS }, { kind: "auto_exit", name: "x", code: NEVER }], entry: { target: "close(0) * 0.5" } };
     const t = (await h.call("POST", "/templates", body)).body;
-    const r = (await runStudio(h, t.version_id, T0, T0 + 10_000)).report;
+    const r = (await runStudio(h, t.version_id, T0, T0 + 10 * BAR)).report;
     expect(r.fills[1].side).toBe("sell");
     expect(r.fills[1].basis).toBe("open");
   }, 30_000);
@@ -402,48 +422,50 @@ describe("the studio", () => {
   test("a test can't spend what it doesn't have, and a starting balance says what it has", async () => {
     const { h } = await setup();
     const t = (await template(h, ALWAYS, NEVER)).body;
-    const none = (await runStudio(h, t.version_id, T0, T0 + 5000, ["x:ok-ok", "x:USDC"], { starting: [{ amount: "1", asset: "paper:usdc", decimals: 6 }] })).report;
+    const none = (await runStudio(h, t.version_id, T0, T0 + 5 * BAR, ["x:ok-ok", "x:USDC"], { starting: [{ amount: "1", asset: "paper:usdc", decimals: 6 }] })).report;
     expect(none.fills).toEqual([]);
     expect(none.refused[0].reason).toContain("not enough paper:usdc");
-    const rich = (await runStudio(h, t.version_id, T0, T0 + 5000, ["x:ok-ok", "x:USDC"], { starting: [{ amount: "1000000000000", asset: "paper:usdc", decimals: 6 }] })).report;
+    const rich = (await runStudio(h, t.version_id, T0, T0 + 5 * BAR, ["x:ok-ok", "x:USDC"], { starting: [{ amount: "1000000000000", asset: "paper:usdc", decimals: 6 }] })).report;
     expect(rich.fills.length).toBe(1);
     expect(rich.fidelity_gaps.join(" ")).not.toContain("no starting balance");
-    const open = (await runStudio(h, t.version_id, T0, T0 + 5000)).report;
+    const open = (await runStudio(h, t.version_id, T0, T0 + 5 * BAR)).report;
     expect(open.fidelity_gaps.join(" ")).toContain("no starting balance");
   }, 30_000);
 
   test("it refuses what live refuses, read and never touched: a sell spot can't open, a mode your policy doesn't allow, and a limit in USD priced from your source's history", async () => {
     const { h, orb, sector } = await setup({}, "fault-net", ["fault-dex"], true);
     const t = (await template(h, ALWAYS, ALWAYS)).body;
-    const sell = (await runStudio(h, t.version_id, T0, T0 + 5000, ["x:ok-ok", "x:USDC"], { orb_id: orb.id, side: "sell" })).report;
-    expect(sell.fills).toEqual([]);
-    expect(sell.refused[0]).toMatchObject({ step: "kind", reason: expect.stringContaining("spot can't open with a sell") });
+    // A sell spot can't open: live refuses it at deploy, and a test is refused whole, by name, with no report
+    // (strategies.mdx, a test's table: a test that can't be what live is, is refused, never quietly run).
+    const sell = await runStudio(h, t.version_id, T0, T0 + 5 * BAR, ["x:ok-ok", "x:USDC"], { orb_id: orb.id, side: "sell" });
+    expect([sell.state, sell.report]).toEqual(["failed", null]);
+    expect(sell.reason).toContain("spot can't open with a sell");
     await h.call("PUT", `/sectors/${sector.id}/policy`, { modes: ["perp::isolated"] });
-    const mode = (await runStudio(h, t.version_id, T0, T0 + 5000, ["x:ok-ok", "x:USDC"], { orb_id: orb.id })).report;
+    const mode = (await runStudio(h, t.version_id, T0, T0 + 5 * BAR, ["x:ok-ok", "x:USDC"], { orb_id: orb.id })).report;
     expect(mode.refused[0].reason).toBe("your policy doesn't allow spot");
     await h.call("PUT", `/sectors/${sector.id}/policy`, {});
     const long = (await template(h, ALWAYS, NEVER)).body;
     await h.call("PUT", `/orbs/${orb.id}/policy`, { max_per_trade: { asset: "fiat:usd", amount: "1" } });
-    const capped = (await runStudio(h, long.version_id, T0, T0 + 5000, ["x:ok-ok", "x:USDC"], { orb_id: orb.id })).report;
+    const capped = (await runStudio(h, long.version_id, T0, T0 + 5 * BAR, ["x:ok-ok", "x:USDC"], { orb_id: orb.id })).report;
     expect(capped.refused[0].reason).toContain("over the limit");
     expect(capped.fidelity_gaps.join(" ")).not.toContain("one dollar");
     // Under a limit that holds it at the coin's real price, it goes: so the price was read, not assumed.
     await h.call("PUT", `/orbs/${orb.id}/policy`, { max_per_trade: { asset: "fiat:usd", amount: "1000000000000" } });
-    const room = (await runStudio(h, long.version_id, T0, T0 + 5000, ["x:ok-ok", "x:USDC"], { orb_id: orb.id })).report;
+    const room = (await runStudio(h, long.version_id, T0, T0 + 5 * BAR, ["x:ok-ok", "x:USDC"], { orb_id: orb.id })).report;
     expect(room.fills.length).toBe(1);
   }, 30_000);
 
   test("a gate that reads what a test can't give is disarmed the way its need says, and listed as a gap", async () => {
     const { h } = await setup();
     const make = (needs: any) => h.call("POST", "/templates", { command_id: cmd(), name: "Q", needs, blocks: [{ kind: "probe", name: "p", code: ALWAYS }, { kind: "auto_exit", name: "x", code: NEVER }, { kind: "condition", name: "spread", code: 'quote("bid") > 1.0' }] });
-    const pass = (await runStudio(h, (await make({ book: { quotes: true, in_test: "pass" } })).body.version_id, T0, T0 + 5000)).report;
+    const pass = (await runStudio(h, (await make({ book: { quotes: true, in_test: "pass" } })).body.version_id, T0, T0 + 5 * BAR)).report;
     expect(pass.fills.length).toBe(1);
     expect(pass.fidelity_gaps.join(" ")).toContain("bolder than live");
-    const block = (await runStudio(h, (await make({ book: { quotes: true, in_test: "block" } })).body.version_id, T0, T0 + 5000)).report;
+    const block = (await runStudio(h, (await make({ book: { quotes: true, in_test: "block" } })).body.version_id, T0, T0 + 5 * BAR)).report;
     expect(block.fills.length).toBe(0);
     expect(block.fidelity_gaps.join(" ")).toContain("blocked every entry");
     // Nothing said: it isn't quietly let through.
-    const silent = await runStudio(h, (await make({ book: { quotes: true } })).body.version_id, T0, T0 + 5000);
+    const silent = await runStudio(h, (await make({ book: { quotes: true } })).body.version_id, T0, T0 + 5 * BAR);
     expect(silent.state).toBe("failed");
     expect(silent.reason).toContain("doesn't say in_test");
   }, 40_000);
@@ -458,23 +480,23 @@ describe("the studio", () => {
     expect((await h.call("POST", "/templates", { command_id: cmd(), name: "Q", blocks: [{ kind: "probe", name: "p", code: ALWAYS, live_only: true }, { kind: "auto_exit", name: "x", code: NEVER }] })).status).toBe(400);
   }, 30_000);
 
-  test("a sweep runs one strategy over a range of a named value, ranked, with its warm-up right for each", async () => {
+  test("a sweep runs one strategy over a range of a named value, ranked, each as it runs alone", async () => {
     const { h } = await setup();
-    const body = { command_id: cmd(), name: "W", values: { n: 2, far: 0.5 }, blocks: [{ kind: "probe", name: "p", code: "close(0) > sma(close, n, 0)" }, { kind: "auto_exit", name: "x", code: "bars_held > n" }], entry: { stop: "close(0) * far" } };
+    // A converted template has no lookback value (composer/convert.ts: no indicator converts, close() takes a literal
+    // index, and bars_held has no equivalent), so n is a price level here: nothing to warm up, and no fractional
+    // lookback to refuse. Both of those asserts are on the 10.1d indicator item, and come back when indicators convert
+    // (Manager ruling, M3 ii). The fault tape runs 100 to 120: at n = 2 the exit sells often, at 30 never.
+    const body = { command_id: cmd(), name: "W", values: { n: 2, far: 0.5 }, blocks: [{ kind: "probe", name: "p", code: "close(0) > close(1)" }, { kind: "auto_exit", name: "x", code: "close(0) > 100.0 + n" }], entry: { stop: "close(0) * far" } };
     const t = (await h.call("POST", "/templates", body)).body;
-    expect((await h.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "fault-dex", trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1s", from: T0, to: T0 + 5000, sweep: { nobody: [1] } })).status).toBe(400);
-    expect((await h.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "fault-dex", trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1s", from: T0, to: T0 + 5000, sweep: { n: [1.5] } })).status).toBe(400);
-    const r = (await runStudio(h, t.version_id, T0, T0 + 60_000, ["x:ok-ok", "x:USDC"], { sweep: { n: [2, 30] } })).report;
+    expect((await h.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "fault-dex", trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1m", from: T0, to: T0 + 5 * BAR, sweep: { nobody: [1] } })).status).toBe(400);
+    const r = (await runStudio(h, t.version_id, T0, T0 + 60 * BAR, ["x:ok-ok", "x:USDC"], { sweep: { n: [2, 30] } })).report;
     expect(r.values).toEqual({ n: 2, far: 0.5 });
     expect(r.sweep.map((x: any) => x.values.n).sort((a: number, b: number) => a - b)).toEqual([2, 30]);
     const made = r.sweep.map((x: any) => BigInt(x.realized));
     expect([...made].sort((a: bigint, b: bigint) => (a === b ? 0 : a > b ? -1 : 1))).toEqual(made);
-    // A value is a lookback, so the longest one had its warm-up read: it can say from the first bar.
-    expect(r.fidelity_gaps.join(" ")).not.toContain("couldn't say");
-    expect(r.sweep.find((x: any) => x.values.n === 30).fills).toBeGreaterThan(0);
     // Each entry is what that value gives when run alone, warm-up and all.
     for (const n of [2, 30]) {
-      const alone = (await runStudio(h, t.version_id, T0, T0 + 60_000, ["x:ok-ok", "x:USDC"], { values: { n } })).report;
+      const alone = (await runStudio(h, t.version_id, T0, T0 + 60 * BAR, ["x:ok-ok", "x:USDC"], { values: { n } })).report;
       const swept = r.sweep.find((x: any) => x.values.n === n);
       expect([n, swept.fills]).toEqual([n, alone.fills.length]);
       expect(swept.realized).toBe(Object.values(alone.realized)[0] ?? "0");
@@ -485,11 +507,11 @@ describe("the studio", () => {
   test("a deployment fills a named value and pins approval to its values_hash", async () => {
     const { h, orb } = await setup();
     const t = (await h.call("POST", "/templates", { command_id: cmd(), name: "V", values: { level: 1000000 }, blocks: [{ kind: "probe", name: "p", code: "close(0) > level" }, { kind: "auto_exit", name: "x", code: NEVER }] })).body;
-    expect((await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: orb.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1s", values: { nobody: 1 } })).status).toBe(400);
-    const d = (await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: orb.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1s", values: { level: 1 } })).body;
+    expect((await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: orb.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1m", values: { nobody: 1 } })).status).toBe(400);
+    const d = (await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: orb.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1m", values: { level: 1 } })).body;
     expect(d.sources.level.source).toBe("you");
     // What you approve includes it: another value is another thing to approve.
-    const other = (await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, sector_id: orb.sector_id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1s", values: { level: 2 } })).body;
+    const other = (await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, sector_id: orb.sector_id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1m", values: { level: 2 } })).body;
     expect(other.values_hash).not.toBe(d.values_hash);
     await h.call("POST", `/deployments/${other.id}/decline`, {});
     const approved = await h.call("POST", `/deployments/${d.id}/approve`, { values_hash: d.values_hash });
@@ -499,9 +521,17 @@ describe("the studio", () => {
   test("every need is met at deploy, or refused by name", async () => {
     const { h, orb } = await setup();
     const make = (extra: any) => h.call("POST", "/templates", { command_id: cmd(), name: "N", blocks: [{ kind: "probe", name: "p", code: ALWAYS }, { kind: "auto_exit", name: "x", code: NEVER }], ...extra });
-    const deployIt = async (t: any) => h.call("POST", "/deployments", { command_id: cmd(), version_id: t.body.version_id, sector_id: orb.sector_id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1s" });
-    const week = await deployIt(await make({ blocks: [{ kind: "probe", name: "p", code: 'close("2w", 0) > 1.0' }, { kind: "auto_exit", name: "x", code: NEVER }] }));
+    const deployIt = async (t: any) => h.call("POST", "/deployments", { command_id: cmd(), version_id: t.body.version_id, sector_id: orb.sector_id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1m" });
+    // Whether anything serves a connection is matched at deploy and in a test, not at save (strategies.mdx: "Every
+    // connection is met", and a test's table: no past and nothing said, the test is refused, by name).
+    const weekly = await make({ blocks: [{ kind: "probe", name: "p", code: 'close("2w", 0) > 1.0' }, { kind: "auto_exit", name: "x", code: NEVER }] });
+    expect(weekly.status).toBe(201);
+    const week = await deployIt(weekly);
     expect([week.status, week.body.error]).toEqual([400, "p needs 2w bars, and nothing here offers it"]);
+    const weekTest = (await h.call("POST", "/tests", { command_id: cmd(), version_id: weekly.body.version_id, thread: "fault-dex", trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1m", from: T0, to: T0 + 5 * BAR })).body;
+    await until(async () => ["done", "failed"].includes((await h.call("GET", `/tests/${weekTest.id}`)).body.state), 20_000, "the test");
+    const weekRun = (await h.call("GET", `/tests/${weekTest.id}`)).body;
+    expect([weekRun.state, weekRun.reason]).toEqual(["failed", "the bars_2w connection has no past to replay"]);
     const news = await deployIt(await make({ needs: { news: { data: "nobody-publishes", in_test: "pass" } }, blocks: [{ kind: "probe", name: "p", code: 'data("news", "score") > 1.0' }, { kind: "auto_exit", name: "x", code: NEVER }] }));
     expect([news.status, news.body.error]).toEqual([400, "p needs the nobody-publishes topic, and nothing here offers it"]);
     const limit = await deployIt(await make({ needs: { spot: { trade: { order_types: ["limit"] } } } }));
@@ -510,7 +540,9 @@ describe("the studio", () => {
 
   test("a year of one-minute bars runs in one sandbox, and fast", async () => {
     const { h } = await setup();
-    const t = (await template(h, "close(0) > highest(high, 20, 1)", "close(0) < sma(close, 20, 1)")).body;
+    // An indicator-free gate: the converter has no old indicator (highest, sma) to convert, as indicators are tool
+    // threads (concepts/strategies.mdx); that gap is on the 10.1d ledger. The year and its speed are what this proves.
+    const t = (await template(h, "close(0) > close(1) && close(0) > close(2)", "close(0) < close(1)")).body;
     const from = Date.UTC(2025, 0, 1);
     const started = Date.now();
     const run = (await h.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "paper-dex", trade: { spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty: { amount: "1000000", asset: "paper:eth", decimals: 18 } } }, interval: "1m", from, to: from + 365 * 86_400_000 })).body;
@@ -518,6 +550,10 @@ describe("the studio", () => {
     const done = (await h.call("GET", `/tests/${run.id}`)).body;
     expect(done.reason ?? null).toBeNull();
     expect(done.report.bars).toBe(525_600);
+    // A real year has bars that close above the two before: it trades, and its tiny size (1e-12 ETH, a number the
+    // composer writes with an exponent) reaches the door written out, as live writes it (door-bridge.ts unitsOf).
+    expect(done.report.fills.length).toBeGreaterThan(0);
+    expect(done.report.refused).toEqual([]);
     console.log(`a year of 1m bars: ${Date.now() - started} ms, ${done.report.fills.length} fills`);
     expect(Date.now() - started).toBeLessThan(100_000);
   }, 120_000);
@@ -545,7 +581,7 @@ describe("the studio", () => {
     };
     const before = rows();
     const tracesBefore = await traces();
-    const r = await runStudio(h, t.version_id, T0, T0 + 120_000);
+    const r = await runStudio(h, t.version_id, T0, T0 + 120 * BAR);
     expect(r.report.fills.length).toBeGreaterThan(1);
     const after = rows();
     // Its own row holds the report, and reconciliation
@@ -565,7 +601,7 @@ describe("the studio", () => {
     db.close();
     const b = await host(dir, threads);
     expect((await b.call("GET", "/tests/1")).body.state).toBe("failed");
-    const q = (await b.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "fault-dex", trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1s", from: T0, to: T0 + 3_600_000 })).body;
+    const q = (await b.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "fault-dex", trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1m", from: T0, to: T0 + 3600 * BAR })).body;
     await b.call("POST", `/tests/${q.id}/cancel`);
     await until(async () => (await b.call("GET", `/tests/${q.id}`)).body.state === "cancelled", 10_000, "cancelled");
   }, 40_000);

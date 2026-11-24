@@ -418,33 +418,34 @@ describe("a stop in a test", () => {
 describe("a test in its own sandbox", () => {
   test("the host keeps answering while a long test runs, and cancelling stops it", async () => {
     const w = await world("parity-net", {}, [], true);
-    const t = (await w.call("POST", "/templates", { command_id: cmd(), name: "Long", blocks: [{ kind: "probe", name: "p", code: "true" }, { kind: "auto_exit", name: "x", code: "bars_held > 20" }] })).body;
-    const run = (await w.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "parity-net", trade: { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: QTY } }, interval: "1m", from: Date.UTC(2025, 0, 1), to: Date.UTC(2026, 0, 1) })).body;
-    // Reading a year and handing it over is the host's part. The walk and the report's hash aren't.
+    // A test is a replay through the composer in a worker of its own (composer/overview.20, build plan 6.10a), not a
+    // sandbox the host lists, so the host's answers are timed while the test runs, until it is done. The exit is
+    // indicator-free: bars_held has no composer equivalent (composer/convert.ts; the 10.1d ledger).
+    const t = (await w.call("POST", "/templates", { command_id: cmd(), name: "Long", blocks: [{ kind: "probe", name: "p", code: "true" }, { kind: "auto_exit", name: "x", code: "close(0) < close(1)" }] })).body;
+    const year = { version_id: t.version_id, thread: "parity-net", trade: { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: QTY } }, interval: "1m", from: Date.UTC(2025, 0, 1), to: Date.UTC(2026, 0, 1) };
+    const run = (await w.call("POST", "/tests", { command_id: cmd(), ...year })).body;
+    // Reading a year and handing it over is the host's part. The walk and the report aren't.
     let slowest = 0;
-    let sawIt = false;
     for (let i = 0; i < 20_000; i++) {
       const started = Date.now();
-      const inSandbox = ((await w.call("GET", "/sandboxes")).body as any[]).some((s) => String(s.thread).startsWith("studio-"));
+      const state = (await w.call("GET", `/tests/${run.id}`)).body.state;
       slowest = Math.max(slowest, Date.now() - started);
-      sawIt ||= inSandbox;
-      if (sawIt && !inSandbox) break;
+      if (state === "done" || state === "failed") break;
       await Bun.sleep(10);
     }
-    expect((await w.call("GET", `/tests/${run.id}`)).body.state).toBe("done");
-    console.log(`the host's longest pause during a year's test, about 50,000 fills: ${slowest} ms`);
+    const done = (await w.call("GET", `/tests/${run.id}`)).body;
+    expect([done.state, done.reason]).toEqual(["done", null]);
+    console.log(`the host's longest pause during a year's test, ${done.report.fills.length} fills: ${slowest} ms`);
     // What's left is reading a year and storing the report, both far shorter than the walk.
     expect(slowest).toBeLessThan(1500);
-    const again = (await w.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "parity-net", trade: { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: QTY } }, interval: "1m", from: Date.UTC(2025, 0, 1), to: Date.UTC(2026, 0, 1) })).body;
+    const again = (await w.call("POST", "/tests", { command_id: cmd(), ...year })).body;
     for (let i = 0; i < 2000 && (await w.call("GET", `/tests/${again.id}`)).body.state !== "running"; i++) await Bun.sleep(5);
-    await Bun.sleep(2500); // well inside the sandbox's walk by now
-    const run2 = again;
-    await w.call("POST", `/tests/${run2.id}/cancel`);
-    for (let i = 0; i < 400 && (await w.call("GET", `/tests/${run2.id}`)).body.state !== "cancelled"; i++) await Bun.sleep(25);
-    expect((await w.call("GET", `/tests/${run2.id}`)).body.state).toBe("cancelled");
-    // A sandbox deep in its walk takes the hard stop, which comes a couple of seconds after the soft one.
-    const left = async () => ((await w.call("GET", "/sandboxes")).body as any[]).filter((s) => String(s.thread).startsWith("studio-"));
-    for (let i = 0; i < 400 && (await left()).length; i++) await Bun.sleep(25);
-    expect(await left()).toEqual([]);
+    await Bun.sleep(2500); // well inside the worker's walk by now
+    await w.call("POST", `/tests/${again.id}/cancel`);
+    for (let i = 0; i < 400 && (await w.call("GET", `/tests/${again.id}`)).body.state !== "cancelled"; i++) await Bun.sleep(25);
+    // Cancelled, and it stays so: the worker that was walking never writes its report (studio.ts runInSandbox).
+    await Bun.sleep(3000);
+    const cancelled = (await w.call("GET", `/tests/${again.id}`)).body;
+    expect([cancelled.state, cancelled.report]).toEqual(["cancelled", null]);
   }, 180_000);
 });
