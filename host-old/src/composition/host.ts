@@ -58,6 +58,18 @@ import { measureBarLate } from "../trading/expectations";
 import { threadFor } from "../trading/door";
 import { CONNECT_JOB, connectHandler, requeueUnconnected, type ThreadCaller } from "../tradespace/connect";
 
+/**
+ * Fidelity gaps on a compare report (D8): when comparing an older version of a deployment, surface
+ * and fitted values are not snapshotted per version (`composer/store.ts:57`), so the older version
+ * is replayed under the deployment's current surface and fitted values. Name that gap explicitly.
+ */
+export function compareFidelityGaps(replayedVersionId: number, currentVersionId: number): string[] {
+  if (replayedVersionId === currentVersionId) return [];
+  return [
+    `version ${replayedVersionId} was replayed under the deployment's current surface and fitted values (current version ${currentVersionId}); surface and fitted values are not snapshotted per version`,
+  ];
+}
+
 /** One recovery step. Each flow that has something to resolve adds its own. */
 export type Recoverer = { name: string; run(db: Database): Promise<void> | void };
 
@@ -695,12 +707,14 @@ export function createHost(config: Config, deps: Deps = {}) {
     const difference_reason = unpriced.length === 0
       ? undefined
       : `no price for ${unpriced.map((u) => u.asset).join(", ")}: ${unpriced[0]!.why}`;
+    const fidelity_gaps = compareFidelityGaps(versionId, dep.version_id);
     return {
       deployment_id: deploymentId,
       from, to,
       with_scout: { test_id: withScout.test_id, report: withScout.report },
       without_scout: { test_id: withoutScout.test_id, report: withoutScout.report },
       difference_usd,
+      fidelity_gaps,
       ...(difference_reason === undefined ? {} : { difference_reason }),
     };
   }
