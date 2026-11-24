@@ -18,7 +18,6 @@ import {
 import {
   acceptBalancesRequest,
   issueDismissRequest,
-  outsideCareRequest,
   type IssueRow,
 } from "@/api/hooks/use-issues";
 import type { SectorKill } from "@/api/hooks/use-orbs";
@@ -28,7 +27,7 @@ import type { Orb } from "@/types/orb";
 import type { UndeployRefusal } from "@/types/deployment";
 import { cn } from "@/utils";
 
-import { liftSectorKillRequest, raiseSectorKillRequest } from "./api-extra";
+import { buildKillScope, buildTradePayload, liftSectorKillRequest, raiseSectorKillRequest } from "./api-extra";
 import { primaryBarInterval, primaryTradeConnection, walkStrategyTree, type BuilderNav, type StrategyDoc } from "./types";
 
 export type LiveModalKind = null | "checks" | "fidelity" | "sweep" | "compare" | "deploy" | "upgrade" | "undeploy" | "kill" | "issues";
@@ -364,7 +363,7 @@ function DeployModal({
         version_id: versionId,
         orb_id: orbId,
         interval: primaryBarInterval(doc),
-        trade: trade ? { mode: trade.mode, assets: trade.assets, side: "buy", type: "market", qty: { asset: trade.assets[0] ?? "x:ETH", decimals: 8, amount: "10000000" } } : undefined,
+        trade: trade ? buildTradePayload(trade) : undefined,
         file: JSON.stringify(doc),
       });
       setPending(created);
@@ -599,7 +598,7 @@ function KillModal({
   kills: SectorKill[];
   onRefreshLive: () => void;
 }) {
-  const [scopeKind, setScopeKind] = React.useState<"sector" | "orb" | "deployment">(deployment ? "deployment" : "sector");
+  const [scopeKind, setScopeKind] = React.useState<"sector" | "orb" | "strategy">(deployment ? "strategy" : "sector");
   const [level, setLevel] = React.useState<"reduce" | "flatten">("reduce");
   const [why, setWhy] = React.useState("Manual operator halt");
   const [busy, setBusy] = React.useState(false);
@@ -610,12 +609,7 @@ function KillModal({
     setBusy(true);
     setError(null);
     try {
-      const scope =
-        scopeKind === "deployment" && deployment
-          ? ({ kind: "deployment", id: deployment.id } as const)
-          : scopeKind === "orb" && selectedOrbId
-            ? ({ kind: "orb", id: selectedOrbId } as const)
-            : ({ kind: "sector" } as const);
+      const scope = buildKillScope(scopeKind, { sectorId, orbId: selectedOrbId, deploymentId: deployment?.id });
       await raiseSectorKillRequest(sectorId, { scope, level, why: why.trim() || "Manual kill" });
       onRefreshLive();
     } catch (err) {
@@ -653,7 +647,7 @@ function KillModal({
             <label className="space-y-1">
               <span className="text-[11px] font-semibold text-muted-foreground uppercase">Scope</span>
               <select value={scopeKind} onChange={(e) => setScopeKind(e.target.value as typeof scopeKind)} className="w-full rounded-lg border bg-background px-2.5 py-1.5 font-medium">
-                {deployment ? <option value="deployment">Deployment #{deployment.id}</option> : null}
+                {deployment ? <option value="strategy">Strategy / Deployment #{deployment.id}</option> : null}
                 {selectedOrbId ? <option value="orb">Orb #{selectedOrbId}</option> : null}
                 <option value="sector">Whole sector</option>
               </select>
@@ -749,14 +743,14 @@ function IssuesModal({ open, onClose, issues, onRefreshLive }: { open: boolean; 
                   </button>
                 ) : null}
                 {it.orb_id && it.kind.includes("foreign") ? (
-                  <button
-                    type="button"
-                    disabled={busyId === it.id}
-                    onClick={() => act(it.id, () => outsideCareRequest(it.orb_id!, []))}
-                    className="rounded-lg border px-2.5 py-1 text-[12px] font-semibold hover:bg-muted"
+                  <Link
+                    to="/issues/$id"
+                    params={{ id: String(it.id) }}
+                    onClick={onClose}
+                    className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[12px] font-semibold hover:bg-muted"
                   >
-                    Leave outside care
-                  </button>
+                    <ExternalLink className="size-3" /> Review &amp; adopt / outside care
+                  </Link>
                 ) : null}
                 <button
                   type="button"
