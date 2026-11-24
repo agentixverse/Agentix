@@ -352,7 +352,11 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
   if (cancelled?.()) throw new Refusal(409, "the test was cancelled during preparation");
   if (!answered) throw new Error(`${setup.thread} has no ${assetsText(assets)}`);
   const trade = manifest.capabilities.trade ?? null;
-  const allowed = { modes: Object.keys(trade ?? {}), stop: !!trade && declaresOrder(trade, "stop_loss"), oco: !!trade && declaresOrder(trade, "oco"), kinds: manifest.capabilities.instruments.kinds };
+  const orderTypes: Record<string, readonly string[]> = {};
+  for (const [m, spec] of Object.entries(trade ?? {})) {
+    if (spec?.order_types) orderTypes[m] = spec.order_types;
+  }
+  const allowed = { modes: Object.keys(trade ?? {}), stop: !!trade && declaresOrder(trade, "stop_loss"), oco: !!trade && declaresOrder(trade, "oco"), orderTypes, kinds: manifest.capabilities.instruments.kinds };
 
   // What your orb says, read and never touched.
   const rules: Rules = { orb: {}, sector: {} };
