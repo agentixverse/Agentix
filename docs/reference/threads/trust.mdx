@@ -23,6 +23,7 @@ A release gets from the store onto the machine in five steps. The store scans, t
 2. An update that asks for more (a new host, a new permission, [more capability](/reference/threads/capabilities/overview#what-counts-as-asking-for-more)) stays paused until it is trusted, and the old release keeps running.
 3. The same release is never asked about twice. Declining is final.
 4. A release older than the one installed can't be trusted. An orb pinned to a release only ever moves to a newer one.
+5. For a release that is being revoked, `GET /threads` lists the orbs it still waits on, each with why: what is still open there.
 
 ## See also
 
