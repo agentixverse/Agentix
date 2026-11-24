@@ -70,20 +70,45 @@ export const useOrb = (id: number): QueryState<Orb> => {
  * than swallowed, because a half-built orb the user knows about is recoverable
  * and one they do not know about is the bug above wearing a different hat.
  */
+/** Build the strict `POST /orbs` body (host-old `CreateOrb` is `z.strictObject`). */
+export function buildCreateOrbBody(
+  createData: CreateOrbDto & {
+    dex_registry_id?: string | null;
+    extensions?: string[];
+    command_id?: string;
+    sectorId?: number;
+    starting?: Array<{ asset: string; amount: string; decimals: number }>;
+    costs?: Record<string, unknown>;
+  },
+) {
+  const mergedExtensions = Array.from(
+    new Set([...(createData.extensions ?? []), ...(createData.dex_registry_id ? [createData.dex_registry_id] : [])]),
+  );
+  return {
+    command_id: createData.command_id ?? `orb:${crypto.randomUUID()}`,
+    sector_id: createData.sector_id ?? createData.sectorId,
+    name: createData.name,
+    network: createData.network,
+    ...(createData.context !== undefined ? { context: createData.context } : {}),
+    ...(mergedExtensions.length ? { extensions: mergedExtensions } : {}),
+    ...(createData.starting !== undefined ? { starting: createData.starting } : {}),
+    ...(createData.costs !== undefined ? { costs: createData.costs } : {}),
+  };
+}
+
 export const useCreateOrb = () => {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (createData: CreateOrbDto & { dex_registry_id?: string | null; extensions?: string[]; command_id?: string }) => {
-      const { dex_registry_id, extensions, command_id, ...orbPayload } = createData;
-      const mergedExtensions = Array.from(
-        new Set([...(extensions ?? []), ...(dex_registry_id ? [dex_registry_id] : [])]),
-      );
-      const { data } = await api.post<Orb>(`/orbs`, {
-        command_id: command_id ?? `orb:${crypto.randomUUID()}`,
-        ...orbPayload,
-        ...(mergedExtensions.length ? { extensions: mergedExtensions } : {}),
-      });
+    mutationFn: async (
+      createData: CreateOrbDto & {
+        dex_registry_id?: string | null;
+        extensions?: string[];
+        command_id?: string;
+        sectorId?: number;
+      },
+    ) => {
+      const { data } = await api.post<Orb>(`/orbs`, buildCreateOrbBody(createData));
       return { orb: data };
     },
     onSuccess: ({ orb }) => {
@@ -287,9 +312,19 @@ export interface OrbSecretEntry {
   name: string;
 }
 
+/** Wire shape returned by `GET /orbs/:id/secrets` (`server.ts:657-660`). */
+export interface HostOrbSecretGroup {
+  thread: string;
+  secrets: string[];
+}
+
+export function flattenOrbSecrets(groups: HostOrbSecretGroup[]): OrbSecretEntry[] {
+  return groups.flatMap((g) => (g.secrets ?? []).map((name) => ({ thread: g.thread, name })));
+}
+
 export async function orbSecretsQueryFn(orbId: number): Promise<OrbSecretEntry[]> {
-  const { data } = await api.get<OrbSecretEntry[]>(`/orbs/${orbId}/secrets`);
-  return data;
+  const { data } = await api.get<HostOrbSecretGroup[]>(`/orbs/${orbId}/secrets`);
+  return flattenOrbSecrets(Array.isArray(data) ? data : []);
 }
 
 export const useOrbSecrets = (orbId: number | undefined): QueryState<OrbSecretEntry[]> => {

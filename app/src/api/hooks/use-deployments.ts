@@ -113,23 +113,14 @@ export function deploymentChatRequest(id: number, text: string): Promise<{ seq: 
   return post<{ seq: number }>(`/deployments/${id}/chat`, { text });
 }
 
-/** `POST /deployments/:id/compare` — run a scout-vs-pass comparison replay on a deployment. */
+/** `POST /deployments/:id/compare` — run a scout-vs-pass comparison replay on a deployment (`Compare = z.strictObject({ from, to })`). */
 export function compareDeploymentRequest(
   id: number,
-  input: {
-    command_id?: string;
-    thread?: string;
-    from: number;
-    to: number;
-    costs?: Record<string, number>;
-  },
+  input: { from: number; to: number },
 ): Promise<unknown> {
   return post(`/deployments/${id}/compare`, {
-    command_id: input.command_id ?? `cmp:${crypto.randomUUID()}`,
-    ...(input.thread !== undefined ? { thread: input.thread } : {}),
     from: input.from,
     to: input.to,
-    ...(input.costs !== undefined ? { costs: input.costs } : {}),
   });
 }
 

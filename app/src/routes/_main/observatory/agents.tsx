@@ -182,6 +182,13 @@ function AgentsPage() {
                   ))}
                 </ul>
               )
+            ) : deploymentsState.status === "error" ? (
+              <p className="text-red-600">
+                {deploymentsState.message} {deploymentsState.detail ?? ""}
+                <Button size="sm" variant="outline" className="ml-3" onClick={deploymentsState.retry}>
+                  Retry
+                </Button>
+              </p>
             ) : (
               <p className="text-muted-foreground">Loading deployments…</p>
             )}
