@@ -1296,7 +1296,8 @@ describe("cost ranges and sweeps", () => {
       toolAnswered: {}, scoutAnswered: {},
     } as any;
     const [report] = await replayBatch(batch);
-    expect((report!.fills as any[]).some((f: any) => f.basis === "target" && f.price === "105")).toBe(true);
+    // D4 (take-profit.mdx rule 3): trigger 105 less 10 bps adverse slippage = 104.895
+    expect((report!.fills as any[]).some((f: any) => f.basis === "target" && f.price === "104.895")).toBe(true);
   }, 120_000);
 
   // Round 3 (Sol #1, live first): the door routes a sized target through `close`, and `decideClose`

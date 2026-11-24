@@ -707,19 +707,29 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
     // loses more wins and the run says so in fidelity_gaps.
     // A tie is judged on the bar being charged, both levels against the same one (index).
     const triggerOf = (e: ArmedStop) => (venueStop(e.ticket, testFills.closeSide) as Record<string, string>).trigger_price ?? "0";
-    // A resting leg's fire in `bar`: plain legs fire at their trigger (the caller slips a stop; a
-    // target settles at the exact level). A leg carrying a limit price rests at its limit once its
-    // trigger is touched, and stays resting: it fires only when a bar reaches the limit price too,
-    // at the kit's limit fill (slippage applied and capped there — the caller must not slip it
-    // again, or a sell would fill below its limit). The fired state latches across bars: the venue
-    // holds the resting limit and executes when a later bar reaches the limit, even if the trigger
-    // is never touched again (the trigger gated the activation, not every bar's execution).
+    // A resting leg's fire in `bar`: plain legs (stop_loss and take_profit) become market orders
+    // once fired (take-profit.mdx rule 3), so both apply bar-open gap (open if already past the
+    // trigger, else trigger) and adverse slippage at the caller. A leg carrying a limit price rests
+    // at its limit once its trigger is touched, and stays resting: it fires only when a bar reaches
+    // the limit price too, at the kit's limit fill (slippage applied and capped there — the caller
+    // must not slip it again, or a sell would fill below its limit). The fired state latches across
+    // bars: the venue holds the resting limit and executes when a later bar reaches the limit, even
+    // if the trigger is never touched again (the trigger gated the activation, not every bar's execution).
     const armFire = (e: ArmedStop, bar = batch.bars[index]!): bigint | null => {
       const price = (e.ticket as { price?: string }).price;
+      const trig = e18(triggerOf(e));
+      const isClose = toward(e.ticket) === testFills.closeSide;
       const touched = e.kind === "target"
-        ? (toward(e.ticket) === testFills.closeSide ? e18(bar[2]) >= e18(triggerOf(e)) : e18(bar[3]) <= e18(triggerOf(e)))
+        ? (isClose ? e18(bar[2]) >= trig : e18(bar[3]) <= trig)
         : firedInBar(venueStop(e.ticket, testFills.closeSide), bar, 0, testFills) !== null;
-      if (price === undefined) return touched ? (e.kind === "target" ? e18(triggerOf(e)) : firedInBar(venueStop(e.ticket, testFills.closeSide), bar, 0, testFills)!) : null;
+      if (price === undefined) {
+        if (!touched) return null;
+        if (e.kind === "target") {
+          const open = e18(bar[1]);
+          return isClose ? (open >= trig ? open : trig) : (open <= trig ? open : trig);
+        }
+        return firedInBar(venueStop(e.ticket, testFills.closeSide), bar, 0, testFills)!;
+      }
       if (!touched && !e.resting) return null;
       e.resting = true;
       return firedInBar({ order_type: "limit", side: toward(e.ticket), price } as any, bar, costs.slippage_bps, testFills);
@@ -846,11 +856,10 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
         const winnerUnits = baseAmountOf(mode.moves(winning.ticket));
         const units = winnerUnits < sellable(owner.position) ? winnerUnits : sellable(owner.position);
         // The winner's fire: a price-carrying winner settles at kit's limit fill (already slipped and
-        // capped at the limit — never below it for a sell); a plain stop slips from its trigger.
-        // A plain target settles at the exact level (its taker fee is already the exit itself, as in
-        // the live door where the target books at its level).
+        // capped at the limit — never below it for a sell); a plain stop or plain target becomes a
+        // market order once fired (take-profit.mdx rule 3) and slips adversely from its fire price.
         const winnerFire = armFire(winning)!;
-        const priced = (winning.ticket as { price?: string }).price !== undefined ? winnerFire : takeStop ? slipped(winnerFire, costs.slippage_bps, toward(winning.ticket) === testFills.openSide) : winnerFire;
+        const priced = (winning.ticket as { price?: string }).price !== undefined ? winnerFire : slipped(winnerFire, costs.slippage_bps, toward(winning.ticket) === testFills.openSide);
         if (units > 0n) {
           apply(book, { kind: "sent", mission: owner.id, closing: true });
           const done = fill(owner.id, false, toward(winning.ticket), units, priced, batch.bars[index]![0] + ms, takeStop ? "stop" : "target");
@@ -893,10 +902,10 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
     const units = stopUnits < sellable(owner.position) ? stopUnits : sellable(owner.position);
     if (units > 0n) {
       apply(book, { kind: "sent", mission: owner.id, closing: true });
-      // A plain take profit settles at the exact level; a plain stop slips from its trigger.
+      // Plain stops and plain take profits become market orders once fired and slip adversely.
       // A price-carrying winner settles at kit's limit fill (already slipped and capped at the limit
       // — never below it for a sell).
-      const priced = (stop as { price?: string }).price !== undefined ? fired : entry.kind === "target" ? fired : slipped(fired, costs.slippage_bps, toward(stop) === testFills.openSide);
+      const priced = (stop as { price?: string }).price !== undefined ? fired : slipped(fired, costs.slippage_bps, toward(stop) === testFills.openSide);
       const done = fill(owner.id, false, toward(stop), units, priced, bar[0] + ms, entry.kind === "target" ? "target" : "stop");
       if (done.refused) {
         apply(book, { kind: "filled", mission: owner.id, opens: false, qty: 0n });
