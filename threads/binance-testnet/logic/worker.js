@@ -8,7 +8,7 @@
  */
 import { thread, publish, publishError, Says } from "agentix:thread";
 import { assetsOfWord, barItem, barList, keep, keptBars } from "./market.js";
-import { assetOf, barsFrom, coinOf, instrumentOf, orderRequest, reportFrom, reportFromOco, statementFrom, symbolOf, units, whyFrom } from "./binance.js";
+import { assetOf, barsFrom, coinOf, createClockBackoff, instrumentOf, orderRequest, reportFrom, reportFromOco, statementFrom, symbolOf, units, whyFrom } from "./binance.js";
 
 const HOST = "https://testnet.binance.vision";
 const STREAM = "https://stream.testnet.binance.vision";
@@ -246,12 +246,17 @@ async function sayReports(env) {
   publish("orders.{orb}.report", recentReports, { time: recentReports[0].at ?? Date.now() });
 }
 
-async function sayStatement(env) {
+const clockBackoff = createClockBackoff();
+
+async function sayStatement(env, tickAt) {
+  if (!clockBackoff.ready("statement", tickAt)) return;
   const began = Date.now();
   try {
     const s = await statement(env, began);
+    clockBackoff.ok("statement");
     publish("statement.{orb}", [s], { time: s.as_of });
   } catch (e) {
+    clockBackoff.fail("statement", tickAt, e);
     if (e instanceof Says && e.kind) publishError("statement.{orb}", e);
   }
 }
@@ -298,12 +303,20 @@ async function heardKline(env, message) {
   }
 }
 
-async function onClock(env) {
-  await sayStatement(env);
+async function onClock(env, at) {
+  const tickAt = typeof at === "number" ? at : Date.now();
+  await sayStatement(env, tickAt);
   for (const r of rooms) {
     if (!r.name.endsWith(".quote")) continue;
-    const q = await quote({ assets: assetsOfWord(r.assets) }, Date.now()).catch(() => null);
-    if (q) publish(r.name, [q], { time: q.as_of });
+    const key = `quote:${r.name}`;
+    if (!clockBackoff.ready(key, tickAt)) continue;
+    try {
+      const q = await quote({ assets: assetsOfWord(r.assets) }, Date.now());
+      clockBackoff.ok(key);
+      if (q) publish(r.name, [q], { time: q.as_of });
+    } catch (e) {
+      clockBackoff.fail(key, tickAt, e);
+    }
   }
   await sayReports(env).catch(() => {});
 }
@@ -323,7 +336,7 @@ export default thread({
     rooms = next;
     await follow(env);
   },
-  async on(room, _ticks, env) {
-    if (room === "clock.5s") await onClock(env);
+  async on(room, _ticks, env, _error, at) {
+    if (room === "clock.5s") await onClock(env, at);
   },
 });

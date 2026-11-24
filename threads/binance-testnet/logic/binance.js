@@ -195,3 +195,32 @@ export function statementFrom(account, openOrders, began, listOf) {
     simulated: true,
   };
 }
+
+/**
+ * Per-read backoff for routine `clock.*` reads (docs/reference/threads/errors.mdx rule 11):
+ * timed from the clock tick `at`, using the venue's `retry_after_ms` (capped at 5 minutes) when given,
+ * otherwise 1 second doubling to at most 60 seconds, resetting once a call succeeds.
+ */
+export function createClockBackoff() {
+  const state = new Map();
+  return {
+    ready(key, at) {
+      const s = state.get(key);
+      return !s || at >= s.nextAt;
+    },
+    ok(key) {
+      state.delete(key);
+    },
+    fail(key, at, error) {
+      const prev = state.get(key)?.waitMs ?? 0;
+      const retry = error?.retry_after_ms;
+      const waitMs =
+        typeof retry === "number" && retry > 0
+          ? Math.min(retry, 300_000)
+          : prev
+            ? Math.min(prev * 2, 60_000)
+            : 1_000;
+      state.set(key, { waitMs, nextAt: at + waitMs });
+    },
+  };
+}
