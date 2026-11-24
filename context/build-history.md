@@ -993,11 +993,41 @@ The logic is in `app/src/controls/*.ts`, with tests. Commit `f573ee8`, merged in
 
 **What was built.** `MoneyWire` (`value`, `unit`, `as_of`, `coverage`) across orb balances, portfolio figures, and `figures.ts` USD valuation via `deps.price` + `valueInUsd`.
 
-### 9.1b – 9.2e · The app port, missions, issues, orb page, Studio, and proposals UI
+### 9.1b · The old app, ported
 
-*Completed 2026-11-21; Master PASSED (Round 3 at `4a362ad` + `65a77fd`).*
+*Completed 2026-11-21; Master PASSED (Round 3 at `4a362ad` + `65a77fd`), as one bundle with 7.2b's proposals UI (`65a77fd`).*
 
-**What was built.** Full port of the old app (`9.1b`), missions in sidebar opening as conversations (`9.2a`), four mission actions + history + dashboard six figures (`9.2b`), pinned issues + switcher + decision buttons (`9.2c`), orb page rewire + thread install + archive dialog (`9.2d`, `02eeac6`), Strategy Studio with `@xyflow/react` + side pane + test runner + deployment lifecycle (`9.2e`, `dd55e15`), and `7.2b` proposals/template chat/upgrade offer UI (`65a77fd`).
+**What was built.** Full port of the old app.
+
+### 9.2a · Missions in the sidebar, opening as conversations
+
+*Completed 2026-11-21; Master PASSED (Round 3 at `4a362ad` + `65a77fd`), as one bundle with 7.2b's proposals UI (`65a77fd`).*
+
+**What was built.** Missions in the sidebar, opening as conversations. Its cases run in `app/tests/missions`.
+
+### 9.2b · A mission's four actions, its history, and the dashboard's six figures
+
+*Completed 2026-11-21; Master PASSED (Round 3 at `4a362ad` + `65a77fd`), as one bundle with 7.2b's proposals UI (`65a77fd`).*
+
+**What was built.** Four mission actions, history, and the dashboard's six figures.
+
+### 9.2c · Pinned issues, the switcher, and decision buttons
+
+*Completed 2026-11-21; Master PASSED (Round 3 at `4a362ad` + `65a77fd`), as one bundle with 7.2b's proposals UI (`65a77fd`).*
+
+**What was built.** Pinned issues, the switcher, and decision buttons.
+
+### 9.2d · The orb page, thread install, and the archive dialog
+
+*Completed 2026-11-21; Master PASSED (Round 3 at `4a362ad` + `65a77fd`), as one bundle with 7.2b's proposals UI (`65a77fd`).*
+
+**What was built.** Orb page rewire, thread install and the archive dialog (`02eeac6`).
+
+### 9.2e · The Strategy Studio
+
+*Completed 2026-11-21; Master PASSED (Round 3 at `4a362ad` + `65a77fd`), as one bundle with 7.2b's proposals UI (`65a77fd`).*
+
+**What was built.** Strategy Studio with `@xyflow/react`, side pane, test runner and deployment lifecycle (`dd55e15`).
 
 ### 9.4b · Limit orders on paper, and a tie inside a bar settled from smaller bars
 

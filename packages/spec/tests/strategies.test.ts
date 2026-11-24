@@ -20,7 +20,10 @@ const validate = new Ajv2020({ strict: false, allErrors: true }).compile(
 
 type Case = { name: string; proves: string[]; strategy: unknown; fits: boolean; refused_by?: "schema" | "source" | "check"; step?: string };
 
-const files = [...new Glob("strategy-*.json").scanSync(CASES)].sort();
+const files = [...new Glob("strategy-*.json").scanSync(CASES)]
+  // A file of strategies to check: strategy-tie.json (9.4b) is a replay's scenario, with no strategy to check (as cases.rs).
+  .filter((f) => (JSON.parse(readFileSync(join(CASES, f), "utf8")) as { strategy?: unknown }[]).every((c) => c.strategy !== undefined))
+  .sort();
 
 test("the four strategies of build plan 6.1a are written", () => {
   expect(files).toEqual(["strategy-breakout-fifty.json", "strategy-news-exit.json", "strategy-regime-switch.json", "strategy-trend-trade.json"]);

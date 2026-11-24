@@ -96,6 +96,8 @@ A thread provides its statement, which is what the platform says the account hol
 | `POST /adjustments/:id/approve`, `/reject` | The user decides an entry. A rejection can say why, and the officer hears it |
 | `POST /issues/:id/dismiss` | The user waves away a review |
 | `POST /orbs/:id/accept_balances`, `POST /missions/:id/accept_position` | The user decides with no entry to approve |
+| `POST /orbs/:id/outside_care` | The user marks a position Agentix never opened as outside its care |
+| `POST /orbs/:id/adopt` | The user takes a position Agentix never opened into a mission, with its assets and size |
 
 ## Rules
 
@@ -107,6 +109,7 @@ A thread provides its statement, which is what the platform says the account hol
 6. Open issues show where [the screens](/reference/app/screens) say: pinned at the top of the sidebar, on the issue's own screen, and as a mark on a frozen mission's row. The officer's settings (`auto_approve_usd`, `dust_usd`), past issues and the daily closes are on the agents screen.
 7. **Every amount has one source,** and a loan is never profit or contributed money. A balance change with no source waits in `suspense`.
 8. **Margin is the venue's number.** Agentix reads what is required and what is free from the statement, and never calculates it.
+9. **A position Agentix never opened is never adopted on its own.** Only the user takes it into a mission, with `POST /orbs/:id/adopt`, naming its assets and size. Until then the orb takes no new risk.
 
 ## The compliance officer
 

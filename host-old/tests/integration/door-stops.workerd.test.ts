@@ -35,7 +35,8 @@ const restingStops = (m: any) => m.actions.filter((a: any) => a.kind === "trade"
 const triggerOf = (a: any) => a.trade?.spot?.trigger_price;
 
 describe("moving a resting stop", () => {
-  test("// proves: laws/door.27 — moving a sell stop up under a long cancels first, then places the new stop once the cancel is done, never two resting at once", async () => {
+  // proves: laws/door.27
+  test("moving a sell stop up under a long cancels first, then places the new stop once the cancel is done, never two resting at once", async () => {
     const { w, m } = await live();
     const armed = (await stop(w, m.id, "0")).body;
     expect(triggerOf(armed.actions.at(-1))).toBe("0");
@@ -61,7 +62,9 @@ describe("moving a resting stop", () => {
     expect(moved.position).toBe("10");
   }, 60_000);
 
-  test("// proves: threads/errors gate table (a close, a cancel, a stop: never waits, with every read on the way) — moving a stop reads the instrument urgently, for the cancel's owed stop too", async () => {
+  // threads/errors gate table (a close, a cancel, a stop: never waits, with every read on the way)
+
+  test("moving a stop reads the instrument urgently, for the cancel's owed stop too", async () => {
     const { w, m } = await live();
     await stop(w, m.id, "0");
     const asked: (boolean | undefined)[] = [];
@@ -87,7 +90,9 @@ describe("moving a resting stop", () => {
     expect(quotes.filter(([, urgent]) => urgent !== true)).toEqual([]);
   }, 60_000);
 
-  test("// proves: laws/door.27 — if the cancel fails, the owed stop is cleared and never placed", async () => {
+  // proves: laws/door.27
+
+  test("if the cancel fails, the owed stop is cleared and never placed", async () => {
     const { w, m } = await live();
     await stop(w, m.id, "0");
     const before = await mission(w, m.id);
@@ -112,7 +117,9 @@ describe("moving a resting stop", () => {
     expect(row.ask_stop).toBeNull();
   }, 60_000);
 
-  test("// proves: laws/door.27 — if the old stop fills while being cancelled, the owed stop is cleared and never placed", async () => {
+  // proves: laws/door.27
+
+  test("if the old stop fills while being cancelled, the owed stop is cleared and never placed", async () => {
     const { w, m } = await live();
     await stop(w, m.id, "0");
     const before = await mission(w, m.id);
@@ -138,7 +145,9 @@ describe("moving a resting stop", () => {
     expect(row.ask_stop).toBeNull();
   }, 60_000);
 
-  test("// proves: modes/spot/order-types/stop-loss \"Refused when\" — a sell stop at or above the price now is refused when armed, naming why: it would fire at once", async () => {
+  // proves: modes/spot/order-types/stop-loss.2
+
+  test("a sell stop at or above the price now is refused when armed, naming why: it would fire at once", async () => {
     const { w, m } = await live();
     const res = await stop(w, m.id, "1000000");
     expect(res.status).toBe(409);
@@ -148,7 +157,9 @@ describe("moving a resting stop", () => {
     expect(end.position).toBe("10");
   }, 60_000);
 
-  test("// proves: laws/door.28 — moving a sell stop down is refused naming both prices, and the resting stop is untouched", async () => {
+  // proves: laws/door.28
+
+  test("moving a sell stop down is refused naming both prices, and the resting stop is untouched", async () => {
     const { w, m } = await live();
     await stop(w, m.id, "0.5");
     const res = await stop(w, m.id, "0.25");
@@ -161,7 +172,9 @@ describe("moving a resting stop", () => {
     expect(triggerOf(restingStops(end)[0])).toBe("0.5");
   }, 60_000);
 
-  test("// proves: laws/door.28 — moving to the equal trigger is refused as no change, naming the trigger", async () => {
+  // proves: laws/door.28
+
+  test("moving to the equal trigger is refused as no change, naming the trigger", async () => {
     const { w, m } = await live();
     await stop(w, m.id, "0.5");
     const res = await stop(w, m.id, "0.5");
@@ -172,7 +185,9 @@ describe("moving a resting stop", () => {
     expect(triggerOf(restingStops(end)[0])).toBe("0.5");
   }, 60_000);
 
-  test("// proves: laws/door.28 — moving to a trigger at or above the current price is refused naming trigger and current price", async () => {
+  // proves: laws/door.28
+
+  test("moving to a trigger at or above the current price is refused naming trigger and current price", async () => {
     const { w, m } = await live();
     await stop(w, m.id, "0.5");
     // fault-dex quotes every list at 1 (bid and ask), so the current price is 1.
@@ -185,7 +200,9 @@ describe("moving a resting stop", () => {
     expect(triggerOf(restingStops(end)[0])).toBe("0.5");
   }, 60_000);
 
-  test("// proves: laws/door.27 — moving to an undeclared/invalid stop_loss_limit refuses 409 without cancelling the resting stop", async () => {
+  // proves: laws/door.27
+
+  test("moving to an undeclared/invalid stop_loss_limit refuses 409 without cancelling the resting stop", async () => {
     const { w, m } = await live();
     await stop(w, m.id, "0.5");
     // fault-dex declares only market and stop_loss (not stop_loss_limit); moving with a limit price must refuse BEFORE cancelling.
@@ -196,7 +213,9 @@ describe("moving a resting stop", () => {
     expect(triggerOf(restingStops(end)[0])).toBe("0.5");
   }, 60_000);
 
-  test("// proves: laws/door.27 — a composer ask whose move cancel fails reports status failed instead of sent", async () => {
+  // proves: laws/door.27
+
+  test("a composer ask whose move cancel fails reports status failed instead of sent", async () => {
     const { w, m } = await live();
     await stop(w, m.id, "0.5");
     const first = restingStops(await mission(w, m.id))[0]!;

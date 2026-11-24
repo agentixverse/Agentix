@@ -113,7 +113,8 @@ function setup(opts: { orderTypes: string[]; brackets?: boolean }) {
 const QTY = { amount: "100000000", asset: "paper:eth", decimals: 8 };
 
 describe("resting take-profit & entry attachments (9.4a Q5)", () => {
-  test("// proves: composer/blocks/order.6 — an entry with take_profit on a thread without brackets is refused", async () => {
+  // proves: composer/blocks/order.6
+  test("an entry with take_profit on a thread without brackets is refused", async () => {
     const { orb, missionId, trading, sent } = setup({ orderTypes: ["market", "stop_loss", "take_profit"] });
     await expect(
       trading.enter(missionId, orb.id, {
@@ -129,7 +130,9 @@ describe("resting take-profit & entry attachments (9.4a Q5)", () => {
     expect(sent.length).toBe(0);
   });
 
-  test("// proves: modes/spot/overview.7 — a standalone take_profit order rests after the entry fills and closes the mission when filled", async () => {
+  // proves: modes/spot/overview.7
+
+  test("a standalone take_profit order rests after the entry fills and closes the mission when filled", async () => {
     const { db, orb, missionId, trading, sent } = setup({ orderTypes: ["market", "stop_loss", "take_profit", "take_profit_limit"] });
     await trading.enter(missionId, orb.id, {
       spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", type: "market", qty: QTY },
@@ -160,7 +163,9 @@ describe("resting take-profit & entry attachments (9.4a Q5)", () => {
     expect(getMission(db, missionId)?.state).toBe("closed");
   });
 
-  test("// proves: modes/spot/order-types/oco.1 — a standalone OCO exit rests with both legs and closes the mission when a leg fills", async () => {
+  // proves: modes/spot/order-types/oco.1
+
+  test("a standalone OCO exit rests with both legs and closes the mission when a leg fills", async () => {
     const { db, orb, missionId, trading, sent } = setup({ orderTypes: ["market", "oco"] });
     await trading.enter(missionId, orb.id, {
       spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", type: "market", qty: QTY },
@@ -190,7 +195,9 @@ describe("resting take-profit & entry attachments (9.4a Q5)", () => {
     expect(getMission(db, missionId)?.state).toBe("closed");
   });
 
-  test("// proves: modes/spot/overview.7 — an entry carrying take_profit IS admitted when the thread declares brackets: true", async () => {
+  // proves: modes/spot/overview.7
+
+  test("an entry carrying take_profit IS admitted when the thread declares brackets: true", async () => {
     const { orb, missionId, trading, sent } = setup({ orderTypes: ["market", "stop_loss", "take_profit"], brackets: true });
     await trading.enter(missionId, orb.id, {
       spot: {

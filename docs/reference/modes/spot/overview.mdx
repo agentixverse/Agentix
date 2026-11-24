@@ -125,6 +125,8 @@ Each buys or sells 2 SOL. The limit buy carries its exits: a stop at 138.00 and 
 
 ## Refused when
 
+The mode's own shape rules come first: an `oco` that buys, or a sell that opens a position, is refused by the mode before the thread's declarations or paper's simulation are read. An order no venue could take gets the mode's refusal everywhere, never paper's.
+
 | The order has | Because |
 |---|---|
 | a type its thread didn't declare | rule 3 |

@@ -69,7 +69,8 @@ describe("the registry", () => {
     expect(JSON.parse(entry.content)).toMatchObject({ reason: "pressed", level: "freeze", why: "pressed freeze" });
   });
 
-  // proves: laws/kill-switch.4 — the standing list names the declared lifter (9.3 Q2)
+  // proves: laws/kill-switch.4
+  // the standing list names the declared lifter (9.3 Q2)
   test("standing kills name their lifter from the registry", () => {
     const { db, press } = world();
     press({ kind: "sector", id: 1 }, "reduce");

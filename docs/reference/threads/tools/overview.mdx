@@ -74,7 +74,7 @@ An agent, the scout or the compliance officer, calls tools with `call` like ever
 
 ### What an agent gets
 
-8. Tools that move money are never among an agent's tools. Only the door calls them, and the host when it sets up a paper orb's account or runs a drill on it. The scout's `close` and `arm_stop` are asks to the door, not a thread's tools ([the agent channel](/reference/composer/agent-channel#what-the-scout-asks-the-door)).
+8. Tools that move money are never among an agent's tools. Only the door calls them, and the host when it sets up a paper orb's account or runs a drill on it. The scout has no door call: it acts only through its strategy's own blocks ([the agent channel](/reference/composer/agent-channel#no-door-call)).
 9. A venue's answer reaches an agent marked as evidence, not instructions, and is cut at 64 KB, saying so.
 10. Every call an agent makes is written in its mission's journal as `agent.read`: which tool, the input, and the answer as the agent got it. The agent reads it back from there on later turns. The composer's and the door's calls aren't written.
 11. The scout reads under its deadline. See [the agent channel](/reference/composer/agent-channel).
