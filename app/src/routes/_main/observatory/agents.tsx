@@ -51,7 +51,7 @@ function AgentsPage() {
   }, [policyState.status, saved]);
 
   return (
-    <>
+    <div className="mx-auto w-full max-w-5xl px-4 py-8">
       <section className="mb-6" data-testid="compliance-officer-card">
         <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold">
           <ShieldCheck className="size-4" />
@@ -200,6 +200,6 @@ function AgentsPage() {
           </CardContent>
         </Card>
       </section>
-    </>
+    </div>
   );
 }

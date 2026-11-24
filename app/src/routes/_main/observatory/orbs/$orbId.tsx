@@ -168,7 +168,7 @@ function OrbDetailPage() {
   return (
     <div className="min-h-screen">
       {/* Header */}
-      <div className="border-b px-6 py-4 bg-white">
+      <div className="border-b px-6 py-4 bg-background">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-4">
             <Link href="/observatory/orbs">
@@ -620,7 +620,9 @@ function OrbDetailPage() {
                 <CardHeader>
                   <CardTitle>What it holds</CardTitle>
                   <CardDescription>
-                    The venue's statement, as of {balances.status === "ready" ? new Date(balances.data.as_of).toLocaleString() : "…"}
+                    {balances.status === "ready" && balances.data.as_of != null
+                      ? `The venue's statement, as of ${new Date(balances.data.as_of).toLocaleString()}`
+                      : "The venue's statement"}
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
@@ -633,9 +635,20 @@ function OrbDetailPage() {
                   ) : (
                     <div className="space-y-2 max-h-64 overflow-y-auto">
                       {balances.data.balances.map((b) => (
-                        <div key={b.asset} className="flex items-center justify-between p-2 rounded-md bg-accent/50">
+                        <div key={b.asset} className="flex items-center justify-between gap-2 p-2 rounded-md bg-accent/50">
                           <span className="text-sm font-mono">{b.asset}</span>
-                          <span className="text-sm font-mono">{fmtScaled(b.amount, b.decimals)}</span>
+                          <div className="text-right">
+                            <span className="text-sm font-mono">{fmtScaled(b.amount, b.decimals)}</span>
+                            {b.usd ? (
+                              <span className="ml-2 text-xs text-muted-foreground font-mono">
+                                (${fmtScaled(b.usd.amount, b.usd.decimals)})
+                              </span>
+                            ) : b.unpriced ? (
+                              <span className="ml-2 text-xs text-muted-foreground" title={b.unpriced}>
+                                unpriced
+                              </span>
+                            ) : null}
+                          </div>
                         </div>
                       ))}
                     </div>

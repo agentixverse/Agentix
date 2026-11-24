@@ -92,28 +92,17 @@ function OrbCard({ orb, onDelete }: OrbCardProps) {
         </CardHeader>
 
         <CardContent>
-          <div className="space-y-3">
-            {/*
-              Strategy and P&L rows removed, not emptied. Strategies belong to
-              SECTORS, not orbs — an orb has never had one to name — and P&L per
-              orb is not derivable at all: `/trades/aggregate` does not select
-              `orb_id`, which is the same reason the sector P&L card says
-              per-orb attribution is unavailable. Two rows that could only ever
-              have been guesses.
-            */}
-            {/* Trading Pairs */}
-            <div className="flex justify-between items-center">
-              <span className="text-sm text-muted-foreground">Pairs</span>
-              <span className="text-sm font-medium">
-                0 pairs
+          <div className="space-y-2">
+            <div className="flex justify-between items-center text-xs">
+              <span className="text-muted-foreground">State</span>
+              <span className="font-medium capitalize text-foreground">
+                {orb.state}
               </span>
             </div>
-
-            {/* Wallet Balance Read */}
             <div className="flex justify-between items-center text-xs">
-              <span className="text-muted-foreground">Denom Balance</span>
+              <span className="text-muted-foreground">Threads</span>
               <span className="font-mono font-medium text-foreground">
-                {orb.network === "solana" ? "100.00 SOL" : "10,000.00 USDC"}
+                {(orb.threads ?? []).length} attached
               </span>
             </div>
           </div>

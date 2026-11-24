@@ -185,16 +185,58 @@ export const useDeleteOrb = () => {
  * query fns are the test seam, then a hook over them.
  */
 
-/** What the orb's venue says it holds, as GET /orbs/:id/balances answers (Statement). */
+/** Wire shape returned by `GET /orbs/:id/balances` (`host-old/src/trading/figures.ts:184-208`). */
+export type HostOrbBalanceItem = {
+  asset: string;
+  amount: { amount: string; asset: string; decimals: number };
+  usd?: { amount: string; asset: string; decimals: number };
+  as_of?: number;
+  unpriced?: string;
+};
+
+/** Normalized statement consumed by the orb detail page. */
 export type OrbStatement = {
-  as_of: number;
-  balances: { amount: string; asset: string; decimals: number }[];
+  as_of: number | null;
+  balances: {
+    amount: string;
+    asset: string;
+    decimals: number;
+    usd?: { amount: string; asset: string; decimals: number };
+    unpriced?: string;
+  }[];
   positions?: { assets: unknown; side: string; qty: { amount: string; asset: string; decimals: number } }[];
 };
 
+export function normalizeOrbBalances(raw: HostOrbBalanceItem[] | OrbStatement | null | undefined): OrbStatement {
+  if (Array.isArray(raw)) {
+    let latestAsOf: number | null = null;
+    const balances = raw.map((item) => {
+      if (typeof item.as_of === "number" && (latestAsOf === null || item.as_of > latestAsOf)) {
+        latestAsOf = item.as_of;
+      }
+      return {
+        asset: item.asset,
+        amount: String(item.amount?.amount ?? "0"),
+        decimals: item.amount?.decimals ?? 0,
+        ...(item.usd ? { usd: item.usd } : {}),
+        ...(item.unpriced ? { unpriced: item.unpriced } : {}),
+      };
+    });
+    return { as_of: latestAsOf, balances };
+  }
+  if (raw && typeof raw === "object") {
+    return {
+      as_of: typeof raw.as_of === "number" ? raw.as_of : null,
+      balances: Array.isArray(raw.balances) ? raw.balances : [],
+      ...(Array.isArray(raw.positions) ? { positions: raw.positions } : {}),
+    };
+  }
+  return { as_of: null, balances: [] };
+}
+
 export async function orbBalancesQueryFn(orbId: number): Promise<OrbStatement> {
-  const { data } = await api.get<OrbStatement>(`/orbs/${orbId}/balances`);
-  return data;
+  const { data } = await api.get<HostOrbBalanceItem[] | OrbStatement>(`/orbs/${orbId}/balances`);
+  return normalizeOrbBalances(data);
 }
 
 export const useOrbBalances = (orbId: number | undefined): QueryState<OrbStatement> => {

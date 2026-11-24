@@ -19,13 +19,16 @@ function OrbsPage() {
   const sectors = sectorsState.status === "ready" ? sectorsState.data : undefined;
 
   // Use first sector if no active sector is set
-  const sectorId = activeSectorId || sectors?.[0]?.id;
+  const activeSector = sectors?.find((s) => s.id === activeSectorId) ?? sectors?.[0];
+  const sectorId = activeSectorId || activeSector?.id;
 
   const orbsState = useOrbs(sectorId);
   const { mutate: createOrb, isPending: isCreating } = useCreateOrb();
   const { mutate: deleteOrb } = useDeleteOrb();
 
-  const handleCreateOrb = (data: CreateOrbDto) => {
+  const handleCreateOrb = (
+    data: CreateOrbDto & { starting?: Array<{ asset: string; amount: string; decimals: number }> },
+  ) => {
     createOrb(data, {
       onSuccess: () => {
         setIsCreateModalOpen(false);
@@ -70,6 +73,7 @@ function OrbsPage() {
         onOpenChange={setIsCreateModalOpen}
         onSubmit={handleCreateOrb}
         sectorId={sectorId}
+        sectorMode={activeSector?.mode}
         isCreating={isCreating}
       />
     </div>
