@@ -26,8 +26,14 @@ import { useThreadRegistry } from "@/api/hooks/use-thread-registry";
 interface OrbCreateModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSubmit: (data: CreateOrbDto & { dex_registry_id?: string | null }) => void;
+  onSubmit: (
+    data: CreateOrbDto & {
+      dex_registry_id?: string | null;
+      starting?: Array<{ asset: string; amount: string; decimals: number }>;
+    },
+  ) => void;
   sectorId: number;
+  sectorMode?: "paper" | "live";
   isCreating?: boolean;
 }
 
@@ -36,25 +42,36 @@ function OrbCreateModal({
   onOpenChange,
   onSubmit,
   sectorId,
+  sectorMode,
   isCreating,
 }: OrbCreateModalProps) {
   const [name, setName] = useState("");
   const [networkThreadRegistryId, setNetworkThreadRegistryId] = useState<string>("");
+  const [startingUsd, setStartingUsd] = useState("10000");
 
-  // 9.1b P2: the old marketplace pick lists the INSTALLED releases; the pick
-  // is what the host wants as `network`. The old asset/weight selection had
-  // no twin and is cut (listed in the P2 report); the old dex attach is 9.2d's.
-  const { data: networkThreads, isLoading: isLoadingThreads } = useThreadRegistry();
+  // Only installed network threads can create an orb (host-old orbs.ts:107-108).
+  const { data: allThreads, isLoading: isLoadingThreads } = useThreadRegistry();
+  const networkThreads = (allThreads ?? []).filter(
+    (t) => t.kind === "network" && t.state === "installed",
+  );
+  const isPaper = sectorMode === "paper" || networkThreadRegistryId.startsWith("paper");
 
   const handleSubmit = () => {
-    const data: CreateOrbDto & { dex_registry_id?: string | null } = {
+    const parsedUsd = Number(startingUsd);
+    const starting =
+      isPaper && Number.isFinite(parsedUsd) && parsedUsd > 0
+        ? [{ asset: "fiat:usd", amount: String(Math.round(parsedUsd * 1e8)), decimals: 8 }]
+        : undefined;
+
+    const data: CreateOrbDto & {
+      dex_registry_id?: string | null;
+      starting?: Array<{ asset: string; amount: string; decimals: number }>;
+    } = {
       sectorId,
       sector_id: sectorId,
       name,
       network: networkThreadRegistryId,
-      /*The old dex attach has no new-host twin (9.2d owns it); the modal
-         sends no dex id. The `dex_registry_id` field exists in the prop type
-         for the callers that pass it; the create no longer uses it. */
+      ...(starting ? { starting } : {}),
       dex_registry_id: undefined as unknown as string | null,
     };
 
@@ -63,9 +80,13 @@ function OrbCreateModal({
     // Reset form
     setName("");
     setNetworkThreadRegistryId("");
+    setStartingUsd("10000");
   };
 
-  const isValid = name.trim() !== "" && networkThreadRegistryId !== "";
+  const isValid =
+    name.trim() !== "" &&
+    networkThreadRegistryId !== "" &&
+    (!isPaper || (Number.isFinite(Number(startingUsd)) && Number(startingUsd) > 0));
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -108,7 +129,7 @@ function OrbCreateModal({
                   <SelectValue placeholder="Select network infrastructure" />
                 </SelectTrigger>
                 <SelectContent>
-                  {networkThreads?.map((thread) => (
+                  {networkThreads.map((thread) => (
                     <SelectItem key={thread.hash} value={thread.name}>
                       <div className="flex flex-col">
                         <span>{thread.name}</span>
@@ -122,6 +143,21 @@ function OrbCreateModal({
               </Select>
             )}
           </div>
+
+          {isPaper ? (
+            <div className="space-y-2">
+              <Label htmlFor="starting-usd">Starting Balance (Paper USD)</Label>
+              <Input
+                id="starting-usd"
+                type="number"
+                min="1"
+                step="any"
+                placeholder="10000"
+                value={startingUsd}
+                onChange={(e) => setStartingUsd(e.target.value)}
+              />
+            </div>
+          ) : null}
         </div>
 
         <DialogFooter>

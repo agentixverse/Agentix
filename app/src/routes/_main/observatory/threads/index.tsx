@@ -101,11 +101,16 @@ function ThreadsPage() {
                       <Puzzle className="size-4 shrink-0" />
                       <span className="text-sm font-medium">{thread.name}</span>
                       <Badge variant="outline" className="ml-auto text-[10px]">
+                        {thread.state}
+                      </Badge>
+                      <Badge variant="outline" className="text-[10px]">
                         v{thread.version}
                       </Badge>
                     </span>
                     <span className="text-muted-foreground mt-1 block text-xs">
-                      {thread.kind} · {thread.hosts.join(", ")}
+                      {thread.hosts.length > 0
+                        ? `${thread.kind} · ${thread.hosts.join(", ")}`
+                        : thread.kind}
                     </span>
                   </Link>
                 </li>
