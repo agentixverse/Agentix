@@ -148,7 +148,7 @@ describe("with a position open", () => {
     expect((await w.getOrb()).threads.find((t: any) => t.name === "paper-dex").state).toBe("detached");
   }, 40_000);
 
-  // proves: 9.3 Q5 — GET /threads gains `waiting` for a revoking release, each attached
+  // 9.3 Q5: GET /threads gains `waiting` for a revoking release, each attached
   // orb that nothingOpen rejects, with that refusal's message; empty means it can finish.
   test("a revoking release lists the orbs it waits on, each with why", async () => {
     const w = await world();

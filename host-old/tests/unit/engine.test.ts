@@ -58,7 +58,9 @@ describe("decide", () => {
     expect(decideStop(orb(), mission({ position: 1n, closable: 6n }), "user", 4n)).toEqual({ qty: 4n });
   });
 
-  test("// proves: laws/door.28 — a move up is accepted, down/equal/at-or-past the price are refused naming the prices", () => {
+  // proves: laws/door.28
+
+  test("a move up is accepted, down/equal/at-or-past the price are refused naming the prices", () => {
     const m = mission({ closable: 0n, position: 10n, stop: { id: "act_s", cancelAsked: false, triggerPrice: "0.5" } });
     const move = (triggerPrice: string, currentPrice: string | null = "1") => ({ triggerPrice, restingTrigger: "0.5", currentPrice, restingQty: 10n });
     // A move locks what the resting stop locked, so closable 0 is fine.

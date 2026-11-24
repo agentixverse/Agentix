@@ -268,7 +268,8 @@ async function until(fn: () => boolean, ms = 5000, label = "condition") {
 }
 
 describe("gone notice (overview rule 13)", () => {
-  test("// proves: composer/overview.13 — a venue-dropped resting stop sends gone(by_us: false) and re-arms once under a fresh ask", async () => {
+  // proves: composer/overview.13
+  test("a venue-dropped resting stop sends gone(by_us: false) and re-arms once under a fresh ask", async () => {
     const { db, orbId, missionId, trading, resting, reports, doorLog, goneSeen } = await setupWorld();
     const stopsBefore = () => actionsOf(db, missionId).filter((a) => a.kind === "trade" && a.trade && tradeOf(a).ticket.type === "stop_loss");
     await until(() => stopsBefore().length === 1 && stopsBefore()[0]!.state === "resting", 2000, `initial resting stop (doorLog=${JSON.stringify(doorLog)})`);
@@ -303,7 +304,9 @@ describe("gone notice (overview rule 13)", () => {
     expect(stopsBefore().length).toBe(2);
   }, 20_000);
 
-  test("// proves: composer/overview.13 — a door-cancelled stop (stop move, door rule 27) sends gone(by_us: true) and does NOT re-arm", async () => {
+  // proves: composer/overview.13
+
+  test("a door-cancelled stop (stop move, door rule 27) sends gone(by_us: true) and does NOT re-arm", async () => {
     const { db, missionId, trading } = await setupWorld();
     const stopsNow = () => actionsOf(db, missionId).filter((a) => a.kind === "trade" && a.trade && tradeOf(a).ticket.type === "stop_loss");
     await until(() => stopsNow().length === 1 && stopsNow()[0]!.state === "resting", 5000, "initial resting stop");
