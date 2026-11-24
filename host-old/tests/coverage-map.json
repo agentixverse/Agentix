@@ -3634,7 +3634,8 @@
       "newFile": "tests/e2e/capabilities.test.ts",
       "newTitle": "what must go together > a release stored before modes still reads, as spot",
       "tier": "T3",
-      "status": "mapped"
+      "status": "dropped",
+      "reason": "10.1e step 6: removed Q5 legacy BeforeModes manifest shim"
     },
     {
       "oldFile": "tests/capabilities.test.ts",
@@ -4053,7 +4054,8 @@
       "newFile": "tests/e2e/capabilities.test.ts",
       "newTitle": "a room's shape is fixed once released (build plan 6.3b) > a release stored before this step with an untyped topic still reads, and its first schema is free",
       "tier": "T3",
-      "status": "mapped"
+      "status": "dropped",
+      "reason": "10.1e step 6: removed Q5 legacy untyped-topic manifest shim"
     },
     {
       "oldFile": "tests/capped.test.ts",
