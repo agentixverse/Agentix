@@ -311,6 +311,52 @@ function worldOf(db: Database, orbId: number): World {
   return { market: manifest, trade: manifest?.capabilities.trade ?? null, dataThreads: installedThreads(db).map((r) => r.manifest) };
 }
 
+const FileTreeDoc = z.looseObject({ tree: z.unknown().optional() });
+const FileOrderNode = z.looseObject({
+  type: z.unknown().optional(),
+  via: z.string().optional(),
+  fields: z.looseObject({ type: z.string().optional(), side: z.string().optional() }).optional(),
+  children: z.array(z.unknown()).optional(),
+});
+
+/**
+ * Mode shape rules come before thread declarations and paper simulation (spot overview "Refused when", D5).
+ * Check any order block in a strategy file whose shape is illegal on every venue (e.g. a buying oco in spot)
+ * before resolveLanes calls requireDeclared/simulatesOrder.
+ */
+function checkFileOrderShapes(file: string): void {
+  const conns = tradeConnectionsOf(file);
+  const parsed = FileTreeDoc.safeParse(JSON.parse(file));
+  if (!parsed.success) return;
+  const walk = (node: unknown) => {
+    const n = FileOrderNode.safeParse(node);
+    if (!n.success) return;
+    if (n.data.type === "order" && n.data.via !== undefined && n.data.fields) {
+      const conn = conns[n.data.via];
+      const mode = conn ? MODES[conn.mode] : undefined;
+      const assets = conn ? AssetList.safeParse(conn.assets) : null;
+      if (mode && assets?.success && n.data.fields.type === "oco" && n.data.fields.side === mode.test?.fills.openSide) {
+        const sample = mode.trade.safeParse({
+          assets: assets.data,
+          side: n.data.fields.side,
+          type: "oco",
+          qty: { amount: "1", asset: assets.data[0]!, decimals: 0 },
+          stop_loss: { trigger_price: "1" },
+          take_profit: { trigger_price: "2" },
+        });
+        if (sample.success) {
+          const why = mode.openProblem(sample.data);
+          if (why) throw new Refusal(400, why);
+        }
+      }
+    }
+    if (n.data.children) {
+      for (const child of n.data.children) walk(child);
+    }
+  };
+  walk(parsed.data.tree);
+}
+
 /** A trade a strategy can open with, read through its mode, or a 400 saying why not. */
 function openable(raw: unknown): ReadTrade {
   let trade: ReadTrade;
@@ -425,6 +471,7 @@ export function createDeployment(
   // A malformed strategy file is refused with 400, not a 500 (6.9 F3).
   if (c.file !== undefined) {
     try { JSON.parse(c.file); } catch (error) { throw new Refusal(400, `the strategy file is not json: ${(error as Error).message}`); }
+    checkFileOrderShapes(c.file);
   }
   const openMissing = c.file === undefined ? [] : fileOpen.filter((o) => effectiveFitted?.values[o.name] === undefined).map((o) => o.name);
   const missingLanes = c.file === undefined && (asked === undefined || interval === undefined);

@@ -261,6 +261,9 @@ export function admitEntry(db: Database, missionId: number, orbId: number, trade
   const m = requireOpen(db, missionId);
   const o = orbView(db, orbId);
   if (!o) throw new Refused("scope", `no orb ${orbId}`);
+  // Mode shape rules come before thread declarations and paper simulation (spot overview "Refused when", D5).
+  const openWhy = trade.mode.openProblem(trade.ticket);
+  if (openWhy) throw new Refused("kind", openWhy);
   refuse(decideEntry({ ...o, usd }, missionView(db, m, orbId, trade.ticket.assets), trade.mode.name, caller.kind));
   const thread = threadFor(db, orbId, "trade");
   requireDeclared(db, thread.id, { mode: trade.mode.name, type: trade.ticket.type, brackets: !!(trade.ticket.stop_loss || trade.ticket.take_profit) });
