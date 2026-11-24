@@ -29,7 +29,7 @@ const validate = ajv.compile(schema);
 // proves: composer/expectations.9
 // proves: composer/expectations.10
 // proves: composer/expectations.11
-// proves: blocks/order.12
+// proves: composer/blocks/order.12
 // proves: laws/policy.8
 describe("expectations (8.2a)", () => {
   for (const c of cases) {

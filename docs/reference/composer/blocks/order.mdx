@@ -6,7 +6,7 @@ description: "A block that asks the door to place an order. Its fields are the m
 import Fields from "/snippets/schema/block/order.mdx";
 import OrderShape from "/snippets/schema/composer.order.mdx";
 
-<Note>**Settled, partly built.** Built in the composer (build plan 6.4b): the fields run and checked when it asks, the save checks of "Refused when", and passing on the door's first answer (rule 10). The lot step and the tick (rules 9 and 11) are the host's, 6.8a; expectations (rule 12) are 9.2a. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Built in the composer (build plan 6.4b): the fields run and checked when it asks, the save checks of "Refused when", and passing on the door's first answer (rule 10). The lot step and the tick (rules 9 and 11) are the host's, 6.8a; expectations (rule 12) are 8.2a. [How to read the spec](/reference/conventions).</Note>
 
 An `order` block asks the door to place one order. Its fields are exactly the order of the [portfolio mode](/modes/overview) it trades, such as [the spot order](/reference/modes/spot/overview#the-order). It names a `trade` connection with `via`.
 

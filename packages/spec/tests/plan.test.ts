@@ -10,7 +10,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { LINES, NAMED_WITHOUT_HEADING, PLAN, PLAN_PATH, ROOT, STEP_IDS, STEPS } from "./steps";
+import { DONE, LINES, NAMED_WITHOUT_HEADING, PLAN, PLAN_PATH, ROOT, STEP_IDS, STEPS } from "./steps";
 
 const DOCS = join(ROOT, "docs");
 
@@ -79,7 +79,8 @@ describe("decisions", () => {
     const wrong: string[] = [];
     for (const [n, cell] of rows) {
       const want = [...(used.get(n) ?? [])].sort();
-      const have = cell === "—" ? [] : cell.split(", ").sort();
+      // A finished step has left the plan for the history, which keeps its decisions; only open steps are compared.
+      const have = cell === "—" ? [] : cell.split(", ").filter((id) => !DONE.has(id)).sort();
       if (want.join() !== have.join()) wrong.push(`decision ${n}: table says ${cell}, steps say ${want.join(", ") || "—"}`);
     }
     expect(wrong).toEqual([]);
