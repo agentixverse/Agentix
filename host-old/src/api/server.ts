@@ -6,9 +6,6 @@ import type { Bus } from "../infrastructure/bus";
 import type { Part } from "../composition/readiness";
 import { type HostState, TEST_CANCELLABLE } from "../lifecycle/machines";
 import { ThreadUnavailable } from "../sandbox/sandboxes";
-import { BlockInput, EntryInput } from "../reflex/reflex";
-import { Needs, requireDeclared } from "../reflex/needs";
-import { readsOfCode } from "../composer/convert";
 import { issueMachine, missionMachine } from "../lifecycle/machines";
 import { canonicalHash, stateSchema } from "@agentix/kernel";
 import { approveAdjustment, closeReview, issuesList, rejectAdjustment } from "../reflex/adjustments";
@@ -17,7 +14,7 @@ import type { Sandboxes } from "../sandbox/sandboxes";
 import { AssetId, isOneOf, Money, MoneyWire, stopIfBroken } from "@agentix/kernel";
 import { NoValue, priceSource, setPriceSource, type Valuation } from "../trading/valuation";
 import { createMoneyViews } from "../trading/figures";
-import { approveDeployment, approveProposal, approveUpgrade, copyGroup, createDeployment, createFromAsk, createTemplate, declineDeployment, deploymentChat, deploymentView, existingDeployment, fitDeployment, holdUpgrade, listDeployments, listTemplateFiles, namedValues, readDeployment, readVersion, pauseDeployment, rejectProposal, resumeDeployment, saveGroupAsTemplate, templateChat, undeployDeployment } from "../reflex/commands";
+import { approveDeployment, approveProposal, approveUpgrade, copyGroup, createDeployment, createFromAsk, createTemplateFile, fileOfVersion, openValuesOfFile, declineDeployment, deploymentChat, deploymentView, existingDeployment, holdUpgrade, listDeployments, listTemplateFiles, readDeployment, pauseDeployment, rejectProposal, resumeDeployment, saveGroupAsTemplate, templateChat, undeployDeployment } from "../reflex/commands";
 import { COSTS, createTest, type CostSettings, moveTest, sweepCombinations } from "../reflex/studio";
 import { kindOf } from "../threads/manifest";
 import { onPaper } from "../threads/paper";
@@ -90,14 +87,11 @@ const Chat = z.strictObject({ text: z.string().trim().min(1).max(4000) });
 const Checkin = z.strictObject({ every_ms: z.number().int() });
 const Answer = z.strictObject({ block: z.string().trim().min(1), answer: z.enum(["yes", "no"]) });
 const WriteOff = z.strictObject({ note: z.string().trim().min(1).max(2000) });
-const Blocks = z.array(BlockInput).min(1).max(50);
 const RESERVED = new Set(["open", "high", "low", "close", "volume", "position", "entry_price", "bars_held", "open_missions", "fills", "realized", "assets", "interval", "qty", "trade", "true", "false", "null", "data", "quote"]);
-// What a template states for itself; a deployment takes these unless you give your own.
-// The rest are named numbers, which go into its blocks.
 const ValueName = z.string().regex(/^[a-z_][a-z0-9_]*$/).refine((n) => !RESERVED.has(n), "that name means something already");
 const NamedValues = z.record(ValueName, z.number().finite());
-const Defaults = z.object({ assets: z.array(AssetList).min(1).optional(), interval: text.optional(), trade: TradeJson.optional() }).catchall(z.number().finite());
-const CreateTemplate = z.strictObject({ command_id: commandId, name: text, blocks: Blocks, entry: EntryInput.optional(), values: Defaults.optional(), needs: Needs.optional() });
+// A template is its strategy file (10.1e): checked at save against the installed surface, stored as its first version.
+const CreateTemplateFile = z.strictObject({ command_id: commandId, name: text, file: z.string() });
 const CreateDeployment = z.strictObject({ command_id: commandId, version_id: z.number().int().positive().optional(), sector_id: z.number().int().positive().optional(), orb_id: z.number().int().positive().optional(), lanes: z.record(z.string(), z.number().int().positive()).optional(), trade: TradeJson.optional(), interval: text.optional(), values: z.record(z.string().regex(/^[a-z_][a-z0-9_]*$/), z.number().finite()).optional(), file: z.string().min(1).max(200_000).optional(), explore: z.union([z.literal("once"), z.strictObject({ every: text.regex(/^[1-9][0-9]*[smhdw]$/) })]).optional(), ask: z.string().trim().min(1).max(4000).optional() }).superRefine((v, ctx) => {
   // A strategy file's open values are named by the file (one-trade.json's `qty`), so reserved names
   // are allowed with a file; without one they stay refused, as before.
@@ -257,20 +251,10 @@ export function serve(api: Api) {
 
   // Every route, by method and path. Bun matches them; each is guarded the same way by `guarded`.
   const ROUTES: Record<string, (c: Asked) => Promise<Response>> = {
-    "POST /templates": async ({ db, requireStudio, body }) => {
-        const asked = await body(CreateTemplate);
-        const values = namedValues(asked.values ?? {});
-        for (const name of Object.keys(values)) ValueName.parse(name);
-        // The blocks a template carries are its record. The composer checks a file, at
-        // deploy and test time (build plan 6.10a); what a block names isn't run any more.
-        const blocks = asked.blocks.map((b) => ({ ...b, hash: canonicalHash({ kind: b.kind, code: b.code }), warm_up: 1 }));
-        const entry = asked.entry ? { ...asked.entry, warm_up: 1 } as { stop?: string; target?: string | undefined; reads?: never[]; warm_up?: number } : undefined;
-        // Every name a formula reads exists before it is saved (concepts/strategies.mdx; codes.mdx cel.unknown_name):
-        // a quote or a data topic it reads must be one its needs declare. What serves them is matched at deploy.
-        const reads = blocks.map((b) => ({ name: b.name, reads: readsOfCode(b.code, b.kind, values) }));
-        requireDeclared(reads, {}, asked.needs ?? {});
-        const r = createTemplate(db, { ...asked, blocks, ...(entry ? { entry } : {}) });
-        return json(r.template, r.created ? 201 : 200);
+    "POST /templates": async ({ db, body }) => {
+        const asked = await body(CreateTemplateFile);
+        const r = createTemplateFile(db, asked);
+        return json({ ...r.template, state: r.state }, r.created ? 201 : 200);
     },
     "GET /templates": async ({ db, req, trading }) => {
         // The studio's list (build plan 9.2e): one entry per distinct strategy file across deployments,
@@ -344,10 +328,8 @@ export function serve(api: Api) {
             return json(r.deployment, r.created ? 201 : 200);
         }
         if (asked.version_id === undefined) return json({ error: "identifying which template to run is required, or an ask" }, 400);
-        // A strategy file's open values are validated and persisted by createDeployment itself (7.2a);
-        // the legacy path fits them first, but only when no file is given.
-        const fitted = asked.file !== undefined ? null : await fitDeployment(db, { version_id: asked.version_id, sector_id: asked.sector_id, orb_id: asked.orb_id, lanes: asked.lanes, ...(asked.values !== undefined ? { values: asked.values } : {}), ...(asked.interval !== undefined ? { interval: asked.interval } : {}) });
-        const r = createDeployment(db, { ...asked, version_id: asked.version_id }, fitted, { modelReady: api.fitting()?.available() ?? false });        return json(r.deployment, r.created ? 201 : 200);
+        const r = createDeployment(db, { ...asked, version_id: asked.version_id }, null, { modelReady: api.fitting()?.available() ?? false });
+        return json(r.deployment, r.created ? 201 : 200);
     },
     "GET /deployments": async ({ db, req }) => {
         const page = new URLSearchParams(new URL(req.url).search);
@@ -411,12 +393,12 @@ export function serve(api: Api) {
     },
     "POST /tests": async ({ db, requireStudio, body }) => {
         const asked = await body(CreateTest);
-        // Every value it would run under must be a value the template states; one it
+        // Every value it would run under must be an open value the strategy file states; one it
         // doesn't is refused here, to you, not mid-run.
-        const version = readVersion(db, asked.version_id);
-        if (version) {
-          const stated = namedValues(version.defaults);
-          for (const name of [...Object.keys(asked.values ?? {}), ...Object.keys(asked.sweep ?? {})]) if (!(name in stated)) throw new Refusal(400, `this template states no value called ${name}`);
+        const versionFile = fileOfVersion(db, asked.version_id);
+        if (versionFile !== null) {
+          const open = openValuesOfFile(versionFile).map((o) => o.name);
+          for (const name of [...Object.keys(asked.values ?? {}), ...Object.keys(asked.sweep ?? {})]) if (!open.includes(name)) throw new Refusal(400, `this strategy has no open value called ${name}`);
         }
         const r = createTest(db, { ...asked, ...(asked.costs ? { costs: asked.costs as CostSettings } : {}) });
         if (r.created) await requireStudio().enqueueTest(r.id);

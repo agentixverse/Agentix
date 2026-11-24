@@ -130,7 +130,7 @@ async function setupWorld() {
   const file = JSON.stringify(stopStrategy());
   const surf = JSON.stringify(surface());
   const tplId = Number(db.query("INSERT INTO templates (name, command_id, command_hash, created_at) VALUES ('stop-rearm', 't1', 'ht1', ?)").run(now).lastInsertRowid);
-  const verId = Number(db.query("INSERT INTO template_versions (template_id, hash, blocks, entry, defaults, needs, file, created_at) VALUES (?, ?, '[]', '{}', '{}', '{}', ?, ?)").run(tplId, sha256(file), file, now).lastInsertRowid);
+  const verId = Number(db.query("INSERT INTO template_versions (template_id, hash, file, created_at) VALUES (?, ?, ?, ?)").run(tplId, sha256(file), file, now).lastInsertRowid);
   const depId = Number(db.query("INSERT INTO deployments (sector_id, version_id, trade, interval, state, sources, file, surface, surface_hash, command_id, command_hash, created_at) VALUES (?, ?, '{}', '1h', 'deployed', '{}', ?, ?, ?, 'd1', 'hd1', ?)").run(sectorId, verId, file, surf, sha256(surf), now).lastInsertRowid);
   db.query("INSERT INTO deployment_lanes (deployment_id, connection, orb_id) VALUES (?, 'venue', ?)").run(depId, orbId);
 

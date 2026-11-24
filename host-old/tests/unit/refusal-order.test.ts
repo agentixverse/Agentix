@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { sha256 } from "@agentix/kernel";
 import { migrate } from "../../src/infrastructure/database";
 import { readTrade } from "../../src/modes";
-import { createDeployment, createTemplate } from "../../src/reflex/commands";
+import { createDeployment, createTemplateFile } from "../../src/reflex/commands";
 import { Manifest } from "../../src/threads/manifest";
 import { admit } from "../../src/threads/releases";
 import { createOrb } from "../../src/tradespace/orbs";
@@ -69,14 +69,41 @@ describe("F19 (D5): mode shape rules run before thread declarations and paper si
 
   test("commands.ts createDeployment refuses a file-only buying oco with the mode refusal before lane/paper checks", () => {
     const { db, orb } = setupPaperWorld();
-    const { template } = createTemplate(db, {
-      command_id: "t1",
-      name: "T",
-      blocks: [
-        { kind: "probe", name: "p", code: "true", hash: "hp", warm_up: 1 },
-        { kind: "auto_exit", name: "x", code: "false", hash: "hx", warm_up: 1 },
-      ],
+    const validFile = JSON.stringify({
+      agentix: 1,
+      name: "valid-spot",
+      directions: "valid-spot",
+      explore: "once",
+      connections: {
+        venue: { trade: "paper-dex", mode: "spot", assets: ["paper:eth", "paper:usdc"] },
+      },
+      tree: {
+        type: "line",
+        title: "t",
+        id: "n_1",
+        children: [
+          {
+            type: "order",
+            title: "buy",
+            via: "venue",
+            bound: "once",
+            fields: { side: "buy", type: "market", qty: { cel: "1" } },
+            ask: { deadline: "1h", catch: "up" },
+            id: "n_1_1",
+          },
+          {
+            type: "order",
+            title: "stop",
+            via: "venue",
+            bound: "once",
+            fields: { side: "sell", type: "stop_loss", qty: { cel: "1" }, trigger_price: { cel: "2000" } },
+            ask: { deadline: "1h", catch: "up" },
+            id: "n_1_2",
+          },
+        ],
+      },
     });
+    const { template } = createTemplateFile(db, { command_id: "t1", name: "T", file: validFile });
     const file = JSON.stringify({
       agentix: 1,
       name: "bad-oco",

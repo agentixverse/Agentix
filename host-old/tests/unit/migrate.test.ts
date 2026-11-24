@@ -18,7 +18,7 @@ describe("migrate", () => {
       "0019-secrets",
       "0020-revoking",
       "0021-assets",
-      "0022-trade", "0023-no-bus-log", "0024-thread-store", "0025-spot-order-words", "0026-journal-mission", "0027-mission-exploring", "0028-drop-managers", "0029-door-counts-trades", "0030-deployment-file", "0031-action-ask", "0032-ask-sell", "0033-drop-briefs-and-scout-on", "0034-template-file", "0035-mission-checkins", "0036-deployment-explore", "0037-fitting", "0038-deployment-lanes", "0039-drop-legacy-orb-columns", "0040-tradespace-policy", "0041-action-ask-stop", "0042-order-expectations"]);
+      "0022-trade", "0023-no-bus-log", "0024-thread-store", "0025-spot-order-words", "0026-journal-mission", "0027-mission-exploring", "0028-drop-managers", "0029-door-counts-trades", "0030-deployment-file", "0031-action-ask", "0032-ask-sell", "0033-drop-briefs-and-scout-on", "0034-template-file", "0035-mission-checkins", "0036-deployment-explore", "0037-fitting", "0038-deployment-lanes", "0039-drop-legacy-orb-columns", "0040-tradespace-policy", "0041-action-ask-stop", "0042-order-expectations", "0043-old-template-shape", "0044-q5-drop-legacy-data"]);
     expect(tables(db)).toContain("boots");
     expect(() => assertChecksMatch(db)).not.toThrow();
   });
@@ -340,7 +340,7 @@ describe("0030 deployment file", () => {
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 's', 'paper', 'active', 1)");
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'n', 'o', 'connected', 1)");
     db.run("INSERT INTO templates (id, command_id, command_hash, name, created_at) VALUES (1, 'c-t', 'h', 't', 1)");
-    db.run("INSERT INTO template_versions (id, template_id, hash, blocks, created_at) VALUES (1, 1, 'v', '[]', 1)");
+    db.run("INSERT INTO template_versions (id, template_id, hash, created_at) VALUES (1, 1, 'v', 1)");
     db.run("INSERT INTO deployments (sector_id, version_id, trade, interval, state, command_id, command_hash, created_at) VALUES (1, 1, '{}', '1m', 'deployed', 'c-d', 'h', 1)");
     expect(db.query("SELECT file, save, surface, surface_hash FROM deployments").get()).toEqual({
       file: null,
@@ -365,5 +365,40 @@ describe("0031 action ask", () => {
     insert("c", null, "t1");
     insert("d", null, "t1");
     expect(() => insert("e", "ask-1", "t1")).toThrow();
+  });
+});
+
+describe("0043 old template shape", () => {
+  test("drops blocks, entry, defaults, and needs while preserving rows and file", () => {
+    const db = fresh();
+    const idx = MIGRATIONS.findIndex((m) => m.id === "0043-old-template-shape");
+    migrate(db, MIGRATIONS.slice(0, idx));
+    db.run("INSERT INTO templates (id, command_id, command_hash, name, created_at) VALUES (1, 'c-t', 'h', 't', 1)");
+    db.run("INSERT INTO template_versions (id, template_id, hash, blocks, file, created_at) VALUES (1, 1, 'v-old', '[]', NULL, 1)");
+    db.run("INSERT INTO template_versions (id, template_id, hash, blocks, file, created_at) VALUES (2, 1, 'v-new', '[]', '{\"tree\":{}}', 2)");
+    expect(migrate(db, MIGRATIONS.slice(0, idx + 1))).toEqual(["0043-old-template-shape"]);
+    const cols = (db.query("SELECT name FROM pragma_table_info('template_versions')").all() as { name: string }[]).map((c) => c.name);
+    for (const gone of ["blocks", "entry", "defaults", "needs"]) expect(cols).not.toContain(gone);
+    expect(cols).toContain("file");
+    const rows = db.query("SELECT id, hash, file FROM template_versions ORDER BY id").all();
+    expect(rows).toEqual([
+      { id: 1, hash: "v-old", file: null },
+      { id: 2, hash: "v-new", file: '{"tree":{}}' },
+    ]);
+  });
+});
+
+describe("0044 q5 drop legacy data", () => {
+  test("rewrites legacy flat deployments.save into a version-hash-keyed map", () => {
+    const db = fresh();
+    const before = MIGRATIONS.slice(0, MIGRATIONS.findIndex((m) => m.id === "0044-q5-drop-legacy-data"));
+    migrate(db, before);
+    db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 's', 'paper', 'active', 1)");
+    db.run("INSERT INTO templates (id, command_id, command_hash, name, created_at) VALUES (1, 'c-t', 'h', 't', 1)");
+    db.run("INSERT INTO template_versions (id, template_id, hash, file, created_at) VALUES (1, 1, 'v-hash', '{\"tree\":{}}', 1)");
+    db.run("INSERT INTO deployments (id, sector_id, version_id, state, command_id, command_hash, save, created_at) VALUES (1, 1, 1, 'deployed', 'c-d', 'h', '{\"version\":1,\"missions\":{}}', 1)");
+    expect(migrate(db)).toEqual(["0044-q5-drop-legacy-data"]);
+    const saved = (db.query("SELECT save FROM deployments WHERE id = 1").get() as { save: string }).save;
+    expect(JSON.parse(saved)).toEqual({ "v-hash": '{"version":1,"missions":{}}' });
   });
 });

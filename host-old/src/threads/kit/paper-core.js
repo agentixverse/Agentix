@@ -255,9 +255,7 @@ async function wake(env, blob, now) {
           const done = fill(env, blob, order, { price, units, at: bar[0] + ms, gap, basis: { source: "bar", as_of: bar[0], bar } });
           finish(blob, order.action_id, done.report ?? { action_id: order.action_id, state: "cancelled", filled: money(0, qt(order).asset, qt(order).decimals), at: bar[0] + ms, reason: done.refused, simulated: true });
         }
-        // A foreign wake that skips a word-less legacy order must not advance the cursor for that
-        // pair: the owner has yet to replay those bars. Order that is no longer resting no longer blocks it.
-        if (!orders.some((o) => blob.resting[o.action_id] && !(o.mode?.fills ?? own(o)))) blob.checked_to[key] = bar[0] + ms;
+        blob.checked_to[key] = bar[0] + ms;
       }
     }
     if (!market?.quotes) continue;

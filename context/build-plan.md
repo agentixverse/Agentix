@@ -49,9 +49,9 @@ When a step finishes, the history records how long it really took, and the guess
 
 | | |
 |---|---|
-| Built | sectors, orbs, threads in sandboxes, the door (counting trades), the kill switch, reconciliation, the paper venue, and `spot`, which has traded on the Binance test network. The composer runs every live strategy in workerd (6.8b); old deployments are converted and the old live engine is gone (6.8c); mission journals, four mission states, the agent channel and one scout per mission whose memory is its journal (6.7a–6.7d); rooms as lists, the data plane, types, codes, stable ids and shells (6.7e–6.7j); TA-Lib indicators as a data thread (6.9b); a test is a replay through the composer, in a worker, and the Go CEL is gone (6.10a); each mode brings its own test part (6.10b); what the scout changed, as a test you ask for (8.2b); a resting exit sized `"qty": "held"`, worked out by the door at placing time (9.4d) |
-| In progress (2026-11-24) | Every e2e red is fixed (test-errors `c45f71d`, e2e-reds `dd84e2a`) but the two known speed reds on 10.1d (to the Master); 9.6a and 9.6b (merged as harness-ready; waiting on the live testnet run and your sign-off). The host tests are tiered (`unit/`, `integration/`, `e2e/`) and run in parallel with `bun tests/run.ts --jobs=3` in about fourteen and a half minutes (the old serial suite took about 50) |
-| Next | 9.4e (replay rests limit-type sells); 10.1b (the move) after 10.1a; 9.6a's live run and your sign-off on decisions 22 and 24 and the account stream |
+| Built | sectors, orbs, threads in sandboxes, the door (counting trades), the kill switch, reconciliation, the paper venue, and `spot`, which has traded on the Binance test network. The composer runs every live strategy in workerd (6.8b); old deployments are converted and the old live engine is gone (6.8c); mission journals, four mission states, the agent channel and one scout per mission whose memory is its journal (6.7a–6.7d); rooms as lists, the data plane, types, codes, stable ids and shells (6.7e–6.7j); TA-Lib indicators as a data thread (6.9b); a test is a replay through the composer, in a worker, and the Go CEL is gone (6.10a); each mode brings its own test part (6.10b); what the scout changed, as a test you ask for (8.2b); a resting exit sized `"qty": "held"`, worked out by the door at placing time (9.4d); old things destroyed — converter, old template/block/needs/defaults shapes, Q5 legacy data shims, and old app strategy screens gone (10.1e) |
+| In progress (2026-11-24) | 10.1d (Worker 6, F0–F19 done, F20–F22 left before STOP full run); builder mockup (Worker 5, waiting on owner edits); 9.6a and 9.6b (merged as harness-ready; waiting on the live testnet run and your sign-off). The host tests are tiered (`unit/`, `integration/`, `e2e/`) and run in parallel with `bun tests/run.ts --jobs=3` in about fourteen and a half minutes (the old serial suite took about 50) |
+| Next | 10.1d STOP + merge; 9.4e (replay rests limit-type sells) and 9.4f (oco as an entry's stop); 10.1b (the move); 9.6a's live run and your sign-off on decisions 22 and 24 and the account stream |
 
 | Phase | Is | Steps | Size |
 |---|---|---|---|
@@ -549,38 +549,6 @@ Gone after this step:
 **Waits on you.** Nothing.
 
 **Done when.** A test names `laws/kill-switch.8`: stop the host, boot it, and find the `kill` and `kill.lifted` entries. `grep -rn "reflex" packages host --include=*.ts` finds no file name. `bun test` passes.
-
-#### 10.1e Old things gone
-
-**What it is.** The owner's ruling (2026-11-24): "holistically destroy all old things." Nothing from the old engine or old data is ported or kept alive. The Master approved this step (2026-11-24): after 10.1d, before 9.4e.
-
-**Size.** large. **Money path** (the boot check winds down live deployments).
-
-**Read first.** `context/reports/10.1e/inventory.md` (Milestone 0, ruled by the Master) · `docs/concepts/composer.mdx` · `docs/project/replaced-tables.mdx` · `docs/reference/composer/strategy-file.mdx`.
-
-**Finished shape.** Gone:
-- `composer/convert.ts`, `convertOldDeployments` at boot (`composition/host.ts:316`), and the studio's `convertTemplate` path and old template shape.
-- The old JavaScript blocks, the code readers of old stored rows, every legacy or compat fallback, and the tests, fixtures and docs that exist only for them.
-
-Exists:
-- `readsOfCode` is replaced by the composer's own check and connection scan of a native strategy file, in `commands.ts`, `server.ts` and `studio.ts`. No string or regex scanning is left.
-- The studio tests and deploys native strategy files only.
-- At boot, one check before the door opens finds deployments with `file IS NULL` and a state other than `stopped`:
-  - `awaiting_approval` or `fitting`: stopped, with the reason journaled.
-  - Active, paused or winding down: `windDown(…, "reduce", why)`, so nothing new opens and nothing is flattened silently, plus a named issue telling you to close it or redeploy it as a native file. It settles to `stopped` once no mission is open.
-  - Rows are never wiped.
-
-**Spikes.** None; the inventory is the plan.
-
-**Do.**
-- [ ] Milestone 0: an inventory, with file:line and what replaces each entry (or "just goes"), for the Master to rule on. Every affected test is marked `delete` (it only tests old things) or `port to native strategy` (it proves a current law: studio replay, sweeps including warm-up and non-whole refusal, ties, `in_test`, compare, needs). Port before deleting; never drop a law's proof. Flag whether a fresh-schema squash is intended.
-- [ ] Docs first (Worker 5): `docs/concepts/composer.mdx`, `docs/project/replaced-tables.mdx`, `docs/tutorials/snap-to-the-tick.mdx`, and the templates wording in `docs/concepts/strategies.mdx`.
-- [ ] Delete bottom-up (Worker 4), tests green at each commit, with any change in the test count explained.
-- [ ] Migrations: recorded migration files are never edited. Dead schema goes in a clean forward migration.
-
-**Waits on you.** Nothing.
-
-**Done when.** Nothing in the inventory is left: no conversion, old block, old-row reader or compat fallback, in code, tests or docs. A deployment with no file is stopped or wound down at boot, with its reason journaled, as above. The tests are green at each commit.
 
 #### 10.2 Fast, against numbers: each slow thing has a target it meets
 

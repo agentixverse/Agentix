@@ -8,6 +8,7 @@ import { assertHealthy, startTestHost, stopDedicated, uniqueCmd, type TestHost }
 import { waitUntil } from "../fixtures/wait";
 import { migrate } from "../../src/infrastructure/database";
 import { FILLS_TO_MEASURE, measuredCosts } from "../../src/reflex/studio";
+import { on, saveTemplate, strategy } from "../fixtures/template";
 
 let shared: TestHost;
 const dedicated: TestHost[] = [];
@@ -59,18 +60,24 @@ async function world(network = "parity-net", env: Record<string, string> = {}, e
     }, "the test to end", { timeoutMs: 25_000, intervalMs: 20 });
     return got;
   };
-  return { call: h.call, sector, orb, runTest, dir: h.dir };
+  return { call: h.call, sector, orb, runTest, dir: h.dir, network };
 }
 
-// What a strategy opens is its deployment's or its test's trade, so a template says nothing of a side.
-const template = async (w: Awaited<ReturnType<typeof world>>, _: "buy", extra: Record<string, unknown> = {}) =>
-  (await w.call("POST", "/templates", { command_id: cmd(), name: "P", blocks: [{ kind: "probe", name: "p", code: "true" }, { kind: "auto_exit", name: "x", code: "false" }], ...extra })).body;
+// A template is its file (10.1e), and a test runs it as written: on the world's thread and the pair a test asks for,
+// buying QTY. The shared files are what the converter made of the same blocks (tests/fixtures/strategies).
+// A file's own orders say its side (10.1e): a sell row's file opens with a sell.
+const template = async (w: Awaited<ReturnType<typeof world>>, name = "parity-hold", assets: readonly string[] = ["x:OPEN", "x:USDC"], side: "buy" | "sell" = "buy") => {
+  const file = on(strategy(name), w.network, assets);
+  if (side === "sell") file.tree.children.find((c: any) => c.id === "t_buy").fields.side = "sell";
+  return (await saveTemplate(w, file)).body;
+};
 
 describe("the door and a test give the same answers", () => {
   // Every way a thread, a policy or a threshold can refuse an entry. Each row is asked of both.
   const ROWS: { name: string; assets?: readonly string[]; side?: "buy" | "sell"; qty?: object; orb?: object; sector?: object; tradespace?: object; settles?: boolean; says: string; doorSays?: string }[] = [
     { name: "a pair the orb doesn't allow", orb: { assets: [["x:OTHER", "x:USDC"]] }, says: "x:OPEN / x:USDC isn't allowed on this orb" },
-    { name: "a sell, which spot can't open with", side: "sell", says: "spot can't open with a sell: shorting is a mode of its own, and it isn't built" },
+    // Live, a one-trade whose only order sells yields no entry: a draft, refused at deploy (10.1e, state-machine #template).
+    { name: "a sell, which spot can't open with", side: "sell", says: "spot can't open with a sell: shorting is a mode of its own, and it isn't built", doorSays: "is still a draft: it has no entry or no exit yet" },
     { name: "a mode your policy doesn't allow", sector: { modes: ["perp::isolated"] }, says: "your policy doesn't allow spot" },
     { name: "a perp", assets: ["x:PERP", "x:USDC"], says: "PERP/USDC is perp, and Agentix has no mode that trades it yet" },
     { name: "a kind the thread doesn't declare", assets: ["x:OPTN", "x:USDC"], says: "parity-net doesn't declare option, and OPTN/USDC is one" },
@@ -88,7 +95,6 @@ describe("the door and a test give the same answers", () => {
 
   test("every row, through a real door and a real test", async () => {
     const w = await world();
-    const buy = await template(w, "buy");
     // A policy limit is in USD, so both ask your price source.
     expect((await w.call("PUT", "/price_source", { thread: "parity-net" })).status).toBeLessThan(300);
     for (const row of ROWS) {
@@ -100,6 +106,7 @@ describe("the door and a test give the same answers", () => {
       const side = row.side ?? "buy";
       const qty = (row.qty ?? QTY) as { amount: string; asset: string; decimals: number };
       const door = await startTrade(w, w.orb, { spot: { assets, side, qty } });
+      const buy = await template(w, "parity-hold", assets, side);
       const inTest = await w.runTest(buy.version_id, { assets, side, orb_id: w.orb.id, ...(row.qty ? { qty: row.qty } : {}) });
       // The door's refusal: the mission proves it never traded (never `live`, position "0") and
       // names the row's reason. The one row the door ADMITS — COIN counts in paper:other, which the
@@ -108,7 +115,7 @@ describe("the door and a test give the same answers", () => {
       if (row.name === "counted in another coin") {
         const view = (await w.call("GET", `/missions/${door.body.id}`)).body;
         expect((view.positions ?? []).map((p: any) => p.asset)).toEqual(["paper:other"]);
-      } else if (String(door.body?.error ?? "").includes(row.says)) {
+      } else if (String(door.body?.error ?? "").includes(row.doorSays ?? row.says)) {
         const doorReason = String(door.body.error);
         expect([row.name, doorReason]).not.toEqual([row.name, null]);
       } else {
@@ -164,7 +171,7 @@ describe("the door and a test give the same answers", () => {
 
   test("a pair the thread doesn't have: the door refuses, and the test won't run", async () => {
     const w = await world();
-    const buy = await template(w, "buy");
+    const buy = await template(w);
     // Live: the door's entry refusal closes the mission with no fills (composer world: mission.closed, no block.failed).
     const door = await startTrade(w, w.orb, { spot: { assets: ["x:NOPE", "x:USDC"], side: "buy", qty: QTY } });
     let journal: any[] = [];
@@ -191,7 +198,7 @@ describe("the tradespace limit and thresholds in a live sector", () => {
   // a test orb works like any other, and the tradespace refusals show on the test's report line as on the door's.
   test("a live orb is refused by the tradespace max_at_risk limit, and a paper test goes through", async () => {
     const w = await world();
-    const buy = await template(w, "buy");
+    const buy = await template(w);
     expect((await w.call("PUT", "/price_source", { thread: "parity-net" })).status).toBeLessThan(300);
     await w.call("PUT", "/price_source", { thread: "parity-net" });
     await w.call("PUT", "/tradespace/policy", { max_at_risk_usd: { asset: "fiat:usd", amount: "1" } });
@@ -206,7 +213,7 @@ describe("the tradespace limit and thresholds in a live sector", () => {
 
   test("a tradespace threshold refuses a live orb's test, and a paper test keeps trading", async () => {
     const w = await world();
-    const buy = await template(w, "buy");
+    const buy = await template(w);
     await w.call("PUT", "/tradespace/policy", { thresholds: [{ id: "t1", code: "open_missions > 0", effect: "reduce" }] });
     const live = (await w.call("POST", "/sectors", { command_id: cmd(), name: "L", mode: "live" })).body;
     const oLive = (await w.call("POST", "/orbs", { command_id: cmd(), sector_id: live.id, name: "Live Orb", network: "parity-net", extensions: [] })).body;
@@ -220,7 +227,7 @@ describe("the tradespace limit and thresholds in a live sector", () => {
 describe("thresholds in a test", () => {
   test("a reduce threshold stops entries while it is violated, as live", async () => {
     const w = await world();
-    const t = await template(w, "buy", { blocks: [{ kind: "probe", name: "p", code: "true" }, { kind: "auto_exit", name: "x", code: "true" }] });
+    const t = await template(w, "parity-flip");
     await w.call("PUT", `/sectors/${w.sector.id}/policy`, { thresholds: [{ id: "two", code: "fills >= 2", effect: "reduce" }] });
     const r = (await w.runTest(t.version_id, { assets: ["x:OPEN", "x:USDC"], orb_id: w.orb.id })).report;
     expect(r.fills.length).toBe(2);
@@ -233,7 +240,7 @@ describe("thresholds in a test", () => {
 
   test("a reduce threshold lifts when it clears", async () => {
     const w = await world();
-    const t = await template(w, "buy", { blocks: [{ kind: "probe", name: "p", code: "true" }, { kind: "auto_exit", name: "x", code: "true" }] });
+    const t = await template(w, "parity-flip");
     await w.call("PUT", `/sectors/${w.sector.id}/policy`, { thresholds: [{ id: "busy", code: "fills == 1", effect: "reduce" }] });
     const r = (await w.runTest(t.version_id, { assets: ["x:OPEN", "x:USDC"], orb_id: w.orb.id })).report;
     expect(r.kills.map((k: any) => k.change)).toEqual(["raised", "lifted"]);
@@ -244,7 +251,7 @@ describe("thresholds in a test", () => {
 
   test("a flatten threshold closes what is open, and stands", async () => {
     const w = await world();
-    const t = await template(w, "buy");
+    const t = await template(w);
     await w.call("PUT", `/sectors/${w.sector.id}/policy`, { thresholds: [{ id: "out", code: "fills > 0", effect: "flatten" }] });
     const r = (await w.runTest(t.version_id, { assets: ["x:OPEN", "x:USDC"], orb_id: w.orb.id })).report;
     expect(r.kills).toEqual([expect.objectContaining({ id: "out", level: "flatten", change: "raised" })]);
@@ -254,7 +261,7 @@ describe("thresholds in a test", () => {
 
   test("with no orb named, the report says your rules weren't applied", async () => {
     const w = await world();
-    const t = await template(w, "buy");
+    const t = await template(w);
     const r = (await w.runTest(t.version_id, { assets: ["x:OPEN", "x:USDC"] })).report;
     expect(r.fidelity_gaps.join(" ")).toContain("No orb was named");
   }, 40_000);
@@ -269,7 +276,7 @@ describe("thresholds in a test", () => {
     expect((await w.call("GET", `/orbs/${oLive.id}`)).body.state).toBe("connected");
     await w.call("PUT", "/price_source", { thread: "parity-net" });
     await w.call("PUT", "/tradespace/policy", { max_at_risk_usd: { asset: "fiat:usd", amount: "1" } });
-    const t = await template(w, "buy");
+    const t = await template(w);
     const order = { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: QTY, type: "market" } };
     // The test on the same live orb refuses by the tradespace limit.
     const r = (await w.runTest(t.version_id, { assets: ["x:OPEN", "x:USDC"], orb_id: oLive.id })).report;
@@ -293,7 +300,7 @@ describe("thresholds in a test", () => {
 describe("what a close can sell, in a test", () => {
   test("a close sells what fits the lot, and what is smaller stays as dust, as the door does", async () => {
     const w = await world();
-    const t = await template(w, "buy", { blocks: [{ kind: "probe", name: "p", code: "true" }, { kind: "auto_exit", name: "x", code: "true" }] });
+    const t = await template(w, "parity-flip");
     // The fee comes out of the coin bought, so 1 ETH leaves 0.999 and a bit: off the 0.001 lot.
     const r = (await w.runTest(t.version_id, { assets: ["x:OPEN", "x:USDC"], costs: { fee_bps: 7 } })).report;
     const close = r.fills.find((f: any) => f.side === "sell");
@@ -310,7 +317,7 @@ describe("what a close can sell, in a test", () => {
 describe("a limit in USD", () => {
   test("is priced from your source's history, not assumed", async () => {
     const w = await world("parity-net", {}, [], true);
-    const t = await template(w, "buy");
+    const t = await template(w);
     await w.call("PUT", `/orbs/${w.orb.id}/policy`, { max_per_trade: { asset: "fiat:usd", amount: "1000000000000" } }); // $10,000
     // No source chosen: it can't be priced, and the door's words say so.
     const none = (await w.runTest(t.version_id, { assets: ["x:OPEN", "x:USDC"], orb_id: w.orb.id })).report;
@@ -336,7 +343,7 @@ describe("a limit in USD", () => {
 describe("costs", () => {
   test("a paper orb's fee is named as its setting, not as your account's", async () => {
     const w = await world();
-    const t = await template(w, "buy");
+    const t = await template(w);
     const r = (await w.runTest(t.version_id, { assets: ["x:OPEN", "x:USDC"], orb_id: w.orb.id })).report;
     expect(r.cost_sources.fee_bps).toBe("this paper orb's setting");
   }, 40_000);
@@ -370,40 +377,40 @@ describe("costs", () => {
 });
 
 describe("what a strategy needs", () => {
-  const blocks = (code: string) => [{ kind: "probe", name: "p", code: "true" }, { kind: "auto_exit", name: "x", code: "true" }, { kind: "condition", name: "gate", code }];
-
   test("another interval is known only once it has closed", async () => {
     const w = await world();
-    const t = (await w.call("POST", "/templates", { command_id: cmd(), name: "I", blocks: blocks('close("1m", 0) > 0.0') })).body;
+    const t = await template(w, "parity-1m-gate");
     expect(t.version_id).toBeDefined();
-    const r = await w.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, sector_id: w.orb.sector_id, trade: { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: QTY } }, interval: "1m" });
+    const r = await w.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, sector_id: w.orb.sector_id });
     expect(r.status).toBeLessThan(300);
   }, 30_000);
 
   test("data with a past is replayed as it became known, and data that only exists live is disarmed by name", async () => {
     const w = await world();
-    const has = (await w.call("POST", "/templates", { command_id: cmd(), name: "D", needs: { news: { data: "news-eth" } }, blocks: blocks('data("news", "score") >= 0.0') })).body;
+    const has = await template(w, "parity-news");
     const replayed = (await w.runTest(has.version_id, { assets: ["x:OPEN", "x:USDC"], to: T0 + 300_000 })).report;
     expect(replayed.fills.length).toBeGreaterThan(0);
     expect(replayed.fidelity_gaps.join(" ")).not.toContain("disarmed");
-    const live = (await w.call("POST", "/templates", { command_id: cmd(), name: "L", needs: { now: { data: "news-now", in_test: "block" } }, blocks: blocks('data("now", "score") >= 0.0') })).body;
+    const live = await template(w, "parity-news-now");
     const off = (await w.runTest(live.version_id, { assets: ["x:OPEN", "x:USDC"] })).report;
     expect(off.fills).toEqual([]);
     expect(off.fidelity_gaps.join(" ")).toContain("the news-now topic has no past to replay");
-    // Its stop can't be disarmed: there is no such trade.
-    const level = (await w.call("POST", "/templates", { command_id: cmd(), name: "S", needs: { now: { data: "news-now", in_test: "pass" } }, blocks: blocks("true"), entry: { stop: 'data("now", "score") * 1.0' } })).body;
-    const refused = await w.runTest(level.version_id, { assets: ["x:OPEN", "x:USDC"] });
-    expect([refused.state, refused.reason]).toEqual(["failed", "the entry reads the news-now topic, and a test can't give it"]);
+    // Nothing said: the test is refused, naming the connection (connections.mdx `in_test`).
+    const silent = strategy("parity-news-now");
+    delete silent.connections.data_now.in_test;
+    const quiet = (await saveTemplate(w, on(silent, w.network, ["x:OPEN", "x:USDC"]))).body;
+    const refused = await w.runTest(quiet.version_id, { assets: ["x:OPEN", "x:USDC"] });
+    expect([refused.state, refused.reason]).toEqual(["failed", "data_now needs the news-now topic, which a test can't give, and it doesn't say in_test"]);
   }, 60_000);
 });
 
 describe("a stop in a test", () => {
   test("rests on the tick, on the side that triggers sooner, as the door sets it", async () => {
     const w = await world("agree-net", {}, [], true);
-    const t = await template(w, "buy", { entry: { stop: "close(0) - 1.234567" } });
-    // The converted stop is sized "held" (the Master's ruling 2026-11-23, point 3), so the entry fee's 0.999 is what it
-    // locks, and its formula trigger is put on the tick by the strategy's own out modifier (manager ruling 2026-11-23,
-    // option a), up, the side that triggers sooner. Nothing is refused: not the size, not the tick.
+    const t = await template(w, "parity-stop-snap", ["x:ETH", "x:USDC"]);
+    // The stop is sized "held" (the Master's ruling 2026-11-23, point 3), so the entry fee's 0.999 is what it locks, and
+    // its formula trigger is put on the tick by the strategy's own out modifier, reading the author's `instruments`
+    // value (docs/tutorials/snap-to-the-tick.mdx), up, the side that triggers sooner. Nothing is refused.
     const r = (await w.runTest(t.version_id, { assets: ["x:ETH", "x:USDC"], interval: "1s", from: T0, to: T0 + 30_000, costs: { slippage_bps: 0 } })).report;
     expect(r.refused).toEqual([]);
     // agree-net's closes are whole numbers (100 to 106, a cycle a second), so close(0) - 1.234567 rounds up to n.77; the
@@ -420,8 +427,8 @@ describe("a test in its own sandbox", () => {
     const w = await world("parity-net", {}, [], true);
     // A test is a replay through the composer in a worker of its own (composer/overview.20, build plan 6.10a), not a
     // sandbox the host lists, so the host's answers are timed while the test runs, until it is done. The exit is
-    // indicator-free: bars_held has no composer equivalent (composer/convert.ts; the 10.1d ledger).
-    const t = (await w.call("POST", "/templates", { command_id: cmd(), name: "Long", blocks: [{ kind: "probe", name: "p", code: "true" }, { kind: "auto_exit", name: "x", code: "close(0) < close(1)" }] })).body;
+    // indicator-free (the 10.1d ledger owns indicators).
+    const t = await template(w, "parity-long");
     const year = { version_id: t.version_id, thread: "parity-net", trade: { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: QTY } }, interval: "1m", from: Date.UTC(2025, 0, 1), to: Date.UTC(2026, 0, 1) };
     const run = (await w.call("POST", "/tests", { command_id: cmd(), ...year })).body;
     // Reading a year and handing it over is the host's part. The walk and the report aren't.

@@ -1234,6 +1234,20 @@ Commits `b2fc9ef`, `ca62b53`, `f76e5d6` (Worker 5); `f9d46de` and the Master's r
   - **Left red:** only the two speed P reds on 10.1d.
 - **Q list, to the Master:** which refusal names a buying oco on paper (spot "Refused when" has two rows that fit and doesn't rank them); the stale Note at strategies.mdx:178; `in_test` honoured for every strategy; the converter's indicators.
 
+### 10.1e · Old things gone
+
+*Completed 2026-11-24; merged `4868d7ab` (Worker 4, `c57fc448`..`1c4586f1`); manager review.*
+
+- **Ported first (`c57fc448`, `2e122aad`):** every law-proving test ported to native strategy files (`versionFileFor` on current deployment, `openProblem` in `prepareBatch`), and revoking a thread now winds down every strategy reading it across data room, market room, or tool (`864f124b`, Master catch).
+- **Boot check (`7e1f753b`):** `stopOldDeployments` replaces boot conversion — stops `awaiting_approval`/`fitting` old rows, winds down active/paused/winding-down old rows at `reduce` with a named issue, leaves stopped/file rows untouched, and is idempotent on restart.
+- **Deleted bottom-up:**
+  - Step 3 (`7c8e9dc8`): deleted `composer/convert.ts`, `bench/parity-fixtures/generate.ts`, `POST /templates` blocks branch, `convertTemplate` fallback, and Q4 host-fitted tick code.
+  - Step 4 (`cd8e42af`): deleted old template/block/needs/defaults shapes (`BlockKind`, `Needs`, `StoredDefaults`, `createTemplate`, `ONE_TRADE_BLOCKS`, legacy branches).
+  - Step 5 (`da95bb43`): forward migration `0043-old-template-shape` drops `blocks`, `entry`, `defaults`, `needs` from `template_versions`.
+  - Step 6 (`1b6a362f`): removed all 5 Q5 old-data readers (`readSetup` pre-M2b, `withoutOldBus`/`BeforeModes`, flat saves, orb-less dispute keys, word-less paper orders) with forward migration `0044-q5-drop-legacy-data`.
+  - Step 7 (`1c4586f1`): deleted old probe, strategy-blocks, and compile-approval app screens (13 files, 4,733 lines removed), extracted live deployment types to `app/src/types/deployment.ts`, and regenerated `routeTree.gen.ts`.
+- **Checks:** `bun run check` clean (`@agentix/kernel`, `@agentix/app`, `@agentix/host-old`), host-old unit `573/0`, `packages/spec` `1839/0`.
+
 ## Panels
 
 The one panel step done so far; the rest is phase 13 of the plan.

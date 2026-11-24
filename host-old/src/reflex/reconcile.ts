@@ -28,9 +28,9 @@ const USER: By = { kind: "user" };
 const MISSES_BEFORE_UNVERIFIED = 3;
 export const UNSETTLED = ACTION_IN_FLIGHT.filter((s) => s !== "resting");
 // The newest journaled dispute evidence for an orb: the age-check fallback when a restart emptied
-// the in-memory watermark. Orb-less (legacy) rows count as their mission's home orb.
+// the in-memory watermark.
 export const newestOrbDisputeAsOf = (d: Database, orbId: number): number | null =>
-  row(z.object({ as_of: z.number().nullable() }), d.query("SELECT MAX(json_extract(content, '$.as_of')) AS as_of FROM journal WHERE type = 'reconcile.disputed' AND (json_extract(content, '$.orb_id') = ? OR (json_extract(content, '$.orb_id') IS NULL AND mission_id IN (SELECT mission_id FROM actions WHERE orb_id = ?)))").get(orbId, orbId))?.as_of ?? null;
+  row(z.object({ as_of: z.number().nullable() }), d.query("SELECT MAX(json_extract(content, '$.as_of')) AS as_of FROM journal WHERE type = 'reconcile.disputed' AND json_extract(content, '$.orb_id') = ?").get(orbId))?.as_of ?? null;
 export const negate = (m: MoneyWire): MoneyWire => ({ ...m, amount: String(-BigInt(m.amount)) });
 /** What a platform did to you, unless you moved it yourself. */
 const counterAccount = (kind: string) => (/deposit|withdraw|transfer/i.test(kind) ? accounts.external : accounts.platform);
@@ -326,10 +326,10 @@ export const evidenceAt = (d: Database, orbId: number): Evidence => evidenceOf(d
 export const fingerprintOf = (s: Statement): string =>
   JSON.stringify([...[...(s.balances ?? []).map((m) => [m.asset, m.amount])].sort((a, b) => { const sa = JSON.stringify(a); const sb = JSON.stringify(b); return sa < sb ? -1 : sa > sb ? 1 : 0; }), ...(s.positions ?? []).map((m) => [[...m.assets], m.qty.asset, m.qty.amount, m.side])]);
 
-// The newest statement as_of on record for this mission's disputes on this orb, legacy rows counting
-// as the home orb. A fetched statement older than the evidence already seen is stale.
-export const newestDisputeAsOf = (d: Database, missionId: number, orbId: number, homeOrb: number): number | null =>
-  row(z.object({ as_of: z.number().nullable() }), d.query("SELECT MAX(json_extract(content, '$.as_of')) AS as_of FROM journal WHERE type = 'reconcile.disputed' AND mission_id = ? AND (json_extract(content, '$.orb_id') = ? OR (json_extract(content, '$.orb_id') IS NULL AND ?))").get(missionId, orbId, orbId === homeOrb ? 1 : 0))?.as_of ?? null;
+// The newest statement as_of on record for this mission's disputes on this orb.
+// A fetched statement older than the evidence already seen is stale.
+export const newestDisputeAsOf = (d: Database, missionId: number, orbId: number, _homeOrb: number): number | null =>
+  row(z.object({ as_of: z.number().nullable() }), d.query("SELECT MAX(json_extract(content, '$.as_of')) AS as_of FROM journal WHERE type = 'reconcile.disputed' AND mission_id = ? AND json_extract(content, '$.orb_id') = ?").get(missionId, orbId))?.as_of ?? null;
 const heardMap = (d: Database) => {
   const m = lastHeard.get(d) ?? new Map<number, number>();
   lastHeard.set(d, m);
@@ -459,11 +459,9 @@ export function acceptBalances(d: Database, orb: { id: number; sector_id: number
 }
 
 /** You decide a disputed trade: the venue is right. The position moves to what it holds, and the trade ends if that's nothing. */
-// The orbs this mission has a standing position dispute on. A legacy key (no orb) stands for the home orb.
-const disputedOrbsOf = (d: Database, m: { id: number; sector_id: number }): number[] => {
-  const home = homeOrbOf(d, m.id);
-  return [...new Set(standingKills(d, m.sector_id).filter((k) => k.reason === "position_disputed" && k.scope.kind === "mission" && k.scope.id === m.id).map((k) => Number(k.id.match(/:orb-(\d+)$/)?.[1] ?? "") || home).filter((o): o is number => o !== undefined))];
-};
+// The orbs this mission has a standing position dispute on.
+const disputedOrbsOf = (d: Database, m: { id: number; sector_id: number }): number[] =>
+  [...new Set(standingKills(d, m.sector_id).filter((k) => k.reason === "position_disputed" && k.scope.kind === "mission" && k.scope.id === m.id).map((k) => Number(k.id.match(/:orb-(\d+)$/)?.[1] ?? "")).filter((o) => Number.isInteger(o) && o > 0))];
 // The journal sequence of a kill's newest raise: a lift-and-re-raise is a new raise, not the same dispute.
 const raiseSeqOf = (d: Database, sectorId: number, id: string): number | undefined => row(z.object({ seq: z.number() }), d.query("SELECT seq FROM journal WHERE sector_id = ? AND type = 'kill' AND json_extract(content, '$.id') = ? ORDER BY seq DESC LIMIT 1").get(sectorId, id))?.seq;
 

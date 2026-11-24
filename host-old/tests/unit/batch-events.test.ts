@@ -45,7 +45,7 @@ describe("batchEvents (6.10a R2)", () => {
     expect(timeOf("data", 150_000)).toBeLessThan(timeOf("data", 180_000));
   });
 
-  // A converted strategy names its room with `{assets}` (composer/convert.ts); its `last` still holds, so a block
+  // A strategy names its room with `{assets}` (rooms rule 4); its `last` still holds, so a block
   // reading close(1) sees the bar before (threads/rooms: a room's message is its newest `last` items, newest first).
   test("a room written with {assets} gets its last items, newest first", () => {
     const all = batchEvents(base({ connections: { bars: { room: "market.parity-net.{assets}.bar.1m", assets: [assets], last: 2 } } }) as never);

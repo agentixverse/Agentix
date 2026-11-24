@@ -201,7 +201,7 @@ describe("a trade is its mode's own JSON", () => {
       db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
       db.run("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('rel', 'lend-dex', '1.0.0', ?, 'installed', ?)", [JSON.stringify(manifest), now]);
       db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, 'rel', 'lend-dex', 'extension', 'attached', ?)", [now]);
-      db.run("INSERT INTO template_versions (id, template_id, hash, blocks, created_at) VALUES (1, 1, 'v', '[]', ?)", [now]);
+      db.run("INSERT INTO template_versions (id, template_id, hash, created_at) VALUES (1, 1, 'v', ?)", [now]);
       const trade = { deposit: { assets: ["x:USDC"], amount: { amount: "500", asset: "x:USDC", decimals: 0 }, type: "market" } };
       const thrown = (() => { try { createTest(db, { command_id: "t-dep", version_id: 1, thread: "lend-dex", trade: trade as never, interval: "1m", from: now - 1000, to: now }); return null; } catch (e) { return e as Error; } })();
       expect(thrown).toBeInstanceOf(Refusal);
@@ -323,25 +323,6 @@ describe("the paper venue's resting-order cursor scope", () => {
     };
     return { env, data: () => data as { resting: Record<string, unknown>; checked_to: Record<string, number>; actions: Record<string, { state: string } | undefined> } };
   };
-
-  // a foreign wake never advances the shared bar cursor over a word-less foreign resting order
-  test("a foreign wake leaves a word-less resting order and the bar cursor; the owning wake retires it", async () => {
-    // @ts-expect-error - paper-core.js is untyped kit JavaScript.
-    const { handle } = await import("../../src/threads/kit/paper-core.js");
-    const bar = (t: number): [number, string, string, string, string, number] => [t, "3100", "3100", "3100", "3100", 10];
-    // Foreign wake: it replays a qualifying bar, but the word-less order's cursor must not move.
-    const foreign = restingEnv("extension", {}, [bar(Date.now() - 2000)]);
-    await handle(foreign.env as never, "statement", {});
-    expect(Object.keys(foreign.data().resting)).toEqual(["aX"]);
-    expect(foreign.data().checked_to).toEqual({});
-    expect(foreign.data().actions).toEqual({});
-    // Owning wake: same bar, but its own paper has no modes entry for the word-less order, so it is cancelled and the cursor advances past it.
-    const owner = restingEnv("real-net", {}, [bar(Date.now() - 2000)]);
-    await handle(owner.env as never, "statement", {});
-    expect(Object.keys(owner.data().resting)).toEqual([]);
-    expect(owner.data().actions.aX?.state).toBe("cancelled");
-    expect(Object.keys(owner.data().checked_to)).not.toEqual([]);
-  });
 });
 
 describe("the paper venue's mode map", () => {

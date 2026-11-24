@@ -32,7 +32,7 @@ import { useOrbs } from "@/api/hooks/use-orbs";
 import { Button } from "@/components/atoms/button";
 import { UndeployDialog } from "@/components/organisms/undeploy-dialog";
 import { DataSurface } from "@/components/molecules/data-surface";
-import type { UndeployChoice, UndeployRefusal, UndeployResult } from "@/types/strategy-compile";
+import type { UndeployChoice, UndeployRefusal, UndeployResult } from "@/types/deployment";
 
 type FittedValues = Record<string, number>;
 

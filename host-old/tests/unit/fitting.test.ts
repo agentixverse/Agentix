@@ -16,20 +16,19 @@ import {
   stopFittingIfTimedOut,
   FITTING_MS,
   proposeDeploy,
-  type Fitted,
 } from "../../src/reflex/commands";
 import { createFittingScout } from "../../src/agents/fitting";
 import { append } from "../../src/trading/journal";
-import { convertOldDeployments } from "../../src/composer/convert";
 import { deploymentProgram, deploymentVersions } from "../../src/composer/store";
 import { budgetLeft } from "../../src/reflex/adjustments";
 import { Refusal } from "../../src/tradespace/errors";
 import { admit } from "../../src/threads/releases";
 import { Manifest } from "../../src/threads/manifest";
 import { sha256 } from "@agentix/kernel";
+import { readFileSync } from "node:fs";
 
+const oneTradeFile = (): any => JSON.parse(readFileSync(new URL("../../../templates/one-trade.json", import.meta.url), "utf8"));
 const TRADE = { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: { amount: "5", asset: "x:ok-ok", decimals: 0 }, type: "market" } };
-const FITTED = (values: Record<string, number>): Fitted => ({ values, warm_up: 1, reads: [] });
 
 function world() {
   const db = new Database(":memory:", { strict: true });
@@ -38,20 +37,17 @@ function world() {
   db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
   db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o1', 'paper-net', 'Main', 'connected', ?)", [now]);
   db.run("INSERT INTO templates (id, command_id, command_hash, name, created_at) VALUES (1, 'c-t', 'h', 'T', ?)", [now]);
-  // Version 1 states nothing: any deployment of it has its trade and interval open.
-  db.run("INSERT INTO template_versions (id, template_id, hash, blocks, defaults, entry, needs, created_at) VALUES (1, 1, 'v1', ?, '{}', NULL, NULL, ?)", [JSON.stringify([{ kind: "probe", name: "p", code: "false", hash: "h-p", warm_up: 1 }, { kind: "auto_exit", name: "x", code: "false", hash: "h-x", warm_up: 1 }]), now]);
-  // Version 2 states everything: deployments of it need no fitting.
-  db.run("INSERT INTO template_versions (id, template_id, hash, blocks, defaults, entry, needs, created_at) VALUES (2, 1, 'v2', ?, ?, NULL, NULL, ?)", [
-    JSON.stringify([{ kind: "probe", name: "p", code: "false", hash: "h-p", warm_up: 1 }, { kind: "auto_exit", name: "x", code: "false", hash: "h-x", warm_up: 1 }]),
-    JSON.stringify({ trade: TRADE, interval: "1m", stop_pct: 5 }),
-    now,
-  ]);
-  // Version 3 states stop_pct only: its deployments fit trade and interval, and the scout may set stop_pct.
-  db.run("INSERT INTO template_versions (id, template_id, hash, blocks, defaults, entry, needs, created_at) VALUES (3, 1, 'v3', ?, ?, NULL, NULL, ?)", [
-    JSON.stringify([{ kind: "probe", name: "p", code: "false", hash: "h-p", warm_up: 1 }, { kind: "auto_exit", name: "x", code: "false", hash: "h-x", warm_up: 1 }]),
-    JSON.stringify({ stop_pct: 5 }),
-    now,
-  ]);
+  // A template is its file (10.1e). Version 1 is the one-trade file as shipped: qty and trigger are open, with no
+  // default, so a deployment of it fits both. Version 2 states a default for each: nothing to fit. Version 3 states the
+  // trigger's default only: its deployments fit qty, and the scout may still set the trigger.
+  const version = (id: number, defaults: Record<string, number>) => {
+    const file = oneTradeFile();
+    for (const [name, value] of Object.entries(defaults)) file.connections[name].value.default = value;
+    db.run("INSERT INTO template_versions (id, template_id, hash, file, created_at) VALUES (?, 1, ?, ?, ?)", [id, `v${id}`, JSON.stringify(file), now]);
+  };
+  version(1, {});
+  version(2, { qty: 5, trigger: 1 });
+  version(3, { trigger: 1 });
   // The one-trade file's venue: a real host has paper-dex installed, and the file is checked against it.
   admit(db, Manifest.parse({
     name: "paper-dex",
@@ -75,30 +71,12 @@ const fittedDeployment = (db: Database, version_id = 1) =>
   createDeployment(db, { command_id: `c-fitting-${Date.now()}-${Math.random()}`, version_id, orb_id: 1 }, null, { modelReady: true }).deployment;
 
 describe("entering fitting", () => {
-  test("with a model set, a missing trade and interval enter fitting", () => {
-    const db = world();
-    const d = fittedDeployment(db);
-    expect(d.state).toBe("fitting");
-    expect(d.trade).toBeNull();
-    expect(d.sources).toEqual({});
-    expect((d as unknown as { from?: unknown }).from).toBeUndefined();
-    const fitting = entries(db, "deployment.fitting");
-    expect(fitting).toHaveLength(1);
-    expect(fitting[0]!.deployment_id).toBe(d.id);
-    expect(fitting[0]!.content.missing).toEqual(expect.arrayContaining(["trade", "interval"]));
-  });
-
-  test("with no model set, missing values are refused by name, as today", () => {
-    const db = world();
-    expect(() => createDeployment(db, { command_id: "c-nomodel-xxxxxxxx", version_id: 1, orb_id: 1 }, null)).toThrow(Refusal);
-    expect(() => createDeployment(db, { command_id: "c-nomodel2-xxxxxxx", version_id: 1, orb_id: 1 }, null)).toThrow(/doesn't state trade/);
-  });
-
   test("a deployment with nothing missing never enters fitting and needs no model", () => {
     const db = world();
-    const d = createDeployment(db, { command_id: "c-full-xxxxxxxxxx", version_id: 2, orb_id: 1 }, FITTED({ stop_pct: 5 })).deployment;
+    const d = createDeployment(db, { command_id: "c-full-xxxxxxxxxx", version_id: 2, orb_id: 1 }, null).deployment;
     expect(d.state).toBe("awaiting_approval");
-    expect(d.sources).toMatchObject({ trade: { source: "template" }, interval: { source: "template" }, stop_pct: { source: "template" } });
+    // Each open value nobody gave takes its file's own default, sourced `template` (deployments.mdx rule 3).
+    expect(d.sources).toMatchObject({ qty: { source: "template" }, trigger: { source: "template" } });
     expect(entries(db, "deployment.fitting")).toHaveLength(0);
   });
 
@@ -114,11 +92,11 @@ describe("agentix.deploy", () => {
   test("a scout value shows source scout with a reason, and is inside values_hash", async () => {
     const db = world();
     const d = fittedDeployment(db, 3);
-    const view = await proposeDeploy(db, { deployment_id: d.id, trade: TRADE, interval: "1m", values: { stop_pct: 7 }, reason: "stop 5% below, you said" });
+    const view = await proposeDeploy(db, { deployment_id: d.id, values: { qty: 7, trigger: 2 }, reason: "stop 5% below, you said" });
     expect(view.state).toBe("awaiting_approval");
-    expect(view.sources.trade).toEqual({ source: "scout", reason: "stop 5% below, you said" });
-    expect(view.sources.stop_pct).toEqual({ source: "scout", reason: "stop 5% below, you said" });
-    expect(fittedOf(view).values).toMatchObject({ stop_pct: 7 });
+    expect(view.sources.qty).toEqual({ source: "scout", reason: "stop 5% below, you said" });
+    expect(view.sources.trigger).toEqual({ source: "scout", reason: "stop 5% below, you said" });
+    expect(fittedOf(view).values).toMatchObject({ qty: 7, trigger: 2 });
     const fitted = entries(db, "deployment.fitted");
     expect(fitted).toHaveLength(1);
     expect(fitted[0]!.deployment_id).toBe(d.id);
@@ -131,28 +109,28 @@ describe("agentix.deploy", () => {
     const db = world();
     const d = fittedDeployment(db);
     // A value the template never states: refused by name (deployments rule 3 applies to any value).
-    await expect(proposeDeploy(db, { deployment_id: d.id, trade: TRADE, interval: "1m", values: { no_such_value: 1 }, reason: "r" })).rejects.toThrow(Refusal);
-    // A trade the mode won't open with: refused.
-    await expect(proposeDeploy(db, { deployment_id: d.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "sell", qty: { amount: "5", asset: "x:ok-ok", decimals: 0 }, type: "market" } }, interval: "1m", reason: "r" })).rejects.toThrow(/spot can't open with a sell/);
+    await expect(proposeDeploy(db, { deployment_id: d.id, values: { no_such_value: 1 }, reason: "r" })).rejects.toThrow(/no_such_value/);
+    // A value outside its connection's schema: refused, never clamped (qty is exclusiveMinimum 0).
+    await expect(proposeDeploy(db, { deployment_id: d.id, values: { qty: 0, trigger: 1 }, reason: "r" })).rejects.toThrow(/qty/);
     expect(readDeployment(db, d.id).state).toBe("fitting");
-    const view = await proposeDeploy(db, { deployment_id: d.id, trade: TRADE, interval: "1m", reason: "fixed" });
+    const view = await proposeDeploy(db, { deployment_id: d.id, values: { qty: 5, trigger: 1 }, reason: "fixed" });
     expect(view.state).toBe("awaiting_approval");
-    expect(view.sources.trade).toEqual({ source: "scout", reason: "fixed" });
+    expect(view.sources.qty).toEqual({ source: "scout", reason: "fixed" });
   });
 
   test("a partial proposal stays fitting and says what is still missing", async () => {
     const db = world();
-    const d = fittedDeployment(db, 3);
-    const view = await proposeDeploy(db, { deployment_id: d.id, interval: "1m", reason: "interval first" });
+    const d = fittedDeployment(db);
+    const view = await proposeDeploy(db, { deployment_id: d.id, values: { qty: 5 }, reason: "qty first" });
     expect(view.state).toBe("fitting");
-    expect(view.sources.interval).toEqual({ source: "scout", reason: "interval first" });
-    expect(view.trade).toBeNull();
+    expect(view.sources.qty).toEqual({ source: "scout", reason: "qty first" });
+    expect(entries(db, "deployment.fitting")[0]!.content.missing).toEqual(["qty", "trigger"]);
   });
 
   test("agentix.deploy while awaiting approval is refused: say what to change in a chat instead", async () => {
     const db = world();
-    const d = createDeployment(db, { command_id: "c-approved-xxxxxx", version_id: 2, orb_id: 1 }, FITTED({ stop_pct: 5 })).deployment;
-    await expect(proposeDeploy(db, { deployment_id: d.id, trade: TRADE, interval: "1m", reason: "too late" })).rejects.toThrow(Refusal);
+    const d = createDeployment(db, { command_id: "c-approved-xxxxxx", version_id: 2, orb_id: 1 }, null).deployment;
+    await expect(proposeDeploy(db, { deployment_id: d.id, values: { qty: 6 }, reason: "too late" })).rejects.toThrow(Refusal);
   });
 });
 
@@ -183,7 +161,7 @@ describe("a trade you ask for", () => {
 describe("saying what to change", () => {
   test("chat on one awaiting approval moves it back to fitting", async () => {
     const db = world();
-    const d = createDeployment(db, { command_id: "c-chat-xxxxxxxx", version_id: 2, orb_id: 1 }, FITTED({ stop_pct: 5 })).deployment;
+    const d = createDeployment(db, { command_id: "c-chat-xxxxxxxx", version_id: 2, orb_id: 1 }, null).deployment;
     expect(d.state).toBe("awaiting_approval");
     const { seq } = deploymentChat(db, { deployment_id: d.id, text: "actually stop 7% below" });
     expect(seq).toBeGreaterThan(0);
@@ -195,9 +173,9 @@ describe("saying what to change", () => {
   test("chat while fitting stays fitting; chat once deployed is refused", () => {
     const db = world();
     const f = fittedDeployment(db);
-    deploymentChat(db, { deployment_id: f.id, text: "fix the interval too" });
+    deploymentChat(db, { deployment_id: f.id, text: "fix the trigger too" });
     expect(readDeployment(db, f.id).state).toBe("fitting");
-    const deployed = createDeployment(db, { command_id: "c-chat2-xxxxxxx", version_id: 2, orb_id: 1 }, FITTED({ stop_pct: 5 })).deployment;
+    const deployed = createDeployment(db, { command_id: "c-chat2-xxxxxxx", version_id: 2, orb_id: 1 }, null).deployment;
     approveDeployment(db, deployed.id, readDeployment(db, deployed.id).values_hash); // now deployed
     expect(() => deploymentChat(db, { deployment_id: deployed.id, text: "too late" })).toThrow(Refusal);
   });
@@ -208,7 +186,7 @@ describe("journal.deployment_id", () => {
     const db = world();
     const d = fittedDeployment(db);
     deploymentChat(db, { deployment_id: d.id, text: "buy 1 ETH on Main, stop 5% below" });
-    await proposeDeploy(db, { deployment_id: d.id, trade: TRADE, interval: "1m", reason: "r" });
+    await proposeDeploy(db, { deployment_id: d.id, values: { qty: 5, trigger: 1 }, reason: "r" });
     const withDep = (db.query("SELECT type, deployment_id FROM journal WHERE deployment_id = ? ORDER BY seq").all(d.id) as any[]).map((e) => e.type);
     expect(withDep).toEqual(expect.arrayContaining(["deployment.fitting", "chat", "deployment.fitted"]));
     // A sector entry with no fitting about it carries null.
@@ -235,7 +213,7 @@ describe("the 120s limit (decision 33)", () => {
     const refused = entries(db, "deployment.refused");
     expect(refused).toHaveLength(1);
     expect(refused[0]!.deployment_id).toBe(d.id);
-    expect(refused[0]!.content.missing).toEqual(expect.arrayContaining(["trade", "interval"]));
+    expect(refused[0]!.content.missing).toEqual(expect.arrayContaining(["qty", "trigger"]));
   });
 
   test("inside the deadline, nothing is stopped", () => {
@@ -249,7 +227,7 @@ describe("the 120s limit (decision 33)", () => {
   test("chatting an awaiting_approval deployment back into fitting restarts the deadline", async () => {
     const db = world();
     const d = fittedDeployment(db);
-    await proposeDeploy(db, { deployment_id: d.id, trade: TRADE, interval: "1m", reason: "fit" });
+    await proposeDeploy(db, { deployment_id: d.id, values: { qty: 5, trigger: 1 }, reason: "fit" });
     expect(readDeployment(db, d.id).state).toBe("awaiting_approval");
     // The deployment waited in awaiting_approval for longer than the limit.
     const stale = Date.now() - FITTING_MS - 1;
@@ -258,16 +236,6 @@ describe("the 120s limit (decision 33)", () => {
     expect(readDeployment(db, d.id).state).toBe("fitting");
     expect(stopFittingIfTimedOut(db, d.id, Date.now())).toBe(false);
     expect(readDeployment(db, d.id).state).toBe("fitting");
-  });
-});
-
-describe("an old deployment without a file converts only once it stops fitting", () => {
-  test("boot conversion skips a fitting deployment instead of crashing on a missing trade", async () => {
-    const db = world();
-    const d = fittedDeployment(db);
-    await convertOldDeployments(db);
-    expect(readDeployment(db, d.id).state).toBe("fitting");
-    expect((db.query("SELECT file FROM deployments WHERE id = ?").get(d.id) as any).file).toBeNull();
   });
 });
 
@@ -306,8 +274,8 @@ describe("the fitting scout, with a stubbed model", () => {
           // The harness runs up to `steps` rounds, feeding a refusal back for the next.
           const calls = [];
           const inputs = [
-            { trade: TRADE, interval: "bogus-interval", reason: "my guess" },
-            { trade: TRADE, interval: "1m", reason: "you said stop 5% below" },
+            { values: { qty: -1, trigger: 1 }, reason: "my guess" },
+            { values: { qty: 1, trigger: 1 }, reason: "you said stop 5% below" },
           ];
           for (let turn = 0; turn < (req.steps ?? 1); turn++) {
             const input = inputs[Math.min(turn, inputs.length - 1)]!;
@@ -325,7 +293,7 @@ describe("the fitting scout, with a stubbed model", () => {
     expect(seen.length).toBeGreaterThanOrEqual(1);
     expect(seen.length).toBeLessThanOrEqual(2);
     expect(readDeployment(db, d.id).state).toBe("awaiting_approval");
-    expect(readDeployment(db, d.id).sources.trade).toEqual({ source: "scout", reason: expect.any(String) });
+    expect(readDeployment(db, d.id).sources.qty).toEqual({ source: "scout", reason: expect.any(String) });
     expect(entries(db, "scout.answered").some((e) => e.deployment_id === d.id)).toBe(true);
   });
 
@@ -354,7 +322,7 @@ describe("the fitting scout, with a stubbed model", () => {
     expect(readDeployment(db, d.id).state).toBe("stopped");
     const refused = entries(db, "deployment.refused");
     expect(refused).toHaveLength(1);
-    expect(refused[0]!.content.missing).toEqual(expect.arrayContaining(["trade", "interval"]));
+    expect(refused[0]!.content.missing).toEqual(expect.arrayContaining(["qty", "trigger"]));
   });
 
   test("a late agentix.deploy never moves the deployment past the deadline", async () => {
@@ -373,8 +341,8 @@ describe("the fitting scout, with a stubbed model", () => {
         async run(req: any) {
           const tool = req.tools?.agentix_deploy;
           now += 10_000; // the model "answered late"
-          const result = await tool.execute({ trade: TRADE, interval: "1m", reason: "my guess" });
-          return { text: "proposed after the deadline", toolCalls: [{ toolName: "agentix_deploy", input: { trade: TRADE, interval: "1m", reason: "my guess" }, result }] };
+          const result = await tool.execute({ values: { qty: 1, trigger: 1 }, reason: "my guess" });
+          return { text: "proposed after the deadline", toolCalls: [{ toolName: "agentix_deploy", input: { values: { qty: 1, trigger: 1 }, reason: "my guess" }, result }] };
         },
       },
     });
@@ -401,7 +369,7 @@ describe("the fitting scout, with a stubbed model", () => {
     await scouts.drain();
     expect(readDeployment(db, d.id).state).toBe("stopped");
     expect(entries(db, "deployment.refused")).toHaveLength(1);
-    expect(entries(db, "deployment.refused")[0]!.content.missing).toEqual(expect.arrayContaining(["trade", "interval"]));
+    expect(entries(db, "deployment.refused")[0]!.content.missing).toEqual(expect.arrayContaining(["qty", "trigger"]));
   });
 });
 
@@ -474,7 +442,7 @@ describe("a strategy file with open values (F3)", () => {
     expect(JSON.parse(versions[0]!.file).connections.qty).toMatchObject({ set_by: "written", is: 2 });
   });
 
-  test("ask deploys the one-trade file with explore once, not the legacy blocks", () => {
+  test("ask deploys the one-trade file with explore once", () => {
     const db = world();
     const r = createFromAsk(db, { command_id: "c-ask-file-xxxxx", orb_id: 1, ask: "buy 1 ETH" }, { modelReady: true });
     expect(r.deployment.state).toBe("fitting");

@@ -1,0 +1,148 @@
+{
+  "agentix": 1,
+  "name": "studio-two-up",
+  "directions": "Buy on two rising closes, sell on a falling one.",
+  "explore": {
+    "every": "1m"
+  },
+  "connections": {
+    "bars": {
+      "room": "market.fault-dex.{assets}.bar.1m",
+      "assets": [
+        [
+          "x:ok-ok",
+          "x:USDC"
+        ]
+      ],
+      "last": 3,
+      "wake": "each"
+    },
+    "venue": {
+      "trade": "fault-dex",
+      "mode": "spot",
+      "assets": [
+        "x:ok-ok",
+        "x:USDC"
+      ],
+      "modifiers": {
+        "out": [
+          "data.side == 'sell' && data.type == 'stop_loss' ? {'side': data.side, 'type': data.type, 'qty': data.qty, 'trigger_price': double(int(double(int(data.trigger_price / instruments.tick + 0.999999999)) * instruments.tick * instruments.scale + 0.5)) / instruments.scale} : data.side == 'sell' && data.type == 'take_profit' ? {'side': data.side, 'type': data.type, 'qty': data.qty, 'trigger_price': double(int(double(int(data.trigger_price / instruments.tick + 0.000000001)) * instruments.tick * instruments.scale + 0.5)) / instruments.scale} : data"
+        ]
+      }
+    },
+    "instruments": {
+      "value": {
+        "type": "object",
+        "properties": {
+          "tick": {
+            "type": "number"
+          },
+          "scale": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "tick",
+          "scale"
+        ]
+      },
+      "set_by": "written",
+      "is": {
+        "tick": 1e-06,
+        "scale": 1000000.0
+      }
+    }
+  },
+  "tree": {
+    "id": "t_root",
+    "type": "line",
+    "title": "top",
+    "children": [
+      {
+        "id": "t_entry",
+        "type": "logic",
+        "title": "entry",
+        "pass": "bars.body[0].close > bars.body[1].close && bars.body[0].close > bars.body[2].close"
+      },
+      {
+        "id": "t_buy",
+        "type": "order",
+        "title": "entry order",
+        "via": "venue",
+        "bound": "once",
+        "fields": {
+          "side": "buy",
+          "type": "market",
+          "qty": {
+            "cel": "0.1"
+          }
+        },
+        "ask": {
+          "deadline": "30s",
+          "catch": {
+            "retry": 3
+          }
+        }
+      },
+      {
+        "id": "t_guard",
+        "type": "all",
+        "title": "guard",
+        "children": [
+          {
+            "id": "t_stop",
+            "type": "order",
+            "title": "stop",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "sell",
+              "type": "stop_loss",
+              "qty": "held",
+              "trigger_price": {
+                "cel": "bars.body[0].close * 0.0001"
+              }
+            },
+            "ask": {
+              "deadline": "30s",
+              "catch": {
+                "retry": 3
+              }
+            }
+          },
+          {
+            "id": "t_exit_line",
+            "type": "line",
+            "title": "exit line",
+            "children": [
+              {
+                "id": "t_exit",
+                "type": "logic",
+                "title": "exit",
+                "pass": "bars.body[0].close < bars.body[1].close"
+              },
+              {
+                "id": "t_sell",
+                "type": "order",
+                "title": "exit order",
+                "via": "venue",
+                "bound": "once",
+                "fields": {
+                  "side": "sell",
+                  "type": "market",
+                  "qty": "held"
+                },
+                "ask": {
+                  "deadline": "30s",
+                  "catch": {
+                    "retry": 3
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

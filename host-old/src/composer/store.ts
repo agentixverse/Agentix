@@ -26,60 +26,6 @@ function fittedValuesOf(raw: string | null): Record<string, number> {
   }
 }
 
-/** The values a converted strategy's snap modifier reads (convert.ts): the instrument's tick, and its decimal places.
- * Names of the conversion's own, so a strategy's own value called `tick` is never fitted over. */
-export const TICK = "instrument_tick";
-export const TICK_PLACES = "instrument_tick_places";
-/** The finest tick a snap can land on exactly: a double holds about 15 significant digits. */
-const MOST_PLACES = 12;
-
-/** The tick and its decimal places, from the instrument's own `tick_size` text (manager ruling 2026-11-23, (B)). A tick
- * finer than 12 places is refused: no double puts a price on it exactly, so the door would refuse the stop. */
-export function tickValues(tickSize: string): Record<string, number> {
-  const fraction = tickSize.includes(".") ? tickSize.split(".")[1]!.replace(/0+$/, "") : "";
-  if (fraction.length > MOST_PLACES) throw new Error(`the tick ${tickSize} has ${fraction.length} decimal places; a stop can be put on a tick of at most ${MOST_PLACES}`);
-  return { [TICK]: Number(tickSize), [TICK_PLACES]: fraction.length };
-}
-
-/** Whether a strategy file is a conversion that reads the instrument's tick, so whoever runs it fits the tick first. */
-export function readsTick(file: string): boolean {
-  return connectionsOf(file)?.[TICK] !== undefined;
-}
-
-/** Whether the file's tick is still to be fitted: unfitted, its stop could never be sent. */
-export function tickUnfitted(file: string): boolean {
-  return connectionsOf(file)?.[TICK]?.set_by === "open";
-}
-
-const Connections = z.object({ connections: z.record(z.string(), z.record(z.string(), z.unknown())) });
-
-function connectionsOf(file: string): Record<string, { set_by?: unknown }> | undefined {
-  try {
-    const read = Connections.safeParse(JSON.parse(file));
-    return read.success ? read.data.connections : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/** The file with its tick fitted from this instrument, whatever it was fitted with before (a test of a deployment). */
-export function fitTickInFile(file: string, tickSize: string): string {
-  const parsed = Connections.passthrough().parse(JSON.parse(file));
-  for (const [name, is] of Object.entries(tickValues(tickSize))) {
-    const conn = parsed.connections[name];
-    if (conn) parsed.connections[name] = { value: conn.value, set_by: "written", is };
-  }
-  return JSON.stringify(parsed);
-}
-
-/** The deployment's fitted tick, refreshed from its instrument each time its program starts. */
-export function fitTick(db: Database, deploymentId: number, tickSize: string): void {
-  const r = row(z.object({ fitted: z.string().nullable() }), db.query("SELECT fitted FROM deployments WHERE id = ?").get(deploymentId));
-  const fitted = r?.fitted ? z.object({ values: z.record(z.string(), z.number()).optional() }).passthrough().parse(JSON.parse(r.fitted)) : { values: {}, warm_up: 0, reads: [] };
-  const next = { ...fitted, values: { ...(fitted.values ?? {}), ...tickValues(tickSize) } };
-  db.query("UPDATE deployments SET fitted = ? WHERE id = ?").run(JSON.stringify(next), deploymentId);
-}
-
 /** Turns fitted open values into written connections: the runnable file the composer loads. */
 export function materializeOpen(file: string, values: Record<string, number>): string {
   try {
@@ -128,23 +74,17 @@ export function fileHash(file: string): string {
 }
 
 /**
- * `deployments.save` holds every loaded version's last commit, keyed by version hash (F1). A legacy flat save
- * (`{ version, missions, ... }`) reads as the current version's save, so an old deployment upgrades on read.
+ * `deployments.save` holds every loaded version's last commit, keyed by version hash (F1).
  */
-export function readVersionSaves(raw: string | null, currentHash: string | null): Map<string, string> {
+export function readVersionSaves(raw: string | null, _currentHash: string | null): Map<string, string> {
   if (!raw || raw === "null") return new Map();
   try {
     const parsed = JSON.parse(raw) as unknown;
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      const obj = parsed as Record<string, unknown>;
-      if ("missions" in obj || "version" in obj) {
-        return currentHash ? new Map([[currentHash, raw]]) : new Map();
-      }
-      const entries = Object.entries(obj);
+      const entries = Object.entries(parsed as Record<string, unknown>);
       if (entries.length && entries.every(([, v]) => typeof v === "string")) {
         return new Map(entries as [string, string][]);
       }
-      return currentHash ? new Map([[currentHash, raw]]) : new Map();
     }
   } catch { /* fall through: an unreadable save starts empty */ }
   return new Map();
@@ -187,6 +127,9 @@ export function deploymentVersions(db: Database, deploymentId: number): Deployme
     if (m.version_id != null) ids.add(m.version_id);
   }
   for (const id of ids) {
+    // The current version runs the deployment's own file (deployments.file, which an upgrade copies in), never its
+    // template version's: a deployment may bring its own file under a version (10.1e, now that every version is a file).
+    if (id === dep?.version_id) continue;
     const v = row(VersionRow, db.query("SELECT id, file, hash FROM template_versions WHERE id = ?").get(id));
     if (!v?.file) continue;
     const hash = v.hash ?? fileHash(v.file);
@@ -194,7 +137,7 @@ export function deploymentVersions(db: Database, deploymentId: number): Deployme
   }
   const list = [...byId.values()].filter((v): v is DeploymentVersion => v !== null);
   if (!list.some((v) => v.current)) {
-    // No template row for the current file (a reflex conversion): it is the current version on its own.
+    // The current version: the deployment's own file.
     list.push({ versionId: dep?.version_id ?? null, hash: currentHash, file: prog.file, surface: prog.surface, save: saves.get(currentHash) ?? null, current: true });
   }
   return list.sort((a, b) => Number(a.current) - Number(b.current) || (a.versionId ?? 0) - (b.versionId ?? 0));
@@ -240,4 +183,15 @@ const OrbSectorRow = z.object({ sector_id: z.number() });
 export function orbSector(db: Database, orbId: number): number | null {
   const r = row(OrbSectorRow, db.query("SELECT sector_id FROM orbs WHERE id = ?").get(orbId));
   return r?.sector_id ?? null;
+}
+
+/**
+ * The file a mission's version runs as, for its deployment: the deployment's own file when it is the deployment's
+ * current version (a deployment may bring its own file under a version, 10.1e), else that version's file. Null when
+ * neither has one.
+ */
+export function versionFileFor(db: Database, deploymentId: number | null, versionId: number): string | null {
+  const dep = deploymentId === null ? null : row(z.object({ version_id: z.number().nullable(), file: z.string().nullable() }), db.query("SELECT version_id, file FROM deployments WHERE id = ?").get(deploymentId));
+  if (dep && dep.version_id === versionId && dep.file) return dep.file;
+  return row(z.object({ file: z.string().nullable() }), db.query("SELECT file FROM template_versions WHERE id = ?").get(versionId))?.file ?? null;
 }

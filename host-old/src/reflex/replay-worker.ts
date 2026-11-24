@@ -42,7 +42,8 @@ self.onmessage = async (e) => {
         const combo = combos[i]!;
         const comboFile = JSON.parse(JSON.stringify(baseFile)) as typeof baseFile;
         for (const [k, v] of Object.entries(combo)) {
-          const name = `val_${k.toLowerCase().replace(/[^a-z0-9_]/g, "_")}`;
+          // A file's own open value by its name (10.1e), else a converted value's `val_` name.
+          const name = comboFile.connections[k] ? k : `val_${k.toLowerCase().replace(/[^a-z0-9_]/g, "_")}`;
           if (comboFile.connections[name]) comboFile.connections[name]!.is = v;
         }
         const rep = (await replayBatch({ ...batch, values: combo, file: JSON.stringify(comboFile), costs: [batch.costs[0]!] }))[0]!;
