@@ -148,8 +148,8 @@ export function tradespacePolicy(db: Database): { thresholds: { id: string; code
   const parsed = TradespacePolicy.parse(JSON.parse(text.policy));
   return { thresholds: parsed.thresholds ?? [], ...(parsed.max_at_risk_usd ? { max_at_risk_usd: parsed.max_at_risk_usd } : {}) };
 }
-/** The orb as the engine sees it, or null when there is no such orb. */
-export function orbView(db: Database, orbId: number): OrbView | null {
+/** The orb as the engine sees it, or null when there is no such orb. Pass `strategyId` to include strategy-scoped kills. */
+export function orbView(db: Database, orbId: number, strategyId?: number): OrbView | null {
   const orb = row(
     z.object({ id: z.number(), sector_id: z.number(), sector_mode: z.string(), state: z.string(), policy: z.string(), sector_state: z.string(), sector_policy: z.string() }),
     db.query(
@@ -183,7 +183,7 @@ export function orbView(db: Database, orbId: number): OrbView | null {
     orbOutTodayUsd: BigInt(Math.round(orbToday.usd)),
     sectorOutTodayUsd: BigInt(Math.round(sectorToday.usd)),
     rules,
-    kills: killsOn(db, orbTarget(db, orb.sector_id, orb.id)),
+    kills: killsOn(db, { ...orbTarget(db, orb.sector_id, orb.id), ...(strategyId === undefined ? {} : { strategyId }) }),
   };
 }
 

@@ -108,7 +108,7 @@ export function tickExplorations(db: Database, now = Date.now()): number[] {
       // open (connected, own caps passing). decideExploration re-derives the sector caps from each lane's
       // view; within one tick those are the same facts, so a sector cap blocks every lane and one open lane is enough.
       const open = activeLanesOf(db, id).some((lane) => {
-        const view = orbView(db, lane.orb_id);
+        const view = orbView(db, lane.orb_id, id);
         return !!view && view.state === "connected" && !decideExploration(view);
       });
       if (!open) continue;
