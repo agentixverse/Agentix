@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react'
 import { createFileRoute } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useActiveSector } from '../../sectors/selection'
-import { client } from '../../api/client'
-import { useApiError } from '../../api/use-api-error'
-import { PRESSES, canLift, conditionLine, confirmedPress, liftBody, pressBody, scopeName, type KillRow, type PendingPress } from '../../controls/kills'
+import { useSectorStore } from '@/stores/sector-store'
+import { client } from '@/api/client'
+import { useApiError } from '@/api/use-api-error'
+import { PRESSES, canLift, conditionLine, confirmedPress, liftBody, pressBody, scopeName, type KillRow, type PendingPress } from '@/controls/kills'
 
-export const Route = createFileRoute('/controls/kills')({ component: Kills })
+export const Route = createFileRoute('/_main/observatory/kills')({ component: Kills })
 
 // The kill screen (9.3 C3): every standing kill in the active sector — who
 // raised it, what it covers, why — with a lift button only where you are the
@@ -32,24 +32,24 @@ function Row({ kill, sectorId }: { kill: KillRow; sectorId: number }) {
   })
 
   return (
-    <li className="rounded-lg border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900">
+    <li className="rounded-lg border border-border bg-card text-card-foreground p-4">
       <div className="flex items-center justify-between gap-3">
         <div className="text-sm">
           <p className="font-medium">
             {kill.reason} · {kill.level}
           </p>
-          <p className="text-xs text-neutral-500">
+          <p className="text-xs text-muted-foreground">
             {kill.scope.kind}
             {kill.scope.id !== undefined ? ` ${kill.scope.id}` : kill.scope.hash ? ` ${kill.scope.hash}` : ''} · by{' '}
             {kill.by}
           </p>
-          <p className="mt-1 text-xs text-neutral-500">{kill.why}</p>
-          {kill.lifter === 'condition' && <p className="mt-1 text-xs text-neutral-500">{conditionLine(kill)}</p>}
+          <p className="mt-1 text-xs text-muted-foreground">{kill.why}</p>
+          {kill.lifter === 'condition' && <p className="mt-1 text-xs text-muted-foreground">{conditionLine(kill)}</p>}
         </div>
         {canLift(kill) && (
           <button
             onClick={() => lift.mutate()}
-            className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white dark:bg-neutral-100 dark:text-neutral-900"
+            className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground"
           >
             Lift
           </button>
@@ -107,7 +107,7 @@ function Press({ sectorId }: { sectorId: number }) {
 
 
   return (
-    <section className="rounded-lg border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900">
+    <section className="rounded-lg border border-border bg-card text-card-foreground p-4">
       <h2 className="font-medium">Press</h2>
       <form
         className="mt-3 flex flex-col gap-3"
@@ -117,7 +117,7 @@ function Press({ sectorId }: { sectorId: number }) {
         }}
       >
         <div className="flex items-center gap-2 text-sm">
-          <label className="text-neutral-500">Level</label>
+          <label className="text-muted-foreground">Level</label>
           {PRESSES.map((p) => (
             <button
               key={p.level}
@@ -129,7 +129,7 @@ function Press({ sectorId }: { sectorId: number }) {
               disabled={!p.wired}
               className={
                 level === p.level
-                  ? 'rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white dark:bg-neutral-100 dark:text-neutral-900'
+                  ? 'rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground'
                   : 'rounded-md border border-neutral-300 px-3 py-1.5 text-sm dark:border-neutral-700'
               }
             >
@@ -138,14 +138,14 @@ function Press({ sectorId }: { sectorId: number }) {
           ))}
         </div>
         <div className="flex items-center gap-2 text-sm">
-          <label className="text-neutral-500">Scope</label>
+          <label className="text-muted-foreground">Scope</label>
           <select
             value={scopeKind}
             onChange={(e) => {
               setScopeKind(e.target.value as 'sector' | 'orb')
               edit()
             }}
-            className="rounded-md border border-neutral-300 px-2 py-1.5 text-sm dark:border-neutral-700 dark:bg-neutral-800"
+            className="rounded-md border border-input bg-background px-2.5 py-1.5 text-sm"
           >
             <option value="sector">this sector</option>
             <option value="orb">an orb</option>
@@ -157,7 +157,7 @@ function Press({ sectorId }: { sectorId: number }) {
                 setOrbId(e.target.value)
                 edit()
               }}
-              className="rounded-md border border-neutral-300 px-2 py-1.5 text-sm dark:border-neutral-700 dark:bg-neutral-800"
+              className="rounded-md border border-input bg-background px-2.5 py-1.5 text-sm"
             >
               <option value="">Choose an orb</option>
               {(orbs.data ?? []).map((o) => (
@@ -169,7 +169,7 @@ function Press({ sectorId }: { sectorId: number }) {
           )}
         </div>
         <label className="flex items-center gap-2 text-sm">
-          <span className="text-neutral-500">Why</span>
+          <span className="text-muted-foreground">Why</span>
           <input
             value={why}
             onChange={(e) => {
@@ -177,7 +177,7 @@ function Press({ sectorId }: { sectorId: number }) {
               edit()
             }}
             placeholder="name it for the record"
-            className="flex-1 rounded-md border border-neutral-300 px-2 py-1.5 text-sm dark:border-neutral-700 dark:bg-neutral-800"
+            className="flex-1 rounded-md border border-input bg-background px-2.5 py-1.5 text-sm"
           />
         </label>
         <div>
@@ -217,7 +217,7 @@ function Press({ sectorId }: { sectorId: number }) {
 }
 
 function Kills() {
-  const sectorId = useActiveSector()
+  const sectorId = useSectorStore((s) => s.activeSectorId)
   const kills = useQuery({
     queryKey: ['kills', sectorId],
     queryFn: async () => (await client.request(`/sectors/${sectorId}/kills`)) as KillRow[],
@@ -227,16 +227,16 @@ function Kills() {
   if (sectorId === null) {
     return (
       <main className="mx-auto max-w-xl p-6">
-        <p className="text-sm text-neutral-500">Choose a sector first.</p>
+        <p className="text-sm text-muted-foreground">Choose a sector first.</p>
       </main>
     )
   }
 
   return (
     <main className="mx-auto flex max-w-xl flex-col gap-4 p-6">
-      <h1 className="text-xl font-semibold">Kill switch</h1>
+      <h1 className="text-2xl font-bold">Kill switch</h1>
       {(kills.data ?? []).length === 0 ? (
-        <p className="text-sm text-neutral-500">Nothing standing.</p>
+        <p className="text-sm text-muted-foreground">Nothing standing.</p>
       ) : (
         <ul className="flex flex-col gap-3">
           {(kills.data ?? []).map((k) => (

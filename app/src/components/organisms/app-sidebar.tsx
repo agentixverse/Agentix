@@ -61,27 +61,13 @@ const navData: { platform: NavItem[] } = {
           title: "Agents",
           url: "/observatory/agents",
         },
-      ],
-    },
-    {
-      title: "Controls",
-      icon: Settings2,
-      items: [
         {
           title: "Policy",
-          url: "/controls/policy",
+          url: "/observatory/policy",
         },
         {
           title: "Kills",
-          url: "/controls/kills",
-        },
-        {
-          title: "Threads",
-          url: "/controls/threads",
-        },
-        {
-          title: "Price Source",
-          url: "/controls/price-source",
+          url: "/observatory/kills",
         },
       ],
     },

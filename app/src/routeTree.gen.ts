@@ -18,15 +18,12 @@ import { Route as MainDashboardRouteImport } from './routes/_main/dashboard'
 import { Route as MainDocumentationRouteImport } from './routes/_main/documentation'
 import { Route as MainHistoryRouteImport } from './routes/_main/history'
 import { Route as MainSettingsRouteImport } from './routes/_main/settings'
-import { Route as ControlsAgxRouteImport } from './routes/controls/agx'
-import { Route as ControlsKillsRouteImport } from './routes/controls/kills'
-import { Route as ControlsPolicyRouteImport } from './routes/controls/policy'
-import { Route as ControlsPriceSourceRouteImport } from './routes/controls/price-source'
-import { Route as ControlsThreadsRouteImport } from './routes/controls/threads'
 import { Route as MainActionsIndexRouteImport } from './routes/_main/actions/index'
 import { Route as MainActionsActionIdRouteImport } from './routes/_main/actions/$actionId'
 import { Route as MainIssuesIdRouteImport } from './routes/_main/issues/$id'
 import { Route as MainObservatoryAgentsRouteImport } from './routes/_main/observatory/agents'
+import { Route as MainObservatoryKillsRouteImport } from './routes/_main/observatory/kills'
+import { Route as MainObservatoryPolicyRouteImport } from './routes/_main/observatory/policy'
 import { Route as MainObservatoryOrbsIndexRouteImport } from './routes/_main/observatory/orbs/index'
 import { Route as MainObservatoryOrbsOrbIdRouteImport } from './routes/_main/observatory/orbs/$orbId'
 import { Route as MainObservatoryStrategiesIndexRouteImport } from './routes/_main/observatory/strategies/index'
@@ -79,31 +76,6 @@ const MainSettingsRoute = MainSettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => MainRouteRoute,
 } as any)
-const ControlsAgxRoute = ControlsAgxRouteImport.update({
-  id: '/controls/agx',
-  path: '/controls/agx',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ControlsKillsRoute = ControlsKillsRouteImport.update({
-  id: '/controls/kills',
-  path: '/controls/kills',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ControlsPolicyRoute = ControlsPolicyRouteImport.update({
-  id: '/controls/policy',
-  path: '/controls/policy',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ControlsPriceSourceRoute = ControlsPriceSourceRouteImport.update({
-  id: '/controls/price-source',
-  path: '/controls/price-source',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ControlsThreadsRoute = ControlsThreadsRouteImport.update({
-  id: '/controls/threads',
-  path: '/controls/threads',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const MainActionsIndexRoute = MainActionsIndexRouteImport.update({
   id: '/actions/',
   path: '/actions/',
@@ -122,6 +94,16 @@ const MainIssuesIdRoute = MainIssuesIdRouteImport.update({
 const MainObservatoryAgentsRoute = MainObservatoryAgentsRouteImport.update({
   id: '/observatory/agents',
   path: '/observatory/agents',
+  getParentRoute: () => MainRouteRoute,
+} as any)
+const MainObservatoryKillsRoute = MainObservatoryKillsRouteImport.update({
+  id: '/observatory/kills',
+  path: '/observatory/kills',
+  getParentRoute: () => MainRouteRoute,
+} as any)
+const MainObservatoryPolicyRoute = MainObservatoryPolicyRouteImport.update({
+  id: '/observatory/policy',
+  path: '/observatory/policy',
   getParentRoute: () => MainRouteRoute,
 } as any)
 const MainObservatoryOrbsIndexRoute =
@@ -181,14 +163,11 @@ export interface FileRoutesByFullPath {
   '/documentation': typeof MainDocumentationRoute
   '/history': typeof MainHistoryRoute
   '/settings': typeof MainSettingsRoute
-  '/controls/agx': typeof ControlsAgxRoute
-  '/controls/kills': typeof ControlsKillsRoute
-  '/controls/policy': typeof ControlsPolicyRoute
-  '/controls/price-source': typeof ControlsPriceSourceRoute
-  '/controls/threads': typeof ControlsThreadsRoute
   '/actions/$actionId': typeof MainActionsActionIdRoute
   '/issues/$id': typeof MainIssuesIdRoute
   '/observatory/agents': typeof MainObservatoryAgentsRoute
+  '/observatory/kills': typeof MainObservatoryKillsRoute
+  '/observatory/policy': typeof MainObservatoryPolicyRoute
   '/actions/': typeof MainActionsIndexRoute
   '/observatory/orbs/$orbId': typeof MainObservatoryOrbsOrbIdRoute
   '/observatory/strategies/$id': typeof MainObservatoryStrategiesIdRoute
@@ -207,14 +186,11 @@ export interface FileRoutesByTo {
   '/documentation': typeof MainDocumentationRoute
   '/history': typeof MainHistoryRoute
   '/settings': typeof MainSettingsRoute
-  '/controls/agx': typeof ControlsAgxRoute
-  '/controls/kills': typeof ControlsKillsRoute
-  '/controls/policy': typeof ControlsPolicyRoute
-  '/controls/price-source': typeof ControlsPriceSourceRoute
-  '/controls/threads': typeof ControlsThreadsRoute
   '/actions/$actionId': typeof MainActionsActionIdRoute
   '/issues/$id': typeof MainIssuesIdRoute
   '/observatory/agents': typeof MainObservatoryAgentsRoute
+  '/observatory/kills': typeof MainObservatoryKillsRoute
+  '/observatory/policy': typeof MainObservatoryPolicyRoute
   '/actions': typeof MainActionsIndexRoute
   '/observatory/orbs/$orbId': typeof MainObservatoryOrbsOrbIdRoute
   '/observatory/strategies/$id': typeof MainObservatoryStrategiesIdRoute
@@ -235,15 +211,12 @@ export interface FileRoutesById {
   '/_main/documentation': typeof MainDocumentationRoute
   '/_main/history': typeof MainHistoryRoute
   '/_main/settings': typeof MainSettingsRoute
-  '/controls/agx': typeof ControlsAgxRoute
-  '/controls/kills': typeof ControlsKillsRoute
-  '/controls/policy': typeof ControlsPolicyRoute
-  '/controls/price-source': typeof ControlsPriceSourceRoute
-  '/controls/threads': typeof ControlsThreadsRoute
   '/_auth/': typeof AuthIndexRoute
   '/_main/actions/$actionId': typeof MainActionsActionIdRoute
   '/_main/issues/$id': typeof MainIssuesIdRoute
   '/_main/observatory/agents': typeof MainObservatoryAgentsRoute
+  '/_main/observatory/kills': typeof MainObservatoryKillsRoute
+  '/_main/observatory/policy': typeof MainObservatoryPolicyRoute
   '/_main/actions/': typeof MainActionsIndexRoute
   '/_main/observatory/orbs/$orbId': typeof MainObservatoryOrbsOrbIdRoute
   '/_main/observatory/strategies/$id': typeof MainObservatoryStrategiesIdRoute
@@ -264,14 +237,11 @@ export interface FileRouteTypes {
     | '/documentation'
     | '/history'
     | '/settings'
-    | '/controls/agx'
-    | '/controls/kills'
-    | '/controls/policy'
-    | '/controls/price-source'
-    | '/controls/threads'
     | '/actions/$actionId'
     | '/issues/$id'
     | '/observatory/agents'
+    | '/observatory/kills'
+    | '/observatory/policy'
     | '/actions/'
     | '/observatory/orbs/$orbId'
     | '/observatory/strategies/$id'
@@ -290,14 +260,11 @@ export interface FileRouteTypes {
     | '/documentation'
     | '/history'
     | '/settings'
-    | '/controls/agx'
-    | '/controls/kills'
-    | '/controls/policy'
-    | '/controls/price-source'
-    | '/controls/threads'
     | '/actions/$actionId'
     | '/issues/$id'
     | '/observatory/agents'
+    | '/observatory/kills'
+    | '/observatory/policy'
     | '/actions'
     | '/observatory/orbs/$orbId'
     | '/observatory/strategies/$id'
@@ -317,15 +284,12 @@ export interface FileRouteTypes {
     | '/_main/documentation'
     | '/_main/history'
     | '/_main/settings'
-    | '/controls/agx'
-    | '/controls/kills'
-    | '/controls/policy'
-    | '/controls/price-source'
-    | '/controls/threads'
     | '/_auth/'
     | '/_main/actions/$actionId'
     | '/_main/issues/$id'
     | '/_main/observatory/agents'
+    | '/_main/observatory/kills'
+    | '/_main/observatory/policy'
     | '/_main/actions/'
     | '/_main/observatory/orbs/$orbId'
     | '/_main/observatory/strategies/$id'
@@ -340,11 +304,6 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   AuthRouteRoute: typeof AuthRouteRouteWithChildren
   MainRouteRoute: typeof MainRouteRouteWithChildren
-  ControlsAgxRoute: typeof ControlsAgxRoute
-  ControlsKillsRoute: typeof ControlsKillsRoute
-  ControlsPolicyRoute: typeof ControlsPolicyRoute
-  ControlsPriceSourceRoute: typeof ControlsPriceSourceRoute
-  ControlsThreadsRoute: typeof ControlsThreadsRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -412,41 +371,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MainSettingsRouteImport
       parentRoute: typeof MainRouteRoute
     }
-    '/controls/agx': {
-      id: '/controls/agx'
-      path: '/controls/agx'
-      fullPath: '/controls/agx'
-      preLoaderRoute: typeof ControlsAgxRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/controls/kills': {
-      id: '/controls/kills'
-      path: '/controls/kills'
-      fullPath: '/controls/kills'
-      preLoaderRoute: typeof ControlsKillsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/controls/policy': {
-      id: '/controls/policy'
-      path: '/controls/policy'
-      fullPath: '/controls/policy'
-      preLoaderRoute: typeof ControlsPolicyRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/controls/price-source': {
-      id: '/controls/price-source'
-      path: '/controls/price-source'
-      fullPath: '/controls/price-source'
-      preLoaderRoute: typeof ControlsPriceSourceRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/controls/threads': {
-      id: '/controls/threads'
-      path: '/controls/threads'
-      fullPath: '/controls/threads'
-      preLoaderRoute: typeof ControlsThreadsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/_main/actions/': {
       id: '/_main/actions/'
       path: '/actions'
@@ -473,6 +397,20 @@ declare module '@tanstack/react-router' {
       path: '/observatory/agents'
       fullPath: '/observatory/agents'
       preLoaderRoute: typeof MainObservatoryAgentsRouteImport
+      parentRoute: typeof MainRouteRoute
+    }
+    '/_main/observatory/kills': {
+      id: '/_main/observatory/kills'
+      path: '/observatory/kills'
+      fullPath: '/observatory/kills'
+      preLoaderRoute: typeof MainObservatoryKillsRouteImport
+      parentRoute: typeof MainRouteRoute
+    }
+    '/_main/observatory/policy': {
+      id: '/_main/observatory/policy'
+      path: '/observatory/policy'
+      fullPath: '/observatory/policy'
+      preLoaderRoute: typeof MainObservatoryPolicyRouteImport
       parentRoute: typeof MainRouteRoute
     }
     '/_main/observatory/orbs/': {
@@ -557,6 +495,8 @@ interface MainRouteRouteChildren {
   MainActionsActionIdRoute: typeof MainActionsActionIdRoute
   MainIssuesIdRoute: typeof MainIssuesIdRoute
   MainObservatoryAgentsRoute: typeof MainObservatoryAgentsRoute
+  MainObservatoryKillsRoute: typeof MainObservatoryKillsRoute
+  MainObservatoryPolicyRoute: typeof MainObservatoryPolicyRoute
   MainActionsIndexRoute: typeof MainActionsIndexRoute
   MainObservatoryOrbsOrbIdRoute: typeof MainObservatoryOrbsOrbIdRoute
   MainObservatoryStrategiesIdRoute: typeof MainObservatoryStrategiesIdRoute
@@ -577,6 +517,8 @@ const MainRouteRouteChildren: MainRouteRouteChildren = {
   MainActionsActionIdRoute: MainActionsActionIdRoute,
   MainIssuesIdRoute: MainIssuesIdRoute,
   MainObservatoryAgentsRoute: MainObservatoryAgentsRoute,
+  MainObservatoryKillsRoute: MainObservatoryKillsRoute,
+  MainObservatoryPolicyRoute: MainObservatoryPolicyRoute,
   MainActionsIndexRoute: MainActionsIndexRoute,
   MainObservatoryOrbsOrbIdRoute: MainObservatoryOrbsOrbIdRoute,
   MainObservatoryStrategiesIdRoute: MainObservatoryStrategiesIdRoute,
@@ -595,11 +537,6 @@ const MainRouteRouteWithChildren = MainRouteRoute._addFileChildren(
 const rootRouteChildren: RootRouteChildren = {
   AuthRouteRoute: AuthRouteRouteWithChildren,
   MainRouteRoute: MainRouteRouteWithChildren,
-  ControlsAgxRoute: ControlsAgxRoute,
-  ControlsKillsRoute: ControlsKillsRoute,
-  ControlsPolicyRoute: ControlsPolicyRoute,
-  ControlsPriceSourceRoute: ControlsPriceSourceRoute,
-  ControlsThreadsRoute: ControlsThreadsRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
