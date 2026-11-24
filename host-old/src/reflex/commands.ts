@@ -227,6 +227,51 @@ export function declineDeployment(db: Database, id: number) {
   }).immediate();
 }
 
+const FileTreeDoc = z.looseObject({ tree: z.unknown().optional() });
+const FileOrderNode = z.looseObject({
+  type: z.unknown().optional(),
+  via: z.string().optional(),
+  fields: z.looseObject({ type: z.string().optional(), side: z.string().optional() }).optional(),
+  children: z.array(z.unknown()).optional(),
+});
+
+/**
+ * Mode shape rules come before thread declarations and paper simulation (spot overview "Refused when", D5).
+ * Check any order block in a strategy file whose shape is illegal on every venue (e.g. a buying oco in spot)
+ * before resolveLanes calls requireDeclared/simulatesOrder.
+ */
+function checkFileOrderShapes(file: string): void {
+  const conns = tradeConnectionsOf(file);
+  const parsed = FileTreeDoc.safeParse(JSON.parse(file));
+  if (!parsed.success) return;
+  const walk = (node: unknown) => {
+    const n = FileOrderNode.safeParse(node);
+    if (!n.success) return;
+    if (n.data.type === "order" && n.data.via !== undefined && n.data.fields) {
+      const conn = conns[n.data.via];
+      const mode = conn ? MODES[conn.mode] : undefined;
+      const assets = conn ? AssetList.safeParse(conn.assets) : null;
+      if (mode && assets?.success && n.data.fields.type === "oco" && n.data.fields.side === mode.test?.fills.openSide) {
+        const sample = mode.trade.safeParse({
+          assets: assets.data,
+          side: n.data.fields.side,
+          type: "oco",
+          qty: { amount: "1", asset: assets.data[0]!, decimals: 0 },
+          stop_loss: { trigger_price: "1" },
+          take_profit: { trigger_price: "2" },
+        });
+        if (sample.success) {
+          const why = mode.openProblem(sample.data);
+          if (why) throw new Refusal(400, why);
+        }
+      }
+    }
+    if (n.data.children) {
+      for (const child of n.data.children) walk(child);
+    }
+  };
+  walk(parsed.data.tree);
+}
 /** A trade a strategy can open with, read through its mode, or a 400 saying why not. */
 function openable(raw: unknown): ReadTrade {
   let trade: ReadTrade;
@@ -311,11 +356,15 @@ export function createDeployment(
   const version = readVersion(db, c.version_id);
   if (!version) throw new Refusal(404, `no template version ${c.version_id}`);
   if (c.file === undefined) throw new Refusal(400, "this template version is from the old engine: save it again as a strategy file");
+  // Mode shape rules come first (D5): a trade or file order illegal on every venue gets the mode's refusal before draft/lane checks.
+  const asked = c.trade;
+  const trade = asked === undefined ? null : openable(asked);
+  // A malformed strategy file is refused with 400, not a 500 (6.9 F3).
+  try { JSON.parse(c.file); } catch (error) { throw new Refusal(400, `the strategy file is not json: ${(error as Error).message}`); }
+  checkFileOrderShapes(c.file);
   const tid = db.query("SELECT template_id FROM template_versions WHERE id = ?").get(c.version_id) as { template_id: number } | null;
   // A draft yields no entry or no exit: there is nothing safe to deploy (7.3).
   if (tid && templateState(db, tid.template_id) === "draft") throw new Refusal(400, `template ${tid.template_id} is still a draft: it has no entry or no exit yet`);
-  // A malformed strategy file is refused with 400, not a 500 (6.9 F3).
-  try { JSON.parse(c.file); } catch (error) { throw new Refusal(400, `the strategy file is not json: ${(error as Error).message}`); }
   // A strategy file fits on its `open` values (7.2a): each user-supplied value is checked against
   // its connection's schema and range below, refused never clamped, and persisted as fitted with source you.
   const fileOpen = openValuesOfFile(c.file);
@@ -333,9 +382,7 @@ export function createDeployment(
   for (const name of Object.keys(effectiveFitted?.values ?? {})) sources[name] = c.values?.[name] !== undefined ? { source: "you" } : { source: "template" };
   if (c.trade !== undefined) sources.trade = { source: "you" };
   if (c.interval !== undefined) sources.interval = { source: "you" };
-  const asked = c.trade;
   const interval = c.interval;
-  const trade = asked === undefined ? null : openable(asked);
   const openMissing = fileOpen.filter((o) => effectiveFitted?.values[o.name] === undefined).map((o) => o.name);
   const fitting = !!opts.modelReady && openMissing.length > 0;
   if (!fitting && openMissing.length > 0) {

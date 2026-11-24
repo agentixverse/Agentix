@@ -18,6 +18,7 @@ import { evaluateThreshold } from "../composer/wasm";
 import { acceptBalances, acceptPosition, adoptPosition, markOutsideCare, noticeSilence, statementHeard } from "../reflex/reconcile";
 import { createThresholds, type ThresholdRunner } from "../reflex/reflex";
 import { createComposerManager, type ComposerManager } from "../composer/manager";
+import { prepareAllRestartSaves } from "../composer/runtime";
 import { killComposerProcs } from "../sandbox/composer-spawn";
 import { expireUserAnswers, tickCheckins } from "../composer/checkins";
 import { createMissionScouts, type MissionScouts } from "../agents/scout";
@@ -55,6 +56,18 @@ import { createTrading, type Trading } from "../trading/trading";
 import { measureBarLate } from "../trading/expectations";
 import { threadFor } from "../trading/door";
 import { CONNECT_JOB, connectHandler, requeueUnconnected, type ThreadCaller } from "../tradespace/connect";
+
+/**
+ * Fidelity gaps on a compare report (D8): when comparing an older version of a deployment, surface
+ * and fitted values are not snapshotted per version (`composer/store.ts:57`), so the older version
+ * is replayed under the deployment's current surface and fitted values. Name that gap explicitly.
+ */
+export function compareFidelityGaps(replayedVersionId: number, currentVersionId: number): string[] {
+  if (replayedVersionId === currentVersionId) return [];
+  return [
+    `version ${replayedVersionId} was replayed under the deployment's current surface and fitted values (current version ${currentVersionId}); surface and fitted values are not snapshotted per version`,
+  ];
+}
 
 /** One recovery step. Each flow that has something to resolve adds its own. */
 export type Recoverer = { name: string; run(db: Database): Promise<void> | void };
@@ -101,6 +114,33 @@ const OrbIds = z.object({ id: z.number(), sector_id: z.number() });
 // How long an orb may stay silent before it is unverified (laws/reconciliation.mdx): one host safety law, never
 // per thread, and not tied to how often the host rechecks. The Master, 2026-11-21, docs-drift #1.
 export const STATEMENT_SILENT_MS = 60_000;
+
+export type PriorCompareHalf = { id: number; state: string; report: string | null; version_id: number; command_id: string };
+
+/** Extracts the shared attempt prefix (`compare:<uuid>`) from a compare half's `command_id`. */
+export function compareAttemptOf(commandId: string): string | null {
+  const m = /^(compare:[^:]+):[ab]$/.exec(commandId);
+  return m ? m[1]! : null;
+}
+
+/**
+ * F15: Reuse saved compare halves only when BOTH halves are `done` at `versionId` and were saved
+ * in the same attempt (`compareAttemptOf` matches), so a retry after a failure never pairs a half
+ * from one attempt's bars with a half run fresh in the next.
+ */
+export function reusableComparePair(
+  scout: PriorCompareHalf | null | undefined,
+  pass: PriorCompareHalf | null | undefined,
+  versionId: number,
+): { scout: PriorCompareHalf; pass: PriorCompareHalf } | null {
+  if (!scout || !pass) return null;
+  if (scout.state !== "done" || pass.state !== "done") return null;
+  if (scout.version_id !== versionId || pass.version_id !== versionId) return null;
+  const a = compareAttemptOf(scout.command_id);
+  const b = compareAttemptOf(pass.command_id);
+  if (!a || !b || a !== b) return null;
+  return { scout, pass };
+}
 
 export function createHost(config: Config, deps: Deps = {}) {
   const log = deps.log ?? defaultLog;
@@ -284,7 +324,7 @@ export function createHost(config: Config, deps: Deps = {}) {
     log("address", { address: `http://127.0.0.1:${server.port}/#token=${token}` });
 
     const recoverers: Recoverer[] = [
-      { name: "actions", run: () => t.recover() },
+      { name: "actions", run: (x: Database) => t.recover(() => prepareAllRestartSaves(x)) },
       {
         name: "issues",
         // What stood when the host went down still needs you.
@@ -475,16 +515,23 @@ export function createHost(config: Config, deps: Deps = {}) {
     // awaited before a fresh row is written for that half.
     type Half = { label: "scout" | "pass"; id: number; report?: ReplayReport };
     const halves: Half[] = [];
-    const priorHalf = (label: "scout" | "pass") => row(z.object({ id: z.number(), state: z.string(), report: z.string().nullable() }), d.query(
-      "SELECT id, state, report FROM tests WHERE json_extract(setup, '$.deployment_id') = ? AND json_extract(setup, '$.from') = ? AND json_extract(setup, '$.to') = ? AND json_extract(setup, '$.scout_pass') = ? ORDER BY created_at DESC, id DESC LIMIT 1"
-    ).get(deploymentId, from, to, label === "pass" ? 1 : 0));
+    const priorHalf = (label: "scout" | "pass"): PriorCompareHalf | null => row(
+      z.object({ id: z.number(), state: z.string(), report: z.string().nullable(), version_id: z.number(), command_id: z.string() }),
+      d.query(
+        "SELECT id, state, report, version_id, command_id FROM tests WHERE json_extract(setup, '$.deployment_id') = ? AND json_extract(setup, '$.from') = ? AND json_extract(setup, '$.to') = ? AND json_extract(setup, '$.scout_pass') = ? ORDER BY created_at DESC, id DESC LIMIT 1"
+      ).get(deploymentId, from, to, label === "pass" ? 1 : 0),
+    ) ?? null;
+    const priorByLabel = { scout: priorHalf("scout"), pass: priorHalf("pass") } as const;
+    const reuse = reusableComparePair(priorByLabel.scout, priorByLabel.pass, versionId);
+    const attemptId = randomUUID();
     for (const label of ["scout", "pass"] as const) {
-      const prior = priorHalf(label);
-      // A rerun reads the saved report rather than moving a finished test (none can move done again).
-      // The reuse is version-locked: a saved half at another version can't stand beside the fresh half,
-      // so a partial save after an upgrade starts the half over.
-      const priorVersion = prior ? row(z.object({ version_id: z.number() }), d.query("SELECT version_id FROM tests WHERE id = ?").get(prior.id))!.version_id : null;
-      if (prior?.state === "done" && priorVersion === versionId) { const report: ReplayReport = JSON.parse(prior.report!); halves.push({ label, id: prior.id, report }); continue; }
+      if (reuse) {
+        const saved = reuse[label];
+        const report: ReplayReport = JSON.parse(saved.report!);
+        halves.push({ label, id: saved.id, report });
+        continue;
+      }
+      const prior = priorByLabel[label];
       // Whether the public cancel endpoint tipped it or the run itself is in flight, a retry awaits
       // the old worker's stop and settle before any fresh row is written for that half.
       const live = prior ? liveCompares.get(prior.id) : undefined;
@@ -494,7 +541,7 @@ export function createHost(config: Config, deps: Deps = {}) {
       }
       if (live) { try { live.stop(); } catch { /* the worker is already gone */ } await live.settled; }
       if (prior) liveCompares.delete(prior.id);
-      const r = createTest(d, { command_id: `compare:${randomUUID()}:${label === "pass" ? "b" : "a"}`, ...base, scout_pass: label === "pass" });
+      const r = createTest(d, { command_id: `compare:${attemptId}:${label === "pass" ? "b" : "a"}`, ...base, scout_pass: label === "pass" });
       moveTest(d, r.id, "queued", "running");
       halves.push({ label, id: r.id });
     }
@@ -660,12 +707,14 @@ export function createHost(config: Config, deps: Deps = {}) {
     const difference_reason = unpriced.length === 0
       ? undefined
       : `no price for ${unpriced.map((u) => u.asset).join(", ")}: ${unpriced[0]!.why}`;
+    const fidelity_gaps = compareFidelityGaps(versionId, dep.version_id);
     return {
       deployment_id: deploymentId,
       from, to,
       with_scout: { test_id: withScout.test_id, report: withScout.report },
       without_scout: { test_id: withoutScout.test_id, report: withoutScout.report },
       difference_usd,
+      fidelity_gaps,
       ...(difference_reason === undefined ? {} : { difference_reason }),
     };
   }

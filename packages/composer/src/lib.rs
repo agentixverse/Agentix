@@ -92,8 +92,8 @@ thread_local! {
     static PROGRAM: std::cell::RefCell<Option<LoadedPrograms>> = const { std::cell::RefCell::new(None) };
 }
 
-/// Build one version from `file`/`saved`/`surface`, or the refusal JSON as the host reads it.
-fn build_program(file: &str, saved: &str, surface: &str) -> Result<cycle::Program, String> {
+/// Build one version from `file`/`saved`/`surface`/`context`, or the refusal JSON as the host reads it.
+fn build_program(file: &str, saved: &str, surface: &str, context: &str) -> Result<cycle::Program, String> {
     let doc: Value = match serde_json::from_str(file) {
         Ok(doc) => doc,
         Err(e) => return Err(json!({ "rooms": [], "refused": [format!("the file isn't JSON: {e}")] }).to_string()),
@@ -110,7 +110,15 @@ fn build_program(file: &str, saved: &str, surface: &str) -> Result<cycle::Progra
             Err(e) => return Err(json!({ "rooms": [], "refused": [format!("the surface isn't readable: {e}")] }).to_string()),
         }
     };
-    cycle::Program::load(&doc, &saved, &surface).map_err(|refused| {
+    let ctx: cycle::LoadContext = if context.trim().is_empty() || context.trim() == "null" {
+        cycle::LoadContext::default()
+    } else {
+        match serde_json::from_str(context) {
+            Ok(ctx) => ctx,
+            Err(e) => return Err(json!({ "rooms": [], "refused": [format!("the load context isn't readable: {e}")] }).to_string()),
+        }
+    };
+    cycle::Program::load_with_context(&doc, &saved, &surface, &ctx).map_err(|refused| {
         let refused: Vec<String> = refused.into_iter().map(|r| {
             let block = r.block.map(|b| format!("{b}: ")).unwrap_or_default();
             let at = if r.pointer.is_empty() { String::new() } else { format!("{}: ", r.pointer) };
@@ -134,7 +142,12 @@ fn whole_id(v: &Value) -> Option<i64> {
 /// `load(file, saved, surface)`: the rooms to join, or why the file can't run here. The surface is the
 /// stored one the file was checked against; its store schemas type each block's writes (overview rule 18).
 pub fn load(file: &str, saved: &str, surface: &str) -> String {
-    match build_program(file, saved, surface) {
+    load_with_context(file, saved, surface, "{}")
+}
+
+/// `load_with_context(file, saved, surface, context)`: `load` with an explicit JSON context (`{ unsupplied: [...] }`).
+pub fn load_with_context(file: &str, saved: &str, surface: &str, context: &str) -> String {
+    match build_program(file, saved, surface, context) {
         Ok(program) => {
             let rooms = rooms_json(&program);
             let key = file.to_string();
@@ -154,7 +167,7 @@ pub fn load(file: &str, saved: &str, surface: &str) -> String {
 /// one with the same file. The new version becomes `current`, so new missions start on it; every other version
 /// keeps its instances, answers and rounds untouched. A refusal leaves the loaded versions running.
 pub fn load_version(file: &str, saved: &str, surface: &str) -> String {
-    match build_program(file, saved, surface) {
+    match build_program(file, saved, surface, "{}") {
         Ok(program) => {
             let rooms = rooms_json(&program);
             let key = file.to_string();
@@ -189,11 +202,20 @@ pub fn take(event: &str) -> String {
                 for prog in loaded.versions.values_mut() { profile::span("take", || prog.take(event.clone())); }
             }
             shapes::Event::Connection(c) if c.connection == "mission" => {
-                // A mission starts once, on `current`. Record which version owns it for later door/scout replies.
                 let mission = c.body.as_ref().and_then(|b| b.get("mission").or_else(|| b.get("mission_id")).and_then(whole_id)).unwrap_or(0);
-                let current = loaded.current.clone();
-                loaded.mission_version.insert(mission, current.clone());
-                if let Some(prog) = loaded.versions.get_mut(&current) { profile::span("take", || prog.take(event)); }
+                if c.body.as_ref().and_then(|b| b.get("closed")).and_then(Value::as_bool) == Some(true) {
+                    // Retire a closed exploration/mission from whichever version owns it (F13).
+                    let owner = loaded.mission_version.remove(&mission)
+                        .or_else(|| loaded.versions.iter().find(|(_, prog)| prog.mission_ids().contains(&mission)).map(|(k, _)| k.clone()));
+                    if let Some(owner) = owner {
+                        if let Some(prog) = loaded.versions.get_mut(&owner) { profile::span("take", || prog.take(event)); }
+                    }
+                } else {
+                    // A mission starts once, on `current`. Record which version owns it for later door/scout replies.
+                    let current = loaded.current.clone();
+                    loaded.mission_version.insert(mission, current.clone());
+                    if let Some(prog) = loaded.versions.get_mut(&current) { profile::span("take", || prog.take(event)); }
+                }
             }
             shapes::Event::Connection(c) => {
                 // Door/scout replies route to the version that owns the mission, or holds the ask.
@@ -361,6 +383,18 @@ pub unsafe extern "C" fn composer_check(file: *const u8, file_len: usize, surfac
 #[no_mangle]
 pub unsafe extern "C" fn composer_load(file: *const u8, file_len: usize, saved: *const u8, saved_len: usize, surface: *const u8, surface_len: usize) -> u64 {
     give(load(text(file, file_len), text(saved, saved_len), text(surface, surface_len)))
+}
+
+/// # Safety
+/// As `composer_load`, with an additional JSON context string (`{ "unsupplied": [...] }`).
+#[no_mangle]
+pub unsafe extern "C" fn composer_load_with_context(
+    file: *const u8, file_len: usize,
+    saved: *const u8, saved_len: usize,
+    surface: *const u8, surface_len: usize,
+    ctx: *const u8, ctx_len: usize,
+) -> u64 {
+    give(load_with_context(text(file, file_len), text(saved, saved_len), text(surface, surface_len), text(ctx, ctx_len)))
 }
 
 /// # Safety

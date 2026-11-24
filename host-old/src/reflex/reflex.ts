@@ -82,9 +82,9 @@ export function createThresholds(deps: {
         const why = r.outcome === "unknown" ? `threshold ${t.id} can't be evaluated: ${r.reason}` : `threshold ${t.id} is violated`;
         const held = standingKills(d, sectorId).some((k) => k.id === id);
         if (violated && !held) {
-          d.transaction(() => raiseKill(d, sectorId, { reason, scope, detail: t.id, why }, HOST)).immediate();
+          const k = d.transaction(() => raiseKill(d, sectorId, { reason, scope, detail: t.id, why }, HOST)).immediate();
           failPoint("reflex.threshold.before-close");
-          if (t.effect === "flatten") await deps.trading.exitScope(sectorId, scope, HOST);
+          if (t.effect === "flatten") await deps.trading.exitScope(sectorId, scope, HOST, false, k.id);
         } else if (!violated && held && t.effect === "reduce") {
           d.transaction(() => liftKill(d, sectorId, id, `threshold ${t.id} is clear`, HOST, "conditionMet")).immediate();
         }

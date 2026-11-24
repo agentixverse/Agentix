@@ -117,8 +117,8 @@ describe("the engine, through replayBatch (composer world, 9.4b ties restored)",
     const r: any = await run(bars, { "1m": { ms: 60_000, bars: small } }, { stop: "close(0) * 0.99", target: "close(0) * 1.05" });
     expect(r.fills).toHaveLength(2);
     expect(r.fills[1].basis).toBe("target");
-    // a plain take profit settles at the exact level, no slippage (main's pricing, 7ebc124)
-    expect(r.fills[1].price).toBe("105");
+    // D4 (take-profit.mdx rule 3): a plain take_profit is a market order once fired -> 105 less 10 bps adverse slippage = 104.895
+    expect(r.fills[1].price).toBe("104.895");
     expect(r.still_open).toBe(0);
     expect(r.fidelity_gaps.some((g: string) => g.includes("stop and a take profit"))).toBe(false);
   });
@@ -145,7 +145,8 @@ describe("the engine, through replayBatch (composer world, 9.4b ties restored)",
     );
     expect(r.fills).toHaveLength(2);
     expect(r.fills[1].basis).toBe("target");
-    expect(r.fills[1].price).toBe("105");
+    // D4: trigger 105 less 10 bps adverse slippage = 104.895
+    expect(r.fills[1].price).toBe("104.895");
     expect(r.still_open).toBe(0);
     expect(r.fidelity_gaps.some((g: string) => g.includes("stop and a take profit"))).toBe(false);
   });

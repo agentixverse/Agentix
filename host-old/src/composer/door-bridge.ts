@@ -97,12 +97,13 @@ function reportOf(db: Database, ask: string, made: readonly Action[]): DoorRepor
   if (!actions.length) {
     const cancels = made.filter((a) => a.kind === "cancel");
     const allFinal = cancels.length > 0 && cancels.every((c) => isOneOf(ACTION_FINAL, c.state));
-    const stillOwed = cancels.some((c) => {
+    const missionClosed = cancels.length > 0 && (row(z.object({ state: z.string() }), db.query("SELECT state FROM missions WHERE id = ?").get(cancels[0]!.mission_id))?.state === "closed");
+    const stillOwed = !missionClosed && cancels.some((c) => {
       const r = row(z.object({ ask_sell: z.string().nullable(), ask_stop: z.string().nullable() }), db.query("SELECT ask_sell, ask_stop FROM actions WHERE id = ?").get(c.id));
       return !!(r?.ask_sell || r?.ask_stop);
     });
-    if (allFinal && !stillOwed) {
-      const reason = cancels.map((c) => c.reason).filter(Boolean).join("; ") || "the cancel settled without placing the owed order";
+    if ((allFinal && !stillOwed) || missionClosed) {
+      const reason = cancels.map((c) => c.reason).filter(Boolean).join("; ") || (missionClosed ? "mission is closed; follow-up order is moot" : "the cancel settled without placing the owed order");
       return { ask, status: "failed", filled: "0", reason };
     }
     return { ask, status: "sent", filled: "0" };
@@ -255,10 +256,12 @@ export function createDoorBridge(deps: { db: Database; trading: Trading; deploym
 
   return async (ask: DoorAsk): Promise<DoorReport> => {
     // A resent ask finds what it made the first time (runtime rule 8).
+    // If the mission is already closed, always answer from the recorded actions and never dispatch again (F14).
     const made = deps.trading.actionsOfAsk(ask.mission, ask.id);
     if (made.length) {
       const rep = reportOf(deps.db, ask.id, made);
-      if (made.some((a) => a.kind !== "cancel") || rep.status === "failed") return rep;
+      const closed = row(z.object({ state: z.string() }), deps.db.query("SELECT state FROM missions WHERE id = ?").get(ask.mission))?.state === "closed";
+      if (closed || made.some((a) => a.kind !== "cancel") || rep.status === "failed") return rep;
     }
     try {
       const out = await call(ask);

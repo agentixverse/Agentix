@@ -236,4 +236,58 @@ describe("moving a resting stop", () => {
     expect(report.status).toBe("failed");
     expect(report.reason).toContain("cancel rejected by venue");
   }, 60_000);
+
+  test("F1: moving a resting stop or arming a second stop on the wrong side of the price now is refused with 'it would fire at once'", async () => {
+    const { w, m } = await live();
+    // Arm first stop on half the position (5 of 10) at 0.5; fault-dex quotes 1.
+    await w.trading.armStop(m.id, "0.5", { kind: "user" }, { qty: 5n });
+    expect(restingStops(await mission(w, m.id))).toHaveLength(1);
+
+    // Moving the resting stop to 1.5 (above price 1) must be refused by firesAtOnce before cancelling.
+    const moveRes = await stop(w, m.id, "1.5");
+    expect(moveRes.status).toBe(409);
+    expect(moveRes.body.error).toContain("it would fire at once");
+
+    // Arming a second additive stop on the remaining 5 at 1.5 while preResting exists must also be refused by firesAtOnce.
+    await expect(w.trading.armStop(m.id, "1.5", { kind: "user" }, { qty: 5n })).rejects.toThrow(/it would fire at once/);
+    const end = await mission(w, m.id);
+    expect(restingStops(end)).toHaveLength(1);
+    expect(triggerOf(restingStops(end)[0])).toBe("0.5");
+  }, 60_000);
+
+  test("F2: a numeric-qty move over a partly filled stop re-places protection at what is left instead of dropping the stop", async () => {
+    const { w, m } = await live();
+    // Arm initial stop for full 10 at 0.4.
+    await w.trading.armStop(m.id, "0.4", { kind: "user" }, { qty: 10n });
+    const oldStop = restingStops(await mission(w, m.id))[0]!;
+    const qty = oldStop.trade.spot.qty;
+    const row = w.db.query("SELECT thread_id, trade_id FROM actions WHERE id = ?").get(oldStop.id) as { thread_id: number; trade_id: string };
+    const cancelId = "act_f2_cancel_partial";
+    // Numeric-qty move asking for 10 at 0.6 while a partial fill of 4 lands on the old stop before cancel settles (6 left).
+    w.db.query(
+      `INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, target_id, trade, usd, trade_id, state, started_by, ask_stop, created_at)
+       VALUES (?, ?, ?, ?, ?, 'cancel', ?, NULL, 0, ?, 'sent', 'user', ?, ?)`
+    ).run(cancelId, w.sector.id, w.orb.id, m.id, row.thread_id, oldStop.id, row.trade_id, JSON.stringify({ trigger_price: "0.6", qty: "10" }), Date.now());
+
+    // Old stop partly fills 4 and cancels (leaving 6 held), then the cancel action finishes.
+    w.trading.reported(w.orb.id, {
+      action_id: oldStop.id,
+      state: "cancelled",
+      filled: { ...qty, amount: "4" },
+      price: "1.00",
+      at: Date.now(),
+      simulated: true,
+      moved: [{ amount: "-4", asset: qty.asset, decimals: qty.decimals }],
+    });
+    w.trading.reported(w.orb.id, { action_id: cancelId, state: "filled", at: Date.now() });
+
+    await until(async () => restingStops(await mission(w, m.id)).some((a: any) => triggerOf(a) === "0.6"), 5000, "replacement stop at 0.6");
+    const end = await mission(w, m.id);
+    expect(end.position).toBe("6");
+    // Must re-place protection at 6 (what is left), never drop the stop.
+    const stops = restingStops(end);
+    expect(stops).toHaveLength(1);
+    expect(triggerOf(stops[0])).toBe("0.6");
+    expect(stops[0].trade.spot.qty.amount).toBe("6");
+  }, 60_000);
 });

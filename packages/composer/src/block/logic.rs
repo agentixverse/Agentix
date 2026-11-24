@@ -23,10 +23,14 @@ impl BlockShell for LogicShell {
     fn turn(&self, view: &ShellView<'_>) -> Turned {
         let block = view.block_json();
         if let Some(pass) = block.get("pass").and_then(Value::as_str) {
-            match view.formula(pass, Wants::Bool) {
-                Ok(Value::Bool(true)) => {}
-                Ok(_) => return Turned { act: Act::Hold(String::new()), notes: vec![] },
-                Err(why) => return Turned { act: Act::CantSay { formula: pass.to_string(), why }, notes: vec![] },
+            match view.disarmed_formula(pass) {
+                Some(true) => {}
+                Some(false) => return Turned { act: Act::Hold("disarmed: in_test block".into()), notes: vec![] },
+                None => match view.formula(pass, Wants::Bool) {
+                    Ok(Value::Bool(true)) => {}
+                    Ok(_) => return Turned { act: Act::Hold(String::new()), notes: vec![] },
+                    Err(why) => return Turned { act: Act::CantSay { formula: pass.to_string(), why }, notes: vec![] },
+                },
             }
         }
         let directions = block.get("directions").cloned().unwrap_or(Value::Null);
