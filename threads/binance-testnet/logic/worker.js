@@ -8,7 +8,7 @@
  */
 import { thread, publish, publishError, Says } from "agentix:thread";
 import { assetsOfWord, barItem, barList, keep, keptBars } from "./market.js";
-import { assetOf, barsFrom, coinOf, createClockBackoff, instrumentOf, orderRequest, reportFrom, reportFromOco, statementFrom, symbolOf, units, whyFrom } from "./binance.js";
+import { assetOf, barsFrom, changedTradeSymbols, coinOf, createClockBackoff, instrumentOf, orderRequest, reportFrom, reportFromOco, statementFrom, symbolOf, units, whyFrom } from "./binance.js";
 
 const HOST = "https://testnet.binance.vision";
 const STREAM = "https://stream.testnet.binance.vision";
@@ -167,12 +167,25 @@ async function status({ action_id: id }, env) {
   }
 }
 
+let lastBalances = null;
+const recentTradeSymbols = new Set();
+
 async function statement(env, now) {
   const r = await recorded(env);
   const waiting = [...new Set(Object.values(r.orders).filter((o) => o.resting && !o.done).map((o) => o.symbol))];
-  const open = (await Promise.all(waiting.map((symbol) => signed(env, "GET", "/api/v3/openOrders", { symbol })))).flat();
-  const lists = new Map((await exchangeInfo()).map((x) => [x.symbol, [assetOf(x.baseAsset), assetOf(x.quoteAsset)]]));
-  return statementFrom(await signed(env, "GET", "/api/v3/account"), open, now, (symbol) => lists.get(symbol) ?? [assetOf(symbol)]);
+  const [account, info, open] = await Promise.all([
+    signed(env, "GET", "/api/v3/account"),
+    exchangeInfo(),
+    Promise.all(waiting.map((symbol) => signed(env, "GET", "/api/v3/openOrders", { symbol }))).then((xs) => xs.flat()),
+  ]);
+  const nextBalances = new Map(account.balances.map((b) => [b.asset, units(b.free) + units(b.locked)]));
+  for (const sym of changedTradeSymbols(lastBalances, nextBalances, info)) recentTradeSymbols.add(sym);
+  lastBalances = nextBalances;
+  const orderSymbols = Object.values(r.orders).map((o) => o.symbol);
+  const tradeSymbols = [...new Set([...recentTradeSymbols, ...orderSymbols])].slice(0, 5);
+  const trades = (await Promise.all(tradeSymbols.map((symbol) => signed(env, "GET", "/api/v3/myTrades", { symbol, limit: "20" }).catch(() => [])))).flat();
+  const lists = new Map(info.map((x) => [x.symbol, [assetOf(x.baseAsset), assetOf(x.quoteAsset)]]));
+  return statementFrom(account, open, now, (symbol) => lists.get(symbol) ?? [assetOf(symbol)], trades);
 }
 
 // ── tools ────────────────────────────────────────────
