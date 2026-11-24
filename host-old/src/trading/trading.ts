@@ -372,7 +372,24 @@ export function createTrading(deps: {
           }
         }
       }
-      if (a.mission_id !== null) settleMission(d, a.mission_id, { kind: "thread", id: String(a.thread_id) }, !isEntry(a));
+      if (a.mission_id !== null) {
+        // F9 (10.1d): only a resting order's closing fill closes as `venue_order`; a direct close fill
+        // attributes to its asker (`started_by`), and a 0-fill report (e.g. a cancel) attributes to what
+        // moved the mission into `closing` (or `host`), never `venue_order`.
+        const closingFill = delta > 0n && a.kind === "trade" && !isEntry(a);
+        const closer: By = closingFill
+          ? fresh.state === "resting"
+            ? { kind: "thread", id: String(a.thread_id) }
+            : { kind: a.started_by }
+          : (() => {
+              const last = row(
+                z.object({ by_kind: z.enum(BY_KINDS) }),
+                d.query("SELECT by_kind FROM journal WHERE sector_id = ? AND mission_id = ? AND type = 'mission.closing' ORDER BY seq DESC LIMIT 1").get(a.sector_id, a.mission_id),
+              );
+              return last ? { kind: last.by_kind } : HOST;
+            })();
+        settleMission(d, a.mission_id, closer, closingFill);
+      }
       liftResolved(d, a.sector_id, a.orb_id, a.id);
     }).immediate();
     recorded(d, a);
