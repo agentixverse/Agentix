@@ -9,7 +9,7 @@ import { issuesList, syncIssues } from "../../src/reflex/adjustments";
 import { prepareRestartSave, startProgram, type RunningProgram } from "../../src/composer/runtime";
 import { answerLater, createDoorBridge } from "../../src/composer/door-bridge";
 import { beginExploration, tickExplorations } from "../../src/composer/schedule";
-import { ConversionRefused, convertOldDeployments, convertTemplate } from "../../src/composer/convert";
+import { ConversionRefused, convertTemplate } from "../../src/composer/convert";
 import { fitTick, fitTickInFile } from "../../src/composer/store";
 import { composerCheck } from "../../src/composer/wasm";
 import { installedSurface, surfaceOf } from "../../src/composer/surface";
@@ -1535,88 +1535,6 @@ describe("the template converter", () => {
         version: { blocks: [mkBlock("probe", "p", "close(0) > 10.0"), mkBlock("auto_exit", "x", "bars_held > 5")], entry: { stop: "close(0) * 0.9" }, needs: {}, defaults: {} },
       })
     ).toThrow(/trade variable bars_held/);
-  });
-
-  test("boot conversion stores convertible deployments idempotently and winds down refused ones with an issue", async () => {
-    const db = new Database(":memory:");
-    migrate(db);
-    db.exec("PRAGMA foreign_keys = OFF");
-    const now = Date.now();
-    const manifest = Manifest.parse(JSON.parse(MANIFEST));
-    const hash = sha256("fault-dex-1.0.0");
-    admit(db, manifest, {}, hash, () => {});
-    db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 's1', 'Desk', 'paper', 'active', ?)", [now]);
-    db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'o1', 'paper-net', 'Main', 'connected', ?)", [now]);
-    db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, ?, 'fault-dex', 'extension', 'attached', ?)", [hash, now]);
-    db.run("INSERT INTO templates (id, command_id, command_hash, name, created_at) VALUES (1, 't1', 'h', 'T', ?)", [now]);
-    // Version 1: convertible
-    db.run(
-      "INSERT INTO template_versions (id, template_id, hash, blocks, entry, defaults, needs, created_at) VALUES (1, 1, 'v1', ?, ?, '{}', '{}', ?)",
-      [JSON.stringify([mkBlock("probe", "p", "close(0) > 100.0"), mkBlock("auto_exit", "x", "close(0) < 98.0")]), JSON.stringify({ stop: "close(0) * 0.9" }), now]
-    );
-    // Version 2: refused (no stop, and trade variable bars_held)
-    db.run(
-      "INSERT INTO template_versions (id, template_id, hash, blocks, entry, defaults, needs, created_at) VALUES (2, 1, 'v2', ?, '{}', '{}', '{}', ?)",
-      [JSON.stringify([mkBlock("probe", "p", "close(0) > 100.0"), mkBlock("auto_exit", "x", "bars_held > 5")]), now]
-    );
-    db.run(
-      "INSERT INTO deployments (id, sector_id, version_id, trade, interval, state, sources, command_id, command_hash, created_at) VALUES (1, 1, 1, ?, '1m', 'deployed', '{}', 'd1', 'h1', ?)",
-      [JSON.stringify(TRADE), now]
-    );
-    db.run(
-      "INSERT INTO deployments (id, sector_id, version_id, trade, interval, state, sources, command_id, command_hash, created_at) VALUES (2, 1, 2, ?, '1m', 'deployed', '{}', 'd2', 'h2', ?)",
-      [JSON.stringify(TRADE), now]
-    );
-    db.run("INSERT INTO deployments (id, sector_id, version_id, trade, interval, state, sources, command_id, command_hash, created_at) VALUES (3, 1, 2, ?, '1m', 'deployed', '{}', 'd3', 'h3', ?)",
-      [JSON.stringify(TRADE), now]
-    );
-    // 0039 dropped deployments.orb_id: every deployment names its orb through a lane.
-    db.run("INSERT INTO deployment_lanes (deployment_id, connection, orb_id, stopped_at) VALUES (1, 'venue', 1, NULL), (2, 'venue', 1, NULL), (3, 'venue', 1, NULL)");
-    // Deployment 3 has an open live mission: must wind down at `reduce` (never flatten) and warn about auto_exit.
-    db.run(
-      "INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (10, 1, 3, 'host', 'live', 'm10', 'h', ?)",
-      [now]
-    );
-
-    let exitScopeCalled = false;
-    await convertOldDeployments(db, { exitScope: async () => { exitScopeCalled = true; } });
-    expect(exitScopeCalled).toBe(false);
-
-    const d1 = db.query("SELECT file, surface_hash, state FROM deployments WHERE id = 1").get() as { file: string | null; surface_hash: string | null; state: string };
-    expect(d1.file).not.toBeNull();
-    expect(d1.surface_hash).toBe(installedSurface(db).surface_hash);
-    expect(d1.state).toBe("deployed");
-
-    const d2 = db.query("SELECT file, state FROM deployments WHERE id = 2").get() as { file: string | null; state: string };
-    expect(d2.file).toBeNull();
-    expect(d2.state).toBe("stopped");
-
-    const d3 = db.query("SELECT file, state FROM deployments WHERE id = 3").get() as { file: string | null; state: string };
-    expect(d3.file).toBeNull();
-    expect(d3.state).toBe("winding_down");
-    const kill = db.query("SELECT type, content FROM journal WHERE sector_id = 1 AND type = 'kill' ORDER BY seq DESC LIMIT 1").get() as { content: string };
-    expect(JSON.parse(kill.content).level).toBe("reduce");
-
-    const issues = db.query("SELECT key, kind, summary FROM issues WHERE sector_id = 1 ORDER BY id").all() as { key: string; kind: string; summary: string }[];
-    expect(issues.length).toBe(2);
-    expect(issues[0]!.kind).toBe("convert_refused");
-    expect(issues[0]!.summary).toContain("no stop");
-    expect(issues[0]!.summary).toContain("trade variable bars_held");
-    expect(issues[0]!.summary).toContain("Redeploy it as a strategy file");
-    expect(issues[1]!.summary).toContain("deployment_id=3");
-    expect(issues[1]!.summary).toContain("version_id=2");
-    expect(issues[1]!.summary).toContain("no stop");
-    expect(issues[1]!.summary).toContain("trade variable bars_held");
-    expect(issues[1]!.summary).toContain("auto_exit no longer runs");
-    expect(issues[1]!.summary).toContain("close(0) > 100.0");
-
-    // Idempotent on second boot
-    await convertOldDeployments(db, null);
-    expect((db.query("SELECT COUNT(*) AS n FROM issues WHERE sector_id = 1").get() as { n: number }).n).toBe(2);
-
-    // A conversion issue is not opened by a kill, so a kill clearing must not resolve it (master 6.8 finding 2).
-    syncIssues(db, 1);
-    expect((db.query("SELECT COUNT(*) AS n FROM issues WHERE sector_id = 1 AND state = 'open'").get() as { n: number }).n).toBe(2);
   });
 
   test("a converted strategy whose tick isn't fitted doesn't start: its stop could never be sent", async () => {

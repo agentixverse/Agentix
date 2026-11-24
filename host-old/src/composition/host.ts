@@ -20,7 +20,6 @@ import { acceptBalances, acceptPosition, adoptPosition, markOutsideCare, noticeS
 import { createThresholds, type ThresholdRunner } from "../reflex/reflex";
 import { createComposerManager, type ComposerManager } from "../composer/manager";
 import { killComposerProcs } from "../sandbox/composer-spawn";
-import { convertOldDeployments } from "../composer/convert";
 import { expireUserAnswers, tickCheckins } from "../composer/checkins";
 import { createMissionScouts, type MissionScouts } from "../agents/scout";
 import { createFittingScout } from "../agents/fitting";
@@ -32,7 +31,8 @@ import { runReplay, type ReplayReport, type Batch } from "../reflex/replay";
 import { Refusal } from "../tradespace/errors";
 import { createOfficer, type Officer } from "../agents/compliance";
 import { createRunner } from "../agents/runner";
-import { clearDust, closeDay, syncIssues } from "../reflex/adjustments";
+import { clearDust, closeDay, openOldDeploymentIssue, syncIssues } from "../reflex/adjustments";
+import { stopOldDeployments } from "../reflex/winding";
 import type { Valuation } from "../trading/valuation";
 import { fittedOf, installedThreads, readDeployment, readVersion } from "../reflex/commands";
 import { z } from "zod";
@@ -312,8 +312,9 @@ export function createHost(config: Config, deps: Deps = {}) {
     }
     checkStop();
 
-    // Old deployments convert before the door opens: nothing that answers a request or a room has run yet.
-    if (threads !== null) await convertOldDeployments(d, t, log);
+    // Deployments from before strategy files are settled before the door opens (10.1e): nothing that answers a
+    // request or a room has run yet. It reads only the database, so it runs with or without threads.
+    stopOldDeployments(d, openOldDeploymentIssue, log);
     go("open", { opened_at: Date.now() });
     q.start();
     if (threads !== null) {

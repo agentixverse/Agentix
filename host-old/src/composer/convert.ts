@@ -1,17 +1,8 @@
-import type { Database } from "bun:sqlite";
-import { rows } from "@agentix/kernel";
 import { baseOf, readTrade, type TradeJson } from "../modes";
-import { openConversionIssue } from "../reflex/adjustments";
 import type { Block, Entry, Read, Values } from "../reflex/reflex";
-import { declineDeployment, fittedOf, installedThreads, readVersion } from "../reflex/commands";
 import type { Needs } from "../reflex/needs";
-import { DeploymentRow, type Defaults } from "../reflex/reflex";
-import { lanesOf } from "../reflex/lanes";
-import { openMissionsOf, windDown } from "../reflex/winding";
-import { threadFor } from "../trading/door";
-import { storeProgram, TICK, TICK_PLACES } from "./store";
-import { installedSurface } from "./surface";
-import { CheckAnswer, composerCheck } from "./wasm";
+import type { Defaults } from "../reflex/reflex";
+import { TICK, TICK_PLACES } from "./store";
 
 export class ConversionRefused extends Error {
   constructor(message: string) {
@@ -551,81 +542,4 @@ function unsupportedFeatures(version: { blocks: readonly Block[]; entry: Entry }
     }
   }
   return [...new Set(features)];
-}
-
-/**
- * Converts every pre-6.8b deployment (`file IS NULL` and not `stopped`) at boot through the
- * same check-and-store path as `createDeployment`. Idempotent: already-converted (`file IS NOT NULL`)
- * and `stopped` deployments are skipped. Refused deployments are wound down at `reduce` (no
- * flattening) and an issue is opened.
- */
-export async function convertOldDeployments(
-  db: Database,
-  _trading?: unknown,
-  log?: (event: string, detail?: Record<string, unknown>) => void
-) {
-  const pending = rows(DeploymentRow, db.query("SELECT * FROM deployments WHERE file IS NULL AND state != 'stopped' ORDER BY id").all());
-  if (!pending.length) return;
-
-  const dataThreads: Record<string, string> = {};
-  for (const r of installedThreads(db)) {
-    for (const topic of r.manifest.capabilities.data?.topics ?? []) {
-      dataThreads[topic.name] = r.manifest.name;
-    }
-  }
-
-  for (const dep of pending) {
-    const version = readVersion(db, dep.version_id);
-    if (dep.state === "fitting") continue; // nothing to convert against: no trade or interval yet (7.2a)
-    try {
-      if (!version) throw new ConversionRefused(`no template version ${dep.version_id}`);
-      const unsupported = unsupportedFeatures(version);
-      if (unsupported.length) throw new ConversionRefused(unsupported.join("; "));
-      let venue: string;
-      const laneOrb = lanesOf(db, dep.id)[0]?.orb_id ?? 0;
-      try {
-        venue = threadFor(db, laneOrb, "trade").name;
-      } catch (err) {
-        throw new ConversionRefused(err instanceof Error ? err.message : String(err));
-      }
-      const fitted = fittedOf(dep);
-      // Live deployments keep the close-triggered exit line even where the venue declares
-      // take_profit: the door routes a sized target through `close`, and `decideClose` refuses it
-      // while the stop rests, so a standing target would lose the profit exit. Only the studio's
-      // template replay models the intrabar target (studio.ts passes targetKind explicitly).
-      const strategy = convertTemplate({
-        name: `dep-${dep.id}`,
-        version,
-        trade: dep.trade!,
-        interval: dep.interval!,
-        venue,
-        values: fitted.values,
-        dataThreads,
-      });
-      const file = JSON.stringify(strategy);
-      const { surface, surface_hash } = installedSurface(db);
-      const answer = CheckAnswer.parse(composerCheck(file, surface));
-      if (answer.passed !== true) {
-        throw new ConversionRefused(answer.refusals?.[0]?.reason ?? "the strategy file failed its check");
-      }
-      storeProgram(db, dep.id, file, surface, surface_hash);
-      // The converted strategy trades via `venue`; the strict ask bridge names lanes from
-      // deployment_lanes, whose 0034 backfill only wrote the legacy `trade` key.
-      db.query("INSERT OR IGNORE INTO deployment_lanes (deployment_id, connection, orb_id, stopped_at) VALUES (?, 'venue', ?, NULL)").run(dep.id, laneOrb);
-      log?.("deployment.converted", { deployment: dep.id });
-    } catch (err) {
-      const reason = err instanceof Error ? err.message : String(err);
-      const features = version ? unsupportedFeatures(version) : [];
-      if (!features.length) features.push(reason);
-      const openCount = openMissionsOf(db, dep.id).length;
-      if (dep.state === "awaiting_approval") {
-        declineDeployment(db, dep.id);
-      } else {
-        const why = `deployment ${dep.id} could not be converted (${reason}). Redeploy it as a strategy file.`;
-        windDown(db, dep.id, "reduce", why, { kind: "user" });
-      }
-      openConversionIssue(db, dep, features, version ?? null, openCount);
-      log?.("deployment.convert_refused", { deployment: dep.id, reason });
-    }
-  }
 }

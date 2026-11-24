@@ -53,26 +53,19 @@ function open(d: Database, c: { sector_id: number; orb_id: number | null; missio
   return made.id;
 }
 
-/** Opens an issue once per refused pre-6.8b deployment conversion at boot. */
-export function openConversionIssue(
-  db: Database,
-  dep: { id: number; sector_id: number; version_id: number },
-  features: string[],
-  templateJson: unknown,
-  openMissions: number
-) {
-  const key = `convert_refused:${dep.id}`;
+/**
+ * Opens an issue once per deployment from before strategy files, found running at boot (10.1e): it can't run, so it
+ * was wound down at reduce. Nothing new opens, and nothing it holds is closed for you: close it, or redeploy it as a
+ * strategy file. Like a review, the user resolves it; no kill clearing does.
+ */
+export function openOldDeploymentIssue(db: Database, dep: { id: number; sector_id: number; version_id: number }, openMissions: number) {
+  const key = `old_deployment:${dep.id}`;
   if (db.query("SELECT 1 FROM issues WHERE key = ? AND state = 'open'").get(key)) return;
-  const openWarning =
-    openMissions > 0
-      ? ` ${openMissions} mission(s) remain open; the old engine's auto_exit no longer runs, so decide whether to close them or rely on their resting stops.`
-      : "";
-  const summary = `Deployment #${dep.id} (deployment_id=${dep.id}, version_id=${dep.version_id}) could not be converted. Unsupported: ${features.join("; ")}. Redeploy it as a strategy file.${openWarning} Template: ${JSON.stringify(templateJson)}`;
-  const blocked =
-    openMissions > 0
-      ? "No new entries. Open trades were left alone (reduce); auto_exit no longer runs."
-      : "No new entries; deployment stopped.";
-  open(db, { sector_id: dep.sector_id, orb_id: (db.query("SELECT orb_id FROM deployment_lanes WHERE deployment_id = ? AND stopped_at IS NULL ORDER BY connection LIMIT 1").get(dep.id) as { orb_id: number } | null)?.orb_id ?? null, mission_id: null, key, kind: "convert_refused", summary, blocked, byOfficer: false });
+  const held = openMissions > 0 ? ` ${openMissions} mission(s) are still open, and nothing closes them for you: close them, or keep their resting stops.` : "";
+  const summary = `Deployment #${dep.id} (version ${dep.version_id}) is from before strategy files, so it can't run. It was wound down: nothing new opens.${held} Close it, or redeploy it as a strategy file.`;
+  const blocked = openMissions > 0 ? "No new entries. Open trades were left alone (reduce)." : "No new entries; the deployment stopped.";
+  const lane = row(z.object({ orb_id: z.number() }), db.query("SELECT orb_id FROM deployment_lanes WHERE deployment_id = ? AND stopped_at IS NULL ORDER BY connection LIMIT 1").get(dep.id));
+  open(db, { sector_id: dep.sector_id, orb_id: lane?.orb_id ?? null, mission_id: null, key, kind: "old_deployment", summary, blocked, byOfficer: false });
 }
 
 function resolve(d: Database, i: Issue, why: string, by: By) {
@@ -95,7 +88,7 @@ export function syncIssues(d: Database, sectorId: number) {
     }
     for (const i of opened) {
       // Issues not opened by a kill (a review, a conversion refusal) are not resolved by a kill clearing.
-      if (i.kind !== "review" && i.kind !== "convert_refused" && !standing.some((k) => k.id === i.key)) resolve(d, i, "what it was blocking on has cleared", HOST);
+      if (i.kind !== "review" && i.kind !== "old_deployment" && i.kind !== "convert_refused" && !standing.some((k) => k.id === i.key)) resolve(d, i, "what it was blocking on has cleared", HOST);
     }
   }).immediate();
 }

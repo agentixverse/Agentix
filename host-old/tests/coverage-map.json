@@ -6225,7 +6225,8 @@
       "newFile": "tests/e2e/composer-host.test.ts",
       "newTitle": "the template converter > boot conversion stores convertible deployments idempotently and winds down refused ones with an issue",
       "tier": "T3",
-      "status": "mapped"
+      "status": "dropped",
+      "reason": "10.1e: the converter is gone. Its law (an old deployment is wound down at reduce, with an issue, idempotently) is proved by tests/unit/old-deployments.test.ts, the boot check."
     },
     {
       "oldFile": "tests/composer-host.test.ts",
