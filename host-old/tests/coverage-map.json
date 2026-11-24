@@ -5,7 +5,7 @@
   "oldFileCount": 63,
   "provesBeforeCount": 135,
   "provesBefore": [
-    "blocks/order.12",
+    "composer/blocks/order.12",
     "composer/agent-channel.10",
     "composer/expectations.1",
     "composer/expectations.12",
@@ -29,7 +29,6 @@
     "laws/kill-switch.8",
     "laws/kill-switch.9",
     "laws/policy.8",
-    "laws/reconciliation",
     "laws/reconciliation.1",
     "laws/reconciliation.4",
     "laws/reconciliation.5",
@@ -6940,16 +6939,10 @@
       "baseline82b": "pass",
       "quiet": "pass",
       "provesBefore": [
-        "laws/door.27 — moving a sell stop up under a long cancels first",
-        "then places the new stop once the cancel is done",
-        "never two resting at once\"",
-        "async () => {"
+        "laws/door.27"
       ],
       "provesAfter": [
-        "laws/door.27 — moving a sell stop up under a long cancels first",
-        "then places the new stop once the cancel is done",
-        "never two resting at once\"",
-        "async () => {"
+        "laws/door.27"
       ],
       "newFile": "tests/integration/door-stops.workerd.test.ts",
       "newTitle": "moving a resting stop > moving a sell stop up under a long cancels first, then places the new stop once the cancel is done, never two resting at once",
@@ -6963,14 +6956,10 @@
       "baseline82b": "pass",
       "quiet": "pass",
       "provesBefore": [
-        "laws/door.27 — if the cancel fails",
-        "the owed stop is cleared and never placed\"",
-        "async () => {"
+        "laws/door.27"
       ],
       "provesAfter": [
-        "laws/door.27 — if the cancel fails",
-        "the owed stop is cleared and never placed\"",
-        "async () => {"
+        "laws/door.27"
       ],
       "newFile": "tests/integration/door-stops.workerd.test.ts",
       "newTitle": "moving a resting stop > if the cancel fails, the owed stop is cleared and never placed",
@@ -6984,14 +6973,10 @@
       "baseline82b": "pass",
       "quiet": "pass",
       "provesBefore": [
-        "laws/door.27 — if the old stop fills while being cancelled",
-        "the owed stop is cleared and never placed\"",
-        "async () => {"
+        "laws/door.27"
       ],
       "provesAfter": [
-        "laws/door.27 — if the old stop fills while being cancelled",
-        "the owed stop is cleared and never placed\"",
-        "async () => {"
+        "laws/door.27"
       ],
       "newFile": "tests/integration/door-stops.workerd.test.ts",
       "newTitle": "moving a resting stop > if the old stop fills while being cancelled, the owed stop is cleared and never placed",
@@ -7005,14 +6990,10 @@
       "baseline82b": "pass",
       "quiet": "pass",
       "provesBefore": [
-        "laws/door.28 — moving a sell stop down is refused naming both prices",
-        "and the resting stop is untouched\"",
-        "async () => {"
+        "laws/door.28"
       ],
       "provesAfter": [
-        "laws/door.28 — moving a sell stop down is refused naming both prices",
-        "and the resting stop is untouched\"",
-        "async () => {"
+        "laws/door.28"
       ],
       "newFile": "tests/integration/door-stops.workerd.test.ts",
       "newTitle": "moving a resting stop > moving a sell stop down is refused naming both prices, and the resting stop is untouched",
@@ -7026,14 +7007,10 @@
       "baseline82b": "pass",
       "quiet": "pass",
       "provesBefore": [
-        "laws/door.28 — moving to the equal trigger is refused as no change",
-        "naming the trigger\"",
-        "async () => {"
+        "laws/door.28"
       ],
       "provesAfter": [
-        "laws/door.28 — moving to the equal trigger is refused as no change",
-        "naming the trigger\"",
-        "async () => {"
+        "laws/door.28"
       ],
       "newFile": "tests/integration/door-stops.workerd.test.ts",
       "newTitle": "moving a resting stop > moving to the equal trigger is refused as no change, naming the trigger",
@@ -7047,12 +7024,10 @@
       "baseline82b": "pass",
       "quiet": "pass",
       "provesBefore": [
-        "laws/door.28 — moving to a trigger at or above the current price is refused naming trigger and current price\"",
-        "async () => {"
+        "laws/door.28"
       ],
       "provesAfter": [
-        "laws/door.28 — moving to a trigger at or above the current price is refused naming trigger and current price\"",
-        "async () => {"
+        "laws/door.28"
       ],
       "newFile": "tests/integration/door-stops.workerd.test.ts",
       "newTitle": "moving a resting stop > moving to a trigger at or above the current price is refused naming trigger and current price",
@@ -7066,12 +7041,10 @@
       "baseline82b": "pass",
       "quiet": "pass",
       "provesBefore": [
-        "laws/door.27 — moving to an undeclared/invalid stop_loss_limit refuses 409 without cancelling the resting stop\"",
-        "async () => {"
+        "laws/door.27"
       ],
       "provesAfter": [
-        "laws/door.27 — moving to an undeclared/invalid stop_loss_limit refuses 409 without cancelling the resting stop\"",
-        "async () => {"
+        "laws/door.27"
       ],
       "newFile": "tests/integration/door-stops.workerd.test.ts",
       "newTitle": "moving a resting stop > moving to an undeclared/invalid stop_loss_limit refuses 409 without cancelling the resting stop",
@@ -7085,12 +7058,10 @@
       "baseline82b": "pass",
       "quiet": "pass",
       "provesBefore": [
-        "laws/door.27 — a composer ask whose move cancel fails reports status failed instead of sent\"",
-        "async () => {"
+        "laws/door.27"
       ],
       "provesAfter": [
-        "laws/door.27 — a composer ask whose move cancel fails reports status failed instead of sent\"",
-        "async () => {"
+        "laws/door.27"
       ],
       "newFile": "tests/integration/door-stops.workerd.test.ts",
       "newTitle": "moving a resting stop > a composer ask whose move cancel fails reports status failed instead of sent",
@@ -8092,13 +8063,11 @@
       "baseline82b": "pass",
       "quiet": "pass",
       "provesBefore": [
-        "laws/door.28 — a move up is accepted",
-        "down/equal/at-or-past the price are refused naming the prices\"",
+        "laws/door.28",
         "() => {"
       ],
       "provesAfter": [
-        "laws/door.28 — a move up is accepted",
-        "down/equal/at-or-past the price are refused naming the prices\"",
+        "laws/door.28",
         "() => {"
       ],
       "newFile": "tests/unit/engine.test.ts",
@@ -8745,10 +8714,10 @@
       "baseline82b": "pass",
       "quiet": "pass",
       "provesBefore": [
-        "blocks/order.12"
+        "composer/blocks/order.12"
       ],
       "provesAfter": [
-        "blocks/order.12"
+        "composer/blocks/order.12"
       ],
       "newFile": "tests/integration/expectations.workerd.test.ts",
       "newTitle": "8.2a expectations > an expectation miss never closes or refuses the order it measured",
@@ -9706,12 +9675,10 @@
       "baseline82b": "pass",
       "quiet": "pass",
       "provesBefore": [
-        "composer/overview.13 — a venue-dropped resting stop sends gone(by_us: false) and re-arms once under a fresh ask\"",
-        "async () => {"
+        "composer/overview.13"
       ],
       "provesAfter": [
-        "composer/overview.13 — a venue-dropped resting stop sends gone(by_us: false) and re-arms once under a fresh ask\"",
-        "async () => {"
+        "composer/overview.13"
       ],
       "newFile": "tests/integration/gone.workerd.test.ts",
       "newTitle": "gone notice (overview rule 13) > a venue-dropped resting stop sends gone(by_us: false) and re-arms once under a fresh ask",
@@ -9725,14 +9692,10 @@
       "baseline82b": "pass",
       "quiet": "pass",
       "provesBefore": [
-        "composer/overview.13 — a door-cancelled stop (stop move",
-        "door rule 27) sends gone(by_us: true) and does NOT re-arm\"",
-        "async () => {"
+        "composer/overview.13"
       ],
       "provesAfter": [
-        "composer/overview.13 — a door-cancelled stop (stop move",
-        "door rule 27) sends gone(by_us: true) and does NOT re-arm\"",
-        "async () => {"
+        "composer/overview.13"
       ],
       "newFile": "tests/integration/gone.workerd.test.ts",
       "newTitle": "gone notice (overview rule 13) > a door-cancelled stop (stop move, door rule 27) sends gone(by_us: true) and does NOT re-arm",
@@ -10416,10 +10379,10 @@
       "baseline82b": "pass",
       "quiet": "pass",
       "provesBefore": [
-        "laws/kill-switch.4 — the standing list names the declared lifter (9.3 Q2)"
+        "laws/kill-switch.4"
       ],
       "provesAfter": [
-        "laws/kill-switch.4 — the standing list names the declared lifter (9.3 Q2)"
+        "laws/kill-switch.4"
       ],
       "newFile": "tests/unit/kills.test.ts",
       "newTitle": "the registry > standing kills name their lifter from the registry",
@@ -11948,14 +11911,8 @@
       "baseline20261122": "pass_or_unlisted_fail",
       "baseline82b": "pass",
       "quiet": "pass",
-      "provesBefore": [
-        "a test of a mode with test: null is refused by name",
-        "saying it goes to simulation only"
-      ],
-      "provesAfter": [
-        "a test of a mode with test: null is refused by name",
-        "saying it goes to simulation only"
-      ],
+      "provesBefore": [],
+      "provesAfter": [],
       "newFile": "tests/unit/modes.test.ts",
       "newTitle": "a trade is its mode's own JSON > a test through a mode that says test: null is refused by name, saying simulation only",
       "tier": "T1",
@@ -11967,14 +11924,8 @@
       "baseline20261122": "pass_or_unlisted_fail",
       "baseline82b": "pass",
       "quiet": "pass",
-      "provesBefore": [
-        "the public createTest seam refuses a test: null mode by name",
-        "before inserting a row"
-      ],
-      "provesAfter": [
-        "the public createTest seam refuses a test: null mode by name",
-        "before inserting a row"
-      ],
+      "provesBefore": [],
+      "provesAfter": [],
       "newFile": "tests/unit/modes.test.ts",
       "newTitle": "a trade is its mode's own JSON > createTest refuses a deposit test by name, saying simulation only, and inserts nothing",
       "tier": "T1",
@@ -11986,14 +11937,8 @@
       "baseline20261122": "pass_or_unlisted_fail",
       "baseline82b": "pass",
       "quiet": "pass",
-      "provesBefore": [
-        "prepareBatch refuses a test: null mode by name",
-        "before its replay runs"
-      ],
-      "provesAfter": [
-        "prepareBatch refuses a test: null mode by name",
-        "before its replay runs"
-      ],
+      "provesBefore": [],
+      "provesAfter": [],
       "newFile": "tests/unit/modes.test.ts",
       "newTitle": "a trade is its mode's own JSON > prepareBatch refuses a deposit setup by name, saying simulation only",
       "tier": "T1",
@@ -12018,14 +11963,8 @@
       "baseline20261122": "pass_or_unlisted_fail",
       "baseline82b": "pass",
       "quiet": "pass",
-      "provesBefore": [
-        "live adopt refuses a mode with no sample open by naming it",
-        "without saying \"simulation only\""
-      ],
-      "provesAfter": [
-        "live adopt refuses a mode with no sample open by naming it",
-        "without saying \"simulation only\""
-      ],
+      "provesBefore": [],
+      "provesAfter": [],
       "newFile": "tests/unit/modes.test.ts",
       "newTitle": "a trade is its mode's own JSON > live adopt through a mode without a sample open refuses by name, never as simulation-only",
       "tier": "T1",
@@ -12037,12 +11976,8 @@
       "baseline20261122": "pass_or_unlisted_fail",
       "baseline82b": "pass",
       "quiet": "pass",
-      "provesBefore": [
-        "a foreign wake never advances the shared bar cursor over a word-less foreign resting order"
-      ],
-      "provesAfter": [
-        "a foreign wake never advances the shared bar cursor over a word-less foreign resting order"
-      ],
+      "provesBefore": [],
+      "provesAfter": [],
       "newFile": "tests/unit/modes.test.ts",
       "newTitle": "the paper venue's resting-order cursor scope > a foreign wake leaves a word-less resting order and the bar cursor; the owning wake retires it",
       "tier": "T1",
@@ -12054,12 +11989,8 @@
       "baseline20261122": "pass_or_unlisted_fail",
       "baseline82b": "pass",
       "quiet": "pass",
-      "provesBefore": [
-        "a thread declaring an unbuilt mode before spot still settles its spot trade through the modes map"
-      ],
-      "provesAfter": [
-        "a thread declaring an unbuilt mode before spot still settles its spot trade through the modes map"
-      ],
+      "provesBefore": [],
+      "provesAfter": [],
       "newFile": "tests/unit/modes.test.ts",
       "newTitle": "the paper venue's mode map > a spot trade settles when an unbuilt mode is declared first",
       "tier": "T1",
@@ -12071,14 +12002,8 @@
       "baseline20261122": "pass_or_unlisted_fail",
       "baseline82b": "pass",
       "quiet": "pass",
-      "provesBefore": [
-        "the mode is the declared-mode key",
-        "not the first envelope key: effect/thread before spot still trades"
-      ],
-      "provesAfter": [
-        "the mode is the declared-mode key",
-        "not the first envelope key: effect/thread before spot still trades"
-      ],
+      "provesBefore": [],
+      "provesAfter": [],
       "newFile": "tests/unit/modes.test.ts",
       "newTitle": "the paper venue's mode map > an envelope with effect and thread before spot still trades",
       "tier": "T1",
@@ -12090,16 +12015,8 @@
       "baseline20261122": "pass_or_unlisted_fail",
       "baseline82b": "pass",
       "quiet": "pass",
-      "provesBefore": [
-        "an inherited key such as constructor is not a mode",
-        "and a declared mode with no order is refused",
-        "not thrown"
-      ],
-      "provesAfter": [
-        "an inherited key such as constructor is not a mode",
-        "and a declared mode with no order is refused",
-        "not thrown"
-      ],
+      "provesBefore": [],
+      "provesAfter": [],
       "newFile": "tests/unit/modes.test.ts",
       "newTitle": "the paper venue's mode map > an inherited key is no mode, and an empty mode order is refused",
       "tier": "T1",
@@ -15272,14 +15189,8 @@
       "baseline20261122": "pass_or_unlisted_fail",
       "baseline82b": "pass_or_unlisted_fail",
       "quiet": "fail",
-      "provesBefore": [
-        "9.3 Q5 — GET /threads gains `waiting` for a revoking release",
-        "each attached"
-      ],
-      "provesAfter": [
-        "9.3 Q5 — GET /threads gains `waiting` for a revoking release",
-        "each attached"
-      ],
+      "provesBefore": [],
+      "provesAfter": [],
       "newFile": "tests/e2e/revoke.test.ts",
       "newTitle": "with a position open > a revoking release lists the orbs it waits on, each with why",
       "tier": "T3",
@@ -16543,12 +16454,10 @@
       "baseline82b": "pass",
       "quiet": "pass",
       "provesBefore": [
-        "composer/blocks/order.6 — an entry with take_profit on a thread without brackets is refused\"",
-        "async () => {"
+        "composer/blocks/order.6"
       ],
       "provesAfter": [
-        "composer/blocks/order.6 — an entry with take_profit on a thread without brackets is refused\"",
-        "async () => {"
+        "composer/blocks/order.6"
       ],
       "newFile": "tests/integration/take-profit.test.ts",
       "newTitle": "resting take-profit & entry attachments (9.4a Q5) > an entry with take_profit on a thread without brackets is refused",
@@ -16562,12 +16471,10 @@
       "baseline82b": "pass",
       "quiet": "pass",
       "provesBefore": [
-        "modes/spot/overview.7 — a standalone take_profit order rests after the entry fills and closes the mission when filled\"",
-        "async () => {"
+        "modes/spot/overview.7"
       ],
       "provesAfter": [
-        "modes/spot/overview.7 — a standalone take_profit order rests after the entry fills and closes the mission when filled\"",
-        "async () => {"
+        "modes/spot/overview.7"
       ],
       "newFile": "tests/integration/take-profit.test.ts",
       "newTitle": "resting take-profit & entry attachments (9.4a Q5) > a standalone take_profit order rests after the entry fills and closes the mission when filled",
@@ -16581,12 +16488,10 @@
       "baseline82b": "pass",
       "quiet": "pass",
       "provesBefore": [
-        "modes/spot/order-types/oco.1 — a standalone OCO exit rests with both legs and closes the mission when a leg fills\"",
-        "async () => {"
+        "modes/spot/order-types/oco.1"
       ],
       "provesAfter": [
-        "modes/spot/order-types/oco.1 — a standalone OCO exit rests with both legs and closes the mission when a leg fills\"",
-        "async () => {"
+        "modes/spot/order-types/oco.1"
       ],
       "newFile": "tests/integration/take-profit.test.ts",
       "newTitle": "resting take-profit & entry attachments (9.4a Q5) > a standalone OCO exit rests with both legs and closes the mission when a leg fills",
@@ -16600,12 +16505,10 @@
       "baseline82b": "pass",
       "quiet": "pass",
       "provesBefore": [
-        "modes/spot/overview.7 — an entry carrying take_profit IS admitted when the thread declares brackets: true\"",
-        "async () => {"
+        "modes/spot/overview.7"
       ],
       "provesAfter": [
-        "modes/spot/overview.7 — an entry carrying take_profit IS admitted when the thread declares brackets: true\"",
-        "async () => {"
+        "modes/spot/overview.7"
       ],
       "newFile": "tests/integration/take-profit.test.ts",
       "newTitle": "resting take-profit & entry attachments (9.4a Q5) > an entry carrying take_profit IS admitted when the thread declares brackets: true",

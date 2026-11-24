@@ -99,7 +99,8 @@ describe("apply", () => {
 });
 
 describe("a new exploration", () => {
-  // proves: composer/missions.9: a standing kill over the lane starts no new exploration
+  // proves: composer/missions.9
+  // a standing kill over the lane starts no new exploration
   test("starts under no kill, and not under a standing reduce or freeze", () => {
     expect(decideExploration(orb())).toBeNull();
     expect(decideExploration(orb({ kills: { level: "reduce", why: ["you pressed it"] } }))).toEqual({ step: "kill", reason: "no new risk under reduce: you pressed it" });

@@ -1,5 +1,5 @@
 // Step 9.4a (Q6 / Master A2): adopting a foreign position into a mission via POST /orbs/:id/adopt.
-// proves: laws/reconciliation
+// laws/reconciliation: adopting a foreign position (no numbered rule yet).
 import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";

@@ -556,7 +556,7 @@ describe("9.6a live harness: request builders and read-outs", () => {
 });
 
 describe("a door refusal of an entry is on the record", () => {
-  // proves: concepts/policy.journal: enter's refusal survives its own rollback, with the ask as its cause, and the exploration stays exploring
+  // concepts/policy.journal: enter's refusal survives its own rollback, with the ask as its cause, and the exploration stays exploring
   test("a refused enter journals refused on the mission, caused by its ask, and the mission stays exploring", async () => {
     const w = setupBinanceWorld();
     w.db.query("UPDATE sectors SET policy = ? WHERE id = ?").run(JSON.stringify({ max_trades_per_run: 0 }), w.sector.id);
@@ -571,7 +571,7 @@ describe("a door refusal of an entry is on the record", () => {
     expect(getMission(w.db, missionId)!.state).toBe("exploring");
   });
 
-  // proves: concepts/policy.journal: a refusal inside admitEntry's transaction is committed, not rolled back with it (10.1d R3-2)
+  // concepts/policy.journal: a refusal inside admitEntry's transaction is committed, not rolled back with it (10.1d R3-2)
   test("a second entry past max_trades_per_run is refused inside the transaction, and the refusal is committed", async () => {
     const w = setupBinanceWorld();
     w.db.query("UPDATE sectors SET policy = ? WHERE id = ?").run(JSON.stringify({ max_trades_per_run: 1 }), w.sector.id);
@@ -583,7 +583,8 @@ describe("a door refusal of an entry is on the record", () => {
     expect(refused.map((r) => [r.mission_id, r.cause, JSON.parse(r.content).step])).toEqual([[missionId, "ask-2", "policy"]]);
   });
 
-  // proves: composer/runtime.8: a refused ask, replayed, is answered from its record: one refusal, nothing admitted
+  // proves: composer/runtime.8
+  // a refused ask, replayed, is answered from its record: one refusal, nothing admitted
   test("the same refused ask, replayed after the cap lifts, is refused again from the record and journaled once", async () => {
     const w = setupBinanceWorld();
     w.db.query("UPDATE sectors SET policy = ? WHERE id = ?").run(JSON.stringify({ max_trades_per_run: 0 }), w.sector.id);
