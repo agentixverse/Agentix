@@ -233,6 +233,7 @@ const FileOrderNode = z.looseObject({
   via: z.string().optional(),
   fields: z.looseObject({ type: z.string().optional(), side: z.string().optional() }).optional(),
   children: z.array(z.unknown()).optional(),
+  branches: z.array(z.unknown()).optional(),
 });
 
 /**
@@ -242,7 +243,9 @@ const FileOrderNode = z.looseObject({
  */
 function checkFileOrderShapes(file: string): void {
   const conns = tradeConnectionsOf(file);
-  const parsed = FileTreeDoc.safeParse(JSON.parse(file));
+  let raw: unknown;
+  try { raw = JSON.parse(file); } catch { return; }
+  const parsed = FileTreeDoc.safeParse(raw);
   if (!parsed.success) return;
   const walk = (node: unknown) => {
     const n = FileOrderNode.safeParse(node);
@@ -268,6 +271,9 @@ function checkFileOrderShapes(file: string): void {
     }
     if (n.data.children) {
       for (const child of n.data.children) walk(child);
+    }
+    if (n.data.branches) {
+      for (const branch of n.data.branches) walk(branch);
     }
   };
   walk(parsed.data.tree);

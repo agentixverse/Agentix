@@ -534,8 +534,7 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
   for (const [iv, o] of Object.entries(others)) {
     if (o.bars.length > 0) suppliedRooms.add(`market.${setup.thread}.${subj}.bar.${iv}`);
   }
-  for (const [role, items] of Object.entries(data)) {
-    if (items.length === 0) continue;
+  for (const role of Object.keys(data)) {
     const room = parsedFile.connections?.[role]?.room ?? parsedFile.connections?.[`data_${role}`]?.room;
     if (room) suppliedRooms.add(room.replaceAll("{assets}", subj));
   }
@@ -678,7 +677,7 @@ export function inTestOfFile(file: string, w: World): { disarmed: Batch["disarme
  * stop_loss or take_profit attached (a bracket), or a resting stop beside a take profit or a limit sell. Only then
  * does a test fetch the smaller bars that settle which fired first.
  */
-const TreeNode = z.looseObject({ type: z.unknown().optional(), fields: z.record(z.string(), z.unknown()).optional(), children: z.array(z.unknown()).optional() });
+const TreeNode = z.looseObject({ type: z.unknown().optional(), fields: z.record(z.string(), z.unknown()).optional(), children: z.array(z.unknown()).optional(), branches: z.array(z.unknown()).optional() });
 export function competingExits(file: string): boolean {
   let stop = false, other = false, both = false;
   // A limit is an exit when it is on a mode's closing side, read through the modes' own test parts.
@@ -686,7 +685,7 @@ export function competingExits(file: string): boolean {
   const visit = (n: unknown): void => {
     const node = TreeNode.safeParse(n);
     if (!node.success) return;
-    const { type, fields, children } = node.data;
+    const { type, fields, children, branches } = node.data;
     if (type === "order" && fields) {
       const t = String(fields.type ?? "");
       if (t === "oco" || fields.stop_loss !== undefined || fields.take_profit !== undefined) both = true;
@@ -694,6 +693,7 @@ export function competingExits(file: string): boolean {
       if (t.startsWith("take_profit") || (t === "limit" && closing.has(String(fields.side)))) other = true;
     }
     for (const c of children ?? []) visit(c);
+    for (const b of branches ?? []) visit(b);
   };
   try { visit(z.looseObject({ tree: z.unknown() }).parse(JSON.parse(file)).tree); } catch { return false; }
   return both || (stop && other);

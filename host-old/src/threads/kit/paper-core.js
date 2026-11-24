@@ -242,8 +242,8 @@ async function wake(env, blob, now) {
           if (!blob.resting[order.action_id] || bar[0] < order.placed_at) continue;
           const words = order.mode?.fills ?? own(order);
           if (!words) {
-            // Only the owning sandbox retires an order naming no mode (group-head); a foreign one stays resting.
-            if (thread === env.PAPER?.thread) finish(blob, order.action_id, { action_id: order.action_id, state: "cancelled", filled: money(0, qt(order).asset, qt(order).decimals), at: bar[0] + ms, reason: "resting order names no mode the venue can settle", simulated: true });
+            // Retire any malformed resting order naming no mode immediately on any wake (10.1e Q5) so checked_to never advances past an unretirable order.
+            finish(blob, order.action_id, { action_id: order.action_id, state: "cancelled", filled: money(0, qt(order).asset, qt(order).decimals), at: bar[0] + ms, reason: "resting order names no mode the venue can settle", simulated: true });
             continue;
           }
           // A limit's branch returns its fill already slipped and capped; any other order is slipped here, once.
