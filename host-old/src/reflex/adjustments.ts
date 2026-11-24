@@ -362,7 +362,7 @@ export function reviewed(d: Database, sectorId: number, through: number, said: {
     // A failed review spent a call: journal it (GPT round 2) — the budget
     // counts journaled turns. Content marks it as a review so no issue stream
     // shows it. The fills wait for the next try, like before.
-    d.transaction(() => append(d, { sector_id: sectorId, mission_id: null, type: "issue.failed", by: OFFICER, cause: null, content: { review: true, ...said, through_seq: through } })).immediate();
+    d.transaction(() => append(d, { sector_id: sectorId, mission_id: null, type: "issue.failed", by: OFFICER, cause: null, content: { review: true, reason: said.reason, through_seq: through } })).immediate();
     return;
   }
   d.transaction(() => append(d, { sector_id: sectorId, mission_id: null, type: "review.done", by: OFFICER, content: { text: said.text, through_seq: through } })).immediate();
@@ -384,7 +384,7 @@ export const saidChat = (d: Database, id: number, text: string) => {
 export function issueSaid(d: Database, i: Issue, said: { text: string } | { reason: string }, through: number) {
   d.transaction(() => {
     if ("text" in said) {
-      append(d, { sector_id: i.sector_id, mission_id: null, type: "issue.said", by: OFFICER, cause: causeOf(i.id), content: { issue_id: i.id, ...said, through_seq: through } });
+      append(d, { sector_id: i.sector_id, mission_id: null, type: "issue.said", by: OFFICER, cause: causeOf(i.id), content: { issue_id: i.id, text: said.text, through_seq: through } });
       d.query("UPDATE issues SET seen_seq = ? WHERE id = ?").run(through, i.id);
       return;
     }
@@ -392,7 +392,7 @@ export function issueSaid(d: Database, i: Issue, said: { text: string } | { reas
     // turns, so a repeat failure is a turn and must be counted. seen_seq does
     // NOT move: the events stay pending so the officer looks again once the
     // model returns ("looks again at what it missed").
-    append(d, { sector_id: i.sector_id, mission_id: null, type: "issue.failed", by: OFFICER, cause: causeOf(i.id), content: { issue_id: i.id, ...said, through_seq: through } });
+    append(d, { sector_id: i.sector_id, mission_id: null, type: "issue.failed", by: OFFICER, cause: causeOf(i.id), content: { issue_id: i.id, reason: said.reason, through_seq: through } });
   }).immediate();
 }
 
