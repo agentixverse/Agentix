@@ -49,8 +49,8 @@ When a step finishes, the history records how long it really took, and the guess
 | | |
 |---|---|
 | Built | sectors, orbs, threads in sandboxes, the door (counting trades), the kill switch, reconciliation, the paper venue, and `spot`, which has traded on the Binance test network. The composer runs every live strategy in workerd (6.8b); old deployments are converted and the old live engine is gone (6.8c); mission journals, four mission states, the agent channel and one scout per mission whose memory is its journal (6.7a–6.7d); rooms as lists, the data plane, types, codes, stable ids and shells (6.7e–6.7j); TA-Lib indicators as a data thread (6.9b); a test is a replay through the composer, in a worker, and the Go CEL is gone (6.10a); each mode brings its own test part (6.10b); what the scout changed, as a test you ask for (8.2b); a resting exit sized `"qty": "held"`, worked out by the door at placing time (9.4d); replay rests `limit`, `stop_loss_limit`, and `take_profit_limit` sells with declared-type checks (9.4e); qualifying spot `oco` as an entry's stop and lost `oco` re-placed sized `"held"` (9.4f); tradespace policy screen and foreign-position adopt button (9.2f); old things destroyed — converter, old template/block/needs/defaults shapes, Q5 legacy data shims, and old app strategy screens gone (10.1e); known faults F0–F22 fixed including D1 part 1 replay speed, D2 `in_test`, D3 pure tools in replay, D4 take-profit gap/slippage, D5 refusal order, and D8 compare fidelity gap (10.1d faults) |
-| In progress (2026-11-24) | 9.6a live testnet measured (`7bee936e`); 9.6b live officer run in progress; builder mockup (Worker 5, owner working directly with it). The host tests are tiered (`unit/`, `integration/`, `e2e/`) and run in parallel with `bun tests/run.ts --jobs=3` in 16.1 min (down from 23.1 min at M0 and ~50 min old) |
-| Next | 10.1b/c/d (the move); 10.2 (optimise with numbers); owner sign-off on decisions P, Q/24, and R/22 |
+| In progress (2026-11-24) | 9.4e, 9.4f, 9.2f, 9.6a, and 9.6b live fixes signed off by Master (`3b2ae64d`); decisions P, Q/24, and R/22 recorded in `docs/project/decisions.mdx`; builder mockup audit running (Worker 6 on `feat/builder-mockup`). The host tests are tiered (`unit/`, `integration/`, `e2e/`) and run in parallel with `bun tests/run.ts --jobs=3` in 16.1 min (down from 23.1 min at M0 and ~50 min old) |
+| Next | 10.1b/c/d (the move); 10.2 (optimise with numbers) |
 
 | Phase | Is | Steps | Size |
 |---|---|---|---|
@@ -155,9 +155,9 @@ The docs are already written on the answer shown, so no step waits for your answ
 | 18 | Once `POST /missions` is gone, how do tests start a trade? 39 calls in 13 test files use it | replaced by decision 34 | 7.1 |
 | 20 | How alike must a test and live be? | the same money sums and the same refusals from the door, and no more | 6.10a, 6.10b |
 | 21 | Panels: a host name per panel, WebKit, and the seven smaller choices | J, a host name per panel: yes, since the frame needs one (thread UI plan, J). K and C to I: "not at first" | 13.2 |
-| 22 | A long position can only sell at the bid. Should limits be checked against the ask, not the middle of the quote? | the middle, with a 1% margin | 9.6a, 9.6b |
+| 22 | A long position can only sell at the bid. Should limits be checked against the ask, not the middle of the quote? | **Decided 2026-11-24:** the middle, with a 1% margin (confirmed by 9.6a live fills) | 9.6a, 9.6b |
 | 23 | Your price source must quote against US dollars itself. A thread that only knows ETH/USDC is refused, not chained through USDC/USD. Keep that? | yes | 8.1a |
-| 24 | Should a test network thread ship to everyone, or move to the store? | it ships | 9.6b |
+| 24 | Should a test network thread ship to everyone, or move to the store? | **Decided 2026-11-24:** it ships bundled to everyone | 9.6b |
 | 25 | May the scout move money between orbs, as the old app's notes said, or only you? | only you | 12.3a |
 | 26 | The old app said a live strategy always has an agent. The new design lets a strategy with no question for the scout run with no model. Keep the new rule? | **Decided 2026-11-15: yes,** as written | 6.7b, 6.8b, 9.2a |
 | 27 | How many notes may one deployment send its scouts in a minute? A question to the scout is never counted or dropped | **Decided 2026-11-15 (you: no limit):** no budget. Every note is a journal entry; a note doesn't wake the scout, which knows notes exist and reads them when it wants. An ask and an error wake it, as before. Nothing is counted, merged or dropped | 6.7d |
@@ -1182,7 +1182,6 @@ What is built, how you reach it today, and which step finishes it. A row leaves 
 | A thread that can read a key can send it anywhere | accepted, by your call: trust what you install | 12.5 |
 | Dev mode with real keys | no rule, by your call | — |
 | Threads calling threads | opens, declared: a thread lists the rooms it `listens` to and the tools it `calls`, checked by the host, and a `calls` naming a money tool is refused (built in 6.2b); shown at install | 9.2d |
-| A user-data stream | the old route is gone. Decide from 9.6a's numbers | 9.6b |
 | A stop firing, 30 real fills, the officer's real review, a lost reply, a reset | a longer live run | 9.6a and 9.6b |
 | A bare `start_mission` | not built: a trade you ask for is a deployment you approve | 7.1 |
 | Expectations | ranges on every order, drifts and misses in the journal, and comparing with the scout as a test | 8.2a and 8.2b |
