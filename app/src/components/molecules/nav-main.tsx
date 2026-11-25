@@ -76,8 +76,7 @@ export function NavMain({ items }: { items: NavItem[] }) {
   const pathname = usePathname();
 
   return (
-    <SidebarGroup>
-      <SidebarGroupLabel>Platform</SidebarGroupLabel>
+    <SidebarGroup className="py-1.5">
       <SidebarMenu>
         {items.map((item) => {
           if (isGroup(item)) {
