@@ -1,10 +1,9 @@
 import {
   Archive,
   BookOpen,
-  Check,
-  ChevronDown,
   History,
   LayoutDashboard,
+  Map as MapIcon,
   MoreHorizontal,
   Palette,
   Pencil,
@@ -13,14 +12,16 @@ import {
   Shield,
   ShieldAlert,
   Telescope,
+  TrendingDown,
+  TrendingUp,
 } from "lucide-react";
 import * as React from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { toast } from "sonner";
 
-import api, { getApiErrorMessage } from "@/api/client";
-import { useDeployments } from "@/api/hooks/use-deployments";
+import api, { client, getApiErrorMessage } from "@/api/client";
 import { useOpenIssues } from "@/api/hooks/use-issues";
 import { useCreateSector, useSectors } from "@/api/hooks/use-sectors";
 import { Button } from "@/components/atoms/button";
@@ -46,10 +47,12 @@ import {
   SidebarFooter,
   SidebarHeader,
   SidebarRail,
+  useSidebar,
 } from "@/components/atoms/sidebar";
 import { NavMain, type NavItem } from "@/components/molecules/nav-main";
 import { SectorCreateModal } from "@/components/organisms/sector-create-modal";
 import { usePathname } from "@/hooks/navigation";
+import { sign } from "@/journal/sign";
 import {
   SPACE_ICONS,
   SPACE_TINT_LIST,
@@ -61,9 +64,12 @@ import {
 import { useSectorStore } from "@/stores/sector-store";
 import type { Sector } from "@/types/sector";
 import { cn } from "@/utils";
+import { createSpaceSwipeState, evaluateTouchSwipe, feedWheelEvent } from "@/utils/space-swipe";
 
-import MissionList from "./missions-in-sidebar";
+import MissionList, { type MissionRow } from "./missions-in-sidebar";
 import PinnedIssues from "./pinned-issues";
+
+const EASE_OUT = [0.23, 1, 0.32, 1] as const;
 
 const navData: { platform: NavItem[] } = {
   platform: [
@@ -97,22 +103,55 @@ const navData: { platform: NavItem[] } = {
   ],
 };
 
-function deploymentDisplayName(file: string | null, id: number): string {
-  if (file) {
-    try {
-      const parsed = JSON.parse(file) as { name?: string };
-      if (typeof parsed.name === "string" && parsed.name.trim()) return parsed.name.trim();
-    } catch {
-      // ignore
+function isSwipeBlockedTarget(target: EventTarget | null): boolean {
+  if (typeof document !== "undefined") {
+    if (document.querySelector('[data-radix-popper-content-wrapper], [role="dialog"]')) {
+      return true;
     }
   }
-  return `Deployment #${id}`;
+  if (target instanceof HTMLElement) {
+    const tag = target.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || target.isContentEditable) return true;
+  }
+  return false;
 }
 
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const navigate = useNavigate();
   const pathname = usePathname();
   const queryClient = useQueryClient();
+  const prefersReducedMotion = useReducedMotion();
+  const { state: sidebarState } = useSidebar();
+  const isCollapsed = sidebarState === "collapsed";
+
+  // Collapsed hover flyout state with 150ms safe close bridge
+  const [flyoutOpen, setFlyoutOpen] = React.useState(false);
+  const [flyoutTop, setFlyoutTop] = React.useState(180);
+  const flyoutTimerRef = React.useRef<number | null>(null);
+  const spaceHeaderRef = React.useRef<HTMLDivElement>(null);
+
+  const openFlyout = React.useCallback(() => {
+    if (!isCollapsed) return;
+    if (flyoutTimerRef.current !== null) {
+      window.clearTimeout(flyoutTimerRef.current);
+      flyoutTimerRef.current = null;
+    }
+    const rect = spaceHeaderRef.current?.getBoundingClientRect();
+    if (rect) setFlyoutTop(Math.max(56, Math.min(rect.top, window.innerHeight - 300)));
+    setFlyoutOpen(true);
+  }, [isCollapsed]);
+
+  const scheduleCloseFlyout = React.useCallback(() => {
+    if (flyoutTimerRef.current !== null) window.clearTimeout(flyoutTimerRef.current);
+    flyoutTimerRef.current = window.setTimeout(() => {
+      setFlyoutOpen(false);
+      flyoutTimerRef.current = null;
+    }, 150);
+  }, []);
+
+  React.useEffect(() => {
+    if (!isCollapsed) setFlyoutOpen(false);
+  }, [isCollapsed]);
 
   const sectorsState = useSectors();
   const sectors = React.useMemo(
@@ -124,13 +163,19 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const [createOpen, setCreateOpen] = React.useState(false);
 
   // Space customization & dialogs
-  const { prefs, setSectorIcon, setSectorTint } = useSectorSpaceStore();
+  const { prefs, pinnedMissionIds, settledMissionIds, setSectorIcon, setSectorTint } = useSectorSpaceStore();
   const [renameOpen, setRenameOpen] = React.useState(false);
   const [renameValue, setRenameValue] = React.useState("");
   const [renaming, setRenaming] = React.useState(false);
   const [customizeOpen, setCustomizeOpen] = React.useState(false);
   const [archiveOpen, setArchiveOpen] = React.useState(false);
   const [archiving, setArchiving] = React.useState(false);
+
+  // Swipe direction for subtle slide-in feedback
+  const [swipeDir, setSwipeDir] = React.useState<-1 | 0 | 1>(0);
+  const paneRef = React.useRef<HTMLDivElement>(null);
+  const wheelStateRef = React.useRef(createSpaceSwipeState());
+  const touchStartRef = React.useRef<{ x: number; y: number } | null>(null);
 
   // Auto-select first sector when settled and none selected
   React.useEffect(() => {
@@ -141,24 +186,102 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
     }
   }, [sectorsState.status, sectorsState.isFetching, sectors, activeSectorId, setActiveSector]);
 
-  const activeSector = React.useMemo(
-    () => sectors.find((s: Sector) => s.id === activeSectorId) ?? sectors[0],
-    [sectors, activeSectorId],
+  const activeIndex = React.useMemo(() => {
+    const idx = sectors.findIndex((s) => s.id === activeSectorId);
+    return idx >= 0 ? idx : 0;
+  }, [sectors, activeSectorId]);
+
+  const activeSector = sectors[activeIndex];
+
+  const switchToIndex = React.useCallback(
+    (nextIndex: number, dir: -1 | 0 | 1) => {
+      const target = sectors[nextIndex];
+      if (!target) return;
+      setSwipeDir(dir);
+      setActiveSector(target.id);
+    },
+    [sectors, setActiveSector],
   );
+
+  // Non-passive horizontal wheel & touch swipe listeners on the sidebar pane
+  React.useEffect(() => {
+    const el = paneRef.current;
+    if (!el || sectors.length <= 1) return;
+
+    const onWheel = (e: WheelEvent) => {
+      if (isSwipeBlockedTarget(e.target)) return;
+      const res = feedWheelEvent(
+        wheelStateRef.current,
+        { deltaX: e.deltaX, deltaY: e.deltaY, now: Date.now() },
+        sectors.length,
+        activeIndex,
+      );
+      if (res.handled) {
+        e.preventDefault();
+      }
+      if (res.nextIndex !== null) {
+        switchToIndex(res.nextIndex, res.direction);
+      }
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (isSwipeBlockedTarget(e.target) || e.touches.length !== 1) {
+        touchStartRef.current = null;
+        return;
+      }
+      const t = e.touches[0]!;
+      touchStartRef.current = { x: t.clientX, y: t.clientY };
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      const start = touchStartRef.current;
+      touchStartRef.current = null;
+      if (!start || e.changedTouches.length !== 1) return;
+      const t = e.changedTouches[0]!;
+      const res = evaluateTouchSwipe(
+        { dx: t.clientX - start.x, dy: t.clientY - start.y },
+        sectors.length,
+        activeIndex,
+      );
+      if (res.nextIndex !== null) {
+        switchToIndex(res.nextIndex, res.direction);
+      }
+    };
+
+    el.addEventListener("wheel", onWheel, { passive: false });
+    el.addEventListener("touchstart", onTouchStart, { passive: true });
+    el.addEventListener("touchend", onTouchEnd, { passive: true });
+    return () => {
+      el.removeEventListener("wheel", onWheel);
+      el.removeEventListener("touchstart", onTouchStart);
+      el.removeEventListener("touchend", onTouchEnd);
+    };
+  }, [sectors.length, activeIndex, switchToIndex]);
 
   const activeMode = activeSector?.mode === "live" ? "live" : "paper";
   const activeIconKey = getSectorIconKey(prefs, activeSector?.id, activeMode);
   const ActiveIcon = getSectorIconComponent(activeIconKey);
   const activeTint = getSectorTint(prefs, activeSector?.id, activeMode);
 
-  // Pinned live deployments (max 3)
-  const deploymentsState = useDeployments(activeSector?.id);
-  const pinnedDeployments = React.useMemo(() => {
-    if (deploymentsState.status !== "ready") return [];
-    return deploymentsState.data
-      .filter((d) => d.state === "deployed" || d.state === "awaiting_approval")
-      .slice(0, 3);
-  }, [deploymentsState]);
+  // Missions for collapsed hover flyout (shares cache with MissionList)
+  const flyoutMissionsQuery = useQuery({
+    queryKey: ["missions", activeSector?.id ?? null],
+    queryFn: async () =>
+      ((await client.request(`/sectors/${activeSector?.id}/missions`)) as MissionRow[]) ?? [],
+    enabled: isCollapsed && flyoutOpen && activeSector?.id != null,
+  });
+
+  const flyoutMissions = React.useMemo(() => {
+    if (!activeSector) return [];
+    const rows = flyoutMissionsQuery.data ?? [];
+    const settledSet = new Set(settledMissionIds[activeSector.id] ?? []);
+    const pinnedSet = new Set(pinnedMissionIds[activeSector.id] ?? []);
+    const visible = rows.filter((r) => !settledSet.has(r.id));
+    return [
+      ...visible.filter((r) => pinnedSet.has(r.id)),
+      ...visible.filter((r) => !pinnedSet.has(r.id)),
+    ];
+  }, [activeSector, flyoutMissionsQuery.data, settledMissionIds, pinnedMissionIds]);
 
   // Cross-sector open issues for bottom Space Switcher dot badges
   const openIssuesState = useOpenIssues();
@@ -173,6 +296,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   }, [openIssuesState]);
 
   const handleCreated = (sector: Sector) => {
+    setSwipeDir(0);
     setActiveSector(sector.id);
     setCreateOpen(false);
   };
@@ -212,279 +336,346 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
 
   return (
     <Sidebar collapsible="icon" {...props}>
-      {/* A. Theme-Adaptive Brand Header */}
-      <SidebarHeader className="border-b border-sidebar-border/60 px-3 py-2.5">
-        <Link
-          to="/dashboard"
-          className="flex items-center justify-center gap-2 rounded-lg py-0.5 transition-opacity duration-150 hover:opacity-85 group-data-[collapsible=icon]:justify-center"
-          data-testid="sidebar-brand-header"
-        >
-          <span
-            aria-hidden="true"
-            className="size-5 shrink-0 bg-foreground"
-            style={{
-              maskImage: "url('/agentix-mark.png')",
-              WebkitMaskImage: "url('/agentix-mark.png')",
-              maskSize: "contain",
-              WebkitMaskSize: "contain",
-              maskRepeat: "no-repeat",
-              WebkitMaskRepeat: "no-repeat",
-              maskPosition: "center",
-              WebkitMaskPosition: "center",
-            }}
-          />
-          <span className="font-semibold tracking-tight text-sm text-foreground group-data-[collapsible=icon]:hidden">
-            Agentix
-          </span>
-        </Link>
-      </SidebarHeader>
+      <div ref={paneRef} className="flex min-h-0 flex-1 flex-col overscroll-x-contain">
+        {/* A. Theme-Adaptive Brand Header */}
+        <SidebarHeader className="border-b border-sidebar-border/60 px-3 py-2.5">
+          <Link
+            to="/dashboard"
+            className="flex items-center justify-center gap-2 rounded-lg py-0.5 transition-opacity duration-150 hover:opacity-85 group-data-[collapsible=icon]:justify-center"
+            data-testid="sidebar-brand-header"
+          >
+            <span
+              aria-hidden="true"
+              className="size-5 shrink-0 bg-foreground"
+              style={{
+                maskImage: "url('/agentix-mark.png')",
+                WebkitMaskImage: "url('/agentix-mark.png')",
+                maskSize: "contain",
+                WebkitMaskSize: "contain",
+                maskRepeat: "no-repeat",
+                WebkitMaskRepeat: "no-repeat",
+                maskPosition: "center",
+                WebkitMaskPosition: "center",
+              }}
+            />
+            <span className="font-semibold tracking-tight text-sm text-foreground group-data-[collapsible=icon]:hidden">
+              Agentix
+            </span>
+          </Link>
+        </SidebarHeader>
 
-      <SidebarContent className="gap-0">
-        {/* B. Global Platform Navigation (no redundant "Platform" label) */}
-        <NavMain items={navData.platform} />
+        <SidebarContent className="gap-0">
+          {/* B. Global Platform Navigation (no redundant "Platform" label) */}
+          <NavMain items={navData.platform} />
 
-        {/* C. Sector Space Band + Tinted Lower Sector Workspace */}
-        <div
-          className={cn(
-            "flex min-h-0 flex-1 flex-col border-t border-sidebar-border/70 transition-colors duration-200",
-            activeTint.ambientBg,
-          )}
-        >
-          {/* Space Header: ⌄ <Icon> <SectorName> [PAPER|LIVE] ••• */}
+          {/* C. Sector Space Band + Tinted Lower Sector Workspace */}
           <div
             className={cn(
-              "flex items-center gap-1.5 border-b border-sidebar-border/60 px-2.5 py-2 transition-colors duration-200 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-1",
-              activeTint.headerBg,
+              "flex min-h-0 flex-1 flex-col border-t border-sidebar-border/70 transition-colors duration-200",
+              activeTint.ambientBg,
             )}
-            data-testid="sector-space-header"
           >
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <button
-                  type="button"
-                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-lg px-1 py-0.5 text-left transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-sidebar-accent/60 active:scale-[0.98] group-data-[collapsible=icon]:flex-none group-data-[collapsible=icon]:justify-center"
-                  title={activeSector?.name ?? "Select Sector"}
-                >
-                  <ChevronDown className="size-3.5 shrink-0 text-muted-foreground group-data-[collapsible=icon]:hidden" />
-                  <ActiveIcon className={cn("size-4 shrink-0", activeTint.pillText)} strokeWidth={1.75} />
-                  <span className="truncate text-sm font-medium text-foreground group-data-[collapsible=icon]:hidden">
-                    {activeSector?.name ?? (sectorsState.status === "loading" ? "Loading…" : "No Sector")}
+            {/* Calm non-switching Space Header: <Icon> <SectorName> [PAPER|LIVE] ••• */}
+            <div
+              ref={spaceHeaderRef}
+              onMouseEnter={openFlyout}
+              onMouseLeave={scheduleCloseFlyout}
+              className={cn(
+                "flex items-center gap-1.5 border-b border-sidebar-border/60 px-3 py-2 transition-colors duration-200 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-1",
+                activeTint.headerBg,
+              )}
+              data-testid="sector-space-header"
+            >
+              <div
+                className="flex min-w-0 flex-1 items-center gap-2 select-none group-data-[collapsible=icon]:flex-none group-data-[collapsible=icon]:justify-center"
+                title={activeSector?.name ?? "Active Sector"}
+              >
+                <ActiveIcon className={cn("size-4 shrink-0", activeTint.pillText)} strokeWidth={1.75} />
+                <span className="truncate text-sm font-medium text-foreground group-data-[collapsible=icon]:hidden">
+                  {activeSector?.name ?? (sectorsState.status === "loading" ? "Loading…" : "No Sector")}
+                </span>
+                {activeSector && (
+                  <span
+                    className={cn(
+                      "ml-0.5 shrink-0 rounded px-1.5 py-0.5 text-[9.5px] font-semibold tracking-wider uppercase group-data-[collapsible=icon]:hidden",
+                      activeMode === "live"
+                        ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                        : "bg-slate-500/15 text-slate-600 dark:text-slate-300",
+                    )}
+                  >
+                    {activeMode}
                   </span>
-                  {activeSector && (
-                    <span
-                      className={cn(
-                        "ml-1 shrink-0 rounded px-1.5 py-0.5 text-[9.5px] font-semibold tracking-wider uppercase group-data-[collapsible=icon]:hidden",
-                        activeMode === "live"
-                          ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
-                          : "bg-slate-500/15 text-slate-600 dark:text-slate-300",
-                      )}
+                )}
+              </div>
+
+              {/* ••• Space Options Menu (the ONLY menu in the Space header) */}
+              {activeSector && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      type="button"
+                      aria-label="Space options"
+                      data-testid="sector-space-menu-trigger"
+                      className="grid size-7 shrink-0 cursor-pointer place-items-center rounded-lg text-muted-foreground transition-[background-color,color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-sidebar-accent hover:text-foreground active:scale-[0.96] group-data-[collapsible=icon]:hidden"
                     >
-                      {activeMode}
-                    </span>
-                  )}
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="w-56">
-                {sectors.map((s) => {
+                      <MoreHorizontal className="size-4" />
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-56">
+                    <DropdownMenuItem
+                      onClick={() => {
+                        setRenameValue(activeSector.name);
+                        setRenameOpen(true);
+                      }}
+                      className="gap-2"
+                    >
+                      <Pencil className="size-3.5" />
+                      <span>Rename Sector…</span>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => setCustomizeOpen(true)} className="gap-2">
+                      <Palette className="size-3.5" />
+                      <span>Change Icon &amp; Theme Color…</span>
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      onClick={() => void navigate({ to: "/observatory/policy" })}
+                      className="gap-2"
+                    >
+                      <Shield className="size-3.5" />
+                      <span>Sector Policy</span>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onClick={() => void navigate({ to: "/observatory/kills" })}
+                      className="gap-2"
+                    >
+                      <ShieldAlert className="size-3.5" />
+                      <span>Kill Switch</span>
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem onClick={() => setCreateOpen(true)} className="gap-2">
+                      <Plus className="size-3.5" />
+                      <span>New Sector…</span>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onClick={() => setArchiveOpen(true)}
+                      className="gap-2 text-destructive focus:text-destructive"
+                    >
+                      <Archive className="size-3.5" />
+                      <span>Archive Sector</span>
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
+            </div>
+
+            {/* Directional slide-in Space content */}
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div
+                key={activeSector?.id ?? "none"}
+                initial={
+                  prefersReducedMotion || swipeDir === 0
+                    ? { opacity: 0.92 }
+                    : { opacity: 0, translateX: swipeDir * 10 }
+                }
+                animate={{ opacity: 1, translateX: 0 }}
+                exit={{ opacity: 0.92 }}
+                transition={{ duration: 0.16, ease: EASE_OUT }}
+                className="flex min-h-0 flex-1 flex-col"
+              >
+                {/* Pinned Open Issues + Pinned Missions + Main Missions + Settled Drawer */}
+                <PinnedIssues />
+                <MissionList />
+              </motion.div>
+            </AnimatePresence>
+          </div>
+        </SidebarContent>
+
+        {/* G. Bottom Space Switcher Rail: ⚙   • ● •   + (collapsed shows ONLY ⚙) */}
+        <SidebarFooter className="border-t border-sidebar-border/70 p-2">
+          <div
+            className="flex items-center justify-between gap-1 group-data-[collapsible=icon]:justify-center"
+            data-testid="space-switcher-rail"
+          >
+            {/* Left: Settings Gear */}
+            <Link
+              to="/settings"
+              title="Settings"
+              aria-label="Settings"
+              data-testid="rail-settings-btn"
+              className={cn(
+                "grid size-8 shrink-0 place-items-center rounded-lg transition-[background-color,color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.96]",
+                isSettingsActive
+                  ? "bg-sidebar-accent text-foreground"
+                  : "text-muted-foreground hover:bg-sidebar-accent/70 hover:text-foreground",
+              )}
+            >
+              <Settings className="size-4" strokeWidth={1.75} />
+            </Link>
+
+            {/* Center: Space Dots / Active Icon Pill (hidden when collapsed) */}
+            <div
+              className="flex min-w-0 items-center justify-center gap-1 overflow-x-auto px-1 group-data-[collapsible=icon]:hidden"
+              role="tablist"
+              aria-label="Sector Spaces"
+            >
+              {sectors.map((s, idx) => {
+                const sMode = s.mode === "live" ? "live" : "paper";
+                const sIconKey = getSectorIconKey(prefs, s.id, sMode);
+                const SIcon = getSectorIconComponent(sIconKey);
+                const sTint = getSectorTint(prefs, s.id, sMode);
+                const isCurrent = s.id === activeSector?.id;
+                const hasIssues = (openIssueSectors.get(s.id) ?? 0) > 0;
+
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isCurrent}
+                    aria-label={`${s.name} (${sMode.toUpperCase()})`}
+                    title={`${s.name} (${sMode.toUpperCase()})`}
+                    data-testid={`space-dot-${s.id}`}
+                    onClick={() => switchToIndex(idx, idx > activeIndex ? 1 : idx < activeIndex ? -1 : 0)}
+                    className={cn(
+                      "relative grid size-7 shrink-0 cursor-pointer place-items-center rounded-lg transition-[transform,background-color,color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.96]",
+                      isCurrent
+                        ? cn(sTint.pillBg, sTint.pillText, "ring-1", sTint.ring)
+                        : "text-muted-foreground/60 hover:bg-sidebar-accent/70 hover:text-foreground",
+                    )}
+                  >
+                    {isCurrent ? (
+                      <SIcon className="size-4" strokeWidth={1.85} />
+                    ) : (
+                      <span className="size-2 rounded-full bg-current transition-transform duration-150" />
+                    )}
+                    {hasIssues && !isCurrent && (
+                      <span
+                        className="absolute top-1 right-1 size-1.5 rounded-full bg-amber-500 ring-1 ring-sidebar"
+                        aria-label="Has open issue"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Right: New Sector (+) (hidden when collapsed) */}
+            <button
+              type="button"
+              title="New Sector"
+              aria-label="New Sector"
+              data-testid="rail-new-sector-btn"
+              onClick={() => setCreateOpen(true)}
+              className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-lg text-muted-foreground transition-[background-color,color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-sidebar-accent/70 hover:text-foreground active:scale-[0.96] group-data-[collapsible=icon]:hidden"
+            >
+              <Plus className="size-4" strokeWidth={1.75} />
+            </button>
+          </div>
+        </SidebarFooter>
+      </div>
+
+      {/* Collapsed Sector Hover Flyout (side="right", origin-left, safe 150ms hover bridge) */}
+      <AnimatePresence initial={false}>
+        {isCollapsed && flyoutOpen && activeSector && (
+          <motion.div
+            key="collapsed-space-flyout"
+            data-testid="collapsed-space-flyout"
+            onMouseEnter={openFlyout}
+            onMouseLeave={scheduleCloseFlyout}
+            initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.97, translateX: -4 }}
+            animate={{ opacity: 1, scale: 1, translateX: 0 }}
+            exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.97, translateX: -4 }}
+            transition={{ duration: 0.16, ease: EASE_OUT }}
+            style={{ top: flyoutTop }}
+            className="fixed left-[calc(var(--sidebar-width-icon)+8px)] z-50 w-60 origin-left overflow-hidden rounded-xl border border-border/80 bg-popover text-popover-foreground shadow-[0_4px_16px_-4px_rgba(0,0,0,0.28),0_1px_2px_rgba(0,0,0,0.08)]"
+          >
+            {/* Header */}
+            <div className={cn("flex items-center gap-2 border-b border-border/60 px-3 py-2.5", activeTint.headerBg)}>
+              <ActiveIcon className={cn("size-4 shrink-0", activeTint.pillText)} strokeWidth={1.75} />
+              <span className="min-w-0 flex-1 truncate text-sm font-medium">{activeSector.name}</span>
+              <span
+                className={cn(
+                  "shrink-0 rounded px-1.5 py-0.5 text-[9.5px] font-semibold tracking-wider uppercase",
+                  activeMode === "live"
+                    ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                    : "bg-slate-500/15 text-slate-600 dark:text-slate-300",
+                )}
+              >
+                {activeMode}
+              </span>
+            </div>
+
+            {/* Body: Pinned + non-settled missions */}
+            <div className="max-h-56 overflow-y-auto p-1.5">
+              {flyoutMissions.length === 0 ? (
+                <p className="px-2.5 py-3 text-center text-xs text-muted-foreground">No active missions</p>
+              ) : (
+                <ul className="flex flex-col gap-0.5">
+                  {flyoutMissions.map((m) => {
+                    const s = sign(m);
+                    const MIcon = s === "up" ? TrendingUp : s === "down" ? TrendingDown : MapIcon;
+                    const iconColor =
+                      s === "up" ? "text-emerald-500" : s === "down" ? "text-red-500" : "text-muted-foreground";
+                    const sym = m.pair ? m.pair.split("/")[0]?.trim() : null;
+                    return (
+                      <li key={m.id}>
+                        <Link
+                          to="/actions/$actionId"
+                          params={{ actionId: String(m.id) }}
+                          onClick={() => setFlyoutOpen(false)}
+                          className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-sm text-foreground/85 transition-colors hover:bg-accent hover:text-accent-foreground"
+                        >
+                          <MIcon className={cn("size-4 shrink-0", iconColor)} />
+                          <span className="tabular-nums">#{m.id}</span>
+                          {sym && (
+                            <span className="ml-auto rounded bg-muted/60 px-1 py-0.5 font-mono text-[10px] text-muted-foreground">
+                              {sym}
+                            </span>
+                          )}
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+
+            {/* Bottom Space dots inside flyout */}
+            {sectors.length > 1 && (
+              <div className="flex items-center justify-center gap-1 border-t border-border/60 bg-muted/25 px-2 py-1.5">
+                {sectors.map((s, idx) => {
                   const sMode = s.mode === "live" ? "live" : "paper";
                   const sIconKey = getSectorIconKey(prefs, s.id, sMode);
                   const SIcon = getSectorIconComponent(sIconKey);
                   const sTint = getSectorTint(prefs, s.id, sMode);
-                  const isCurrent = s.id === activeSector?.id;
-                  const issueCount = openIssueSectors.get(s.id) ?? 0;
+                  const isCurrent = s.id === activeSector.id;
                   return (
-                    <DropdownMenuItem
+                    <button
                       key={s.id}
-                      onClick={() => setActiveSector(s.id)}
-                      className="flex items-center gap-2"
-                    >
-                      <SIcon className={cn("size-4 shrink-0", sTint.pillText)} strokeWidth={1.75} />
-                      <span className="flex-1 truncate font-medium">{s.name}</span>
-                      {issueCount > 0 && (
-                        <span className="size-1.5 rounded-full bg-amber-500" title={`${issueCount} open issue(s)`} />
+                      type="button"
+                      title={`${s.name} (${sMode.toUpperCase()})`}
+                      aria-label={`Switch to ${s.name}`}
+                      onClick={() => switchToIndex(idx, idx > activeIndex ? 1 : idx < activeIndex ? -1 : 0)}
+                      className={cn(
+                        "grid size-6 shrink-0 cursor-pointer place-items-center rounded-md transition-[transform,background-color,color] duration-150 active:scale-[0.96]",
+                        isCurrent
+                          ? cn(sTint.pillBg, sTint.pillText, "ring-1", sTint.ring)
+                          : "text-muted-foreground/60 hover:bg-accent hover:text-foreground",
                       )}
-                      {isCurrent && <Check className="size-3.5 text-primary" />}
-                    </DropdownMenuItem>
+                    >
+                      {isCurrent ? (
+                        <SIcon className="size-3.5" strokeWidth={1.85} />
+                      ) : (
+                        <span className="size-1.5 rounded-full bg-current" />
+                      )}
+                    </button>
                   );
                 })}
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={() => setCreateOpen(true)} className="gap-2">
-                  <Plus className="size-4" />
-                  <span>New Sector…</span>
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-
-            {/* ••• Space Menu */}
-            {activeSector && (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <button
-                    type="button"
-                    aria-label="Space options"
-                    data-testid="sector-space-menu-trigger"
-                    className="grid size-7 shrink-0 cursor-pointer place-items-center rounded-lg text-muted-foreground transition-[background-color,color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-sidebar-accent hover:text-foreground active:scale-[0.96] group-data-[collapsible=icon]:hidden"
-                  >
-                    <MoreHorizontal className="size-4" />
-                  </button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-56">
-                  <DropdownMenuItem
-                    onClick={() => {
-                      setRenameValue(activeSector.name);
-                      setRenameOpen(true);
-                    }}
-                    className="gap-2"
-                  >
-                    <Pencil className="size-3.5" />
-                    <span>Rename Sector…</span>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => setCustomizeOpen(true)} className="gap-2">
-                    <Palette className="size-3.5" />
-                    <span>Change Icon &amp; Theme Color…</span>
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    onClick={() => void navigate({ to: "/observatory/policy" })}
-                    className="gap-2"
-                  >
-                    <Shield className="size-3.5" />
-                    <span>Sector Policy</span>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    onClick={() => void navigate({ to: "/observatory/kills" })}
-                    className="gap-2"
-                  >
-                    <ShieldAlert className="size-3.5" />
-                    <span>Kill Switch</span>
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem onClick={() => setCreateOpen(true)} className="gap-2">
-                    <Plus className="size-3.5" />
-                    <span>New Sector…</span>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    onClick={() => setArchiveOpen(true)}
-                    className="gap-2 text-destructive focus:text-destructive"
-                  >
-                    <Archive className="size-3.5" />
-                    <span>Archive Sector</span>
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
+              </div>
             )}
-          </div>
-
-          {/* D. Pinned Sector Slots (Open Issues + up to 3 Live Deployments; collapses cleanly when empty) */}
-          <PinnedIssues />
-          {pinnedDeployments.length > 0 && (
-            <div
-              className="flex flex-col gap-1 border-b border-sidebar-border/60 px-2.5 py-2 group-data-[collapsible=icon]:hidden"
-              data-testid="pinned-deployments"
-            >
-              {pinnedDeployments.map((d) => (
-                <Link
-                  key={d.id}
-                  to="/observatory/strategies/$id"
-                  params={{ id: String(d.id) }}
-                  search={{ mode: "live" }}
-                  className="flex items-center gap-2 rounded-lg border border-sidebar-border/70 bg-background/60 px-2.5 py-1.5 text-xs font-medium text-foreground/90 transition-[background-color,border-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:border-primary/40 hover:bg-background active:scale-[0.98]"
-                >
-                  <span className="size-1.5 shrink-0 rounded-full bg-emerald-500 motion-safe:animate-pulse" />
-                  <span className="min-w-0 flex-1 truncate">{deploymentDisplayName(d.file, d.id)}</span>
-                  <span className="shrink-0 font-mono text-[10px] text-muted-foreground">{d.interval}</span>
-                </Link>
-              ))}
-            </div>
-          )}
-
-          {/* E & F. Active Missions + Collapsible Settled Drawer */}
-          <MissionList />
-        </div>
-      </SidebarContent>
-
-      {/* G. Bottom Space Switcher Rail: ⚙   • ● •   + */}
-      <SidebarFooter className="border-t border-sidebar-border/70 p-2">
-        <div
-          className="flex items-center justify-between gap-1 group-data-[collapsible=icon]:flex-col"
-          data-testid="space-switcher-rail"
-        >
-          {/* Left: Settings Gear */}
-          <Link
-            to="/settings"
-            title="Settings"
-            aria-label="Settings"
-            data-testid="rail-settings-btn"
-            className={cn(
-              "grid size-8 shrink-0 place-items-center rounded-lg transition-[background-color,color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.96]",
-              isSettingsActive
-                ? "bg-sidebar-accent text-foreground"
-                : "text-muted-foreground hover:bg-sidebar-accent/70 hover:text-foreground",
-            )}
-          >
-            <Settings className="size-4" strokeWidth={1.75} />
-          </Link>
-
-          {/* Center: Space Dots / Active Icon Pill */}
-          <div
-            className="flex min-w-0 items-center justify-center gap-1 overflow-x-auto px-1 group-data-[collapsible=icon]:flex-col"
-            role="tablist"
-            aria-label="Sector Spaces"
-          >
-            {sectors.map((s) => {
-              const sMode = s.mode === "live" ? "live" : "paper";
-              const sIconKey = getSectorIconKey(prefs, s.id, sMode);
-              const SIcon = getSectorIconComponent(sIconKey);
-              const sTint = getSectorTint(prefs, s.id, sMode);
-              const isCurrent = s.id === activeSector?.id;
-              const hasIssues = (openIssueSectors.get(s.id) ?? 0) > 0;
-
-              return (
-                <button
-                  key={s.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={isCurrent}
-                  aria-label={`${s.name} (${sMode.toUpperCase()})`}
-                  title={`${s.name} (${sMode.toUpperCase()})`}
-                  data-testid={`space-dot-${s.id}`}
-                  onClick={() => setActiveSector(s.id)}
-                  className={cn(
-                    "relative grid size-7 shrink-0 cursor-pointer place-items-center rounded-lg transition-[transform,background-color,color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.96]",
-                    isCurrent
-                      ? cn(sTint.pillBg, sTint.pillText, "ring-1", sTint.ring)
-                      : "text-muted-foreground/60 hover:bg-sidebar-accent/70 hover:text-foreground",
-                  )}
-                >
-                  {isCurrent ? (
-                    <SIcon className="size-4" strokeWidth={1.85} />
-                  ) : (
-                    <span className="size-2 rounded-full bg-current transition-transform duration-150" />
-                  )}
-                  {hasIssues && !isCurrent && (
-                    <span
-                      className="absolute top-1 right-1 size-1.5 rounded-full bg-amber-500 ring-1 ring-sidebar"
-                      aria-label="Has open issue"
-                    />
-                  )}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Right: New Sector (+) */}
-          <button
-            type="button"
-            title="New Sector"
-            aria-label="New Sector"
-            data-testid="rail-new-sector-btn"
-            onClick={() => setCreateOpen(true)}
-            className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-lg text-muted-foreground transition-[background-color,color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-sidebar-accent/70 hover:text-foreground active:scale-[0.96]"
-          >
-            <Plus className="size-4" strokeWidth={1.75} />
-          </button>
-        </div>
-      </SidebarFooter>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <SidebarRail />
 

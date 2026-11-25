@@ -118,14 +118,21 @@ type SectorPref = {
 
 interface SectorSpaceState {
   prefs: Record<number, SectorPref>;
+  pinnedMissionIds: Record<number, number[]>;
+  settledMissionIds: Record<number, number[]>;
   setSectorIcon: (sectorId: number, icon: SpaceIconKey) => void;
   setSectorTint: (sectorId: number, tint: SpaceTintKey) => void;
+  togglePinMission: (sectorId: number, missionId: number) => void;
+  settleMission: (sectorId: number, missionId: number) => void;
+  unsettleMission: (sectorId: number, missionId: number) => void;
 }
 
 export const useSectorSpaceStore = create<SectorSpaceState>()(
   persist(
     (set) => ({
       prefs: {},
+      pinnedMissionIds: {},
+      settledMissionIds: {},
       setSectorIcon: (sectorId, icon) =>
         set((s) => ({
           prefs: {
@@ -140,6 +147,38 @@ export const useSectorSpaceStore = create<SectorSpaceState>()(
             [sectorId]: { ...s.prefs[sectorId], tint },
           },
         })),
+      togglePinMission: (sectorId, missionId) =>
+        set((s) => {
+          const cur = s.pinnedMissionIds[sectorId] ?? [];
+          const exists = cur.includes(missionId);
+          const nextPinned = exists ? cur.filter((id) => id !== missionId) : [missionId, ...cur];
+          const curSettled = s.settledMissionIds[sectorId] ?? [];
+          const nextSettled = exists ? curSettled : curSettled.filter((id) => id !== missionId);
+          return {
+            pinnedMissionIds: { ...s.pinnedMissionIds, [sectorId]: nextPinned },
+            settledMissionIds: { ...s.settledMissionIds, [sectorId]: nextSettled },
+          };
+        }),
+      settleMission: (sectorId, missionId) =>
+        set((s) => {
+          const curSettled = s.settledMissionIds[sectorId] ?? [];
+          const nextSettled = curSettled.includes(missionId) ? curSettled : [missionId, ...curSettled];
+          const curPinned = s.pinnedMissionIds[sectorId] ?? [];
+          return {
+            settledMissionIds: { ...s.settledMissionIds, [sectorId]: nextSettled },
+            pinnedMissionIds: { ...s.pinnedMissionIds, [sectorId]: curPinned.filter((id) => id !== missionId) },
+          };
+        }),
+      unsettleMission: (sectorId, missionId) =>
+        set((s) => {
+          const curSettled = s.settledMissionIds[sectorId] ?? [];
+          return {
+            settledMissionIds: {
+              ...s.settledMissionIds,
+              [sectorId]: curSettled.filter((id) => id !== missionId),
+            },
+          };
+        }),
     }),
     {
       name: "agentix-sector-space-prefs",
