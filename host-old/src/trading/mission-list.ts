@@ -16,6 +16,14 @@ export type MissionWaitingOn = {
   id: string;
   title: string;
   status: string;
+  rule?: string | null;
+};
+
+export type MissionPipelineStep = {
+  id: string;
+  title: string;
+  state: "done" | "watching" | "upcoming";
+  rule?: string | null;
 };
 
 export type MissionHeartbeat = {
@@ -25,6 +33,7 @@ export type MissionHeartbeat = {
   last_checked_at: number | null;
   next_check_at: number | null;
   waiting_on: MissionWaitingOn | null;
+  steps: MissionPipelineStep[];
 };
 
 export type MissionListRow = {
@@ -59,16 +68,49 @@ function formatPairFromAssets(assets: unknown): string | null {
     .join("/");
 }
 
-function firstActiveBlock(tree: any): { id: string; title: string } | null {
+function firstActiveBlock(tree: any): { id: string; title: string; rule: string | null } | null {
   if (!tree || typeof tree !== "object") return null;
   if (tree.type === "logic" || tree.type === "listen" || tree.type === "order") {
-    return { id: String(tree.id ?? "1"), title: String(tree.title ?? tree.id ?? "Entry") };
+    const rule = typeof tree.pass === "string" ? tree.pass : typeof tree.directions === "string" ? tree.directions : null;
+    return { id: String(tree.id ?? "1"), title: String(tree.title ?? tree.id ?? "Entry"), rule };
   }
   for (const child of Array.isArray(tree.children) ? tree.children : []) {
     const found = firstActiveBlock(child);
     if (found) return found;
   }
   return null;
+}
+
+function extractEntrySteps(tree: any, missionState: string): MissionPipelineStep[] {
+  if (!tree || typeof tree !== "object" || !Array.isArray(tree.children)) return [];
+  const rawSteps: { id: string; title: string; rule: string | null }[] = [];
+  for (const child of tree.children) {
+    if (!child || typeof child !== "object") continue;
+    // Stop before the parallel exit management group (`all`)
+    if (child.type === "all") break;
+    const id = String(child.id ?? rawSteps.length + 1);
+    const title =
+      child.type === "if"
+        ? String(child.title ?? "Entry")
+        : String(child.title ?? child.id ?? "Step");
+    const rule =
+      typeof child.pass === "string"
+        ? child.pass
+        : typeof child.directions === "string"
+          ? child.directions
+          : null;
+    rawSteps.push({ id, title, rule });
+  }
+  if (missionState === "live" || missionState === "closing") {
+    return [
+      ...rawSteps.map((s) => ({ ...s, state: "done" as const })),
+      { id: "manage", title: "Manage position", state: "watching" as const, rule: null },
+    ];
+  }
+  return rawSteps.map((s, idx) => ({
+    ...s,
+    state: idx === 0 ? ("watching" as const) : ("upcoming" as const),
+  }));
 }
 
 /** Lightweight live heartbeat metadata for a mission, derived from its deployment & journal. */
@@ -81,6 +123,7 @@ export function missionHeartbeat(
   let interval: string | null = null;
   let last_checked_at: number | null = null;
   let waiting_on: MissionWaitingOn | null = null;
+  let steps: MissionPipelineStep[] = [];
 
   if (mission.deployment_id != null) {
     const dep = db
@@ -114,11 +157,12 @@ export function missionHeartbeat(
               }
             }
           }
+          steps = extractEntrySteps(doc.tree, mission.state);
           if (mission.state === "exploring") {
             const first = firstActiveBlock(doc.tree);
-            if (first) waiting_on = { id: first.id, title: first.title, status: "Watching" };
+            if (first) waiting_on = { id: first.id, title: first.title, status: "Watching", rule: first.rule };
           } else if (mission.state === "live" || mission.state === "closing") {
-            waiting_on = { id: "manage", title: "Active position", status: "Managing" };
+            waiting_on = { id: "manage", title: "Active position", status: "Managing", rule: null };
           }
         } catch {
           // ignore malformed strategy file
@@ -134,7 +178,7 @@ export function missionHeartbeat(
       ? Math.ceil(now / ms) * ms
       : null;
 
-  return { strategy_name, pair, interval, last_checked_at, next_check_at, waiting_on };
+  return { strategy_name, pair, interval, last_checked_at, next_check_at, waiting_on, steps };
 }
 
 type Mission = {

@@ -14,6 +14,7 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams } from "@/hooks/navigation";
 import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 
 import api, { getApiErrorMessage } from "@/api/client";
 
@@ -43,6 +44,7 @@ import { Input } from "@/components/atoms/input";
 import { Skeleton } from "@/components/atoms/skeleton";
 import { ErrorState } from "@/components/molecules/data-surface";
 import { EmptyState } from "@/components/molecules/empty-state";
+import { MissionLiveCard } from "@/components/molecules/mission-live-card";
 import { StrategyAttribution } from "@/components/molecules/strategy-attribution";
 import { useRedirectOnForeignSector } from "@/hooks/use-sector-scope";
 import { cn } from "@/utils";
@@ -121,6 +123,13 @@ function ActionDetailPage() {
   });
   const agentsReady = ready.data?.parts?.agents?.status === "ready";
   const [directive, setDirective] = useState("");
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const reportMutationError = (err: unknown, fallback: string) => {
+    const msg = getApiErrorMessage(err, fallback);
+    setActionError(msg);
+    toast.error(msg);
+  };
 
   const journalEntries = trade?.journal;
   // 9.5 (screens rule 13): the question a block asks you, pinned at the top until it
@@ -150,13 +159,17 @@ function ActionDetailPage() {
   const handleSendDirective = (textToSend?: string) => {
     const msg = (textToSend ?? directive).trim();
     if (!msg || postAction.isPending) return;
-    setDirective("");
-    scrollToBottom();
+    setActionError(null);
     postAction.mutate(
       { tradeId, message: msg, action_type: "directive" },
       {
-        onSettled: () => {
+        onSuccess: () => {
+          if (textToSend === undefined) setDirective("");
+          setActionError(null);
           scrollToBottom();
+        },
+        onError: (err) => {
+          reportMutationError(err, "Could not send message.");
         },
       }
     );
@@ -314,7 +327,12 @@ function ActionDetailPage() {
                 className="h-8 gap-1.5 text-xs bg-blue-500/10 text-blue-600 border-blue-500/20 hover:bg-blue-500/20 dark:text-blue-400 cursor-pointer"
                 disabled={runCycleMutation.isPending}
                 data-testid="run-analysis-now-button"
-                onClick={() => runCycleMutation.mutate(tradeId)}
+                onClick={() =>
+                  runCycleMutation.mutate(tradeId, {
+                    onSuccess: () => setActionError(null),
+                    onError: (err) => reportMutationError(err, "Could not run analysis cycle."),
+                  })
+                }
               >
                 <Sparkles className="size-3.5" />
                 {runCycleMutation.isPending ? "Analyzing..." : "Run Analysis Now"}
@@ -343,7 +361,15 @@ function ActionDetailPage() {
                   className="h-8 gap-1.5 text-xs cursor-pointer"
                   disabled={!(Number(part) > 0 && Number(part) <= 100) || closeMission.isPending}
                   data-testid="close-button"
-                  onClick={() => closeMission.mutate({ tradeId, part: Number(part) / 100 })}
+                  onClick={() =>
+                    closeMission.mutate(
+                      { tradeId, part: Number(part) / 100 },
+                      {
+                        onSuccess: () => setActionError(null),
+                        onError: (err) => reportMutationError(err, "Could not close mission."),
+                      },
+                    )
+                  }
                 >
                   Close
                 </Button>
@@ -371,7 +397,18 @@ function ActionDetailPage() {
                       className="h-8 gap-1.5 text-xs cursor-pointer"
                       disabled={!/^\d+(\.\d+)?$/.test(triggerPrice.trim()) || armStop.isPending}
                       data-testid="tighten-stop-button"
-                      onClick={() => armStop.mutate({ tradeId, triggerPrice: triggerPrice.trim() })}
+                      onClick={() =>
+                        armStop.mutate(
+                          { tradeId, triggerPrice: triggerPrice.trim() },
+                          {
+                            onSuccess: () => {
+                              setTriggerPrice("");
+                              setActionError(null);
+                            },
+                            onError: (err) => reportMutationError(err, "Could not update stop."),
+                          },
+                        )
+                      }
                     >
                       {restingStop ? "Move stop" : "Tighten the stop"}
                     </Button>
@@ -393,7 +430,18 @@ function ActionDetailPage() {
                     className="h-8 gap-1.5 text-xs cursor-pointer"
                     disabled={killWhy.trim().length === 0 || killMission.isPending}
                     data-testid="kill-confirm"
-                    onClick={() => killMission.mutate({ sectorId: trade.sector_id, missionId: tradeId, why: killWhy.trim() })}
+                    onClick={() =>
+                      killMission.mutate(
+                        { sectorId: trade.sector_id, missionId: tradeId, why: killWhy.trim() },
+                        {
+                          onSuccess: () => {
+                            setShowKillWhy(false);
+                            setActionError(null);
+                          },
+                          onError: (err) => reportMutationError(err, "Could not stop new entries."),
+                        },
+                      )
+                    }
                   >
                     Stop new entries
                   </Button>
@@ -435,106 +483,11 @@ function ActionDetailPage() {
         </div>
       </div>
 
-      {/* Live Engine Heartbeat Banner */}
-      {isLive && (() => {
-        const hb = trade as unknown as {
-          strategy_name?: string | null;
-          pair?: string | null;
-          interval?: string | null;
-          last_checked_at?: number | null;
-          next_check_at?: number | null;
-          waiting_on?: { id: string; title: string; status: string } | null;
-        };
-        const now = Date.now();
-        const formatAgo = (ts: number) => {
-          const sec = Math.max(0, Math.round((now - ts) / 1000));
-          if (sec < 60) return "just now";
-          const min = Math.round(sec / 60);
-          if (min < 60) return `${min}m ago`;
-          const hr = Math.round(min / 60);
-          return `${hr}h ago`;
-        };
-        const formatIn = (ts: number) => {
-          const sec = Math.max(0, Math.round((ts - now) / 1000));
-          if (sec < 60) return `${sec}s`;
-          const min = Math.round(sec / 60);
-          if (min < 60) return `${min}m`;
-          const hr = Math.floor(min / 60);
-          const rem = min % 60;
-          return rem > 0 ? `${hr}h ${rem}m` : `${hr}h`;
-        };
-        const displayPair = (trade.trading_pair || hb.pair || "").replace("/", " / ");
-        const waitingTitle = hb.waiting_on?.title
-          ? hb.waiting_on.title.charAt(0).toUpperCase() + hb.waiting_on.title.slice(1)
-          : null;
-
-        return (
-          <div
-            className="bg-emerald-500/[0.06] border-b border-emerald-500/20 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs shrink-0"
-            data-testid="live-reflex-strip"
-          >
-            <div className="flex flex-wrap items-center gap-2.5">
-              <div className="flex items-center gap-1.5 font-semibold text-emerald-600 dark:text-emerald-400">
-                <span className="size-2 rounded-full bg-emerald-500 motion-safe:animate-pulse" />
-                <span>Alive</span>
-              </div>
-              <span className="text-muted-foreground/50">·</span>
-              {hb.last_checked_at ? (
-                <>
-                  <span className="text-muted-foreground">
-                    Last checked <span className="font-medium text-foreground">{formatAgo(hb.last_checked_at)}</span>
-                  </span>
-                  {hb.next_check_at ? (
-                    <>
-                      <span className="text-muted-foreground/50">·</span>
-                      <span className="text-muted-foreground">
-                        Next check in <span className="font-medium text-foreground">{formatIn(hb.next_check_at)}</span>
-                      </span>
-                    </>
-                  ) : null}
-                </>
-              ) : (
-                <span className="text-muted-foreground">Warming up market data &amp; indicators…</span>
-              )}
-              {waitingTitle ? (
-                <>
-                  <span className="text-muted-foreground/50">·</span>
-                  <span className="text-muted-foreground">
-                    {hb.waiting_on?.status || "Watching"}{" "}
-                    <span className="font-semibold text-foreground">{waitingTitle}</span>
-                    {displayPair ? <> on <span className="font-mono font-medium text-foreground">{displayPair}</span></> : null}
-                  </span>
-                </>
-              ) : null}
-            </div>
-
-            <div className="flex items-center gap-3 font-mono text-xs">
-              {stopLoss && (
-                <span className="bg-red-500/10 text-red-600 dark:text-red-400 px-1.5 py-0.5 rounded border border-red-500/20">
-                  SL: {typeof stopLoss === "number" ? `${stopLoss}%` : String(stopLoss)}
-                </span>
-              )}
-              {takeProfit && (
-                <span className="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 px-1.5 py-0.5 rounded border border-emerald-500/20">
-                  TP: {typeof takeProfit === "number" ? `${takeProfit}%` : String(takeProfit)}
-                </span>
-              )}
-              {entryPrice != null && (
-                <div>
-                  <span className="text-muted-foreground text-[10px] mr-1">REALIZED:</span>
-                  <span className="font-semibold">${Number(entryPrice).toFixed(2)}</span>
-                </div>
-              )}
-            </div>
-          </div>
-        );
-      })()}
-
       {question && <AskUser key={`${question.block}:${question.deadline}`} tradeId={tradeId} question={question} />}
 
       {/* Chat-style Journal */}
       <div ref={chatContainerRef} className="flex-1 overflow-auto p-4 space-y-4" data-testid="chat-message-stream">
-        {journalEntries?.length === 0 ? (
+        {journalEntries?.length === 0 && !isLive ? (
           <div className="flex items-center justify-center py-12">
             <EmptyState
               icon={Activity}
@@ -543,9 +496,12 @@ function ActionDetailPage() {
             />
           </div>
         ) : (
-          journalEntries?.map((entry) => (
-            <JournalEntryCard key={entry.id} entry={entry} />
-          ))
+          <>
+            {journalEntries?.map((entry) => (
+              <JournalEntryCard key={entry.id} entry={entry} />
+            ))}
+            {isLive && <MissionLiveCard trade={trade} />}
+          </>
         )}
 
         {(postAction.isPending || runCycleMutation.isPending) && (
@@ -599,6 +555,32 @@ function ActionDetailPage() {
               ))}
             </div>
 
+            {actionError && (
+              <div
+                role="alert"
+                className="flex items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+                data-testid="action-error-banner"
+              >
+                <span>{actionError}</span>
+                <button
+                  type="button"
+                  onClick={() => setActionError(null)}
+                  className="shrink-0 font-medium underline-offset-2 hover:underline"
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
+
+            {!agentsReady && ready.isSuccess && (
+              <div
+                className="text-xs text-muted-foreground"
+                data-testid="scout-unconfigured-note"
+              >
+                No AI model is configured yet — set <code className="rounded bg-muted px-1 py-0.5 font-mono text-[11px]">AGENTIX_MODEL</code> to chat with the scout.
+              </div>
+            )}
+
             <div className="flex items-end gap-3">
               <div className="flex-1">
                 <Input
@@ -610,15 +592,19 @@ function ActionDetailPage() {
                       handleSendDirective();
                     }
                   }}
-                  placeholder="Ask about this trade or provide guidance to the AI..."
-                  disabled={postAction.isPending}
+                  placeholder={
+                    !agentsReady && ready.isSuccess
+                      ? "Configure AGENTIX_MODEL to chat with the scout…"
+                      : "Ask about this trade or provide guidance to the AI..."
+                  }
+                  disabled={postAction.isPending || (!agentsReady && ready.isSuccess)}
                   className="min-h-[44px]"
                   data-testid="action-directive-input"
                 />
               </div>
               <Button
                 onClick={() => handleSendDirective()}
-                disabled={!directive.trim() || postAction.isPending}
+                disabled={!directive.trim() || postAction.isPending || (!agentsReady && ready.isSuccess)}
                 size="default"
                 className="h-[44px] px-4 cursor-pointer"
                 data-testid="send-directive-button"
