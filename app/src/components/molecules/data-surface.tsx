@@ -1,5 +1,6 @@
-import { AlertTriangle, RefreshCw } from "lucide-react";
+import { AlertCircle, ArrowLeft, RefreshCw } from "lucide-react";
 import * as React from "react";
+import { Link } from "@tanstack/react-router";
 
 import type { QueryState } from "@/api/query-state";
 import { Button } from "@/components/atoms/button";
@@ -99,24 +100,52 @@ export function ErrorState({
       role="alert"
       data-surface-error
       className={cn(
-        "border-destructive/40 text-muted-foreground flex flex-col items-start gap-2 rounded-lg border border-dashed p-4 text-sm",
-        className
+        "mx-auto flex w-full max-w-md flex-col items-center rounded-2xl border border-border/80 bg-card/95 px-6 py-7 text-center shadow-[0_1px_2px_rgba(0,0,0,0.06),0_12px_32px_-12px_rgba(0,0,0,0.22)]",
+        className,
       )}
     >
-      <span className="text-foreground flex items-center gap-2 font-medium">
-        <AlertTriangle className="text-destructive size-4" />
+      <div className="mb-3.5 flex size-10 items-center justify-center rounded-xl bg-destructive/10 text-destructive ring-1 ring-destructive/20">
+        <AlertCircle className="size-5" strokeWidth={1.75} />
+      </div>
+
+      <h3 className="text-[15px] leading-snug font-semibold tracking-[-0.01em] text-foreground [text-wrap:balance]">
         {message}
-      </span>
-      {detail && (
-        <span className="text-xs" data-surface-error-detail>
+      </h3>
+
+      {detail ? (
+        <p
+          className="mt-1.5 max-w-xs text-xs leading-relaxed text-muted-foreground [text-wrap:pretty]"
+          data-surface-error-detail
+        >
           {detail}
-        </span>
-      )}
-      {onRetry && (
-        <Button size="sm" variant="outline" onClick={onRetry}>
-          <RefreshCw className="size-3.5" /> Retry
+        </p>
+      ) : null}
+
+      <div className="mt-5 flex items-center gap-2">
+        {onRetry ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={onRetry}
+            className="h-8 gap-1.5 rounded-lg px-3 text-xs transition-transform duration-150 active:scale-[0.96]"
+          >
+            <RefreshCw className="size-3.5" strokeWidth={1.75} />
+            Retry
+          </Button>
+        ) : null}
+        <Button
+          asChild
+          variant="ghost"
+          size="sm"
+          className="h-8 gap-1.5 rounded-lg px-3 text-xs text-muted-foreground transition-transform duration-150 hover:text-foreground active:scale-[0.96]"
+        >
+          <Link to="/dashboard">
+            <ArrowLeft className="size-3.5" strokeWidth={1.75} />
+            Dashboard
+          </Link>
         </Button>
-      )}
+      </div>
     </div>
   );
 }

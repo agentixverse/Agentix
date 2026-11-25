@@ -38,6 +38,7 @@ export const SPACE_ICONS: { key: SpaceIconKey; label: string; Icon: LucideIcon }
 export type SpaceTintPreset = {
   key: SpaceTintKey;
   label: string;
+  rgb: [number, number, number];
   swatch: string;
   headerBg: string;
   ambientBg: string;
@@ -50,6 +51,7 @@ export const SPACE_TINTS: Record<SpaceTintKey, SpaceTintPreset> = {
   slate: {
     key: "slate",
     label: "Slate",
+    rgb: [100, 116, 139],
     swatch: "bg-slate-400 dark:bg-slate-400",
     headerBg: "bg-gradient-to-r from-slate-500/[0.10] via-slate-500/[0.05] to-transparent",
     ambientBg: "bg-slate-500/[0.03]",
@@ -60,6 +62,7 @@ export const SPACE_TINTS: Record<SpaceTintKey, SpaceTintPreset> = {
   emerald: {
     key: "emerald",
     label: "Emerald",
+    rgb: [16, 185, 129],
     swatch: "bg-emerald-500",
     headerBg: "bg-gradient-to-r from-emerald-500/[0.12] via-emerald-500/[0.05] to-transparent",
     ambientBg: "bg-emerald-500/[0.035]",
@@ -70,6 +73,7 @@ export const SPACE_TINTS: Record<SpaceTintKey, SpaceTintPreset> = {
   indigo: {
     key: "indigo",
     label: "Indigo",
+    rgb: [99, 102, 241],
     swatch: "bg-indigo-500",
     headerBg: "bg-gradient-to-r from-indigo-500/[0.12] via-indigo-500/[0.05] to-transparent",
     ambientBg: "bg-indigo-500/[0.035]",
@@ -80,6 +84,7 @@ export const SPACE_TINTS: Record<SpaceTintKey, SpaceTintPreset> = {
   amber: {
     key: "amber",
     label: "Amber",
+    rgb: [245, 158, 11],
     swatch: "bg-amber-500",
     headerBg: "bg-gradient-to-r from-amber-500/[0.12] via-amber-500/[0.05] to-transparent",
     ambientBg: "bg-amber-500/[0.035]",
@@ -90,6 +95,7 @@ export const SPACE_TINTS: Record<SpaceTintKey, SpaceTintPreset> = {
   rose: {
     key: "rose",
     label: "Rose",
+    rgb: [244, 63, 94],
     swatch: "bg-rose-500",
     headerBg: "bg-gradient-to-r from-rose-500/[0.12] via-rose-500/[0.05] to-transparent",
     ambientBg: "bg-rose-500/[0.035]",
@@ -100,6 +106,7 @@ export const SPACE_TINTS: Record<SpaceTintKey, SpaceTintPreset> = {
   teal: {
     key: "teal",
     label: "Teal",
+    rgb: [20, 184, 166],
     swatch: "bg-teal-500",
     headerBg: "bg-gradient-to-r from-teal-500/[0.12] via-teal-500/[0.05] to-transparent",
     ambientBg: "bg-teal-500/[0.035]",
@@ -201,16 +208,19 @@ export function getSectorIconComponent(key: SpaceIconKey): LucideIcon {
   return SPACE_ICONS.find((i) => i.key === key)?.Icon ?? FlaskConical;
 }
 
+const DEFAULT_PAPER_TINTS: SpaceTintKey[] = ["slate", "indigo", "amber", "teal", "rose"];
+
 export function getSectorTint(
   prefs: Record<number, SectorPref>,
   sectorId: number | undefined,
   mode?: string,
+  index = 0,
 ): SpaceTintPreset {
   const key: SpaceTintKey =
     sectorId !== undefined && prefs[sectorId]?.tint
       ? prefs[sectorId]!.tint!
       : mode === "live"
         ? "emerald"
-        : "slate";
+        : DEFAULT_PAPER_TINTS[Math.abs(index) % DEFAULT_PAPER_TINTS.length] ?? "slate";
   return SPACE_TINTS[key] ?? SPACE_TINTS.slate;
 }
