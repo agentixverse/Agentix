@@ -57,43 +57,52 @@ function ActionsPage() {
         {(trades) => (
           <>
             <div className="text-sm text-muted-foreground">
-              {trades.length} total trades
+              {trades.length} total {trades.length === 1 ? "mission" : "missions"}
             </div>
       
       <div className="flex flex-col gap-3">
-        {trades.map((trade) => (
-          <Link key={trade.id} href={`/actions/${trade.id}`}>
-            <Card className="cursor-pointer transition-all hover:shadow-md hover:border-primary/20">
-              <CardContent className="p-4">
-                <div className="flex justify-between items-start">
-                  <div className="flex items-start gap-3 flex-1">
-                    <div className="mt-1">
-                      <MissionIcon missionState={trade.mission_state} realized={trade.realized} />
-                    </div>
-                    <div className="space-y-1 flex-1">
-                      <div className="font-semibold text-sm">
-                        {trade.summary || `Trade #${trade.id}`}
+        {trades.map((trade) => {
+          const createdDate = trade.created_at ? new Date(trade.created_at) : null;
+          const hasValidDate = createdDate !== null && !Number.isNaN(createdDate.getTime());
+          return (
+            <Link key={trade.id} href={`/actions/${trade.id}`}>
+              <Card className="cursor-pointer transition-all hover:shadow-md hover:border-primary/20">
+                <CardContent className="p-4">
+                  <div className="flex justify-between items-start gap-3">
+                    <div className="flex items-start gap-3 flex-1">
+                      <div className="mt-1">
+                        <MissionIcon missionState={trade.mission_state} realized={trade.realized} />
                       </div>
-                      <div className="text-xs text-muted-foreground">
-                        {new Date(trade.created_at).toLocaleDateString()} at{" "}
-                        {new Date(trade.created_at).toLocaleTimeString([], {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
+                      <div className="space-y-1 flex-1">
+                        <div className="font-semibold text-sm flex items-center gap-2">
+                          <span>{trade.summary || `Mission #${trade.id}`}</span>
+                          <Badge variant="secondary" className="text-[11px] font-normal capitalize">
+                            {trade.mission_state}
+                          </Badge>
+                        </div>
+                        {hasValidDate && (
+                          <div className="text-xs text-muted-foreground">
+                            {createdDate.toLocaleDateString()} at{" "}
+                            {createdDate.toLocaleTimeString([], {
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            })}
+                          </div>
+                        )}
                       </div>
                     </div>
+                    <Badge 
+                      variant="outline" 
+                      className={getStatusColor(trade.status)}
+                    >
+                      {trade.status}
+                    </Badge>
                   </div>
-                  <Badge 
-                    variant="outline" 
-                    className={getStatusColor(trade.status)}
-                  >
-                    {trade.status}
-                  </Badge>
-                </div>
-              </CardContent>
-            </Card>
-          </Link>
-        ))}
+                </CardContent>
+              </Card>
+            </Link>
+          );
+        })}
         
         {trades.length === 0 && (
           <Card>

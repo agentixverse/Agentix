@@ -3,18 +3,24 @@ import { buildAnswerPayload, buildKillScope, buildTradePayload } from "./api-ext
 
 describe("strategy-builder host API payload builders", () => {
   test("buildTradePayload wraps trade under a single mode key matching host TradeJson", () => {
-    const spot = buildTradePayload({ mode: "spot", assets: ["paper:ETH", "paper:USDC"] });
+    const spot = buildTradePayload({ mode: "spot", thread: "paper-dex", assets: ["paper:eth", "paper:usdc"] });
     expect(Object.keys(spot)).toEqual(["spot"]);
     expect(spot.spot).toEqual({
-      assets: ["paper:ETH", "paper:USDC"],
+      assets: ["paper:eth", "paper:usdc"],
       side: "buy",
       type: "market",
-      qty: { asset: "paper:ETH", decimals: 8, amount: "10000000" },
+      qty: { asset: "paper:eth", decimals: 18, amount: "100000000000000000" },
     });
+
+    const normalizedPaper = buildTradePayload({ mode: "spot", thread: "paper-dex", assets: ["x:ETH", "x:USDC"] });
+    expect(normalizedPaper.spot?.assets).toEqual(["paper:eth", "paper:usdc"]);
+
+    const binance = buildTradePayload({ mode: "spot", thread: "binance-testnet", assets: ["binance:SOL", "binance:USDT"] });
+    expect(binance.spot?.qty).toEqual({ asset: "binance:SOL", decimals: 8, amount: "10000000" });
 
     const fallback = buildTradePayload(null);
     expect(Object.keys(fallback)).toEqual(["spot"]);
-    expect(fallback.spot?.assets).toEqual(["x:ETH", "x:USDC"]);
+    expect(fallback.spot?.assets).toEqual(["paper:eth", "paper:usdc"]);
   });
 
   test("buildKillScope emits spec-valid strategy/orb/sector scopes with required integer id", () => {

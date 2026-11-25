@@ -25,11 +25,12 @@ import {
 import { getApiErrorMessage } from "@/api/client";
 import { useDeployments, type HostDeployment } from "@/api/hooks/use-deployments";
 import { useSectorIssues } from "@/api/hooks/use-issues";
-import { useOrbs, useSectorKills, useSectorMissions } from "@/api/hooks/use-orbs";
+import { useOrbs, useSectorKills } from "@/api/hooks/use-orbs";
 import { useSectors } from "@/api/hooks/use-sectors";
 import { checkTemplate, createTemplateRequest, useTemplates, type CheckAnswer } from "@/api/hooks/use-templates";
 import { cancelTest, journalPage, launchTest, readTest, type JournalRow, type TestView } from "@/api/hooks/use-tests";
 import { useThreads } from "@/api/hooks/use-threads";
+import { useMissions } from "@/api/hooks/use-trades";
 import { useSectorStore } from "@/stores/sector-store";
 import { cn } from "@/utils";
 
@@ -75,7 +76,7 @@ export function LiveStrategyBuilder({
   const threadsState = useThreads();
   const killsState = useSectorKills(sectorId, 10_000);
   const issuesState = useSectorIssues(sectorId, { refetchInterval: 10_000 });
-  const missionsState = useSectorMissions(sectorId);
+  const allMissionsState = useMissions();
 
   const templates = templatesState.status === "ready" ? templatesState.data : [];
   const deployments = deploymentsState.status === "ready" ? deploymentsState.data : [];
@@ -83,7 +84,11 @@ export function LiveStrategyBuilder({
   const threads = threadsState.status === "ready" ? threadsState.data : [];
   const kills = killsState.status === "ready" ? killsState.data : [];
   const issues = issuesState.status === "ready" ? issuesState.data : [];
-  const missions = missionsState.status === "ready" ? missionsState.data : [];
+  const missions = React.useMemo(() => {
+    const rows = allMissionsState.status === "ready" ? allMissionsState.data : [];
+    const filtered = sectorId !== undefined ? rows.filter((m) => m.sector_id === sectorId) : rows;
+    return [...filtered].sort((a, b) => b.id - a.id);
+  }, [allMissionsState, sectorId]);
 
   const matchedTemplate = React.useMemo(() => {
     if (isNew || !templateKey) return null;
@@ -542,23 +547,28 @@ export function LiveStrategyBuilder({
                     {missions.length === 0 ? (
                       <div className="p-3 text-[12px] text-muted-foreground">No live missions in this sector yet.</div>
                     ) : (
-                      missions.map((m) => (
-                        <button
-                          key={m.id}
-                          type="button"
-                          onClick={() => nav.go({ mission: m.id, block: undefined, source: undefined })}
-                          className={cn(
-                            "w-full rounded-xl px-3 py-2 text-left transition-colors",
-                            nav.search.mission === m.id ? "bg-primary/10 ring-1 ring-primary/40" : "hover:bg-muted",
-                          )}
-                        >
-                          <div className="flex items-center justify-between">
-                            <span className="font-outfit text-sm font-semibold tabular-nums">#{m.id}</span>
-                            <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">{m.state}</span>
-                          </div>
-                          <div className="mt-0.5 text-[11px] text-muted-foreground">Orb #{m.orb_id}</div>
-                        </button>
-                      ))
+                      missions.map((m) => {
+                        const orbName = orbs.find((o) => o.id === m.orb_id)?.name;
+                        return (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onClick={() => nav.go({ mission: m.id, block: undefined, source: undefined })}
+                            className={cn(
+                              "w-full rounded-xl px-3 py-2 text-left transition-colors",
+                              nav.search.mission === m.id ? "bg-primary/10 ring-1 ring-primary/40" : "hover:bg-muted",
+                            )}
+                          >
+                            <div className="flex items-center justify-between">
+                              <span className="font-outfit text-sm font-semibold tabular-nums">#{m.id}</span>
+                              <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">{m.state}</span>
+                            </div>
+                            <div className="mt-0.5 truncate text-[11px] text-muted-foreground">
+                              {orbName ? orbName : m.orb_id ? `Orb #${m.orb_id}` : `Sector #${m.sector_id}`}
+                            </div>
+                          </button>
+                        );
+                      })
                     )}
                   </div>
                 </div>

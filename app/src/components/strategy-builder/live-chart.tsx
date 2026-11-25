@@ -2,15 +2,15 @@ import * as React from "react";
 import type { TimelineMark } from "@luxalgo/vela";
 import { TrendingUp } from "lucide-react";
 
-import type { OrbMission } from "@/api/hooks/use-orbs";
 import type { TestView } from "@/api/hooks/use-tests";
+import type { MissionRow } from "@/api/hooks/use-trades";
 
 import { primaryBarInterval, primaryTradeConnection, walkStrategyTree, type BuilderMode, type StrategyDoc } from "./types";
 import { VelaTradingChart, type VelaBar, type VelaPriceLevel } from "./vela-chart";
 
 function extractReportBars(report: Record<string, unknown> | null): VelaBar[] {
   if (!report) return [];
-  const raw = report.bars ?? report.candles ?? report.ohlcv;
+  const raw = report.ohlcv ?? report.candles ?? (Array.isArray(report.bars) ? report.bars : null);
   if (!Array.isArray(raw)) return [];
   const out: VelaBar[] = [];
   for (const item of raw) {
@@ -88,6 +88,17 @@ function extractStrategyLevels(doc: StrategyDoc, lastClose?: number): VelaPriceL
   return levels;
 }
 
+/** Map a strategy asset pair (e.g. `paper:eth`/`paper:usdc` or `binance:SOL`/`binance:USDT`) to a public Binance symbol for live preview. */
+function toBinancePreviewSymbol(assets: string[]): string | undefined {
+  if (assets.length < 2) return "ETHUSDT";
+  const base = assets[0]!.split(":").pop()?.toUpperCase().replace(/^WBTC$/, "BTC") ?? "ETH";
+  const quote = assets[1]!.split(":").pop()?.toUpperCase().replace(/^USDC$/, "USDT") ?? "USDT";
+  if (/^[A-Z0-9]{2,10}$/.test(base) && /^[A-Z0-9]{2,10}$/.test(quote)) {
+    return `${base}${quote}`;
+  }
+  return "ETHUSDT";
+}
+
 /** Real Vela candlestick chart panel for the Live Strategy Builder. */
 export function LiveChart({
   doc,
@@ -100,19 +111,19 @@ export function LiveChart({
   doc: StrategyDoc;
   mode: BuilderMode;
   testView: TestView | null;
-  missions: OrbMission[];
+  missions: MissionRow[];
   onRunTest: () => void;
   onStopLevelDrag?: (blockId: string, nextPrice: number) => void;
 }) {
   const trade = primaryTradeConnection(doc);
   const interval = primaryBarInterval(doc);
-  const pairLabel = trade?.assets.length ? trade.assets.map((a) => a.split(":").pop()).join("/") : "Spot";
+  const pairLabel = trade?.assets.length ? trade.assets.map((a) => a.split(":").pop()?.toUpperCase()).join("/") : "ETH/USDC";
   const report = (testView?.report ?? null) as Record<string, unknown> | null;
   const bars = React.useMemo(() => extractReportBars(report), [report]);
   const marks = React.useMemo(() => extractFillMarks(report), [report]);
   const lastClose = bars.length > 0 ? bars[bars.length - 1]!.close : undefined;
   const levels = React.useMemo(() => extractStrategyLevels(doc, lastClose), [doc, lastClose]);
-  const fillsCount = Array.isArray(report?.fills) ? report.fills.length : typeof report?.trades === "number" ? report.trades : 0;
+  const liveSymbol = React.useMemo(() => toBinancePreviewSymbol(trade?.assets ?? []), [trade]);
 
   return (
     <section className="shrink-0 rounded-2xl border bg-card px-3 pt-2 pb-2" data-testid="live-chart">
@@ -120,57 +131,42 @@ export function LiveChart({
         <TrendingUp className="size-3.5 shrink-0" />
         <span className="shrink-0">{pairLabel}</span>
         <span className="truncate">
-          · {interval} · {mode === "test" ? "Vela Studio replay chart" : mode === "live" ? "Live deployment telemetry" : "Strategy chart"}
+          · {interval} · {bars.length >= 2 ? "Vela Studio replay" : `Vela live (${liveSymbol})`}
         </span>
-        <span className="ml-auto shrink-0 font-normal tracking-normal whitespace-nowrap normal-case tabular-nums">
-          {testView ? `Test #${testView.id} (${testView.state})` : `${missions.length} mission${missions.length === 1 ? "" : "s"}`}
-        </span>
-      </div>
-
-      {bars.length >= 2 ? (
-        <div className="mt-1.5">
-          <VelaTradingChart
-            bars={bars}
-            timeframe={interval}
-            height={176}
-            levels={levels}
-            marks={marks}
-            onLevelDrag={(levelId, nextPrice) => {
-              const blockId = levelId.split(":")[0]!;
-              onStopLevelDrag?.(blockId, nextPrice);
-            }}
-            testId="live-vela-chart"
-          />
-        </div>
-      ) : (
-        <div className="mt-1.5 flex h-[132px] items-center justify-between rounded-xl border border-dashed bg-muted/20 px-5 text-[12.5px]">
-          <div>
-            <div className="font-semibold text-foreground">
-              {testView?.state === "queued" || testView?.state === "running"
-                ? `Studio replay #${testView.id} is ${testView.state}…`
-                : testView?.state === "failed"
-                  ? `Test #${testView.id} failed: ${testView.reason ?? "unknown error"}`
-                  : testView?.state === "done"
-                    ? `Test #${testView.id} finished (${fillsCount} fill${fillsCount === 1 ? "" : "s"}; no OHLCV bar series in report).`
-                    : mode === "live"
-                      ? `Live deployment tracking ${missions.length} mission${missions.length === 1 ? "" : "s"} on ${trade?.thread ?? "venue"}.`
-                      : "No OHLCV bars loaded yet — run a Studio test to render candlesticks in Vela."}
-            </div>
-            <p className="mt-0.5 text-[12px] text-muted-foreground">
-              Vela WebGL2/Canvas2D candlestick chart mounts automatically with fill marks and draggable stop/TP levels once bar data arrives.
-            </p>
-          </div>
-          {mode !== "live" ? (
+        {testView?.state === "failed" ? (
+          <span className="truncate font-normal tracking-normal text-red-500 normal-case">
+            Test #{testView.id} failed: {testView.reason ?? "error"}
+          </span>
+        ) : null}
+        <span className="ml-auto flex shrink-0 items-center gap-2 font-normal tracking-normal whitespace-nowrap normal-case tabular-nums">
+          <span>{testView ? `Test #${testView.id} (${testView.state})` : `${missions.length} mission${missions.length === 1 ? "" : "s"}`}</span>
+          {mode !== "live" && bars.length < 2 ? (
             <button
               type="button"
               onClick={onRunTest}
-              className="shrink-0 rounded-lg bg-primary px-3 py-1.5 text-[12px] font-semibold text-primary-foreground transition-[opacity,transform] duration-150 hover:opacity-90 active:scale-[0.97]"
+              className="rounded-md bg-primary/12 px-2 py-0.5 text-[11px] font-semibold text-primary hover:bg-primary/20 active:scale-[0.97]"
             >
               Run Studio test
             </button>
           ) : null}
-        </div>
-      )}
+        </span>
+      </div>
+
+      <div className="mt-1.5">
+        <VelaTradingChart
+          bars={bars}
+          liveSymbol={bars.length >= 2 ? undefined : liveSymbol}
+          timeframe={interval}
+          height={186}
+          levels={levels}
+          marks={marks}
+          onLevelDrag={(levelId, nextPrice) => {
+            const blockId = levelId.split(":")[0]!;
+            onStopLevelDrag?.(blockId, nextPrice);
+          }}
+          testId="live-vela-chart"
+        />
+      </div>
     </section>
   );
 }

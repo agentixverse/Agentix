@@ -1,6 +1,7 @@
 import * as React from "react";
 import { useTheme } from "next-themes";
 import { Vela, createTheme, type TimelineMark } from "@luxalgo/vela";
+import { BinanceProvider } from "@luxalgo/vela/providers/binance";
 
 export type VelaBar = {
   time: number; // epoch ms
@@ -44,11 +45,12 @@ const LIGHT_THEME = createTheme({
 
 /**
  * Clean React lifecycle wrapper around `@luxalgo/vela` (WebGL2/Canvas2D candlestick chart).
- * Handles mount, in-place data/timeframe updates, light/dark theme sync, drawings/levels,
- * timeline marks, ResizeObserver, and strict teardown on unmount.
+ * Supports both offline OHLCV `bars` (e.g. from Studio replay `report.ohlcv`) AND live
+ * public market feeds via `BinanceProvider` (`liveSymbol`, e.g. `"ETHUSDT"`).
  */
 export function VelaTradingChart({
-  bars,
+  bars = [],
+  liveSymbol,
   timeframe = "1h",
   height = 210,
   levels = [],
@@ -59,7 +61,8 @@ export function VelaTradingChart({
   onMarkClick,
   testId = "vela-chart",
 }: {
-  bars: VelaBar[];
+  bars?: VelaBar[];
+  liveSymbol?: string;
   timeframe?: string;
   height?: number;
   levels?: VelaPriceLevel[];
@@ -73,7 +76,7 @@ export function VelaTradingChart({
   const containerRef = React.useRef<HTMLDivElement>(null);
   const chartRef = React.useRef<Vela | null>(null);
   const readyRef = React.useRef(false);
-  const ownedDrawingIdsRef = React.useRef<Map<string, string>>(new Map()); // logical levelId -> vela drawing id
+  const ownedDrawingIdsRef = React.useRef<Map<string, string>>(new Map());
   const onLevelDragRef = React.useRef(onLevelDrag);
   const onMarkClickRef = React.useRef(onMarkClick);
   const isUpdatingDrawingsRef = React.useRef(false);
@@ -83,21 +86,41 @@ export function VelaTradingChart({
 
   const { resolvedTheme } = useTheme();
   const velaTheme = resolvedTheme === "light" ? LIGHT_THEME : DARK_THEME;
-  const hasBars = bars.length > 0;
+  const useOffline = bars.length >= 2;
+  const modeKey = useOffline ? "offline" : liveSymbol ? `live:${liveSymbol}` : "empty";
 
-  // 1. Mount Vela once bars are available and tear down cleanly on unmount
+  // 1. Mount Vela once per modeKey/height and tear down cleanly on unmount
   React.useEffect(() => {
     const el = containerRef.current;
-    if (!el || !hasBars) return;
+    if (!el || modeKey === "empty") return;
 
     let disposed = false;
-    const chart = new Vela(el, {
-      data: bars,
-      timeframe,
-      theme: velaTheme,
-      height,
-      drawings: false, // hide Vela's standalone toolbar; programmatic drawings + drag still work
-    });
+    const chart = useOffline
+      ? new Vela(el, {
+          data: bars,
+          timeframe,
+          theme: velaTheme,
+          height,
+          drawings: false,
+        })
+      : new Vela(el, {
+          symbol: liveSymbol,
+          timeframe,
+          theme: velaTheme,
+          height,
+          drawings: false,
+          live: false,
+        });
+
+    if (!useOffline && liveSymbol) {
+      try {
+        chart.data.registerProvider("binance", new BinanceProvider());
+        void chart.setMarket({ symbol: `binance:${liveSymbol}`, timeframe });
+      } catch {
+        // fail-soft
+      }
+    }
+
     chartRef.current = chart;
 
     const offEdited = chart.on("drawing:edited", (payload: unknown) => {
@@ -131,7 +154,7 @@ export function VelaTradingChart({
         try {
           chart.addNativeIndicator("moving-average", { inputs: { length: showEma, type: "ema" } });
         } catch {
-          // fail-soft if indicator not registered
+          // fail-soft
         }
       }
       chart.resize();
@@ -152,16 +175,19 @@ export function VelaTradingChart({
       chart.destroy();
       chartRef.current = null;
     };
-    // Mount once per container/height once bars arrive; data, theme, and overlays update in-place below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [height, hasBars]);
+  }, [height, modeKey]);
 
-  // 2. Update bars & timeframe in-place
+  // 2. Update offline bars & timeframe in-place
   React.useEffect(() => {
     const chart = chartRef.current;
-    if (!chart || !readyRef.current || bars.length === 0) return;
-    void chart.setMarket({ data: bars, timeframe });
-  }, [bars, timeframe]);
+    if (!chart || !readyRef.current) return;
+    if (useOffline) {
+      void chart.setMarket({ data: bars, timeframe });
+    } else if (liveSymbol) {
+      void chart.setMarket({ symbol: `binance:${liveSymbol}`, timeframe });
+    }
+  }, [bars, timeframe, useOffline, liveSymbol]);
 
   // 3. Swap theme live when Agentix light/dark mode changes
   React.useEffect(() => {
@@ -173,7 +199,7 @@ export function VelaTradingChart({
   // 4. Sync price levels (`hline`) and time limits (`vline`)
   React.useEffect(() => {
     const chart = chartRef.current;
-    if (!chart || bars.length === 0) return;
+    if (!chart || (levels.length === 0 && vlines.length === 0)) return;
 
     const applyDrawings = () => {
       if (!chart.drawings.supported) return;
@@ -188,7 +214,7 @@ export function VelaTradingChart({
         }
         ownedDrawingIdsRef.current.clear();
 
-        const anchorTime = bars[bars.length - 1]!.time;
+        const anchorTime = bars.length > 0 ? bars[bars.length - 1]!.time : Date.now();
         for (const lvl of levels) {
           const added = chart.drawings.add("hline", {
             anchors: [{ time: lvl.time ?? anchorTime, price: lvl.price }],
@@ -211,7 +237,7 @@ export function VelaTradingChart({
           }
         }
 
-        const midPrice = bars[bars.length - 1]!.close;
+        const midPrice = bars.length > 0 ? bars[bars.length - 1]!.close : levels[0]?.price ?? 100;
         for (const vl of vlines) {
           const added = chart.drawings.add("vline", {
             anchors: [{ time: vl.time, price: midPrice }],

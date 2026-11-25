@@ -22,16 +22,35 @@ export type TradeJsonPayload = Record<
   }
 >;
 
+const PAPER_ASSET_MAP: Record<string, string> = {
+  "x:eth": "paper:eth",
+  "x:usdc": "paper:usdc",
+  "x:btc": "paper:wbtc",
+  "x:wbtc": "paper:wbtc",
+  "x:sol": "paper:sol",
+};
+
+function normalizeTradeAssets(assets?: string[], thread?: string): string[] {
+  const isPaper = !thread || thread === "paper-dex";
+  const raw = assets?.length ? assets : isPaper ? ["paper:eth", "paper:usdc"] : ["x:ETH", "x:USDC"];
+  if (!isPaper) return raw;
+  return raw.map((a) => PAPER_ASSET_MAP[a.toLowerCase()] ?? a);
+}
+
 /** Builds a 1-key `TradeJson` object keyed by mode name (e.g. `{ spot: { ... } }`), matching `host-old/src/modes/index.ts`. */
-export function buildTradePayload(tradeConn?: { mode?: string; assets?: string[] } | null): TradeJsonPayload {
+export function buildTradePayload(tradeConn?: { mode?: string; thread?: string; assets?: string[] } | null): TradeJsonPayload {
   const mode = tradeConn?.mode?.trim() || "spot";
-  const assets = tradeConn?.assets?.length ? tradeConn.assets : ["x:ETH", "x:USDC"];
+  const assets = normalizeTradeAssets(tradeConn?.assets, tradeConn?.thread);
+  const baseAsset = assets[0] ?? "paper:eth";
+  const isPaperAsset = baseAsset.startsWith("paper:");
   return {
     [mode]: {
       assets,
       side: "buy",
       type: "market",
-      qty: { asset: assets[0] ?? "x:ETH", decimals: 8, amount: "10000000" },
+      qty: isPaperAsset
+        ? { asset: baseAsset, decimals: 18, amount: "100000000000000000" }
+        : { asset: baseAsset, decimals: 8, amount: "10000000" },
     },
   };
 }

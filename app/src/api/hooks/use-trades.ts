@@ -12,6 +12,67 @@ import type { Trade, TradeDetail, JournalEntry, MissionState } from "../types";
  * `POST /trades/:id/actions` for mission steering and live intervention.
  */
 
+function missionStateToStatus(state?: string): string {
+  switch (state) {
+    case "exploring":
+      return "ANALYZING";
+    case "live":
+    case "closing":
+      return "EXECUTING";
+    case "closed":
+      return "SUCCEEDED";
+    default:
+      return "ANALYZING";
+  }
+}
+
+function toIsoDate(value: unknown): string {
+  if (typeof value === "number" && Number.isFinite(value) && value > 0) {
+    return new Date(value).toISOString();
+  }
+  if (typeof value === "string" && value.trim()) {
+    const d = new Date(value);
+    if (!Number.isNaN(d.getTime())) return d.toISOString();
+  }
+  return "";
+}
+
+function deriveTradingPair(raw: Record<string, unknown>): string | null {
+  if (typeof raw.trading_pair === "string" && raw.trading_pair) return raw.trading_pair;
+  if (Array.isArray(raw.assets) && raw.assets.length >= 2) {
+    return raw.assets
+      .slice(0, 2)
+      .map((a) => String(a).replace(/^[^:]+:/, "").toUpperCase())
+      .join("/");
+  }
+  return null;
+}
+
+function normalizeTradeRow(raw: Record<string, unknown>): Trade {
+  const missionState = (raw.mission_state ?? raw.state ?? "exploring") as MissionState;
+  const status = typeof raw.status === "string" && raw.status ? raw.status : missionStateToStatus(missionState);
+  const createdAt = toIsoDate(raw.created_at);
+  const updatedAt = toIsoDate(raw.updated_at) || createdAt;
+  const pair = deriveTradingPair(raw);
+  const orbId = typeof raw.orb_id === "number" ? raw.orb_id : Array.isArray(raw.orbs) && typeof raw.orbs[0] === "number" ? raw.orbs[0] : null;
+  const defaultSummary = pair ? `Mission #${raw.id} · ${pair}` : orbId != null ? `Mission #${raw.id} · Orb #${orbId}` : `Mission #${raw.id}`;
+
+  return {
+    ...(raw as unknown as Trade),
+    id: Number(raw.id),
+    sector_id: Number(raw.sector_id ?? 0),
+    status,
+    mission_state: missionState,
+    realized: typeof raw.realized === "number" ? raw.realized : null,
+    trading_pair: pair,
+    base_asset: typeof raw.base_asset === "string" ? raw.base_asset : null,
+    quote_asset: typeof raw.quote_asset === "string" ? raw.quote_asset : null,
+    summary: typeof raw.summary === "string" && raw.summary ? raw.summary : defaultSummary,
+    created_at: createdAt,
+    updated_at: updatedAt,
+  };
+}
+
 /**
  * Takes `null` honestly.
  */
@@ -22,8 +83,8 @@ export const useTrades = (
   const query = useQuery({
     queryKey: ["trades", "sector", sectorId],
     queryFn: async (): Promise<Trade[]> => {
-      const response = await api.get<Trade[]>(`/sectors/${sectorId}/missions`);
-      return response.data;
+      const response = await api.get<Record<string, unknown>[]>(`/sectors/${sectorId}/missions`);
+      return (response.data ?? []).map(normalizeTradeRow);
     },
     enabled: sectorId !== null && sectorId !== undefined,
     refetchInterval: options?.refetchInterval,
@@ -66,9 +127,8 @@ export const useAggregateTrades = (
   const query = useQuery({
     queryKey: ["trades", "aggregate"],
     queryFn: async (): Promise<Trade[]> => {
-      // 9.1b P2/P3: no aggregate route (the history route is 9.2b). The
-      // query resolves empty; the screens show "Not connected yet: 9.2b".
-      return [];
+      const rows = await missionsQueryFn();
+      return rows.map((row) => normalizeTradeRow(row as unknown as Record<string, unknown>));
     },
     refetchInterval: options?.refetchInterval,
   });
@@ -84,12 +144,24 @@ export const useTradeDetails = (
   const query = useQuery({
     queryKey: ["trades", tradeId],
     queryFn: async (): Promise<TradeDetail> => {
-      const response = await api.get<TradeDetail>(`/missions/${tradeId}`);
-      // The row carries no journal; the first read and the live stream own it in
-      // the cache (9.2a), so keep what they put there across refetches instead
-      // of resetting the conversation to nothing every 5s while live.
+      const response = await api.get<Record<string, unknown>>(`/missions/${tradeId}`);
       const prev = queryClient.getQueryData<TradeDetail>(["trades", tradeId]);
-      return { ...response.data, journal: prev?.journal ?? response.data.journal ?? [] };
+      const normalized = normalizeTradeRow(response.data);
+      const journal = prev?.journal ?? ((response.data.journal as JournalEntry[] | undefined) ?? []);
+      const firstJournalAt = (journal[0] as unknown as { at?: number; created_at?: string } | undefined)?.at ?? journal[0]?.created_at;
+      const createdAt = normalized.created_at || toIsoDate(firstJournalAt);
+      return {
+        ...(response.data as unknown as TradeDetail),
+        ...normalized,
+        created_at: createdAt,
+        orb_id:
+          typeof response.data.orb_id === "number"
+            ? response.data.orb_id
+            : Array.isArray(response.data.orbs) && typeof response.data.orbs[0] === "number"
+              ? response.data.orbs[0]
+              : null,
+        journal,
+      };
     },
     enabled: tradeId !== null && !Number.isNaN(tradeId),
     refetchInterval: options?.refetchInterval,

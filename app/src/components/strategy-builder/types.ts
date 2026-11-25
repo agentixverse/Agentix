@@ -221,7 +221,7 @@ export function createStarterStrategy(name = "new-spot-strategy", orb?: Orb, thr
     installedTrading.find((n) => n === "paper-dex" || n === "binance-testnet") ??
     "paper-dex";
   const isBinance = tradeThread.includes("binance");
-  const pair: [string, string] = isBinance ? ["binance:SOL", "binance:USDT"] : ["x:ETH", "x:USDC"];
+  const pair: [string, string] = isBinance ? ["binance:SOL", "binance:USDT"] : ["paper:eth", "paper:usdc"];
 
   return {
     agentix: 1,
