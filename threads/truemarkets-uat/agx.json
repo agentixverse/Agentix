@@ -1,0 +1,80 @@
+{
+  "name": "truemarkets-uat",
+  "version": "1.0.0",
+  "author": "agentix",
+  "group": "truemarkets",
+  "network": {
+    "id": "truemarkets-uat",
+    "custody": "thread"
+  },
+  "hosts": [
+    "https://api.uat.truemarkets.co",
+    "https://uat.truemarkets.co"
+  ],
+  "permissions": [
+    "secrets",
+    "storage::isolated",
+    "store"
+  ],
+  "account": "Reads your True Markets UAT account and places spot orders on it with the EC P-256 API key you give it. The money there is simulated.",
+  "capabilities": {
+    "simulated": true,
+    "market_data": {
+      "intervals": [
+        "1m",
+        "5m",
+        "15m",
+        "1h",
+        "4h",
+        "1d"
+      ],
+      "history_days": 30,
+      "quotes": true
+    },
+    "instruments": {
+      "kinds": [
+        "spot"
+      ]
+    },
+    "trade": {
+      "spot": {
+        "order_types": [
+          "market",
+          "limit"
+        ]
+      }
+    },
+    "statement": {
+      "fees": true
+    },
+    "credentials": {
+      "kinds": [
+        "api_key"
+      ],
+      "fields": [
+        {
+          "name": "api_key_json",
+          "label": "API Key JSON",
+          "placeholder": "Paste api-key.json from uat.truemarkets.co (key_id + private_key JWK)"
+        }
+      ]
+    }
+  },
+  "ui": {
+    "connect": {
+      "html": "ui/connect.html",
+      "title": "Connect True Markets UAT",
+      "help_url": "https://uat.truemarkets.co"
+    },
+    "card": {
+      "html": "ui/card.html",
+      "title": "True Markets UAT"
+    }
+  },
+  "listens": [
+    {
+      "room": "clock.5s",
+      "last": 1
+    }
+  ]
+}
