@@ -287,7 +287,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
           wheelStateRef.current.accum = 0;
           resetScrub();
           wheelIdleTimerRef.current = null;
-        }, 140);
+        }, 90);
       }
     };
 
@@ -603,7 +603,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                       opacity: dragProgress !== 0 ? 1 - Math.abs(dragProgress) * 0.35 : 1,
                       transition: isScrubbing
                         ? "none"
-                        : `transform 0.25s ${EASE_OUT_EXPO_CSS}, opacity 0.25s ${EASE_OUT_EXPO_CSS}`,
+                        : `transform 0.28s cubic-bezier(0.22, 1.35, 0.36, 1), opacity 0.24s ${EASE_OUT_EXPO_CSS}`,
                     }
               }
             >
@@ -757,7 +757,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                       opacity: dragProgress !== 0 ? 1 - Math.abs(dragProgress) * 0.35 : 1,
                       transition: isScrubbing
                         ? "none"
-                        : `transform 0.25s ${EASE_OUT_EXPO_CSS}, opacity 0.25s ${EASE_OUT_EXPO_CSS}, background-color 0.3s ${EASE_OUT_EXPO_CSS}`,
+                        : `transform 0.28s cubic-bezier(0.22, 1.35, 0.36, 1), opacity 0.24s ${EASE_OUT_EXPO_CSS}, background-color 0.3s ${EASE_OUT_EXPO_CSS}`,
                     }),
               }}
               className="relative max-h-56 overflow-x-hidden overflow-y-auto p-1.5"

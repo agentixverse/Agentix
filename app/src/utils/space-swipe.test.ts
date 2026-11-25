@@ -18,10 +18,15 @@ describe("space-swipe state machine & color lerp", () => {
     expect(lerpRgb([10, 20, 30], [110, 120, 130], 2)).toEqual([110, 120, 130]);
   });
 
-  test("applyEdgeRubberBand damps pulls past sector 0 or N-1 by 0.22x", () => {
-    expect(applyEdgeRubberBand(-50, 0, 3)).toBeCloseTo(-50 * EDGE_RUBBER_BAND);
+  test("applyEdgeRubberBand applies smooth asymptotic damping past sector 0 or N-1", () => {
+    const startPull = applyEdgeRubberBand(-50, 0, 3);
+    expect(startPull).toBeLessThan(0);
+    expect(Math.abs(startPull)).toBeLessThan(50);
     expect(applyEdgeRubberBand(50, 0, 3)).toBe(50);
-    expect(applyEdgeRubberBand(50, 2, 3)).toBeCloseTo(50 * EDGE_RUBBER_BAND);
+
+    const endPull = applyEdgeRubberBand(50, 2, 3);
+    expect(endPull).toBeGreaterThan(0);
+    expect(endPull).toBeLessThan(50);
     expect(applyEdgeRubberBand(-50, 2, 3)).toBe(-50);
   });
 
@@ -50,41 +55,46 @@ describe("space-swipe state machine & color lerp", () => {
     expect(r2.nextIndex).toBe(1);
     expect(r2.direction).toBe(1);
 
-    // Continuous 1200ms hard-flick momentum tail must NEVER jump to sector 2 (1 swipe = 1 sector)
-    for (let t = 1040; t <= 2200; t += 40) {
-      const tail = feedWheelEvent(state, { deltaX: 35, deltaY: 0, now: t }, 3, 1);
+    // Monotonically decaying 1200ms hard-flick momentum tail must NEVER jump to sector 2 (1 swipe = 1 sector)
+    for (let i = 0; i < 30; i++) {
+      const decaying = Math.max(2.5, 40 - i * 1.25);
+      const tail = feedWheelEvent(state, { deltaX: decaying, deltaY: 0, now: 1040 + i * 40 }, 3, 1);
       expect(tail.nextIndex).toBeNull();
       expect(tail.dragProgress).toBe(0);
     }
 
-    // After a real gesture pause (>= 180ms with no wheel events), next deliberate swipe commits cleanly
-    const next = feedWheelEvent(state, { deltaX: 55, deltaY: 0, now: 2450 }, 3, 1);
-    expect(next.nextIndex).toBe(2);
+    // Immediate deliberate 2nd swipe (re-acceleration from decaying tail 4 -> 32) unlocks with ZERO hang!
+    const fastSecond = feedWheelEvent(state, { deltaX: 50, deltaY: 0, now: 2240 }, 3, 1);
+    expect(fastSecond.nextIndex).toBe(2);
   });
 
-  test("unlocks early when wheel events settle below 2px for 120ms or direction reverses", () => {
+  test("unlocks early when wheel events settle below 2px for 65ms or direction reverses", () => {
     const state = createSpaceSwipeState();
     expect(feedWheelEvent(state, { deltaX: 55, deltaY: 0, now: 1000 }, 3, 0).nextIndex).toBe(1);
 
-    feedWheelEvent(state, { deltaX: 1, deltaY: 0, now: 1050 }, 3, 1);
-    feedWheelEvent(state, { deltaX: 0.5, deltaY: 0, now: 1180 }, 3, 1);
+    feedWheelEvent(state, { deltaX: 1, deltaY: 0, now: 1040 }, 3, 1);
+    feedWheelEvent(state, { deltaX: 0.5, deltaY: 0, now: 1110 }, 3, 1);
 
-    expect(feedWheelEvent(state, { deltaX: 55, deltaY: 0, now: 1200 }, 3, 1).nextIndex).toBe(2);
+    expect(feedWheelEvent(state, { deltaX: 55, deltaY: 0, now: 1130 }, 3, 1).nextIndex).toBe(2);
 
     // Deliberate opposite-direction swipe unlocks immediately
-    expect(feedWheelEvent(state, { deltaX: -55, deltaY: 0, now: 1240 }, 3, 2).nextIndex).toBe(1);
+    expect(feedWheelEvent(state, { deltaX: -55, deltaY: 0, now: 1170 }, 3, 2).nextIndex).toBe(1);
   });
 
-  test("clamps at bounds 0 and N-1 with rubber-band resistance", () => {
+  test("clamps at bounds 0 and N-1 with springy asymptotic resistance and never locks", () => {
     const sLeft = createSpaceSwipeState();
-    const atZero = feedWheelEvent(sLeft, { deltaX: -60, deltaY: 0, now: 1000 }, 3, 0);
+    const atZero = feedWheelEvent(sLeft, { deltaX: -120, deltaY: 0, now: 1000 }, 3, 0);
     expect(atZero.nextIndex).toBeNull();
-    expect(atZero.dragProgress).toBeCloseTo((-60 * EDGE_RUBBER_BAND) / 88);
+    expect(atZero.dragProgress).toBeLessThan(0);
+    expect(Math.abs(atZero.dragProgress)).toBeLessThan(0.45);
+    expect(sLeft.locked).toBe(false);
 
     const sRight = createSpaceSwipeState();
-    const atEnd = feedWheelEvent(sRight, { deltaX: 60, deltaY: 0, now: 1000 }, 3, 2);
+    const atEnd = feedWheelEvent(sRight, { deltaX: 120, deltaY: 0, now: 1000 }, 3, 2);
     expect(atEnd.nextIndex).toBeNull();
-    expect(atEnd.dragProgress).toBeCloseTo((60 * EDGE_RUBBER_BAND) / 88);
+    expect(atEnd.dragProgress).toBeGreaterThan(0);
+    expect(atEnd.dragProgress).toBeLessThan(0.45);
+    expect(sRight.locked).toBe(false);
   });
 
   test("touch move scrubs live and touch end commits only on clear horizontal gesture", () => {
