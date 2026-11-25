@@ -141,7 +141,10 @@ function ActionDetailPage() {
   const chatContainerRef = useRef<HTMLDivElement>(null);
 
   const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    const el = chatContainerRef.current;
+    if (el) {
+      el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    }
   };
 
   const handleSendDirective = (textToSend?: string) => {
@@ -245,20 +248,36 @@ function ActionDetailPage() {
   const takeProfit = isEnter?.takeProfitPrice;
 
 
+  const createdDate = (() => {
+    if (trade.created_at) {
+      const d = new Date(trade.created_at);
+      if (!Number.isNaN(d.getTime())) return d;
+    }
+    const firstAt = (journalEntries?.[0] as unknown as { at?: number } | undefined)?.at;
+    if (typeof firstAt === "number" && Number.isFinite(firstAt)) {
+      const d = new Date(firstAt);
+      if (!Number.isNaN(d.getTime())) return d;
+    }
+    return null;
+  })();
+
   return (
-    <div className="flex flex-1 flex-col h-full overflow-hidden" data-testid="action-chat-view">
+    <div className="flex flex-1 flex-col h-[calc(100svh-4rem)] min-h-0 overflow-hidden" data-testid="action-chat-view">
       {/* Header */}
-      <div className="flex items-center gap-4 p-4 pb-3 border-b">
-        <div className="flex-1">
+      <div className="flex flex-wrap items-center gap-3 p-4 pb-3 border-b shrink-0">
+        <div className="flex-1 min-w-[200px]">
           <div className="flex items-center gap-2">
             <h1 className="text-xl font-semibold">
-              {trade.summary || `Action #${trade.id}`}
+              {trade.summary || `Mission #${trade.id}`}
             </h1>
             {trade.trading_pair && (
               <Badge variant="outline" className="font-mono text-xs">
                 {trade.trading_pair}
               </Badge>
             )}
+            <Badge variant="secondary" className="text-xs capitalize">
+              {trade.mission_state}
+            </Badge>
             {isLive && (
               <Badge variant="secondary" className="text-xs bg-emerald-500/10 text-emerald-600 border-emerald-500/20 dark:text-emerald-400">
                 Live
@@ -266,14 +285,18 @@ function ActionDetailPage() {
             )}
           </div>
           <div className="flex items-center gap-2 mt-1">
-            <p className="text-xs text-muted-foreground">
-              Created {new Date(trade.created_at).toLocaleDateString()} at{" "}
-              {new Date(trade.created_at).toLocaleTimeString([], {
-                hour: "2-digit",
-                minute: "2-digit",
-              })}
-            </p>
-            <span className="text-muted-foreground">·</span>
+            {createdDate && (
+              <>
+                <p className="text-xs text-muted-foreground">
+                  Created {createdDate.toLocaleDateString()} at{" "}
+                  {createdDate.toLocaleTimeString([], {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}
+                </p>
+                <span className="text-muted-foreground">·</span>
+              </>
+            )}
             <StrategyAttribution trade={trade} showCompilation />
           </div>
         </div>
@@ -327,12 +350,13 @@ function ActionDetailPage() {
               </span>
               {(() => {
                 const restingStop = trade.actions?.find((a) => a.state === "resting");
-                return restingStop ? (
-                  <span className="text-xs text-muted-foreground" data-testid="stop-resting-note">
-                    A stop is resting ({restingStop.id}, started by {restingStop.started_by}) — moving it is 9.4a.
-                  </span>
-                ) : (
+                return (
                   <span className="flex items-center gap-1.5">
+                    {restingStop && (
+                      <span className="text-xs text-muted-foreground" data-testid="stop-resting-note">
+                        Stop resting ({restingStop.id})
+                      </span>
+                    )}
                     <Input
                       value={triggerPrice}
                       onChange={(e) => setTriggerPrice(e.target.value)}
@@ -349,7 +373,7 @@ function ActionDetailPage() {
                       data-testid="tighten-stop-button"
                       onClick={() => armStop.mutate({ tradeId, triggerPrice: triggerPrice.trim() })}
                     >
-                      Tighten the stop
+                      {restingStop ? "Move stop" : "Tighten the stop"}
                     </Button>
                   </span>
                 );
@@ -443,22 +467,10 @@ function ActionDetailPage() {
           <div className="flex items-center gap-4 font-mono text-xs">
             {entryPrice != null && (
               <div>
-                <span className="text-muted-foreground text-[10px] mr-1">ENTRY:</span>
+                <span className="text-muted-foreground text-[10px] mr-1">REALIZED:</span>
                 <span className="font-semibold">${Number(entryPrice).toFixed(2)}</span>
               </div>
             )}
-            <div>
-              <span className="text-muted-foreground text-[10px] mr-1">MARK:</span>
-              <span className="font-semibold text-foreground">
-                ${entryPrice != null ? (Number(entryPrice) * 1.018).toFixed(2) : "2,482.50"}
-              </span>
-            </div>
-            <div>
-              <span className="text-muted-foreground text-[10px] mr-1">UNREALIZED:</span>
-              <span className="font-semibold text-emerald-500">
-                +1.8%
-              </span>
-            </div>
           </div>
         </div>
       )}
@@ -696,7 +708,7 @@ function JournalEntryCard({ entry }: { entry: JournalEntry }) {
           <div
             className={`flex items-center gap-2 mb-2 ${isUser ? "flex-row-reverse" : ""}`}
           >
-            <span className="text-xs font-medium">{getEntryTypeLabel(oldType)}</span>
+            <span className="text-xs font-medium">{drawn.title && drawn.title !== entry.type ? drawn.title : getEntryTypeLabel(oldType)}</span>
             {typeof confidence === "number" && (
               <Badge variant="secondary" className="text-xs">
                 {Math.round(confidence * 100)}% confident
@@ -711,31 +723,40 @@ function JournalEntryCard({ entry }: { entry: JournalEntry }) {
           </div>
 
           {/* Main Content */}
-          <div className="text-sm leading-relaxed mb-3 whitespace-pre-wrap">{drawn.body}</div>
+          {drawn.body ? (
+            <div className="text-sm leading-relaxed mb-2 whitespace-pre-wrap">{drawn.body}</div>
+          ) : null}
 
-          {/* Details - Always Visible */}
-          <div className="space-y-3 border-t border-border/20 pt-3">
-            {oldType === "AI_ANALYSIS" && (
-              <AIAnalysisDetails content={entry.content as AIAnalysisContent} />
-            )}
-            {oldType === "AI_DECISION" && (
-              <AIDecisionDetails content={entry.content as AIDecisionContent} />
-            )}
-            {oldType === "SYSTEM_ALERT" && (
-              <SystemAlertDetails content={(entry.content ?? {}) as unknown as Record<string, unknown>} />
-            )}
-            {! ["AI_ANALYSIS", "AI_DECISION", "SYSTEM_ALERT", "USER_ACTION"].includes(oldType) &&
-              entry.content != null && (
-                <pre className="bg-muted/50 max-h-40 overflow-auto rounded p-2 text-xs whitespace-pre-wrap text-left">
-                  {typeof entry.content === "string"
-                    ? entry.content
-                    : JSON.stringify(entry.content, null, 2)}
-                </pre>
+          {/* Details */}
+          {(oldType === "AI_ANALYSIS" || oldType === "AI_DECISION" || oldType === "SYSTEM_ALERT") && (
+            <div className="space-y-2 border-t border-border/20 pt-2">
+              {oldType === "AI_ANALYSIS" && (
+                <AIAnalysisDetails content={entry.content as AIAnalysisContent} />
               )}
-          </div>
+              {oldType === "AI_DECISION" && (
+                <AIDecisionDetails content={entry.content as AIDecisionContent} />
+              )}
+              {oldType === "SYSTEM_ALERT" && !drawn.body && (
+                <SystemAlertDetails content={(entry.content ?? {}) as unknown as Record<string, unknown>} />
+              )}
+            </div>
+          )}
 
-          {/* Screens rule 6: on every entry, a rating that writes user.feedback. */}
-          <EntryRating entryId={entry.id} />
+          {!["AI_ANALYSIS", "AI_DECISION", "USER_ACTION"].includes(oldType) && entry.content != null && (
+            <details className="mt-2 text-left">
+              <summary className="cursor-pointer text-[11px] text-muted-foreground hover:text-foreground select-none">
+                Raw payload
+              </summary>
+              <pre className="mt-1.5 bg-muted/50 max-h-40 overflow-auto rounded p-2 text-xs whitespace-pre-wrap">
+                {typeof entry.content === "string"
+                  ? entry.content
+                  : JSON.stringify(entry.content, null, 2)}
+              </pre>
+            </details>
+          )}
+
+          {/* Screens rule 6: on non-user entries, a rating that writes user.feedback. */}
+          {!isUser && <EntryRating entryId={entry.id} />}
         </div>
       </div>
     </div>

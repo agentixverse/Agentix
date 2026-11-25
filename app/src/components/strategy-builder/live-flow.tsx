@@ -17,7 +17,7 @@ import { AlertTriangle, GitBranch, Layers, Newspaper, ShieldAlert, ShoppingCart,
 
 import type { CheckAnswer } from "@/api/hooks/use-templates";
 import type { TestView } from "@/api/hooks/use-tests";
-import type { OrbMission } from "@/api/hooks/use-orbs";
+import type { MissionRow } from "@/api/hooks/use-trades";
 import { cn } from "@/utils";
 
 import { describeNode, walkStrategyTree, type BuilderMode, type BuilderNav, type ParsedNode, type StrategyDoc, type StrategyNode } from "./types";
@@ -32,7 +32,7 @@ type CardNodeData = {
   mode: BuilderMode;
   selected: boolean;
   refusals: { code: string; reason: string }[];
-  missions: OrbMission[];
+  missions: MissionRow[];
   testSummary?: { trades: number; wins: number } | null;
 };
 
@@ -168,7 +168,7 @@ function layoutStrategyTree(
   mode: BuilderMode,
   selectedBlock: string | undefined,
   check: CheckAnswer | null,
-  missions: OrbMission[],
+  missions: MissionRow[],
   testView: TestView | null,
 ): { nodes: Node[]; edges: Edge[] } {
   const flat = walkStrategyTree(doc.tree);
@@ -327,7 +327,7 @@ export function LiveFlow({
   mode: BuilderMode;
   nav: BuilderNav;
   check: CheckAnswer | null;
-  missions: OrbMission[];
+  missions: MissionRow[];
   testView: TestView | null;
 }) {
   const wrap = React.useRef<HTMLDivElement>(null);

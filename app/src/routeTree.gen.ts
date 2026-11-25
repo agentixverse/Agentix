@@ -31,7 +31,6 @@ import { Route as MainObservatoryOrbsIndexRouteImport } from './routes/_main/obs
 import { Route as MainObservatoryOrbsOrbIdRouteImport } from './routes/_main/observatory/orbs/$orbId'
 import { Route as MainObservatoryStrategiesIndexRouteImport } from './routes/_main/observatory/strategies/index'
 import { Route as MainObservatoryStrategiesIdRouteImport } from './routes/_main/observatory/strategies/$id'
-import { Route as MainObservatoryStrategiesMockupRouteImport } from './routes/_main/observatory/strategies/mockup'
 import { Route as MainObservatoryStrategiesNewRouteImport } from './routes/_main/observatory/strategies/new'
 import { Route as MainObservatoryThreadsIndexRouteImport } from './routes/_main/observatory/threads/index'
 import { Route as MainObservatoryThreadsIdRouteImport } from './routes/_main/observatory/threads/$id'
@@ -148,12 +147,6 @@ const MainObservatoryStrategiesIdRoute =
     path: '/observatory/strategies/$id',
     getParentRoute: () => MainRouteRoute,
   } as any)
-const MainObservatoryStrategiesMockupRoute =
-  MainObservatoryStrategiesMockupRouteImport.update({
-    id: '/observatory/strategies/mockup',
-    path: '/observatory/strategies/mockup',
-    getParentRoute: () => MainRouteRoute,
-  } as any)
 const MainObservatoryStrategiesNewRoute =
   MainObservatoryStrategiesNewRouteImport.update({
     id: '/observatory/strategies/new',
@@ -192,7 +185,6 @@ export interface FileRoutesByFullPath {
   '/actions/': typeof MainActionsIndexRoute
   '/observatory/orbs/$orbId': typeof MainObservatoryOrbsOrbIdRoute
   '/observatory/strategies/$id': typeof MainObservatoryStrategiesIdRoute
-  '/observatory/strategies/mockup': typeof MainObservatoryStrategiesMockupRoute
   '/observatory/strategies/new': typeof MainObservatoryStrategiesNewRoute
   '/observatory/threads/$id': typeof MainObservatoryThreadsIdRoute
   '/observatory/orbs/': typeof MainObservatoryOrbsIndexRoute
@@ -218,7 +210,6 @@ export interface FileRoutesByTo {
   '/actions': typeof MainActionsIndexRoute
   '/observatory/orbs/$orbId': typeof MainObservatoryOrbsOrbIdRoute
   '/observatory/strategies/$id': typeof MainObservatoryStrategiesIdRoute
-  '/observatory/strategies/mockup': typeof MainObservatoryStrategiesMockupRoute
   '/observatory/strategies/new': typeof MainObservatoryStrategiesNewRoute
   '/observatory/threads/$id': typeof MainObservatoryThreadsIdRoute
   '/observatory/orbs': typeof MainObservatoryOrbsIndexRoute
@@ -247,7 +238,6 @@ export interface FileRoutesById {
   '/_main/actions/': typeof MainActionsIndexRoute
   '/_main/observatory/orbs/$orbId': typeof MainObservatoryOrbsOrbIdRoute
   '/_main/observatory/strategies/$id': typeof MainObservatoryStrategiesIdRoute
-  '/_main/observatory/strategies/mockup': typeof MainObservatoryStrategiesMockupRoute
   '/_main/observatory/strategies/new': typeof MainObservatoryStrategiesNewRoute
   '/_main/observatory/threads/$id': typeof MainObservatoryThreadsIdRoute
   '/_main/observatory/orbs/': typeof MainObservatoryOrbsIndexRoute
@@ -275,7 +265,6 @@ export interface FileRouteTypes {
     | '/actions/'
     | '/observatory/orbs/$orbId'
     | '/observatory/strategies/$id'
-    | '/observatory/strategies/mockup'
     | '/observatory/strategies/new'
     | '/observatory/threads/$id'
     | '/observatory/orbs/'
@@ -301,7 +290,6 @@ export interface FileRouteTypes {
     | '/actions'
     | '/observatory/orbs/$orbId'
     | '/observatory/strategies/$id'
-    | '/observatory/strategies/mockup'
     | '/observatory/strategies/new'
     | '/observatory/threads/$id'
     | '/observatory/orbs'
@@ -329,7 +317,6 @@ export interface FileRouteTypes {
     | '/_main/actions/'
     | '/_main/observatory/orbs/$orbId'
     | '/_main/observatory/strategies/$id'
-    | '/_main/observatory/strategies/mockup'
     | '/_main/observatory/strategies/new'
     | '/_main/observatory/threads/$id'
     | '/_main/observatory/orbs/'
@@ -503,13 +490,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MainObservatoryStrategiesIdRouteImport
       parentRoute: typeof MainRouteRoute
     }
-    '/_main/observatory/strategies/mockup': {
-      id: '/_main/observatory/strategies/mockup'
-      path: '/observatory/strategies/mockup'
-      fullPath: '/observatory/strategies/mockup'
-      preLoaderRoute: typeof MainObservatoryStrategiesMockupRouteImport
-      parentRoute: typeof MainRouteRoute
-    }
     '/_main/observatory/strategies/new': {
       id: '/_main/observatory/strategies/new'
       path: '/observatory/strategies/new'
@@ -560,7 +540,6 @@ interface MainRouteRouteChildren {
   MainActionsIndexRoute: typeof MainActionsIndexRoute
   MainObservatoryOrbsOrbIdRoute: typeof MainObservatoryOrbsOrbIdRoute
   MainObservatoryStrategiesIdRoute: typeof MainObservatoryStrategiesIdRoute
-  MainObservatoryStrategiesMockupRoute: typeof MainObservatoryStrategiesMockupRoute
   MainObservatoryStrategiesNewRoute: typeof MainObservatoryStrategiesNewRoute
   MainObservatoryThreadsIdRoute: typeof MainObservatoryThreadsIdRoute
   MainObservatoryOrbsIndexRoute: typeof MainObservatoryOrbsIndexRoute
@@ -580,7 +559,6 @@ const MainRouteRouteChildren: MainRouteRouteChildren = {
   MainActionsIndexRoute: MainActionsIndexRoute,
   MainObservatoryOrbsOrbIdRoute: MainObservatoryOrbsOrbIdRoute,
   MainObservatoryStrategiesIdRoute: MainObservatoryStrategiesIdRoute,
-  MainObservatoryStrategiesMockupRoute: MainObservatoryStrategiesMockupRoute,
   MainObservatoryStrategiesNewRoute: MainObservatoryStrategiesNewRoute,
   MainObservatoryThreadsIdRoute: MainObservatoryThreadsIdRoute,
   MainObservatoryOrbsIndexRoute: MainObservatoryOrbsIndexRoute,

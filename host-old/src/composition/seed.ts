@@ -18,14 +18,14 @@ const SAMPLE_STRATEGY = {
   connections: {
     bars: {
       room: "market.paper-dex.{assets}.bar.1m",
-      assets: [["x:ETH", "x:USDC"]],
+      assets: [["paper:eth", "paper:usdc"]],
       last: 1,
       wake: "each",
     },
     venue: {
       trade: "paper-dex",
       mode: "spot",
-      assets: ["x:ETH", "x:USDC"],
+      assets: ["paper:eth", "paper:usdc"],
     },
   },
   tree: {
@@ -131,7 +131,7 @@ export async function seedDefaults(
     network: "paper-net",
     ...(extensions.length ? { extensions } : {}),
     starting: [
-      { asset: "x:USDC", amount: "100000000000", decimals: 8 },
+      { asset: "paper:usdc", amount: "10000000000", decimals: 6 },
       { asset: "fiat:usd", amount: "100000000000", decimals: 8 },
     ],
   });

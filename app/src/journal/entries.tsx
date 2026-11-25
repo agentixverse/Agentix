@@ -92,6 +92,38 @@ function issueFailed(e: JournalEntry): DrawnEntry {
   return { title: 'The officer could not answer', who: who(e), body: c.reason ?? '' };
 }
 
+function missionStarted(e: JournalEntry): DrawnEntry {
+  const c = e.content as { deployment_id?: number; version_id?: number; orb_id?: number; assets?: string[]; mode?: string };
+  const parts: string[] = [];
+  if (c.deployment_id != null) parts.push(`deployment #${c.deployment_id}`);
+  if (c.version_id != null) parts.push(`v${c.version_id}`);
+  if (c.orb_id != null) parts.push(`orb #${c.orb_id}`);
+  if (Array.isArray(c.assets) && c.assets.length) parts.push(c.assets.join(" / "));
+  return { title: 'Mission started', who: who(e), body: parts.length ? `Started on ${parts.join(' · ')}.` : 'Mission started.' };
+}
+
+function blockFailed(e: JournalEntry): DrawnEntry {
+  const c = e.content as { block?: string; block_id?: number; name?: string; reason?: string; error?: string; message?: string };
+  const name = c.name ?? c.block ?? (c.block_id != null ? `block #${c.block_id}` : 'A block');
+  const reason = c.reason ?? c.error ?? c.message ?? 'execution failed';
+  return { title: 'Block failed', who: who(e), body: `${name}: ${reason}` };
+}
+
+function blockCantSay(e: JournalEntry): DrawnEntry {
+  const c = e.content as { block?: string; block_id?: number; name?: string; reason?: string; message?: string };
+  const name = c.name ?? c.block ?? (c.block_id != null ? `block #${c.block_id}` : 'A block');
+  const reason = c.reason ?? c.message ?? 'could not evaluate';
+  return { title: 'Block could not say', who: who(e), body: `${name}: ${reason}` };
+}
+
+function expectationDrifted(e: JournalEntry): DrawnEntry {
+  const c = e.content as { block?: string; field?: string; expected?: unknown; actual?: unknown; reason?: string };
+  if (c.reason) return { title: 'Expectation drifted', who: who(e), body: c.reason };
+  const label = [c.block, c.field].filter(Boolean).join('.');
+  const detail = c.expected !== undefined || c.actual !== undefined ? `expected ${String(c.expected ?? '—')}, got ${String(c.actual ?? '—')}` : 'venue state diverged from strategy expectation';
+  return { title: 'Expectation drifted', who: who(e), body: label ? `${label}: ${detail}` : detail };
+}
+
 export const entries: Record<string, (e: JournalEntry) => DrawnEntry> = {
   'chat': chat,
   'issue.said': issueSaid,
@@ -100,8 +132,12 @@ export const entries: Record<string, (e: JournalEntry) => DrawnEntry> = {
   'scout.said': scoutSaid,
   'scout.answered': scoutAnswered,
   'user.feedback': userFeedback,
+  'mission.started': missionStarted,
   'mission.closed': missionClosed,
   'block.asked': blockAsked,
+  'block.failed': blockFailed,
+  'block.cant_say': blockCantSay,
+  'expectation.drifted': expectationDrifted,
   'fill': fill,
 };
 
@@ -125,6 +161,10 @@ export const oldType: Record<string, string> = {
   kill: "SYSTEM_ALERT",
   "kill.lifted": "SYSTEM_ALERT",
   "fill.not_applied": "SYSTEM_ALERT",
+  "block.failed": "SYSTEM_ALERT",
+  "block.cant_say": "SYSTEM_ALERT",
+  "expectation.drifted": "SYSTEM_ALERT",
+  "mission.started": "POSITION_MONITOR",
   "mission.closed": "POSITION_MONITOR",
 };
 

@@ -631,8 +631,9 @@ export async function runInSandbox(deps: { id: number; batch: Batch; cancelled: 
     ...(deps.batch.starting ? [] : ["It had no starting balance, so nothing limited what it could buy."]),
     ...(deps.batch.recorded.length ? ["The scout's answers are replayed only for bars where it ran live."] : []),
   ];
+  const ohlcv = deps.batch.bars.slice(Math.max(deps.batch.first, deps.batch.bars.length - 500));
   return JSON.stringify({
-    bars: deps.batch.bars.length - deps.batch.first, fingerprint: envelope.fingerprint || deps.batch.fingerprint, values: deps.batch.values,
+    bars: deps.batch.bars.length - deps.batch.first, ohlcv, fingerprint: envelope.fingerprint || deps.batch.fingerprint, values: deps.batch.values,
     costs: replay.costs, fills: replay.fills, refused: replay.refused, unmatched: replay.unmatched, kills: replay.kills,
     dust_left: replay.dust_left, realized: replay.realized, fees: replay.fees, still_open: replay.still_open, held_at_end: replay.held_at_end,
     cost_sources: deps.batch.cost_sources, fidelity_gaps,

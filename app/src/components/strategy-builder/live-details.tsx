@@ -5,7 +5,7 @@ import { AlertTriangle, ArrowRight, Check, Code2, ExternalLink, Layers, OctagonX
 
 import { getApiErrorMessage } from "@/api/client";
 import type { HostDeployment } from "@/api/hooks/use-deployments";
-import type { OrbMission } from "@/api/hooks/use-orbs";
+import type { MissionRow } from "@/api/hooks/use-trades";
 import { saveGroupRequest, templateChatRequest, type CheckAnswer } from "@/api/hooks/use-templates";
 import type { JournalRow } from "@/api/hooks/use-tests";
 import { closeRequest, killRequest, stopRequest } from "@/api/hooks/use-trades";
@@ -70,7 +70,7 @@ export function LiveDetailsPanel({
   selectedOrbId?: number;
   onSelectOrb: (orbId: number) => void;
   threads: ThreadRelease[];
-  missions: OrbMission[];
+  missions: MissionRow[];
   journal: JournalRow[];
   onRefreshLive: () => void;
 }) {
@@ -708,7 +708,7 @@ function LiveMissionPanel({
   onRefreshLive,
 }: {
   missionId: number;
-  missions: OrbMission[];
+  missions: MissionRow[];
   sectorId?: number;
   journal: JournalRow[];
   nav: BuilderNav;
