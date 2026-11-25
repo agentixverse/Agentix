@@ -1,0 +1,360 @@
+/**
+ * True Markets UAT thread worker on `agentix:thread`.
+ * Uses Own-Account API Key auth (EC P-256 / ES256) — never `TM-On-Behalf-Of`.
+ */
+import { thread, publish, publishError, Says } from "agentix:thread";
+import { assetsOfWord, barItem, barList, keptBars, msOf } from "./market.js";
+import {
+  DEFAULT_HOST,
+  candlesToBars,
+  clockTickAt,
+  coinOf,
+  createClockBackoff,
+  createTokenManager,
+  instrumentsFromAssets,
+  orderPayloadFrom,
+  parseCredentials,
+  quoteFromCandles,
+  reportFromOrder,
+  signEs256,
+  statementFromBalances,
+  whyFrom,
+} from "./truemarkets.js";
+
+const HOST = DEFAULT_HOST;
+const UNITS = { m: 60_000, h: 3_600_000, d: 86_400_000 };
+const stepOf = (interval) => Number(interval.slice(0, -1)) * UNITS[interval.slice(-1)];
+const ASSETS_TTL_MS = 300_000;
+const RECENT_REPORTS = 50;
+
+const tokens = createTokenManager({ host: HOST });
+
+// ── credentials & HTTP ───────────────────────────────
+async function readCreds(env) {
+  if (!env.secrets) throw new Says("no secrets binding is available", { kind: "unauthorized" });
+  const [apiKeyJson, keyId, privateKey] = await Promise.all([
+    env.secrets.get("api_key_json"),
+    env.secrets.get("key_id"),
+    env.secrets.get("private_key"),
+  ]);
+  try {
+    const creds = parseCredentials({ apiKeyJson, keyId, privateKey });
+    if (!creds) throw new Says("no api_key_json (or key_id + private_key) is stored for this orb", { kind: "unauthorized" });
+    return creds;
+  } catch (e) {
+    if (e instanceof Says) throw e;
+    throw new Says(`invalid True Markets credentials: ${e.message}`, { kind: "unauthorized" });
+  }
+}
+
+async function send(method, path, { query, body, headers = {} } = {}) {
+  const qs = query ? new URLSearchParams(query).toString() : "";
+  const url = `${HOST}${path}${qs ? `?${qs}` : ""}`;
+  let res;
+  try {
+    res = await fetch(url, {
+      method,
+      headers: {
+        ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+        ...headers,
+      },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    });
+  } catch (e) {
+    throw new Says(`True Markets UAT can't be reached: ${e.message}`, { kind: "venue_down" });
+  }
+  const parsed = await res.json().catch(() => null);
+  if (res.ok) return parsed;
+  const why = whyFrom(res.status, Number(res.headers.get("retry-after")) || 0, parsed);
+  const msg = parsed?.message ?? parsed?.error ?? `True Markets UAT said ${res.status}`;
+  if (why) throw new Says(msg, why);
+  throw Object.assign(new Error(msg), { status: res.status, body: parsed });
+}
+
+const pub = (path, query) => send("GET", path, { query });
+
+async function authed(env, method, path, opts = {}, retried = false) {
+  const creds = await readCreds(env);
+  let jwt;
+  try {
+    jwt = await tokens.getAccessToken(creds, { forceRefresh: retried });
+  } catch (e) {
+    const why = whyFrom(e.status ?? 401, 0, e.body);
+    throw new Says(e.message, why ?? { kind: "unauthorized" });
+  }
+  try {
+    return await send(method, path, {
+      ...opts,
+      headers: { ...(opts.headers ?? {}), Authorization: `Bearer ${jwt}` },
+    });
+  } catch (e) {
+    if (!retried && e instanceof Says && e.kind === "unauthorized") {
+      tokens.invalidate();
+      return authed(env, method, path, opts, true);
+    }
+    throw e;
+  }
+}
+
+// ── public market data ───────────────────────────────
+let assetCache = null;
+async function cachedAssets() {
+  if (!assetCache || Date.now() - assetCache.at > ASSETS_TTL_MS) {
+    const payload = await pub("/v1/gateway/assets");
+    assetCache = { at: Date.now(), instruments: instrumentsFromAssets(payload) };
+  }
+  return assetCache.instruments;
+}
+
+async function instruments() {
+  return cachedAssets();
+}
+
+async function quote({ assets }, now) {
+  const [base, quoted] = assets;
+  const sym = coinOf(base);
+  if (quoted === "fiat:usd" && (sym === "USDC" || sym === "USDT")) {
+    return { bid: "1", ask: "1", bid_size: null, ask_size: null, as_of: now, simulated: true };
+  }
+  const payload = await pub("/v1/defi/market/prices/candles", { symbol: sym });
+  const q = quoteFromCandles(payload, now);
+  if (!q) throw new Says(`no quote available for ${sym}`, { kind: "refused" });
+  return q;
+}
+
+async function venueBars(assets, interval, from, to) {
+  const step = stepOf(interval);
+  const sym = coinOf(assets[0]);
+  const payload = await pub("/v1/defi/market/prices/candles", { symbol: sym });
+  return candlesToBars(payload, step, from, to, Date.now()).map(([t, open, high, low, close, volume]) =>
+    barItem(t, step, { open, high, low, close, volume }),
+  );
+}
+
+async function bars({ assets, interval, from, to }, env) {
+  if (!UNITS[interval?.slice(-1)] || !(from < to)) {
+    throw new Says("interval, from and to are required", { kind: "refused" });
+  }
+  return keptBars(env.store, { assets, interval, from, to }, (lo, hi) => venueBars(assets, interval, lo, hi));
+}
+
+// ── isolated storage for order tracking ──────────────
+async function record(env, change) {
+  for (let tries = 0; tries < 20; tries++) {
+    const { data, version } = await env.storage.read();
+    const next = change({ orders: {}, burned: {}, ...data });
+    if (await env.storage.write(next, version)) return next;
+    await new Promise((r) => setTimeout(r, Math.random() * 20 * (tries + 1)));
+  }
+  throw new Says("its own record is too busy", { kind: "venue_down" });
+}
+const recorded = async (env) => ({ orders: {}, burned: {}, ...(await env.storage.read()).data });
+
+// ── account & trading ────────────────────────────────
+async function statement(env, now) {
+  const [balances, openOrders] = await Promise.all([
+    authed(env, "GET", "/v1/gateway/balances"),
+    authed(env, "GET", "/v1/gateway/orders", { query: { status: "open" } }).catch(() => []),
+  ]);
+  const openList = Array.isArray(openOrders) ? openOrders : Array.isArray(openOrders?.data) ? openOrders.data : [];
+  return statementFromBalances(balances, openList, now);
+}
+
+async function reportOf(env, actionId, placed) {
+  const path = placed.order_id
+    ? `/v1/gateway/orders/${encodeURIComponent(placed.order_id)}`
+    : `/v1/gateway/orders`;
+  const order = placed.order_id
+    ? await authed(env, "GET", path)
+    : await authed(env, "GET", path, { query: { client_order_id: actionId } });
+  const row = order?.data ?? order;
+  return reportFromOrder(actionId, Array.isArray(row) ? row[0] : row, placed.qty);
+}
+
+async function status({ action_id: id }, env) {
+  const r = await recorded(env);
+  const placed = r.orders[id];
+  if (!placed) {
+    await record(env, (x) => ({ ...x, burned: { ...x.burned, [id]: true } }));
+    return { action_id: id, state: "not_found" };
+  }
+  try {
+    return await reportOf(env, id, placed);
+  } catch (e) {
+    if (e.status === 404) {
+      await record(env, (x) => ({ ...x, burned: { ...x.burned, [id]: true } }));
+      return { action_id: id, state: "not_found" };
+    }
+    throw e;
+  }
+}
+
+const qtso = (a) => a.qty ?? { amount: "0", asset: a.base?.asset ?? "x:UNKNOWN", decimals: a.base?.decimals ?? 8 };
+const refused = (a, reason) => ({
+  action_id: a.action_id,
+  state: "rejected",
+  filled: { amount: "0", asset: qtso(a).asset, decimals: qtso(a).decimals },
+  at: Date.now(),
+  reason,
+  simulated: true,
+});
+
+async function trade(called, env) {
+  const { spot, ...envelope } = called;
+  if (!spot) {
+    throw new Says(
+      `this thread trades spot, and this trade names ${Object.keys(envelope).filter((k) => k !== "action_id").join(", ") || "no mode"}`,
+      { kind: "refused" },
+    );
+  }
+  const a = { ...envelope, ...spot };
+  const r = await recorded(env);
+  if (r.burned[a.action_id]) return refused(a, "this id was already answered as not found");
+
+  const payload = orderPayloadFrom(a);
+  const placed = { qty: qtso(a), resting: a.type !== "market", order_id: null };
+  await record(env, (x) => ({ ...x, orders: { ...x.orders, [a.action_id]: placed } }));
+
+  let created;
+  try {
+    created = await authed(env, "POST", "/v1/gateway/orders", { body: payload });
+  } catch (e) {
+    if (e instanceof Says && e.kind !== "refused") throw e;
+    await record(env, (x) => {
+      const { [a.action_id]: _, ...orders } = x.orders;
+      return { ...x, orders, burned: { ...x.burned, [a.action_id]: true } };
+    });
+    return refused(a, e.message);
+  }
+
+  let order = created?.data ?? created;
+  const orderId = order?.id ?? order?.order_id ?? null;
+  if (orderId) {
+    placed.order_id = String(orderId);
+    await record(env, (x) => ({ ...x, orders: { ...x.orders, [a.action_id]: placed } }));
+  }
+
+  // Handle 2-step execution if True Markets returns unsigned payloads to sign & execute.
+  if (orderId && Array.isArray(order?.payloads) && order.payloads.length > 0) {
+    const creds = await readCreds(env);
+    const signatures = await Promise.all(
+      order.payloads.map(async (p) => {
+        const msg = typeof p === "string" ? p : (p.message ?? p.payload ?? JSON.stringify(p));
+        return {
+          ...(typeof p === "object" && p?.id ? { id: p.id } : {}),
+          signature: await signEs256(creds.private_key, msg),
+        };
+      }),
+    );
+    const executed = await authed(env, "POST", `/v1/gateway/orders/${encodeURIComponent(orderId)}/execute`, {
+      body: { signatures },
+    });
+    order = executed?.data ?? executed;
+  }
+
+  return reportFromOrder(a.action_id, order, placed.qty);
+}
+
+async function cancel(a, env) {
+  const r = await recorded(env);
+  const placed = r.orders[a.target];
+  if (!placed) {
+    await record(env, (x) => ({ ...x, burned: { ...x.burned, [a.target]: true } }));
+  } else if (placed.order_id) {
+    try {
+      await authed(env, "DELETE", `/v1/gateway/orders/${encodeURIComponent(placed.order_id)}`);
+    } catch (e) {
+      if (e instanceof Says || e.status !== 404) throw e;
+    }
+  }
+  return { action_id: a.action_id, state: "filled", at: Date.now(), simulated: true };
+}
+
+// ── clock polling ────────────────────────────────────
+let rooms = [];
+let recentReports = [];
+const clockBackoff = createClockBackoff();
+
+async function sayStatement(env, tickAt) {
+  if (!clockBackoff.ready("statement", tickAt)) return;
+  try {
+    const s = await statement(env, Date.now());
+    clockBackoff.ok("statement");
+    publish("statement.{orb}", [s], { time: s.as_of });
+  } catch (e) {
+    clockBackoff.fail("statement", tickAt, e);
+    if (e instanceof Says && e.kind) publishError("statement.{orb}", e);
+  }
+}
+
+async function sayReports(env) {
+  const r = await recorded(env);
+  const reports = [];
+  for (const [id, placed] of Object.entries(r.orders)) {
+    if (placed.done) continue;
+    const report = await reportOf(env, id, placed).catch(() => null);
+    if (!report || report.state === "resting") continue;
+    reports.push(report);
+    await record(env, (x) => ({ ...x, orders: { ...x.orders, [id]: { ...x.orders[id], done: true } } }));
+  }
+  if (!reports.length) return;
+  recentReports = [...reports.reverse(), ...recentReports].slice(0, RECENT_REPORTS);
+  publish("orders.{orb}.report", recentReports, { time: recentReports[0].at ?? Date.now() });
+}
+
+async function onClock(env, at) {
+  const tickAt = clockTickAt(at);
+  await sayStatement(env, tickAt);
+  for (const r of rooms) {
+    if (!r.name.startsWith("market.truemarkets-uat.")) continue;
+    const assets = assetsOfWord(r.assets);
+    if (r.name.endsWith(".quote")) {
+      const key = `quote:${r.name}`;
+      if (!clockBackoff.ready(key, tickAt)) continue;
+      try {
+        const q = await quote({ assets }, Date.now());
+        clockBackoff.ok(key);
+        if (q) publish(r.name, [q], { time: q.as_of });
+      } catch (e) {
+        clockBackoff.fail(key, tickAt, e);
+      }
+    } else if (r.name.includes(".bar.")) {
+      const interval = r.interval;
+      if (!interval || !UNITS[interval.slice(-1)]) continue;
+      const key = `bar:${r.name}`;
+      if (!clockBackoff.ready(key, tickAt)) continue;
+      try {
+        const ms = msOf(interval);
+        const list = await bars({ assets, interval, from: tickAt - r.last * ms, to: tickAt }, env);
+        clockBackoff.ok(key);
+        if (list.length) publish(r.name, ...barList(list, r.last));
+      } catch (e) {
+        clockBackoff.fail(key, tickAt, e);
+      }
+    }
+  }
+  await sayReports(env).catch(() => {});
+}
+
+export default thread({
+  serves: {
+    instruments: () => instruments(),
+    quote: (input) => quote(input, Date.now()),
+    bars: async (input, env) => ({
+      items: (await bars(input, env))
+        .map(({ time, visible_at, body }) => ({ time, ...(visible_at !== undefined ? { visible_at } : {}), body }))
+        .reverse(),
+      simulated: true,
+    }),
+    status: (input, env) => status(input, env),
+    statement: (_input, env) => statement(env, Date.now()),
+    trade,
+    cancel,
+  },
+  async onRooms(next) {
+    rooms = next;
+  },
+  async on(room, _ticks, env, _error, at) {
+    if (room === "clock.5s") await onClock(env, at);
+  },
+});
