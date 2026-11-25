@@ -64,12 +64,43 @@ import {
 import { useSectorStore } from "@/stores/sector-store";
 import type { Sector } from "@/types/sector";
 import { cn } from "@/utils";
-import { createSpaceSwipeState, evaluateTouchSwipe, feedWheelEvent } from "@/utils/space-swipe";
+import {
+  createSpaceSwipeState,
+  evaluateTouchMove,
+  evaluateTouchSwipe,
+  feedWheelEvent,
+  lerpRgb,
+} from "@/utils/space-swipe";
 
 import MissionList, { type MissionRow } from "./missions-in-sidebar";
 import PinnedIssues from "./pinned-issues";
 
-const EASE_OUT = [0.23, 1, 0.32, 1] as const;
+const EASE_OUT_EXPO = [0.16, 1, 0.3, 1] as const;
+const EASE_OUT_EXPO_CSS = "cubic-bezier(0.16, 1, 0.3, 1)";
+
+const SPACE_PANE_VARIANTS = {
+  enter: (dir: number) => ({
+    opacity: 0,
+    x: dir === 0 ? 0 : dir * 40,
+  }),
+  center: {
+    opacity: 1,
+    x: 0,
+    transition: {
+      duration: 0.3,
+      delay: 0.15,
+      ease: EASE_OUT_EXPO,
+    },
+  },
+  exit: (dir: number) => ({
+    opacity: 0,
+    x: dir === 0 ? 0 : dir * -40,
+    transition: {
+      duration: 0.3,
+      ease: EASE_OUT_EXPO,
+    },
+  }),
+};
 
 const navData: { platform: NavItem[] } = {
   platform: [
@@ -171,10 +202,14 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const [archiveOpen, setArchiveOpen] = React.useState(false);
   const [archiving, setArchiving] = React.useState(false);
 
-  // Swipe direction for subtle slide-in feedback
+  // Swipe direction & live gesture-linked scrub progress (`[-1, 1]`)
   const [swipeDir, setSwipeDir] = React.useState<-1 | 0 | 1>(0);
+  const [dragProgress, setDragProgress] = React.useState(0);
+  const [isScrubbing, setIsScrubbing] = React.useState(false);
   const paneRef = React.useRef<HTMLDivElement>(null);
+  const flyoutRef = React.useRef<HTMLDivElement>(null);
   const wheelStateRef = React.useRef(createSpaceSwipeState());
+  const wheelIdleTimerRef = React.useRef<number | null>(null);
   const touchStartRef = React.useRef<{ x: number; y: number } | null>(null);
 
   // Auto-select first sector when settled and none selected
@@ -208,16 +243,20 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   // swipe (even deltaX = 1) is not preventDefault()'d, the browser commits the entire gesture
   // to Back/Forward history navigation. So we trap ALL horizontal-dominant wheel/touchmove events
   // on the sidebar unconditionally, while leaving vertical scrolling untouched.
+  // Capture-phase non-passive horizontal wheel & touch scrub listeners on both the sidebar pane AND collapsed flyout
   React.useEffect(() => {
-    const el = paneRef.current;
-    if (!el) return;
+    const targets = [paneRef.current, flyoutRef.current].filter((el): el is HTMLDivElement => el !== null);
+    if (targets.length === 0) return;
+
+    const resetScrub = () => {
+      setIsScrubbing(false);
+      setDragProgress(0);
+    };
 
     const onWheel = (e: WheelEvent) => {
       if (isSwipeBlockedTarget(e.target)) return;
       const absX = Math.abs(e.deltaX);
       const absY = Math.abs(e.deltaY);
-      // Trap ANY horizontal-dominant wheel event from the very first pixel (including deltaX=1,
-      // boundary edges, inertia tail, or single-sector state) so browser Back/Forward never fires.
       if (absX > 0 && absX >= absY) {
         e.preventDefault();
         e.stopPropagation();
@@ -234,7 +273,21 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         e.stopPropagation();
       }
       if (res.nextIndex !== null) {
+        if (wheelIdleTimerRef.current !== null) {
+          window.clearTimeout(wheelIdleTimerRef.current);
+          wheelIdleTimerRef.current = null;
+        }
+        resetScrub();
         switchToIndex(res.nextIndex, res.direction);
+      } else if (res.handled && res.dragProgress !== 0) {
+        setIsScrubbing(true);
+        setDragProgress(res.dragProgress);
+        if (wheelIdleTimerRef.current !== null) window.clearTimeout(wheelIdleTimerRef.current);
+        wheelIdleTimerRef.current = window.setTimeout(() => {
+          wheelStateRef.current.accum = 0;
+          resetScrub();
+          wheelIdleTimerRef.current = null;
+        }, 140);
       }
     };
 
@@ -251,17 +304,24 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       const start = touchStartRef.current;
       if (!start || e.touches.length !== 1) return;
       const t = e.touches[0]!;
-      const dx = Math.abs(t.clientX - start.x);
-      const dy = Math.abs(t.clientY - start.y);
-      if (dx > 4 && dx > dy) {
+      const rawDx = t.clientX - start.x;
+      const rawDy = t.clientY - start.y;
+      if (Math.abs(rawDx) > 4 && Math.abs(rawDx) > Math.abs(rawDy)) {
         e.preventDefault();
         e.stopPropagation();
+      }
+      if (sectors.length <= 1) return;
+      const res = evaluateTouchMove({ dx: rawDx, dy: rawDy }, sectors.length, activeIndex);
+      if (res.handled) {
+        setIsScrubbing(true);
+        setDragProgress(res.dragProgress);
       }
     };
 
     const onTouchEnd = (e: TouchEvent) => {
       const start = touchStartRef.current;
       touchStartRef.current = null;
+      resetScrub();
       if (!start || e.changedTouches.length !== 1 || sectors.length <= 1) return;
       const t = e.changedTouches[0]!;
       const res = evaluateTouchSwipe(
@@ -274,22 +334,56 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       }
     };
 
-    el.addEventListener("wheel", onWheel, { passive: false, capture: true });
-    el.addEventListener("touchstart", onTouchStart, { passive: true, capture: true });
-    el.addEventListener("touchmove", onTouchMove, { passive: false, capture: true });
-    el.addEventListener("touchend", onTouchEnd, { passive: true, capture: true });
+    for (const el of targets) {
+      el.addEventListener("wheel", onWheel, { passive: false, capture: true });
+      el.addEventListener("touchstart", onTouchStart, { passive: true, capture: true });
+      el.addEventListener("touchmove", onTouchMove, { passive: false, capture: true });
+      el.addEventListener("touchend", onTouchEnd, { passive: true, capture: true });
+    }
     return () => {
-      el.removeEventListener("wheel", onWheel, { capture: true });
-      el.removeEventListener("touchstart", onTouchStart, { capture: true });
-      el.removeEventListener("touchmove", onTouchMove, { capture: true });
-      el.removeEventListener("touchend", onTouchEnd, { capture: true });
+      if (wheelIdleTimerRef.current !== null) window.clearTimeout(wheelIdleTimerRef.current);
+      for (const el of targets) {
+        el.removeEventListener("wheel", onWheel, { capture: true });
+        el.removeEventListener("touchstart", onTouchStart, { capture: true });
+        el.removeEventListener("touchmove", onTouchMove, { capture: true });
+        el.removeEventListener("touchend", onTouchEnd, { capture: true });
+      }
     };
-  }, [sectors.length, activeIndex, switchToIndex]);
+  }, [sectors.length, activeIndex, switchToIndex, flyoutOpen]);
 
   const activeMode = activeSector?.mode === "live" ? "live" : "paper";
   const activeIconKey = getSectorIconKey(prefs, activeSector?.id, activeMode);
   const ActiveIcon = getSectorIconComponent(activeIconKey);
-  const activeTint = getSectorTint(prefs, activeSector?.id, activeMode);
+  const activeTint = getSectorTint(prefs, activeSector?.id, activeMode, activeIndex);
+
+  // Live RGB color lerping toward the neighbor sector while scrubbing
+  const liveRgb = React.useMemo(() => {
+    if (dragProgress === 0 || sectors.length <= 1) return activeTint.rgb;
+    const neighborIndex = dragProgress > 0 ? activeIndex + 1 : activeIndex - 1;
+    const neighbor = sectors[neighborIndex];
+    if (!neighbor) return activeTint.rgb;
+    const nMode = neighbor.mode === "live" ? "live" : "paper";
+    const neighborTint = getSectorTint(prefs, neighbor.id, nMode, neighborIndex);
+    return lerpRgb(activeTint.rgb, neighborTint.rgb, Math.abs(dragProgress));
+  }, [dragProgress, sectors, activeIndex, prefs, activeTint.rgb]);
+
+  const [lr, lg, lb] = liveRgb;
+  const colorTransition = isScrubbing
+    ? "none"
+    : `background 0.3s ${EASE_OUT_EXPO_CSS}, background-color 0.3s ${EASE_OUT_EXPO_CSS}, box-shadow 0.3s ${EASE_OUT_EXPO_CSS}`;
+  const headerGradientStyle: React.CSSProperties = {
+    background: `linear-gradient(90deg, rgba(${lr}, ${lg}, ${lb}, 0.16) 0%, rgba(${lr}, ${lg}, ${lb}, 0.06) 60%, transparent 100%)`,
+    transition: colorTransition,
+  };
+  const ambientTintStyle: React.CSSProperties = {
+    backgroundColor: `rgba(${lr}, ${lg}, ${lb}, 0.045)`,
+    transition: colorTransition,
+  };
+  const activePillStyle: React.CSSProperties = {
+    backgroundColor: `rgba(${lr}, ${lg}, ${lb}, 0.18)`,
+    boxShadow: `inset 0 0 0 1px rgba(${lr}, ${lg}, ${lb}, 0.32)`,
+    transition: colorTransition,
+  };
 
   // Missions for collapsed hover flyout (shares cache with MissionList)
   const flyoutMissionsQuery = useQuery({
@@ -404,25 +498,21 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
 
           {/* C. Sector Space Band + Tinted Lower Sector Workspace */}
           <div
-            className={cn(
-              "flex min-h-0 flex-1 flex-col border-t border-sidebar-border/70 transition-colors duration-200",
-              activeTint.ambientBg,
-            )}
+            style={ambientTintStyle}
+            className="flex min-h-0 flex-1 flex-col border-t border-sidebar-border/70"
           >
             {/* Calm non-switching Space Header: <Icon> <SectorName> [PAPER|LIVE] ••• */}
             <div
               ref={spaceHeaderRef}
               onMouseEnter={openFlyout}
               onMouseLeave={scheduleCloseFlyout}
-              className={cn(
-                "flex items-center gap-1.5 border-b border-sidebar-border/60 px-3 py-2 transition-colors duration-200 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-1",
-                activeTint.headerBg,
-              )}
+              style={headerGradientStyle}
+              className="flex items-center gap-1.5 border-b border-sidebar-border/60 px-3 py-2 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-1"
               data-testid="sector-space-header"
             >
               <div
                 className="flex min-w-0 flex-1 items-center gap-2 select-none group-data-[collapsible=icon]:flex-none group-data-[collapsible=icon]:justify-center"
-                title={activeSector?.name ?? "Active Sector"}
+                title={isCollapsed ? undefined : (activeSector?.name ?? "Active Sector")}
               >
                 <ActiveIcon className={cn("size-4 shrink-0", activeTint.pillText)} strokeWidth={1.75} />
                 <span className="truncate text-sm font-medium text-foreground group-data-[collapsible=icon]:hidden">
@@ -502,25 +592,37 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
               )}
             </div>
 
-            {/* Directional slide-in Space content */}
-            <AnimatePresence mode="wait" initial={false}>
-              <motion.div
-                key={activeSector?.id ?? "none"}
-                initial={
-                  prefersReducedMotion || swipeDir === 0
-                    ? { opacity: 0.92 }
-                    : { opacity: 0, translateX: swipeDir * 10 }
-                }
-                animate={{ opacity: 1, translateX: 0 }}
-                exit={{ opacity: 0.92 }}
-                transition={{ duration: 0.16, ease: EASE_OUT }}
-                className="flex min-h-0 flex-1 flex-col"
-              >
-                {/* Pinned Open Issues + Pinned Missions + Main Missions + Settled Drawer */}
-                <PinnedIssues />
-                <MissionList />
-              </motion.div>
-            </AnimatePresence>
+            {/* Exact tabs.html cross-slide (`easeOutExpo`, 40px, 0.3s out / 0.3s+0.15s in) + live 60fps scrub layer */}
+            <div
+              className="relative flex min-h-0 flex-1 flex-col overflow-hidden"
+              style={
+                prefersReducedMotion
+                  ? undefined
+                  : {
+                      transform: dragProgress !== 0 ? `translateX(${-dragProgress * 40}px)` : "translateX(0px)",
+                      opacity: dragProgress !== 0 ? 1 - Math.abs(dragProgress) * 0.35 : 1,
+                      transition: isScrubbing
+                        ? "none"
+                        : `transform 0.25s ${EASE_OUT_EXPO_CSS}, opacity 0.25s ${EASE_OUT_EXPO_CSS}`,
+                    }
+              }
+            >
+              <AnimatePresence mode="popLayout" custom={swipeDir} initial={false}>
+                <motion.div
+                  key={activeSector?.id ?? "none"}
+                  custom={swipeDir}
+                  variants={prefersReducedMotion ? undefined : SPACE_PANE_VARIANTS}
+                  initial={prefersReducedMotion ? { opacity: 0.92 } : "enter"}
+                  animate={prefersReducedMotion ? { opacity: 1 } : "center"}
+                  exit={prefersReducedMotion ? { opacity: 0 } : "exit"}
+                  className="flex min-h-0 flex-1 flex-col"
+                >
+                  {/* Pinned Open Issues + Pinned Missions + Main Missions + Settled Drawer */}
+                  <PinnedIssues />
+                  <MissionList />
+                </motion.div>
+              </AnimatePresence>
+            </div>
           </div>
         </SidebarContent>
 
@@ -556,7 +658,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                 const sMode = s.mode === "live" ? "live" : "paper";
                 const sIconKey = getSectorIconKey(prefs, s.id, sMode);
                 const SIcon = getSectorIconComponent(sIconKey);
-                const sTint = getSectorTint(prefs, s.id, sMode);
+                const sTint = getSectorTint(prefs, s.id, sMode, idx);
                 const isCurrent = s.id === activeSector?.id;
                 const hasIssues = (openIssueSectors.get(s.id) ?? 0) > 0;
 
@@ -570,10 +672,11 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                     title={`${s.name} (${sMode.toUpperCase()})`}
                     data-testid={`space-dot-${s.id}`}
                     onClick={() => switchToIndex(idx, idx > activeIndex ? 1 : idx < activeIndex ? -1 : 0)}
+                    style={isCurrent ? activePillStyle : undefined}
                     className={cn(
-                      "relative grid size-7 shrink-0 cursor-pointer place-items-center rounded-lg transition-[transform,background-color,color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.96]",
+                      "relative grid size-7 shrink-0 cursor-pointer place-items-center rounded-lg transition-[transform,color] duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] active:scale-[0.96]",
                       isCurrent
-                        ? cn(sTint.pillBg, sTint.pillText, "ring-1", sTint.ring)
+                        ? sTint.pillText
                         : "text-muted-foreground/60 hover:bg-sidebar-accent/70 hover:text-foreground",
                     )}
                   >
@@ -612,6 +715,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       <AnimatePresence initial={false}>
         {isCollapsed && flyoutOpen && activeSector && (
           <motion.div
+            ref={flyoutRef}
             key="collapsed-space-flyout"
             data-testid="collapsed-space-flyout"
             onClick={(e) => e.stopPropagation()}
@@ -622,12 +726,12 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
             initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.97, translateX: -4 }}
             animate={{ opacity: 1, scale: 1, translateX: 0 }}
             exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.97, translateX: -4 }}
-            transition={{ duration: 0.16, ease: EASE_OUT }}
+            transition={{ duration: 0.16, ease: EASE_OUT_EXPO }}
             style={{ top: flyoutTop }}
-            className="fixed left-[calc(var(--sidebar-width-icon)+8px)] z-50 w-60 origin-left overflow-hidden rounded-xl border border-border/80 bg-popover text-popover-foreground shadow-[0_4px_16px_-4px_rgba(0,0,0,0.28),0_1px_2px_rgba(0,0,0,0.08)]"
+            className="fixed left-[calc(var(--sidebar-width-icon)+8px)] z-50 w-60 origin-left overflow-hidden rounded-xl border border-border/80 bg-popover text-popover-foreground shadow-[0_4px_16px_-4px_rgba(0,0,0,0.28),0_1px_2px_rgba(0,0,0,0.08)] overscroll-x-none touch-pan-y"
           >
-            {/* Header */}
-            <div className={cn("flex items-center gap-2 border-b border-border/60 px-3 py-2.5", activeTint.headerBg)}>
+            {/* Header with live RGB color lerp */}
+            <div style={headerGradientStyle} className="flex items-center gap-2 border-b border-border/60 px-3 py-2.5">
               <ActiveIcon className={cn("size-4 shrink-0", activeTint.pillText)} strokeWidth={1.75} />
               <span className="min-w-0 flex-1 truncate text-sm font-medium">{activeSector.name}</span>
               <span
@@ -642,39 +746,64 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
               </span>
             </div>
 
-            {/* Body: Pinned + non-settled missions */}
-            <div className="max-h-56 overflow-y-auto p-1.5">
-              {flyoutMissions.length === 0 ? (
-                <p className="px-2.5 py-3 text-center text-xs text-muted-foreground">No active missions</p>
-              ) : (
-                <ul className="flex flex-col gap-0.5">
-                  {flyoutMissions.map((m) => {
-                    const s = sign(m);
-                    const MIcon = s === "up" ? TrendingUp : s === "down" ? TrendingDown : MapIcon;
-                    const iconColor =
-                      s === "up" ? "text-emerald-500" : s === "down" ? "text-red-500" : "text-muted-foreground";
-                    const sym = m.pair ? m.pair.split("/")[0]?.trim() : null;
-                    return (
-                      <li key={m.id}>
-                        <Link
-                          to="/actions/$actionId"
-                          params={{ actionId: String(m.id) }}
-                          onClick={() => setFlyoutOpen(false)}
-                          className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-sm text-foreground/85 transition-colors hover:bg-accent hover:text-accent-foreground"
-                        >
-                          <MIcon className={cn("size-4 shrink-0", iconColor)} />
-                          <span className="tabular-nums">#{m.id}</span>
-                          {sym && (
-                            <span className="ml-auto rounded bg-muted/60 px-1 py-0.5 font-mono text-[10px] text-muted-foreground">
-                              {sym}
-                            </span>
-                          )}
-                        </Link>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
+            {/* Body: Pinned + non-settled missions with tabs.html cross-slide + live scrub */}
+            <div
+              style={{
+                ...ambientTintStyle,
+                ...(prefersReducedMotion
+                  ? {}
+                  : {
+                      transform: dragProgress !== 0 ? `translateX(${-dragProgress * 40}px)` : "translateX(0px)",
+                      opacity: dragProgress !== 0 ? 1 - Math.abs(dragProgress) * 0.35 : 1,
+                      transition: isScrubbing
+                        ? "none"
+                        : `transform 0.25s ${EASE_OUT_EXPO_CSS}, opacity 0.25s ${EASE_OUT_EXPO_CSS}, background-color 0.3s ${EASE_OUT_EXPO_CSS}`,
+                    }),
+              }}
+              className="relative max-h-56 overflow-x-hidden overflow-y-auto p-1.5"
+            >
+              <AnimatePresence mode="popLayout" custom={swipeDir} initial={false}>
+                <motion.div
+                  key={activeSector.id}
+                  custom={swipeDir}
+                  variants={prefersReducedMotion ? undefined : SPACE_PANE_VARIANTS}
+                  initial={prefersReducedMotion ? { opacity: 0.92 } : "enter"}
+                  animate={prefersReducedMotion ? { opacity: 1 } : "center"}
+                  exit={prefersReducedMotion ? { opacity: 0 } : "exit"}
+                >
+                  {flyoutMissions.length === 0 ? (
+                    <p className="px-2.5 py-3 text-center text-xs text-muted-foreground">No active missions</p>
+                  ) : (
+                    <ul className="flex flex-col gap-0.5">
+                      {flyoutMissions.map((m) => {
+                        const s = sign(m);
+                        const MIcon = s === "up" ? TrendingUp : s === "down" ? TrendingDown : MapIcon;
+                        const iconColor =
+                          s === "up" ? "text-emerald-500" : s === "down" ? "text-red-500" : "text-muted-foreground";
+                        const sym = m.pair ? m.pair.split("/")[0]?.trim() : null;
+                        return (
+                          <li key={m.id}>
+                            <Link
+                              to="/actions/$actionId"
+                              params={{ actionId: String(m.id) }}
+                              onClick={() => setFlyoutOpen(false)}
+                              className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-sm text-foreground/85 transition-colors hover:bg-accent hover:text-accent-foreground"
+                            >
+                              <MIcon className={cn("size-4 shrink-0", iconColor)} />
+                              <span className="tabular-nums">#{m.id}</span>
+                              {sym && (
+                                <span className="ml-auto rounded bg-muted/60 px-1 py-0.5 font-mono text-[10px] text-muted-foreground">
+                                  {sym}
+                                </span>
+                              )}
+                            </Link>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </motion.div>
+              </AnimatePresence>
             </div>
 
             {/* Bottom Space dots inside flyout */}
@@ -684,7 +813,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                   const sMode = s.mode === "live" ? "live" : "paper";
                   const sIconKey = getSectorIconKey(prefs, s.id, sMode);
                   const SIcon = getSectorIconComponent(sIconKey);
-                  const sTint = getSectorTint(prefs, s.id, sMode);
+                  const sTint = getSectorTint(prefs, s.id, sMode, idx);
                   const isCurrent = s.id === activeSector.id;
                   return (
                     <button
@@ -693,10 +822,11 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                       title={`${s.name} (${sMode.toUpperCase()})`}
                       aria-label={`Switch to ${s.name}`}
                       onClick={() => switchToIndex(idx, idx > activeIndex ? 1 : idx < activeIndex ? -1 : 0)}
+                      style={isCurrent ? activePillStyle : undefined}
                       className={cn(
-                        "grid size-6 shrink-0 cursor-pointer place-items-center rounded-md transition-[transform,background-color,color] duration-150 active:scale-[0.96]",
+                        "grid size-6 shrink-0 cursor-pointer place-items-center rounded-md transition-[transform,color] duration-150 active:scale-[0.96]",
                         isCurrent
-                          ? cn(sTint.pillBg, sTint.pillText, "ring-1", sTint.ring)
+                          ? sTint.pillText
                           : "text-muted-foreground/60 hover:bg-accent hover:text-foreground",
                       )}
                     >

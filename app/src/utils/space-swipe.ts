@@ -1,3 +1,5 @@
+export type RgbTuple = [number, number, number];
+
 export interface SpaceSwipeState {
   accum: number;
   lockedUntil: number;
@@ -18,18 +20,51 @@ export interface WheelResult {
   handled: boolean;
   nextIndex: number | null;
   direction: -1 | 1 | 0;
+  dragOffsetPx: number;
+  dragProgress: number;
 }
 
-const WHEEL_THRESHOLD = 48;
+export const SCRUB_DISTANCE_PX = 88;
+export const COMMIT_PROGRESS = 0.48;
+export const EDGE_RUBBER_BAND = 0.22;
 const LOCK_MS = 420;
 const QUIET_MS = 120;
 const QUIET_DELTA = 3;
 const GESTURE_GAP_MS = 160;
 
+export function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
+/** Linearly interpolate between two RGB color tuples (`t` clamped to `[0, 1]`). */
+export function lerpRgb(a: RgbTuple, b: RgbTuple, t: number): RgbTuple {
+  const k = clamp(t, 0, 1);
+  return [
+    Math.round(a[0] + (b[0] - a[0]) * k),
+    Math.round(a[1] + (b[1] - a[1]) * k),
+    Math.round(a[2] + (b[2] - a[2]) * k),
+  ];
+}
+
+/** Apply `0.22×` rubber-band damping when pulling past sector `0` or sector `N - 1`. */
+export function applyEdgeRubberBand(
+  rawOffsetPx: number,
+  currentIndex: number,
+  sectorCount: number,
+): number {
+  const pullingPastStart = currentIndex <= 0 && rawOffsetPx < 0;
+  const pullingPastEnd = currentIndex >= sectorCount - 1 && rawOffsetPx > 0;
+  if (pullingPastStart || pullingPastEnd) {
+    return rawOffsetPx * EDGE_RUBBER_BAND;
+  }
+  return rawOffsetPx;
+}
+
 /**
- * Pure horizontal trackpad/wheel swipe state machine for Sector Spaces.
+ * Pure horizontal trackpad/wheel swipe & scrub state machine for Sector Spaces.
  * - Engages only when horizontal intent is clear (`|dx| > |dy| * 1.4` and `|dx| > 2`).
- * - Switches once when accumulated `|deltaX| >= 48`, clamped to `[0, sectorCount - 1]`.
+ * - Returns live `dragOffsetPx` & `dragProgress` in `[-1, 1]` for 60fps gesture-linked scrubbing.
+ * - Commits once when `|dragProgress| >= 0.48`, clamped to `[0, sectorCount - 1]`.
  * - Locks out inertia tail until `420ms` elapses OR `|deltaX| < 3` is sustained for `120ms`.
  */
 export function feedWheelEvent(
@@ -39,7 +74,7 @@ export function feedWheelEvent(
   currentIndex: number,
 ): WheelResult {
   if (sectorCount <= 1) {
-    return { handled: false, nextIndex: null, direction: 0 };
+    return { handled: false, nextIndex: null, direction: 0, dragOffsetPx: 0, dragProgress: 0 };
   }
 
   const { deltaX, deltaY, now } = input;
@@ -59,18 +94,29 @@ export function feedWheelEvent(
         state.quietSince = null;
         state.accum = 0;
       } else {
-        // Still settling — swallow horizontal tail if horizontal
-        return { handled: absX > absY * 1.4 && absX > 0, nextIndex: null, direction: 0 };
+        return {
+          handled: absX > absY * 1.4 && absX > 0,
+          nextIndex: null,
+          direction: 0,
+          dragOffsetPx: 0,
+          dragProgress: 0,
+        };
       }
     } else {
       state.quietSince = null;
-      return { handled: absX > absY * 1.4, nextIndex: null, direction: 0 };
+      return {
+        handled: absX > absY * 1.4,
+        nextIndex: null,
+        direction: 0,
+        dragOffsetPx: 0,
+        dragProgress: 0,
+      };
     }
   }
 
   // Require clear horizontal intent
   if (!(absX > absY * 1.4 && absX > 2)) {
-    return { handled: false, nextIndex: null, direction: 0 };
+    return { handled: false, nextIndex: null, direction: 0, dragOffsetPx: 0, dragProgress: 0 };
   }
 
   // Reset accumulator if there was a pause between gestures
@@ -80,25 +126,55 @@ export function feedWheelEvent(
   state.lastWheelAt = now;
   state.accum += deltaX;
 
-  if (Math.abs(state.accum) >= WHEEL_THRESHOLD) {
-    const dir: -1 | 1 = state.accum > 0 ? 1 : -1;
-    const clamped = Math.max(0, Math.min(sectorCount - 1, currentIndex + dir));
+  const dampedOffset = applyEdgeRubberBand(state.accum, currentIndex, sectorCount);
+  const progress = clamp(dampedOffset / SCRUB_DISTANCE_PX, -1, 1);
+
+  if (Math.abs(progress) >= COMMIT_PROGRESS) {
+    const dir: -1 | 1 = progress > 0 ? 1 : -1;
+    const clamped = clamp(currentIndex + dir, 0, sectorCount - 1);
     state.accum = 0;
     state.lockedUntil = now + LOCK_MS;
     state.quietSince = null;
     if (clamped !== currentIndex) {
-      return { handled: true, nextIndex: clamped, direction: dir };
+      return { handled: true, nextIndex: clamped, direction: dir, dragOffsetPx: 0, dragProgress: 0 };
     }
-    return { handled: true, nextIndex: null, direction: 0 };
+    return { handled: true, nextIndex: null, direction: 0, dragOffsetPx: dampedOffset, dragProgress: progress };
   }
 
-  return { handled: true, nextIndex: null, direction: 0 };
+  return {
+    handled: true,
+    nextIndex: null,
+    direction: 0,
+    dragOffsetPx: dampedOffset,
+    dragProgress: progress,
+  };
+}
+
+/** Live touchmove scrub progress (`dx < 0` = swiping left toward next sector = positive progress). */
+export function evaluateTouchMove(
+  input: { dx: number; dy: number },
+  sectorCount: number,
+  currentIndex: number,
+): { handled: boolean; dragOffsetPx: number; dragProgress: number } {
+  if (sectorCount <= 1) return { handled: false, dragOffsetPx: 0, dragProgress: 0 };
+  const absX = Math.abs(input.dx);
+  const absY = Math.abs(input.dy);
+  if (!(absX > absY * 1.35 && absX > 4)) {
+    return { handled: false, dragOffsetPx: 0, dragProgress: 0 };
+  }
+  // Invert dx so swiping finger left (dx < 0) gives positive progress toward next sector
+  const rawOffset = -input.dx;
+  const damped = applyEdgeRubberBand(rawOffset, currentIndex, sectorCount);
+  return {
+    handled: true,
+    dragOffsetPx: damped,
+    dragProgress: clamp(damped / SCRUB_DISTANCE_PX, -1, 1),
+  };
 }
 
 /**
- * Pure touchscreen horizontal swipe evaluator.
- * - Triggers only when `|dx| >= 48` and `|dx| > |dy| * 1.5`.
- * - Finger swiping left (`dx < 0`) advances to next sector (`+1`); swiping right (`dx > 0`) goes to previous (`-1`).
+ * Pure touchscreen horizontal swipe commit evaluator on `touchend`.
+ * - Triggers only when `|dx| >= 48` (or `|progress| >= 0.48`) and `|dx| > |dy| * 1.5`.
  */
 export function evaluateTouchSwipe(
   input: { dx: number; dy: number },
@@ -112,6 +188,6 @@ export function evaluateTouchSwipe(
     return { nextIndex: null, direction: 0 };
   }
   const dir: -1 | 1 = input.dx < 0 ? 1 : -1;
-  const clamped = Math.max(0, Math.min(sectorCount - 1, currentIndex + dir));
+  const clamped = clamp(currentIndex + dir, 0, sectorCount - 1);
   return clamped !== currentIndex ? { nextIndex: clamped, direction: dir } : { nextIndex: null, direction: 0 };
 }
