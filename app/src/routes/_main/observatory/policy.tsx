@@ -73,11 +73,26 @@ function Form({
             <span className="text-muted-foreground">
               {field.label} <span className="text-xs">{field.mark}</span>
             </span>
-            <input
-              value={values[field.key] ?? ''}
-              onChange={(e) => setValues((v) => ({ ...v, [field.key]: e.target.value }))}
-              className="w-48 rounded-md border border-input bg-background px-2.5 py-1.5 text-sm"
-            />
+            {field.kind === 'usd' ? (
+              <div className="relative w-48">
+                <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">
+                  $
+                </span>
+                <input
+                  value={values[field.key] ?? ''}
+                  onChange={(e) => setValues((v) => ({ ...v, [field.key]: e.target.value }))}
+                  placeholder="e.g. 500"
+                  inputMode="decimal"
+                  className="w-full rounded-md border border-input bg-background pl-6 pr-2.5 py-1.5 text-sm"
+                />
+              </div>
+            ) : (
+              <input
+                value={values[field.key] ?? ''}
+                onChange={(e) => setValues((v) => ({ ...v, [field.key]: e.target.value }))}
+                className="w-48 rounded-md border border-input bg-background px-2.5 py-1.5 text-sm"
+              />
+            )}
           </label>
         ))}
         <div>
@@ -135,13 +150,19 @@ function TradespaceForm({ policy }: { policy: Policy }) {
           <span className="text-muted-foreground">
             Max at risk (USD) <span className="text-xs">(only while Agentix runs)</span>
           </span>
-          <input
-            data-testid="tradespace-max-at-risk"
-            value={maxAtRisk}
-            onChange={(e) => setMaxAtRisk(e.target.value)}
-            placeholder="whole units of 1e-8 USD"
-            className="w-48 rounded-md border border-input bg-background px-2.5 py-1.5 text-sm"
-          />
+          <div className="relative w-48">
+            <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">
+              $
+            </span>
+            <input
+              data-testid="tradespace-max-at-risk"
+              value={maxAtRisk}
+              onChange={(e) => setMaxAtRisk(e.target.value)}
+              placeholder="e.g. 5000"
+              inputMode="decimal"
+              className="w-full rounded-md border border-input bg-background pl-6 pr-2.5 py-1.5 text-sm"
+            />
+          </div>
         </label>
         <div className="flex flex-col gap-2">
           <div className="flex items-center justify-between">
