@@ -203,13 +203,26 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
     [sectors, setActiveSector],
   );
 
-  // Non-passive horizontal wheel & touch swipe listeners on the sidebar pane
+  // Non-passive capture-phase horizontal wheel & touch swipe listeners on the entire sidebar pane.
+  // CRITICAL for macOS Chromium/Arc/Safari: if the VERY FIRST frame of a horizontal two-finger
+  // swipe (even deltaX = 1) is not preventDefault()'d, the browser commits the entire gesture
+  // to Back/Forward history navigation. So we trap ALL horizontal-dominant wheel/touchmove events
+  // on the sidebar unconditionally, while leaving vertical scrolling untouched.
   React.useEffect(() => {
     const el = paneRef.current;
-    if (!el || sectors.length <= 1) return;
+    if (!el) return;
 
     const onWheel = (e: WheelEvent) => {
       if (isSwipeBlockedTarget(e.target)) return;
+      const absX = Math.abs(e.deltaX);
+      const absY = Math.abs(e.deltaY);
+      // Trap ANY horizontal-dominant wheel event from the very first pixel (including deltaX=1,
+      // boundary edges, inertia tail, or single-sector state) so browser Back/Forward never fires.
+      if (absX > 0 && absX >= absY) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      if (sectors.length <= 1) return;
       const res = feedWheelEvent(
         wheelStateRef.current,
         { deltaX: e.deltaX, deltaY: e.deltaY, now: Date.now() },
@@ -218,6 +231,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       );
       if (res.handled) {
         e.preventDefault();
+        e.stopPropagation();
       }
       if (res.nextIndex !== null) {
         switchToIndex(res.nextIndex, res.direction);
@@ -233,10 +247,22 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       touchStartRef.current = { x: t.clientX, y: t.clientY };
     };
 
+    const onTouchMove = (e: TouchEvent) => {
+      const start = touchStartRef.current;
+      if (!start || e.touches.length !== 1) return;
+      const t = e.touches[0]!;
+      const dx = Math.abs(t.clientX - start.x);
+      const dy = Math.abs(t.clientY - start.y);
+      if (dx > 4 && dx > dy) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+
     const onTouchEnd = (e: TouchEvent) => {
       const start = touchStartRef.current;
       touchStartRef.current = null;
-      if (!start || e.changedTouches.length !== 1) return;
+      if (!start || e.changedTouches.length !== 1 || sectors.length <= 1) return;
       const t = e.changedTouches[0]!;
       const res = evaluateTouchSwipe(
         { dx: t.clientX - start.x, dy: t.clientY - start.y },
@@ -248,13 +274,15 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       }
     };
 
-    el.addEventListener("wheel", onWheel, { passive: false });
-    el.addEventListener("touchstart", onTouchStart, { passive: true });
-    el.addEventListener("touchend", onTouchEnd, { passive: true });
+    el.addEventListener("wheel", onWheel, { passive: false, capture: true });
+    el.addEventListener("touchstart", onTouchStart, { passive: true, capture: true });
+    el.addEventListener("touchmove", onTouchMove, { passive: false, capture: true });
+    el.addEventListener("touchend", onTouchEnd, { passive: true, capture: true });
     return () => {
-      el.removeEventListener("wheel", onWheel);
-      el.removeEventListener("touchstart", onTouchStart);
-      el.removeEventListener("touchend", onTouchEnd);
+      el.removeEventListener("wheel", onWheel, { capture: true });
+      el.removeEventListener("touchstart", onTouchStart, { capture: true });
+      el.removeEventListener("touchmove", onTouchMove, { capture: true });
+      el.removeEventListener("touchend", onTouchEnd, { capture: true });
     };
   }, [sectors.length, activeIndex, switchToIndex]);
 
@@ -341,7 +369,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         onClick={(e) => e.stopPropagation()}
         onMouseDown={(e) => e.stopPropagation()}
         onPointerDown={(e) => e.stopPropagation()}
-        className="flex min-h-0 flex-1 flex-col overscroll-x-contain"
+        className="flex h-full w-full min-h-0 flex-1 flex-col overscroll-x-none touch-pan-y"
       >
         {/* A. Theme-Adaptive Brand Header */}
         <SidebarHeader className="border-b border-sidebar-border/60 px-3 py-2.5">
