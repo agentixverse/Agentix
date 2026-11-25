@@ -13,7 +13,7 @@ import {
   type ReactFlowInstance,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { AlertTriangle, GitBranch, Layers, Newspaper, ShieldAlert, ShoppingCart, Sparkles, Waves } from "lucide-react";
+import { AlertTriangle, GitBranch, Layers, Newspaper, ShieldAlert, ShoppingCart, Sparkles, UserCheck, Waves } from "lucide-react";
 
 import type { CheckAnswer } from "@/api/hooks/use-templates";
 import type { TestView } from "@/api/hooks/use-tests";
@@ -52,6 +52,7 @@ function iconFor(n: StrategyNode) {
   if (n.type === "if") return GitBranch;
   if (n.type === "all") return Layers;
   if (n.asks_scout) return Sparkles;
+  if (n.asks_user) return UserCheck;
   return Waves;
 }
 
@@ -91,7 +92,7 @@ function CardNode({ data }: NodeProps<Node<CardNodeData>>) {
         ) : null}
       </div>
 
-      {n.tags?.length || n.bound || n.no_return || n.ask?.deadline ? (
+      {n.tags?.length || n.bound || n.no_return || n.ask?.deadline || n.notify || n.asks_scout || n.asks_user || (n.keep && Object.keys(n.keep).length > 0) ? (
         <div className="mt-1.5 flex flex-wrap items-center gap-1 px-3.5 text-[10px]">
           {n.tags?.map((t) => (
             <span key={t} className="rounded bg-muted px-1.5 py-0.5 font-mono text-muted-foreground">
@@ -100,6 +101,12 @@ function CardNode({ data }: NodeProps<Node<CardNodeData>>) {
           ))}
           {n.bound ? <span className="rounded bg-primary/10 px-1.5 py-0.5 font-medium text-primary">bound: {typeof n.bound === "string" ? n.bound : JSON.stringify(n.bound)}</span> : null}
           {n.no_return ? <span className="rounded bg-violet-500/12 px-1.5 py-0.5 font-medium text-violet-600 dark:text-violet-300">no_return</span> : null}
+          {n.notify ? <span className="rounded bg-amber-500/12 px-1.5 py-0.5 font-medium text-amber-600 dark:text-amber-300">notify</span> : null}
+          {n.asks_scout ? <span className="rounded bg-sky-500/12 px-1.5 py-0.5 font-medium text-sky-600 dark:text-sky-300">scout: {n.asks_scout}</span> : null}
+          {n.asks_user ? <span className="rounded bg-emerald-500/12 px-1.5 py-0.5 font-medium text-emerald-600 dark:text-emerald-300">user: {n.asks_user}</span> : null}
+          {n.keep && Object.keys(n.keep).length > 0 ? (
+            <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-muted-foreground">keep: {Object.keys(n.keep).join(", ")}</span>
+          ) : null}
           {n.ask?.deadline ? <span className="rounded bg-muted/80 px-1.5 py-0.5 text-muted-foreground">ask {n.ask.deadline}</span> : null}
         </div>
       ) : null}
@@ -134,23 +141,32 @@ function FrameNode({ data }: NodeProps<Node<FrameNodeData>>) {
   const n = parsed.node;
   const isIf = n.type === "if";
   const isAll = n.type === "all";
+  const isBranch = parsed.isBranch;
+  const badgeText = isBranch ? (n.guard ? "WHEN" : "ELSE") : (n.type ?? "group").toUpperCase();
   return (
     <div
       data-testid={`live-frame-${parsed.id}`}
       style={{ width: w, height: h }}
       className={cn(
         "relative rounded-[20px] border-2 border-dashed transition-colors duration-150",
-        isIf ? "border-violet-400/40 bg-violet-500/[0.04]" : isAll ? "border-sky-400/40 bg-sky-500/[0.04]" : "border-border/70 bg-muted/20",
+        isBranch
+          ? "cursor-pointer rounded-2xl border border-violet-400/35 bg-violet-500/[0.05] hover:border-violet-400/60"
+          : isIf
+            ? "border-violet-400/40 bg-violet-500/[0.04]"
+            : isAll
+              ? "border-sky-400/40 bg-sky-500/[0.04]"
+              : "border-border/70 bg-muted/20",
         selected && "border-primary/70",
       )}
     >
       <Handle type="target" position={Position.Left} className="!opacity-0" />
       <Handle id="top" type="target" position={Position.Top} className="!opacity-0" />
       <Handle type="source" position={Position.Right} className="!opacity-0" />
-      <div className="absolute -top-3 left-4 flex items-center gap-1.5 rounded-full border bg-background px-2.5 py-0.5 text-[11px] font-semibold shadow-sm">
+      <div className="absolute -top-3 left-4 flex max-w-[calc(100%-32px)] items-center gap-1.5 rounded-full border bg-background px-2.5 py-0.5 text-[11px] font-semibold shadow-sm">
         <span className="font-mono text-[10px] text-muted-foreground">{parsed.number}</span>
-        <span className={isIf ? "text-violet-500" : isAll ? "text-sky-500" : "text-muted-foreground"}>{(n.type ?? "group").toUpperCase()}</span>
-        <span>{n.title || parsed.id}</span>
+        <span className={isIf || isBranch ? "text-violet-500" : isAll ? "text-sky-500" : "text-muted-foreground"}>{badgeText}</span>
+        <span className="truncate">{n.title || parsed.id}</span>
+        {isBranch && n.guard ? <span className="truncate font-mono text-[10px] font-normal text-muted-foreground">· {n.guard}</span> : null}
         {n.each ? <span className="rounded bg-primary/15 px-1.5 py-0.5 font-mono text-[10px] text-primary">each: {n.each}</span> : null}
       </div>
       {isAll ? (
@@ -222,25 +238,39 @@ function layoutStrategyTree(
         });
         return { w: totalW, h: totalH, entryId: `frame-${parsed.id}`, exitId: `frame-${parsed.id}` };
       } else {
-        // `if`: stack branches vertically inside frame
-        let cy = y + padTop;
-        let maxW = CARD_W;
+        // `if`: stack labeled, clickable branch frames vertically inside the `if` frame
+        let cy = y + padTop + 8;
+        let maxW = CARD_W + 28;
+        const bPadX = 14;
+        const bPadTop = 26;
+        const bPadBottom = 14;
         for (const branch of kids) {
+          const bParsed = byId.get(branch.id) ?? parsed;
           const bKids = branch.children ?? [];
-          let bx = x + padX;
+          let bx = x + padX + bPadX;
           let bH = CARD_H;
           let prevB: string | null = null;
           for (const bk of bKids) {
-            const box = placeSubtree(bk, bx, cy);
+            const box = placeSubtree(bk, bx, cy + bPadTop);
             if (prevB) edges.push({ id: `e-${prevB}-${box.entryId}`, source: prevB, target: box.entryId, markerEnd: arrow, style: { strokeWidth: 2 }, animated: liveAnim });
             prevB = box.exitId;
             bx += box.w + 26;
             bH = Math.max(bH, box.h);
           }
-          maxW = Math.max(maxW, bx - x - 26 - padX);
-          cy += bH + 22;
+          const branchW = Math.max(CARD_W + bPadX * 2, bx - (x + padX) - 26 + bPadX);
+          const branchH = bPadTop + bH + bPadBottom;
+          nodes.push({
+            id: `frame-${bParsed.id}`,
+            type: "frame",
+            position: { x: x + padX, y: cy },
+            data: { parsed: bParsed, w: branchW, h: branchH, selected: selectedBlock === bParsed.id },
+            zIndex: 0,
+            selectable: false,
+          });
+          maxW = Math.max(maxW, branchW);
+          cy += branchH + 22;
         }
-        const totalW = Math.max(CARD_W + padX * 2, maxW + padX * 2);
+        const totalW = Math.max(CARD_W + padX * 2 + 28, maxW + padX * 2);
         const totalH = Math.max(CARD_H + padTop + padBottom, cy - y - 22 + padBottom);
         nodes.push({
           id: `frame-${parsed.id}`,

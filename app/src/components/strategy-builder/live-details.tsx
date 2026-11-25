@@ -252,6 +252,55 @@ function LiveBlockPanel({
               />
             </label>
 
+            {n.type === "listen" ? (
+              <div className="space-y-2 rounded-xl border bg-muted/30 p-3">
+                <div className="text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">Listener</div>
+                <div className="flex items-center justify-between gap-2 text-[12px]">
+                  <span className="text-muted-foreground">Room connection</span>
+                  <span className="rounded bg-background px-2 py-0.5 font-mono text-[11.5px]">{n.on ?? "—"}</span>
+                </div>
+                <label className="flex cursor-pointer items-center gap-1.5 text-[12px]">
+                  <input
+                    type="checkbox"
+                    checked={!!n.notify}
+                    onChange={(e) => patchNode({ notify: e.target.checked || undefined })}
+                    className="accent-primary"
+                  />
+                  <span>Notify scout when triggered</span>
+                </label>
+              </div>
+            ) : null}
+
+            {n.type === "logic" && (n.asks_scout || n.asks_user) ? (
+              <div className="space-y-1.5 rounded-xl border bg-muted/30 p-3 text-[12px]">
+                <div className="text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">
+                  {n.asks_scout ? "Scout gate" : "User approval gate"}
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-muted-foreground">Asks for</span>
+                  <span className="rounded bg-background px-2 py-0.5 font-mono text-[11.5px]">{n.asks_scout ?? n.asks_user}</span>
+                </div>
+                {n.ask?.deadline ? (
+                  <div className="flex items-center justify-between">
+                    <span className="text-muted-foreground">Deadline</span>
+                    <span className="font-mono text-[11.5px]">{n.ask.deadline}</span>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
+            {n.keep && Object.keys(n.keep).length > 0 ? (
+              <div className="space-y-1.5 rounded-xl border bg-muted/30 p-3">
+                <div className="text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">Saved store (`keep`)</div>
+                {Object.entries(n.keep).map(([k, expr]) => (
+                  <div key={k} className="flex items-center justify-between gap-2 text-[11.5px]">
+                    <span className="font-mono font-semibold">{k}</span>
+                    <span className="truncate font-mono text-muted-foreground">{expr}</span>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+
             {n.type === "logic" || n.type === "listen" ? (
               <label className="block space-y-1">
                 <span className="text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">Pass (CEL formula)</span>

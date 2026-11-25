@@ -10,72 +10,266 @@ const BUNDLED_THREADS = ["paper-net", "paper-dex", "indicators", "binance-testne
 const OPEN_SIDE = spot.test!.fills.openSide;
 const CLOSE_SIDE = spot.test!.fills.closeSide;
 
-const SAMPLE_STRATEGY = {
+export const SAMPLE_STRATEGY = {
   agentix: 1,
-  name: "paper-spot-starter",
-  directions: "Sample paper spot strategy seeded on first dev boot.",
-  explore: { every: "1m" },
+  name: "sol-pullback",
+  directions: "Buy SOL dips inside an uptrend on paper-dex. Size down when volatile. Exit on stop, target, stall, or sudden quote shock.",
+  explore: { every: "1h" },
   connections: {
     bars: {
-      room: "market.paper-dex.{assets}.bar.1m",
-      assets: [["paper:eth", "paper:usdc"]],
-      last: 1,
+      room: "market.paper-dex.{assets}.bar.1h",
+      assets: [["paper:sol", "paper:usdc"]],
+      last: 100,
       wake: "each",
+    },
+    ema50: {
+      function: "indicators.ema",
+      when: "bars",
+      deadline: "2s",
+      input: "{'real': bars.body.map(b, b.close), 'time_period': 50}",
+    },
+    rsi14: {
+      function: "indicators.rsi",
+      when: "bars",
+      deadline: "2s",
+      input: "{'real': bars.body.map(b, b.close), 'time_period': 14}",
+    },
+    atr14: {
+      function: "indicators.atr",
+      when: "bars",
+      deadline: "2s",
+      input: "{'high': bars.body.map(b, b.high), 'low': bars.body.map(b, b.low), 'close': bars.body.map(b, b.close), 'time_period': 14}",
+    },
+    quotes: {
+      room: "market.paper-dex.{assets}.quote",
+      assets: [["paper:sol", "paper:usdc"]],
+      last: 5,
+      wake: "each",
+      in_test: "block",
+    },
+    risk_atr: {
+      value: { type: "number" },
+      set_by: "written",
+      is: 2.0,
+    },
+    base_qty: {
+      value: { type: "number", minimum: 0.1, maximum: 10 },
+      set_by: "written",
+      is: 1.0,
+    },
+    scout_size: {
+      value: { type: "number", minimum: 0.5, maximum: 5 },
+      set_by: "scout",
+    },
+    max_hold_ms: {
+      value: { type: "number", exclusiveMinimum: 0, default: 86_400_000 },
+      set_by: "open",
+    },
+    instruments: {
+      value: {
+        type: "object",
+        properties: {
+          tick: { type: "number" },
+          scale: { type: "number" },
+        },
+        required: ["tick", "scale"],
+      },
+      set_by: "written",
+      is: { tick: 0.01, scale: 100.0 },
     },
     venue: {
       trade: "paper-dex",
       mode: "spot",
-      assets: ["paper:eth", "paper:usdc"],
+      assets: ["paper:sol", "paper:usdc"],
+      modifiers: {
+        out: [
+          "data.type == 'stop_loss' ? {'side': data.side, 'type': data.type, 'qty': data.qty, 'trigger_price': double(int(double(int(data.trigger_price / instruments.tick + 0.999999999)) * instruments.tick * instruments.scale + 0.5)) / instruments.scale} : data",
+        ],
+      },
     },
   },
   tree: {
-    id: "t_root",
+    id: "sp_1",
     type: "line",
-    title: "top",
+    title: "sol pullback",
     children: [
-      { id: "t_entry", type: "logic", title: "entry", pass: "true" },
       {
-        id: "t_buy",
-        type: "order",
-        title: "entry order",
-        via: "venue",
-        bound: "once",
-        fields: { side: OPEN_SIDE, type: "market", qty: { cel: "0.1" } },
-        ask: { deadline: "30s", catch: { retry: 3 } },
+        id: "sp_2",
+        type: "logic",
+        title: "uptrend",
+        pass: "bars.body[0].close > ema50.body[0]",
       },
       {
-        id: "t_guard",
-        type: "all",
-        title: "guard",
+        id: "sp_3",
+        type: "logic",
+        title: "pullback",
+        pass: "rsi14.body[0] < 45.0",
+        keep: {
+          low: "bars.body[0].low",
+          atr: "atr14.body[0]",
+          at: "bars.body[0].time",
+        },
+      },
+      {
+        id: "sp_4",
+        type: "logic",
+        title: "scout check",
+        asks_scout: "go",
+        directions: "Confirm the SOL pullback entry inside the uptrend. Hold off if volatility looks disorderly.",
+        ask: { deadline: "20s", catch: "up" },
+      },
+      {
+        id: "sp_5",
+        type: "if",
+        title: "position sizing",
         children: [
           {
-            id: "t_stop",
+            id: "sp_6",
+            title: "calm",
+            guard: "$('#pullback')[0].store.atr / bars.body[0].close < 0.03",
+            children: [
+              {
+                id: "sp_7",
+                type: "order",
+                title: "buy full",
+                tags: ["buys"],
+                via: "venue",
+                bound: "once",
+                fields: {
+                  side: OPEN_SIDE,
+                  type: "market",
+                  qty: { cel: "base_qty" },
+                },
+                ask: { deadline: "30s", catch: { retry: 3 } },
+                no_return: true,
+              },
+            ],
+          },
+          {
+            id: "sp_8",
+            title: "volatile",
+            children: [
+              {
+                id: "sp_9",
+                type: "order",
+                title: "buy half",
+                tags: ["buys"],
+                via: "venue",
+                bound: "once",
+                fields: {
+                  side: OPEN_SIDE,
+                  type: "market",
+                  qty: { cel: "base_qty / 2.0" },
+                },
+                ask: { deadline: "30s", catch: { retry: 3 } },
+                no_return: true,
+              },
+            ],
+          },
+        ],
+      },
+      {
+        id: "sp_10",
+        type: "all",
+        title: "manage",
+        children: [
+          {
+            id: "sp_11",
             type: "order",
             title: "stop",
+            tags: ["exits"],
             via: "venue",
             bound: "once",
             fields: {
               side: CLOSE_SIDE,
               type: "stop_loss",
               qty: "held",
-              trigger_price: { cel: "bars.body[0].close * 0.95" },
+              trigger_price: {
+                cel: "$('#pullback')[0].store.low - risk_atr * $('#pullback')[0].store.atr",
+              },
             },
             ask: { deadline: "30s", catch: { retry: 3 } },
+            on_pass: [[".exits", "active", false]],
           },
           {
-            id: "t_exit_line",
+            id: "sp_12",
             type: "line",
-            title: "exit line",
+            title: "target lane",
             children: [
-              { id: "t_exit", type: "logic", title: "exit", pass: "true" },
               {
-                id: "t_sell",
+                id: "sp_13",
+                type: "logic",
+                title: "target hit",
+                pass: "bars.body[0].close >= $('#pullback')[0].store.low + 3.0 * risk_atr * $('#pullback')[0].store.atr",
+              },
+              {
+                id: "sp_14",
                 type: "order",
-                title: "exit order",
+                title: "take profit",
+                tags: ["exits"],
                 via: "venue",
                 bound: "once",
                 fields: { side: CLOSE_SIDE, type: "market", qty: "held" },
                 ask: { deadline: "30s", catch: { retry: 3 } },
+                on_pass: [[".exits", "active", false]],
+              },
+            ],
+          },
+          {
+            id: "sp_15",
+            type: "line",
+            title: "time lane",
+            children: [
+              {
+                id: "sp_16",
+                type: "logic",
+                title: "stalled",
+                pass: "bars.body[0].time - $('#pullback')[0].store.at >= max_hold_ms",
+              },
+              {
+                id: "sp_17",
+                type: "order",
+                title: "time exit",
+                tags: ["exits"],
+                via: "venue",
+                bound: "once",
+                fields: { side: CLOSE_SIDE, type: "market", qty: "held" },
+                ask: { deadline: "30s", catch: { retry: 3 } },
+                on_pass: [[".exits", "active", false]],
+              },
+            ],
+          },
+          {
+            id: "sp_18",
+            type: "line",
+            title: "shock lane",
+            children: [
+              {
+                id: "sp_19",
+                type: "listen",
+                title: "price shock",
+                on: "quotes",
+                notify: true,
+                pass: "has(quotes.body[0].bid) && double(quotes.body[0].bid) < $('#pullback')[0].store.low - 1.5 * risk_atr * $('#pullback')[0].store.atr",
+                directions: "Explain the sudden quote drop relative to the pullback low.",
+              },
+              {
+                id: "sp_20",
+                type: "logic",
+                title: "confirm exit",
+                asks_user: "go",
+                ask: { deadline: "15m", catch: "end_group" },
+              },
+              {
+                id: "sp_21",
+                type: "order",
+                title: "shock exit",
+                tags: ["exits"],
+                via: "venue",
+                bound: "once",
+                fields: { side: CLOSE_SIDE, type: "market", qty: "held" },
+                ask: { deadline: "30s", catch: { retry: 3 } },
+                on_pass: [[".exits", "active", false]],
               },
             ],
           },
@@ -141,7 +335,7 @@ export async function seedDefaults(
 
   const { template } = createTemplateFile(db, {
     command_id: "seed:template:sample",
-    name: "Paper Spot Starter",
+    name: "SOL Pullback Starter",
     file: JSON.stringify(SAMPLE_STRATEGY),
   });
 
@@ -149,7 +343,8 @@ export async function seedDefaults(
     command_id: "seed:deployment:sample",
     version_id: template.version_id,
     orb_id: orb.id,
-    interval: "1m",
+    interval: "1h",
+    values: { max_hold_ms: 86_400_000 },
   });
   approveDeployment(db, deployment.id, deployment.values_hash);
 
