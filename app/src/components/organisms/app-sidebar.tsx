@@ -336,7 +336,13 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
 
   return (
     <Sidebar collapsible="icon" {...props}>
-      <div ref={paneRef} className="flex min-h-0 flex-1 flex-col overscroll-x-contain">
+      <div
+        ref={paneRef}
+        onClick={(e) => e.stopPropagation()}
+        onMouseDown={(e) => e.stopPropagation()}
+        onPointerDown={(e) => e.stopPropagation()}
+        className="flex min-h-0 flex-1 flex-col overscroll-x-contain"
+      >
         {/* A. Theme-Adaptive Brand Header */}
         <SidebarHeader className="border-b border-sidebar-border/60 px-3 py-2.5">
           <Link
@@ -580,6 +586,9 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
           <motion.div
             key="collapsed-space-flyout"
             data-testid="collapsed-space-flyout"
+            onClick={(e) => e.stopPropagation()}
+            onMouseDown={(e) => e.stopPropagation()}
+            onPointerDown={(e) => e.stopPropagation()}
             onMouseEnter={openFlyout}
             onMouseLeave={scheduleCloseFlyout}
             initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.97, translateX: -4 }}
