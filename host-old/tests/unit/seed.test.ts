@@ -57,7 +57,7 @@ describe("seedDefaults", () => {
       expect(allOrbs).toHaveLength(1);
       expect(allOrbs[0]!.name).toBe("Paper Desk");
       expect(allOrbs[0]!.state).toBe("connected");
-      expect(connected).toEqual([]);
+      expect(connected).toEqual([first.orbId]);
 
       const templates = listTemplateFiles(db, { sectorId: first.sectorId });
       expect(templates).toHaveLength(1);

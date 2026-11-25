@@ -287,10 +287,10 @@ export function createStarterStrategy(name = "sol-pullback", orb?: Orb, threads?
     agentix: 1,
     name: name.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-|-$/g, "") || "sol-pullback",
     directions: "Buy SOL dips inside an uptrend. Size down when volatile. Exit on stop, target, stall, or sudden quote shock.",
-    explore: { every: "1h" },
+    explore: { every: "1m" },
     connections: {
       bars: {
-        room: `market.${tradeThread}.{assets}.bar.1h`,
+        room: `market.${tradeThread}.{assets}.bar.1m`,
         assets: [pair],
         last: 100,
         wake: "each",

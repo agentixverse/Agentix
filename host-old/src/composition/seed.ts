@@ -16,10 +16,10 @@ export const SAMPLE_STRATEGY = {
   agentix: 1,
   name: "sol-pullback",
   directions: "Buy SOL dips inside an uptrend on paper-dex. Size down when volatile. Exit on stop, target, stall, or sudden quote shock.",
-  explore: { every: "1h" },
+  explore: { every: "1m" },
   connections: {
     bars: {
-      room: "market.paper-dex.{assets}.bar.1h",
+      room: "market.paper-dex.{assets}.bar.1m",
       assets: [["paper:sol", "paper:usdc"]],
       last: 100,
       wake: "each",
@@ -333,24 +333,30 @@ export async function seedDefaults(
     starting,
   });
   if (orb.state === "created") {
-    orbs.connected(db, orb.id, null);
-    const seq = append(db, {
-      sector_id: sector.id,
-      mission_id: null,
-      type: "reconcile.baseline",
-      by: { kind: "host" },
-      content: { orb_id: orb.id, balances: starting, as_of: Date.now(), lines: [] },
-    });
-    post(db, {
-      sectorId: sector.id,
-      orbId: orb.id,
-      seq,
-      entry: `opening:${orb.id}`,
-      legs: starting.flatMap((m) => [
-        { account: accounts.asset(m.asset), money: m },
-        { account: accounts.external, money: { ...m, amount: String(-BigInt(m.amount)) } },
-      ]),
-    });
+    if (opts.onOrbCreated) {
+      await opts.onOrbCreated(orb.id);
+    }
+    if (orbs.getOrb(db, orb.id).state === "created") {
+      // Headless unit test without live sandboxes: mark connected and post opening baseline directly.
+      orbs.connected(db, orb.id, null);
+      const seq = append(db, {
+        sector_id: sector.id,
+        mission_id: null,
+        type: "reconcile.baseline",
+        by: { kind: "host" },
+        content: { orb_id: orb.id, balances: starting, as_of: Date.now(), lines: [] },
+      });
+      post(db, {
+        sectorId: sector.id,
+        orbId: orb.id,
+        seq,
+        entry: `opening:${orb.id}`,
+        legs: starting.flatMap((m) => [
+          { account: accounts.asset(m.asset), money: m },
+          { account: accounts.external, money: { ...m, amount: String(-BigInt(m.amount)) } },
+        ]),
+      });
+    }
   }
 
   const { template } = createTemplateFile(db, {
@@ -363,8 +369,8 @@ export async function seedDefaults(
     command_id: "seed:deployment:sample",
     version_id: template.version_id,
     orb_id: orb.id,
-    interval: "1h",
-    values: { max_hold_ms: 86_400_000 },
+    interval: "1m",
+    values: { max_hold_ms: 1_800_000 },
   });
   approveDeployment(db, deployment.id, deployment.values_hash);
 

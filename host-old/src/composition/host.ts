@@ -360,7 +360,7 @@ export function createHost(config: Config, deps: Deps = {}) {
     if (config.seedDefaults) {
       await seedDefaults(d, {
         onOrbCreated: async (orbId) => {
-          if (threads) await q.addRetrying(CONNECT_JOB, { orb_id: orbId }, 8, deps.connectBackoffMs ?? 2_000);
+          if (threads) await connectHandler(() => d, threads)({ orb_id: orbId });
         },
         log,
       });

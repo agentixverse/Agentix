@@ -50,9 +50,9 @@ describe("Full starter strategy (sol-pullback on paper-dex)", () => {
 
       const dep = readDeployment(db, seed.deploymentId);
       expect(dep.state).toBe("deployed");
-      expect(dep.interval).toBe("1h");
+      expect(dep.interval).toBe("1m");
       const rawRow = db.query("SELECT fitted FROM deployments WHERE id = ?").get(seed.deploymentId) as { fitted: string | null };
-      expect(JSON.parse(rawRow.fitted ?? "{}")?.values?.max_hold_ms).toBe(86_400_000);
+      expect(JSON.parse(rawRow.fitted ?? "{}")?.values?.max_hold_ms).toBe(1_800_000);
 
       // Idempotent second call is a no-op
       const second = await seedDefaults(db);
@@ -132,7 +132,7 @@ describe("Full starter strategy (sol-pullback on paper-dex)", () => {
 
     const events = batchEvents({
       file,
-      interval: "1h",
+      interval: "1m",
       from: T0,
       to: T0 + 80 * H,
       ms: H,
