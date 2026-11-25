@@ -731,7 +731,11 @@ export function createHost(config: Config, deps: Deps = {}) {
   function teardown() {
     server?.stop(true);
     server = null;
-    db?.close();
+    try {
+      db?.close();
+    } catch {
+      // If the underlying DB file was unlinked (e.g. SQLITE_IOERR_VNODE), still release the lock.
+    }
     db = null;
     unlock?.();
     unlock = null;
@@ -764,14 +768,17 @@ export function createHost(config: Config, deps: Deps = {}) {
         await queue?.stop(0).catch(() => {});
         queue = null;
         await sandboxes?.stopAll();
-        if (db && bootId !== null && state === "recovering") {
-          go("down", {
-            down_at: Date.now(),
-            ended: stopped ? "clean" : "failed",
-            reason: error.message,
-          });
+        try {
+          if (db && bootId !== null && state === "recovering") {
+            go("down", {
+              down_at: Date.now(),
+              ended: stopped ? "clean" : "failed",
+              reason: error.message,
+            });
+          }
+        } finally {
+          teardown();
         }
-        teardown();
         throw error;
       });
       return starting;
@@ -818,14 +825,16 @@ export function createHost(config: Config, deps: Deps = {}) {
         } catch (error) {
           failure ??= { error };
         }
-        if (failure) {
-          const { error } = failure;
-          go("down", { down_at: Date.now(), ended: "failed", reason: `the stop failed: ${error instanceof Error ? error.message : String(error)}` });
+        try {
+          if (failure) {
+            const { error } = failure;
+            go("down", { down_at: Date.now(), ended: "failed", reason: `the stop failed: ${error instanceof Error ? error.message : String(error)}` });
+            throw error;
+          }
+          go("down", { down_at: Date.now(), ended: "clean", reason });
+        } finally {
           teardown();
-          throw error;
         }
-        go("down", { down_at: Date.now(), ended: "clean", reason });
-        teardown();
       })();
       return stopping;
     },
