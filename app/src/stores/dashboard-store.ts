@@ -51,9 +51,9 @@ import type { CardInstance, DashboardLayout, RailConfig } from "@/types/dashboar
  * entirely would leave every current user with exactly the hazard the ruling is
  * about. Adding one card is the smallest thing that actually delivers it.
  */
-const LAYOUT_VERSION = 3;
+const LAYOUT_VERSION = 4;
 
-/** Present in every default layout — see the note above. */
+/** Present in every default layout. */
 const DEFAULT_WIDGET_ID = "native.deployments";
 
 /** Ids are only ever compared, never parsed. */
@@ -69,7 +69,10 @@ function defaultLayout(): DashboardLayout {
   return {
     version: LAYOUT_VERSION,
     rails: [
-      makeRail("Overview", [{ id: makeId("card"), widgetId: DEFAULT_WIDGET_ID }]),
+      makeRail(
+        "Overview",
+        STARTER_WIDGET_IDS.map((widgetId) => ({ id: makeId("card"), widgetId })),
+      ),
     ],
   };
 }
