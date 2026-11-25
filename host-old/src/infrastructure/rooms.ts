@@ -191,14 +191,15 @@ export function createRooms(deps: {
       // pattern's own parts, not the room name's suffix.
       const found = find(name, by.thread);
       const iv = found?.parts.interval;
-      if (iv !== undefined && deps.onBarLate) {
-        // Every bar in the batch, not just the newest: each closes at its own time (8.2a).
-        for (const item of body) {
-          const first = RoomBarShape.safeParse(item);
-          if (first.success) {
-            // An unknown interval or a failing audit must not block the bar from reaching its readers (8.2a).
-            try { const ms = intervalMsOf(iv); deps.onBarLate(name, ms, first.data.time + ms, m.sent); } catch { /* bar audit never blocks delivery */ }
-          }
+      const prev = newest.get(name);
+      if (iv !== undefined && deps.onBarLate && prev && body.length > 0) {
+        // Only audit the newly arrived bar (body[0], newest-first) on live updates after initial
+        // backfill — never historical window items (body[1..N]) or the initial warm-up snapshot.
+        const first = RoomBarShape.safeParse(body[0]);
+        const prevFirst = "body" in prev && prev.body.length > 0 ? RoomBarShape.safeParse(prev.body[0]) : null;
+        if (first.success && (!prevFirst?.success || first.data.time > prevFirst.data.time)) {
+          // An unknown interval or a failing audit must not block the bar from reaching its readers (8.2a).
+          try { const ms = intervalMsOf(iv); deps.onBarLate(name, ms, first.data.time + ms, m.sent); } catch { /* bar audit never blocks delivery */ }
         }
       }
       deliver(m);
