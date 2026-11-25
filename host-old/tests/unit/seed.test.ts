@@ -60,7 +60,7 @@ describe("seedDefaults", () => {
 
       const templates = listTemplateFiles(db, { sectorId: first.sectorId });
       expect(templates).toHaveLength(1);
-      expect(templates[0]!.name).toBe("paper-spot-starter");
+      expect(templates[0]!.name).toBe("sol-pullback");
 
       const deployments = listDeployments(db, { sectorId: first.sectorId });
       expect(deployments).toHaveLength(1);
