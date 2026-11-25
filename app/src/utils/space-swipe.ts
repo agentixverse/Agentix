@@ -2,7 +2,8 @@ export type RgbTuple = [number, number, number];
 
 export interface SpaceSwipeState {
   accum: number;
-  lockedUntil: number;
+  locked: boolean;
+  lockedDir: -1 | 1 | 0;
   quietSince: number | null;
   lastWheelAt: number;
 }
@@ -10,7 +11,8 @@ export interface SpaceSwipeState {
 export function createSpaceSwipeState(): SpaceSwipeState {
   return {
     accum: 0,
-    lockedUntil: 0,
+    locked: false,
+    lockedDir: 0,
     quietSince: null,
     lastWheelAt: 0,
   };
@@ -27,9 +29,10 @@ export interface WheelResult {
 export const SCRUB_DISTANCE_PX = 88;
 export const COMMIT_PROGRESS = 0.48;
 export const EDGE_RUBBER_BAND = 0.22;
-const LOCK_MS = 420;
+const GESTURE_END_GAP_MS = 180;
 const QUIET_MS = 120;
-const QUIET_DELTA = 3;
+const QUIET_DELTA = 2;
+const REVERSE_UNLOCK_DELTA = 6;
 const GESTURE_GAP_MS = 160;
 
 export function clamp(value: number, min: number, max: number): number {
@@ -62,10 +65,12 @@ export function applyEdgeRubberBand(
 
 /**
  * Pure horizontal trackpad/wheel swipe & scrub state machine for Sector Spaces.
+ * - Strictly 1 swipe gesture = at most 1 single sector move (no matter how hard the flick).
  * - Engages only when horizontal intent is clear (`|dx| > |dy| * 1.4` and `|dx| > 2`).
  * - Returns live `dragOffsetPx` & `dragProgress` in `[-1, 1]` for 60fps gesture-linked scrubbing.
  * - Commits once when `|dragProgress| >= 0.48`, clamped to `[0, sectorCount - 1]`.
- * - Locks out inertia tail until `420ms` elapses OR `|deltaX| < 3` is sustained for `120ms`.
+ * - Stays locked for the ENTIRE momentum/inertia tail until the wheel stream pauses (`>= 180ms` gap),
+ *   settles below `2px` for `120ms`, or the user deliberately reverses direction (`>= 6px`).
  */
 export function feedWheelEvent(
   state: SpaceSwipeState,
@@ -81,21 +86,26 @@ export function feedWheelEvent(
   const absX = Math.abs(deltaX);
   const absY = Math.abs(deltaY);
 
-  // If currently locked from a previous switch, check unlock conditions
-  if (state.lockedUntil > 0) {
-    if (now >= state.lockedUntil) {
-      state.lockedUntil = 0;
+  // Strictly gesture-bounded lock: never unlock on a fixed timer while macOS trackpad inertia is still firing.
+  if (state.locked) {
+    const gap = state.lastWheelAt > 0 ? now - state.lastWheelAt : 0;
+    const reversed = state.lockedDir !== 0 && deltaX * state.lockedDir < 0 && absX >= REVERSE_UNLOCK_DELTA;
+    if (gap >= GESTURE_END_GAP_MS || reversed) {
+      state.locked = false;
+      state.lockedDir = 0;
       state.quietSince = null;
       state.accum = 0;
     } else if (absX < QUIET_DELTA) {
+      state.lastWheelAt = now;
       if (state.quietSince === null) state.quietSince = now;
       if (now - state.quietSince >= QUIET_MS) {
-        state.lockedUntil = 0;
+        state.locked = false;
+        state.lockedDir = 0;
         state.quietSince = null;
         state.accum = 0;
       } else {
         return {
-          handled: absX > absY * 1.4 && absX > 0,
+          handled: absX > 0 && absX >= absY,
           nextIndex: null,
           direction: 0,
           dragOffsetPx: 0,
@@ -103,9 +113,10 @@ export function feedWheelEvent(
         };
       }
     } else {
+      state.lastWheelAt = now;
       state.quietSince = null;
       return {
-        handled: absX > absY * 1.4,
+        handled: absX >= absY,
         nextIndex: null,
         direction: 0,
         dragOffsetPx: 0,
@@ -133,7 +144,8 @@ export function feedWheelEvent(
     const dir: -1 | 1 = progress > 0 ? 1 : -1;
     const clamped = clamp(currentIndex + dir, 0, sectorCount - 1);
     state.accum = 0;
-    state.lockedUntil = now + LOCK_MS;
+    state.locked = true;
+    state.lockedDir = dir;
     state.quietSince = null;
     if (clamped !== currentIndex) {
       return { handled: true, nextIndex: clamped, direction: dir, dragOffsetPx: 0, dragProgress: 0 };

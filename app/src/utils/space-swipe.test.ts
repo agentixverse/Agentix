@@ -50,18 +50,19 @@ describe("space-swipe state machine & color lerp", () => {
     expect(r2.nextIndex).toBe(1);
     expect(r2.direction).toBe(1);
 
-    // Inertia momentum tail must NOT jump to sector 2
-    const tail1 = feedWheelEvent(state, { deltaX: 60, deltaY: 0, now: 1040 }, 3, 1);
-    expect(tail1.nextIndex).toBeNull();
-    const tail2 = feedWheelEvent(state, { deltaX: 40, deltaY: 0, now: 1200 }, 3, 1);
-    expect(tail2.nextIndex).toBeNull();
+    // Continuous 1200ms hard-flick momentum tail must NEVER jump to sector 2 (1 swipe = 1 sector)
+    for (let t = 1040; t <= 2200; t += 40) {
+      const tail = feedWheelEvent(state, { deltaX: 35, deltaY: 0, now: t }, 3, 1);
+      expect(tail.nextIndex).toBeNull();
+      expect(tail.dragProgress).toBe(0);
+    }
 
-    // After 420ms lock expires, next deliberate swipe commits cleanly
-    const next = feedWheelEvent(state, { deltaX: 55, deltaY: 0, now: 1450 }, 3, 1);
+    // After a real gesture pause (>= 180ms with no wheel events), next deliberate swipe commits cleanly
+    const next = feedWheelEvent(state, { deltaX: 55, deltaY: 0, now: 2450 }, 3, 1);
     expect(next.nextIndex).toBe(2);
   });
 
-  test("unlocks early when wheel events settle below 3px for 120ms", () => {
+  test("unlocks early when wheel events settle below 2px for 120ms or direction reverses", () => {
     const state = createSpaceSwipeState();
     expect(feedWheelEvent(state, { deltaX: 55, deltaY: 0, now: 1000 }, 3, 0).nextIndex).toBe(1);
 
@@ -69,6 +70,9 @@ describe("space-swipe state machine & color lerp", () => {
     feedWheelEvent(state, { deltaX: 0.5, deltaY: 0, now: 1180 }, 3, 1);
 
     expect(feedWheelEvent(state, { deltaX: 55, deltaY: 0, now: 1200 }, 3, 1).nextIndex).toBe(2);
+
+    // Deliberate opposite-direction swipe unlocks immediately
+    expect(feedWheelEvent(state, { deltaX: -55, deltaY: 0, now: 1240 }, 3, 2).nextIndex).toBe(1);
   });
 
   test("clamps at bounds 0 and N-1 with rubber-band resistance", () => {
