@@ -110,7 +110,18 @@ function blockFailed(e: JournalEntry): DrawnEntry {
 }
 
 function blockCantSay(e: JournalEntry): DrawnEntry {
-  const c = e.content as { block?: string; block_id?: number; name?: string; reason?: string; message?: string };
+  const c = e.content as { block?: string; block_id?: number; name?: string; reason?: string; message?: string; why?: string; code?: string };
+  const isWarmup =
+    c.why === "missing" ||
+    c.code === "cel.unknown_name" ||
+    /unknown_name|missing/i.test(String(c.reason ?? c.message ?? c.why ?? ""));
+  if (isWarmup) {
+    return {
+      title: "Warming up",
+      who: who(e),
+      body: "Waiting for market data & indicators to warm up.",
+    };
+  }
   const name = c.name ?? c.block ?? (c.block_id != null ? `block #${c.block_id}` : 'A block');
   const reason = c.reason ?? c.message ?? 'could not evaluate';
   return { title: 'Block could not say', who: who(e), body: `${name}: ${reason}` };

@@ -152,28 +152,86 @@ export function connectionKind(c: StrategyConnection): "room" | "function" | "va
   return "unknown";
 }
 
-/** Human-readable one-line summary of any block or group. */
-export function describeNode(n: StrategyNode): string {
+/** Human-readable one-line summary of any block or group. Plain English by default; raw CEL when `dev` is true. */
+export function describeNode(n: StrategyNode, dev = false): string {
   if (n.type === "order") {
     const f = n.fields ?? {};
     const side = String(f.side ?? "buy");
     const type = String(f.type ?? "market");
-    const qty = f.qty === "held" ? "held" : f.quote_qty ? "quote spend" : typeof f.qty === "object" && f.qty && "cel" in f.qty ? String((f.qty as { cel: string }).cel) : String(f.qty ?? "");
-    const trig = typeof f.trigger_price === "object" && f.trigger_price && "cel" in f.trigger_price ? ` @ ${(f.trigger_price as { cel: string }).cel}` : "";
-    return `${side.toUpperCase()} ${type.replace(/_/g, " ")} (${qty || "sized"})${trig}${n.via ? ` via ${n.via}` : ""}`;
+    const qtyExpr =
+      f.qty === "held"
+        ? "held"
+        : f.quote_qty
+          ? "quote spend"
+          : typeof f.qty === "object" && f.qty && "cel" in f.qty
+            ? String((f.qty as { cel: string }).cel)
+            : String(f.qty ?? "");
+    const trigExpr =
+      typeof f.trigger_price === "object" && f.trigger_price && "cel" in f.trigger_price
+        ? String((f.trigger_price as { cel: string }).cel)
+        : "";
+    if (dev) {
+      return `${side.toUpperCase()} ${type.replace(/_/g, " ")} (${qtyExpr || "sized"})${trigExpr ? ` @ ${trigExpr}` : ""}${n.via ? ` via ${n.via}` : ""}`;
+    }
+    if (type === "stop_loss" || type === "stop_loss_limit") {
+      if (/risk_atr|atr/i.test(trigExpr)) return "Protect with stop-loss (2× ATR)";
+      return "Protect with resting stop-loss";
+    }
+    if (type === "oco") return "Protect with OCO stop-loss + take-profit";
+    if (type === "take_profit" || type === "take_profit_limit") return "Take profit at target price";
+    if (side === "buy") {
+      if (/\/\s*2(\.0)?\b/.test(qtyExpr)) return "Buy half position at market";
+      return "Buy full position at market";
+    }
+    if (side === "sell" && qtyExpr === "held") return "Sell entire position at market";
+    return `${side === "buy" ? "Buy" : "Sell"} at ${type.replace(/_/g, " ")}`;
   }
   if (n.type === "logic") {
-    if (n.asks_scout) return `Ask scout for ${n.asks_scout}${n.ask?.deadline ? ` (${n.ask.deadline})` : ""}`;
-    if (n.asks_user) return `Ask user for ${n.asks_user}${n.ask?.deadline ? ` (${n.ask.deadline})` : ""}`;
-    return n.pass ? `When ${n.pass}` : "Logic check";
+    if (n.asks_scout) {
+      if (dev) return `Ask scout for ${n.asks_scout}${n.ask?.deadline ? ` (${n.ask.deadline})` : ""}`;
+      return n.asks_scout === "go" ? "Ask AI scout before entering" : `Ask AI scout for ${n.asks_scout}`;
+    }
+    if (n.asks_user) {
+      if (dev) return `Ask user for ${n.asks_user}${n.ask?.deadline ? ` (${n.ask.deadline})` : ""}`;
+      return "Ask you to confirm before exiting";
+    }
+    if (!n.pass) return "Logic check";
+    if (dev) return `When ${n.pass}`;
+    const p = n.pass;
+    if (/close\s*>\s*ema(\d+)/i.test(p)) {
+      const m = p.match(/ema(\d+)/i);
+      return `Wait until price is above ${m?.[1] ?? "50"}-bar EMA`;
+    }
+    if (/rsi\d*\.body\[0\]\s*<\s*([0-9.]+)/i.test(p)) {
+      const m = p.match(/rsi\d*\.body\[0\]\s*<\s*([0-9.]+)/i);
+      const val = m?.[1]?.replace(/\.0$/, "") ?? "35";
+      return `Wait for dip (RSI below ${val})`;
+    }
+    if (/max_hold_ms/i.test(p)) return "Exit if trade stalls past max hold time";
+    if (/\+\s*([0-9.]+)\s*\*\s*risk_atr/i.test(p)) {
+      const m = p.match(/\+\s*([0-9.]+)\s*\*\s*risk_atr/i);
+      const mult = m?.[1]?.replace(/\.0$/, "") ?? "3";
+      return `Take profit at ${mult}× risk target`;
+    }
+    if (p.trim() === "true") return "Ready immediately";
+    return `When ${p}`;
   }
   if (n.type === "listen") {
-    return `Listen on ${n.on ?? "room"}${n.pass ? ` when ${n.pass}` : ""}${n.notify ? " · notify scout" : ""}`;
+    if (dev) return `Listen on ${n.on ?? "room"}${n.pass ? ` when ${n.pass}` : ""}${n.notify ? " · notify scout" : ""}`;
+    if (n.on === "quotes") return `Watch live quotes for sudden drop${n.notify ? " · alert scout" : ""}`;
+    return `Watch ${n.on ?? "live feed"}${n.notify ? " · alert scout" : ""}`;
   }
   if (n.type === "if") return `Choose first matching branch (${n.children?.length ?? 0} branches)`;
-  if (n.type === "all") return `Race ${n.children?.length ?? 0} parallel lanes`;
+  if (n.type === "all") return `Race ${n.children?.length ?? 0} parallel exit lanes`;
   if (n.type === "line") return `Run ${n.children?.length ?? 0} steps in order`;
-  if (n.guard) return `Branch when ${n.guard}`;
+  if (n.guard) {
+    if (dev) return `Branch when ${n.guard}`;
+    if (/atr.*<\s*0\.0(\d+)/i.test(n.guard)) {
+      const m = n.guard.match(/<\s*0\.0(\d+)/i);
+      return `When volatility is calm (< ${m?.[1] ?? "3"}%)`;
+    }
+    return `Branch when ${n.guard}`;
+  }
   return "Fallback branch";
 }
 

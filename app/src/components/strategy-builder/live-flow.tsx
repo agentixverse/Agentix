@@ -30,6 +30,7 @@ const GAP_Y = 32;
 type CardNodeData = {
   parsed: ParsedNode;
   mode: BuilderMode;
+  dev: boolean;
   selected: boolean;
   refusals: { code: string; reason: string }[];
   missions: MissionRow[];
@@ -38,6 +39,7 @@ type CardNodeData = {
 
 type FrameNodeData = {
   parsed: ParsedNode;
+  dev: boolean;
   w: number;
   h: number;
   selected: boolean;
@@ -57,7 +59,7 @@ function iconFor(n: StrategyNode) {
 }
 
 function CardNode({ data }: NodeProps<Node<CardNodeData>>) {
-  const { parsed, mode, selected, refusals, missions } = data;
+  const { parsed, mode, dev, selected, refusals, missions } = data;
   const n = parsed.node;
   const Icon = iconFor(n);
   const hasError = refusals.length > 0;
@@ -111,7 +113,7 @@ function CardNode({ data }: NodeProps<Node<CardNodeData>>) {
         </div>
       ) : null}
 
-      <div className="line-clamp-2 px-3.5 pt-2 text-[12.5px] leading-snug text-foreground/85">{describeNode(n)}</div>
+      <div className="line-clamp-2 px-3.5 pt-2 text-[12.5px] leading-snug text-foreground/85">{describeNode(n, dev)}</div>
 
       <div className="mt-2.5 flex items-center justify-between border-t border-dashed border-border/80 px-3.5 py-2 text-[11px] text-muted-foreground">
         {mode === "live" ? (
@@ -124,12 +126,30 @@ function CardNode({ data }: NodeProps<Node<CardNodeData>>) {
               ))}
             </div>
           ) : (
-            <span>no active mission</span>
+            <span>waiting for signal</span>
           )
         ) : mode === "test" ? (
           <span className="tabular-nums">{data.testSummary ? `${data.testSummary.trades} trades · ${data.testSummary.wins} wins` : "run a Studio test"}</span>
         ) : (
-          <span className="truncate font-mono text-[10.5px]">{n.via ? `via ${n.via}` : n.on ? `on ${n.on}` : n.pass ? n.pass : "ready"}</span>
+          <span className="truncate font-mono text-[10.5px]">
+            {dev
+              ? n.via
+                ? `via ${n.via}`
+                : n.on
+                  ? `on ${n.on}`
+                  : n.pass
+                    ? n.pass
+                    : "ready"
+              : n.via
+                ? `venue: ${n.via}`
+                : n.on
+                  ? `live feed: ${n.on}`
+                  : n.asks_scout
+                    ? "AI scout"
+                    : n.asks_user
+                      ? "your confirmation"
+                      : "rule"}
+          </span>
         )}
       </div>
     </div>
@@ -137,12 +157,13 @@ function CardNode({ data }: NodeProps<Node<CardNodeData>>) {
 }
 
 function FrameNode({ data }: NodeProps<Node<FrameNodeData>>) {
-  const { parsed, w, h, selected } = data;
+  const { parsed, dev, w, h, selected } = data;
   const n = parsed.node;
   const isIf = n.type === "if";
   const isAll = n.type === "all";
   const isBranch = parsed.isBranch;
   const badgeText = isBranch ? (n.guard ? "WHEN" : "ELSE") : (n.type ?? "group").toUpperCase();
+  const branchGuardLabel = isBranch && n.guard ? (dev ? n.guard : describeNode(n, false).replace(/^When\s+/i, "")) : null;
   return (
     <div
       data-testid={`live-frame-${parsed.id}`}
@@ -166,7 +187,7 @@ function FrameNode({ data }: NodeProps<Node<FrameNodeData>>) {
         <span className="font-mono text-[10px] text-muted-foreground">{parsed.number}</span>
         <span className={isIf || isBranch ? "text-violet-500" : isAll ? "text-sky-500" : "text-muted-foreground"}>{badgeText}</span>
         <span className="truncate">{n.title || parsed.id}</span>
-        {isBranch && n.guard ? <span className="truncate font-mono text-[10px] font-normal text-muted-foreground">· {n.guard}</span> : null}
+        {branchGuardLabel ? <span className={cn("truncate text-[10px] font-normal text-muted-foreground", dev && "font-mono")}>· {branchGuardLabel}</span> : null}
         {n.each ? <span className="rounded bg-primary/15 px-1.5 py-0.5 font-mono text-[10px] text-primary">each: {n.each}</span> : null}
       </div>
       {isAll ? (
@@ -182,6 +203,7 @@ const nodeTypes = { card: CardNode, frame: FrameNode };
 function layoutStrategyTree(
   doc: StrategyDoc,
   mode: BuilderMode,
+  dev: boolean,
   selectedBlock: string | undefined,
   check: CheckAnswer | null,
   missions: MissionRow[],
@@ -232,7 +254,7 @@ function layoutStrategyTree(
           id: `frame-${parsed.id}`,
           type: "frame",
           position: { x, y },
-          data: { parsed, w: totalW, h: totalH, selected: selectedBlock === parsed.id },
+          data: { parsed, dev, w: totalW, h: totalH, selected: selectedBlock === parsed.id },
           zIndex: -1,
           selectable: false,
         });
@@ -263,7 +285,7 @@ function layoutStrategyTree(
             id: `frame-${bParsed.id}`,
             type: "frame",
             position: { x: x + padX, y: cy },
-            data: { parsed: bParsed, w: branchW, h: branchH, selected: selectedBlock === bParsed.id },
+            data: { parsed: bParsed, dev, w: branchW, h: branchH, selected: selectedBlock === bParsed.id },
             zIndex: 0,
             selectable: false,
           });
@@ -276,7 +298,7 @@ function layoutStrategyTree(
           id: `frame-${parsed.id}`,
           type: "frame",
           position: { x, y },
-          data: { parsed, w: totalW, h: totalH, selected: selectedBlock === parsed.id },
+          data: { parsed, dev, w: totalW, h: totalH, selected: selectedBlock === parsed.id },
           zIndex: -1,
           selectable: false,
         });
@@ -309,7 +331,7 @@ function layoutStrategyTree(
       id: parsed.id,
       type: "card",
       position: { x, y },
-      data: { parsed, mode, selected: selectedBlock === parsed.id, refusals: refusalsFor(parsed), missions: cardMissions, testSummary },
+      data: { parsed, mode, dev, selected: selectedBlock === parsed.id, refusals: refusalsFor(parsed), missions: cardMissions, testSummary },
     });
     return { w: CARD_W, h: CARD_H, entryId: parsed.id, exitId: parsed.id };
   };
@@ -373,9 +395,10 @@ export function LiveFlow({
 
   const fit = React.useCallback(() => void rf.current?.fitView(fitOptions), [fitOptions]);
 
+  const dev = Boolean(nav.search.dev);
   const { nodes, edges } = React.useMemo(
-    () => layoutStrategyTree(doc, mode, nav.search.block, check, missions, testView),
-    [doc, mode, nav.search.block, check, missions, testView],
+    () => layoutStrategyTree(doc, mode, dev, nav.search.block, check, missions, testView),
+    [doc, mode, dev, nav.search.block, check, missions, testView],
   );
 
   React.useEffect(() => {

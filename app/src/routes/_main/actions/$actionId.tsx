@@ -435,19 +435,80 @@ function ActionDetailPage() {
         </div>
       </div>
 
-      {/* Live Reflex Monitor & Mark-to-Market Strip */}
-      {isLive && (
-        <div
-          className="bg-muted/30 border-b px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs"
-          data-testid="live-reflex-strip"
-        >
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-1.5 font-medium">
-              <ShieldCheck className="size-4 text-emerald-500" />
-              <span>Reflex Armed</span>
+      {/* Live Engine Heartbeat Banner */}
+      {isLive && (() => {
+        const hb = trade as unknown as {
+          strategy_name?: string | null;
+          pair?: string | null;
+          interval?: string | null;
+          last_checked_at?: number | null;
+          next_check_at?: number | null;
+          waiting_on?: { id: string; title: string; status: string } | null;
+        };
+        const now = Date.now();
+        const formatAgo = (ts: number) => {
+          const sec = Math.max(0, Math.round((now - ts) / 1000));
+          if (sec < 60) return "just now";
+          const min = Math.round(sec / 60);
+          if (min < 60) return `${min}m ago`;
+          const hr = Math.round(min / 60);
+          return `${hr}h ago`;
+        };
+        const formatIn = (ts: number) => {
+          const sec = Math.max(0, Math.round((ts - now) / 1000));
+          if (sec < 60) return `${sec}s`;
+          const min = Math.round(sec / 60);
+          if (min < 60) return `${min}m`;
+          const hr = Math.floor(min / 60);
+          const rem = min % 60;
+          return rem > 0 ? `${hr}h ${rem}m` : `${hr}h`;
+        };
+        const displayPair = (trade.trading_pair || hb.pair || "").replace("/", " / ");
+        const waitingTitle = hb.waiting_on?.title
+          ? hb.waiting_on.title.charAt(0).toUpperCase() + hb.waiting_on.title.slice(1)
+          : null;
+
+        return (
+          <div
+            className="bg-emerald-500/[0.06] border-b border-emerald-500/20 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs shrink-0"
+            data-testid="live-reflex-strip"
+          >
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex items-center gap-1.5 font-semibold text-emerald-600 dark:text-emerald-400">
+                <span className="size-2 rounded-full bg-emerald-500 motion-safe:animate-pulse" />
+                <span>Alive</span>
+              </div>
+              <span className="text-muted-foreground/50">·</span>
+              {hb.last_checked_at ? (
+                <>
+                  <span className="text-muted-foreground">
+                    Last checked <span className="font-medium text-foreground">{formatAgo(hb.last_checked_at)}</span>
+                  </span>
+                  {hb.next_check_at ? (
+                    <>
+                      <span className="text-muted-foreground/50">·</span>
+                      <span className="text-muted-foreground">
+                        Next check in <span className="font-medium text-foreground">{formatIn(hb.next_check_at)}</span>
+                      </span>
+                    </>
+                  ) : null}
+                </>
+              ) : (
+                <span className="text-muted-foreground">Warming up market data &amp; indicators…</span>
+              )}
+              {waitingTitle ? (
+                <>
+                  <span className="text-muted-foreground/50">·</span>
+                  <span className="text-muted-foreground">
+                    {hb.waiting_on?.status || "Watching"}{" "}
+                    <span className="font-semibold text-foreground">{waitingTitle}</span>
+                    {displayPair ? <> on <span className="font-mono font-medium text-foreground">{displayPair}</span></> : null}
+                  </span>
+                </>
+              ) : null}
             </div>
-            <span className="text-muted-foreground">·</span>
-            <div className="flex items-center gap-2 text-muted-foreground font-mono">
+
+            <div className="flex items-center gap-3 font-mono text-xs">
               {stopLoss && (
                 <span className="bg-red-500/10 text-red-600 dark:text-red-400 px-1.5 py-0.5 rounded border border-red-500/20">
                   SL: {typeof stopLoss === "number" ? `${stopLoss}%` : String(stopLoss)}
@@ -458,22 +519,16 @@ function ActionDetailPage() {
                   TP: {typeof takeProfit === "number" ? `${takeProfit}%` : String(takeProfit)}
                 </span>
               )}
-              <span className="text-[11px] text-muted-foreground">
-                Polling DEX on 1m beat
-              </span>
+              {entryPrice != null && (
+                <div>
+                  <span className="text-muted-foreground text-[10px] mr-1">REALIZED:</span>
+                  <span className="font-semibold">${Number(entryPrice).toFixed(2)}</span>
+                </div>
+              )}
             </div>
           </div>
-
-          <div className="flex items-center gap-4 font-mono text-xs">
-            {entryPrice != null && (
-              <div>
-                <span className="text-muted-foreground text-[10px] mr-1">REALIZED:</span>
-                <span className="font-semibold">${Number(entryPrice).toFixed(2)}</span>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+        );
+      })()}
 
       {question && <AskUser key={`${question.block}:${question.deadline}`} tradeId={tradeId} question={question} />}
 
@@ -665,14 +720,16 @@ function JournalEntryCard({ entry }: { entry: JournalEntry }) {
   };
 
   // Detect entry category for styling
+  const isWarmup = drawn.title === "Warming up";
   const isAI =
-    oldType.startsWith("AI_") ||
-    oldType === "TRADE_EXECUTION" ||
-    oldType === "MARKET_DATA" ||
-    oldType === "RISK_ANALYSIS" ||
-    oldType === "POSITION_MONITOR";
+    !isWarmup &&
+    (oldType.startsWith("AI_") ||
+      oldType === "TRADE_EXECUTION" ||
+      oldType === "MARKET_DATA" ||
+      oldType === "RISK_ANALYSIS" ||
+      oldType === "POSITION_MONITOR");
   const isUser = oldType === "USER_ACTION";
-  const isAlert = oldType === "SYSTEM_ALERT";
+  const isAlert = !isWarmup && oldType === "SYSTEM_ALERT";
 
   return (
     <div className={`flex gap-3 ${isUser ? "flex-row-reverse" : ""}`} >

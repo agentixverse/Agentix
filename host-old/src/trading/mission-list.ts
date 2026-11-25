@@ -12,6 +12,21 @@ import { killsOver, levelOf, missionTarget } from "./kills";
 import { NoValue, type Valuation } from "./valuation";
 import { getSector } from "../tradespace/sectors";
 
+export type MissionWaitingOn = {
+  id: string;
+  title: string;
+  status: string;
+};
+
+export type MissionHeartbeat = {
+  strategy_name: string | null;
+  pair: string | null;
+  interval: string | null;
+  last_checked_at: number | null;
+  next_check_at: number | null;
+  waiting_on: MissionWaitingOn | null;
+};
+
 export type MissionListRow = {
   id: number;
   state: string;
@@ -22,7 +37,105 @@ export type MissionListRow = {
   // 9.5: a block is asking you and the deadline hasn't passed (agent-channel rule 10):
   // the sidebar marks the row while the question is open.
   asks_user: boolean;
+  strategy_name?: string | null;
+  pair?: string | null;
 };
+
+const INTERVAL_MS: Record<string, number> = {
+  "1m": 60_000,
+  "5m": 5 * 60_000,
+  "15m": 15 * 60_000,
+  "1h": 60 * 60_000,
+  "4h": 4 * 60 * 60_000,
+  "1d": 24 * 60 * 60_000,
+  "1w": 7 * 24 * 60 * 60_000,
+};
+
+function formatPairFromAssets(assets: unknown): string | null {
+  if (!Array.isArray(assets) || assets.length < 2) return null;
+  return assets
+    .slice(0, 2)
+    .map((a) => String(a).replace(/^[^:]+:/, "").toUpperCase())
+    .join("/");
+}
+
+function firstActiveBlock(tree: any): { id: string; title: string } | null {
+  if (!tree || typeof tree !== "object") return null;
+  if (tree.type === "logic" || tree.type === "listen" || tree.type === "order") {
+    return { id: String(tree.id ?? "1"), title: String(tree.title ?? tree.id ?? "Entry") };
+  }
+  for (const child of Array.isArray(tree.children) ? tree.children : []) {
+    const found = firstActiveBlock(child);
+    if (found) return found;
+  }
+  return null;
+}
+
+/** Lightweight live heartbeat metadata for a mission, derived from its deployment & journal. */
+export function missionHeartbeat(
+  db: Database,
+  mission: { id: number; deployment_id?: number | null; state: string; assets?: unknown },
+): MissionHeartbeat {
+  let strategy_name: string | null = null;
+  let pair: string | null = formatPairFromAssets(mission.assets);
+  let interval: string | null = null;
+  let last_checked_at: number | null = null;
+  let waiting_on: MissionWaitingOn | null = null;
+
+  if (mission.deployment_id != null) {
+    const dep = db
+      .query("SELECT file, interval, last_bar FROM deployments WHERE id = ?")
+      .get(mission.deployment_id) as { file: string | null; interval: string | null; last_bar: number | null } | null;
+    if (dep) {
+      interval = dep.interval ?? null;
+      last_checked_at = typeof dep.last_bar === "number" && dep.last_bar > 0 ? dep.last_bar : null;
+      if (dep.file) {
+        try {
+          const doc = JSON.parse(dep.file) as {
+            name?: string;
+            connections?: Record<string, { trade?: string; assets?: unknown; room?: string }>;
+            tree?: unknown;
+          };
+          if (typeof doc.name === "string" && doc.name) strategy_name = doc.name;
+          if (!pair && doc.connections) {
+            for (const c of Object.values(doc.connections)) {
+              if (c.trade && Array.isArray(c.assets)) {
+                pair = formatPairFromAssets(c.assets);
+                break;
+              }
+            }
+          }
+          if (!interval && doc.connections) {
+            for (const c of Object.values(doc.connections)) {
+              const m = typeof c.room === "string" ? c.room.match(/\.bar\.([1-9][0-9]*[smhdw])$/) : null;
+              if (m) {
+                interval = m[1]!;
+                break;
+              }
+            }
+          }
+          if (mission.state === "exploring") {
+            const first = firstActiveBlock(doc.tree);
+            if (first) waiting_on = { id: first.id, title: first.title, status: "Watching" };
+          } else if (mission.state === "live" || mission.state === "closing") {
+            waiting_on = { id: "manage", title: "Active position", status: "Managing" };
+          }
+        } catch {
+          // ignore malformed strategy file
+        }
+      }
+    }
+  }
+
+  const ms = interval ? INTERVAL_MS[interval] ?? null : null;
+  const now = Date.now();
+  const next_check_at =
+    ms != null && (mission.state === "exploring" || mission.state === "live" || mission.state === "closing")
+      ? Math.ceil(now / ms) * ms
+      : null;
+
+  return { strategy_name, pair, interval, last_checked_at, next_check_at, waiting_on };
+}
 
 type Mission = {
   id: number;
@@ -75,7 +188,18 @@ export async function missionsOfSector(db: Database, sectorId: number, valuation
           break;
         }
       }
-      return { id: m.id, state: m.state, realized, by, realized_usd, frozen_why, asks_user } satisfies MissionListRow;
+      const hb = missionHeartbeat(db, m);
+      return {
+        id: m.id,
+        state: m.state,
+        realized,
+        by,
+        realized_usd,
+        frozen_why,
+        asks_user,
+        strategy_name: hb.strategy_name,
+        pair: hb.pair,
+      } satisfies MissionListRow;
     })
   );
 }
