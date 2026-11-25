@@ -581,7 +581,18 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
             r.room.startsWith("clock.")
               ? { kind: "clock", id, room: r.room, time: msg.time ?? Date.now() }
               : { kind: "data", id, room: r.room, body: msg.body ?? [], time: msg.time ?? Date.now(), visible_at: msg.visible_at ?? Date.now() };
-          void deliver(ev);
+          void deliver(ev).catch((err) => {
+            if (stopped) return;
+            console.error(
+              JSON.stringify({
+                at: Date.now(),
+                event: "composer.deliver_error",
+                deployment: deps.deploymentId,
+                room: r.room,
+                error: err instanceof Error ? err.message : String(err),
+              }),
+            );
+          });
         })
       );
     }

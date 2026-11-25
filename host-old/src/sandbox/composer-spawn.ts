@@ -104,14 +104,31 @@ export type ComposerHandle = {
 };
 
 async function unixFetch(socket: string, path: string, body?: unknown, timeoutMs?: number): Promise<unknown> {
-  const signal = timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined;
-  const res =
-    body === undefined
-      ? await fetch(`http://composer${path}`, { unix: socket, signal })
-      : await fetch(`http://composer${path}`, { unix: socket, method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal });
-  const text = await res.text();
-  if (!res.ok) throw new Error(`composer ${path} (${res.status}): ${text}`);
-  return text ? JSON.parse(text) : null;
+  // Disable HTTP keep-alive on Unix domain sockets: Bun's fetch pool can otherwise
+  // reuse a half-closed socket after workerd recycles an idle connection and throw ECONNRESET.
+  const attempt = async () => {
+    const signal = timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined;
+    const res =
+      body === undefined
+        ? await fetch(`http://composer${path}`, { unix: socket, headers: { connection: "close" }, signal })
+        : await fetch(`http://composer${path}`, {
+            unix: socket,
+            method: "POST",
+            headers: { "content-type": "application/json", connection: "close" },
+            body: JSON.stringify(body),
+            signal,
+          });
+    const text = await res.text();
+    if (!res.ok) throw new Error(`composer ${path} (${res.status}): ${text}`);
+    return text ? JSON.parse(text) : null;
+  };
+  try {
+    return await attempt();
+  } catch (err) {
+    const code = (err as { code?: string } | null)?.code;
+    if (code === "ECONNRESET") return await attempt();
+    throw err;
+  }
 }
 
 /**
