@@ -24,7 +24,7 @@ import { declineRelease, listReleases, trustRelease, type Release } from "../thr
 import { OrbPolicy, Refused, SectorPolicy, TradespacePolicy } from "../trading/door";
 import * as tradespacePolicy from "../tradespace/policy";
 import { KillRefused, LEVELS, standingKills } from "../trading/kills";
-import { missionsOfSector } from "../trading/mission-list";
+import { missionHeartbeat, missionsOfSector } from "../trading/mission-list";
 import { revokeRelease, waitingOn } from "../trading/revoking";
 import { KillScope, readJournal } from "../trading/journal";
 import { composerCheck, thresholdCompiles } from "../composer/wasm";
@@ -477,7 +477,9 @@ export function serve(api: Api) {
     "GET /missions/:id": async ({ db, trading, num, at }) => {
         const m = getMission(db, num(at));
         if (!m) throw new Refusal(404, `no mission ${at}`);
-        return json(trading().view(m));
+        const view = trading().view(m);
+        const hb = missionHeartbeat(db, { id: m.id, deployment_id: m.deployment_id, state: m.state, assets: view.assets });
+        return json({ ...view, ...hb });
     },
     "POST /missions/:id/close": async ({ trading, body, num, at }) => {
         return json(trading().view(await trading().close(num(at), undefined, undefined, { part: (await body(CloseMission)).part })));

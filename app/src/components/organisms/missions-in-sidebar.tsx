@@ -6,7 +6,12 @@ import { ApiError, client } from '@/api/client'
 import { sign, type MissionRow as SignRow } from '@/journal/sign'
 import { useSectorStore } from '@/stores/sector-store'
 
-export type MissionRow = SignRow & { by: string | null; asks_user?: boolean };
+export type MissionRow = SignRow & {
+  by: string | null;
+  asks_user?: boolean;
+  strategy_name?: string | null;
+  pair?: string | null;
+};
 
 const GLYPH: Record<ReturnType<typeof sign>, { Icon: LucideIcon; label: string; className: string }> = {
   up: { Icon: TrendingUp, label: 'Won', className: 'text-emerald-500' },
@@ -14,31 +19,74 @@ const GLYPH: Record<ReturnType<typeof sign>, { Icon: LucideIcon; label: string; 
   working: { Icon: Map, label: 'Working', className: '' },
 };
 
+function missionStatusMeta(row: MissionRow): { label: string; dotClass: string; badgeClass: string } {
+  if (row.asks_user) {
+    return {
+      label: 'Needs OK',
+      dotClass: 'bg-amber-500',
+      badgeClass: 'bg-amber-500/15 text-amber-600 dark:text-amber-400',
+    };
+  }
+  if (row.state === 'live' || row.state === 'closing') {
+    return {
+      label: 'In trade',
+      dotClass: 'bg-emerald-500 animate-pulse',
+      badgeClass: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400',
+    };
+  }
+  if (row.state === 'exploring') {
+    return {
+      label: 'Watching',
+      dotClass: 'bg-emerald-500 animate-pulse',
+      badgeClass: 'bg-sky-500/15 text-sky-600 dark:text-sky-400',
+    };
+  }
+  return {
+    label: 'Closed',
+    dotClass: 'bg-neutral-400',
+    badgeClass: 'bg-neutral-500/15 text-neutral-500 dark:text-neutral-400',
+  };
+}
+
 function Row({ row }: { row: MissionRow }) {
   const s = sign(row);
   const { Icon, label, className } = GLYPH[s];
+  const status = missionStatusMeta(row);
   const [showWhy, setShowWhy] = useState(false);
+  const title =
+    row.pair && row.strategy_name
+      ? `${row.pair} · ${row.strategy_name}`
+      : row.strategy_name || row.pair || `#${row.id}`;
+
   return (
     <li>
       <Link
         to="/actions/$actionId"
         params={{ actionId: String(row.id) }}
-        className="flex items-center gap-2 rounded-md px-3 py-1.5 text-sm text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-800"
+        className="flex items-center gap-2 rounded-md px-2.5 py-1.5 text-xs text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-800"
+        title={`Mission #${row.id}${row.strategy_name ? ` — ${row.strategy_name}` : ''}`}
       >
-        <Icon className={`h-4 w-4 ${className}`} aria-label={label} />
-        <span>#{row.id}</span>
+        {s === 'working' ? (
+          <span className={`size-2 shrink-0 rounded-full ${status.dotClass}`} aria-label={status.label} />
+        ) : (
+          <Icon className={`h-3.5 w-3.5 shrink-0 ${className}`} aria-label={label} />
+        )}
+        <span className="min-w-0 flex-1 truncate font-medium">{title}</span>
+        <span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium ${status.badgeClass}`}>
+          {status.label}
+        </span>
         {row.frozen_why && (
           <button
             onClick={(e) => {
               e.preventDefault();
               setShowWhy((v) => !v);
             }}
-            className="ml-auto flex items-center gap-1 text-xs text-sky-600 dark:text-sky-400"
+            className="flex shrink-0 items-center gap-1 text-xs text-sky-600 dark:text-sky-400"
           >
             <Snowflake className="h-3.5 w-3.5" aria-label="Frozen" />
           </button>
         )}
-        {row.asks_user && <CircleHelp className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" aria-label="A block asks you" data-testid="asks-user-mark" />}
+        {row.asks_user && <CircleHelp className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" aria-label="A block asks you" data-testid="asks-user-mark" />}
       </Link>
       {row.frozen_why && showWhy && <p className="px-3 pb-1 text-xs text-neutral-500">{row.frozen_why}</p>}
     </li>
