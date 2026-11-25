@@ -6,6 +6,7 @@ import { loadConfig } from "../../src/infrastructure/config";
 import { openDatabase, migrate } from "../../src/infrastructure/database";
 import { discoverReleases, listReleases } from "../../src/threads/releases";
 import { seedDefaults } from "../../src/composition/seed";
+import { createMoneyViews } from "../../src/trading/figures";
 import * as sectors from "../../src/tradespace/sectors";
 import * as orbs from "../../src/tradespace/orbs";
 import { listDeployments, listTemplateFiles } from "../../src/reflex/commands";
@@ -65,6 +66,14 @@ describe("seedDefaults", () => {
       const deployments = listDeployments(db, { sectorId: first.sectorId });
       expect(deployments).toHaveLength(1);
       expect(deployments[0]!.state).toBe("deployed");
+
+      // Seeded paper orb balances are immediately readable from orbBalances().
+      const views = createMoneyViews({ db, price: async () => null });
+      const orbBals = await views.orbBalances(first.orbId);
+      expect(orbBals.map((b) => ({ asset: b.asset, amount: b.amount.amount, decimals: b.amount.decimals }))).toEqual([
+        { asset: "paper:usdc", amount: "10000000000", decimals: 6 },
+        { asset: "fiat:usd", amount: "100000000000", decimals: 8 },
+      ]);
 
       // Idempotent on second boot: no duplicates.
       const second = await seedDefaults(db, { onOrbCreated: async (id) => { connected.push(id); } });

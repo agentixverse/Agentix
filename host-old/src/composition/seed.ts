@@ -5,6 +5,8 @@ import * as sectors from "../tradespace/sectors";
 import * as orbs from "../tradespace/orbs";
 import { approveDeployment, createDeployment, createTemplateFile } from "../reflex/commands";
 import { spot } from "../modes/spot";
+import { accounts, post } from "../trading/books";
+import { append } from "../trading/journal";
 
 const BUNDLED_THREADS = ["paper-net", "paper-dex", "indicators", "binance-testnet"] as const;
 const OPEN_SIDE = spot.test!.fills.openSide;
@@ -318,19 +320,37 @@ export async function seedDefaults(
 
   const installedNames = new Set(trusted.map((r) => r.name));
   const extensions = ["paper-dex"].filter((n) => installedNames.has(n));
+  const starting = [
+    { asset: "paper:usdc", amount: "10000000000", decimals: 6 },
+    { asset: "fiat:usd", amount: "100000000000", decimals: 8 },
+  ];
   const { orb } = orbs.createOrb(db, {
     command_id: "seed:orb:paper-main",
     sector_id: sector.id,
     name: "Paper Desk",
     network: "paper-net",
     ...(extensions.length ? { extensions } : {}),
-    starting: [
-      { asset: "paper:usdc", amount: "10000000000", decimals: 6 },
-      { asset: "fiat:usd", amount: "100000000000", decimals: 8 },
-    ],
+    starting,
   });
   if (orb.state === "created") {
     orbs.connected(db, orb.id, null);
+    const seq = append(db, {
+      sector_id: sector.id,
+      mission_id: null,
+      type: "reconcile.baseline",
+      by: { kind: "host" },
+      content: { orb_id: orb.id, balances: starting, as_of: Date.now(), lines: [] },
+    });
+    post(db, {
+      sectorId: sector.id,
+      orbId: orb.id,
+      seq,
+      entry: `opening:${orb.id}`,
+      legs: starting.flatMap((m) => [
+        { account: accounts.asset(m.asset), money: m },
+        { account: accounts.external, money: { ...m, amount: String(-BigInt(m.amount)) } },
+      ]),
+    });
   }
 
   const { template } = createTemplateFile(db, {

@@ -29,6 +29,7 @@ import { getApiErrorMessage } from "@/api/client";
 import { ErrorState } from "@/components/molecules/data-surface";
 import { useRedirectOnForeignSector } from "@/hooks/use-sector-scope";
 import { holdsPosition } from "@/utils/mission-state";
+import { formatAssetName } from "@/utils/format-asset";
 import { useAggregateTrades } from "@/api/hooks/use-trades";
 /*
  * The STUDIO's strategies, not the legacy backtest list.
@@ -636,7 +637,9 @@ function OrbDetailPage() {
                     <div className="space-y-2 max-h-64 overflow-y-auto">
                       {balances.data.balances.map((b) => (
                         <div key={b.asset} className="flex items-center justify-between gap-2 p-2 rounded-md bg-accent/50">
-                          <span className="text-sm font-mono">{b.asset}</span>
+                          <span className="text-sm font-mono font-medium" title={b.asset}>
+                            {formatAssetName(b.asset)}
+                          </span>
                           <div className="text-right">
                             <span className="text-sm font-mono">{fmtScaled(b.amount, b.decimals)}</span>
                             {b.usd ? (
@@ -670,7 +673,9 @@ function OrbDetailPage() {
                       {balances.data.positions!.map((p, i) => (
                         <div key={i} className="flex items-center justify-between p-2 rounded-md bg-accent/50">
                           <span className="text-sm">{p.side}</span>
-                          <span className="text-sm font-mono">{fmtScaled(String(p.qty.amount), p.qty.decimals)} {p.qty.asset}</span>
+                          <span className="text-sm font-mono" title={p.qty.asset}>
+                            {fmtScaled(String(p.qty.amount), p.qty.decimals)} {formatAssetName(p.qty.asset)}
+                          </span>
                         </div>
                       ))}
                     </div>
