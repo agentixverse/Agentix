@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 
 /** The model agents think with. Unset means no agent runs: a scout that is on says no to everything. */
 export type ModelConfig = { id: `${string}/${string}`; url?: string; apiKey?: string } | null;
-export type Config = { dataDir: string; threadsDir: string; port: number; drainMs: number; model: ModelConfig; scoutMs: number; devMode: boolean; seedDefaults?: boolean };
+export type Config = { dataDir: string; threadsDir: string; port: number; drainMs: number; model: ModelConfig; scoutMs: number; devMode: boolean };
 
 // Anchored to this file, not the cwd: the old app opened a brand-new empty database whenever
 // it was started from the wrong folder, and everything then "worked".
@@ -27,7 +27,6 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
     model: model(env),
     scoutMs: integer("AGENTIX_SCOUT_MS", env.AGENTIX_SCOUT_MS, 10_000, 100, 60_000),
     devMode: env.AGENTIX_DEV_MODE === "1",
-    seedDefaults: env.AGENTIX_SEED_DEFAULTS === "1",
   };
 }
 

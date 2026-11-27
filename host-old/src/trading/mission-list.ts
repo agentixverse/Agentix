@@ -42,6 +42,7 @@ export type MissionListRow = {
   realized: MoneyWire[] | null;
   by: string | null;
   realized_usd: MoneyWire | null;
+  unrealized_usd: MoneyWire | null;
   frozen_why: string | null;
   // 9.5: a block is asking you and the deadline hasn't passed (agent-channel rule 10):
   // the sidebar marks the row while the question is open.
@@ -188,6 +189,50 @@ type Mission = {
   state: string;
 };
 
+/** Derive net realized PnL from a closed mission's `fill` journal entries when `mission.closed.realized` is null. */
+export function realizedFromFills(db: Database, sectorId: number, missionId: number): MoneyWire[] | null {
+  const fills = db
+    .query("SELECT content FROM journal WHERE sector_id = ? AND mission_id = ? AND type = 'fill' ORDER BY seq ASC")
+    .all(sectorId, missionId) as { content: string }[];
+  if (fills.length === 0) return null;
+
+  const byPnl = new Map<string, { asset: string; decimals: number; amount: bigint }>();
+  const byMoved = new Map<string, { asset: string; decimals: number; amount: bigint }>();
+
+  for (const row of fills) {
+    let parsed: { pnl?: MoneyWire | null; moved?: MoneyWire[] | null };
+    try {
+      parsed = JSON.parse(row.content) as { pnl?: MoneyWire | null; moved?: MoneyWire[] | null };
+    } catch {
+      continue;
+    }
+    if (parsed.pnl && typeof parsed.pnl.amount === "string" && typeof parsed.pnl.asset === "string") {
+      const key = `${parsed.pnl.asset}:${parsed.pnl.decimals}`;
+      const prev = byPnl.get(key) ?? { asset: parsed.pnl.asset, decimals: parsed.pnl.decimals, amount: 0n };
+      prev.amount += BigInt(parsed.pnl.amount);
+      byPnl.set(key, prev);
+    }
+    if (Array.isArray(parsed.moved)) {
+      for (const m of parsed.moved) {
+        if (!m || typeof m.amount !== "string" || typeof m.asset !== "string") continue;
+        const key = `${m.asset}:${m.decimals}`;
+        const prev = byMoved.get(key) ?? { asset: m.asset, decimals: m.decimals, amount: 0n };
+        prev.amount += BigInt(m.amount);
+        byMoved.set(key, prev);
+      }
+    }
+  }
+
+  const source = byPnl.size > 0 ? byPnl : byMoved;
+  const out: MoneyWire[] = [];
+  for (const entry of source.values()) {
+    if (entry.amount !== 0n) {
+      out.push({ asset: entry.asset, decimals: entry.decimals, amount: String(entry.amount) });
+    }
+  }
+  return out;
+}
+
 export async function missionsOfSector(db: Database, sectorId: number, valuation: Valuation | null) {
   const sector = getSector(db, sectorId);
   const rows = db.query("SELECT id, sector_id, deployment_id, state FROM missions WHERE sector_id = ? ORDER BY id DESC").all(sectorId) as { id: number; sector_id: number; deployment_id: number | null; state: string }[];
@@ -199,7 +244,7 @@ export async function missionsOfSector(db: Database, sectorId: number, valuation
       if (m.state === "closed") {
         const rows = db.query("SELECT content FROM journal WHERE sector_id = ? AND mission_id = ? AND type = 'mission.closed' ORDER BY seq DESC LIMIT 1").all(sectorId, m.id) as { content: string }[];
         const content = rows[0] ? (JSON.parse(rows[0].content) as { realized?: MoneyWire[] | null; by?: string }) : null;
-        realized = content?.realized ?? null;
+        realized = content?.realized ?? realizedFromFills(db, sectorId, m.id);
         by = content?.by ?? null;
       }
       let realized_usd: MoneyWire | null = null;
@@ -214,6 +259,23 @@ export async function missionsOfSector(db: Database, sectorId: number, valuation
         } catch (error) {
           if (!(error instanceof NoValue)) throw error;
           realized_usd = null;
+        }
+      }
+      let unrealized_usd: MoneyWire | null = null;
+      if ((m.state === "live" || m.state === "closing") && valuation) {
+        const netMoved = realizedFromFills(db, sectorId, m.id);
+        if (netMoved && netMoved.length > 0) {
+          try {
+            let total = 0n;
+            for (const wire of netMoved) {
+              const v = await valuation.value(Money.from(wire), { mode: sector.mode === "paper" ? "sector" : "live", sectorId });
+              total += v.usd.amount;
+            }
+            unrealized_usd = { amount: String(total), asset: "fiat:usd", decimals: 8 };
+          } catch (error) {
+            if (!(error instanceof NoValue)) throw error;
+            unrealized_usd = null;
+          }
         }
       }
       const over = killsOver(db, missionTarget(db, m));
@@ -239,6 +301,7 @@ export async function missionsOfSector(db: Database, sectorId: number, valuation
         realized,
         by,
         realized_usd,
+        unrealized_usd,
         frozen_why,
         asks_user,
         strategy_name: hb.strategy_name,

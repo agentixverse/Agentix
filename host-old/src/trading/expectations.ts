@@ -304,7 +304,13 @@ export function recordDriftMiss(
       mission_id: ctx.mission_id,
       key: `expectation:${ctx.action_id ?? "action"}:${ctx.measure}`,
       kind: "expectation",
-      summary: `${measure} missed (${banded.value === null ? "no value" : `${banded.value} vs limit ${range.limit}`}) on block ${ctx.block}`,
+      summary: expectationSummary(
+        measure,
+        banded.value === null
+          ? "had no value"
+          : `reached ${formatMeasureValue(measure, banded.value)} (limit ${formatMeasureValue(measure, range.limit)})`,
+        ctx.block,
+      ),
       blocked: null,
       by: ctx.by,
     });
@@ -372,7 +378,7 @@ export function checkRuns(
       mission_id: ctx.mission_id,
       key: `expectation:${ctx.action_id ?? "action"}:${ctx.measure}`,
       kind: "expectation",
-      summary: `${ctx.measure} missed by runs (${drifted} drifts) on block ${ctx.block}`,
+      summary: expectationSummary(ctx.measure, `drifted ${drifted} times in a row`, ctx.block),
       blocked: null,
       by: ctx.by,
     });
@@ -436,6 +442,28 @@ export function measureOrderEnd(d: Database, action: Action, opts: { block: stri
   }
 }
 
+/** Whether the action's venue/thread declares native stop-loss order support.
+ * Swap-only AMM/DeFi venues (e.g. `order_types: ["market"]`) cannot rest a venue stop,
+ * so `stop_resting_seconds` expectations do not apply to them. */
+export function venueSupportsStopLoss(d: Database, threadId: number | null | undefined): boolean {
+  if (!threadId) return true;
+  const r = row(
+    z.object({ manifest: z.string() }),
+    d.query("SELECT r.manifest FROM threads t JOIN thread_registry r ON r.hash = t.release_hash WHERE t.id = ?").get(threadId),
+  );
+  if (!r) return true;
+  try {
+    const manifest = JSON.parse(r.manifest) as { capabilities?: { trade?: Record<string, { order_types?: string[] }> } };
+    const trade = manifest?.capabilities?.trade;
+    if (!trade || typeof trade !== "object") return true;
+    const modes = Object.values(trade);
+    if (modes.length === 0) return true;
+    return modes.some((m) => Array.isArray(m?.order_types) && m.order_types.some((t) => (STOP_TYPES as readonly string[]).includes(t)));
+  } catch {
+    return true;
+  }
+}
+
 /** Measure 4 for one stop's resting: entry's first fill → the stop last rested. */
 export function measureStopResting(
   d: Database,
@@ -443,6 +471,8 @@ export function measureStopResting(
   entry: Action,
   opts: { block: string; at: number; by: By; deployment_id: number | null },
 ): void {
+  // Gate on venue capability: swap-only venues without native stop_loss cannot rest a venue stop.
+  if (!venueSupportsStopLoss(d, stop.thread_id || entry.thread_id)) return;
   // One stop, one measurement: the retroactive hook and the rest-time hook must not both sample it.
   if (d.query("SELECT 1 FROM expectation_samples WHERE action_id = ? AND measure = 'stop_resting_seconds' LIMIT 1").get(stop.id)) return;
   const fills = fillsOf(d, entry.id);
@@ -537,6 +567,29 @@ function sStopType(s: { id: string; trade: string | null }): string {
 /** The entry's `cause` convention for an action miss: by action. */
 export const DOOR_BY: By = { kind: "host" };
 
+const MEASURE_NAMES: Record<string, string> = {
+  stop_resting_seconds: "Stop-loss resting time",
+  fill_seconds: "Order fill time",
+  bar_late_seconds: "Market bar latency",
+  slippage_bps: "Order slippage",
+  fee_bps: "Order fee",
+};
+
+function formatMeasureValue(measure: string, value: number): string {
+  if (measure.endsWith("_seconds")) {
+    if (value >= 120) return `${Math.round(value / 60)}m`;
+    if (value >= 10) return `${Math.round(value)}s`;
+    return `${value.toFixed(1)}s`;
+  }
+  if (measure.endsWith("_bps")) return `${value.toFixed(1)} bps`;
+  return String(value);
+}
+
+function expectationSummary(measure: string, detail: string, block: string): string {
+  const label = MEASURE_NAMES[measure] ?? measure.replace(/_/g, " ");
+  return `${label} ${detail} on block ${block}`;
+}
+
 /** An issue for a miss with `on_miss: "issue"` (rule 5's expectations.mdx): an `issue.opened`
  * journal entry and an `issues` row, so the officer may act on it. Mirrors the officer's own
  * open helper (reflex/adjustments.ts) for the door; kept here to avoid a cycle. */
@@ -546,7 +599,7 @@ export function openExpectationIssue(
 ) {
   if (d.query("SELECT 1 FROM issues WHERE sector_id = ? AND key = ? AND state = 'open' LIMIT 1").get(ctx.sector_id, ctx.key)) return null;
   const made = row(z.object({ id: z.number() }), d.query("INSERT INTO issues (sector_id, orb_id, mission_id, key, kind, state, summary, blocked, seen_seq, opened_at) VALUES (?, ?, ?, ?, ?, 'open', ?, ?, 0, ?) RETURNING id").get(ctx.sector_id, ctx.orb_id, ctx.mission_id, ctx.key, ctx.kind, ctx.summary, ctx.blocked, Date.now()))!;
-  append(d, { sector_id: ctx.sector_id, mission_id: ctx.mission_id, type: "issue.opened", by: ctx.by, cause: null, content: { issue_id: made.id, kind: ctx.kind, summary: ctx.summary } });
+  append(d, { sector_id: ctx.sector_id, mission_id: ctx.mission_id, type: "issue.opened", by: ctx.by, cause: `issue:${made.id}`, content: { issue_id: made.id, kind: ctx.kind, summary: ctx.summary } });
   return made.id;
 }
 
@@ -571,11 +624,12 @@ export function sweepTimeouts(d: Database, now: number): void {
       ask_block: z.string().nullable(),
       created_at: z.number(),
       resting_at: z.number().nullable(),
+      thread_id: z.number().nullable().optional(),
     }),
     // Open actions never age out. A finished action stays only while some applicable stop is
     // still unmeasured: its own attached bracket, or any STOP_TYPES sibling. A measured sibling
     // releases nothing by itself (several stops may hang on one trade).
-    d.query(`SELECT id, sector_id, orb_id, mission_id, kind, trade, state, decided_price, expect, ask_block, created_at, resting_at FROM actions WHERE kind = 'trade' AND (state IN ${sqlList(ACTION_SENT_OPEN)} OR (state IN ${sqlList(ACTION_FINAL)} AND EXISTS (SELECT 1 FROM journal WHERE type = 'fill' AND cause = actions.id) AND ((json_extract(trade, '$.spot.stop_loss') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM expectation_samples WHERE action_id = actions.id AND measure = 'stop_resting_seconds')) OR EXISTS (SELECT 1 FROM actions sib WHERE sib.trade_id = actions.id AND sib.kind = 'trade' AND sib.id != actions.id AND json_extract(sib.trade, '$.spot.type') IN ('stop_loss','stop','stop_loss_limit') AND NOT EXISTS (SELECT 1 FROM expectation_samples WHERE action_id = sib.id AND measure = 'stop_resting_seconds')))))`).all(),
+    d.query(`SELECT id, sector_id, orb_id, mission_id, thread_id, kind, trade, state, decided_price, expect, ask_block, created_at, resting_at FROM actions WHERE kind = 'trade' AND (state IN ${sqlList(ACTION_SENT_OPEN)} OR (state IN ${sqlList(ACTION_FINAL)} AND EXISTS (SELECT 1 FROM journal WHERE type = 'fill' AND cause = actions.id) AND ((json_extract(trade, '$.spot.stop_loss') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM expectation_samples WHERE action_id = actions.id AND measure = 'stop_resting_seconds')) OR EXISTS (SELECT 1 FROM actions sib WHERE sib.trade_id = actions.id AND sib.kind = 'trade' AND sib.id != actions.id AND json_extract(sib.trade, '$.spot.type') IN ('stop_loss','stop','stop_loss_limit') AND NOT EXISTS (SELECT 1 FROM expectation_samples WHERE action_id = sib.id AND measure = 'stop_resting_seconds')))))`).all(),
   );
   // One action's failure (e.g. its journal rejects a closed mission) must not skip the rest.
   for (const a of open) try {
@@ -611,11 +665,12 @@ export function sweepTimeouts(d: Database, now: number): void {
     ) {
       const firstAt = Math.min(...fills.map((f) => f.at));
       const stopsRows = rows(
-        z.object({ id: z.string(), trade: z.string().nullable(), decided_price: z.string().nullable(), expect: z.string().nullable(), ask_block: z.string().nullable(), resting_at: z.number().nullable() }),
-        d.query("SELECT id, trade, decided_price, expect, ask_block, resting_at FROM actions WHERE trade_id = ? AND kind = 'trade' AND id != ?").all(a.id, a.id),
+        z.object({ id: z.string(), thread_id: z.number().nullable().optional(), trade: z.string().nullable(), decided_price: z.string().nullable(), expect: z.string().nullable(), ask_block: z.string().nullable(), resting_at: z.number().nullable() }),
+        d.query("SELECT id, thread_id, trade, decided_price, expect, ask_block, resting_at FROM actions WHERE trade_id = ? AND kind = 'trade' AND id != ?").all(a.id, a.id),
       );
       for (const s of stopsRows) {
         if (s.resting_at !== null) continue;
+        if (!venueSupportsStopLoss(d, s.thread_id ?? a.thread_id)) continue;
         // A stop is a RESTING_TYPES trade aimed at the entry's trade_id (and not the entry itself);
         // closes of the entry and other market orders of the same trade are not stops.
         let stopType: string | undefined;
@@ -635,7 +690,7 @@ export function sweepTimeouts(d: Database, now: number): void {
       // the limit misses the same way (keyed to the entry's own action).
       const hasAttachedStop = !!(trade.ticket as { stop_loss?: unknown }).stop_loss;
       // The bracket completes only on the entry’s own resting stamp/sample, never via a sibling stop.
-      if (hasAttachedStop && a.resting_at === null && !timerAlready(d, a.id, "stop_resting_seconds")) {
+      if (hasAttachedStop && a.resting_at === null && venueSupportsStopLoss(d, a.thread_id) && !timerAlready(d, a.id, "stop_resting_seconds")) {
         const range = rangeFor(d, { sector_id: a.sector_id, orb_id: a.orb_id, blockExpect: a.expect, measure: "stop_resting_seconds" });
         const elapsed = (now - firstAt) / 1000;
         if (elapsed >= range.limit && !timerAlready(d, a.id, "stop_resting_seconds")) {
@@ -680,7 +735,11 @@ function recordTimeoutMiss(
       mission_id: ctx.mission_id,
       key: `expectation:${ctx.action_id}:${ctx.measure}`,
       kind: "expectation",
-      summary: `${ctx.measure} missed at the limit on block ${ctx.block}`,
+      summary: expectationSummary(
+        ctx.measure,
+        `timed out past ${formatMeasureValue(ctx.measure, ctx.range.limit)} limit`,
+        ctx.block,
+      ),
       blocked: null,
       by: DOOR_BY,
     });

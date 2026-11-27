@@ -8,10 +8,11 @@
     "packages/*"
   ],
   "scripts": {
-    "dev": "AGENTIX_SEED_DEFAULTS=1 bun host-old/src/main.ts",
+    "dev": "bun host-old/src/main.ts",
     "agx": "bun host-old/src/agx/cli.ts",
-    "dev:host": "AGENTIX_SEED_DEFAULTS=1 bun host-old/src/main.ts",
+    "dev:host": "bun host-old/src/main.ts",
     "dev:app": "bun run --filter @agentix/app dev",
+    "seed:demo": "bun scripts/seed-demo.ts",
     "build": "bun run --filter '*' build",
     "build:app": "bun run --filter @agentix/app build",
     "check": "bun run --filter '*' check",

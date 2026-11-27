@@ -24,7 +24,7 @@ import { declineRelease, listReleases, trustRelease, type Release } from "../thr
 import { OrbPolicy, Refused, SectorPolicy, TradespacePolicy } from "../trading/door";
 import * as tradespacePolicy from "../tradespace/policy";
 import { KillRefused, LEVELS, standingKills } from "../trading/kills";
-import { missionHeartbeat, missionsOfSector } from "../trading/mission-list";
+import { missionHeartbeat, missionsOfSector, realizedFromFills } from "../trading/mission-list";
 import { revokeRelease, waitingOn } from "../trading/revoking";
 import { KillScope, readJournal } from "../trading/journal";
 import { composerCheck, thresholdCompiles } from "../composer/wasm";
@@ -479,7 +479,15 @@ export function serve(api: Api) {
         if (!m) throw new Refusal(404, `no mission ${at}`);
         const view = trading().view(m);
         const hb = missionHeartbeat(db, { id: m.id, deployment_id: m.deployment_id, state: m.state, assets: view.assets });
-        return json({ ...view, ...hb });
+        let closeInfo: { realized?: unknown; closed_by?: string | null } = {};
+        if (m.state === "closed") {
+            const closedRow = db.query("SELECT content FROM journal WHERE sector_id = ? AND mission_id = ? AND type = 'mission.closed' ORDER BY seq DESC LIMIT 1").get(m.sector_id, m.id) as { content: string } | null;
+            if (closedRow) {
+                const parsed = JSON.parse(closedRow.content) as { realized?: unknown; by?: string };
+                closeInfo = { realized: parsed.realized ?? realizedFromFills(db, m.sector_id, m.id) ?? [], closed_by: parsed.by ?? null };
+            }
+        }
+        return json({ ...view, ...hb, ...closeInfo });
     },
     "POST /missions/:id/close": async ({ trading, body, num, at }) => {
         return json(trading().view(await trading().close(num(at), undefined, undefined, { part: (await body(CloseMission)).part })));

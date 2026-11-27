@@ -67,6 +67,8 @@ export type ProgramDeps = {
   onRefused?: (r: { error: string; reason: string; bytes: number; limit: number }) => void;
   /** Optional hook to simulate a crash between Commit (storage write) and Send (outbox delivery). */
   beforeSend?: (commit: Extract<ComposerAnswer, { answer: "commit" }>) => void;
+  /** Optional hook called whenever Composer emits an `agent` outbox ask (e.g. `agent.read`, `scout.answered`). */
+  onAgentAsk?: (ask: { id: string; mission: number; block: string; to: string; type: string; content: Record<string, unknown> }) => void;
   /** Optional room subscriber: joins each room returned by `load` and forwards messages to `onMessage`. */
   subscribeRoom?: (room: string, last: number, onMessage: (msg: { room: string; body?: unknown[]; time?: number; visible_at?: number }) => void) => () => void;
 };
@@ -342,9 +344,9 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
       agent: async (payload) => {
         // Journal `block.*` entries for the mission's scout to hear (agent-channel).
         const ask = AgentAsk.parse(payload);
+        const type = ask.body.type ?? "block.notified";
+        const content = ask.body.content ?? { block: ask.block, ...ask.body };
         if (!alreadyJournaled(deps.db, deps.sectorId, ask.id)) {
-          const type = ask.body.type ?? "block.notified";
-          const content = ask.body.content ?? { block: ask.block, ...ask.body };
           // Rechecked here, after the hop: a pause or a kill may have closed the mission on the way (D6).
           append(deps.db, {
             sector_id: deps.sectorId,
@@ -355,6 +357,7 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
             content,
           });
         }
+        deps.onAgentAsk?.({ id: ask.id, mission: ask.mission, block: ask.block, to: ask.to, type, content });
         return { ok: true };
       },
     },

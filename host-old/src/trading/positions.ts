@@ -222,18 +222,48 @@ function closedBy(by: By): "block" | "scout" | "user" | "kill" | "venue_order" |
 function realizedOf(db: Database, sectorId: number, missionId: number): { amount: string; asset: string; decimals: number }[] | null {
   const fills = db.query("SELECT content FROM journal WHERE sector_id = ? AND mission_id = ? AND type = 'fill'").all(sectorId, missionId) as { content: string }[];
   if (!fills.length) return [];
-  const totals = new Map<string, { amount: bigint; asset: string; decimals: number }>();
-  for (const f of fills) {
-    const c = JSON.parse(f.content) as { pnl?: { amount: string; asset: string; decimals: number } };
-    if (!c.pnl) return null;
-    const prev = totals.get(c.pnl.asset);
-    totals.set(c.pnl.asset, {
-      asset: c.pnl.asset,
-      decimals: c.pnl.decimals,
-      amount: (prev?.amount ?? 0n) + BigInt(c.pnl.amount),
-    });
+  const parsed = fills.map((f) => JSON.parse(f.content) as {
+    pnl?: { amount: string; asset: string; decimals: number };
+    moved?: { amount: string; asset: string; decimals: number }[];
+  });
+
+  // 1. Prefer explicit venue `pnl` when every fill reports it (perps / futures).
+  if (parsed.every((c) => c.pnl)) {
+    const totals = new Map<string, { amount: bigint; asset: string; decimals: number }>();
+    for (const c of parsed) {
+      const p = c.pnl!;
+      const prev = totals.get(p.asset);
+      totals.set(p.asset, {
+        asset: p.asset,
+        decimals: p.decimals,
+        amount: (prev?.amount ?? 0n) + BigInt(p.amount),
+      });
+    }
+    return [...totals.values()].map((t) => ({ amount: String(t.amount), asset: t.asset, decimals: t.decimals }));
   }
-  return [...totals.values()].map((t) => ({ amount: String(t.amount), asset: t.asset, decimals: t.decimals }));
+
+  // 2. Spot fallback: net `moved` across all fills of this mission. When flat, base nets to 0 and quote holds realized P&L.
+  if (parsed.every((c) => Array.isArray(c.moved) && c.moved.length > 0)) {
+    const totals = new Map<string, { amount: bigint; asset: string; decimals: number }>();
+    for (const c of parsed) {
+      for (const m of c.moved!) {
+        const prev = totals.get(m.asset);
+        totals.set(m.asset, {
+          asset: m.asset,
+          decimals: m.decimals,
+          amount: (prev?.amount ?? 0n) + BigInt(m.amount),
+        });
+      }
+    }
+    const nonZero = [...totals.values()].filter((t) => t.amount !== 0n);
+    if (nonZero.length > 0) {
+      return nonZero.map((t) => ({ amount: String(t.amount), asset: t.asset, decimals: t.decimals }));
+    }
+    const first = [...totals.values()][0];
+    return first ? [{ amount: "0", asset: first.asset, decimals: first.decimals }] : [];
+  }
+
+  return null;
 }
 
 /** Closes one mission and journals `mission.closed` in the same transaction. */

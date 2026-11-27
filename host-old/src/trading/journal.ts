@@ -27,7 +27,10 @@ const SCHEMAS = {
   // Written here in their old shape until the step named, where the page's shape replaces them
   // (context/reports/6.1b.md lists each difference).
   "block.unknown": z.strictObject({ block: z.string(), reason: z.string() }), // 6.8b
-  "agent.read": z.strictObject({ thread: z.string(), tool: z.string(), input: z.unknown().optional(), hash: z.string().optional(), bytes: z.number().int().optional(), failed: z.string().optional() }), // 6.7b
+  "agent.read": z.union([
+    z.strictObject({ thread: z.string(), tool: z.string(), input: z.unknown().optional(), hash: z.string().optional(), bytes: z.number().int().optional(), failed: z.string().optional() }), // 6.7b (reads.ts)
+    z.strictObject({ tool: z.string(), input: z.unknown(), answer: z.unknown() }), // composer channel.rs / journal.agent-read.schema.json
+  ]),
   // Retired: no new entry of these is written after the step named, and old ones stay readable.
   signal: z.strictObject({
     // The bar's close, which a fill is measured against.

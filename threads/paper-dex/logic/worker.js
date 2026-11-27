@@ -108,13 +108,19 @@ function buildOhlc(base, quote, interval, bars) {
 }
 
 // Its finest bars follow the same wave as its quote, so a stop judged on bars and one judged on the
-// quote agree. The coarser bars stay the seeded walk that tests and probes read.
+// quote agree, with deterministic intrabar wicks (~0.15%-0.35%) so 1m ATR and stops have realistic scale.
 function waveBars(base, quote, from, to) {
   const out = [];
   const price = (at) => paperPrice(base, at) / paperPrice(quote, at);
+  const baseSeed = seedFor(base, quote, "1m-wick");
   for (let t = Math.ceil(from / 60_000) * 60_000; t < to; t += 60_000) {
     const [open, close] = [price(t), price(t + 60_000)];
-    out.push([t, +open.toFixed(6), +Math.max(open, close).toFixed(6), +Math.min(open, close).toFixed(6), +close.toFixed(6), 1000000]);
+    const rand = seededRandom(baseSeed ^ ((t / 60_000) | 0));
+    const upWick = 0.0012 + rand() * 0.0022;
+    const downWick = 0.0012 + rand() * 0.0022;
+    const high = Math.max(open, close) * (1 + upWick);
+    const low = Math.min(open, close) * (1 - downWick);
+    out.push([t, +open.toFixed(6), +high.toFixed(6), +low.toFixed(6), +close.toFixed(6), 1000000]);
   }
   return out;
 }

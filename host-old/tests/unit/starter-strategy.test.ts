@@ -3,16 +3,27 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { openDatabase, migrate } from "../../src/infrastructure/database";
-import { discoverReleases } from "../../src/threads/releases";
-import { seedDefaults, SAMPLE_STRATEGY } from "../../src/composition/seed";
+import { discoverReleases, listReleases, trustRelease } from "../../src/threads/releases";
 import { composerCheck } from "../../src/composer/wasm";
 import { installedSurface } from "../../src/composer/surface";
-import { readDeployment } from "../../src/reflex/commands";
+import { approveDeployment, createDeployment, createTemplateFile, readDeployment } from "../../src/reflex/commands";
+import * as sectors from "../../src/tradespace/sectors";
+import * as orbs from "../../src/tradespace/orbs";
 import { batchEvents, inTestOfFile, unsuppliedConnections } from "../../src/reflex/studio";
 import { replayBatch } from "../../src/reflex/replay";
 import { Manifest } from "../../src/threads/manifest";
+import { venueSupportsStopLoss } from "../../src/trading/expectations";
 
 const THREADS_DIR = resolve(import.meta.dir, "../../../threads");
+const SAMPLE_STRATEGY_PATH = resolve(import.meta.dir, "../../../templates/sol-pullback.json");
+const SAMPLE_STRATEGY = JSON.parse(readFileSync(SAMPLE_STRATEGY_PATH, "utf8"));
+
+function trustBundled(db: ReturnType<typeof openDatabase>) {
+  for (const name of ["paper-net", "paper-dex", "indicators", "binance-testnet"]) {
+    const rel = listReleases(db).find((r) => r.name === name && r.state === "scanned");
+    if (rel) trustRelease(db, rel.hash);
+  }
+}
 
 function freshDb() {
   const dir = mkdtempSync(join(tmpdir(), "agx-starter-test-"));
@@ -35,12 +46,20 @@ function collectNodes(node: any, out: any[] = []): any[] {
 }
 
 describe("Full starter strategy (sol-pullback on paper-dex)", () => {
-  test("seedDefaults() passes Composer checks with 0 refusals and deploys cleanly with open values", async () => {
+  test("templates/sol-pullback.json passes Composer checks with 0 refusals and deploys cleanly with open values", async () => {
     const { db, cleanup } = freshDb();
     try {
-      const seed = await seedDefaults(db);
-      expect(seed.seeded).toBe(true);
-      if (!seed.seeded) return;
+      trustBundled(db);
+      const { sector } = sectors.createSector(db, { command_id: "t:sec", name: "Paper Trading", mode: "paper" });
+      const { orb } = orbs.createOrb(db, {
+        command_id: "t:orb",
+        sector_id: sector.id,
+        name: "Paper Desk",
+        network: "paper-net",
+        extensions: ["paper-dex"],
+        starting: [{ asset: "paper:usdc", amount: "10000000000", decimals: 6 }],
+      });
+      orbs.connected(db, orb.id, null);
 
       const { surface } = installedSurface(db);
       const file = JSON.stringify(SAMPLE_STRATEGY);
@@ -48,15 +67,21 @@ describe("Full starter strategy (sol-pullback on paper-dex)", () => {
       expect(check.refusals ?? []).toEqual([]);
       expect(check.passed).toBe(true);
 
-      const dep = readDeployment(db, seed.deploymentId);
+      const { template } = createTemplateFile(db, { command_id: "t:tpl", name: "SOL Pullback Starter", file });
+      const { deployment } = createDeployment(db, {
+        command_id: "t:dep",
+        version_id: template.version_id,
+        orb_id: orb.id,
+        interval: "1m",
+        values: { max_hold_ms: 1_800_000 },
+      });
+      approveDeployment(db, deployment.id, deployment.values_hash);
+
+      const dep = readDeployment(db, deployment.id);
       expect(dep.state).toBe("deployed");
       expect(dep.interval).toBe("1m");
-      const rawRow = db.query("SELECT fitted FROM deployments WHERE id = ?").get(seed.deploymentId) as { fitted: string | null };
+      const rawRow = db.query("SELECT fitted FROM deployments WHERE id = ?").get(deployment.id) as { fitted: string | null };
       expect(JSON.parse(rawRow.fitted ?? "{}")?.values?.max_hold_ms).toBe(1_800_000);
-
-      // Idempotent second call is a no-op
-      const second = await seedDefaults(db);
-      expect(second.seeded).toBe(false);
     } finally {
       cleanup();
     }
@@ -104,7 +129,7 @@ describe("Full starter strategy (sol-pullback on paper-dex)", () => {
   test("replays cleanly through Studio / Composer with zero CEL or missing-asset errors", async () => {
     const { db, cleanup } = freshDb();
     try {
-      await seedDefaults(db);
+      trustBundled(db);
 
     const { surface } = installedSurface(db);
     const file = JSON.stringify(SAMPLE_STRATEGY);
@@ -213,6 +238,58 @@ describe("Full starter strategy (sol-pullback on paper-dex)", () => {
       // Zero order refusals or CEL/asset errors during replay
       expect(result).toBeDefined();
       expect(result!.refused).toEqual([]);
+    } finally {
+      cleanup();
+    }
+  });
+
+  test("guards sp_11 stop_loss with an above-stop check and pairs it with an immediate market exit lane", () => {
+    const nodes = collectNodes(SAMPLE_STRATEGY.tree);
+    const stopLane = nodes.find((n) => n.id === "sp_11_lane" && n.type === "line");
+    const breachLane = nodes.find((n) => n.id === "sp_11_breach_lane" && n.type === "line");
+    expect(stopLane).toBeDefined();
+    expect(stopLane.children[0].type).toBe("logic");
+    expect(stopLane.children[1].id).toBe("sp_11");
+    expect(stopLane.children[1].fields.type).toBe("stop_loss");
+    expect(breachLane).toBeDefined();
+    expect(breachLane.children[0].type).toBe("logic");
+    expect(breachLane.children[1].fields.type).toBe("market");
+    expect(breachLane.children[1].fields.side).toBe("sell");
+  });
+
+  test("venueSupportsStopLoss gates stop_resting_seconds on native stop_loss capability", () => {
+    const { db, cleanup } = freshDb();
+    try {
+      trustBundled(db);
+      const { sector } = sectors.createSector(db, { command_id: "t:sec2", name: "Cap Test", mode: "paper" });
+      const { orb } = orbs.createOrb(db, {
+        command_id: "t:orb2",
+        sector_id: sector.id,
+        name: "Paper Desk 2",
+        network: "paper-net",
+        extensions: ["paper-dex"],
+        starting: [{ asset: "paper:usdc", amount: "10000000000", decimals: 6 }],
+      });
+      const paperThread = db.query("SELECT id FROM threads WHERE orb_id = ? AND name = 'paper-dex'").get(orb.id) as { id: number };
+      expect(venueSupportsStopLoss(db, paperThread.id)).toBe(true);
+
+      // Register a swap-only AMM thread with only `market` order_types
+      const swapHash = "swap-only-test-hash";
+      db.query(
+        "INSERT INTO thread_registry (hash, name, version, state, manifest, found_at) VALUES (?, 'swap-amm', '1.0.0', 'trusted', ?, ?)",
+      ).run(
+        swapHash,
+        JSON.stringify({
+          name: "swap-amm",
+          version: "1.0.0",
+          capabilities: { trade: { spot: { order_types: ["market"] } } },
+        }),
+        Date.now(),
+      );
+      const swapThread = db
+        .query("INSERT INTO threads (orb_id, name, role, release_hash, state, created_at) VALUES (?, 'swap-amm', 'extension', ?, 'attached', ?) RETURNING id")
+        .get(orb.id, swapHash, Date.now()) as { id: number };
+      expect(venueSupportsStopLoss(db, swapThread.id)).toBe(false);
     } finally {
       cleanup();
     }

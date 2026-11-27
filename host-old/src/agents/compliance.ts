@@ -84,7 +84,20 @@ export function createOfficer(deps: {
     return tools;
   }
 
-  const pending = (d: Database, i: Issue) => rows(z.object({ seq: z.number(), type: z.string(), by_kind: z.string(), content: z.string() }), d.query(`SELECT seq, type, by_kind, content FROM journal WHERE sector_id = ? AND cause = ? AND seq > ? AND type IN (${LISTENS.map(() => "?").join(", ")}) ORDER BY seq`).all(i.sector_id, `issue:${i.id}`, i.seen_seq, ...LISTENS));
+  const pending = (d: Database, i: Issue) =>
+    rows(
+      z.object({ seq: z.number(), type: z.string(), by_kind: z.string(), content: z.string() }),
+      d
+        .query(
+          `SELECT seq, type, by_kind, content FROM journal
+           WHERE sector_id = ?
+             AND (cause = ? OR (type = 'issue.opened' AND json_extract(content, '$.issue_id') = ?))
+             AND seq > ?
+             AND type IN (${LISTENS.map(() => "?").join(", ")})
+           ORDER BY seq`
+        )
+        .all(i.sector_id, `issue:${i.id}`, i.id, i.seen_seq, ...LISTENS)
+    );
 
   async function wake(i: Issue) {
     const d = db();

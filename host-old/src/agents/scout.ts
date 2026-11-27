@@ -10,7 +10,7 @@ import type { Tools } from "../infrastructure/tools";
 import type { Rooms } from "../infrastructure/rooms";
 import { readTools, type ReadDone } from "./reads";
 import type { Model } from "./model";
-import { createRunner, type ModelMessage, type Runner } from "./runner";
+import { createRunner, type ModelMessage, type Runner, type ToolSet } from "./runner";
 
 // ── Per-mission scout (6.7b): one scout per mission, whose only memory is its mission's journal ──
 
@@ -33,9 +33,16 @@ const SCOUT_LISTENS = [
 const MISSION_SCOUT_INSTRUCTIONS = `You are the scout for one trading mission: one position on one orb. You wake when
 something happens to it, or when its owner writes to you.
 
-Say briefly what happened and whether anything needs attention. Answer questions plainly, using
-only what is in front of you. You have no direct door call: you read only, and when your mission
-closes you write a brief reflection.`;
+You have no direct door or order call: you act on the mission only through Composer's block tools
+(select, read, fill, set), and you may read market/thread data to inform your decision.
+
+When a block asks you for a decision (block.asked), you MUST answer it before its deadline by
+calling the \`fill\` tool — do not just reply in text without calling \`fill\`:
+- For a go/no-go gate, call \`fill\` with \`{ selector: "[number=\\"<block>\\"]", name: "go", value: true }\` to approve or \`value: false\` to hold off.
+- Be decisive and fast so your \`fill\` call lands before the deadline.
+
+Then say briefly what you decided and why. Answer owner questions plainly using only what is in
+front of you, and when your mission closes write a brief reflection.`;
 
 const seenKills = (d: Database, sectorId: number) => {
   const raised = rowsOf(z.object({ content: z.string() }), d.query("SELECT content FROM journal WHERE sector_id = ? AND type = 'kill'").all(sectorId));
@@ -57,7 +64,21 @@ function describeEntry(type: string, c: Record<string, unknown>): string {
   if (type === "kill.lifted") return `A kill over this mission was lifted: ${String(c.why ?? "")}.`;
   if (type === "mission.closed") return "The mission is closed: its position is flat and nothing is in flight.";
   if (type === "block.notified") return `Block ${String(c.block ?? "")} notified: ${JSON.stringify(c.values ?? {})}.`;
-  if (type === "block.asked") return `Block ${String(c.block ?? "")} asked: ${String(c.question ?? JSON.stringify(c.values ?? {}))}.`;
+  if (type === "block.asked") {
+    const block = String(c.block ?? "");
+    const title = typeof c.title === "string" && c.title ? ` (${c.title})` : "";
+    const prompt = typeof c.directions === "string" && c.directions
+      ? c.directions
+      : typeof c.question === "string" && c.question
+        ? c.question
+        : JSON.stringify(c.values ?? {});
+    const values = c.values && typeof c.values === "object" && Object.keys(c.values as Record<string, unknown>).length
+      ? ` Values: ${JSON.stringify(c.values)}.`
+      : "";
+    const secs = typeof c.deadline === "number" ? Math.max(0, Math.round((c.deadline - Date.now()) / 1000)) : null;
+    const deadlineNote = secs !== null ? ` Deadline: ~${secs}s.` : "";
+    return `Block ${block}${title} asked you: ${prompt}${values}${deadlineNote} Upstream gates in this lane have already passed to reach this block (you can call \`read\` on prior blocks like \`[number="1.2"]\` to inspect stored values, or check venue bars/quote if needed). You MUST call \`fill\` with selector \`[number="${block}"]\`, name \`"go"\`, and value \`true\` or \`false\` before the deadline.`;
+  }
   if (type === "block.failed") return `Block ${String(c.block ?? "")} failed: ${JSON.stringify(c.error ?? {})}.`;
   if (type === "expectation.missed") return `An expectation missed: ${String(c.measure ?? "")} was ${c.value === null ? "missing" : String(c.value)} (normal ${String(c.normal ?? "")}, limit ${String(c.limit ?? "")}, by ${String(c.by ?? "")}) on block ${String(c.block ?? "")}; on_miss: ${String(c.on_miss ?? "")}.`;
   return type;
@@ -167,20 +188,70 @@ export function createMissionScouts(deps: {
       return;
     }
     const history = toMessages(journalWindow(d, { sector_id: m.sector_id, mission_id: m.id }).filter((e) => e.seq < events[0]!.seq));
-    const prompt = [`Mission ${m.id} (${m.state}):`, "Since you last looked:", ...events.map((e) => describeEntry(e.type, e.content))].join("\n");
-    const blockTools =
+    // Pre-attach a concise snapshot of passed/waiting blocks on `block.asked` so the scout can
+    // decide in 1-2 turns inside tight deadlines without burning 5 round-trips on `select`/`read`.
+    let blockSnapshot = "";
+    const hasScoutAsk = m.state !== "closed" && events.some((e) => e.type === "block.asked" && e.content.to === "scout");
+    if (hasScoutAsk && deps.blockTool) {
+      try {
+        const readRes = (await deps.blockTool(m.id, "read", { selector: '[state="passed"], [state="waiting"]' })) as {
+          answer?: Array<{ number?: string; title?: string; state?: string; passed_at?: number; store?: Record<string, unknown> }>;
+        } | null;
+        if (Array.isArray(readRes?.answer) && readRes.answer.length > 0) {
+          const lines = readRes.answer.map((b) => {
+            const store = b.store && Object.keys(b.store).length > 0 ? ` store=${JSON.stringify(b.store)}` : "";
+            return `- ${b.number ?? "?"} (${b.title ?? "block"}): ${b.state ?? "?"}${store}`;
+          });
+          blockSnapshot = `\nCurrent strategy blocks (already read from Composer — no need to re-read these):\n${lines.join("\n")}`;
+        }
+      } catch {
+        // Non-fatal: the scout can still call `select`/`read` directly if needed.
+      }
+    }
+    const prompt = [
+      `Mission ${m.id} (${m.state}):`,
+      "Since you last looked:",
+      ...events.map((e) => describeEntry(e.type, e.content)),
+      ...(blockSnapshot ? [blockSnapshot] : []),
+    ].join("\n");
+    const blockTools: ToolSet =
       m.state === "closed" || !deps.blockTool
         ? {}
-        : Object.fromEntries(
-            (["select", "read", "fill", "set"] as const).map((name) => [
-              name,
-              {
-                description: `Composer block tool: ${name}`,
-                inputSchema: z.record(z.string(), z.unknown()),
-                execute: async (input: Record<string, unknown>) => await deps.blockTool!(m.id, name, input),
-              },
-            ])
-          );
+        : {
+            select: {
+              description: "List matching blocks in this mission's Composer strategy tree (number, title, type, state).",
+              inputSchema: z.object({
+                selector: z.string().describe('Block selector, e.g. "*" or \'[number="1.3"]\''),
+              }),
+              execute: async (input: Record<string, unknown>) => await deps.blockTool!(m.id, "select", input),
+            },
+            read: {
+              description: "Read the fields, properties, store, and trace of matching Composer blocks.",
+              inputSchema: z.object({
+                selector: z.string().describe('Block selector, e.g. \'[number="1.3"]\''),
+              }),
+              execute: async (input: Record<string, unknown>) => await deps.blockTool!(m.id, "read", input),
+            },
+            fill: {
+              description:
+                'Answer a waiting Composer block. For a go/no-go gate (block.asked), pass selector \'[number="<block>"]\', name "go", and value true (approve) or false (hold off).',
+              inputSchema: z.object({
+                selector: z.string().describe('Target block selector, e.g. \'[number="1.3"]\''),
+                name: z.string().describe('Field to fill — use "go" for a go/no-go gate, or the value connection name'),
+                value: z.union([z.boolean(), z.number(), z.string()]).describe("true/false for a go gate, or the requested value"),
+              }),
+              execute: async (input: Record<string, unknown>) => await deps.blockTool!(m.id, "fill", input),
+            },
+            set: {
+              description: 'Enable or disable matching Composer blocks by setting property "active" to true or false.',
+              inputSchema: z.object({
+                selector: z.string().describe('Target block selector, e.g. ".exits" or \'[number="1.4"]\''),
+                property: z.literal("active"),
+                value: z.boolean(),
+              }),
+              execute: async (input: Record<string, unknown>) => await deps.blockTool!(m.id, "set", input),
+            },
+          };
     const tools =
       m.state === "closed"
         ? undefined
@@ -193,7 +264,7 @@ export function createMissionScouts(deps: {
       instructions: MISSION_SCOUT_INSTRUCTIONS,
       messages: [...history, { role: "user", content: prompt }],
       ...(tools ? { tools } : {}),
-      steps: 4,
+      steps: 6,
     });
 
     d.transaction(() => {
@@ -206,8 +277,11 @@ export function createMissionScouts(deps: {
         if (answer) seenSeq.set(m.id, through);
         return;
       }
+      const COMPOSER_BLOCK_TOOLS = new Set(["select", "read", "fill", "set"]);
       if (answer.toolCalls?.length && getMission(d, m.id)?.state !== "closed") {
         for (const call of answer.toolCalls) {
+          // Composer already journals real `agent.read` (select/read) and `scout.answered` (fill/set) with real changed/refused.
+          if (COMPOSER_BLOCK_TOOLS.has(call.toolName)) continue;
           append(d, { sector_id: m.sector_id, mission_id: m.id, type: "scout.answered", by: SCOUT_BY, cause: String(m.id), content: { tool: call.toolName, input: call.input, changed: [], refused: [] } });
         }
       }

@@ -40,6 +40,8 @@ export function createComposerManager(deps: {
   const startingPromises = new Set<Promise<void>>();
   const stoppingPromises = new Set<Promise<unknown>>();
   const deliveredMissions = new Set<number>();
+  const agentReplyListeners = new Map<number, (ask: { id: string; mission: number; type: string; content: Record<string, unknown> }) => void>();
+  let toolCallSeq = 0;
   let stoppedAll = false;
   // Per-host ownership token: the sweep registry only kills composers this host spawned.
   const owner = Symbol("manager-owner");
@@ -86,6 +88,9 @@ export function createComposerManager(deps: {
         onRefused: (r) => {
           deps.log("composer.refused", { deployment: dep.id, error: r.error, reason: r.reason });
           running.delete(dep.id);
+        },
+        onAgentAsk: (ask) => {
+          agentReplyListeners.get(ask.mission)?.(ask);
         },
       });
       ownedFolders.add(prog.handle.sockets);
@@ -182,12 +187,29 @@ export function createComposerManager(deps: {
     if (!m || m.deployment_id === null) throw new Error(`mission ${missionId} has no composer deployment`);
     const prog = running.get(m.deployment_id);
     if (!prog) throw new Error(`composer program for deployment ${m.deployment_id} is not running`);
-    await prog.deliver({
-      kind: "connection",
-      id: `scout:${missionId}:${Date.now()}`,
-      connection: "scout",
-      body: { mission: missionId, tool: toolName, input },
+    let reply: Record<string, unknown> | null = null;
+    const prev = agentReplyListeners.get(missionId);
+    agentReplyListeners.set(missionId, (ask) => {
+      prev?.(ask);
+      if ((ask.type === "agent.read" || ask.type === "scout.answered") && ask.content.tool === toolName) {
+        reply = ask.content;
+      }
     });
+    try {
+      await prog.deliver({
+        kind: "connection",
+        id: `scout:${missionId}:${Date.now()}:${++toolCallSeq}`,
+        connection: "scout",
+        body: { mission: missionId, tool: toolName, input },
+      });
+    } finally {
+      if (prev) agentReplyListeners.set(missionId, prev);
+      else agentReplyListeners.delete(missionId);
+    }
+    if (reply !== null) {
+      const r = reply as Record<string, unknown>;
+      return "answer" in r ? { tool: toolName, answer: r.answer } : r;
+    }
     return { ok: true };
   }
 
