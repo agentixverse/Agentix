@@ -57,7 +57,7 @@ When a step finishes, the history records how long it really took, and the guess
 | 6 | [The composer, and everything it needs](#6-the-composer-and-everything-it-needs) | 6.1a to 6.10b | very large |
 | 7 | [Finish strategies](#7-finish-strategies) | 7.1 to 7.3 | medium |
 | 8 | [Views that tell the truth](#8-views-that-tell-the-truth) | 8.1a to 8.2b | medium |
-| 9 | [The app, and the first small real trade](#9-the-app-and-the-first-small-real-trade) | 9.1 to 9.6b | very large |
+| 9 | [The app, and the first small real trade](#9-the-app-and-the-first-small-real-trade) | 9.1 to 9.7f | very large |
 | 10 | [Move the code to its final home](#10-move-the-code-to-its-final-home) | 10.1a to 10.2 | large |
 | 11 | [Proof](#11-proof) | 11.1a to 11.3 | large |
 | 12 | [Built when something needs them](#12-built-when-something-needs-them) | 12.1, 12.3a to 12.5 (12.2 was removed by decision 49) | large or medium |
@@ -333,6 +333,165 @@ Gone after this step:
 **Waits on you.** Decisions 22 and 24, and the account stream decision.
 
 **Done when.** The issue's journal holds `issue.opened`, the officer's `issue.said` and `adjustment.proposed`, and your `adjustment.posted` or `adjustment.rejected`. `docs/project/decisions.mdx` has the account stream row.
+
+---
+
+#### 9.7a Sidebar, navigation, history & kill labels
+
+**What it is.** Polish the core shell navigation, sidebar ergonomics, history accuracy, and kill-switch wording so day-to-day sector switching and monitoring feel effortless.
+
+**Size.** medium
+
+**Read first.** `docs/reference/app/screens.mdx`, `docs/reference/laws/kill-switch.mdx`.
+
+**Finished shape.**
+- Kill-switch UI labels use **`Drain` / `Freeze` / `Liquidate`** (with 4-word sublabels) while keeping the spec wire values `reduce | freeze | flatten`.
+- Per-sector location history (`lastRouteBySector`, including local/paper sectors) restores the last viewed route when switching back to a sector (falling back to `/dashboard` if deleted or cross-sector).
+- Buttons inside a sector pane respond on a single click (no double-click required).
+- Documentation link is flagged for external URL (tracked TODO until final URL is chosen) and dead internal docs cruft is cleaned up.
+- New Sector creation happens inline in the same pane.
+- The `+` button opens a menu with **New Sector** at top, plus **New Study / Exploration** and **New Mission**.
+- Left sidebar pane has higher `z-index` than the right page's top nav.
+- **Pinned** sits above **Issues** and is collapsible.
+- `"Change icon & theme color"` is shortened to `"Change icon & theme"`.
+- History page displays accurate mission outcome labels (won / lost / failed / no-entry closed — Mission #8 is not labeled plain `"closed"`), and toggling `Missions` ↔ `Issues` causes zero CLS on the right filter bar.
+- Sidebar live PnL indicator stays active and alive via SSE (`unrealized_usd` + green/red `Map`).
+
+**Do.**
+- [x] Replace `reduce` / `freeze` / `flatten` UI labels with `Drain` / `Freeze` / `Liquidate` + short sublabels in `kills.tsx`.
+- [x] Persist per-sector location history (`lastRouteBySector`) in `sector-space-store` and restore on sector switch.
+- [x] Fix double-click required on buttons inside a sector pane.
+- [x] Clean up Documentation cruft and mark external docs URL TODO.
+- [x] Make New Sector creation inline in the same pane; upgrade `+` button to menu (New Sector, New Study / Exploration, New Mission).
+- [x] Raise left sidebar pane `z-index` above top nav; move Pinned above Issues and make Pinned collapsible; rename `"Change icon & theme color"` → `"Change icon & theme"`.
+- [x] Fix History mission outcome labels and eliminate right-side filter bar CLS.
+- [x] Keep sidebar live PnL (`unrealized_usd` + active `Map` coloring) updating live over SSE.
+
+**Waits on you.** Final external Documentation URL (for now tracked as TODO).
+
+**Done when.** `bun run --filter @agentix/app check` and `cd app && bun test src/` pass with zero regressions, and every item above is verified in the app.
+
+---
+
+#### 9.7b Widgets & panes spec
+
+**What it is.** Specify the contract separating dashboard **Widgets** (compact sized tiles) from thread **Panes** (full micro-apps hosted in the Mission right drawer), aligning with 13.3.
+
+**Size.** small
+
+**Read first.** `docs/reference/panels.mdx`, `context/build-plan.md` step `13.3`.
+
+**Finished shape.**
+- Spec document (`docs/reference/ui/widgets-and-panes.mdx`) defining:
+  - Supported dashboard widget tile sizes (`1×1`, `2×1`, `1×2`, `2×2`) and thread manifest widget declarations.
+  - Thread pane manifest contract, lifecycle, and mounting inside the Mission right drawer.
+- Shared TypeScript contract types ready for `9.7c` and `9.7e`.
+
+**Do.**
+- [x] Author `docs/reference/ui/widgets-and-panes.mdx`.
+- [x] Add shared TypeScript types for widget descriptors and pane descriptors.
+
+**Waits on you.** Nothing.
+
+**Done when.** The spec doc is committed and `9.7c` and `9.7e` can build directly against the typed contracts.
+
+---
+
+#### 9.7c Mission panel, per-orb accounts, positions & charts
+
+**What it is.** Upgrade the Mission workspace into a full multi-orb, MT5-grade live trading view with per-orb account metrics, grouped positions, historical multi-asset charts, and a true dockable right side panel.
+
+**Size.** large
+
+**Read first.** `docs/reference/ui/widgets-and-panes.mdx` (`9.7b`), `app/src/modes/`.
+
+**Finished shape.**
+- Live **per-orb account section** on the Mission right inspector (one block per orb attached to the mission, showing mode-appropriate keys: `Balance / Available / In orders` for spot; `Balance / Equity / Margin / Free margin / Margin Level %` for margin/perp/MT5).
+- `Orders` renamed to **`Positions`**, grouped by `(pair + venue)` with nested entry/add/exit legs underneath (separate venues or pairs form separate position groups).
+- Floating inspector uses a distinct icon, while `PanelRight` opens a **true dockable right side panel** hosting connected thread **Panes** and the **Live Strategy View** (moved out of the strategy editor page).
+- Chart drawer: remove `"Live · SOLUSDT"` from header; for concluded missions, display the **historical entry-time → close-time** chart with asset tabs when multiple assets were traded, backed by a custom thread/venue Vela `DataProvider` (replacing real Binance `BinanceProvider`).
+- Concluded mission notice replaces `"View history"` with **"Add summary" / "Edit summary"** (persisted summary note).
+
+**Do.**
+- [x] Add live per-orb account metrics section to the Mission inspector panel.
+- [x] Rename `Orders` → `Positions` and group by `(pair + venue)` with nested leg rows.
+- [x] Swap floating inspector icon and add the true dockable right side panel for thread Panes + Live Strategy View.
+- [x] Remove `"Live · SOLUSDT"` from chart header; build historical entry→close multi-asset chart with thread-backed Vela `DataProvider`.
+- [x] Replace `"View history"` on concluded missions with persisted `"Add summary"` / `"Edit summary"`.
+
+**Waits on you.** Nothing.
+
+**Done when.** `tsc --noEmit` and unit tests pass; live & closed missions render per-orb accounts, grouped positions, historical charts, and the dockable pane drawer cleanly.
+
+---
+
+#### 9.7d Observatory pages audit & fixes
+
+**What it is.** Audit and fix all Observatory routes (orbs, threads, agents, policy, kills, strategies) so every view is consistent, responsive, and wired cleanly to the live host.
+
+**Size.** medium
+
+**Read first.** `docs/reference/app/screens.mdx`.
+
+**Finished shape.**
+- Every Observatory route (`/observatory/orbs`, `/observatory/orbs/$orbId`, `/observatory/threads`, `/observatory/threads/$id`, `/observatory/agents`, `/observatory/policy`, `/observatory/kills`, `/observatory/strategies`) audited for broken controls, stale copy, layout glitches, and missing SSE/invalidation wiring, with fixes verified.
+
+**Do.**
+- [x] Audit all Observatory pages and fix layout, state, and wiring issues found.
+
+**Waits on you.** Nothing.
+
+**Done when.** `bun run --filter @agentix/app check` and tests pass, and every Observatory page renders without console/network errors.
+
+---
+
+#### 9.7e Dashboard rails: ambient gesture hijack & Zune vertical rail
+
+**What it is.** Upgrade the dashboard with a gesture-hijackable left-to-right ambient rail and a Zune-style vertical bounded widget rail.
+
+**Size.** medium
+
+**Read first.** `docs/reference/ui/widgets-and-panes.mdx` (`9.7b`).
+
+**Finished shape.**
+- Horizontal ambient rail scrolls **left to right** by default via a lightweight `rAF` velocity integrator:
+  - Supports bi-directional 2-finger trackpad flicks and continuous swiping with smooth velocity lerp back to base speed.
+  - Supports 2-finger drag-and-hold pause brake (lerps smoothly to `0` while held, resumes ambient speed on release).
+- New Zune-style vertical bounded box rail holding sized dashboard widgets (`1×1`, `2×1`, `1×2`, `2×2`) from both Agentix and installed threads.
+
+**Do.**
+- [x] Build the `rAF` velocity/brake ambient horizontal rail (left-to-right default, bi-directional flick ramp, drag-pause brake).
+- [x] Build the Zune-style vertical bounded widget rail consuming the `9.7b` widget contract.
+
+**Waits on you.** Nothing.
+
+**Done when.** `tsc --noEmit` and tests pass; both rails handle gestures and sized widgets smoothly without jank.
+
+---
+
+#### 9.7f Strategy page, canvas, freestyle missions & stop-loss vs. exit (LAST)
+
+**What it is.** Reserved as the final step of 9.7 so upcoming strategy-page edits land together cleanly: tldraw canvas navigation, freestyle missions, stop-loss vs. strategy-exit resolution, and multi-orb demo.
+
+**Size.** large
+
+**Read first.** `templates/sol-pullback.json`, `host-old/src/trading/expectations.ts`, `app/src/components/strategy-builder/`.
+
+**Finished shape.**
+- Strategy builder canvas pan & zoom matches **tldraw** navigation (2-finger trackpad pan, pinch-to-zoom, space+drag pan).
+- Users can start a mission directly and build/run a **freestyle composer graph** on the fly.
+- Stop-loss vs. strategy-exit dilemma resolved: `sol-pullback.json` guards `1.5·1` (`price > stop` → resting `stop_loss`, else → immediate `market` exit), Compliance gates `stop_resting_seconds` on venue capabilities (CEX/MT5 vs. AMM/DeFi), and consecutive identical refusals collapse cleanly in the mission journal UI.
+- 2-orb multi-venue strategy demo verified, with the mission UI categorizing order types cleanly by entry/venue/mode.
+
+**Do.**
+- [x] Switch strategy builder canvas pan/zoom to tldraw-style navigation.
+- [x] Add freestyle mission creation & on-the-fly composer runner.
+- [x] Fix stop-loss vs. strategy-exit guard in `sol-pullback.json`, venue-capability gating in Compliance, and consecutive refusal collapsing in journal UI.
+- [x] Wire 2-orb strategy demo and verify order categorization across orbs/modes.
+
+**Waits on you.** Additional strategy-page edits to fold in before starting this step.
+
+**Done when.** `tsc --noEmit`, app tests, and host tests (`starter-strategy.test.ts`, expectations/compliance tests) all pass.
 
 ---
 

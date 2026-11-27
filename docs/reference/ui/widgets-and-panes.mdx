@@ -1,0 +1,146 @@
+---
+title: "Widgets and Panes"
+description: "The boundary between dashboard widgets (compact sized tiles) and mission panes (dockable full micro-apps), their manifest declarations, lifecycle, and security rules."
+---
+
+<Note>**Settled.** Build plan `9.7b`, `9.7c`, `9.7e`, and `13.3`. Extends [Panels](/reference/threads/panels) with concrete UI placement contracts for the dashboard rails and the Mission dockable right side panel. [How to read the spec](/reference/conventions).</Note>
+
+Agentix exposes two distinct UI surfaces for both built-in views and installed [threads](/reference/threads/manifest):
+
+- **Widgets** are compact, bounded dashboard tiles. They live in the dashboard's horizontal ambient rail and the Zune-style vertical bounded box rail.
+- **Panes** are full micro-apps mounted inside the Mission screen's dockable right side panel (`PanelRight`), alongside Agentix's built-in panes (such as Live Strategy View).
+
+The two surfaces are never interchangeable. A widget is glanceable and sized to a tile grid; a pane is interactive, mission-scoped, and owns the full height of the dockable right drawer.
+
+## Schema
+
+### Thread manifest declaration
+
+A thread declares widgets and panes under its `ui` block in the [manifest](/reference/threads/manifest), alongside `logic/` and `ui/` assets pinned by the [release](/reference/threads/release):
+
+```json
+{
+  "ui": {
+    "widgets": [
+      {
+        "id": "orderbook-mini",
+        "title": "Order Book",
+        "description": "Top-of-book spread and depth summary",
+        "entry": "ui/widgets/orderbook-mini.html",
+        "defaultSize": "2x1",
+        "supportedSizes": ["1x1", "2x1", "2x2"],
+        "rails": ["ambient", "vertical"],
+        "rooms": ["depth"],
+        "tools": ["quote"],
+        "refreshMs": 5000,
+        "requiresOrb": true
+      }
+    ],
+    "panes": [
+      {
+        "id": "depth-ladder",
+        "title": "Depth Ladder",
+        "description": "Full venue order book and spread inspector",
+        "entry": "ui/panes/depth-ladder.html",
+        "modes": ["spot", "perp"],
+        "rooms": ["depth", "quote"],
+        "tools": ["depth", "quote", "trade"]
+      }
+    ]
+  }
+}
+```
+
+## Fields
+
+### Widgets
+
+#### Supported tile sizes
+
+Every widget declares a `defaultSize` and a non-empty list of `supportedSizes` from the four grid tokens. The rail owns the pixel geometry; widgets never set outer pixel widths or heights.
+
+| Token | Columns × Rows | Typical use | `13.3` card mapping |
+|---|---|---|---|
+| `1x1` | 1 × 1 | Single metric, status badge, sparkline | `sm` |
+| `2x1` | 2 × 1 | Wide ticker, spread strip, horizontal summary | `md` |
+| `1x2` | 1 × 2 | Tall watchlist, compact feed, vertical gauge | `md` |
+| `2x2` | 2 × 2 | Mini chart, multi-row table, compact depth | `lg` |
+
+#### Rails
+
+| Rail | Layout | Behavior |
+|---|---|---|
+| `ambient` | Horizontal single-row strip | Auto-scrolls left to right with gesture hijack (bi-directional flick + drag-pause brake). Presentation-oriented; tiles render in their declared width. |
+| `vertical` | Zune-style vertical bounded box rail | Packs `1x1`, `2x1`, `1x2`, and `2x2` tiles into a bounded column grid with uniform cell size and gap. |
+
+#### Data sources and refresh
+
+- **Live rooms:** A widget lists the thread `rooms` it subscribes to. The host pushes updates over the panel bridge while the tile is mounted.
+- **Tool polling:** A widget may declare `tools` and an optional `refreshMs` (minimum `1000` ms). The host throttles tool calls to `refreshMs` and pauses polling when the dashboard tab is hidden.
+- **Orb state:** A widget with `requiresOrb: true` follows the `dashboard` row of [thread UI orb states](/project/thread-ui-plan):
+  - `created`: renders a waiting placeholder without calling tools.
+  - `connected`: renders live data.
+  - `archived`: hidden from active rails.
+
+### Panes
+
+#### Built-in panes
+
+Agentix ships built-in panes that mount in the same `PanelRight` host as thread panes:
+
+| Built-in ID | Title | Purpose |
+|---|---|---|
+| `live-strategy` | Live Strategy View | Live composer strategy tree, block states, and trace for the active mission. |
+
+#### Context passed to a pane
+
+When the Mission screen mounts a pane inside `PanelRight`, the app provides a read-only `PaneContext`:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `sectorId` | `number` | Active sector containing the mission. |
+| `missionId` | `string` | Active mission identifier. |
+| `orbIds` | `readonly string[]` | Orbs attached to the active mission. |
+| `mode` | `TradeMode \| null` | Active instrument/trading mode (`spot`, `perp`, `future`, `option`, `pool`, `outcome`), or `null` when none is bound. |
+| `readOnly` | `boolean` | `true` when the mission is concluded; mutating asks are disabled. |
+
+In addition, the host passes theme tokens and the drawer's current viewport dimensions, as required by [Panels](/reference/threads/panels) rule 7.
+
+#### Lifecycle
+
+1. **Mount:** Opening `PanelRight` or switching to a pane creates a fresh bridge channel for that pane instance and delivers the initial `PaneContext`.
+2. **Context update:** When the user switches missions, or when the mission's attached orbs or `readOnly` state changes, the host pushes an updated `PaneContext` without remounting unless the pane's attachment changes.
+3. **Unmount:** Closing `PanelRight`, switching to another pane, or navigating away from the Mission screen immediately tears down the pane's bridge channel, cancels all active `subscribe` streams, and clears any pending timers. No stream or listener may outlive unmount.
+
+## Rules
+
+### Boundary and placement
+
+1. **Widgets and panes are separate surfaces.** A widget mounts only in dashboard rails (`ambient` or `vertical`); a pane mounts only in the Mission dockable right side panel (`PanelRight`).
+2. **A widget declares only supported tile sizes.** `defaultSize` must be one of `1x1`, `2x1`, `1x2`, `2x2` and must appear in `supportedSizes`. The rail controls pixel dimensions from `WidgetGridBounds`.
+3. **A pane is scoped to the active mission.** A pane receives `PaneContext` (`sectorId`, `missionId`, `orbIds`, `mode`, `readOnly`) and may only query or subscribe to orbs present in its attachment.
+
+### Failure isolation
+
+4. **A broken widget fails inside its tile only.** Rendering errors, bridge timeouts, or WASM traps in a widget are caught at the tile boundary and replaced with an inline tile error state. Sibling tiles, the rail scroll loop, and the rest of the dashboard continue uninterrupted.
+5. **A broken pane fails inside `PanelRight` only.** A pane crash or limit breach renders an inline error state with a reload action inside the right drawer, without affecting the Mission journal, inspector, or chart drawer.
+6. **WASM and message limits apply to both.** Thread widgets and thread panes inherit the exact resource limits from [Panels](/reference/threads/panels): 50 ms per message, 250 ms to load, 32 MB memory, 2 MB binary size, 256 KB max outbound message, 60 asks/second, and automatic stop after 3 crashes.
+
+### Lifecycle and streams
+
+7. **Unmount tears down every stream.** When a widget scrolls out of a destroyed rail or a pane unmounts from `PanelRight`, the host closes its bridge channel and unsubscribes all rooms. Leaking a subscription across pane switches or route changes is a bug.
+8. **Polling respects visibility and floor.** A widget's `refreshMs` cannot be lower than `1000` ms and pauses when the document is hidden.
+
+### Security and capability boundaries
+
+9. **All [Panels](/reference/threads/panels) rules (1–10) apply unchanged.** Thread widgets and thread panes are HTML + CSS (plus optional WASM logic) with no JavaScript, no network access, no external `url()`, no `position: fixed`, and no navigation.
+10. **The bridge is the only boundary.** Every `call`, `subscribe`, `connect`, and `trade` ask goes through `POST /attachments/:id/panel/{call,subscribe,connect,trade}`. The host resolves the orb and thread from the attachment id, never from the widget or pane payload; any call naming another orb is refused.
+11. **Secrets never enter a widget or pane.** A `connect` ask opens the app's own secret field outside the sandbox ([Panels](/reference/threads/panels) rule 8).
+12. **Buttons only ask.** Any trade action triggered from a thread pane requires a trusted user click and routes through Agentix's approval flow, never directly to a venue ([Panels](/reference/threads/panels) rule 9).
+
+## See also
+
+- [Panels](/reference/threads/panels) — sandbox, HTML/CSS/WASM schema, and bridge routes
+- [Screens](/reference/app/screens) — Mission screen and app-level views
+- [Manifest](/reference/threads/manifest) — thread manifest structure
+- [The thread UI plan](/project/thread-ui-plan) — orb-state permutations and threat model
