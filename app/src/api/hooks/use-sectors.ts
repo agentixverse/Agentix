@@ -114,9 +114,11 @@ export const useCreateSector = () => {
 };
 
 /**
- * Subscribes to the live SSE stream for a sector (`GET /api/sectors/:id/stream`).
- * Ingests live sector events (trade status changes, journal entries, new missions)
- * and invalidates trade/sector queries in real-time.
+ * Subscribes to the live SSE stream for a sector (`GET /sectors/:id/stream`).
+ * Mounted once at the `_main` layout level: parses journal SSE frames, tracks
+ * `Last-Event-ID` across reconnects, and invalidates only the TanStack Query
+ * keys affected by each event type so the sidebar, dashboard, observatory, and
+ * mission views stay live over a single SSE connection without polling.
  */
 export function useSectorStream(
   sectorId: number | null | undefined,
@@ -128,54 +130,161 @@ export function useSectorStream(
   React.useEffect(() => {
     if (!enabled || typeof window === "undefined" || !sectorId) return;
 
-    const controller = new AbortController();
+    let controller = new AbortController();
     let isCancelled = false;
+    let lastEventId: string | null = null;
+    let backoffMs = 1000;
+    let reconnectTimer: number | null = null;
+
+    const pendingKeys = new Map<string, readonly unknown[]>();
+    let flushTimer: number | null = null;
+    const scheduleInvalidate = (queryKey: readonly unknown[]) => {
+      pendingKeys.set(JSON.stringify(queryKey), queryKey);
+      if (flushTimer !== null) return;
+      flushTimer = window.setTimeout(() => {
+        flushTimer = null;
+        const keys = [...pendingKeys.values()];
+        pendingKeys.clear();
+        for (const key of keys) {
+          void queryClient.invalidateQueries({ queryKey: key });
+        }
+      }, 150);
+    };
+
+    const routeEvent = (type: string, missionId: number | null) => {
+      // Mission lifecycle, fills, blocks, scout turns
+      if (
+        type.startsWith("mission.") ||
+        type.startsWith("block.") ||
+        type.startsWith("scout.") ||
+        type === "fill" ||
+        type === "fill.not_applied" ||
+        type === "refused" ||
+        type === "order.modified" ||
+        type === "chat" ||
+        type === "user.answered" ||
+        type === "user.feedback"
+      ) {
+        scheduleInvalidate(["missions", sectorId]);
+        scheduleInvalidate(["missions"]);
+        scheduleInvalidate(["trades", "sector", sectorId]);
+        scheduleInvalidate(["trades", "aggregate"]);
+        if (missionId !== null) {
+          scheduleInvalidate(["trades", missionId]);
+        }
+      }
+
+      // Money / balances / valuation / day closes
+      if (
+        type === "fill" ||
+        type.startsWith("reconcile.") ||
+        type.startsWith("adjustment.")
+      ) {
+        scheduleInvalidate(["orbs"]);
+        scheduleInvalidate(["sector-value", sectorId]);
+        scheduleInvalidate(["sector-figures", sectorId]);
+        scheduleInvalidate(["sector-day-closes", sectorId]);
+      }
+
+      // Issues & compliance reviews
+      if (type.startsWith("issue.") || type === "expectation.missed" || type === "review.done") {
+        scheduleInvalidate(["issues"]);
+      }
+
+      // Kills & freezes
+      if (type === "kill" || type === "kill.lifted") {
+        scheduleInvalidate(["kills"]);
+        scheduleInvalidate(["sector-kills", sectorId]);
+        scheduleInvalidate(["missions", sectorId]);
+      }
+
+      // Policy updates
+      if (type === "policy.changed") {
+        scheduleInvalidate(["sector-policy", sectorId]);
+        scheduleInvalidate(["policy"]);
+      }
+
+      // Deployments & templates
+      if (type.startsWith("deployment.") || type.startsWith("template.")) {
+        scheduleInvalidate(["deployments"]);
+        scheduleInvalidate(["templates"]);
+      }
+    };
 
     async function connectSectorStream() {
-      try {
-        // 9.1b P2: the token is the host's (sessionStorage), and the new host
-        // serves the stream at its bare path (no `/api` prefix, 9.1 A2).
-        const { getToken } = await import("../token");
-        const token = getToken();
-        const headers: Record<string, string> = {
-          Accept: "text/event-stream",
-        };
-        if (token) {
-          headers.Authorization = `Bearer ${token}`;
-        }
-
-        const res = await fetch(`/sectors/${sectorId}/stream`, {
-          headers,
-          signal: controller.signal,
-        });
-
-        if (!res.ok || !res.body) {
-          return;
-        }
-
-        const reader = res.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = "";
-
-        while (!isCancelled) {
-          const { done, value } = await reader.read();
-          if (done) break;
-
-          buffer += decoder.decode(value, { stream: true });
-          const parts = buffer.split("\n\n");
-          buffer = parts.pop() ?? "";
-
-          for (const part of parts) {
-            if (!part.trim()) continue;
-            // Any live sector event triggers cache refresh for sector trades
-            void queryClient.invalidateQueries({ queryKey: ["trades", "sector", sectorId] });
-            void queryClient.invalidateQueries({ queryKey: ["trades", "aggregate"] });
+      while (!isCancelled) {
+        controller = new AbortController();
+        try {
+          const { getToken } = await import("../token");
+          const token = getToken();
+          const headers: Record<string, string> = {
+            Accept: "text/event-stream",
+          };
+          if (token) {
+            headers.Authorization = `Bearer ${token}`;
           }
+          if (lastEventId) {
+            headers["Last-Event-ID"] = lastEventId;
+          }
+
+          const res = await fetch(`/sectors/${sectorId}/stream`, {
+            headers,
+            signal: controller.signal,
+          });
+
+          if (!res.ok || !res.body) {
+            throw new Error(`SSE HTTP ${res.status}`);
+          }
+
+          backoffMs = 1000;
+          const reader = res.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = "";
+
+          while (!isCancelled) {
+            const { done, value } = await reader.read();
+            if (done) break;
+
+            buffer += decoder.decode(value, { stream: true });
+            const frames = buffer.split("\n\n");
+            buffer = frames.pop() ?? "";
+
+            for (const frame of frames) {
+              if (!frame.trim() || frame.startsWith(":")) continue;
+              let eventId: string | null = null;
+              let dataText = "";
+              for (const line of frame.split("\n")) {
+                if (line.startsWith("id:")) {
+                  eventId = line.slice(3).trim();
+                } else if (line.startsWith("data:")) {
+                  dataText += (dataText ? "\n" : "") + line.slice(5).trim();
+                }
+              }
+              if (eventId) lastEventId = eventId;
+              if (!dataText) continue;
+              try {
+                const parsed = JSON.parse(dataText) as { type?: string; mission_id?: number | null };
+                if (typeof parsed.type === "string") {
+                  routeEvent(parsed.type, typeof parsed.mission_id === "number" ? parsed.mission_id : null);
+                  continue;
+                }
+              } catch {
+                // Non-JSON frame: fall back to refreshing missions & trades
+              }
+              scheduleInvalidate(["missions", sectorId]);
+              scheduleInvalidate(["trades", "sector", sectorId]);
+            }
+          }
+        } catch {
+          if (isCancelled || controller.signal.aborted) break;
         }
-      } catch (_err) {
-        if (!controller.signal.aborted && !isCancelled) {
-          void queryClient.invalidateQueries({ queryKey: ["trades", sectorId] });
-        }
+
+        if (isCancelled) break;
+        await new Promise<void>((resolve) => {
+          reconnectTimer = window.setTimeout(resolve, backoffMs);
+        });
+        reconnectTimer = null;
+        backoffMs = Math.min(backoffMs * 2, 10_000);
       }
     }
 
@@ -184,6 +293,8 @@ export function useSectorStream(
     return () => {
       isCancelled = true;
       controller.abort();
+      if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
+      if (flushTimer !== null) window.clearTimeout(flushTimer);
     };
   }, [sectorId, enabled, queryClient]);
 }

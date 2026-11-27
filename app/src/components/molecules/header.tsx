@@ -1,4 +1,5 @@
 import { Separator } from "@radix-ui/react-separator";
+import { PanelBottom, PanelRight, SquareMenu } from "lucide-react";
 import { usePathname } from "@/hooks/navigation";
 import { Fragment } from "react";
 
@@ -11,6 +12,8 @@ import {
   BreadcrumbSeparator,
 } from "@/components/atoms/breadcrumb";
 import { SidebarTrigger } from "@/components/atoms/sidebar";
+import { useMissionPanelsStore } from "@/stores/mission-panels-store";
+import { cn } from "@/utils";
 
 /**
  * ── TWO THINGS THIS BREADCRUMB USED TO CLAIM (R24, rotation #14) ──────────
@@ -69,12 +72,21 @@ const formatPathSegment = (segment: string): string => {
 
 const Header = () => {
   const pathname = usePathname();
+  const {
+    chartOpen,
+    inspectorOpen,
+    paneDrawerOpen,
+    toggleChart,
+    toggleInspector,
+    togglePaneDrawer,
+  } = useMissionPanelsStore();
 
   const segments = pathname?.slice(1).split("/").filter(Boolean) || [];
+  const isMissionDetail = /^\/missions\/\d+(?:\/|$)/.test(pathname ?? "");
 
   return (
-    <header className="flex h-16 shrink-0 items-center gap-2 transition-[width,height] ease-linear group-has-[[data-collapsible=icon]]/sidebar-wrapper:h-12 sticky top-0 z-10 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 border-b">
-      <div className="flex items-center gap-2 px-4">
+    <header className="flex h-11 shrink-0 items-center justify-between gap-2 sticky top-0 z-30 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 border-b">
+      <div className="flex items-center gap-2 px-4 min-w-0">
         <SidebarTrigger className="-ml-1" />
         <Separator orientation="vertical" className="mr-2 h-4" />
         <Breadcrumb>
@@ -112,6 +124,59 @@ const Header = () => {
           </BreadcrumbList>
         </Breadcrumb>
       </div>
+
+      {isMissionDetail && (
+        <div className="flex items-center gap-1 pr-3 shrink-0">
+          <button
+            type="button"
+            onClick={toggleInspector}
+            aria-pressed={inspectorOpen}
+            title={inspectorOpen ? "Hide mission inspector" : "Show mission inspector"}
+            aria-label={inspectorOpen ? "Hide mission inspector" : "Show mission inspector"}
+            data-testid="toggle-inspector-panel"
+            className={cn(
+              "grid size-7 place-items-center rounded-lg transition-colors cursor-pointer",
+              inspectorOpen
+                ? "bg-accent/90 text-foreground"
+                : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
+            )}
+          >
+            <SquareMenu className="size-4" strokeWidth={1.75} />
+          </button>
+          <button
+            type="button"
+            onClick={toggleChart}
+            aria-pressed={chartOpen}
+            title={chartOpen ? "Hide chart panel" : "Show chart panel"}
+            aria-label={chartOpen ? "Hide chart panel" : "Show chart panel"}
+            data-testid="toggle-chart-panel"
+            className={cn(
+              "grid size-7 place-items-center rounded-lg transition-colors cursor-pointer",
+              chartOpen
+                ? "bg-accent/90 text-foreground"
+                : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
+            )}
+          >
+            <PanelBottom className="size-4" strokeWidth={1.75} />
+          </button>
+          <button
+            type="button"
+            onClick={togglePaneDrawer}
+            aria-pressed={paneDrawerOpen}
+            title={paneDrawerOpen ? "Hide right pane drawer" : "Show right pane drawer"}
+            aria-label={paneDrawerOpen ? "Hide right pane drawer" : "Show right pane drawer"}
+            data-testid="toggle-pane-drawer"
+            className={cn(
+              "grid size-7 place-items-center rounded-lg transition-colors cursor-pointer",
+              paneDrawerOpen
+                ? "bg-accent/90 text-foreground"
+                : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
+            )}
+          >
+            <PanelRight className="size-4" strokeWidth={1.75} />
+          </button>
+        </div>
+      )}
     </header>
   );
 };

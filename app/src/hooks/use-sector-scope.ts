@@ -7,7 +7,7 @@ import { useSectorStore } from "@/stores/sector-store";
  * ── SWITCHING SECTORS SWITCHES THE WHOLE WORKSPACE ────────────────────────
  *
  * Every detail route is addressed by id, not by sector — `orbs/$orbId`,
- * `actions/$actionId`, `strategies/$strategyId`. So changing sectors used to
+ * `missions/$missionId`, `strategies/$strategyId`. So changing sectors used to
  * change the store and the sidebar and NOTHING ELSE, and the two most
  * authoritative answers to "which sector am I in" disagreed silently.
  *

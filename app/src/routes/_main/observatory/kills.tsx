@@ -8,6 +8,12 @@ import { PRESSES, canLift, conditionLine, confirmedPress, liftBody, pressBody, s
 
 export const Route = createFileRoute('/_main/observatory/kills')({ component: Kills })
 
+const LEVEL_LABELS: Record<string, { label: string; detail: string }> = {
+  reduce: { label: 'Drain', detail: 'No new entries, exits run' },
+  freeze: { label: 'Freeze', detail: 'Hold everything as-is' },
+  flatten: { label: 'Liquidate', detail: 'Sell all positions flat' },
+}
+
 // The kill screen (9.3 C3): every standing kill in the active sector — who
 // raised it, what it covers, why — with a lift button only where you are the
 // declared lifter (rule 4). Press raises `pressed` (rule 6); lift ends one
@@ -19,7 +25,10 @@ type Scope = { kind: string; id?: number; hash?: string }
 function Row({ kill, sectorId }: { kill: KillRow; sectorId: number }) {
   const queryClient = useQueryClient()
   const apiError = useApiError()
-  const refresh = () => void queryClient.invalidateQueries({ queryKey: ['kills', sectorId] })
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: ['kills', sectorId] })
+    void queryClient.invalidateQueries({ queryKey: ['sector-kills', sectorId] })
+  }
 
   const lift = useMutation({
     mutationFn: () => client.request(`/sectors/${sectorId}/lift`, { method: 'POST', body: liftBody(kill.id) }),
@@ -36,7 +45,7 @@ function Row({ kill, sectorId }: { kill: KillRow; sectorId: number }) {
       <div className="flex items-center justify-between gap-3">
         <div className="text-sm">
           <p className="font-medium">
-            {kill.reason} · {kill.level}
+            {kill.reason} · {LEVEL_LABELS[kill.level]?.label ?? kill.level}
           </p>
           <p className="text-xs text-muted-foreground">
             {kill.scope.kind}
@@ -69,8 +78,11 @@ function Press({ sectorId }: { sectorId: number }) {
   const [why, setWhy] = useState('')
   const [pending, setPending] = useState<PendingPress | null>(null)
 
-  // A sector switch keeps the form but not the confirm: a stale prompt must never post.
-  useEffect(() => setPending(null), [sectorId])
+  // A sector switch keeps the form but clears orb selection and confirm: a stale prompt or foreign orb must never post.
+  useEffect(() => {
+    setPending(null)
+    setOrbId('')
+  }, [sectorId])
 
   const orbs = useQuery({
     queryKey: ['kills', 'orbs', sectorId],
@@ -84,6 +96,7 @@ function Press({ sectorId }: { sectorId: number }) {
       setWhy('')
       setPending(null)
       void queryClient.invalidateQueries({ queryKey: ['kills', sectorId] })
+      void queryClient.invalidateQueries({ queryKey: ['sector-kills', sectorId] })
     },
     onError: apiError.set,
   })
@@ -133,7 +146,8 @@ function Press({ sectorId }: { sectorId: number }) {
                   : 'rounded-md border border-neutral-300 px-3 py-1.5 text-sm dark:border-neutral-700'
               }
             >
-              {p.level}
+              <span className="block">{LEVEL_LABELS[p.level]?.label ?? p.level}</span>
+              <span className="block text-xs opacity-70">{LEVEL_LABELS[p.level]?.detail}</span>
             </button>
           ))}
         </div>
@@ -186,21 +200,21 @@ function Press({ sectorId }: { sectorId: number }) {
             disabled={!canSend || !pressButton?.wired}
             className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-40 dark:bg-neutral-100 dark:text-neutral-900"
           >
-            Press {level}
+            Press {LEVEL_LABELS[level]?.label ?? level}
           </button>
         </div>
       </form>
       {pending && (
         <div className="mt-3 rounded-lg border border-red-300 bg-red-50 p-4 dark:border-red-900 dark:bg-red-950">
-          <h3 className="font-medium">Flatten {scopeName(pending, (orbs.data ?? []).find((o) => o.id === pending.scope.id)?.name)}?</h3>
-          <p className="mt-1 text-sm">Every position in {scopeName(pending, (orbs.data ?? []).find((o) => o.id === pending.scope.id)?.name)} is sold at market now. Under flatten, everything in scope is closed until it is flat (docs/reference/laws/kill-switch.mdx:42), and it stands: the sweep closes whatever is still open in its scope on each pass (:44). A crash or a freeze only delays it (:44).</p>
+          <h3 className="font-medium">Liquidate {scopeName(pending, (orbs.data ?? []).find((o) => o.id === pending.scope.id)?.name)}?</h3>
+          <p className="mt-1 text-sm">Every position in {scopeName(pending, (orbs.data ?? []).find((o) => o.id === pending.scope.id)?.name)} is sold at market now. Under Liquidate, everything in scope is closed until it is flat (docs/reference/laws/kill-switch.mdx:42), and it stands: the sweep closes whatever is still open in its scope on each pass (:44). A crash or a freeze only delays it (:44).</p>
           <div className="mt-3 flex gap-2">
             <button
               onClick={confirm}
               disabled={press.isPending}
               className="rounded-md bg-red-600 px-3 py-1.5 text-sm text-white disabled:opacity-40"
             >
-              Flatten now
+              Liquidate now
             </button>
             <button
               onClick={() => setPending(null)}
@@ -235,7 +249,9 @@ function Kills() {
   return (
     <main className="mx-auto flex max-w-xl flex-col gap-4 p-6">
       <h1 className="text-2xl font-bold">Kill switch</h1>
-      {(kills.data ?? []).length === 0 ? (
+      {kills.isLoading ? (
+        <p className="text-sm text-muted-foreground">Loading kills…</p>
+      ) : (kills.data ?? []).length === 0 ? (
         <p className="text-sm text-muted-foreground">Nothing standing.</p>
       ) : (
         <ul className="flex flex-col gap-3">

@@ -82,13 +82,22 @@ export interface CardInstance {
   widgetId: string;
 }
 
+export type RailLayout = "horizontal" | "vertical";
+
 export interface RailConfig {
   id: string;
   title: string;
   /**
+   * Rail layout mode. Defaults to `"horizontal"` when omitted for backward
+   * compatibility with persisted layouts.
+   * - `"horizontal"` — single-row card rail (`CardRail`, supports `marquee`).
+   * - `"vertical"` — Zune-style vertical bounded box grid (`ZuneWidgetRail`).
+   */
+  layout?: RailLayout;
+  /**
    * Ambient auto-scroll. Presentation-only: a marquee rail is not
    * interactive and cannot be edited (see `card-rail.tsx` for why the
-   * exclusivity is structural rather than guarded).
+   * exclusivity is structural rather than guarded). Horizontal rails only.
    */
   marquee: boolean;
   cards: CardInstance[];

@@ -76,6 +76,21 @@ export const useOpenIssues = (
   return toQueryState(query, "Could not load the open issues.");
 };
 
+/** `GET /issues`: all issues across sectors (optionally filtered by open/resolved), for History → Issues. */
+export async function allIssuesQueryFn(state?: "open" | "resolved"): Promise<IssueRow[]> {
+  const qs = state ? `?state=${state}` : "";
+  const { data } = await api.get<IssueRow[]>(`/issues${qs}`);
+  return data ?? [];
+}
+
+export const useAllIssues = (state?: "open" | "resolved"): QueryState<IssueRow[]> => {
+  const query = useQuery({
+    queryKey: ["issues", "all", state ?? "all"],
+    queryFn: () => allIssuesQueryFn(state),
+  });
+  return toQueryState(query, "Could not load compliance issues.");
+};
+
 /** `GET /issues/:id`: the same conversation screen as a mission's (laws/reconciliation.6). */
 export async function issueQueryFn(issueId: number): Promise<IssueView> {
   const { data } = await api.get<IssueView>(`/issues/${issueId}`);

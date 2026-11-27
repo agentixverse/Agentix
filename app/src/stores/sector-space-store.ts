@@ -124,6 +124,8 @@ type SectorPref = {
 };
 
 interface SectorSpaceState {
+  lastRouteBySector: Record<number, string>;
+  setLastRoute: (sectorId: number, route: string) => void;
   prefs: Record<number, SectorPref>;
   pinnedMissionIds: Record<number, number[]>;
   settledMissionIds: Record<number, number[]>;
@@ -137,6 +139,8 @@ interface SectorSpaceState {
 export const useSectorSpaceStore = create<SectorSpaceState>()(
   persist(
     (set) => ({
+      lastRouteBySector: {},
+      setLastRoute: (sectorId, route) => set((s) => s.lastRouteBySector[sectorId] === route ? s : ({ lastRouteBySector: { ...s.lastRouteBySector, [sectorId]: route } })),
       prefs: {},
       pinnedMissionIds: {},
       settledMissionIds: {},

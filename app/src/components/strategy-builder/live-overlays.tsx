@@ -21,7 +21,7 @@ import {
   type IssueRow,
 } from "@/api/hooks/use-issues";
 import type { SectorKill } from "@/api/hooks/use-orbs";
-import type { CheckAnswer } from "@/api/hooks/use-templates";
+import { createTemplateRequest, type CheckAnswer } from "@/api/hooks/use-templates";
 import type { TestView } from "@/api/hooks/use-tests";
 import type { Orb } from "@/types/orb";
 import type { UndeployRefusal } from "@/types/deployment";
@@ -340,6 +340,7 @@ function DeployModal({
   onDeployed: (d: HostDeployment) => void;
 }) {
   const [orbId, setOrbId] = React.useState<number>(selectedOrbId ?? orbs[0]?.id ?? 0);
+  const [secondaryOrbId, setSecondaryOrbId] = React.useState<number>(0);
   const [pending, setPending] = React.useState<HostDeployment | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -350,23 +351,65 @@ function DeployModal({
   }, [selectedOrbId, orbs, orbId]);
 
   const orb = orbs.find((o) => o.id === orbId);
+  const secondaryOrb = secondaryOrbId ? orbs.find((o) => o.id === secondaryOrbId) : undefined;
   const orbNotReady = orb && (orb.state !== "connected" || !!orb.last_error);
+  const secondaryOrbs = orbs.filter((o) => o.id !== orbId);
+
+  const ensureVersionId = async (): Promise<number> => {
+    if (versionId) return versionId;
+    const saved = await createTemplateRequest({ name: doc.name, file: doc });
+    return saved.version_id;
+  };
 
   const handleCreate = async () => {
-    if (!versionId || !orbId) return;
+    if (!orbId) return;
     setBusy(true);
     setError(null);
     try {
+      const resolvedVersionId = await ensureVersionId();
       const trade = primaryTradeConnection(doc);
       const created = await createDeploymentRequest({
         command_id: `dep:${crypto.randomUUID()}`,
-        version_id: versionId,
+        version_id: resolvedVersionId,
         orb_id: orbId,
         interval: primaryBarInterval(doc),
         trade: trade ? buildTradePayload(trade) : undefined,
         file: JSON.stringify(doc),
       });
       setPending(created);
+    } catch (err) {
+      setError(getApiErrorMessage(err, "Request failed"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleLaunchFreestyle = async () => {
+    if (!orbId) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const resolvedVersionId = await ensureVersionId();
+      const trade = primaryTradeConnection(doc);
+      const targetOrbIds = secondaryOrbId && secondaryOrbId !== orbId ? [orbId, secondaryOrbId] : [orbId];
+      let firstApproved: HostDeployment | null = null;
+      for (const targetOrb of targetOrbIds) {
+        const created = await createDeploymentRequest({
+          command_id: `dep:${crypto.randomUUID()}`,
+          version_id: resolvedVersionId,
+          orb_id: targetOrb,
+          interval: primaryBarInterval(doc),
+          trade: trade ? buildTradePayload(trade) : undefined,
+          file: JSON.stringify(doc),
+        });
+        const approved = await approveDeploymentRequest(created.id, created.values_hash);
+        if (!firstApproved) firstApproved = approved;
+      }
+      if (firstApproved) {
+        onDeployed(firstApproved);
+        setPending(null);
+        onClose();
+      }
     } catch (err) {
       setError(getApiErrorMessage(err, "Request failed"));
     } finally {
@@ -403,11 +446,16 @@ function DeployModal({
         {!pending ? (
           <>
             <label className="block space-y-1">
-              <span className="text-[11px] font-semibold text-muted-foreground uppercase">Target orb</span>
+              <span className="text-[11px] font-semibold text-muted-foreground uppercase">Primary orb</span>
               <select
                 value={orbId}
-                onChange={(e) => setOrbId(Number(e.target.value))}
+                onChange={(e) => {
+                  const next = Number(e.target.value);
+                  setOrbId(next);
+                  if (secondaryOrbId === next) setSecondaryOrbId(0);
+                }}
                 className="w-full rounded-lg border bg-background px-2.5 py-2 text-[12.5px] font-medium outline-none"
+                data-testid="deploy-primary-orb-select"
               >
                 {orbs.map((o) => (
                   <option key={o.id} value={o.id}>
@@ -416,6 +464,29 @@ function DeployModal({
                 ))}
               </select>
             </label>
+            {secondaryOrbs.length > 0 ? (
+              <label className="block space-y-1">
+                <span className="text-[11px] font-semibold text-muted-foreground uppercase">Secondary orb (optional — multi-orb)</span>
+                <select
+                  value={secondaryOrbId}
+                  onChange={(e) => setSecondaryOrbId(Number(e.target.value))}
+                  className="w-full rounded-lg border bg-background px-2.5 py-2 text-[12.5px] font-medium outline-none"
+                  data-testid="deploy-secondary-orb-select"
+                >
+                  <option value={0}>None (single orb)</option>
+                  {secondaryOrbs.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.name} ({o.network} · {o.state})
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
+            {secondaryOrb ? (
+              <div className="rounded-xl border border-primary/25 bg-primary/5 p-2.5 text-[12px] text-muted-foreground">
+                Multi-orb launch: will deploy across <b>{orb?.name}</b> and <b>{secondaryOrb.name}</b>.
+              </div>
+            ) : null}
             {orbNotReady && orb ? (
               <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-[12px] text-amber-800 dark:text-amber-200">
                 Orb <b>{orb.name}</b> is currently <b>{orb.state}</b>.{" "}
@@ -425,7 +496,9 @@ function DeployModal({
               </div>
             ) : null}
             {!versionId ? (
-              <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-[12px]">Save this strategy as a template first before deploying.</div>
+              <div className="rounded-xl border border-border bg-muted/40 p-2.5 text-[12px] text-muted-foreground">
+                Draft strategy will be saved automatically on launch.
+              </div>
             ) : null}
             {error ? <div className="rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-[12px] text-red-600 dark:text-red-300">{error}</div> : null}
             <div className="flex justify-end gap-2 pt-1">
@@ -434,11 +507,20 @@ function DeployModal({
               </button>
               <button
                 type="button"
-                disabled={busy || !versionId || !orbId}
+                disabled={busy || !orbId}
                 onClick={handleCreate}
-                className="rounded-lg bg-primary px-3 py-1.5 font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-40"
+                className="rounded-lg border px-3 py-1.5 font-semibold hover:bg-muted disabled:opacity-40"
               >
-                {busy ? "Creating…" : "Create deployment"}
+                {busy ? "Creating…" : "Stage deployment"}
+              </button>
+              <button
+                type="button"
+                disabled={busy || !orbId}
+                onClick={handleLaunchFreestyle}
+                className="rounded-lg bg-primary px-3 py-1.5 font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-40"
+                data-testid="deploy-launch-freestyle-submit"
+              >
+                {busy ? "Launching…" : secondaryOrb ? "Launch across 2 orbs" : "Launch freestyle"}
               </button>
             </div>
           </>

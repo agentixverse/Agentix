@@ -31,6 +31,7 @@ import { useRedirectOnForeignSector } from "@/hooks/use-sector-scope";
 import { holdsPosition } from "@/utils/mission-state";
 import { formatAssetName } from "@/utils/format-asset";
 import { useAggregateTrades } from "@/api/hooks/use-trades";
+import { useDeployments } from "@/api/hooks/use-deployments";
 /*
  * The STUDIO's strategies, not the legacy backtest list.
  *
@@ -76,6 +77,7 @@ function OrbDetailPage() {
   const balances = useOrbBalances(orb ? orb.id : undefined);
   const kills = useSectorKills(orb ? orb.sector_id : undefined);
   const missions = useSectorMissions(orb ? orb.sector_id : undefined);
+  const deployments = useDeployments(orb ? orb.sector_id : undefined);
   const registry = useThreadRegistry();
   const queryClient = useQueryClient();
 
@@ -163,7 +165,12 @@ function OrbDetailPage() {
   // `winding_down` belongs here: it is not opening new positions, but its
   // managers are still trading this orb's pairs under the approved artifact.
   // Omitting it would tell the user nothing is running against their money.
-  const deployedNames: string[] = [];
+  const deployedNames: string[] =
+    deployments.status === "ready"
+      ? deployments.data
+          .filter((d) => d.state === "deployed" || d.state === "winding_down")
+          .map((d) => `Deployment #${d.id}`)
+      : [];
 
 
   return (
@@ -743,12 +750,12 @@ function OrbDetailPage() {
                       {sectorTrades.slice(0, 10).map((trade) => (
                         <Link
                           key={trade.id}
-                          href={`/actions/${trade.id}`}
+                          href={`/missions/${trade.id}`}
                           className="flex items-center justify-between p-3 rounded-md border hover:bg-accent/40 transition-colors"
                         >
                           <div className="flex-1">
                             <p className="font-medium text-sm">
-                              {trade.summary || `Action #${trade.id}`}
+                              {trade.summary || `Mission #${trade.id}`}
                             </p>
                             <p className="text-xs text-muted-foreground">
                               {new Date(trade.created_at).toLocaleString()}
@@ -794,12 +801,12 @@ function OrbDetailPage() {
                       {sectorTrades.slice(0, 5).map((trade) => (
                         <Link
                           key={trade.id}
-                          href={`/actions/${trade.id}`}
+                          href={`/missions/${trade.id}`}
                           className="flex items-center justify-between p-3 rounded-md border hover:bg-accent/40 transition-colors"
                         >
                           <div className="flex-1 min-w-0 pr-2">
                             <p className="font-medium text-sm truncate">
-                              {trade.summary || `Action #${trade.id}`}
+                              {trade.summary || `Mission #${trade.id}`}
                             </p>
                             <p className="text-xs text-muted-foreground">
                               {new Date(trade.created_at).toLocaleString()}

@@ -5,8 +5,10 @@ import {
   Controls,
   Handle,
   MarkerType,
+  PanOnScrollMode,
   Position,
   ReactFlow,
+  SelectionMode,
   type Edge,
   type Node,
   type NodeProps,
@@ -427,6 +429,14 @@ export function LiveFlow({
         fitViewOptions={fitOptions}
         minZoom={0.25}
         maxZoom={1.6}
+        panOnScroll
+        panOnScrollMode={PanOnScrollMode.Free}
+        zoomOnScroll={false}
+        zoomOnPinch
+        panOnDrag={[1]}
+        panActivationKeyCode="Space"
+        selectionOnDrag
+        selectionMode={SelectionMode.Partial}
         nodesConnectable={false}
         nodesDraggable={false}
         proOptions={{ hideAttribution: true }}

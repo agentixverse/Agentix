@@ -19,9 +19,11 @@ import {
 import {
   GripVertical,
   LayoutDashboard,
+  LayoutGrid,
   Pencil,
   Plus,
   RotateCcw,
+  Rows3,
   Sparkles,
   Trash2,
   X,
@@ -34,11 +36,16 @@ import { Card, CardDescription, CardHeader, CardTitle } from "@/components/atoms
 import { Switch } from "@/components/atoms/switch";
 import { CardRail, CardRailItem } from "@/components/molecules/card-rail";
 import { WidgetPicker } from "@/components/organisms/widget-picker";
+import {
+  ZuneWidgetRail,
+  nativeWidgetToDescriptor,
+} from "@/components/organisms/zune-widget-rail";
 import { getWidget } from "@/constants/widget-registry";
 import { useRouter } from "@/hooks/navigation";
 import { useSectorDashboard } from "@/stores/dashboard-store";
 import type { CardInstance, RailConfig, WidgetSize } from "@/types/dashboard";
 import type { SectorType } from "@/types/sector";
+import type { WidgetDescriptor } from "@/types/widgets-and-panes";
 import { cn } from "@/utils";
 
 /**
@@ -179,12 +186,22 @@ function RailBlock({
   // Bound to this sector's layout — see `useSectorDashboard`. The rail cannot
   // write into another sector's dashboard because it never holds a sector id
   // to get wrong.
-  const { addCard, removeCard, removeRail, toggleMarquee, renameRail } =
-    useSectorDashboard(sectorId);
+  const {
+    addCard,
+    removeCard,
+    removeRail,
+    setRailLayout,
+    toggleMarquee,
+    renameRail,
+  } = useSectorDashboard(sectorId);
   const { setNodeRef, isOver } = useDroppable({ id: rail.id });
 
+  const railLayout = rail.layout ?? "horizontal";
+  const isVertical = railLayout === "vertical";
+
   // Editing forces stillness: a rail can never be both drifting and draggable.
-  const marquee = rail.marquee && !isEditing;
+  // Vertical Zune rails never use horizontal marquee.
+  const marquee = !isVertical && rail.marquee && !isEditing;
 
   const cards = rail.cards.map((card) => (
     <SortableCard
@@ -196,6 +213,28 @@ function RailBlock({
       onRemove={() => removeCard(rail.id, card.id)}
     />
   ));
+
+  const zuneWidgets = React.useMemo<WidgetDescriptor[]>(() => {
+    if (!isVertical) return [];
+    return rail.cards.map((card) => {
+      const def = getWidget(card.widgetId);
+      if (def) return nativeWidgetToDescriptor(def);
+      return {
+        id: card.widgetId,
+        title: "Card unavailable",
+        description: "This card is no longer installed",
+        source: "native",
+        defaultSize: "1x1",
+        supportedSizes: ["1x1"],
+        rails: ["ambient", "vertical"],
+      };
+    });
+  }, [isVertical, rail.cards]);
+
+  const zuneTileKeys = React.useMemo(
+    () => (isVertical ? rail.cards.map((card) => card.id) : []),
+    [isVertical, rail.cards]
+  );
 
   return (
     <section className="flex flex-col gap-2">
@@ -214,14 +253,38 @@ function RailBlock({
         <div className="ml-auto flex items-center gap-2">
           {isEditing && (
             <>
-              <label className="text-muted-foreground flex items-center gap-2 text-xs">
-                <Switch
-                  checked={rail.marquee}
-                  onCheckedChange={() => toggleMarquee(rail.id)}
-                  aria-label="Ambient marquee"
-                />
-                Marquee
-              </label>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() =>
+                  setRailLayout(rail.id, isVertical ? "horizontal" : "vertical")
+                }
+                aria-label={
+                  isVertical
+                    ? "Switch to horizontal rail"
+                    : "Switch to vertical Zune rail"
+                }
+              >
+                {isVertical ? (
+                  <>
+                    <Rows3 className="size-4" /> Horizontal
+                  </>
+                ) : (
+                  <>
+                    <LayoutGrid className="size-4" /> Zune
+                  </>
+                )}
+              </Button>
+              {!isVertical && (
+                <label className="text-muted-foreground flex items-center gap-2 text-xs">
+                  <Switch
+                    checked={rail.marquee}
+                    onCheckedChange={() => toggleMarquee(rail.id)}
+                    aria-label="Ambient marquee"
+                  />
+                  Marquee
+                </label>
+              )}
               <WidgetPicker
                 onAdd={(widgetId) => addCard(rail.id, widgetId)}
                 hasOrbs={hasOrbs}
@@ -241,8 +304,11 @@ function RailBlock({
               </Button>
             </>
           )}
-          {!isEditing && rail.marquee && (
+          {!isEditing && !isVertical && rail.marquee && (
             <span className="text-muted-foreground text-xs">ambient</span>
+          )}
+          {!isEditing && isVertical && (
+            <span className="text-muted-foreground text-xs">zune</span>
           )}
         </div>
       </header>
@@ -259,6 +325,15 @@ function RailBlock({
             railId={rail.id}
             hasOrbs={hasOrbs}
             onAdd={(widgetId) => addCard(rail.id, widgetId)}
+          />
+        ) : isVertical ? (
+          <ZuneWidgetRail
+            widgets={zuneWidgets}
+            tileKeys={zuneTileKeys}
+            sectorId={sectorId}
+            hasConnectedOrb={hasOrbs}
+            isEditing={isEditing}
+            onRemoveTile={(cardId) => removeCard(rail.id, cardId)}
           />
         ) : (
           <SortableContext
@@ -425,8 +500,19 @@ export function DashboardCanvas({
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {isEditing && (
             <>
-              <Button size="sm" variant="ghost" onClick={() => addRail()}>
-                <Plus className="size-4" /> Rail
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => addRail(undefined, "horizontal")}
+              >
+                <Plus className="size-4" /> Horizontal rail
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => addRail(undefined, "vertical")}
+              >
+                <LayoutGrid className="size-4" /> Vertical Zune rail
               </Button>
               <Button size="sm" variant="ghost" onClick={resetLayout}>
                 <RotateCcw className="size-4" /> Reset

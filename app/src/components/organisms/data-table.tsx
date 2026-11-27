@@ -211,7 +211,7 @@ export function DataTable({ sectorId }: DataTableProps) {
       );
     } else if (value === "concluded") {
       filteredData = tradesData.filter((trade) =>
-        ["SUCCEEDED", "FAILED", "REJECTED"].includes(trade.status),
+        ["SUCCEEDED", "FAILED", "REJECTED", "NO ENTRY", "CANCELLED", "CLOSED"].includes(trade.status),
       );
     }
     setData(filteredData);

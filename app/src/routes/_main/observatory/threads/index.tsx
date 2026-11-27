@@ -65,7 +65,7 @@ function ThreadsPage() {
         </Card>
       )}
 
-      {!registry.isLoading && threads.length === 0 && (
+      {!registry.isLoading && !registry.isError && threads.length === 0 && (
         <Card className="border-dashed">
           <CardHeader>
             <CardTitle className="text-base">No threads installed</CardTitle>

@@ -15,11 +15,6 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-html,
-body {
-  overscroll-behavior-x: none;
-}
-
 :root {
   --background: oklch(0.9383 0.0042 236.4993);
   --foreground: oklch(0.3211 0 0);
@@ -698,13 +693,83 @@ body {
     text-rendering: optimizeLegibility;
     overscroll-behavior: none;
   }
+
+  /* Consistent whisper-thin, auto-fading scrollbar across the entire app */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+
+  *:hover,
+  *:focus-within {
+    scrollbar-color: color-mix(in oklab, var(--muted-foreground) 30%, transparent) transparent;
+  }
+
+  *::-webkit-scrollbar {
+    width: 5px;
+    height: 5px;
+  }
+
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    border-radius: 9999px;
+    background-color: transparent;
+  }
+
+  *:hover::-webkit-scrollbar-thumb,
+  *:focus-within::-webkit-scrollbar-thumb {
+    background-color: color-mix(in oklab, var(--muted-foreground) 26%, transparent);
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background-color: color-mix(in oklab, var(--muted-foreground) 48%, transparent);
+  }
 }
 
-.hide-scrollbar {
+.hide-scrollbar,
+.scrollbar-none {
   scrollbar-width: none; /* Firefox */
   -ms-overflow-style: none; /* IE 10+ */
 }
 
-.hide-scrollbar::-webkit-scrollbar {
+.hide-scrollbar::-webkit-scrollbar,
+.scrollbar-none::-webkit-scrollbar {
   display: none; /* Chrome, Safari, Opera */
+}
+
+/* Whisper-thin, auto-fading scrollbar for dense sidebars & flyouts */
+.slick-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+.slick-scrollbar:hover,
+.slick-scrollbar:focus-within {
+  scrollbar-color: color-mix(in oklab, var(--muted-foreground) 30%, transparent) transparent;
+}
+
+.slick-scrollbar::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+.slick-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.slick-scrollbar::-webkit-scrollbar-thumb {
+  border-radius: 9999px;
+  background-color: transparent;
+}
+
+.slick-scrollbar:hover::-webkit-scrollbar-thumb,
+.slick-scrollbar:focus-within::-webkit-scrollbar-thumb {
+  background-color: color-mix(in oklab, var(--muted-foreground) 26%, transparent);
+}
+
+.slick-scrollbar::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in oklab, var(--muted-foreground) 48%, transparent);
 }

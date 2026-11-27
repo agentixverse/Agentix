@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
 
 import api from "../client";
@@ -12,7 +12,37 @@ import type { Trade, TradeDetail, JournalEntry, MissionState } from "../types";
  * `POST /trades/:id/actions` for mission steering and live intervention.
  */
 
-function missionStateToStatus(state?: string): string {
+function parseRealizedNumber(raw: Record<string, unknown>): { value: number | null; hasEntries: boolean } {
+  if (typeof raw.realized === "number" && Number.isFinite(raw.realized)) {
+    return { value: raw.realized, hasEntries: true };
+  }
+  if (Array.isArray(raw.realized)) {
+    if (raw.realized.length === 0) return { value: null, hasEntries: false };
+    if (raw.realized.length === 1) {
+      const item = raw.realized[0] as { amount?: string; decimals?: number } | undefined;
+      if (item && typeof item.amount === "string") {
+        const dec = typeof item.decimals === "number" ? item.decimals : 0;
+        const num = Number(item.amount) / 10 ** dec;
+        return { value: Number.isFinite(num) ? num : null, hasEntries: true };
+      }
+    }
+    const usd = raw.realized_usd as { amount?: string; decimals?: number } | null | undefined;
+    if (usd && typeof usd.amount === "string") {
+      const dec = typeof usd.decimals === "number" ? usd.decimals : 8;
+      const num = Number(usd.amount) / 10 ** dec;
+      return { value: Number.isFinite(num) ? num : null, hasEntries: true };
+    }
+    return { value: null, hasEntries: true };
+  }
+  return { value: null, hasEntries: false };
+}
+
+function missionStateToStatus(
+  state: string | undefined,
+  realizedHasEntries: boolean,
+  realizedIsExplicitlyEmpty: boolean,
+  closedBy: string | null,
+): string {
   switch (state) {
     case "exploring":
       return "ANALYZING";
@@ -20,7 +50,11 @@ function missionStateToStatus(state?: string): string {
     case "closing":
       return "EXECUTING";
     case "closed":
-      return "SUCCEEDED";
+      if (realizedHasEntries) return "SUCCEEDED";
+      if (closedBy === "kill") return "CANCELLED";
+      if (realizedIsExplicitlyEmpty) return "NO ENTRY";
+      if (closedBy === "venue_order" || closedBy === "block" || closedBy === "scout" || closedBy === "user") return "SUCCEEDED";
+      return "NO ENTRY";
     default:
       return "ANALYZING";
   }
@@ -50,7 +84,13 @@ function deriveTradingPair(raw: Record<string, unknown>): string | null {
 
 function normalizeTradeRow(raw: Record<string, unknown>): Trade {
   const missionState = (raw.mission_state ?? raw.state ?? "exploring") as MissionState;
-  const status = typeof raw.status === "string" && raw.status ? raw.status : missionStateToStatus(missionState);
+  const parsedRealized = parseRealizedNumber(raw);
+  const realizedIsExplicitlyEmpty = Array.isArray(raw.realized) && raw.realized.length === 0;
+  const closedBy = typeof raw.closed_by === "string" ? raw.closed_by : typeof raw.by === "string" ? raw.by : null;
+  const status =
+    typeof raw.status === "string" && raw.status
+      ? raw.status
+      : missionStateToStatus(missionState, parsedRealized.hasEntries, realizedIsExplicitlyEmpty, closedBy);
   const createdAt = toIsoDate(raw.created_at);
   const updatedAt = toIsoDate(raw.updated_at) || createdAt;
   const pair = deriveTradingPair(raw);
@@ -63,7 +103,7 @@ function normalizeTradeRow(raw: Record<string, unknown>): Trade {
     sector_id: Number(raw.sector_id ?? 0),
     status,
     mission_state: missionState,
-    realized: typeof raw.realized === "number" ? raw.realized : null,
+    realized: parsedRealized.value,
     trading_pair: pair,
     base_asset: typeof raw.base_asset === "string" ? raw.base_asset : null,
     quote_asset: typeof raw.quote_asset === "string" ? raw.quote_asset : null,
@@ -135,7 +175,68 @@ export const useAggregateTrades = (
   return toQueryState(query, "Could not load your trades.");
 };
 
-/** The action row plus its journal — one request, as the host serves it. */
+function mergeJournal(
+  fetched: JournalEntry[],
+  cached: JournalEntry[] | undefined,
+): JournalEntry[] {
+  if (!cached?.length) return fetched;
+  const byId = new Map<number, JournalEntry>();
+  for (const e of fetched) byId.set(e.id, e);
+  for (const e of cached) {
+    if (!byId.has(e.id)) byId.set(e.id, e);
+  }
+  const seq = (e: JournalEntry) => (e as unknown as { seq?: number }).seq ?? 0;
+  return Array.from(byId.values()).sort((a, b) => seq(a) - seq(b));
+}
+
+async function fetchTradeDetail(
+  tradeId: number,
+  queryClient: ReturnType<typeof useQueryClient>,
+): Promise<TradeDetail> {
+  const [missionRes, journalRes] = await Promise.all([
+    api.get<Record<string, unknown>>(`/missions/${tradeId}`),
+    api
+      .get<JournalEntry[]>(`/missions/${tradeId}/journal?limit=500`)
+      .catch(() => ({ data: [] as JournalEntry[] })),
+  ]);
+  const prev = queryClient.getQueryData<TradeDetail>(["trades", tradeId]);
+  const normalized = normalizeTradeRow(missionRes.data);
+  const rawJournal = journalRes.data?.length
+    ? journalRes.data
+    : ((missionRes.data.journal as JournalEntry[] | undefined) ?? []);
+  const journal = mergeJournal(rawJournal, prev?.journal);
+  const firstJournalAt =
+    (journal[0] as unknown as { at?: number; created_at?: string } | undefined)?.at ??
+    journal[0]?.created_at;
+  const createdAt = normalized.created_at || toIsoDate(firstJournalAt);
+  return {
+    ...(missionRes.data as unknown as TradeDetail),
+    ...normalized,
+    created_at: createdAt,
+    orb_id:
+      typeof missionRes.data.orb_id === "number"
+        ? missionRes.data.orb_id
+        : Array.isArray(missionRes.data.orbs) && typeof missionRes.data.orbs[0] === "number"
+          ? missionRes.data.orbs[0]
+          : null,
+    journal,
+  };
+}
+
+/** Prefetch mission + journal in parallel on hover/focus so clicks open without a loading flash. */
+export function prefetchTradeDetail(
+  queryClient: ReturnType<typeof useQueryClient>,
+  tradeId: number,
+): void {
+  if (!tradeId || Number.isNaN(tradeId)) return;
+  void queryClient.prefetchQuery({
+    queryKey: ["trades", tradeId],
+    queryFn: () => fetchTradeDetail(tradeId, queryClient),
+    staleTime: 10_000,
+  });
+}
+
+/** The action row plus its journal — fetched atomically in parallel. */
 export const useTradeDetails = (
   tradeId: number | null,
   options?: { refetchInterval?: number | false }
@@ -143,27 +244,10 @@ export const useTradeDetails = (
   const queryClient = useQueryClient();
   const query = useQuery({
     queryKey: ["trades", tradeId],
-    queryFn: async (): Promise<TradeDetail> => {
-      const response = await api.get<Record<string, unknown>>(`/missions/${tradeId}`);
-      const prev = queryClient.getQueryData<TradeDetail>(["trades", tradeId]);
-      const normalized = normalizeTradeRow(response.data);
-      const journal = prev?.journal ?? ((response.data.journal as JournalEntry[] | undefined) ?? []);
-      const firstJournalAt = (journal[0] as unknown as { at?: number; created_at?: string } | undefined)?.at ?? journal[0]?.created_at;
-      const createdAt = normalized.created_at || toIsoDate(firstJournalAt);
-      return {
-        ...(response.data as unknown as TradeDetail),
-        ...normalized,
-        created_at: createdAt,
-        orb_id:
-          typeof response.data.orb_id === "number"
-            ? response.data.orb_id
-            : Array.isArray(response.data.orbs) && typeof response.data.orbs[0] === "number"
-              ? response.data.orbs[0]
-              : null,
-        journal,
-      };
-    },
+    queryFn: () => fetchTradeDetail(tradeId!, queryClient),
     enabled: tradeId !== null && !Number.isNaN(tradeId),
+    placeholderData: keepPreviousData,
+    staleTime: 5_000,
     refetchInterval: options?.refetchInterval,
   });
   return toQueryState(query, "Could not load this trade.");

@@ -60,6 +60,8 @@ export function VelaTradingChart({
   onLevelDrag,
   onMarkClick,
   testId = "vela-chart",
+  flush = false,
+  live = true,
 }: {
   bars?: VelaBar[];
   liveSymbol?: string;
@@ -72,6 +74,8 @@ export function VelaTradingChart({
   onLevelDrag?: (levelId: string, nextPrice: number) => void;
   onMarkClick?: (markId: string) => void;
   testId?: string;
+  flush?: boolean;
+  live?: boolean;
 }) {
   const containerRef = React.useRef<HTMLDivElement>(null);
   const chartRef = React.useRef<Vela | null>(null);
@@ -87,7 +91,7 @@ export function VelaTradingChart({
   const { resolvedTheme } = useTheme();
   const velaTheme = resolvedTheme === "light" ? LIGHT_THEME : DARK_THEME;
   const useOffline = bars.length >= 2;
-  const modeKey = useOffline ? "offline" : liveSymbol ? `live:${liveSymbol}` : "empty";
+  const modeKey = useOffline ? "offline" : liveSymbol ? `live:${liveSymbol}:${live ? "1" : "0"}` : "empty";
 
   // 1. Mount Vela once per modeKey/height and tear down cleanly on unmount
   React.useEffect(() => {
@@ -109,7 +113,7 @@ export function VelaTradingChart({
           theme: velaTheme,
           height,
           drawings: false,
-          live: false,
+          live,
         });
 
     if (!useOffline && liveSymbol) {
@@ -285,7 +289,7 @@ export function VelaTradingChart({
     <div
       ref={containerRef}
       style={{ height }}
-      className="relative w-full overflow-hidden rounded-xl"
+      className={flush ? "relative w-full overflow-hidden" : "relative w-full overflow-hidden rounded-xl"}
       data-testid={testId}
     />
   );

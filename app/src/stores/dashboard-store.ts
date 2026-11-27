@@ -4,7 +4,12 @@ import { createJSONStorage, devtools, persist } from "zustand/middleware";
 import { immer } from "zustand/middleware/immer";
 
 import { STARTER_WIDGET_IDS } from "@/constants/widget-registry";
-import type { CardInstance, DashboardLayout, RailConfig } from "@/types/dashboard";
+import type {
+  CardInstance,
+  DashboardLayout,
+  RailConfig,
+  RailLayout,
+} from "@/types/dashboard";
 
 /**
  * Dashboard layout state — ONE LAYOUT PER SECTOR.
@@ -61,8 +66,12 @@ function makeId(prefix: string) {
   return `${prefix}_${Math.random().toString(36).slice(2, 10)}`;
 }
 
-function makeRail(title: string, cards: CardInstance[] = []): RailConfig {
-  return { id: makeId("rail"), title, marquee: false, cards };
+function makeRail(
+  title: string,
+  cards: CardInstance[] = [],
+  layout: RailLayout = "horizontal"
+): RailConfig {
+  return { id: makeId("rail"), title, layout, marquee: false, cards };
 }
 
 function defaultLayout(): DashboardLayout {
@@ -97,9 +106,10 @@ interface DashboardState {
 interface DashboardActions {
   setEditing: (editing: boolean) => void;
 
-  addRail: (sectorId: number, title?: string) => void;
+  addRail: (sectorId: number, title?: string, layout?: RailLayout) => void;
   removeRail: (sectorId: number, railId: string) => void;
   renameRail: (sectorId: number, railId: string, title: string) => void;
+  setRailLayout: (sectorId: number, railId: string, layout: RailLayout) => void;
   toggleMarquee: (sectorId: number, railId: string) => void;
 
   addCard: (sectorId: number, railId: string, widgetId: string) => void;
@@ -191,11 +201,13 @@ export const useDashboardStore = create<DashboardStore>()(
               }
             }),
 
-          addRail: (sectorId, title) =>
-            onLayout(sectorId, (layout) => {
-              layout.rails.push(
-                makeRail(title ?? `Rail ${layout.rails.length + 1}`)
-              );
+          addRail: (sectorId, title, layout = "horizontal") =>
+            onLayout(sectorId, (l) => {
+              const defaultTitle =
+                layout === "vertical"
+                  ? `Zune Rail ${l.rails.length + 1}`
+                  : `Rail ${l.rails.length + 1}`;
+              l.rails.push(makeRail(title ?? defaultTitle, [], layout));
             }),
 
           removeRail: (sectorId, railId) =>
@@ -209,10 +221,21 @@ export const useDashboardStore = create<DashboardStore>()(
               if (rail) rail.title = title;
             }),
 
+          setRailLayout: (sectorId, railId, layout) =>
+            onLayout(sectorId, (dashboard) => {
+              const rail = findRail(dashboard, railId);
+              if (!rail) return;
+              rail.layout = layout;
+              if (layout === "vertical") {
+                rail.marquee = false;
+              }
+            }),
+
           toggleMarquee: (sectorId, railId) =>
             onLayout(sectorId, (layout) => {
               const rail = findRail(layout, railId);
-              if (rail) rail.marquee = !rail.marquee;
+              if (!rail || (rail.layout ?? "horizontal") === "vertical") return;
+              rail.marquee = !rail.marquee;
             }),
 
           addCard: (sectorId, railId, widgetId) =>
@@ -371,6 +394,7 @@ const EMPTY_LAYOUT: DashboardLayout = Object.freeze({
     Object.freeze({
       id: "rail_placeholder",
       title: "Overview",
+      layout: "horizontal",
       marquee: false,
       cards: [
         Object.freeze({
@@ -412,10 +436,13 @@ export function useSectorDashboard(sectorId: number | null) {
     layout,
     isEditing: store.isEditing,
     setEditing: store.setEditing,
-    addRail: (title?: string) => store.addRail(scopeId, title),
+    addRail: (title?: string, layout?: RailLayout) =>
+      store.addRail(scopeId, title, layout),
     removeRail: (railId: string) => store.removeRail(scopeId, railId),
     renameRail: (railId: string, title: string) =>
       store.renameRail(scopeId, railId, title),
+    setRailLayout: (railId: string, layout: RailLayout) =>
+      store.setRailLayout(scopeId, railId, layout),
     toggleMarquee: (railId: string) => store.toggleMarquee(scopeId, railId),
     addCard: (railId: string, widgetId: string) =>
       store.addCard(scopeId, railId, widgetId),

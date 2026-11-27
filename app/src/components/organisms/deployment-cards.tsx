@@ -48,7 +48,7 @@ function fileNameOf(d: HostDeployment): string {
 
 export function DeploymentCardsWidget({ sectorId }: WidgetProps) {
   const state = useDeployments(sectorId ?? undefined);
-  const tradesState = useTrades(sectorId ?? undefined, { refetchInterval: 5000 });
+  const tradesState = useTrades(sectorId ?? undefined);
   const templatesState = useTemplates(sectorId ?? undefined);
 
   if (sectorId === null) {

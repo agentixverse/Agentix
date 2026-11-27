@@ -54,6 +54,9 @@ function Form({
     onSuccess: () => {
       apiError.clear()
       void queryClient.invalidateQueries({ queryKey: ['policy'] })
+      if (layer === 'sector') {
+        void queryClient.invalidateQueries({ queryKey: ['sectors'] })
+      }
     },
     onError: apiError.set,
   })
@@ -235,6 +238,10 @@ function Policy() {
   const sectorId = useSectorStore((s) => s.activeSectorId)
   const [orbId, setOrbId] = useState<number | null>(null)
 
+  useEffect(() => {
+    setOrbId(null)
+  }, [sectorId])
+
   const tradespace = useQuery({
     queryKey: ['policy', 'tradespace'],
     queryFn: async () => (await client.request('/tradespace/policy')) as Policy,
@@ -259,13 +266,21 @@ function Policy() {
     <main className="mx-auto flex max-w-xl flex-col gap-4 p-6">
       <h1 className="text-2xl font-bold">Policy</h1>
       <p className="text-sm text-muted-foreground">{OFFLINE_SENTENCE}</p>
-      {tradespace.data !== undefined && <TradespaceForm policy={tradespace.data} />}
+      {tradespace.isLoading ? (
+        <p className="text-sm text-muted-foreground">Loading tradespace policy…</p>
+      ) : (
+        tradespace.data !== undefined && <TradespaceForm policy={tradespace.data} />
+      )}
       {sectorId === null ? (
         <p className="text-sm text-muted-foreground">Choose a sector to edit sector and orb policies.</p>
       ) : (
         <>
-          {sector.data?.policy !== undefined && (
-            <Form layer="sector" title="Sector policy" policy={sector.data.policy} path={`/sectors/${sectorId}/policy`} />
+          {sector.isLoading ? (
+            <p className="text-sm text-muted-foreground">Loading sector policy…</p>
+          ) : (
+            sector.data?.policy !== undefined && (
+              <Form layer="sector" title="Sector policy" policy={sector.data.policy} path={`/sectors/${sectorId}/policy`} />
+            )
           )}
       <section className="rounded-lg border border-border bg-card text-card-foreground p-4">
         <h2 className="font-medium">Orb policy</h2>

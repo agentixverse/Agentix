@@ -128,8 +128,8 @@ export function ActiveTradesWidget({ sectorId }: WidgetProps) {
             {active.slice(0, 3).map((m) => (
               <li key={m.id} className="flex items-center justify-between text-xs">
                 <Link
-                  to="/actions/$actionId"
-                  params={{ actionId: String(m.id) }}
+                  to="/missions/$missionId"
+                  params={{ missionId: String(m.id) }}
                   className="font-medium hover:underline"
                 >
                   Mission #{m.id}
@@ -173,8 +173,8 @@ export function TradesTableWidget({ sectorId }: WidgetProps) {
             {list.map((m) => (
               <div key={m.id} className="flex items-center justify-between py-2 text-sm">
                 <Link
-                  to="/actions/$actionId"
-                  params={{ actionId: String(m.id) }}
+                  to="/missions/$missionId"
+                  params={{ missionId: String(m.id) }}
                   className="font-medium hover:underline"
                 >
                   Mission #{m.id}

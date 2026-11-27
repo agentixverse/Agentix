@@ -27,6 +27,7 @@
  * out from under a live artifact, which is a thing someone should know.
  */
 
+import { Link } from "@tanstack/react-router";
 import { GitCommitHorizontal } from "lucide-react";
 
 import type { Trade } from "@/api/types";
@@ -55,9 +56,10 @@ export function StrategyAttribution({
   /** The artifact id matters on the detail view, not in a dense list. */
   showCompilation?: boolean;
 }) {
-  const name = trade.folder_name ?? undefined;
-  const hasAttribution =
-    trade.strategy_folder_id !== null && trade.strategy_folder_id !== undefined;
+  const ext = trade as Trade & { strategy_name?: string | null; deployment_id?: number | null };
+  const name = trade.folder_name ?? ext.strategy_name ?? undefined;
+  const strategyId = trade.strategy_folder_id ?? ext.deployment_id ?? null;
+  const hasAttribution = Boolean(name) || strategyId !== null;
 
   if (!hasAttribution) {
     return (
@@ -71,17 +73,43 @@ export function StrategyAttribution({
     );
   }
 
+  const targetKey = name ?? (strategyId != null ? String(strategyId) : null);
+
+  if (!targetKey) {
+    return (
+      <span
+        className={cn(
+          "text-muted-foreground flex items-center gap-1 text-xs",
+          className
+        )}
+        data-testid="attribution"
+        data-strategy-id={strategyId ?? undefined}
+      >
+        <GitCommitHorizontal className="size-3" />
+        {name ?? `Strategy #${strategyId}`}
+      </span>
+    );
+  }
+
   return (
-    <span
+    <Link
+      to="/observatory/strategies/$id"
+      params={{ id: targetKey }}
+      search={{
+        mode: "live",
+        ...(ext.deployment_id != null ? { deployment: ext.deployment_id } : {}),
+        mission: trade.id,
+      }}
       className={cn(
-        "text-muted-foreground flex items-center gap-1 text-xs",
+        "text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-xs transition-colors hover:underline underline-offset-2",
         className
       )}
       data-testid="attribution"
-      data-strategy-id={trade.strategy_folder_id}
+      data-strategy-id={strategyId ?? undefined}
+      title={`Open ${name ?? `Strategy #${strategyId}`} strategy`}
     >
-      <GitCommitHorizontal className="size-3" />
-      {name ?? `Strategy #${trade.strategy_folder_id}`}
+      <GitCommitHorizontal className="size-3 shrink-0" />
+      {name ?? `Strategy #${strategyId}`}
       {showCompilation && trade.compilation_id != null && (
         <>
           {" · "}
@@ -90,6 +118,12 @@ export function StrategyAttribution({
           </span>
         </>
       )}
-    </span>
+      {showCompilation && trade.compilation_id == null && ext.deployment_id != null && (
+        <>
+          {" · "}
+          <span>deployment #{ext.deployment_id}</span>
+        </>
+      )}
+    </Link>
   );
 }

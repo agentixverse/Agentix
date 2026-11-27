@@ -30,6 +30,7 @@ import { Input } from "@/components/atoms/input";
 import { Skeleton } from "@/components/atoms/skeleton";
 import { drawEntry } from "@/journal/entries";
 import { streamIssueJournal, type JournalEntry } from "@/journal/stream-issue";
+import { issueTitle } from "@/utils/issue-format";
 
 /** The issue's own screen: the same conversation screen as a mission's
  * (concepts/reconciliation.mdx), with the compliance officer. Typing approves
@@ -79,7 +80,7 @@ type Note = { label: string; text: string; ok: boolean };
 function IssueDetailPage() {
   const params = useParams();
   const issueId = Number(params.id);
-  const state = useIssue(issueId, { refetchInterval: 5000 });
+  const state = useIssue(issueId);
   const issue = state.status === "ready" ? state.data : null;
   const [text, setText] = useState("");
   const [rejectNote, setRejectNote] = useState("");
@@ -225,7 +226,7 @@ function IssueDetailPage() {
         <div className="flex-1">
           <div className="flex items-center gap-2">
             <h1 className="text-xl font-semibold">
-              {issue.kind} #{issue.id}
+              {issueTitle(issue)} <span className="text-muted-foreground font-normal tabular-nums">#{issue.id}</span>
             </h1>
             <Badge variant={issue.state === "open" ? "destructive" : "secondary"} className="text-xs">
               {issue.state}
@@ -536,7 +537,7 @@ function IssueDetailPage() {
                   }
                 }
               }}
-              placeholder="Say something to the compliance officer (words only — the buttons decide)"
+              placeholder="Ask the compliance officer about this issue..."
               className="min-h-[44px]"
               data-testid="issue-chat-input"
             />

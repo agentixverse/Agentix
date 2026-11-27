@@ -1,4 +1,4 @@
-import { Map, TrendingDown, TrendingUp } from "lucide-react";
+import { CircleMinus, Map, TrendingDown, TrendingUp } from "lucide-react";
 
 import type { MissionState } from "@/api/types";
 import { cn } from "@/utils";
@@ -35,8 +35,8 @@ export function MissionIcon({
 }) {
   const size = cn("h-4 w-4", className);
 
-  if (missionState === "closed" && typeof realized === "number") {
-    if (realized > 0) {
+  if (missionState === "closed") {
+    if (typeof realized === "number" && realized > 0) {
       return (
         <TrendingUp
           className={cn(size, "text-emerald-500")}
@@ -45,7 +45,7 @@ export function MissionIcon({
         />
       );
     }
-    if (realized < 0) {
+    if (typeof realized === "number" && realized < 0) {
       return (
         <TrendingDown
           className={cn(size, "text-red-500")}
@@ -54,6 +54,13 @@ export function MissionIcon({
         />
       );
     }
+    return (
+      <CircleMinus
+        className={cn(size, "text-muted-foreground/60")}
+        aria-label="Closed"
+        data-mission-icon="closed"
+      />
+    );
   }
 
   return <Map className={size} aria-label="Working" data-mission-icon="working" />;

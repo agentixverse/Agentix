@@ -1,12 +1,15 @@
-import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
+import { createFileRoute, Outlet, redirect, useLocation } from "@tanstack/react-router";
 import { useEffect } from "react";
 
 import { useAuth } from "@/api/hooks/use-auth";
+import { useSectorStream } from "@/api/hooks/use-sectors";
 import { SidebarInset } from "@/components/atoms/sidebar";
 import { FailureScreen } from "@/components/molecules/failure-screen";
 import Header from "@/components/molecules/header";
 import { AppSidebar } from "@/components/organisms/app-sidebar";
 import { useRouter } from "@/hooks/navigation";
+import { useSectorSpaceStore } from "@/stores/sector-space-store";
+import { useSectorStore } from "@/stores/sector-store";
 import { getAuthToken } from "@/utils/auth-token";
 
 export const Route = createFileRoute("/_main")({
@@ -44,6 +47,18 @@ export const Route = createFileRoute("/_main")({
 });
 
 function MainShell({ children }: { children: React.ReactNode }) {
+  const activeSectorId = useSectorStore((s) => s.activeSectorId);
+  // Single shared SSE subscription for the active sector: keeps sidebar missions,
+  // dashboard widgets, observatory, issues, and open trades live in real time.
+  useSectorStream(activeSectorId);
+  const location = useLocation({ select: (loc) => loc.href });
+  useEffect(() => {
+    const sectorId = useSectorStore.getState().activeSectorId;
+    if (sectorId !== null && !location.split(/[?#]/)[0]?.match(/^\/history(?:\/|$)/)) {
+      useSectorSpaceStore.getState().setLastRoute(sectorId, location);
+    }
+  }, [location]);
+
   return (
     <>
       <AppSidebar />

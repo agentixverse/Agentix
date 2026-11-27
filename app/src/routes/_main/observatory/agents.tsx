@@ -35,20 +35,28 @@ const DEFAULT_MODEL_CALLS = 200;
  */
 function AgentsPage() {
   const activeSectorId = useSectorStore((s) => s.activeSectorId);
-  const policyState = useSectorPolicy(activeSectorId, { refetchInterval: 30_000 });
+  const policyState = useSectorPolicy(activeSectorId);
   const policy = policyState.status === "ready" ? policyState.data : null;
   const saved = typeof policy?.model_calls_per_day === "number" ? policy.model_calls_per_day : DEFAULT_MODEL_CALLS;
   const [calls, setCalls] = useState(String(saved));
   const update = useUpdateSectorPolicy();
   const [error, setError] = useState<string | null>(null);
-  const resolvedState = useResolvedIssues(activeSectorId, { refetchInterval: 30_000 });
-  const closesState = useSectorDayCloses(activeSectorId, { refetchInterval: 30_000 });
+  const resolvedState = useResolvedIssues(activeSectorId);
+  const closesState = useSectorDayCloses(activeSectorId);
   const deploymentsState = useDeployments(activeSectorId ?? undefined);
   const missionsState = useSectorMissions(activeSectorId ?? undefined);
 
   useEffect(() => {
     if (policyState.status === "ready") setCalls(String(saved));
   }, [policyState.status, saved]);
+
+  if (activeSectorId === null) {
+    return (
+      <div className="mx-auto w-full max-w-5xl px-4 py-8">
+        <p className="text-sm text-muted-foreground">Choose a sector first.</p>
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto w-full max-w-5xl px-4 py-8">
@@ -125,41 +133,45 @@ function AgentsPage() {
           record. A resolved issue stays here after leaving the pinned top. */}
       <section className="mb-6" data-testid="past-issues">
         <h2 className="mb-3 text-sm font-semibold">Past issues and reviews</h2>
-        {resolvedState.status === "ready" ? (
-          resolvedState.data.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Nothing resolved yet.</p>
-          ) : (
-            <ul className="flex flex-col gap-1">
-              {resolvedState.data.map((i) => (
-                <li key={i.id} className="text-sm">
-                  #{i.id} {i.kind} — {i.summary}
-                  <span className="ml-2 text-xs text-muted-foreground">
-                    opened {new Date(i.opened_at).toLocaleDateString()}
-                    {i.closed_at ? `, closed ${new Date(i.closed_at).toLocaleDateString()}` : ""}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )
-        ) : null}
+        {resolvedState.status === "loading" ? (
+          <p className="text-sm text-muted-foreground">Loading past issues…</p>
+        ) : resolvedState.status === "error" ? (
+          <p className="text-sm text-red-600">{resolvedState.message}</p>
+        ) : resolvedState.data.length === 0 ? (
+          <p className="text-sm text-muted-foreground">Nothing resolved yet.</p>
+        ) : (
+          <ul className="flex flex-col gap-1">
+            {resolvedState.data.map((i) => (
+              <li key={i.id} className="text-sm">
+                #{i.id} {i.kind} — {i.summary}
+                <span className="ml-2 text-xs text-muted-foreground">
+                  opened {new Date(i.opened_at).toLocaleDateString()}
+                  {i.closed_at ? `, closed ${new Date(i.closed_at).toLocaleDateString()}` : ""}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
 
       <section className="mb-6" data-testid="daily-closes">
         <h2 className="mb-3 text-sm font-semibold">Daily closes</h2>
-        {closesState.status === "ready" ? (
-          closesState.data.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No day closed yet.</p>
-          ) : (
-            <ul className="flex flex-col gap-1">
-              {closesState.data.map((c) => (
-                <li key={c.seq} className="text-sm">
-                  {new Date(c.at).toLocaleDateString()}
-                  <span className="ml-2 text-xs text-muted-foreground">close #{c.seq}</span>
-                </li>
-              ))}
-            </ul>
-          )
-        ) : null}
+        {closesState.status === "loading" ? (
+          <p className="text-sm text-muted-foreground">Loading daily closes…</p>
+        ) : closesState.status === "error" ? (
+          <p className="text-sm text-red-600">{closesState.message}</p>
+        ) : closesState.data.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No day closed yet.</p>
+        ) : (
+          <ul className="flex flex-col gap-1">
+            {closesState.data.map((c) => (
+              <li key={c.seq} className="text-sm">
+                {new Date(c.at).toLocaleDateString()}
+                <span className="ml-2 text-xs text-muted-foreground">close #{c.seq}</span>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
 
       <section className="mb-6" data-testid="active-deployments-agents">

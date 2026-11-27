@@ -8,11 +8,11 @@ import { Card, CardContent } from "@/components/atoms/card";
 import { Activity } from "lucide-react";
 import { MissionIcon } from "@/components/molecules/mission-icon";
 
-export const Route = createFileRoute("/_main/actions/")({
-  component: ActionsPage,
+export const Route = createFileRoute("/_main/missions/")({
+  component: MissionsPage,
 });
 
-function ActionsPage() {
+function MissionsPage() {
   const tradesState = useAggregateTrades();
 
   /*
@@ -52,7 +52,7 @@ function ActionsPage() {
 
   return (
     <div className="flex flex-1 flex-col gap-4 p-4">
-      <h1 className="text-2xl font-bold">Actions</h1>
+      <h1 className="text-2xl font-bold">Missions</h1>
       <DataSurface state={tradesState}>
         {(trades) => (
           <>
@@ -65,7 +65,7 @@ function ActionsPage() {
           const createdDate = trade.created_at ? new Date(trade.created_at) : null;
           const hasValidDate = createdDate !== null && !Number.isNaN(createdDate.getTime());
           return (
-            <Link key={trade.id} href={`/actions/${trade.id}`}>
+            <Link key={trade.id} href={`/missions/${trade.id}`}>
               <Card className="cursor-pointer transition-all hover:shadow-md hover:border-primary/20">
                 <CardContent className="p-4">
                   <div className="flex justify-between items-start gap-3">

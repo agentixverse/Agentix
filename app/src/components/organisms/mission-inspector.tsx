@@ -1,0 +1,442 @@
+import { useState } from "react";
+import { Link } from "@tanstack/react-router";
+import { AnimatePresence, motion } from "framer-motion";
+import {
+  CandlestickChart,
+  ChevronDown,
+  Clock,
+  GitCommitHorizontal,
+  Terminal,
+  Wallet,
+} from "lucide-react";
+
+import { useOrbBalances, useOrbs } from "@/api/hooks/use-orbs";
+import type { JournalEntry, TradeDetail } from "@/api/types";
+import { Switch } from "@/components/atoms/switch";
+import { assetSymbol, formatQuoteAmount, isUsdLikeAsset, parseAtomicQty } from "@/modes/format";
+import { getModeModule } from "@/modes/registry";
+import type { TradeMode } from "@/modes/types";
+import type { Orb } from "@/types/orb";
+import { cn } from "@/utils";
+
+const EASE_OUT = [0.23, 1, 0.32, 1] as const;
+
+function formatShortTime(d: Date | null): string {
+  if (!d) return "—";
+  return `${d.toLocaleDateString([], { month: "short", day: "numeric" })}, ${d.toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+  })}`;
+}
+
+function strategyLabel(trade: TradeDetail): string {
+  const ext = trade as TradeDetail & { strategy_name?: string | null; deployment_id?: number | null };
+  return (
+    trade.folder_name ??
+    ext.strategy_name ??
+    (trade.strategy_folder_id != null
+      ? `Strategy #${trade.strategy_folder_id}`
+      : ext.deployment_id != null
+        ? `Deployment #${ext.deployment_id}`
+        : "—")
+  );
+}
+
+function isMarginMode(mode: TradeMode): boolean {
+  return mode === "perp" || mode === "future" || mode === "option";
+}
+
+function resolveMissionOrbIds(trade: TradeDetail, journalEntries: JournalEntry[]): number[] {
+  const ids = new Set<number>();
+  const ext = trade as TradeDetail & { orb_id?: number | null; orb_ids?: number[] };
+  if (typeof ext.orb_id === "number" && Number.isFinite(ext.orb_id)) {
+    ids.add(ext.orb_id);
+  }
+  if (Array.isArray(ext.orb_ids)) {
+    for (const id of ext.orb_ids) {
+      if (typeof id === "number" && Number.isFinite(id)) ids.add(id);
+    }
+  }
+  for (const e of journalEntries) {
+    const c = e.content as unknown as { orb_id?: number };
+    if (typeof c?.orb_id === "number" && Number.isFinite(c.orb_id)) {
+      ids.add(c.orb_id);
+    }
+  }
+  return Array.from(ids);
+}
+
+/**
+ * Compact live account block for a single orb attached to the mission.
+ * Displays mode-appropriate keys:
+ * - Spot: Balance / Available / In orders
+ * - Margin / Perp / Future / Option: Balance / Equity / Margin / Free margin / Margin Level (%)
+ */
+function OrbAccountBlock({
+  orb,
+  mode,
+}: {
+  orb: Orb;
+  mode: TradeMode;
+}) {
+  const balancesState = useOrbBalances(orb.id);
+  const statement = balancesState.status === "ready" ? balancesState.data : null;
+
+  let totalUsd = 0;
+  let availableUsd = 0;
+  let hasUsdPricing = false;
+  let primaryQuoteAsset: string | null = null;
+
+  if (statement) {
+    for (const b of statement.balances) {
+      const qty = parseAtomicQty({ amount: b.amount, decimals: b.decimals }) ?? 0;
+      if (b.usd) {
+        const usdVal = parseAtomicQty(b.usd) ?? 0;
+        totalUsd += usdVal;
+        hasUsdPricing = true;
+        if (isUsdLikeAsset(b.asset)) {
+          availableUsd += usdVal;
+          primaryQuoteAsset ??= b.asset;
+        }
+      } else if (isUsdLikeAsset(b.asset)) {
+        totalUsd += qty;
+        availableUsd += qty;
+        hasUsdPricing = true;
+        primaryQuoteAsset ??= b.asset;
+      }
+    }
+  }
+
+  const inOrdersUsd = Math.max(0, totalUsd - availableUsd);
+  const marginMode = isMarginMode(mode);
+
+  // For margin/perp/MT5 orbs, derive Equity / Margin / Free margin / Margin Level (%) from statement
+  const balanceVal = hasUsdPricing ? totalUsd : null;
+  const equityVal = hasUsdPricing ? totalUsd : null;
+  const marginVal = hasUsdPricing ? inOrdersUsd : null;
+  const freeMarginVal =
+    equityVal != null && marginVal != null ? Math.max(0, equityVal - marginVal) : null;
+  const marginLevelPct =
+    equityVal != null && marginVal != null && marginVal > 0
+      ? (equityVal / marginVal) * 100
+      : null;
+
+  return (
+    <div
+      className="rounded-lg border border-border/50 bg-background/40 px-2.5 py-2 space-y-1.5"
+      data-testid={`orb-account-block-${orb.id}`}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex items-center gap-1.5 min-w-0">
+          <Wallet className="size-3 text-muted-foreground shrink-0" />
+          <span className="truncate font-medium text-foreground">{orb.name}</span>
+        </span>
+        <span className="rounded bg-muted/70 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-muted-foreground shrink-0">
+          {orb.network}
+        </span>
+      </div>
+
+      {balancesState.status === "loading" ? (
+        <p className="text-[11px] text-muted-foreground">Loading account…</p>
+      ) : marginMode ? (
+        <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[10px]">
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-muted-foreground">Balance</span>
+            <span className="font-mono tabular-nums text-foreground">
+              {balanceVal != null ? formatQuoteAmount(balanceVal, primaryQuoteAsset) : "—"}
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-muted-foreground">Equity</span>
+            <span className="font-mono tabular-nums text-foreground">
+              {equityVal != null ? formatQuoteAmount(equityVal, primaryQuoteAsset) : "—"}
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-muted-foreground">Margin</span>
+            <span className="font-mono tabular-nums text-foreground/85">
+              {marginVal != null ? formatQuoteAmount(marginVal, primaryQuoteAsset) : "—"}
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-muted-foreground">Free margin</span>
+            <span className="font-mono tabular-nums text-foreground/85">
+              {freeMarginVal != null ? formatQuoteAmount(freeMarginVal, primaryQuoteAsset) : "—"}
+            </span>
+          </div>
+          <div className="col-span-2 flex items-center justify-between gap-1 pt-0.5 border-t border-border/30">
+            <span className="text-muted-foreground">Margin Level</span>
+            <span
+              className={cn(
+                "font-mono tabular-nums font-medium",
+                marginLevelPct != null && marginLevelPct < 150
+                  ? "text-amber-400"
+                  : "text-foreground/90",
+              )}
+            >
+              {marginLevelPct != null ? `${marginLevelPct.toFixed(1)}%` : "—"}
+            </span>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-1 text-[10px]">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-muted-foreground">Balance</span>
+            <span className="font-mono tabular-nums font-medium text-foreground">
+              {balanceVal != null ? formatQuoteAmount(balanceVal, primaryQuoteAsset) : "—"}
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-muted-foreground">Available</span>
+            <span className="font-mono tabular-nums text-foreground/85">
+              {hasUsdPricing ? formatQuoteAmount(availableUsd, primaryQuoteAsset) : "—"}
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-muted-foreground">In orders</span>
+            <span className="font-mono tabular-nums text-foreground/85">
+              {hasUsdPricing ? formatQuoteAmount(inOrdersUsd, primaryQuoteAsset) : "—"}
+            </span>
+          </div>
+          {statement && statement.balances.length > 0 && !hasUsdPricing && (
+            <div className="flex flex-wrap gap-1 pt-0.5">
+              {statement.balances.slice(0, 3).map((b) => {
+                const qty = parseAtomicQty({ amount: b.amount, decimals: b.decimals });
+                return (
+                  <span
+                    key={b.asset}
+                    className="rounded bg-muted/60 px-1.5 py-0.5 font-mono text-[10px] text-foreground/80"
+                  >
+                    {qty != null ? qty.toFixed(qty >= 1 ? 2 : 4) : "0"} {assetSymbol(b.asset)}
+                  </span>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Mode-agnostic floating glass right inspector shell:
+ * 1. Mission metadata (`Market`, `Strategy`, `Opened`)
+ * 2. Mode-dispatched live controls (`modeModule.Controls`) + `Tool reads` toggle
+ * 3. Live per-orb account section (one compact block per orb attached to the mission)
+ * 4. Mode-dispatched order/position panel (`modeModule.OrderPanel`)
+ */
+export function MissionInspector({
+  trade,
+  isLive,
+  createdDate,
+  stopLoss,
+  takeProfit,
+  journalEntries,
+  hiddenToolReadCount,
+  showToolReads,
+  onToggleToolReads,
+  closePending,
+  armStopPending,
+  killPending,
+  onClosePosition,
+  onArmStop,
+  onKillEntries,
+}: {
+  trade: TradeDetail;
+  isLive: boolean;
+  createdDate: Date | null;
+  stopLoss?: number | null;
+  takeProfit?: number | null;
+  journalEntries: JournalEntry[];
+  hiddenToolReadCount: number;
+  showToolReads: boolean;
+  onToggleToolReads: (show: boolean) => void;
+  closePending: boolean;
+  armStopPending: boolean;
+  killPending: boolean;
+  onClosePosition: (partFraction: number) => void;
+  onArmStop: (triggerPrice: string) => void;
+  onKillEntries: (why: string) => void;
+}) {
+  const [accountsOpen, setAccountsOpen] = useState(true);
+  const modeModule = getModeModule(trade, journalEntries);
+  const { Controls, OrderPanel } = modeModule;
+  const hasControlsSection = isLive || hiddenToolReadCount > 0;
+  const orbsState = useOrbs(trade.sector_id);
+  const sectorOrbs = orbsState.status === "ready" ? orbsState.data : [];
+  const missionOrbIds = resolveMissionOrbIds(trade, journalEntries);
+  const attachedOrbs =
+    missionOrbIds.length > 0
+      ? sectorOrbs.filter((o) => missionOrbIds.includes(o.id))
+      : sectorOrbs.slice(0, 2);
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, width: 0 }}
+      animate={{ opacity: 1, width: 292 }}
+      exit={{ opacity: 0, width: 0 }}
+      transition={{ duration: 0.18, ease: EASE_OUT }}
+      className="sticky top-14 self-start shrink-0 overflow-hidden"
+    >
+      <div className="w-[292px] pr-4 pb-3 pl-1">
+        <aside
+          className="max-h-[calc(100dvh-4.5rem)] overflow-y-auto slick-scrollbar rounded-2xl border border-border/70 bg-card/75 shadow-lg backdrop-blur-xl divide-y divide-border/50"
+          data-testid="mission-inspector"
+        >
+          {/* Section 1: Mission metadata — [Icon] [Name] [Data] */}
+          <div className="p-3 space-y-2 text-xs">
+            {trade.trading_pair && (
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-2 text-muted-foreground">
+                  <CandlestickChart className="size-3.5 shrink-0" />
+                  <span>Market</span>
+                </span>
+                <span className="font-mono text-[11px] font-medium text-foreground">
+                  {trade.trading_pair}
+                </span>
+              </div>
+            )}
+
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-2 text-muted-foreground shrink-0">
+                <GitCommitHorizontal className="size-3.5 shrink-0" />
+                <span>Strategy</span>
+              </span>
+              {(() => {
+                const ext = trade as TradeDetail & { strategy_name?: string | null; deployment_id?: number | null };
+                const label = strategyLabel(trade);
+                const targetKey =
+                  trade.folder_name ??
+                  ext.strategy_name ??
+                  (trade.strategy_folder_id != null ? String(trade.strategy_folder_id) : null);
+                if (!targetKey) {
+                  return (
+                    <span className="truncate font-mono text-[11px] text-foreground/90">
+                      {label}
+                    </span>
+                  );
+                }
+                return (
+                  <Link
+                    to="/observatory/strategies/$id"
+                    params={{ id: targetKey }}
+                    search={{
+                      mode: "live",
+                      ...(ext.deployment_id != null ? { deployment: ext.deployment_id } : {}),
+                      mission: trade.id,
+                    }}
+                    className="truncate font-mono text-[11px] text-foreground/90 transition-colors hover:text-primary hover:underline underline-offset-2"
+                    title={`Open ${label} strategy`}
+                  >
+                    {label}
+                  </Link>
+                );
+              })()}
+            </div>
+
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-2 text-muted-foreground">
+                <Clock className="size-3.5 shrink-0" />
+                <span>Opened</span>
+              </span>
+              <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                {formatShortTime(createdDate)}
+              </span>
+            </div>
+          </div>
+
+          {/* Section 2: Mode-dispatched Controls & View toggle */}
+          {hasControlsSection && (
+            <div className="p-1.5 space-y-0.5 text-xs">
+              {isLive && (
+                <Controls
+                  mode={modeModule.mode}
+                  trade={trade}
+                  closePending={closePending}
+                  armStopPending={armStopPending}
+                  killPending={killPending}
+                  onClosePosition={onClosePosition}
+                  onArmStop={onArmStop}
+                  onKillEntries={onKillEntries}
+                />
+              )}
+
+              {hiddenToolReadCount > 0 && (
+                <label className="flex h-8 w-full items-center justify-between rounded-lg px-2 text-foreground/90 transition-colors hover:bg-accent/70 cursor-pointer">
+                  <span className="flex items-center gap-2">
+                    <Terminal className="size-3.5 text-muted-foreground shrink-0" />
+                    <span>Tool reads</span>
+                    <span className="font-mono text-[10px] text-muted-foreground tabular-nums">
+                      ({hiddenToolReadCount})
+                    </span>
+                  </span>
+                  <Switch
+                    checked={showToolReads}
+                    onCheckedChange={onToggleToolReads}
+                    aria-label="Show internal tool reads"
+                    data-testid="toggle-tool-reads"
+                  />
+                </label>
+              )}
+            </div>
+          )}
+
+          {/* Section 3: Collapsible live per-orb account section (right above Positions) */}
+          {attachedOrbs.length > 0 && (
+            <div className="p-3 text-xs" data-testid="mission-orb-accounts">
+              <button
+                type="button"
+                onClick={() => setAccountsOpen((v) => !v)}
+                aria-expanded={accountsOpen}
+                className="flex w-full items-center justify-between gap-2 text-xs text-muted-foreground transition-colors hover:text-foreground cursor-pointer"
+              >
+                <span className="flex items-center gap-2">
+                  <Wallet className="size-3.5 shrink-0" />
+                  <span>Account{attachedOrbs.length > 1 ? "s" : ""}</span>
+                </span>
+                <span className="flex items-center gap-1 font-mono text-[11px] tabular-nums">
+                  <span>{attachedOrbs.length}</span>
+                  <ChevronDown
+                    className={cn(
+                      "size-3 transition-transform duration-150",
+                      accountsOpen && "rotate-180",
+                    )}
+                  />
+                </span>
+              </button>
+
+              <AnimatePresence initial={false}>
+                {accountsOpen && (
+                  <motion.div
+                    key="orb-accounts-list"
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: "auto" }}
+                    exit={{ opacity: 0, height: 0 }}
+                    transition={{ duration: 0.16, ease: EASE_OUT }}
+                    className="overflow-hidden"
+                  >
+                    <div className="mt-2 space-y-2">
+                      {attachedOrbs.map((orb) => (
+                        <OrbAccountBlock key={orb.id} orb={orb} mode={modeModule.mode} />
+                      ))}
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+          )}
+
+          {/* Section 4 (Bottom — growing): Mode-dispatched Positions panel */}
+          <OrderPanel
+            mode={modeModule.mode}
+            trade={trade}
+            journalEntries={journalEntries}
+            stopLoss={stopLoss}
+            takeProfit={takeProfit}
+          />
+        </aside>
+      </div>
+    </motion.div>
+  );
+}

@@ -60,7 +60,19 @@ function InstallPage() {
     return <p className="p-6 text-sm text-muted-foreground">Loading thread…</p>;
   }
   if (thread.status === "error") {
-    return <p className="p-6 text-sm text-destructive">{thread.message}</p>;
+    return (
+      <div className="p-6 space-y-3">
+        <p className="text-sm text-destructive">{thread.message}</p>
+        <div className="flex items-center gap-3">
+          <Button size="sm" variant="outline" onClick={thread.retry}>
+            Retry
+          </Button>
+          <Link to="/observatory/threads" className="text-sm underline underline-offset-4">
+            Back to threads
+          </Link>
+        </div>
+      </div>
+    );
   }
   if (!data) {
     return (
@@ -111,7 +123,7 @@ function InstallPage() {
           <Badge variant="outline">{data.kind}</Badge>
           <Badge variant="outline">{data.state}</Badge>
           {data.trusted_by ? <Badge variant="outline">trusted by {data.trusted_by}</Badge> : null}
-          <span className="font-mono text-xs text-muted-foreground">{data.hash}</span>
+          <span className="font-mono text-xs text-muted-foreground break-all">{data.hash}</span>
         </div>
       </header>
 

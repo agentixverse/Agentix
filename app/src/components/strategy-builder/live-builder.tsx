@@ -74,8 +74,8 @@ export function LiveStrategyBuilder({
   const deploymentsState = useDeployments(sectorId);
   const orbsState = useOrbs(sectorId);
   const threadsState = useThreads();
-  const killsState = useSectorKills(sectorId, 10_000);
-  const issuesState = useSectorIssues(sectorId, { refetchInterval: 10_000 });
+  const killsState = useSectorKills(sectorId);
+  const issuesState = useSectorIssues(sectorId);
   const allMissionsState = useMissions();
 
   const templates = templatesState.status === "ready" ? templatesState.data : [];
@@ -370,8 +370,9 @@ export function LiveStrategyBuilder({
             type="button"
             onClick={() => setModal("deploy")}
             className="flex items-center gap-1.5 rounded-lg border border-primary/35 bg-primary/10 px-3 py-1.5 text-[12.5px] font-semibold text-primary transition-[background-color,transform] duration-150 hover:bg-primary/15 active:scale-[0.97]"
+            data-testid="launch-freestyle-button"
           >
-            <Rocket className="size-3.5" /> Deploy
+            <Rocket className="size-3.5" /> Launch / Deploy
           </button>
 
           {activeDeployment ? (

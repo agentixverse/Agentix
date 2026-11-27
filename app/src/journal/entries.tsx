@@ -6,6 +6,28 @@ export type DrawnEntry = {
   body: string;
 };
 
+function cleanAsset(asset?: string | null): string {
+  if (!asset) return "";
+  return asset.replace(/^[^:]+:/, "").toUpperCase();
+}
+
+function formatScaled(amount: string, decimals = 0): string {
+  const neg = amount.startsWith("-");
+  const digits = neg ? amount.slice(1) : amount;
+  if (!/^\d+$/.test(digits)) return amount;
+  if (decimals <= 0) return `${neg ? "-" : ""}${digits}`;
+  const padded = digits.padStart(decimals + 1, "0");
+  const whole = padded.slice(0, -decimals);
+  const frac = padded.slice(-decimals).replace(/0+$/, "").slice(0, 6);
+  return `${neg ? "-" : ""}${whole}${frac ? `.${frac}` : ""}`;
+}
+
+function formatMoneyWire(m: { amount: string; asset: string; decimals?: number }): string {
+  const num = formatScaled(m.amount, m.decimals ?? 0);
+  const sym = cleanAsset(m.asset);
+  return sym ? `${num} ${sym}` : num;
+}
+
 function who(e: JournalEntry): string {
   if (e.by.kind === 'scout') return 'The scout';
   if (e.by.kind === 'user') return 'You';
@@ -53,24 +75,102 @@ function userFeedback(e: JournalEntry): DrawnEntry {
 
 /** What closed the mission, with the realized figures. */
 function missionClosed(e: JournalEntry): DrawnEntry {
-  const c = e.content as { by?: string; realized?: { amount: string; asset: string; decimals: number }[] | null };
+  const c = e.content as { by?: string; realized?: { amount: string; asset: string; decimals?: number }[] | null };
   const by = c.by ? `Closed by ${{ block: 'a block', scout: 'the scout', user: 'you', kill: 'a kill', venue_order: 'an order resting at the venue', host: 'the host (a restart or a dust close)' }[c.by] ?? c.by}` : 'Closed';
-  const realized = (c.realized ?? []).map((m) => `${m.amount} ${m.asset}`).join(', ');
-  return { title: by, who: who(e), body: realized };
+  const realized = (c.realized ?? [])
+    .map((m) => {
+      const formatted = formatMoneyWire(m);
+      return !formatted.startsWith("-") && Number(m.amount) > 0 ? `+${formatted}` : formatted;
+    })
+    .join(', ');
+  return { title: by, who: who(e), body: realized ? `Realized: ${realized}` : '' };
 }
 
 /** A block's question to the scout, and its block. */
 function blockAsked(e: JournalEntry): DrawnEntry {
-  const c = e.content as { block_id?: number; name?: string; question?: string; text?: string };
-  return { title: `The block ${c.name ?? c.block_id ?? ''} asked`, who: who(e), body: c.question ?? c.text ?? '' };
+  const c = e.content as { block?: string; block_id?: number; title?: string; name?: string; directions?: string; question?: string; text?: string };
+  const label = c.title ?? c.name ?? (c.block ? `block ${c.block}` : c.block_id != null ? `block #${c.block_id}` : '');
+  return {
+    title: label ? `Block asked · ${label}` : 'Block asked',
+    who: who(e),
+    body: c.directions ?? c.question ?? c.text ?? '',
+  };
 }
 
 /** A fill's summary: side, quantity and price. */
 function fill(e: JournalEntry): DrawnEntry {
-  const c = e.content as { side?: string; qty?: { amount: string; asset: string }; price?: { amount: string; asset: string } | null; size?: { amount: string; asset: string } };
+  const c = e.content as {
+    side?: string;
+    assets?: string[];
+    trade?: { spot?: { side?: string; type?: string }; perp?: { side?: string; type?: string } };
+    qty?: { amount: string; asset: string; decimals?: number };
+    size?: { amount: string; asset: string; decimals?: number };
+    price?: string | number | { amount: string; asset: string; decimals?: number } | null;
+    fee?: { amount: string; asset: string; decimals?: number };
+  };
   const qty = c.qty ?? c.size;
-  const body = [c.side ?? '', qty ? `${qty.amount} ${qty.asset}` : '', c.price ? `at ${c.price.amount} ${c.price.asset}` : ''].filter(Boolean).join(' ');
-  return { title: 'Fill', who: who(e), body };
+  const sideRaw = c.side ?? c.trade?.spot?.side ?? c.trade?.perp?.side ?? '';
+  const side = sideRaw ? sideRaw.charAt(0).toUpperCase() + sideRaw.slice(1) : '';
+  const quoteAsset = Array.isArray(c.assets) && c.assets[1] ? cleanAsset(c.assets[1]) : '';
+  let priceText = '';
+  if (typeof c.price === 'string' || typeof c.price === 'number') {
+    const n = Number(c.price);
+    const formatted = Number.isFinite(n) ? n.toLocaleString(undefined, { maximumFractionDigits: 4 }) : String(c.price);
+    priceText = quoteAsset ? `at ${formatted} ${quoteAsset}` : `at ${formatted}`;
+  } else if (c.price && typeof c.price === 'object' && 'amount' in c.price) {
+    priceText = `at ${formatMoneyWire(c.price)}`;
+  }
+  const feeText = c.fee ? ` · fee ${formatMoneyWire(c.fee)}` : '';
+  const body = [side, qty ? formatMoneyWire(qty) : '', priceText].filter(Boolean).join(' ') + feeText;
+  return { title: 'Order filled', who: who(e), body };
+}
+
+function missionLive(e: JournalEntry): DrawnEntry {
+  const c = e.content as { fill?: number };
+  return { title: 'Position live', who: who(e), body: c.fill != null ? `Entry filled (event #${c.fill}). Managing position.` : 'Position is now live.' };
+}
+
+function orderModified(e: JournalEntry): DrawnEntry {
+  const c = e.content as { block?: string; connection?: string; asked?: { trigger_price?: unknown; type?: string }; sent?: { trigger_price?: unknown; type?: string } };
+  const from = c.asked?.trigger_price;
+  const to = c.sent?.trigger_price;
+  const detail = from !== undefined && to !== undefined ? `Trigger price rounded ${String(from)} → ${String(to)}` : `Order adjusted by ${c.connection ?? 'venue'} modifier`;
+  return { title: 'Order adjusted', who: who(e), body: c.block ? `Block ${c.block}: ${detail}` : detail };
+}
+
+function expectationMissed(e: JournalEntry): DrawnEntry {
+  const c = e.content as { block?: string; measure?: string; value?: unknown; limit?: unknown };
+  const label = c.measure ? c.measure.replace(/_/g, ' ') : 'expectation';
+  return {
+    title: 'Expectation missed',
+    who: who(e),
+    body: `${label}: ${String(c.value ?? '—')} (limit ${String(c.limit ?? '—')})${c.block ? ` on block ${c.block}` : ''}`,
+  };
+}
+
+function issueOpened(e: JournalEntry): DrawnEntry {
+  const c = e.content as { issue_id?: number; summary?: string };
+  return {
+    title: c.issue_id != null ? `Issue #${c.issue_id} opened` : 'Issue opened',
+    who: who(e),
+    body: c.summary ?? '',
+  };
+}
+
+function agentRead(e: JournalEntry): DrawnEntry {
+  const c = e.content as { thread?: string; tool?: string; input?: Record<string, unknown>; failed?: string };
+  const target = c.thread ? `${c.thread}.${c.tool ?? 'read'}` : (c.tool ?? 'read');
+  const sel = typeof c.input?.selector === 'string' ? ` (${c.input.selector})` : '';
+  return {
+    title: `Tool read · ${target}`,
+    who: who(e),
+    body: c.failed ? `Failed: ${c.failed}` : `Read ${target}${sel}`,
+  };
+}
+
+function scoutFailed(e: JournalEntry): DrawnEntry {
+  const c = e.content as { reason?: string };
+  return { title: 'Scout could not answer', who: who(e), body: c.reason ?? 'Model request failed.' };
 }
 
 /**
@@ -140,15 +240,21 @@ export const entries: Record<string, (e: JournalEntry) => DrawnEntry> = {
   'issue.said': issueSaid,
   'issue.failed': issueFailed,
   'issue.resolved': issueResolved,
+  'issue.opened': issueOpened,
   'scout.said': scoutSaid,
   'scout.answered': scoutAnswered,
+  'scout.failed': scoutFailed,
+  'agent.read': agentRead,
   'user.feedback': userFeedback,
   'mission.started': missionStarted,
+  'mission.live': missionLive,
   'mission.closed': missionClosed,
   'block.asked': blockAsked,
   'block.failed': blockFailed,
   'block.cant_say': blockCantSay,
+  'order.modified': orderModified,
   'expectation.drifted': expectationDrifted,
+  'expectation.missed': expectationMissed,
   'fill': fill,
 };
 
@@ -175,7 +281,12 @@ export const oldType: Record<string, string> = {
   "block.failed": "SYSTEM_ALERT",
   "block.cant_say": "SYSTEM_ALERT",
   "expectation.drifted": "SYSTEM_ALERT",
+  "expectation.missed": "SYSTEM_ALERT",
+  "issue.opened": "SYSTEM_ALERT",
+  "scout.failed": "SYSTEM_ALERT",
+  "order.modified": "TRADE_EXECUTION",
   "mission.started": "POSITION_MONITOR",
+  "mission.live": "POSITION_MONITOR",
   "mission.closed": "POSITION_MONITOR",
 };
 
