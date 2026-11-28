@@ -76,10 +76,17 @@ type Source = { thread: string; orb: number; tools: Offered[] };
 export function sources(d: Database, who: Reader): Source[] {
   const out: Source[] = [];
   const attached = new Set<string>();
-  if (who.orbId !== null) {
-    const paper = onPaper(d, who.orbId);
-    const threads = rows(z.object({ name: z.string(), release_hash: z.string(), role: z.string() }), d.query("SELECT name, release_hash, role FROM threads WHERE orb_id = ? AND state = 'attached'").all(who.orbId));
+  const orbIds: number[] =
+    who.orbId !== null
+      ? [who.orbId]
+      : who.by.kind === "compliance"
+        ? rows(z.object({ id: z.number() }), d.query("SELECT id FROM orbs WHERE sector_id = ? AND state = 'connected' ORDER BY id").all(who.sectorId)).map((o) => o.id)
+        : [];
+  for (const orbId of orbIds) {
+    const paper = onPaper(d, orbId);
+    const threads = rows(z.object({ name: z.string(), release_hash: z.string(), role: z.string() }), d.query("SELECT name, release_hash, role FROM threads WHERE orb_id = ? AND state = 'attached'").all(orbId));
     for (const t of threads) {
+      if (attached.has(t.name)) continue;
       attached.add(t.name);
       const manifest = byHash(d, t.release_hash)?.manifest;
       if (!manifest) continue;
@@ -88,7 +95,7 @@ export function sources(d: Database, who: Reader): Source[] {
       const tools = paper
         ? [...offered.filter((x) => !ACCOUNT.includes(x.name)), ...(t.role === "network" ? ACCOUNT.map((a) => ({ name: a, description: SAYS[a]!, input: SHAPES[`tool.${a}.input`]! })) : [])]
         : offered;
-      out.push({ thread: t.name, orb: who.orbId, tools });
+      out.push({ thread: t.name, orb: orbId, tools });
     }
   }
   const live = rows(z.object({ mode: z.string() }), d.query("SELECT mode FROM sectors WHERE id = ?").all(who.sectorId))[0]?.mode === "live";

@@ -185,6 +185,7 @@ export function createComposerManager(deps: {
     if (!d) throw new Error("the database is closed");
     const m = getMission(d, missionId);
     if (!m || m.deployment_id === null) throw new Error(`mission ${missionId} has no composer deployment`);
+    if (m.state === "closed") return { closed: true, error: "mission is already closed" };
     const prog = running.get(m.deployment_id);
     if (!prog) throw new Error(`composer program for deployment ${m.deployment_id} is not running`);
     let reply: Record<string, unknown> | null = null;

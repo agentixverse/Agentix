@@ -344,6 +344,13 @@ pub struct Step {
     /// Empty in live runs (build plan 10.1d, F21 / D2).
     #[serde(skip)]
     pub unsupplied: Rc<BTreeMap<String, bool>>,
+    /// Blocks that should arm (`Idle -> Listening`) on a newly started mission without evaluating
+    /// already-posted cached room data from before the mission existed.
+    #[serde(skip)]
+    pub defer_blocks: BTreeSet<String>,
+    /// Per-coin-copy deferred blocks for `each` groups waiting on a fresh room message for that coin.
+    #[serde(skip)]
+    pub defer_coin_blocks: BTreeMap<String, BTreeSet<String>>,
 }
 
 /// A block's turn: nothing yet, it passes, or it asks.
@@ -865,6 +872,13 @@ impl<'a> Run<'a> {
             return true;
         }
         if p.state != State::Listening || self.rested.contains(&key) {
+            return false;
+        }
+        let deferred = match &self.coin {
+            None => self.step.defer_blocks.contains(&key),
+            Some(coin) => self.step.defer_coin_blocks.get(coin.word.as_str()).is_some_and(|s| s.contains(&key)) || self.step.defer_blocks.contains(&key),
+        };
+        if deferred {
             return false;
         }
         let listening_before = self.before.blocks.get(&key).is_some_and(|b| b.state == State::Listening);

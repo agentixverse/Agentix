@@ -30,6 +30,8 @@ export type ProposedAdjustment = {
 };
 
 export type IssueView = IssueRow & {
+  /** Standing kill id backing a `finding` issue, for `POST /sectors/:id/lift`. */
+  kill_id?: string | null;
   held: { asset: string; amount: string; decimals: number }[];
   /** The orb's unanswered actions an `unresolved_at_boot` issue settles (9.2c). */
   action_ids: string[];
@@ -158,9 +160,15 @@ export function useRejectAdjustment() {
   });
 }
 
-/** A review reviewed and waved away; only kind `review` ends this way. */
+/** A review or expectation issue reviewed and waved away. */
 export async function issueDismissRequest(issueId: number): Promise<unknown> {
   const { data } = await api.post(`/issues/${issueId}/dismiss`);
+  return data;
+}
+
+/** Lift a standing kill (e.g. a compliance officer `finding` kill) on a sector. */
+export async function liftKillRequest(sectorId: number, killId: string): Promise<unknown> {
+  const { data } = await api.post(`/sectors/${sectorId}/lift`, { id: killId });
   return data;
 }
 

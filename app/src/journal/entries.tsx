@@ -241,6 +241,7 @@ function expectationDrifted(e: JournalEntry): DrawnEntry {
 
 export const entries: Record<string, (e: JournalEntry) => DrawnEntry> = {
   'chat': chat,
+  'issue.chat': chat,
   'issue.said': issueSaid,
   'issue.failed': issueFailed,
   'issue.resolved': issueResolved,
@@ -277,6 +278,7 @@ export const oldType: Record<string, string> = {
   "block.asked": "AI_RECOMMENDATION",
   fill: "TRADE_EXECUTION",
   chat: "USER_ACTION",
+  "issue.chat": "USER_ACTION",
   "user.feedback": "USER_ACTION",
   refused: "SYSTEM_ALERT",
   kill: "SYSTEM_ALERT",

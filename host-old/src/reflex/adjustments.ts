@@ -87,8 +87,8 @@ export function syncIssues(d: Database, sectorId: number) {
       open(d, { sector_id: sectorId, orb_id: orbId, mission_id: missionId, key: k.id, kind: k.reason, summary: k.why, blocked: blockedBy(k), byOfficer: k.by === "compliance" });
     }
     for (const i of opened) {
-      // Issues not opened by a kill (a review, a conversion refusal) are not resolved by a kill clearing.
-      if (i.kind !== "review" && i.kind !== "old_deployment" && i.kind !== "convert_refused" && !standing.some((k) => k.id === i.key)) resolve(d, i, "what it was blocking on has cleared", HOST);
+      // Issues not opened by a kill (a review, an expectation miss, a conversion refusal) are not resolved by a kill clearing.
+      if (i.kind !== "review" && i.kind !== "old_deployment" && i.kind !== "convert_refused" && i.kind !== "expectation" && !standing.some((k) => k.id === i.key)) resolve(d, i, "what it was blocking on has cleared", HOST);
     }
   }).immediate();
 }
@@ -325,6 +325,10 @@ export function rejectAdjustment(d: Database, id: number, note?: string) {
 export function raiseFinding(d: Database, issueId: number, f: { scope: "orb" | "sector"; level: "reduce" | "freeze"; why: string }) {
   const i = requireOpen(d, issueId);
   const scope = f.scope === "orb" && i.orb_id !== null ? { kind: "orb" as const, id: i.orb_id } : { kind: "sector" as const, id: i.sector_id };
+  const existing = standingKills(d, i.sector_id).find(
+    (k) => k.reason === "finding" && k.level === f.level && k.scope.kind === scope.kind && k.scope.id === scope.id,
+  );
+  if (existing) return existing;
   const raised = d.transaction(() => raiseKill(d, i.sector_id, { reason: "finding", scope, level: f.level, detail: `issue-${i.id}`, why: f.why }, OFFICER)).immediate();
   syncIssues(d, i.sector_id);
   return raised;
@@ -368,10 +372,10 @@ export function reviewed(d: Database, sectorId: number, through: number, said: {
   d.transaction(() => append(d, { sector_id: sectorId, mission_id: null, type: "review.done", by: OFFICER, content: { text: said.text, through_seq: through } })).immediate();
 }
 
-/** A review you looked at and waved away. Only a review ends this way: a kill ends on its own terms. */
+/** A review or expectation issue you looked at and waved away. Kill-backed issues end when their kill clears. */
 export function closeReview(d: Database, id: number, why: string, by: By) {
   const i = requireOpen(d, id);
-  if (i.kind !== "review") throw new Refusal(409, `issue ${id} ends when what it is blocking on clears`);
+  if (i.kind !== "review" && i.kind !== "expectation") throw new Refusal(409, `issue ${id} ends when what it is blocking on clears`);
   d.transaction(() => resolve(d, i, why, by)).immediate();
 }
 
@@ -404,6 +408,7 @@ export function issueView(d: Database, id: number) {
   const messages = rows(z.object({ seq: z.number(), type: z.string(), by_kind: z.string(), at: z.number(), content: z.string() }), d.query("SELECT seq, type, by_kind, at, content FROM journal WHERE sector_id = ? AND cause = ? ORDER BY seq").all(i.sector_id, causeOf(id)));
   return {
     ...shown,
+    kill_id: i.kind === "finding" ? i.key : null,
     held: i.orb_id !== null && i.state === "open" ? suspenseOf(d, i.orb_id) : [],
     // The write-off button's exact targets: `unknown` only (writeOff refuses
     // `sent`), on the orb this issue pins, while it is still open.

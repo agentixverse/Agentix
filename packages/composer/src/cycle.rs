@@ -973,7 +973,11 @@ impl Program {
 
     fn mission(&mut self, m: MissionEvent) -> Cycle {
         let tree = &self.tree;
-        self.instances.entry(m.mission).or_insert_with(|| Instance::new(m.mission, tree));
+        if !self.instances.contains_key(&m.mission) {
+            let mut inst = Instance::new(m.mission, tree);
+            inst.stale_rooms = self.posted.iter().map(|(r, p)| (r.clone(), p.id.clone())).collect();
+            self.instances.insert(m.mission, inst);
+        }
         Cycle::new(m.id, self.now, Rc::clone(&self.rows))
     }
 
@@ -1127,6 +1131,62 @@ impl Program {
         self.instances = instances;
         cycle.notes.extend(notes);
         for inst in self.instances.values_mut() {
+            // Prune any room from this mission's `stale_rooms` once a fresh message arrives on it.
+            if !inst.stale_rooms.is_empty() {
+                inst.stale_rooms.retain(|room, stale_id| {
+                    !cycle.fresh.contains(room)
+                        && self.posted.get(room).is_some_and(|p| p.id == *stale_id)
+                        && cycle.snapshot.get(room).is_none_or(|row| row.key() == *stale_id)
+                });
+            }
+            // Blocks listening on rooms still in `inst.stale_rooms` (or functions triggered by them)
+            // stay deferred across clock ticks until a fresh message arrives on those rooms.
+            let mut defer_blocks = BTreeSet::new();
+            let mut defer_coin_blocks: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+            if !inst.stale_rooms.is_empty() {
+                let mut stale_conns = BTreeSet::new();
+                let mut stale_coin_conns: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+                for (name, conn) in &self.connections {
+                    if let Some(coin_list) = coins.get(name) {
+                        for c in coin_list {
+                            if inst.stale_rooms.contains_key(&c.room) {
+                                stale_coin_conns.entry(c.word.clone()).or_default().insert(name.clone());
+                            }
+                        }
+                        if !coin_list.is_empty() && coin_list.iter().all(|c| inst.stale_rooms.contains_key(&c.room)) {
+                            stale_conns.insert(name.clone());
+                        }
+                    } else if connection::rooms(conn).iter().any(|r| inst.stale_rooms.contains_key(r)) {
+                        stale_conns.insert(name.clone());
+                    }
+                }
+                for (name, conn) in &self.connections {
+                    if let connection::Kind::Function { when, .. } = &conn.kind {
+                        if stale_conns.contains(when) {
+                            stale_conns.insert(name.clone());
+                        }
+                        for (word, conns_for_coin) in stale_coin_conns.iter_mut() {
+                            if conns_for_coin.contains(when) {
+                                conns_for_coin.insert(name.clone());
+                                let _ = word;
+                            }
+                        }
+                    }
+                }
+                for name in &stale_conns {
+                    if let Some(blocks) = self.listeners.get(name) {
+                        defer_blocks.extend(blocks.iter().cloned());
+                    }
+                }
+                for (word, conns_for_coin) in &stale_coin_conns {
+                    let entry = defer_coin_blocks.entry(word.clone()).or_default();
+                    for name in conns_for_coin {
+                        if let Some(blocks) = self.listeners.get(name) {
+                            entry.extend(blocks.iter().cloned());
+                        }
+                    }
+                }
+            }
             let before = crate::profile::span("clone", || inst.mission.clone());
             let (own, own_by) = owns.get(&inst.mission.id).cloned().unwrap_or_default();
             let holds = inst.holds();
@@ -1155,6 +1215,8 @@ impl Program {
                 scout_down,
                 stores: self.stores.clone(),
                 unsupplied: Rc::clone(&self.unsupplied),
+                defer_blocks,
+                defer_coin_blocks,
             };
             // The scout's tool call, in its mission (agent-channel rule 6): made before the pass, so the pass reads its pick or
             // its set, and a reply to a block that waits reaches it. Its answer goes to the scout, and is journaled.

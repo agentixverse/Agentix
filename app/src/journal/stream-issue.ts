@@ -14,29 +14,56 @@ export function streamIssueJournal(
   sectorId: number,
   issueId: number,
   onEntry: (e: JournalEntry) => void,
-  options?: { onError?: () => void }
+  options?: { onError?: () => void; onReconnect?: () => void }
 ): () => void {
+  if (!Number.isFinite(sectorId) || sectorId <= 0 || !Number.isFinite(issueId) || issueId <= 0) {
+    return () => {};
+  }
   let off = false;
   let lastSeq = -1;
+  let attempt = 0;
+  let hasConnectedOnce = false;
+  let currentAbort: AbortController | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
   const cause = `issue:${issueId}`;
   const onError = options?.onError;
+  const onReconnect = options?.onReconnect;
 
   const headers = (): Record<string, string> => {
     const token = getToken();
-    return token ? { Authorization: `Bearer ${token}` } : {};
+    const h: Record<string, string> = {};
+    if (token) h.Authorization = `Bearer ${token}`;
+    if (lastSeq >= 0) h["Last-Event-ID"] = String(lastSeq);
+    return h;
   };
-  const abort = new AbortController();
 
-  void (async () => {
+  const scheduleReconnect = () => {
+    if (off) return;
+    onError?.();
+    const delayMs = Math.min(15_000, 1_000 * 2 ** Math.min(attempt, 4));
+    attempt += 1;
+    timer = setTimeout(() => {
+      timer = null;
+      if (!off) void connect();
+    }, delayMs);
+  };
+
+  const connect = async () => {
+    if (off) return;
+    const abort = new AbortController();
+    currentAbort = abort;
     const res = await fetch(`/sectors/${sectorId}/stream`, { headers: headers(), signal: abort.signal }).catch(() => null);
-    if (!res) {
-      if (!off) onError?.();
+    if (off) return;
+    if (!res || !res.ok || !res.body) {
+      scheduleReconnect();
       return;
     }
-    if (!res.body) {
-      onError?.();
-      return;
+    attempt = 0;
+    if (hasConnectedOnce) {
+      onReconnect?.();
     }
+    hasConnectedOnce = true;
+
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
     let buf = '';
@@ -62,11 +89,18 @@ export function streamIssueJournal(
         onEntry(entry);
       }
     }
-    if (!off) onError?.();
-  })().catch(() => (off ? undefined : onError?.()));
+    if (!off) scheduleReconnect();
+  };
+
+  void connect();
 
   return () => {
     off = true;
-    abort.abort();
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    currentAbort?.abort();
+    currentAbort = null;
   };
 }

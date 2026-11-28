@@ -615,3 +615,74 @@ fn race_winner_disarms_sibling_waiting_asks_user_to_idle() {
     assert_eq!(m.state("u_ask"), State::Idle, "winning race must move sibling waiting asks_user to idle");
     assert!(m.blocks["u_ask"].out.is_none(), "winning race must clear sibling waiting out");
 }
+
+#[test]
+fn new_mission_waits_for_fresh_bar_instead_of_firing_on_stale_cached_bar() {
+    use agentix_composer::cycle::Program;
+    use agentix_composer::shapes::{Answer, Event};
+
+    let doc = json!({
+        "agentix": 1,
+        "name": "fresh-bar-on-new-mission",
+        "explore": { "every": "1m" },
+        "connections": {
+            "bars": { "room": "market.paper-dex.{assets}.bar.1m", "assets": [["paper:sol", "paper:usdc"]], "last": 10 }
+        },
+        "tree": {
+            "id": "g_root", "type": "line",
+            "children": [
+                { "id": "b_entry_gate", "type": "logic", "title": "entry gate", "pass": "bars.body[0].close >= 100.0" },
+                { "id": "b_ask", "type": "logic", "title": "scout", "asks_scout": "go", "ask": { "deadline": "30s", "catch": "up" } }
+            ]
+        }
+    });
+
+    let mut prog = Program::load(&doc, &serde_json::Value::Null, &json!({})).unwrap();
+
+    // 1. Start mission 1
+    let m1: Event = serde_json::from_value(json!({ "kind": "connection", "id": "m1", "connection": "mission", "body": { "mission": 1 } })).unwrap();
+    prog.take(m1);
+    let _ = prog.next();
+
+    // 2. Deliver bar B1 -> mission 1 passes b_entry_gate and emits scout ask
+    let b1: Event = serde_json::from_value(json!({
+        "kind": "data", "id": "b1", "room": "market.paper-dex.paper:sol-paper:usdc.bar.1m",
+        "time": 60_000, "body": [{ "close": 105.0, "time": 60_000 }]
+    })).unwrap();
+    prog.take(b1);
+    let a1 = prog.next();
+    let Answer::Commit(c1) = a1 else { panic!("expected commit on b1, got {a1:?}") };
+    assert!(c1.outbox.iter().any(|a| a.mission == 1), "mission 1 should fire on fresh bar b1: {:?}", c1.outbox);
+
+    // 3. Start mission 2 while bar B1 is already posted -> mission 2 must NOT fire on stale bar B1
+    let m2: Event = serde_json::from_value(json!({ "kind": "connection", "id": "m2", "connection": "mission", "body": { "mission": 2 } })).unwrap();
+    prog.take(m2);
+    let a2 = prog.next();
+    let Answer::Commit(c2) = a2 else { panic!("expected commit on m2, got {a2:?}") };
+    assert!(c2.outbox.iter().all(|a| a.mission != 2), "mission 2 must wait for a fresh bar instead of firing on stale b1: {:?}", c2.outbox);
+
+    // 3b. Advance clock by 1s (bars.age changes from 0 -> 1000, re-routing b_entry_gate) and trigger a pass
+    // via a scout reply on mission 1 -> mission 2 must STILL NOT fire on stale B1!
+    let tick1: Event = serde_json::from_value(json!({ "kind": "clock", "id": "clk1", "room": "clock.1s", "time": 61_000 })).unwrap();
+    prog.take(tick1);
+    let m1_ask = c1.outbox.iter().find(|a| a.mission == 1).unwrap().id.clone();
+    let m1_no: Event = serde_json::from_value(json!({
+        "kind": "connection", "id": "s1", "connection": "scout", "time": 61_000,
+        "body": { "mission": 1, "tool": "fill", "input": { "selector": "[number=\"1.2\"]", "name": "go", "value": false } }
+    })).unwrap();
+    let _ = m1_ask;
+    prog.take(m1_no);
+    let a_clk = prog.next();
+    let Answer::Commit(c_clk) = a_clk else { panic!("expected commit at t=61_000, got {a_clk:?}") };
+    assert!(c_clk.outbox.iter().all(|a| a.mission != 2), "mission 2 must NOT fire on clock.1s while bar b1 is still stale: {:?}", c_clk.outbox);
+
+    // 4. Deliver fresh bar B2 -> now mission 2 fires!
+    let b2: Event = serde_json::from_value(json!({
+        "kind": "data", "id": "b2", "room": "market.paper-dex.paper:sol-paper:usdc.bar.1m",
+        "time": 120_000, "body": [{ "close": 106.0, "time": 120_000 }]
+    })).unwrap();
+    prog.take(b2);
+    let a3 = prog.next();
+    let Answer::Commit(c3) = a3 else { panic!("expected commit on b2, got {a3:?}") };
+    assert!(c3.outbox.iter().any(|a| a.mission == 2), "mission 2 should fire once fresh bar b2 arrives: {:?}", c3.outbox);
+}

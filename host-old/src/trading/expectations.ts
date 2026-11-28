@@ -298,6 +298,7 @@ export function recordDriftMiss(
   });
   // on_miss "issue" (rules 8): an expectation miss opens an issue so the officer may act on it.
   if (banded.outcome === "missed" && range.on_miss === "issue") {
+    const verb = measure === "stop_resting_seconds" ? "took" : "reached";
     openExpectationIssue(d, {
       sector_id: ctx.sector_id,
       orb_id: ctx.orb_id,
@@ -308,7 +309,7 @@ export function recordDriftMiss(
         measure,
         banded.value === null
           ? "had no value"
-          : `reached ${formatMeasureValue(measure, banded.value)} (limit ${formatMeasureValue(measure, range.limit)})`,
+          : `${verb} ${formatMeasureValue(measure, banded.value)} (limit ${formatMeasureValue(measure, range.limit)})`,
         ctx.block,
       ),
       blocked: null,
@@ -464,7 +465,40 @@ export function venueSupportsStopLoss(d: Database, threadId: number | null | und
   }
 }
 
-/** Measure 4 for one stop's resting: entry's first fill → the stop last rested. */
+/**
+ * Start timestamp for `stop_resting_seconds` (placement latency until the stop rests on the venue):
+ * - First stop on a `trade_id` (or attached stop bracket): measured from the entry's first fill.
+ * - Replacement stop (e.g. trailing-stop cancel-replace when a prior stop on the same `trade_id`
+ *   already rested or was canceled): measured as the unprotected replacement gap from the prior
+ *   cancel's `created_at` (falling back to the replacement stop's own `created_at`).
+ */
+function stopPlacementStartAt(
+  d: Database,
+  stop: { id: string; trade_id: string; created_at: number },
+  entryId: string,
+  entryFirstFillAt: number,
+): number {
+  if (stop.id === entryId) return entryFirstFillAt;
+  const siblings = rows(
+    z.object({ id: z.string(), trade: z.string().nullable(), resting_at: z.number().nullable(), created_at: z.number() }),
+    d.query("SELECT id, trade, resting_at, created_at FROM actions WHERE trade_id = ? AND kind = 'trade' AND id != ? AND id != ? AND created_at <= ? ORDER BY created_at DESC").all(stop.trade_id, stop.id, entryId, stop.created_at),
+  );
+  const priorStops = siblings.filter(
+    (s) =>
+      (STOP_TYPES as readonly string[]).includes(sStopType(s)) &&
+      (s.resting_at !== null || !!d.query("SELECT 1 FROM actions WHERE kind = 'cancel' AND target_id = ? LIMIT 1").get(s.id)),
+  );
+  if (priorStops.length === 0) return entryFirstFillAt;
+  const priorIds = priorStops.map((s) => s.id);
+  const placeholders = priorIds.map(() => "?").join(", ");
+  const priorCancel = row(
+    z.object({ created_at: z.number() }),
+    d.query(`SELECT created_at FROM actions WHERE kind = 'cancel' AND target_id IN (${placeholders}) AND created_at <= ? ORDER BY created_at DESC LIMIT 1`).get(...priorIds, stop.created_at),
+  );
+  return priorCancel ? priorCancel.created_at : stop.created_at;
+}
+
+/** Measure 4 for one stop's resting: entry's first fill (or prior cancel for a replacement stop) → the stop rested. */
 export function measureStopResting(
   d: Database,
   stop: Action,
@@ -478,8 +512,9 @@ export function measureStopResting(
   const fills = fillsOf(d, entry.id);
   if (!fills.length) return;
   const firstAt = Math.min(...fills.map((f) => f.at));
+  const startAt = stopPlacementStartAt(d, stop, entry.id, firstAt);
   const restedAt = stop.resting_at ?? null;
-  const value = Math.max(0, (restedAt ?? opts.at) - firstAt) / 1000;
+  const value = Math.max(0, (restedAt ?? opts.at) - startAt) / 1000;
   const range = rangeFor(d, { sector_id: stop.sector_id, orb_id: stop.orb_id, blockExpect: stop.expect, measure: "stop_resting_seconds" });
   recordDriftMiss(d, {
     sector_id: stop.sector_id, by: opts.by, cause: String(stop.id), deployment_id: opts.deployment_id, orb_id: stop.orb_id,
@@ -568,7 +603,7 @@ function sStopType(s: { id: string; trade: string | null }): string {
 export const DOOR_BY: By = { kind: "host" };
 
 const MEASURE_NAMES: Record<string, string> = {
-  stop_resting_seconds: "Stop-loss resting time",
+  stop_resting_seconds: "Stop-loss placement latency",
   fill_seconds: "Order fill time",
   bar_late_seconds: "Market bar latency",
   slippage_bps: "Order slippage",
@@ -665,8 +700,8 @@ export function sweepTimeouts(d: Database, now: number): void {
     ) {
       const firstAt = Math.min(...fills.map((f) => f.at));
       const stopsRows = rows(
-        z.object({ id: z.string(), thread_id: z.number().nullable().optional(), trade: z.string().nullable(), decided_price: z.string().nullable(), expect: z.string().nullable(), ask_block: z.string().nullable(), resting_at: z.number().nullable() }),
-        d.query("SELECT id, thread_id, trade, decided_price, expect, ask_block, resting_at FROM actions WHERE trade_id = ? AND kind = 'trade' AND id != ?").all(a.id, a.id),
+        z.object({ id: z.string(), thread_id: z.number().nullable().optional(), trade: z.string().nullable(), decided_price: z.string().nullable(), expect: z.string().nullable(), ask_block: z.string().nullable(), resting_at: z.number().nullable(), created_at: z.number() }),
+        d.query("SELECT id, thread_id, trade, decided_price, expect, ask_block, resting_at, created_at FROM actions WHERE trade_id = ? AND kind = 'trade' AND id != ?").all(a.id, a.id),
       );
       for (const s of stopsRows) {
         if (s.resting_at !== null) continue;
@@ -677,7 +712,8 @@ export function sweepTimeouts(d: Database, now: number): void {
         try { stopType = (tradeOf({ id: s.id, sector_id: a.sector_id, orb_id: a.orb_id, mission_id: a.mission_id, thread_id: 0, kind: "trade", target_id: null, trade: s.trade === null ? null : JSON.parse(s.trade), usd: 0, trade_id: a.id, state: "resting", started_by: "door", mismatches: 0, reason: null, created_at: 0, decided_price: s.decided_price, expect: s.expect, ask_block: s.ask_block, resting_at: null } as Action).ticket as { type?: string }).type; } catch { continue; }
         if (!(STOP_TYPES as readonly string[]).includes(stopType ?? "")) continue;
         const range = rangeFor(d, { sector_id: a.sector_id, orb_id: a.orb_id, blockExpect: s.expect, measure: "stop_resting_seconds" });
-        const elapsed = (now - firstAt) / 1000;
+        const startAt = stopPlacementStartAt(d, { id: s.id, trade_id: a.id, created_at: s.created_at }, a.id, firstAt);
+        const elapsed = (now - startAt) / 1000;
         if (elapsed >= range.limit && !timerAlready(d, s.id, "stop_resting_seconds")) {
           recordTimeoutMiss(d, {
             sector_id: a.sector_id, orb_id: a.orb_id, mission_id: a.mission_id, deployment_id, action_id: s.id, block: s.ask_block ?? a.ask_block ?? "1",

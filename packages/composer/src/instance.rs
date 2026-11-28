@@ -152,6 +152,11 @@ pub struct Instance {
     /// rule 3; missions rule 8).
     #[serde(default)]
     pub answers: BTreeMap<String, (Vec<Value>, i64)>,
+    /// Rooms that already had a posted message when this mission started (`room -> posted.id`).
+    /// Pruned per room once a fresh message arrives; until then, blocks reading that room arm
+    /// `Idle -> Listening` without firing on pre-existing cached bars across clock ticks.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub stale_rooms: BTreeMap<String, String>,
 }
 
 /// Every mission of a program, by its id. The ids come from the host's `mission` events, so the order they
@@ -161,7 +166,14 @@ pub type Instances = BTreeMap<i64, Instance>;
 impl Instance {
     /// A mission that has started: every block idle, nothing filled.
     pub fn new(id: i64, tree: &Tree<Node>) -> Self {
-        Instance { mission: Mission::new(id, tree), fills: BTreeMap::new(), asks: BTreeMap::new(), no_stop: NoStop::default(), answers: BTreeMap::new() }
+        Instance {
+            mission: Mission::new(id, tree),
+            fills: BTreeMap::new(),
+            asks: BTreeMap::new(),
+            no_stop: NoStop::default(),
+            answers: BTreeMap::new(),
+            stale_rooms: BTreeMap::new(),
+        }
     }
 
     /// Whether one coin's fills show a holding (its copy's word, or empty outside a copy). Each coin is its own: one coin's

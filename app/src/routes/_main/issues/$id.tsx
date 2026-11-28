@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { AlertTriangle, Clock, Send } from "lucide-react";
+import { AlertTriangle, Clock, Loader2, Send } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useParams } from "@/hooks/navigation";
 import { adoptPreviewText } from "@/controls/adopt";
@@ -13,6 +13,7 @@ import {
   adoptPositionRequest,
   issueChatRequest,
   issueDismissRequest,
+  liftKillRequest,
   outsideCareRequest,
   issueQueryFn,
   useIssue,
@@ -80,6 +81,7 @@ type Note = { label: string; text: string; ok: boolean };
 function IssueDetailPage() {
   const params = useParams();
   const issueId = Number(params.id);
+  const queryClient = useQueryClient();
   const state = useIssue(issueId);
   const issue = state.status === "ready" ? state.data : null;
   const [text, setText] = useState("");
@@ -88,6 +90,7 @@ function IssueDetailPage() {
   const [adoptAmount, setAdoptAmount] = useState("");
   const [busy, setBusy] = useState(false);
   const [notes, setNotes] = useState<Note[]>([]);
+  const [optimisticChats, setOptimisticChats] = useState<Array<{ id: string; text: string; at: number; seq?: number }>>([]);
   // The held list exactly as first shown — the preview map. If the live list
   // moved since, the accept button says so instead of settling unseen money.
   const [heldPreview, setHeldPreview] = useState<string | null>(null);
@@ -100,16 +103,30 @@ function IssueDetailPage() {
     // A new issue is a fresh conversation (GPT round 2): drop the old room and
     // sequence state so entries never leak across issues.
     setRoom([]);
+    setOptimisticChats([]);
     if (!issueId || Number.isNaN(issueId)) return;
-    const off = streamIssueJournal(issue?.sector_id ?? -1, issueId, (e) => {
-      setRoom((prev) => {
-        if (prev.some((p) => p.seq === e.seq)) return prev;
-        return [...prev, e];
-      });
-    });
+    if (issue?.sector_id == null || issue.sector_id <= 0) return;
+    const off = streamIssueJournal(
+      issue.sector_id,
+      issueId,
+      (e) => {
+        setRoom((prev) => {
+          if (prev.some((p) => p.seq === e.seq)) return prev;
+          return [...prev, e];
+        });
+        if (e.type === "issue.resolved" || e.type === "adjustment.proposed") {
+          void queryClient.invalidateQueries({ queryKey: ["issues", issueId] });
+          void queryClient.invalidateQueries({ queryKey: ["issues"] });
+        }
+      },
+      {
+        onReconnect: () => {
+          void queryClient.invalidateQueries({ queryKey: ["issues", issueId] });
+        },
+      },
+    );
     return off;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [issue?.sector_id, issueId]);
+  }, [issue?.sector_id, issueId, queryClient]);
 
   useEffect(() => {
     if (issue?.held != null && heldPreview === null) {
@@ -125,9 +142,28 @@ function IssueDetailPage() {
     return [...seed, ...more].sort((a, b) => a.seq - b.seq);
   }, [issue?.messages, room, issueId]);
 
+  const pendingOptimistic = useMemo(() => {
+    return optimisticChats.filter((opt) => {
+      return !rows.some((r) => {
+        if (r.type !== "issue.chat") return false;
+        if (opt.seq !== undefined && r.seq === opt.seq) return true;
+        const body = typeof r.content?.text === "string" ? r.content.text : "";
+        return body === opt.text && r.at >= opt.at - 10_000;
+      });
+    });
+  }, [optimisticChats, rows]);
+
+  const officerThinking = useMemo(() => {
+    if (issue?.state !== "open") return false;
+    if (pendingOptimistic.length > 0) return true;
+    const relevant = rows.filter((r) => r.type === "issue.chat" || r.type === "issue.said" || r.type === "issue.failed" || r.type === "issue.resolved");
+    const last = relevant.at(-1);
+    return last?.type === "issue.chat";
+  }, [issue?.state, pendingOptimistic.length, rows]);
+
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [rows.length]);
+  }, [rows.length, pendingOptimistic.length, officerThinking]);
 
   // What the position is today, so the accept preview shows the before number.
   // The mission route is bearer-protected (GPT round 2); the host client's
@@ -313,15 +349,50 @@ function IssueDetailPage() {
         </div>
       )}
 
-      {/* Dismiss, only for a review. */}
-      {open && isReview && (
+      {/* Lift kill for a compliance finding. */}
+      {open && issue.kind === "finding" && issue.kill_id && (
+        <div className="px-4 pt-3">
+          <Button
+            size="sm"
+            variant="destructive"
+            disabled={busy}
+            data-testid="lift-kill-button"
+            onClick={sent(
+              "Lift kill",
+              async () => {
+                const res = await liftKillRequest(issue.sector_id, issue.kill_id!);
+                void queryClient.invalidateQueries({ queryKey: ["issues"] });
+                void queryClient.invalidateQueries({ queryKey: ["issues", issueId] });
+                void queryClient.invalidateQueries({ queryKey: ["kills"] });
+                void queryClient.invalidateQueries({ queryKey: ["sectors"] });
+                return res;
+              },
+              () => "Kill lifted and issue resolved.",
+            )}
+          >
+            Lift kill
+          </Button>
+        </div>
+      )}
+
+      {/* Dismiss, for a review or expectation issue. */}
+      {open && (isReview || issue.kind === "expectation") && (
         <div className="px-4 pt-3">
           <Button
             size="sm"
             variant="outline"
             disabled={busy}
             data-testid="dismiss-issue-button"
-            onClick={sent("Dismiss", () => issueDismissRequest(issue.id), short)}
+            onClick={sent(
+              "Dismiss",
+              async () => {
+                const res = await issueDismissRequest(issue.id);
+                void queryClient.invalidateQueries({ queryKey: ["issues"] });
+                void queryClient.invalidateQueries({ queryKey: ["issues", issueId] });
+                return res;
+              },
+              short,
+            )}
           >
             Dismiss — you looked, and it is fine
           </Button>
@@ -502,22 +573,38 @@ function IssueDetailPage() {
       {/* The conversation itself: the same entries table as a mission's, plus
           the journal room's live tail. */}
       <div className="flex-1 overflow-auto p-4 space-y-4" data-testid="issue-message-stream">
-        {rows.length === 0 ? (
+        {rows.length === 0 && pendingOptimistic.length === 0 ? (
           <EmptyState icon={AlertTriangle} title="No conversation yet" description="Say something to the compliance officer." />
         ) : (
-          rows.map((entry) => {
-            const drawn = drawEntry(entry);
-            return (
-              <div key={entry.seq} className="flex items-start gap-3" data-testid={`issue-message-${entry.seq}`}>
-                <div className="flex-1">
-                  <div className="text-xs font-medium text-muted-foreground">
-                    {drawn.who} — {drawn.title}
+          <>
+            {rows.map((entry) => {
+              const drawn = drawEntry(entry);
+              return (
+                <div key={entry.seq} className="flex items-start gap-3" data-testid={`issue-message-${entry.seq}`}>
+                  <div className="flex-1">
+                    <div className="text-xs font-medium text-muted-foreground">
+                      {drawn.who} — {drawn.title}
+                    </div>
+                    {drawn.body && <p className="text-sm whitespace-pre-wrap">{drawn.body}</p>}
                   </div>
-                  {drawn.body && <p className="text-sm whitespace-pre-wrap">{drawn.body}</p>}
+                </div>
+              );
+            })}
+            {pendingOptimistic.map((opt) => (
+              <div key={opt.id} className="flex items-start gap-3 opacity-80" data-testid="issue-message-optimistic">
+                <div className="flex-1">
+                  <div className="text-xs font-medium text-muted-foreground">You — chat</div>
+                  <p className="text-sm whitespace-pre-wrap">{opt.text}</p>
                 </div>
               </div>
-            );
-          })
+            ))}
+            {officerThinking && (
+              <div className="flex items-center gap-2 text-xs text-muted-foreground" data-testid="issue-officer-thinking">
+                <Loader2 className="size-3.5 animate-spin" />
+                <span>Compliance officer is thinking…</span>
+              </div>
+            )}
+          </>
         )}
         <div ref={endRef} />
       </div>
@@ -532,9 +619,24 @@ function IssueDetailPage() {
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey && !busy) {
                   e.preventDefault();
-                  if (text.trim()) {
-                    void sent("Chat", () => issueChatRequest(issue.id, text.trim()), short)().then(() => setText(""));
-                  }
+                  const trimmed = text.trim();
+                  if (!trimmed) return;
+                  const optId = `opt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+                  setText("");
+                  setOptimisticChats((prev) => [...prev, { id: optId, text: trimmed, at: Date.now() }]);
+                  setBusy(true);
+                  void issueChatRequest(issue.id, trimmed)
+                    .then((res) => {
+                      const seq = res && typeof res === "object" && "seq" in res && typeof (res as { seq?: unknown }).seq === "number" ? (res as { seq: number }).seq : undefined;
+                      if (seq !== undefined) {
+                        setOptimisticChats((prev) => prev.map((o) => (o.id === optId ? { ...o, seq } : o)));
+                      }
+                    })
+                    .catch((err) => {
+                      setOptimisticChats((prev) => prev.filter((o) => o.id !== optId));
+                      note("Chat", getApiErrorDetail(err) ?? "The request failed.", false);
+                    })
+                    .finally(() => setBusy(false));
                 }
               }}
               placeholder="Ask the compliance officer about this issue..."
@@ -544,9 +646,24 @@ function IssueDetailPage() {
           </div>
           <Button
             onClick={() => {
-              if (text.trim()) {
-                void sent("Chat", () => issueChatRequest(issue.id, text.trim()), short)().then(() => setText(""));
-              }
+              const trimmed = text.trim();
+              if (!trimmed || busy) return;
+              const optId = `opt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+              setText("");
+              setOptimisticChats((prev) => [...prev, { id: optId, text: trimmed, at: Date.now() }]);
+              setBusy(true);
+              void issueChatRequest(issue.id, trimmed)
+                .then((res) => {
+                  const seq = res && typeof res === "object" && "seq" in res && typeof (res as { seq?: unknown }).seq === "number" ? (res as { seq: number }).seq : undefined;
+                  if (seq !== undefined) {
+                    setOptimisticChats((prev) => prev.map((o) => (o.id === optId ? { ...o, seq } : o)));
+                  }
+                })
+                .catch((err) => {
+                  setOptimisticChats((prev) => prev.filter((o) => o.id !== optId));
+                  note("Chat", getApiErrorDetail(err) ?? "The request failed.", false);
+                })
+                .finally(() => setBusy(false));
             }}
             disabled={!text.trim() || busy}
             data-testid="issue-chat-send"

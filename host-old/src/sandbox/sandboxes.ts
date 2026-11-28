@@ -483,6 +483,12 @@ export function createSandboxes(deps: {
     if (s.state === "stopped") return;
     // A sandbox still starting goes straight to `stopped`, as the diagram draws it.
     if (isOneOf(SANDBOX_STOPPABLE, s.state)) setState(s, "stopping");
+    // Close host-side kit WebSocket and Unix-socket host server BEFORE SIGTERM so workerd
+    // does not sit draining active connections for STOP_WAIT_MS before SIGKILL.
+    s.kit?.close();
+    s.kit = null;
+    s.hostServer?.stop(true);
+    s.hostServer = null;
     s.proc.kill("SIGTERM");
     const exited = await Promise.race([s.proc.exited.then(() => true), Bun.sleep(STOP_WAIT_MS).then(() => false)]);
     if (!exited) {
