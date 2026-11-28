@@ -109,6 +109,8 @@ fn de_opt_id<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D
 pub struct GroupProps {
     pub started: bool,
     pub done: bool,
+    #[serde(default)]
+    pub ended: bool,
     pub failed: bool,
     /// A line's (or a branch's) child whose turn it is, by child id.
     #[serde(default, deserialize_with = "de_opt_id")]
@@ -1189,7 +1191,12 @@ impl<'a> Run<'a> {
         if catch == json!("end_group") {
             let group_key = crate::tree::key(self.node(parent)).to_string();
             let group = self.node(parent).number.clone();
-            self.group(&group_key).done = true;
+            {
+                let g = self.group(&group_key);
+                g.done = true;
+                g.ended = true;
+            }
+            crate::group::stop(self, parent, &format!("{group} ended: {number} failed with end_group"));
             self.trace.push(format!("{group} ends: {number} failed with end_group"));
             return;
         }

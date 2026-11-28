@@ -39,9 +39,10 @@ Use a `race` for mutually exclusive app-side exit lanes (such as target, time, o
 ## Rules
 
 1. Every child starts listening when the `race` starts.
-2. When any child passes, the `race` passes immediately and every remaining sibling child is disarmed and moved to `idle`.
+2. When any child passes, the `race` passes immediately and every remaining sibling child is disarmed: `listening` blocks and pending non-order `waiting` asks (`asks_user` / `asks_scout`) are moved to `idle` and their pending ask cleared (already-sent door `order` blocks keep their tracking).
 3. A resting order (`stop_loss`, `limit`, `take_profit`, `oco`) passes on placement ([`order`](/reference/composer/blocks/order#rules), rule 10), so placing one as a direct child of `race` would immediately win the race and disarm its siblings; `check` refuses or warns on a resting order directly inside `race`.
 4. Children of a `race` are isolated from one another's states and stores while running, as in [`all`](/reference/composer/groups/all#rules) rule 5.
+5. A lane that ends via `catch: "end_group"` drops out of the `race` without winning and without disarming its siblings. If every direct child of the `race` ends this way, the `race` ends cleanly with no winner.
 
 ## See also
 

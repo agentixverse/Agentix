@@ -430,3 +430,188 @@ fn room_names_reads_time_as_of_and_at_timestamps() {
     assert_eq!(r["as_of"].as_f64(), Some(1_700_000_010_000.0));
     assert_eq!(r["age"].as_f64(), Some(2_000.0));
 }
+
+#[test]
+fn race_end_group_drops_only_its_lane_and_sibling_still_wins() {
+    use agentix_composer::{block::{Mission, State, Step}, formula::Programs, group, tree};
+    let doc = json!({
+        "agentix": 1,
+        "name": "race-end-group",
+        "explore": "once",
+        "connections": {
+            "bars": { "room": "market.paper-dex.{assets}.bar.1m", "assets": [["paper:sol", "paper:usdc"]], "last": 10 },
+            "venue": { "door": "venue.paper-dex.spot", "mode": "spot", "assets": [["paper:sol", "paper:usdc"]] }
+        },
+        "tree": {
+            "id": "g_root", "type": "line",
+            "children": [
+                {
+                    "id": "g_race", "type": "race",
+                    "children": [
+                        {
+                            "id": "lane_fail", "type": "line",
+                            "children": [
+                                {
+                                    "id": "o_fail", "type": "order", "title": "fail order",
+                                    "door": "venue",
+                                    "fields": { "assets": ["paper:sol", "paper:usdc"], "side": "sell", "type": "market", "qty": { "asset": "paper:sol", "amount": "1", "decimals": 9 } },
+                                    "ask": { "deadline": "10s", "catch": "end_group" }
+                                },
+                                { "id": "s_after", "type": "logic", "title": "after", "pass": "true" }
+                            ]
+                        },
+                        {
+                            "id": "lane_target", "type": "line",
+                            "children": [
+                                { "id": "t_cond", "type": "logic", "title": "target", "pass": "bars.body[0].close >= 120.0" }
+                            ]
+                        }
+                    ]
+                },
+                { "id": "after_race", "type": "logic", "title": "hold", "pass": "bars.body[0].close >= 999.0" }
+            ]
+        }
+    });
+    let t = tree::read(&doc).unwrap();
+    let progs = Programs::default();
+    let mut m = Mission::new(1, &t);
+
+    // Step 1: start race; lane_fail sends order (Waiting), lane_target listens.
+    let s1: Step = serde_json::from_value(json!({ "event": "e1", "now": 0, "names": { "bars": { "body": [{ "close": 100.0 }] } } })).unwrap();
+    let p1 = group::pass(&doc, &t, &progs, &mut m, &s1);
+    assert_eq!(m.state("o_fail"), State::Waiting, "{:?}", p1.trace);
+    assert_eq!(m.state("t_cond"), State::Listening);
+
+    // Step 2: order deadline passes -> catch: "end_group" ends lane_fail ONLY. Race must NOT be won!
+    let s2: Step = serde_json::from_value(json!({ "event": "e2", "now": 10_000, "names": { "bars": { "body": [{ "close": 105.0 }] } } })).unwrap();
+    let p2 = group::pass(&doc, &t, &progs, &mut m, &s2);
+    assert!(!p2.trace.iter().any(|l| l.contains("race won")), "end_group must not win race: {:?}", p2.trace);
+    assert!(m.groups["lane_fail"].ended, "lane_fail should be marked ended: {:?}", p2.trace);
+    assert!(!m.groups["g_race"].done, "g_race must remain running while sibling lane is alive");
+    assert_eq!(m.state("t_cond"), State::Listening, "sibling lane_target must remain listening");
+
+    // Step 3: target hits -> lane_target wins the race!
+    let s3: Step = serde_json::from_value(json!({ "event": "e3", "now": 20_000, "names": { "bars": { "body": [{ "close": 125.0 }] } } })).unwrap();
+    let p3 = group::pass(&doc, &t, &progs, &mut m, &s3);
+    assert!(p3.trace.iter().any(|l| l.contains("race won")), "sibling lane must win race: {:?}", p3.trace);
+    assert!(m.groups["g_race"].done);
+    assert!(!m.groups["g_race"].ended);
+}
+
+#[test]
+fn race_all_lanes_end_group_completes_cleanly_with_no_winner() {
+    use agentix_composer::{block::{Mission, Step}, formula::Programs, group, tree};
+    let doc = json!({
+        "agentix": 1,
+        "name": "race-all-ended",
+        "explore": "once",
+        "connections": {
+            "bars": { "room": "market.paper-dex.{assets}.bar.1m", "assets": [["paper:sol", "paper:usdc"]], "last": 10 },
+            "venue": { "door": "venue.paper-dex.spot", "mode": "spot", "assets": [["paper:sol", "paper:usdc"]] }
+        },
+        "tree": {
+            "id": "g_root", "type": "line",
+            "children": [
+                {
+                    "id": "g_race", "type": "race",
+                    "children": [
+                        {
+                            "id": "lane_a", "type": "line",
+                            "children": [
+                                {
+                                    "id": "ask_a", "type": "order", "title": "ask a",
+                                    "door": "venue",
+                                    "fields": { "assets": ["paper:sol", "paper:usdc"], "side": "sell", "type": "market", "qty": { "asset": "paper:sol", "amount": "1", "decimals": 9 } },
+                                    "ask": { "deadline": "10s", "catch": "end_group" }
+                                }
+                            ]
+                        },
+                        {
+                            "id": "lane_b", "type": "line",
+                            "children": [
+                                {
+                                    "id": "ask_b", "type": "order", "title": "ask b",
+                                    "door": "venue",
+                                    "fields": { "assets": ["paper:sol", "paper:usdc"], "side": "sell", "type": "market", "qty": { "asset": "paper:sol", "amount": "1", "decimals": 9 } },
+                                    "ask": { "deadline": "20s", "catch": "end_group" }
+                                }
+                            ]
+                        }
+                    ]
+                },
+                { "id": "after_race", "type": "logic", "title": "hold", "pass": "bars.body[0].close >= 999.0" }
+            ]
+        }
+    });
+    let t = tree::read(&doc).unwrap();
+    let progs = Programs::default();
+    let mut m = Mission::new(2, &t);
+
+    let s1: Step = serde_json::from_value(json!({ "event": "e1", "now": 0, "names": { "bars": { "body": [{ "close": 100.0 }] } } })).unwrap();
+    let _ = group::pass(&doc, &t, &progs, &mut m, &s1);
+
+    // At 10s, only lane_a ends; g_race stays open.
+    let s2: Step = serde_json::from_value(json!({ "event": "e2", "now": 10_000, "names": { "bars": { "body": [{ "close": 100.0 }] } } })).unwrap();
+    let p2 = group::pass(&doc, &t, &progs, &mut m, &s2);
+    assert!(m.groups["lane_a"].ended, "lane_a should be ended: {:?}", p2.trace);
+    assert!(!m.groups["g_race"].done);
+
+    // At 20s, lane_b also ends -> g_race completes cleanly with no winner.
+    let s3: Step = serde_json::from_value(json!({ "event": "e3", "now": 20_000, "names": { "bars": { "body": [{ "close": 100.0 }] } } })).unwrap();
+    let p3 = group::pass(&doc, &t, &progs, &mut m, &s3);
+    assert!(p3.trace.iter().any(|l| l.contains("all lanes ended with no winner")), "expected all-lanes-ended trace: {:?}", p3.trace);
+    assert!(m.groups["g_race"].done);
+    assert!(m.groups["g_race"].ended);
+}
+
+#[test]
+fn race_winner_disarms_sibling_waiting_asks_user_to_idle() {
+    use agentix_composer::{block::{Mission, State, Step}, formula::Programs, group, tree};
+    let doc = json!({
+        "agentix": 1,
+        "name": "race-disarm-waiting",
+        "explore": "once",
+        "connections": {
+            "bars": { "room": "market.paper-dex.{assets}.bar.1m", "assets": [["paper:sol", "paper:usdc"]], "last": 10 }
+        },
+        "tree": {
+            "id": "g_root", "type": "line",
+            "children": [
+                {
+                    "id": "g_race", "type": "race",
+                    "children": [
+                        {
+                            "id": "lane_user", "type": "line",
+                            "children": [
+                                { "id": "u_ask", "type": "logic", "title": "confirm", "asks_user": "go", "ask": { "deadline": "15m", "catch": "end_group" } }
+                            ]
+                        },
+                        {
+                            "id": "lane_target", "type": "line",
+                            "children": [
+                                { "id": "t_cond", "type": "logic", "title": "target", "pass": "bars.body[0].close >= 120.0" }
+                            ]
+                        }
+                    ]
+                },
+                { "id": "after_race", "type": "logic", "title": "hold", "pass": "bars.body[0].close >= 999.0" }
+            ]
+        }
+    });
+    let t = tree::read(&doc).unwrap();
+    let progs = Programs::default();
+    let mut m = Mission::new(3, &t);
+
+    // Step 1: lane_user emits user ask and enters Waiting with out = Some(...).
+    let s1: Step = serde_json::from_value(json!({ "event": "e1", "now": 0, "names": { "bars": { "body": [{ "close": 100.0 }] } } })).unwrap();
+    let _ = group::pass(&doc, &t, &progs, &mut m, &s1);
+    assert_eq!(m.state("u_ask"), State::Waiting);
+    assert!(m.blocks["u_ask"].out.is_some());
+
+    // Step 2: lane_target wins while u_ask is Waiting -> u_ask moves to Idle and out is cleared.
+    let s2: Step = serde_json::from_value(json!({ "event": "e2", "now": 2000, "names": { "bars": { "body": [{ "close": 125.0 }] } } })).unwrap();
+    let p2 = group::pass(&doc, &t, &progs, &mut m, &s2);
+    assert!(p2.trace.iter().any(|l| l.contains("race won")), "{:?}", p2.trace);
+    assert_eq!(m.state("u_ask"), State::Idle, "winning race must move sibling waiting asks_user to idle");
+    assert!(m.blocks["u_ask"].out.is_none(), "winning race must clear sibling waiting out");
+}

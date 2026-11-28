@@ -39,7 +39,7 @@ pub fn walk(run: &mut Run, id: NodeId) -> Flow {
                 (run.visible_blocks, run.visible_coins) = baseline;
                 return Flow::Failed;
             }
-            Flow::Passed => any_passed = true,
+            Flow::Passed | Flow::Ended => any_passed = true,
             Flow::Running => {}
         }
     }

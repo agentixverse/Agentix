@@ -26,6 +26,7 @@ use serde_json::Value;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Flow {
     Passed,
+    Ended,
     Running,
     Failed,
 }
@@ -54,7 +55,7 @@ pub fn pass(doc: &Value, tree: &Tree<Node>, programs: &crate::formula::Programs,
     each::settle(&mut run);
     when::settle_closes(&mut run);
     let root = tree.root().id();
-    if walk(&mut run, root) == Flow::Passed && !run.m.groups.get(crate::tree::key(tree.root().value())).is_some_and(|g| g.failed) {
+    if matches!(walk(&mut run, root), Flow::Passed | Flow::Ended) && !run.m.groups.get(crate::tree::key(tree.root().value())).is_some_and(|g| g.failed) {
         // The top starts again (blocks "States"); its blocks run on the next event.
         run.trace.push("1 starts again: its last child passed".into());
         start(&mut run, root);
@@ -90,7 +91,7 @@ pub fn walk_group(run: &mut Run, id: NodeId) -> Flow {
         start(run, id);
     }
     if run.group(&key).done {
-        return Flow::Passed;
+        return if run.group(&key).ended { Flow::Ended } else { Flow::Passed };
     }
     let flow = match node.kind.as_deref() {
         Some("all") => all::walk(run, id),
@@ -100,6 +101,12 @@ pub fn walk_group(run: &mut Run, id: NodeId) -> Flow {
     };
     if run.group(&key).failed {
         return Flow::Failed;
+    }
+    if run.group(&key).ended || flow == Flow::Ended {
+        let g = run.group(&key);
+        g.done = true;
+        g.ended = true;
+        return Flow::Ended;
     }
     if flow == Flow::Passed || run.group(&key).done {
         run.group(&key).done = true;
@@ -165,13 +172,26 @@ pub fn lock_before(run: &mut Run) {
     }
 }
 
-/// Every block under a node that is still `listening` moves to `idle`: it won't be run, so it mustn't say it
-/// listens (blocks "States": its `all` ends, or its `if` takes another branch).
+/// Every block under a node that is still `listening` (or a non-order block `waiting` on a user/scout ask)
+/// moves to `idle`: it won't be run, so it mustn't say it listens or hold a pending ask (blocks "States":
+/// its `all`/`race` ends, its `if` takes another branch, or its group ends on `end_group`).
 pub fn stop(run: &mut Run, id: NodeId, why: &str) {
-    let under: Vec<String> = run.tree.get(id).unwrap().descendants().filter(|n| block::is_block(n.value())).map(|n| crate::tree::key(n.value()).to_string()).collect();
-    for key in under {
-        if run.m.state(&key) == State::Listening {
-            run.moved(&key, State::Idle, why);
+    let under: Vec<(String, bool)> = run
+        .tree
+        .get(id)
+        .unwrap()
+        .descendants()
+        .filter(|n| block::is_block(n.value()))
+        .map(|n| (crate::tree::key(n.value()).to_string(), n.value().kind.as_deref() == Some("order")))
+        .collect();
+    for (key, is_order) in under {
+        match run.m.state(&key) {
+            State::Listening => run.moved(&key, State::Idle, why),
+            State::Waiting if !is_order => {
+                run.props(&key).out = None;
+                run.moved(&key, State::Idle, why);
+            }
+            _ => {}
         }
     }
 }

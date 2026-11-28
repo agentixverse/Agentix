@@ -38,7 +38,7 @@ pub fn walk(run: &mut Run, id: NodeId) -> Flow {
         match walk_group(run, id) {
             Flow::Failed => failed = true,
             Flow::Running => all_passed = false,
-            Flow::Passed => {}
+            Flow::Passed | Flow::Ended => {}
         }
         super::lock_before(run);
         run.leave();

@@ -17,7 +17,7 @@ pub fn walk(run: &mut Run, id: NodeId) -> Flow {
         };
         let child = kids[pos];
         match super::walk(run, child) {
-            Flow::Passed => {
+            Flow::Passed | Flow::Ended => {
                 run.publish_line_child(child);
                 let next_id = kids.get(pos + 1).map(|&n| crate::tree::key(run.node(n)).to_string());
                 run.group(&key).at = next_id;
@@ -29,7 +29,7 @@ pub fn walk(run: &mut Run, id: NodeId) -> Flow {
             other => return other,
         }
         if run.group(&key).done || run.group(&key).failed {
-            return Flow::Running;
+            return if run.group(&key).ended { Flow::Ended } else { Flow::Running };
         }
     }
 }
