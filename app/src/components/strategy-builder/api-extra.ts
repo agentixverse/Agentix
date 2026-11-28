@@ -31,7 +31,7 @@ const PAPER_ASSET_MAP: Record<string, string> = {
 };
 
 function normalizeTradeAssets(assets?: string[], thread?: string): string[] {
-  const isPaper = !thread || thread === "paper-dex";
+  const isPaper = thread ? thread.includes("paper") : !assets?.length || assets.some((a) => a.startsWith("paper:"));
   const raw = assets?.length ? assets : isPaper ? ["paper:eth", "paper:usdc"] : ["x:ETH", "x:USDC"];
   if (!isPaper) return raw;
   return raw.map((a) => PAPER_ASSET_MAP[a.toLowerCase()] ?? a);

@@ -261,7 +261,7 @@ async function sayReports(env) {
   // The room's list is the recent reports, newest first: a new one goes at index 0, so a slow listener that
   // missed a message still finds it in the next (orders report rule 1).
   recentReports = [...reports.reverse(), ...recentReports].slice(0, RECENT_REPORTS);
-  publish("orders.{orb}.report", recentReports, { time: recentReports[0].at ?? Date.now() });
+  publish("orders.binance-testnet.{orb}.report", recentReports, { time: recentReports[0].at ?? Date.now() });
 }
 
 const clockBackoff = createClockBackoff();
@@ -272,10 +272,10 @@ async function sayStatement(env, tickAt) {
   try {
     const s = await statement(env, began);
     clockBackoff.ok("statement");
-    publish("statement.{orb}", [s], { time: s.as_of });
+    publish("statement.binance-testnet.{orb}", [s], { time: s.as_of });
   } catch (e) {
     clockBackoff.fail("statement", tickAt, e);
-    if (e instanceof Says && e.kind) publishError("statement.{orb}", e);
+    if (e instanceof Says && e.kind) publishError("statement.binance-testnet.{orb}", e);
   }
 }
 

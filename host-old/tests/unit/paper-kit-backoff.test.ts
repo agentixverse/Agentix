@@ -19,7 +19,7 @@ mock.module("agentix:thread", () => ({
   thread: (cfg: unknown) => cfg,
   publish: () => {},
   publishError: (room: string) => {
-    if (room === "statement.{orb}") erroredAt.push(currentTick);
+    if (room.startsWith("statement.") && room.endsWith(".{orb}")) erroredAt.push(currentTick);
   },
   Says: FakeSays,
 }));

@@ -19,7 +19,8 @@
 //!
 //! Spec: docs/reference/composer/runtime.mdx rule 15; overview.mdx rules 7, 12, 16, 17;
 //! blocks/overview.mdx "What is bounded", rules 6, 12, 17; scout-tools/set.mdx.
-use crate::file::Refusal;
+use crate::file::{ProtectionSummary, Refusal, Warning};
+use crate::modes::{self, ModeSpec};
 use crate::tree::{in_order, Node};
 use ego_tree::{NodeId, NodeRef, Tree};
 use serde_json::Value;
@@ -67,7 +68,7 @@ fn branch_of(group: NodeRef<'_, Node>, node: NodeRef<'_, Node>) -> Option<NodeId
 /// the stop is in no `if` the entry isn't in. An `if` runs one of its branches; an `all` is kept apart the same way. A stop after
 /// an `all` the entry isn't in is fine: the `all` runs all its children.
 fn in_same_branch(entry: NodeRef<'_, Node>, stop: NodeRef<'_, Node>) -> bool {
-    for group in entry.ancestors().filter(|g| matches!(g.value().kind.as_deref(), Some("if" | "all"))) {
+    for group in entry.ancestors().filter(|g| matches!(g.value().kind.as_deref(), Some("if" | "all" | "race"))) {
         if let (Some(a), Some(b)) = (branch_of(group, entry), branch_of(group, stop)) {
             if a != b {
                 return false;
@@ -105,30 +106,38 @@ pub enum Found<'t> {
     OtherBranch(NodeRef<'t, Node>),
 }
 
-/// Whether an order's fields (strategy block `fields` or resolved `order`) qualify as an entry's stop
-/// (overview rule 12, Master D7): a plain `stop_loss` order, or a spot `oco` sell whose `stop_loss` leg
-/// carries a `trigger_price` and no limit `price` (a plain stop leg, guaranteed market protection once
-/// triggered; a `stop_loss_limit` leg with a limit `price` does not qualify).
+/// Whether an order's fields qualify as an entry's venue-resting stop, delegated to `modes::spot`
+/// when called without a connection context.
 pub fn is_qualifying_stop_fields(fields: &Value) -> bool {
-    match fields.get("type").and_then(Value::as_str) {
-        Some("stop_loss") => true,
-        Some("oco") => {
-            fields.get("side").and_then(Value::as_str) == Some("sell")
-                && fields.get("stop_loss").is_some_and(Value::is_object)
-                && fields.pointer("/stop_loss/price").is_none()
-        }
-        _ => false,
-    }
+    modes::spot::SPOT.is_venue_stop(fields)
 }
 
-/// The trigger_price field of a qualifying stop order: `trigger_price` for `stop_loss`,
-/// or `stop_loss.trigger_price` for `oco`.
+/// The trigger_price field of a qualifying stop order, delegated to `modes::spot`.
 pub fn stop_trigger_field(fields: &Value) -> Option<&Value> {
-    match fields.get("type").and_then(Value::as_str) {
-        Some("stop_loss") => fields.get("trigger_price"),
-        Some("oco") => fields.pointer("/stop_loss/trigger_price"),
-        _ => None,
+    modes::spot::SPOT.stop_trigger_field(fields)
+}
+
+/// Find the first downstream close order (`type: "close"` or mode-specific closing order) covering `coin`
+/// in the same trade, mode, and branch as `entry`.
+pub fn find_close<'t>(doc: &Value, tree: &'t Tree<Node>, entry: NodeId, coin: Option<&Value>) -> Option<NodeRef<'t, Node>> {
+    let entry_node = tree.get(entry)?;
+    let entry_conn = connection(doc, entry_node.value());
+    let mode = modes::for_connection(&entry_conn)?;
+    for cand in in_order(tree).skip_while(|n| n.id() != entry_node.id()).skip(1) {
+        if cand.value().kind.as_deref() != Some("order") {
+            continue;
+        }
+        let Some(fields) = doc.pointer(&format!("{}/fields", cand.value().pointer)) else {
+            continue;
+        };
+        if !mode.is_close(fields) || !same_trade(doc, entry_node, cand) {
+            continue;
+        }
+        if covers(doc, cand, coin) && in_same_branch(entry_node, cand) {
+            return Some(cand);
+        }
     }
+    None
 }
 
 /// The stop of `entry` for `coin` (`None`: any coin), or why there is none. The first qualifying stop
@@ -181,10 +190,49 @@ pub fn gap(found: &Found<'_>, coin: Option<&Value>) -> Option<String> {
     })
 }
 
-pub fn check(doc: &Value, tree: &Tree<Node>) -> Vec<Refusal> {
+/// Find all downstream non-stop close orders (`type: "close"` or mode-closing `market` order)
+/// covering `coin` in the same trade, mode, and branch as `entry`.
+pub fn find_all_harness_exits(doc: &Value, tree: &Tree<Node>, entry: NodeId, coin: Option<&Value>) -> Vec<String> {
+    let Some(entry_node) = tree.get(entry) else { return vec![] };
+    let entry_conn = connection(doc, entry_node.value());
+    let Some(mode) = modes::for_connection(&entry_conn) else { return vec![] };
     let mut out = vec![];
+    for cand in in_order(tree).skip_while(|n| n.id() != entry_node.id()).skip(1) {
+        if cand.value().kind.as_deref() != Some("order") {
+            continue;
+        }
+        let Some(fields) = doc.pointer(&format!("{}/fields", cand.value().pointer)) else {
+            continue;
+        };
+        if !mode.is_close(fields) || mode.is_venue_stop(fields) || !same_trade(doc, entry_node, cand) {
+            continue;
+        }
+        if covers(doc, cand, coin) && in_same_branch(entry_node, cand) {
+            out.push(cand.value().number.clone());
+        }
+    }
+    out
+}
+
+pub fn check(doc: &Value, tree: &Tree<Node>) -> Vec<Refusal> {
+    check_with_warnings(doc, tree, &Value::Null).0
+}
+
+pub fn check_with_warnings(doc: &Value, tree: &Tree<Node>, surface: &Value) -> (Vec<Refusal>, Vec<Warning>, Vec<ProtectionSummary>) {
+    let mut out = vec![];
+    let mut warnings = vec![];
+    let mut protection = vec![];
     let field = |n: &Node, k: &str| doc.pointer(&format!("{}/{k}", n.pointer)).cloned();
     let refuse = |n: &Node, at: &str, code: &str, reason: String| Refusal { block: Some(n.number.clone()), pointer: if at.is_empty() { n.pointer.clone() } else { format!("{}/{at}", n.pointer) }, code: code.into(), reason };
+    let warn = |n: &Node, at: &str, code: &str, severity: &str, reason: String| Warning { block: Some(n.number.clone()), pointer: if at.is_empty() { n.pointer.clone() } else { format!("{}/{at}", n.pointer) }, code: code.into(), severity: severity.into(), reason };
+
+    // Validate scoped `let` maps at strategy root and on every group.
+    check_let_map(doc, None, "/let", doc.get("let"), &mut out);
+    for n in in_order(tree) {
+        if let Some(let_map) = doc.pointer(&format!("{}/let", n.value().pointer)) {
+            check_let_map(doc, Some(n.value().number.clone()), &format!("{}/let", n.value().pointer), Some(let_map), &mut out);
+        }
+    }
 
     // The strategy's own limits (blocks rule 12; decision 43).
     let count = in_order(tree).count();
@@ -262,41 +310,182 @@ pub fn check(doc: &Value, tree: &Tree<Node>) -> Vec<Refusal> {
                 out.push(refuse(node, "ask/catch/back", "ask.bad_back_catch", format!("its catch goes back to \"{title}\", which isn't a block earlier in its line")));
             }
         }
-        // Every entry (a buy) has a stop for each coin it trades (overview rule 12): its own `stop_loss`, which covers them all, or
-        // else the first `stop_loss` after it that covers the coin (`find_stop`). A sell after it doesn't count: its way out is the stop.
-        if kind == Some("order") && field(node, "fields/side").and_then(|v| v.as_str().map(str::to_string)).as_deref() == Some("buy") {
-            if field(node, "fields/stop_loss").is_some() {
-                if field(node, "fields/stop_loss/trigger_price").is_none() {
-                    out.push(refuse(node, "", "stop.no_trigger_price", format!("the stop of {} has no trigger_price, so its price can't be worked out", node.number)));
+        // A resting order directly inside a `race` group passes on placement and would immediately kill sibling lanes.
+        if kind == Some("order") && n.parent().is_some_and(|p| p.value().kind.as_deref() == Some("race")) {
+            let conn = connection(doc, node);
+            let order_type = field(node, "fields/type").and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
+            if let Some(mode) = modes::for_connection(&conn) {
+                if mode.rests(&order_type) {
+                    out.push(refuse(node, "", "race.resting_order", format!("{} is a resting {} order directly inside a race group: it passes on placement and would disarm its siblings; place it before the race or in a sibling all branch", node.number, order_type)));
                 }
-            } else {
-                let held = coins(doc, n);
-                let per_coin: Vec<Option<&Value>> = if held.is_empty() { vec![None] } else { held.iter().map(Some).collect() };
-                let mut priceless = false;
-                let mut switched_off = false;
-                for coin in per_coin {
-                    match find_stop(doc, tree, n.id(), coin) {
-                        Found::Stop(stop) => {
-                            // Its own on_pass can't switch its stop off: the entry would be held by a stop that never runs.
-                            for (j, set) in field(node, "on_pass").and_then(|v| v.as_array().cloned()).unwrap_or_default().iter().enumerate() {
-                                let (selector, off) = (set.get(0).and_then(Value::as_str).unwrap_or(""), set.get(2) == Some(&Value::Bool(false)));
-                                let finds = crate::select::parse(selector).map(|p| crate::select::find(tree, &p, &Default::default())).unwrap_or_default();
-                                if off && finds.contains(&stop.value().number) && !std::mem::replace(&mut switched_off, true) {
-                                    out.push(refuse(node, &format!("on_pass/{j}"), "stop.switched_off_by_entry", format!("{} switches off its own stop {} when it passes, so the trade it opens has no stop", node.number, stop.value().number)));
-                                }
-                            }
-                            let stop_fields = field(stop.value(), "fields");
-                            if stop_fields.as_ref().and_then(stop_trigger_field).is_none() && !std::mem::replace(&mut priceless, true) {
-                                out.push(refuse(node, "", "stop.no_trigger_price", format!("the stop of {} has no trigger_price, so its price can't be worked out", node.number)));
+            }
+        }
+        // Declarative `update: { on, when, fields }` on resting orders.
+        if kind == Some("order") {
+            if let Some(upd) = field(node, "update").and_then(|v| v.as_object().cloned()) {
+                let conn = connection(doc, node);
+                let order_type = field(node, "fields/type").and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
+                if let Some(mode) = modes::for_connection(&conn) {
+                    if !mode.rests(&order_type) {
+                        out.push(refuse(node, "update", "order.update_non_resting", format!("{} has update on non-resting order type {}", node.number, order_type)));
+                    }
+                    if let Some(on_name) = upd.get("on").and_then(Value::as_str) {
+                        if doc.get("connections").and_then(|c| c.get(on_name)).is_none() {
+                            out.push(refuse(node, "update/on", "order.update_bad_on", format!("update.on names \"{on_name}\", which is not a declared connection")));
+                        }
+                    }
+                    if let Some(upd_fields) = upd.get("fields").and_then(Value::as_object) {
+                        for k in upd_fields.keys() {
+                            if !mode.allows_update_field(&order_type, k) {
+                                out.push(refuse(node, &format!("update/fields/{k}"), "order.update_bad_field", format!("update.fields.{k} is not a valid updatable field for {} {} orders", mode.id(), order_type)));
                             }
                         }
-                        found => out.push(refuse(node, "", "stop.none", format!("{} opens a trade, and {}", node.number, gap(&found, coin).unwrap_or_default()))),
+                    }
+                }
+            }
+        }
+        // Capability-aware exit check (mode-dispatched): every entry must have either a venue-resting stop
+        // or a downstream close order (`type: "close"` or mode-closing side). App-side-only protection
+        // passes with a warning (`info` on swap-only venues, `warning` on venues that declare stops/brackets).
+        if kind == Some("order") {
+            let conn = connection(doc, node);
+            let fields_val = field(node, "fields").unwrap_or(Value::Null);
+            if let Some(mode) = modes::for_connection(&conn) {
+                if mode.is_entry(&fields_val) {
+                    let via_name = node.via.clone().unwrap_or_default();
+                    let trade_name = conn.get("trade").and_then(Value::as_str).unwrap_or("");
+                    let mode_name = conn.get("mode").and_then(Value::as_str).unwrap_or(mode.id());
+                    let venue_cap = surface.pointer(&format!("/trading/{trade_name}/{mode_name}"));
+                    let swap_only = venue_cap.is_some_and(|cap| !mode.supports_venue_stop(cap));
+                    let harness_exits = find_all_harness_exits(doc, tree, n.id(), coins(doc, n).first());
+                    if field(node, "fields/stop_loss").is_some() {
+                        if field(node, "fields/stop_loss/trigger_price").is_none() {
+                            out.push(refuse(node, "", "stop.no_trigger_price", format!("the stop of {} has no trigger_price, so its price can't be worked out", node.number)));
+                        }
+                        let posture = if harness_exits.is_empty() { "venue" } else { "venue_and_harness" };
+                        protection.push(ProtectionSummary {
+                            entry_block: node.number.clone(),
+                            via: via_name,
+                            posture: posture.into(),
+                            reason: None,
+                            venue_stop_block: Some(node.number.clone()),
+                            venue_stop_updates_on: None,
+                            harness_exit_blocks: harness_exits,
+                            survives_offline: true,
+                        });
+                    } else {
+                        let held = coins(doc, n);
+                        let per_coin: Vec<Option<&Value>> = if held.is_empty() { vec![None] } else { held.iter().map(Some).collect() };
+                        let mut priceless = false;
+                        let mut switched_off = false;
+                        let mut warned_app_only = false;
+                        let mut found_venue_stop: Option<(String, Option<String>)> = None;
+                        let mut any_missing = false;
+                        for coin in per_coin {
+                            match find_stop(doc, tree, n.id(), coin) {
+                                Found::Stop(stop) => {
+                                    if found_venue_stop.is_none() {
+                                        let upd_on = doc.pointer(&format!("{}/update/on", stop.value().pointer)).and_then(Value::as_str).map(str::to_string);
+                                        found_venue_stop = Some((stop.value().number.clone(), upd_on));
+                                    }
+                                    for (j, set) in field(node, "on_pass").and_then(|v| v.as_array().cloned()).unwrap_or_default().iter().enumerate() {
+                                        let (selector, off) = (set.get(0).and_then(Value::as_str).unwrap_or(""), set.get(2) == Some(&Value::Bool(false)));
+                                        let finds = crate::select::parse(selector).map(|p| crate::select::find(tree, &p, &Default::default())).unwrap_or_default();
+                                        if off && finds.contains(&stop.value().number) && !std::mem::replace(&mut switched_off, true) {
+                                            out.push(refuse(node, &format!("on_pass/{j}"), "stop.switched_off_by_entry", format!("{} switches off its own stop {} when it passes, so the trade it opens has no stop", node.number, stop.value().number)));
+                                        }
+                                    }
+                                    let stop_fields = field(stop.value(), "fields");
+                                    if stop_fields.as_ref().and_then(|f| mode.stop_trigger_field(f)).is_none() && !std::mem::replace(&mut priceless, true) {
+                                        out.push(refuse(node, "", "stop.no_trigger_price", format!("the stop of {} has no trigger_price, so its price can't be worked out", node.number)));
+                                    }
+                                }
+                                found => {
+                                    if let Some(close_node) = find_close(doc, tree, n.id(), coin) {
+                                        if !std::mem::replace(&mut warned_app_only, true) {
+                                            let severity = if swap_only { "info" } else { "warning" };
+                                            let reason = if swap_only {
+                                                format!("{} relies on app-side close {} (venue {} has no native stop orders; protection runs only while Agentix is online)", node.number, close_node.value().number, trade_name)
+                                            } else {
+                                                format!("{} has no venue-resting stop and relies on app-side close {} (only runs while Agentix is online)", node.number, close_node.value().number)
+                                            };
+                                            warnings.push(warn(node, "", "entry.app_side_exit_only", severity, reason));
+                                        }
+                                    } else {
+                                        any_missing = true;
+                                        out.push(refuse(node, "", "entry.no_exit", format!("{} opens a trade, and {} (add a venue stop or a downstream close order)", node.number, gap(&found, coin).unwrap_or_default())));
+                                    }
+                                }
+                            }
+                        }
+                        let (posture, reason, venue_stop_block, venue_stop_updates_on, survives_offline) = if let Some((sb, upd)) = found_venue_stop {
+                            let p = if harness_exits.is_empty() { "venue" } else { "venue_and_harness" };
+                            (p, None, Some(sb), upd, true)
+                        } else if !any_missing && !harness_exits.is_empty() {
+                            let r = if swap_only { "venue_unsupported" } else { "strategy_choice" };
+                            ("harness_only", Some(r.to_string()), None, None, false)
+                        } else {
+                            ("none", None, None, None, false)
+                        };
+                        protection.push(ProtectionSummary {
+                            entry_block: node.number.clone(),
+                            via: via_name,
+                            posture: posture.into(),
+                            reason,
+                            venue_stop_block,
+                            venue_stop_updates_on,
+                            harness_exit_blocks: harness_exits,
+                            survives_offline,
+                        });
                     }
                 }
             }
         }
     }
-    out
+    (out, warnings, protection)
+}
+
+/// Validate a scoped `let` expression map for shadowed connection names and dependency cycles.
+fn check_let_map(doc: &Value, block: Option<String>, base_pointer: &str, map: Option<&Value>, out: &mut Vec<Refusal>) {
+    let Some(obj) = map.and_then(Value::as_object) else { return };
+    let conns = doc.get("connections").and_then(Value::as_object);
+    let mut keys: Vec<String> = obj.keys().cloned().collect();
+    keys.sort();
+    for k in &keys {
+        if matches!(k.as_str(), "self" | "event") || conns.is_some_and(|c| c.contains_key(k)) {
+            out.push(Refusal {
+                block: block.clone(),
+                pointer: format!("{base_pointer}/{k}"),
+                code: "let.shadow".into(),
+                reason: format!("let binding \"{k}\" shadows a declared connection or reserved name"),
+            });
+        }
+    }
+    let idx: std::collections::HashMap<&str, usize> = keys.iter().enumerate().map(|(i, k)| (k.as_str(), i)).collect();
+    let edges: Vec<Vec<usize>> = keys
+        .iter()
+        .map(|k| {
+            let expr = obj.get(k).and_then(Value::as_str).unwrap_or("");
+            let Ok(compiled) = crate::formula::compile(expr) else { return vec![] };
+            let mut deps: Vec<usize> = compiled.reads.iter().filter_map(|r| idx.get(r.as_str()).copied()).collect();
+            deps.sort();
+            deps.dedup();
+            deps
+        })
+        .collect();
+    for group in crate::connection::strongly_connected(&edges) {
+        if group.len() == 1 && !edges[group[0]].contains(&group[0]) {
+            continue;
+        }
+        let first = &keys[group[0]];
+        let names: Vec<&str> = group.iter().map(|i| keys[*i].as_str()).collect();
+        out.push(Refusal {
+            block: block.clone(),
+            pointer: format!("{base_pointer}/{first}"),
+            code: "let.cycle".into(),
+            reason: format!("let bindings form a dependency cycle: {}", names.join(", ")),
+        });
+    }
 }
 
 /// Find store cycles across blocks and check whether a formula can start while its cycle is absent.

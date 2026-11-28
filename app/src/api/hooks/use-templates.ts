@@ -43,12 +43,82 @@ export function useTemplates(sectorId?: number): QueryState<TemplateFile[]> {
   return toQueryState(query, "Could not load your strategies.");
 }
 
-/** The composer's check answer, verbatim: passed, names+file, or refusals. */
+export interface CheckWarning {
+  block: string | null;
+  pointer: string;
+  code: string;
+  severity: "info" | "warning";
+  reason: string;
+}
+
+export interface ProtectionSummary {
+  entry_block: string;
+  via: string;
+  posture: "venue" | "venue_and_harness" | "harness_only" | "none";
+  reason?: "venue_unsupported" | "strategy_choice";
+  venue_stop_block: string | null;
+  venue_stop_updates_on: string | null;
+  harness_exit_blocks: string[];
+  survives_offline: boolean;
+}
+
+/** The composer's check answer, verbatim: passed, names+file, or refusals, plus warnings and protection posture. */
 export interface CheckAnswer {
   passed: boolean;
   names?: Record<string, unknown>;
   file?: unknown;
+  warnings?: CheckWarning[];
+  protection?: ProtectionSummary[];
   refusals?: { block: string | null; pointer: string; code: string; reason: string }[];
+}
+
+export interface OrderSubtypeDescriptor {
+  type: string;
+  category: "execution" | "venue_protection";
+  rests: boolean;
+  protection?: "venue" | "harness";
+}
+
+export interface OrderFieldDescriptor {
+  name: string;
+  kind: string;
+  required: boolean;
+  optional: boolean;
+  group: string;
+  protection?: "venue" | "harness";
+  values?: string[];
+  allows_held?: boolean;
+  description?: string;
+}
+
+export interface OrderSchemaDescriptor {
+  trade: string;
+  mode: string;
+  built: boolean;
+  known: boolean;
+  order_type?: string;
+  rests?: boolean;
+  order_types: string[];
+  subtypes?: OrderSubtypeDescriptor[];
+  brackets: boolean;
+  venue_supports_stops: boolean;
+  fields: OrderFieldDescriptor[];
+  error?: string;
+}
+
+export function useOrderSchema(trade: string | null | undefined, mode: string | null | undefined, orderType?: string) {
+  return useQuery({
+    queryKey: ["composer-order-schema", trade ?? "", mode ?? "spot", orderType ?? ""],
+    queryFn: async () => {
+      const { data } = await api.get<OrderSchemaDescriptor>("/composer/order-schema", {
+        params: { trade: trade ?? "", mode: mode ?? "spot", order_type: orderType ?? "" },
+      });
+      return data;
+    },
+    enabled: Boolean(trade),
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
+  });
 }
 
 /** `POST /templates/check`: the file against the installed surface. */

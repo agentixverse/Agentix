@@ -32,6 +32,10 @@ export type Held5 = "held";
  * Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell.
  */
 export type Held6 = "held";
+/**
+ * Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step.
+ */
+export type Held7 = "held";
 
 export interface Logic {
   /**
@@ -309,7 +313,15 @@ export interface Order {
    * The spot order's fields, less `assets`, which come from `via`. Each is a value or `{ cel }`; `type` and `side` are values.
    */
   fields:
-    MarketByQuantity | MarketByWhatToSpend | Limit | StopLoss | StopLossLimit | TakeProfit | TakeProfitLimit | Oco;
+    | MarketByQuantity
+    | MarketByWhatToSpend
+    | Limit
+    | StopLoss
+    | StopLossLimit
+    | TakeProfit
+    | TakeProfitLimit
+    | Oco
+    | Close;
   /**
    * The ranges this order is measured against, by measure.
    */
@@ -320,6 +332,25 @@ export interface Order {
    * The node's stable id, unique in the file.
    */
   id?: string;
+  /**
+   * Declarative update rule for a resting order (for example a trailing stop or breakeven move). Refused on non-resting order types (`market`, `close`).
+   */
+  update?: {
+    /**
+     * A declared room or connection whose updates evaluate `when`.
+     */
+    on: string;
+    /**
+     * A CEL boolean guard; when true, the resting order is updated with `fields`.
+     */
+    when: string;
+    /**
+     * Field overrides for the resting order (values or `{ cel }`). Validated against the `(mode, order_type)` schema.
+     */
+    fields: {
+      [k: string]: unknown;
+    };
+  };
 }
 export interface MarketByQuantity {
   /**
@@ -1078,6 +1109,22 @@ export interface AFormula41 {
  * A CEL formula whose answer is the field's value.
  */
 export interface AFormula42 {
+  /**
+   * A CEL formula.
+   */
+  cel: string;
+}
+export interface Close {
+  /**
+   * Close the position through the mode’s `close` contract.
+   */
+  type: "close";
+  /**
+   * How much to close: `"held"` for the whole open position, or a positive number / `{ cel }` for a partial close.
+   */
+  qty: number | AFormula43 | Held7;
+}
+export interface AFormula43 {
   /**
    * A CEL formula.
    */

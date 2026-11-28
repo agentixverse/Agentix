@@ -140,7 +140,7 @@ function MissionDetailPage() {
       trade.mission_state === "closing");
 
   // Zero-latency SSE live tape subscription with Last-Event-ID tracking
-  useTradeStream(isCurrentTrade ? (trade?.sector_id ?? null) : null, { enabled: isStreaming });
+  useTradeStream(isCurrentTrade ? (trade?.sector_id ?? null) : null, { enabled: isStreaming, tradeId: isCurrentTrade ? trade.id : null });
 
   // Second of the three id-addressed detail routes. Same rule: the workspace
   // moved, so a trade from the previous sector is no longer where we are.
@@ -315,14 +315,46 @@ function MissionDetailPage() {
     );
   }
 
-  const reversedEntries = [...(journalEntries ?? [])].reverse();
-  const executionEntry = reversedEntries.find((e) => e.type === "TRADE_EXECUTION");
-  const execContent = executionEntry?.content as TradeExecutionContent | undefined;
-  const proposal = execContent?.trade_details;
-  const isEnter = proposal?.proposalType === "ENTER_POSITION" ? proposal : null;
-
-  const stopLoss = isEnter?.stopLossPrice;
-  const takeProfit = isEnter?.takeProfitPrice;
+  // Extract real stop-loss / take-profit levels from resting/sent actions and real journal entries
+  // (replacing dead legacy TRADE_EXECUTION lookup).
+  const { stopLoss, takeProfit } = (() => {
+    let sl: number | undefined;
+    let tp: number | undefined;
+    const actions = (trade as unknown as { actions?: Array<{ state?: string; trade?: unknown; kind?: string }> }).actions ?? [];
+    for (const a of [...actions].reverse()) {
+      const raw = typeof a.trade === "string" ? (() => { try { return JSON.parse(a.trade); } catch { return null; } })() : a.trade;
+      const ticket = raw && typeof raw === "object" ? (Object.values(raw as Record<string, unknown>)[0] as Record<string, unknown> | undefined) : undefined;
+      if (!ticket) continue;
+      const tType = String(ticket.type ?? "");
+      if (sl === undefined && (tType === "stop_loss" || tType === "stop_loss_limit")) {
+        const p = Number(ticket.trigger_price);
+        if (Number.isFinite(p) && p > 0) sl = p;
+      }
+      if (sl === undefined && ticket.stop_loss && typeof ticket.stop_loss === "object") {
+        const p = Number((ticket.stop_loss as Record<string, unknown>).trigger_price);
+        if (Number.isFinite(p) && p > 0) sl = p;
+      }
+      if (tp === undefined && (tType === "take_profit" || tType === "take_profit_limit")) {
+        const p = Number(ticket.trigger_price);
+        if (Number.isFinite(p) && p > 0) tp = p;
+      }
+      if (tp === undefined && ticket.take_profit && typeof ticket.take_profit === "object") {
+        const p = Number((ticket.take_profit as Record<string, unknown>).trigger_price);
+        if (Number.isFinite(p) && p > 0) tp = p;
+      }
+    }
+    if (sl === undefined) {
+      for (const e of [...(journalEntries ?? [])].reverse()) {
+        if (e.type !== "order.modified") continue;
+        const sent = (e.content as unknown as { sent?: { type?: string; trigger_price?: number } })?.sent;
+        if (sent?.type === "stop_loss" && typeof sent.trigger_price === "number" && sent.trigger_price > 0) {
+          sl = sent.trigger_price;
+          break;
+        }
+      }
+    }
+    return { stopLoss: sl, takeProfit: tp };
+  })();
 
   const createdDate = (() => {
     if (trade.created_at) {
@@ -1126,7 +1158,7 @@ function AIDecisionDetails({ content }: { content: AIDecisionContent }) {
       )}
       {changed.length > 0 && (
         <div>
-          <div className="text-xs font-semibold opacity-80 mb-2">Affected Positions</div>
+          <div className="text-xs font-semibold opacity-80 mb-2">Updated Blocks</div>
           <div className="flex flex-wrap gap-1">
             {changed.map((position, idx) => (
               <Badge key={idx} variant="secondary" className="text-xs">

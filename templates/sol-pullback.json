@@ -1,7 +1,7 @@
 {
   "agentix": 1,
   "name": "sol-pullback",
-  "directions": "Buy SOL dips inside an uptrend on paper-dex. Size down when volatile. Exit on stop, target, stall, or sudden quote shock.",
+  "directions": "Buy SOL dips inside an uptrend on paper-dex. Size down when volatile. Protect with a venue-resting trailing stop and exit on target, stall, or sudden quote shock.",
   "explore": {
     "every": "1m"
   },
@@ -84,16 +84,10 @@
     "title": "sol pullback",
     "children": [
       {
-        "id": "sp_2",
-        "type": "logic",
-        "title": "uptrend",
-        "pass": "bars.body[0].close > ema50.body[0]"
-      },
-      {
         "id": "sp_3",
         "type": "logic",
         "title": "pullback",
-        "pass": "rsi14.body[0] < 45.0",
+        "pass": "bars.body[0].close > ema50.body[0] && rsi14.body[0] < 45.0",
         "keep": {
           "low": "bars.body[0].low",
           "atr": "atr14.body[0]",
@@ -109,198 +103,112 @@
         "ask": { "deadline": "60s", "catch": "up" }
       },
       {
-        "id": "sp_5",
-        "type": "if",
-        "title": "position sizing",
-        "children": [
-          {
-            "id": "sp_6",
-            "title": "calm",
-            "guard": "$('#pullback')[0].store.atr / bars.body[0].close < 0.03",
-            "children": [
-              {
-                "id": "sp_7",
-                "type": "order",
-                "title": "buy full",
-                "tags": ["buys"],
-                "via": "venue",
-                "bound": "once",
-                "fields": {
-                  "side": "buy",
-                  "type": "market",
-                  "qty": { "cel": "base_qty" }
-                },
-                "ask": { "deadline": "30s", "catch": { "retry": 3 } },
-                "no_return": true
-              }
-            ]
-          },
-          {
-            "id": "sp_8",
-            "title": "volatile",
-            "children": [
-              {
-                "id": "sp_9",
-                "type": "order",
-                "title": "buy half",
-                "tags": ["buys"],
-                "via": "venue",
-                "bound": "once",
-                "fields": {
-                  "side": "buy",
-                  "type": "market",
-                  "qty": { "cel": "base_qty / 2.0" }
-                },
-                "ask": { "deadline": "30s", "catch": { "retry": 3 } },
-                "no_return": true
-              }
-            ]
-          }
-        ]
+        "id": "sp_7",
+        "type": "order",
+        "title": "buy",
+        "tags": ["buys"],
+        "via": "venue",
+        "bound": "once",
+        "fields": {
+          "side": "buy",
+          "type": "market",
+          "qty": { "cel": "$('#pullback')[0].store.atr / bars.body[0].close < 0.03 ? base_qty : base_qty / 2.0" }
+        },
+        "ask": { "deadline": "30s", "catch": { "retry": 3 } },
+        "no_return": true
       },
       {
         "id": "sp_10",
-        "type": "all",
+        "type": "line",
         "title": "manage",
+        "let": {
+          "stop_px": "$('#pullback')[0].store.low - risk_atr * $('#pullback')[0].store.atr",
+          "target_px": "$('#pullback')[0].store.low + 3.0 * risk_atr * $('#pullback')[0].store.atr",
+          "shock_px": "$('#pullback')[0].store.low - 1.5 * risk_atr * $('#pullback')[0].store.atr"
+        },
         "children": [
           {
-            "id": "sp_11_lane",
-            "type": "line",
-            "title": "stop lane",
+            "id": "sp_11",
+            "type": "order",
+            "title": "trailing stop",
+            "tags": ["stops"],
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "sell",
+              "type": "stop_loss",
+              "qty": "held",
+              "trigger_price": { "cel": "stop_px" }
+            },
+            "update": {
+              "on": "bars",
+              "when": "bars.body[0].high - risk_atr * atr14.body[0] > self.trigger_price",
+              "fields": {
+                "trigger_price": { "cel": "bars.body[0].high - risk_atr * atr14.body[0]" }
+              }
+            },
+            "ask": { "deadline": "30s", "catch": { "retry": 3 } }
+          },
+          {
+            "id": "sp_exits",
+            "type": "race",
+            "title": "app exits",
             "children": [
               {
-                "id": "sp_11_above",
-                "type": "logic",
-                "title": "above stop",
-                "pass": "bars.body[0].close > $('#pullback')[0].store.low - risk_atr * $('#pullback')[0].store.atr"
-              },
-              {
-                "id": "sp_11",
-                "type": "order",
-                "title": "stop",
-                "tags": ["exits"],
-                "via": "venue",
-                "bound": "once",
-                "fields": {
-                  "side": "sell",
-                  "type": "stop_loss",
-                  "qty": "held",
-                  "trigger_price": {
-                    "cel": "$('#pullback')[0].store.low - risk_atr * $('#pullback')[0].store.atr"
+                "id": "sp_bar_exit_lane",
+                "type": "line",
+                "title": "target or timeout",
+                "children": [
+                  {
+                    "id": "sp_bar_exit_cond",
+                    "type": "logic",
+                    "title": "target or stalled",
+                    "pass": "bars.body[0].close >= target_px || bars.body[0].time - $('#pullback')[0].store.at >= max_hold_ms"
+                  },
+                  {
+                    "id": "sp_bar_close",
+                    "type": "order",
+                    "title": "close position",
+                    "tags": ["exits"],
+                    "via": "venue",
+                    "bound": "once",
+                    "fields": { "type": "close", "qty": "held" },
+                    "ask": { "deadline": "30s", "catch": { "retry": 3 } }
                   }
-                },
-                "ask": { "deadline": "30s", "catch": { "retry": 3 } },
-                "on_pass": [[".exits", "active", false]]
-              }
-            ]
-          },
-          {
-            "id": "sp_11_breach_lane",
-            "type": "line",
-            "title": "stop breach lane",
-            "children": [
-              {
-                "id": "sp_11_breached",
-                "type": "logic",
-                "title": "below stop",
-                "pass": "bars.body[0].close <= $('#pullback')[0].store.low - risk_atr * $('#pullback')[0].store.atr"
+                ]
               },
               {
-                "id": "sp_11_exit",
-                "type": "order",
-                "title": "immediate stop exit",
-                "tags": ["exits"],
-                "via": "venue",
-                "bound": "once",
-                "fields": {
-                  "side": "sell",
-                  "type": "market",
-                  "qty": "held"
-                },
-                "ask": { "deadline": "30s", "catch": { "retry": 3 } },
-                "on_pass": [[".exits", "active", false]]
-              }
-            ]
-          },
-          {
-            "id": "sp_12",
-            "type": "line",
-            "title": "target lane",
-            "children": [
-              {
-                "id": "sp_13",
-                "type": "logic",
-                "title": "target hit",
-                "pass": "bars.body[0].close >= $('#pullback')[0].store.low + 3.0 * risk_atr * $('#pullback')[0].store.atr"
-              },
-              {
-                "id": "sp_14",
-                "type": "order",
-                "title": "take profit",
-                "tags": ["exits"],
-                "via": "venue",
-                "bound": "once",
-                "fields": { "side": "sell", "type": "market", "qty": "held" },
-                "ask": { "deadline": "30s", "catch": { "retry": 3 } },
-                "on_pass": [[".exits", "active", false]]
-              }
-            ]
-          },
-          {
-            "id": "sp_15",
-            "type": "line",
-            "title": "time lane",
-            "children": [
-              {
-                "id": "sp_16",
-                "type": "logic",
-                "title": "stalled",
-                "pass": "bars.body[0].time - $('#pullback')[0].store.at >= max_hold_ms"
-              },
-              {
-                "id": "sp_17",
-                "type": "order",
-                "title": "time exit",
-                "tags": ["exits"],
-                "via": "venue",
-                "bound": "once",
-                "fields": { "side": "sell", "type": "market", "qty": "held" },
-                "ask": { "deadline": "30s", "catch": { "retry": 3 } },
-                "on_pass": [[".exits", "active", false]]
-              }
-            ]
-          },
-          {
-            "id": "sp_18",
-            "type": "line",
-            "title": "shock lane",
-            "children": [
-              {
-                "id": "sp_19",
-                "type": "listen",
-                "title": "price shock",
-                "on": "quotes",
-                "notify": true,
-                "pass": "has(quotes.body[0].bid) && double(quotes.body[0].bid) < $('#pullback')[0].store.low - 1.5 * risk_atr * $('#pullback')[0].store.atr",
-                "directions": "Explain the sudden quote drop relative to the pullback low."
-              },
-              {
-                "id": "sp_20",
-                "type": "logic",
-                "title": "confirm exit",
-                "asks_user": "go",
-                "ask": { "deadline": "15m", "catch": "end_group" }
-              },
-              {
-                "id": "sp_21",
-                "type": "order",
-                "title": "shock exit",
-                "tags": ["exits"],
-                "via": "venue",
-                "bound": "once",
-                "fields": { "side": "sell", "type": "market", "qty": "held" },
-                "ask": { "deadline": "30s", "catch": { "retry": 3 } },
-                "on_pass": [[".exits", "active", false]]
+                "id": "sp_18",
+                "type": "line",
+                "title": "shock lane",
+                "children": [
+                  {
+                    "id": "sp_19",
+                    "type": "listen",
+                    "title": "price shock",
+                    "on": "quotes",
+                    "notify": true,
+                    "pass": "has(quotes.body[0].bid) && double(quotes.body[0].bid) < shock_px",
+                    "directions": "Explain the sudden quote drop relative to the pullback low."
+                  },
+                  {
+                    "id": "sp_20",
+                    "type": "logic",
+                    "title": "confirm exit",
+                    "asks_user": "go",
+                    "ask": { "deadline": "15m", "catch": "end_group" }
+                  },
+                  {
+                    "id": "sp_21",
+                    "type": "order",
+                    "title": "shock exit",
+                    "tags": ["exits"],
+                    "via": "venue",
+                    "bound": "once",
+                    "fields": { "type": "close", "qty": "held" },
+                    "ask": { "deadline": "30s", "catch": { "retry": 3 } }
+                  }
+                ]
               }
             ]
           }

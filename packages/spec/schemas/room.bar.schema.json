@@ -31,6 +31,10 @@
         "volume": {
           "type": "number",
           "description": "The volume traded."
+        },
+        "simulated": {
+          "type": "boolean",
+          "description": "Marks made-up data."
         }
       },
       "required": [

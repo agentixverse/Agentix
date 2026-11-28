@@ -82,8 +82,10 @@ Names have dots, read from left to right. In this table, `<thread>` and the like
 | [`market.<thread>.<assets>.bar.<interval>`](/reference/threads/rooms/bar) | the thread that serves those bars |
 | [`market.<thread>.<assets>.quote`](/reference/threads/rooms/quote) | the same thread |
 | [`market.<thread>.<assets>.depth`](/reference/threads/rooms/depth) | the same thread |
-| [`orders.{orb}.report`](/reference/threads/rooms/orders-report) | the trading thread, a message per report |
-| [`statement.{orb}`](/reference/threads/rooms/statement) | the network thread, or the paper venue on a paper orb |
+| `market.<thread>.<assets>.mark` | the same thread (when `capabilities.market_data.marks` is declared; schema `room.mark`) |
+| `market.<thread>.<assets>.funding` | the same thread (when `capabilities.market_data.funding` is declared; schema `room.funding`) |
+| [`orders.<thread>.{orb}.report`](/reference/threads/rooms/orders-report) | the trading thread, or the paper venue on a paper orb, a message per report |
+| [`statement.<thread>.{orb}`](/reference/threads/rooms/statement) | the network thread, or the paper venue on a paper orb |
 | [`data.<thread>.<topic>`](/reference/threads/rooms/data) | a data thread, such as `data.cryptonews.news-eth` |
 | [`journal.<sector>.<mission>`](/reference/threads/rooms/journal) | the host, after each entry of that mission is written |
 | [`journal.<sector>`](/reference/threads/rooms/journal) | the host, for entries that belong to no mission |

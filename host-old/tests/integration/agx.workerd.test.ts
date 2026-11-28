@@ -43,7 +43,7 @@ async function said(room) {
     }
     if (SAYS.quotes && room === "clock.5s" && r.name.endsWith(".quote")) { const q = await quote({}); publish(r.name, [q], { time: q.as_of }); }
   }
-  if (SAYS.statement && room === "clock.5s") { const s = await statement({}); publish("statement.{orb}", [s], { time: s.as_of }); }
+  if (SAYS.statement && room === "clock.5s") { const s = await statement({}); publish("statement.agx-test.{orb}", [s], { time: s.as_of }); }
 }
 export default thread({
   serves: ${o.serves},
@@ -132,7 +132,7 @@ describe("a thread built to break each check fails that check", () => {
   }, 40_000);
 
   test("a statement whose broadcast claims a time after it was heard", async () => {
-    const over = { says: `{ bars: true, quotes: true }`, on: `if (room === "clock.5s") publish("statement.{orb}", [{ as_of: Date.now() + 3600000, balances: [] }], { time: Date.now() }); await said(room);` };
+    const over = { says: `{ bars: true, quotes: true }`, on: `if (room === "clock.5s") publish("statement.agx-test.{orb}", [{ as_of: Date.now() + 3600000, balances: [] }], { time: Date.now() }); await said(room);` };
     expect(await failures(thread(over))).toContain("a statement's as_of is no later than its read");
   }, 40_000);
 });

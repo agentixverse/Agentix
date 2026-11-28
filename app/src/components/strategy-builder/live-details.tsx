@@ -6,7 +6,7 @@ import { AlertTriangle, ArrowRight, Check, Code2, ExternalLink, Layers, OctagonX
 import { getApiErrorMessage } from "@/api/client";
 import type { HostDeployment } from "@/api/hooks/use-deployments";
 import type { MissionRow } from "@/api/hooks/use-trades";
-import { saveGroupRequest, templateChatRequest, type CheckAnswer } from "@/api/hooks/use-templates";
+import { saveGroupRequest, templateChatRequest, useOrderSchema, type CheckAnswer } from "@/api/hooks/use-templates";
 import type { JournalRow } from "@/api/hooks/use-tests";
 import { closeRequest, killRequest, stopRequest } from "@/api/hooks/use-trades";
 import type { Orb } from "@/types/orb";
@@ -154,6 +154,11 @@ function LiveBlockPanel({
   const flat = React.useMemo(() => walkStrategyTree(doc.tree), [doc.tree]);
   const parsed = flat.find((p) => p.id === blockId);
   const tab = nav.search.tab ?? "details";
+  const orderVia = parsed?.node.type === "order" ? parsed.node.via : undefined;
+  const viaConn = orderVia ? (doc.connections[orderVia] as { trade?: string; mode?: string } | undefined) : undefined;
+  const orderTypeNow = parsed?.node.type === "order" ? String(parsed.node.fields?.type ?? "market") : undefined;
+  const orderSchemaQuery = useOrderSchema(viaConn?.trade, viaConn?.mode ?? "spot", orderTypeNow);
+  const orderSchema = orderSchemaQuery.data;
 
   if (!parsed) {
     return (
@@ -326,26 +331,55 @@ function LiveBlockPanel({
 
             {n.type === "order" ? (
               <div className="space-y-2.5 rounded-xl border bg-muted/30 p-3">
-                <div className="text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">Spot order fields</div>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">
+                    {(orderSchema?.mode ?? viaConn?.mode ?? "spot").toUpperCase()} order fields
+                  </div>
+                  {orderSchema && !orderSchema.venue_supports_stops ? (
+                    <span className="rounded bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">
+                      Harness-managed exits
+                    </span>
+                  ) : null}
+                </div>
+                {orderSchema && !orderSchema.venue_supports_stops ? (
+                  <p className="text-[11px] leading-snug text-muted-foreground">
+                    This venue does not support native resting stops. Exits are harness-managed — Agentix must stay online to exit.
+                  </p>
+                ) : null}
                 <div className="grid grid-cols-2 gap-2">
-                  <label className="space-y-1">
-                    <span className="text-[10.5px] text-muted-foreground">Side</span>
-                    <select
-                      value={String(n.fields?.side ?? "buy")}
-                      onChange={(e) => patchOrderField({ side: e.target.value })}
-                      className="w-full rounded-lg border bg-background px-2 py-1 font-medium outline-none"
-                    >
-                      <option value="buy">buy</option>
-                      <option value="sell">sell</option>
-                    </select>
-                  </label>
+                  {String(n.fields?.type ?? "market") !== "close" ? (
+                    <label className="space-y-1">
+                      <span className="text-[10.5px] text-muted-foreground">Side</span>
+                      <select
+                        value={String(n.fields?.side ?? "buy")}
+                        onChange={(e) => patchOrderField({ side: e.target.value })}
+                        className="w-full rounded-lg border bg-background px-2 py-1 font-medium outline-none"
+                      >
+                        <option value="buy">buy</option>
+                        <option value="sell">sell</option>
+                      </select>
+                    </label>
+                  ) : (
+                    <div className="space-y-1">
+                      <span className="text-[10.5px] text-muted-foreground">Action</span>
+                      <div className="rounded-lg border bg-muted/40 px-2 py-1 text-[11.5px] font-medium text-muted-foreground">
+                        Mode-agnostic close
+                      </div>
+                    </div>
+                  )}
                   <label className="space-y-1">
                     <span className="text-[10.5px] text-muted-foreground">Order type</span>
                     <select
                       value={String(n.fields?.type ?? "market")}
                       onChange={(e) => {
-                        const nextType = e.target.value as SpotOrderType;
+                        const nextType = e.target.value as SpotOrderType | "close";
                         const extra: Record<string, unknown> = { type: nextType };
+                        if (nextType === "close") {
+                          extra.side = undefined;
+                          if (!n.fields?.qty) extra.qty = "held";
+                        } else if (!n.fields?.side) {
+                          extra.side = "buy";
+                        }
                         if (nextType === "stop_loss" || nextType === "stop_loss_limit" || nextType === "take_profit" || nextType === "take_profit_limit") {
                           if (!n.fields?.trigger_price) extra.trigger_price = { cel: "bars.body[0].close * 0.95" };
                         } else {
@@ -361,7 +395,7 @@ function LiveBlockPanel({
                         if (nextType === "oco") {
                           extra.stop_loss = { trigger_price: { cel: "bars.body[0].close * 0.95" } };
                           extra.take_profit = { trigger_price: { cel: "bars.body[0].close * 1.08" } };
-                        } else {
+                        } else if (!orderSchema?.brackets) {
                           extra.stop_loss = undefined;
                           extra.take_profit = undefined;
                         }
@@ -369,14 +403,117 @@ function LiveBlockPanel({
                       }}
                       className="w-full rounded-lg border bg-background px-2 py-1 font-medium outline-none"
                     >
-                      {SPOT_ORDER_TYPES.map((o) => (
-                        <option key={o.id} value={o.id}>
-                          {o.label} {o.qualifiesStop ? "✓" : ""}
-                        </option>
-                      ))}
+                      {orderSchema?.subtypes?.length ? (
+                        <>
+                          <optgroup label="Execution">
+                            {orderSchema.subtypes
+                              .filter((s) => s.category === "execution")
+                              .map((s) => (
+                                <option key={s.type} value={s.type}>
+                                  {s.type === "close" ? "Close (mode-agnostic)" : s.type}
+                                </option>
+                              ))}
+                          </optgroup>
+                          {orderSchema.subtypes.some((s) => s.category === "venue_protection") ? (
+                            <optgroup label="Venue Protection (survives offline)">
+                              {orderSchema.subtypes
+                                .filter((s) => s.category === "venue_protection")
+                                .map((s) => (
+                                  <option key={s.type} value={s.type}>
+                                    {s.type.replaceAll("_", " ")} ✓
+                                  </option>
+                                ))}
+                            </optgroup>
+                          ) : null}
+                        </>
+                      ) : (
+                        <>
+                          <optgroup label="Execution">
+                            <option value="market">Market</option>
+                            <option value="limit">Limit</option>
+                            <option value="close">Close (mode-agnostic)</option>
+                          </optgroup>
+                          <optgroup label="Venue Protection (survives offline)">
+                            {SPOT_ORDER_TYPES.filter((o) => o.id !== "market" && o.id !== "limit").map((o) => (
+                              <option key={o.id} value={o.id}>
+                                {o.label} {o.qualifiesStop ? "✓" : ""}
+                              </option>
+                            ))}
+                          </optgroup>
+                        </>
+                      )}
                     </select>
                   </label>
                 </div>
+
+                {/* Sparse optional Venue Protection brackets (only shown when venue declares brackets: true) */}
+                {orderSchema?.brackets && (n.fields?.type === "market" || n.fields?.type === "limit") && n.fields?.side === "buy" ? (
+                  <div className="space-y-1.5 rounded-lg border border-dashed bg-background/60 p-2">
+                    <div className="text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
+                      Venue Protection Brackets (survives offline)
+                    </div>
+                    {(["stop_loss", "take_profit"] as const).map((bk) => {
+                      const val = n.fields?.[bk] as { trigger_price?: unknown } | undefined;
+                      return (
+                        <div key={bk} className="flex items-center justify-between gap-2 text-[11px]">
+                          <span className="font-mono text-muted-foreground">{bk}</span>
+                          {val ? (
+                            <div className="flex items-center gap-1.5">
+                              <input
+                                value={
+                                  typeof val.trigger_price === "object" && val.trigger_price && "cel" in val.trigger_price
+                                    ? String((val.trigger_price as { cel: string }).cel)
+                                    : String(val.trigger_price ?? "")
+                                }
+                                onChange={(e) => patchOrderField({ [bk]: { trigger_price: { cel: e.target.value } } })}
+                                className="w-36 rounded border bg-background px-1.5 py-0.5 font-mono text-[10.5px] outline-none focus:border-primary"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => patchOrderField({ [bk]: undefined })}
+                                className="text-[10px] text-muted-foreground hover:text-foreground"
+                              >
+                                Clear
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                patchOrderField({
+                                  [bk]: { trigger_price: { cel: bk === "stop_loss" ? "bars.body[0].close * 0.95" : "bars.body[0].close * 1.05" } },
+                                })
+                              }
+                              className="rounded border border-dashed px-2 py-0.5 text-[10px] text-muted-foreground hover:border-foreground/40 hover:text-foreground"
+                            >
+                              Empty · + Set
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : null}
+
+                {/* Protection Posture summary for this entry block from `composer check` */}
+                {(() => {
+                  const prot = (check?.protection ?? []).find((p) => p.entry_block === parsed.number);
+                  if (!prot) return null;
+                  return (
+                    <div className="flex items-center justify-between gap-2 rounded-lg border bg-background/70 px-2.5 py-1.5 text-[11px]">
+                      <span className="text-muted-foreground">Protection</span>
+                      {prot.survives_offline ? (
+                        <span className="font-medium text-emerald-500">
+                          Venue-held stop · survives offline{prot.venue_stop_updates_on ? " (trailing needs online)" : ""}
+                        </span>
+                      ) : (
+                        <span className="font-medium text-amber-500">
+                          Harness-managed exit only · Agentix must stay online
+                        </span>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 <label className="block space-y-1">
                   <span className="text-[10.5px] text-muted-foreground">Quantity (`held` or CEL expression)</span>

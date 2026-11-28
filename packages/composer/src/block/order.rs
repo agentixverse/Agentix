@@ -15,6 +15,7 @@ use super::{Act, Deployment, Reply, Run};
 use crate::connection::{self, Kind};
 use crate::file::Refusal;
 use crate::formula::{self, Wants};
+use crate::modes::{self, ModeSpec};
 use crate::shapes::DoorStatus;
 use crate::shell::{BlockShell, CheckCtx, KeepFormula, Settle, SettleInput, ShellHeader, ShellView, StopGap, Turned};
 use crate::tree::Node;
@@ -22,15 +23,11 @@ use crate::types::Types;
 use ego_tree::{NodeId, Tree};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
-/// The fields whose formulas give a number: a quantity or a price.
-const NUMBERS: [&str; 4] = ["qty", "quote_qty", "price", "trigger_price"];
-const ATTACHMENTS: [&str; 2] = ["stop_loss", "take_profit"];
-
-/// Whether an order of this type rests at the venue: every type but `market`.
+/// Whether an order of this type rests at the venue: delegated to the mode (false for `market` and `close`).
 pub fn rests(order_type: &str) -> bool {
-    order_type != "market"
+    modes::spot::SPOT.rests(order_type)
 }
 
 pub struct OrderShell {
@@ -45,13 +42,19 @@ impl BlockShell for OrderShell {
 
     fn turn(&self, view: &ShellView<'_>) -> Turned {
         let block = view.block_json();
+        let via_name = block.get("via").and_then(Value::as_str).unwrap_or("door").to_string();
+        let conn_val = view.file.pointer(&format!("/connections/{via_name}")).cloned().unwrap_or(Value::Null);
+        let Some(mode) = modes::for_connection(&conn_val) else {
+            let mode_name = conn_val.get("mode").and_then(Value::as_str).unwrap_or("unknown");
+            return Turned { act: Act::Fail(format!("portfolio mode \"{mode_name}\" is not built")), notes: vec![] };
+        };
         let fields = block.get("fields").cloned().unwrap_or(json!({}));
-        let order = match resolve_view(view, &fields, "") {
+        let order = match resolve_view(view, &fields, "", mode.numeric_fields()) {
             Ok(v) => v,
             Err(Problem::CantSay(formula, why)) => return Turned { act: Act::CantSay { formula, why }, notes: vec![] },
             Err(Problem::Bad(why)) => return Turned { act: Act::Fail(why), notes: vec![] },
         };
-        if order.get("side").and_then(Value::as_str) == Some("buy") {
+        if mode.is_entry(&order) {
             if view.deployment() != Deployment::Deployed {
                 return Turned { act: Act::Hold(format!("the deployment is {}: only exits run", view.deployment().word())), notes: vec![] };
             }
@@ -70,13 +73,11 @@ impl BlockShell for OrderShell {
                 Err(StopGap::Fail(why)) => return Turned { act: Act::Fail(why), notes: vec![] },
             }
         }
-        // Expectation ranges survive the strict spot-venue schema by riding OUTSIDE the validated
-        // `order` shape (blocks/order.12: an expectation never refuses an order). Rule 9 checks
-        // already ran at save; at order time the door never refuses on them.
-        if let Err(why) = validate_resolved(&order) {
+        // Expectation ranges survive the strict mode-venue schema by riding OUTSIDE the validated
+        // `order` shape (blocks/order.12: an expectation never refuses an order).
+        if let Err(why) = mode.validate_door_order(&order) {
             return Turned { act: Act::Fail(why), notes: vec![] };
         }
-        let via_name = block.get("via").and_then(Value::as_str).unwrap_or("door").to_string();
         let mut body = json!({ "via": block.get("via").cloned().unwrap_or(Value::Null), "order": order });
         // Build plan 8.2a (composer/expectations, blocks/order.12): the block's own expectations
         // ride with the ask so the door can measure this order against them.
@@ -179,49 +180,9 @@ pub fn turn(run: &mut Run, id: NodeId) -> Act {
     shell.turn(&view).act
 }
 
-/// Validate a temporary door-shaped copy against the canonical spot order schema. Numeric quantities and
-/// prices are already checked positive by `resolve`; the host converts them to Amounts and tick decimals
-/// later, so use shape-only placeholders here and never send those placeholders to the door.
+/// Validate a temporary door-shaped copy against the default (`spot`) mode's door order schema.
 pub fn validate_resolved(v: &Value) -> Result<(), String> {
-    use std::sync::OnceLock;
-    static VALIDATOR: OnceLock<(boon::Schemas, boon::SchemaIndex)> = OnceLock::new();
-    let (schemas, index) = VALIDATOR.get_or_init(|| {
-        let schema: Value = serde_json::from_str(include_str!("../../../spec/schemas/spot.order.schema.json"))
-            .expect("spot order schema is JSON");
-        let (mut schemas, mut compiler) = (boon::Schemas::new(), boon::Compiler::new());
-        let url = "https://agentix.invalid/schemas/spot.order.schema.json";
-        compiler.add_resource(url, schema).expect("one spot schema");
-        let index = compiler.compile(url, &mut schemas).expect("spot schema compiles");
-        (schemas, index)
-    });
-    fn normalized(v: &mut Value) -> Result<(), String> {
-        if let Some(o) = v.as_object_mut() {
-            for (key, value) in o.iter_mut() {
-                if value.is_number() && matches!(key.as_str(), "qty" | "quote_qty" | "price" | "trigger_price") && !value.as_f64().is_some_and(|n| n.is_finite() && n > 0.0) {
-                    return Err(format!("{key} must be above 0, got {value}"));
-                }
-                if (value.is_number() && matches!(key.as_str(), "qty" | "quote_qty")) || (key == "qty" && value == "held") {
-                    *value = json!({"amount": "1", "asset": "validation", "decimals": 0});
-                } else if value.is_number() && matches!(key.as_str(), "price" | "trigger_price") {
-                    *value = json!("1");
-                } else {
-                    normalized(value)?;
-                }
-            }
-        }
-        Ok(())
-    }
-    if v.get("qty") == Some(&json!("held")) && v.get("side") == Some(&json!("buy")) {
-        return Err("a buy can't be sized \"held\": it sells what is held, and a buy holds nothing yet".into());
-    }
-    let mut order = v.clone();
-    normalized(&mut order)?;
-    if let Some(o) = order.as_object_mut() {
-        // Assets come from `via` and are not part of the block's fields.
-        o.insert("assets".into(), json!(["validation:base", "validation:quote"]));
-    }
-    schemas.validate(&json!({"spot": order}), *index)
-        .map_err(|e| format!("resolved order {v} does not match the spot schema: {e}"))
+    modes::spot::SPOT.validate_door_order(v)
 }
 
 enum Problem {
@@ -231,19 +192,19 @@ enum Problem {
 }
 
 pub(crate) fn resolve_value(run: &Run, id: NodeId, v: &Value, key: &str) -> Result<Value, (bool, String, String)> {
-    resolve(run, id, v, key).map_err(|e| match e {
+    resolve(run, id, v, key, modes::spot::SPOT.numeric_fields()).map_err(|e| match e {
         Problem::CantSay(formula, why) => (true, formula, why),
         Problem::Bad(why) => (false, String::new(), why),
     })
 }
 
-fn resolve_view(view: &ShellView<'_>, v: &Value, key: &str) -> Result<Value, Problem> {
+fn resolve_view(view: &ShellView<'_>, v: &Value, key: &str, numbers: &[&str]) -> Result<Value, Problem> {
     match v {
         Value::Object(o) if o.len() == 1 && o.get("cel").is_some_and(Value::is_string) => {
             let text = o["cel"].as_str().unwrap();
-            let wants = if NUMBERS.contains(&key) { Wants::Number } else { Wants::Any };
+            let wants = if numbers.contains(&key) { Wants::Number } else { Wants::Any };
             let got = view.formula(text, wants).map_err(|why| Problem::CantSay(text.to_string(), why))?;
-            if NUMBERS.contains(&key) && !got.as_f64().is_some_and(|n| n.is_finite() && n > 0.0) {
+            if numbers.contains(&key) && !got.as_f64().is_some_and(|n| n.is_finite() && n > 0.0) {
                 return Err(Problem::Bad(format!("{key} is {got}: a quantity or a price must be a number above 0")));
             }
             Ok(got)
@@ -251,11 +212,11 @@ fn resolve_view(view: &ShellView<'_>, v: &Value, key: &str) -> Result<Value, Pro
         Value::Object(o) => {
             let mut out = Map::new();
             for (k, x) in o {
-                out.insert(k.clone(), resolve_view(view, x, k)?);
+                out.insert(k.clone(), resolve_view(view, x, k, numbers)?);
             }
             Ok(Value::Object(out))
         }
-        Value::Number(n) if NUMBERS.contains(&key) && n.as_f64().is_none_or(|n| n <= 0.0) => {
+        Value::Number(n) if numbers.contains(&key) && n.as_f64().is_none_or(|n| n <= 0.0) => {
             Err(Problem::Bad(format!("{key} is {n}: a quantity must be above 0")))
         }
         other => Ok(other.clone()),
@@ -263,13 +224,13 @@ fn resolve_view(view: &ShellView<'_>, v: &Value, key: &str) -> Result<Value, Pro
 }
 
 /// Each field's value: a formula run, a value as written. A quantity or a price must be a number above 0.
-fn resolve(run: &Run, id: NodeId, v: &Value, key: &str) -> Result<Value, Problem> {
+fn resolve(run: &Run, id: NodeId, v: &Value, key: &str, numbers: &[&str]) -> Result<Value, Problem> {
     match v {
         Value::Object(o) if o.len() == 1 && o.get("cel").is_some_and(Value::is_string) => {
             let text = o["cel"].as_str().unwrap();
-            let wants = if NUMBERS.contains(&key) { Wants::Number } else { Wants::Any };
+            let wants = if numbers.contains(&key) { Wants::Number } else { Wants::Any };
             let got = run.formula(id, text, wants).map_err(|why| Problem::CantSay(text.to_string(), why))?;
-            if NUMBERS.contains(&key) && !got.as_f64().is_some_and(|n| n.is_finite() && n > 0.0) {
+            if numbers.contains(&key) && !got.as_f64().is_some_and(|n| n.is_finite() && n > 0.0) {
                 return Err(Problem::Bad(format!("{key} is {got}: a quantity or a price must be a number above 0")));
             }
             Ok(got)
@@ -277,11 +238,11 @@ fn resolve(run: &Run, id: NodeId, v: &Value, key: &str) -> Result<Value, Problem
         Value::Object(o) => {
             let mut out = Map::new();
             for (k, x) in o {
-                out.insert(k.clone(), resolve(run, id, x, k)?);
+                out.insert(k.clone(), resolve(run, id, x, k, numbers)?);
             }
             Ok(Value::Object(out))
         }
-        Value::Number(n) if NUMBERS.contains(&key) && n.as_f64().is_none_or(|n| n <= 0.0) => Err(Problem::Bad(format!("{key} is {n}: a quantity must be above 0"))),
+        Value::Number(n) if numbers.contains(&key) && n.as_f64().is_none_or(|n| n <= 0.0) => Err(Problem::Bad(format!("{key} is {n}: a quantity must be above 0"))),
         other => Ok(other.clone()),
     }
 }
@@ -302,23 +263,12 @@ pub fn stands(block: &Value, status: DoorStatus, filled: Option<&str>) -> Option
 
 /// Validate a resolved order (literals + traced CEL types) against `composer.order.schema.json`.
 pub fn validate_composer_order(v: &Value) -> Result<(), String> {
-    static VALIDATOR: OnceLock<(boon::Schemas, boon::SchemaIndex)> = OnceLock::new();
-    let (schemas, index) = VALIDATOR.get_or_init(|| {
-        let schema: Value = serde_json::from_str(include_str!("../../../spec/schemas/composer.order.schema.json"))
-            .expect("composer order schema is JSON");
-        let (mut schemas, mut compiler) = (boon::Schemas::new(), boon::Compiler::new());
-        let url = "https://agentix.invalid/schemas/composer.order.schema.json";
-        compiler.add_resource(url, schema).expect("one composer order schema");
-        let index = compiler.compile(url, &mut schemas).expect("composer order schema compiles");
-        (schemas, index)
-    });
-    schemas
-        .validate(v, *index)
-        .map_err(|e| format!("order fields do not match the composer order schema: {e}"))
+    modes::spot::SPOT.validate_composer_order(v)
 }
 
 /// Validate a door answer connection value (`{ body, as_of, age }`) against `composer.door-answer.schema.json`.
 pub fn validate_door_answer(v: &Value) -> Result<(), String> {
+    use std::sync::OnceLock;
     static VALIDATOR: OnceLock<(boon::Schemas, boon::SchemaIndex)> = OnceLock::new();
     let (schemas, index) = VALIDATOR.get_or_init(|| {
         let schema: Value = serde_json::from_str(include_str!("../../../spec/schemas/composer.door-answer.schema.json"))
@@ -373,6 +323,7 @@ fn sample_for_schema(schema: &Value) -> Result<Value, String> {
 fn trace_fields(
     v: &Value,
     key: &str,
+    numbers: &[&str],
     names: &BTreeMap<String, formula::Name>,
     blocks: &dyn Fn(&str) -> (u64, Value),
     types: &Arc<Types>,
@@ -380,7 +331,7 @@ fn trace_fields(
     match v {
         Value::Object(o) if o.len() == 1 && o.get("cel").is_some_and(Value::is_string) => {
             let text = o["cel"].as_str().unwrap_or_default();
-            let wants = if NUMBERS.contains(&key) { Wants::Number } else { Wants::Any };
+            let wants = if numbers.contains(&key) { Wants::Number } else { Wants::Any };
             let Ok(compiled) = formula::compile(text) else { return Ok(None) };
             let Ok(schema) = compiled.output_schema(names, blocks, wants, types) else { return Ok(None) };
             sample_for_schema(&schema).map(Some).map_err(|why| format!("{key}'s formula \"{text}\": {why}"))
@@ -388,14 +339,14 @@ fn trace_fields(
         Value::Object(o) => {
             let mut out = Map::new();
             for (k, x) in o {
-                match trace_fields(x, k, names, blocks, types)? {
+                match trace_fields(x, k, numbers, names, blocks, types)? {
                     Some(v) => out.insert(k.clone(), v),
                     None => return Ok(None),
                 };
             }
             Ok(Some(Value::Object(out)))
         }
-        Value::String(s) if NUMBERS.contains(&key) => {
+        Value::String(s) if numbers.contains(&key) => {
             if let Ok(n) = s.parse::<f64>() {
                 if n.is_finite() && n > 0.0 {
                     return Ok(Some(json!(n)));
@@ -426,22 +377,28 @@ fn check_one(doc: &Value, tree: &Tree<Node>, surface: &Value, id: NodeId) -> Vec
     let Some(Kind::Trade { trade, mode, .. }) = connections.get(via).map(|c| &c.kind) else {
         return out;
     };
+    let Some(mode_spec) = modes::get(mode) else {
+        out.push(refuse("via", "connection.missing_trade", format!("portfolio mode \"{mode}\" is not built")));
+        return out;
+    };
     if connection::has_surface(surface) {
         let declared = &surface["trading"][trade][mode];
         let order_type = block.pointer("/fields/type").and_then(Value::as_str).unwrap_or("");
         let types: Vec<&str> = declared.get("order_types").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
-        if !types.contains(&order_type) {
+        // Universal `type: "close"` is supported on every trading venue/mode via the mode's `close` contract.
+        if order_type != "close" && !types.contains(&order_type) {
             out.push(refuse("fields/type", "order.unsupported_type", format!("{trade} doesn't declare the order type {order_type} for {mode}: it serves {}", types.join(", "))));
         }
         // An oco's own stop_loss and take_profit legs are checked against the thread's oco declaration (above), not brackets (order rule 6).
         if order_type != "oco" && declared.get("brackets") != Some(&Value::Bool(true)) {
-            for a in ATTACHMENTS.iter().filter(|a| block.pointer(&format!("/fields/{a}")).is_some()) {
+            for a in mode_spec.attachment_fields().iter().filter(|a| block.pointer(&format!("/fields/{a}")).is_some()) {
                 out.push(refuse(&format!("fields/{a}"), "order.no_brackets", format!("an attached {a} needs a thread that declares brackets, and {trade} doesn't: make it its own order block")));
             }
         }
     }
-    if block.pointer("/fields/qty") == Some(&json!("held")) && block.pointer("/fields/side") == Some(&json!("buy")) {
-        out.push(refuse("fields/qty", "order.held_buy", "a buy can't be sized \"held\": it sells what is held, and a buy holds nothing yet; give the buy its qty".into()));
+    let fields_val = block.get("fields").unwrap_or(&Value::Null);
+    if block.pointer("/fields/qty") == Some(&json!("held")) && mode_spec.is_entry(fields_val) {
+        out.push(refuse("fields/qty", "order.held_buy", "an entry can't be sized \"held\": it closes what is held, and an entry holds nothing yet; give the entry its qty".into()));
     }
     if let Some(fields) = block.get("fields") {
         let in_copy = n.ancestors().any(|a| a.value().each.is_some());
@@ -460,10 +417,20 @@ fn check_one(doc: &Value, tree: &Tree<Node>, surface: &Value, id: NodeId) -> Vec
             let each: Vec<Value> = at.iter().map(|b| kept.get(b).cloned().unwrap_or(json!({}))).collect();
             (at.len().max(1) as u64, formula::found_schema(s, &each))
         };
+        let blocks_at = |s: &str, idx: Option<usize>| -> (u64, Value) {
+            let at = connection::found(tree, s);
+            let each: Vec<Value> = match idx {
+                Some(i) => at.get(i).map(|b| kept.get(b).cloned().unwrap_or(json!({}))).into_iter().collect(),
+                None => at.iter().map(|b| kept.get(b).cloned().unwrap_or(json!({}))).collect(),
+            };
+            (at.len().max(1) as u64, formula::found_schema(s, &each))
+        };
         let types = Arc::new(Types::default());
-        match trace_fields(fields, "", &names, &blocks, &types) {
+        // Inject scoped `let` bindings visible at this node using the real block stores and types.
+        crate::connection::inject_let_names_at(doc, tree, &node.pointer, &mut names, &blocks_at, &types);
+        match trace_fields(fields, "", mode_spec.numeric_fields(), &names, &blocks, &types) {
             Ok(Some(traced)) => {
-                if let Err(why) = validate_composer_order(&traced) {
+                if let Err(why) = mode_spec.validate_composer_order(&traced) {
                     out.push(refuse("fields", "order.invalid", why));
                 }
             }

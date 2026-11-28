@@ -499,7 +499,7 @@ describe("nothing calls the officer", () => {
     const i = await w.opened("unexplained_money");
     await w.said(i.id);
     const bus = (await w.call("GET", "/bus")).body;
-    expect(bus.room_counts[`statement.${w.orb.id}`]).toBeGreaterThan(0);
+    expect(Object.entries(bus.room_counts as Record<string, number>).some(([k, v]) => k.startsWith("statement.") && k.endsWith(`.${w.orb.id}`) && v > 0)).toBe(true);
     expect(bus.rooms.map((s: any) => s.name)).toContain("the compliance officer");
   }, 40_000);
 

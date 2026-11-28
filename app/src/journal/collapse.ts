@@ -5,6 +5,7 @@ export type CollapsedJournalItem =
   | { kind: "refusal-group"; id: string; entryType: string; reason: string; entries: JournalEntry[] };
 
 const COLLAPSIBLE_TYPES = new Set([
+  "refused",
   "order.refused",
   "block.failed",
   "action.refused",

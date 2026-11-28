@@ -85,7 +85,7 @@ fn children(tree: &mut Tree<Node>, at: NodeId, v: &Value) {
         let branch = kind.as_deref() == Some("if");
         let n = match kind.as_deref() {
             Some("if") => format!("{number}{}", (b'a' + i as u8) as char),
-            Some("all") => format!("{number}·{}", i + 1),
+            Some("all" | "race") => format!("{number}·{}", i + 1),
             // A line, a branch, or a node with no type: by where it sits.
             _ => format!("{number}.{}", i + 1),
         };

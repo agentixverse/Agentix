@@ -646,7 +646,7 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
 
   /** One door ask: an order opens (or closes, if it sells what is held); a stop rests; a close closes. The ASK's side/qty/type/price are honored, not the batch ticket's. */
   const doorAsk = async (ask: Ask): Promise<DoorReply> => {
-    const body = ask.body as { order?: { side?: string; type?: string; qty?: number | string; price?: number | string; trigger_price?: number | string; stop_loss?: { trigger_price?: number | string; price?: number | string } }; close?: unknown; trades?: string[] };
+    const body = ask.body as { order?: { side?: string; type?: string; qty?: number | string; price?: number | string; trigger_price?: number | string; stop_loss?: { trigger_price?: number | string; price?: number | string } }; close?: unknown; trades?: string[]; replace?: boolean };
     // The mode's own fields from the batch trade, overwriting only what this ask actually names, including the bracket
     // (door-bridge:156 carries a stop as stop_loss: bracket(...) — so the door's strict entry fit sees an attached trigger
     // and spot.ts:91 refuses off-tick values instead of rounding them).
@@ -664,6 +664,10 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
       return frag;
     };
     if (body.order) {
+      // Universal mode-agnostic `type: "close"` maps to the mode's market close order in replay.
+      if (body.order.type === "close") {
+        body.order = { ...body.order, type: "market", side: testFills.closeSide };
+      }
       const orderType = body.order.type;
       const isStopType = orderType === testFills.stopType || orderType === "stop_loss_limit";
       const isTargetType = orderType === "take_profit" || orderType === "take_profit_limit";
@@ -717,10 +721,10 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
         // the new one fits; a limit, take profit, take_profit_limit, or oco is a sized close, which the door refuses
         // while a stop rests (decideClose, engine.ts), and the stop stays. Numeric exits keep their pools.
         let replaced: (typeof stops)[number] | undefined;
-        if (body.order.qty === "held") {
+        if (body.order.qty === "held" || body.replace === true) {
           // The door's resting stop (activeStop): a stop_loss, stop_loss_limit, or oco's stop arm of the mission, oldest first.
           const resting = stops.filter((s) => s.ask.mission === owner.id && s.kind === "stop");
-          if (resting.length && !isStopType) {
+          if (resting.length && !isStopType && body.order.qty === "held") {
             const reason = "a stop is resting; close the whole position or cancel it first";
             refused.push({ at: lastEventAt, step: "mission", reason });
             return { ask: ask.id, status: "refused", reason };
@@ -747,7 +751,7 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
         const reserved = isTargetType ? reservedKind(owner.id, "target")
           : isLimitClose ? reservedKind(owner.id, "limit")
           : orderType === "oco" ? (reservedKind(owner.id, "stop") > reservedKind(owner.id, "target") ? reservedKind(owner.id, "stop") : reservedKind(owner.id, "target"))
-          : reservedKind(owner.id, "stop");
+          : reservedKind(owner.id, "stop") - (replaced ? baseAmountOf(mode.moves(replaced.ticket)) : 0n);
         // `"held"`: what is left to lock, the door's unsized stop, floored onto the lot by the fit below (admitStopInner).
         const held = body.order.qty === "held";
         // Live counts every sell in flight against the trade's closable, a resting take profit or limit too; a move gets back

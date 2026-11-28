@@ -6,3 +6,9 @@
 <ResponseField name="refusals" type={"object[]"} required>
   Every refusal, each with its block's number and the reason.
 </ResponseField>
+<ResponseField name="warnings" type={"object[]"}>
+  Non-blocking warnings or informational notices from check.
+</ResponseField>
+<ResponseField name="protection" type={"object[]"}>
+  First-class protection posture per entry block, distinguishing venue-held stops (survive offline) from harness-managed exits (require Agentix online).
+</ResponseField>

@@ -551,6 +551,26 @@
     "tree": {
       "description": "One group, holding blocks and groups.",
       "$ref": "#/$defs/group"
+    },
+    "let": {
+      "type": "object",
+      "description": "Named CEL expressions scoped to this strategy or group, evaluated in dependency order.",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]*$",
+        "not": {
+          "enum": [
+            "self",
+            "event"
+          ]
+        }
+      },
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1,
+        "description": "A CEL formula."
+      },
+      "maxProperties": 64
     }
   },
   "required": [
@@ -617,6 +637,26 @@
           "type": "string",
           "minLength": 1,
           "description": "The node's stable id, unique in the file."
+        },
+        "let": {
+          "type": "object",
+          "description": "Named CEL expressions scoped to this strategy or group, evaluated in dependency order.",
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "not": {
+              "enum": [
+                "self",
+                "event"
+              ]
+            }
+          },
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A CEL formula."
+          },
+          "maxProperties": 64
         }
       },
       "required": [
@@ -1327,6 +1367,44 @@
               "type": "string",
               "minLength": 1,
               "description": "The node's stable id, unique in the file."
+            },
+            "update": {
+              "type": "object",
+              "description": "Declarative update rule for a resting order (for example a trailing stop or breakeven move). Refused on non-resting order types (`market`, `close`).",
+              "properties": {
+                "on": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]*$",
+                  "not": {
+                    "enum": [
+                      "self",
+                      "event"
+                    ]
+                  },
+                  "description": "A declared room or connection whose updates evaluate `when`."
+                },
+                "when": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "A CEL boolean guard; when true, the resting order is updated with `fields`."
+                },
+                "fields": {
+                  "type": "object",
+                  "minProperties": 1,
+                  "propertyNames": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "additionalProperties": {},
+                  "description": "Field overrides for the resting order (values or `{ cel }`). Validated against the `(mode, order_type)` schema."
+                }
+              },
+              "required": [
+                "on",
+                "when",
+                "fields"
+              ],
+              "additionalProperties": false
             }
           },
           "required": [
@@ -2989,6 +3067,51 @@
           ],
           "additionalProperties": false,
           "title": "oco"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "close",
+              "description": "Close the position through the mode’s `close` contract."
+            },
+            "qty": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "cel": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "A CEL formula."
+                    }
+                  },
+                  "required": [
+                    "cel"
+                  ],
+                  "additionalProperties": false,
+                  "title": "a formula"
+                },
+                {
+                  "const": "held",
+                  "title": "held",
+                  "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step."
+                }
+              ],
+              "description": "How much to close: `\"held\"` for the whole open position, or a positive number / `{ cel }` for a partial close."
+            }
+          },
+          "required": [
+            "type",
+            "qty"
+          ],
+          "additionalProperties": false,
+          "title": "close"
         }
       ]
     },
@@ -3079,6 +3202,26 @@
               "type": "string",
               "minLength": 1,
               "description": "The node's stable id, unique in the file."
+            },
+            "let": {
+              "type": "object",
+              "description": "Named CEL expressions scoped to this strategy or group, evaluated in dependency order.",
+              "propertyNames": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]*$",
+                "not": {
+                  "enum": [
+                    "self",
+                    "event"
+                  ]
+                }
+              },
+              "additionalProperties": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A CEL formula."
+              },
+              "maxProperties": 64
             }
           },
           "required": [
@@ -3142,6 +3285,26 @@
               "type": "string",
               "minLength": 1,
               "description": "The node's stable id, unique in the file."
+            },
+            "let": {
+              "type": "object",
+              "description": "Named CEL expressions scoped to this strategy or group, evaluated in dependency order.",
+              "propertyNames": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]*$",
+                "not": {
+                  "enum": [
+                    "self",
+                    "event"
+                  ]
+                }
+              },
+              "additionalProperties": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A CEL formula."
+              },
+              "maxProperties": 64
             }
           },
           "required": [
@@ -3150,10 +3313,93 @@
           ],
           "additionalProperties": false,
           "title": "all"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "race",
+              "description": "`race`: its children listen at the same time; the first child to pass completes the group and disarms the rest."
+            },
+            "title": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9 -]*$",
+              "description": "Yours; optional. Letters, digits, spaces and `-`, starting with a letter. A selector finds it as `#the-title`, lowercased, with `-` for spaces."
+            },
+            "each": {
+              "description": "A room connection: one copy of this group per list of assets on it.",
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]*$",
+              "not": {
+                "enum": [
+                  "self",
+                  "event"
+                ]
+              }
+            },
+            "copied_from": {
+              "description": "The template version and JSON Pointer it was copied from. Never read by the runtime.",
+              "type": "object",
+              "properties": {
+                "version": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "version",
+                "path"
+              ],
+              "additionalProperties": false
+            },
+            "children": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/node"
+              },
+              "description": "Blocks and groups racing in parallel; the first to pass completes the group."
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The node's stable id, unique in the file."
+            },
+            "let": {
+              "type": "object",
+              "description": "Named CEL expressions scoped to this strategy or group, evaluated in dependency order.",
+              "propertyNames": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]*$",
+                "not": {
+                  "enum": [
+                    "self",
+                    "event"
+                  ]
+                }
+              },
+              "additionalProperties": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A CEL formula."
+              },
+              "maxProperties": 64
+            }
+          },
+          "required": [
+            "type",
+            "children"
+          ],
+          "additionalProperties": false,
+          "title": "race"
         }
       ],
       "title": "A group",
-      "description": "A node of the tree: `line`, `if` or `all`."
+      "description": "A node of the tree: `line`, `if`, `all` or `race`."
     }
   }
 }

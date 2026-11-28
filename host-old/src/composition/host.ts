@@ -292,6 +292,7 @@ export function createHost(config: Config, deps: Deps = {}) {
       trading: () => (threads === null ? null : t),
       bus: () => bus,
       rooms: () => rooms,
+      tools: () => tools,
       valuation: () => (threads === null ? null : valuation),
       managers: () => mg,
       blockTool: () => cm.blockTool,
@@ -389,10 +390,10 @@ export function createHost(config: Config, deps: Deps = {}) {
     heardJournal("issues", (t) => t === "kill" || t === "kill.lifted", (s) => syncIssues(d, s));
     heardJournal("the compliance officer", (t) => t === "issue.opened" || t === "issue.chat" || t === "adjustment.rejected", (s) => officer?.tick(s));
     const rm = rooms!;
-    const orbOf = (room: string) => row(OrbIds, d.query("SELECT id, sector_id FROM orbs WHERE id = ? AND state = 'connected'").get(Number(room.split(".")[1])));
+    const orbOf = (room: string) => row(OrbIds, d.query("SELECT id, sector_id FROM orbs WHERE id = ? AND state = 'connected'").get(Number(room.split(".")[2])));
     // An orb's statement and its order reports are said whether or not anyone joined: the host watches
     // every one, from the moment it is said.
-    rm.watch("statement.{orb}", { name: "reconciliation" }, async (msg) => {
+    rm.watch("statement.{thread}.{orb}", { name: "reconciliation" }, async (msg) => {
       const newest = "body" in msg ? msg.body[0] : undefined;
       if (newest === undefined && !("error" in msg)) return;
       const o = orbOf(msg.room);
@@ -400,8 +401,8 @@ export function createHost(config: Config, deps: Deps = {}) {
       await statementHeard(d, sb, o, "error" in msg ? { error: msg.error } : newest, (id) => trading?.askAbout(id) ?? Promise.resolve());
       if (valuation_) await clearDust(d, valuation_, o);
     });
-    rm.watch("orders.{orb}.report", { name: "the door" }, (msg) => {
-      const orbId = Number(msg.room.split(".")[1]);
+    rm.watch("orders.{thread}.{orb}.report", { name: "the door" }, (msg) => {
+      const orbId = Number(msg.room.split(".")[2]);
       // The recent reports, newest first: applied oldest first. A report applied already moves nothing,
       // since a fill is a running total and a final action stays final (trading's `apply`).
       if ("body" in msg) for (const report of [...msg.body].reverse()) trading?.reported(orbId, report);

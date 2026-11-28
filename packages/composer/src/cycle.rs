@@ -79,11 +79,15 @@ pub fn references(file: &Json, tree: &Tree<Node>, programs: &formula::Programs) 
         if let Some(on) = block.get("on").and_then(Json::as_str) {
             reads.names.insert(on.to_string());
         }
+        if let Some(upd_on) = block.pointer("/update/on").and_then(Json::as_str) {
+            reads.names.insert(upd_on.to_string());
+        }
         // An entry is guarded by its stop's price (overview rule 12): it depends on the names that price reads, so it is
         // woken when they change, as the stop itself is.
         let mut texts = formulas(&block);
         let fields = block.get("fields");
-        let entry = fields.and_then(|f| f.get("side")).and_then(Json::as_str) == Some("buy") && fields.and_then(|f| f.get("stop_loss")).is_none();
+        let via_conn = node.via.as_deref().and_then(|v| file.pointer(&format!("/connections/{v}"))).cloned().unwrap_or(Json::Null);
+        let entry = fields.is_some_and(|f| crate::modes::for_connection(&via_conn).is_some_and(|m| m.is_entry(f)) && f.get("stop_loss").is_none());
         if entry {
             // Every stop that could protect it, for any of its coins: a wake never misses the one a run picks.
             for stop in tree::in_order(tree).skip_while(|m| m.id() != n.id()).skip(1).filter(|m| {
@@ -103,11 +107,22 @@ pub fn references(file: &Json, tree: &Tree<Node>, programs: &formula::Programs) 
                 texts.extend(formulas(&json!({ "fields": { "trigger_price": price } })));
             }
         }
-        for text in texts {
+        let lets = connection::lets_at(file, tree, &node.pointer);
+        let mut expanded: BTreeSet<String> = BTreeSet::new();
+        let mut queue: Vec<String> = texts;
+        while let Some(text) = queue.pop() {
             match programs.get(&text) {
                 Ok(f) => {
                     reads.always |= !f.selectors.is_empty() || f.reads.contains("self");
-                    reads.names.extend(f.reads.iter().cloned());
+                    for name in &f.reads {
+                        if let Some(expr) = lets.get(name) {
+                            if expanded.insert(name.clone()) {
+                                queue.push(expr.clone());
+                            }
+                        } else {
+                            reads.names.insert(name.clone());
+                        }
+                    }
                 }
                 // A formula that doesn't compile was refused at save; if one reaches here, it runs every cycle.
                 Err(_) => reads.always = true,
@@ -1560,7 +1575,7 @@ fn record_asks(inst: &mut Instance, passed: &group::Passed, file: &Json, tree: &
     for ask in passed.outbox.iter().filter(|a| is_door_to(&a.to)) {
         let side = match ask.body.pointer("/order/side").and_then(Json::as_str) {
             Some(side) => side.to_string(),
-            None if ask.body.get("close").is_some() => "sell".to_string(),
+            None if ask.body.get("close").is_some() || ask.body.pointer("/order/type").and_then(Json::as_str) == Some("close") => "sell".to_string(),
             None => continue,
         };
         let coin = coin_of_ask(ask, file, tree);

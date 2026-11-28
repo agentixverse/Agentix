@@ -67,7 +67,7 @@ export async function connectKit(o: { socket: string; thread: string; orb: numbe
   const by = { thread, orb, source: o.source };
   // On a paper orb the paper venue in front of the thread speaks for the account, in these two rooms;
   // the kit's guard keeps the thread's own words out of them (paper venue page; build plan 6.2c).
-  const paperRoom = (room: string) => !!o.paper && (room === `statement.${orb}` || room === `orders.${orb}.report`);
+  const paperRoom = (room: string) => !!o.paper && (room === `statement.${thread}.${orb}` || room === `orders.${thread}.${orb}.report`);
   const listens = (o.manifest.listens ?? []).map((r) => ({ ...r, room: r.room.replaceAll("{orb}", String(orb)) }));
 
   function join(room: string, last: number) {
@@ -85,7 +85,7 @@ export async function connectKit(o: { socket: string; thread: string; orb: numbe
 
   async function heard(m: Out) {
     if (m.t === "publish") {
-      const room = m.room.replaceAll("{orb}", String(orb));
+      const room = m.room.replaceAll("{thread}", thread).replaceAll("{orb}", String(orb));
       const as = paperRoom(room) ? { thread: "host", orb, source: `paper@${o.source}` } : by;
       try {
         if (m.error) {

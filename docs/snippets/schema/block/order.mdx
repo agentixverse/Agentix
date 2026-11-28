@@ -47,3 +47,17 @@
 <ResponseField name="id" type={"string"}>
   The node's stable id, unique in the file.
 </ResponseField>
+<ResponseField name="update" type={"object"}>
+  Declarative update rule for a resting order (for example a trailing stop or breakeven move). Refused on non-resting order types (`market`, `close`).
+  <Expandable title="fields">
+    <ResponseField name="on" type={"string"} required>
+      A declared room or connection whose updates evaluate `when`.
+    </ResponseField>
+    <ResponseField name="when" type={"string"} required>
+      A CEL boolean guard; when true, the resting order is updated with `fields`.
+    </ResponseField>
+    <ResponseField name="fields" type={"object"} required>
+      Field overrides for the resting order (values or `&#123; cel &#125;`). Validated against the `(mode, order_type)` schema.
+    </ResponseField>
+  </Expandable>
+</ResponseField>

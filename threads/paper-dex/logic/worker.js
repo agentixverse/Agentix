@@ -111,7 +111,7 @@ function buildOhlc(base, quote, interval, bars) {
 // quote agree, with deterministic intrabar wicks (~0.15%-0.35%) so 1m ATR and stops have realistic scale.
 function waveBars(base, quote, from, to) {
   const out = [];
-  const price = (at) => paperPrice(base, at) / paperPrice(quote, at);
+  const price = (at) => dollarsPer(base, at) / dollarsPer(quote, at);
   const baseSeed = seedFor(base, quote, "1m-wick");
   for (let t = Math.ceil(from / 60_000) * 60_000; t < to; t += 60_000) {
     const [open, close] = [price(t), price(t + 60_000)];

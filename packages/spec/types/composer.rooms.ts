@@ -9,7 +9,7 @@ export interface ComposerRooms {
    */
   rooms: {
     /**
-     * The room's full name, its assets joined in, such as `market.binance.SOL-USDT.bar.1h`.
+     * The room's full name, its assets joined in, such as `market.binance.binance:SOL-binance:USDT.bar.1h`.
      */
     room: string;
     /**

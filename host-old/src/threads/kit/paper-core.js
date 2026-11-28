@@ -226,7 +226,8 @@ async function wake(env, blob, now) {
     const finest = (market?.intervals ?? []).slice().sort((a, b) => intervalMs(a) - intervalMs(b))[0];
     if (finest) {
       const ms = intervalMs(finest);
-      const from = blob.checked_to[key] ?? Math.min(...orders.map((o) => o.placed_at));
+      const earliest = Math.min(...orders.map((o) => o.placed_at));
+      const from = Math.max(blob.checked_to[key] ?? 0, earliest);
       const start = Math.floor(from / ms) * ms;
       let bars;
       try {

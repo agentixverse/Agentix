@@ -126,6 +126,7 @@ export function LiveOverlays({
         open={modal === "deploy"}
         onClose={onClose}
         doc={doc}
+        check={check}
         versionId={versionId}
         orbs={orbs}
         selectedOrbId={selectedOrbId}
@@ -326,6 +327,7 @@ function DeployModal({
   open,
   onClose,
   doc,
+  check,
   versionId,
   orbs,
   selectedOrbId,
@@ -334,6 +336,7 @@ function DeployModal({
   open: boolean;
   onClose: () => void;
   doc: StrategyDoc;
+  check: CheckAnswer | null;
   versionId?: number;
   orbs: Orb[];
   selectedOrbId?: number;
@@ -443,6 +446,66 @@ function DeployModal({
         </button>
       </div>
       <div className="space-y-3.5 p-5 text-[13px]">
+        {/* Pre-Deploy Protection Posture Banner */}
+        {(check?.protection?.length || check?.warnings?.length) ? (
+          <div className="space-y-2" data-testid="pre-deploy-protection-banner">
+            {(check?.protection ?? []).map((p) => {
+              const isVenue = p.survives_offline;
+              const isNone = p.posture === "none";
+              return (
+                <div
+                  key={`${p.entry_block}-${p.via}`}
+                  className={cn(
+                    "rounded-xl border p-3 text-[12px]",
+                    isNone
+                      ? "border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-300"
+                      : isVenue
+                        ? "border-emerald-500/35 bg-emerald-500/[0.07] text-emerald-800 dark:text-emerald-200"
+                        : "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-200",
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-2 font-semibold">
+                    <span>
+                      {isNone
+                        ? `Entry ${p.entry_block} (${p.via}): Unprotected`
+                        : isVenue
+                          ? `Entry ${p.entry_block} (${p.via}): Venue-held stop · survives offline`
+                          : `Entry ${p.entry_block} (${p.via}): Harness-managed exit only · Agentix must stay online`}
+                    </span>
+                    <span className="rounded px-1.5 py-0.5 font-mono text-[10px] uppercase bg-background/60">
+                      {p.posture.replace(/_/g, " ")}
+                    </span>
+                  </div>
+                  {p.venue_stop_block ? (
+                    <div className="mt-1 text-[11px] opacity-85">
+                      Venue stop block <code className="font-mono">{p.venue_stop_block}</code>
+                      {p.venue_stop_updates_on ? ` · trails on ${p.venue_stop_updates_on}` : ""}
+                      {p.harness_exit_blocks?.length ? ` · + ${p.harness_exit_blocks.length} harness exit(s)` : ""}
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
+            {(check?.warnings ?? []).map((w, idx) => (
+              <div
+                key={`${w.code}-${idx}`}
+                className={cn(
+                  "flex items-start gap-2 rounded-xl border p-2.5 text-[11.5px]",
+                  w.severity === "warning"
+                    ? "border-amber-500/35 bg-amber-500/[0.08] text-amber-800 dark:text-amber-200"
+                    : "border-border bg-muted/40 text-muted-foreground",
+                )}
+              >
+                <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+                <div>
+                  <span className="font-mono text-[10.5px] font-semibold">{w.code}</span>
+                  {w.block ? <span className="ml-1 font-mono text-[10.5px] opacity-75">({w.block})</span> : null}
+                  <div className="mt-0.5">{w.reason}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : null}
         {!pending ? (
           <>
             <label className="block space-y-1">

@@ -87,13 +87,45 @@ function describeEntry(type: string, c: Record<string, unknown>): string {
 const RecordShape = z.record(z.string(), z.unknown());
 
 function toMessages(entries: Entry[]): ModelMessage[] {
+  // Track which block.asked entries already received a scout.answered `fill` later in the journal,
+  // so the scout never re-submits `fill [number="1.3"] go=true` on subsequent wakes.
+  const answeredAfter = new Set<number>();
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i]!;
+    if (e.type !== "block.asked") continue;
+    const c = RecordShape.safeParse(e.content);
+    const block = c.success ? String(c.data.block ?? "") : "";
+    for (let j = i + 1; j < entries.length; j++) {
+      const next = entries[j]!;
+      if (next.type !== "scout.answered") continue;
+      const nc = RecordShape.safeParse(next.content);
+      if (!nc.success) continue;
+      const tool = String(nc.data.tool ?? "");
+      const changed = Array.isArray(nc.data.changed) ? nc.data.changed : [];
+      if (tool === "fill" && (changed.length > 0 || (block && JSON.stringify(nc.data.input ?? "").includes(block)))) {
+        answeredAfter.add(i);
+        break;
+      }
+    }
+  }
   const out: ModelMessage[] = [];
-  for (const e of entries) {
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i]!;
     const parsed = RecordShape.safeParse(e.content);
     const c = parsed.success ? parsed.data : {};
     if (e.type === "scout.said" || e.type === "manager.said") {
       if (typeof c.text === "string") out.push({ role: "assistant", content: c.text });
-    } else if (e.type !== "agent.read" && e.type !== "scout.failed" && e.type !== "manager.failed" && e.type !== "scout.answered") {
+    } else if (e.type === "scout.answered") {
+      const tool = String(c.tool ?? "");
+      if (tool === "fill" || tool === "set") {
+        const changed = Array.isArray(c.changed) ? c.changed : [];
+        const refused = Array.isArray(c.refused) ? c.refused : [];
+        out.push({ role: "assistant", content: `[Already answered via ${tool}: changed=${JSON.stringify(changed)}, refused=${JSON.stringify(refused)}]` });
+      }
+    } else if (e.type === "block.asked" && answeredAfter.has(i)) {
+      const block = String(c.block ?? "");
+      out.push({ role: "user", content: `Block ${block} previously asked for a decision (already answered below — do not call fill for it again).` });
+    } else if (e.type !== "agent.read" && e.type !== "scout.failed" && e.type !== "manager.failed") {
       out.push({ role: "user", content: describeEntry(e.type, c) });
     }
   }
@@ -277,17 +309,25 @@ export function createMissionScouts(deps: {
         if (answer) seenSeq.set(m.id, through);
         return;
       }
-      const COMPOSER_BLOCK_TOOLS = new Set(["select", "read", "fill", "set"]);
-      if (answer.toolCalls?.length && getMission(d, m.id)?.state !== "closed") {
-        for (const call of answer.toolCalls) {
-          // Composer already journals real `agent.read` (select/read) and `scout.answered` (fill/set) with real changed/refused.
-          if (COMPOSER_BLOCK_TOOLS.has(call.toolName)) continue;
-          append(d, { sector_id: m.sector_id, mission_id: m.id, type: "scout.answered", by: SCOUT_BY, cause: String(m.id), content: { tool: call.toolName, input: call.input, changed: [], refused: [] } });
-        }
-      }
       const kind = events.some((e) => e.type === "mission.closed") ? "reflection" : events.some((e) => e.type === "chat") ? "reply" : "analysis";
       append(d, { sector_id: m.sector_id, mission_id: m.id, type: "scout.said", by: SCOUT_BY, cause: String(m.id), content: { kind, text: answer.text } });
-      seenSeq.set(m.id, through);
+      // Advance seenSeq past non-urgent entries from our own turn (e.g. immediate fills from our `fill` call)
+      // so `tick()` doesn't double-wake, while NEVER swallowing urgent mid-turn events (`chat`, `mission.closed`, etc.).
+      const urgentSeq = rowsOf(
+        z.object({ seq: z.number().nullable() }),
+        d.query(
+          "SELECT MIN(seq) AS seq FROM journal WHERE sector_id = ? AND mission_id = ? AND seq > ? AND type IN ('chat', 'mission.closed', 'kill', 'block.failed', 'block.asked', 'expectation.missed')",
+        ).all(m.sector_id, m.id, through),
+      )[0]?.seq;
+      if (urgentSeq != null) {
+        seenSeq.set(m.id, Math.max(through, urgentSeq - 1));
+      } else {
+        const latestSeq = rowsOf(
+          z.object({ seq: z.number().nullable() }),
+          d.query("SELECT MAX(seq) AS seq FROM journal WHERE sector_id = ? AND mission_id = ?").all(m.sector_id, m.id),
+        )[0]?.seq ?? through;
+        seenSeq.set(m.id, Math.max(through, latestSeq));
+      }
     }).immediate();
   }
 

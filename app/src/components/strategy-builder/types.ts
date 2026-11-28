@@ -4,6 +4,7 @@
  */
 import type { Orb } from "@/types/orb";
 import type { ThreadRelease } from "@/api/hooks/use-thread-registry";
+import solPullbackTemplate from "../../../../templates/sol-pullback.json";
 
 export type BuilderMode = "build" | "test" | "live";
 export type BuilderTab = "details" | "reads" | "affects" | "activity" | "chat";
@@ -27,7 +28,7 @@ export type BuilderNav = {
 
 export type StrategyNode = {
   id: string;
-  type?: "logic" | "listen" | "order" | "line" | "if" | "all";
+  type?: "logic" | "listen" | "order" | "line" | "if" | "all" | "race";
   title?: string;
   tags?: string[];
   bound?: string | Record<string, unknown>;
@@ -41,8 +42,10 @@ export type StrategyNode = {
   asks_user?: string;
   directions?: string;
   keep?: Record<string, string>;
+  let?: Record<string, string>;
   via?: string;
   fields?: Record<string, unknown>;
+  update?: { on: string; when: string; fields: Record<string, unknown> };
   ask?: { deadline?: string; catch?: unknown };
   on_pass?: [string, string, unknown][];
   expect?: Record<string, unknown>;
@@ -116,7 +119,7 @@ export function walkStrategyTree(root: StrategyNode): ParsedNode[] {
       const nextNum =
         node.type === "if"
           ? `${number}${String.fromCharCode(97 + i)}`
-          : node.type === "all"
+          : node.type === "all" || node.type === "race"
             ? `${number}·${i + 1}`
             : `${number}.${i + 1}`;
       visit(child, nextNum, `${pointer}/children/${i}`, node.id || number, node.type ?? null, childBranch);
@@ -173,13 +176,18 @@ export function describeNode(n: StrategyNode, dev = false): string {
     if (dev) {
       return `${side.toUpperCase()} ${type.replace(/_/g, " ")} (${qtyExpr || "sized"})${trigExpr ? ` @ ${trigExpr}` : ""}${n.via ? ` via ${n.via}` : ""}`;
     }
+    if (type === "close") {
+      return qtyExpr === "held" ? "Close entire position" : `Close position (${qtyExpr || "sized"})`;
+    }
     if (type === "stop_loss" || type === "stop_loss_limit") {
+      if (n.update) return "Protect with venue trailing stop-loss";
       if (/risk_atr|atr/i.test(trigExpr)) return "Protect with stop-loss (2× ATR)";
       return "Protect with resting stop-loss";
     }
     if (type === "oco") return "Protect with OCO stop-loss + take-profit";
     if (type === "take_profit" || type === "take_profit_limit") return "Take profit at target price";
     if (side === "buy") {
+      if (/\?/.test(qtyExpr)) return "Buy at market (size down when volatile)";
       if (/\/\s*2(\.0)?\b/.test(qtyExpr)) return "Buy half position at market";
       return "Buy full position at market";
     }
@@ -198,6 +206,11 @@ export function describeNode(n: StrategyNode, dev = false): string {
     if (!n.pass) return "Logic check";
     if (dev) return `When ${n.pass}`;
     const p = n.pass;
+    if (/close\s*>\s*ema(\d+)/i.test(p) && /rsi\d*\.body\[0\]\s*<\s*([0-9.]+)/i.test(p)) {
+      const ema = p.match(/ema(\d+)/i)?.[1] ?? "50";
+      const rsi = p.match(/rsi\d*\.body\[0\]\s*<\s*([0-9.]+)/i)?.[1]?.replace(/\.0$/, "") ?? "45";
+      return `Wait for uptrend (> ${ema}-bar EMA) and dip (RSI < ${rsi})`;
+    }
     if (/close\s*>\s*ema(\d+)/i.test(p)) {
       const m = p.match(/ema(\d+)/i);
       return `Wait until price is above ${m?.[1] ?? "50"}-bar EMA`;
@@ -207,6 +220,7 @@ export function describeNode(n: StrategyNode, dev = false): string {
       const val = m?.[1]?.replace(/\.0$/, "") ?? "35";
       return `Wait for dip (RSI below ${val})`;
     }
+    if (/target_px/i.test(p) && /max_hold_ms/i.test(p)) return "Exit on profit target or max hold timeout";
     if (/max_hold_ms/i.test(p)) return "Exit if trade stalls past max hold time";
     if (/\+\s*([0-9.]+)\s*\*\s*risk_atr/i.test(p)) {
       const m = p.match(/\+\s*([0-9.]+)\s*\*\s*risk_atr/i);
@@ -222,7 +236,8 @@ export function describeNode(n: StrategyNode, dev = false): string {
     return `Watch ${n.on ?? "live feed"}${n.notify ? " · alert scout" : ""}`;
   }
   if (n.type === "if") return `Choose first matching branch (${n.children?.length ?? 0} branches)`;
-  if (n.type === "all") return `Race ${n.children?.length ?? 0} parallel exit lanes`;
+  if (n.type === "race") return `Race ${n.children?.length ?? 0} exit lanes (first wins)`;
+  if (n.type === "all") return `Run ${n.children?.length ?? 0} parallel branches`;
   if (n.type === "line") return `Run ${n.children?.length ?? 0} steps in order`;
   if (n.guard) {
     if (dev) return `Branch when ${n.guard}`;
@@ -272,283 +287,41 @@ export function primaryBarInterval(doc: StrategyDoc): string {
   return "1m";
 }
 
-/** Create a schema-valid starter strategy tailored to the first available trading thread/orb. */
+/** Create a schema-valid starter strategy from `templates/sol-pullback.json`, tailored to the first available trading thread/orb. */
 export function createStarterStrategy(name = "sol-pullback", orb?: Orb, threads?: ThreadRelease[]): StrategyDoc {
-  const attachedNames = (orb?.threads ?? []).filter((t) => t.state === "attached").map((t) => t.name);
-  const installedTrading = (threads ?? []).filter((t) => t.state === "installed" && Boolean((t.capabilities as Record<string, unknown> | undefined)?.trading)).map((t) => t.name);
-  const tradeThread =
-    attachedNames.find((n) => n === "binance-testnet" || n === "paper-dex") ??
-    installedTrading.find((n) => n === "paper-dex" || n === "binance-testnet") ??
-    "paper-dex";
+  const installedTrading = (threads ?? [])
+    .filter((t) => t.state === "installed" && Boolean((t.capabilities as Record<string, unknown> | undefined)?.trade))
+    .map((t) => t.name);
+  const attachedTrading = (orb?.threads ?? [])
+    .filter((t) => t.state === "attached" && (installedTrading.length === 0 || installedTrading.includes(t.name)))
+    .map((t) => t.name);
+  const tradeThread = attachedTrading[0] ?? installedTrading[0] ?? "paper-dex";
   const isBinance = tradeThread.includes("binance");
   const pair: [string, string] = isBinance ? ["binance:SOL", "binance:USDT"] : ["paper:sol", "paper:usdc"];
 
-  return {
-    agentix: 1,
-    name: name.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-|-$/g, "") || "sol-pullback",
-    directions: "Buy SOL dips inside an uptrend. Size down when volatile. Exit on stop, target, stall, or sudden quote shock.",
-    explore: { every: "1m" },
-    connections: {
-      bars: {
-        room: `market.${tradeThread}.{assets}.bar.1m`,
-        assets: [pair],
-        last: 100,
-        wake: "each",
-      },
-      ema50: {
-        function: "indicators.ema",
-        when: "bars",
-        deadline: "2s",
-        input: "{'real': bars.body.map(b, b.close), 'time_period': 50}",
-      },
-      rsi14: {
-        function: "indicators.rsi",
-        when: "bars",
-        deadline: "2s",
-        input: "{'real': bars.body.map(b, b.close), 'time_period': 14}",
-      },
-      atr14: {
-        function: "indicators.atr",
-        when: "bars",
-        deadline: "2s",
-        input: "{'high': bars.body.map(b, b.high), 'low': bars.body.map(b, b.low), 'close': bars.body.map(b, b.close), 'time_period': 14}",
-      },
-      quotes: {
-        room: `market.${tradeThread}.{assets}.quote`,
-        assets: [pair],
-        last: 5,
-        wake: "each",
-        in_test: "block",
-      },
-      risk_atr: {
-        value: { type: "number" },
-        set_by: "written",
-        is: 2.0,
-      },
-      base_qty: {
-        value: { type: "number", minimum: 0.1, maximum: 10 },
-        set_by: "written",
-        is: 1.0,
-      },
-      scout_size: {
-        value: { type: "number", minimum: 0.5, maximum: 5 },
-        set_by: "scout",
-      },
-      max_hold_ms: {
-        value: { type: "number", exclusiveMinimum: 0, default: 86_400_000 },
-        set_by: "open",
-      },
-      instruments: {
-        value: {
-          type: "object",
-          properties: {
-            tick: { type: "number" },
-            scale: { type: "number" },
-          },
-          required: ["tick", "scale"],
-        },
-        set_by: "written",
-        is: { tick: 0.01, scale: 100.0 },
-      },
-      venue: {
-        trade: tradeThread,
-        mode: "spot",
-        assets: pair,
-        modifiers: {
-          out: [
-            "data.type == 'stop_loss' ? {'side': data.side, 'type': data.type, 'qty': data.qty, 'trigger_price': double(int(double(int(data.trigger_price / instruments.tick + 0.999999999)) * instruments.tick * instruments.scale + 0.5)) / instruments.scale} : data",
-          ],
-        },
-      },
-    },
-    tree: {
-      id: "sp_1",
-      type: "line",
-      title: "sol pullback",
-      children: [
-        {
-          id: "sp_2",
-          type: "logic",
-          title: "uptrend",
-          pass: "bars.body[0].close > ema50.body[0]",
-        },
-        {
-          id: "sp_3",
-          type: "logic",
-          title: "pullback",
-          pass: "rsi14.body[0] < 45.0",
-          keep: {
-            low: "bars.body[0].low",
-            atr: "atr14.body[0]",
-            at: "bars.body[0].time",
-          },
-        },
-        {
-          id: "sp_4",
-          type: "logic",
-          title: "scout check",
-          asks_scout: "go",
-          directions: "Confirm the SOL pullback entry inside the uptrend. Hold off if volatility looks disorderly.",
-          ask: { deadline: "20s", catch: "up" },
-        },
-        {
-          id: "sp_5",
-          type: "if",
-          title: "position sizing",
-          children: [
-            {
-              id: "sp_6",
-              title: "calm",
-              guard: "$('#pullback')[0].store.atr / bars.body[0].close < 0.03",
-              children: [
-                {
-                  id: "sp_7",
-                  type: "order",
-                  title: "buy full",
-                  tags: ["buys"],
-                  via: "venue",
-                  bound: "once",
-                  fields: {
-                    side: "buy",
-                    type: "market",
-                    qty: { cel: "base_qty" },
-                  },
-                  ask: { deadline: "30s", catch: { retry: 3 } },
-                  no_return: true,
-                },
-              ],
-            },
-            {
-              id: "sp_8",
-              title: "volatile",
-              children: [
-                {
-                  id: "sp_9",
-                  type: "order",
-                  title: "buy half",
-                  tags: ["buys"],
-                  via: "venue",
-                  bound: "once",
-                  fields: {
-                    side: "buy",
-                    type: "market",
-                    qty: { cel: "base_qty / 2.0" },
-                  },
-                  ask: { deadline: "30s", catch: { retry: 3 } },
-                  no_return: true,
-                },
-              ],
-            },
-          ],
-        },
-        {
-          id: "sp_10",
-          type: "all",
-          title: "manage",
-          children: [
-            {
-              id: "sp_11",
-              type: "order",
-              title: "stop",
-              tags: ["exits"],
-              via: "venue",
-              bound: "once",
-              fields: {
-                side: "sell",
-                type: "stop_loss",
-                qty: "held",
-                trigger_price: {
-                  cel: "$('#pullback')[0].store.low - risk_atr * $('#pullback')[0].store.atr",
-                },
-              },
-              ask: { deadline: "30s", catch: { retry: 3 } },
-              on_pass: [[".exits", "active", false]],
-            },
-            {
-              id: "sp_12",
-              type: "line",
-              title: "target lane",
-              children: [
-                {
-                  id: "sp_13",
-                  type: "logic",
-                  title: "target hit",
-                  pass: "bars.body[0].close >= $('#pullback')[0].store.low + 3.0 * risk_atr * $('#pullback')[0].store.atr",
-                },
-                {
-                  id: "sp_14",
-                  type: "order",
-                  title: "take profit",
-                  tags: ["exits"],
-                  via: "venue",
-                  bound: "once",
-                  fields: { side: "sell", type: "market", qty: "held" },
-                  ask: { deadline: "30s", catch: { retry: 3 } },
-                  on_pass: [[".exits", "active", false]],
-                },
-              ],
-            },
-            {
-              id: "sp_15",
-              type: "line",
-              title: "time lane",
-              children: [
-                {
-                  id: "sp_16",
-                  type: "logic",
-                  title: "stalled",
-                  pass: "bars.body[0].time - $('#pullback')[0].store.at >= max_hold_ms",
-                },
-                {
-                  id: "sp_17",
-                  type: "order",
-                  title: "time exit",
-                  tags: ["exits"],
-                  via: "venue",
-                  bound: "once",
-                  fields: { side: "sell", type: "market", qty: "held" },
-                  ask: { deadline: "30s", catch: { retry: 3 } },
-                  on_pass: [[".exits", "active", false]],
-                },
-              ],
-            },
-            {
-              id: "sp_18",
-              type: "line",
-              title: "shock lane",
-              children: [
-                {
-                  id: "sp_19",
-                  type: "listen",
-                  title: "price shock",
-                  on: "quotes",
-                  notify: true,
-                  pass: "has(quotes.body[0].bid) && double(quotes.body[0].bid) < $('#pullback')[0].store.low - 1.5 * risk_atr * $('#pullback')[0].store.atr",
-                  directions: "Explain the sudden quote drop relative to the pullback low.",
-                },
-                {
-                  id: "sp_20",
-                  type: "logic",
-                  title: "confirm exit",
-                  asks_user: "go",
-                  ask: { deadline: "15m", catch: "end_group" },
-                },
-                {
-                  id: "sp_21",
-                  type: "order",
-                  title: "shock exit",
-                  tags: ["exits"],
-                  via: "venue",
-                  bound: "once",
-                  fields: { side: "sell", type: "market", qty: "held" },
-                  ask: { deadline: "30s", catch: { retry: 3 } },
-                  on_pass: [[".exits", "active", false]],
-                },
-              ],
-            },
-          ],
-        },
-      ],
-    },
-  };
+  const cloned = structuredClone(solPullbackTemplate) as unknown as StrategyDoc;
+  cloned.name = name.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-|-$/g, "") || "sol-pullback";
+
+  if (cloned.connections.bars && typeof cloned.connections.bars === "object") {
+    cloned.connections.bars = {
+      ...cloned.connections.bars,
+      room: `market.${tradeThread}.{assets}.bar.1m`,
+      assets: [pair],
+    };
+  }
+  if (cloned.connections.quotes && typeof cloned.connections.quotes === "object") {
+    cloned.connections.quotes = {
+      ...cloned.connections.quotes,
+      room: `market.${tradeThread}.{assets}.quote`,
+      assets: [pair],
+    };
+  }
+  if (cloned.connections.venue && typeof cloned.connections.venue === "object") {
+    cloned.connections.venue = {
+      ...cloned.connections.venue,
+      trade: tradeThread,
+      assets: pair,
+    };
+  }
+  return cloned;
 }

@@ -109,7 +109,7 @@ describe("seeing it", () => {
 const z4 = (body: unknown) => (typeof body === "object" && body !== null && "close" in body ? null : "needs close");
 const DECLARED: Declared[] = [
   { thread: "binance", pattern: "market.binance.{assets}.bar.{interval}", check: z4 },
-  { thread: "binance", pattern: "orders.{orb}.report", check: () => null },
+  { thread: "binance", pattern: "orders.binance.{orb}.report", check: () => null },
   { thread: "noaa", pattern: "data.noaa.rainfall.{city}", check: () => null, history: "rainfall_history" },
   ...HOST_ROOMS,
 ];
@@ -193,12 +193,12 @@ describe("rooms", () => {
   test("{orb} is filled in by the host, and only that orb's listeners may join", async () => {
     // proves: threads/rooms/overview.9
     const { r } = roomsWorld();
-    const m = r.publish(BINANCE, "orders.{orb}.report", [], at(1));
-    expect(m.room).toBe("orders.7.report");
-    expect(() => r.publish(BINANCE, "orders.8.report", [], at(1))).toThrow(/belongs to orb 8/);
-    expect(() => r.subscribe("orders.7.report", { last: 1, who: { orb: 8 } }, () => {})).toThrow(/private to orb 7/);
-    expect(() => r.subscribe("orders.7.report", { last: 1, who: { orb: 7 } }, () => {})).not.toThrow();
-    expect(() => r.subscribe("orders.7.report", { last: 1, who: "host" }, () => {})).not.toThrow();
+    const m = r.publish(BINANCE, "orders.binance.{orb}.report", [], at(1));
+    expect(m.room).toBe("orders.binance.7.report");
+    expect(() => r.publish(BINANCE, "orders.binance.8.report", [], at(1))).toThrow(/belongs to orb 8/);
+    expect(() => r.subscribe("orders.binance.7.report", { last: 1, who: { orb: 8 } }, () => {})).toThrow(/private to orb 7/);
+    expect(() => r.subscribe("orders.binance.7.report", { last: 1, who: { orb: 7 } }, () => {})).not.toThrow();
+    expect(() => r.subscribe("orders.binance.7.report", { last: 1, who: "host" }, () => {})).not.toThrow();
   });
 
   test("the room's thread is told its rooms with listeners, and the longest last each, with no cap", () => {
@@ -459,15 +459,15 @@ describe("the host's money rooms on a paper orb", () => {
   test("an order report the paper venue publishes as the host is checked against the room's schema", () => {
     // proves: threads/rooms/overview.8
     const { r } = roomsWorld();
-    expect(() => r.publish({ thread: "host", orb: 7, source: "host" }, "orders.{orb}.report", [{ rubbish: true }], at(1))).toThrow(/doesn't fit the room's schema/);
-    expect(r.newest("orders.7.report")).toBeNull();
+    expect(() => r.publish({ thread: "host", orb: 7, source: "host" }, "orders.paper-dex.{orb}.report", [{ rubbish: true }], at(1))).toThrow(/doesn't fit the room's schema/);
+    expect(r.newest("orders.paper-dex.7.report")).toBeNull();
   });
 
   test("order-report room replays newest-first reports oldest-first", () => {
     // proves: threads/rooms/orders-report.1, threads/rooms/overview.3
     const { r } = roomsWorld();
     const applied: string[] = [];
-    r.watch("orders.{orb}.report", { name: "the door" }, (msg) => {
+    r.watch("orders.{thread}.{orb}.report", { name: "the door" }, (msg) => {
       if ("body" in msg) for (const report of [...msg.body].reverse()) applied.push((report as { action_id: string }).action_id);
     });
     const rep = (action_id: string, ms: number) => ({
@@ -475,8 +475,40 @@ describe("the host's money rooms on a paper orb", () => {
       state: "resting",
       at: ms,
     });
-    r.publish({ thread: "host", orb: 7, source: "host" }, "orders.{orb}.report", [rep("act-2", 2000), rep("act-1", 1000)], at(2));
+    r.publish({ thread: "host", orb: 7, source: "host" }, "orders.paper-dex.{orb}.report", [rep("act-2", 2000), rep("act-1", 1000)], at(2));
     expect(applied).toEqual(["act-1", "act-2"]);
+  });
+
+  test("capabilities imply namespaced account rooms, mark/funding rooms, and dotted/param data topics", () => {
+    const perp = Manifest.parse({
+      name: "perp-dex",
+      version: "1.0.0",
+      author: "t",
+      network: { id: "perp-net", custody: "thread" },
+      account: "Trades spot and reads account statements.",
+      hosts: [],
+      permissions: [],
+      capabilities: {
+        simulated: true,
+        instruments: { kinds: ["spot", "perp"] },
+        market_data: { quotes: true, marks: true, funding: true },
+        trade: { spot: { order_types: ["market"] } },
+        statement: {},
+        data: {
+          topics: [
+            { name: "rainfall.{city}", history_days: 0, body: { type: "object" } },
+            { name: "scores.v2", history_days: 0, body: { type: "object" } },
+          ],
+        },
+      },
+    });
+    const patterns = impliedRooms(perp).map((x) => x.pattern);
+    expect(patterns).toContain("market.perp-dex.{assets}.mark");
+    expect(patterns).toContain("market.perp-dex.{assets}.funding");
+    expect(patterns).toContain("orders.perp-dex.{orb}.report");
+    expect(patterns).toContain("statement.perp-dex.{orb}");
+    expect(patterns).toContain("data.perp-dex.rainfall.{city}");
+    expect(patterns).toContain("data.perp-dex.scores.v2");
   });
 });
 

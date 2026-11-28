@@ -11,6 +11,7 @@ const Exports = z.object({
   composer_alloc: fn<(len: number) => number>(),
   composer_free: fn<(ptr: number, len: number) => void>(),
   composer_check: fn<(filePtr: number, fileLen: number, surfacePtr: number, surfaceLen: number) => bigint>(),
+  composer_order_schema: fn<(surfacePtr: number, surfaceLen: number, tradePtr: number, tradeLen: number, modePtr: number, modeLen: number, orderTypePtr: number, orderTypeLen: number) => bigint>().optional(),
   composer_threshold: fn<(formulaPtr: number, formulaLen: number, factsPtr: number, factsLen: number) => bigint>(),
 });
 type Exports = z.infer<typeof Exports>;
@@ -52,6 +53,22 @@ export function composerCheck(file: string, surface: string): unknown {
   const out = readAnswer(inst, inst.composer_check(filePtr, fileLen, surfacePtr, surfaceLen));
   inst.composer_free(filePtr, fileLen);
   inst.composer_free(surfacePtr, surfaceLen);
+  return out;
+}
+
+/** Runs `composer_order_schema(surface, trade, mode, orderType)` and returns its progressive sparse schema descriptor. */
+export function composerOrderSchema(surface: string, trade: string, mode: string, orderType = ""): unknown {
+  const inst = loaded();
+  if (!inst.composer_order_schema) throw new Error("composer.wasm is missing composer_order_schema: run bun run build:composer");
+  const [surfacePtr, surfaceLen] = writeStr(inst, surface);
+  const [tradePtr, tradeLen] = writeStr(inst, trade);
+  const [modePtr, modeLen] = writeStr(inst, mode);
+  const [otPtr, otLen] = writeStr(inst, orderType);
+  const out = readAnswer(inst, inst.composer_order_schema(surfacePtr, surfaceLen, tradePtr, tradeLen, modePtr, modeLen, otPtr, otLen));
+  inst.composer_free(surfacePtr, surfaceLen);
+  inst.composer_free(tradePtr, tradeLen);
+  inst.composer_free(modePtr, modeLen);
+  inst.composer_free(otPtr, otLen);
   return out;
 }
 // Thresholds through the composer's `threshold` call (build plan 6.10a, decision 30):

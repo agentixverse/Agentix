@@ -11,7 +11,7 @@ import { canonicalHash, stateSchema } from "@agentix/kernel";
 import { approveAdjustment, closeReview, issuesList, rejectAdjustment } from "../reflex/adjustments";
 import type { Officer } from "../agents/compliance";
 import type { Sandboxes } from "../sandbox/sandboxes";
-import { AssetId, isOneOf, Money, MoneyWire, stopIfBroken } from "@agentix/kernel";
+import { AssetId, isOneOf, Money, MoneyWire, row, stopIfBroken } from "@agentix/kernel";
 import { NoValue, priceSource, setPriceSource, type Valuation } from "../trading/valuation";
 import { createMoneyViews } from "../trading/figures";
 import { approveDeployment, approveProposal, approveUpgrade, copyGroup, createDeployment, createFromAsk, createTemplateFile, fileOfVersion, openValuesOfFile, declineDeployment, deploymentChat, deploymentView, existingDeployment, holdUpgrade, listDeployments, listTemplateFiles, readDeployment, pauseDeployment, rejectProposal, resumeDeployment, saveGroupAsTemplate, templateChat, undeployDeployment } from "../reflex/commands";
@@ -19,7 +19,7 @@ import { COSTS, createTest, type CostSettings, moveTest, sweepCombinations } fro
 import { kindOf } from "../threads/manifest";
 import { onPaper } from "../threads/paper";
 import { append, joinJournal, journalWatcher, rateEntry, readMissionJournal } from "../trading/journal";
-import { getMission, listMissions, type Mission } from "../trading/positions";
+import { getMission, homeOrbOf, listMissions, orbsOf, type Mission } from "../trading/positions";
 import { declineRelease, listReleases, trustRelease, type Release } from "../threads/releases";
 import { OrbPolicy, Refused, SectorPolicy, TradespacePolicy } from "../trading/door";
 import * as tradespacePolicy from "../tradespace/policy";
@@ -27,7 +27,7 @@ import { KillRefused, LEVELS, standingKills } from "../trading/kills";
 import { missionHeartbeat, missionsOfSector, realizedFromFills } from "../trading/mission-list";
 import { revokeRelease, waitingOn } from "../trading/revoking";
 import { KillScope, readJournal } from "../trading/journal";
-import { composerCheck, thresholdCompiles } from "../composer/wasm";
+import { composerCheck, composerOrderSchema, thresholdCompiles } from "../composer/wasm";
 import { installedSurface } from "../composer/surface";
 import type { Trading } from "../trading/trading";
 import { SecretRefused, type Secrets } from "../sandbox/secrets";
@@ -149,6 +149,8 @@ export type Api = {
   bus: () => Bus | null;
   /** The rooms the host runs (rooms.ts): the journal's, and every thread's. The stream joins the journal's. */
   rooms?: () => import("../infrastructure/rooms").Rooms | null;
+  /** Read-only tool caller for fetching thread-backed market data (e.g. mission chart bars). */
+  tools?: () => Pick<import("../infrastructure/tools").Tools, "call"> | null;
   /** The endpoint for outside assistants, with its own token. Null until it exists. */
   secrets: () => Secrets;
   valuation: () => Valuation | null;
@@ -206,19 +208,27 @@ function authorized(req: Request, token: string): boolean {
  * and watches the sector's mission rooms as they come to exist (journal rule 8). A room's message is its newest entries,
  * newest first: each entry is sent once, oldest first, and a listener that missed one reads it by `seq` (journal rule 10).
  */
-function stream(api: Api, sectorId: number) {
+function stream(api: Api, sectorId: number, lastEventId?: string | null) {
   const rooms = api.rooms?.();
   if (!rooms) throw new Refusal(503, "the host isn't running its rooms");
   const db = api.db();
   if (!db) throw new Refusal(503, "the database isn't open");
+  const parsedLastId = lastEventId && /^\d+$/.test(lastEventId.trim()) ? Number(lastEventId.trim()) : null;
   const offs: (() => void)[] = [];
   const body = new ReadableStream<Uint8Array>({
     start(c) {
       const encoder = new TextEncoder();
       c.enqueue(encoder.encode(": connected\n\n"));
+      // Replay any missed entries after Last-Event-ID on SSE reconnect.
+      if (parsedLastId !== null) {
+        const missed = readJournal(db, sectorId, parsedLastId, 500);
+        for (const e of missed) {
+          c.enqueue(encoder.encode(`id: ${e.seq}\nevent: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`));
+        }
+      }
       // Journal rule 10: a room delivers only its newest entry, so read missed entries by seq on each wake.
       const wake = journalWatcher(db, null, (e) => {
-        c.enqueue(encoder.encode(`event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`));
+        c.enqueue(encoder.encode(`id: ${e.seq}\nevent: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`));
       });
       const send = () => wake(sectorId);
       offs.push(joinJournal(rooms, { sector: sectorId }, `journal.${sectorId}`, { name: `stream:${sectorId}` }, send));
@@ -316,6 +326,57 @@ export function serve(api: Api) {
         // The studio's save check (9.2e): the file against the installed surface, the composer's answer verbatim.
         const asked = await body(z.object({ file: z.string() }));
         return json(composerCheck(asked.file, installedSurface(db).surface));
+    },
+    "GET /composer/order-schema": async ({ db, req }) => {
+        const q = new URL(req.url).searchParams;
+        const trade = q.get("trade") ?? "";
+        const mode = q.get("mode") ?? "spot";
+        const orderType = q.get("order_type") ?? "";
+        return json(composerOrderSchema(installedSurface(db).surface, trade, mode, orderType));
+    },
+    "GET /missions/:id/bars": async ({ db, req, num, at }) => {
+        const missionId = num(at);
+        const m = getMission(db, missionId);
+        if (!m) return json({ error: `no mission ${missionId}` }, 404);
+        const q = new URL(req.url).searchParams;
+        const interval = q.get("interval") ?? "1m";
+        const to = Number(q.get("to") ?? Date.now());
+        const from = Number(q.get("from") ?? (to - 3 * 3600_000));
+        const rawAssets = q.get("assets");
+        let assets: [string, string] = ["paper:sol", "paper:usdc"];
+        if (rawAssets) {
+            const parts = rawAssets.split(",").map((s) => s.trim()).filter(Boolean);
+            if (parts.length === 2) assets = [parts[0]!, parts[1]!];
+        } else {
+            const act = row(z.object({ trade: z.string().nullable() }), db.query("SELECT trade FROM actions WHERE mission_id = ? AND kind = 'trade' AND trade IS NOT NULL ORDER BY id ASC LIMIT 1").get(missionId));
+            if (act?.trade) {
+                try {
+                    const parsed = z.record(z.string(), z.object({ assets: z.array(z.string()).optional() })).safeParse(JSON.parse(act.trade));
+                    const first = parsed.success ? Object.values(parsed.data)[0] : undefined;
+                    if (Array.isArray(first?.assets) && first.assets.length === 2) {
+                        assets = [first.assets[0]!, first.assets[1]!];
+                    }
+                } catch {}
+            }
+        }
+        const laneOrb = m.deployment_id !== null
+            ? row(z.object({ orb_id: z.number() }), db.query("SELECT orb_id FROM deployment_lanes WHERE deployment_id = ? AND stopped_at IS NULL ORDER BY connection LIMIT 1").get(m.deployment_id))?.orb_id
+            : undefined;
+        const orbId = homeOrbOf(db, missionId) ?? orbsOf(db, missionId)[0] ?? laneOrb;
+        if (!orbId) return json({ items: [], simulated: true, interval, assets });
+        const sub = row(
+            z.object({ name: z.string() }),
+            db.query(`SELECT t.name FROM threads t JOIN thread_registry r ON r.hash = t.release_hash WHERE t.orb_id = ? AND t.state = 'attached' AND json_extract(r.manifest, '$.capabilities.market_data') IS NOT NULL ORDER BY t.id DESC LIMIT 1`).get(orbId),
+        );
+        const toolCaller = api.tools?.();
+        if (!sub || !toolCaller) return json({ items: [], simulated: true, interval, assets });
+        try {
+            const res = await toolCaller.call(`${sub.name}.bars`, { assets, interval, from, to }, { host: true, orb: orbId });
+            const obj = z.record(z.string(), z.unknown()).safeParse(res);
+            return json({ ...(obj.success ? obj.data : { items: [] }), interval, assets, thread: sub.name });
+        } catch (err) {
+            return json({ items: [], simulated: true, interval, assets, thread: sub.name, error: err instanceof Error ? err.message : String(err) });
+        }
     },
     "POST /deployments": async ({ db, requireStudio, body }) => {
         const asked = await body(CreateDeployment);
@@ -550,8 +611,8 @@ export function serve(api: Api) {
     "GET /sectors/:id/journal": async ({ db, req, num, at }) => {
         return json(readJournal(db, sectors.getSector(db, num(at)).id, Number(new URL(req.url).searchParams.get("after") ?? 0)));
     },
-    "GET /sectors/:id/stream": async ({ db, num, at }) => {
-        return stream(api, sectors.getSector(db, num(at)).id);
+    "GET /sectors/:id/stream": async ({ db, req, num, at }) => {
+        return stream(api, sectors.getSector(db, num(at)).id, req.headers.get("last-event-id"));
     },
     "GET /price_source": async ({ db }) => {
         return json({ thread: priceSource(db) });

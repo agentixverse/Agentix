@@ -1,18 +1,22 @@
 /* Made by packages/spec/build.ts from schemas/group.schema.json. Don't edit: run `bun run build` there. */
 
 /**
- * A node of the tree: `line`, `if` or `all`.
+ * A node of the tree: `line`, `if`, `all` or `race`.
  */
-export type Group = Line | If | All;
+export type Group = Line | If | All | Race;
 export type Node = ABlock | AGroup;
 /**
  * A leaf of the tree: `logic`, `listen` or `order`.
  */
 export type ABlock = Logic | Listen | Order;
 /**
- * A node of the tree: `line`, `if` or `all`.
+ * Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step.
  */
-export type AGroup = Line | If | All;
+export type Held = "held";
+/**
+ * A node of the tree: `line`, `if`, `all` or `race`.
+ */
+export type AGroup = Line | If | All | Race;
 
 export interface Line {
   /**
@@ -44,6 +48,15 @@ export interface Line {
    * The node's stable id, unique in the file.
    */
   id?: string;
+  /**
+   * Named CEL expressions scoped to this strategy or group, evaluated in dependency order.
+   */
+  let?: {
+    /**
+     * A CEL formula.
+     */
+    [k: string]: string;
+  };
 }
 export interface Logic {
   /**
@@ -321,7 +334,15 @@ export interface Order {
    * The spot order's fields, less `assets`, which come from `via`. Each is a value or `{ cel }`; `type` and `side` are values.
    */
   fields:
-    MarketByQuantity | MarketByWhatToSpend | Limit | StopLoss | StopLossLimit | TakeProfit | TakeProfitLimit | Oco;
+    | MarketByQuantity
+    | MarketByWhatToSpend
+    | Limit
+    | StopLoss
+    | StopLossLimit
+    | TakeProfit
+    | TakeProfitLimit
+    | Oco
+    | Close;
   /**
    * The ranges this order is measured against, by measure.
    */
@@ -332,6 +353,25 @@ export interface Order {
    * The node's stable id, unique in the file.
    */
   id?: string;
+  /**
+   * Declarative update rule for a resting order (for example a trailing stop or breakeven move). Refused on non-resting order types (`market`, `close`).
+   */
+  update?: {
+    /**
+     * A declared room or connection whose updates evaluate `when`.
+     */
+    on: string;
+    /**
+     * A CEL boolean guard; when true, the resting order is updated with `fields`.
+     */
+    when: string;
+    /**
+     * Field overrides for the resting order (values or `{ cel }`). Validated against the `(mode, order_type)` schema.
+     */
+    fields: {
+      [k: string]: unknown;
+    };
+  };
 }
 export interface MarketByQuantity {
   /**
@@ -1088,6 +1128,22 @@ export interface AFormula42 {
    */
   cel: string;
 }
+export interface Close {
+  /**
+   * Close the position through the mode’s `close` contract.
+   */
+  type: "close";
+  /**
+   * How much to close: `"held"` for the whole open position, or a positive number / `{ cel }` for a partial close.
+   */
+  qty: number | AFormula43 | Held;
+}
+export interface AFormula43 {
+  /**
+   * A CEL formula.
+   */
+  cel: string;
+}
 export interface ARange {
   /**
    * The most the measure may be and still be met, in the measure's unit.
@@ -1194,6 +1250,15 @@ export interface If {
    * The node's stable id, unique in the file.
    */
   id?: string;
+  /**
+   * Named CEL expressions scoped to this strategy or group, evaluated in dependency order.
+   */
+  let?: {
+    /**
+     * A CEL formula.
+     */
+    [k: string]: string;
+  };
 }
 export interface All {
   /**
@@ -1225,4 +1290,53 @@ export interface All {
    * The node's stable id, unique in the file.
    */
   id?: string;
+  /**
+   * Named CEL expressions scoped to this strategy or group, evaluated in dependency order.
+   */
+  let?: {
+    /**
+     * A CEL formula.
+     */
+    [k: string]: string;
+  };
+}
+export interface Race {
+  /**
+   * `race`: its children listen at the same time; the first child to pass completes the group and disarms the rest.
+   */
+  type: "race";
+  /**
+   * Yours; optional. Letters, digits, spaces and `-`, starting with a letter. A selector finds it as `#the-title`, lowercased, with `-` for spaces.
+   */
+  title?: string;
+  /**
+   * A room connection: one copy of this group per list of assets on it.
+   */
+  each?: string;
+  /**
+   * The template version and JSON Pointer it was copied from. Never read by the runtime.
+   */
+  copied_from?: {
+    version: string;
+    path: string;
+  };
+  /**
+   * Blocks and groups racing in parallel; the first to pass completes the group.
+   *
+   * @minItems 1
+   */
+  children: [Node, ...Node[]];
+  /**
+   * The node's stable id, unique in the file.
+   */
+  id?: string;
+  /**
+   * Named CEL expressions scoped to this strategy or group, evaluated in dependency order.
+   */
+  let?: {
+    /**
+     * A CEL formula.
+     */
+    [k: string]: string;
+  };
 }

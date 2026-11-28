@@ -356,6 +356,34 @@
         "take_profit"
       ],
       "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "title": "close",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "close"
+        },
+        "qty": {
+          "anyOf": [
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            {
+              "const": "held",
+              "title": "held",
+              "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step."
+            }
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "qty"
+      ],
+      "additionalProperties": false
     }
   ]
 }

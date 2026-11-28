@@ -39,8 +39,8 @@ export function capped(text: string): unknown {
 
 // What each tool a capability implies does, from its page's description (docs/reference/threads/tools/*).
 const SAYS: Record<string, string> = {
-  bars: "The closed bars of one list over a time range.",
-  quote: "The best bid and ask of one list, now or at a past time.",
+  bars: "The closed bars of one trading pair over a time range. Pass `assets` as a 2-element `[base, quote]` array, e.g. `[\"paper:sol\", \"paper:usdc\"]`.",
+  quote: "The best bid and ask of one trading pair, now or at a past time. Pass `assets` as a 2-element `[base, quote]` array, e.g. `[\"paper:sol\", \"paper:usdc\"]`.",
   depth: "The order book of one list, now.",
   mark: "The price a venue marks a contract's positions at.",
   funding: "What longs and shorts pay each other on a perpetual.",
@@ -105,8 +105,8 @@ function canReadRoom(who: Reader, room: string): boolean {
     if (room === `journal.${who.sectorId}`) return true;
     return who.missionId !== undefined && room === `journal.${who.sectorId}.${who.missionId}`;
   }
-  if (room.startsWith("statement.")) return who.orbId !== null && room === `statement.${who.orbId}`;
-  if (room.startsWith("orders.")) return who.orbId !== null && room === `orders.${who.orbId}.report`;
+  if (room.startsWith("statement.")) return who.orbId !== null && room.split(".")[2] === String(who.orbId);
+  if (room.startsWith("orders.")) return who.orbId !== null && room.split(".")[2] === String(who.orbId) && room.endsWith(".report");
   return true;
 }
 

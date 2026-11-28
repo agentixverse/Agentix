@@ -29,7 +29,7 @@ const Price = z.union([z.number(), z.string()]);
 const Bracket = z.object({ trigger_price: Price, price: Price.optional() });
 // composer.order.schema.json: the resolved order, its sizes and prices numbers in the coin's own units.
 const Order = z.object({
-  side: z.string(),
+  side: z.string().optional(),
   type: z.string(),
   qty: Price.optional(),
   quote_qty: Price.optional(),
@@ -112,10 +112,24 @@ function reportOf(db: Database, ask: string, made: readonly Action[]): DoorRepor
   const trade = trades.size === 1 ? { trade: [...trades][0]! } : {};
   const states = new Set(actions.map((a) => a.state));
   const sold = actions.filter((a) => a.kind === "trade" && a.trade !== null);
-  const filled = sold.reduce((n, a) => n + filledOf(db, a.id), 0n);
-  const decimals = sold[0] ? baseOf(tradeOf(sold[0]).mode.moves(tradeOf(sold[0]).ticket)).decimals : 0;
-  const fill = sold.length ? { filled: decimalOf(filled, decimals) } : {};
   const fills = sold.flatMap((a) => fillsOf(db, a.id));
+  const decimals = sold[0] ? baseOf(tradeOf(sold[0]).mode.moves(tradeOf(sold[0]).ticket)).decimals : 0;
+  // Report net received base quantity on buy fills when fees are taken in the base asset (`fee_in: "received"`),
+  // so Composer's holdings match actual held balance (no phantom 0.001 SOL left after selling "held").
+  const netFilled = sold.reduce((n, a) => {
+    const t = tradeOf(a);
+    const baseAsset = baseOf(t.mode.moves(t.ticket)).asset;
+    const isEntry = t.mode.openProblem(t.ticket) === null;
+    const aFills = fillsOf(db, a.id);
+    if (!aFills.length) return n + filledOf(db, a.id);
+    return n + aFills.reduce((sum, f) => {
+      const gross = BigInt(f.qty.amount);
+      const feeInBase = isEntry && f.fee && f.fee.asset === baseAsset ? BigInt(f.fee.amount) : 0n;
+      const net = gross > feeInBase ? gross - feeInBase : 0n;
+      return sum + net;
+    }, 0n);
+  }, 0n);
+  const fill = sold.length ? { filled: decimalOf(netFilled, decimals) } : {};
   const avgPrice = (() => {
     let wq = 0;
     let wp = 0;
@@ -195,6 +209,23 @@ export function createDoorBridge(deps: { db: Database; trading: Trading; deploym
     if (lane.stopped_at !== null) throw new Unsendable(`lane ${ask.to} on orb ${lane.orb_id} is stopped`);
     const coin = AssetList.safeParse(body.data.coin ?? conn.data.assets);
     if (!coin.success) throw new Unsendable(`${ask.to} names no single coin for this order`);
+    // Universal mode-agnostic `type: "close"` translates through the mode's `close` contract at the Door.
+    if (order.type === "close") {
+      const i = await deps.trading.instrumentFor(lane.orb_id, coin.data, conn.data.mode, { urgent: true });
+      const held = order.qty === "held" || order.qty === undefined;
+      const amount = held ? undefined : unitsOf(order.qty!, i.qty_decimals, i.qty_asset);
+      const exit = Exit.parse({ type: "market" });
+      await deps.trading.close(ask.mission, amount === undefined ? undefined : String(amount), COMPOSER, {
+        ask: { id: ask.id, to: ask.to, block: ask.block, expect: askExpectValid },
+        coin: coin.data,
+        exit,
+        orbId: lane.orb_id,
+        instrument: i,
+        ...(held ? { held: true } : {}),
+      });
+      return deps.trading.actionsOfAsk(ask.mission, ask.id);
+    }
+
     // Whether it opens is the mode's to say (`openProblem`), never a side's name: one that can open is an entry, and
     // anything else gets out of what is held. An order with no size is asked about at none, and can't open.
     const bracket = (b: z.infer<typeof Bracket>) => ({ trigger_price: decimalText(b.trigger_price), ...(b.price !== undefined ? { price: decimalText(b.price) } : {}) });
@@ -247,7 +278,9 @@ export function createDoorBridge(deps: { db: Database; trading: Trading; deploym
     const exit = Exit.parse(placed);
     if (exit.type === "stop_loss" || exit.type === "stop_loss_limit") {
       if (exit.trigger_price === undefined) throw new Unsendable("the stop names no trigger_price");
-      await deps.trading.armStop(ask.mission, exit.trigger_price, COMPOSER, { qty: held ? "held" : amount, ask: { id: ask.id, to: ask.to, block: ask.block, expect: askExpectValid }, coin: coin.data, orbId: lane.orb_id, instrument: i, ...(exit.price !== undefined ? { price: exit.price } : {}) });
+      const parsedReplace = z.object({ replace: z.boolean().optional() }).safeParse(ask.body);
+      const replace = parsedReplace.success && parsedReplace.data.replace === true;
+      await deps.trading.armStop(ask.mission, exit.trigger_price, COMPOSER, { qty: held ? "held" : amount, ask: { id: ask.id, to: ask.to, block: ask.block, expect: askExpectValid }, coin: coin.data, orbId: lane.orb_id, instrument: i, ...(exit.price !== undefined ? { price: exit.price } : {}), ...(replace ? { replace: true } : {}) });
       return deps.trading.actionsOfAsk(ask.mission, ask.id);
     }
     await deps.trading.close(ask.mission, amount === undefined ? undefined : String(amount), COMPOSER, { ask: { id: ask.id, to: ask.to, block: ask.block, expect: askExpectValid }, coin: coin.data, exit, orbId: lane.orb_id, instrument: i, ...(held ? { held: true } : {}) });

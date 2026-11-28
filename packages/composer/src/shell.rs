@@ -407,9 +407,14 @@ impl<'a> ShellView<'a> {
         let stop = match crate::check::find_stop(run.doc, run.tree, id, coin.as_ref()) {
             crate::check::Found::Stop(stop) => stop.id(),
             found => {
+                // App-side exit only (e.g. swap-only DEX with `logic` -> `order { type: "close" }`):
+                // no venue stop trigger price is required before sending the entry.
+                if crate::check::find_close(run.doc, run.tree, id, coin.as_ref()).is_some() {
+                    return Ok(None);
+                }
                 return Err(StopGap::Hold(
                     crate::check::gap(&found, coin.as_ref()).unwrap_or_default(),
-                ))
+                ));
             }
         };
         let price = run

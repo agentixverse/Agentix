@@ -122,7 +122,11 @@ function fill(e: JournalEntry): DrawnEntry {
   }
   const feeText = c.fee ? ` · fee ${formatMoneyWire(c.fee)}` : '';
   const body = [side, qty ? formatMoneyWire(qty) : '', priceText].filter(Boolean).join(' ') + feeText;
-  return { title: 'Order filled', who: who(e), body };
+  const orderType = c.trade?.spot?.type ?? c.trade?.perp?.type ?? '';
+  const isVenueStop = orderType === 'stop_loss' || orderType === 'stop_loss_limit' || orderType === 'oco';
+  const isHarnessExit = !isVenueStop && (sideRaw.toLowerCase() === 'sell' || orderType === 'close');
+  const title = isVenueStop ? 'Venue stop filled' : isHarnessExit ? 'Harness exit filled' : 'Order filled';
+  return { title, who: who(e), body };
 }
 
 function missionLive(e: JournalEntry): DrawnEntry {
@@ -211,11 +215,11 @@ function blockFailed(e: JournalEntry): DrawnEntry {
 
 function blockCantSay(e: JournalEntry): DrawnEntry {
   const c = e.content as { block?: string; block_id?: number; name?: string; reason?: string; message?: string; why?: string; code?: string };
-  const isWarmup =
-    c.why === "missing" ||
-    c.code === "cel.unknown_name" ||
-    /unknown_name|missing/i.test(String(c.reason ?? c.message ?? c.why ?? ""));
-  if (isWarmup) {
+  const blockNum = String(c.block ?? "");
+  const isEntryWarmup =
+    (blockNum === "1.1" || blockNum === "1.2" || blockNum === "") &&
+    (c.why === "missing" || c.code === "cel.unknown_name");
+  if (isEntryWarmup) {
     return {
       title: "Warming up",
       who: who(e),
@@ -223,7 +227,7 @@ function blockCantSay(e: JournalEntry): DrawnEntry {
     };
   }
   const name = c.name ?? c.block ?? (c.block_id != null ? `block #${c.block_id}` : 'A block');
-  const reason = c.reason ?? c.message ?? 'could not evaluate';
+  const reason = c.reason ?? c.message ?? (c.why === "missing" ? "missing market data for live block" : "could not evaluate");
   return { title: 'Block could not say', who: who(e), body: `${name}: ${reason}` };
 }
 

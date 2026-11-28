@@ -1,0 +1,50 @@
+---
+title: "race"
+description: "A group whose children listen at the same time; the first child to pass completes the group and disarms the rest."
+---
+
+import Fields from "/snippets/schema/group/race.mdx";
+
+<Note>**Settled, built** in the composer. [How to read the spec](/reference/conventions).</Note>
+
+A `race` holds blocks and groups that listen at the same time. Unlike `all`, the first child to pass completes the `race` and disarms all remaining sibling children.
+
+## Schema
+
+{/* schema: group.json */}
+```json App-side exit race with shared let expressions
+{ "id": "ex_race_1", "type": "race", "title": "exits",
+  "let": { "target_px": "sol.body[0].close * 1.05" },
+  "children": [
+    { "id": "ex_race_2", "type": "line", "title": "target lane", "children": [
+      { "id": "ex_race_3", "type": "logic", "title": "target hit", "pass": "sol.body[0].close >= target_px" },
+      { "id": "ex_race_4", "type": "order", "title": "close target", "via": "venue", "bound": "once",
+        "fields": { "type": "close", "qty": "held" },
+        "ask": { "deadline": "30s", "catch": { "retry": 3 } } } ] },
+    { "id": "ex_race_5", "type": "line", "title": "time lane", "children": [
+      { "id": "ex_race_6", "type": "logic", "title": "stalled", "pass": "sol.body[0].time >= 1000" },
+      { "id": "ex_race_7", "type": "order", "title": "close time", "via": "venue", "bound": "once",
+        "fields": { "type": "close", "qty": "held" },
+        "ask": { "deadline": "30s", "catch": { "retry": 3 } } } ] } ] }
+```
+
+## Fields
+
+<Fields />
+
+## Use
+
+Use a `race` for mutually exclusive app-side exit lanes (such as target, time, or quote-shock exits) without `on_pass` boilerplate. Place a venue-resting `stop_loss` *before* the `race` (or in a sibling branch of an `all` beside the `race`) rather than as a direct child of `race`.
+
+## Rules
+
+1. Every child starts listening when the `race` starts.
+2. When any child passes, the `race` passes immediately and every remaining sibling child is disarmed and moved to `idle`.
+3. A resting order (`stop_loss`, `limit`, `take_profit`, `oco`) passes on placement ([`order`](/reference/composer/blocks/order#rules), rule 10), so placing one as a direct child of `race` would immediately win the race and disarm its siblings; `check` refuses or warns on a resting order directly inside `race`.
+4. Children of a `race` are isolated from one another's states and stores while running, as in [`all`](/reference/composer/groups/all#rules) rule 5.
+
+## See also
+
+- [`all`](/reference/composer/groups/all)
+- [`line`](/reference/composer/groups/line)
+- [Blocks](/reference/composer/blocks/overview)

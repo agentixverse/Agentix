@@ -721,6 +721,44 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                 "type": "string",
                 "minLength": 1,
                 "description": "The node's stable id, unique in the file."
+              },
+              "update": {
+                "type": "object",
+                "description": "Declarative update rule for a resting order (for example a trailing stop or breakeven move). Refused on non-resting order types (`market`, `close`).",
+                "properties": {
+                  "on": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_]*$",
+                    "not": {
+                      "enum": [
+                        "self",
+                        "event"
+                      ]
+                    },
+                    "description": "A declared room or connection whose updates evaluate `when`."
+                  },
+                  "when": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "A CEL boolean guard; when true, the resting order is updated with `fields`."
+                  },
+                  "fields": {
+                    "type": "object",
+                    "minProperties": 1,
+                    "propertyNames": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "additionalProperties": {},
+                    "description": "Field overrides for the resting order (values or `{ cel }`). Validated against the `(mode, order_type)` schema."
+                  }
+                },
+                "required": [
+                  "on",
+                  "when",
+                  "fields"
+                ],
+                "additionalProperties": false
               }
             },
             "required": [
@@ -2383,6 +2421,51 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
             ],
             "additionalProperties": false,
             "title": "oco"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "close",
+                "description": "Close the position through the mode’s `close` contract."
+              },
+              "qty": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "cel": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "A CEL formula."
+                      }
+                    },
+                    "required": [
+                      "cel"
+                    ],
+                    "additionalProperties": false,
+                    "title": "a formula"
+                  },
+                  {
+                    "const": "held",
+                    "title": "held",
+                    "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step."
+                  }
+                ],
+                "description": "How much to close: `\"held\"` for the whole open position, or a positive number / `{ cel }` for a partial close."
+              }
+            },
+            "required": [
+              "type",
+              "qty"
+            ],
+            "additionalProperties": false,
+            "title": "close"
           }
         ]
       }
@@ -2450,8 +2533,8 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
               "properties": {
                 "name": {
                   "type": "string",
-                  "pattern": "^[a-z0-9-]+$",
-                  "description": "Lowercase letters, digits and `-`."
+                  "pattern": "^([a-z0-9-]+|\\{[a-z_]+\\})(\\.([a-z0-9-]+|\\{[a-z_]+\\}))*$",
+                  "description": "Dot-separated lowercase segments (`a-z`, `0-9`, `-`) or `{param}` holes, such as `news-eth`, `rainfall.{city}`, or `scores.v2`."
                 },
                 "history_days": {
                   "type": "integer",
@@ -3089,6 +3172,128 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
             },
             "additionalProperties": {},
             "description": "The file as it is saved: as given, with the scout, the journal and the mission written into `connections` under their fixed names where it didn't have them ([the data plane](/reference/composer/data-plane#rules), rule 1)."
+          },
+          "warnings": {
+            "type": "array",
+            "description": "Non-blocking warnings or informational notices from check.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "block": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^[0-9]+[a-z]?([.\\u00B7][0-9]+[a-z]?)*$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The block’s or group’s number, or null for the file’s top."
+                },
+                "pointer": {
+                  "type": "string",
+                  "description": "A JSON Pointer to the part warned on."
+                },
+                "code": {
+                  "type": "string",
+                  "pattern": "^[a-z]+(\\.[a-z0-9_]+)+$",
+                  "description": "A stable code for the warning, listed on /reference/composer/codes."
+                },
+                "severity": {
+                  "type": "string",
+                  "enum": [
+                    "info",
+                    "warning"
+                  ],
+                  "description": "Severity of the notice: `info` or `warning`."
+                },
+                "reason": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Why, in plain words."
+                }
+              },
+              "required": [
+                "block",
+                "pointer",
+                "code",
+                "severity",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "protection": {
+            "type": "array",
+            "description": "First-class protection posture per entry block, distinguishing venue-held stops (survive offline) from harness-managed exits (require Agentix online).",
+            "items": {
+              "type": "object",
+              "properties": {
+                "entry_block": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "via": {
+                  "type": "string"
+                },
+                "posture": {
+                  "type": "string",
+                  "enum": [
+                    "venue",
+                    "venue_and_harness",
+                    "harness_only",
+                    "none"
+                  ]
+                },
+                "reason": {
+                  "type": "string",
+                  "enum": [
+                    "venue_unsupported",
+                    "strategy_choice"
+                  ]
+                },
+                "venue_stop_block": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "venue_stop_updates_on": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "harness_exit_blocks": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "survives_offline": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "entry_block",
+                "via",
+                "posture",
+                "venue_stop_block",
+                "venue_stop_updates_on",
+                "harness_exit_blocks",
+                "survives_offline"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [
@@ -3149,6 +3354,128 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
               "additionalProperties": false
             },
             "description": "Every refusal, each with its block's number and the reason."
+          },
+          "warnings": {
+            "type": "array",
+            "description": "Non-blocking warnings or informational notices from check.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "block": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^[0-9]+[a-z]?([.\\u00B7][0-9]+[a-z]?)*$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The block’s or group’s number, or null for the file’s top."
+                },
+                "pointer": {
+                  "type": "string",
+                  "description": "A JSON Pointer to the part warned on."
+                },
+                "code": {
+                  "type": "string",
+                  "pattern": "^[a-z]+(\\.[a-z0-9_]+)+$",
+                  "description": "A stable code for the warning, listed on /reference/composer/codes."
+                },
+                "severity": {
+                  "type": "string",
+                  "enum": [
+                    "info",
+                    "warning"
+                  ],
+                  "description": "Severity of the notice: `info` or `warning`."
+                },
+                "reason": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Why, in plain words."
+                }
+              },
+              "required": [
+                "block",
+                "pointer",
+                "code",
+                "severity",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "protection": {
+            "type": "array",
+            "description": "First-class protection posture per entry block, distinguishing venue-held stops (survive offline) from harness-managed exits (require Agentix online).",
+            "items": {
+              "type": "object",
+              "properties": {
+                "entry_block": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "via": {
+                  "type": "string"
+                },
+                "posture": {
+                  "type": "string",
+                  "enum": [
+                    "venue",
+                    "venue_and_harness",
+                    "harness_only",
+                    "none"
+                  ]
+                },
+                "reason": {
+                  "type": "string",
+                  "enum": [
+                    "venue_unsupported",
+                    "strategy_choice"
+                  ]
+                },
+                "venue_stop_block": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "venue_stop_updates_on": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "harness_exit_blocks": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "survives_offline": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "entry_block",
+                "via",
+                "posture",
+                "venue_stop_block",
+                "venue_stop_updates_on",
+                "harness_exit_blocks",
+                "survives_offline"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [
@@ -4132,6 +4459,34 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           "take_profit"
         ],
         "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "title": "close",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "close"
+          },
+          "qty": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              {
+                "const": "held",
+                "title": "held",
+                "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step."
+              }
+            ]
+          }
+        },
+        "required": [
+          "type",
+          "qty"
+        ],
+        "additionalProperties": false
       }
     ]
   },
@@ -4190,7 +4545,8 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
             "room": {
               "type": "string",
               "minLength": 1,
-              "description": "The room's full name, its assets joined in, such as `market.binance.SOL-USDT.bar.1h`."
+              "pattern": "^[^.\\s{}]+(\\.[^.\\s{}]+)*$",
+              "description": "The room's full name, its assets joined in, such as `market.binance.binance:SOL-binance:USDT.bar.1h`."
             },
             "last": {
               "type": "integer",
@@ -4517,6 +4873,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           "room": {
             "type": "string",
             "minLength": 1,
+            "pattern": "^([^.\\s{}]+|\\{assets\\})(\\.([^.\\s{}]+|\\{assets\\}))*$",
             "description": "The room's name, with `{assets}` in place of the list of assets."
           },
           "assets": {
@@ -5102,6 +5459,26 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                 "type": "string",
                 "minLength": 1,
                 "description": "The node's stable id, unique in the file."
+              },
+              "let": {
+                "type": "object",
+                "description": "Named CEL expressions scoped to this strategy or group, evaluated in dependency order.",
+                "propertyNames": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]*$",
+                  "not": {
+                    "enum": [
+                      "self",
+                      "event"
+                    ]
+                  }
+                },
+                "additionalProperties": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "A CEL formula."
+                },
+                "maxProperties": 64
               }
             },
             "required": [
@@ -5193,6 +5570,26 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                 "type": "string",
                 "minLength": 1,
                 "description": "The node's stable id, unique in the file."
+              },
+              "let": {
+                "type": "object",
+                "description": "Named CEL expressions scoped to this strategy or group, evaluated in dependency order.",
+                "propertyNames": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]*$",
+                  "not": {
+                    "enum": [
+                      "self",
+                      "event"
+                    ]
+                  }
+                },
+                "additionalProperties": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "A CEL formula."
+                },
+                "maxProperties": 64
               }
             },
             "required": [
@@ -5256,6 +5653,26 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                 "type": "string",
                 "minLength": 1,
                 "description": "The node's stable id, unique in the file."
+              },
+              "let": {
+                "type": "object",
+                "description": "Named CEL expressions scoped to this strategy or group, evaluated in dependency order.",
+                "propertyNames": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]*$",
+                  "not": {
+                    "enum": [
+                      "self",
+                      "event"
+                    ]
+                  }
+                },
+                "additionalProperties": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "A CEL formula."
+                },
+                "maxProperties": 64
               }
             },
             "required": [
@@ -5264,10 +5681,93 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
             ],
             "additionalProperties": false,
             "title": "all"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "race",
+                "description": "`race`: its children listen at the same time; the first child to pass completes the group and disarms the rest."
+              },
+              "title": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9 -]*$",
+                "description": "Yours; optional. Letters, digits, spaces and `-`, starting with a letter. A selector finds it as `#the-title`, lowercased, with `-` for spaces."
+              },
+              "each": {
+                "description": "A room connection: one copy of this group per list of assets on it.",
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]*$",
+                "not": {
+                  "enum": [
+                    "self",
+                    "event"
+                  ]
+                }
+              },
+              "copied_from": {
+                "description": "The template version and JSON Pointer it was copied from. Never read by the runtime.",
+                "type": "object",
+                "properties": {
+                  "version": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "path": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "version",
+                  "path"
+                ],
+                "additionalProperties": false
+              },
+              "children": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/node"
+                },
+                "description": "Blocks and groups racing in parallel; the first to pass completes the group."
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The node's stable id, unique in the file."
+              },
+              "let": {
+                "type": "object",
+                "description": "Named CEL expressions scoped to this strategy or group, evaluated in dependency order.",
+                "propertyNames": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]*$",
+                  "not": {
+                    "enum": [
+                      "self",
+                      "event"
+                    ]
+                  }
+                },
+                "additionalProperties": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "A CEL formula."
+                },
+                "maxProperties": 64
+              }
+            },
+            "required": [
+              "type",
+              "children"
+            ],
+            "additionalProperties": false,
+            "title": "race"
           }
         ],
         "title": "A group",
-        "description": "A node of the tree: `line`, `if` or `all`."
+        "description": "A node of the tree: `line`, `if`, `all` or `race`."
       },
       "node": {
         "anyOf": [
@@ -5970,6 +6470,44 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                 "type": "string",
                 "minLength": 1,
                 "description": "The node's stable id, unique in the file."
+              },
+              "update": {
+                "type": "object",
+                "description": "Declarative update rule for a resting order (for example a trailing stop or breakeven move). Refused on non-resting order types (`market`, `close`).",
+                "properties": {
+                  "on": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_]*$",
+                    "not": {
+                      "enum": [
+                        "self",
+                        "event"
+                      ]
+                    },
+                    "description": "A declared room or connection whose updates evaluate `when`."
+                  },
+                  "when": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "A CEL boolean guard; when true, the resting order is updated with `fields`."
+                  },
+                  "fields": {
+                    "type": "object",
+                    "minProperties": 1,
+                    "propertyNames": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "additionalProperties": {},
+                    "description": "Field overrides for the resting order (values or `{ cel }`). Validated against the `(mode, order_type)` schema."
+                  }
+                },
+                "required": [
+                  "on",
+                  "when",
+                  "fields"
+                ],
+                "additionalProperties": false
               }
             },
             "required": [
@@ -7597,6 +8135,51 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
             ],
             "additionalProperties": false,
             "title": "oco"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "close",
+                "description": "Close the position through the mode’s `close` contract."
+              },
+              "qty": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "cel": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "A CEL formula."
+                      }
+                    },
+                    "required": [
+                      "cel"
+                    ],
+                    "additionalProperties": false,
+                    "title": "a formula"
+                  },
+                  {
+                    "const": "held",
+                    "title": "held",
+                    "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step."
+                  }
+                ],
+                "description": "How much to close: `\"held\"` for the whole open position, or a positive number / `{ cel }` for a partial close."
+              }
+            },
+            "required": [
+              "type",
+              "qty"
+            ],
+            "additionalProperties": false,
+            "title": "close"
           }
         ]
       }
@@ -16764,8 +17347,8 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                   "properties": {
                     "name": {
                       "type": "string",
-                      "pattern": "^[a-z0-9-]+$",
-                      "description": "Lowercase letters, digits and `-`."
+                      "pattern": "^([a-z0-9-]+|\\{[a-z_]+\\})(\\.([a-z0-9-]+|\\{[a-z_]+\\}))*$",
+                      "description": "Dot-separated lowercase segments (`a-z`, `0-9`, `-`) or `{param}` holes, such as `news-eth`, `rainfall.{city}`, or `scores.v2`."
                     },
                     "history_days": {
                       "type": "integer",
@@ -17007,7 +17590,8 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
         "description": "[Rooms](/reference/threads/rooms/overview) of its own: each one's `body` schema, the shape of one item in its list, and the `history` tool that serves its past. The rooms a capability implies need no entry.",
         "type": "object",
         "propertyNames": {
-          "type": "string"
+          "type": "string",
+          "pattern": "^([^.\\s{}]+|\\{[a-z_]+\\})(\\.([^.\\s{}]+|\\{[a-z_]+\\}))*$"
         },
         "additionalProperties": {
           "type": "object",
@@ -17139,6 +17723,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           "room": {
             "type": "string",
             "minLength": 1,
+            "pattern": "^[^.\\s{}]+(\\.[^.\\s{}]+)*$",
             "description": "The room's name."
           },
           "source": {
@@ -17185,6 +17770,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           "room": {
             "type": "string",
             "minLength": 1,
+            "pattern": "^[^.\\s{}]+(\\.[^.\\s{}]+)*$",
             "description": "The room's name."
           },
           "source": {
@@ -17699,6 +18285,10 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           "volume": {
             "type": "number",
             "description": "The volume traded."
+          },
+          "simulated": {
+            "type": "boolean",
+            "description": "Marks made-up data."
           }
         },
         "required": [
@@ -17808,6 +18398,89 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
     ],
     "additionalProperties": false,
     "title": "The order book"
+  },
+  "room.funding": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "room.funding.schema.json",
+    "type": "object",
+    "properties": {
+      "next": {
+        "type": "object",
+        "properties": {
+          "rate": {
+            "type": "string",
+            "pattern": "^-?\\d+(\\.\\d{1,18})?$"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991,
+                "description": "Epoch ms."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`null` where funding accrues all the time."
+          },
+          "interval_ms": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          }
+        },
+        "required": [
+          "rate",
+          "at",
+          "interval_ms"
+        ],
+        "additionalProperties": false,
+        "description": "The next rate: `rate`, `at`, `interval_ms`."
+      },
+      "past": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "rate": {
+              "type": "string",
+              "pattern": "^-?\\d+(\\.\\d{1,18})?$"
+            },
+            "at": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "description": "Epoch ms."
+            }
+          },
+          "required": [
+            "rate",
+            "at"
+          ],
+          "additionalProperties": false
+        },
+        "description": "A list of `{ rate, at }`."
+      },
+      "as_of": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "The time this was true at the venue, in epoch ms."
+      },
+      "simulated": {
+        "description": "Marks made-up data.",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "next",
+      "past"
+    ],
+    "additionalProperties": false,
+    "title": "Funding"
   },
   "room.journal": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -26602,6 +27275,48 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
       }
     }
   },
+  "room.mark": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "room.mark.schema.json",
+    "type": "object",
+    "properties": {
+      "mark": {
+        "type": "string",
+        "pattern": "^\\d+(\\.\\d{1,18})?$",
+        "description": "The mark price, a decimal string."
+      },
+      "index": {
+        "anyOf": [
+          {
+            "type": "string",
+            "pattern": "^\\d+(\\.\\d{1,18})?$",
+            "description": "A decimal string."
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The index price. `null` if the venue has none."
+      },
+      "as_of": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "The time this was true at the venue, in epoch ms."
+      },
+      "simulated": {
+        "description": "Marks made-up data.",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "mark",
+      "index",
+      "as_of"
+    ],
+    "additionalProperties": false,
+    "title": "A mark"
+  },
   "room.orders-report": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$id": "room.orders-report.schema.json",
@@ -28837,6 +29552,26 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
       "tree": {
         "description": "One group, holding blocks and groups.",
         "$ref": "#/$defs/group"
+      },
+      "let": {
+        "type": "object",
+        "description": "Named CEL expressions scoped to this strategy or group, evaluated in dependency order.",
+        "propertyNames": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "not": {
+            "enum": [
+              "self",
+              "event"
+            ]
+          }
+        },
+        "additionalProperties": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A CEL formula."
+        },
+        "maxProperties": 64
       }
     },
     "required": [
@@ -28903,6 +29638,26 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
             "type": "string",
             "minLength": 1,
             "description": "The node's stable id, unique in the file."
+          },
+          "let": {
+            "type": "object",
+            "description": "Named CEL expressions scoped to this strategy or group, evaluated in dependency order.",
+            "propertyNames": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]*$",
+              "not": {
+                "enum": [
+                  "self",
+                  "event"
+                ]
+              }
+            },
+            "additionalProperties": {
+              "type": "string",
+              "minLength": 1,
+              "description": "A CEL formula."
+            },
+            "maxProperties": 64
           }
         },
         "required": [
@@ -29613,6 +30368,44 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                 "type": "string",
                 "minLength": 1,
                 "description": "The node's stable id, unique in the file."
+              },
+              "update": {
+                "type": "object",
+                "description": "Declarative update rule for a resting order (for example a trailing stop or breakeven move). Refused on non-resting order types (`market`, `close`).",
+                "properties": {
+                  "on": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_]*$",
+                    "not": {
+                      "enum": [
+                        "self",
+                        "event"
+                      ]
+                    },
+                    "description": "A declared room or connection whose updates evaluate `when`."
+                  },
+                  "when": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "A CEL boolean guard; when true, the resting order is updated with `fields`."
+                  },
+                  "fields": {
+                    "type": "object",
+                    "minProperties": 1,
+                    "propertyNames": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "additionalProperties": {},
+                    "description": "Field overrides for the resting order (values or `{ cel }`). Validated against the `(mode, order_type)` schema."
+                  }
+                },
+                "required": [
+                  "on",
+                  "when",
+                  "fields"
+                ],
+                "additionalProperties": false
               }
             },
             "required": [
@@ -31275,6 +32068,51 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
             ],
             "additionalProperties": false,
             "title": "oco"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "close",
+                "description": "Close the position through the mode’s `close` contract."
+              },
+              "qty": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "cel": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "A CEL formula."
+                      }
+                    },
+                    "required": [
+                      "cel"
+                    ],
+                    "additionalProperties": false,
+                    "title": "a formula"
+                  },
+                  {
+                    "const": "held",
+                    "title": "held",
+                    "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step."
+                  }
+                ],
+                "description": "How much to close: `\"held\"` for the whole open position, or a positive number / `{ cel }` for a partial close."
+              }
+            },
+            "required": [
+              "type",
+              "qty"
+            ],
+            "additionalProperties": false,
+            "title": "close"
           }
         ]
       },
@@ -31365,6 +32203,26 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                 "type": "string",
                 "minLength": 1,
                 "description": "The node's stable id, unique in the file."
+              },
+              "let": {
+                "type": "object",
+                "description": "Named CEL expressions scoped to this strategy or group, evaluated in dependency order.",
+                "propertyNames": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]*$",
+                  "not": {
+                    "enum": [
+                      "self",
+                      "event"
+                    ]
+                  }
+                },
+                "additionalProperties": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "A CEL formula."
+                },
+                "maxProperties": 64
               }
             },
             "required": [
@@ -31428,6 +32286,26 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                 "type": "string",
                 "minLength": 1,
                 "description": "The node's stable id, unique in the file."
+              },
+              "let": {
+                "type": "object",
+                "description": "Named CEL expressions scoped to this strategy or group, evaluated in dependency order.",
+                "propertyNames": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]*$",
+                  "not": {
+                    "enum": [
+                      "self",
+                      "event"
+                    ]
+                  }
+                },
+                "additionalProperties": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "A CEL formula."
+                },
+                "maxProperties": 64
               }
             },
             "required": [
@@ -31436,10 +32314,93 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
             ],
             "additionalProperties": false,
             "title": "all"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "race",
+                "description": "`race`: its children listen at the same time; the first child to pass completes the group and disarms the rest."
+              },
+              "title": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9 -]*$",
+                "description": "Yours; optional. Letters, digits, spaces and `-`, starting with a letter. A selector finds it as `#the-title`, lowercased, with `-` for spaces."
+              },
+              "each": {
+                "description": "A room connection: one copy of this group per list of assets on it.",
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]*$",
+                "not": {
+                  "enum": [
+                    "self",
+                    "event"
+                  ]
+                }
+              },
+              "copied_from": {
+                "description": "The template version and JSON Pointer it was copied from. Never read by the runtime.",
+                "type": "object",
+                "properties": {
+                  "version": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "path": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "version",
+                  "path"
+                ],
+                "additionalProperties": false
+              },
+              "children": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/node"
+                },
+                "description": "Blocks and groups racing in parallel; the first to pass completes the group."
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The node's stable id, unique in the file."
+              },
+              "let": {
+                "type": "object",
+                "description": "Named CEL expressions scoped to this strategy or group, evaluated in dependency order.",
+                "propertyNames": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]*$",
+                  "not": {
+                    "enum": [
+                      "self",
+                      "event"
+                    ]
+                  }
+                },
+                "additionalProperties": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "A CEL formula."
+                },
+                "maxProperties": 64
+              }
+            },
+            "required": [
+              "type",
+              "children"
+            ],
+            "additionalProperties": false,
+            "title": "race"
           }
         ],
         "title": "A group",
-        "description": "A node of the tree: `line`, `if` or `all`."
+        "description": "A node of the tree: `line`, `if`, `all` or `race`."
       }
     }
   },

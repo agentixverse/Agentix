@@ -11,7 +11,8 @@
           "room": {
             "type": "string",
             "minLength": 1,
-            "description": "The room's full name, its assets joined in, such as `market.binance.SOL-USDT.bar.1h`."
+            "pattern": "^[^.\\s{}]+(\\.[^.\\s{}]+)*$",
+            "description": "The room's full name, its assets joined in, such as `market.binance.binance:SOL-binance:USDT.bar.1h`."
           },
           "last": {
             "type": "integer",

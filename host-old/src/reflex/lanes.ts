@@ -63,7 +63,10 @@ export function orderRequirementsOf(file: string): Map<string, OrderReq> {
       }
       const f = n.fields;
       if (f && typeof f === "object") {
-        if (typeof f.type === "string") req.types.add(f.type as OrderType);
+        if (typeof f.type === "string") {
+          const effectiveType = f.type === "close" ? "market" : f.type;
+          req.types.add(effectiveType as OrderType);
+        }
         if (f.type !== "oco" && (f.stop_loss !== undefined || f.take_profit !== undefined)) req.brackets = true;
       }
     }

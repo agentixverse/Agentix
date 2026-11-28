@@ -241,14 +241,14 @@ describe("listeners consume what threads broadcast", () => {
     await until(async () => (await journal(h, sector)).some((e) => e.type === "reconcile.baseline"), 8000, "a baseline");
     await h.kill();
     const b = await host(dir, threads);
-    await until(async () => ((await b.call("GET", "/bus")).body.room_counts[`statement.${orb.id}`] ?? 0) > 0, 8000, "a statement after the boot");
+    await until(async () => Object.entries((await b.call("GET", "/bus")).body.room_counts as Record<string, number>).some(([k, v]) => k.startsWith("statement.") && k.endsWith(`.${orb.id}`) && v > 0), 8000, "a statement after the boot");
   }, 30_000);
 
   test("a statement a thread broadcast is what gets compared: no read from the host", async () => {
     const { h, orb, sector } = await setup();
     await until(async () => (await journal(h, sector)).some((e) => e.type === "reconcile.baseline"), 8000, "a baseline");
     const stats = (await h.call("GET", "/bus")).body;
-    expect(stats.room_counts[`statement.${orb.id}`]).toBeGreaterThan(0);
+    expect(Object.entries(stats.room_counts as Record<string, number>).some(([k, v]) => k.startsWith("statement.") && k.endsWith(`.${orb.id}`) && v > 0)).toBe(true);
     // Reconciliation hears the statement room since build plan 6.2a.
     expect(stats.rooms.map((s: any) => s.name)).toContain("reconciliation");
   }, 20_000);

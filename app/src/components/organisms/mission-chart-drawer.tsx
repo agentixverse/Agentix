@@ -1,6 +1,8 @@
 import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { CandlestickChart, Clock, X } from "lucide-react";
 
+import api from "@/api/client";
 import type { JournalEntry, TradeDetail } from "@/api/types";
 import {
   VelaTradingChart,
@@ -191,7 +193,7 @@ export function MissionChartDrawer({
     [journalEntries, selectedPair],
   );
 
-  // Historical entry-time -> close-time range for concluded missions
+  // Historical entry-time -> close-time range for concluded missions (must be computed before threadBarsQuery)
   const historicalRange = useMemo<{ startMs: number; endMs: number } | null>(() => {
     if (!isConcluded) return null;
     const timestamps: number[] = [];
@@ -217,15 +219,82 @@ export function MissionChartDrawer({
     };
   }, [isConcluded, activeFills, journalEntries]);
 
+  // Thread/venue-backed historical + live OHLCV bars (`GET /missions/:id/bars`) so paper-dex and custom venues
+  // plot their own real bars instead of falling back to live Binance candles.
+  const threadBarsQuery = useQuery({
+    queryKey: [
+      "mission-bars",
+      trade.id,
+      timeframe,
+      isConcluded,
+      historicalRange?.startMs ?? null,
+      historicalRange?.endMs ?? null,
+    ],
+    queryFn: async () => {
+      const now = Date.now();
+      const rangeEnd = historicalRange ? historicalRange.endMs + 15 * 60_000 : now;
+      const rangeStart = historicalRange ? historicalRange.startMs - 45 * 60_000 : now - 3 * 3600_000;
+      const { data } = await api.get<{
+        simulated?: boolean;
+        items?: Array<{
+          time?: number;
+          body?: { open?: number; high?: number; low?: number; close?: number; volume?: number };
+          open?: number;
+          high?: number;
+          low?: number;
+          close?: number;
+          volume?: number;
+        }>;
+      }>(`/missions/${trade.id}/bars`, {
+        params: { interval: timeframe, from: Math.max(0, Math.floor(rangeStart)), to: Math.floor(rangeEnd) },
+      });
+      const bars: VelaBar[] = [];
+      for (const item of data?.items ?? []) {
+        const b = item.body ?? item;
+        const time = Number(item.time ?? (b as { time?: number }).time);
+        const open = Number(b.open);
+        const high = Number(b.high);
+        const low = Number(b.low);
+        const close = Number(b.close);
+        if (Number.isFinite(time) && Number.isFinite(open) && Number.isFinite(high) && Number.isFinite(low) && Number.isFinite(close)) {
+          bars.push({ time, open, high, low, close, ...(b.volume != null && Number.isFinite(Number(b.volume)) ? { volume: Number(b.volume) } : {}) });
+        }
+      }
+      return {
+        bars: bars.sort((a, b) => a.time - b.time),
+        simulated: data?.simulated === true,
+      };
+    },
+    staleTime: 10_000,
+    refetchInterval: isConcluded ? false : 15_000,
+    refetchOnWindowFocus: false,
+  });
+
+  const resolvedBars = useMemo<VelaBar[]>(() => {
+    const tBars = threadBarsQuery.data?.bars ?? [];
+    if (tBars.length >= 2) return tBars;
+    return historicalBars;
+  }, [threadBarsQuery.data, historicalBars]);
+
+  const isSimulatedVenue =
+    threadBarsQuery.data?.simulated === true ||
+    selectedPair.toLowerCase().includes("paper:") ||
+    String((trade as unknown as { orb_network?: string }).orb_network ?? "").includes("paper");
+
+  const hasRestingVenueStop = useMemo(() => {
+    const actions = (trade as unknown as { actions?: Array<{ state?: string; trade?: unknown }> }).actions ?? [];
+    return actions.some((a) => a.state === "resting");
+  }, [trade]);
+
   const levels = useMemo<VelaPriceLevel[]>(() => {
     const out: VelaPriceLevel[] = [];
     if (typeof stopLoss === "number" && Number.isFinite(stopLoss) && stopLoss > 0) {
       out.push({
         id: "mission-stop-loss",
         price: stopLoss,
-        label: "Stop",
-        color: "#ef4444",
-        dashed: true,
+        label: hasRestingVenueStop ? "Venue stop" : "Stop trigger",
+        color: hasRestingVenueStop ? "#ef4444" : "#f59e0b",
+        dashed: !hasRestingVenueStop,
       });
     }
     if (typeof takeProfit === "number" && Number.isFinite(takeProfit) && takeProfit > 0) {
@@ -350,19 +419,25 @@ export function MissionChartDrawer({
         </button>
       </div>
 
-      {/* Vela canvas — prefers host/thread historical bars when available, falls back to BinanceProvider */}
+      {/* Vela canvas — prefers venue/thread historical+live bars; never flashes Binance candles while loading or on simulated venues */}
       <div className="w-full">
-        <VelaTradingChart
-          bars={historicalBars.length >= 2 ? historicalBars : undefined}
-          liveSymbol={liveSymbol}
-          live={!isConcluded}
-          timeframe={timeframe}
-          height={240}
-          levels={levels}
-          vlines={vlines}
-          flush
-          testId="mission-vela-chart"
-        />
+        {threadBarsQuery.isPending && resolvedBars.length < 2 ? (
+          <div className="flex h-[240px] items-center justify-center font-mono text-[11px] text-muted-foreground">
+            Loading venue bars…
+          </div>
+        ) : (
+          <VelaTradingChart
+            bars={resolvedBars.length >= 2 ? resolvedBars : undefined}
+            liveSymbol={isSimulatedVenue ? undefined : liveSymbol}
+            live={!isConcluded && !isSimulatedVenue && resolvedBars.length < 2}
+            timeframe={timeframe}
+            height={240}
+            levels={levels}
+            vlines={vlines}
+            flush
+            testId="mission-vela-chart"
+          />
+        )}
       </div>
     </div>
   );

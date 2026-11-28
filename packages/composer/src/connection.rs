@@ -136,11 +136,18 @@ pub fn rooms(c: &Connection) -> Vec<String> {
     }
 }
 
-/// A room pattern of the surface and a connection's room agree word for word, a `{…}` in either matching
-/// any one word (rooms "Naming").
+/// A room pattern of the surface and a connection's room agree word for word: a `{…}` hole in
+/// `pattern` matches any concrete segment (or `{assets}` in `room`), while unfilled placeholders
+/// other than `{assets}` in `room` (e.g. `{interval}`) are rejected.
 pub fn fits_pattern(pattern: &str, room: &str) -> bool {
     let (p, r): (Vec<&str>, Vec<&str>) = (pattern.split('.').collect(), room.split('.').collect());
-    p.len() == r.len() && p.iter().zip(&r).all(|(a, b)| a == b || a.starts_with('{') || b.starts_with('{'))
+    p.len() == r.len()
+        && p.iter().zip(&r).all(|(a, b)| {
+            if b.starts_with('{') && *b != "{assets}" {
+                return false;
+            }
+            a == b || a.starts_with('{') || *b == "{assets}"
+        })
 }
 
 // ── The four names (connections "The four names") ──
@@ -157,7 +164,12 @@ pub fn room_names(items: &[Item], error: Option<&str>, now: f64) -> Result<Json,
         return Err(format!("the room said an error in place of its list: {e}"));
     }
     let newest = items.first().ok_or("the room has no items yet")?;
-    let as_of = newest.get("time").and_then(Json::as_f64).unwrap_or(0.0);
+    let as_of = newest
+        .get("time")
+        .or_else(|| newest.get("as_of"))
+        .or_else(|| newest.get("at"))
+        .and_then(Json::as_f64)
+        .unwrap_or(0.0);
     Ok(json!({ "body": items, "as_of": as_of, "age": now - as_of }))
 }
 
@@ -601,10 +613,47 @@ pub fn check(doc: &Json, tree: &Tree<Node>, surface: &Json) -> Vec<Refusal> {
             let wants = if wants == Wants::Any && NUMBER_FIELDS.iter().any(|f| pointer.contains(&format!("/fields/{f}/cel"))) { Wants::Number } else { wants };
             // The names it sees: a copy's coin inside an `each`, every coin together outside one.
             let mut seen = if in_copy(doc, tree, &pointer) { seen.clone() } else { outside.clone() };
-            // `self` is the block the formula sits in, with what it keeps.
+            // `self` is the block the formula sits in, with what it keeps (and resting order fields for `update`).
             if let Some(store) = crate::tree::number_at(doc, &pointer).and_then(|b| kept.get(&b)) {
-                seen.insert("self".into(), Name { schema: formula::block_schema(store), last: None });
+                let mut self_schema = formula::block_schema(store);
+                if pointer.contains("/update/") {
+                    if let Some(props) = self_schema.get_mut("properties").and_then(Json::as_object_mut) {
+                        for k in ["trigger_price", "price", "qty"] {
+                            props.entry(k.to_string()).or_insert_with(|| json!({ "type": "number" }));
+                        }
+                    }
+                    let req = self_schema.as_object_mut().and_then(|o| {
+                        Some(o.entry("required").or_insert_with(|| json!([])).as_array_mut()?)
+                    });
+                    if let Some(req) = req {
+                        for k in ["trigger_price", "price", "qty"] {
+                            if !req.iter().any(|v| v.as_str() == Some(k)) {
+                                req.push(json!(k));
+                            }
+                        }
+                    }
+                }
+                seen.insert("self".into(), Name { schema: self_schema, last: None });
+            } else if pointer.contains("/update/") {
+                seen.insert(
+                    "self".into(),
+                    Name {
+                        schema: json!({
+                            "type": "object",
+                            "properties": {
+                                "trigger_price": { "type": "number" },
+                                "price": { "type": "number" },
+                                "qty": { "type": "number" }
+                            },
+                            "required": ["trigger_price", "price", "qty"],
+                            "additionalProperties": false
+                        }),
+                        last: None,
+                    },
+                );
             }
+            // Inject in-scope `let` bindings so formulas can reference them with full type checking.
+            inject_let_names_at(doc, tree, &pointer, &mut seen, &blocks, &std::sync::Arc::new(crate::types::Types::default()));
             if let Some(why) = formula::refused_at(&text, &seen, &blocks, wants) {
                 out.push(refuse(crate::tree::number_at(doc, &pointer), pointer.clone(), formula::code_of_reason(&why), format!("the formula \"{text}\": {why}")));
                 continue;
@@ -1609,6 +1658,122 @@ pub fn connection_shells(doc: &Json, tree: &Tree<Node>, surface: &Json) -> BTree
         out.insert(name, shell);
     }
     out
+}
+
+/// Collect all in-scope `let` bindings (`name -> cel_expr`) visible at `pointer`, walking from
+/// the strategy root `/let` down through every ancestor group whose pointer is a prefix of `pointer`.
+pub fn lets_at(doc: &Json, tree: &Tree<Node>, pointer: &str) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    if let Some(root_let) = doc.get("let").and_then(Json::as_object) {
+        for (k, v) in root_let {
+            if let Some(s) = v.as_str() {
+                out.insert(k.clone(), s.to_string());
+            }
+        }
+    }
+    let mut matching: Vec<&Node> = crate::tree::in_order(tree)
+        .map(|n| n.value())
+        .filter(|n| pointer == n.pointer || pointer.starts_with(&format!("{}/", n.pointer)))
+        .collect();
+    matching.sort_by_key(|n| n.pointer.len());
+    for n in matching {
+        if let Some(group_let) = doc.pointer(&format!("{}/let", n.pointer)).and_then(Json::as_object) {
+            for (k, v) in group_let {
+                if let Some(s) = v.as_str() {
+                    out.insert(k.clone(), s.to_string());
+                }
+            }
+        }
+    }
+    out
+}
+
+/// All `let` binding names visible at `pointer`.
+pub fn let_keys_at(doc: &Json, tree: &Tree<Node>, pointer: &str) -> BTreeSet<String> {
+    lets_at(doc, tree, pointer).into_keys().collect()
+}
+
+/// Infer output schemas for all in-scope `let` bindings at `pointer` (iteratively to handle
+/// `let` bindings referencing earlier `let` bindings) and insert them into `names`.
+pub fn inject_let_names_at(
+    doc: &Json,
+    tree: &Tree<Node>,
+    pointer: &str,
+    names: &mut BTreeMap<String, Name>,
+    blocks: formula::BlocksAt<'_>,
+    types: &std::sync::Arc<crate::types::Types>,
+) {
+    let lets = lets_at(doc, tree, pointer);
+    if lets.is_empty() {
+        return;
+    }
+    // Fixed-point pass so `let` bindings referencing other `let` bindings resolve in dependency order.
+    for _ in 0..lets.len().min(64) {
+        let mut changed = false;
+        for (k, expr) in &lets {
+            if names.contains_key(k) {
+                continue;
+            }
+            let Ok(compiled) = formula::compile(expr) else { continue };
+            let blk = |s: &str| blocks(s, None);
+            if let Ok(schema) = compiled.output_schema(names, &blk, Wants::Any, types) {
+                names.insert(k.clone(), Name { schema, last: None });
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+}
+
+/// Convenience helper for nodes (such as `block/order.rs`) to inject in-scope `let` bindings.
+pub fn inject_let_names(
+    doc: &Json,
+    node: ego_tree::NodeRef<'_, Node>,
+    names: &mut BTreeMap<String, Name>,
+    types: &std::sync::Arc<crate::types::Types>,
+) {
+    let mut lets = BTreeMap::new();
+    if let Some(root_let) = doc.get("let").and_then(Json::as_object) {
+        for (k, v) in root_let {
+            if let Some(s) = v.as_str() {
+                lets.insert(k.clone(), s.to_string());
+            }
+        }
+    }
+    let mut ancestors: Vec<&Node> = node.ancestors().map(|a| a.value()).collect();
+    ancestors.reverse();
+    ancestors.push(node.value());
+    for n in ancestors {
+        if let Some(group_let) = doc.pointer(&format!("{}/let", n.pointer)).and_then(Json::as_object) {
+            for (k, v) in group_let {
+                if let Some(s) = v.as_str() {
+                    lets.insert(k.clone(), s.to_string());
+                }
+            }
+        }
+    }
+    if lets.is_empty() {
+        return;
+    }
+    let empty_blocks = |_: &str| (1u64, json!({ "type": "object", "properties": { "store": { "type": "object", "additionalProperties": {} } } }));
+    for _ in 0..lets.len().min(64) {
+        let mut changed = false;
+        for (k, expr) in &lets {
+            if names.contains_key(k) {
+                continue;
+            }
+            let Ok(compiled) = formula::compile(expr) else { continue };
+            if let Ok(schema) = compiled.output_schema(names, &empty_blocks, Wants::Any, types) {
+                names.insert(k.clone(), Name { schema, last: None });
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
 }
 
 #[cfg(test)]

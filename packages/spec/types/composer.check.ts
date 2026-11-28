@@ -24,6 +24,44 @@ export interface Passed {
   file: {
     [k: string]: unknown;
   };
+  /**
+   * Non-blocking warnings or informational notices from check.
+   */
+  warnings?: {
+    /**
+     * The block’s or group’s number, or null for the file’s top.
+     */
+    block: string | null;
+    /**
+     * A JSON Pointer to the part warned on.
+     */
+    pointer: string;
+    /**
+     * A stable code for the warning, listed on /reference/composer/codes.
+     */
+    code: string;
+    /**
+     * Severity of the notice: `info` or `warning`.
+     */
+    severity: "info" | "warning";
+    /**
+     * Why, in plain words.
+     */
+    reason: string;
+  }[];
+  /**
+   * First-class protection posture per entry block, distinguishing venue-held stops (survive offline) from harness-managed exits (require Agentix online).
+   */
+  protection?: {
+    entry_block: string;
+    via: string;
+    posture: "venue" | "venue_and_harness" | "harness_only" | "none";
+    reason?: "venue_unsupported" | "strategy_choice";
+    venue_stop_block: string | null;
+    venue_stop_updates_on: string | null;
+    harness_exit_blocks: string[];
+    survives_offline: boolean;
+  }[];
 }
 export interface Refused {
   /**
@@ -73,4 +111,42 @@ export interface Refused {
       reason: string;
     }[]
   ];
+  /**
+   * Non-blocking warnings or informational notices from check.
+   */
+  warnings?: {
+    /**
+     * The block’s or group’s number, or null for the file’s top.
+     */
+    block: string | null;
+    /**
+     * A JSON Pointer to the part warned on.
+     */
+    pointer: string;
+    /**
+     * A stable code for the warning, listed on /reference/composer/codes.
+     */
+    code: string;
+    /**
+     * Severity of the notice: `info` or `warning`.
+     */
+    severity: "info" | "warning";
+    /**
+     * Why, in plain words.
+     */
+    reason: string;
+  }[];
+  /**
+   * First-class protection posture per entry block, distinguishing venue-held stops (survive offline) from harness-managed exits (require Agentix online).
+   */
+  protection?: {
+    entry_block: string;
+    via: string;
+    posture: "venue" | "venue_and_harness" | "harness_only" | "none";
+    reason?: "venue_unsupported" | "strategy_choice";
+    venue_stop_block: string | null;
+    venue_stop_updates_on: string | null;
+    harness_exit_blocks: string[];
+    survives_offline: boolean;
+  }[];
 }

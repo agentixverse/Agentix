@@ -3,7 +3,7 @@
 /**
  * The shape of a spot order block's fields once its formulas have resolved to values.
  */
-export type ComposerOrder = Market | Limit | StopLoss | StopLossLimit | TakeProfit | TakeProfitLimit | Oco;
+export type ComposerOrder = Market | Limit | StopLoss | StopLossLimit | TakeProfit | TakeProfitLimit | Oco | Close;
 /**
  * Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell.
  */
@@ -32,6 +32,10 @@ export type Held5 = "held";
  * Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell.
  */
 export type Held6 = "held";
+/**
+ * Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step.
+ */
+export type Held7 = "held";
 
 export interface Market {
   side: "buy" | "sell";
@@ -89,4 +93,8 @@ export interface Oco {
   qty: number | Held6;
   stop_loss: Bracket;
   take_profit: Bracket;
+}
+export interface Close {
+  type: "close";
+  qty: number | Held7;
 }

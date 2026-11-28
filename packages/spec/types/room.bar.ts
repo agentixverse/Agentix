@@ -28,4 +28,8 @@ export interface RoomBar {
    * The volume traded.
    */
   volume: number;
+  /**
+   * Marks made-up data.
+   */
+  simulated?: boolean;
 }

@@ -315,9 +315,9 @@ describe("an orb's one account", () => {
     const w = await world({ network: "paper-net", extensions: ["paper-dex"], starting: [{ amount: "1000000", asset: "paper:usdc", decimals: 6 }] });
     // On the kit since build plan 6.2c: the network's entry says the statement on each clock.1s message.
     const rooms = async () => (await w.call("GET", "/bus")).body.room_counts as Record<string, number>;
-    await until(async () => ((await rooms())[`statement.${w.orb.id}`] ?? 0) >= 3, "a few statements", 20_000);
+    await until(async () => ((await rooms())[`statement.paper-net.${w.orb.id}`] ?? 0) >= 3, "a few statements", 20_000);
     const said = await rooms();
-    expect(said[`statement.${w.orb.id}`]!).toBeLessThanOrEqual(said["clock.1s"]!);
+    expect(said[`statement.paper-net.${w.orb.id}`]!).toBeLessThanOrEqual(said["clock.1s"]!);
   }, 30_000);
 
   test("a venue saying wait to one paper orb doesn't hold up another on the same thread", async () => {

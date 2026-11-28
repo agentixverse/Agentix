@@ -157,8 +157,8 @@ Declaring a capability means publishing these rooms and answering these tools.
 | `market_data.funding` | none | [`funding`](/reference/threads/tools/funding) |
 | `data` | [`data.<thread>.<topic>`](/reference/threads/rooms/data) | [`items`](/reference/threads/tools/items), each topic's history |
 | `instruments` | none | [`instruments`](/reference/threads/tools/instruments) |
-| `trade` | [`orders.{orb}.report`](/reference/threads/rooms/orders-report) | [`trade`](/reference/threads/tools/trade), [`cancel`](/reference/threads/tools/cancel), [`status`](/reference/threads/tools/status) |
-| `statement` | [`statement.{orb}`](/reference/threads/rooms/statement) | [`statement`](/reference/threads/tools/statement) |
+| `trade` | [`orders.<thread>.{orb}.report`](/reference/threads/rooms/orders-report) | [`trade`](/reference/threads/tools/trade), [`cancel`](/reference/threads/tools/cancel), [`status`](/reference/threads/tools/status) |
+| `statement` | [`statement.<thread>.{orb}`](/reference/threads/rooms/statement) | [`statement`](/reference/threads/tools/statement) |
 | `transfer` | none | [`transfer`](/reference/threads/tools/transfer), [`status`](/reference/threads/tools/status) |
 | `sign` | none | none: it asks [the wallet](/reference/threads/bindings/wallet) |
 | `simulated` | none | every answer marked `simulated` |

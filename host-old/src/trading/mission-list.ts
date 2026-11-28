@@ -7,7 +7,9 @@
 // sidebar.
 
 import type { Database } from "bun:sqlite";
-import { Money, type MoneyWire } from "@agentix/kernel";
+import { z } from "zod";
+import { isOneOf, Money, type MoneyWire, row, rows } from "@agentix/kernel";
+import { MISSION_HOLDING, MISSION_OPEN } from "../lifecycle/machines";
 import { killsOver, levelOf, missionTarget } from "./kills";
 import { NoValue, type Valuation } from "./valuation";
 import { getSector } from "../tradespace/sectors";
@@ -87,8 +89,14 @@ function extractEntrySteps(tree: any, missionState: string): MissionPipelineStep
   const rawSteps: { id: string; title: string; rule: string | null }[] = [];
   for (const child of tree.children) {
     if (!child || typeof child !== "object") continue;
-    // Stop before the parallel exit management group (`all`)
-    if (child.type === "all") break;
+    // Stop before the parallel exit management group (`all`, `race`, or a `manage` line wrapping exits)
+    if (
+      child.type === "all" ||
+      child.type === "race" ||
+      (child.type === "line" && (String(child.title ?? "").toLowerCase() === "manage" || (Array.isArray(child.children) && child.children.some((c: { type?: string }) => c?.type === "race" || c?.type === "all"))))
+    ) {
+      break;
+    }
     const id = String(child.id ?? rawSteps.length + 1);
     const title =
       child.type === "if"
@@ -102,7 +110,7 @@ function extractEntrySteps(tree: any, missionState: string): MissionPipelineStep
           : null;
     rawSteps.push({ id, title, rule });
   }
-  if (missionState === "live" || missionState === "closing") {
+  if (isOneOf(MISSION_HOLDING, missionState)) {
     return [
       ...rawSteps.map((s) => ({ ...s, state: "done" as const })),
       { id: "manage", title: "Manage position", state: "watching" as const, rule: null },
@@ -127,19 +135,23 @@ export function missionHeartbeat(
   let steps: MissionPipelineStep[] = [];
 
   if (mission.deployment_id != null) {
-    const dep = db
-      .query("SELECT file, interval, last_bar FROM deployments WHERE id = ?")
-      .get(mission.deployment_id) as { file: string | null; interval: string | null; last_bar: number | null } | null;
+    const dep = row(
+      z.object({ file: z.string().nullable(), interval: z.string().nullable(), last_bar: z.number().nullable() }),
+      db.query("SELECT file, interval, last_bar FROM deployments WHERE id = ?").get(mission.deployment_id),
+    );
     if (dep) {
       interval = dep.interval ?? null;
       last_checked_at = typeof dep.last_bar === "number" && dep.last_bar > 0 ? dep.last_bar : null;
       if (dep.file) {
         try {
-          const doc = JSON.parse(dep.file) as {
-            name?: string;
-            connections?: Record<string, { trade?: string; assets?: unknown; room?: string }>;
-            tree?: unknown;
-          };
+          const parsedDoc = z
+            .object({
+              name: z.string().optional(),
+              connections: z.record(z.string(), z.object({ trade: z.string().optional(), assets: z.unknown().optional(), room: z.string().optional() })).optional(),
+              tree: z.unknown().optional(),
+            })
+            .safeParse(JSON.parse(dep.file));
+          const doc = parsedDoc.success ? parsedDoc.data : {};
           if (typeof doc.name === "string" && doc.name) strategy_name = doc.name;
           if (!pair && doc.connections) {
             for (const c of Object.values(doc.connections)) {
@@ -162,7 +174,7 @@ export function missionHeartbeat(
           if (mission.state === "exploring") {
             const first = firstActiveBlock(doc.tree);
             if (first) waiting_on = { id: first.id, title: first.title, status: "Watching", rule: first.rule };
-          } else if (mission.state === "live" || mission.state === "closing") {
+          } else if (isOneOf(MISSION_HOLDING, mission.state)) {
             waiting_on = { id: "manage", title: "Active position", status: "Managing", rule: null };
           }
         } catch {
@@ -175,7 +187,7 @@ export function missionHeartbeat(
   const ms = interval ? INTERVAL_MS[interval] ?? null : null;
   const now = Date.now();
   const next_check_at =
-    ms != null && (mission.state === "exploring" || mission.state === "live" || mission.state === "closing")
+    ms != null && isOneOf(MISSION_OPEN, mission.state)
       ? Math.ceil(now / ms) * ms
       : null;
 
@@ -191,9 +203,10 @@ type Mission = {
 
 /** Derive net realized PnL from a closed mission's `fill` journal entries when `mission.closed.realized` is null. */
 export function realizedFromFills(db: Database, sectorId: number, missionId: number): MoneyWire[] | null {
-  const fills = db
-    .query("SELECT content FROM journal WHERE sector_id = ? AND mission_id = ? AND type = 'fill' ORDER BY seq ASC")
-    .all(sectorId, missionId) as { content: string }[];
+  const fills = rows(
+    z.object({ content: z.string() }),
+    db.query("SELECT content FROM journal WHERE sector_id = ? AND mission_id = ? AND type = 'fill' ORDER BY seq ASC").all(sectorId, missionId),
+  );
   if (fills.length === 0) return null;
 
   const byPnl = new Map<string, { asset: string; decimals: number; amount: bigint }>();
@@ -235,15 +248,21 @@ export function realizedFromFills(db: Database, sectorId: number, missionId: num
 
 export async function missionsOfSector(db: Database, sectorId: number, valuation: Valuation | null) {
   const sector = getSector(db, sectorId);
-  const rows = db.query("SELECT id, sector_id, deployment_id, state FROM missions WHERE sector_id = ? ORDER BY id DESC").all(sectorId) as { id: number; sector_id: number; deployment_id: number | null; state: string }[];
+  const missionRows = rows(
+    z.object({ id: z.number(), sector_id: z.number(), deployment_id: z.number().nullable(), state: z.string() }),
+    db.query("SELECT id, sector_id, deployment_id, state FROM missions WHERE sector_id = ? ORDER BY id DESC").all(sectorId),
+  );
   // The list carries the orb the mission traded on (missions.orb_id is gone, 6.9).
   return Promise.all(
-    rows.map(async (m) => {
+    missionRows.map(async (m) => {
       let realized: MoneyWire[] | null = null;
       let by: string | null = null;
       if (m.state === "closed") {
-        const rows = db.query("SELECT content FROM journal WHERE sector_id = ? AND mission_id = ? AND type = 'mission.closed' ORDER BY seq DESC LIMIT 1").all(sectorId, m.id) as { content: string }[];
-        const content = rows[0] ? (JSON.parse(rows[0].content) as { realized?: MoneyWire[] | null; by?: string }) : null;
+        const closedRows = rows(
+          z.object({ content: z.string() }),
+          db.query("SELECT content FROM journal WHERE sector_id = ? AND mission_id = ? AND type = 'mission.closed' ORDER BY seq DESC LIMIT 1").all(sectorId, m.id),
+        );
+        const content = closedRows[0] ? (JSON.parse(closedRows[0].content) as { realized?: MoneyWire[] | null; by?: string }) : null;
         realized = content?.realized ?? realizedFromFills(db, sectorId, m.id);
         by = content?.by ?? null;
       }
@@ -262,7 +281,7 @@ export async function missionsOfSector(db: Database, sectorId: number, valuation
         }
       }
       let unrealized_usd: MoneyWire | null = null;
-      if ((m.state === "live" || m.state === "closing") && valuation) {
+      if (isOneOf(MISSION_HOLDING, m.state) && valuation) {
         const netMoved = realizedFromFills(db, sectorId, m.id);
         if (netMoved && netMoved.length > 0) {
           try {

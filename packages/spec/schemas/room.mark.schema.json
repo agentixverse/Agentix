@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "room.mark.schema.json",
+  "type": "object",
+  "properties": {
+    "mark": {
+      "type": "string",
+      "pattern": "^\\d+(\\.\\d{1,18})?$",
+      "description": "The mark price, a decimal string."
+    },
+    "index": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^\\d+(\\.\\d{1,18})?$",
+          "description": "A decimal string."
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The index price. `null` if the venue has none."
+    },
+    "as_of": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991,
+      "description": "The time this was true at the venue, in epoch ms."
+    },
+    "simulated": {
+      "description": "Marks made-up data.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "mark",
+    "index",
+    "as_of"
+  ],
+  "additionalProperties": false,
+  "title": "A mark"
+}

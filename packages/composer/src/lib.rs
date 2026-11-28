@@ -20,6 +20,7 @@ pub mod formula;
 pub mod group;
 pub mod instance;
 pub mod mailbox;
+pub mod modes;
 pub mod profile;
 pub mod select;
 pub mod shapes;
@@ -42,16 +43,21 @@ pub fn check(file: &str, surface: &str) -> String {
             return json!({ "passed": false, "refusals": [{ "block": null, "pointer": "/surface", "code": "surface.not_object", "reason": "the surface must be a JSON object" }] }).to_string();
         }
     };
+    let mut warnings = vec![];
+    let mut protection = vec![];
     // The tree's own checks run on a file its schema passed: a title alike, a selector that names nothing.
     if refusals.is_empty() {
         if let Some(tree) = serde_json::from_str::<Value>(file).ok().as_ref().and_then(tree::read) {
+            let doc: Value = serde_json::from_str(file).unwrap_or_default();
             refusals.extend(tree::ids(&tree));
             refusals.extend(tree::titles(&tree));
             refusals.extend(select::check(&tree));
-            // Dead ends and the strategy's own limits (6.4c).
-            refusals.extend(check::check(&serde_json::from_str::<Value>(file).unwrap_or_default(), &tree));
-            refusals.extend(group::when::check(&tree, &serde_json::from_str::<Value>(file).unwrap_or_default()));
-            let doc: Value = serde_json::from_str(file).unwrap_or_default();
+            // Dead ends, capability-aware exits, let/race/update checks, protection posture, and limits.
+            let (check_refusals, check_warnings, check_protection) = check::check_with_warnings(&doc, &tree, &surface);
+            refusals.extend(check_refusals);
+            warnings.extend(check_warnings);
+            protection.extend(check_protection);
+            refusals.extend(group::when::check(&tree, &doc));
             let in_file = formula::check(&doc, &tree);
             // The surface's checks, and those JSON Schema can't follow through `each` (6.3), then an order's
             // type and attachments (6.4b). One refusal per cause: a formula the file check refused isn't
@@ -70,10 +76,17 @@ pub fn check(file: &str, surface: &str) -> String {
         let doc: Value = serde_json::from_str(file).unwrap_or_default();
         let names = tree::read(&doc).map(|t| connection::typed_names(&doc, &t, &surface)).unwrap_or_default();
         // The file as it is saved, with the scout, the journal and the mission written in (build plan 6.7f).
-        json!({ "passed": true, "names": names, "file": connection::with_channels(&doc) }).to_string()
+        json!({ "passed": true, "names": names, "file": connection::with_channels(&doc), "warnings": warnings, "protection": protection }).to_string()
     } else {
-        json!({ "passed": false, "refusals": refusals }).to_string()
+        json!({ "passed": false, "refusals": refusals, "warnings": warnings, "protection": protection }).to_string()
     }
+}
+
+/// Progressive sparse-JSON order schema descriptor for `(surface, trade, mode, order_type?)`.
+pub fn order_schema(surface: &str, trade: &str, mode: &str, order_type: &str) -> String {
+    let surface: Value = serde_json::from_str(surface).unwrap_or_else(|_| json!({}));
+    let ot = if order_type.trim().is_empty() { None } else { Some(order_type.trim()) };
+    modes::order_schema(&surface, trade, mode, ot).to_string()
 }
 
 /// The deployment's loaded versions (F1): one `LoadedVersion` per active version, keyed by the file text as passed
@@ -428,6 +441,23 @@ pub unsafe extern "C" fn composer_answer(answers: *const u8, answers_len: usize)
 #[no_mangle]
 pub unsafe extern "C" fn composer_threshold(formula: *const u8, formula_len: usize, facts: *const u8, facts_len: usize) -> u64 {
     give(threshold(text(formula, formula_len), text(facts, facts_len)))
+}
+
+/// # Safety
+/// Each pointer and length must name UTF-8 text written with `composer_alloc`.
+#[no_mangle]
+pub unsafe extern "C" fn composer_order_schema(
+    surface: *const u8, surface_len: usize,
+    trade: *const u8, trade_len: usize,
+    mode: *const u8, mode_len: usize,
+    order_type: *const u8, order_type_len: usize,
+) -> u64 {
+    give(order_schema(
+        text(surface, surface_len),
+        text(trade, trade_len),
+        text(mode, mode_len),
+        text(order_type, order_type_len),
+    ))
 }
 
 /// The profile build's spans and counts, as JSON text, and their reset: spike 3 only (profile.rs).

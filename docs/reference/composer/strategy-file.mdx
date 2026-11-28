@@ -17,7 +17,8 @@ A strategy is stored as one JSON file holding its connections and its tree of bl
 | Part | Is |
 |---|---|
 | `connections` | every named source the blocks read ([connections](/reference/composer/connections)) |
-| `tree` | one group, holding blocks and groups ([blocks](/reference/composer/blocks/overview)) |
+| `let` | optional named CEL expressions scoped to the strategy root or any group (`line`, `if`, `all`, `race`), evaluated in dependency order |
+| `tree` | one group (`line`, `if`, `all`, or `race`), holding blocks and groups ([blocks](/reference/composer/blocks/overview)) |
 | Version | the hash of the file. Changing anything makes a new version |
 | Schema | `strategy.schema.json`, a JSON Schema the file is checked against at every save |
 

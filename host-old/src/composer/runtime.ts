@@ -277,7 +277,9 @@ function skipClosed(db: Database, sectorId: number, ask: { id: string; mission: 
     return;
   }
   const a = AgentAsk.parse(ask);
-  append(db, { sector_id: sectorId, mission_id: null, type: a.body.type ?? "block.notified", by: COMPOSER, cause: a.id, content: a.body.content ?? { block: a.block, ...a.body } });
+  const type = a.body.type ?? "block.notified";
+  if (type === "block.notified" || type === "block.asked" || type === "block.cant_say") return;
+  append(db, { sector_id: sectorId, mission_id: null, type, by: COMPOSER, cause: a.id, content: a.body.content ?? { block: a.block, ...a.body } });
 }
 
 function isDoorTo(to: string): boolean {
@@ -346,11 +348,24 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
         const ask = AgentAsk.parse(payload);
         const type = ask.body.type ?? "block.notified";
         const content = ask.body.content ?? { block: ask.block, ...ask.body };
+        // Suppress benign tick-0 warmup `block.cant_say` (`why: "missing"`) on initial mission start before
+        // bars/indicators gather, while preserving all live-position `block.cant_say` alerts.
+        const isTick0Warmup =
+          type === "block.cant_say" &&
+          content.why === "missing" &&
+          ask.id.startsWith(`journal.mission:${ask.mission}.block.cant_say.`) &&
+          !deps.db.query("SELECT 1 FROM actions WHERE mission_id = ? AND kind = 'trade' LIMIT 1").get(ask.mission);
+        if (isTick0Warmup) return { ok: true };
+        const isClosed = missionClosed(deps.db, ask.mission);
+        // Never emit ghost block prompts/notifications onto sector journal (`mission_id = null`) after mission close.
+        if (isClosed && (type === "block.notified" || type === "block.asked" || type === "block.cant_say")) {
+          return { ok: true };
+        }
         if (!alreadyJournaled(deps.db, deps.sectorId, ask.id)) {
           // Rechecked here, after the hop: a pause or a kill may have closed the mission on the way (D6).
           append(deps.db, {
             sector_id: deps.sectorId,
-            mission_id: missionClosed(deps.db, ask.mission) ? null : ask.mission,
+            mission_id: isClosed ? null : ask.mission,
             type,
             by: COMPOSER,
             cause: ask.id,
@@ -410,14 +425,11 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
     if (typeof err === "string" && err.length > 0) throw new Error(`composer take(deployment) refused: ${err}`);
   }
 
-  /** Retire in-place any exploration that pause or a kill closed without trading while the composer was running (F13). */
+  /** Retire in-place any closed mission (traded or exploration) so closed missions never keep ticking in Composer save. */
   async function syncClosedMissions(): Promise<void> {
     for (const mid of [...knownOpenMissions]) {
       if (!missionClosed(deps.db, mid)) continue;
       knownOpenMissions.delete(mid);
-      // Only retire explorations (missions that never opened a trade); a traded mission's fills remain in save.
-      const traded = deps.db.query("SELECT 1 FROM actions WHERE mission_id = ? AND kind = 'trade' LIMIT 1").get(mid);
-      if (traded) continue;
       const err = await handle.take({ kind: "connection", id: `mission:closed:${mid}`, connection: "mission", body: { mission: mid, closed: true } });
       if (typeof err === "string" && err.length > 0) throw new Error(`composer take(mission closed) refused: ${err}`);
     }

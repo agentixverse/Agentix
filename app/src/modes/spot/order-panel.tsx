@@ -106,6 +106,32 @@ export function SpotOrderPanel({
         </div>
       )}
 
+      {/* Live Protection Posture Row (Venue-Held vs. Harness-Managed vs. Unprotected) */}
+      {(trade.mission_state === "live" || trade.mission_state === "closing") && (
+        <div
+          className="flex items-center justify-between gap-2"
+          data-testid="protection-posture-row"
+        >
+          <span className="flex items-center gap-2 text-muted-foreground">
+            <ShieldAlert className="size-3.5 shrink-0" />
+            <span>Protection</span>
+          </span>
+          {restingStop ? (
+            <span className="font-mono text-[11px] tabular-nums text-emerald-400">
+              Venue stop resting{stopLoss != null ? ` @ ${formatCompactPrice(stopLoss)}` : ` #${restingStop.id}`}
+            </span>
+          ) : stopLoss != null ? (
+            <span className="font-mono text-[11px] font-medium text-red-400">
+              UNPROTECTED — venue stop not resting
+            </span>
+          ) : (
+            <span className="font-mono text-[11px] text-amber-400">
+              Harness-managed · Agentix online
+            </span>
+          )}
+        </div>
+      )}
+
       {(stopLoss != null || restingStop) && (
         <div
           className="flex items-center justify-between gap-2"

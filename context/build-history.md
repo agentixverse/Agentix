@@ -1284,6 +1284,18 @@ Commits `b2fc9ef`, `ca62b53`, `f76e5d6` (Worker 5); `f9d46de` and the Master's r
 - **Host (`host-old`):** `door.ts` (`stopTriggerOf`, `activeStop` includes `oco`), `trading.ts` (emits `gone` on unexpected loss or partial-fill-then-loss, never on sibling fill or `by_us`), `expectations.ts`, `lanes.ts`, and `replay.ts` (`oco-stop-and-gone.test.ts` 6/6).
 - **Checks:** `cargo test` 0 fail, `bun run build:composer` (`imports nothing`), `packages/spec` `1837/0`, `bun run check` 0 errors, `host-old` unit `632/0`, `integration/replay.test.ts` `63/0`.
 
+### 9.7a–9.7f · Mission workspace, mode registry, dashboard rails, Observatory polish & stop/exit guard
+
+**2026-11-27** · Commits `438a4711`, `8674538c`, `aa884786` (Manager + Workers 4 & 5).
+
+- **9.7a (Sidebar, navigation, history & kill labels):** Replaced `reduce / freeze / flatten` UI labels with `Drain / Freeze / Liquidate` + 4-word sublabels in `kills.tsx`; fixed sector-pane double-click bug (`space-carousel.tsx` clearing Embla's latched `preventClick`); added accurate outcome badges (`Won` / `Lost` / `Stopped` / `No entry`) and eliminated right filter bar CLS in `history.tsx`; raised sidebar `z-40` above `<Header />` `z-30`; moved collapsible Pinned above Issues; renamed `"Change icon & theme"`; added inline New Sector + `+` menu, `lastRouteBySector` history, and SSE-driven sidebar PnL (`realizedFromFills`, `unrealized_usd`, `working_up` / `working_down`).
+- **9.7b (Widgets & Panes Spec):** Authored `docs/reference/ui/widgets-and-panes.mdx` (12 rules separating dashboard `1x1`/`2x1`/`1x2`/`2x2` widgets from Mission `PanelRight` micro-app panes) and shared TS contracts in `app/src/types/widgets-and-panes.ts`.
+- **9.7c (Mission workspace & mode registry):** Built spec-driven `app/src/modes/` registry (`spot`, `perp`, `future`, `option`, `pool`, `outcome`); redesigned Mission view with T3-style floating glass composer & right inspector (`SquareMenu` icon), collapsible per-orb live `Accounts` (spot vs. margin/MT5 keys), `Positions` grouped by `(pair + venue)` with nested legs and MT5 execution breakdown (`Gross`, `Fees`, `ROI`, `Held`, `Notional`, `S/L`), true dockable `PanelRight` drawer (`mission-pane-drawer.tsx` hosting `live-strategy` + thread panes), historical range/multi-asset chart drawer (removed `"Live · SOLUSDT"`), and persisted `"Add / Edit summary"` on concluded missions.
+- **9.7d (Observatory audit & fixes):** Audited and fixed `orbs/$orbId.tsx`, `threads/index.tsx`, `threads/$id.tsx`, `agents.tsx`, `policy.tsx`, and `kills.tsx`.
+- **9.7e (Dashboard rails & global scrollbars):** Wired left-to-right `rAF` 2-finger flick + drag-pause brake (`ambient-rail.ts`, 9/9 tests) directly into `CardRail` (`marquee={true}`); wired Zune-style vertical bounded widget rails (`ZuneWidgetRail`) natively into `DashboardCanvas` (`layout: "horizontal" | "vertical"`); applied whisper-thin auto-fading scrollbars globally in `styles.css`.
+- **9.7f (Strategy canvas, stop/exit guard & multi-orb launch):** Added tldraw-style pan/zoom to `live-flow.tsx`; guarded `sol-pullback.json` `sp_11` (`above stop` → resting `stop_loss`, parallel `<= stop` → immediate `market` exit); gated `stop_resting_seconds` in `expectations.ts` via `venueSupportsStopLoss()`; added consecutive refusal collapsing (`app/src/journal/collapse.ts`) in the mission journal; added 1–2 orb freestyle launch in `live-builder.tsx`.
+- **Checks:** `@agentix/app check` 0 errors, `app` unit tests `33/0` (158 assertions), `host-old` `tsc --noEmit` 0 errors, `starter-strategy.test.ts` + `scout-block-tools.test.ts` `7/0`.
+
 ## Panels
 
 The one panel step done so far; the rest is phase 13 of the plan.

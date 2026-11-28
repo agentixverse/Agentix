@@ -53,8 +53,8 @@ export const HOST_ROOMS: readonly Declared[] = [
   { thread: "host", pattern: "clock.{interval}", check: zodCheck(ClockBody) },
   // On a paper orb the kit's paper venue publishes the orb's statement and its order reports as the host,
   // checked against the same shapes a live thread's are (rooms rule 8).
-  { thread: "host", pattern: "statement.{orb}", check: zodCheck(Statement) },
-  { thread: "host", pattern: "orders.{orb}.report", check: zodCheck(SHAPES["room.orders-report"]!) },
+  { thread: "host", pattern: "statement.{thread}.{orb}", check: zodCheck(Statement) },
+  { thread: "host", pattern: "orders.{thread}.{orb}.report", check: zodCheck(SHAPES["room.orders-report"]!) },
 ];
 
 const shape = (key: string): Check => zodCheck(SHAPES[key]!);

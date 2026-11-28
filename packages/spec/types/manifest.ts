@@ -86,7 +86,7 @@ export interface Manifest {
       topics: [
         {
           /**
-           * Lowercase letters, digits and `-`.
+           * Dot-separated lowercase segments (`a-z`, `0-9`, `-`) or `{param}` holes, such as `news-eth`, `rainfall.{city}`, or `scores.v2`.
            */
           name: string;
           /**
@@ -102,7 +102,7 @@ export interface Manifest {
         },
         ...{
           /**
-           * Lowercase letters, digits and `-`.
+           * Dot-separated lowercase segments (`a-z`, `0-9`, `-`) or `{param}` holes, such as `news-eth`, `rainfall.{city}`, or `scores.v2`.
            */
           name: string;
           /**

@@ -57,7 +57,7 @@ When a step finishes, the history records how long it really took, and the guess
 | 6 | [The composer, and everything it needs](#6-the-composer-and-everything-it-needs) | 6.1a to 6.10b | very large |
 | 7 | [Finish strategies](#7-finish-strategies) | 7.1 to 7.3 | medium |
 | 8 | [Views that tell the truth](#8-views-that-tell-the-truth) | 8.1a to 8.2b | medium |
-| 9 | [The app, and the first small real trade](#9-the-app-and-the-first-small-real-trade) | 9.1 to 9.7f | very large |
+| 9 | [The app, and the first small real trade](#9-the-app-and-the-first-small-real-trade) | 9.1 to 9.7g | very large |
 | 10 | [Move the code to its final home](#10-move-the-code-to-its-final-home) | 10.1a to 10.2 | large |
 | 11 | [Proof](#11-proof) | 11.1a to 11.3 | large |
 | 12 | [Built when something needs them](#12-built-when-something-needs-them) | 12.1, 12.3a to 12.5 (12.2 was removed by decision 49) | large or medium |
@@ -336,162 +336,33 @@ Gone after this step:
 
 ---
 
-#### 9.7a Sidebar, navigation, history & kill labels
+#### 9.7g Remaining UX, Strategy Page, Custom Thread Chart, Stop-Loss vs. Exit & 2-Orb Live Pass
 
-**What it is.** Polish the core shell navigation, sidebar ergonomics, history accuracy, and kill-switch wording so day-to-day sector switching and monitoring feel effortless.
-
-**Size.** medium
-
-**Read first.** `docs/reference/app/screens.mdx`, `docs/reference/laws/kill-switch.mdx`.
-
-**Finished shape.**
-- Kill-switch UI labels use **`Drain` / `Freeze` / `Liquidate`** (with 4-word sublabels) while keeping the spec wire values `reduce | freeze | flatten`.
-- Per-sector location history (`lastRouteBySector`, including local/paper sectors) restores the last viewed route when switching back to a sector (falling back to `/dashboard` if deleted or cross-sector).
-- Buttons inside a sector pane respond on a single click (no double-click required).
-- Documentation link is flagged for external URL (tracked TODO until final URL is chosen) and dead internal docs cruft is cleaned up.
-- New Sector creation happens inline in the same pane.
-- The `+` button opens a menu with **New Sector** at top, plus **New Study / Exploration** and **New Mission**.
-- Left sidebar pane has higher `z-index` than the right page's top nav.
-- **Pinned** sits above **Issues** and is collapsible.
-- `"Change icon & theme color"` is shortened to `"Change icon & theme"`.
-- History page displays accurate mission outcome labels (won / lost / failed / no-entry closed — Mission #8 is not labeled plain `"closed"`), and toggling `Missions` ↔ `Issues` causes zero CLS on the right filter bar.
-- Sidebar live PnL indicator stays active and alive via SSE (`unrealized_usd` + green/red `Map`).
-
-**Do.**
-- [x] Replace `reduce` / `freeze` / `flatten` UI labels with `Drain` / `Freeze` / `Liquidate` + short sublabels in `kills.tsx`.
-- [x] Persist per-sector location history (`lastRouteBySector`) in `sector-space-store` and restore on sector switch.
-- [x] Fix double-click required on buttons inside a sector pane.
-- [x] Clean up Documentation cruft and mark external docs URL TODO.
-- [x] Make New Sector creation inline in the same pane; upgrade `+` button to menu (New Sector, New Study / Exploration, New Mission).
-- [x] Raise left sidebar pane `z-index` above top nav; move Pinned above Issues and make Pinned collapsible; rename `"Change icon & theme color"` → `"Change icon & theme"`.
-- [x] Fix History mission outcome labels and eliminate right-side filter bar CLS.
-- [x] Keep sidebar live PnL (`unrealized_usd` + active `Map` coloring) updating live over SSE.
-
-**Waits on you.** Final external Documentation URL (for now tracked as TODO).
-
-**Done when.** `bun run --filter @agentix/app check` and `cd app && bun test src/` pass with zero regressions, and every item above is verified in the app.
-
----
-
-#### 9.7b Widgets & panes spec
-
-**What it is.** Specify the contract separating dashboard **Widgets** (compact sized tiles) from thread **Panes** (full micro-apps hosted in the Mission right drawer), aligning with 13.3.
-
-**Size.** small
-
-**Read first.** `docs/reference/panels.mdx`, `context/build-plan.md` step `13.3`.
-
-**Finished shape.**
-- Spec document (`docs/reference/ui/widgets-and-panes.mdx`) defining:
-  - Supported dashboard widget tile sizes (`1×1`, `2×1`, `1×2`, `2×2`) and thread manifest widget declarations.
-  - Thread pane manifest contract, lifecycle, and mounting inside the Mission right drawer.
-- Shared TypeScript contract types ready for `9.7c` and `9.7e`.
-
-**Do.**
-- [x] Author `docs/reference/ui/widgets-and-panes.mdx`.
-- [x] Add shared TypeScript types for widget descriptors and pane descriptors.
-
-**Waits on you.** Nothing.
-
-**Done when.** The spec doc is committed and `9.7c` and `9.7e` can build directly against the typed contracts.
-
----
-
-#### 9.7c Mission panel, per-orb accounts, positions & charts
-
-**What it is.** Upgrade the Mission workspace into a full multi-orb, MT5-grade live trading view with per-orb account metrics, grouped positions, historical multi-asset charts, and a true dockable right side panel.
-
-**Size.** large
-
-**Read first.** `docs/reference/ui/widgets-and-panes.mdx` (`9.7b`), `app/src/modes/`.
-
-**Finished shape.**
-- Live **per-orb account section** on the Mission right inspector (one block per orb attached to the mission, showing mode-appropriate keys: `Balance / Available / In orders` for spot; `Balance / Equity / Margin / Free margin / Margin Level %` for margin/perp/MT5).
-- `Orders` renamed to **`Positions`**, grouped by `(pair + venue)` with nested entry/add/exit legs underneath (separate venues or pairs form separate position groups).
-- Floating inspector uses a distinct icon, while `PanelRight` opens a **true dockable right side panel** hosting connected thread **Panes** and the **Live Strategy View** (moved out of the strategy editor page).
-- Chart drawer: remove `"Live · SOLUSDT"` from header; for concluded missions, display the **historical entry-time → close-time** chart with asset tabs when multiple assets were traded, backed by a custom thread/venue Vela `DataProvider` (replacing real Binance `BinanceProvider`).
-- Concluded mission notice replaces `"View history"` with **"Add summary" / "Edit summary"** (persisted summary note).
-
-**Do.**
-- [x] Add live per-orb account metrics section to the Mission inspector panel.
-- [x] Rename `Orders` → `Positions` and group by `(pair + venue)` with nested leg rows.
-- [x] Swap floating inspector icon and add the true dockable right side panel for thread Panes + Live Strategy View.
-- [x] Remove `"Live · SOLUSDT"` from chart header; build historical entry→close multi-asset chart with thread-backed Vela `DataProvider`.
-- [x] Replace `"View history"` on concluded missions with persisted `"Add summary"` / `"Edit summary"`.
-
-**Waits on you.** Nothing.
-
-**Done when.** `tsc --noEmit` and unit tests pass; live & closed missions render per-orb accounts, grouped positions, historical charts, and the dockable pane drawer cleanly.
-
----
-
-#### 9.7d Observatory pages audit & fixes
-
-**What it is.** Audit and fix all Observatory routes (orbs, threads, agents, policy, kills, strategies) so every view is consistent, responsive, and wired cleanly to the live host.
+**What it is.** Closes the remaining open items from the `9.7` pass alongside upcoming strategy-page edits: external docs cleanup, true freestyle mission composer runs, thread-backed historical Vela charts, removing `"live"` mode from the strategy editor, finalizing the stop-loss vs. strategy-exit venue abstraction, and verifying 2-orb + live sidebar PnL end-to-end.
 
 **Size.** medium
 
-**Read first.** `docs/reference/app/screens.mdx`.
+**Read first.** `docs/reference/ui/widgets-and-panes.mdx`, `app/src/components/organisms/mission-chart-drawer.tsx`, `app/src/components/strategy-builder/live-builder.tsx`, `templates/sol-pullback.json`.
 
 **Finished shape.**
-- Every Observatory route (`/observatory/orbs`, `/observatory/orbs/$orbId`, `/observatory/threads`, `/observatory/threads/$id`, `/observatory/agents`, `/observatory/policy`, `/observatory/kills`, `/observatory/strategies`) audited for broken controls, stale copy, layout glitches, and missing SSE/invalidation wiring, with fixes verified.
+- **#5 External docs URL & cleanup:** `EXTERNAL_DOCS_URL` in `app-sidebar.tsx` points to the final public docs URL and the dead internal `/documentation` route (`app/src/routes/_main/documentation.tsx`) is removed.
+- **#8 True freestyle mission / on-the-fly composer run:** Starting a mission directly (bare mission / freestyle composer run) opens a mission and lets you build & run a composer graph interactively inside it rather than only deploying a template draft.
+- **#9 Thread-backed historical Vela `DataProvider`:** Concluded and live mission charts fetch historical entry→close OHLCV bars and live quotes directly from the mission's venue/thread (`paper-dex`, etc.) instead of falling back to real Binance (`BinanceProvider`).
+- **#22 Remove `"live"` tab from the Strategy page:** Live strategy monitoring lives solely in the Mission `PanelRight` drawer (`mission-pane-drawer.tsx`), removing the duplicate `"live"` mode from `live-builder.tsx`.
+- **#26 Stop-loss vs. strategy-exit dilemma (first-class venue model):** Beyond `9.7f`'s `sp_11` guard and Compliance `venueSupportsStopLoss()`, distinguish **venue-native order stops** (attached SL/TP on entry or resting venue `stop_loss`, e.g. MT5 / CEX) from **strategy-computed exits** (indicator/price `logic` → `market` swap, e.g. Uniswap / DeFi) directly in the strategy builder & spec so strategies adapt cleanly to venue capabilities.
+- **2-orb live setup & #27 live sidebar PnL:** Create 2 orbs in `.data/agentix.db`, run a 2-orb strategy end-to-end, verify multi-orb order/entry-type categorization in `Positions` & `Accounts`, and observe tick-by-tick `unrealized_usd` + green/red `Map` updates in the sidebar on a live open position.
 
 **Do.**
-- [x] Audit all Observatory pages and fix layout, state, and wiring issues found.
+- [ ] Wire final external docs URL and delete dead `app/src/routes/_main/documentation.tsx` (#5).
+- [ ] Support true freestyle mission creation & on-the-fly composer execution (#8).
+- [ ] Build custom thread/venue-backed Vela `DataProvider` for historical entry→close and live mission charts (#9).
+- [ ] Remove duplicate `"live"` mode from `live-builder.tsx` now that `PanelRight` hosts Live Strategy View (#22).
+- [ ] Design & wire first-class venue-native order stop (MT5/CEX) vs. strategy-computed exit (DeFi/Uniswap) in the strategy builder & spec (#26).
+- [ ] Create 2 live orbs, run a 2-orb strategy end-to-end, and verify multi-orb order categorization + live sidebar PnL (`#27`).
 
-**Waits on you.** Nothing.
+**Waits on you.** Final external docs URL, plus any additional strategy-page edits to fold in.
 
-**Done when.** `bun run --filter @agentix/app check` and tests pass, and every Observatory page renders without console/network errors.
-
----
-
-#### 9.7e Dashboard rails: ambient gesture hijack & Zune vertical rail
-
-**What it is.** Upgrade the dashboard with a gesture-hijackable left-to-right ambient rail and a Zune-style vertical bounded widget rail.
-
-**Size.** medium
-
-**Read first.** `docs/reference/ui/widgets-and-panes.mdx` (`9.7b`).
-
-**Finished shape.**
-- Horizontal ambient rail scrolls **left to right** by default via a lightweight `rAF` velocity integrator:
-  - Supports bi-directional 2-finger trackpad flicks and continuous swiping with smooth velocity lerp back to base speed.
-  - Supports 2-finger drag-and-hold pause brake (lerps smoothly to `0` while held, resumes ambient speed on release).
-- New Zune-style vertical bounded box rail holding sized dashboard widgets (`1×1`, `2×1`, `1×2`, `2×2`) from both Agentix and installed threads.
-
-**Do.**
-- [x] Build the `rAF` velocity/brake ambient horizontal rail (left-to-right default, bi-directional flick ramp, drag-pause brake).
-- [x] Build the Zune-style vertical bounded widget rail consuming the `9.7b` widget contract.
-
-**Waits on you.** Nothing.
-
-**Done when.** `tsc --noEmit` and tests pass; both rails handle gestures and sized widgets smoothly without jank.
-
----
-
-#### 9.7f Strategy page, canvas, freestyle missions & stop-loss vs. exit (LAST)
-
-**What it is.** Reserved as the final step of 9.7 so upcoming strategy-page edits land together cleanly: tldraw canvas navigation, freestyle missions, stop-loss vs. strategy-exit resolution, and multi-orb demo.
-
-**Size.** large
-
-**Read first.** `templates/sol-pullback.json`, `host-old/src/trading/expectations.ts`, `app/src/components/strategy-builder/`.
-
-**Finished shape.**
-- Strategy builder canvas pan & zoom matches **tldraw** navigation (2-finger trackpad pan, pinch-to-zoom, space+drag pan).
-- Users can start a mission directly and build/run a **freestyle composer graph** on the fly.
-- Stop-loss vs. strategy-exit dilemma resolved: `sol-pullback.json` guards `1.5·1` (`price > stop` → resting `stop_loss`, else → immediate `market` exit), Compliance gates `stop_resting_seconds` on venue capabilities (CEX/MT5 vs. AMM/DeFi), and consecutive identical refusals collapse cleanly in the mission journal UI.
-- 2-orb multi-venue strategy demo verified, with the mission UI categorizing order types cleanly by entry/venue/mode.
-
-**Do.**
-- [x] Switch strategy builder canvas pan/zoom to tldraw-style navigation.
-- [x] Add freestyle mission creation & on-the-fly composer runner.
-- [x] Fix stop-loss vs. strategy-exit guard in `sol-pullback.json`, venue-capability gating in Compliance, and consecutive refusal collapsing in journal UI.
-- [x] Wire 2-orb strategy demo and verify order categorization across orbs/modes.
-
-**Waits on you.** Additional strategy-page edits to fold in before starting this step.
-
-**Done when.** `tsc --noEmit`, app tests, and host tests (`starter-strategy.test.ts`, expectations/compliance tests) all pass.
+**Done when.** `bun run --filter @agentix/app check`, `cd app && bun test src/`, and `cd host-old && bun run check` pass, and all 6 items above are verified live.
 
 ---
 
@@ -1302,7 +1173,7 @@ What is built, how you reach it today, and which step finishes it. A row leaves 
 | Sectors | `GET /sectors`, `POST /sectors`, `GET /sectors/:id`, `PATCH /sectors/:id`, `POST /sectors/:id/archive`, `GET /sectors/:id/orbs` | a screen | 9.1 |
 | Orbs | `POST /orbs`, `GET /orbs/:id`, `PATCH /orbs/:id`, `POST /orbs/:id/connect`, `POST /orbs/:id/archive`, `POST /orbs/:id/deposit` | a screen. Archiving an orb with trades open is refused today; the screen must list those trades and the strategies running there, and offer to close them, through the door's close or a `flatten` on the orb, before you archive. Archiving with no trades open still stops the strategies there, and the app asks first (decision 39) | 9.1, 9.2d |
 | Attaching extensions | `POST /orbs/:id/threads`, `DELETE /orbs/:id/threads/:sub` | nothing: the orb page's attach and detach | — |
-| Trades, each its mode's own JSON | `POST /missions`, `GET /missions`, `GET /sectors/:id/missions`, `GET /missions/:id`, `POST /missions/:id/close`, `POST /missions/:id/stop`, `POST /missions/:id/chat`, `GET /missions/:id/chat`, `POST /missions/:id/checkins`, `DELETE /missions/:id/checkins`, `POST /missions/:id/answer` | a mission as one pass of a strategy, with one scout and its own journal at `GET /missions/:id/journal`. A screen, with a frozen mark. `POST /missions` goes | 6.7a, 6.7b, 7.1, 9.2a, 9.5 |
+| Trades, each its mode's own JSON | `POST /missions`, `GET /missions`, `GET /sectors/:id/missions`, `GET /missions/:id`, `GET /missions/:id/bars`, `POST /missions/:id/close`, `POST /missions/:id/stop`, `POST /missions/:id/chat`, `GET /missions/:id/chat`, `POST /missions/:id/checkins`, `DELETE /missions/:id/checkins`, `POST /missions/:id/answer` | a mission as one pass of a strategy, with one scout and its own journal at `GET /missions/:id/journal`. A screen, with a frozen mark. `POST /missions` goes | 6.7a, 6.7b, 7.1, 9.2a, 9.5 |
 | Issues and corrections | `GET /issues`, `GET /sectors/:id/issues`, `GET /issues/:id`, `POST /issues/:id/chat`, `POST /issues/:id/dismiss`, `POST /adjustments/:id/approve`, `POST /adjustments/:id/reject` | a screen, with reminders | 9.2c |
 | Settling money by hand | `POST /orbs/:id/accept_balances`, `POST /missions/:id/accept_position`, `POST /orbs/:id/outside_care`, `POST /actions/:id/write_off` | buttons on the issue's screen | 9.2c |
 | Kill switch | `GET /sectors/:id/kills`, `POST /sectors/:id/kill`, `POST /sectors/:id/lift` | nothing: the kill screen's press, standing list and lift | — |
@@ -1313,7 +1184,7 @@ What is built, how you reach it today, and which step finishes it. A row leaves 
 | Your price source | `GET /price_source`, `PUT /price_source` | nothing: the price-source screen, and the cleared-source sentence on revoke | — |
 | Values and balances | `POST /sectors/:id/value`, `GET /sectors/:id/value`, `GET /orbs/:id/value`, `GET /orbs/:id/balances`, `GET /sectors/:id/figures` | nothing: the views in USD with `as_of` and coverage (8.1a) and the same sums at the door (8.1b) are built, and the dashboard's six figures draw them (9.2b) | — |
 | The journal | `GET /sectors/:id/journal`, `GET /sectors/:id/stream`, `GET /missions/:id/journal`, `POST /journal/:id/feedback` | the mission on every entry, the story entries, a room per mission, and the journal as the scout's only memory. Truthful views over it | 6.7a, 6.7b, 8.1a |
-| Strategies | `GET /templates`, `POST /templates`, `POST /templates/check`, `POST /templates/:id/chat`, `POST /templates/:id/copy`, `POST /templates/save-group`, `POST /templates/proposals/:entry/approve`, `POST /templates/proposals/:entry/reject`, `GET /deployments`, `POST /deployments`, `GET /deployments/:id`, `POST /deployments/:id/approve`, `POST /deployments/:id/decline`, `POST /deployments/:id/pause`, `POST /deployments/:id/resume`, `POST /deployments/:id/undeploy`, `POST /deployments/:id/chat`, `POST /deployments/:id/upgrade`, `POST /deployments/:id/upgrade/approve` | the composer: a tree of blocks, connections, selectors, the chart, and missions that explore and go live. No longer under one orb. A trade you ask for. Fitting. An exit that reads a room whose only publisher was revoked holds (composer rule 11). Screens, drawing undeploy's question from its refusal | 6.1a to 6.10b, 7.1, 7.2a, 7.2b, 7.3, 9.2e |
+| Strategies | `GET /templates`, `POST /templates`, `POST /templates/check`, `GET /composer/order-schema`, `POST /templates/:id/chat`, `POST /templates/:id/copy`, `POST /templates/save-group`, `POST /templates/proposals/:entry/approve`, `POST /templates/proposals/:entry/reject`, `GET /deployments`, `POST /deployments`, `GET /deployments/:id`, `POST /deployments/:id/approve`, `POST /deployments/:id/decline`, `POST /deployments/:id/pause`, `POST /deployments/:id/resume`, `POST /deployments/:id/undeploy`, `POST /deployments/:id/chat`, `POST /deployments/:id/upgrade`, `POST /deployments/:id/upgrade/approve` | the composer: a tree of blocks, connections, selectors, the chart, and missions that explore and go live. No longer under one orb. A trade you ask for. Fitting. An exit that reads a room whose only publisher was revoked holds (composer rule 11). Screens, drawing undeploy's question from its refusal | 6.1a to 6.10b, 7.1, 7.2a, 7.2b, 7.3, 9.2e |
 | The strategy's shapes | `packages/spec/schemas/` (the TypeScript in `packages/spec/types/` is made from it): the strategy file, connections, blocks, groups and the composer's call values, held by `bun test` in `packages/spec` | drawn by the studio (9.2e). Duplicate titles are now refused by `check` (6.4a); the rules only the zod source refused move with 6.6c: titles alike (6.4a) and an if's last branch (6.4b) are already the composer's, and a range's normal within its limit is 6.6b's check. The strategy file page "Settled" once decisions 1, 2, 3 and 17 are answered. Written as JSON Schema, with the TypeScript made from it (6.6c) | 6.6b, 6.6c, 9.2e |
 | The bus's shapes | `packages/spec/schemas/` (`room`, `error`, `manifest`, the rooms, the tools, `journal`), with their TypeScript generated into `packages/spec/types/`, imported by host-old as `@agentix/spec`: the manifest, the market tools, the report, the statement, the asset list and the journal's writer types; the manifest's old bus fields gone, the spot order's own `type` and `stop_loss` inside the host, and host-old's own report and statement fields on the pages (6.2e) | the journal types still written in their old shape moved to the page's (6.7b, 6.7c, 6.8b). A room's message as one body in its shape, with no item ids, `last` or gaps (6.7e). Written as JSON Schema (6.6c) | 6.6c, 6.7b, 6.7c, 6.7e, 6.8b |
 | The docs test themselves | `bun test` in `packages/spec`: `closure.test.ts` (checks 1, 2, 7 and 8, rule numbering, and every page's cases named), `examples.test.ts` (every JSON example in the reference checked against its schema), and a field snippet per shape in `docs/snippets/schema/` | the case files the Cases pages name, each written by the step its page names (6.3, 6.4b (built), 6.5, 6.6a, 6.7c, 6.7d, 9.2a, 12.3a); field tables beyond the tool pages made from snippets as their shapes gain the tables' words (each owning step) | 6.3, 6.5, 6.6a, 6.7c, 6.7d, 9.2a, 12.3a |

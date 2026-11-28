@@ -80,16 +80,18 @@ fn no_wrong_refusals_an_extra_key_and_an_empty_list() {
 #[test]
 fn a_buy_needs_its_own_stop_not_a_sell_on_any_connection() {
     // proves: composer/overview.12
-    // A buy's way out is its stop, found in tree order (rule 12), and a sell after it doesn't count: without the stop the
-    // buy is refused, whichever connection its sells name; with the stop back it passes.
+    // Without a venue stop, a buy with a downstream market sell passes with an `entry.app_side_exit_only` warning;
+    // with the stop back it passes with no warnings.
     let (mut doc, surface) = example();
     let stop = doc["tree"]["children"][3]["children"][0].clone();
     doc["tree"]["children"][3]["children"][0] = json!({ "id": "t_64", "type":"logic", "title":"no stop", "pass":"true"});
     let a = answer(&doc, &surface);
-    assert!(refused(&a, "stop.none"), "without its stop the buy has no way out: {}", a["refusals"]);
+    assert_eq!(a["passed"], true, "downstream market sell satisfies app-side exit with warning: {}", a["refusals"]);
+    assert!(a["warnings"].as_array().unwrap().iter().any(|w| w["code"] == "entry.app_side_exit_only"), "expected warning: {a}");
     doc["tree"]["children"][3]["children"][0] = stop;
     let a = answer(&doc, &surface);
     assert_eq!(a["passed"], true, "the buy's stop is its way out: {}", a["refusals"]);
+    assert!(a["warnings"].as_array().unwrap().is_empty(), "expected no warnings with venue stop: {a}");
 }
 
 #[test]
@@ -103,7 +105,7 @@ fn a_sell_in_the_other_branch_is_no_way_out_for_a_buy() {
         {"title":"sell branch", "children":[sell]}
     ]});
     let a = answer(&doc, &surface);
-    assert!(refused(&a, "stop.none"), "a sell in the other branch is no way out for the buy: {}", a["refusals"]);
+    assert!(refused(&a, "entry.no_exit"), "a sell in the other branch is no way out for the buy: {}", a["refusals"]);
 }
 
 #[test]
@@ -117,17 +119,21 @@ fn a_sell_is_no_way_out_for_a_buy_in_an_all_or_a_line() {
     let line = |children: Vec<Value>| json!({ "id": "t_67", "type":"line", "title":"ordered", "children":children});
     let wait = json!({ "id": "t_68", "type":"logic", "title":"wait", "pass":"false"});
 
+    // A sell in another branch of an `all` is not in the buy's branch -> refused.
     doc["tree"] = all(vec![buy.clone(), sell.clone()]);
     let a = answer(&doc, &surface);
-    assert!(refused(&a, "stop.none"), "a sell beside the buy is no way out: {}", a["refusals"]);
+    assert!(refused(&a, "entry.no_exit"), "a sell beside the buy in another branch is no way out: {}", a["refusals"]);
 
+    // A market sell in the same line or after the all passes with an `entry.app_side_exit_only` warning.
     doc["tree"] = all(vec![line(vec![buy.clone(), sell.clone()]), wait.clone()]);
     let a = answer(&doc, &surface);
-    assert!(refused(&a, "stop.none"), "a sell later in the same line is no way out: {}", a["refusals"]);
+    assert_eq!(a["passed"], true, "a market sell in the same line is an app-side exit: {}", a["refusals"]);
+    assert!(a["warnings"].as_array().unwrap().iter().any(|w| w["code"] == "entry.app_side_exit_only"), "{a}");
 
     doc["tree"] = line(vec![all(vec![buy.clone(), wait.clone()]), sell.clone()]);
     let a = answer(&doc, &surface);
-    assert!(refused(&a, "stop.none"), "a sell after the all is no way out: {}", a["refusals"]);
+    assert_eq!(a["passed"], true, "a market sell after the all is an app-side exit: {}", a["refusals"]);
+    assert!(a["warnings"].as_array().unwrap().iter().any(|w| w["code"] == "entry.app_side_exit_only"), "{a}");
 
     doc["tree"] = line(vec![all(vec![buy, wait]), stop, sell]);
     let a = answer(&doc, &surface);
@@ -165,7 +171,7 @@ fn a_sell_of_another_group_is_no_way_out_for_a_buy() {
         { "id": "t_71", "type":"line", "title":"sell eth", "each":"eth", "children":[sell.clone()]}
     ]});
     let a = answer(&doc, &surface);
-    assert!(refused(&a, "stop.none"), "an ETH sell is no way out for a SOL buy: {}", a["refusals"]);
+    assert!(refused(&a, "entry.no_exit"), "an ETH sell is no way out for a SOL buy: {}", a["refusals"]);
     doc["tree"] = json!({ "id": "t_72", "type":"line", "title":"same copy", "each":"sol", "children":[buy, stop]});
     let a = answer(&doc, &surface);
     assert_eq!(a["passed"], true, "a buy and its stop in one copy trade the same list: {}", a["refusals"]);

@@ -94,7 +94,7 @@ Each wake does the same thing.
 <Steps>
   <Step title="Replay">It reads the bars since `checked_to` at the thread's finest interval, oldest first, and checks each resting order against each bar.</Step>
   <Step title="Check now">Where the thread serves quotes, it checks the current quote too.</Step>
-  <Step title="Report">Each order that fired is broadcast as a fill report on `orders.{orb}.report`, on the same path as any fill.</Step>
+  <Step title="Report">Each order that fired is broadcast as a fill report on `orders.<thread>.{orb}.report`, on the same path as any fill.</Step>
   <Step title="Save">It writes the new `checked_to`, then stops.</Step>
 </Steps>
 

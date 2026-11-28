@@ -42,6 +42,7 @@ function missionStateToStatus(
   realizedHasEntries: boolean,
   realizedIsExplicitlyEmpty: boolean,
   closedBy: string | null,
+  realizedValue?: number | null,
 ): string {
   switch (state) {
     case "exploring":
@@ -50,10 +51,16 @@ function missionStateToStatus(
     case "closing":
       return "EXECUTING";
     case "closed":
-      if (realizedHasEntries) return "SUCCEEDED";
       if (closedBy === "kill") return "CANCELLED";
+      if (realizedHasEntries) {
+        if (typeof realizedValue === "number" && realizedValue < 0) return "CLOSED";
+        return "SUCCEEDED";
+      }
       if (realizedIsExplicitlyEmpty) return "NO ENTRY";
-      if (closedBy === "venue_order" || closedBy === "block" || closedBy === "scout" || closedBy === "user") return "SUCCEEDED";
+      if (closedBy === "venue_order" || closedBy === "block" || closedBy === "scout" || closedBy === "user") {
+        if (typeof realizedValue === "number" && realizedValue < 0) return "CLOSED";
+        return "SUCCEEDED";
+      }
       return "NO ENTRY";
     default:
       return "ANALYZING";
@@ -90,7 +97,7 @@ function normalizeTradeRow(raw: Record<string, unknown>): Trade {
   const status =
     typeof raw.status === "string" && raw.status
       ? raw.status
-      : missionStateToStatus(missionState, parsedRealized.hasEntries, realizedIsExplicitlyEmpty, closedBy);
+      : missionStateToStatus(missionState, parsedRealized.hasEntries, realizedIsExplicitlyEmpty, closedBy, parsedRealized.value);
   const createdAt = toIsoDate(raw.created_at);
   const updatedAt = toIsoDate(raw.updated_at) || createdAt;
   const pair = deriveTradingPair(raw);
@@ -363,9 +370,10 @@ export function useRunTradeCycle() {
  */
 export function useTradeStream(
   sectorId: number | null,
-  options?: { enabled?: boolean }
+  options?: { enabled?: boolean; tradeId?: number | null }
 ) {
   const client = useQueryClient();
+  const tradeId = options?.tradeId ?? null;
   const enabled = options?.enabled !== false && sectorId !== null && !Number.isNaN(sectorId);
 
   React.useEffect(() => {
@@ -432,29 +440,47 @@ export function useTradeStream(
             if (!eventData) continue;
 
             try {
-              const parsed = JSON.parse(eventData);
-
-              if (eventType === "journal_entry") {
-                const entry = parsed as JournalEntry;
-                client.setQueryData<TradeDetail>(["trades", sectorId], (prev) => {
-                  if (!prev) return prev;
-                  const journal = prev.journal ?? [];
-                  if (journal.some((j) => j.id === entry.id)) return prev;
-                  return {
-                    ...prev,
-                    journal: [...journal, entry],
-                  };
-                });
-              } else if (eventType === "status_change") {
+              const parsed = JSON.parse(eventData) as Record<string, unknown>;
+              if (eventType === "status_change") {
                 const update = parsed as Partial<Trade>;
-                client.setQueryData<TradeDetail>(["trades", sectorId], (prev) => {
+                const targetKey = tradeId ?? sectorId;
+                client.setQueryData<TradeDetail>(["trades", targetKey], (prev) => {
                   if (!prev) return prev;
-                  return {
-                    ...prev,
-                    ...update,
-                  };
+                  return { ...prev, ...update };
                 });
                 void client.invalidateQueries({ queryKey: ["trades"] });
+              } else if (parsed && typeof parsed.id === "number" && typeof parsed.type === "string") {
+                const entry = parsed as unknown as JournalEntry;
+                const entryMissionId = (entry as unknown as { mission_id?: number | null }).mission_id ?? null;
+                if (tradeId !== null && entryMissionId !== tradeId) {
+                  // Still invalidate active mission queries on sector-wide kills/lifts, without leaking sector rows into prev.journal.
+                  if (entryMissionId === null && (entry.type === "kill" || entry.type === "kill.lifted")) {
+                    void client.invalidateQueries({ queryKey: ["trades", tradeId] });
+                    void client.invalidateQueries({ queryKey: ["trades"] });
+                  }
+                  continue;
+                }
+                const targetId = tradeId ?? entryMissionId;
+                if (targetId !== null) {
+                  client.setQueryData<TradeDetail>(["trades", targetId], (prev) => {
+                    if (!prev) return prev;
+                    const journal = prev.journal ?? [];
+                    if (journal.some((j) => j.id === entry.id)) return prev;
+                    return { ...prev, journal: [...journal, entry] };
+                  });
+                }
+                if (
+                  entry.type === "fill" ||
+                  entry.type === "mission.closed" ||
+                  entry.type === "refused" ||
+                  entry.type === "kill" ||
+                  entry.type === "kill.lifted"
+                ) {
+                  if (targetId !== null) {
+                    void client.invalidateQueries({ queryKey: ["trades", targetId] });
+                  }
+                  void client.invalidateQueries({ queryKey: ["trades"] });
+                }
               }
             } catch {
               // Non-JSON or heartbeat events — ignore parse errors

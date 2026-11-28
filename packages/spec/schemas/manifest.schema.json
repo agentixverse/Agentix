@@ -118,8 +118,8 @@
                 "properties": {
                   "name": {
                     "type": "string",
-                    "pattern": "^[a-z0-9-]+$",
-                    "description": "Lowercase letters, digits and `-`."
+                    "pattern": "^([a-z0-9-]+|\\{[a-z_]+\\})(\\.([a-z0-9-]+|\\{[a-z_]+\\}))*$",
+                    "description": "Dot-separated lowercase segments (`a-z`, `0-9`, `-`) or `{param}` holes, such as `news-eth`, `rainfall.{city}`, or `scores.v2`."
                   },
                   "history_days": {
                     "type": "integer",
@@ -361,7 +361,8 @@
       "description": "[Rooms](/reference/threads/rooms/overview) of its own: each one's `body` schema, the shape of one item in its list, and the `history` tool that serves its past. The rooms a capability implies need no entry.",
       "type": "object",
       "propertyNames": {
-        "type": "string"
+        "type": "string",
+        "pattern": "^([^.\\s{}]+|\\{[a-z_]+\\})(\\.([^.\\s{}]+|\\{[a-z_]+\\}))*$"
       },
       "additionalProperties": {
         "type": "object",

@@ -125,7 +125,7 @@ fn oco_with_stop_loss_limit_leg_does_not_qualify_as_entry_stop() {
     let c: Value = serde_json::from_str(&check(&strat.to_string(), &surf.to_string())).unwrap();
     assert_eq!(c["passed"], false, "oco with stop_loss_limit leg must be refused as only stop: {c}");
     let codes: Vec<&str> = c["refusals"].as_array().unwrap().iter().filter_map(|r| r["code"].as_str()).collect();
-    assert!(codes.contains(&"stop.none"), "expected stop.none refusal, got: {c}");
+    assert!(codes.contains(&"entry.no_exit"), "expected entry.no_exit refusal, got: {c}");
 }
 
 #[test]

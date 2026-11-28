@@ -40,8 +40,9 @@ fn codes_in_docs() -> BTreeSet<String> {
 /// Extract `"family.code"` string literals from `packages/composer/src/` that match known code families.
 fn codes_in_src() -> BTreeSet<String> {
     let families = [
-        "file.", "tree.", "expect.", "on_pass.", "ask.", "stop.", "selector.", "cel.", "type.",
-        "connection.", "trade.", "value.", "store.", "order.", "surface.", "save.",
+        "file.", "tree.", "expect.", "on_pass.", "ask.", "stop.", "entry.", "let.", "race.",
+        "selector.", "cel.", "type.", "connection.", "trade.", "value.", "store.", "order.",
+        "surface.", "save.",
     ];
     let mut files = vec![];
     collect_rs(&root().join("packages/composer/src"), &mut files);

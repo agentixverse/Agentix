@@ -87,30 +87,31 @@ describe("Full starter strategy (sol-pullback on paper-dex)", () => {
     }
   });
 
-  test("exercises every group type (line, if, all), every block type (logic, listen, order), and every connection kind", () => {
+  test("exercises line/race groups, bundled entry+sizing, let bindings, trailing stop update, universal close, and every connection kind", () => {
     const nodes = collectNodes(SAMPLE_STRATEGY.tree);
     const types = new Set(nodes.map((n) => n.type).filter(Boolean));
     expect(types.has("line")).toBe(true);
-    expect(types.has("if")).toBe(true);
-    expect(types.has("all")).toBe(true);
+    expect(types.has("race")).toBe(true);
     expect(types.has("logic")).toBe(true);
     expect(types.has("listen")).toBe(true);
     expect(types.has("order")).toBe(true);
 
-    // Branch with guard + else branch without guard
-    const ifNode = nodes.find((n) => n.type === "if");
-    expect(ifNode?.children?.length).toBe(2);
-    expect(typeof ifNode.children[0].guard).toBe("string");
-    expect(ifNode.children[1].guard).toBeUndefined();
+    // Bundled uptrend+pullback gate (sp_3) and ternary volatility-sized buy (sp_7)
+    const pullback = nodes.find((n) => n.id === "sp_3" && n.type === "logic");
+    expect(pullback?.pass).toContain("ema50.body[0]");
+    expect(pullback?.pass).toContain("rsi14.body[0]");
+    const buy = nodes.find((n) => n.id === "sp_7" && n.type === "order");
+    expect(buy?.fields?.qty?.cel).toContain("? base_qty : base_qty / 2.0");
 
-    // Key block capabilities
+    // Key block capabilities: keep, asks_scout, asks_user, listen, let, trailing stop update, universal close
     expect(nodes.some((n) => n.keep && Object.keys(n.keep).length >= 3)).toBe(true);
     expect(nodes.some((n) => n.asks_scout === "go")).toBe(true);
     expect(nodes.some((n) => n.asks_user === "go")).toBe(true);
     expect(nodes.some((n) => n.type === "listen" && n.notify === true && n.on === "quotes")).toBe(true);
     expect(nodes.some((n) => n.type === "order" && n.no_return === true)).toBe(true);
-    expect(nodes.some((n) => n.type === "order" && n.fields?.type === "stop_loss" && n.fields?.qty === "held")).toBe(true);
-    expect(nodes.some((n) => Array.isArray(n.on_pass) && n.on_pass.length > 0)).toBe(true);
+    expect(nodes.some((n) => n.let && typeof n.let.stop_px === "string" && typeof n.let.target_px === "string")).toBe(true);
+    expect(nodes.some((n) => n.type === "order" && n.fields?.type === "stop_loss" && n.fields?.qty === "held" && n.update?.on === "bars")).toBe(true);
+    expect(nodes.some((n) => n.type === "order" && n.fields?.type === "close" && n.fields?.qty === "held")).toBe(true);
 
     // All connection kinds: room (x2), function (x3), value (written/scout/open), trade (with modifiers.out)
     const conns = Object.values(SAMPLE_STRATEGY.connections) as Record<string, any>[];
@@ -238,23 +239,43 @@ describe("Full starter strategy (sol-pullback on paper-dex)", () => {
       // Zero order refusals or CEL/asset errors during replay
       expect(result).toBeDefined();
       expect(result!.refused).toEqual([]);
+
+      // Also verify numeric-qty resting stop_loss `update` (replace: true) replays with 0 refusals
+      const numericStopDoc = structuredClone(SAMPLE_STRATEGY);
+      const sp11 = collectNodes(numericStopDoc.tree).find((n) => n.id === "sp_11");
+      sp11.fields.qty = { cel: "0.5" };
+      const numericFile = JSON.stringify(numericStopDoc);
+      const numericEvents = batchEvents({
+        file: numericFile,
+        interval: "1m",
+        from: T0,
+        to: T0 + 80 * H,
+        ms: H,
+        bars,
+        others: {},
+        data: {},
+        thread: "paper-dex",
+        assets: ["paper:sol", "paper:usdc"],
+        missions: [],
+      });
+      const [numericResult] = await replayBatch({ ...batch, file: numericFile, events: numericEvents });
+      expect(numericResult).toBeDefined();
+      expect(numericResult!.refused).toEqual([]);
     } finally {
       cleanup();
     }
   });
 
-  test("guards sp_11 stop_loss with an above-stop check and pairs it with an immediate market exit lane", () => {
+  test("places resting trailing stop_loss before the race of app-side close lanes", () => {
     const nodes = collectNodes(SAMPLE_STRATEGY.tree);
-    const stopLane = nodes.find((n) => n.id === "sp_11_lane" && n.type === "line");
-    const breachLane = nodes.find((n) => n.id === "sp_11_breach_lane" && n.type === "line");
-    expect(stopLane).toBeDefined();
-    expect(stopLane.children[0].type).toBe("logic");
-    expect(stopLane.children[1].id).toBe("sp_11");
-    expect(stopLane.children[1].fields.type).toBe("stop_loss");
-    expect(breachLane).toBeDefined();
-    expect(breachLane.children[0].type).toBe("logic");
-    expect(breachLane.children[1].fields.type).toBe("market");
-    expect(breachLane.children[1].fields.side).toBe("sell");
+    const manage = nodes.find((n) => n.id === "sp_10" && n.type === "line");
+    expect(manage).toBeDefined();
+    expect(manage.children[0].id).toBe("sp_11");
+    expect(manage.children[0].fields.type).toBe("stop_loss");
+    expect(manage.children[0].update?.on).toBe("bars");
+    expect(manage.children[1].id).toBe("sp_exits");
+    expect(manage.children[1].type).toBe("race");
+    expect(manage.children[1].children.length).toBe(2);
   });
 
   test("venueSupportsStopLoss gates stop_resting_seconds on native stop_loss capability", () => {

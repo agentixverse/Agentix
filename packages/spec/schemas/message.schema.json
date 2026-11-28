@@ -8,6 +8,7 @@
         "room": {
           "type": "string",
           "minLength": 1,
+          "pattern": "^[^.\\s{}]+(\\.[^.\\s{}]+)*$",
           "description": "The room's name."
         },
         "source": {
@@ -54,6 +55,7 @@
         "room": {
           "type": "string",
           "minLength": 1,
+          "pattern": "^[^.\\s{}]+(\\.[^.\\s{}]+)*$",
           "description": "The room's name."
         },
         "source": {

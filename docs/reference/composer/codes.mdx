@@ -40,6 +40,14 @@ Every refusal at save (`composer.refusal`) and every composer error at run (`blo
 | `stop.no_trigger_price` | An attached or following stop has no `trigger_price` | Add `trigger_price` to the stop order |
 | `stop.switched_off_by_entry` | An entry's `on_pass` switches off its own stop | Remove the `on_pass` rule that disables the stop |
 | `stop.none` | An entry opens a trade with no stop covering its coin (at save or at run) | Attach `stop_loss` or place a covering `stop_loss` order after the entry |
+| `entry.no_exit` | An entry has neither a venue stop (`stop_loss`, `oco`, attached bracket) nor any downstream close order (`type: "close"` or closing side) | Add a venue stop or a downstream close order covering the entry's coin |
+| `entry.app_side_exit_only` | Warning/info: an entry is protected only by an app-side exit (`logic` → close `order`) with no venue-resting stop | Add a venue-resting stop if the venue supports it, or acknowledge app-side protection only runs while Agentix is online |
+| `race.resting_order` | A resting order (`stop_loss`, `limit`, `take_profit`, `oco`) is a direct child of a `race` group | Place the resting order before the `race` or in a sibling `all` branch beside the `race` |
+| `let.cycle` | Named `let` expressions form a dependency cycle | Break the circular reference between `let` expressions |
+| `let.shadow` | A `let` name shadows a declared connection or reserved identifier (`self`, `event`) | Pick a unique `let` name |
+| `order.update_non_resting` | `update` is declared on a non-resting order type (`market`, `close`) | Remove `update` or use a resting order type |
+| `order.update_bad_on` | `update.on` does not name a declared connection | Point `update.on` to a declared room or connection |
+| `order.update_bad_field` | `update.fields` names a field not valid for the `(mode, order_type)` schema | Use only fields valid for that mode and order type |
 | `order.unsupported_type` | Order `type` is not declared by the trade thread for that mode | Use an order type declared by the trade thread |
 | `order.no_brackets` | Attached `stop_loss` or `take_profit` used without `brackets` | Make the stop its own order block |
 | `order.held_buy` | A buy's `qty` is `"held"`: only a sell is sized by what is held | Give the buy its qty |

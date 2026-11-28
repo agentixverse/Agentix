@@ -1457,7 +1457,7 @@ export function createTrading(deps: {
 
 
     /** A stop resting at the venue: `o.qty` of `o.trade`, or as much as the door works out (`admitStop`). */
-    async armStop(missionId: number, triggerPrice: string, by: By = USER, o: { qty?: bigint | "held"; trade?: string; ask?: AskRef; price?: string; coin?: AssetList; orbId?: number; instrument?: Instrument } = {}) {
+    async armStop(missionId: number, triggerPrice: string, by: By = USER, o: { qty?: bigint | "held"; trade?: string; ask?: AskRef; price?: string; coin?: AssetList; orbId?: number; instrument?: Instrument; replace?: boolean } = {}) {
       const d = db();
       const m = getMission(d, missionId);
       if (!m) throw new Refusal(404, `no mission ${missionId}`);
@@ -1500,7 +1500,7 @@ export function createTrading(deps: {
         // Re-read activeStop inside the transaction so a stop that settled during `await venueQuote` is never treated as resting.
         const freshM = getMission(d, missionId);
         const resting = freshM ? activeStop(d, freshM, coinAsset, o.orbId) : undefined;
-        const isMove = !!resting && isInFlight(resting) && (o.qty === undefined || o.qty === "held" || o.qty > closableOf(d, m.id, coinAsset, resting.orb_id));
+        const isMove = !!resting && isInFlight(resting) && (o.replace === true || o.qty === undefined || o.qty === "held" || o.qty > closableOf(d, m.id, coinAsset, resting.orb_id));
         if (isMove) {
           const moveInfo = {
             restingTrigger: stopTriggerOf(tradeOf(resting!).ticket) ?? "",

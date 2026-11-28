@@ -1467,11 +1467,19 @@ pub fn in_file(doc: &Json) -> Vec<(String, String, Wants)> {
                     match (k.as_str(), x) {
                         ("pass" | "guard", Json::String(s)) => out.push((here, s.clone(), Wants::Bool)),
                         ("cel", Json::String(s)) => out.push((here, s.clone(), Wants::Any)),
-                        ("keep", Json::Object(keep)) => {
-                            for (name, f) in keep {
+                        ("keep" | "let", Json::Object(map)) => {
+                            for (name, f) in map {
                                 if let Json::String(s) = f {
                                     out.push((format!("{here}/{name}"), s.clone(), Wants::Any));
                                 }
+                            }
+                        }
+                        ("update", Json::Object(upd)) => {
+                            if let Some(Json::String(w)) = upd.get("when") {
+                                out.push((format!("{here}/when"), w.clone(), Wants::Bool));
+                            }
+                            if let Some(fields) = upd.get("fields") {
+                                walk(fields, &format!("{here}/fields"), out);
                             }
                         }
                         _ => walk(x, &here, out),
@@ -1483,6 +1491,13 @@ pub fn in_file(doc: &Json) -> Vec<(String, String, Wants)> {
         }
     }
     let mut out = vec![];
+    if let Some(Json::Object(root_let)) = doc.get("let") {
+        for (name, f) in root_let {
+            if let Json::String(s) = f {
+                out.push((format!("/let/{name}"), s.clone(), Wants::Any));
+            }
+        }
+    }
     if let Some(tree) = doc.get("tree") {
         walk(tree, "/tree", &mut out);
     }
@@ -1551,7 +1566,13 @@ pub fn check(doc: &Json, tree: &ego_tree::Tree<crate::tree::Node>) -> Vec<crate:
                 continue;
             }
         };
-        let missing: Vec<&str> = f.reads.iter().map(String::as_str).filter(|n| !connections.contains_key(*n) && !OWN.contains(n)).collect();
+        let let_keys = crate::connection::let_keys_at(doc, tree, &pointer);
+        let missing: Vec<&str> = f
+            .reads
+            .iter()
+            .map(String::as_str)
+            .filter(|n| !connections.contains_key(*n) && !OWN.contains(n) && !let_keys.contains(*n))
+            .collect();
         if !missing.is_empty() {
             no(format!("it reads {}, which {} no connection here", missing.join(", "), if missing.len() == 1 { "is" } else { "are" }));
             continue;

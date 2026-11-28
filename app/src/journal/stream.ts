@@ -34,6 +34,7 @@ export function streamMissionJournal(
 ): () => void {
   let off = false;
   let lastSeq = options?.sinceSeq ?? -1;
+  let lastSectorSeq = -1;
   const onError = options?.onError;
 
   const headers = (): Record<string, string> => {
@@ -74,7 +75,7 @@ export function streamMissionJournal(
       const parts = buf.split('\n\n');
       buf = parts.pop() ?? '';
       for (const part of parts) {
-        const m = /^event: (.+)\ndata: ([\s\S]+)$/m.exec(part);
+        const m = /(?:^|\n)event: ([^\n]+)\ndata: ([\s\S]+)$/.exec(part);
         if (!m) continue;
         let entry: JournalEntry;
         try {
@@ -82,12 +83,16 @@ export function streamMissionJournal(
         } catch {
           continue;
         }
+        // seq is sector-wide, not per-mission: only detect true stream gaps against lastSectorSeq.
+        const sawGap = lastSectorSeq >= 0 && typeof entry.seq === 'number' && entry.seq > lastSectorSeq + 1;
+        if (typeof entry.seq === 'number' && entry.seq > lastSectorSeq) {
+          lastSectorSeq = entry.seq;
+        }
+        if (sawGap) {
+          await refill();
+        }
         if (entry.mission_id !== missionId) continue;
         if (entry.seq <= lastSeq) continue;
-        if (entry.seq > lastSeq + 1) {
-          await refill();
-          continue;
-        }
         lastSeq = entry.seq;
         onEntry(entry);
       }

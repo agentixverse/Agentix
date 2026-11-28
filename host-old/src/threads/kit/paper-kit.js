@@ -4,7 +4,7 @@
  * `paper-core.js`; every other tool and every room goes to the thread, unchanged and not told.
  *
  * Prices come from the thread's own `serves`, in this sandbox: no trip through the host. What the thread
- * itself would publish in `statement.{orb}` and `orders.{orb}.report` is dropped: the account here speaks
+ * itself would publish in `statement.<thread>.{orb}` and `orders.<thread>.{orb}.report` is dropped: the account here speaks
  * for money. On each clock message the network's entry says its statement and every fill since it last
  * spoke (build plan 6.2c).
  */
@@ -53,7 +53,7 @@ const tool = (name) => (input, env) => attempt(env, name, input);
 /** How many recent reports the orders report room's list holds. The venue decides (rooms rule 5). */
 const RECENT_REPORTS = 50;
 let recentReports = [];
-const MONEY_ROOMS = /^(statement\.|orders\.[^.]+\.report$)/;
+const MONEY_ROOMS = /^(statement\.|orders\.[^.]+\.[^.]+\.report$|orders\.[^.]+\.report$)/;
 let speaking = false;
 let busy = false;
 // A venue that said wait isn't asked for its statement again until it has waited (errors rule 11): its wait, at
@@ -76,11 +76,13 @@ async function speak(env, at) {
         speaking = false;
       }
     };
+    const statementRoom = `statement.${env.PAPER.thread}.{orb}`;
+    const ordersRoom = `orders.${env.PAPER.thread}.{orb}.report`;
     if (tickAt >= statementAt) try {
       const statement = await attempt(env, "statement", {});
       statementAt = 0;
       statementWaitMs = 0;
-      says("statement.{orb}", [statement], { time: statement.as_of });
+      says(statementRoom, [statement], { time: statement.as_of });
     } catch (error) {
       if (error instanceof Says && error.kind === "rate_limited") {
         statementWaitMs = error.retry_after_ms ? Math.min(error.retry_after_ms, 300_000) : statementWaitMs ? Math.min(statementWaitMs * 2, 60_000) : 1_000;
@@ -89,7 +91,7 @@ async function speak(env, at) {
       if (error instanceof Says && error.kind) {
         speaking = true;
         try {
-          publishError("statement.{orb}", error);
+          publishError(statementRoom, error);
         } finally {
           speaking = false;
         }
@@ -99,7 +101,7 @@ async function speak(env, at) {
     if (reports.length) {
       // The room's list is the recent reports, newest first (orders report rule 1).
       recentReports = [...[...reports].reverse(), ...recentReports].slice(0, RECENT_REPORTS);
-      says("orders.{orb}.report", recentReports, { time: recentReports[0].at ?? Date.now() });
+      says(ordersRoom, recentReports, { time: recentReports[0].at ?? Date.now() });
     }
   } finally {
     busy = false;

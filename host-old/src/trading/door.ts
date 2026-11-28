@@ -73,8 +73,9 @@ export function requireDeclared(db: Database, threadId: number, ask: { type?: Or
     if (!setting?.brackets) throw new Refused("kind", `${r.name} doesn't declare brackets`);
   }
   if (!ask.type) return;
-  if (onPaper(db, r.orb_id) && !simulatesOrder(trade, ask.type)) throw new Refused("kind", `paper doesn't simulate ${ask.type} orders`);
-  if (!declaresOrder(trade, ask.type)) throw new Refused("kind", `${r.name} doesn't declare ${ask.type} orders`);
+  const effectiveType: OrderType = ask.type === ("close" as OrderType) ? "market" : ask.type;
+  if (onPaper(db, r.orb_id) && !simulatesOrder(trade, effectiveType)) throw new Refused("kind", `paper doesn't simulate ${ask.type} orders`);
+  if (!declaresOrder(trade, effectiveType)) throw new Refused("kind", `${r.name} doesn't declare ${ask.type} orders`);
 }
 
 /** What each open mission's trades on an orb have committed: its position, and what its entries could still add. */

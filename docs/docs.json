@@ -311,7 +311,8 @@
                 "pages": [
                   "reference/composer/groups/line",
                   "reference/composer/groups/if",
-                  "reference/composer/groups/all"
+                  "reference/composer/groups/all",
+                  "reference/composer/groups/race"
                 ]
               },
               {

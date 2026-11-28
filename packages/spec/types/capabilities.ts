@@ -50,7 +50,7 @@ export interface Capabilities {
     topics: [
       {
         /**
-         * Lowercase letters, digits and `-`.
+         * Dot-separated lowercase segments (`a-z`, `0-9`, `-`) or `{param}` holes, such as `news-eth`, `rainfall.{city}`, or `scores.v2`.
          */
         name: string;
         /**
@@ -66,7 +66,7 @@ export interface Capabilities {
       },
       ...{
         /**
-         * Lowercase letters, digits and `-`.
+         * Dot-separated lowercase segments (`a-z`, `0-9`, `-`) or `{param}` holes, such as `news-eth`, `rainfall.{city}`, or `scores.v2`.
          */
         name: string;
         /**

@@ -123,10 +123,12 @@ export function impliedRoomList(m: Manifest): { pattern: string; shape?: string;
     ...(md?.intervals?.length ? [{ pattern: `market.${m.name}.{assets}.bar.{interval}`, shape: "room.bar", history: "bars" }] : []),
     ...(md?.quotes ? [{ pattern: `market.${m.name}.{assets}.quote`, shape: "room.quote" }] : []),
     ...(md?.depth ? [{ pattern: `market.${m.name}.{assets}.depth`, shape: "room.depth" }] : []),
+    ...(md?.marks ? [{ pattern: `market.${m.name}.{assets}.mark`, shape: "room.mark" }] : []),
+    ...(md?.funding ? [{ pattern: `market.${m.name}.{assets}.funding`, shape: "room.funding" }] : []),
     // A data room's body is the topic's own schema, which every topic declares (rooms rule 13; data rule 3).
     ...(c.data?.topics ?? []).map((t) => ({ pattern: `data.${m.name}.${t.name}`, schema: t.body as object, history: "items" })),
-    ...(c.trade ? [{ pattern: "orders.{orb}.report", shape: "room.orders-report" }] : []),
-    ...(c.statement ? [{ pattern: "statement.{orb}", shape: "room.statement" }] : []),
+    ...(c.trade ? [{ pattern: `orders.${m.name}.{orb}.report`, shape: "room.orders-report" }] : []),
+    ...(c.statement ? [{ pattern: `statement.${m.name}.{orb}`, shape: "room.statement" }] : []),
   ];
 }
 

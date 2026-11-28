@@ -84,11 +84,14 @@ pub struct Props {
     /// Evidence read when the last ask was made, kept for a later failure or missing-stop report.
     #[serde(default)]
     pub evidence: BTreeMap<String, Value>,
+    /// Resolved fields of the currently resting venue order (for declarative `update` expressions reading `self.trigger_price` / `self.price` / `self.qty`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resting_order: Option<Value>,
 }
 
 impl Default for Props {
     fn default() -> Self {
-        Props { state: State::Idle, active: true, runs: 0, passed_at: None, store: json!({}), out: None, tries: 0, since: None, said: None, placed: None, evidence: BTreeMap::new() }
+        Props { state: State::Idle, active: true, runs: 0, passed_at: None, store: json!({}), out: None, tries: 0, since: None, said: None, placed: None, evidence: BTreeMap::new(), resting_order: None }
     }
 }
 
@@ -577,15 +580,39 @@ impl<'a> Run<'a> {
         self.trace.push(format!("{label} {} → {}: {why}", from.word(), to.word()));
     }
 
-    /// Runs a formula on the pass's view: every name, `self`, and the blocks each `$()` finds (`find`), as the pass has
-    /// them so far. `Err` is "can't say".
+    /// Runs a formula on the pass's view: every name, `self`, scoped `let` bindings, and the blocks each
+    /// `$()` finds (`find`), as the pass has them so far. `Err` is "can't say".
     pub fn formula(&self, id: NodeId, text: &str, wants: Wants) -> Result<Value, String> {
+        let mut visiting = std::collections::BTreeSet::new();
+        self.formula_with_lets(id, text, wants, &mut visiting)
+    }
+
+    fn formula_with_lets(&self, id: NodeId, text: &str, wants: Wants, visiting: &mut std::collections::BTreeSet<String>) -> Result<Value, String> {
         let f = self.programs.get(text)?;
-        // The names it reads, by reference: `self`, then a copy's own names (its room, its function's answer), then the pass's.
+        // The names it reads, by reference: `self`, then a copy's own names (its room, its function's answer),
+        // then the pass's, then lazily evaluated in-scope `let` bindings.
         let own = f.reads.contains("self").then(|| self.value_of(id));
+        let lets = crate::connection::lets_at(self.doc, self.tree, &self.node(id).pointer);
+        let mut computed_lets: BTreeMap<String, Value> = BTreeMap::new();
+        for name in &f.reads {
+            if name != "self" && self.name(name).is_none() {
+                if let Some(expr) = lets.get(name) {
+                    if !visiting.insert(name.clone()) {
+                        return Err(format!("let binding \"{name}\" forms a cycle"));
+                    }
+                    let val = self.formula_with_lets(id, expr, Wants::Any, visiting);
+                    visiting.remove(name);
+                    computed_lets.insert(name.clone(), val?);
+                }
+            }
+        }
         let mut names: BTreeMap<&str, &Value> = BTreeMap::new();
         for name in &f.reads {
-            let found = if name == "self" { own.as_ref() } else { self.name(name) };
+            let found = if name == "self" {
+                own.as_ref()
+            } else {
+                self.name(name).or_else(|| computed_lets.get(name))
+            };
             if let Some(value) = found {
                 names.insert(name.as_str(), value);
             }
@@ -663,6 +690,13 @@ impl<'a> Run<'a> {
         }
         if let Some(at) = p.passed_at {
             v["passed_at"] = json!(at);
+        }
+        if let Some(Value::Object(ord)) = &p.resting_order {
+            for k in ["trigger_price", "price", "qty"] {
+                if let Some(val) = ord.get(k) {
+                    v[k] = val.clone();
+                }
+            }
         }
         v
     }
@@ -937,13 +971,90 @@ impl<'a> Run<'a> {
         self.props(&key).evidence = evidence;
         self.outbox.push(Ask { id: id_.clone(), mission: self.m.id, block: self.block_key(&number), block_id: Some(key.clone()), to: to.clone(), body: body.clone() });
         // An order a modifier changed is journaled as asked → sent (modifiers rule 6).
+        // Keyed by the ask's own deterministic id (never an unrelated event id from a later mission).
         if crate::shapes::is_door_to(&to) && body.get("order") != asked.get("order") {
             let entry = json!({ "type": "order.modified", "content": { "block": number, "id": key, "connection": to, "ask": id_, "asked": asked["order"], "sent": body["order"] } });
-            self.outbox.push(Ask { id: format!("journal.{}.order.modified.{id_}", self.step.event), mission: self.m.id, block: self.block_key(&number), block_id: Some(key.clone()), to: crate::shapes::TO_JOURNAL.into(), body: entry });
+            self.outbox.push(Ask { id: format!("journal.order.modified.{id_}"), mission: self.m.id, block: self.block_key(&number), block_id: Some(key.clone()), to: crate::shapes::TO_JOURNAL.into(), body: entry });
         }
         let is_door = crate::shapes::is_door_to(&to);
+        if is_door {
+            if let Some(ord) = body.get("order") {
+                self.props(&key).resting_order = Some(ord.clone());
+            }
+        }
         self.props(&key).out = Some(Out { id: id_, to: to.clone(), deadline_at });
         self.moved(&key, State::Waiting, if is_door { "asked the door" } else if to == crate::shapes::TO_USER { "asked you" } else { "asked the scout" });
+    }
+
+    /// Evaluate declarative `update: { on, when, fields }` rules on resting `order` blocks.
+    /// When `update.on` has new data and `update.when` evaluates true against live `self.{trigger_price,price,qty}`,
+    /// merges `update.fields` and emits a Door replace ask.
+    pub fn check_resting_updates(&mut self) {
+        if !self.holds()
+            || self.m.blocks.values().any(|p| {
+                p.out
+                    .as_ref()
+                    .is_some_and(|o| crate::shapes::is_door_to(&o.to))
+            })
+        {
+            return;
+        }
+        let candidates: Vec<(NodeId, String, String, Value)> = crate::tree::in_order(self.tree)
+            .filter(|n| n.value().kind.as_deref() == Some("order"))
+            .filter_map(|n| {
+                let block = self.doc.pointer(&n.value().pointer)?;
+                let upd = block.get("update")?.as_object()?;
+                let on = upd.get("on")?.as_str()?.to_string();
+                let when = upd.get("when")?.as_str()?.to_string();
+                let fields = upd.get("fields")?.clone();
+                Some((n.id(), on, when, fields))
+            })
+            .collect();
+        for (id, on, when, upd_fields) in candidates {
+            let key = crate::tree::key(self.node(id)).to_string();
+            let p = match self.m.blocks.get(&key) {
+                Some(p) => Rc::clone(p),
+                None => continue,
+            };
+            if p.state != State::Passed || !p.active || p.out.is_some() || !self.step.new.contains(&on) {
+                continue;
+            }
+            let Some(current_order) = p.resting_order.clone() else { continue };
+            // Ensure visible_blocks has the latest resting_order for `self.trigger_price` lookup.
+            self.visible_blocks.insert(key.clone(), p);
+            match self.formula(id, &when, Wants::Bool) {
+                Ok(Value::Bool(true)) => {}
+                _ => continue,
+            }
+            let block = self.json(id);
+            let via_name = block.get("via").and_then(Value::as_str).unwrap_or("door").to_string();
+            let conn_val = self.doc.pointer(&format!("/connections/{via_name}")).cloned().unwrap_or(Value::Null);
+            let Some(mode) = crate::modes::for_connection(&conn_val) else { continue };
+            let mut merged = current_order.clone();
+            let mut ok = true;
+            if let (Some(dst), Some(src)) = (merged.as_object_mut(), upd_fields.as_object()) {
+                for (k, v) in src {
+                    match order::resolve_value(self, id, v, k) {
+                        Ok(val) => {
+                            dst.insert(k.clone(), val);
+                        }
+                        Err(_) => {
+                            ok = false;
+                            break;
+                        }
+                    }
+                }
+            }
+            if !ok || mode.validate_door_order(&merged).is_err() {
+                continue;
+            }
+            self.props(&key).tries += 1;
+            let mut body = json!({ "via": via_name, "order": merged, "replace": true });
+            if let Some(coin) = self.coin.as_ref().map(|c| &c.assets) {
+                body["coin"] = coin.clone();
+            }
+            self.ask(id, via_name, body);
+        }
     }
 
     /// What a block sends to a connection, after the connection's `out` modifiers (modifiers rules 1 and 3): to a trade
@@ -1290,12 +1401,34 @@ pub fn settle(run: &mut Run) {
             run.rested.insert(number);
             continue;
         }
+        let door_status = match &reply {
+            Reply::Door { status, .. } => Some(status.clone()),
+            _ => None,
+        };
         let Some(shell) = block_shell(run.doc, run.node(id)) else { continue };
         let settled = {
             let connections = BTreeMap::new();
             let view = crate::shell::ShellView::for_block(run, id, &connections);
             shell.settle(&view, crate::shell::SettleInput::Reply(reply))
         };
+        if let Some(st) = door_status {
+            use crate::shapes::DoorStatus;
+            if matches!(st, DoorStatus::Done | DoorStatus::Failed | DoorStatus::Refused) {
+                run.props(&number).resting_order = None;
+                if matches!(st, DoorStatus::Done) {
+                    let fields = run.json(id).get("fields");
+                    let is_exit = fields.and_then(|f| f.get("type")).and_then(Value::as_str) == Some("close")
+                        || fields.and_then(|f| f.get("qty")).and_then(Value::as_str) == Some("held")
+                        || (fields.and_then(|f| f.get("side")).and_then(Value::as_str) == Some("sell")
+                            && fields.and_then(|f| f.get("type")).and_then(Value::as_str) == Some("market"));
+                    if is_exit {
+                        for p in run.m.blocks.values_mut() {
+                            Rc::make_mut(p).resting_order = None;
+                        }
+                    }
+                }
+            }
+        }
         match settled {
             crate::shell::Settle::Act(act) => {
                 run.apply(id, act);

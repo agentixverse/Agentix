@@ -33,7 +33,7 @@ The input and the answer are made from their schemas, `tool.status.input.json` a
 ## Rules
 
 1. The door asks about an action in flight that has gone quiet, and about an action left `unknown`.
-2. Each new report is also an item in [`orders.{orb}.report`](/reference/threads/rooms/orders-report).
+2. Each new report is also an item in [`orders.<thread>.{orb}.report`](/reference/threads/rooms/orders-report).
 3. On a paper orb, the paper venue answers.
 4. An id the thread never received answers a report with `state: "not_found"`, and the thread refuses that id from then on.
 5. It is not `pure`: the answer changes as the order fills.

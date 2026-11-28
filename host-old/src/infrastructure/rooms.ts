@@ -238,7 +238,7 @@ export function createRooms(deps: {
     },
 
     /**
-     * The host hears every room a pattern matches, such as `orders.{orb}.report`, from the next message on.
+     * The host hears every room a pattern matches, such as `orders.{thread}.{orb}.report`, from the next message on.
      * Not a listener a thread is told of: a room a thread publishes whether or not anyone joined, such as
      * an orb's statement and its order reports, is heard here the moment it is said.
      */

@@ -11,6 +11,12 @@
   <ResponseField name="file" type={"object"} required>
     The file as it is saved: as given, with the scout, the journal and the mission written into `connections` under their fixed names where it didn't have them ([the data plane](/reference/composer/data-plane#rules), rule 1).
   </ResponseField>
+  <ResponseField name="warnings" type={"object[]"}>
+    Non-blocking warnings or informational notices from check.
+  </ResponseField>
+  <ResponseField name="protection" type={"object[]"}>
+    First-class protection posture per entry block, distinguishing venue-held stops (survive offline) from harness-managed exits (require Agentix online).
+  </ResponseField>
 </Accordion>
 <Accordion title="refused">
   <ResponseField name="passed" type={"false"} required>
@@ -18,6 +24,12 @@
   </ResponseField>
   <ResponseField name="refusals" type={"object[]"} required>
     Every refusal, each with its block's number and the reason.
+  </ResponseField>
+  <ResponseField name="warnings" type={"object[]"}>
+    Non-blocking warnings or informational notices from check.
+  </ResponseField>
+  <ResponseField name="protection" type={"object[]"}>
+    First-class protection posture per entry block, distinguishing venue-held stops (survive offline) from harness-managed exits (require Agentix online).
   </ResponseField>
 </Accordion>
 </AccordionGroup>

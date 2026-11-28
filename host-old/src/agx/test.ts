@@ -320,7 +320,8 @@ async function broadcasts(rooms: Rooms, tools: Pick<Tools, "call">, scope: Scope
   const c = m.capabilities;
   const word = assets ? assetsSubject(assets) : "";
   const expect = new Map<string, string>();
-  if (c.statement && !entry) expect.set("broadcasts its statement", `statement.${scope.orb_id}`);
+  const statementRoom = `statement.${m.name}.${scope.orb_id}`;
+  if (c.statement && !entry) expect.set("broadcasts its statement", statementRoom);
   if (assets && interval) expect.set("broadcasts bars", `market.${m.name}.${word}.bar.${interval}`);
   if (assets && c.market_data?.quotes) expect.set("broadcasts quotes", `market.${m.name}.${word}.quote`);
   const topics = (c.data?.topics ?? []).map((t) => `data.${m.name}.${t.name}`);
@@ -332,7 +333,6 @@ async function broadcasts(rooms: Rooms, tools: Pick<Tools, "call">, scope: Scope
     if (!at.has(room)) at.set(room, Date.now());
   };
   const offs: (() => void)[] = [];
-  const statementRoom = `statement.${scope.orb_id}`;
   for (const room of [...expect.values(), ...topics]) {
     // An orb's statement is said whether anyone joined; a market or data room is published once somebody joins it.
     if (room === statementRoom) offs.push(rooms.watch(room, { name: "agx" }, hear(room)));

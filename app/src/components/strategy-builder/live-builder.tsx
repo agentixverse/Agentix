@@ -227,10 +227,12 @@ export function LiveStrategyBuilder({
       const tradeConn = primaryTradeConnection(doc);
       const to = Date.now();
       const from = to - 7 * 24 * 3_600_000;
+      const fallbackTradeThread =
+        threads.find((t) => t.state === "installed" && Boolean((t.capabilities as Record<string, unknown> | undefined)?.trade))?.name ?? "";
       const started = await launchTest({
         command_id: `tst:${crypto.randomUUID()}`,
         version_id: versionId,
-        thread: tradeConn?.thread ?? "paper-dex",
+        thread: tradeConn?.thread || fallbackTradeThread,
         interval: primaryBarInterval(doc),
         from,
         to,
@@ -312,7 +314,7 @@ export function LiveStrategyBuilder({
           ) : null}
 
           <div className="mx-auto flex rounded-xl border bg-muted/60 p-1" role="tablist">
-            {(["build", "test", "live"] as BuilderMode[]).map((m) => (
+            {(["build", "test"] as BuilderMode[]).map((m) => (
               <button
                 key={m}
                 type="button"

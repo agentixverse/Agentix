@@ -18,7 +18,7 @@ The two surfaces are never interchangeable. A widget is glanceable and sized to 
 
 A thread declares widgets and panes under its `ui` block in the [manifest](/reference/threads/manifest), alongside `logic/` and `ui/` assets pinned by the [release](/reference/threads/release):
 
-```json
+```jsonc
 {
   "ui": {
     "widgets": [
@@ -137,6 +137,10 @@ In addition, the host passes theme tokens and the drawer's current viewport dime
 10. **The bridge is the only boundary.** Every `call`, `subscribe`, `connect`, and `trade` ask goes through `POST /attachments/:id/panel/{call,subscribe,connect,trade}`. The host resolves the orb and thread from the attachment id, never from the widget or pane payload; any call naming another orb is refused.
 11. **Secrets never enter a widget or pane.** A `connect` ask opens the app's own secret field outside the sandbox ([Panels](/reference/threads/panels) rule 8).
 12. **Buttons only ask.** Any trade action triggered from a thread pane requires a trusted user click and routes through Agentix's approval flow, never directly to a venue ([Panels](/reference/threads/panels) rule 9).
+
+### Protection posture indicators
+
+13. **Venue-held vs. harness-managed stops are visually distinct everywhere.** Strategy builders, pre-deploy checks, live mission inspectors, and chart drawers must clearly separate **Venue Protection** (resting at the venue, survives Agentix offline; solid red stop line on charts; emerald `Venue stop resting @ <price>` or red `UNPROTECTED — venue stop not resting` in the inspector) from **Harness-Managed Exits** (watched by Agentix while online; dashed amber trigger line on charts; amber `Harness-managed · Agentix online` in the inspector). Journal fills must distinguish `Venue stop filled` from `Harness exit filled`.
 
 ## See also
 

@@ -152,7 +152,7 @@ Made from `capabilities.schema.json`:
 
 ## In a strategy
 
-A strategy has one **order block**. Its fields are this page's fields, and it offers only the types the connected thread declares. Where a venue has no resting orders, as on most chains, a `logic` block watches the price and then asks for a `market` order. That stop is Agentix's own, and it works only while Agentix runs.
+A strategy has one **order block**. Its fields are resolved progressively from this mode's `ModeSpec` intersected with the connected thread's `capabilities.trade.spot` (`order_schema(surface, trade, mode, order_type?)`), grouped into **Execution** (`market`, `limit`, and universal `close`) and **Venue Protection** (`stop_loss`, `stop_loss_limit`, `take_profit`, `take_profit_limit`, `oco`, plus attached brackets when `brackets: true`). Where a venue has no resting orders, as on most chains, a `logic` block watches the price and then asks for `type: "close"` (or a `market` sell). That exit is harness-managed, and it works only while Agentix runs.
 
 ## See also
 

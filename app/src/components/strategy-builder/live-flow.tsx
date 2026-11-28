@@ -54,7 +54,7 @@ function iconFor(n: StrategyNode) {
   }
   if (n.type === "listen") return Newspaper;
   if (n.type === "if") return GitBranch;
-  if (n.type === "all") return Layers;
+  if (n.type === "all" || n.type === "race") return Layers;
   if (n.asks_scout) return Sparkles;
   if (n.asks_user) return UserCheck;
   return Waves;
@@ -163,6 +163,7 @@ function FrameNode({ data }: NodeProps<Node<FrameNodeData>>) {
   const n = parsed.node;
   const isIf = n.type === "if";
   const isAll = n.type === "all";
+  const isRace = n.type === "race";
   const isBranch = parsed.isBranch;
   const badgeText = isBranch ? (n.guard ? "WHEN" : "ELSE") : (n.type ?? "group").toUpperCase();
   const branchGuardLabel = isBranch && n.guard ? (dev ? n.guard : describeNode(n, false).replace(/^When\s+/i, "")) : null;
@@ -176,9 +177,11 @@ function FrameNode({ data }: NodeProps<Node<FrameNodeData>>) {
           ? "cursor-pointer rounded-2xl border border-violet-400/35 bg-violet-500/[0.05] hover:border-violet-400/60"
           : isIf
             ? "border-violet-400/40 bg-violet-500/[0.04]"
-            : isAll
-              ? "border-sky-400/40 bg-sky-500/[0.04]"
-              : "border-border/70 bg-muted/20",
+            : isRace
+              ? "border-amber-400/45 bg-amber-500/[0.04]"
+              : isAll
+                ? "border-sky-400/40 bg-sky-500/[0.04]"
+                : "border-border/70 bg-muted/20",
         selected && "border-primary/70",
       )}
     >
@@ -187,13 +190,15 @@ function FrameNode({ data }: NodeProps<Node<FrameNodeData>>) {
       <Handle type="source" position={Position.Right} className="!opacity-0" />
       <div className="absolute -top-3 left-4 flex max-w-[calc(100%-32px)] items-center gap-1.5 rounded-full border bg-background px-2.5 py-0.5 text-[11px] font-semibold shadow-sm">
         <span className="font-mono text-[10px] text-muted-foreground">{parsed.number}</span>
-        <span className={isIf || isBranch ? "text-violet-500" : isAll ? "text-sky-500" : "text-muted-foreground"}>{badgeText}</span>
+        <span className={isIf || isBranch ? "text-violet-500" : isRace ? "text-amber-500" : isAll ? "text-sky-500" : "text-muted-foreground"}>{badgeText}</span>
         <span className="truncate">{n.title || parsed.id}</span>
         {branchGuardLabel ? <span className={cn("truncate text-[10px] font-normal text-muted-foreground", dev && "font-mono")}>· {branchGuardLabel}</span> : null}
         {n.each ? <span className="rounded bg-primary/15 px-1.5 py-0.5 font-mono text-[10px] text-primary">each: {n.each}</span> : null}
       </div>
-      {isAll ? (
-        <div className="absolute top-2.5 right-4 text-[10.5px] font-semibold tracking-wider text-sky-500 uppercase">⇉ parallel race</div>
+      {isRace ? (
+        <div className="absolute top-2.5 right-4 text-[10.5px] font-semibold tracking-wider text-amber-500 uppercase">⇉ parallel race (first wins)</div>
+      ) : isAll ? (
+        <div className="absolute top-2.5 right-4 text-[10.5px] font-semibold tracking-wider text-sky-500 uppercase">⇉ parallel all</div>
       ) : null}
     </div>
   );
@@ -237,12 +242,12 @@ function layoutStrategyTree(
 
   const placeSubtree = (node: StrategyNode, x: number, y: number): { w: number; h: number; entryId: string; exitId: string } => {
     const parsed = byId.get(node.id) ?? flat[0]!;
-    if (node.type === "all" || node.type === "if") {
+    if (node.type === "all" || node.type === "race" || node.type === "if") {
       const kids = node.children ?? [];
       const padX = 22;
       const padTop = 34;
       const padBottom = 18;
-      if (node.type === "all") {
+      if (node.type === "all" || node.type === "race") {
         let cx = x + padX;
         let maxH = CARD_H;
         for (const kid of kids) {
@@ -338,11 +343,12 @@ function layoutStrategyTree(
     return { w: CARD_W, h: CARD_H, entryId: parsed.id, exitId: parsed.id };
   };
 
-  // Place top-level children along a clean left-to-right row, dropping wide `all` frames to row 2 if > 2 blocks already placed.
+  // Place top-level children along a clean left-to-right row, dropping wide `all`/`race` (or `manage` line wrapping them) to row 2 if > 2 blocks already placed.
   let row1MaxH = CARD_H;
   for (let i = 0; i < topChildren.length; i++) {
     const child = topChildren[i]!;
-    const dropToRow2 = child.type === "all" && i >= 2;
+    const hasParallelChild = child.type === "line" && (child.children ?? []).some((c) => c.type === "all" || c.type === "race");
+    const dropToRow2 = (child.type === "all" || child.type === "race" || hasParallelChild) && i >= 2;
     const bx = dropToRow2 ? 0 : cursorX;
     const by = dropToRow2 ? row1MaxH + 56 : 24;
     const box = placeSubtree(child, bx, by);

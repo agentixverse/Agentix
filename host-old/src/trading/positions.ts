@@ -271,7 +271,10 @@ export function closeMission(db: Database, missionId: number, by: By = { kind: "
   const m = getMission(db, missionId);
   if (!m || m.state === "closed") return;
   move(db, missionMachine, "missions", missionId, m.state, "closed");
-  append(db, { sector_id: m.sector_id, mission_id: missionId, type: "mission.closed", by, cause: String(missionId), content: { realized: realizedOf(db, m.sector_id, missionId), by: closedBy(by) } });
+  const alreadyClosed = db.query("SELECT 1 FROM journal WHERE mission_id = ? AND type = 'mission.closed' LIMIT 1").get(missionId);
+  if (!alreadyClosed) {
+    append(db, { sector_id: m.sector_id, mission_id: missionId, type: "mission.closed", by, cause: String(missionId), content: { realized: realizedOf(db, m.sector_id, missionId), by: closedBy(by) } });
+  }
   if (m.deployment_id !== null) finishWindDown(db, m.deployment_id);
 }
 

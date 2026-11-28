@@ -36,6 +36,37 @@ pub struct Refusal {
     pub reason: String,
 }
 
+/// One non-blocking warning or informational notice from `check`.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+pub struct Warning {
+    /// The block's or group's number, or `None` for a notice outside the tree.
+    pub block: Option<String>,
+    /// A JSON Pointer to the part warned on.
+    pub pointer: String,
+    /// A stable code for the notice, listed on `/reference/composer/codes`.
+    pub code: String,
+    /// Severity: `"info"` or `"warning"`.
+    pub severity: String,
+    /// Why, in plain words.
+    pub reason: String,
+}
+
+/// First-class protection posture for one entry block, distinguishing venue-held stops (survive offline)
+/// from harness-managed exits (require Agentix online).
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+pub struct ProtectionSummary {
+    pub entry_block: String,
+    pub via: String,
+    /// `"venue" | "venue_and_harness" | "harness_only" | "none"`
+    pub posture: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    pub venue_stop_block: Option<String>,
+    pub venue_stop_updates_on: Option<String>,
+    pub harness_exit_blocks: Vec<String>,
+    pub survives_offline: bool,
+}
+
 /// Checks a strategy file's text against its schema. Empty when it passes.
 pub fn check(text: &str) -> Vec<Refusal> {
     let doc: Value = match serde_json::from_str(text) {

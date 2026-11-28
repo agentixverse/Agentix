@@ -7329,24 +7329,6 @@
                 "catch": "up"
               },
               "id": "n_1_1"
-            },
-            {
-              "type": "order",
-              "title": "sell",
-              "via": "venue",
-              "bound": "once",
-              "fields": {
-                "side": "sell",
-                "type": "market",
-                "qty": {
-                  "cel": "1.0"
-                }
-              },
-              "ask": {
-                "deadline": "1h",
-                "catch": "up"
-              },
-              "id": "n_1_2"
             }
           ],
           "id": "n_1"
@@ -7357,7 +7339,7 @@
     "passed": false,
     "because": "no stop",
     "block": "1.1",
-    "code": "stop.none"
+    "code": "entry.no_exit"
   },
   {
     "name": "a buy with a later stop_loss order that has a trigger_price passes at save",
@@ -7679,7 +7661,7 @@
     "passed": false,
     "because": "stop on another coin (binance:SOL/binance:USDT)",
     "block": "1.1.1",
-    "code": "stop.none"
+    "code": "entry.no_exit"
   },
   {
     "name": "a stop in another branch of an if doesn't protect a buy: the buy is refused at save (overview rule 12)",
@@ -7776,7 +7758,7 @@
     "passed": false,
     "because": "stop in another branch",
     "block": "1.1a.1",
-    "code": "stop.none"
+    "code": "entry.no_exit"
   },
   {
     "name": "the entry's own stop_loss attachment counts, even in an if branch: it protects the buy, and a sell in the other branch doesn't matter",
@@ -8162,7 +8144,7 @@
     "passed": false,
     "because": "stop on another coin (binance:ETH/binance:USDT)",
     "block": "1.1.1",
-    "code": "stop.none"
+    "code": "entry.no_exit"
   },
   {
     "name": "a buy under an each over SOL and ETH passes with a stop on each coin after it (overview rule 12)",

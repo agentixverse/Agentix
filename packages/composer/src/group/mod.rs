@@ -12,6 +12,7 @@
 pub mod all;
 pub mod each;
 pub mod line;
+pub mod race;
 #[path = "if.rs"]
 pub mod when;
 
@@ -58,6 +59,7 @@ pub fn pass(doc: &Value, tree: &Tree<Node>, programs: &crate::formula::Programs,
         run.trace.push("1 starts again: its last child passed".into());
         start(&mut run, root);
     }
+    run.check_resting_updates();
     commit(&mut run);
     let Run { m: after, outbox, trace, before, close_failed, unknown, superseded, replaced, .. } = run;
     *m = after;
@@ -92,6 +94,7 @@ pub fn walk_group(run: &mut Run, id: NodeId) -> Flow {
     }
     let flow = match node.kind.as_deref() {
         Some("all") => all::walk(run, id),
+        Some("race") => race::walk(run, id),
         Some("if") => when::walk(run, id),
         _ => line::walk(run, id),
     };
@@ -127,6 +130,7 @@ pub fn start_group(run: &mut Run, id: NodeId) {
     run.group(&key).started = true;
     match node.kind.as_deref() {
         Some("all") => all::start(run, id),
+        Some("race") => race::start(run, id),
         Some("if") => {}
         _ => {
             if let Some(first) = run.tree.get(id).unwrap().first_child().map(|c| c.id()) {

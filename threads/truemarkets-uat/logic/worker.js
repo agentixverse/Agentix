@@ -280,10 +280,10 @@ async function sayStatement(env, tickAt) {
   try {
     const s = await statement(env, Date.now());
     clockBackoff.ok("statement");
-    publish("statement.{orb}", [s], { time: s.as_of });
+    publish("statement.truemarkets-uat.{orb}", [s], { time: s.as_of });
   } catch (e) {
     clockBackoff.fail("statement", tickAt, e);
-    if (e instanceof Says && e.kind) publishError("statement.{orb}", e);
+    if (e instanceof Says && e.kind) publishError("statement.truemarkets-uat.{orb}", e);
   }
 }
 
@@ -299,7 +299,7 @@ async function sayReports(env) {
   }
   if (!reports.length) return;
   recentReports = [...reports.reverse(), ...recentReports].slice(0, RECENT_REPORTS);
-  publish("orders.{orb}.report", recentReports, { time: recentReports[0].at ?? Date.now() });
+  publish("orders.truemarkets-uat.{orb}.report", recentReports, { time: recentReports[0].at ?? Date.now() });
 }
 
 async function onClock(env, at) {

@@ -60,8 +60,8 @@
             "properties": {
               "name": {
                 "type": "string",
-                "pattern": "^[a-z0-9-]+$",
-                "description": "Lowercase letters, digits and `-`."
+                "pattern": "^([a-z0-9-]+|\\{[a-z_]+\\})(\\.([a-z0-9-]+|\\{[a-z_]+\\}))*$",
+                "description": "Dot-separated lowercase segments (`a-z`, `0-9`, `-`) or `{param}` holes, such as `news-eth`, `rainfall.{city}`, or `scores.v2`."
               },
               "history_days": {
                 "type": "integer",
