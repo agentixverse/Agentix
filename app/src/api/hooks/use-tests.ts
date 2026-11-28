@@ -20,6 +20,7 @@ export interface TestInput {
   from: number;
   to: number;
   orb_id?: number;
+  scout_pass?: boolean;
   costs?: Record<string, unknown>;
   values?: Record<string, number>;
   sweep?: Record<string, number[]>;
@@ -31,6 +32,7 @@ export interface TestView {
   state: "queued" | "running" | "done" | "failed" | "cancelled";
   report: Record<string, unknown> | null;
   reason: string | null;
+  created_at?: number;
 }
 
 /** One journal row as readJournal returns it (rows carry content as a string). */
@@ -56,6 +58,12 @@ export async function journalPage(sectorId: number, after = 0): Promise<JournalR
 export async function launchTest(input: TestInput): Promise<TestView> {
   const { data } = await api.post<TestView>("/tests", input);
   return data;
+}
+
+/** `GET /tests`: list recent tests, optionally filtered by version_id (newest first). */
+export async function listTests(params?: { version_id?: number; limit?: number }): Promise<TestView[]> {
+  const { data } = await api.get<TestView[]>("/tests", { params });
+  return data ?? [];
 }
 
 /** `GET /tests/:id`: one test, with its report once done. */

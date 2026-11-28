@@ -626,9 +626,10 @@ export async function runInSandbox(deps: { id: number; batch: Batch; cancelled: 
     ...GAPS,
     ...((replay as { fidelity_gaps?: string[] }).fidelity_gaps ?? []),
     ...deps.batch.gaps,
-    ...deps.batch.disarmed.map((d) => `${d.block} needs what a test can't give (${d.why}), so it was disarmed, and it ${d.in_test === "block" ? "blocked every entry" : "passed every time, which makes this test bolder than live"}.`),
+    ...deps.batch.disarmed.map((d) => `${d.block} needs what a test can't give (${d.why}), so it was disarmed, and it ${d.in_test === "block" ? "blocked every block that reads it" : "passed every time, which makes this test bolder than live"}.`),
     ...(fixed.length ? [`These costs took a fixed default, not your own: ${fixed.join(", ")}.`] : []),
     ...(deps.batch.starting ? [] : ["It had no starting balance, so nothing limited what it could buy."]),
+    ...(deps.batch.scout_pass ? ["The scout was disarmed (pass), so every scout go-gate approved automatically."] : []),
     ...(deps.batch.recorded.length ? ["The scout's answers are replayed only for bars where it ran live."] : []),
   ];
   const ohlcv = deps.batch.bars.slice(Math.max(deps.batch.first, deps.batch.bars.length - 500));

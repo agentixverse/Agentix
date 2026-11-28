@@ -315,4 +315,149 @@ describe("Full starter strategy (sol-pullback on paper-dex)", () => {
       cleanup();
     }
   });
+
+  test("stop-closed mission in replay retires cleanly with zero 'has no trade to close' refusals when downstream exit wakes later", async () => {
+    const H = 60_000;
+    const T0 = 1_700_000_000_000;
+    const bars: [number, number, number, number, number, number][] = [
+      [T0 + 0 * H, 100, 101, 99, 100, 1000],
+      [T0 + 1 * H, 100, 101, 99, 100, 1000],
+      [T0 + 2 * H, 99, 100, 90, 92, 1000],
+      [T0 + 3 * H, 95, 115, 94, 114, 1000],
+      [T0 + 4 * H, 114, 120, 113, 119, 1000],
+      [T0 + 5 * H, 119, 122, 118, 121, 1000],
+    ];
+    const strategy = {
+      agentix: 1,
+      name: "stop-retire-regression",
+      explore: "once",
+      connections: {
+        bars: { room: "market.paper-dex.{assets}.bar.1m", assets: [["paper:sol", "paper:usdc"]], last: 5 },
+        venue: { trade: "paper-dex", mode: "spot", assets: ["paper:sol", "paper:usdc"] },
+      },
+      tree: {
+        id: "g_root",
+        type: "line",
+        children: [
+          { id: "b_entry_gate", type: "logic", title: "enter", pass: "bars.body[0].close <= 101.0" },
+          {
+            id: "b_buy",
+            type: "order",
+            title: "buy",
+            via: "venue",
+            fields: { side: "buy", type: "market", qty: { cel: "1.0" } },
+            ask: { deadline: "30s", catch: "up" },
+          },
+          {
+            id: "b_stop",
+            type: "order",
+            title: "stop",
+            via: "venue",
+            fields: { side: "sell", type: "stop_loss", trigger_price: { cel: "95.0" }, qty: "held" },
+            ask: { deadline: "30s", catch: "up" },
+          },
+          { id: "b_target_gate", type: "logic", title: "target", pass: "bars.body[0].close >= 110.0" },
+          {
+            id: "b_close",
+            type: "order",
+            title: "close",
+            via: "venue",
+            fields: { side: "sell", type: "market", qty: "held" },
+            ask: { deadline: "30s", catch: "up" },
+          },
+        ],
+      },
+    };
+    const file = JSON.stringify(strategy);
+    const surface = JSON.stringify({
+      rooms: {
+        "market.paper-dex.paper:sol-paper:usdc.bar.1m": {
+          item: {
+            type: "object",
+            properties: {
+              time: { type: "number" },
+              open: { type: "number" },
+              high: { type: "number" },
+              low: { type: "number" },
+              close: { type: "number" },
+              volume: { type: "number" },
+            },
+          },
+        },
+      },
+      doors: {
+        "paper-dex": { modes: ["spot"], order_types: { spot: ["market", "limit", "stop_loss"] } },
+      },
+    });
+    const events = batchEvents({
+      file,
+      interval: "1m",
+      from: T0,
+      to: T0 + 6 * H,
+      ms: H,
+      bars,
+      others: {},
+      data: {},
+      thread: "paper-dex",
+      assets: ["paper:sol", "paper:usdc"],
+      missions: [{ at: T0, mission: 23 }],
+    });
+    const instrument = {
+      assets: ["paper:sol", "paper:usdc"],
+      display: "SOL/USDC",
+      kind: "spot",
+      base: "paper:sol",
+      quote: "paper:usdc",
+      quote_decimals: 6,
+      settle: "paper:usdc",
+      price_asset: "paper:usdc",
+      qty_asset: "paper:sol",
+      qty_decimals: 18,
+      contract_size: "1",
+      contract_asset: "paper:sol",
+      lot_step: "0.000000000000000001",
+      min_qty: "0.000000000000000001",
+      tick_size: "0.000001",
+    };
+    const [result] = await replayBatch({
+      assets: ["paper:sol", "paper:usdc"],
+      thread: "paper-dex",
+      trade: { spot: { assets: ["paper:sol", "paper:usdc"], side: "buy", type: "market", qty: { amount: "1000000000000000000", asset: "paper:sol", decimals: 18 } } },
+      bars,
+      ms: H,
+      first: 0,
+      others: {},
+      data: {},
+      fingerprint: "stop-retire-test",
+      blocks: [],
+      entry: {},
+      rules: { orb: {}, sector: {} },
+      allowed: { modes: ["spot"], stop: true, oco: false, kinds: ["spot"] },
+      instrument,
+      starting: [{ asset: "paper:usdc", amount: "10000000000", decimals: 6 }],
+      thresholds: [],
+      usd: null,
+      hasUsdLimit: false,
+      recorded: [],
+      disarmed: [],
+      gaps: [],
+      costs: [{ fee_bps: 10, slippage_bps: 5, delay_ms: 0, volume_share_bps: 10000 }],
+      feeIn: "received",
+      values: {},
+      sweep: [],
+      cost_sources: {},
+      file,
+      surface,
+      events,
+      toolAnswered: {},
+      scoutAnswered: {},
+      scout_pass: true,
+      unsupplied: [],
+    } as any);
+
+    expect(result).toBeDefined();
+    expect(result!.fills.length).toBe(2);
+    expect(result!.fills[1]!.basis).toBe("stop");
+    expect(result!.refused.filter((r) => r.reason.includes("has no trade to close"))).toEqual([]);
+  });
 });

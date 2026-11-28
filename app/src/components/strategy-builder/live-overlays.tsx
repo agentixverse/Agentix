@@ -191,10 +191,19 @@ function ChecksModal({ open, onClose, doc, check, nav }: { open: boolean; onClos
   );
 }
 
+function formatCostValue(key: string, val: unknown): string | null {
+  if (typeof val !== "number" || !Number.isFinite(val)) return null;
+  if (key.endsWith("_bps")) return `${val.toLocaleString()} bps`;
+  if (key.endsWith("_ms")) return `${val.toLocaleString()} ms`;
+  return val.toLocaleString();
+}
+
 function FidelityModal({ open, onClose, testView }: { open: boolean; onClose: () => void; testView: TestView | null }) {
   const report = (testView?.report ?? null) as Record<string, unknown> | null;
   const gaps = Array.isArray(report?.fidelity_gaps) ? (report.fidelity_gaps as string[]) : [];
   const costSources = (report?.cost_sources && typeof report.cost_sources === "object" ? report.cost_sources : {}) as Record<string, string>;
+  const costs = (report?.costs && typeof report.costs === "object" ? report.costs : {}) as Record<string, unknown>;
+  const costKeys = Array.from(new Set([...Object.keys(costSources), ...Object.keys(costs)]));
   return (
     <ModalShell open={open} onClose={onClose}>
       <div className="flex items-center gap-2 border-b px-5 py-3.5">
@@ -224,17 +233,24 @@ function FidelityModal({ open, onClose, testView }: { open: boolean; onClose: ()
               )}
             </div>
             <div>
-              <div className="mb-2 text-[11px] font-semibold text-muted-foreground uppercase">Cost sources</div>
+              <div className="mb-2 text-[11px] font-semibold text-muted-foreground uppercase">Cost assumptions & sources</div>
               <div className="divide-y rounded-xl border">
-                {Object.entries(costSources).length === 0 ? (
+                {costKeys.length === 0 ? (
                   <div className="px-3.5 py-2 text-[12px] text-muted-foreground">No cost source breakdown in this report.</div>
                 ) : (
-                  Object.entries(costSources).map(([k, v]) => (
-                    <div key={k} className="flex items-center justify-between px-3.5 py-2 text-[12.5px]">
-                      <span className="font-mono font-medium">{k}</span>
-                      <span className="text-muted-foreground">{String(v)}</span>
-                    </div>
-                  ))
+                  costKeys.map((k) => {
+                    const formatted = formatCostValue(k, costs[k]);
+                    const source = costSources[k];
+                    return (
+                      <div key={k} className="flex items-center justify-between gap-3 px-3.5 py-2 text-[12.5px]">
+                        <span className="font-mono font-medium">{k}</span>
+                        <div className="flex items-center gap-2 text-right">
+                          {formatted ? <span className="font-mono font-semibold tabular-nums">{formatted}</span> : null}
+                          {source ? <span className="text-muted-foreground">· {String(source)}</span> : null}
+                        </div>
+                      </div>
+                    );
+                  })
                 )}
               </div>
             </div>

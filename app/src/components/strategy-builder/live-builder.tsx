@@ -28,7 +28,7 @@ import { useSectorIssues } from "@/api/hooks/use-issues";
 import { useOrbs, useSectorKills } from "@/api/hooks/use-orbs";
 import { useSectors } from "@/api/hooks/use-sectors";
 import { checkTemplate, createTemplateRequest, useTemplates, type CheckAnswer } from "@/api/hooks/use-templates";
-import { cancelTest, journalPage, launchTest, readTest, type JournalRow, type TestView } from "@/api/hooks/use-tests";
+import { cancelTest, journalPage, launchTest, listTests, readTest, type JournalRow, type TestView } from "@/api/hooks/use-tests";
 import { useThreads } from "@/api/hooks/use-threads";
 import { useMissions } from "@/api/hooks/use-trades";
 import { useSectorStore } from "@/stores/sector-store";
@@ -118,6 +118,8 @@ export function LiveStrategyBuilder({
   const [testView, setTestView] = React.useState<TestView | null>(null);
   const [testError, setTestError] = React.useState<string | null>(null);
   const [journal, setJournal] = React.useState<JournalRow[]>([]);
+  const [scoutPass, setScoutPass] = React.useState(true);
+  const loadedTestVersionRef = React.useRef<number | null>(null);
 
   // Hydrate `doc` once from the matched template or starter for `/new`
   React.useEffect(() => {
@@ -171,6 +173,24 @@ export function LiveStrategyBuilder({
       cancelled = true;
     };
   }, [sectorId, mode]);
+
+  // Load latest saved test for this version on mount/refresh (restores report & resumes polling if running)
+  const effectiveVersionId = savedVersionId ?? activeDeployment?.version_id ?? null;
+  React.useEffect(() => {
+    if (!effectiveVersionId || loadedTestVersionRef.current === effectiveVersionId) return;
+    loadedTestVersionRef.current = effectiveVersionId;
+    let cancelled = false;
+    listTests({ version_id: effectiveVersionId, limit: 1 })
+      .then((rows) => {
+        if (!cancelled && rows[0]) {
+          setTestView((prev) => prev ?? rows[0]!);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [effectiveVersionId]);
 
   // Poll active test run while queued/running
   React.useEffect(() => {
@@ -237,7 +257,7 @@ export function LiveStrategyBuilder({
         from,
         to,
         orb_id: selectedOrbId,
-        deployment_id: activeDeployment?.id,
+        ...(scoutPass ? { scout_pass: true } : { deployment_id: activeDeployment?.id, scout_pass: false }),
         trade: buildTradePayload(tradeConn),
       });
       setTestView(started);
@@ -274,12 +294,80 @@ export function LiveStrategyBuilder({
   const panelOpen = nav.search.block != null || nav.search.mission != null || nav.search.source != null;
   const connKeys = Object.keys(doc.connections);
 
-  // Extract honest KPIs from real TestView.report (never fake numbers)
+  // Compute honest KPIs directly from TestView.report.fills / realized (never fake numbers)
   const report = (testView?.report ?? null) as Record<string, unknown> | null;
-  const reportTrades = typeof report?.trades === "number" ? report.trades : Array.isArray(report?.fills) ? report.fills.length : null;
-  const reportWinRate = typeof report?.win_rate === "number" ? `${Math.round(report.win_rate * (report.win_rate <= 1 ? 100 : 1))}%` : "—";
-  const reportAvgPnl = typeof report?.avg_pnl_pct === "number" ? `${report.avg_pnl_pct >= 0 ? "+" : ""}${report.avg_pnl_pct.toFixed(2)}%` : "—";
-  const reportMaxDd = typeof report?.max_drawdown_pct === "number" ? `${report.max_drawdown_pct.toFixed(1)}%` : "—";
+  const testKpis = React.useMemo(() => {
+    type FillRow = {
+      mission?: number;
+      side?: string;
+      qty?: { amount?: string; decimals?: number };
+      price?: string | number;
+      pnl?: { amount?: string; asset?: string; decimals?: number };
+    };
+    const rawFills = Array.isArray(report?.fills) ? (report.fills as FillRow[]) : [];
+    const entryNotionalByMission = new Map<number, number>();
+    const closedTrades: Array<{ pnl: number; pct: number | null; notional: number }> = [];
+    for (const f of rawFills) {
+      const price = typeof f.price === "number" ? f.price : Number(f.price ?? 0);
+      const qty = f.qty?.amount ? Number(f.qty.amount) / 10 ** (f.qty.decimals ?? 0) : 0;
+      const notional = Number.isFinite(price * qty) ? Math.abs(price * qty) : 0;
+      if (f.pnl && f.pnl.amount !== undefined) {
+        const pnl = Number(f.pnl.amount) / 10 ** (f.pnl.decimals ?? 0);
+        if (Number.isFinite(pnl)) {
+          const base = (f.mission !== undefined ? entryNotionalByMission.get(f.mission) : undefined) ?? notional;
+          const pct = base > 0 ? (pnl / base) * 100 : null;
+          closedTrades.push({ pnl, pct, notional: base });
+        }
+      } else if (f.mission !== undefined && notional > 0) {
+        entryNotionalByMission.set(f.mission, (entryNotionalByMission.get(f.mission) ?? 0) + notional);
+      }
+    }
+    if (closedTrades.length === 0) {
+      return {
+        trades: report ? 0 : null,
+        winRate: "—",
+        avgPnl: "—",
+        maxDd: "—",
+      };
+    }
+    const wins = closedTrades.filter((t) => t.pnl > 0).length;
+    const winRate = `${Math.round((wins / closedTrades.length) * 100)}%`;
+    const pctTrades = closedTrades.filter((t) => t.pct !== null);
+    const avgUsd = closedTrades.reduce((s, t) => s + t.pnl, 0) / closedTrades.length;
+    const avgPnl =
+      pctTrades.length > 0
+        ? (() => {
+            const avgPct = pctTrades.reduce((s, t) => s + (t.pct ?? 0), 0) / pctTrades.length;
+            return `${avgPct >= 0 ? "+" : ""}${avgPct.toFixed(2)}%`;
+          })()
+        : `${avgUsd >= 0 ? "+" : "-"}$${Math.abs(avgUsd).toFixed(2)}`;
+    // Peak-to-trough drawdown across realized equity curve normalized by capital at risk
+    const maxNotional = closedTrades.reduce((m, t) => Math.max(m, t.notional), 0);
+    const baseEquity = maxNotional > 0 ? maxNotional : 1;
+    let cum = 0;
+    let peak = 0;
+    let maxDdPct = 0;
+    for (const t of closedTrades) {
+      cum += t.pnl;
+      if (cum > peak) peak = cum;
+      const dd = peak - cum;
+      const denom = baseEquity + peak;
+      if (denom > 0) {
+        const pct = (dd / denom) * 100;
+        if (pct > maxDdPct) maxDdPct = pct;
+      }
+    }
+    return {
+      trades: closedTrades.length,
+      winRate,
+      avgPnl,
+      maxDd: maxDdPct > 0 ? `-${maxDdPct.toFixed(1)}%` : "0.0%",
+    };
+  }, [report]);
+  const reportTrades = testKpis.trades;
+  const reportWinRate = testKpis.winRate;
+  const reportAvgPnl = testKpis.avgPnl;
+  const reportMaxDd = testKpis.maxDd;
   const fidelityCount = Array.isArray(report?.fidelity_gaps) ? report.fidelity_gaps.length : 0;
 
   return (
@@ -502,6 +590,30 @@ export function LiveStrategyBuilder({
               </button>
             )}
             {testView ? <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10.5px] text-muted-foreground">#{testView.id} · {testView.state}</span> : null}
+            <div className="inline-flex items-center rounded-md border bg-muted/50 p-0.5 text-[11px]" role="group" aria-label="Scout replay mode">
+              <button
+                type="button"
+                onClick={() => setScoutPass(true)}
+                data-testid="scout-mode-pass"
+                className={cn(
+                  "rounded px-2 py-0.5 font-semibold transition-colors",
+                  scoutPass ? "bg-card text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                Scout: Pass
+              </button>
+              <button
+                type="button"
+                onClick={() => setScoutPass(false)}
+                data-testid="scout-mode-recorded"
+                className={cn(
+                  "rounded px-2 py-0.5 font-semibold transition-colors",
+                  !scoutPass ? "bg-card text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                Scout: Recorded
+              </button>
+            </div>
             {testError ? <span className="text-[11.5px] text-red-500">{testError}</span> : null}
             <div className="ml-auto flex items-center gap-1.5">
               <button

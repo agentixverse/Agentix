@@ -488,6 +488,30 @@ async function replayCosts(batch: Batch, costs: Costs, link: Link): Promise<Repl
     const err = link.take(event);
     if (err) throw new Error(`composer refused an event: ${err}`);
   };
+  const hasMissionEvent = batch.events !== undefined
+    ? batch.events.some((e) => e.kind === "connection" && e.connection === "mission")
+    : (batch.missions?.length ?? 0) > 0;
+  const fileExplore = z.object({ explore: z.unknown().optional() }).safeParse(JSON.parse(batch.file ?? "{}")).data?.explore;
+  const retiredMissions = new Set<number>();
+  let autoMissionId = 1;
+  /** Retire a closed mission in the replay composer (matching live host runtime.ts) so downstream exit lanes
+   * never wake later and spam "has no trade to close". In a pure backtest (!hasMissionEvent) on a recurring
+   * strategy (explore !== "once"), also start the next exploration mission so multi-trade backtests span the range. */
+  const retireIfClosed = (bookMissionId: number): boolean => {
+    const m = book.missions.get(bookMissionId);
+    // openMission() deletes closed missions from book.missions during checkThresholds(), so !m also means closed.
+    if (m && m.state !== "closed") return false;
+    const rec = recordedOf(bookMissionId);
+    if (retiredMissions.has(rec)) return true;
+    retiredMissions.add(rec);
+    take({ kind: "connection", id: `mission:closed:${rec}`, connection: "mission", body: { mission: rec, closed: true } });
+    if (!hasMissionEvent && fileExplore !== "once") {
+      autoMissionId += 1;
+      noteMission(autoMissionId);
+      take({ kind: "connection", id: `m${autoMissionId}`, connection: "mission", body: { mission: autoMissionId } });
+    }
+    return true;
+  };
 
   const fill = (mission: number, opens: boolean, side: string, units: Unit, price: Unit, at: number, basis: string): { refused?: string } => {
     const s = moneyOf(mode.name)({ units, decimals: qty0.decimals, price, quoteDecimals: quote.decimals, side, words: testFills, feeBps: costs.fee_bps, feeIn: opens ? batch.feeIn : "quote" });
@@ -1091,7 +1115,10 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
             apply(book, { kind: "filled", mission: owner.id, opens: false, qty: 0n });
             takeConnection(winnerAsk.to, { ask: winnerAsk.id, status: "failed", reason: done.refused, trade: String(recordedOf(owner.id)) }, winnerAsk.id);
           } else {
-            takeConnection(winnerAsk.to, { ask: winnerAsk.id, status: "done", filled: filledOf(units), price: Number(decimal(priced)), trade: String(recordedOf(owner.id)) }, winnerAsk.id);
+            if (sellable(owner.position) === 0n) leaveDust(owner.id);
+            if (!retireIfClosed(owner.id)) {
+              takeConnection(winnerAsk.to, { ask: winnerAsk.id, status: "done", filled: filledOf(units), price: Number(decimal(priced)), trade: String(recordedOf(owner.id)) }, winnerAsk.id);
+            }
           }
         } else {
           refused.push({ at: batch.bars[index]![0] + ms, step: "policy", reason: "nothing is left to lock on this coin" });
@@ -1103,6 +1130,7 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
         // A tie that flattens the mission takes every arm of that mission with it — an independent target armed for the same position must not outlive it and block later missions' stops (same as the solo branch below). While it still holds, only the pair was contested.
         if (owner.position === 0n) {
           for (let i = stops.length - 1; i >= 0; i--) if (stops[i]!.ask.mission === owner.id) stops.splice(i, 1);
+          retireIfClosed(owner.id);
         }
         return true;
       }
@@ -1135,7 +1163,10 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
         refused.push({ at: bar[0] + ms, step: "venue", reason: done.refused });
         takeConnection(stopAsk.to, { ask: stopAsk.id, status: "failed", reason: done.refused, trade: String(recordedOf(owner.id)) }, stopAsk.id);
       } else {
-        takeConnection(stopAsk.to, { ask: stopAsk.id, status: "done", filled: filledOf(units), price: Number(decimal(priced)), trade: String(recordedOf(owner.id)) }, stopAsk.id);
+        if (sellable(owner.position) === 0n) leaveDust(owner.id);
+        if (!retireIfClosed(owner.id)) {
+          takeConnection(stopAsk.to, { ask: stopAsk.id, status: "done", filled: filledOf(units), price: Number(decimal(priced)), trade: String(recordedOf(owner.id)) }, stopAsk.id);
+        }
       }
     } else {
       refused.push({ at: bar[0] + ms, step: "policy", reason: "nothing is left to lock on this coin" });
@@ -1150,6 +1181,7 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
     // own OCO sibling leaves (rule 25: cancelling another order's sibling leaves protection armed).
     if (owner.position === 0n) {
       for (let i = stops.length - 1; i >= 0; i--) if (stops[i]!.ask.mission === owner.id) stops.splice(i, 1);
+      retireIfClosed(owner.id);
     } else {
       const sibling = stops.findIndex((s) => s.kind !== entry.kind && s.ask.id === entry.ask.id && s.ask.mission === entry.ask.mission);
       if (sibling >= 0) stops.splice(sibling, 1);
@@ -1209,6 +1241,7 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
     if (units === 0n) {
       // Only dust what can't be sold: a sold-nothing close leaves a sellable position open, it is not dust.
       if (closeable === 0n && m.position > 0n) leaveDust(m.id);
+      retireIfClosed(m.id);
       return { ask: ask.id, status: "done", filled: "0" };
     }
     apply(book, { kind: "sent", mission: m.id, closing: d.closing });
@@ -1383,6 +1416,7 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
         for (const s of stops) if (o.opens && s.nextBar < idx) s.nextBar = idx;
         // Only dust what can't be sold: a sellable remainder is not dust, it is still the mission's position.
         if (!o.opens && sellable(book.missions.get(o.mission)?.position ?? 0n) === 0n) leaveDust(o.mission);
+        if (!o.opens) retireIfClosed(o.mission);
         // A flatten (or other nested close) may have re-purposed the slot while this fill ran
         // (checkThresholds fires inside fill()); only clear the slot if it is still this order.
         if (order === o) order = null;
@@ -1449,9 +1483,6 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
         missions: batch.missions ?? [],
         scoutRows,
       });
-  const hasMissionEvent = batch.events !== undefined
-    ? batch.events.some((e) => e.kind === "connection" && e.connection === "mission")
-    : (batch.missions?.length ?? 0) > 0;
   if (!hasMissionEvent) {
     noteMission(1);
     takeConnection("mission", { mission: 1 }, "m1");

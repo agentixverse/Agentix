@@ -124,6 +124,7 @@ const CreateTest = z.strictObject({
   starting: z.array(MoneyWire).min(1).max(50).optional(),
   orb_id: z.number().int().positive().optional(),
   deployment_id: z.number().int().positive().optional(),
+  scout_pass: z.boolean().optional(),
   fee_in: z.enum(["received", "quote"]).optional(),
   values: NamedValues.optional(),
   // Each name's range: the test runs once per combination, and ranks them.
@@ -471,6 +472,21 @@ export function serve(api: Api) {
         // two tests of its version, both reports saved, with the difference in USD.
         const asked = await body(Compare);
         return json(await requireStudio().compare(num(at), asked.from, asked.to));
+    },
+    "GET /tests": async ({ db, req }) => {
+        const url = new URL(req.url);
+        const rawVer = url.searchParams.get("version_id");
+        const rawLim = url.searchParams.get("limit");
+        const versionId = rawVer !== null && rawVer !== "" ? Number(rawVer) : null;
+        if (versionId !== null && (!Number.isInteger(versionId) || versionId <= 0)) throw new Refusal(400, "version_id must be a positive integer");
+        const limit = rawLim !== null && rawLim !== "" ? Math.min(100, Math.max(1, Number(rawLim) || 20)) : 20;
+        const Row = z.object({ id: z.number(), version_id: z.number(), state: z.string(), report: z.string().nullable(), reason: z.string().nullable(), created_at: z.number() });
+        const list = z.array(Row).parse(
+          versionId !== null
+            ? db.query("SELECT id, version_id, state, report, reason, created_at FROM tests WHERE version_id = ? ORDER BY id DESC LIMIT ?").all(versionId, limit)
+            : db.query("SELECT id, version_id, state, report, reason, created_at FROM tests ORDER BY id DESC LIMIT ?").all(limit),
+        );
+        return json(list.map((t) => ({ ...t, report: t.report ? JSON.parse(t.report) : null })));
     },
     "GET /tests/:id": async ({ db, num, at }) => {
         return json(testView(db, num(at)));
