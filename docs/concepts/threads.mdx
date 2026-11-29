@@ -7,7 +7,7 @@ description: "How liquidity, venues and data come into Agentix."
 
 A thread is a **conduit for one venue**. It carries the venue's data out and the venue's actions in, and nothing else. How it talks to the venue (an API, a login, a node, a website) is its own business. What it must do is answer [the reference](/reference/threads/manifest): declare its capabilities once in `agx.json`, publish its rooms and answer its tools through [the kit](/reference/threads/kit/overview), and use only what the host gives it. Everything above it then works without knowing which thread it is: the door, the kill switch, reconciliation, the scout, tests and the app.
 
-**A thread connects a venue, a chain or a data source to Agentix, and acts on it.** The agent decides, the tools carry the request, and the thread carries it out. Threads are to Agentix what extensions are to VS Code: installed once for the whole tradespace, then used wherever they make sense.
+**A thread connects a venue, a chain or a data source to Agentix, and acts on it.** The agent decides, the tools carry the request, and the thread carries it out. Threads work like VS Code extensions: a release is scanned and trusted once for the whole tradespace (by content hash), then **installed into each sector that uses it** (by thread name). Installing a thread in a sector is idempotent and follows whatever release the tradespace currently has installed for that name.
 
 Each thread runs in its own workerd sandbox, declares itself in a manifest, publishes rooms and answers tools, and keeps private storage that is never the source of truth for money.
 
@@ -27,7 +27,7 @@ A network thread is whatever connects an orb to the outside: a Binance, cTrader 
 - Every orb has **exactly one network thread, fixed for life.**
 - It holds the orb's custody: its own credentials (a Binance API key, a cTrader login) or Agentix's key store for on-chain wallets.
 - It gives a statement of balances, positions and orders, which [reconciliation](/reference/laws/reconciliation) checks Agentix's record against.
-- **The host calls it for the statement, the balances and signing.** The door calls any thread that trades, a network or an extension, and only to trade. Any other thread you install does nothing until an orb or a deployment uses it. A network thread is what makes an [orb](/concepts/orb), one of the lanes a [strategy](/concepts/strategies#lanes) runs on.
+- **The host calls it for the statement, the balances and signing.** The door calls any thread that trades, a network or an extension, and only to trade. A thread installed in a sector does nothing until an orb or a deployment in that sector uses it; a sector only sees the threads installed in it. A network thread is what makes an [orb](/concepts/orb), one of the lanes a [strategy](/concepts/strategies#lanes) runs on.
 
 ## Extension threads
 
@@ -35,7 +35,7 @@ Extensions add to what an orb can do, inside its network's scope: Uniswap or Aav
 
 ## Data threads
 
-Data threads bring in what venues don't have: news, sentiment, research. They publish it in [rooms](/reference/threads/rooms/overview), answer for it with tools, keep its history in their store, and a strategy plugs in through a [connection](/reference/composer/connections). A data thread that uses a model, such as one scoring the news, runs it live; its scores become history that tests read. A data thread runs in a sector only because a deployment there connects to it. It has no orb, moves no money, and never sets a price you trade on.
+Data threads bring in what venues don't have: news, sentiment, research. They publish it in [rooms](/reference/threads/rooms/overview), answer for it with tools, keep its history in their store, and a strategy plugs in through [`uses` and `rooms`](/reference/composer/uses-inputs-rooms). A data thread that uses a model, such as one scoring the news, runs it live; its scores become history that tests read. A data thread runs in a sector only because a deployment there uses it. It has no orb, moves no money, and never sets a price you trade on.
 
 ## Paper threads
 
@@ -45,7 +45,7 @@ A thread can also declare `simulated: true`, for made-up prices that work offlin
 
 ## Groups
 
-Threads install together like a VS Code extension pack: a network thread plus the extensions that need it. `binance` + `binance-futures` is one group; Ethereum + Uniswap + Aave is another.
+Each thread is installed into a sector by its name, one at a time: a network thread, then each extension that needs it (`binance` and then `binance-futures`; Ethereum, then Uniswap and Aave). New sectors start with no threads installed: even bundled threads are installed per sector by the user.
 
 ## Rules
 

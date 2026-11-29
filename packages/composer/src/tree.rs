@@ -1,171 +1,324 @@
-//! A strategy's tree, read from its file into an `ego-tree`: every block, group and branch a node, numbered
-//! from its place, never from the file (blocks "Numbers", rule 1; strategy-file rule 5).
-//!
-//!   The tree is `1`. A child of a `line`, of a branch, or of a node with no `type` is `.n`, from where it
-//!   sits; a branch of an `if` is a letter, `a` first; a child of an `all` is `·n`.
-//!
-//! A branch has no `type`: it is a node, so `#its-title` finds it, but no type selector names it.
-//!
-//! Spec: docs/reference/composer/blocks/overview.mdx "Numbers", "Properties"; strategy-file.mdx rules 5, 8, 10.
-use crate::file::Refusal;
-use ego_tree::{NodeId, NodeRef, Tree};
+//! `agentix: 2` strategy AST: `uses`, `inputs`, `rooms`, and the 9 fractal tree primitives
+//! (5 combinators: `line`, `if`, `all`, `race`, `watch`; 4 leaves: `wait`, `let`, `set`, `call`).
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-/// One block, group or branch, as the selector engine and the save checks read it.
-#[derive(Clone, Debug)]
+use crate::file::Refusal;
+
+pub const MAX_NODES: usize = 500;
+pub const MAX_DEPTH: usize = 16;
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Strategy {
+    pub agentix: u32,
+    pub name: String,
+    #[serde(default)]
+    pub directions: Option<String>,
+    #[serde(default)]
+    pub explore: Option<Explore>,
+    pub uses: BTreeMap<String, Capability>,
+    #[serde(default)]
+    pub inputs: BTreeMap<String, InputSpec>,
+    #[serde(default)]
+    pub rooms: BTreeMap<String, RoomSpec>,
+    pub tree: Node,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(untagged)]
+pub enum Explore {
+    Once(String),
+    Every { every: String },
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(untagged)]
+pub enum Capability {
+    Orb {
+        orb: String,
+        #[serde(default)]
+        in_test: Option<String>,
+    },
+    Thread {
+        thread: String,
+        #[serde(default)]
+        in_test: Option<String>,
+    },
+}
+
+impl Capability {
+    pub fn target(&self) -> &str {
+        match self {
+            Capability::Orb { orb, .. } => orb,
+            Capability::Thread { thread, .. } => thread,
+        }
+    }
+
+    pub fn is_orb(&self) -> bool {
+        matches!(self, Capability::Orb { .. })
+    }
+
+    pub fn in_test(&self) -> &str {
+        match self {
+            Capability::Orb { in_test, .. } | Capability::Thread { in_test, .. } => {
+                in_test.as_deref().unwrap_or("pass")
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct InputSpec {
+    pub schema: Value,
+    pub by: String,
+    #[serde(default)]
+    pub default: Option<Value>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(untagged)]
+pub enum WakeSpec {
+    Each(String),
+    Every { every: String },
+    All { all: String },
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct RoomSpec {
+    pub from: String,
+    pub room: String,
+    #[serde(default)]
+    pub assets: Option<Vec<Value>>,
+    pub last: u64,
+    #[serde(default)]
+    pub wake: Option<WakeSpec>,
+    #[serde(default)]
+    pub in_test: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Node {
-    /// Stable id from the file, unique across the tree.
-    pub id: Option<String>,
-    /// `logic`, `listen`, `order`, `line`, `if` or `all`; `None` for a branch, or a node the file left untyped.
-    pub kind: Option<String>,
-    /// From its place: `1.2`, `1.3a`, `1.4·1`.
-    pub number: String,
+    pub id: String,
+    #[serde(default)]
     pub title: Option<String>,
+    #[serde(default)]
     pub tags: Vec<String>,
-    /// The properties the strategy writes (blocks "Properties"): `bound` and `directions`, as text.
-    pub written: HashMap<String, String>,
-    /// Its JSON Pointer in the file.
-    pub pointer: String,
-    /// The selectors in its `on_pass`, each `[selector, property, value]`.
-    pub on_pass: Vec<String>,
-    /// An order's trade connection.
-    pub via: Option<String>,
-    /// A group's `each`: the room connection it runs one copy of itself over, per list.
-    pub each: Option<String>,
+    #[serde(flatten)]
+    pub kind: NodeKind,
 }
 
-/// A title as a selector's `id`: lowercased, with `-` for spaces (selectors "How a block looks to the engine").
-pub fn id_of(title: &str) -> String {
-    title.to_lowercase().replace(' ', "-")
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum NodeKind {
+    Line {
+        #[serde(default)]
+        each: Option<String>,
+        #[serde(default)]
+        state: BTreeMap<String, String>,
+        children: Vec<Node>,
+    },
+    If {
+        #[serde(default)]
+        each: Option<String>,
+        #[serde(default)]
+        state: BTreeMap<String, String>,
+        #[serde(rename = "if")]
+        cond: String,
+        then: Vec<Node>,
+        #[serde(rename = "else", default)]
+        else_branch: Option<Vec<Node>>,
+    },
+    All {
+        #[serde(default)]
+        each: Option<String>,
+        #[serde(default)]
+        state: BTreeMap<String, String>,
+        children: Vec<Node>,
+    },
+    Race {
+        #[serde(default)]
+        each: Option<String>,
+        #[serde(default)]
+        state: BTreeMap<String, String>,
+        children: Vec<Node>,
+    },
+    Watch {
+        #[serde(default)]
+        each: Option<String>,
+        #[serde(default)]
+        state: BTreeMap<String, String>,
+        on: String,
+        #[serde(rename = "if", default)]
+        cond: Option<String>,
+        children: Vec<Node>,
+    },
+    Wait {
+        #[serde(rename = "if")]
+        cond: String,
+        #[serde(default)]
+        commit: Option<bool>,
+    },
+    Let {
+        values: BTreeMap<String, String>,
+    },
+    Set {
+        values: BTreeMap<String, String>,
+    },
+    Call {
+        tool: String,
+        input: Value,
+        #[serde(rename = "try", default)]
+        try_call: bool,
+        #[serde(default)]
+        deadline: Option<String>,
+        #[serde(default)]
+        retries: Option<u32>,
+        #[serde(rename = "as", default)]
+        bind_as: Option<String>,
+        #[serde(default)]
+        commit: Option<bool>,
+    },
 }
 
-/// The file's tree, or `None` when it has none.
-pub fn read(doc: &Value) -> Option<Tree<Node>> {
-    let root = doc.get("tree")?;
-    let mut tree = Tree::new(node(root, "1".into(), "/tree".into(), false));
-    let id = tree.root().id();
-    children(&mut tree, id, root);
-    Some(tree)
-}
-
-fn node(v: &Value, number: String, pointer: String, branch: bool) -> Node {
-    let text = |k: &str| v.get(k).map(|x| x.as_str().map(str::to_string).unwrap_or_else(|| x.to_string()));
-    let mut written = HashMap::new();
-    for k in ["bound", "directions"] {
-        if let Some(x) = text(k) {
-            written.insert(k.to_string(), x);
+impl Node {
+    pub fn kind_name(&self) -> &'static str {
+        match &self.kind {
+            NodeKind::Line { .. } => "line",
+            NodeKind::If { .. } => "if",
+            NodeKind::All { .. } => "all",
+            NodeKind::Race { .. } => "race",
+            NodeKind::Watch { .. } => "watch",
+            NodeKind::Wait { .. } => "wait",
+            NodeKind::Let { .. } => "let",
+            NodeKind::Set { .. } => "set",
+            NodeKind::Call { .. } => "call",
         }
     }
-    Node {
-        id: v.get("id").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string),
-        kind: if branch { None } else { v.get("type").and_then(Value::as_str).map(str::to_string) },
-        number,
-        title: v.get("title").and_then(Value::as_str).map(str::to_string),
-        tags: v.get("tags").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default(),
-        written,
-        pointer,
-        on_pass: v
-            .get("on_pass")
-            .and_then(Value::as_array)
-            .map(|a| a.iter().filter_map(|s| s.get(0).and_then(Value::as_str)).map(str::to_string).collect())
-            .unwrap_or_default(),
-        via: v.get("via").and_then(Value::as_str).map(str::to_string),
-        each: if branch { None } else { v.get("each").and_then(Value::as_str).map(str::to_string) },
-    }
 }
 
-fn children(tree: &mut Tree<Node>, at: NodeId, v: &Value) {
-    let Some(list) = v.get("children").and_then(Value::as_array) else { return };
-    let (number, pointer, kind) = {
-        let n = tree.get(at).expect("the node is in the tree").value();
-        (n.number.clone(), n.pointer.clone(), n.kind.clone())
+/// Parse an `agentix: 2` strategy from a JSON value.
+pub fn parse(doc: &Value) -> Result<Strategy, String> {
+    serde_json::from_value(doc.clone()).map_err(|e| format!("invalid agentix: 2 strategy: {e}"))
+}
+
+/// Parse a positive duration string (`100ms`, `30s`, `5m`, `4h`, `1d`, `1w`) into milliseconds.
+pub fn parse_duration_ms(s: &str) -> Option<i64> {
+    let (num, mult) = if let Some(n) = s.strip_suffix("ms") {
+        (n, 1i64)
+    } else if let Some(n) = s.strip_suffix('s') {
+        (n, 1_000)
+    } else if let Some(n) = s.strip_suffix('m') {
+        (n, 60_000)
+    } else if let Some(n) = s.strip_suffix('h') {
+        (n, 3_600_000)
+    } else if let Some(n) = s.strip_suffix('d') {
+        (n, 86_400_000)
+    } else if let Some(n) = s.strip_suffix('w') {
+        (n, 604_800_000)
+    } else {
+        return None;
     };
-    for (i, child) in list.iter().enumerate() {
-        let branch = kind.as_deref() == Some("if");
-        let n = match kind.as_deref() {
-            Some("if") => format!("{number}{}", (b'a' + i as u8) as char),
-            Some("all" | "race") => format!("{number}·{}", i + 1),
-            // A line, a branch, or a node with no type: by where it sits.
-            _ => format!("{number}.{}", i + 1),
-        };
-        let id = tree.get_mut(at).expect("the node is in the tree").append(node(child, n, format!("{pointer}/children/{i}"), branch)).id();
-        children(tree, id, child);
+    let n: i64 = num.parse().ok()?;
+    if n <= 0 {
+        return None;
     }
+    n.checked_mul(mult)
 }
 
-/// The stable key for a node in runtime state: its `id`, falling back to its place number when no id is present.
-pub fn key(n: &Node) -> &str {
-    n.id.as_deref().unwrap_or(&n.number)
-}
-
-/// Every node in tree order, the order of their numbers (selectors rule 2).
-pub fn in_order(tree: &Tree<Node>) -> impl Iterator<Item = NodeRef<'_, Node>> {
-    tree.root().descendants()
-}
-
-/// Find a node by its stable key (`id`, or place number if absent).
-pub fn by_key<'a>(tree: &'a Tree<Node>, id: &str) -> Option<NodeRef<'a, Node>> {
-    in_order(tree).find(|n| key(n.value()) == id)
-}
-
-/// Missing or duplicate node ids are refused at save, naming the nodes' numbers.
-pub fn ids(tree: &Tree<Node>) -> Vec<Refusal> {
-    let mut seen: HashMap<String, String> = HashMap::new();
-    let mut out = vec![];
-    for n in in_order(tree) {
-        let node = n.value();
-        let Some(id) = &node.id else {
-            out.push(Refusal {
-                block: Some(node.number.clone()),
-                pointer: node.pointer.clone(),
-                code: "tree.missing_id".into(),
-                reason: format!("{} has no id: every block, group and branch needs a stable id", node.number),
-            });
-            continue;
-        };
-        match seen.get(id) {
-            Some(first) => out.push(Refusal {
-                block: Some(node.number.clone()),
-                pointer: format!("{}/id", node.pointer),
-                code: "tree.duplicate_id".into(),
-                reason: format!("the id \"{id}\" is already {first}'s ({}): every node's id is unique across the tree", node.number),
-            }),
-            None => {
-                seen.insert(id.clone(), node.number.clone());
-            }
-        }
-    }
-    out
-}
-
-/// The number of the deepest node a JSON Pointer reaches, or `None` for one outside the tree.
+/// Resolve the deepest node `id` reached by a JSON Pointer under `/tree`.
 pub fn number_at(doc: &Value, pointer: &str) -> Option<String> {
-    let tree = read(doc)?;
-    in_order(&tree)
-        .filter(|n| pointer == n.value().pointer || pointer.starts_with(&format!("{}/", n.value().pointer)))
-        .max_by_key(|n| n.value().pointer.len())
-        .map(|n| n.value().number.clone())
-}
-
-/// Two titles alike, as selectors find them, are refused at the second (strategy-file rule 8). A title that
-/// doesn't start with a letter is the schema's refusal (rule 10), so `#title` always parses.
-pub fn titles(tree: &Tree<Node>) -> Vec<Refusal> {
-    let mut seen: HashMap<String, String> = HashMap::new();
-    let mut out = vec![];
-    for n in in_order(tree) {
-        let Some(title) = &n.value().title else { continue };
-        match seen.get(&id_of(title)) {
-            Some(first) => out.push(Refusal {
-                block: Some(n.value().number.clone()),
-                pointer: format!("{}/title", n.value().pointer),
-                code: "tree.duplicate_title".into(),
-                reason: format!("the title \"{title}\" is already {first}'s: a title is unique across the tree, so #{} finds one", id_of(title)),
-            }),
-            None => {
-                seen.insert(id_of(title), n.value().number.clone());
+    let rest = pointer.strip_prefix("/tree")?;
+    let mut cur = doc.get("tree")?;
+    let mut last_id = cur.get("id").and_then(Value::as_str).map(String::from);
+    if rest.is_empty() {
+        return last_id;
+    }
+    let parts: Vec<&str> = rest.trim_start_matches('/').split('/').collect();
+    let mut i = 0;
+    while i < parts.len() {
+        let seg = parts[i];
+        if matches!(seg, "children" | "then" | "else") {
+            if let Some(idx_s) = parts.get(i + 1) {
+                if let Ok(idx) = idx_s.parse::<usize>() {
+                    if let Some(child) = cur.get(seg).and_then(Value::as_array).and_then(|a| a.get(idx)) {
+                        cur = child;
+                        if let Some(id) = cur.get("id").and_then(Value::as_str) {
+                            last_id = Some(id.to_string());
+                        }
+                        i += 2;
+                        continue;
+                    }
+                }
             }
         }
+        break;
     }
-    out
+    last_id
+}
+
+/// Structural tree checks: unique node IDs, max node count (500), and max depth (16).
+pub fn check_structure(root: &Node) -> Vec<Refusal> {
+    let mut refusals = vec![];
+    let mut seen_ids = BTreeSet::new();
+    let mut count = 0usize;
+
+    fn walk(
+        node: &Node,
+        pointer: &str,
+        depth: usize,
+        seen_ids: &mut BTreeSet<String>,
+        count: &mut usize,
+        refusals: &mut Vec<Refusal>,
+    ) {
+        *count += 1;
+        if !seen_ids.insert(node.id.clone()) {
+            refusals.push(Refusal {
+                block: Some(node.id.clone()),
+                pointer: format!("{pointer}/id"),
+                code: "tree.duplicate_id".into(),
+                reason: format!("duplicate node id `{}`", node.id),
+            });
+        }
+        if depth > MAX_DEPTH {
+            refusals.push(Refusal {
+                block: Some(node.id.clone()),
+                pointer: pointer.into(),
+                code: "tree.too_deep".into(),
+                reason: format!("tree depth exceeds maximum of {MAX_DEPTH}"),
+            });
+        }
+        match &node.kind {
+            NodeKind::Line { children, .. }
+            | NodeKind::All { children, .. }
+            | NodeKind::Race { children, .. }
+            | NodeKind::Watch { children, .. } => {
+                for (i, child) in children.iter().enumerate() {
+                    walk(child, &format!("{pointer}/children/{i}"), depth + 1, seen_ids, count, refusals);
+                }
+            }
+            NodeKind::If { then, else_branch, .. } => {
+                for (i, child) in then.iter().enumerate() {
+                    walk(child, &format!("{pointer}/then/{i}"), depth + 1, seen_ids, count, refusals);
+                }
+                if let Some(els) = else_branch {
+                    for (i, child) in els.iter().enumerate() {
+                        walk(child, &format!("{pointer}/else/{i}"), depth + 1, seen_ids, count, refusals);
+                    }
+                }
+            }
+            NodeKind::Wait { .. } | NodeKind::Let { .. } | NodeKind::Set { .. } | NodeKind::Call { .. } => {}
+        }
+    }
+
+    walk(root, "/tree", 1, &mut seen_ids, &mut count, &mut refusals);
+    if count > MAX_NODES {
+        refusals.push(Refusal {
+            block: None,
+            pointer: "/tree".into(),
+            code: "tree.too_large".into(),
+            reason: format!("tree has {count} nodes; maximum is {MAX_NODES}"),
+        });
+    }
+    refusals
 }

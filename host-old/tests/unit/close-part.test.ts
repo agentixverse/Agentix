@@ -84,15 +84,17 @@ describe("close with { part } (9.2b Q1, app/screens.7)", () => {
     expect(sells(db).sort()).toEqual(["4", "5"]); // 10/2 = 5; 7/2 = 3.5, half-up 4
   });
 
-  test("a partial close with a resting stop is refused with the door's sentence", async () => {
+  // Door rules 13, 27 and 29 (host-issues-threads E2d): a part close over a resting stop is limited only by what the
+  // stop leaves unlocked, where v1 refused any part close while a stop rested.
+  test("a partial close with a resting stop sells within what the stop leaves, and the stop keeps resting", async () => {
     const db = world();
     mission(db);
     entryFill(db, "t-eth", "10");
     db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('t-stop', 1, 1, 1, 1, 'trade', ?, 't-stop', 'resting', 'user', ?)", [JSON.stringify({ spot: { assets: [...ASSETS], side: "sell", qty: { amount: "1", asset: "paper:eth", decimals: 0 }, type: "stop_loss", trigger_price: "1" } }), now]);
-    let error: Error | null = null;
-    try { await trading(db).close(1, undefined, { kind: "user" }, { part: 0.5 }); } catch (e) { error = e as Error; }
-    expect(error).not.toBeNull();
-    expect((error as unknown as { message: string }).message).toContain("a stop is resting");
+    await trading(db).close(1, undefined, { kind: "user" }, { part: 0.5 });
+    // The resting stop's own 1, unchanged, and the part close's 5, inside the 9 the stop leaves.
+    expect(sells(db)).toEqual(["1", "5"]);
+    expect(db.query("SELECT state FROM actions WHERE id = 't-stop'").get()).toEqual({ state: "resting" });
   });
 });
 

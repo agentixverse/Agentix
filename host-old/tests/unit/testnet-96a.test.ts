@@ -24,6 +24,7 @@ import { revokeRelease } from "../../src/trading/revoking";
 import { createTrading } from "../../src/trading/trading";
 import { compareGateWait, computeRoomGaps, computeSlippageAndDelay, formatReportTable } from "../live/metrics";
 import { cancelFor, cancelStopGap, closedMarket, gateShuts, roomArrivals, sellStop, spikeOrders, stopBelowBid } from "../live/requests";
+import { installEverything } from "../fixtures/install";
 
 const BINANCE_MANIFEST = JSON.parse(readFileSync(join(import.meta.dir, "../../../threads/binance-testnet/agx.json"), "utf8"));
 const PAIR: [string, string] = ["binance:ETH", "binance:USDT"];
@@ -73,6 +74,7 @@ function setupBinanceWorld(opts: {
   const releaseHash = sha256(raw);
   admit(db, Manifest.parse(manifest), {}, releaseHash, () => {});
   const { sector } = createSector(db, { command_id: "s-96a", name: "Testnet", mode: opts.mode ?? "paper" });
+  installEverything(db, sector.id);
   const { orb } = createOrb(db, { command_id: "o-96a", sector_id: sector.id, name: "Binance", network: "binance-testnet" });
   db.query("UPDATE orbs SET state = 'connected' WHERE id = ?").run(orb.id);
 
@@ -634,14 +636,13 @@ describe('9.4d a resting exit sized "held": what the trade holds, floored onto t
     expect(stopSent(w).map((s) => [s.qty.amount, s.trigger_price])).toEqual([["4990000", "1950.00"]]);
   });
 
-  test('a "held" stop with its trigger off the tick is still refused, never moved', async () => {
-    // proves: modes/spot/overview.8
+  // Door rule 4 (host-issues-threads E2c): an exit's price off the tick is put onto it on the side that never loosens
+  // it (a sell's up), where v1 refused it.
+  test('a "held" stop with its trigger off the tick is sent with it put up onto the tick', async () => {
     const w = feeInBase();
     const missionId = await bought(w);
-    const thrown = await w.trading.armStop(missionId, "1950.005", { kind: "composer" } as never, { qty: "held" }).then(() => null, (e) => e);
-    expect(thrown).toBeInstanceOf(Refused);
-    expect(String(thrown.message)).toContain("isn't on the tick");
-    expect(stopSent(w)).toEqual([]);
+    await w.trading.armStop(missionId, "1950.005", { kind: "composer" } as never, { qty: "held" });
+    expect(stopSent(w).map((t: { trigger_price: string }) => t.trigger_price)).toEqual(["1950.01"]);
   });
 
   test("an explicit stop qty over what is held is still refused, naming what is left", async () => {
@@ -728,12 +729,12 @@ describe('9.4d a resting exit sized "held": what the trade holds, floored onto t
     expect(sent).toEqual(["3000000"]);
   });
 
-  test('a "held" limit sell with its price off the tick is still refused, never moved', async () => {
+  // Door rule 4 (host-issues-threads E2c): a sell's limit price off the tick is put up onto it, never down.
+  test('a "held" limit sell with its price off the tick is sent with it put up onto the tick', async () => {
     const w = feeInBase();
     const missionId = await bought(w);
-    const thrown = await w.trading.close(missionId, undefined, { kind: "composer" } as never, { exit: { type: "limit", price: "2100.005" }, held: true }).then(() => null, (e) => e);
-    expect(String(thrown?.message)).toContain("isn't on the tick");
-    expect(w.calls.filter((c) => c.tool === "trade" && c.input.spot.type === "limit")).toEqual([]);
+    await w.trading.close(missionId, undefined, { kind: "composer" } as never, { exit: { type: "limit", price: "2100.005" }, held: true });
+    expect(w.calls.filter((c) => c.tool === "trade" && c.input.spot.type === "limit").map((c) => c.input.spot.price)).toEqual(["2100.01"]);
   });
 
   test('a "held" limit sell over less than one lot step is refused cleanly, not closed as dust', async () => {

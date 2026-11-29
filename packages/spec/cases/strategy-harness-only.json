@@ -1,0 +1,56 @@
+[
+  {
+    "name": "harness-only exits with race and close",
+    "proves": ["composer/protection.3"],
+    "fits": true,
+    "strategy": {
+      "agentix": 2,
+      "name": "harness-only-exits",
+      "explore": { "every": "15m" },
+      "uses": {
+        "main": { "orb": "paper-net" }
+      },
+      "inputs": {
+        "pair": { "schema": { "type": "assets", "mode": "spot" }, "by": "fixed", "default": ["paper:sol", "paper:usdc"] },
+        "max_hold_ms": { "schema": { "type": "integer", "minimum": 60000 }, "by": "deploy", "default": 3600000 }
+      },
+      "rooms": {
+        "bars": { "from": "main", "room": "market.{assets}.bar.15m", "assets": ["pair"], "last": 30 }
+      },
+      "tree": {
+        "id": "root",
+        "kind": "line",
+        "children": [
+          { "id": "signal", "kind": "wait", "if": "bars.body[0].close > bars.body[0].open" },
+          {
+            "id": "buy",
+            "kind": "call",
+            "tool": "main.trade",
+            "input": { "spot": { "assets": { "cel": "pair" }, "side": "buy", "type": "market", "qty": 1.0 } },
+            "as": "entry"
+          },
+          {
+            "id": "levels",
+            "kind": "let",
+            "values": { "stop": "entry.price * 0.98", "target": "entry.price * 1.04" }
+          },
+          {
+            "id": "exits",
+            "kind": "race",
+            "children": [
+              { "id": "hard_stop", "kind": "wait", "if": "bars.body[0].close <= stop" },
+              { "id": "target_or_timeout", "kind": "wait", "if": "bars.body[0].close >= target || (now - entry.at) >= max_hold_ms" }
+            ]
+          },
+          {
+            "id": "close_pos",
+            "kind": "call",
+            "tool": "main.close",
+            "retries": 3,
+            "input": { "spot": { "assets": { "cel": "pair" }, "fraction": 1.0 } }
+          }
+        ]
+      }
+    }
+  }
+]

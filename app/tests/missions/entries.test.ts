@@ -26,7 +26,7 @@ const rows: JournalEntry[] = [
   { ...base, id: 4, seq: 8, type: 'scout.answered', by: { kind: 'scout' }, content: { changed: ['price'], refused: [{ block: 'main', reason: 'no authority' }] } },
   { ...base, id: 5, seq: 9, type: 'user.feedback', by: { kind: 'user' }, content: { about: 7, rating: 'down', comment: 'too big' } },
   { ...base, id: 6, seq: 10, type: 'mission.closed', by: { kind: 'block', id: 'ma-3' }, content: { realized: [{ amount: '45000', asset: 'paper:usdc', decimals: 6 }], by: 'block' } },
-  { ...base, id: 7, seq: 11, type: 'fill', by: { kind: 'host' }, content: { side: 'sell', qty: { amount: '5000000', asset: 'paper:eth' }, price: { amount: '200000000', asset: 'paper:usdc' } } },
+  { ...base, id: 7, seq: 11, type: 'fill', by: { kind: 'host' }, content: { side: 'sell', qty: { amount: '5000000', asset: 'paper:eth', decimals: 6 }, price: { amount: '200000000', asset: 'paper:usdc', decimals: 6 } } },
   { ...base, id: 8, seq: 12, type: 'policy.changed', by: { kind: 'block', id: 'ma-3' }, content: { text: 'scope changed' } },
 ];
 
@@ -67,7 +67,7 @@ describe('the journal\u2019s entry drawings', () => {
 
   test('a closed mission says which kind of thing closed it (app/screens.6)', () => {
     expect(lines[4]!.title).toBe('Closed by a block')
-    expect(lines[4]!.body).toContain('45000 paper:usdc')
+    expect(lines[4]!.body).toBe('Realized: +0.045 USDC')
   })
 
   test('the closed-by kinds across the enum (app/screens.6)', () => {
@@ -83,8 +83,7 @@ describe('the journal\u2019s entry drawings', () => {
   })
 
   test('a fill line names the side and the size (app/screens.8)', () => {
-    expect(lines[5]!.body).toContain('sell')
-    expect(lines[5]!.body).toContain('5000000 paper:eth')
+    expect(lines[5]!.body).toBe('Sell 5 ETH at 200 USDC')
   })
 
   test('the default row shows the type name and by.kind with content.text', () => {

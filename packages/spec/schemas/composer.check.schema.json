@@ -42,7 +42,7 @@
                 "anyOf": [
                   {
                     "type": "string",
-                    "pattern": "^[0-9]+[a-z]?([.\\u00B7][0-9]+[a-z]?)*$"
+                    "minLength": 1
                   },
                   {
                     "type": "null"
@@ -181,7 +181,7 @@
                 "anyOf": [
                   {
                     "type": "string",
-                    "pattern": "^[0-9]+[a-z]?([.\\u00B7][0-9]+[a-z]?)*$"
+                    "minLength": 1
                   },
                   {
                     "type": "null"
@@ -224,7 +224,7 @@
                 "anyOf": [
                   {
                     "type": "string",
-                    "pattern": "^[0-9]+[a-z]?([.\\u00B7][0-9]+[a-z]?)*$"
+                    "minLength": 1
                   },
                   {
                     "type": "null"

@@ -18,6 +18,7 @@ const HOST_API_PREFIXES = [
   '/sectors',
   '/orbs',
   '/missions',
+  '/market',
   '/threads',
   '/templates',
   '/deployments',

@@ -38,32 +38,40 @@
               "description": "Which order this is: `market`."
             },
             "qty": {
-              "type": "object",
-              "properties": {
-                "amount": {
-                  "type": "string",
-                  "pattern": "^[0-9]+$",
-                  "description": "A whole number in a string: the amount in the asset's smallest unit."
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "amount": {
+                      "type": "string",
+                      "pattern": "^[0-9]+$",
+                      "description": "A whole number in a string: the amount in the asset's smallest unit."
+                    },
+                    "asset": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "The asset's full name, such as `binance:SOL`."
+                    },
+                    "decimals": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "How many decimal places the asset has."
+                    }
+                  },
+                  "required": [
+                    "amount",
+                    "asset",
+                    "decimals"
+                  ],
+                  "additionalProperties": false,
+                  "description": "How much of the base."
                 },
-                "asset": {
-                  "type": "string",
-                  "minLength": 1,
-                  "description": "The asset's full name, such as `binance:SOL`."
-                },
-                "decimals": {
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 9007199254740991,
-                  "description": "How many decimal places the asset has."
+                {
+                  "const": "held"
                 }
-              },
-              "required": [
-                "amount",
-                "asset",
-                "decimals"
               ],
-              "additionalProperties": false,
-              "description": "How much of the base."
+              "description": "How much of the base. A sell can use `held` for the trade’s unlocked closable quantity, fitted down to the lot step."
             },
             "stop_loss": {
               "description": "A stop the venue places when this order fills. Needs a thread that declares `brackets`.",
@@ -265,32 +273,40 @@
               "description": "Which order this is: `limit`."
             },
             "qty": {
-              "type": "object",
-              "properties": {
-                "amount": {
-                  "type": "string",
-                  "pattern": "^[0-9]+$",
-                  "description": "A whole number in a string: the amount in the asset's smallest unit."
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "amount": {
+                      "type": "string",
+                      "pattern": "^[0-9]+$",
+                      "description": "A whole number in a string: the amount in the asset's smallest unit."
+                    },
+                    "asset": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "The asset's full name, such as `binance:SOL`."
+                    },
+                    "decimals": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "How many decimal places the asset has."
+                    }
+                  },
+                  "required": [
+                    "amount",
+                    "asset",
+                    "decimals"
+                  ],
+                  "additionalProperties": false,
+                  "description": "How much of the base."
                 },
-                "asset": {
-                  "type": "string",
-                  "minLength": 1,
-                  "description": "The asset's full name, such as `binance:SOL`."
-                },
-                "decimals": {
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 9007199254740991,
-                  "description": "How many decimal places the asset has."
+                {
+                  "const": "held"
                 }
-              },
-              "required": [
-                "amount",
-                "asset",
-                "decimals"
               ],
-              "additionalProperties": false,
-              "description": "How much of the base."
+              "description": "How much of the base. A sell can use `held` for the trade’s unlocked closable quantity, fitted down to the lot step."
             },
             "price": {
               "type": "string",
@@ -410,32 +426,40 @@
               "description": "Which order this is: `stop_loss`."
             },
             "qty": {
-              "type": "object",
-              "properties": {
-                "amount": {
-                  "type": "string",
-                  "pattern": "^[0-9]+$",
-                  "description": "A whole number in a string: the amount in the asset's smallest unit."
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "amount": {
+                      "type": "string",
+                      "pattern": "^[0-9]+$",
+                      "description": "A whole number in a string: the amount in the asset's smallest unit."
+                    },
+                    "asset": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "The asset's full name, such as `binance:SOL`."
+                    },
+                    "decimals": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "How many decimal places the asset has."
+                    }
+                  },
+                  "required": [
+                    "amount",
+                    "asset",
+                    "decimals"
+                  ],
+                  "additionalProperties": false,
+                  "description": "How much of the base."
                 },
-                "asset": {
-                  "type": "string",
-                  "minLength": 1,
-                  "description": "The asset's full name, such as `binance:SOL`."
-                },
-                "decimals": {
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 9007199254740991,
-                  "description": "How many decimal places the asset has."
+                {
+                  "const": "held"
                 }
-              },
-              "required": [
-                "amount",
-                "asset",
-                "decimals"
               ],
-              "additionalProperties": false,
-              "description": "How much of the base."
+              "description": "How much of the base. A sell can use `held` for the trade’s unlocked closable quantity, fitted down to the lot step."
             },
             "trigger_price": {
               "type": "string",
@@ -480,32 +504,40 @@
               "description": "Which order this is: `stop_loss_limit`."
             },
             "qty": {
-              "type": "object",
-              "properties": {
-                "amount": {
-                  "type": "string",
-                  "pattern": "^[0-9]+$",
-                  "description": "A whole number in a string: the amount in the asset's smallest unit."
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "amount": {
+                      "type": "string",
+                      "pattern": "^[0-9]+$",
+                      "description": "A whole number in a string: the amount in the asset's smallest unit."
+                    },
+                    "asset": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "The asset's full name, such as `binance:SOL`."
+                    },
+                    "decimals": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "How many decimal places the asset has."
+                    }
+                  },
+                  "required": [
+                    "amount",
+                    "asset",
+                    "decimals"
+                  ],
+                  "additionalProperties": false,
+                  "description": "How much of the base."
                 },
-                "asset": {
-                  "type": "string",
-                  "minLength": 1,
-                  "description": "The asset's full name, such as `binance:SOL`."
-                },
-                "decimals": {
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 9007199254740991,
-                  "description": "How many decimal places the asset has."
+                {
+                  "const": "held"
                 }
-              },
-              "required": [
-                "amount",
-                "asset",
-                "decimals"
               ],
-              "additionalProperties": false,
-              "description": "How much of the base."
+              "description": "How much of the base. A sell can use `held` for the trade’s unlocked closable quantity, fitted down to the lot step."
             },
             "trigger_price": {
               "type": "string",
@@ -565,32 +597,40 @@
               "description": "Which order this is: `take_profit`."
             },
             "qty": {
-              "type": "object",
-              "properties": {
-                "amount": {
-                  "type": "string",
-                  "pattern": "^[0-9]+$",
-                  "description": "A whole number in a string: the amount in the asset's smallest unit."
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "amount": {
+                      "type": "string",
+                      "pattern": "^[0-9]+$",
+                      "description": "A whole number in a string: the amount in the asset's smallest unit."
+                    },
+                    "asset": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "The asset's full name, such as `binance:SOL`."
+                    },
+                    "decimals": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "How many decimal places the asset has."
+                    }
+                  },
+                  "required": [
+                    "amount",
+                    "asset",
+                    "decimals"
+                  ],
+                  "additionalProperties": false,
+                  "description": "How much of the base."
                 },
-                "asset": {
-                  "type": "string",
-                  "minLength": 1,
-                  "description": "The asset's full name, such as `binance:SOL`."
-                },
-                "decimals": {
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 9007199254740991,
-                  "description": "How many decimal places the asset has."
+                {
+                  "const": "held"
                 }
-              },
-              "required": [
-                "amount",
-                "asset",
-                "decimals"
               ],
-              "additionalProperties": false,
-              "description": "How much of the base."
+              "description": "How much of the base. A sell can use `held` for the trade’s unlocked closable quantity, fitted down to the lot step."
             },
             "trigger_price": {
               "type": "string",
@@ -635,32 +675,40 @@
               "description": "Which order this is: `take_profit_limit`."
             },
             "qty": {
-              "type": "object",
-              "properties": {
-                "amount": {
-                  "type": "string",
-                  "pattern": "^[0-9]+$",
-                  "description": "A whole number in a string: the amount in the asset's smallest unit."
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "amount": {
+                      "type": "string",
+                      "pattern": "^[0-9]+$",
+                      "description": "A whole number in a string: the amount in the asset's smallest unit."
+                    },
+                    "asset": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "The asset's full name, such as `binance:SOL`."
+                    },
+                    "decimals": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "How many decimal places the asset has."
+                    }
+                  },
+                  "required": [
+                    "amount",
+                    "asset",
+                    "decimals"
+                  ],
+                  "additionalProperties": false,
+                  "description": "How much of the base."
                 },
-                "asset": {
-                  "type": "string",
-                  "minLength": 1,
-                  "description": "The asset's full name, such as `binance:SOL`."
-                },
-                "decimals": {
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 9007199254740991,
-                  "description": "How many decimal places the asset has."
+                {
+                  "const": "held"
                 }
-              },
-              "required": [
-                "amount",
-                "asset",
-                "decimals"
               ],
-              "additionalProperties": false,
-              "description": "How much of the base."
+              "description": "How much of the base. A sell can use `held` for the trade’s unlocked closable quantity, fitted down to the lot step."
             },
             "trigger_price": {
               "type": "string",
@@ -717,32 +765,40 @@
               "description": "Which order this is: `oco`."
             },
             "qty": {
-              "type": "object",
-              "properties": {
-                "amount": {
-                  "type": "string",
-                  "pattern": "^[0-9]+$",
-                  "description": "A whole number in a string: the amount in the asset's smallest unit."
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "amount": {
+                      "type": "string",
+                      "pattern": "^[0-9]+$",
+                      "description": "A whole number in a string: the amount in the asset's smallest unit."
+                    },
+                    "asset": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "The asset's full name, such as `binance:SOL`."
+                    },
+                    "decimals": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "How many decimal places the asset has."
+                    }
+                  },
+                  "required": [
+                    "amount",
+                    "asset",
+                    "decimals"
+                  ],
+                  "additionalProperties": false,
+                  "description": "How much of the base."
                 },
-                "asset": {
-                  "type": "string",
-                  "minLength": 1,
-                  "description": "The asset's full name, such as `binance:SOL`."
-                },
-                "decimals": {
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 9007199254740991,
-                  "description": "How many decimal places the asset has."
+                {
+                  "const": "held"
                 }
-              },
-              "required": [
-                "amount",
-                "asset",
-                "decimals"
               ],
-              "additionalProperties": false,
-              "description": "How much of the base."
+              "description": "How much of the base. A sell can use `held` for the trade’s unlocked closable quantity, fitted down to the lot step."
             },
             "stop_loss": {
               "type": "object",
@@ -797,7 +853,27 @@
           "title": "oco"
         }
       ],
-      "description": "The mode's own order, under the mode's name: for `spot`, the spot order."
+      "description": "The mode's own order, under the mode's name: for `spot`, the spot order.",
+      "if": {
+        "properties": {
+          "qty": {
+            "const": "held"
+          }
+        },
+        "required": [
+          "qty"
+        ]
+      },
+      "then": {
+        "properties": {
+          "side": {
+            "const": "sell"
+          }
+        },
+        "required": [
+          "side"
+        ]
+      }
     }
   },
   "required": [

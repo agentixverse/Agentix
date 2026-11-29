@@ -32,7 +32,7 @@ async function send(method, path, params, headers = {}) {
   if (res.ok) return body;
   const why = whyFrom(res.status, Number(res.headers.get("retry-after")) || 0, body);
   if (why) throw new Says(`Binance said ${res.status}: ${body?.msg ?? ""}`, why);
-  throw Object.assign(new Error(body?.msg ?? `Binance said ${res.status}`), { code: body?.code });
+  throw Object.assign(new Says(body?.msg ?? `Binance said ${res.status}`, { kind: "refused" }), { code: body?.code });
 }
 
 const pub = (path, q = {}) => send("GET", path, new URLSearchParams(q).toString());
@@ -63,9 +63,19 @@ async function signed(env, method, path, q = {}, retried = false) {
 
 // ── reads ────────────────────────────────────────────
 let info = null;
+let infoInflight = null;
 async function exchangeInfo() {
-  if (!info || Date.now() - info.at > INFO_FOR_MS) info = { at: Date.now(), symbols: (await pub("/api/v3/exchangeInfo")).symbols };
-  return info.symbols;
+  if (info && Date.now() - info.at <= INFO_FOR_MS) return info.symbols;
+  if (infoInflight) return infoInflight;
+  infoInflight = pub("/api/v3/exchangeInfo")
+    .then((res) => {
+      info = { at: Date.now(), symbols: res.symbols };
+      return info.symbols;
+    })
+    .finally(() => {
+      infoInflight = null;
+    });
+  return infoInflight;
 }
 const symbolInfo = async (symbol) => (await exchangeInfo()).find((s) => s.symbol === symbol) ?? null;
 
@@ -73,8 +83,42 @@ async function instruments() {
   return (await exchangeInfo()).map(instrumentOf).filter(Boolean);
 }
 
+let bookTickerCache = null;
+const DEFAULT_TICKER_TTL_MS = 5_000;
+const MIN_TICKER_TTL_MS = 500;
+const MAX_TICKER_TTL_MS = 60_000;
+let bookTickerInflight = null;
+
+function resolveTickerTtlMs(source) {
+  const raw = Number(source?.ttl_ms ?? source?.BOOK_TICKER_TTL_MS ?? source?.QUOTE_CACHE_TTL_MS);
+  if (!Number.isFinite(raw) || raw <= 0) return DEFAULT_TICKER_TTL_MS;
+  return Math.min(MAX_TICKER_TTL_MS, Math.max(MIN_TICKER_TTL_MS, raw));
+}
+
+async function allBookTickers(ttlMs = DEFAULT_TICKER_TTL_MS) {
+  const now = Date.now();
+  if (bookTickerCache && now - bookTickerCache.at < ttlMs) return bookTickerCache.map;
+  if (bookTickerInflight) return bookTickerInflight;
+  bookTickerInflight = pub("/api/v3/ticker/bookTicker")
+    .then((list) => {
+      const map = new Map();
+      if (Array.isArray(list)) {
+        for (const item of list) {
+          if (item && typeof item.symbol === "string") map.set(item.symbol, item);
+        }
+      }
+      bookTickerCache = { at: Date.now(), map };
+      return map;
+    })
+    .finally(() => {
+      bookTickerInflight = null;
+    });
+  return bookTickerInflight;
+}
+
 async function quoteOf(symbol, now) {
-  const q = await pub("/api/v3/ticker/bookTicker", { symbol });
+  const cached = (await allBookTickers()).get(symbol);
+  const q = cached ?? (await pub("/api/v3/ticker/bookTicker", { symbol }));
   return { bid: q.bidPrice, bid_size: q.bidQty, ask: q.askPrice, ask_size: q.askQty, as_of: now, simulated: true };
 }
 
@@ -83,13 +127,57 @@ async function quote({ assets }, now) {
   // A price in USD, for a limit: fake dollars are worth a dollar here, and everything else goes through them.
   if (quoted === "fiat:usd") {
     const coin = coinOf(base);
-    if (coin === "USDT") return { bid: "1", ask: "1", bid_size: null, ask_size: null, as_of: now, simulated: true };
-    if (!(await symbolInfo(`${coin}USDT`))) throw new Says(`${coin} has no USDT price here`);
-    return quoteOf(`${coin}USDT`, now);
+    if (coin === "USDT" || coin === "USDC" || coin === "USD") return { bid: "1", ask: "1", bid_size: null, ask_size: null, as_of: now, simulated: true };
+    const tickers = await allBookTickers();
+    const q = tickers.get(`${coin}USDT`);
+    if (!q) throw new Says(`${coin} has no USDT price here`);
+    return { bid: q.bidPrice, bid_size: q.bidQty, ask: q.askPrice, ask_size: q.askQty, as_of: now, simulated: true };
   }
   const symbol = symbolOf([base, quoted]);
+  const cached = (await allBookTickers()).get(symbol);
+  if (cached) return { bid: cached.bidPrice, bid_size: cached.bidQty, ask: cached.askPrice, ask_size: cached.askQty, as_of: now, simulated: true };
   if (!(await symbolInfo(symbol))) throw new Says(`no ${base} / ${quoted}`);
   return quoteOf(symbol, now);
+}
+
+async function quotes(input, now, env) {
+  const lists = Array.isArray(input?.lists) ? input.lists : [];
+  const ttlMs = resolveTickerTtlMs(input?.ttl_ms !== undefined ? input : env);
+  const tickers = lists.length > 0 ? await allBookTickers(ttlMs) : new Map();
+  const items = [];
+  for (const assets of lists) {
+    if (!Array.isArray(assets) || assets.length !== 2) {
+      items.push({ assets, error: `invalid asset list: ${JSON.stringify(assets)}` });
+      continue;
+    }
+    const [base, quoted] = assets;
+    try {
+      if (quoted === "fiat:usd") {
+        const coin = coinOf(base);
+        if (coin === "USDT" || coin === "USDC" || coin === "USD") {
+          items.push({ assets, quote: { bid: "1", ask: "1", bid_size: null, ask_size: null, as_of: now, simulated: true } });
+          continue;
+        }
+        const q = tickers.get(`${coin}USDT`);
+        if (!q) {
+          items.push({ assets, error: `${coin} has no USDT price here` });
+          continue;
+        }
+        items.push({ assets, quote: { bid: q.bidPrice, bid_size: q.bidQty, ask: q.askPrice, ask_size: q.askQty, as_of: now, simulated: true } });
+        continue;
+      }
+      const symbol = symbolOf([base, quoted]);
+      const q = tickers.get(symbol);
+      if (!q) {
+        items.push({ assets, error: `no ${base} / ${quoted}` });
+        continue;
+      }
+      items.push({ assets, quote: { bid: q.bidPrice, bid_size: q.bidQty, ask: q.askPrice, ask_size: q.askQty, as_of: now, simulated: true } });
+    } catch (error) {
+      items.push({ assets, error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+  return { items };
 }
 
 async function depth({ assets }, now) {
@@ -215,9 +303,13 @@ async function trade(called, env) {
   try {
     await signed(env, req.method, req.path, req.params);
   } catch (e) {
-    if (e instanceof Says) throw e;
     // Binance refuses a repeat of an id: what already happened is the answer.
     if (e.code === -2010 && /duplicate/i.test(e.message)) return reportOf(env, a.action_id, placed);
+    // A kind on trade promises nothing reached the venue (threads/errors.mdx, rule 2). A timeout or an
+    // unreachable venue can't promise that: the order may stand, so it is a plain failure and the action
+    // goes unknown (rule 3), asked about later by this id.
+    if (e instanceof Says && e.kind === "venue_down") throw new Error(`the order's outcome is unknown: ${e.message}`);
+    if (e instanceof Says && e.kind !== "refused") throw e;
     await record(env, (x) => {
       const { [a.action_id]: _, ...orders } = x.orders;
       return { ...x, orders, burned: { ...x.burned, [a.action_id]: true } };
@@ -236,7 +328,7 @@ async function cancel(a, env) {
       if (placed.oco) await signed(env, "DELETE", "/api/v3/orderList", { symbol: placed.symbol, listClientOrderId: a.target });
       else await signed(env, "DELETE", "/api/v3/order", { symbol: placed.symbol, origClientOrderId: a.target });
     } catch (e) {
-      if (e instanceof Says || e.code !== -2011) throw e; // already gone: the cancel has nothing to do
+      if (e.code !== -2011) throw e; // already gone: the cancel has nothing to do
     }
   }
   return { action_id: a.action_id, state: "filled", at: Date.now(), simulated: true };
@@ -343,6 +435,7 @@ export default thread({
   serves: {
     instruments: () => instruments(),
     quote: (input) => quote(input, Date.now()),
+    quotes: (input, env) => quotes(input, Date.now(), env),
     depth: (input) => depth(input, Date.now()),
     bars: async (input, env) => ({ items: (await bars(input, env)).map(({ time, visible_at, body }) => ({ time, ...(visible_at !== undefined ? { visible_at } : {}), body })).reverse(), simulated: true }),
     status: (input, env) => status(input, env),

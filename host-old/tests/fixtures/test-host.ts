@@ -7,6 +7,7 @@ import { socketFolderPath } from "../../src/sandbox/sandboxes";
 import { sandboxPids, stopHost } from "./stop";
 import { threadsBundle, type ThreadBundleName } from "./threads-bundle";
 import { openSectorStream, waitUntil, type SectorStream } from "./wait";
+import { installEverythingOver } from "./install";
 
 const FIXTURE_HOST = join(import.meta.dir, "host.ts");
 const MAIN_ENTRY = join(import.meta.dir, "../../src/main.ts");
@@ -231,6 +232,7 @@ export async function startTestHost(opts: StartHostOptions = {}): Promise<TestHo
     });
     if (res.status >= 300) throw new Error(`freshSector failed (${res.status}): ${JSON.stringify(res.body)}`);
     const sector = res.body;
+    await installEverythingOver(call, sector.id);
     const orb = await freshOrb(sector.id, o);
     return { sector, orb };
   };

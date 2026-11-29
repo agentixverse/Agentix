@@ -1,7 +1,5 @@
-// The sign of a mission in the sidebar (9.2a, plan §5). Proves `app/screens.1`
-// and `.2`: an arrow is the sign of realized profit, a closed mission with no
-// number stays the chart glyph. A frozen mission's sign is the same sign: the
-// freeze is the route's `frozen_why`, never this function's concern.
+// Proves app/screens.1 and .2: closed missions without a priced result
+// have a neutral close mark, and arrows carry the sign of realized P&L.
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { sign, type MissionRow } from "../../src/journal/sign";
@@ -30,8 +28,8 @@ describe("the sign", () => {
     expect(sign(closed([usd("45000")], null))).toBe("up");
   });
 
-  test("a closed mission with `realized: null` is the chart glyph, never an arrow", () => {
-    expect(sign(closed(null, null))).toBe("working");
+  test("a closed mission with no realized result has a neutral close mark", () => {
+    expect(sign(closed(null, null))).toBe("closed");
   });
 
   test("an exploring, live or closing mission has no result yet", () => {
@@ -40,12 +38,12 @@ describe("the sign", () => {
     expect(sign({ id: 1, state: "closing", realized: [usd("10")], realized_usd: null, closed_by: null, frozen_why: null })).toBe("working");
   });
 
-  test("a sum of exactly zero stays the chart glyph (the old icon never drew an arrow for zero)", () => {
-    expect(sign(closed([usd("0")], null))).toBe("working");
+  test("a realized sum of zero has a neutral close mark", () => {
+    expect(sign(closed([usd("0")], null))).toBe("closed");
   });
 
-  test("with more than one quote asset and no price, the chart glyph — a missing price is not a failed sidebar", () => {
-    expect(sign(closed([usd("10"), { amount: "-10", asset: "paper:btc", decimals: 8 }], null))).toBe("working");
+  test("a closed mission with an unpriced sum has a neutral close mark", () => {
+    expect(sign(closed([usd("10"), { amount: "-10", asset: "paper:btc", decimals: 8 }], null))).toBe("closed");
   });
 
   test("with more than one quote asset and the priced sum, the sign of the sum", () => {

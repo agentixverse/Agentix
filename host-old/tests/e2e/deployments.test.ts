@@ -19,6 +19,7 @@ import { fillLegs, post as postLegs } from "../../src/trading/books";
 import { requireEntriesOpen } from "../../src/reflex/winding";
 import { sandboxPids, stopHost } from "../fixtures/stop";
 import { saveTemplate } from "../fixtures/template";
+import { installEverythingOver } from "../fixtures/install";
 
 const FIXTURE = join(import.meta.dir, "fixtures/host.ts");
 const FIXTURES = join(import.meta.dir, "../fixtures");
@@ -64,6 +65,7 @@ async function world(more?: (threads: string) => void, extra: Record<string, str
   const dir = th.dir;
   const threads = th.threadsDir;
   const sector = (await h.call("POST", "/sectors", { command_id: cmd(), name: "Desk", mode: "paper" })).body;
+  await installEverythingOver(h.call, sector.id);
   const orb = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Main", network: "fault-net", extensions: ["fault-dex"] })).body;
   await until(async () => (await h.call("GET", `/orbs/${orb.id}`)).body.state === "connected", "connected");
   // A template is its file (10.1e). `exit` other than "false" sells on the first bar; `reads` names a data thread whose
@@ -72,37 +74,49 @@ async function world(more?: (threads: string) => void, extra: Record<string, str
     const t = (await saveTemplate(h, strategyFor(["x:ok-ok", "x:USDC"], exit, reads))).body;
     return { ...t, exit, reads };
   };
-  const strategyFor = (assets: string[], exit: string, reads?: string) => ({
-    agentix: 1,
-    name: "dep-test",
-    directions: "Test deployment.",
-    explore: { every: "1s" },
-    connections: {
-      venue: { trade: "fault-dex", mode: "spot", assets },
-      ...(exit === "false" ? {} : { bars: { room: "market.fault-dex.{assets}.bar.1h", assets: [assets], last: 1, wake: "each" } }),
-      ...(reads === undefined ? {} : { news: { room: `data.${reads}.news-eth`, last: 1, wake: "each", in_test: "pass" } }),
-    },
-    tree: {
-      id: "t_root",
-      type: "line",
-      title: "top",
-      children: [
-        ...(reads === undefined ? [] : [{ id: "t_news", type: "logic", title: "news", pass: "news.body.size() > 0 ? (has(news.body[0].score) ? news.body[0].score > 1.0 : false) : false" }]),
-        ...(exit === "false"
-          ? [
-              { id: "t_buy", type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "5" } }, ask: { deadline: "1h", catch: "up" } },
-              { id: "t_stop", type: "order", title: "stop", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "5" }, trigger_price: { cel: "0.01" } }, ask: { deadline: "1h", catch: "up" } },
-            ]
-          : [
-              { id: "t_buy", type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "5" } }, ask: { deadline: "1h", catch: "up" } },
-              { id: "t_wait", type: "logic", title: "wait", pass: "bars.body.size() >= 1" },
-              { id: "t_sell", type: "order", title: "sell", via: "venue", bound: "once", fields: { side: "sell", type: "market", qty: { cel: "5" } }, ask: { deadline: "1h", catch: "up" } },
-              { id: "t_gate", type: "logic", title: "gate", pass: "false" },
-              { id: "t_stop", type: "order", title: "stop", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "5" }, trigger_price: { cel: "0.01" } }, ask: { deadline: "1h", catch: "up" } },
-            ]),
-      ],
-    },
-  });
+  const strategyFor = (assets: string[], exit: string, reads?: string) => {
+    const readsHandle = reads ? reads.replace(/[^a-z0-9_]/g, "_") : undefined;
+    return {
+      agentix: 2,
+      name: "dep-test",
+      directions: "Test deployment.",
+      explore: { every: "1s" },
+      uses: {
+        main: { orb: "fault-dex" },
+        ...(reads && readsHandle ? { [readsHandle]: { thread: reads } } : {}),
+      },
+      inputs: {
+        pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: assets },
+      },
+      ...(exit !== "false" || reads !== undefined
+        ? {
+            rooms: {
+              ...(exit === "false" ? {} : { bars: { from: "main", room: "market.{assets}.bar.1h", assets: ["pair"], last: 2, wake: "each" } }),
+              ...(reads && readsHandle ? { news: { from: readsHandle, room: `data.${reads}.news-eth`, last: 1, wake: "each", in_test: "pass" } } : {}),
+            },
+          }
+        : {}),
+      tree: {
+        id: "t_root",
+        kind: "line",
+        title: "top",
+        children: [
+          ...(reads === undefined ? [] : [{ id: "t_news", kind: "wait", title: "news", if: "size(news.body) > 0 && has(news.body[0].score) && news.body[0].score > 1.0" }]),
+          ...(exit === "false"
+            ? [
+                { id: "t_buy", kind: "call", title: "buy", tags: ["entry"], tool: "main.trade", deadline: "1h", input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "5" } } }, as: "entry" },
+                { id: "t_stop", kind: "call", title: "stop", tags: ["stop"], tool: "main.trade", deadline: "1h", input: { spot: { assets: { cel: "pair" }, side: "sell", type: "stop_loss", qty: { cel: "5" }, trigger_price: { cel: "0.01" } } }, as: "stop_ord" },
+                { id: "t_done", kind: "wait", if: "stop_ord.state == 'filled'" },
+              ]
+            : [
+                { id: "t_buy", kind: "call", title: "buy", tags: ["entry"], tool: "main.trade", deadline: "1h", input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "5" } } }, as: "entry" },
+                { id: "t_wait", kind: "wait", title: "wait", if: "size(bars.body) >= 2" },
+                { id: "t_sell", kind: "call", title: "sell", tags: ["exit"], tool: "main.close", deadline: "1h", input: { spot: { assets: { cel: "pair" }, fraction: 1.0 } } },
+              ]),
+        ],
+      },
+    };
+  };
   const deploy = async (t: any, assets = ["x:ok-ok", "x:USDC"]) => {
     const d = await h.call("POST", "/deployments", {
       command_id: cmd(),
@@ -362,23 +376,27 @@ describe("what a strategy reads", () => {
 describe("6.9 M4: a deployment belongs to its sector", () => {
   // A two-connection strategy: each order block trades on its own connection.
   const strategyForTwo = (assets: string[]) => ({
-    agentix: 1,
+    agentix: 2,
     name: "dep-test",
     directions: "Test deployment.",
     explore: { every: "1s" },
-    connections: {
-      venuea: { trade: "fault-dex", mode: "spot", assets },
-      venueb: { trade: "fault-dex", mode: "spot", assets },
+    uses: {
+      venuea: { orb: "fault-dex" },
+      venueb: { orb: "fault-dex" },
+    },
+    inputs: {
+      pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: assets },
     },
     tree: {
       id: "t_root",
-      type: "line",
+      kind: "line",
       title: "top",
       children: [
-        { id: "t_buyA", type: "order", title: "buy A", via: "venuea", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "5" } }, ask: { deadline: "1h", catch: "up" } },
-        { id: "t_buyB", type: "order", title: "buy B", via: "venueb", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "5" } }, ask: { deadline: "1h", catch: "up" } },
-        { id: "t_stopA", type: "order", title: "stop A", via: "venuea", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "5" }, trigger_price: { cel: "0.01" } }, ask: { deadline: "1h", catch: "up" } },
-        { id: "t_stopB", type: "order", title: "stop B", via: "venueb", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "5" }, trigger_price: { cel: "0.01" } }, ask: { deadline: "1h", catch: "up" } },
+        { id: "t_buy_a", kind: "call", title: "buy A", tags: ["entry"], tool: "venuea.trade", deadline: "1h", input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "5" } } }, as: "entry_a" },
+        { id: "t_buy_b", kind: "call", title: "buy B", tags: ["entry"], tool: "venueb.trade", deadline: "1h", input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "5" } } }, as: "entry_b" },
+        { id: "t_stop_a", kind: "call", title: "stop A", tags: ["stop"], tool: "venuea.trade", deadline: "1h", input: { spot: { assets: { cel: "pair" }, side: "sell", type: "stop_loss", qty: { cel: "5" }, trigger_price: { cel: "0.01" } } }, as: "stop_a" },
+        { id: "t_stop_b", kind: "call", title: "stop B", tags: ["stop"], tool: "venueb.trade", deadline: "1h", input: { spot: { assets: { cel: "pair" }, side: "sell", type: "stop_loss", qty: { cel: "5" }, trigger_price: { cel: "0.01" } } }, as: "stop_b" },
+        { id: "t_done", kind: "wait", if: "stop_a.state == 'filled' && stop_b.state == 'filled'" },
       ],
     },
   });
@@ -424,7 +442,7 @@ describe("6.9 M4: a deployment belongs to its sector", () => {
     const base = { version_id: t.version_id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1s", file };
     const one = await w.call("POST", "/deployments", { command_id: cmd(), sector_id: w.sector.id, ...base });
     expect(one.status).toBeLessThan(300);
-    expect(one.body.lanes).toEqual({ venue: { orb_id: w.orb.id, source: "chosen" } });
+    expect(one.body.lanes).toEqual({ main: { orb_id: w.orb.id, source: "chosen" } });
     const orb2 = await secondOrb(w);
     const two = await w.call("POST", "/deployments", { command_id: cmd(), sector_id: w.sector.id, ...base });
     expect(two.status).toBe(400);
@@ -442,13 +460,13 @@ describe("6.9 M4: a deployment belongs to its sector", () => {
       version_id: t.version_id,
       sector_id: w.sector.id,
 
-      lanes: { venue: lots.id },
+      lanes: { main: lots.id },
       trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } },
       interval: "1s",
-      file: JSON.stringify({ ...w.strategyFor(["x:ok-ok", "x:USDC"], "false"), connections: { venue: { trade: "lots-dex", mode: "spot", assets: ["x:ok-ok", "x:USDC"] } } }),
+      file: JSON.stringify({ ...w.strategyFor(["x:ok-ok", "x:USDC"], "false"), uses: { main: { orb: "lots-dex" } } }),
     });
     expect(d.status).toBe(400);
-    expect(d.body.error).toContain("venue");
+    expect(d.body.error).toContain("main");
     expect(d.body.error).toContain("stop_loss");
     expect(d.body.error).toContain(String(lots.id));
   }, 60_000);
@@ -461,7 +479,7 @@ describe("6.9 M4: a deployment belongs to its sector", () => {
       command_id: cmd(),
       version_id: t.version_id,
       sector_id: w.sector.id,
-      lanes: { venue: w.orb.id },
+      lanes: { main: w.orb.id },
       trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } },
       interval: "1s",
       file: JSON.stringify(w.strategyFor(["x:ok-ok", "x:USDC"], "false")),
@@ -474,7 +492,7 @@ describe("6.9 M4: a deployment belongs to its sector", () => {
       db.exec("PRAGMA busy_timeout = 5000");
       try { db.run(what, [arg as never, d.body.id as never]); } finally { db.close(); }
     };
-    move("UPDATE deployment_lanes SET orb_id = ? WHERE deployment_id = ? AND connection = 'venue'", orb2.id);
+    move("UPDATE deployment_lanes SET orb_id = ? WHERE deployment_id = ? AND connection = 'main'", orb2.id);
     const afterMove = (await w.call("GET", `/deployments/${d.body.id}`)).body;
     expect(afterMove.values_hash).not.toBe(shown);
     expect((await w.call("POST", `/deployments/${d.body.id}/approve`, { values_hash: shown })).status).toBe(409);
@@ -504,6 +522,7 @@ describe("6.9 M4-2: helper review #1 fixes", () => {
     const t = await w.template();
     // An orb in another sector: the shorthand may not file a lane on it without checking.
     const other = (await w.call("POST", "/sectors", { command_id: cmd(), name: "Other", mode: "paper" })).body;
+    await installEverythingOver(w.call, other.id);
     const orb2 = (await w.call("POST", "/orbs", { command_id: cmd(), sector_id: other.id, name: "Foreign", network: "fault-net", extensions: ["fault-dex"] })).body;
     await until(async () => (await w.call("GET", `/orbs/${orb2.id}`)).body.state === "connected", "connected");
     const d = await w.call("POST", "/deployments", {
@@ -625,19 +644,23 @@ describe("F3-R2: a file deployment over HTTP with values and no legacy trade/int
     const t = await w.template();
     // The fixture's strategy with its two literal CELs turned into open values.
     const base: any = {
-      agentix: 1,
+      agentix: 2,
       name: "dep-open",
-      directions: "Test deployment with open values.",
-      connections: {
-        venue: { trade: "fault-dex", mode: "spot", assets: ["x:ok-ok", "x:USDC"] },
-        journal: { channel: "journal" },
-        qty: { set_by: "open", value: { type: "number", exclusiveMinimum: 0 }, },
-        trigger: { set_by: "open", value: { type: "number", exclusiveMinimum: 0 } },
+      directions: "Test deployment with deploy inputs.",
+      uses: { main: { orb: "fault-dex" } },
+      inputs: {
+        pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["x:ok-ok", "x:USDC"] },
+        qty: { schema: { type: "number", exclusiveMinimum: 0 }, by: "deploy" },
+        trigger: { schema: { type: "number", exclusiveMinimum: 0 }, by: "deploy" },
       },
       tree: {
-        id: "t_root", type: "line", title: "top", children: [
-          { id: "t_buy", type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "qty" } }, ask: { deadline: "1h", catch: "up" } },
-          { id: "t_stop", type: "order", title: "stop", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "qty" }, trigger_price: { cel: "trigger" } }, ask: { deadline: "1h", catch: "up" } },
+        id: "t_root",
+        kind: "line",
+        title: "top",
+        children: [
+          { id: "t_buy", kind: "call", title: "buy", tags: ["entry"], tool: "main.trade", deadline: "1h", input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "qty" } } }, as: "entry" },
+          { id: "t_stop", kind: "call", title: "stop", tags: ["stop"], tool: "main.trade", deadline: "1h", input: { spot: { assets: { cel: "pair" }, side: "sell", type: "stop_loss", qty: { cel: "qty" }, trigger_price: { cel: "trigger" } } }, as: "stop_ord" },
+          { id: "t_done", kind: "wait", if: "stop_ord.state == 'filled'" },
         ],
       },
     };
@@ -680,23 +703,28 @@ test("stopping a host with a full roster stops every composer and leaves no sock
     }
   };
   const sector = (await h.call("POST", "/sectors", { command_id: uniqueCmd("dep"), name: "Desk", mode: "paper" })).body;
+  await installEverythingOver(h.call, sector.id);
   const orb = (await h.call("POST", "/orbs", { command_id: uniqueCmd("dep"), sector_id: sector.id, name: "Main", network: "fault-net", extensions: ["fault-dex"] })).body;
   await until(async () => (await h.call("GET", `/orbs/${orb.id}`)).body.state === "connected", "connected");
   // A template is its file (10.1e): the strategy below, saved as its own template each time.
   const template = async () => (await saveTemplate(h, strategy)).body;
   const strategy = {
-    agentix: 1,
+    agentix: 2,
     name: "dep",
     directions: "d",
     explore: { every: "1s" },
-    connections: { venue: { trade: "fault-dex", mode: "spot", assets: ["x:ok-ok", "x:USDC"] } },
+    uses: { main: { orb: "fault-dex" } },
+    inputs: {
+      pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["x:ok-ok", "x:USDC"] },
+    },
     tree: {
       id: "t_root",
-      type: "line",
+      kind: "line",
       title: "t",
       children: [
-        { id: "t_buy", type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "5" } }, ask: { deadline: "1h", catch: "up" } },
-        { id: "t_stop", type: "order", title: "stop", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "5" }, trigger_price: { cel: "0.01" } }, ask: { deadline: "1h", catch: "up" } },
+        { id: "t_buy", kind: "call", title: "buy", tags: ["entry"], tool: "main.trade", deadline: "1h", input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "5" } } }, as: "entry" },
+        { id: "t_stop", kind: "call", title: "stop", tags: ["stop"], tool: "main.trade", deadline: "1h", input: { spot: { assets: { cel: "pair" }, side: "sell", type: "stop_loss", qty: { cel: "5" }, trigger_price: { cel: "0.01" } } }, as: "stop_ord" },
+        { id: "t_done", kind: "wait", if: "stop_ord.state == 'filled'" },
       ],
     },
   };

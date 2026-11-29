@@ -27,53 +27,64 @@ const TRADE = {
 
 const strategyJson = (stopLimitPrice: string) =>
   JSON.stringify({
-    agentix: 1,
+    agentix: 2,
     name: "ordinal-one-leg",
     directions: "ordinal-one-leg",
     explore: "once",
-    connections: {
-      bars: { room: "market.parity-net.x:OPEN-x:USDC.bar.1h", assets: [["x:OPEN", "x:USDC"]], last: 1, wake: "each" },
-      venue: { trade: "parity-net", mode: "spot", assets: ["x:OPEN", "x:USDC"] },
+    uses: {
+      main: { orb: "parity-net" },
+    },
+    inputs: {
+      pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["x:OPEN", "x:USDC"] },
+    },
+    rooms: {
+      bars: { from: "main", room: "market.{assets}.bar.1h", assets: ["pair"], last: 1, wake: "each" },
     },
     tree: {
-      type: "line",
-      title: "t",
       id: "n_1",
+      kind: "line",
+      title: "t",
       children: [
-        { type: "logic", title: "gate", pass: "true", id: "n_1_1" },
+        { id: "n_1_1", kind: "wait", title: "gate", if: "true" },
         {
-          type: "order",
-          title: "buy",
-          via: "venue",
-          bound: "once",
-          fields: { side: "buy", type: "market", qty: { cel: "1.0" } },
-          ask: { deadline: "1h", catch: "up" },
           id: "n_1_2",
+          kind: "call",
+          title: "buy",
+          tags: ["entry"],
+          tool: "main.trade",
+          deadline: "1h",
+          input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "1.0" } } },
+          as: "entry",
         },
         {
-          type: "order",
-          title: "stand-alone stop",
-          via: "venue",
-          bound: "once",
-          fields: { side: "sell", type: "stop_loss", qty: { cel: "0.2" }, trigger_price: { cel: "90.0" } },
-          ask: { deadline: "1h", catch: "up" },
           id: "n_1_3",
+          kind: "call",
+          title: "stand-alone stop",
+          tags: ["stop"],
+          tool: "main.trade",
+          deadline: "1h",
+          input: { spot: { assets: { cel: "pair" }, side: "sell", type: "stop_loss", qty: { cel: "0.2" }, trigger_price: { cel: "90.0" } } },
+          as: "stop_ord",
         },
         {
-          type: "order",
-          title: "oco",
-          via: "venue",
-          bound: "once",
-          fields: {
-            side: "sell",
-            type: "oco",
-            qty: { cel: "0.6" },
-            stop_loss: { trigger_price: { cel: "99.0" }, price: { cel: stopLimitPrice } },
-            take_profit: { trigger_price: { cel: "105.0" } },
-          },
-          ask: { deadline: "1h", catch: "up" },
           id: "n_1_4",
+          kind: "call",
+          title: "oco",
+          tool: "main.trade",
+          deadline: "1h",
+          input: {
+            spot: {
+              assets: { cel: "pair" },
+              side: "sell",
+              type: "oco",
+              qty: { cel: "0.6" },
+              stop_loss: { trigger_price: { cel: "99.0" }, price: { cel: stopLimitPrice } },
+              take_profit: { trigger_price: { cel: "105.0" } },
+            },
+          },
+          as: "oco_ord",
         },
+        { id: "n_1_5", kind: "wait", title: "done", if: "oco_ord.state == 'filled' || stop_ord.state == 'filled'" },
       ],
     },
   });
@@ -132,10 +143,7 @@ describe("F16: price-leg ordinal when only one leg executes in the finer bars", 
   test("picks the sole executable leg and flags guessed in fidelity_gaps instead of falling back to trigger-only firstTouched", async () => {
     const t = T0 + H;
     const file = strategyJson("107.0");
-    // Parent 1h bar passes both legs' gates (low 98 trips stop 99, high 108 reaches stop limit 107 and target 105).
     const bars = [bar1h(T0, 100, 100, 100, 100), bar1h(t, 100, 108, 98, 105)];
-    // In 1m bars: minute 0 touches stop trigger 99 first (so firstTouched = "low"), but never reaches stop limit 107.
-    // Minute 1 executes target 105 (high 106 still < 107). Only target executes in the finer bars.
     const small = [
       sub(t, 98.5, 99, 98, 98.5),
       sub(t + 60_000, 105, 106, 105, 106),
@@ -150,9 +158,7 @@ describe("F16: price-leg ordinal when only one leg executes in the finer bars", 
     const t = T0 + H;
     const file = strategyJson("98.0");
     const bars = [bar1h(T0, 100, 100, 100, 100), bar1h(t, 100, 106, 98, 105)];
-    // Coarse 15m data is incomplete: missing [t, t + 15m), only has the second 15m bar where the stop executes.
     const b15 = [[t + 900_000, 98, 99, 98, 99, 1_000_000]];
-    // Fine 1m data has target executing at t (inside the missing first 15m bar) BEFORE stop at t + 15m.
     const small = [
       sub(t, 105, 106, 105, 106),
       sub(t + 900_000, 98, 99, 98, 99),

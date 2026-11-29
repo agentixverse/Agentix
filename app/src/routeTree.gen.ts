@@ -15,7 +15,6 @@ import { Route as AuthIndexRouteImport } from './routes/_auth/index'
 import { Route as AuthOnboardingRouteImport } from './routes/_auth/onboarding'
 import { Route as MainSplatRouteImport } from './routes/_main/$'
 import { Route as MainDashboardRouteImport } from './routes/_main/dashboard'
-import { Route as MainDocumentationRouteImport } from './routes/_main/documentation'
 import { Route as MainHistoryRouteImport } from './routes/_main/history'
 import { Route as MainSettingsRouteImport } from './routes/_main/settings'
 import { Route as MainIssuesIdRouteImport } from './routes/_main/issues/$id'
@@ -58,11 +57,6 @@ const MainSplatRoute = MainSplatRouteImport.update({
 const MainDashboardRoute = MainDashboardRouteImport.update({
   id: '/dashboard',
   path: '/dashboard',
-  getParentRoute: () => MainRouteRoute,
-} as any)
-const MainDocumentationRoute = MainDocumentationRouteImport.update({
-  id: '/documentation',
-  path: '/documentation',
   getParentRoute: () => MainRouteRoute,
 } as any)
 const MainHistoryRoute = MainHistoryRouteImport.update({
@@ -153,7 +147,6 @@ export interface FileRoutesByFullPath {
   '/onboarding': typeof AuthOnboardingRoute
   '/$': typeof MainSplatRoute
   '/dashboard': typeof MainDashboardRoute
-  '/documentation': typeof MainDocumentationRoute
   '/history': typeof MainHistoryRoute
   '/settings': typeof MainSettingsRoute
   '/issues/$id': typeof MainIssuesIdRoute
@@ -175,7 +168,6 @@ export interface FileRoutesByTo {
   '/onboarding': typeof AuthOnboardingRoute
   '/$': typeof MainSplatRoute
   '/dashboard': typeof MainDashboardRoute
-  '/documentation': typeof MainDocumentationRoute
   '/history': typeof MainHistoryRoute
   '/settings': typeof MainSettingsRoute
   '/issues/$id': typeof MainIssuesIdRoute
@@ -199,7 +191,6 @@ export interface FileRoutesById {
   '/_auth/onboarding': typeof AuthOnboardingRoute
   '/_main/$': typeof MainSplatRoute
   '/_main/dashboard': typeof MainDashboardRoute
-  '/_main/documentation': typeof MainDocumentationRoute
   '/_main/history': typeof MainHistoryRoute
   '/_main/settings': typeof MainSettingsRoute
   '/_auth/': typeof AuthIndexRoute
@@ -224,7 +215,6 @@ export interface FileRouteTypes {
     | '/onboarding'
     | '/$'
     | '/dashboard'
-    | '/documentation'
     | '/history'
     | '/settings'
     | '/issues/$id'
@@ -246,7 +236,6 @@ export interface FileRouteTypes {
     | '/onboarding'
     | '/$'
     | '/dashboard'
-    | '/documentation'
     | '/history'
     | '/settings'
     | '/issues/$id'
@@ -269,7 +258,6 @@ export interface FileRouteTypes {
     | '/_auth/onboarding'
     | '/_main/$'
     | '/_main/dashboard'
-    | '/_main/documentation'
     | '/_main/history'
     | '/_main/settings'
     | '/_auth/'
@@ -335,13 +323,6 @@ declare module '@tanstack/react-router' {
       path: '/dashboard'
       fullPath: '/dashboard'
       preLoaderRoute: typeof MainDashboardRouteImport
-      parentRoute: typeof MainRouteRoute
-    }
-    '/_main/documentation': {
-      id: '/_main/documentation'
-      path: '/documentation'
-      fullPath: '/documentation'
-      preLoaderRoute: typeof MainDocumentationRouteImport
       parentRoute: typeof MainRouteRoute
     }
     '/_main/history': {
@@ -469,7 +450,6 @@ const AuthRouteRouteWithChildren = AuthRouteRoute._addFileChildren(
 interface MainRouteRouteChildren {
   MainSplatRoute: typeof MainSplatRoute
   MainDashboardRoute: typeof MainDashboardRoute
-  MainDocumentationRoute: typeof MainDocumentationRoute
   MainHistoryRoute: typeof MainHistoryRoute
   MainSettingsRoute: typeof MainSettingsRoute
   MainIssuesIdRoute: typeof MainIssuesIdRoute
@@ -490,7 +470,6 @@ interface MainRouteRouteChildren {
 const MainRouteRouteChildren: MainRouteRouteChildren = {
   MainSplatRoute: MainSplatRoute,
   MainDashboardRoute: MainDashboardRoute,
-  MainDocumentationRoute: MainDocumentationRoute,
   MainHistoryRoute: MainHistoryRoute,
   MainSettingsRoute: MainSettingsRoute,
   MainIssuesIdRoute: MainIssuesIdRoute,

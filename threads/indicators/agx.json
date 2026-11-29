@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "author": "agentix",
   "group": "indicators",
+  "offline": true,
   "hosts": [],
   "permissions": [],
   "capabilities": {},

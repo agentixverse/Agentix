@@ -1,0 +1,28 @@
+{/* Made by packages/spec/build.ts from the shape "composer.order-handle". Don't edit: run `bun run build` there. */}
+
+<ResponseField name="handle" type={"string"} required>
+  Door logical order handle, stable across atomic cancel+replace.
+</ResponseField>
+<ResponseField name="trade_id" type={"string"} required>
+  Mission trade identifier.
+</ResponseField>
+<ResponseField name="state" type={"\"filled\" | \"resting\" | \"cancelled\" | \"rejected\""} required>
+</ResponseField>
+<ResponseField name="price" type={"number | null"} required>
+  Average fill price, or null while resting.
+</ResponseField>
+<ResponseField name="qty" type={"number"} required>
+  Net filled base quantity (0 while resting).
+</ResponseField>
+<ResponseField name="trigger_price" type={"number | null"} required>
+  Active resting stop or take-profit trigger price, or null for market orders.
+</ResponseField>
+<ResponseField name="slippage" type={"number | null"} required>
+  Fractional adverse slippage versus signal reference price.
+</ResponseField>
+<ResponseField name="fee_usd" type={"number | null"} required>
+  Fee valued in USD, or null if unpriced.
+</ResponseField>
+<ResponseField name="at" type={"integer"} required>
+  Epoch milliseconds of fill or venue acceptance.
+</ResponseField>

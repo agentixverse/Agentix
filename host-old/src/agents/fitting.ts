@@ -14,6 +14,7 @@ import { tool, type Runner } from "./runner";
 import type { Tools } from "../infrastructure/tools";
 import type { Rooms } from "../infrastructure/rooms";
 import { readTools } from "./reads";
+import { tradeConnectionsOf } from "../reflex/lanes";
 
 const SCOUT_BY: By = { kind: "scout" };
 
@@ -127,8 +128,8 @@ export function createFittingScout(deps: {
     const venue = (() => {
       if (!dep.file) return null;
       try {
-        const conns = (JSON.parse(dep.file) as { connections?: Record<string, unknown> }).connections ?? {};
-        for (const c of Object.values(conns)) if (c && typeof c === "object" && "trade" in c) return c as { trade: string; mode?: string; assets?: unknown };
+        const lanes = Object.values(tradeConnectionsOf(dep.file));
+        return lanes[0] ?? null;
       } catch { /* the file was checked when stored; an unreadable one names no venue */ }
       return null;
     })();

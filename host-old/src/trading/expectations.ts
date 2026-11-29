@@ -5,6 +5,7 @@
 // from the journal and the reports (rule 4). A measurement never refuses nor closes an order
 // (rule 5, blocks/order 12). The door's own on_miss settles the standing of the miss.
 import { versionFileFor } from "../composer/store";
+import { resolveRoomPattern } from "../reflex/lanes";
 import type { Database } from "bun:sqlite";
 import { row, rows, sqlList } from "@agentix/kernel";
 import { ACTION_FINAL, ACTION_SENT_OPEN, DEPLOYMENT_RUNNING } from "../lifecycle/machines";
@@ -829,9 +830,21 @@ function expandedRooms(room: string, assets: unknown): string[] {
     : escWord(String(list))));
 }
 
-/** A bar that arrives after it closed (closedBy in reflex/bars says a bar is visible only once it
- * has closed): how late it was. Attribute to the open missions reading this room (via the file's
- * connections); a room no mission reads is counted only (stats-only, no journal entry). */
+const BarLateDoc = z.looseObject({
+  uses: z.record(z.string(), z.looseObject({ orb: z.string().optional(), thread: z.string().optional() })).optional(),
+  inputs: z.record(z.string(), z.looseObject({ default: z.unknown().optional() })).optional(),
+  rooms: z.record(z.string(), z.looseObject({ from: z.string(), room: z.string(), assets: z.array(z.unknown()).optional() })).optional(),
+});
+
+function resolveRoomAssets(rawAssets: unknown[] | undefined, inputs: Record<string, { default?: unknown }>): unknown[] {
+  if (!rawAssets) return [];
+  return rawAssets.map((entry) => {
+    if (typeof entry === "string" && inputs[entry]?.default !== undefined) {
+      return inputs[entry]!.default;
+    }
+    return entry;
+  });
+}
 // Bars are audited on publish; a room re-publishing an already-audited bar would count it twice.
 const seenBars = new Set<string>();
 export function measureBarLate(d: Database, ctx: { room: string; intervalMs: number; barClose: number; sent: number }): void {
@@ -850,11 +863,15 @@ export function measureBarLate(d: Database, ctx: { room: string; intervalMs: num
     if (m.version_id === null) continue;
     const file = versionFileFor(d, m.deployment_id, m.version_id);
     if (!file) continue;
-    const parsed = JSON.parse(file) as { connections?: Record<string, { room?: string; assets?: unknown }> } | null;
-    // The published room name lives in the connection's `room` field, not on its alias; `{assets}`
-    // is expanded with the connection's own asset lists (connection.rs), so a pair the mission
-    // never subscribed to never gets called out.
-    const reads = Object.values(parsed?.connections ?? {}).some((v) => typeof v?.room === "string" && expandedRooms(v.room, v.assets).some((r) => r === ctx.room || roomFits(r, ctx.room)));
+    const parsed = BarLateDoc.safeParse(JSON.parse(file));
+    if (!parsed.success) continue;
+    const uses = parsed.data.uses ?? {};
+    const inputs = parsed.data.inputs ?? {};
+    const reads = Object.values(parsed.data.rooms ?? {}).some((v) => {
+      const fullRoom = resolveRoomPattern(v.room, v.from, uses);
+      const resolvedAssets = resolveRoomAssets(v.assets, inputs);
+      return expandedRooms(fullRoom, resolvedAssets).some((r) => r === ctx.room || roomFits(r, ctx.room));
+    });
     if (!reads) continue;
     attributed = true;
     const orb_id = orbsOfMission(d, m.id);

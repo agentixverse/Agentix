@@ -21,6 +21,7 @@ import { createValuation } from "../../src/trading/valuation";
 import { evaluateThreshold } from "../../src/composer/wasm";
 import { createFakeVenue, type FakeVenueOptions } from "./fake-venue";
 import { REPO_ROOT } from "./threads-bundle";
+import { installEverything } from "./install";
 
 const PAPER_NET_RAW = readFileSync(join(REPO_ROOT, "threads/paper-net/agx.json"), "utf8");
 const PAPER_DEX_RAW = readFileSync(join(REPO_ROOT, "threads/paper-dex/agx.json"), "utf8");
@@ -101,6 +102,7 @@ export function createInProcessHost(opts: InProcessOptions = {}) {
 
   const freshSector = (o: { name?: string; mode?: "paper" | "live"; network?: string; extensions?: string[] } = {}) => {
     const { sector } = createSector(db, { command_id: cmd("s"), name: o.name ?? `S-${seq}`, mode: o.mode ?? "paper" });
+    installEverything(db, sector.id);
     const { orb } = createOrb(db, {
       command_id: cmd("o"),
       sector_id: sector.id,

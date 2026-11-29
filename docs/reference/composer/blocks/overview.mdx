@@ -1,195 +1,63 @@
 ---
-title: "Blocks"
-description: "What a strategy is made of. A tree of three kinds of block, held in three kinds of group."
+title: "Leaves"
+description: "The 4 leaf primitives of an agentix: 2 strategy tree — wait, let, set, and call — plus uniform node envelope and auto-commit rules."
 ---
 
-<Note>**Settled, partly built.** Built in the composer (build plan 6.4b): the properties, the seven states and every move, `bound`, the sets made as their blocks pass (rules 13 to 16), `no_return` (rule 8) and the catches, over one pass of a mission. The store and `keep`, the checks on `set` and `ask`, and the limits are built in 6.4c. Not built: the loop that hands a pass its events (6.6a). [How to read the spec](/reference/conventions).</Note>
+An `agentix: 2` strategy `tree` is built from **9 primitives total**: 5 combinators (`line`, `if`, `all`, `race`, `watch`) and **4 leaves** (`wait`, `let`, `set`, `call`).
 
-A strategy is a tree. Its leaves are blocks. Its other nodes are groups. Each block can be found by a selector.
+## The 4 leaves
 
-## Fields
+| Leaf | Required fields | Optional fields | What it does |
+|---|---|---|---|
+| [`wait`](/reference/composer/blocks/wait) | `if: "<cel>"` | `commit: true` | Pauses until `"if"` evaluates to `true`. Automatically wakes when referenced rooms, live order handles, `state`, or the `now` clock advance. |
+| [`let`](/reference/composer/blocks/let) | `values: Record<string, "<cel>">` | — | Evaluates CEL expressions in declaration order and binds immutable lexical variables into the enclosing `line` scope. |
+| [`set`](/reference/composer/blocks/set) | `values: Record<string, "<cel>">` | — | Mutates keys previously declared in an enclosing combinator's `state`. |
+| [`call`](/reference/composer/blocks/call) | `tool`, `input` | `try`, `deadline`, `retries`, `as`, `commit` | Invokes any non-pure tool (`effect` or `money`) declared under `uses`. Strictly request → reply. |
 
-### Parts
+## Uniform node envelope
 
-| Part | Is |
-|---|---|
-| Block | a leaf of the tree: [`logic`](/reference/composer/blocks/logic), [`listen`](/reference/composer/blocks/listen) or [`order`](/reference/composer/blocks/order) |
-| Group | a node that holds blocks and groups: [`line`](/reference/composer/groups/line), [`if`](/reference/composer/groups/if) or [`all`](/reference/composer/groups/all) |
-| Field | what a block is set up with. Each is a value or a formula |
-| Property | what a block shows while it runs |
-| State | where a block is in its life |
-| Store | a small map of values a block keeps |
-| Tag | a label given to a block, like a CSS class, so blocks of one purpose can be found together |
-| Selector | how a block is found: a CSS-like selector ([selectors](/reference/composer/selectors)) |
-| `set` | the call that changes a property on every block a selector finds |
-| Side pane | what opens when a block is clicked |
+Every node in `tree` — combinator or leaf — shares the same base envelope:
 
-### The three blocks
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `id` | `string` | Yes | Stable, unique node id across the entire tree (`^[a-z][a-z0-9_-]*$`). |
+| `kind` | `string` | Yes | One of the 9 primitives: `line`, `if`, `all`, `race`, `watch`, `wait`, `let`, `set`, `call`. |
+| `title` | `string` | No | Human-readable label shown on the Studio canvas. |
+| `tags` | `string[]` | No | Optional labels for UI grouping and Scout/operator inspection. |
 
-| Block | Does | Its fields come from |
-|---|---|---|
-| [`logic`](/reference/composer/blocks/logic) | runs a CEL formula. `true` passes. Can keep values in its store, and carry directions for the scout | Agentix |
-| [`listen`](/reference/composer/blocks/listen) | reacts when its event arrives: notifies the scout, lets the next block in its `line` run, or both | Agentix |
-| [`order`](/reference/composer/blocks/order) | asks the door to place an order | the mode's order ([the spot order](/reference/modes/spot/overview#the-order)) |
+## Strict syntax laws
 
-### The three groups
+1. **One condition key:** Always `"if"` (on `wait`, `if`, and `watch`).
+2. **One expression rule:** Formula-only slots (`wait.if`, `if.if`, `watch.if`, `let.values`, `set.values`, combinator `state`) are **always bare CEL strings**. `{ "cel": "..." }` exists **exclusively inside JSON data payloads (`call.input`)** where static JSON literals and dynamic formulas mix.
+3. **One trigger rule:** `"on"` exists **exclusively on `watch`**. `wait` derives its wakeup subscriptions statically from the rooms, live order handles, and `now` clock referenced in its `"if"`.
 
-| Group | Its children | Use |
-|---|---|---|
-| [`line`](/reference/composer/groups/line) | run in order. When one passes, the next listens | watch, then confirm, then order |
-| [`if`](/reference/composer/groups/if) | are branches, each with a CEL guard, read top to bottom | a trend regime or a range regime |
-| [`all`](/reference/composer/groups/all) | listen at the same time | a stop, a time exit and a news listener over one open trade |
+## Built-in cycle clock (`now`)
 
-### A field's value
+`now` is the single built-in cycle timestamp (UTC epoch milliseconds, deterministic in replay). Compute elapsed durations explicitly against recorded timestamps such as `entry.at`:
 
-A field of a block is a value or a formula. A value connection is `written`, `open` or `scout` ([connections](/reference/composer/connections#who-sets-a-value)). A formula is CEL.
-
-| A field is | Means | While the strategy runs |
-|---|---|---|
-| a value | a JSON value written in the file, such as `qty: 100`, or a value connection set `written` | can't change. A change is a new version and needs the user's approval |
-| a formula | CEL, run each time: `trigger_price: sol.body[0].close - 2.0 * atr14.body` | the same |
-| `open` | a value connection left empty, for the user or the scout to fill before deploy | the strategy can't deploy until none is left |
-| `scout` | a value connection the scout picks when a block asks. A range is `scout` with bounds: `qty: 50..150` | the scout picks inside the bounds. Each pick is journaled |
-
-### Properties
-
-| Property | Is | Set by |
-|---|---|---|
-| `number`, `title`, `type` | where and what it is | the tree |
-| `state` | see [States](#states) | the runtime |
-| `tags` | the labels it carries | the strategy |
-| `active` | whether it may run at all. `true` when the mission starts | the user, the scout or a block, through `set` |
-| `runs` | how many times it has passed | the runtime |
-| `passed_at` | the event that last passed it | the runtime |
-| `bound` | `once`, `max n`, `ttl n`, `cooldown n` | the strategy |
-| `directions` | prose for the scout | the strategy |
-
-### States
-
-| State | Means | Moves to, and on what |
-|---|---|---|
-| `idle` | its turn hasn't come | `listening`, when the block before it in its `line` passes, or its group starts |
-| `listening` | it reads events | `passed`, when its formula passes and it asks nothing; `waiting`, when it passes and asks the door or the scout; `spent`, when its `ttl` runs out; `idle`, when its `all` ends or its `if` takes another branch, since it won't be run |
-| `waiting` | it asked the door or the scout | `passed`, on a yes, a fill or the door's acceptance ([the order block](/reference/composer/blocks/order), rule 10); `listening`, on a no from the scout; `failed`, on a refusal, an error or the deadline |
-| `passed` | done, for this pass of its group | `listening` again, when its `bound` allows another pass and its group starts again; else `spent` |
-| `spent` | its bound is used up | nothing: a new deployment starts it `idle` |
-| `locked` | a block after it with `no_return` passed | `idle`, when its mission is closed |
-| `failed` | an ask failed | by its catch: `listening` again for `retry`; the named block `listening` for `back`; its group ends for `end_group`; its group `failed` for `up`, and so on up to the scout and you |
-
-A group starts again when its last child has passed, only if it is the top of the tree or inside a `line` that starts it again. A new mission starts every block `idle`. A top that starts again runs its blocks on the next event, so a pass always ends. An answer that sends a block back to `listening` or `idle` doesn't run it again in that pass: it waits for its next event, so a no is not asked again at once.
-
-### Numbers
-
-Every block and group has a number from its place in the tree, like the sections of a contract.
-
-| Number | Is |
-|---|---|
-| `1.2` | the second child of group `1` |
-| `1.3a`, `1.3b` | the first and second branch of the `if` at `1.3` |
-| `1.4·1` | the first child of the `all` at `1.4`. The dot in the middle says its children run side by side |
-
-### Selectors
-
-| Selector | Finds |
-|---|---|
-| `order` | every order block |
-| `#buy-full` | the block with that title |
-| `line > logic` | logic blocks directly in a line |
-| `.buys` | every block tagged `buys` |
-| `order[state=waiting]` | orders waiting on the door |
-| `all > order` | orders inside an `all` |
-
-A selector is a CSS-like selector. A block's type is its element name, its title its `id`, its tags its classes and its properties its attributes. [Selectors](/reference/composer/selectors) has the whole grammar and its rules.
-
-### Store and properties
-
-| | Who writes it | How |
-|---|---|---|
-| Store | only its own block | its `keep` field, when it passes ([the strategy file](/reference/composer/strategy-file#a-block)). A value its formula can't say, or over 1 MiB of JSON, isn't written, and the trace says why. A block after it in its line reads it in the same pass, and a block before it reads it from the next pass ([the runtime](/reference/composer/runtime#rules), rules 3 and 4); siblings in an `all` don't see each other's until it passes (groups, `all` rule 5) |
-| Properties, such as `active` | anyone allowed: the user, the scout, another block | `set(selector, property, value)` |
-
-A block makes a `set` when it passes: "when I pass, `set(".buys", "active", false)`". It is the same call the scout has ([`set`](/reference/composer/scout-tools/set)), checked the same way.
-
-### What is bounded
-
-| Part | Bounded by |
-|---|---|
-| Which blocks are in which state | the tree: a fixed set |
-| How often a block may pass | its `bound` |
-| A store | at most 64 values, each at most 1 MiB of JSON ([the strategy file](/reference/composer/strategy-file#a-block), `keep`) |
-| The tree | at most 500 blocks and groups, at most 16 deep, and at most 1,000 lists on one connection |
-| The trades in one run | the policy's cap ([missions](/reference/composer/missions)) |
-
-### How it is stored
-
-A strategy is one JSON file: its connections and its tree of blocks. Its version is the hash of that file. [The strategy file](/reference/composer/strategy-file) gives every field.
-
-### The side pane
-
-Clicking a block shows its fields, its properties, its store, its directions, and the last lines of its trace ([the runtime](/reference/composer/runtime)).
-
-## Rules
-
-1. A number comes from the place in the tree, as in [Numbers](#numbers). Nobody types it.
-2. A title is the user's. The card shows a mark of at most two letters. The side pane shows it in full.
-3. `if` is one group, usable at any depth. At the top it picks which market condition to trade, such as a trend or a range. Inside a `line` it is the same group.
-4. A group can be collapsed to one card with its title.
-5. Only a block writes its own store. Any block may read any store.
-6. To change other blocks, set a property on them by selector. `set` reaches every block the selector finds.
-7. A store holds trade ids, never whether a trade is open. Whether it is open is recorded by the door and the thread.
-8. Once a block with `no_return` passes, every block before it is `locked`.
-9. A block's `bound` says whether it may run again, and how often.
-10. An `if` branch that holds a trade closes it before another branch wakes.
-11. The user approves exactly what runs. Only a `scout` value lets the scout change a running strategy.
-12. Everything that can grow declares a max: a block's passes and a store's size. The trades in one run are capped by the policy.
-13. **A `set` is a write, made when its block passes.** A block after it in the pass reads its effect, a later sibling in an `all` included (`all` rule 5); a block before it reads it from the next pass. It reaches the blocks its selector finds that the pass can see: a copy under `each` reaches its own coin's blocks and the blocks outside every copy (line rule 2).
-14. **Two sets of the same property on the same block in one pass: the later in tree order wins,** and both are traced.
-15. **A loop of sets can't run within a pass,** since each block passes at most once in one. A block switched off by another, which switches it back, flips once per pass at most.
-16. **A block switched off while `waiting` keeps its ask:** what is at the door stays there. The answer is recorded, the block moves to `idle`, and its `on_pass` and `keep` don't run.
-17. **Any block may carry an `ask`.** One that can't be used, on a block that asks neither the door nor the scout, is refused at save (built in 6.4c).
-
-## Example
-
-```text
-1      line "trend trade"
-1.1      logic  "breakout"
-1.2      logic  "volume"
-1.3      if
-1.3a       branch "calm"      guard: vol.body < 2
-1.3a.1       order "buy full"     type: market
-1.3b       else
-1.3b.1       order "buy half"     type: market
-1.4      all
-1.4·1      order  "stop 2 atr"       type: stop_loss
-1.4·2      logic  "lost trend"  → order "sell"   type: market, side: sell
-1.4·3      listen "bad news"    → notify scout, → order "sell"
+```json
+{
+  "id": "timeout_exit",
+  "kind": "wait",
+  "if": "(now - entry.at) >= max_hold_ms"
+}
 ```
 
-### Cases
+## Auto-commit & optional `commit: true`
 
-These cases are `packages/spec/cases/blocks.json`, written and run by build plan 6.4b, with each rule's own cases.
+- **Automatic commit on `money` calls:** Passing any `money` call (`<orb>.trade`, `<orb>.transfer`) **automatically commits** the mission, transitioning it from exploration to a live trade and locking all prior steps so live edits cannot rewind before money moved.
+- **Optional explicit barrier (`commit: true`):** You may place `"commit": true` on a [`wait`](/reference/composer/blocks/wait) or non-money [`call`](/reference/composer/blocks/call) when a strategy needs an explicit commit barrier *before* any money moves.
 
-Each thing a strategy needs to say, and the block that says it.
+## Pure vs. effectful tools
 
-| To say | Use |
-|---|---|
-| Scan for an entry | `logic` |
-| Gate an entry on a condition | `logic` |
-| An entry | an `order` block |
-| A stop or a take profit on an entry | the entry's `stop_loss` or `take_profit` field, or an `order` block of that type |
-| A close | an `order` block with `type: "market"` and `side: "sell"` |
-| Exit logic that watches all the time | `logic` feeding an `order` close, inside an `all` |
-| A line never to cross | `logic` feeding an `order` close. Stopping all trading is the kill switch's job |
-| A stop on a venue with no resting orders | a `logic` block watches the price, then an `order` block sends a `market` order |
-| Which coins | the connection ([connections](/reference/composer/connections)) |
-| Guidance for the scout | a block's `directions` |
-| Items the scout must confirm | a `logic` block that asks the scout |
-| After an entry, earlier blocks must not fire again | rule 8 |
-| When any buy fills, switch every other buy off | tag them `buys`. Each buy's `on_pass` is `set(".buys", "active", false)` |
-| Shut down every order block at once | `set("order", "active", false)` |
+- **`pure: true` tools** (such as `indicators.ema`, `indicators.atr`, or custom pure quant threads) are called directly inside CEL expressions (`wait.if`, `let.values`, `set.values`, `if.if`, `watch.if`, `call.input` `{ "cel": ... }`). They are resolved in Phase 1 via Cap'n Web pipelined pure-gather plans before the tree steps.
+- **`effect` and `money` tools** (`pure: false`) are refused inside CEL at `check()` and can only be invoked via a [`call`](/reference/composer/blocks/call) leaf.
 
 ## See also
 
-- [The order block](/reference/composer/blocks/order)
-- [The strategy file](/reference/composer/strategy-file)
-- [The composer](/concepts/composer)
+- [`wait`](/reference/composer/blocks/wait)
+- [`let`](/reference/composer/blocks/let)
+- [`set`](/reference/composer/blocks/set)
+- [`call`](/reference/composer/blocks/call)
+- [Tool outputs](/reference/composer/tool-outputs)
+- [Protection postures](/reference/composer/protection)

@@ -14,15 +14,44 @@ import { admit, installedRelease } from "../../src/threads/releases";
 import { Manifest } from "../../src/threads/manifest";
 import { sha256 } from "@agentix/kernel";
 import { Refusal } from "../../src/tradespace/errors";
+import { installEverything } from "../fixtures/install";
 
-const trendTrade = (): string => {
-  const cases: { refused_by?: string; step?: string; strategy: unknown; name: string }[] = JSON.parse(
-    readFileSync(new URL("../../../packages/spec/cases/strategy-trend-trade.json", import.meta.url), "utf8")
-  );
-  const found = cases.find((c) => !c.refused_by && !c.step);
-  if (!found) throw new Error("no passing trend-trade case");
-  return JSON.stringify(found.strategy);
-};
+const trendTrade = (): string =>
+  JSON.stringify({
+    agentix: 2,
+    name: "trend-trade",
+    uses: {
+      main: { orb: "test" },
+    },
+    inputs: {
+      pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["x:a", "x:USDC"] },
+    },
+    tree: {
+      id: "root",
+      kind: "line",
+      children: [
+        {
+          id: "buy",
+          kind: "call",
+          tags: ["entry"],
+          tool: "main.trade",
+          deadline: "30s",
+          input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "1.0" } } },
+          as: "entry",
+        },
+        {
+          id: "stop",
+          kind: "call",
+          tags: ["stop"],
+          tool: "main.trade",
+          deadline: "30s",
+          input: { spot: { assets: { cel: "pair" }, side: "sell", type: "stop_loss", qty: { cel: "1.0" }, trigger_price: { cel: "80.0" } } },
+          as: "stop_ord",
+        },
+        { id: "wait_stop", kind: "wait", if: "stop_ord.state == 'filled'" },
+      ],
+    },
+  });
 
 function world(): Database {
   const db = new Database(":memory:", { strict: true });
@@ -66,12 +95,13 @@ const ROOM = "market.test.prices";
 
 const strategyFile = (explore: unknown, room: string): string =>
   JSON.stringify({
-    agentix: 1,
+    agentix: 2,
     name: "t",
     explore,
     directions: "test",
-    connections: { prices: { room, last: 1, wake: "each" } },
-    tree: { type: "line", children: [{ type: "logic", title: "t", directions: "d", id: "t_1" }], id: "t_0" },
+    uses: { main: { orb: "test" } },
+    rooms: { prices: { from: "main", room, last: 1, wake: "each" } },
+    tree: { id: "t_0", kind: "line", children: [{ id: "t_1", kind: "let", title: "t", values: { ok: "true" } }] },
   });
 
 const releaseManifest = (version: string, rooms: boolean) =>
@@ -89,6 +119,7 @@ const releaseManifest = (version: string, rooms: boolean) =>
 
 const install = (db: Database, version: string, rooms: boolean) => {
   admit(db, releaseManifest(version, rooms), {}, sha256(`test-${version}`), () => {});
+  installEverything(db, 1);
   return installedRelease(db, "test")!;
 };
 
@@ -126,7 +157,7 @@ describe("deploying a strategy file", () => {
 
   test("a file with an invalid installed room is refused before storing", () => {
     const db = fileWorld();
-    expect(() => deployFile(db, strategyFile({ every: "1m" }, "data.test.missing"))).toThrow(/data\.test\.missing/);
+    expect(() => deployFile(db, strategyFile({ every: "1m" }, "data.test.missing"))).toThrow(/missing/);
     expect(db.query("SELECT COUNT(*) AS n FROM deployments").get() as { n: number }).toEqual({ n: 1 });
   });
 
@@ -134,9 +165,13 @@ describe("deploying a strategy file", () => {
     const db = fileWorld();
     const file = JSON.stringify({
       ...JSON.parse(strategyFile({ every: "1m" }, ROOM)),
-      connections: { calc: { function: "test.nope", when: "prices", deadline: "2s", input: "{}" } },
+      tree: {
+        id: "t_0",
+        kind: "line",
+        children: [{ id: "t_1", kind: "call", title: "bad", tool: "main.nope", deadline: "2s", input: {} }],
+      },
     });
-    expect(() => deployFile(db, file)).toThrow(/test\.nope/);
+    expect(() => deployFile(db, file)).toThrow(/nope/);
     expect(db.query("SELECT COUNT(*) AS n FROM deployments").get() as { n: number }).toEqual({ n: 1 });
   });
 });

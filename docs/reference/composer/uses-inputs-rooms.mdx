@@ -1,0 +1,101 @@
+---
+title: "Uses, inputs, and rooms"
+description: "How an agentix: 2 strategy declares explicit thread capabilities (uses), read-only parameters (inputs), and continuous room subscriptions (rooms)."
+---
+
+An `agentix: 2` strategy file separates **what it can talk to** (`uses`), **what parameters it takes** (`inputs`), and **what continuous streams it subscribes to** (`rooms`) from the execution `tree`.
+
+## `uses` — Object-Capability Handles
+
+Holding a handle in `uses` is both the scope and the authorization to call tools or subscribe to rooms on that capability. There are **zero ambient capabilities** — `indicators`, `scout`, `telegram`, and every trading venue must be declared explicitly.
+
+Exactly **two** capability kinds exist:
+
+| Kind | Syntax | Scope | What it carries |
+|---|---|---|---|
+| **Orb** | `{ "orb": "<network>", "in_test"?: "pass" \| "block" \| "skip" }` | Authenticated account (`orb_id = N`) | The orb's credentials, private and public rooms (auto-resolving `{orb}`), and all tools on that orb's network and attached extensions. |
+| **Thread** | `{ "thread": "<name>", "in_test"?: "pass" \| "block" \| "skip" }` | Global / stateless thread (`orb_id = 0`) | Pure compute threads (`indicators`), agent threads (`scout`), messaging channels (`telegram`), and global data threads (`news`). Non-trading credentials (such as a Telegram `bot_token`) live in thread/tradespace secrets, never as a trading orb. |
+
+```jsonc
+"uses": {
+  "main":       { "orb": "binance-testnet" },
+  "indicators": { "thread": "indicators" },
+  "scout":      { "thread": "scout",    "in_test": "skip" },
+  "tg":         { "thread": "telegram", "in_test": "skip" }
+}
+```
+
+### `in_test` Policy on Capabilities
+
+In Studio backtests, `in_test` controls how non-money capabilities behave:
+
+- `"pass"` (default): pure tools compute in replay and money calls use the replay door. Effectful thread calls use compatible recorded replies at their journal visibility time. If none is available, the test refuses by tool name. Declare `"skip"` for optional effects.
+- `"skip"`: any `call` on this capability immediately resolves as `{ "ok": false, "value": null, "error": { "kind": "skipped_in_test", "message": "skipped in test" } }` when `"try": true` is set (or aborts cleanly if `"try"` is omitted).
+- `"block"`: refuses execution in backtests if reached.
+
+In `paper` sectors and Studio backtests, every `orb` capability must resolve to a thread declaring `capabilities.simulated: true` or `capabilities.fork: true`. Live-only real threads are refused at orb creation and backtest creation.
+
+## `inputs` — Read-Only Parameters
+
+`inputs` declares every configurable value the strategy reads in CEL or room asset bindings. Every input uses one uniform descriptor:
+
+```jsonc
+"inputs": {
+  "pair":        { "schema": { "type": "assets", "mode": "spot" },        "by": "fixed",  "default": ["binance:SOL", "binance:USDT"] },
+  "risk_atr":    { "schema": { "type": "number", "exclusiveMinimum": 0 }, "by": "fixed",  "default": 2.2 },
+  "max_hold_ms": { "schema": { "type": "integer", "minimum": 60000 },     "by": "deploy", "default": 14400000 }
+}
+```
+
+| Field | Required | Meaning |
+|---|---|---|
+| `schema` | Yes | JSON Schema (including `{ "type": "assets", "mode": "spot" }` for tradable pairs) checked statically by `check()` and enforced at deploy time. |
+| `by` | Yes | `"fixed"` (stays at the template's default unless edited in a new template version) or `"deploy"` (may be supplied or overridden when creating a deployment). |
+| `default` | No | Default value. Required when `by` is `"fixed"`; optional when `by` is `"deploy"`. |
+
+**Rules:**
+- Inputs are **strictly read-only** during mission execution (`set` cannot write to an input).
+- Every input name is in the root lexical scope and can be referenced directly in CEL (for example, `risk_atr`, `max_hold_ms`) and inside `rooms.<name>.assets`.
+
+## `rooms` — Continuous State (`subscribe`)
+
+`rooms` declares the rooms the strategy subscribes to. Every room delivers a newest-first list replaced whole, exposed in CEL with the fixed 3-field envelope:
+
+```jsonc
+{
+  "body":  [/* newest first; body[0] is the latest item */],
+  "as_of": 1764370000000,
+  "age":   1200
+}
+```
+
+### Relative Room Patterns
+
+Room patterns are written **relative to their `from` capability** in `uses` — never repeating the thread name inside the pattern:
+
+```jsonc
+"rooms": {
+  "bars":   { "from": "main", "room": "market.{assets}.bar.5m", "assets": ["pair"], "last": 100, "wake": "each" },
+  "quotes": { "from": "main", "room": "market.{assets}.quote",  "assets": ["pair"], "last": 5,   "wake": "each", "in_test": "block" }
+}
+```
+
+When `from` points to an `orb` capability (`main`), the Host resolves `market.{assets}.bar.5m` to `market.<thread>.{assets}.bar.5m` and binds `orb_id`, supporting private/authenticated rooms identically to public ones.
+
+### Room Descriptor Fields
+
+| Field | Required | Meaning |
+|---|---|---|
+| `from` | Yes | Local capability handle from `uses`. |
+| `room` | Yes | Relative room pattern declared by that capability. |
+| `assets` | No | Array of input names (such as `["pair"]`) or literal asset lists filling `{assets}`. Multi-asset rooms can be iterated with `each` on any combinator. |
+| `last` | Yes | Integer `>= 1`: how many newest items the room retains in `body`. |
+| `wake` | No | When arrivals trigger a cycle: `"each"` (default), `{ "every": "<duration>" }`, or `{ "all": "<duration>" }` (waits up to the deadline for all asset lists in a multi-asset room to arrive). |
+| `in_test` | No | `"pass"` (default) or `"block"` (live-only rooms such as real-time quotes that have no historical tape in backtests). |
+
+## See Also
+
+- [Strategy File (`agentix: 2`)](/reference/composer/strategy-file)
+- [Tool Outputs](/reference/composer/tool-outputs)
+- [CEL](/reference/composer/cel)
+- [Types](/reference/composer/types)

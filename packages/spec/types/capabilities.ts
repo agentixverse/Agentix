@@ -6,6 +6,10 @@ export interface Capabilities {
    */
   simulated?: boolean;
   /**
+   * Whether this real thread implements fork mode for paper sectors and backtests. Left out: false.
+   */
+  fork?: boolean;
+  /**
    * Market data: bars, quotes, depth, marks and funding.
    */
   market_data?: {

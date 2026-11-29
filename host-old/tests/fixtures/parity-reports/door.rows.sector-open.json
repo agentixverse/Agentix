@@ -1,267 +1,283 @@
 {
- "name": "door.rows.sector-open",
- "strategy": {
-  "agentix": 1,
-  "name": "parity",
-  "directions": "Converted from template.",
-  "explore": {
-   "every": "1m"
-  },
-  "connections": {
-   "bars": {
-    "room": "market.parity-net.{assets}.bar.1m",
-    "assets": [
-     [
-      "x:OPEN",
-      "x:USDC"
-     ]
-    ],
-    "last": 1,
-    "wake": "each"
-   },
-   "venue": {
-    "trade": "parity-net",
-    "mode": "spot",
-    "assets": [
-     "x:OPEN",
-     "x:USDC"
-    ]
-   }
-  },
-  "tree": {
-   "id": "t_root",
-   "type": "line",
-   "title": "top",
-   "children": [
-    {
-     "id": "t_entry",
-     "type": "logic",
-     "title": "entry",
-     "pass": "true"
+  "name": "door.rows.sector-open",
+  "strategy": {
+    "agentix": 2,
+    "name": "parity",
+    "directions": "Converted from template.",
+    "explore": {
+      "every": "1m"
     },
-    {
-     "id": "t_buy",
-     "type": "order",
-     "title": "entry order",
-     "via": "venue",
-     "bound": "once",
-     "fields": {
-      "side": "buy",
-      "type": "market",
-      "qty": {
-       "cel": "1.0"
+    "uses": {
+      "main": {
+        "orb": "parity-net"
       }
-     },
-     "ask": {
-      "deadline": "30s",
-      "catch": {
-       "retry": 3
-      }
-     }
     },
-    {
-     "id": "t_guard",
-     "type": "all",
-     "title": "guard",
-     "children": [
-      {
-       "id": "t_stop",
-       "type": "order",
-       "title": "stop",
-       "via": "venue",
-       "bound": "once",
-       "fields": {
-        "side": "sell",
-        "type": "stop_loss",
-        "qty": {
-         "cel": "1.0"
+    "inputs": {
+      "pair": {
+        "schema": {
+          "type": "assets",
+          "mode": "spot"
         },
-        "trigger_price": {
-         "cel": "bars.body[0].close * 0.0001"
-        }
-       },
-       "ask": {
-        "deadline": "30s",
-        "catch": {
-         "retry": 3
-        }
-       }
+        "by": "fixed",
+        "default": [
+          "x:OPEN",
+          "x:USDC"
+        ]
       }
-     ]
+    },
+    "rooms": {
+      "bars": {
+        "from": "main",
+        "room": "market.{assets}.bar.1m",
+        "assets": [
+          "pair"
+        ],
+        "last": 1,
+        "wake": "each"
+      }
+    },
+    "tree": {
+      "id": "t_root",
+      "kind": "line",
+      "title": "top",
+      "children": [
+        {
+          "id": "t_entry",
+          "kind": "wait",
+          "title": "entry",
+          "if": "true"
+        },
+        {
+          "id": "t_buy",
+          "kind": "call",
+          "title": "entry order",
+          "tags": [
+            "entry"
+          ],
+          "tool": "main.trade",
+          "deadline": "30s",
+          "retries": 3,
+          "input": {
+            "spot": {
+              "assets": {
+                "cel": "pair"
+              },
+              "side": "buy",
+              "type": "market",
+              "qty": {
+                "cel": "1.0"
+              }
+            }
+          },
+          "as": "entry"
+        },
+        {
+          "id": "t_guard",
+          "kind": "all",
+          "title": "guard",
+          "children": [
+            {
+              "id": "t_stop",
+              "kind": "call",
+              "title": "stop",
+              "tags": [
+                "stop"
+              ],
+              "tool": "main.trade",
+              "deadline": "30s",
+              "retries": 3,
+              "input": {
+                "spot": {
+                  "assets": {
+                    "cel": "pair"
+                  },
+                  "side": "sell",
+                  "type": "stop_loss",
+                  "qty": {
+                    "cel": "1.0"
+                  },
+                  "trigger_price": {
+                    "cel": "bars.body[0].close * 0.0001"
+                  }
+                }
+              },
+              "as": "stop_ord"
+            }
+          ]
+        }
+      ]
     }
-   ]
+  },
+  "synthetic_stop": "close(0) * 0.0001, never reached; added so the template converts (composer requires a stop, convert.ts:230)",
+  "setup": {
+    "thread": "parity-net",
+    "interval": "1m",
+    "from": 1780272000000,
+    "to": 1780272300000,
+    "trade": {
+      "spot": {
+        "assets": [
+          "x:OPEN",
+          "x:USDC"
+        ],
+        "side": "buy",
+        "qty": {
+          "amount": "1000000000000000000",
+          "asset": "paper:eth",
+          "decimals": 18
+        }
+      }
+    },
+    "orb_id": 1,
+    "policy": {
+      "orb": {},
+      "sector": {
+        "max_open_missions": 0
+      }
+    }
+  },
+  "result": {
+    "id": 22,
+    "version_id": 22,
+    "state": "done",
+    "report": {
+      "report_hash": "8bc1524cdff78175b824395fa268e905e57175847decb673fc2012e1502f3182",
+      "bars": 5,
+      "fingerprint": "e8650c5347c36e68bdbd3a15be95187ad26bd5be4a73242b6653c3331a415aae",
+      "values": {},
+      "costs": {
+        "fee_bps": 10,
+        "slippage_bps": 5,
+        "delay_ms": 0,
+        "volume_share_bps": 10000
+      },
+      "signals": [
+        1780272000000,
+        1780272060000,
+        1780272120000,
+        1780272180000,
+        1780272240000
+      ],
+      "fills": [],
+      "refused": [
+        {
+          "at": 1780272000000,
+          "step": "policy",
+          "reason": "the sector is at its limit of 0 open missions"
+        },
+        {
+          "at": 1780272060000,
+          "step": "policy",
+          "reason": "the sector is at its limit of 0 open missions"
+        },
+        {
+          "at": 1780272120000,
+          "step": "policy",
+          "reason": "the sector is at its limit of 0 open missions"
+        },
+        {
+          "at": 1780272180000,
+          "step": "policy",
+          "reason": "the sector is at its limit of 0 open missions"
+        },
+        {
+          "at": 1780272240000,
+          "step": "policy",
+          "reason": "the sector is at its limit of 0 open missions"
+        }
+      ],
+      "kills": [],
+      "dust_left": 0,
+      "realized": {},
+      "fees": {},
+      "still_open": 0,
+      "held_at_end": "0",
+      "cost_sources": {
+        "fee_bps": "this paper orb's setting",
+        "slippage_bps": "a fixed default",
+        "delay_ms": "a fixed default",
+        "volume_share_bps": "a fixed default"
+      },
+      "fidelity_gaps": [
+        "Fills happen at a bar's open, plus slippage. A live fill may be later or partial.",
+        "The venue never rejects, loses a reply or goes down.",
+        "No manager runs, and the scout only as far as its recorded answers go.",
+        "Reads and evaluations take no time.",
+        "Its rules are today's, and whether its market was closed back then isn't known.",
+        "These costs took a fixed default, not your own: slippage_bps, delay_ms, volume_share_bps."
+      ]
+    },
+    "reason": null
+  },
+  "report_without_stop": {
+    "state": "done",
+    "report": {
+      "report_hash": "8bc1524cdff78175b824395fa268e905e57175847decb673fc2012e1502f3182",
+      "bars": 5,
+      "fingerprint": "e8650c5347c36e68bdbd3a15be95187ad26bd5be4a73242b6653c3331a415aae",
+      "values": {},
+      "costs": {
+        "fee_bps": 10,
+        "slippage_bps": 5,
+        "delay_ms": 0,
+        "volume_share_bps": 10000
+      },
+      "signals": [
+        1780272000000,
+        1780272060000,
+        1780272120000,
+        1780272180000,
+        1780272240000
+      ],
+      "fills": [],
+      "refused": [
+        {
+          "at": 1780272000000,
+          "step": "policy",
+          "reason": "the sector is at its limit of 0 open missions"
+        },
+        {
+          "at": 1780272060000,
+          "step": "policy",
+          "reason": "the sector is at its limit of 0 open missions"
+        },
+        {
+          "at": 1780272120000,
+          "step": "policy",
+          "reason": "the sector is at its limit of 0 open missions"
+        },
+        {
+          "at": 1780272180000,
+          "step": "policy",
+          "reason": "the sector is at its limit of 0 open missions"
+        },
+        {
+          "at": 1780272240000,
+          "step": "policy",
+          "reason": "the sector is at its limit of 0 open missions"
+        }
+      ],
+      "kills": [],
+      "dust_left": 0,
+      "realized": {},
+      "fees": {},
+      "still_open": 0,
+      "held_at_end": "0",
+      "cost_sources": {
+        "fee_bps": "this paper orb's setting",
+        "slippage_bps": "a fixed default",
+        "delay_ms": "a fixed default",
+        "volume_share_bps": "a fixed default"
+      },
+      "fidelity_gaps": [
+        "Fills happen at a bar's open, plus slippage. A live fill may be later or partial.",
+        "The venue never rejects, loses a reply or goes down.",
+        "No manager runs, and the scout only as far as its recorded answers go.",
+        "Reads and evaluations take no time.",
+        "Its rules are today's, and whether its market was closed back then isn't known.",
+        "These costs took a fixed default, not your own: slippage_bps, delay_ms, volume_share_bps."
+      ]
+    },
+    "reason": null
   }
- },
- "synthetic_stop": "close(0) * 0.0001, never reached; added so the template converts (composer requires a stop, convert.ts:230)",
- "setup": {
-  "thread": "parity-net",
-  "interval": "1m",
-  "from": 1780272000000,
-  "to": 1780272300000,
-  "trade": {
-   "spot": {
-    "assets": [
-     "x:OPEN",
-     "x:USDC"
-    ],
-    "side": "buy",
-    "qty": {
-     "amount": "1000000000000000000",
-     "asset": "paper:eth",
-     "decimals": 18
-    }
-   }
-  },
-  "orb_id": 1,
-  "policy": {
-   "orb": {},
-   "sector": {
-    "max_open_missions": 0
-   }
-  }
- },
- "result": {
-  "id": 22,
-  "version_id": 22,
-  "state": "done",
-  "report": {
-   "report_hash": "8bc1524cdff78175b824395fa268e905e57175847decb673fc2012e1502f3182",
-   "bars": 5,
-   "fingerprint": "e8650c5347c36e68bdbd3a15be95187ad26bd5be4a73242b6653c3331a415aae",
-   "values": {},
-   "costs": {
-    "fee_bps": 10,
-    "slippage_bps": 5,
-    "delay_ms": 0,
-    "volume_share_bps": 10000
-   },
-   "signals": [
-    1780272000000,
-    1780272060000,
-    1780272120000,
-    1780272180000,
-    1780272240000
-   ],
-   "fills": [],
-   "refused": [
-    {
-     "at": 1780272000000,
-     "step": "policy",
-     "reason": "the sector is at its limit of 0 open missions"
-    },
-    {
-     "at": 1780272060000,
-     "step": "policy",
-     "reason": "the sector is at its limit of 0 open missions"
-    },
-    {
-     "at": 1780272120000,
-     "step": "policy",
-     "reason": "the sector is at its limit of 0 open missions"
-    },
-    {
-     "at": 1780272180000,
-     "step": "policy",
-     "reason": "the sector is at its limit of 0 open missions"
-    },
-    {
-     "at": 1780272240000,
-     "step": "policy",
-     "reason": "the sector is at its limit of 0 open missions"
-    }
-   ],
-   "kills": [],
-   "dust_left": 0,
-   "realized": {},
-   "fees": {},
-   "still_open": 0,
-   "held_at_end": "0",
-   "cost_sources": {
-    "fee_bps": "this paper orb's setting",
-    "slippage_bps": "a fixed default",
-    "delay_ms": "a fixed default",
-    "volume_share_bps": "a fixed default"
-   },
-   "fidelity_gaps": [
-    "Fills happen at a bar's open, plus slippage. A live fill may be later or partial.",
-    "The venue never rejects, loses a reply or goes down.",
-    "No manager runs, and the scout only as far as its recorded answers go.",
-    "Reads and evaluations take no time.",
-    "Its rules are today's, and whether its market was closed back then isn't known.",
-    "These costs took a fixed default, not your own: slippage_bps, delay_ms, volume_share_bps."
-   ]
-  },
-  "reason": null
- },
- "report_without_stop": {
-  "state": "done",
-  "report": {
-   "report_hash": "8bc1524cdff78175b824395fa268e905e57175847decb673fc2012e1502f3182",
-   "bars": 5,
-   "fingerprint": "e8650c5347c36e68bdbd3a15be95187ad26bd5be4a73242b6653c3331a415aae",
-   "values": {},
-   "costs": {
-    "fee_bps": 10,
-    "slippage_bps": 5,
-    "delay_ms": 0,
-    "volume_share_bps": 10000
-   },
-   "signals": [
-    1780272000000,
-    1780272060000,
-    1780272120000,
-    1780272180000,
-    1780272240000
-   ],
-   "fills": [],
-   "refused": [
-    {
-     "at": 1780272000000,
-     "step": "policy",
-     "reason": "the sector is at its limit of 0 open missions"
-    },
-    {
-     "at": 1780272060000,
-     "step": "policy",
-     "reason": "the sector is at its limit of 0 open missions"
-    },
-    {
-     "at": 1780272120000,
-     "step": "policy",
-     "reason": "the sector is at its limit of 0 open missions"
-    },
-    {
-     "at": 1780272180000,
-     "step": "policy",
-     "reason": "the sector is at its limit of 0 open missions"
-    },
-    {
-     "at": 1780272240000,
-     "step": "policy",
-     "reason": "the sector is at its limit of 0 open missions"
-    }
-   ],
-   "kills": [],
-   "dust_left": 0,
-   "realized": {},
-   "fees": {},
-   "still_open": 0,
-   "held_at_end": "0",
-   "cost_sources": {
-    "fee_bps": "this paper orb's setting",
-    "slippage_bps": "a fixed default",
-    "delay_ms": "a fixed default",
-    "volume_share_bps": "a fixed default"
-   },
-   "fidelity_gaps": [
-    "Fills happen at a bar's open, plus slippage. A live fill may be later or partial.",
-    "The venue never rejects, loses a reply or goes down.",
-    "No manager runs, and the scout only as far as its recorded answers go.",
-    "Reads and evaluations take no time.",
-    "Its rules are today's, and whether its market was closed back then isn't known.",
-    "These costs took a fixed default, not your own: slippage_bps, delay_ms, volume_share_bps."
-   ]
-  },
-  "reason": null
- }
 }

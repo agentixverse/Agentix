@@ -13,6 +13,7 @@ import { createSector } from "../../src/tradespace/sectors";
 import { fillLegs, post } from "../../src/trading/books";
 import { admitClose } from "../../src/trading/door";
 import { append } from "../../src/trading/journal";
+import { installEverything } from "../fixtures/install";
 
 const THREADS = join(import.meta.dir, "../../../threads");
 const PAPER_NET = Manifest.parse(JSON.parse(readFileSync(join(THREADS, "paper-net/agx.json"), "utf8")));
@@ -25,6 +26,7 @@ describe("admitClose with 'held' and omitted tradeId (F6)", () => {
     admit(db, PAPER_NET, {}, sha256("paper-net"), () => {});
     admit(db, PAPER_DEX, {}, sha256("paper-dex"), () => {});
     const { sector } = createSector(db, { command_id: "s1", name: "S", mode: "paper" });
+    installEverything(db, sector.id);
     const { orb } = createOrb(db, { command_id: "o1", sector_id: sector.id, name: "O", network: "paper-net", extensions: ["paper-dex"], starting: [{ amount: "100000000", asset: "paper:usdc", decimals: 6 }] });
     db.query("UPDATE orbs SET state = 'connected' WHERE id = ?").run(orb.id);
     const dexThreadId = (db.query("SELECT id FROM threads WHERE orb_id = ? AND name = 'paper-dex'").get(orb.id) as { id: number }).id;

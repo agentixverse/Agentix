@@ -72,14 +72,18 @@ function floorTick(i: Instrument, trigger: string, side: "buy" | "sell"): string
   const tick = scaled(i.tick_size, at);
   if (tick === 0n) return trigger;
   const below = price - (price % tick);
-  const fitted = side === "buy" || below === price ? below : below + tick;
+  // Already on the tick: unchanged, as written.
+  if (below === price) return trigger;
+  const fitted = side === "buy" ? below : below + tick;
   const text = String(fitted).padStart(at + 1, "0");
   const whole = text.slice(0, text.length - at);
   const fraction = text.slice(text.length - at).replace(/0+$/, "");
   return fraction ? `${whole}.${fraction}` : whole;
 }
-function onTick(i: Instrument, trigger: string, side: "buy" | "sell"): string {
-  return floorTick(i, trigger, side);
+/** An exit's price onto the tick on the side that never loosens it (door rule 4): a sell's goes up, a buy's down. */
+function onTick(i: Instrument, price: string, side: string | undefined): string {
+  if (side !== "buy" && side !== "sell") throw new Refused("instrument", `an exit at ${price} names no side to fit it by`);
+  return floorTick(i, price, side);
 }
 
 export const spot: Mode<SpotTrade> = {
@@ -107,29 +111,32 @@ export const spot: Mode<SpotTrade> = {
       }
       return { ...t, base: { asset: i.qty_asset, decimals: i.qty_decimals } };
     }
-    // A size the door worked out (`held`) floors onto the lot and must reach the minimum; a size the asker wrote is
-    // refused off it. A price the asker wrote is refused off the tick either way (spot rule 8).
-    const strictQty = as === "open" || asked === true;
-    const strictPrice = as === "open" || asked === true || asked === "held";
-    const minimum = as === "open" || asked === "held";
+    // An entry's size is refused off the lot. An exit's size floors onto it, never up (door rule 4): a strategy sizes
+    // it from what filled, net of a fee in base, so it is rarely on the lot. An exit that will be sent must still
+    // reach the minimum. A price the asker wrote is refused off the tick either way (spot rule 8).
+    const strictQty = as === "open";
+    // An entry's prices are refused off the tick; an exit's are put onto it by side, a literal one and a computed one alike.
+    const strictPrice = as === "open";
+    const minimum = as === "open" || asked !== false;
     const lotted = (q: MoneyWire) => {
       const fitted = onLot(i, q, minimum, strictQty);
       // Nothing left on the lot step is refused, never sent as 0, even where the venue names no minimum.
-      if (asked === "held" && BigInt(fitted.amount) === 0n) throw new Refused("instrument", `nothing of ${q.amount} held is a whole lot step of ${i.lot_step} on ${i.display}`);
+      if (as !== "open" && asked !== false && BigInt(fitted.amount) === 0n) throw new Refused("instrument", `nothing of ${q.amount}${asked === "held" ? " held" : ""} is a whole lot step of ${i.lot_step} on ${i.display}`);
       return fitted;
     };
-    if (as === "stop") return { ...t, qty: lotted(t.qty!), trigger_price: strictPrice ? requireTick(i, t.trigger_price!) : onTick(i, t.trigger_price!, t.side), ...(t.price !== undefined ? { price: requireTick(i, t.price) } : {}) };
+    if (as === "stop") return { ...t, qty: lotted(t.qty!), trigger_price: onTick(i, t.trigger_price!, t.side), ...(t.price !== undefined ? { price: onTick(i, t.price, t.side) } : {}) };
     const qty = lotted(t.qty!);
     t = { ...t, qty };
-    // A price the asker wrote sits on the tick or is refused, never moved: an entry's, and an exit's it asked for.
-    if (strictPrice) {
+    // An entry's price sits on the tick or is refused, never moved; an exit's is put onto it by side (door rule 4).
+    {
+      const fit = (p: string) => (strictPrice ? requireTick(i, p) : onTick(i, p, t.side));
       const fitted = { ...t };
-      if (fitted.price !== undefined) fitted.price = requireTick(i, fitted.price);
-      if (fitted.trigger_price !== undefined) fitted.trigger_price = requireTick(i, fitted.trigger_price);
-      for (const attachment of [fitted.stop_loss, fitted.take_profit] as const) {
+      if (fitted.price !== undefined) fitted.price = fit(fitted.price);
+      if (fitted.trigger_price !== undefined) fitted.trigger_price = fit(fitted.trigger_price);
+      for (const key of ["stop_loss", "take_profit"] as const) {
+        const attachment = fitted[key];
         if (!attachment) continue;
-        attachment.trigger_price = requireTick(i, attachment.trigger_price);
-        if (attachment.price !== undefined) attachment.price = requireTick(i, attachment.price);
+        fitted[key] = { ...attachment, trigger_price: fit(attachment.trigger_price), ...(attachment.price !== undefined ? { price: fit(attachment.price) } : {}) };
       }
       t = fitted as SpotTrade;
     }

@@ -64,12 +64,76 @@
             "additionalProperties": false
           },
           "description": "The calls to make."
+        },
+        "plan": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^p[0-9]+$"
+          },
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "title": "call",
+                "type": "object",
+                "properties": {
+                  "scope": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "tool": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "input": {}
+                },
+                "required": [
+                  "scope",
+                  "tool",
+                  "input"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "title": "map",
+                "type": "object",
+                "properties": {
+                  "$map": {
+                    "type": "object",
+                    "properties": {
+                      "items": {},
+                      "scope": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "tool": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "template": {}
+                    },
+                    "required": [
+                      "items",
+                      "scope",
+                      "tool",
+                      "template"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "$map"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "description": "Cap'n Web Phase 1 pure-gather DAG plan."
         }
       },
       "required": [
         "answer",
-        "event",
-        "calls"
+        "event"
       ],
       "additionalProperties": false,
       "title": "gather"

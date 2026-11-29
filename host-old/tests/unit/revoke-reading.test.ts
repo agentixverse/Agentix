@@ -16,16 +16,20 @@ const RELEASES = {
 } as const;
 
 // One file per way of reading a thread; each trades on a venue none of them is.
-const reading = (connection: Record<string, unknown>) =>
+const reading = (extra: { uses?: Record<string, unknown>; rooms?: Record<string, unknown> }) =>
   JSON.stringify({
-    agentix: 1, name: "r", directions: "d", explore: { every: "1m" },
-    connections: { venue: { trade: "paper-dex", mode: "spot", assets: ["paper:eth", "paper:usdc"] }, read: connection },
-    tree: { id: "t_0", type: "line", title: "t", children: [] },
+    agentix: 2,
+    name: "r",
+    directions: "d",
+    explore: { every: "1m" },
+    uses: { main: { orb: "paper-dex" }, ...(extra.uses ?? {}) },
+    ...(extra.rooms ? { rooms: extra.rooms } : {}),
+    tree: { id: "t_0", kind: "line", title: "t", children: [] },
   });
 const FILES = {
-  indicators: reading({ function: "indicators.sma", when: "bars", deadline: "5s", input: "{}" }),
-  "fault-dex": reading({ room: "market.fault-dex.{assets}.bar.1m", assets: [["x:ok-ok", "x:USDC"]], last: 1, wake: "each" }),
-  "news-feed": reading({ room: "data.news-feed.news-eth", last: 1, wake: "each" }),
+  indicators: reading({ uses: { indicators: { thread: "indicators" } } }),
+  "fault-dex": reading({ uses: { fd: { orb: "fault-dex" } }, rooms: { bars: { from: "fd", room: "market.{assets}.bar.1m", last: 1, wake: "each" } } }),
+  "news-feed": reading({ uses: { nf: { thread: "news-feed" } }, rooms: { news: { from: "nf", room: "data.news-feed.news-eth", last: 1, wake: "each" } } }),
 } as const;
 
 function world() {
@@ -37,7 +41,7 @@ function world() {
   db.run("INSERT INTO template_versions (id, template_id, hash, created_at) VALUES (1, 1, 'v', ?)", [now]);
   for (const [name, manifest] of Object.entries(RELEASES)) db.run("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES (?, ?, '1.0.0', ?, 'installed', 1)", [`h-${name}`, name, manifest]);
   // Deployment 1 reads indicators, 2 fault-dex, 3 news-feed; 4 reads nothing of them. Each holds a live trade.
-  const files = [...Object.values(FILES), reading({ value: { type: "number" }, set_by: "written", is: 1 })];
+  const files = [...Object.values(FILES), reading({})];
   files.forEach((file, i) => {
     const id = i + 1;
     db.run("INSERT INTO deployments (id, sector_id, version_id, state, file, command_id, command_hash, created_at) VALUES (?, 1, 1, 'deployed', ?, ?, 'h', ?)", [id, file, `c-d${id}`, now]);

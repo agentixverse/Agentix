@@ -6,37 +6,48 @@
       "composer/missions.13"
     ],
     "strategy": {
-      "agentix": 1,
+      "agentix": 2,
       "name": "explore-once",
       "directions": "One trade, then it winds itself down.",
       "explore": "once",
-      "connections": {
-        "venue": { "trade": "paper-dex", "mode": "spot", "assets": ["paper:ETH", "paper:USDC"] },
-        "qty": { "value": { "type": "number", "exclusiveMinimum": 0 }, "set_by": "open" },
-        "trigger": { "value": { "type": "number", "exclusiveMinimum": 0 }, "set_by": "open" }
+      "uses": {
+        "main": { "orb": "paper-net" }
+      },
+      "inputs": {
+        "pair": { "schema": { "type": "assets", "mode": "spot" }, "by": "fixed", "default": ["paper:ETH", "paper:USDC"] },
+        "qty": { "schema": { "type": "number", "exclusiveMinimum": 0 }, "by": "deploy" },
+        "trigger": { "schema": { "type": "number", "exclusiveMinimum": 0 }, "by": "deploy" }
       },
       "tree": {
         "id": "eo_0",
-        "type": "line",
+        "kind": "line",
         "title": "one trade",
         "children": [
           {
             "id": "eo_buy",
-            "type": "order",
+            "kind": "call",
             "title": "buy",
-            "via": "venue",
-            "bound": "once",
-            "fields": { "side": "buy", "type": "market", "qty": { "cel": "qty" } },
-            "ask": { "deadline": "1h", "catch": "up" }
+            "tags": ["entry"],
+            "tool": "main.trade",
+            "deadline": "1h",
+            "input": { "spot": { "assets": { "cel": "pair" }, "side": "buy", "type": "market", "qty": { "cel": "qty" } } },
+            "as": "entry"
           },
           {
             "id": "eo_stop",
-            "type": "order",
+            "kind": "call",
             "title": "stop",
-            "via": "venue",
-            "bound": "once",
-            "fields": { "side": "sell", "type": "stop_loss", "qty": { "cel": "qty" }, "trigger_price": { "cel": "trigger" } },
-            "ask": { "deadline": "1h", "catch": "up" }
+            "tags": ["stop"],
+            "tool": "main.trade",
+            "deadline": "1h",
+            "input": { "spot": { "assets": { "cel": "pair" }, "side": "sell", "type": "stop_loss", "qty": { "cel": "entry.qty" }, "trigger_price": { "cel": "trigger" } } },
+            "as": "stop_ord"
+          },
+          {
+            "id": "eo_wait",
+            "kind": "wait",
+            "title": "wait stop",
+            "if": "stop_ord.state == 'filled'"
           }
         ]
       }

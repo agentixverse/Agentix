@@ -18,18 +18,17 @@ const T0 = 1_700_000_000_000;
 
 function strategy(trigger: string) {
   return JSON.stringify({
-    agentix: 1, name: "r3", directions: "t", explore: "once",
-    connections: {
-      bars: { room: "market.parity-net.x:OPEN-x:USDC.bar.1m", assets: [["x:OPEN", "x:USDC"]], last: 1, wake: "each" },
-      venue: { trade: "parity-net", mode: "spot", assets: ["x:OPEN", "x:USDC"] },
-    },
+    agentix: 2, name: "r3", directions: "t", explore: "once",
+    uses: { main: { orb: "parity-net" } },
+    inputs: { pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["x:OPEN", "x:USDC"] } },
+    rooms: { bars: { from: "main", room: "market.{assets}.bar.1m", assets: ["pair"], last: 1, wake: "each" } },
     tree: {
-      type: "line", title: "t", id: "n_1", children: [
-        { type: "logic", title: "gate", pass: "true", id: "n_1_1" },
+      kind: "line", title: "t", id: "n_1", children: [
+        { kind: "wait", title: "gate", if: "true", id: "n_1_1" },
         {
-          type: "order", title: "buy", via: "venue", bound: "once",
-          fields: { side: "buy", type: "market", qty: { cel: "100.0" }, stop_loss: { trigger_price: { cel: trigger } } },
-          ask: { deadline: "1h", catch: "up" }, id: "n_1_2",
+          kind: "call", title: "buy", tool: "main.trade",
+          input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "100.0" }, stop_loss: { trigger_price: { cel: trigger } } } },
+          deadline: "1h", id: "n_1_2",
         },
       ],
     },
@@ -152,30 +151,30 @@ describe("the replay (R3)", () => {
 // to the second order block only because the first order's `done` answer reached it parseable
 // (numeric price, decimal filled, trade id, and a terminal status). If the fill payload is
 // malformed (the composer drops it), no stop and no exit ask ever fire and the mission stays open.
+// v1 `catch: "up"` → `deadline` only: a call without `try` that misses its deadline aborts the mission (docs/reference/composer/codes.mdx:62).
 function threeOrderStrategy() {
   return JSON.stringify({
-    agentix: 1, name: "r3", directions: "t", explore: "once",
-    connections: {
-      bars: { room: "market.parity-net.x:OPEN-x:USDC.bar.1m", assets: [["x:OPEN", "x:USDC"]], last: 1, wake: "each" },
-      venue: { trade: "parity-net", mode: "spot", assets: ["x:OPEN", "x:USDC"] },
-    },
+    agentix: 2, name: "r3", directions: "t", explore: "once",
+    uses: { main: { orb: "parity-net" } },
+    inputs: { pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["x:OPEN", "x:USDC"] } },
+    rooms: { bars: { from: "main", room: "market.{assets}.bar.1m", assets: ["pair"], last: 1, wake: "each" } },
     tree: {
-      type: "line", title: "t", id: "n_1", children: [
-        { type: "logic", title: "gate", pass: "true", id: "n_1_1" },
+      kind: "line", title: "t", id: "n_1", children: [
+        { kind: "wait", title: "gate", if: "true", id: "n_1_1" },
         {
-          type: "order", title: "buy", via: "venue", bound: "once",
-          fields: { side: "buy", type: "market", qty: { cel: "100.0" } },
-          ask: { deadline: "1h", catch: "up" }, id: "n_1_2",
+          kind: "call", title: "buy", tool: "main.trade",
+          input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "100.0" } } },
+          deadline: "1h", id: "n_1_2",
         },
         {
-          type: "order", title: "stop", via: "venue", bound: "once",
-          fields: { side: "sell", type: "stop_loss", qty: { cel: "99.9" }, trigger_price: { cel: "105.0" } },
-          ask: { deadline: "1h", catch: "up" }, id: "n_1_3",
+          kind: "call", title: "stop", tool: "main.trade",
+          input: { spot: { assets: { cel: "pair" }, side: "sell", type: "stop_loss", qty: { cel: "99.9" }, trigger_price: { cel: "105.0" } } },
+          deadline: "1h", id: "n_1_3",
         },
         {
-          type: "order", title: "exit", via: "venue", bound: "once",
-          fields: { side: "sell", type: "market", qty: { cel: "100.0" } },
-          ask: { deadline: "1h", catch: "up" }, id: "n_1_4",
+          kind: "call", title: "exit", tool: "main.trade",
+          input: { spot: { assets: { cel: "pair" }, side: "sell", type: "market", qty: { cel: "100.0" } } },
+          deadline: "1h", id: "n_1_4",
         },
       ],
     },
@@ -205,16 +204,15 @@ test("buy, stop, exit in sequence: the composer acts on the numeric fill payload
 // A standalone stop (armed at the bar-N boundary its arming event closes, with a trigger inside that same bar) is still taken inside that bar: the arming drain evaluates the containing bar now (`fireStopAt(-1)`), so the stop fires at the containing bar's close. Without it the stop would only be checked from the next bar onward (never). Here the stop is placed mid-bar1 — a clock event inside bar1 [T0+60s, T0+120s) — and still fires at bar1's close.
 test("a stop armed mid-bar still fires inside that bar", async () => {
   const file = JSON.stringify({
-    agentix: 1, name: "r3", directions: "t", explore: "once",
-    connections: {
-      bars: { room: "market.parity-net.x:OPEN-x:USDC.bar.1m", assets: [["x:OPEN", "x:USDC"]], last: 1, wake: "each" },
-      venue: { trade: "parity-net", mode: "spot", assets: ["x:OPEN", "x:USDC"] },
-    },
+    agentix: 2, name: "r3", directions: "t", explore: "once",
+    uses: { main: { orb: "parity-net" } },
+    inputs: { pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["x:OPEN", "x:USDC"] } },
+    rooms: { bars: { from: "main", room: "market.{assets}.bar.1m", assets: ["pair"], last: 1, wake: "each" } },
     tree: {
-      type: "line", title: "t", id: "n_1", children: [
-        { type: "logic", title: "gate", pass: "true", id: "n_1_1" },
-        { type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "100.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_2" },
-        { type: "order", title: "stop", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "99.9" }, trigger_price: { cel: "105.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_3" },
+      kind: "line", title: "t", id: "n_1", children: [
+        { kind: "wait", title: "gate", if: "true", id: "n_1_1" },
+        { kind: "call", title: "buy", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "100.0" } } }, deadline: "1h", id: "n_1_2" },
+        { kind: "call", title: "stop", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "sell", type: "stop_loss", qty: { cel: "99.9" }, trigger_price: { cel: "105.0" } } }, deadline: "1h", id: "n_1_3" },
       ],
     },
   });
@@ -234,45 +232,31 @@ test("a stop armed mid-bar still fires inside that bar", async () => {
 // Cost basis must not leak from one mission into the next (decision 20, priced): each mission's
 // start resets `spent`. Two identical full rounds (with exits that leave lot dust) must therefore
 // realize identical P&L; with the leak, round 2's realized is higher by the dust leftover's cost.
+// v2: a mission is one pass of the tree (docs/reference/composer/missions.mdx), so the two rounds are two
+// explorations of one buy → stop → sell tree; the gate (`now`, cel.mdx:37) holds mission 2 until T0+200s.
 test("the second mission's realized does not include the first mission's dust cost", async () => {
   const file = JSON.stringify({
-    agentix: 1, name: "r3", directions: "t", explore: "once",
-    connections: {
-      bars: { room: "market.parity-net.x:OPEN-x:USDC.bar.1m", assets: [["x:OPEN", "x:USDC"]], last: 1, wake: "each" },
-      venue: { trade: "parity-net", mode: "spot", assets: ["x:OPEN", "x:USDC"] },
-    },
+    agentix: 2, name: "r3", directions: "t", explore: { every: "1m" },
+    uses: { main: { orb: "parity-net" } },
+    inputs: { pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["x:OPEN", "x:USDC"] } },
+    rooms: { bars: { from: "main", room: "market.{assets}.bar.1m", assets: ["pair"], last: 1, wake: "each" } },
     tree: {
-      type: "line", title: "t", id: "n_1", children: [
-        { type: "logic", title: "gate", pass: "true", id: "n_1_1" },
+      kind: "line", title: "t", id: "n_1", children: [
+        { kind: "wait", title: "gate", if: "now < 1700000060000 || now >= 1700000200000", id: "n_1_1" },
         {
-          type: "order", title: "b1", via: "venue", bound: "once",
-          fields: { side: "buy", type: "market", qty: { cel: "1.0" } },
-          ask: { deadline: "1h", catch: "up" }, id: "n_1_2",
+          kind: "call", title: "b", tool: "main.trade",
+          input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "1.0" } } },
+          deadline: "1h", id: "n_1_2",
         },
         {
-          type: "order", title: "stop1", via: "venue", bound: "once",
-          fields: { side: "sell", type: "stop_loss", qty: { cel: "0.999" }, trigger_price: { cel: "90.0" } },
-          ask: { deadline: "1h", catch: "up" }, id: "n_1_3",
+          kind: "call", title: "stop", tool: "main.trade",
+          input: { spot: { assets: { cel: "pair" }, side: "sell", type: "stop_loss", qty: { cel: "0.999" }, trigger_price: { cel: "90.0" } } },
+          deadline: "1h", id: "n_1_3",
         },
         {
-          type: "order", title: "s1", via: "venue", bound: "once",
-          fields: { side: "sell", type: "market", qty: { cel: "0.9995" } },
-          ask: { deadline: "1h", catch: "up" }, id: "n_1_4",
-        },
-        {
-          type: "order", title: "b2", via: "venue", bound: "once",
-          fields: { side: "buy", type: "market", qty: { cel: "1.0" } },
-          ask: { deadline: "1h", catch: "up" }, id: "n_1_5",
-        },
-        {
-          type: "order", title: "stop2", via: "venue", bound: "once",
-          fields: { side: "sell", type: "stop_loss", qty: { cel: "0.999" }, trigger_price: { cel: "90.0" } },
-          ask: { deadline: "1h", catch: "up" }, id: "n_1_6",
-        },
-        {
-          type: "order", title: "s2", via: "venue", bound: "once",
-          fields: { side: "sell", type: "market", qty: { cel: "0.9995" } },
-          ask: { deadline: "1h", catch: "up" }, id: "n_1_7",
+          kind: "call", title: "s", tool: "main.trade",
+          input: { spot: { assets: { cel: "pair" }, side: "sell", type: "market", qty: { cel: "0.9995" } } },
+          deadline: "1h", id: "n_1_4",
         },
       ],
     },
@@ -326,15 +310,14 @@ test("cancelling a replay settles its report", async () => {
 describe("R3 hold fixes (manager 21 Nov)", () => {
   test("a standalone stop sells only its fitted quantity, not the whole position", async () => {
     const file = JSON.stringify({
-      agentix: 1, name: "r3", directions: "t", explore: "once",
-      connections: {
-        bars: { room: "market.parity-net.x:OPEN-x:USDC.bar.1m", assets: [["x:OPEN", "x:USDC"]], last: 1, wake: "each" },
-        venue: { trade: "parity-net", mode: "spot", assets: ["x:OPEN", "x:USDC"] },
-      },
-      tree: { type: "line", title: "t", id: "n_1", children: [
-        { type: "logic", title: "gate", pass: "true", id: "n_1_1" },
-        { type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "1.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_2" },
-        { type: "order", title: "stop", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "0.5" }, trigger_price: { cel: "105.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_3" },
+      agentix: 2, name: "r3", directions: "t", explore: "once",
+      uses: { main: { orb: "parity-net" } },
+      inputs: { pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["x:OPEN", "x:USDC"] } },
+      rooms: { bars: { from: "main", room: "market.{assets}.bar.1m", assets: ["pair"], last: 1, wake: "each" } },
+      tree: { kind: "line", title: "t", id: "n_1", children: [
+        { kind: "wait", title: "gate", if: "true", id: "n_1_1" },
+        { kind: "call", title: "buy", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "1.0" } } }, deadline: "1h", id: "n_1_2" },
+        { kind: "call", title: "stop", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "sell", type: "stop_loss", qty: { cel: "0.5" }, trigger_price: { cel: "105.0" } } }, deadline: "1h", id: "n_1_3" },
       ] },
     });
     const events = batchEvents({
@@ -353,16 +336,15 @@ describe("R3 hold fixes (manager 21 Nov)", () => {
 
   test("a quantity-limited exit leaves the sellable residue open, not dust", async () => {
     const file = JSON.stringify({
-      agentix: 1, name: "r3", directions: "t", explore: "once",
-      connections: {
-        bars: { room: "market.parity-net.x:OPEN-x:USDC.bar.1m", assets: [["x:OPEN", "x:USDC"]], last: 1, wake: "each" },
-        venue: { trade: "parity-net", mode: "spot", assets: ["x:OPEN", "x:USDC"] },
-      },
-      tree: { type: "line", title: "t", id: "n_1", children: [
-        { type: "logic", title: "gate", pass: "true", id: "n_1_1" },
-        { type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "1.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_2" },
-        { type: "order", title: "stop", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "0.999" }, trigger_price: { cel: "90.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_3" },
-        { type: "order", title: "s1", via: "venue", bound: "once", fields: { side: "sell", type: "market", qty: { cel: "0.5" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_4" },
+      agentix: 2, name: "r3", directions: "t", explore: "once",
+      uses: { main: { orb: "parity-net" } },
+      inputs: { pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["x:OPEN", "x:USDC"] } },
+      rooms: { bars: { from: "main", room: "market.{assets}.bar.1m", assets: ["pair"], last: 1, wake: "each" } },
+      tree: { kind: "line", title: "t", id: "n_1", children: [
+        { kind: "wait", title: "gate", if: "true", id: "n_1_1" },
+        { kind: "call", title: "buy", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "1.0" } } }, deadline: "1h", id: "n_1_2" },
+        { kind: "call", title: "stop", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "sell", type: "stop_loss", qty: { cel: "0.999" }, trigger_price: { cel: "90.0" } } }, deadline: "1h", id: "n_1_3" },
+        { kind: "call", title: "s1", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "sell", type: "market", qty: { cel: "0.5" } } }, deadline: "1h", id: "n_1_4" },
       ] },
     });
     const flat = [bar(T0, 110, 110, 110, 110), bar(T0 + 60_000, 110, 110, 110, 110), bar(T0 + 120_000, 110, 110, 110, 110), bar(T0 + 180_000, 110, 110, 110, 110)];
@@ -380,14 +362,13 @@ describe("R3 hold fixes (manager 21 Nov)", () => {
 
   test("the terminal filled uses the instrument's quantity precision", async () => {
     const file = JSON.stringify({
-      agentix: 1, name: "r3", directions: "t", explore: "once",
-      connections: {
-        bars: { room: "market.parity-net.x:OPEN-x:USDC.bar.1m", assets: [["x:OPEN", "x:USDC"]], last: 1, wake: "each" },
-        venue: { trade: "parity-net", mode: "spot", assets: ["x:OPEN", "x:USDC"] },
-      },
-      tree: { type: "line", title: "t", id: "n_1", children: [
-        { type: "logic", title: "gate", pass: "true", id: "n_1_1" },
-        { type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "1.005" }, stop_loss: { trigger_price: { cel: "95.0" } } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_2" },
+      agentix: 2, name: "r3", directions: "t", explore: "once",
+      uses: { main: { orb: "parity-net" } },
+      inputs: { pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["x:OPEN", "x:USDC"] } },
+      rooms: { bars: { from: "main", room: "market.{assets}.bar.1m", assets: ["pair"], last: 1, wake: "each" } },
+      tree: { kind: "line", title: "t", id: "n_1", children: [
+        { kind: "wait", title: "gate", if: "true", id: "n_1_1" },
+        { kind: "call", title: "buy", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "1.005" }, stop_loss: { trigger_price: { cel: "95.0" } } } }, deadline: "1h", id: "n_1_2" },
       ] },
     });
     const events = batchEvents({
@@ -400,8 +381,9 @@ describe("R3 hold fixes (manager 21 Nov)", () => {
     link.take = (e) => { captured.push(JSON.parse(JSON.stringify(e))); return innerTake(e); };
     const batch = { ...batchFor("105.0"), file, events, instrument: { ...instrument, qty_decimals: 6 }, trade: { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: { amount: "1005000", asset: "paper:eth", decimals: 6 }, type: "market" } } } as never;
     await replayBatch(batch, link);
-    const done = (captured as { body?: { status?: string; filled?: string } }[]).find((e) => e.body?.status === "done" && e.body.filled !== undefined);
-    expect(done?.body?.filled).toBe("1.005"); // the venue-filled nominal at the instrument's 6 decimals (live reportOf sums the venue's fills, not the settled base)
+    const done = (captured as { body?: { value?: { state?: string; qty?: number } } }[]).find((e) => e.body?.value?.state === "filled");
+    // v2 OrderHandle.qty is the net filled base after fee-in-base (tool-outputs.mdx:57); 1.005 fitted × (1 − 0.001) — exact, so the precision is still pinned.
+    expect(done?.body?.value?.qty).toBe(1.003995);
   }, 60_000);
 
   test("fills carry the batch's recorded mission id", async () => {
@@ -417,20 +399,21 @@ describe("R3 hold fixes (manager 21 Nov)", () => {
   }, 60_000);
 
   test("unmatched labels journal and scout asks apart", async () => {
-    // One-way asks stay labelled by their own connection: a cant_say report is on the journal, and a scout call for a
-    // mission the program doesn't hold is answered back on the scout - neither is answered.
+    // Keep the journal and Scout identities distinct even when a recorded Scout row shares the timestamp.
     const file = JSON.stringify({
-      agentix: 1, name: "r3-scout", directions: "t", explore: "once",
-      connections: {
-        bars: { room: "market.parity-net.x:OPEN-x:USDC.bar.1m", assets: [["x:OPEN", "x:USDC"]], last: 1, wake: "each" },
-        scout: { channel: "scout" },
-      },
-      tree: { type: "line", title: "t", id: "n_1", children: [
-        { type: "logic", title: "gate", pass: "bars.body[0].close > 0.0", id: "n_1_1" },
+      agentix: 2, name: "r3-scout", directions: "t", explore: "once",
+      uses: { main: { orb: "parity-net" }, journal: { thread: "journal" }, scout: { thread: "scout" } },
+      inputs: { pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["x:OPEN", "x:USDC"] } },
+      rooms: { bars: { from: "main", room: "market.{assets}.bar.1m", assets: ["pair"], last: 1, wake: "each" } },
+      tree: { kind: "line", id: "n_1", children: [
+        { kind: "wait", if: "bars.body[0].close > 0.0", id: "n_1_1" },
+        { kind: "call", tool: "journal.ask_x", input: {}, try: true, id: "n_journal" },
+        { kind: "call", tool: "scout.notify", input: { text: "replay fixture" }, try: true, id: "n_scout" },
       ] },
     });
-    const events = batchEvents({ file, interval: "1m", from: T0, to: T0 + 280_000, ms: 60_000, bars, others: {}, data: {}, thread: "parity-net", assets: ["x:OPEN", "x:USDC"], missions: [] });
-    const batch = { ...batchFor("105.0"), file, events, scoutAnswered: { sx: [{ cause: "sx", at: T0, tool: "fill", input: {}, mission: 99 }] } } as never;
+    const batch = batchForFile(file, bars, {
+      scoutAnswered: { sx: [{ cause: "sx", at: T0, seq: 1, tool: "fill", input: {}, mission: 99 }] },
+    });
     const [report] = await replayBatch(batch);
     expect(report!.unmatched.some((u) => u.connection === "journal")).toBe(true);
     expect(report!.unmatched.some((u) => u.connection === "scout")).toBe(true);
@@ -438,14 +421,13 @@ describe("R3 hold fixes (manager 21 Nov)", () => {
   }, 60_000);
   test("an entry placed at T0+60s fills at T0+60s, like priced()", async () => {
     const file = JSON.stringify({
-      agentix: 1, name: "r3", directions: "t", explore: "once",
-      connections: {
-        bars: { room: "market.parity-net.x:OPEN-x:USDC.bar.1m", assets: [["x:OPEN", "x:USDC"]], last: 1, wake: "each" },
-        venue: { trade: "parity-net", mode: "spot", assets: ["x:OPEN", "x:USDC"] },
-      },
-      tree: { type: "line", title: "t", id: "n_1", children: [
-        { type: "logic", title: "gate", pass: "bars.body[0].close > 0.0", id: "n_1_1" },
-        { type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "100.0" }, stop_loss: { trigger_price: { cel: "95.0" } } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_2" },
+      agentix: 2, name: "r3", directions: "t", explore: "once",
+      uses: { main: { orb: "parity-net" } },
+      inputs: { pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["x:OPEN", "x:USDC"] } },
+      rooms: { bars: { from: "main", room: "market.{assets}.bar.1m", assets: ["pair"], last: 1, wake: "each" } },
+      tree: { kind: "line", title: "t", id: "n_1", children: [
+        { kind: "wait", title: "gate", if: "bars.body[0].close > 0.0", id: "n_1_1" },
+        { kind: "call", title: "buy", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "100.0" }, stop_loss: { trigger_price: { cel: "95.0" } } } }, deadline: "1h", id: "n_1_2" },
       ] },
     });
     const events = batchEvents({
@@ -459,15 +441,14 @@ describe("R3 hold fixes (manager 21 Nov)", () => {
   }, 60_000);
   test("a stop armed mid-bar fires inside its containing bar, at the bar's close", async () => {
     const file = JSON.stringify({
-      agentix: 1, name: "r3", directions: "t", explore: "once",
-      connections: {
-        bars: { room: "market.parity-net.x:OPEN-x:USDC.bar.1m", assets: [["x:OPEN", "x:USDC"]], last: 1, wake: "each" },
-        venue: { trade: "parity-net", mode: "spot", assets: ["x:OPEN", "x:USDC"] },
-      },
-      tree: { type: "line", title: "t", id: "n_1", children: [
-        { type: "logic", title: "gate", pass: "bars.body[0].close > 0.0", id: "n_1_1" },
-        { type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "1.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_2" },
-        { type: "order", title: "stop", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "0.999" }, trigger_price: { cel: "105.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_3" },
+      agentix: 2, name: "r3", directions: "t", explore: "once",
+      uses: { main: { orb: "parity-net" } },
+      inputs: { pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["x:OPEN", "x:USDC"] } },
+      rooms: { bars: { from: "main", room: "market.{assets}.bar.1m", assets: ["pair"], last: 1, wake: "each" } },
+      tree: { kind: "line", title: "t", id: "n_1", children: [
+        { kind: "wait", title: "gate", if: "bars.body[0].close > 0.0", id: "n_1_1" },
+        { kind: "call", title: "buy", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "1.0" } } }, deadline: "1h", id: "n_1_2" },
+        { kind: "call", title: "stop", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "sell", type: "stop_loss", qty: { cel: "0.999" }, trigger_price: { cel: "105.0" } } }, deadline: "1h", id: "n_1_3" },
       ] },
     });
     const withBar2 = [bar(T0, 110, 110, 110, 110), bar(T0 + 60_000, 110, 112, 100, 110), bar(T0 + 120_000, 110, 112, 100, 110), bar(T0 + 180_000, 110, 110, 110, 110), bar(T0 + 240_000, 110, 110, 110, 110)];
@@ -490,68 +471,73 @@ describe("R3 hold fixes (manager 21 Nov)", () => {
     expect(stop?.at).toBe(T0 + 180_000);
   }, 60_000);
 
-  test("a gather that returns a buy commit produces fills", async () => {
-    const { canonicalHash } = await import("@agentix/kernel");
+  test("a recorded effectful tool reply gates a buy in v2 replay", async () => {
     const file = JSON.stringify({
-      agentix: 1, name: "r3-gather", directions: "t", explore: "once",
-      connections: {
-        bars: { room: "market.parity-net.x:OPEN-x:USDC.bar.1m", assets: [["x:OPEN", "x:USDC"]], last: 1, wake: "each" },
-        sma: { function: "paper-dex.sma", when: "bars", deadline: "2s", input: "{'values': bars.body.map(b, b.close)}" },
-        venue: { trade: "parity-net", mode: "spot", assets: ["x:OPEN", "x:USDC"] },
-      },
-      tree: { type: "line", title: "t", id: "n_1", children: [
-        { type: "logic", title: "gate", pass: "sma.body > 0.0", id: "n_1_1" },
-        { type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "1.0" }, stop_loss: { trigger_price: { cel: "95.0" } } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_2" },
+      agentix: 2, name: "r3-recorded-buy", directions: "t", explore: "once",
+      uses: { main: { orb: "parity-net" }, feed: { thread: "paper-dex", in_test: "pass" } },
+      inputs: { pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["x:OPEN", "x:USDC"] } },
+      rooms: { bars: { from: "main", room: "market.{assets}.bar.1m", assets: ["pair"], last: 1, wake: "each" } },
+      tree: { kind: "line", id: "n_1", children: [
+        { kind: "wait", if: "bars.body.size() > 0", id: "n_bars" },
+        { kind: "call", tool: "feed.sma", input: { values: { cel: "bars.body.map(b, b.close)" } }, as: "sma", deadline: "2s", id: "n_sma" },
+        { kind: "if", if: "sma > 0.0", id: "n_gate", then: [
+          { kind: "call", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "1.0" }, stop_loss: { trigger_price: { cel: "95.0" } } } }, deadline: "1h", id: "n_buy" },
+        ] },
       ] },
     });
     const surface = JSON.stringify({
-      rooms: { "market.parity-net.x:OPEN-x:USDC.bar.1m": { body: { type: "object", properties: { open: { type: "number" }, high: { type: "number" }, low: { type: "number" }, close: { type: "number" }, volume: { type: "number" } }, required: ["open", "high", "low", "close", "volume"] } } },
       tools: { "paper-dex.sma": { input: { type: "object", properties: { values: { type: "array", items: { type: "number" } } }, required: ["values"] }, output: { type: "number" }, pure: false } },
       trading: { "parity-net": { spot: { order_types: ["market", "stop_loss"] } } },
     });
     const events = batchEvents({
       file, interval: "1m", from: T0, to: T0 + 280_000, ms: 60_000, bars,
-      others: {}, data: {}, thread: "parity-net", assets: ["x:OPEN", "x:USDC"], missions: [],
+      others: {}, data: {}, thread: "parity-net", assets: ["x:OPEN", "x:USDC"], missions: [{ at: T0, mission: 7 }],
     });
-    const cause = `e2:sma:paper-dex.sma:${canonicalHash({ values: [110] })}`;
-    const batch = { ...batchFor("105.0"), file, surface, events, toolAnswered: { [cause]: { cause, at: T0 + 60_000, connection: "sma", tool: "paper-dex.sma", answer: 42 } } } as never;
+    const replyAt = T0 + 60_000;
+    const reply = (value: number) => ({
+      cause: "v2:tool:ask:7:n_sma:1", mission_id: 7, at: replyAt, visible_at: replyAt, seq: 1,
+      content: JSON.stringify({ connection: "feed", tool: "paper-dex.sma", input: { values: [110] }, answer: { version: 2, status: "done", value } }),
+    });
+    const batch = batchForFile(file, bars, { surface, events, recordedTools: [reply(42)] });
     const [report] = await replayBatch(batch);
     expect(report!.fills.length).toBeGreaterThan(0);
     expect((report!.fills as { side: string }[]).some((f) => f.side === "buy")).toBe(true);
+    const [blocked] = await replayBatch({ ...batch, recordedTools: [reply(0)] });
+    expect(blocked!.fills).toEqual([]);
   }, 60_000);
 });
 
 describe("R3 hold fixes (manager 21 Nov, round 3)", () => {
   test("a stop larger than the position is refused at admission, like live `decideStop`; a zero-quantity stop is never answered done", async () => {
     const zeroQty = JSON.stringify({
-      agentix: 1, name: "r3-q0", directions: "t", explore: "once",
-      connections: {
-        bars: { room: "market.parity-net.x:OPEN-x:USDC.bar.1m", assets: [["x:OPEN", "x:USDC"]], last: 1, wake: "each" },
-        venue: { trade: "parity-net", mode: "spot", assets: ["x:OPEN", "x:USDC"] },
-      },
-      tree: { type: "line", title: "t", id: "n_1", children: [
-        { type: "logic", title: "gate", pass: "true", id: "n_1_1" },
-        { type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "100.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_2" },
-        { type: "order", title: "stop", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "0.0" }, trigger_price: { cel: "105.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_3" },
+      agentix: 2, name: "r3-q0", directions: "t", explore: "once",
+      uses: { main: { orb: "parity-net" } },
+      inputs: { pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["x:OPEN", "x:USDC"] } },
+      rooms: { bars: { from: "main", room: "market.{assets}.bar.1m", assets: ["pair"], last: 1, wake: "each" } },
+      tree: { kind: "line", title: "t", id: "n_1", children: [
+        { kind: "wait", title: "gate", if: "true", id: "n_1_1" },
+        { kind: "call", title: "buy", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "100.0" } } }, deadline: "1h", id: "n_1_2" },
+        { kind: "call", title: "stop", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "sell", type: "stop_loss", qty: { cel: "0.0" }, trigger_price: { cel: "105.0" } } }, deadline: "1h", id: "n_1_3" },
       ] },
     });
     const [zero] = await replayBatch({ ...batchFor("105.0"), file: zeroQty, events: batchEvents({ file: zeroQty, interval: "1m", from: T0, to: T0 + 280_000, ms: 60_000, bars, others: {}, data: {}, thread: "parity-net", assets: ["x:OPEN", "x:USDC"], missions: [] }) } as never);
     // The composer refuses to assemble a zero-quantity order at all before the door (its block-level discipline);
     // the observable contract is: no stop fill, whatever the fire-path would have answered.
     expect(zero!.fills.filter((f) => (f as { basis: string }).basis === "stop")).toEqual([]);
-    expect(zero!.unmatched.some((u) => u.tool.includes("no_stop"))).toBe(true);
+    // v2 has no composer-side no_stop (codes.mdx); the door refuses the zero-quantity stop — the contract "never answered done" is kept.
+    expect(zero!.refused).toHaveLength(1);
+    expect(zero!.refused[0]!.step).toBe("policy");
     expect(zero!.still_open).toBe(1);
 
     const oversized = JSON.stringify({
-      agentix: 1, name: "r3-q200", directions: "t", explore: "once",
-      connections: {
-        bars: { room: "market.parity-net.x:OPEN-x:USDC.bar.1m", assets: [["x:OPEN", "x:USDC"]], last: 1, wake: "each" },
-        venue: { trade: "parity-net", mode: "spot", assets: ["x:OPEN", "x:USDC"] },
-      },
-      tree: { type: "line", title: "t", id: "n_1", children: [
-        { type: "logic", title: "gate", pass: "true", id: "n_1_1" },
-        { type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "100.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_2" },
-        { type: "order", title: "stop", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "200.0" }, trigger_price: { cel: "105.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_3" },
+      agentix: 2, name: "r3-q200", directions: "t", explore: "once",
+      uses: { main: { orb: "parity-net" } },
+      inputs: { pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["x:OPEN", "x:USDC"] } },
+      rooms: { bars: { from: "main", room: "market.{assets}.bar.1m", assets: ["pair"], last: 1, wake: "each" } },
+      tree: { kind: "line", title: "t", id: "n_1", children: [
+        { kind: "wait", title: "gate", if: "true", id: "n_1_1" },
+        { kind: "call", title: "buy", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "100.0" } } }, deadline: "1h", id: "n_1_2" },
+        { kind: "call", title: "stop", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "sell", type: "stop_loss", qty: { cel: "200.0" }, trigger_price: { cel: "105.0" } } }, deadline: "1h", id: "n_1_3" },
       ] },
     });
     const [big] = await replayBatch({ ...batchFor("105.0"), file: oversized, events: batchEvents({ file: oversized, interval: "1m", from: T0, to: T0 + 280_000, ms: 60_000, bars, others: {}, data: {}, thread: "parity-net", assets: ["x:OPEN", "x:USDC"], missions: [] }) } as never);
@@ -564,15 +550,14 @@ describe("R3 hold fixes (manager 21 Nov, round 3)", () => {
     // mission 8's buy is the only trade. The book's first started must alias to the ASK's mission (8), not to the
     // first recorded start (7).
     const file = JSON.stringify({
-      agentix: 1, name: "r3-alias", directions: "t", explore: "once",
-      connections: {
-        bars: { room: "market.parity-net.x:OPEN-x:USDC.bar.1m", assets: [["x:OPEN", "x:USDC"]], last: 1, wake: "each" },
-        venue: { trade: "parity-net", mode: "spot", assets: ["x:OPEN", "x:USDC"] },
-      },
-      tree: { type: "line", title: "t", id: "n_1", children: [
-        { type: "logic", title: "gate", pass: "bars.body[0].close > 150.0", id: "n_1_1" },
-        { type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "1.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_2" },
-        { type: "order", title: "stop", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "0.999" }, trigger_price: { cel: "95.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_3" },
+      agentix: 2, name: "r3-alias", directions: "t", explore: "once",
+      uses: { main: { orb: "parity-net" } },
+      inputs: { pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["x:OPEN", "x:USDC"] } },
+      rooms: { bars: { from: "main", room: "market.{assets}.bar.1m", assets: ["pair"], last: 1, wake: "each" } },
+      tree: { kind: "line", title: "t", id: "n_1", children: [
+        { kind: "wait", title: "gate", if: "bars.body[0].close > 150.0", id: "n_1_1" },
+        { kind: "call", title: "buy", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "1.0" } } }, deadline: "1h", id: "n_1_2" },
+        { kind: "call", title: "stop", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "sell", type: "stop_loss", qty: { cel: "0.999" }, trigger_price: { cel: "95.0" } } }, deadline: "1h", id: "n_1_3" },
       ] },
     });
     const wide = [bar(T0, 110, 110, 110, 110), bar(T0 + 60_000, 110, 110, 110, 110), bar(T0 + 120_000, 110, 110, 110, 110), bar(T0 + 180_000, 110, 200, 200, 200), bar(T0 + 240_000, 110, 200, 200, 200), bar(T0 + 300_000, 110, 200, 200, 200)];
@@ -598,15 +583,14 @@ describe("R3 hold fixes (manager 21 Nov, round 3)", () => {
     // pre-take walk can arm it with an earlier lastEventAt, and no cursor advance past the final bar is needed for
     // the charge (it fires at the final bar's own close, T0+240s).
     const file = JSON.stringify({
-      agentix: 1, name: "r3-finalbar", directions: "t", explore: "once",
-      connections: {
-        bars: { room: "market.parity-net.x:OPEN-x:USDC.bar.1m", assets: [["x:OPEN", "x:USDC"]], last: 1, wake: "each" },
-        venue: { trade: "parity-net", mode: "spot", assets: ["x:OPEN", "x:USDC"] },
-      },
-      tree: { type: "line", title: "t", id: "n_1", children: [
-        { type: "logic", title: "gate", pass: "bars.body[0].close > 150.0", id: "n_1_1" },
-        { type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "1.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_2" },
-        { type: "order", title: "stop", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "0.999" }, trigger_price: { cel: "105.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_3" },
+      agentix: 2, name: "r3-finalbar", directions: "t", explore: "once",
+      uses: { main: { orb: "parity-net" } },
+      inputs: { pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["x:OPEN", "x:USDC"] } },
+      rooms: { bars: { from: "main", room: "market.{assets}.bar.1m", assets: ["pair"], last: 1, wake: "each" } },
+      tree: { kind: "line", title: "t", id: "n_1", children: [
+        { kind: "wait", title: "gate", if: "bars.body[0].close > 150.0", id: "n_1_1" },
+        { kind: "call", title: "buy", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "1.0" } } }, deadline: "1h", id: "n_1_2" },
+        { kind: "call", title: "stop", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "sell", type: "stop_loss", qty: { cel: "0.999" }, trigger_price: { cel: "105.0" } } }, deadline: "1h", id: "n_1_3" },
       ] },
     });
     const finalBars = [bar(T0, 110, 110, 110, 110), bar(T0 + 60_000, 110, 110, 110, 110), bar(T0 + 120_000, 200, 210, 200, 200), bar(T0 + 180_000, 110, 112, 100, 110)];
@@ -625,15 +609,14 @@ describe("R3 hold fixes (manager 21 Nov, round 3)", () => {
     // Buy gated by data at T0+60s; the order spans two tick walks inside the same bar (an extra clock at T0+61s).
     // With volume 1 and a 25% share, the cap is 0.25 units; filling twice at bar1's open must not double it.
     const file = JSON.stringify({
-      agentix: 1, name: "r3-cap", directions: "t", explore: "once",
-      connections: {
-        bars: { room: "market.parity-net.x:OPEN-x:USDC.bar.1m", assets: [["x:OPEN", "x:USDC"]], last: 1, wake: "each" },
-        venue: { trade: "parity-net", mode: "spot", assets: ["x:OPEN", "x:USDC"] },
-      },
-      tree: { type: "line", title: "t", id: "n_1", children: [
-        { type: "logic", title: "gate", pass: "bars.body[0].close > 0.0", id: "n_1_1" },
-        { type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "0.5" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_2" },
-        { type: "order", title: "top", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "0.0005" }, trigger_price: { cel: "1.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_3" },
+      agentix: 2, name: "r3-cap", directions: "t", explore: "once",
+      uses: { main: { orb: "parity-net" } },
+      inputs: { pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["x:OPEN", "x:USDC"] } },
+      rooms: { bars: { from: "main", room: "market.{assets}.bar.1m", assets: ["pair"], last: 1, wake: "each" } },
+      tree: { kind: "line", title: "t", id: "n_1", children: [
+        { kind: "wait", title: "gate", if: "bars.body[0].close > 0.0", id: "n_1_1" },
+        { kind: "call", title: "buy", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "0.5" } } }, deadline: "1h", id: "n_1_2" },
+        { kind: "call", title: "top", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "sell", type: "stop_loss", qty: { cel: "0.0005" }, trigger_price: { cel: "1.0" } } }, deadline: "1h", id: "n_1_3" },
       ] },
     });
     const capBars = [bar(T0, 110, 110, 110, 110), bar(T0 + 60_000, 110, 110, 110, 110), bar(T0 + 120_000, 110, 110, 110, 110), bar(T0 + 180_000, 110, 110, 110, 110)];
@@ -657,19 +640,14 @@ describe("R3 hold fixes (manager 21 Nov, round 3)", () => {
 
 describe("R3 hold fixes (manager 21 Nov, round 3) — scout ordering", () => {
   test("same-timestamp scout rows are replayed in journal seq order across different causes", async () => {
-    // Journal order at the same timestamp: A (serial 1), B (serial 2), A (serial 3). Every tool is for a mission
-    // the composer doesn't hold, so each row makes a one-way ask on the scout connection; `unmatched` therefore
-    // lists them in the order the replay processed them.
+    // Journal order at the same timestamp: A (seq 1), B (seq 2), A (seq 3).
+    // V2 Composer consumes the connection events without emitting unmatched asks for an unknown mission.
     const file = JSON.stringify({
-      agentix: 1, name: "r3-seq", directions: "t", explore: "once",
-      connections: { scout: { channel: "scout" } },
-      tree: { type: "line", title: "t", id: "n_1", children: [{ type: "logic", title: "gate", pass: "true", id: "n_1_1" }] },
+      agentix: 2, name: "r3-seq", directions: "t", explore: "once",
+      uses: { scout: { thread: "scout" } },
+      tree: { kind: "line", id: "n_1", children: [{ kind: "wait", if: "true", id: "n_1_1" }] },
     });
-    const events = batchEvents({ file, interval: "1m", from: T0, to: T0 + 280_000, ms: 60_000, bars, others: {}, data: {}, thread: "parity-net", assets: ["x:OPEN", "x:USDC"], missions: [] });
-    const batch = {
-      ...batchFor("105.0"), file, events,
-      // Scout ToolEvents only accept select/read/fill/set (cycle.rs ToolEvent variants);
-      // an unreadable one is dropped with a note, never answered.
+    const batch = batchForFile(file, bars, {
       scoutAnswered: {
         A: [
           { cause: "A", at: T0, seq: 1, tool: "read", input: {}, mission: 99 },
@@ -677,13 +655,17 @@ describe("R3 hold fixes (manager 21 Nov, round 3) — scout ordering", () => {
         ],
         B: [{ cause: "B", at: T0, seq: 2, tool: "fill", input: {}, mission: 99 }],
       },
-    } as never;
-    const [report] = await replayBatch(batch);
-    const askIds = report!.unmatched.filter((u) => u.connection === "scout").map((u) => u.tool);
-    expect(askIds).toHaveLength(3);
-    expect(askIds[0]).toContain("read");
-    expect(askIds[1]).toContain("fill");
-    expect(askIds[2]).toContain("set");
+    });
+    const link = await makeInProcessInstance();
+    const scoutTools: unknown[] = [];
+    const take = link.take;
+    link.take = (input) => {
+      const event = input as { connection?: string; body?: { tool?: unknown } };
+      if (event.connection === "scout") scoutTools.push(event.body?.tool);
+      return take(input);
+    };
+    await replayBatch(batch, link);
+    expect(scoutTools).toEqual(["read", "fill", "set"]);
   }, 60_000);
 });
 
@@ -712,23 +694,19 @@ describe("fourth-round reds", () => {
     // mission 8 reach a standalone stop without its own entry — the exit line gates on `close < 105.0` and mission 8
     // starts at T0+130s with 7 already holding 0.999. The stop must be refused for mission 8, never sold from mission 7.
     const file = JSON.stringify({
-      agentix: 1, name: "r3", directions: "t", explore: "once",
-      connections: {
-        bars: { room: "market.parity-net.x:OPEN-x:USDC.bar.1m", assets: [["x:OPEN", "x:USDC"]], last: 1, wake: "each" },
-        venue: { trade: "parity-net", mode: "spot", assets: ["x:OPEN", "x:USDC"] },
-      },
-      tree: { type: "line", title: "t", id: "n_1", children: [
-        { type: "all", title: "both", id: "n_both", children: [
-          { type: "line", title: "entry", id: "n_entry", children: [
-            { type: "logic", title: "high", id: "n_high", pass: "bars.body[0].close > 105.0" },
-            { type: "order", title: "buy", via: "venue", bound: "once",
-              fields: { side: "buy", type: "market", qty: { cel: "1.0" }, stop_loss: { trigger_price: { cel: "80.0" } } },
-              ask: { deadline: "1h", catch: "up" }, id: "n_1_2",
-              on_pass: [["order[title=stop]", "active", false]] },
+      agentix: 2, name: "r3", directions: "t", explore: "once",
+      uses: { main: { orb: "parity-net" } },
+      inputs: { pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["x:OPEN", "x:USDC"] } },
+      rooms: { bars: { from: "main", room: "market.{assets}.bar.1m", assets: ["pair"], last: 1, wake: "each" } },
+      tree: { kind: "line", title: "t", id: "n_1", children: [
+        { kind: "race", title: "both", id: "n_both", children: [
+          { kind: "line", title: "entry", id: "n_entry", children: [
+            { kind: "wait", title: "high", id: "n_high", if: "bars.body[0].close > 105.0" },
+            { kind: "call", title: "buy", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "1.0" }, stop_loss: { trigger_price: { cel: "80.0" } } } }, deadline: "1h", id: "n_1_2" },
           ] },
-          { type: "line", title: "exit", id: "n_exit", children: [
-            { type: "logic", title: "low", id: "n_low", pass: "bars.body[0].close < 105.0" },
-            { type: "order", title: "stop", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "0.5" }, trigger_price: { cel: "100.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_stop" },
+          { kind: "line", title: "exit", id: "n_exit", children: [
+            { kind: "wait", title: "low", id: "n_low", if: "bars.body[0].close < 105.0" },
+            { kind: "call", title: "stop", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "sell", type: "stop_loss", qty: { cel: "0.5" }, trigger_price: { cel: "100.0" } } }, deadline: "1h", id: "n_stop" },
           ] },
         ] },
       ] },
@@ -747,42 +725,42 @@ describe("fourth-round reds", () => {
     expect(report!.still_open).toBe(1);
   }, 60_000);
 
-  test("an off-lot standalone stop is refused, not floored", async () => {
-    // The stop asks 0.5005 on a 0.001 lot step: live's fit with asked:true refuses it. The replay must not floor it to 0.5.
+  test("an off-lot standalone stop floors to the lot step and fills", async () => {
+    // Door rule 29 floors the 0.5005 exit size to 0.5 on a 0.001 lot step.
     const file = JSON.stringify({
-      agentix: 1, name: "r3", directions: "t", explore: "once",
-      connections: {
-        bars: { room: "market.parity-net.x:OPEN-x:USDC.bar.1m", assets: [["x:OPEN", "x:USDC"]], last: 1, wake: "each" },
-        venue: { trade: "parity-net", mode: "spot", assets: ["x:OPEN", "x:USDC"] },
-      },
-      tree: { type: "line", title: "t", id: "n_1", children: [
-        { type: "logic", title: "gate", pass: "bars.body[0].close > 0.0", id: "n_1_1" },
-        { type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "1.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_2" },
-        { type: "order", title: "stop", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "0.5005" }, trigger_price: { cel: "105.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_3" },
+      agentix: 2, name: "r3", directions: "t", explore: "once",
+      uses: { main: { orb: "parity-net" } },
+      inputs: { pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["x:OPEN", "x:USDC"] } },
+      rooms: { bars: { from: "main", room: "market.{assets}.bar.1m", assets: ["pair"], last: 1, wake: "each" } },
+      tree: { kind: "line", title: "t", id: "n_1", children: [
+        { kind: "wait", title: "gate", if: "bars.body[0].close > 0.0", id: "n_1_1" },
+        { kind: "call", title: "buy", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "1.0" } } }, deadline: "1h", id: "n_1_2" },
+        { kind: "call", title: "stop", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "sell", type: "stop_loss", qty: { cel: "0.5005" }, trigger_price: { cel: "105.0" } } }, deadline: "1h", id: "n_1_3" },
       ] },
     });
     const crossBars = [bar(T0, 110, 110, 110, 110), bar(T0 + 60_000, 110, 112, 100, 110), bar(T0 + 120_000, 110, 110, 110, 110), bar(T0 + 180_000, 110, 110, 110, 110)];
     const batch = batchForFile(file, crossBars);
     const [report] = await replayBatch(batch);
-    expect(report!.refused.some((r) => r.step === "instrument" && r.reason.includes("lot steps"))).toBe(true);
-    expect(report!.fills.some((f) => f.basis === "stop")).toBe(false);
+    expect(report!.refused).toEqual([]);
+    expect(report!.fills.filter((f) => f.basis === "stop").map((f) => f.qty)).toEqual([
+      { amount: "500000000000000000", asset: "paper:eth", decimals: 18 },
+    ]);
     expect(report!.fills.some((f) => f.side === "buy")).toBe(true);
     expect(report!.still_open).toBe(1);
-    expect(BigInt(report!.held_at_end)).toBe(999_000_000_000_000_000n);
+    expect(BigInt(report!.held_at_end)).toBe(499_000_000_000_000_000n);
   }, 60_000);
 
   test("an attached stop cannot sell before its entry fills", async () => {
     // The buy arms at T0+60s with 119s of delay and fills at the bar3 open (T0+180s). Bar1 crosses the stop (lows to 100),
     // but the sale must wait for the entry's fill bar — priced() checks the stop only after the fill.
     const file = JSON.stringify({
-      agentix: 1, name: "r3", directions: "t", explore: "once",
-      connections: {
-        bars: { room: "market.parity-net.x:OPEN-x:USDC.bar.1m", assets: [["x:OPEN", "x:USDC"]], last: 1, wake: "each" },
-        venue: { trade: "parity-net", mode: "spot", assets: ["x:OPEN", "x:USDC"] },
-      },
-      tree: { type: "line", title: "t", id: "n_1", children: [
-        { type: "logic", title: "gate", pass: "bars.body[0].close > 0.0", id: "n_1_1" },
-        { type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "1.0" }, stop_loss: { trigger_price: { cel: "105.0" } } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_2" },
+      agentix: 2, name: "r3", directions: "t", explore: "once",
+      uses: { main: { orb: "parity-net" } },
+      inputs: { pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["x:OPEN", "x:USDC"] } },
+      rooms: { bars: { from: "main", room: "market.{assets}.bar.1m", assets: ["pair"], last: 1, wake: "each" } },
+      tree: { kind: "line", title: "t", id: "n_1", children: [
+        { kind: "wait", title: "gate", if: "bars.body[0].close > 0.0", id: "n_1_1" },
+        { kind: "call", title: "buy", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "1.0" }, stop_loss: { trigger_price: { cel: "105.0" } } } }, deadline: "1h", id: "n_1_2" },
       ] },
     });
     const armBars = [bar(T0, 110, 110, 110, 110), bar(T0 + 60_000, 110, 112, 100, 110), bar(T0 + 120_000, 110, 110, 110, 110), bar(T0 + 180_000, 110, 112, 100, 110)];
@@ -802,23 +780,19 @@ describe("fifth-round reds", () => {
     // strategy. The lookup must never fall back to raw ask.mission: recorded 1 is book mission 7's internal id, so the old
     // `missionBook.get(ask.mission) ?? ask.mission` sold 7's position on 1's ask.
     const file = JSON.stringify({
-      agentix: 1, name: "r3", directions: "t", explore: "once",
-      connections: {
-        bars: { room: "market.parity-net.x:OPEN-x:USDC.bar.1m", assets: [["x:OPEN", "x:USDC"]], last: 1, wake: "each" },
-        venue: { trade: "parity-net", mode: "spot", assets: ["x:OPEN", "x:USDC"] },
-      },
-      tree: { type: "line", title: "t", id: "n_1", children: [
-        { type: "all", title: "both", id: "n_both", children: [
-          { type: "line", title: "entry", id: "n_entry", children: [
-            { type: "logic", title: "high", id: "n_high", pass: "bars.body[0].close > 105.0" },
-            { type: "order", title: "buy", via: "venue", bound: "once",
-              fields: { side: "buy", type: "market", qty: { cel: "1.0" }, stop_loss: { trigger_price: { cel: "80.0" } } },
-              ask: { deadline: "1h", catch: "up" }, id: "n_1_2",
-              on_pass: [["order[title=stop]", "active", false]] },
+      agentix: 2, name: "r3", directions: "t", explore: "once",
+      uses: { main: { orb: "parity-net" } },
+      inputs: { pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["x:OPEN", "x:USDC"] } },
+      rooms: { bars: { from: "main", room: "market.{assets}.bar.1m", assets: ["pair"], last: 1, wake: "each" } },
+      tree: { kind: "line", title: "t", id: "n_1", children: [
+        { kind: "race", title: "both", id: "n_both", children: [
+          { kind: "line", title: "entry", id: "n_entry", children: [
+            { kind: "wait", title: "high", id: "n_high", if: "bars.body[0].close > 105.0" },
+            { kind: "call", title: "buy", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "1.0" }, stop_loss: { trigger_price: { cel: "80.0" } } } }, deadline: "1h", id: "n_1_2" },
           ] },
-          { type: "line", title: "exit", id: "n_exit", children: [
-            { type: "logic", title: "low", id: "n_low", pass: "bars.body[0].close < 105.0" },
-            { type: "order", title: "stop", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "0.5" }, trigger_price: { cel: "100.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_stop" },
+          { kind: "line", title: "exit", id: "n_exit", children: [
+            { kind: "wait", title: "low", id: "n_low", if: "bars.body[0].close < 105.0" },
+            { kind: "call", title: "stop", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "sell", type: "stop_loss", qty: { cel: "0.5" }, trigger_price: { cel: "100.0" } } }, deadline: "1h", id: "n_stop" },
           ] },
         ] },
       ] },
@@ -838,15 +812,14 @@ describe("fifth-round reds", () => {
     // door-bridge.ts:68 unitsOf: a value with more places than the qty asset's decimals is refused, never rounded. Here:
     // a 6-decimal instrument, a stop asking 0.0500001 (7 places).
     const file = JSON.stringify({
-      agentix: 1, name: "r3", directions: "t", explore: "once",
-      connections: {
-        bars: { room: "market.parity-net.x:OPEN-x:USDC.bar.1m", assets: [["x:OPEN", "x:USDC"]], last: 1, wake: "each" },
-        venue: { trade: "parity-net", mode: "spot", assets: ["x:OPEN", "x:USDC"] },
-      },
-      tree: { type: "line", title: "t", id: "n_1", children: [
-        { type: "logic", title: "gate", pass: "bars.body[0].close > 0.0", id: "n_1_1" },
-        { type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "1.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_2" },
-        { type: "order", title: "stop", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "0.0500001" }, trigger_price: { cel: "105.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_3" },
+      agentix: 2, name: "r3", directions: "t", explore: "once",
+      uses: { main: { orb: "parity-net" } },
+      inputs: { pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["x:OPEN", "x:USDC"] } },
+      rooms: { bars: { from: "main", room: "market.{assets}.bar.1m", assets: ["pair"], last: 1, wake: "each" } },
+      tree: { kind: "line", title: "t", id: "n_1", children: [
+        { kind: "wait", title: "gate", if: "bars.body[0].close > 0.0", id: "n_1_1" },
+        { kind: "call", title: "buy", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "1.0" } } }, deadline: "1h", id: "n_1_2" },
+        { kind: "call", title: "stop", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "sell", type: "stop_loss", qty: { cel: "0.0500001" }, trigger_price: { cel: "105.0" } } }, deadline: "1h", id: "n_1_3" },
       ] },
     });
     const crossBars = [bar(T0, 110, 110, 110, 110), bar(T0 + 60_000, 110, 112, 100, 110), bar(T0 + 120_000, 110, 110, 110, 110)];
@@ -860,15 +833,14 @@ describe("fifth-round reds", () => {
 
   test("a standalone stop is refused when allowed.stop is false", async () => {
     const file = JSON.stringify({
-      agentix: 1, name: "r3", directions: "t", explore: "once",
-      connections: {
-        bars: { room: "market.parity-net.x:OPEN-x:USDC.bar.1m", assets: [["x:OPEN", "x:USDC"]], last: 1, wake: "each" },
-        venue: { trade: "parity-net", mode: "spot", assets: ["x:OPEN", "x:USDC"] },
-      },
-      tree: { type: "line", title: "t", id: "n_1", children: [
-        { type: "logic", title: "gate", pass: "bars.body[0].close > 0.0", id: "n_1_1" },
-        { type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "1.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_2" },
-        { type: "order", title: "stop", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "0.5" }, trigger_price: { cel: "105.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_3" },
+      agentix: 2, name: "r3", directions: "t", explore: "once",
+      uses: { main: { orb: "parity-net" } },
+      inputs: { pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["x:OPEN", "x:USDC"] } },
+      rooms: { bars: { from: "main", room: "market.{assets}.bar.1m", assets: ["pair"], last: 1, wake: "each" } },
+      tree: { kind: "line", title: "t", id: "n_1", children: [
+        { kind: "wait", title: "gate", if: "bars.body[0].close > 0.0", id: "n_1_1" },
+        { kind: "call", title: "buy", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "1.0" } } }, deadline: "1h", id: "n_1_2" },
+        { kind: "call", title: "stop", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "sell", type: "stop_loss", qty: { cel: "0.5" }, trigger_price: { cel: "105.0" } } }, deadline: "1h", id: "n_1_3" },
       ] },
     });
     const crossBars = [bar(T0, 110, 110, 110, 110), bar(T0 + 60_000, 110, 112, 100, 110), bar(T0 + 120_000, 110, 110, 110, 110)];
@@ -882,16 +854,15 @@ describe("fifth-round reds", () => {
   test("a second stop is refused when the resting one already reserves the quantity", async () => {
     // door.test.ts:899: two stops of 0.7 on 0.999 held — the second is refused ('only 0.299 is left to lock'), not replaced.
     const file = JSON.stringify({
-      agentix: 1, name: "r3", directions: "t", explore: "once",
-      connections: {
-        bars: { room: "market.parity-net.x:OPEN-x:USDC.bar.1m", assets: [["x:OPEN", "x:USDC"]], last: 1, wake: "each" },
-        venue: { trade: "parity-net", mode: "spot", assets: ["x:OPEN", "x:USDC"] },
-      },
-      tree: { type: "line", title: "t", id: "n_1", children: [
-        { type: "logic", title: "gate", pass: "bars.body[0].close > 0.0", id: "n_1_1" },
-        { type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "1.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_2" },
-        { type: "order", title: "stop", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "0.7" }, trigger_price: { cel: "105.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_3" },
-        { type: "order", title: "stop2", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "0.7" }, trigger_price: { cel: "106.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_4" },
+      agentix: 2, name: "r3", directions: "t", explore: "once",
+      uses: { main: { orb: "parity-net" } },
+      inputs: { pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["x:OPEN", "x:USDC"] } },
+      rooms: { bars: { from: "main", room: "market.{assets}.bar.1m", assets: ["pair"], last: 1, wake: "each" } },
+      tree: { kind: "line", title: "t", id: "n_1", children: [
+        { kind: "wait", title: "gate", if: "bars.body[0].close > 0.0", id: "n_1_1" },
+        { kind: "call", title: "buy", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "1.0" } } }, deadline: "1h", id: "n_1_2" },
+        { kind: "call", title: "stop", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "sell", type: "stop_loss", qty: { cel: "0.7" }, trigger_price: { cel: "105.0" } } }, deadline: "1h", id: "n_1_3" },
+        { kind: "call", title: "stop2", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "sell", type: "stop_loss", qty: { cel: "0.7" }, trigger_price: { cel: "106.0" } } }, deadline: "1h", id: "n_1_4" },
       ] },
     });
     const crossBars = [bar(T0, 110, 110, 110, 110), bar(T0 + 60_000, 110, 112, 100, 110), bar(T0 + 120_000, 108, 108, 105.5, 107), bar(T0 + 180_000, 110, 110, 110, 110)];
@@ -903,14 +874,13 @@ describe("fifth-round reds", () => {
   test("an attached trigger off the tick is refused at entry, not rounded", async () => {
     // spot.ts:91 strict fit: a 105.004 trigger on a 0.01 tick is refused by the live entry fit — replay must not accept and set it at 104.957495.
     const file = JSON.stringify({
-      agentix: 1, name: "r3", directions: "t", explore: "once",
-      connections: {
-        bars: { room: "market.parity-net.x:OPEN-x:USDC.bar.1m", assets: [["x:OPEN", "x:USDC"]], last: 1, wake: "each" },
-        venue: { trade: "parity-net", mode: "spot", assets: ["x:OPEN", "x:USDC"] },
-      },
-      tree: { type: "line", title: "t", id: "n_1", children: [
-        { type: "logic", title: "gate", pass: "bars.body[0].close > 0.0", id: "n_1_1" },
-        { type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "1.0" }, stop_loss: { trigger_price: { cel: "105.004" } } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_2" },
+      agentix: 2, name: "r3", directions: "t", explore: "once",
+      uses: { main: { orb: "parity-net" } },
+      inputs: { pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["x:OPEN", "x:USDC"] } },
+      rooms: { bars: { from: "main", room: "market.{assets}.bar.1m", assets: ["pair"], last: 1, wake: "each" } },
+      tree: { kind: "line", title: "t", id: "n_1", children: [
+        { kind: "wait", title: "gate", if: "bars.body[0].close > 0.0", id: "n_1_1" },
+        { kind: "call", title: "buy", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "1.0" }, stop_loss: { trigger_price: { cel: "105.004" } } } }, deadline: "1h", id: "n_1_2" },
       ] },
     });
     const crossBars = [bar(T0, 110, 110, 110, 110), bar(T0 + 60_000, 110, 110, 110, 110)];
@@ -924,14 +894,13 @@ describe("fifth-round reds", () => {
     // a volume-capped bar, and a starting balance that can fund only the first installment. The refusal releases the order,
     // and the stop must not then charge bars before the first fill.
     const file = JSON.stringify({
-      agentix: 1, name: "r3", directions: "t", explore: "once",
-      connections: {
-        bars: { room: "market.parity-net.x:OPEN-x:USDC.bar.1m", assets: [["x:OPEN", "x:USDC"]], last: 1, wake: "each" },
-        venue: { trade: "parity-net", mode: "spot", assets: ["x:OPEN", "x:USDC"] },
-      },
-      tree: { type: "line", title: "t", id: "n_1", children: [
-        { type: "logic", title: "gate", pass: "bars.body[0].close > 0.0", id: "n_1_1" },
-        { type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "1.0" }, stop_loss: { trigger_price: { cel: "105.0" } } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_2" },
+      agentix: 2, name: "r3", directions: "t", explore: "once",
+      uses: { main: { orb: "parity-net" } },
+      inputs: { pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["x:OPEN", "x:USDC"] } },
+      rooms: { bars: { from: "main", room: "market.{assets}.bar.1m", assets: ["pair"], last: 1, wake: "each" } },
+      tree: { kind: "line", title: "t", id: "n_1", children: [
+        { kind: "wait", title: "gate", if: "bars.body[0].close > 0.0", id: "n_1_1" },
+        { kind: "call", title: "buy", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "1.0" }, stop_loss: { trigger_price: { cel: "105.0" } } } }, deadline: "1h", id: "n_1_2" },
       ] },
     });
     const bs = [bar(T0, 110, 110, 100, 110), bar(T0 + 60_000, 110, 110, 100, 110), bar(T0 + 120_000, 110, 110, 110, 110), bar(T0 + 180_000, 110, 110, 110, 110), bar(T0 + 240_000, 110, 110, 110, 110)];
@@ -948,27 +917,23 @@ describe("fifth-round reds", () => {
 
 describe("sixth-round reds", () => {
   const twoStopStrategy = (sellType: string, sellQty: string, trigger: string) => JSON.stringify({
-    agentix: 1, name: "r3", directions: "t", explore: "once",
-    connections: {
-      bars: { room: "market.parity-net.x:OPEN-x:USDC.bar.1m", assets: [["x:OPEN", "x:USDC"]], last: 1, wake: "each" },
-      venue: { trade: "parity-net", mode: "spot", assets: ["x:OPEN", "x:USDC"] },
-    },
-    tree: { type: "line", title: "t", id: "n_1", children: [
-      { type: "all", title: "both", id: "n_both", children: [
-        { type: "line", title: "entry", id: "n_entry", children: [
-          { type: "logic", title: "high", id: "n_high", pass: "bars.body[0].close > 105.0" },
-          { type: "order", title: "buy", via: "venue", bound: "once",
-            fields: { side: "buy", type: "market", qty: { cel: "1.0" }, stop_loss: { trigger_price: { cel: "80.0" } } },
-            ask: { deadline: "1h", catch: "up" }, id: "n_1_2",
-            on_pass: [["order[title=stop]", "active", false]] },
-        ] },
-        { type: "line", title: "exit", id: "n_exit", children: [
-          { type: "logic", title: "low", id: "n_low", pass: "bars.body[0].close < 105.0" },
-          { type: "order", title: "stop", via: "venue", bound: "once", fields: { side: "sell", type: sellType, qty: { cel: sellQty }, ...(sellType === "stop_loss" ? { trigger_price: { cel: trigger } } : {}) }, ask: { deadline: "1h", catch: "up" }, id: "n_stop" },
+      agentix: 2, name: "r3", directions: "t", explore: "once",
+      uses: { main: { orb: "parity-net" } },
+      inputs: { pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["x:OPEN", "x:USDC"] } },
+      rooms: { bars: { from: "main", room: "market.{assets}.bar.1m", assets: ["pair"], last: 1, wake: "each" } },
+      tree: { kind: "line", title: "t", id: "n_1", children: [
+        { kind: "race", title: "both", id: "n_both", children: [
+          { kind: "line", title: "entry", id: "n_entry", children: [
+            { kind: "wait", title: "high", id: "n_high", if: "bars.body[0].close > 105.0" },
+            { kind: "call", title: "buy", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "1.0" }, stop_loss: { trigger_price: { cel: "80.0" } } } }, deadline: "1h", id: "n_1_2" },
+          ] },
+          { kind: "line", title: "exit", id: "n_exit", children: [
+            { kind: "wait", title: "low", id: "n_low", if: "bars.body[0].close < 105.0" },
+            { kind: "call", title: "stop", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "sell", type: sellType, qty: { cel: sellQty }, ...(sellType === "stop_loss" ? { trigger_price: { cel: trigger } } : {}) } }, deadline: "1h", id: "n_stop" },
+          ] },
         ] },
       ] },
-    ] },
-  });
+    });
   const wideBars = [bar(T0, 110, 110, 110, 110), bar(T0 + 60_000, 110, 110, 101, 101), bar(T0 + 120_000, 101, 102, 98, 99), bar(T0 + 180_000, 99, 99, 99, 99), bar(T0 + 240_000, 99, 99, 99, 99)];
 
   test("a market sell from mission 1 is refused when mission 7 holds (no openMission shortcut)", async () => {
@@ -999,10 +964,10 @@ describe("sixth-round reds", () => {
     const link = {
       ...real,
       next() {
-        const ans = real.next() as { outbox?: { id: string; mission: number; to: string; body: unknown }[] } & Record<string, unknown>;
+        const ans = real.next() as { outbox?: { id: string; mission: number; block: string; block_id: string; to: string; body: unknown }[] } & Record<string, unknown>;
         if (!injected && (ans.outbox ?? []).length) {
           injected = true;
-          (ans.outbox ?? []).push({ id: "fabricated_close", mission: 1, to: "venue", body: { close: "x:OPEN-x:USDC", trades: ["1"] } });
+          (ans.outbox ?? []).push({ id: "fabricated_close", mission: 1, block: "n_1_2", block_id: "n_1_2", to: "main", body: { as: null, commit: true, deadline_ms: 3600000, input: { spot: { assets: ["x:OPEN", "x:USDC"], fraction: 1.0 } }, money: true, node_id: "n_1_2", retries: 0, scope: "main", tool: "main.close", try: false } });
         }
         return ans;
       },
@@ -1018,16 +983,15 @@ describe("sixth-round reds", () => {
     // door.test.ts:899 restated for the two shapes that stay legal: 0.7 @ 105 and 0.299 @ 106 against 0.999 held. Only
     // the second goes second; the first must not be dropped — each fires on its own crossing bar.
     const file = JSON.stringify({
-      agentix: 1, name: "r3", directions: "t", explore: "once",
-      connections: {
-        bars: { room: "market.parity-net.x:OPEN-x:USDC.bar.1m", assets: [["x:OPEN", "x:USDC"]], last: 1, wake: "each" },
-        venue: { trade: "parity-net", mode: "spot", assets: ["x:OPEN", "x:USDC"] },
-      },
-      tree: { type: "line", title: "t", id: "n_1", children: [
-        { type: "logic", title: "gate", pass: "bars.body[0].close > 0.0", id: "n_1_1" },
-        { type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "1.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_2" },
-        { type: "order", title: "stop", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "0.7" }, trigger_price: { cel: "105.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_3" },
-        { type: "order", title: "stop2", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "0.299" }, trigger_price: { cel: "106.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_4" },
+      agentix: 2, name: "r3", directions: "t", explore: "once",
+      uses: { main: { orb: "parity-net" } },
+      inputs: { pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["x:OPEN", "x:USDC"] } },
+      rooms: { bars: { from: "main", room: "market.{assets}.bar.1m", assets: ["pair"], last: 1, wake: "each" } },
+      tree: { kind: "line", title: "t", id: "n_1", children: [
+        { kind: "wait", title: "gate", if: "bars.body[0].close > 0.0", id: "n_1_1" },
+        { kind: "call", title: "buy", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "1.0" } } }, deadline: "1h", id: "n_1_2" },
+        { kind: "call", title: "stop", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "sell", type: "stop_loss", qty: { cel: "0.7" }, trigger_price: { cel: "105.0" } } }, deadline: "1h", id: "n_1_3" },
+        { kind: "call", title: "stop2", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "sell", type: "stop_loss", qty: { cel: "0.299" }, trigger_price: { cel: "106.0" } } }, deadline: "1h", id: "n_1_4" },
       ] },
     });
     const stopBars = [bar(T0, 110, 110, 110, 110), bar(T0 + 60_000, 110, 112, 104, 108), bar(T0 + 120_000, 108, 108, 105, 106), bar(T0 + 180_000, 106, 106, 105.5, 105.5), bar(T0 + 240_000, 105.5, 105.5, 105.5, 105.5)];
@@ -1044,16 +1008,15 @@ describe("sixth-round reds", () => {
     // The verdict's crash: the same 0.0500001 quantity on an exit of the HOLDING mission (mission 7 itself) threw out of
     // replayBatch. Live refuses it at the bridge (door-bridge.ts:68 unitsOf); replay must return an instrument refusal.
     const file = JSON.stringify({
-      agentix: 1, name: "r3", directions: "t", explore: "once",
-      connections: {
-        bars: { room: "market.parity-net.x:OPEN-x:USDC.bar.1m", assets: [["x:OPEN", "x:USDC"]], last: 1, wake: "each" },
-        venue: { trade: "parity-net", mode: "spot", assets: ["x:OPEN", "x:USDC"] },
-      },
-      tree: { type: "line", title: "t", id: "n_1", children: [
-        { type: "logic", title: "gatein", pass: "bars.body[0].close > 105.0", id: "n_1_1" },
-        { type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "1.0" }, stop_loss: { trigger_price: { cel: "80.0" } } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_2" },
-        { type: "logic", title: "gateout", pass: "bars.body[0].close < 105.0", id: "n_1_3" },
-        { type: "order", title: "sell", via: "venue", bound: "once", fields: { side: "sell", type: "market", qty: { cel: "0.0500001" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_4" },
+      agentix: 2, name: "r3", directions: "t", explore: "once",
+      uses: { main: { orb: "parity-net" } },
+      inputs: { pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["x:OPEN", "x:USDC"] } },
+      rooms: { bars: { from: "main", room: "market.{assets}.bar.1m", assets: ["pair"], last: 1, wake: "each" } },
+      tree: { kind: "line", title: "t", id: "n_1", children: [
+        { kind: "wait", title: "gatein", if: "bars.body[0].close > 105.0", id: "n_1_1" },
+        { kind: "call", title: "buy", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "1.0" }, stop_loss: { trigger_price: { cel: "80.0" } } } }, deadline: "1h", id: "n_1_2" },
+        { kind: "wait", title: "gateout", if: "bars.body[0].close < 105.0", id: "n_1_3" },
+        { kind: "call", title: "sell", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "sell", type: "market", qty: { cel: "0.0500001" } } }, deadline: "1h", id: "n_1_4" },
       ] },
     });
     const events = batchEvents({
@@ -1071,16 +1034,15 @@ describe("sixth-round reds", () => {
     // must be attributed past the end (no bar closes after the arm); the old fallback returned the last bar and filled
     // the stop into a bar that was already gone (stop at T0+120s, zero held).
     const file = JSON.stringify({
-      agentix: 1, name: "r3", directions: "t", explore: "once",
-      connections: {
-        bars: { room: "market.parity-net.x:OPEN-x:USDC.bar.1m", assets: [["x:OPEN", "x:USDC"]], last: 1, wake: "each" },
-        venue: { trade: "parity-net", mode: "spot", assets: ["x:OPEN", "x:USDC"] },
-      },
-      tree: { type: "line", title: "t", id: "n_1", children: [
-        { type: "logic", title: "high", pass: "bars.body[0].close > 105.0", id: "n_1_1" },
-        { type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "1.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_2" },
-        { type: "logic", title: "low", pass: "bars.body[0].close < 105.0", id: "n_1_3" },
-        { type: "order", title: "stop", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "0.999" }, trigger_price: { cel: "105.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_4" },
+      agentix: 2, name: "r3", directions: "t", explore: "once",
+      uses: { main: { orb: "parity-net" } },
+      inputs: { pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["x:OPEN", "x:USDC"] } },
+      rooms: { bars: { from: "main", room: "market.{assets}.bar.1m", assets: ["pair"], last: 1, wake: "each" } },
+      tree: { kind: "line", title: "t", id: "n_1", children: [
+        { kind: "wait", title: "high", if: "bars.body[0].close > 105.0", id: "n_1_1" },
+        { kind: "call", title: "buy", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "1.0" } } }, deadline: "1h", id: "n_1_2" },
+        { kind: "wait", title: "low", if: "bars.body[0].close < 105.0", id: "n_1_3" },
+        { kind: "call", title: "stop", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "sell", type: "stop_loss", qty: { cel: "0.999" }, trigger_price: { cel: "105.0" } } }, deadline: "1h", id: "n_1_4" },
       ] },
     });
     const bars = [bar(T0, 110, 110, 110, 110), bar(T0 + 60_000, 110, 112, 100, 101)];
@@ -1241,10 +1203,10 @@ describe("cost ranges and sweeps", () => {
     await expect(done).rejects.toThrow(/cancel/);
   }, 120_000);
 
-  test("a resting take profit beside a resting stop: the tie descends on the smaller bars", async () => {
-    // The author writes the take profit as a resting order (10.1e: no conversion picks it), so the 9.4b tie can settle intra-bar.
+  test("a resting OCO: the tie descends on the smaller bars", async () => {
+    // The strategy writes both price levels in one order that locks the position once (Door rules 13 and 29).
     const file = JSON.stringify(nativeStrategy("tie-engine"));
-    expect(file).toContain('"type":"take_profit"');
+    expect(file).toContain('"type":"oco"');
     const t = T0 + 2 * 3_600_000;
     const bars = [
       [T0, 100, 100, 100, 100, 1_000_000] as any,
@@ -1255,7 +1217,7 @@ describe("cost ranges and sweeps", () => {
     const batch = {
       assets: ["x:OPEN", "x:USDC"], thread: "parity-net", trade: { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: { amount: "1000000000000000000", asset: "paper:eth", decimals: 18 }, type: "market" } }, bars, ms: 3_600_000, first: 0, others: { "1m": { ms: 60_000, bars: small } }, data: {},
       fingerprint: "x", blocks: [], entry: { stop: "close(0) * 0.99", target: "close(0) * 1.05" }, rules: { orb: {}, sector: {} },
-      allowed: { modes: ["spot"], stop: true, oco: false, kinds: ["spot"] }, instrument,
+      allowed: { modes: ["spot"], stop: true, oco: true, kinds: ["spot"] }, instrument,
       starting: null, thresholds: [], usd: null, hasUsdLimit: false, recorded: [], disarmed: [], gaps: [],
       costs: [{ fee_bps: 0, slippage_bps: 10, delay_ms: 0, volume_share_bps: 10000 }], feeIn: "received", values: {}, sweep: [], cost_sources: {}, file,
       surface: "{}", events: batchEvents({ file, interval: "1h", from: T0, to: t + 3_600_000, ms: 3_600_000, bars, others: { "1m": { ms: 60_000, bars: small } }, data: {}, thread: "parity-net", assets: ["x:OPEN", "x:USDC"], missions: [] }),
@@ -1273,16 +1235,15 @@ describe("cost ranges and sweeps", () => {
   // cancelled in place of the winner's own sibling (OCO rule 1).
   test("a tie won by an OCO target cancels its own sibling, not the stand-alone stop armed before it", async () => {
     const file = JSON.stringify({
-      agentix: 1, name: "r3", directions: "t", explore: "once",
-      connections: {
-        bars: { room: "market.parity-net.x:OPEN-x:USDC.bar.1h", assets: [["x:OPEN", "x:USDC"]], last: 1, wake: "each" },
-        venue: { trade: "parity-net", mode: "spot", assets: ["x:OPEN", "x:USDC"] },
-      },
-      tree: { type: "line", title: "t", id: "n_1", children: [
-        { type: "logic", title: "gate", pass: "true", id: "n_1_1" },
-        { type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "1.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_2" },
-        { type: "order", title: "stand-alone stop", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "0.2" }, trigger_price: { cel: "99.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_3" },
-        { type: "order", title: "oco", via: "venue", bound: "once", fields: { side: "sell", type: "oco", qty: { cel: "0.6" }, stop_loss: { trigger_price: { cel: "99.0" } }, take_profit: { trigger_price: { cel: "105.0" } } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_4" },
+      agentix: 2, name: "r3", directions: "t", explore: "once",
+      uses: { main: { orb: "parity-net" } },
+      inputs: { pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["x:OPEN", "x:USDC"] } },
+      rooms: { bars: { from: "main", room: "market.{assets}.bar.1h", assets: ["pair"], last: 1, wake: "each" } },
+      tree: { kind: "line", title: "t", id: "n_1", children: [
+        { kind: "wait", title: "gate", if: "true", id: "n_1_1" },
+        { kind: "call", title: "buy", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "1.0" } } }, deadline: "1h", id: "n_1_2" },
+        { kind: "call", title: "stand-alone stop", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "sell", type: "stop_loss", qty: { cel: "0.2" }, trigger_price: { cel: "99.0" } } }, deadline: "1h", id: "n_1_3" },
+        { kind: "call", title: "oco", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "sell", type: "oco", qty: { cel: "0.6" }, stop_loss: { trigger_price: { cel: "99.0" } }, take_profit: { trigger_price: { cel: "105.0" } } } }, deadline: "1h", id: "n_1_4" },
       ] },
     });
     // bar0 (1h): flat 100 (the buy fills). bar1: 100/115/95/95 touches both OCO levels and the
@@ -1325,7 +1286,7 @@ describe("cost ranges and sweeps", () => {
     migrate(db);
     db.query("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('old', 'binance-testnet', ?, ?, 'superseded', 1)").run(withTp.version, JSON.stringify(withTp));
     db.query("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('new', 'binance-testnet', '9.9.9', ?, 'installed', 2)").run(JSON.stringify(withoutTp));
-    const file = JSON.stringify(on(nativeStrategy("tie-engine"), "binance-testnet", ["x:OPEN", "x:USDC"]));
+    const file = JSON.stringify(on(nativeStrategy("independent-exits"), "binance-testnet", ["x:OPEN", "x:USDC"]));
     db.run("INSERT INTO templates (id, command_id, command_hash, name, created_at) VALUES (1, 'c-t', 'h', 'T', 1)");
     db.run("INSERT INTO template_versions (id, template_id, hash, file, created_at) VALUES (1, 1, 'v', ?, 1)", [file]);
     const H = 3_600_000;
@@ -1347,17 +1308,74 @@ describe("cost ranges and sweeps", () => {
     db.close();
   });
 
+describe("v2 exits: refusals at admission", () => {
+  const run = async (exits: Record<string, unknown>[]) => {
+    const file = JSON.stringify({
+      agentix: 2, name: "v2-exit-admission", directions: "t", explore: "once",
+      uses: { main: { orb: "parity-net" } },
+      inputs: { pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["x:OPEN", "x:USDC"] } },
+      rooms: { bars: { from: "main", room: "market.{assets}.bar.1m", assets: ["pair"], last: 1, wake: "each" } },
+      tree: { kind: "line", id: "n_root", children: [
+        { kind: "wait", id: "n_gate", if: "true" },
+        { kind: "call", id: "n_buy", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "1.0" } } } },
+        ...exits.map((spot, i) => ({ kind: "call", id: `n_exit_${i}`, tool: "main.trade", try: true, input: { spot: { assets: { cel: "pair" }, side: "sell", ...spot } } })),
+      ] },
+    });
+    const [report] = await replayBatch(batchForFile(file, bars));
+    return report!;
+  };
+
+  test("an off-tick standalone stop trigger fits up and fills", async () => {
+    const report = await run([{ type: "stop_loss", qty: { cel: "0.5" }, trigger_price: { cel: "105.005" } }]);
+    expect(report.refused).toEqual([]);
+    // The fitted trigger is 105.01 and the stop fill includes 5 bps of adverse slippage.
+    expect(report.fills.filter((f) => f.basis === "stop").map((f) => f.price)).toEqual(["104.957495"]);
+  }, 60_000);
+
+  for (const order of [
+    { type: "limit", qty: { cel: "0.6" }, price: { cel: "111.0" } },
+    { type: "take_profit_limit", qty: { cel: "0.6" }, trigger_price: { cel: "111.0" }, price: { cel: "110.5" } },
+  ]) {
+    test(`a ${order.type} over a resting stop is refused and the stop fills`, async () => {
+      // Door rules 13 and 27: resting sells cannot lock more than the trade holds.
+      const report = await run([{ type: "stop_loss", qty: { cel: "0.5" }, trigger_price: { cel: "105.0" } }, order]);
+      expect(report.refused.length).toBeGreaterThan(0);
+      const exits = (report.fills as unknown as { side: string; basis: string; qty: { amount: string } }[]).filter((f) => f.side === "sell");
+      expect(exits.map((f) => [f.basis, f.qty.amount])).toEqual([["stop", "500000000000000000"]]);
+    }, 60_000);
+  }
+
+  test("a limit sell with an off-tick price fits up and fills", async () => {
+    const report = await run([{ type: "limit", qty: { cel: "0.5" }, price: { cel: "111.005" } }]);
+    expect(report.refused).toEqual([]);
+    expect(report.fills.filter((f) => f.side === "sell").map((f) => f.price)).toEqual(["111.01"]);
+  }, 60_000);
+
+  for (const order of [
+    { type: "limit", qty: { cel: "0.5" }, price: { cel: "111.0" } },
+    { type: "take_profit_limit", qty: { cel: "0.5" }, trigger_price: { cel: "111.0" }, price: { cel: "110.5" } },
+  ]) {
+    test(`a ${order.type} exit has no fidelity gaps and fills`, async () => {
+      const report = await run([order]);
+      expect(report.fidelity_gaps).toEqual([]);
+      expect(report.refused).toEqual([]);
+      const sell = (report.fills as unknown as { side: string; basis: string; qty: { amount: string } }[]).find((f) => f.side === "sell");
+      expect(sell?.qty.amount).toBe("500000000000000000");
+      expect(sell?.basis).toBe(order.type === "limit" ? "limit" : "target");
+    }, 60_000);
+  }
+});
+
 describe('9.4d a resting exit sized "held", in the replay as at the door', () => {
   const heldStop = (trigger: string) => JSON.stringify({
-    agentix: 1, name: "r3", directions: "t", explore: "once",
-    connections: {
-      bars: { room: "market.parity-net.x:OPEN-x:USDC.bar.1m", assets: [["x:OPEN", "x:USDC"]], last: 1, wake: "each" },
-      venue: { trade: "parity-net", mode: "spot", assets: ["x:OPEN", "x:USDC"] },
-    },
-    tree: { type: "line", title: "t", id: "n_1", children: [
-      { type: "logic", title: "gate", pass: "true", id: "n_1_1" },
-      { type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "1.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_2" },
-      { type: "order", title: "stop", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: "held", trigger_price: { cel: trigger } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_3" },
+    agentix: 2, name: "r3", directions: "t", explore: "once",
+    uses: { main: { orb: "parity-net" } },
+    inputs: { pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["x:OPEN", "x:USDC"] } },
+    rooms: { bars: { from: "main", room: "market.{assets}.bar.1m", assets: ["pair"], last: 1, wake: "each" } },
+    tree: { kind: "line", id: "n_1", children: [
+      { kind: "wait", if: "true", id: "n_1_1" },
+      { kind: "call", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "1.0" } } }, deadline: "1h", id: "n_1_2" },
+      { kind: "call", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "sell", type: "stop_loss", qty: "held", trigger_price: { cel: trigger } } }, deadline: "1h", id: "n_1_3" },
     ] },
   });
   const run = async (trigger: string) => {
@@ -1377,30 +1395,31 @@ describe('9.4d a resting exit sized "held", in the replay as at the door', () =>
     expect(stop!.qty.amount).toBe("998000000000000000");
   }, 60_000);
 
-  test('a "held" stop with its trigger off the tick is refused, as the door refuses it', async () => {
+  test('a "held" stop with its trigger off the tick fits up and fills', async () => {
+    // Door rules 4 and 29: fit the exit trigger to 105.01 and floor the held amount to 0.998.
     const report = await run("105.005");
-    expect(report.refused.map((r: { reason: string }) => r.reason)).toEqual(["105.005 isn't on the tick of 0.01 on OPEN/USDC"]);
-    expect((report.fills as unknown as { basis: string }[]).filter((f) => f.basis === "stop")).toEqual([]);
+    expect(report.refused).toEqual([]);
+    const stops = (report.fills as unknown as { basis: string; price: string; qty: { amount: string } }[]).filter((f) => f.basis === "stop");
+    expect(stops.map((f) => [f.price, f.qty.amount])).toEqual([["104.957495", "998000000000000000"]]);
   }, 60_000);
 });
 
 describe('9.4d a "held" exit over a resting stop, in the replay as at the door', () => {
   const tree = (exits: object[]) => JSON.stringify({
-    agentix: 1, name: "r3", directions: "t", explore: "once",
-    connections: {
-      bars: { room: "market.parity-net.x:OPEN-x:USDC.bar.1m", assets: [["x:OPEN", "x:USDC"]], last: 1, wake: "each" },
-      venue: { trade: "parity-net", mode: "spot", assets: ["x:OPEN", "x:USDC"] },
-    },
-    tree: { type: "line", title: "t", id: "n_1", children: [
-      { type: "logic", title: "gate", pass: "true", id: "n_1_1" },
-      { type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "1.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_2" },
-      ...exits.map((fields, i) => ({ type: "order", title: `exit${i}`, via: "venue", bound: "once", fields, ask: { deadline: "1h", catch: "up" }, id: `n_1_${i + 3}` })),
+    agentix: 2, name: "r3", directions: "t", explore: "once",
+    uses: { main: { orb: "parity-net" } },
+    inputs: { pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["x:OPEN", "x:USDC"] } },
+    rooms: { bars: { from: "main", room: "market.{assets}.bar.1m", assets: ["pair"], last: 1, wake: "each" } },
+    tree: { kind: "line", id: "n_1", children: [
+      { kind: "wait", if: "true", id: "n_1_1" },
+      { kind: "call", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "1.0" } } }, deadline: "1h", id: "n_1_2" },
+      ...exits.map((spot, i) => ({ kind: "call", id: `n_1_${i + 3}`, tool: "main.trade", try: true, input: { spot: { assets: { cel: "pair" }, ...spot } }, deadline: "1h" })),
     ] },
   });
-  const run = async (exits: object[]) => {
+  const run = async (exits: object[], replayBars = bars) => {
     const file = tree(exits);
-    const events = batchEvents({ file, interval: "1m", from: T0, to: T0 + 280_000, ms: 60_000, bars, others: {}, data: {}, thread: "parity-net", assets: ["x:OPEN", "x:USDC"], missions: [] });
-    const [report] = await replayBatch({ ...batchFor("105.0"), file, events, costs: [{ fee_bps: 15, slippage_bps: 0, delay_ms: 0, volume_share_bps: 10_000 }] } as never);
+    const events = batchEvents({ file, interval: "1m", from: T0, to: T0 + 280_000, ms: 60_000, bars: replayBars, others: {}, data: {}, thread: "parity-net", assets: ["x:OPEN", "x:USDC"], missions: [] });
+    const [report] = await replayBatch({ ...batchFor("105.0"), file, events, bars: replayBars, costs: [{ fee_bps: 15, slippage_bps: 0, delay_ms: 0, volume_share_bps: 10_000 }] } as never);
     return report!;
   };
 
@@ -1421,20 +1440,20 @@ describe('9.4d a "held" exit over a resting stop, in the replay as at the door',
   ]) {
     test(`a "held" ${fields.type} sell over a resting stop is refused, as the door refuses it, before any sale at market`, async () => {
       const report = await run([{ side: "sell", type: "stop_loss", qty: "held", trigger_price: { cel: "105.0" } }, fields]);
-      expect(report.refused.map((r: { reason: string }) => r.reason)).toContain("a stop is resting; close the whole position or cancel it first");
+      expect(report.refused.map((r: { reason: string }) => r.reason)).toContain("500000000000000 is below the minimum of 0.001 on OPEN/USDC, once on its lot step of 0.001");
       const exits = (report.fills as unknown as { basis: string; qty: { amount: string } }[]).filter((f) => f.basis !== "open");
       expect(exits.map((f) => [f.basis, f.qty.amount])).toEqual([["stop", "998000000000000000"]]);
     }, 60_000);
   }
 
-  test('a "held" move whose new trigger is off the tick is refused before the old stop is taken off: the old one still fires', async () => {
+  test('a "held" move fits its new trigger up and only the replacement fires', async () => {
     const report = await run([
       { side: "sell", type: "stop_loss", qty: "held", trigger_price: { cel: "105.0" } },
       { side: "sell", type: "stop_loss", qty: "held", trigger_price: { cel: "106.005" } },
     ]);
-    expect(report.refused.map((r: { reason: string }) => r.reason)).toContain("106.005 isn't on the tick of 0.01 on OPEN/USDC");
-    const stops = (report.fills as unknown as { basis: string; price: string }[]).filter((f) => f.basis === "stop");
-    expect(stops.map((f) => f.price)).toEqual(["105"]);
+    expect(report.refused).toEqual([]);
+    const stops = (report.fills as unknown as { basis: string; price: string; qty: { amount: string } }[]).filter((f) => f.basis === "stop");
+    expect(stops.map((f) => [f.price, f.qty.amount])).toEqual([["106.01", "998000000000000000"]]);
   }, 60_000);
 
   test('a "held" stop counts what a resting take profit locks: what is left after it is too small to rest', async () => {
@@ -1453,17 +1472,21 @@ describe('9.4d a "held" exit over a resting stop, in the replay as at the door',
       { side: "sell", type: "limit", qty: "held", price: { cel: "111.0" } },
       { side: "sell", type: "stop_loss", qty: "held", trigger_price: { cel: "50.0" } },
     ]);
-    expect(report.refused.map((r: { reason: string }) => r.reason)).toContain("500000000000000 is below the minimum of 0.001 on OPEN/USDC, once on its lot step of 0.001");
-    expect((report.fills as unknown as { basis: string }[]).filter((f) => f.basis === "close")).toEqual([]);
+    expect(report.refused.map((r: { reason: string }) => r.reason)).toEqual([
+      "500000000000000 is below the minimum of 0.001 on OPEN/USDC, once on its lot step of 0.001",
+      "500000000000000 is below the minimum of 0.001 on OPEN/USDC, once on its lot step of 0.001",
+    ]);
+    expect(report.fills.filter((f) => f.side === "sell")).toEqual([]);
   }, 60_000);
 
-  test('a "held" limit sell is fitted with its own price, as the door fits it: off the tick it is refused, and nothing is sold', async () => {
+  test('a "held" limit fits its own price up and reserves the sellable amount', async () => {
     const report = await run([
       { side: "sell", type: "limit", qty: "held", price: { cel: "111.005" } },
       { side: "sell", type: "stop_loss", qty: "held", trigger_price: { cel: "50.0" } },
     ]);
-    expect(report.refused.map((r: { reason: string }) => r.reason)).toContain("111.005 isn't on the tick of 0.01 on OPEN/USDC");
-    expect((report.fills as unknown as { basis: string }[]).filter((f) => f.basis !== "open")).toEqual([]);
+    expect(report.refused.map((r) => r.reason)).toEqual(["500000000000000 is below the minimum of 0.001 on OPEN/USDC, once on its lot step of 0.001"]);
+    const exits = (report.fills as unknown as { basis: string; price: string; qty: { amount: string } }[]).filter((f) => f.basis !== "open");
+    expect(exits.map((f) => [f.basis, f.price, f.qty.amount])).toEqual([["limit", "111.01", "998000000000000000"]]);
   }, 60_000);
 
   test('a "held" stop_loss_limit move that passes the door\'s checks replaces the stop: all of it is sold (9.4e), and the old stop no longer rests', async () => {
@@ -1476,7 +1499,7 @@ describe('9.4d a "held" exit over a resting stop, in the replay as at the door',
     expect(report.refused).toEqual([]);
     const sells = (report.fills as unknown as { side: string; basis: string; qty: { amount: string } }[]).filter((f) => f.side === "sell");
     expect(sells.map((f) => [f.basis, f.qty.amount])).toEqual([["stop", "998000000000000000"]]);
-    expect((report as any).fidelity_gaps).toEqual([]);
+    expect(report.fidelity_gaps).toEqual([]);
   }, 60_000);
 
   test('with two stops resting, a "held" move replaces the oldest, as the door\'s activeStop does', async () => {
@@ -1497,9 +1520,13 @@ describe('9.4d a "held" exit over a resting stop, in the replay as at the door',
     const report = await run([
       { side: "sell", type: "oco", qty: { cel: "0.5" }, stop_loss: { trigger_price: { cel: "95.0" } }, take_profit: { trigger_price: { cel: "120.0" } } },
       { side: "sell", type: "stop_loss", qty: "held", trigger_price: { cel: "94.0" } },
-    ]);
+    ], [...bars.slice(0, 3), bar(T0 + 180_000, 110, 121, 109, 120)]);
     expect(report.refused.map((r: { reason: string }) => r.reason)).toContain("the new trigger 94 is further from the price than the resting 95");
-    expect(report.held_at_end).toBe("998500000000000000");
+    const exits = report.fills.filter((f) => f.side === "sell");
+    expect(exits.map((f) => [f.basis, f.price, f.qty])).toEqual([
+      ["target", "120", { amount: "500000000000000000", asset: "paper:eth", decimals: 18 }],
+    ]);
+    expect(report.held_at_end).toBe("498500000000000000");
   }, 60_000);
 
   test('a "held" stop_loss_limit over a resting stop is a move, checked as the door checks it: further from the price is refused', async () => {
@@ -1516,53 +1543,63 @@ describe('9.4d a "held" exit over a resting stop, in the replay as at the door',
     { side: "sell", type: "limit", qty: "held", price: { cel: "111.0" } },
     { side: "sell", type: "take_profit_limit", qty: "held", trigger_price: { cel: "111.0" }, price: { cel: "110.5" } },
   ]) {
-    test(`a ${fields.type} sell the replay can only sell at market is said, as a fidelity gap (build plan 9.4e)`, async () => {
+    test(`a "held" ${fields.type} sells the fitted amount with no fidelity gap`, async () => {
       // 9.4e: limit and take_profit_limit sells now rest at their price with no market-sale fidelity gap.
       const report = await run([fields, { side: "sell", type: "stop_loss", qty: "held", trigger_price: { cel: "50.0" } }]);
-      expect((report as any).fidelity_gaps).toEqual([]);
+      expect(report.fidelity_gaps).toEqual([]);
+      const exits = (report.fills as unknown as { basis: string; qty: { amount: string } }[]).filter((f) => f.basis !== "open");
+      expect(exits.map((f) => [f.basis, f.qty.amount])).toEqual([[fields.type === "limit" ? "limit" : "target", "998000000000000000"]]);
     }, 60_000);
   }
 
   test('a "held" take profit over a resting stop is refused, as the door refuses it, and the stop stays to fire', async () => {
-    // Manager ruling 2026-11-23 (round 3, i): mirror the door. A sized close while a stop rests is refused (decideClose).
+    // Door rules 4 and 29: the resting stop leaves less than one lot unlocked.
     const report = await run([
       { side: "sell", type: "stop_loss", qty: "held", trigger_price: { cel: "105.0" } },
       { side: "sell", type: "take_profit", qty: "held", trigger_price: { cel: "111.0" } },
     ]);
-    expect(report.refused.map((r: { reason: string }) => r.reason)).toContain("a stop is resting; close the whole position or cancel it first");
+    expect(report.refused.map((r: { reason: string }) => r.reason)).toContain("500000000000000 is below the minimum of 0.001 on OPEN/USDC, once on its lot step of 0.001");
     const exits = (report.fills as unknown as { basis: string; qty: { amount: string } }[]).filter((f) => f.basis !== "open");
     expect(exits.map((f) => [f.basis, f.qty.amount])).toEqual([["stop", "998000000000000000"]]);
   }, 60_000);
 });
 
 
-
-
-describe("a stop on the tick: the author's own instruments value and modifier (docs/tutorials/snap-to-the-tick.mdx)", () => {
-  // 10.1e (Q4): nothing of the tick is fitted by the host. The author writes `instruments: { tick, scale }` and the
-  // trade connection's out modifier rounds a sell stop's trigger up onto it, then again to the tick's own places.
-  const snapped = async (tick: number, scale: number, stop?: string) => {
-    const doc = nativeStrategy("snap-stop");
-    doc.connections.instruments.is = { tick, scale };
-    if (stop) doc.tree.children.find((c: any) => c.id === "t_guard").children[0].fields.trigger_price.cel = stop;
-    const file = JSON.stringify(doc);
-    const trade: any = { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: { amount: "1000000000000000000", asset: "paper:eth", decimals: 18 }, type: "market" } };
-    const events = batchEvents({ file, interval: "1m", from: T0, to: T0 + 280_000, ms: 60_000, bars, others: {}, data: {}, thread: "parity-net", assets: ["x:OPEN", "x:USDC"], missions: [] });
-    return replayBatch({ ...batchFor("105.0"), trade, instrument: { ...instrument, tick_size: String(tick) }, file, events, costs: [{ fee_bps: 15, slippage_bps: 0, delay_ms: 0, volume_share_bps: 10_000 }] } as never).then(([r]) => r!);
+describe("v2 held stops fit to the instrument tick", () => {
+  const run = async (tick: string, trigger: string, tape: typeof bars) => {
+    const file = JSON.stringify({
+      agentix: 2, name: "held-stop-tick", directions: "t", explore: "once",
+      uses: { main: { orb: "parity-net" } },
+      inputs: { pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["x:OPEN", "x:USDC"] } },
+      rooms: { bars: { from: "main", room: "market.{assets}.bar.1m", assets: ["pair"], last: 1, wake: "each" } },
+      tree: { kind: "line", id: "n_tick", children: [
+        { kind: "wait", id: "n_gate", if: "bars.body[0].close > 0.0" },
+        { kind: "call", id: "n_buy", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "1.0" } } } },
+        { kind: "call", id: "n_stop", tool: "main.trade", input: { spot: { assets: { cel: "pair" }, side: "sell", type: "stop_loss", qty: "held", trigger_price: { cel: trigger } } } },
+      ] },
+    });
+    const [report] = await replayBatch(batchForFile(file, tape, {
+      instrument: { ...instrument, tick_size: tick },
+      costs: [{ fee_bps: 15, slippage_bps: 0, delay_ms: 0, volume_share_bps: 10_000 }],
+    }));
+    return report!;
   };
-  const stopFill = (report: any) => (report.fills as { basis: string; qty: { amount: string }; price: string }[]).find((f) => f.basis === "stop");
 
-  test("the stop rests on the tick, rounded up, for what is held, and fires", async () => {
-    // proves: laws/door.29
-    const run = await snapped(0.01, 100);
-    expect(run.refused).toEqual([]);
-    // 110 - 1.234567 = 108.765433 → up to 108.77; it fires at its trigger in bar1 for the 0.998 the fee left.
-    expect([stopFill(run)!.qty.amount, stopFill(run)!.price]).toEqual(["998000000000000000", "108.77"]);
+  test("the computed trigger fits up and the stop fills for the full sellable quantity", async () => {
+    // Door rules 4 and 29: 110 - 1.234567 fits to 108.77, and 0.9985 net fits down to 0.998.
+    const report = await run("0.01", "bars.body[0].close - 1.234567", bars);
+    expect(report.refused).toEqual([]);
+    const stops = (report.fills as unknown as { basis: string; qty: { amount: string }; price: string }[]).filter((f) => f.basis === "stop");
+    expect(stops.map((f) => [f.qty.amount, f.price])).toEqual([["998000000000000000", "108.77"]]);
   }, 60_000);
 
-  test("a tick whose multiples aren't exact doubles still lands on the tick (3 × 0.07 is 0.21, not 0.21000000000000002)", async () => {
-    const run = await snapped(0.07, 100, "bars.body[0].close * 0.0 + 0.2");
-    // 0.2 rounds up to 3 ticks: 0.21. The stop rests there and never fires on these bars.
-    expect(run.refused).toEqual([]);
+  test("three ticks of 0.07 fit to the exact decimal 0.21", async () => {
+    const tape = [
+      bar(T0, 110, 110, 110, 110),
+      bar(T0 + 60_000, 110, 110, 0.2, 0.2),
+    ];
+    const report = await run("0.07", "bars.body[0].close * 0.0 + 0.2", tape);
+    expect(report.refused).toEqual([]);
+    expect(report.fills.filter((f) => f.basis === "stop").map((f) => f.price)).toEqual(["0.21"]);
   }, 60_000);
 });

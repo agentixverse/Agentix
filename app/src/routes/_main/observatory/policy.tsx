@@ -4,6 +4,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSectorStore } from '@/stores/sector-store'
 import { client } from '@/api/client'
 import { useApiError } from '@/api/use-api-error'
+import { Button } from '@/components/atoms/button'
+import { PAGE_CARD, PAGE_CONTAINER, PageHeader } from '@/components/molecules/page-header'
 import {
   OFFLINE_SENTENCE,
   POLICY_FIELDS,
@@ -62,8 +64,8 @@ function Form({
   })
 
   return (
-    <section className="rounded-lg border border-border bg-card text-card-foreground p-4">
-      <h2 className="font-medium">{title}</h2>
+    <section className={PAGE_CARD}>
+      <h2 className="font-outfit text-lg font-semibold tracking-tight">{title}</h2>
       <form
         className="mt-3 flex flex-col gap-3"
         onSubmit={(e) => {
@@ -72,12 +74,12 @@ function Form({
         }}
       >
         {fields.map((field) => (
-          <label key={field.key} className="flex items-center justify-between gap-3 text-sm">
+          <label key={field.key} className="grid grid-cols-[minmax(0,1fr)_12rem] items-center gap-3 text-sm">
             <span className="text-muted-foreground">
-              {field.label} <span className="text-xs">{field.mark}</span>
+              {field.label}
             </span>
             {field.kind === 'usd' ? (
-              <div className="relative w-48">
+              <div className="relative w-full">
                 <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">
                   $
                 </span>
@@ -93,15 +95,15 @@ function Form({
               <input
                 value={values[field.key] ?? ''}
                 onChange={(e) => setValues((v) => ({ ...v, [field.key]: e.target.value }))}
-                className="w-48 rounded-md border border-input bg-background px-2.5 py-1.5 text-sm"
+                className="w-full rounded-md border border-input bg-background px-2.5 py-1.5 text-sm"
               />
             )}
           </label>
         ))}
         <div>
-          <button type="submit" className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground">
-            Save
-          </button>
+          <Button type="submit" size="sm" disabled={save.isPending}>
+            {save.isPending ? 'Saving…' : 'Save'}
+          </Button>
         </div>
       </form>
       {apiError.value && <p className="mt-2 text-xs text-red-600">{apiError.value.detail ?? apiError.value.message}</p>}
@@ -136,9 +138,9 @@ function TradespaceForm({ policy }: { policy: Policy }) {
   return (
     <section
       data-testid="tradespace-policy-section"
-      className="rounded-lg border border-border bg-card text-card-foreground p-4"
+      className={PAGE_CARD}
     >
-      <h2 className="font-medium">Tradespace policy</h2>
+      <h2 className="font-outfit text-lg font-semibold tracking-tight">Tradespace policy</h2>
       <p className="mt-1 text-xs text-muted-foreground">
         Applies across every live sector. Paper sectors do not count against tradespace limits.
       </p>
@@ -149,11 +151,9 @@ function TradespaceForm({ policy }: { policy: Policy }) {
           save.mutate()
         }}
       >
-        <label className="flex items-center justify-between gap-3 text-sm">
-          <span className="text-muted-foreground">
-            Max at risk (USD) <span className="text-xs">(only while Agentix runs)</span>
-          </span>
-          <div className="relative w-48">
+        <label className="grid grid-cols-[minmax(0,1fr)_12rem] items-center gap-3 text-sm">
+          <span className="text-muted-foreground">Max at risk (USD)</span>
+          <div className="relative w-full">
             <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">
               $
             </span>
@@ -174,7 +174,7 @@ function TradespaceForm({ policy }: { policy: Policy }) {
               type="button"
               data-testid="tradespace-add-threshold"
               onClick={() => setThresholds((prev) => [...prev, { id: '', code: '', effect: 'reduce' }])}
-              className="rounded-md border border-neutral-300 px-2 py-1 text-xs dark:border-neutral-700"
+              className="rounded-md border border-input px-2 py-1 text-xs "
             >
               Add threshold
             </button>
@@ -187,7 +187,7 @@ function TradespaceForm({ policy }: { policy: Policy }) {
                 onChange={(e) =>
                   setThresholds((prev) => prev.map((x, j) => (j === i ? { ...x, id: e.target.value } : x)))
                 }
-                className="w-28 rounded-md border border-neutral-300 px-2 py-1 dark:border-neutral-700 dark:bg-neutral-800"
+                className="w-28 rounded-md border border-input px-2 py-1  bg-background"
               />
               <input
                 value={t.code}
@@ -195,7 +195,7 @@ function TradespaceForm({ policy }: { policy: Policy }) {
                 onChange={(e) =>
                   setThresholds((prev) => prev.map((x, j) => (j === i ? { ...x, code: e.target.value } : x)))
                 }
-                className="min-w-40 flex-1 rounded-md border border-neutral-300 px-2 py-1 font-mono dark:border-neutral-700 dark:bg-neutral-800"
+                className="min-w-40 flex-1 rounded-md border border-input px-2 py-1 font-mono  bg-background"
               />
               <select
                 value={t.effect}
@@ -204,7 +204,7 @@ function TradespaceForm({ policy }: { policy: Policy }) {
                     prev.map((x, j) => (j === i ? { ...x, effect: e.target.value as 'reduce' | 'flatten' } : x)),
                   )
                 }
-                className="rounded-md border border-neutral-300 px-2 py-1 dark:border-neutral-700 dark:bg-neutral-800"
+                className="rounded-md border border-input px-2 py-1  bg-background"
               >
                 <option value="reduce">reduce</option>
                 <option value="flatten">flatten</option>
@@ -212,7 +212,7 @@ function TradespaceForm({ policy }: { policy: Policy }) {
               <button
                 type="button"
                 onClick={() => setThresholds((prev) => prev.filter((_, j) => j !== i))}
-                className="rounded-md border border-neutral-300 px-2 py-1 text-red-600 dark:border-neutral-700"
+                className="rounded-md border border-input px-2 py-1 text-red-600 "
               >
                 Remove
               </button>
@@ -220,13 +220,9 @@ function TradespaceForm({ policy }: { policy: Policy }) {
           ))}
         </div>
         <div>
-          <button
-            type="submit"
-            data-testid="tradespace-policy-save"
-            className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground"
-          >
-            Save
-          </button>
+          <Button type="submit" size="sm" data-testid="tradespace-policy-save" disabled={save.isPending}>
+            {save.isPending ? 'Saving…' : 'Save'}
+          </Button>
         </div>
       </form>
       {apiError.value && <p className="mt-2 text-xs text-red-600">{apiError.value.detail ?? apiError.value.message}</p>}
@@ -263,9 +259,12 @@ function Policy() {
   })
 
   return (
-    <main className="mx-auto flex max-w-xl flex-col gap-4 p-6">
-      <h1 className="text-2xl font-bold">Policy</h1>
-      <p className="text-sm text-muted-foreground">{OFFLINE_SENTENCE}</p>
+    <main className={PAGE_CONTAINER} data-testid="policy-page">
+      <PageHeader
+        title="Policy"
+        subtitle={OFFLINE_SENTENCE}
+      />
+      <div className="grid max-w-3xl gap-6">
       {tradespace.isLoading ? (
         <p className="text-sm text-muted-foreground">Loading tradespace policy…</p>
       ) : (
@@ -282,14 +281,14 @@ function Policy() {
               <Form layer="sector" title="Sector policy" policy={sector.data.policy} path={`/sectors/${sectorId}/policy`} />
             )
           )}
-      <section className="rounded-lg border border-border bg-card text-card-foreground p-4">
-        <h2 className="font-medium">Orb policy</h2>
-        <div className="mt-2 flex items-center gap-2 text-sm">
+      <section className={PAGE_CARD}>
+        <h2 className="font-outfit text-lg font-semibold tracking-tight">Orb policy</h2>
+        <div className="mt-3 grid grid-cols-[minmax(0,1fr)_12rem] items-center gap-3 text-sm">
           <span className="text-muted-foreground">Orb</span>
           <select
             value={orbId ?? ''}
             onChange={(e) => setOrbId(e.target.value ? Number(e.target.value) : null)}
-            className="rounded-md border border-input bg-background px-2.5 py-1.5 text-sm"
+            className="w-full rounded-md border border-input bg-background px-2.5 py-1.5 text-sm"
           >
             <option value="">Choose an orb</option>
             {(orbs.data ?? []).map((o) => (
@@ -317,6 +316,7 @@ function Policy() {
             (tradespace.error as Error).message}
         </p>
       )}
+      </div>
     </main>
   )
 }

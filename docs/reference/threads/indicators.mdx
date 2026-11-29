@@ -7,35 +7,24 @@ description: "The indicators data thread: all 237 TA-Lib functions as pure tools
 
 `indicators` is a [data thread](/reference/threads/manifest#fields): it makes no orb and moves no money. Every tool is marked `pure: true`, so a replay computes it again from the same bars rather than reading a recorded answer from the journal ([tools](/reference/threads/tools/overview#rules), rule 2).
 
-## Calling from a function connection
+## Calling from CEL (Cap'n Web pure pipelining)
 
-A strategy reads an indicator through a [function connection](/reference/composer/connections#the-four-kinds), gathered before the block tree runs:
+In `agentix: 2`, a strategy declares `"indicators": { "thread": "indicators" }` in [`uses`](/reference/composer/uses-inputs-rooms) and calls any indicator directly inside CEL expressions. During Phase 1 of every cycle, the Composer collects pure calls into a content-addressed Cap'n Web Gather Plan with automatic CSE deduplication and `$ref` pipelining ([the runtime](/reference/composer/runtime)):
 
-Given a room connection `bars` on the hourly bars, with its last 100 items, `sma20` is:
+Given a room `bars` on hourly bars with `"last": 100`, `sma20` and `macd` are computed directly in a `let` leaf or `wait.if` expression:
 
-{/* schema: connection.json */}
-```json
+```jsonc
 {
-  "function": "indicators.sma",
-  "when": "bars",
-  "deadline": "2s",
-  "input": "{'real': bars.body.map(b, b.close), 'time_period': 20}"
+  "id": "compute_indicators",
+  "kind": "let",
+  "values": {
+    "sma20": "indicators.sma({'real': bars.body.map(b, b.close), 'time_period': 20})[0]",
+    "macd":  "indicators.macd({'real': bars.body.map(b, b.close), 'fast_period': 12, 'slow_period': 26, 'signal_period': 9})[0]"
+  }
 }
 ```
 
-and `macd` is:
-
-{/* schema: connection.json */}
-```json
-{
-  "function": "indicators.macd",
-  "when": "bars",
-  "deadline": "2s",
-  "input": "{'real': bars.body.map(b, b.close), 'fast_period': 12, 'slow_period': 26, 'signal_period': 9}"
-}
-```
-
-Single-output tools (such as `indicators.sma`, `indicators.ema`, `indicators.rsi`, `indicators.atr`) return a list of numbers, so `sma20.body[0]` is the newest value. Multi-output tools (such as `indicators.macd` or `indicators.bbands`) return a list of objects, so `macd.body[0].hist` is the newest MACD histogram value and `macd.body[1].hist` is the bar before it.
+Single-output tools (such as `indicators.sma`, `indicators.ema`, `indicators.rsi`, `indicators.atr`) return a raw list of numbers directly (no room envelope), so `[0]` is the newest value. Multi-output tools (such as `indicators.macd` or `indicators.bbands`) return a raw list of objects, so `macd.hist` is the newest MACD histogram value.
 
 ## Series and options
 
@@ -53,5 +42,6 @@ Single-output tools (such as `indicators.sma`, `indicators.ema`, `indicators.rsi
 ## See also
 
 - [Tools](/reference/threads/tools/overview)
-- [Connections](/reference/composer/connections)
+- [Uses, inputs, and rooms](/reference/composer/uses-inputs-rooms)
+- [The runtime](/reference/composer/runtime)
 - [CEL](/reference/composer/cel)

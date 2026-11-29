@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "composer.try-result.schema.json",
+  "title": "TryResult",
+  "description": "Envelope bound to `as` when a `call` leaf sets `try: true`.",
+  "anyOf": [
+    {
+      "title": "ok",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean",
+          "const": true
+        },
+        "value": {},
+        "error": {
+          "type": "null"
+        }
+      },
+      "required": [
+        "ok",
+        "value",
+        "error"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "title": "err",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean",
+          "const": false
+        },
+        "value": {
+          "type": "null"
+        },
+        "error": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "refused",
+                "timeout",
+                "rate_limited",
+                "unauthorized",
+                "venue_down",
+                "skipped_in_test",
+                "failed"
+              ]
+            },
+            "message": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "message"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "ok",
+        "value",
+        "error"
+      ],
+      "additionalProperties": false
+    }
+  ]
+}

@@ -50,41 +50,50 @@ export async function deployFile(h: Host, file: any, where: { orb_id?: number; s
 }
 
 /**
- * A copy of a shared strategy with its trade connection pointed at another thread and list (what start-trade.ts does to
- * one-trade.json today). Data and bar rooms written `{assets}` follow the list on their own.
+ * A copy of an `agentix: 2` strategy with its orb capability pointed at another thread and pair.
+ * Rooms written `market.{assets}...` follow `uses[via].orb` and `inputs.pair.default` automatically.
  */
-export function on(file: any, thread: string, assets: readonly string[], via = "venue") {
+export function on(file: any, thread: string, assets: readonly string[], via = "main") {
   const copy = structuredClone(file);
-  copy.connections[via].trade = thread;
-  copy.connections[via].assets = [...assets];
-  for (const c of Object.values<any>(copy.connections)) if (typeof c.room === "string" && c.room.startsWith("market.")) {
-    c.room = c.room.replace(/^market\.[^.]+\./, `market.${thread}.`);
-    if (Array.isArray(c.assets)) c.assets = [[...assets]];
+  if (!copy.uses) copy.uses = {};
+  copy.uses[via] = { ...(copy.uses[via] ?? {}), orb: thread };
+  if (copy.inputs?.pair) copy.inputs.pair.default = [...assets];
+  for (const r of Object.values<any>(copy.rooms ?? {})) {
+    if (typeof r?.room === "string" && r.room.startsWith("market.") && !r.room.startsWith("market.{assets}.")) {
+      r.room = r.room.replace(/^market\.[^.]+\./, `market.${thread}.`);
+    }
   }
   return copy;
 }
 
 /**
- * A copy of a shared strategy whose entry (`t_buy`) buys `units` of the base coin: the size a test's trade names. The
- * shared files buy 0.1, the size the studio's own runs use; a test sized in whole units passes its own.
+ * A copy of an `agentix: 2` strategy whose entry call (`entry_buy` / `t_buy` / tagged `entry`) buys `units` of the base coin.
  */
 export function withQty(file: any, units: number | string) {
   const copy = structuredClone(file);
   const visit = (n: any): void => {
-    if (n?.id === "t_buy") n.fields.qty = { cel: String(units) };
-    for (const c of n?.children ?? []) visit(c);
+    if (!n || typeof n !== "object") return;
+    if (
+      n.kind === "call" &&
+      (n.id === "entry_buy" || n.id === "t_buy" || (Array.isArray(n.tags) && n.tags.includes("entry"))) &&
+      n.input?.spot
+    ) {
+      n.input.spot.qty = { cel: String(units) };
+    }
+    for (const c of n.children ?? []) visit(c);
+    for (const c of n.then ?? []) visit(c);
+    for (const c of n.else ?? []) visit(c);
   };
   visit(copy.tree);
   return copy;
 }
 
 /**
- * A copy of a shared strategy run at another interval: its own bar room (`bars`) and how often it explores. The shared
- * files run at 1m; a bar room it reads besides its own (`bars_<interval>`) keeps its interval.
+ * A copy of an `agentix: 2` strategy run at another interval: its `bars` room and `explore.every`.
  */
 export function atInterval(file: any, interval: string) {
   const copy = structuredClone(file);
-  if (copy.connections.bars?.room) copy.connections.bars.room = copy.connections.bars.room.replace(/\.bar\.[^.]+$/, `.bar.${interval}`);
+  if (copy.rooms?.bars?.room) copy.rooms.bars.room = copy.rooms.bars.room.replace(/\.bar\.[^.]+$/, `.bar.${interval}`);
   if (copy.explore?.every) copy.explore.every = interval;
   return copy;
 }

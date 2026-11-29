@@ -68,7 +68,7 @@ The attached order is a sell when the entry is a buy, for the quantity that fill
 5. **A resting order is held by the venue, not by Agentix.** It fires while Agentix is off, and its action is `resting` until it fills or is cancelled.
 6. **Getting out is an ordinary sell of what is held.** The order carries no mark saying so. Agentix knows it is out when the fills show nothing is held.
 7. **An attachment is placed by the venue, not by Agentix.** It needs a thread that declares `brackets`. Without it, the order is refused, and the stop is a second order placed after the fill.
-8. **Where the thread's instruments give a lot step and a tick, a size you send is a whole number of lot steps and a price sits on the tick.** The door refuses one that isn't, naming the value and the step; it never moves your value. An amount the door works out itself, such as a sell sized `"held"` ([order rule 13](/reference/composer/blocks/order#rules)), it puts on the lot step: down to a whole number of steps, refused when that is below the minimum or nothing. A price beside it is still yours, and still refused off the tick. Snapping your own values is your [modifier](/reference/composer/modifiers) (decided 2026-11-15, built in 6.7f and 6.8a).
+8. **Where the thread's instruments give a lot step and a tick, the Door fits quantities and prices to the venue's `instruments()` steps before submission** ([tool outputs](/reference/composer/tool-outputs)). For `<orb>.close` with a numeric `fraction` (`0 < fraction <= 1.0`), the Door computes the exact sellable net quantity from the mission's position, rounded down to the lot step so fee dust never fails a close ([call leaf](/reference/composer/blocks/call)).
 9. **A field of an order block may be a value or a formula.** The schema is checked on the values the formulas give, each time the block asks.
 10. **A stock a venue quotes against a currency, such as `GOOG/USD`, can also be `spot`.** The thread decides, by how its venue works.
 11. **A spot list is two assets, `[base, quote]`:** what is held, then what pays. A trade connection or an order with one asset, or three, is refused when saved. Under `each`, the room's lists are checked by the composer, build plan 6.3.
@@ -157,5 +157,6 @@ A strategy has one **order block**. Its fields are resolved progressively from t
 ## See also
 
 - [Portfolio modes](/modes/outright#spot)
-- [The order block](/reference/composer/blocks/order)
+- [The call leaf](/reference/composer/blocks/call)
+- [Tool outputs](/reference/composer/tool-outputs)
 - [The trade tool](/reference/threads/tools/trade)

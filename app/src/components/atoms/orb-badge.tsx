@@ -1,56 +1,91 @@
 import * as React from "react";
 import { Badge } from "@/components/atoms/badge";
-import { Circle } from "lucide-react";
 import { cn } from "@/utils";
+import type { OrbBadgeMeta } from "@/orbs/orb-metrics";
 
-/**
- * The statuses an orb can actually be in.
- *
- * ── WHY THIS IS TWO AND NOT FOUR ──────────────────────────────────────────
- * It was `active | paused | paper | error`. Nothing has ever produced `paused`
- * or `error`:
- *
- *  - `paused` is an orphan of the Pause/Resume buttons deleted in R10 — they
- *    were gated on a state the wire does not have, and there is still no pause
- *    route on the orb router.
- *  - `error` has never had a producer at all.
- *
- * `Orb` carries no status field, so the two remaining values are DERIVED from
- * `chain` — a paper orb is genuinely a paper orb. Narrowed rather than left
- * broad: an unproducible variant is inventory, and a union that admits states
- * the system cannot reach invites a branch that can never run (this file had
- * two). Widening again is one line the day a real status exists.
- */
-type OrbStatus = "active" | "paper";
-
-interface OrbBadgeProps {
-  status: OrbStatus;
+function OrbStatusDot({
+  connection,
+  className,
+}: {
+  connection: OrbBadgeMeta["connection"];
   className?: string;
+}) {
+  const dotClass =
+    connection === "connected"
+      ? "bg-emerald-500"
+      : connection === "created"
+        ? "bg-amber-500"
+        : "bg-muted-foreground/40";
+  return (
+    <span
+      aria-hidden="true"
+      className={cn("inline-block size-2 shrink-0 rounded-full", dotClass, className)}
+    />
+  );
 }
 
-const statusConfig = {
-  active: {
-    label: "Active",
-    variant: "default" as const,
-    className: "bg-green-500 text-white border-green-600",
-  },
-  paper: {
-    label: "Paper Trading",
-    variant: "outline" as const,
-    className: "bg-blue-50 text-blue-700 border-blue-300",
-  },
-};
-
-function OrbBadge({ status, className }: OrbBadgeProps) {
-  const config = statusConfig[status];
+function OrbModeBadge({
+  mode,
+  label,
+  className,
+}: {
+  mode: OrbBadgeMeta["mode"];
+  label: string;
+  className?: string;
+}) {
+  const modeClass =
+    mode === "live"
+      ? "border-emerald-500/30 text-emerald-700 dark:text-emerald-400"
+      : "border-border text-muted-foreground";
 
   return (
-    <Badge variant={config.variant} className={cn(config.className, className)}>
-      <Circle className="size-2 fill-current" />
-      {config.label}
+    <Badge variant="outline" className={cn("font-normal", modeClass, className)}>
+      {label}
     </Badge>
   );
 }
 
-export { OrbBadge };
-export type { OrbStatus };
+function OrbConnectionBadge({
+  connection,
+  label,
+  className,
+}: {
+  connection: OrbBadgeMeta["connection"];
+  label: string;
+  className?: string;
+}) {
+  const textClass =
+    connection === "connected"
+      ? "text-foreground"
+      : connection === "created"
+        ? "text-amber-700 dark:text-amber-400"
+        : "text-muted-foreground";
+
+  return (
+    <Badge
+      variant="outline"
+      className={cn("gap-1.5 font-normal", textClass, className)}
+    >
+      <OrbStatusDot connection={connection} />
+      {label}
+    </Badge>
+  );
+}
+
+/** Quiet, restrained mode + connection badges for orb detail headers. */
+function OrbBadges({
+  meta,
+  className,
+}: {
+  meta: OrbBadgeMeta;
+  className?: string;
+}) {
+  return (
+    <div className={cn("flex flex-wrap items-center gap-1.5", className)}>
+      <OrbConnectionBadge connection={meta.connection} label={meta.connectionLabel} />
+      <OrbModeBadge mode={meta.mode} label={meta.modeLabel} />
+    </div>
+  );
+}
+
+export { OrbBadges, OrbModeBadge, OrbConnectionBadge, OrbStatusDot };

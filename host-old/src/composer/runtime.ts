@@ -12,6 +12,8 @@ import { MODES } from "../modes";
 import { DEPLOYMENT_HELD, MISSION_OPEN } from "../lifecycle/machines";
 import { deploymentProgram, deploymentVersions, fileHash, readVersionSaves, writeSave as persistSave, writeVersionSave } from "./store";
 import { CheckAnswer, composerCheck } from "./wasm";
+import { boundedToolRecord, resolveThreadTool, TOOL_ASK_CAUSE, toolReplyEvent, type RecordedToolReply } from "./recorded-tool";
+import { GatherPlan, runGatherPlan, runPureTool, type PureInvokeFn, type UsesMap } from "../reflex/pure-tools";
 
 // What crosses the program's bindings and its `check`, read by shape (shapes.rs), never assumed.
 
@@ -24,16 +26,70 @@ const ToolCall = z.object({ connection: z.string(), tool: z.string(), input: z.u
 const DoorAsk = z.object({ id: z.string(), mission: z.number(), block: z.string(), block_id: z.string().optional(), to: z.string(), body: z.unknown() });
 const AgentAsk = z.object({ id: z.string(), mission: z.number(), block: z.string(), to: z.string(), body: z.looseObject({ type: z.custom<keyof typeof NARRATIVE>((t) => typeof t === "string" && Object.hasOwn(NARRATIVE, t)).optional(), content: z.record(z.string(), z.unknown()).optional() }) });
 const ToolAnswer = z.object({ output: z.unknown(), pure: z.boolean().optional() });
-const DoorReport = z.object({
-  status: z.enum(["refused", "sent", "unknown", "resting", "done", "failed"]),
+const DoorReport = z.looseObject({
+  status: z.enum(["refused", "sent", "unknown", "resting", "done", "failed"]).optional(),
   filled: z.string().optional(),
   price: z.number().optional(),
   trade: z.string().optional(),
   reason: z.string().optional(),
   coin: z.string().optional(),
   side: z.string().optional(),
+  value: z.unknown().optional(),
+  error: z.looseObject({ kind: z.string(), message: z.string() }).optional(),
+});
+const V2AskBody = z.looseObject({
+  tool: z.string(),
+  scope: z.string().optional(),
+  input: z.unknown().optional(),
+  deadline_ms: z.number().nullable().optional(),
+  retries: z.number().optional(),
+  try: z.boolean().optional(),
+  as: z.string().nullable().optional(),
+  node_id: z.string().optional(),
+  money: z.boolean().optional(),
+  commit: z.boolean().optional(),
+});
+const FileUsesSchema = z.looseObject({
+  uses: z.record(
+    z.string(),
+    z.looseObject({
+      orb: z.string().optional(),
+      thread: z.string().optional(),
+      in_test: z.string().optional(),
+    }),
+  ).optional(),
+});
+const MissionEventShape = z.looseObject({
+  kind: z.string().optional(),
+  connection: z.string().optional(),
+  body: z.looseObject({
+    mission: z.number().optional(),
+    closed: z.boolean().optional(),
+  }).optional(),
 });
 const Surface = z.object({ tools: z.record(z.string(), z.object({ pure: z.boolean().optional() }).loose()).optional() }).loose();
+
+function parseUsesOf(file: string): UsesMap {
+  try {
+    const parsed = FileUsesSchema.safeParse(JSON.parse(file));
+    if (!parsed.success || !parsed.data.uses) return {};
+    const out: UsesMap = {};
+    for (const [k, v] of Object.entries(parsed.data.uses)) {
+      out[k] = {
+        ...(v.orb !== undefined ? { orb: v.orb } : {}),
+        ...(v.thread !== undefined ? { thread: v.thread } : {}),
+        ...(v.in_test !== undefined ? { in_test: v.in_test } : {}),
+      };
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function isOrbScope(scope: string, uses: UsesMap): boolean {
+  return typeof uses[scope]?.orb === "string";
+}
 
 const HOST: By = { kind: "host" };
 const COMPOSER: By = { kind: "composer" };
@@ -54,14 +110,17 @@ export type ProgramDeps = {
   checkFile?: (file: string, surface: string) => Promise<unknown>;
   /** Executes a tool call for `gather`. Returns `{ output, pure? }` or throws. */
   callTool?: (call: { connection: string; tool: string; input: unknown; deadline_ms: number }) => Promise<{ output: unknown; pure?: boolean }>;
-  /** Executes a door ask (`to` is a trade connection). Must be idempotent by `ask.id`. */
+  /** Executes a door ask (`to` is a trade/orb scope). Must be idempotent by `ask.id`. */
   sendDoorAsk: (ask: { id: string; mission: number; block: string; block_id?: string; to: string; body: unknown }) => Promise<{
-    status: "refused" | "sent" | "unknown" | "resting" | "done" | "failed";
+    status?: "refused" | "sent" | "unknown" | "resting" | "done" | "failed";
     filled?: string;
+    price?: number;
     trade?: string;
     reason?: string;
     coin?: string;
     side?: string;
+    value?: unknown;
+    error?: { kind: string; message: string };
   }>;
   /** Called when `next`/`answer` returns `refused` (e.g. `commit_too_large`). */
   onRefused?: (r: { error: string; reason: string; bytes: number; limit: number }) => void;
@@ -282,9 +341,13 @@ function skipClosed(db: Database, sectorId: number, ask: { id: string; mission: 
   append(db, { sector_id: sectorId, mission_id: null, type, by: COMPOSER, cause: a.id, content: a.body.content ?? { block: a.block, ...a.body } });
 }
 
+/** The host's own handles a strategy may `ask` or `use`: no thread provides them, so none is installed (agent-channel.mdx). */
+export const HOST_HANDLES = ["scout", "user", "journal"] as const;
+export const isHostHandle = (name: string): boolean => (HOST_HANDLES as readonly string[]).includes(name);
+
 function isDoorTo(to: string): boolean {
   // The door is the one `to` that is neither the scout, nor you, nor the journal: it takes an order.
-  return to !== "scout" && to !== "user" && to !== "journal";
+  return !isHostHandle(to);
 }
 
 function alreadyJournaled(db: Database, sectorId: number, cause: string): boolean {
@@ -385,13 +448,22 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
     ? prepareRestartSaves(deps.db, deps.deploymentId, deps.sectorId, versionsOrSingle.map((v) => v.save))
     : [prepareRestartSave(deps.db, deps.deploymentId, deps.sectorId, versionsOrSingle[0]!.save)];
   const allRooms = new Map<string, number>();
+  const usesByHash = new Map<string, UsesMap>();
   for (const [i, v] of versionsOrSingle.entries()) {
+    usesByHash.set(v.hash, parseUsesOf(v.file));
     const loaded = i === 0 ? await handle.load(v.file, preparedSaves[i]!, v.surface) : await handle.loadVersion(v.file, preparedSaves[i]!, v.surface);
     if (loaded.refused && loaded.refused.length > 0) {
       throw new Error(`composer load refused deployment ${deps.deploymentId}: ${loaded.refused.join("; ")}`);
     }
     for (const r of loaded.rooms) allRooms.set(r.room, Math.max(allRooms.get(r.room) ?? 0, r.last));
   }
+  const usesFor = (version?: string): UsesMap => {
+    if (version) {
+      const hit = usesByHash.get(fileHash(version));
+      if (hit) return hit;
+    }
+    return usesByHash.get(currentVersionHash) ?? {};
+  };
   const loaded = { rooms: [...allRooms.entries()].map(([room, last]) => ({ room, last })) };
 
   const parsedSurface = (() => {
@@ -464,6 +536,37 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
         return;
       }
       if (ans.answer === "gather") {
+        if (ans.plan && Object.keys(ans.plan).length > 0) {
+          const uses = usesFor(ans.version);
+          const invoke: PureInvokeFn = async (thread, tool, input) => {
+            const local = runPureTool(`${thread}.${tool}`, input);
+            if (local) return local;
+            try {
+              const res = ToolAnswer.parse(await handle.callBinding("bus", {
+                connection: thread,
+                tool: `${thread}.${tool}`,
+                input,
+                deadline_ms: 5_000,
+              }));
+              return { output: res.output };
+            } catch (err) {
+              return { error: { kind: "tool", message: err instanceof Error ? err.message : String(err) } };
+            }
+          };
+          const parsedPlan = GatherPlan.safeParse(ans.plan);
+          const planAnswers = parsedPlan.success
+            ? await runGatherPlan(parsedPlan.data, invoke, uses)
+            : Object.fromEntries(
+                Object.keys(ans.plan).map((k) => [
+                  k,
+                  { error: { kind: "invalid_plan", message: parsedPlan.error.issues[0]?.message ?? "invalid gather plan" } },
+                ]),
+              );
+          const answered = await guard(() => handle.answer({ answers: planAnswers }));
+          if (answered === undefined) return;
+          ans = answered;
+          continue;
+        }
         const answers: unknown[] = [];
         for (const call of ans.calls) {
           const answered_at = Date.now();
@@ -498,6 +601,7 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
         // Destructure the narrowed fields first: the guard closures below would otherwise capture `ans`
         // and widen it back to the full union.
         const { save, version, outbox } = ans;
+        const uses = usesFor(version);
         // 1. Write the commit through `agentix:storage` first (runtime rule 7), under its version (F1).
         const wrote = await guard(() => handle.callBinding("storage", { save: JSON.stringify(save), version }));
         if (wrote === undefined) return;
@@ -507,26 +611,83 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
         for (const ask of outbox) {
           if (sentAskIds.has(ask.id)) continue;
           sentAskIds.add(ask.id);
+          const v2Body = V2AskBody.safeParse(ask.body);
+          const isMoneyAsk = v2Body.success
+            ? v2Body.data.money === true || isOrbScope(ask.to, uses)
+            : isDoorTo(ask.to);
+          const isAgentAsk = !isMoneyAsk && (isHostHandle(ask.to) || (v2Body.success && v2Body.data.tool.startsWith("scout.")));
           // A pause or a kill may have closed the mission since the commit (D6). Its ask is not sent: it goes on
           // the sector's record, and the rest of the outbox, other missions' exits among them, still goes. A door
           // ask that already made an action is a replay: the door answers it from the record (runtime rule 8).
-          if (missionClosed(deps.db, ask.mission) && !(isDoorTo(ask.to) && askMadeAction(deps.db, ask.mission, ask.id))) {
-            skipClosed(deps.db, deps.sectorId, ask, isDoorTo(ask.to));
+          if (missionClosed(deps.db, ask.mission) && !(isMoneyAsk && askMadeAction(deps.db, ask.mission, ask.id))) {
+            skipClosed(deps.db, deps.sectorId, ask, isMoneyAsk);
             continue;
           }
-          if (isDoorTo(ask.to)) {
+          if (isMoneyAsk) {
             const tradeRes = await guard(() => handle.callBinding("trade", ask));
             if (tradeRes === undefined) return;
             const report = DoorReport.parse(tradeRes);
-            const takeErr = await guard(() => handle.take({
-              kind: "connection",
-              id: `door:${ask.id}`,
-              connection: ask.to,
-              time: Date.now(),
-              body: { ask: ask.id, ...report },
-            }));
+            // An order still in flight (`sent` or `unknown`, e.g. lost reply or pending cancel-replace)
+            // stays Waiting in Composer until `answerLater` delivers the settled fill/resting/failure.
+            if (report.status === "sent" || report.status === "unknown") continue;
+            const isErr = report.error !== undefined || report.status === "failed" || report.status === "refused";
+            const connEvent = isErr
+              ? {
+                  kind: "connection",
+                  id: `door:${ask.id}`,
+                  connection: ask.to,
+                  time: Date.now(),
+                  error: {
+                    kind: report.error?.kind ?? (report.status === "refused" ? "refused" : "venue"),
+                    message: report.error?.message ?? report.reason ?? "order failed",
+                    ask: ask.id,
+                  },
+                }
+              : {
+                  kind: "connection",
+                  id: `door:${ask.id}`,
+                  connection: ask.to,
+                  time: Date.now(),
+                  body: report.value !== undefined ? { ask: ask.id, value: report.value } : { ask: ask.id, ...report },
+                };
+            const takeErr = await guard(() => handle.take(connEvent));
             if (takeErr === undefined) return;
             if (typeof takeErr === "string" && takeErr.length > 0) throw new Error(`composer take(door) refused: ${takeErr}`);
+          } else if (isAgentAsk) {
+            const sent = await guard(() => handle.callBinding("agent", ask));
+            if (sent === undefined) return;
+          } else if (v2Body.success) {
+            // Non-money effectful thread tool call (e.g. tg.send, telegram.send).
+            const resolvedTool = resolveThreadTool(v2Body.data.tool, uses);
+            const input = v2Body.data.input ?? {};
+            let reply: RecordedToolReply;
+            let pure = parsedSurface.tools?.[resolvedTool]?.pure === true;
+            try {
+              const res = await guard(() => handle.callBinding("bus", {
+                connection: ask.to,
+                tool: resolvedTool,
+                input,
+                deadline_ms: v2Body.data.deadline_ms ?? 10_000,
+              }));
+              if (res === undefined) return;
+              const parsed = ToolAnswer.parse(res);
+              pure = parsed.pure ?? pure;
+              reply = { version: 2, status: "done", value: z.json().parse(parsed.output ?? null) };
+            } catch (err) {
+              reply = { version: 2, status: "failed", error: { kind: "tool", message: err instanceof Error ? err.message : String(err) } };
+            }
+            if (missionClosed(deps.db, ask.mission)) continue;
+            const at = Date.now();
+            if (!pure) {
+              append(deps.db, {
+                sector_id: deps.sectorId, deployment_id: deps.deploymentId, mission_id: ask.mission,
+                type: "tool.answered", by: COMPOSER, cause: TOOL_ASK_CAUSE + ask.id, at,
+                content: boundedToolRecord(ask.to, resolvedTool, input, reply),
+              });
+            }
+            const takeErr = await guard(() => handle.take(toolReplyEvent(ask.id, ask.to, at, reply)));
+            if (takeErr === undefined) return;
+            if (typeof takeErr === "string" && takeErr.length > 0) throw new Error(`composer take(tool) refused: ${takeErr}`);
           } else {
             const sent = await guard(() => handle.callBinding("agent", ask));
             if (sent === undefined) return;
@@ -570,10 +731,10 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
 
   const deliver = async (event: unknown) => {
     if (stopped) return;
-    const ev = event as { kind?: unknown; connection?: unknown; body?: { mission?: unknown; closed?: unknown } } | null;
-    if (ev?.kind === "connection" && ev.connection === "mission" && typeof ev.body?.mission === "number") {
-      if (ev.body.closed === true) knownOpenMissions.delete(ev.body.mission);
-      else knownOpenMissions.add(ev.body.mission);
+    const ev = MissionEventShape.safeParse(event);
+    if (ev.success && ev.data.kind === "connection" && ev.data.connection === "mission" && typeof ev.data.body?.mission === "number") {
+      if (ev.data.body.closed === true) knownOpenMissions.delete(ev.data.body.mission);
+      else knownOpenMissions.add(ev.data.body.mission);
     }
     const err = await guard(() => handle.take(event));
     if (stopped) return;
@@ -627,6 +788,7 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
       throw new Error(`composer load refused upgraded file for deployment ${deps.deploymentId}: ${loadedVersion.refused.join("; ")}`);
     }
     currentVersionHash = version.hash;
+    usesByHash.set(version.hash, parseUsesOf(version.file));
     subscribeRooms(loadedVersion.rooms);
     // The new version starts fresh; drain so any held data wakes it in this loop, not on the next tick.
     await drain();

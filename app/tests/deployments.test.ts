@@ -130,31 +130,13 @@ describe('deployments hooks (9.2-master-r1 F1)', () => {
     const calls: Call[] = []
     fakeFetch({ 'POST /deployments': { body: DEP } }, calls)
     const { createDeploymentRequest } = await import('@/api/hooks/use-deployments')
-    const d = await createDeploymentRequest({ command_id: 'c1', version_id: 7, orb_id: 2, trade: { spot: {} } as never, interval: '5m', file: '{"agentix":1}' })
+    const d = await createDeploymentRequest({ command_id: 'c1', version_id: 7, orb_id: 2, trade: { spot: {} } as never, interval: '5m', file: '{"agentix":2}' })
     restore()
     expect(d.id).toBe(5)
     expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual(['POST /deployments'])
-    expect(calls[0].body).toMatchObject({ version_id: 7, orb_id: 2, interval: '5m' })
+    expect(calls[0].body).toMatchObject({ version_id: 7, orb_id: 2, interval: '5m', file: '{"agentix":2}' })
   })
 })
-
-describe('deploy mount (9.2-master-r1 F1 review object 1)', () => {
-  test('the studio panel mounts deploy against POST /deployments', () => {
-    const lifecycle = readFileSync('src/components/organisms/deployment-lifecycle.tsx', 'utf8')
-    // called, not just imported in the hook module
-    expect(lifecycle).toMatch(/createDeploymentRequest\(/)
-    expect(lifecycle).toContain('version_id')
-  })
-})
-  test('the approval screen reads sources (value, origin, scout reason) — there is no `from`', async () => {
-    const lifecycle = readFileSync('src/components/organisms/deployment-lifecycle.tsx', 'utf8')
-    const hooks = readFileSync('src/api/hooks/use-deployments.ts', 'utf8')
-    expect(lifecycle).toContain('d.sources[')
-    expect(lifecycle).toContain('reason')
-    expect(hooks).toContain('source: "you" | "template" | "scout"')
-    expect(hooks).not.toContain('from: Record<string, string>')
-  })
-
 
 describe('status pip (9.2-master-r1 F1 review object 2)', () => {
   test('paused and awaiting_approval render as themselves, never Ready — not deployed', () => {

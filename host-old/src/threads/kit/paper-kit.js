@@ -108,19 +108,36 @@ async function speak(env, at) {
   }
 }
 
-export default thread({
-  guard: (room) => speaking || !MONEY_ROOMS.test(room),
-  tools: { ...mine(own.tools), drill: tool("drill"), open_account: tool("open_account"), deposit: tool("deposit") },
-  serves: {
-    ...mine(serves),
-    trade: tool("trade"),
-    cancel: tool("cancel"),
-    status: tool("status"),
-    statement: (input, env) => attempt(env, "statement", input ?? {}),
-  },
-  onRooms: (rooms, env) => own.onRooms?.(rooms, threadsEnv(env)),
-  on: async (room, body, env, error, at) => {
-    if (room.startsWith("clock.")) await speak(env, at).catch(() => {});
-    return own.on?.(room, body, threadsEnv(env), error, at);
-  },
-});
+export function paperDefinition(def) {
+  const defServes = def.serves ?? {};
+  const fork = def.fork;
+  if (fork && typeof fork === "object") {
+    const forkOn = fork.on ?? def.on;
+    const forkOnRooms = fork.onRooms ?? def.onRooms;
+    return {
+      guard: undefined,
+      tools: { ...mine(def.tools), ...mine(fork.tools) },
+      serves: { ...mine(defServes), ...mine(fork.serves) },
+      onRooms: (rooms, env) => forkOnRooms?.(rooms, threadsEnv(env)),
+      on: async (room, body, env, error, at) => forkOn?.(room, body, threadsEnv(env), error, at),
+    };
+  }
+  return {
+    guard: (room) => speaking || !MONEY_ROOMS.test(room),
+    tools: { ...mine(def.tools), drill: tool("drill"), open_account: tool("open_account"), deposit: tool("deposit") },
+    serves: {
+      ...mine(defServes),
+      trade: tool("trade"),
+      cancel: tool("cancel"),
+      status: tool("status"),
+      statement: (input, env) => attempt(env, "statement", input ?? {}),
+    },
+    onRooms: (rooms, env) => def.onRooms?.(rooms, threadsEnv(env)),
+    on: async (room, body, env, error, at) => {
+      if (room.startsWith("clock.")) await speak(env, at).catch(() => {});
+      return def.on?.(room, body, threadsEnv(env), error, at);
+    },
+  };
+}
+
+export default thread(paperDefinition(own));

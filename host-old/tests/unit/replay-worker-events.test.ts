@@ -29,57 +29,70 @@ const TRADE = {
 } as any;
 
 const barOnlyStrategy = JSON.stringify({
-  agentix: 1,
+  agentix: 2,
   name: "bar-only",
   directions: "bar-only",
   explore: "once",
-  connections: {
-    bars: { room: "market.parity-net.x:OPEN-x:USDC.bar.1h", assets: [["x:OPEN", "x:USDC"]], last: 2, wake: "each" },
-    venue: { trade: "parity-net", mode: "spot", assets: ["x:OPEN", "x:USDC"] },
+  uses: {
+    main: { orb: "parity-net" },
+  },
+  inputs: {
+    pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["x:OPEN", "x:USDC"] },
+  },
+  rooms: {
+    bars: { from: "main", room: "market.{assets}.bar.1h", assets: ["pair"], last: 2, wake: "each" },
   },
   tree: {
-    type: "line",
-    title: "main",
     id: "n_1",
+    kind: "line",
+    title: "main",
     children: [
-      { type: "listen", title: "rise", on: "bars", pass: "size(bars.body) >= 2 && bars.body[0].close > bars.body[1].close", id: "n_1_1" },
+      { id: "n_1_1", kind: "wait", title: "rise", if: "size(bars.body) >= 2 && bars.body[0].close > bars.body[1].close" },
       {
-        type: "order",
-        title: "buy",
-        via: "venue",
-        bound: "once",
-        fields: { side: "buy", type: "market", qty: { cel: "1.0" } },
-        ask: { deadline: "1h", catch: "up" },
         id: "n_1_2",
+        kind: "call",
+        title: "buy",
+        tags: ["entry"],
+        tool: "main.trade",
+        deadline: "1h",
+        input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "1.0" } } },
+        as: "entry",
       },
       {
-        type: "order",
-        title: "stop",
-        via: "venue",
-        bound: "once",
-        fields: { side: "sell", type: "stop_loss", qty: { cel: "1.0" }, trigger_price: { cel: "80.0" } },
-        ask: { deadline: "1h", catch: "up" },
         id: "n_1_3",
+        kind: "call",
+        title: "stop",
+        tags: ["stop"],
+        tool: "main.trade",
+        deadline: "1h",
+        input: { spot: { assets: { cel: "pair" }, side: "sell", type: "stop_loss", qty: { cel: "1.0" }, trigger_price: { cel: "80.0" } } },
+        as: "stop_ord",
       },
+      { id: "n_1_4", kind: "wait", title: "stop filled", if: "stop_ord.state == 'filled'" },
     ],
   },
 });
 
 const clockStrategy = JSON.stringify({
-  agentix: 1,
+  agentix: 2,
   name: "clock-sub",
   directions: "clock-sub",
   explore: "once",
-  connections: {
-    bars: { room: "market.parity-net.x:OPEN-x:USDC.bar.1h", assets: [["x:OPEN", "x:USDC"]], last: 2, wake: { every: "1h" } },
-    venue: { trade: "parity-net", mode: "spot", assets: ["x:OPEN", "x:USDC"] },
+  uses: {
+    main: { orb: "parity-net" },
+  },
+  inputs: {
+    pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["x:OPEN", "x:USDC"] },
+  },
+  rooms: {
+    bars: { from: "main", room: "market.{assets}.bar.1h", assets: ["pair"], last: 2, wake: { every: "1h" } },
   },
   tree: {
-    type: "line",
-    title: "main",
     id: "n_1",
+    kind: "line",
+    title: "main",
     children: [
-      { type: "listen", title: "rise", on: "bars", pass: "bars.body[0].close > 0.0", id: "n_1_1" },
+      { id: "n_1_1", kind: "wait", title: "rise", if: "bars.body[0].close > 0.0" },
     ],
   },
 });

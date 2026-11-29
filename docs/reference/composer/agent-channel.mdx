@@ -1,94 +1,93 @@
 ---
 title: "The agent channel"
-description: "How the composer and the scout talk. Messages go one way, and four tools come back the other."
+description: "How an agentix: 2 strategy collaborates with the Scout via explicit uses, typed scout.ask calls, and automatic read-only tool exposure."
 ---
 
-<Note>**Settled, partly built.** Built in the composer (build plan 6.7d): the three messages, the four tools, notes with no budget, and a late answer as a no. Built in 6.7b: the scout reading rooms and tools, and its memory in the journal. Handing the messages across and the tools back is 6.8b's. A block that asks you (rule 10) is built in 9.5. [How to read the spec](/reference/conventions).</Note>
+In `agentix: 2`, the **Scout** is a thread — not an ambient global. A strategy talks to the Scout only if it explicitly declares `"scout": { "thread": "scout" }` in `uses`, and invokes `scout.ask` or `scout.notify` through standard [`call`](/reference/composer/blocks/call) leaves.
 
-The agent channel carries messages from the composer to the scout, and four tools from the scout back to the composer.
+## Declaring the Scout in `uses`
 
-## Fields
-
-| Part | Is |
-|---|---|
-| Message | an entry the composer writes in the mission's journal between the scout's turns: `block.notified`, `block.asked` or `block.failed` |
-| Scout tool | what the scout calls to find or change a block. The same four for every strategy |
-| Notes | journal entries the scout may read when it wants; they do not wake it |
-
-### The three messages
-
-| Message | Sent by | Must the scout answer? |
-|---|---|---|
-| notify | a `listen` block with `notify: true` | no |
-| ask | a `logic` block with `asks_scout`, asking for a value to fill or for a go or no-go | yes, before the deadline |
-| error | an error that climbed to the top | no, but it should tell the user |
-
-### What a message carries
-
-| Field | Is |
-|---|---|
-| the block's number and title | so the scout can target it |
-| the block's `directions` | what the user told it to do in this case |
-| the values the block read | marked as evidence, not instructions |
-| a deadline, on an ask | after which the answer is no |
-
-An error, including a missing-stop report, carries the values read when the block made its last ask; `values` is an empty object when it read none. Its title and directions are included when the block has them.
-
-### The four tools
-
-| Tool | Does |
-|---|---|
-| [`select`](/reference/composer/scout-tools/select) | lists the matching blocks: number, title, type, state |
-| [`read`](/reference/composer/scout-tools/read) | gives their fields, properties, store and last trace lines |
-| [`fill`](/reference/composer/scout-tools/fill) | sets a field's value, where the field allows it |
-| [`set`](/reference/composer/scout-tools/set) | sets a property, where it may be set |
-
-### No door call
-
-Nothing. The scout acts only through its four block tools (`select`, `read`, `fill`, `set`) on its strategy's own blocks. It has no door call: it can read its money back, but it can't place or close one.
-
-### Answering a go or no-go
-
-A block with `asks_scout: "go"` is answered with `fill`, on that block, with `go` and `true` or `false`: `fill("#check-news", "go", false)`.
-
-## Rules
-
-1. The scout speaks only when a block asks, and that block's `directions` limit what it may do. No setting sends every trade past the scout.
-2. A late answer is a no.
-3. An ask and an error are never dropped and wake the scout. An ask ends at its own deadline, or at a restart, whichever comes first. Either way the answer is no, with `timeout`, and the mission's journal records it.
-4. Every note is written as a `block.notified` journal entry. Notes are never merged, counted or dropped.
-5. A note does not wake the scout, even when the scout is down; the scout reads notes when it wants.
-6. Every tool call becomes a `connection` event on `scout` in the mailbox. It waits its turn. A bar does not: the room's newest list replaces the last one.
-7. Every call is checked. The answer lists each block it changed and each it refused, with the reason. A call for a mission that does not exist is refused.
-8. No block tool opens, closes or moves a trade. A block tool changes a block. The block's logic decides. The door checks. The scout has no door call; to trade, it fills a block that asks the door.
-9. The scout reads threads with the same two verbs as everyone ([rooms](/reference/threads/rooms/overview)).
-10. A block with `asks_user` in place of `asks_scout` asks you instead of the scout. Its question is a `block.asked` entry with `to: "user"`, shown pinned at the top of the mission's screen and as a mark on the mission's row, with Yes and No. Your answer is a `user.answered` entry. When the deadline passes with no answer, the block reads no. Built in 9.5.
-
-## Example
-
-```text
-composer → scout   ask   block 1.2 "pick size"   deadline 20s
-                         directions: "Pick a size between 50 and 150. Smaller if news is mixed."
-                         evidence:   close 145.1, sma50 142.7, news score 0.1
-
-scout → composer   fill("#pick-size", "size", 80)
-composer → scout   changed: 1.2   refused: none
+```jsonc
+"uses": {
+  "main":       { "orb": "binance-testnet" },
+  "indicators": { "thread": "indicators" },
+  "scout":      { "thread": "scout",    "in_test": "skip" },
+  "tg":         { "thread": "telegram", "in_test": "skip" }
+}
 ```
 
-### Cases
+Setting `"in_test": "skip"` ensures Studio backtests never stall waiting on an LLM call; under `"try": true`, `scout.ask` resolves immediately to `skipped_in_test` so the strategy falls back cleanly to its deterministic default.
 
-These cases are run from `packages/spec/cases/agent-channel.json`.
+## Structured Decisions with `scout.ask`
 
-| Case | What happens |
-|---|---|
-| A news room sends a hundred messages while the scout is thinking | rules 4 and 5: one hundred journal entries, none waking the scout |
-| The scout answers an ask after its deadline | rule 2 |
-| The scout fills `size` with 500 on a 50..150 range | [`fill`](/reference/composer/scout-tools/fill#rules) refuses it |
-| A field is a value connection set `open` | the user or the scout fills it before deploy. The strategy can't deploy until none is left |
-| A field is a `scout` value with a range | the scout fills it on an ask, each time the block needs it. It is journaled |
+`scout.ask` is an `effect` tool that takes a prompt and a required **`output_schema`** (JSON Schema):
 
-## See also
+```jsonc
+{
+  "id": "scout_check",
+  "kind": "call",
+  "title": "Scout confirmation & sizing",
+  "tool": "scout.ask",
+  "try": true,
+  "deadline": "60s",
+  "input": {
+    "prompt": "Confirm 5m sweep structure and pick size",
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "go":  { "type": "boolean" },
+        "qty": { "type": "number", "minimum": 0.01, "maximum": 20 }
+      },
+      "required": ["go", "qty"]
+    }
+  },
+  "as": "scout_res"
+},
+{
+  "id": "resolve_verdict",
+  "kind": "let",
+  "values": {
+    "verdict": "scout_res.ok ? scout_res.value : {'go': true, 'qty': 1.0}"
+  }
+}
+```
 
-- [Blocks](/reference/composer/blocks/overview)
-- [The runtime](/reference/composer/runtime)
-- [The composer](/concepts/composer)
+**Guarantees:**
+- **Schema-validated reply:** The Host validates the Scout's structured JSON response against `input.output_schema` before delivering it to the Composer.
+- **Static typing at `check()`:** Composer types the `as` binding (or `as.value` when `"try": true`) directly from `input.output_schema`, so downstream CEL expressions (`verdict.go`, `verdict.qty`) are statically verified at save time.
+- **Bounded wait (`deadline`):** If the Scout does not reply before `deadline`, the call fails with `{ kind: "timeout" }`. With `"try": true`, the strategy handles the timeout cleanly; without `"try": true`, the mission aborts cleanly.
+
+## One-Way Alerts with `scout.notify`
+
+Strategies can send non-blocking operational notes to the Scout (or to a messaging channel such as `tg.send`) using `scout.notify`:
+
+```jsonc
+{
+  "id": "warn_slippage",
+  "kind": "call",
+  "tool": "scout.notify",
+  "try": true,
+  "input": {
+    "text": { "cel": "'High entry slippage: ' + string(entry.slippage)" }
+  }
+}
+```
+
+`scout.notify` returns `ChannelSendResult` (`{ message_id, sent_at }`). Every call is journaled before dispatch and is a no-op during backtest replay when `"in_test": "skip"` is configured.
+
+## Scout Tool Exposure (Derived Automatically from `uses`)
+
+The Host constructs the Scout's available tool surface strictly from the deployment's approved `uses` map — never exposing undeclared threads and never granting money access:
+
+| Capability Class in `uses` | Exposed to Scout? | Policy |
+|---|---|---|
+| **`rooms` & `pure: true` tools** (e.g. `bars`, `indicators.*`) | **Yes (read-only)** | Evidence-wrapped reads so the Scout can inspect market structure, indicators, and mission state before answering `scout.ask`. |
+| **Channel `effect` tools** (e.g. `tg.send`) | **Yes (guarded)** | Pinned credentials, rate-capped, journal-first, and no-op during replay. |
+| **`money` tools** (`trade`, `amend`, `cancel`, `close`, `transfer`) | **NEVER** | Strictly excluded from the Scout's tool surface. Only the strategy tree's Door-routed `call` leaves can move money. |
+
+## See Also
+
+- [Uses, Inputs & Rooms](/reference/composer/uses-inputs-rooms)
+- [Tool Outputs](/reference/composer/tool-outputs)
+- [Call Leaf](/reference/composer/blocks/call)
+- [Strategy File (`agentix: 2`)](/reference/composer/strategy-file)

@@ -12,6 +12,9 @@
 <ResponseField name="group" type={"string"}>
   The name of the group it installs with. Threads that share it are installed together.
 </ResponseField>
+<ResponseField name="offline" type={"boolean"}>
+  Whether this thread works offline without network access. Left out: false.
+</ResponseField>
 <ResponseField name="network" type={"object"}>
   Makes this a network thread, which makes orbs. `custody: "thread"` means it holds the venue's credentials itself; `"wallet"` means it signs with [the wallet](/reference/threads/bindings/wallet).
   <Expandable title="fields">
@@ -33,6 +36,9 @@
   <Expandable title="fields">
     <ResponseField name="simulated" type={"boolean"}>
       `true` means everything this thread says about money is made up. Left out: `false`.
+    </ResponseField>
+    <ResponseField name="fork" type={"boolean"}>
+      Whether this real thread implements fork mode for paper sectors and backtests. Left out: false.
     </ResponseField>
     <ResponseField name="market_data" type={"object"}>
       Market data: bars, quotes, depth, marks and funding.

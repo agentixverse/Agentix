@@ -1,0 +1,227 @@
+---
+title: "Protection postures"
+description: "How check() statically classifies every entry call into venue, venue_and_harness, harness_only, or none — and whether protection survives offline."
+---
+
+Every time Composer runs `check()`, it statically analyzes each entry [`call`](/reference/composer/blocks/call) (`<orb>.trade` opening a position) and emits a `ProtectionSummary`:
+
+- `posture`: `"venue" | "venue_and_harness" | "harness_only" | "none"`
+- `survives_offline`: `boolean`
+- `venue_stop_block`: node `id` of the resting venue stop (or `null`)
+- `venue_stop_updates_on`: room name if a [`watch`](/reference/composer/groups/watch) amends the venue stop (or `null`)
+- `harness_exit_blocks`: node `id[]` of harness-managed exit branches
+- `warnings`: static warning codes and messages surfaced in Studio before deploy
+
+## Posture summary
+
+| Posture | `survives_offline` | How `agentix: 2` expresses it | Warning emitted? |
+|---|---|---|---|
+| **`venue`** | **`true`** | Entry `call` is immediately followed by a venue-resting `stop_loss` / `oco` `call` (or bracket attachment on entry), and the exit `race` waits **only** on `stop_ord.state == 'filled'` (plus optional `watch` calling `<orb>.amend` to trail). | None |
+| **`venue_and_harness`** | **`true`** | Entry `call` is immediately followed by a venue-resting `stop_loss` / `oco` `call`, **and** the exit `race` also contains harness-managed `wait` exit branches (target, timeout, indicator cross, quote shock) followed by `cancel` + `close`. | None (info note that trailing and harness exits pause offline while the resting venue stop survives) |
+| **`harness_only`** | **`false`** | Entry `call` has **no** venue-resting `stop_loss` / `oco` / bracket — only harness `wait` exit branches (`bars.body[0].close <= stop`, timeout, etc.) followed by `<orb>.close`. | **Warning (`protection.harness_only`):** requires Agentix online to trigger exits |
+| **`none`** | **`false`** | Entry `call` has neither a venue-resting stop nor a reachable harness exit path. | **Strong warning (`protection.none`):** unprotected entry |
+
+## Concrete `agentix: 2` patterns
+
+### 1. `venue` only (`survives_offline: true`)
+
+A resting stop lives on the venue immediately after entry. An optional `watch` inside `race` trails the stop using `<orb>.amend` (which keeps `stop_ord.handle` stable even on venues requiring atomic cancel+replace). If Agentix goes offline, trailing pauses, but the resting stop remains live on the venue.
+
+```json
+[
+  {
+    "id": "place_stop",
+    "kind": "call",
+    "title": "Place venue stop",
+    "tool": "main.trade",
+    "input": {
+      "spot": {
+        "assets": { "cel": "pair" },
+        "side": "sell",
+        "type": "stop_loss",
+        "qty": { "cel": "entry.qty" },
+        "trigger_price": { "cel": "stop" }
+      }
+    },
+    "as": "stop_ord"
+  },
+  {
+    "id": "exits",
+    "kind": "race",
+    "children": [
+      {
+        "id": "stop_filled",
+        "kind": "wait",
+        "if": "stop_ord.state == 'filled'"
+      },
+      {
+        "id": "trail_stop",
+        "kind": "watch",
+        "on": "bars",
+        "if": "bars.body[0].close >= entry.price + risk",
+        "children": [
+          {
+            "id": "bump_hw",
+            "kind": "set",
+            "values": { "high_water": "max(state.high_water, bars.body[0].close)" }
+          },
+          {
+            "id": "amend_stop",
+            "kind": "call",
+            "tool": "main.amend",
+            "try": true,
+            "input": {
+              "handle": { "cel": "stop_ord.handle" },
+              "trigger_price": { "cel": "max(stop, state.high_water - trail_atr * atr)" }
+            }
+          }
+        ]
+      }
+    ]
+  }
+]
+```
+
+### 2. `venue_and_harness` (`survives_offline: true`)
+
+Combines a venue-resting stop with harness-managed exits (profit target, `now` timeout, quote shock) inside a [`race`](/reference/composer/groups/race), followed by an `if` cleanup that cancels the resting stop and closes the position whenever a harness branch wins.
+
+```json
+[
+  {
+    "id": "place_stop",
+    "kind": "call",
+    "title": "Place venue stop",
+    "tool": "main.trade",
+    "input": {
+      "spot": {
+        "assets": { "cel": "pair" },
+        "side": "sell",
+        "type": "stop_loss",
+        "qty": { "cel": "entry.qty" },
+        "trigger_price": { "cel": "stop" }
+      }
+    },
+    "as": "stop_ord"
+  },
+  {
+    "id": "exits",
+    "kind": "race",
+    "children": [
+      {
+        "id": "stop_filled",
+        "kind": "wait",
+        "if": "stop_ord.state == 'filled'"
+      },
+      {
+        "id": "target_or_timeout",
+        "kind": "wait",
+        "if": "bars.body[0].close >= target || (now - entry.at) >= max_hold_ms"
+      },
+      {
+        "id": "shock_exit",
+        "kind": "wait",
+        "if": "quotes.body[0].bid <= stop * 0.99"
+      },
+      {
+        "id": "trail_stop",
+        "kind": "watch",
+        "on": "bars",
+        "if": "bars.body[0].close >= entry.price + risk",
+        "children": [
+          {
+            "id": "bump_hw",
+            "kind": "set",
+            "values": { "high_water": "max(state.high_water, bars.body[0].close)" }
+          },
+          {
+            "id": "amend_stop",
+            "kind": "call",
+            "tool": "main.amend",
+            "try": true,
+            "input": {
+              "handle": { "cel": "stop_ord.handle" },
+              "trigger_price": { "cel": "max(stop, state.high_water - trail_atr * atr)" }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "exit_cleanup",
+    "kind": "if",
+    "if": "stop_ord.state != 'filled'",
+    "then": [
+      {
+        "id": "cancel_stop",
+        "kind": "call",
+        "tool": "main.cancel",
+        "try": true,
+        "input": { "handle": { "cel": "stop_ord.handle" } }
+      },
+      {
+        "id": "close_pos",
+        "kind": "call",
+        "tool": "main.close",
+        "retries": 3,
+        "input": { "spot": { "assets": { "cel": "pair" }, "fraction": 1.0 } }
+      }
+    ]
+  }
+]
+```
+
+### 3. `harness_only` (`survives_offline: false`)
+
+Used on venues that do not support resting stop orders, or when a strategy intentionally manages all exits in Composer. `check()` emits a warning (`protection.harness_only`) so operators know exits require Agentix to stay online.
+
+```json
+[
+  {
+    "id": "exits",
+    "kind": "race",
+    "children": [
+      {
+        "id": "hard_stop",
+        "kind": "wait",
+        "if": "bars.body[0].close <= stop"
+      },
+      {
+        "id": "target_or_timeout",
+        "kind": "wait",
+        "if": "bars.body[0].close >= target || (now - entry.at) >= max_hold_ms"
+      }
+    ]
+  },
+  {
+    "id": "close_pos",
+    "kind": "call",
+    "tool": "main.close",
+    "retries": 3,
+    "input": { "spot": { "assets": { "cel": "pair" }, "fraction": 1.0 } }
+  }
+]
+```
+
+## Static `check()` derivation rules
+
+For every entry `call` node `E` (`tool` ends in `.trade` with an opening order), `check()` derives the posture deterministically:
+
+1. **Venue stop check (`has_venue_stop`):** Inspect whether `E` carries an attached venue bracket (`stop_loss` / `oco`) **or** whether the immediately following sibling path (before entering an exit `race` or `wait`) contains a non-`try` resting stop `call` `S` (`type` in `["stop_loss", "stop_loss_limit", "oco"]`) whose `as` handle `H` is awaited via `H.state == 'filled'`. Also verify that the target orb's manifest declares that order type.
+2. **Harness exit scan (`harness_exit_blocks`):** Scan downstream `race` and `wait` branches for harness exit conditions leading to `<orb>.close` (or a closing `<orb>.trade`), recording their node ids.
+3. **Trailing stop detection (`venue_stop_updates_on`):** If any `watch` branch calls `<orb>.amend` on `H.handle`, record `venue_stop_updates_on = watch.on`.
+4. **Classification:**
+   - `has_venue_stop && harness_exit_blocks.is_empty()` → `"venue"` (`survives_offline: true`)
+   - `has_venue_stop && !harness_exit_blocks.is_empty()` → `"venue_and_harness"` (`survives_offline: true`)
+   - `!has_venue_stop && !harness_exit_blocks.is_empty()` → `"harness_only"` (`survives_offline: false`, emits `protection.harness_only`)
+   - Otherwise → `"none"` (`survives_offline: false`, emits `protection.none`)
+
+<Note>Cross-run execution degradation (such as consecutive runs exceeding slippage limits) is enforced by Sector/Deployment **Policy & Compliance**, while per-trade slippage checks are written directly as an `if` node over `entry.slippage`.</Note>
+
+## See also
+
+- [`race`](/reference/composer/groups/race)
+- [`watch`](/reference/composer/groups/watch)
+- [`call`](/reference/composer/blocks/call)
+- [Refusal and error codes](/reference/composer/codes)

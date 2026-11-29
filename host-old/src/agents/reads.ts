@@ -18,6 +18,7 @@ import type { Manifest } from "../threads/manifest";
 import { isSimulated, MONEY_TOOLS } from "../threads/manifest";
 import { onPaper } from "../threads/paper";
 import { byHash } from "../threads/releases";
+import { installedNamesIn } from "../tradespace/sector-threads";
 import { append, queryJournal, type By } from "../trading/journal";
 
 /** The most of one reply a model is handed (rule 9). My number, to check against a real venue at 3.4. */
@@ -39,8 +40,8 @@ export function capped(text: string): unknown {
 
 // What each tool a capability implies does, from its page's description (docs/reference/threads/tools/*).
 const SAYS: Record<string, string> = {
-  bars: "The closed bars of one trading pair over a time range. Pass `assets` as a 2-element `[base, quote]` array, e.g. `[\"paper:sol\", \"paper:usdc\"]`.",
-  quote: "The best bid and ask of one trading pair, now or at a past time. Pass `assets` as a 2-element `[base, quote]` array, e.g. `[\"paper:sol\", \"paper:usdc\"]`.",
+  bars: "The closed bars of one trading pair over a time range. Pass `assets` as a 2-element `[base, quote]` array.",
+  quote: "The best bid and ask of one trading pair, now or at a past time. Pass `assets` as a 2-element `[base, quote]` array.",
   depth: "The order book of one list, now.",
   mark: "The price a venue marks a contract's positions at.",
   funding: "What longs and shorts pay each other on a perpetual.",
@@ -70,23 +71,26 @@ export function readOnlyTools(m: Manifest): Offered[] {
   return [...implied, ...own];
 }
 
-type Source = { thread: string; orb: number; tools: Offered[] };
+export type Source = { thread: string; orb: number; network?: string; tools: Offered[] };
 
 /** What is on this orb to call: its threads, with the paper venue answering for the account, and data threads anywhere. */
 export function sources(d: Database, who: Reader): Source[] {
   const out: Source[] = [];
   const attached = new Set<string>();
+  // Only what this sector installed is offered (host-issues-threads M4): attached to the orb in scope, or a data thread.
+  const installed = installedNamesIn(d, who.sectorId);
   const orbIds: number[] =
     who.orbId !== null
       ? [who.orbId]
       : who.by.kind === "compliance"
         ? rows(z.object({ id: z.number() }), d.query("SELECT id FROM orbs WHERE sector_id = ? AND state = 'connected' ORDER BY id").all(who.sectorId)).map((o) => o.id)
         : [];
+  const network = (orbId: number) => rows(z.object({ name: z.string() }), d.query("SELECT name FROM threads WHERE orb_id = ? AND role = 'network' AND state = 'attached'").all(orbId))[0]?.name ?? "";
   for (const orbId of orbIds) {
     const paper = onPaper(d, orbId);
     const threads = rows(z.object({ name: z.string(), release_hash: z.string(), role: z.string() }), d.query("SELECT name, release_hash, role FROM threads WHERE orb_id = ? AND state = 'attached'").all(orbId));
     for (const t of threads) {
-      if (attached.has(t.name)) continue;
+      if (attached.has(t.name) || !installed.has(t.name)) continue;
       attached.add(t.name);
       const manifest = byHash(d, t.release_hash)?.manifest;
       if (!manifest) continue;
@@ -95,16 +99,27 @@ export function sources(d: Database, who: Reader): Source[] {
       const tools = paper
         ? [...offered.filter((x) => !ACCOUNT.includes(x.name)), ...(t.role === "network" ? ACCOUNT.map((a) => ({ name: a, description: SAYS[a]!, input: SHAPES[`tool.${a}.input`]! })) : [])]
         : offered;
-      out.push({ thread: t.name, orb: orbId, tools });
+      out.push({ thread: t.name, orb: orbId, network: network(orbId), tools });
     }
   }
   const live = rows(z.object({ mode: z.string() }), d.query("SELECT mode FROM sectors WHERE id = ?").all(who.sectorId))[0]?.mode === "live";
   for (const r of installedThreads(d)) {
     const m: Manifest = r.manifest;
-    if (attached.has(m.name) || !m.capabilities.data || (live && isSimulated(m))) continue;
+    if (attached.has(m.name) || !installed.has(m.name) || !m.capabilities.data || (live && isSimulated(m))) continue;
     out.push({ thread: m.name, orb: 0, tools: readOnlyTools(m) });
   }
   return out;
+}
+
+/**
+ * Where a tool's answer comes from. An orb's tool names its orb and network, so a reader handed several orbs
+ * doesn't call one with another's assets (seq 266). The assets aren't spelled out: no manifest declares an
+ * asset prefix and nothing parses a name (threads/assets.mdx), so they come from that orb's own `instruments`.
+ */
+export function fromWhere(s: Source): string {
+  if (!s.orb) return `From ${s.thread}.`;
+  const lists = s.tools.some((t) => t.name === "instruments") ? ` Pass only assets that ${toolName(s.thread, "instruments")} lists for this orb.` : "";
+  return `From ${s.thread}, for orb #${s.orb} (network ${s.network}).${lists}`;
 }
 
 function canReadRoom(who: Reader, room: string): boolean {
@@ -268,7 +283,7 @@ export function readTools(deps: Deps, who: Reader): ToolSet {
         continue;
       }
       tools[name] = tool({
-        description: `${t.description} From ${s.thread}.`,
+        description: `${t.description} ${fromWhere(s)}`,
         inputSchema: t.input,
         execute: async (input: unknown) => {
           try {

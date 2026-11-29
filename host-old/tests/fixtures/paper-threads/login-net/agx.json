@@ -13,6 +13,7 @@
   ],
   "account": "Reads your balances and orders, and places and cancels orders.",
   "capabilities": {
+    "fork": true,
     "market_data": {
       "intervals": [
         "1m"

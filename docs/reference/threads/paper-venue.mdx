@@ -1,158 +1,75 @@
 ---
-title: "The paper venue"
-description: "How a paper sector trades on a real thread's real data, without an order ever reaching the venue."
+title: "Simulated & fork-mode threads"
+description: "The unified contract for offline, simulated, and fork-capable threads across paper sectors, live sectors, backtests, and the host UI."
 ---
 
-<Note>**Built** (build plans 2.1b, 2.2, 3.1e). Built today are the paper venue in front of a real thread, starting money, balance checks and holds, fills, wake and replay, the statement and drills. Not built yet are the composer and its scouts running on it (6.8a and 6.8b), and fills published in the orders room (6.2a to 6.2d). Limit orders come with build plan 9.4b; until then the door sends only market and `stop_loss` orders. A paper orb's reports don't list [the gaps below](#what-it-cant-show) until build plan 8.1a and 8.1b.</Note>
+Agentix coalesces local fake networks, external testnets, and fork-capable real threads behind **one uniform contract**. The host never silently hijacks a thread sandbox with a hidden paper shim — every thread owns its own state, execution logic, and `statement`.
 
-A paper orb uses the real thread, such as Binance, with its real prices and its real rules. Everything above the thread runs as it does live: the composer, the scouts, the door, the kill switch, the journal and the books. **Only the calls that move money are replaced,** by a venue that keeps a simulated account. The thread and its author have nothing to do for this.
+## Three flat manifest facts (`agx.json`)
 
-## Who answers what
+Every thread declares three independent, flat facts (no nested compatibility matrix):
 
-| On a paper orb | Who answers |
-|---|---|
-| `bars`, `quote`, `depth`, `instruments`, `items` and a thread's other tools that only read | the real thread |
-| `trade`, `cancel` | the paper venue |
-| `statement`, `status` | the paper venue |
-| `transfer`, signing | nobody: [refused](#what-it-refuses) |
+| Manifest field | Type | Meaning |
+|---|---|---|
+| `offline` *(top-level)* | `boolean` | Does this thread work offline? Independent of `simulated` and `fork`. Examples: local `paper-net` → `true`; `binance-testnet` → `false`; live `binance` → `false`. |
+| `capabilities.simulated` | `boolean` | Fake network / fake money (local like `paper-net`, or external like `binance-testnet`). Allowed in `paper` sectors only; refused in `live` sectors. Always self-contained: owns its own state, logic, and `statement`. |
+| `capabilities.fork` | `boolean` | Real thread (network, extension, or data thread) that implements its own fork mode. Required for a real thread to run in a `paper` sector or backtest. If absent, the thread is **live-only** and refused cleanly in `paper` sectors and backtests (*"`<thread>` does not support fork mode"*). |
 
-The paper venue isn't a thread that is installed or attached. On a paper orb each thread's sandbox starts with the paper venue in front of it, which answers those tools and passes everything else to the thread. To the door, reconciliation and the scout it is one thread, on paper and live. The orb has one account, kept apart from Agentix's books and from the threads themselves, however many threads it has. The network's paper venue speaks for it. What a thread would publish about its own statement or orders is dropped, so only the paper venue's reaches the record.
+## Sector eligibility matrix
 
-**The door checks both declarations.** An order must be one the thread declares, and one that can be simulated. A strategy can't rehearse a stop on a venue that has none.
+| Thread declaration | Allowed in `paper` sector / backtest? | Allowed in `live` sector? |
+|---|---|---|
+| `capabilities.simulated: true` (`offline: true` or `false`) | **Yes** | **No** (refused) |
+| Real thread with `capabilities.fork: true` | **Yes** (runs with `env.mode === "fork"`) | **Yes** |
+| Real thread without `capabilities.fork: true` (live-only) | **No** (refused: *"`<thread>` does not support fork mode"*) | **Yes** |
 
-## What stops a paper order
+## Self-contained simulated networks
 
-**The thread's `trade` is never called.** Every call to a tool that moves money on a paper orb stops at the paper venue, before the thread.
+Both local and external simulated networks obey the **exact same host and UI contract**:
 
-This doesn't stop a thread that starts a real order by itself, from a call or on the clock. With no key, the venue refuses that order. With a key, the user is trusting what was installed, exactly as on a live orb. A key given to a paper orb must have trading rights off.
+- **Local fake networks** (`paper-net` + `paper-dex`, `offline: true`, `capabilities.simulated: true`): own their own synthetic prices, balances, order matching, and `statement`. They start with sensible defaults (e.g., 10,000 paper USDC) and require zero host-side funding shims.
+- **External fake networks** (`binance-testnet`, `truemarkets-uat`, `offline: false`, `capabilities.simulated: true`): hold their state on the external testnet, declare `capabilities.credentials` for testnet API keys, and publish `statement` through the exact same Door and Holdings pipeline.
 
-The thread isn't told it is on paper. Paper doesn't exercise a thread's order code.
+## Fork runtime context & sandbox safety
 
-## Making a paper orb
+When a real thread declaring `capabilities.fork: true` runs inside a `paper` sector or backtest, the host provides:
+
+- **`env.mode === "fork"`** in the thread runtime environment.
+- **Isolated storage namespace** scoped per orb / per backtest run so forked state never collides with live state or other orbs.
+- **Virtual clock** during replay and backtests where applicable.
+
+**Hard security guard:** in `fork` mode, the host **never injects live trading secrets** into the thread sandbox.
+
+Real threads implementing `capabilities.fork: true` may import Agentix's reusable fork-kit helper library for standard order matching, wire a chain fork, or implement bespoke venue simulation. Conformance is verified via `agx test`.
+
+## Creating an orb (sensible defaults, zero host funding chrome)
 
 ```http
 POST /orbs
-{ sector_id, name, network: "binance", extensions: [],
-  starting: [{ amount: "10000000000", asset: "erc20:0xA0b8…", decimals: 6 }] }
+{
+  "command_id": "orb:01J...",
+  "sector_id": 1,
+  "name": "Paper Desk",
+  "network": "paper-net",
+  "extensions": ["paper-dex"]
+}
 ```
 
-- **`starting` is required.** There is no default wallet.
-- **Assets keep their real names,** so the venue's rules and prices apply to them.
-- **The starting money is a deposit.** It arrives as a `deposit` line on the venue's first statement and posts to `external`, like any deposit. Adding more later works the same way.
-- **The tools are tried when the orb connects.** It calls `instruments`, and `quote` or `bars` for one list. If the thread can't answer without a login, the orb is refused with the thread's own reason. Nothing is declared for this: asking is the only proof.
-- **A reset is a new orb.** Entries are never deleted.
+- **Sensible defaults only:** there is no mandatory `Starting Balance (Paper USD)` form in Create Orb and no host `+ Deposit` button on Orb Holdings.
+- **Host UI owns** standardized cross-orb views: **Holdings** (`GET /orbs/:id/balances` from `statement`), **Positions**, **Performance / Analytics**, **Kill Switches & Policy**, **Approvals**, and **Credentials** (`capabilities.credentials.fields`, rendered strictly outside thread iframes).
+- **Thread UI owns** venue-specific account actions (leverage, internal transfers, claiming rewards, or a local fake network's own faucet/reset) via declared Thread UI actions.
 
-A venue that needs a login for its data needs one here too, through [secrets](/reference/threads/bindings/secrets), or its own demo account, as a [simulated thread](#simulated-threads).
+## Reconciliation & drills
 
-## What it trades
+Because simulated networks and fork-mode threads publish the exact same `statement` and `orders.<thread>.{orb}.report` streams as live venues, [reconciliation](/reference/laws/reconciliation), the Door, kill switches, and policy enforcement run identically across `paper` and `live` sectors.
 
-**The paper venue trades [`spot`](/modes/outright#spot),** where a position starts with a buy and never with a sell. A test and a paper orb trade the modes that are built, and refuse the rest with a plain reason. A mode's [own spec](/modes/overview) says how it would be rehearsed, and what that can't show.
+## Future: v2 retroactive Auto-Fork (purely additive)
 
-## Its account
-
-The venue refuses what a real venue would refuse. **An order that can't be paid for is rejected.**
-
-- **A market buy** needs its cost and fee, at the price it would fill, out of what is free.
-- **A limit buy** holds its cost and fee while it rests. **A resting sell or stop** holds its coins.
-- **A sell for more than is held is rejected,** close or not, and so is a size off the lot step. The door sizes a close from what the venue holds, as it does on a live orb. [What is too small to sell](/reference/laws/door#what-a-close-sends) stays in the account.
-- **The fee can come out of the coin received.** Buy 1 ETH and 0.999 may be held. This is the default.
-- **Every action id acts once.** The same id gets the same answer, and an id answered as not found is burned, as [the door](/reference/laws/door#what-moves-an-action) requires of every venue.
-
-## How an order fills
-
-Each order reads the price after the configured delay, then takes the first of these the thread serves.
-
-| The thread serves | A market order fills |
-|---|---|
-| `depth` | walking the book. What the book doesn't show isn't filled, so the fill can come in part |
-| `sized_quotes` | at the quote for that size |
-| `quotes` | at the far side of the quote, plus the configured slippage |
-| bars only | at the next bar's open, plus the configured slippage, capped to the configured share of the bar's volume |
-
-- **A stop** fires when the price reaches it, then fills as a market order. When the price gaps past it, it fills at the gap, not at the trigger.
-- **It refuses to guess.** A quote that is old, has a price on one side only, or has its bid above its ask rejects the order. So does a closed market or something the thread no longer lists. Resting orders wait.
-
-**The costs are the [same settings as a test's](/concepts/strategies#a-test):** fee, slippage, delay and share of volume, plus which coin pays the fee, given as `costs` when the orb is made. If one is left out: a 10 basis point fee, 5 of slippage, no delay, all of a bar's volume, and the fee from the coin received.
-
-**A test and a paper orb price a fill the same way, one moment apart.** On a thread that serves only bars, a paper fill lands up to one of the thread's finest bars after a test's with no delay. With that delay stated in the test, they land on the same bar, at the same price and fee, and a test holds them to it.
-
-**Every fill shows its evidence:** the quote or bar it used and when that was read.
-
-**Fills are checked against the price source.** Limits and values use the chosen source, not the thread's own prices. A fill far from that source goes to [the compliance officer](/reference/laws/reconciliation#the-compliance-officer).
-
-## When it isn't watching
-
-The paper venue **wakes and replays**. It doesn't run between wakes. All its state is in the orb's account, including `checked_to`, the time it has replayed up to.
-
-Two things wake it.
-
-- **A call wakes it:** an order, a cancel, or a call for its statement.
-- **The clock wakes it.** It listens to a clock room, as any thread with a statement does, then replays and broadcasts its statement and any fills. Each wake with an order resting reads from the thread, and those reads share a rate limit with any live orb on the same machine.
-
-Each wake does the same thing.
-
-<Steps>
-  <Step title="Replay">It reads the bars since `checked_to` at the thread's finest interval, oldest first, and checks each resting order against each bar.</Step>
-  <Step title="Check now">Where the thread serves quotes, it checks the current quote too.</Step>
-  <Step title="Report">Each order that fired is broadcast as a fill report on `orders.<thread>.{orb}.report`, on the same path as any fill.</Step>
-  <Step title="Save">It writes the new `checked_to`, then stops.</Step>
-</Steps>
-
-**A wake can make a fill late, but it doesn't miss one.** A spike between two wakes still shows in the bar, so the stop fires. It fills at the bar's open if that bar opened past the trigger, and otherwise at the trigger, plus the configured slippage. The fill keeps the time it happened, and `visible_at` says when Agentix knew.
-
-| What happened | What it does |
-|---|---|
-| The host was off | the same replay, however long it was off. The orb is **unverified** until the first statement after that |
-| The bars for that time are missing | it decides from the first price after the gap: past the trigger, it fired at that price; otherwise, it didn't. The fill or the order is **marked as decided across a gap**, and the report counts them |
-| The thread is down | no fills and no statement, so the orb goes unverified, as with any venue. `checked_to` stays put, so the next wake picks up from there |
-
-## Statements and drills
-
-The paper venue answers the [`statement`](/reference/threads/tools/statement) tool from its own account, with `positions`, and `lines` of kind `deposit`, `trade`, `fee` and `gap`. [Reconciliation](/reference/laws/reconciliation) runs as it does live, against a record kept apart from the books.
-
-A **drill** is run with `POST /orbs/:id/drills`. Each is journaled as a drill.
-
-| Drill | What it rehearses |
-|---|---|
-| Lose the next reply | `unknown`, and asking about the same action id |
-| Reject the next order | a refusal the scout has to handle |
-| Change a balance on the statement | suspense, the freeze, and the compliance officer |
-| Close a position on the statement | a position gone or disputed, and its frozen exits |
-| Show a position nobody opened | never adopted, and no new risk |
-| Stop answering | an unverified orb, and a kill that can't send |
-| Rate limit it | [the gate](/reference/threads/errors#the-gate): entries wait, closes still go, and no kill |
-
-## What it refuses
-
-| Asked for | Answer |
-|---|---|
-| `transfer`, a bridge | refused. A real transfer is checked against limits and a waiting period for new addresses, and a simulation wouldn't prove either |
-| A signature | refused: the wallet impl signs nothing on a paper orb |
-| A thread's own lending, staking or other extras | not available |
-
-**A panel shows real data and the simulated account.** Its tool calls follow [the same table](#who-answers-what). A call that needs a login returns the thread's error, and the panel has to show it. The app marks every paper orb as paper, in a place the panel can't draw over.
-
-## Simulated threads
-
-`simulated: true` still means what it says: everything this thread says about money is made up. Such a thread runs only in a paper sector, keeps its bindings, and comes in two shapes.
-
-- **A thread with a venue of its own** is a network with a `statement`, whose thread or extension declares `trade`. No paper venue sits in front of it, and the thread answers its own orders. This is a **testnet, a demo account or a chain fork**, and it is the only kind that runs a thread's real order code. It is also what `fault-dex` and `binance-testnet` are. Keys and logins here belong to that test account. **It prices its own orb:** an orb on such a thread values its money from that thread, so another simulated thread installed beside it changes nothing.
-- **A thread with prices only** is a network with no `statement`. The paper venue answers its orders, over made-up prices. This is `paper-net` and `paper-dex`, for working offline and for tests. Only a simulated thread can price them, so an orb on one is valued from the simulated thread that declares `quotes`, and the one an orb in its own sector is made by comes first. Two that could both answer refuse, rather than pick.
-
-## What it can't show
-
-Every view of a paper orb lists these in `cant_show`, as a test's report lists its fidelity gaps ([valuation](/reference/laws/valuation)). Build plan 8.1a.
-
-- **The thread's order code never ran.** Placing, cancelling and reading the statement are untested until a testnet or a small live trade.
-- **Orders move nothing.** No market impact, and no queue.
-- **The fee is a default.** The account's real rate needs a login.
-- **The venue's other rejections don't happen,** such as rate limits, price bands or an account restriction.
-- **Stops are known late,** by up to one wake, and between wakes they are judged from bars, not ticks. Stops decided across a gap in the data are counted in the report.
-
-**Paper fills teach nothing about costs.** The [defaults measured from the user's own fills](/concepts/strategies#a-test) read live fills only.
+Because v1 standardizes the thread-level `fork` contract (`env.mode === "fork"`, isolated fork storage, zero live secrets, standard `statement` / `trade` / declared UI actions), a future **v2 Auto-Fork** engine can target existing live-only threads retroactively by fulfilling the same contract — requiring **zero breaking changes** to the host, Studio backtester, UI, or fork-native threads.
 
 ## See also
 
+- [Simulated & fork-mode venues (concepts)](/concepts/paper-venue)
+- [Sectors](/concepts/sector)
 - [Trust and scan](/reference/threads/trust)
 - [Reconciliation](/reference/laws/reconciliation)
-- [About strategies: three ways to try one](/concepts/strategies#three-ways-to-try-a-strategy)

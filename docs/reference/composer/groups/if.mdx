@@ -1,41 +1,99 @@
 ---
 title: "if"
-description: "A group of branches, each with a CEL guard. The first that passes is alive."
+description: "Evaluates a CEL condition once on entry and runs then or optional else."
 ---
 
-import Fields from "/snippets/schema/group/if.mdx";
+An `if` combinator evaluates its `"if"` CEL expression once when entered. If `true`, it runs `then` (an implicit [`line`](/reference/composer/groups/line)); if `false`, it runs `else` (also an implicit `line`), or completes immediately when `else` is omitted.
 
-<Note>**Settled, built** in the composer (build plan 6.4b). The door's sell of an old branch's trades is 6.8a's. [How to read the spec](/reference/conventions).</Note>
+## Shape
 
-An `if` holds branches, each with a CEL guard, read top to bottom. The first branch whose guard passes is the one that runs. The last is `else`. Each branch is a `line`.
+```json
+{
+  "id": "enter_if_go",
+  "kind": "if",
+  "title": "Proceed on Scout approval",
+  "if": "verdict.go",
+  "then": [
+    {
+      "id": "entry_buy",
+      "kind": "call",
+      "tool": "main.trade",
+      "input": {
+        "spot": {
+          "assets": { "cel": "pair" },
+          "side": "buy",
+          "type": "market",
+          "qty": { "cel": "verdict.qty" }
+        }
+      },
+      "as": "entry"
+    }
+  ],
+  "else": [
+    {
+      "id": "notify_skip",
+      "kind": "call",
+      "tool": "tg.send",
+      "try": true,
+      "input": { "text": "Scout skipped setup", "severity": "info" }
+    }
+  ]
+}
+```
 
-## Schema
+### Multi-way branching (`else if`)
 
-{/* schema: group.json */}
-```json Two regimes
-{ "id": "ex_24", "type": "if", "children": [
-  { "id": "ex_27", "guard": "vol.body < 2", "children": [
-    { "id": "ex_25", "type": "order", "title": "buy full", "via": "venue", "bound": "once", "fields": { "side": "buy", "type": "market", "qty": { "cel": "size" } }, "ask": { "deadline": "30s", "catch": { "retry": 3 } } } ] },
-  { "id": "ex_28", "children": [
-    { "id": "ex_26", "type": "order", "title": "buy half", "via": "venue", "bound": "once", "fields": { "side": "buy", "type": "market", "qty": { "cel": "size / 2" } }, "ask": { "deadline": "30s", "catch": { "retry": 3 } } } ] } ] }
+Chain `if` nodes inside `else` for multi-branch decisions — there is no `branches` wrapper:
+
+```json
+{
+  "id": "regime_pick",
+  "kind": "if",
+  "if": "atr < 1.5",
+  "then": [
+    { "id": "size_full", "kind": "let", "values": { "qty": "2.0" } }
+  ],
+  "else": [
+    {
+      "id": "regime_mid",
+      "kind": "if",
+      "if": "atr < 3.0",
+      "then": [
+        { "id": "size_half", "kind": "let", "values": { "qty": "1.0" } }
+      ],
+      "else": [
+        { "id": "size_min", "kind": "let", "values": { "qty": "0.25" } }
+      ]
+    }
+  ]
+}
 ```
 
 ## Fields
 
-<Fields />
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `id` | `string` | Yes | Unique node id across the tree (`^[a-z][a-z0-9_-]*$`). |
+| `kind` | `"if"` | Yes | Combinator kind. |
+| `if` | `string` | Yes | Bare CEL boolean expression evaluated once when the `if` node is entered. |
+| `then` | `Node[]` | Yes | Child nodes run sequentially as an implicit `line` when `if` evaluates to `true`. |
+| `else` | `Node[]` | No | Optional child nodes run sequentially as an implicit `line` when `if` evaluates to `false`. |
+| `title` | `string` | No | Human-readable label shown on the Studio canvas. |
+| `tags` | `string[]` | No | Optional labels for UI grouping and Scout/operator inspection. |
+| `each` | `string` | No | Name of a multi-asset room in `rooms` to evaluate one isolated copy per asset list. |
+| `state` | `Record<string, string>` | No | Cross-cycle mutable accumulators scoped to this `if` node. |
 
 ## Rules
 
-1. `if` is usable at any depth. At the top it picks a regime. Inside a `line` it is the same group.
-2. Every `if` ends in an `else`. A strategy with an `if` that doesn't is refused.
-3. A guard must give `true` or `false`.
-4. A branch holding a trade closes it before another branch wakes. When the guards pick another branch, the old branch's blocks still listening move to `idle`, and the runtime asks the door to sell what the old branch's trades hold: one close per coin the branch holds, each carrying its own `coin` and the trades it closes: the ids the door gave on the fills of the branch's own order blocks on that coin, for the trades no sell has closed yet. Another branch's trade on the same coin is never among them, and a coin the branch's own blocks hold nothing of gets no close. Each close is recorded, tried again and settled for its own coin ([the composer's rule 19](/reference/composer/overview)), and a close that fails 3 times names its coin. The new branch stays idle until every coin the branch closed holds nothing and has no close or sell in flight. A coin held outside the branch never keeps it idle. If a sell fails, its error climbs as [the composer's rule 18](/reference/composer/overview) says, and the new branch stays `idle`.
-
-## Use
-
-Use an `if` to trade one way in a trend and another way in a range.
+1. **Flat syntax:** Always use top-level `"if"`, `"then": [...]`, and optional `"else": [...]`.
+2. **Evaluated once on entry:** Unlike [`wait`](/reference/composer/blocks/wait), `if` does not pause for its condition to become `true` and does not re-evaluate once a branch is chosen.
+3. **Boolean condition:** `"if"` must type-check as `bool` at `check()`. Pure thread tools (`pure: true`) may be called inside `"if"`; effectful and money tools are refused.
+4. **Optional `else`:** When `"if"` is `false` and `else` is omitted, the `if` node completes immediately in the same cycle.
+5. **Branch isolation:** Bindings created by `let` or `call` (`as`) inside `then` or `else` are scoped strictly to that branch.
 
 ## See also
 
-- [Blocks](/reference/composer/blocks/overview)
-- [CEL](/reference/composer/cel)
+- [`line`](/reference/composer/groups/line)
+- [`wait`](/reference/composer/blocks/wait)
+- [`watch`](/reference/composer/groups/watch)
+- [Leaves overview](/reference/composer/blocks/overview)

@@ -1,49 +1,67 @@
 ---
-title: "The composer's types"
-description: "How formulas trace source schemas, build records, and guard optional and tagged fields."
+title: "Types"
+description: "How agentix: 2 statically types inputs, rooms, pure tools, TryResult<T>, live OrderHandle bindings, state accumulators, and CEL expressions at check()."
 ---
 
-Every value a formula reads has a type traced from a source: a room's item, a tool's input or output, a value, or an order. A formula that returns a value, field, item, or filtered or sorted list unchanged keeps its source schema, including limits such as `pattern` and `minimum`. A formula that builds a value gets the type of what it builds. A schema's limits are checked on values as they arrive.
+Every `agentix: 2` strategy is statically type-checked by `composer.wasm` (`check()`) before it can be saved or deployed. Type errors are refused at save time — never discovered mid-trade.
 
-## Shapes
+## Type Sources
 
-A value is a number, text, true or false, a list of one type, a record of named fields, an optional field, or a tagged choice. An object literal with fixed keys is a record: `{'x': p.x, 'z': p.y}` gives `x` and `z` their respective types. A list cannot mix types.
+Every name in CEL derives its static type from one of six closed sources:
 
-A field not listed in a schema's `required`, or whose schema allows `null`, is optional. Check it in the formula before reading it:
+| Name / Binding | Static Type Source |
+|---|---|
+| `now` | Built-in `integer` (UTC epoch milliseconds). |
+| `inputs.<name>` | The input's `schema` in `inputs` (standard JSON Schema plus `{ "type": "assets", "mode": "spot" }`). |
+| `rooms.<name>` | Fixed 3-field room envelope `{ body: Item[], as_of: integer, age: integer }`, where `Item` comes from the room's declared schema on the `from` capability. |
+| `<uses-key>.<pure_tool>(...)` | Input and output JSON Schemas declared in the thread's `agx.json` (`surface.tools["<thread>.<tool>"]`). |
+| `let` bindings | Inferred statically from each CEL expression in declaration order. |
+| `call` (`as: "<name>"`) | Unwrapped output type `T` by default; `TryResult<T>` (`{ ok: boolean, value: T \| null, error: ToolError \| null }`) when `"try": true`. |
+| `state.<name>` | Inferred from the combinator's `state` initializer expression; every `set` leaf writing `state.<name>` must match that type. |
 
-```text
-has(news.body[0].score) && news.body[0].score > 0.0
+## Primitive and Composite Types
+
+| Type | CEL Representation | Examples |
+|---|---|---|
+| `boolean` | `bool` | `verdict.go`, `scout_res.ok`, `stop_ord.state == 'filled'` |
+| `integer` | `int` | `now`, `entry.at`, `max_hold_ms`, `bars.age` |
+| `number` | `double` | `entry.price`, `entry.qty`, `risk_atr`, `atr` |
+| `string` | `string` | `stop_ord.handle`, `stop_ord.state`, `'info'` |
+| `assets` | `list<string>` | `["binance:SOL", "binance:USDT"]` (validated against the mode's asset list format) |
+| `array` | `list<T>` | `bars.body`, `bars.body.map(b, b.low)` |
+| `object` | `map` / typed record | `entry` (`OrderHandle`), `verdict` (from `scout.ask` `output_schema`) |
+| `null` | `null` | `entry.price` while resting, `scout_res.error` on success |
+
+## Static Typing of `call` Outputs
+
+- **Door money calls** (`<orb>.trade`, `amend`, `cancel`, `close`) are typed from the closed Door schemas (`OrderHandle`, `AmendResult`, `CancelResult`, `CloseResult`). See [Tool Outputs](/reference/composer/tool-outputs).
+- **`scout.ask`** is typed directly from its own `input.output_schema`. Accessing a field not declared in `output_schema` is refused at `check()`.
+- **`<channel>.send` / `scout.notify`** are typed as `ChannelSendResult`; **`<channel>.ask`** is typed as `ChannelAskResult` (with `.value` typed from `input.output_schema` when provided).
+- **`try: true` narrowing:** When `"try": true` is set, `as` has type `TryResult<T>`. Strategies branch on `<as>.ok` before reading `<as>.value` or `<as>.error.kind`.
+
+```jsonc
+{
+  "id": "resolve_verdict",
+  "kind": "let",
+  "values": {
+    "verdict": "scout_res.ok ? scout_res.value : {'go': true, 'qty': 1.0}"
+  }
+}
 ```
 
-`has()` treats a null field as absent. Its guard covers the right side of `&&`, the corresponding branch of a ternary, and the right side of `||` after a negated check. A check in another formula does not cover the read.
+## Slot Type Constraints Checked at `check()`
 
-## Tagged choices
+| Slot | Required Type |
+|---|---|
+| `wait.if`, `if.if`, `watch.if` | `boolean` |
+| `call.input` | Must validate against the target tool's input JSON Schema (every `{ "cel": "..." }` leaf is checked against the schema at that JSON path). |
+| `set.values.<key>` | Key must be declared on an enclosing combinator's `state`, and the expression type must match the initializer's type. |
+| `state.<key>` | Any non-null value type; immutable once inferred for that combinator. |
+| `rooms.<name>.assets` | Each entry must be an `assets` input name or valid literal asset list matching the room's mode. |
 
-A tagged choice is a set of records sharing a required field whose fixed value differs in every branch. The tag may have any name. A field every branch has with one type may be read freely. Check the tag before reading a field specific to a branch:
+## See Also
 
-```text
-o.type == 'limit' && o.price > 100.0
-```
-
-The same guard positions apply as for `has()`. A ternary can build a choice: `c ? {'kind': 'buy', 'size': 1.0} : {'kind': 'wait'}`. A filter whose condition is a tag check, alone or joined by `&&` to other conditions, yields that branch's list:
-
-```text
-journal.filter(e, e.type == 'block.failed').map(e, e.content.error.kind)
-```
-
-## Refusals
-
-A source the strategy reads is refused at its connection if its schema has an untagged union of different types, an open key with no value schema, no type, or ambiguous tag values. A tool's input is a receiver, not a source the strategy reads: an input array without `items` accepts any items. Its input is still checked for fit.
-
-A formula is refused at save, naming its block and formula, if it reads an optional or branch-specific field without its guard, builds a mixed list, or gives a field incompatible types across untagged branches. Guard the read in that formula, give list items one type, or add a tag. See [Shape your data](/tutorials/shape-your-data) for examples.
-
-## Rules
-
-1. A formula that returns a value, field, item, or filtered or sorted list unchanged keeps its source schema.
-2. An object literal with fixed keys is a record whose fields keep the types of their expressions.
-3. A field not listed in `required` is optional and must be guarded in the same formula with `has()`, or by its tag.
-4. A tagged choice is a set of records sharing a required tag field with distinct fixed values; branch-specific fields require the tag check.
-5. A list cannot mix types, and untagged branches cannot give a field incompatible types.
-6. A source the strategy reads is refused at its connection if it has an untagged union, an open key with no value schema, no type, or ambiguous tag values; a tool's input array without `items` is accepted.
-7. A `filter` whose condition is a tag check (alone or joined by `&&`) yields that branch's list.
-8. A field whose schema allows `null` is optional; `has()` treats a `null` field as absent.
+- [CEL](/reference/composer/cel)
+- [Tool Outputs](/reference/composer/tool-outputs)
+- [Uses, Inputs & Rooms](/reference/composer/uses-inputs-rooms)
+- [Codes](/reference/composer/codes)

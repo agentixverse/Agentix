@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { PAGE_CARD, PAGE_CONTAINER } from "@/components/molecules/page-header";
 import * as React from "react";
 
 import { useParams } from "@/hooks/navigation";
@@ -107,7 +108,7 @@ function InstallPage() {
   };
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-4 py-8" data-testid="install-screen" data-thread-id={data.hash}>
+    <div className={PAGE_CONTAINER} data-testid="install-screen" data-thread-id={data.hash}>
       <Link to="/observatory/threads" className="text-sm underline underline-offset-4">
         ← Threads
       </Link>
@@ -371,6 +372,30 @@ function InstallPage() {
           </Card>
         </section>
       </div>
+
+      {/* Release history: every hash of this name the tradespace knows (GET /threads). */}
+      <section className={PAGE_CARD} data-testid="release-history">
+        <h2 className="font-outfit text-lg font-semibold tracking-tight">Release history</h2>
+        <ul className="mt-3 divide-y divide-border/60">
+          {(registry.status === "ready" ? registry.data : [])
+            .filter((r) => r.name === data.name)
+            .map((r) => (
+              <li key={r.hash} className="flex flex-wrap items-center gap-2 py-2 text-sm">
+                <Link
+                  to="/observatory/threads/$id"
+                  params={{ id: r.hash }}
+                  className={r.hash === data.hash ? "font-medium" : "hover:text-primary"}
+                >
+                  v{r.version}
+                </Link>
+                <Badge variant="outline" className="text-[10px]">
+                  {r.state}
+                </Badge>
+                <span className="min-w-0 truncate font-mono text-xs text-muted-foreground">{r.hash}</span>
+              </li>
+            ))}
+        </ul>
+      </section>
     </div>
   );
 }

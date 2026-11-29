@@ -1,109 +1,92 @@
 ---
 title: "Refusal and error codes"
-description: "Every stable code emitted at save and at run, what it means, and how to fix it."
+description: "Every stable refusal, warning, and runtime error code emitted by the agentix: 2 Composer."
 ---
 
-Every refusal at save (`composer.refusal`) and every composer error at run (`block.cant_say` and `block.failed`) carries a stable `code` beside its plain-word message. Where the same cause can happen at save and at run, both carry the same code.
+Every static refusal at save (`check()`), every static protection warning, and every runtime cycle failure carries a stable `code` beside its plain-word message. Where the same cause can occur at save and at run, both carry the same code.
 
-## File and tree
+## File, schema, and tree
 
-| Code | When | Fix |
-|---|---|---|
-| `file.not_json` | The strategy file is not valid JSON | Fix the JSON syntax error |
-| `file.schema` | The file fails `strategy.schema.json` | Fix the field or shape named at `pointer` |
-| `surface.not_object` | The surface handed to `check` is not a JSON object | Hand `check` the installed threads' surface as an object, or `{}` to check the file alone |
-| `save.unreadable` | The saved state handed to `load` is not valid save JSON | Pass the `save` object from the last commit, or empty for a fresh start |
-| `save.unknown_part` | The saved state names a block, mission, or coin that is not in the strategy file | Load the save with the strategy file that produced it |
-| `save.version` | The saved state carries an unsupported save version | Use a save produced by a compatible version of the composer |
-| `tree.duplicate_title` | Two blocks or groups share a normalized title | Give each block and group a unique title |
-| `tree.missing_id` | A block, group or branch has no `id` | Give it a stable id, set once when it is added and kept in the file |
-| `tree.duplicate_id` | Two nodes share an `id` | Give each node its own id |
-| `tree.too_many_nodes` | The tree has more than 500 blocks and groups | Split or simplify the strategy tree |
-| `tree.too_deep` | A block or group sits deeper than 16 levels | Flatten nested groups |
-| `tree.nested_each` | A group runs `each` inside another group that already runs `each` | Remove the inner `each` |
-| `tree.if_no_else` | An `if` group does not end in an unguarded `else` branch | Add a final branch with no `guard` |
-| `tree.if_early_else` | A non-final branch of an `if` group has no `guard` | Add a `guard` to every branch except the last |
-| `expect.normal_over_limit` | `expect.<measure>.normal` exceeds `limit` | Lower `normal` or raise `limit` |
-| `expect.unknown_measure` | `expect` names a measure that is not one of the five (`slippage_bps`, `fill_seconds`, `unfilled_pct`, `stop_resting_seconds`, `bar_late_seconds`) | Use one of the five measures |
-| `expect.inapplicable_measure` | `expect.<measure>` does not apply to this order (e.g. `bar_late_seconds` on an order block, `stop_resting_seconds` on a non-resting order) | Set expectations only for measures this order carries |
-| `on_pass.unknown_property` | `on_pass` sets a property other than `active` | Set only `active` in `on_pass` |
-| `on_pass.bad_value` | `on_pass` sets `active` to a non-boolean | Set `active` to `true` or `false` |
-| `ask.missing` | An `order` or scout-asking block has no `ask` | Add `ask` with `deadline` and `catch` |
-| `ask.unexpected` | A block carries `ask` without asking the door or scout | Remove `ask` or add `asks_scout` / `asks_user` |
-| `ask.bad_back_catch` | `ask.catch.back` does not name an earlier block in its line | Point `back` to an earlier block in the same line |
-| `ask.timeout` | An ask to the door or scout timed out at run | Increase `ask.deadline` or handle the timeout in `catch` |
+| Code | Severity | When | Fix |
+|---|---|---|---|
+| `file.not_json` | Refusal | The strategy file is not valid JSON. | Fix the JSON syntax error. |
+| `file.schema` | Refusal | The file fails `agentix: 2` `strategy.schema.json`. | Fix the field or shape at the reported JSON pointer. |
+| `surface.not_object` | Refusal | The thread surface handed to `check()` is not a JSON object. | Pass the installed threads' surface object, or `{}` to check the file alone. |
+| `save.unreadable` | Refusal | Saved mission state passed to `load()` is not valid JSON. | Pass the last committed save object, or empty for a fresh start. |
+| `save.unknown_part` | Refusal | Saved state references a node id or asset copy not present in the strategy file. | Load the save with the strategy version that produced it. |
+| `save.version` | Refusal | Saved state carries an unsupported save format version. | Use a save produced by a compatible Composer version. |
+| `tree.missing_id` | Refusal | A combinator or leaf is missing its required `id`. | Add a stable unique `id` matching `^[a-z][a-z0-9_-]*$`. |
+| `tree.duplicate_id` | Refusal | Two nodes share the same `id`. | Give every node in `tree` a unique `id`. |
+| `tree.too_many_nodes` | Refusal | The tree exceeds the node limit (500 nodes). | Simplify or split the strategy tree. |
+| `tree.too_deep` | Refusal | Nesting exceeds the maximum tree depth (16 levels). | Flatten nested combinators. |
+| `tree.nested_each` | Refusal | A combinator declares `each` inside an enclosing combinator that already declares `each`. | Remove the inner `each`. |
+| `tree.watch_in_all` | Refusal | A `watch` combinator is a direct child of `all` (which would never complete). | Move `watch` into a `race` alongside a terminal exit branch. |
 
-## Stops and orders
+## Capabilities (`uses`), inputs, and rooms
 
-| Code | When | Fix |
-|---|---|---|
-| `stop.no_trigger_price` | An attached or following stop has no `trigger_price` | Add `trigger_price` to the stop order |
-| `stop.switched_off_by_entry` | An entry's `on_pass` switches off its own stop | Remove the `on_pass` rule that disables the stop |
-| `stop.none` | An entry opens a trade with no stop covering its coin (at save or at run) | Attach `stop_loss` or place a covering `stop_loss` order after the entry |
-| `entry.no_exit` | An entry has neither a venue stop (`stop_loss`, `oco`, attached bracket) nor any downstream close order (`type: "close"` or closing side) | Add a venue stop or a downstream close order covering the entry's coin |
-| `entry.app_side_exit_only` | Warning/info: an entry is protected only by an app-side exit (`logic` → close `order`) with no venue-resting stop | Add a venue-resting stop if the venue supports it, or acknowledge app-side protection only runs while Agentix is online |
-| `race.resting_order` | A resting order (`stop_loss`, `limit`, `take_profit`, `oco`) is a direct child of a `race` group | Place the resting order before the `race` or in a sibling `all` branch beside the `race` |
-| `let.cycle` | Named `let` expressions form a dependency cycle | Break the circular reference between `let` expressions |
-| `let.shadow` | A `let` name shadows a declared connection or reserved identifier (`self`, `event`) | Pick a unique `let` name |
-| `order.update_non_resting` | `update` is declared on a non-resting order type (`market`, `close`) | Remove `update` or use a resting order type |
-| `order.update_bad_on` | `update.on` does not name a declared connection | Point `update.on` to a declared room or connection |
-| `order.update_bad_field` | `update.fields` names a field not valid for the `(mode, order_type)` schema | Use only fields valid for that mode and order type |
-| `order.unsupported_type` | Order `type` is not declared by the trade thread for that mode | Use an order type declared by the trade thread |
-| `order.no_brackets` | Attached `stop_loss` or `take_profit` used without `brackets` | Make the stop its own order block |
-| `order.held_buy` | A buy's `qty` is `"held"`: only a sell is sized by what is held | Give the buy its qty |
-| `order.door_refused` | The door refused the order at run | Check the door refusal message and order fields |
-| `order.invalid` | Resolved order fields are invalid at run | Fix the order field formula or values |
+| Code | Severity | When | Fix |
+|---|---|---|---|
+| `uses.unknown_handle` | Refusal | A room `from`, `call.tool`, or CEL pure tool references a handle not declared in `uses`. | Declare the capability in `uses` as `{ "orb": "..." }` or `{ "thread": "..." }`. |
+| `uses.missing_thread` | Refusal | No installed thread matches the `orb` network or `thread` name declared in `uses`. | Install and trust the required thread. |
+| `uses.wrong_kind` | Refusal | A `money` tool (`trade`, `amend`, `cancel`, `close`, `transfer`) targets a `{ "thread": "..." }` handle instead of an `{ "orb": "..." }` handle. | Bind trading venues as `{ "orb": "<network>" }` in `uses`. |
+| `uses.bad_in_test` | Refusal | `in_test` is set to an invalid policy value for that capability kind. | Use `"pass"`, `"block"`, or `"skip"` on `uses`, and `"pass"` or `"block"` on `rooms`. |
+| `inputs.unsatisfiable` | Refusal | An input's JSON Schema bounds allow no valid value. | Fix contradictory `minimum`/`maximum` or empty `enum`. |
+| `inputs.invalid_default` | Refusal | An input's `default` or deploy value violates its `schema`. | Provide a value matching the declared JSON Schema. |
+| `rooms.missing_room` | Refusal | The target capability in `uses` does not publish the relative `room` pattern. | Check the thread's declared rooms and use the relative pattern (without repeating the thread name). |
+| `rooms.bad_last` | Refusal | A room's `last` window is missing or `< 1`. | Set `last` to an integer `>= 1`. |
+| `rooms.each_no_assets` | Refusal | A combinator's `each` names a room with no `assets` list. | Declare `assets` on that room in `rooms`, or remove `each`. |
+| `rooms.needs_each` | Refusal | A multi-asset room is read outside any combinator with `each` over that room. | Wrap the consumer in a combinator declaring `"each": "<room>"`. |
+| `watch.unknown_room` | Refusal | `watch.on` does not name a room declared in `rooms`. | Point `watch.on` to a declared room name. |
 
-## Selectors and CEL
+## Lexical scope (`let`, `as`), `state`, and `wait`
 
-| Code | When | Fix |
-|---|---|---|
-| `selector.parse` | A block selector does not parse | Fix the selector syntax |
-| `selector.unknown_target` | A selector names a type, `#id`, `.tag`, or property not in the tree | Name a block, tag, or property present in the tree |
-| `cel.parse` | A formula fails to parse | Fix the formula syntax |
-| `cel.int_too_large` | A whole-number literal exceeds `2^53` | Keep whole numbers within `2^53` or use decimals |
-| `cel.unknown_name` | A formula reads a name that is not a connection, `self`, or `event` (at save or missing at run) | Declare the connection or fix the identifier |
-| `cel.unknown_function` | A formula calls an unknown function | Use only CEL's functions and rule 1's functions |
-| `cel.cost_over_limit` | A formula's cost exceeds the limit | Reduce the list sizes or nested comprehensions |
-| `cel.type` | CEL type-checking fails or the formula returns the wrong type | Match the expected types (for example `2.0` instead of `2` with decimals) |
-| `cel.eval` | A formula errors during runtime evaluation | Guard missing keys or invalid operations |
+| Code | Severity | When | Fix |
+|---|---|---|---|
+| `let.cycle` | Refusal | Expressions in `let.values` form a circular dependency. | Break the cycle so each entry only references earlier entries. |
+| `let.shadow` | Refusal | A `let` or `call.as` binding shadows a `uses` handle, `inputs` key, `rooms` key, existing binding in scope, or reserved name (`state`, `now`). | Choose a distinct variable name. |
+| `state.undeclared` | Refusal | A `set` leaf mutates a key not declared in any enclosing combinator's `state`. | Declare the key with its initial CEL expression in an enclosing combinator's `state`. |
+| `state.type_mismatch` | Refusal | A `set` expression's type does not match the type inferred from its `state` initializer. | Return a value matching the declared state key's type. |
+| `wait.no_wakeup` | Refusal | `wait.if` references zero rooms, zero live `OrderHandle`s, zero mutable `state` keys, and no `now` clock (guaranteed infinite wait). | Reference at least one room, live order handle, mutable `state` key, or `now` in `wait.if`. |
 
-## Types
+## Tools, `call`, and Cap'n Web pure pipelining
 
-| Code | When | Fix |
-|---|---|---|
-| `type.unguarded` | A formula reads an optional or `null`-allowing field without `has(...)` or a tag check | Guard the read with `has(...)` or its tag in the same formula |
-| `type.untagged` | A formula reads a choice-specific field without checking its tag | Check the tag field before reading branch-specific fields |
-| `type.mixed_list` | A list literal or expression mixes item types | Give every item in the list one type |
-| `type.untyped_schema` | A read source schema has no type, untagged union, open keys, or ambiguous tags | Give the schema a concrete type, closed fields, or a tag |
-| `type.input_mismatch` | A function's `input` formula does not fit its tool's input schema | Match the tool's input fields and types |
+| Code | Severity | When | Fix |
+|---|---|---|---|
+| `tool.missing` | Refusal | The thread/orb referenced by `<uses-key>.<tool>` does not declare that tool. | Use a tool declared in the thread's `agx.json` surface. |
+| `tool.impure_in_cel` | Refusal | A CEL expression calls a tool with `pure !== true` (`effect` or `money`). | Move the invocation into a `call` leaf in `tree`. |
+| `tool.pure_in_call` | Refusal | A `call` leaf targets a `pure: true` compute tool. | Call `pure: true` tools directly inside CEL expressions (`let`, `wait.if`, `if.if`, `call.input`). |
+| `tool.input_mismatch` | Refusal | `call.input` (or a pure tool argument in CEL) does not conform to the tool's JSON Schema. | Match the tool's required fields and types. |
+| `tool.unsupported_order_type` | Refusal | `<orb>.trade` requests an order `type` not declared by the orb's network/extension threads. | Use an order type declared by the venue's `capabilities.trade`. |
+| `tool.bad_close_fraction` | Refusal | `<orb>.close` supplies an invalid `fraction` (`<= 0` or `> 1.0`) or non-numeric quantity. | Pass numeric `0 < fraction <= 1.0` or explicit numeric `qty`. |
+| `pure.wave_limit` | Runtime | Phase 1 pure gather exceeded the 4-wave or 256-call per-cycle budget. | Reduce dynamic branching between pure calls or batch via `.map()`. |
+| `call.timeout` | Runtime | A `call` exceeded its `deadline` (aborts mission unless `"try": true`). | Increase `deadline`, add `retries`, or enable `"try": true` to handle `{ ok: false }`. |
+| `call.failed` | Runtime | A non-`try` `call` returned an error or Door refusal. | Inspect the error message or handle recoverable failures with `"try": true`. |
 
-## Connections, trades, values, and stores
+## Protection posture & `race`
 
-| Code | When | Fix |
-|---|---|---|
-| `connection.missing_room` | No installed thread has the named room | Connect a thread that provides the room |
-| `connection.bad_room_max` | A room connection has no positive whole `last` | Set `last` to a positive whole number |
-| `connection.missing_tool` | No installed thread has the named tool | Connect a thread that provides the tool |
-| `connection.bad_tool_schema` | A tool's or room's JSON Schema is missing or invalid | Provide a valid JSON Schema on the thread |
-| `connection.missing_trade` | No installed thread trades the named mode | Connect a thread that supports the mode |
-| `connection.bad_when` | A function's `when` does not name a room connection | Point `when` to a room connection |
-| `connection.wrong_kind` | `via`, `on`, `asks_scout`, or `each` names a missing or wrong-kind connection | Name a connection of the required kind |
-| `connection.each_no_assets` | `each` names a room with no asset lists | Give the room `assets` |
-| `connection.no_coins` | A connection over coins has an empty `assets` list at load | Give the connection at least one asset list |
-| `connection.each_no_coins` | A group runs `each` over a connection that does not cover coins | Point `each` at a room connection with `assets` |
-| `connection.needs_each` | A connection covers several coins, or a function runs over one, with no group running `each` over it | Add a group with `each` naming that connection |
-| `connection.scout_readonly` | `asks_scout` names a value not `set_by: scout` | Use a value with `set_by: "scout"` |
-| `connection.modifier_loop` | A connection's modifiers form a dependency cycle | Remove the cycle between connection modifiers |
-| `connection.modifier_mismatch` | What a connection's last `out` modifier gives doesn't fit what its receiver takes: by type at save, by value at run, where it is the block's error and nothing is sent; or what the scout's or the mission's `in` modifiers give doesn't read as that connection's event | Return a value that fits the receiver's schema: the venue's order, the tool's input, or the scout's or the journal's entry |
-| `connection.modifier_failed` | A modifier fails at run (it can't give a value): on the way out the block fails and nothing is sent, and a function's call isn't made; on the way in the connection can't say this cycle | Guard what the modifier reads, as in any formula |
-| `connection.fixed_name` | `scout`, `journal` or `mission` names a connection of another kind, or a `channel` connection sits under another name | Write the scout, the journal and the mission as `{ "channel": "<name>" }` under their own names, and give other connections other names |
-| `trade.missing_assets` | A trade connection has no `assets` and is not under `each` | Set `assets` or place the order under `each` |
-| `trade.duplicate_assets` | A trade connection sets `assets` while under `each` | Remove `assets` when under `each` |
-| `trade.bad_spot_assets` | A spot order under `each` gets an asset list of length other than 2 | Use `[base, quote]` pairs for spot |
-| `value.unsatisfiable` | A value schema's bounds allow no value | Fix contradictory `minimum`/`maximum` or empty `enum` |
-| `value.limits` | A value's `is`, `default`, or runtime value breaks its schema's limits | Supply a value within the schema's bounds and pattern |
-| `store.unholdable` | A store formula evaluates to a type a store cannot hold | Return a number, boolean, string, list, or object |
-| `store.unanchored_cycle` | A store cycle has no external anchor and never holds a value | Anchor the cycle with an external input or guard |
-| `store.untyped_cycle` | A store cycle cannot be settled to one type | Ensure the cycle settles to a single type |
-| `store.no_first_value` | A guarded store cycle cannot initialize when stores are absent | Guard the initial read with `has(...)` |
+| Code | Severity | When | Fix |
+|---|---|---|---|
+| `protection.none` | Warning | An entry `call` has neither a venue-resting stop nor a reachable harness exit path (`posture: "none"`). | Add a venue-resting stop (`stop_loss` / `oco`) and/or a harness exit branch leading to `<orb>.close`. |
+| `protection.harness_only` | Warning | An entry `call` has only harness exits and no venue-resting stop (`posture: "harness_only"`, `survives_offline: false`). | Add a venue-resting stop if supported by the venue, or acknowledge exits require Agentix online. |
+| `race.resting_order` | Refusal | A `<orb>.trade` placing a resting order (`stop_loss`, `limit`, `take_profit`, `oco`) is a direct child of `race` (it completes on acceptance and would immediately cancel siblings). | Place the resting stop before the `race`, then wait on `stop_ord.state == 'filled'` inside the `race`. |
+
+## CEL & static typing
+
+| Code | Severity | When | Fix |
+|---|---|---|---|
+| `cel.parse` | Refusal | A CEL expression fails to parse. | Fix the CEL syntax error. |
+| `cel.int_too_large` | Refusal | An integer literal exceeds `2^53`. | Keep integers within `2^53` or use floating-point numbers. |
+| `cel.unknown_name` | Refusal | A formula references an undeclared identifier. | Declare it in `uses`, `inputs`, `rooms`, `let`, `call.as`, or `state`. |
+| `cel.unknown_function` | Refusal | A formula calls an unknown CEL built-in function. | Use standard CEL functions or a `pure: true` thread tool declared in `uses`. |
+| `cel.cost_over_limit` | Refusal | Static expression cost exceeds the per-formula limit. | Reduce list sizes or nested comprehensions. |
+| `cel.type` | Refusal | Expression type-checking fails (for example, non-boolean in `"if"` or mismatched numeric types). | Align operand and return types (e.g., `2.0` instead of `2` with floats). |
+| `cel.eval` | Runtime | Runtime evaluation error (division by zero, out-of-bounds index, missing key). | Guard list lengths and optional fields before indexing. |
+| `type.unguarded` | Refusal | A formula reads a nullable or optional field (such as `TryResult.value` when `ok` may be `false`) without checking `ok` or `has(...)`. | Guard with `res.ok ? res.value : ...` or `has(...)`. |
+| `type.mixed_list` | Refusal | A list literal mixes incompatible element types. | Give all elements in the list a uniform type. |
+
+## See also
+
+- [Protection postures](/reference/composer/protection)
+- [Leaves overview](/reference/composer/blocks/overview)
+- [`call`](/reference/composer/blocks/call)
+- [Tool outputs](/reference/composer/tool-outputs)

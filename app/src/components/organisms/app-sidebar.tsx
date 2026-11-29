@@ -1,6 +1,5 @@
 import {
   Archive,
-  BookOpen,
   CircleMinus,
   History,
   LayoutDashboard,
@@ -70,8 +69,6 @@ import type { RgbTuple } from "@/utils/space-scroll";
 import MissionList, { missionsQuery } from "./missions-in-sidebar";
 import PinnedIssues from "./pinned-issues";
 
-// TODO: Replace with the final public documentation URL.
-const EXTERNAL_DOCS_URL = "https://example.com/docs";
 
 const EASE_OUT_EXPO = [0.16, 1, 0.3, 1] as const;
 const EASE_OUT_EXPO_CSS = "cubic-bezier(0.16, 1, 0.3, 1)";
@@ -99,11 +96,6 @@ const navData: { platform: NavItem[] } = {
       title: "History",
       url: "/history",
       icon: History,
-    },
-    {
-      title: "Documentation",
-      url: EXTERNAL_DOCS_URL,
-      icon: BookOpen,
     },
   ],
 };

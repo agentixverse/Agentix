@@ -60,7 +60,12 @@ export function createOfficer(deps: {
     tool({
       description: "Tells the owner something looks wrong. It blocks nothing.",
       inputSchema: z.object({ why: z.string().min(1).max(500), mission_id: z.number().optional() }),
-      execute: async ({ why, mission_id }) => safe(async () => (raiseReview(db(), sectorId, { orbId, missionId: mission_id ?? null, why }), { raised: true })),
+      execute: async ({ why, mission_id }) =>
+        safe(async () => {
+          const res = raiseReview(db(), sectorId, { orbId, missionId: mission_id ?? null, why });
+          if (res.outcome === "covered") return { raised: false, issue_id: res.issue_id, message: res.message };
+          return { raised: true, issue_id: res.issue_id, outcome: res.outcome };
+        }),
     });
 
   function toolsFor(i: Issue): ToolSet {

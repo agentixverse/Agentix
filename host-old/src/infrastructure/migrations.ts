@@ -1150,4 +1150,38 @@ export const MIGRATIONS: Migration[] = [
       if (flat.length) throw new Error(`legacy flat deployment saves remain after 0044: ${JSON.stringify(flat)}`);
     },
   },
+  {
+    // host-issues-threads M4: a sector installs the threads it uses (context/workers/tasks/host-issues-threads-m4.md).
+    // Backfill: each existing sector gets every thread its orbs attach, and every thread its deployments
+    // that aren't stopped `uses` (an `orb` handle names a network thread, a `thread` handle a data thread).
+    id: "0045-sector-threads",
+    sql: `
+      CREATE TABLE sector_threads (
+        sector_id    INTEGER NOT NULL REFERENCES sectors (id),
+        name         TEXT NOT NULL,
+        installed_at INTEGER NOT NULL,
+        state        TEXT NOT NULL CHECK (state IN ('installed', 'uninstalled')),
+        UNIQUE (sector_id, name)
+      ) STRICT;
+      INSERT OR IGNORE INTO sector_threads (sector_id, name, installed_at, state)
+        SELECT DISTINCT o.sector_id, t.name, CAST(unixepoch('subsec') * 1000 AS INTEGER), 'installed'
+        FROM threads t JOIN orbs o ON o.id = t.orb_id WHERE t.state = 'attached';
+      INSERT OR IGNORE INTO sector_threads (sector_id, name, installed_at, state)
+        SELECT DISTINCT d.sector_id, u.name, CAST(unixepoch('subsec') * 1000 AS INTEGER), 'installed'
+        FROM deployments d,
+             (SELECT d2.id AS deployment_id, json_extract(j.value, '$.orb') AS name
+                FROM deployments d2, json_each(json_extract(d2.file, '$.uses')) j
+               WHERE d2.file IS NOT NULL AND json_valid(d2.file) AND json_type(j.value) = 'object'
+              UNION
+              SELECT d2.id, json_extract(j.value, '$.thread')
+                FROM deployments d2, json_each(json_extract(d2.file, '$.uses')) j
+               WHERE d2.file IS NOT NULL AND json_valid(d2.file) AND json_type(j.value) = 'object') u
+        WHERE u.deployment_id = d.id AND d.state != 'stopped' AND typeof(u.name) = 'text';
+    `,
+    verify(db) {
+      if (!db.query("SELECT 1 FROM sqlite_master WHERE name = 'sector_threads'").get()) throw new Error("sector_threads is missing after 0045");
+      const orphan = db.query("SELECT o.sector_id, t.name FROM threads t JOIN orbs o ON o.id = t.orb_id WHERE t.state = 'attached' AND NOT EXISTS (SELECT 1 FROM sector_threads s WHERE s.sector_id = o.sector_id AND s.name = t.name AND s.state = 'installed')").all();
+      if (orphan.length) throw new Error(`attached threads not installed in their sector after 0045: ${JSON.stringify(orphan)}`);
+    },
+  },
 ];

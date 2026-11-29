@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "tool.quotes.input.schema.json",
+  "type": "object",
+  "properties": {
+    "lists": {
+      "description": "The asset pairs to price in one batch.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/asset_list"
+      }
+    },
+    "at": {
+      "description": "A past time, in epoch ms. Left out, it means now.",
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+    },
+    "ttl_ms": {
+      "description": "Optional thread-side ticker cache TTL hint, in ms.",
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 60000
+    }
+  },
+  "required": [
+    "lists"
+  ],
+  "additionalProperties": false,
+  "title": "quotes, input",
+  "$defs": {
+    "__schema0": {
+      "readOnly": true,
+      "type": "array",
+      "items": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "$ref": "#/$defs/asset_list"
+          }
+        ]
+      }
+    },
+    "asset_list": {
+      "title": "A list of assets",
+      "description": "Each place an asset's full name, or a list of them, as the mode's shape says.",
+      "$ref": "#/$defs/__schema0"
+    }
+  }
+}

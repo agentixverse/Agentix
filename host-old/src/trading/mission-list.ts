@@ -11,6 +11,7 @@ import { z } from "zod";
 import { isOneOf, Money, type MoneyWire, row, rows } from "@agentix/kernel";
 import { MISSION_HOLDING, MISSION_OPEN } from "../lifecycle/machines";
 import { killsOver, levelOf, missionTarget } from "./kills";
+import { orbsOf } from "./positions";
 import { NoValue, type Valuation } from "./valuation";
 import { getSector } from "../tradespace/sectors";
 
@@ -41,6 +42,9 @@ export type MissionHeartbeat = {
 export type MissionListRow = {
   id: number;
   state: string;
+  orb_id: number | null;
+  orb_ids: number[];
+  created_at: number;
   realized: MoneyWire[] | null;
   by: string | null;
   realized_usd: MoneyWire | null;
@@ -71,43 +75,59 @@ function formatPairFromAssets(assets: unknown): string | null {
     .join("/");
 }
 
-function firstActiveBlock(tree: any): { id: string; title: string; rule: string | null } | null {
-  if (!tree || typeof tree !== "object") return null;
-  if (tree.type === "logic" || tree.type === "listen" || tree.type === "order") {
-    const rule = typeof tree.pass === "string" ? tree.pass : typeof tree.directions === "string" ? tree.directions : null;
-    return { id: String(tree.id ?? "1"), title: String(tree.title ?? tree.id ?? "Entry"), rule };
+const HeartbeatNode = z.looseObject({
+  id: z.string().optional(),
+  kind: z.string().optional(),
+  title: z.string().optional(),
+  if: z.string().optional(),
+  tool: z.string().optional(),
+  children: z.array(z.unknown()).optional(),
+  then: z.array(z.unknown()).optional(),
+  else: z.array(z.unknown()).optional(),
+});
+
+function firstActiveBlock(tree: unknown): { id: string; title: string; rule: string | null } | null {
+  const parsed = HeartbeatNode.safeParse(tree);
+  if (!parsed.success) return null;
+  const n = parsed.data;
+  if (n.kind === "wait" || n.kind === "call" || n.kind === "let" || n.kind === "set") {
+    const rule = typeof n.if === "string" ? n.if : typeof n.tool === "string" ? n.tool : null;
+    return { id: n.id ?? "1", title: n.title ?? n.id ?? "Entry", rule };
   }
-  for (const child of Array.isArray(tree.children) ? tree.children : []) {
-    const found = firstActiveBlock(child);
-    if (found) return found;
+  for (const list of [n.children, n.then, n.else]) {
+    if (!list) continue;
+    for (const child of list) {
+      const found = firstActiveBlock(child);
+      if (found) return found;
+    }
   }
   return null;
 }
 
-function extractEntrySteps(tree: any, missionState: string): MissionPipelineStep[] {
-  if (!tree || typeof tree !== "object" || !Array.isArray(tree.children)) return [];
+function extractEntrySteps(tree: unknown, missionState: string): MissionPipelineStep[] {
+  const root = HeartbeatNode.safeParse(tree);
+  if (!root.success || !root.data.children) return [];
   const rawSteps: { id: string; title: string; rule: string | null }[] = [];
-  for (const child of tree.children) {
-    if (!child || typeof child !== "object") continue;
-    // Stop before the parallel exit management group (`all`, `race`, or a `manage` line wrapping exits)
+  for (const childRaw of root.data.children) {
+    const childParsed = HeartbeatNode.safeParse(childRaw);
+    if (!childParsed.success) continue;
+    const child = childParsed.data;
+    // Stop before the parallel exit management combinator (`all`, `race`, or a `manage` line wrapping exits)
     if (
-      child.type === "all" ||
-      child.type === "race" ||
-      (child.type === "line" && (String(child.title ?? "").toLowerCase() === "manage" || (Array.isArray(child.children) && child.children.some((c: { type?: string }) => c?.type === "race" || c?.type === "all"))))
+      child.kind === "all" ||
+      child.kind === "race" ||
+      (child.kind === "line" &&
+        ((child.title ?? "").toLowerCase().includes("manage") ||
+          (child.children ?? []).some((c) => {
+            const sub = HeartbeatNode.safeParse(c);
+            return sub.success && (sub.data.kind === "race" || sub.data.kind === "all");
+          })))
     ) {
       break;
     }
-    const id = String(child.id ?? rawSteps.length + 1);
-    const title =
-      child.type === "if"
-        ? String(child.title ?? "Entry")
-        : String(child.title ?? child.id ?? "Step");
-    const rule =
-      typeof child.pass === "string"
-        ? child.pass
-        : typeof child.directions === "string"
-          ? child.directions
-          : null;
+    const id = child.id ?? String(rawSteps.length + 1);
+    const title = child.kind === "if" ? (child.title ?? "Entry") : (child.title ?? child.id ?? "Step");
+    const rule = typeof child.if === "string" ? child.if : typeof child.tool === "string" ? child.tool : null;
     rawSteps.push({ id, title, rule });
   }
   if (isOneOf(MISSION_HOLDING, missionState)) {
@@ -145,25 +165,34 @@ export function missionHeartbeat(
       if (dep.file) {
         try {
           const parsedDoc = z
-            .object({
+            .looseObject({
               name: z.string().optional(),
-              connections: z.record(z.string(), z.object({ trade: z.string().optional(), assets: z.unknown().optional(), room: z.string().optional() })).optional(),
+              inputs: z
+                .record(
+                  z.string(),
+                  z.looseObject({
+                    schema: z.record(z.string(), z.unknown()).optional(),
+                    default: z.unknown().optional(),
+                  }),
+                )
+                .optional(),
+              rooms: z.record(z.string(), z.looseObject({ room: z.string().optional() })).optional(),
               tree: z.unknown().optional(),
             })
             .safeParse(JSON.parse(dep.file));
           const doc = parsedDoc.success ? parsedDoc.data : {};
           if (typeof doc.name === "string" && doc.name) strategy_name = doc.name;
-          if (!pair && doc.connections) {
-            for (const c of Object.values(doc.connections)) {
-              if (c.trade && Array.isArray(c.assets)) {
-                pair = formatPairFromAssets(c.assets);
-                break;
-              }
+          if (!pair && doc.inputs) {
+            const pairInput =
+              doc.inputs.pair ??
+              Object.values(doc.inputs).find((inp) => inp.schema?.type === "assets");
+            if (pairInput && Array.isArray(pairInput.default)) {
+              pair = formatPairFromAssets(pairInput.default);
             }
           }
-          if (!interval && doc.connections) {
-            for (const c of Object.values(doc.connections)) {
-              const m = typeof c.room === "string" ? c.room.match(/\.bar\.([1-9][0-9]*[smhdw])$/) : null;
+          if (!interval && doc.rooms) {
+            for (const r of Object.values(doc.rooms)) {
+              const m = typeof r.room === "string" ? r.room.match(/\.bar\.([1-9][0-9]*[smhdw])$/) : null;
               if (m) {
                 interval = m[1]!;
                 break;
@@ -249,12 +278,22 @@ export function realizedFromFills(db: Database, sectorId: number, missionId: num
 export async function missionsOfSector(db: Database, sectorId: number, valuation: Valuation | null) {
   const sector = getSector(db, sectorId);
   const missionRows = rows(
-    z.object({ id: z.number(), sector_id: z.number(), deployment_id: z.number().nullable(), state: z.string() }),
-    db.query("SELECT id, sector_id, deployment_id, state FROM missions WHERE sector_id = ? ORDER BY id DESC").all(sectorId),
+    z.object({ id: z.number(), sector_id: z.number(), deployment_id: z.number().nullable(), state: z.string(), created_at: z.number() }),
+    db.query("SELECT id, sector_id, deployment_id, state, created_at FROM missions WHERE sector_id = ? ORDER BY id DESC").all(sectorId),
   );
-  // The list carries the orb the mission traded on (missions.orb_id is gone, 6.9).
+  // The list carries the orb(s) the mission traded on or was deployed to (missions.orb_id is gone, 6.9).
   return Promise.all(
     missionRows.map(async (m) => {
+      const actionOrbs = orbsOf(db, m.id);
+      const laneOrbs =
+        m.deployment_id !== null
+          ? rows(
+              z.object({ orb_id: z.number() }),
+              db.query("SELECT DISTINCT orb_id FROM deployment_lanes WHERE deployment_id = ? ORDER BY orb_id").all(m.deployment_id),
+            ).map((l) => l.orb_id)
+          : [];
+      const orb_ids = [...new Set([...actionOrbs, ...laneOrbs])].sort((a, b) => a - b);
+      const orb_id = orb_ids[0] ?? null;
       let realized: MoneyWire[] | null = null;
       let by: string | null = null;
       if (m.state === "closed") {
@@ -317,6 +356,9 @@ export async function missionsOfSector(db: Database, sectorId: number, valuation
       return {
         id: m.id,
         state: m.state,
+        orb_id,
+        orb_ids,
+        created_at: m.created_at,
         realized,
         by,
         realized_usd,

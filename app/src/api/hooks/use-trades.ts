@@ -80,6 +80,7 @@ function toIsoDate(value: unknown): string {
 
 function deriveTradingPair(raw: Record<string, unknown>): string | null {
   if (typeof raw.trading_pair === "string" && raw.trading_pair) return raw.trading_pair;
+  if (typeof raw.pair === "string" && raw.pair) return raw.pair;
   if (Array.isArray(raw.assets) && raw.assets.length >= 2) {
     return raw.assets
       .slice(0, 2)
@@ -101,13 +102,33 @@ function normalizeTradeRow(raw: Record<string, unknown>): Trade {
   const createdAt = toIsoDate(raw.created_at);
   const updatedAt = toIsoDate(raw.updated_at) || createdAt;
   const pair = deriveTradingPair(raw);
-  const orbId = typeof raw.orb_id === "number" ? raw.orb_id : Array.isArray(raw.orbs) && typeof raw.orbs[0] === "number" ? raw.orbs[0] : null;
-  const defaultSummary = pair ? `Mission #${raw.id} · ${pair}` : orbId != null ? `Mission #${raw.id} · Orb #${orbId}` : `Mission #${raw.id}`;
+  const orbIds = Array.isArray(raw.orb_ids)
+    ? raw.orb_ids.filter((id): id is number => typeof id === "number" && Number.isFinite(id))
+    : Array.isArray(raw.orbs)
+      ? raw.orbs.filter((id): id is number => typeof id === "number" && Number.isFinite(id))
+      : typeof raw.orb_id === "number" && Number.isFinite(raw.orb_id) && raw.orb_id > 0
+        ? [raw.orb_id]
+        : [];
+  const orbId =
+    typeof raw.orb_id === "number" && Number.isFinite(raw.orb_id) && raw.orb_id > 0
+      ? raw.orb_id
+      : orbIds[0] ?? null;
+  const strategyName = typeof raw.strategy_name === "string" && raw.strategy_name ? raw.strategy_name : null;
+  const defaultSummary = pair
+    ? `${strategyName ? `${strategyName} · ` : ""}${pair} (#${raw.id})`
+    : strategyName
+      ? `${strategyName} (#${raw.id})`
+      : orbId != null
+        ? `Mission #${raw.id} · Orb #${orbId}`
+        : `Mission #${raw.id}`;
 
   return {
     ...(raw as unknown as Trade),
     id: Number(raw.id),
     sector_id: Number(raw.sector_id ?? 0),
+    orb_id: orbId,
+    orb_ids: orbIds,
+    strategy_name: strategyName,
     status,
     mission_state: missionState,
     realized: parsedRealized.value,
@@ -140,7 +161,7 @@ export const useTrades = (
 };
 
 /** One row of `GET /missions`: every mission across sectors (app/screens.9). */
-export type MissionRow = { id: number; sector_id: number; orb_id: number; state: MissionState; created_at: number };
+export type MissionRow = { id: number; sector_id: number; orb_id: number; deployment_id?: number | null; state: MissionState; created_at: number };
 
 /**
  * The history read itself, exported so tests drive it against recorded
@@ -226,6 +247,10 @@ async function fetchTradeDetail(
         : Array.isArray(missionRes.data.orbs) && typeof missionRes.data.orbs[0] === "number"
           ? missionRes.data.orbs[0]
           : null,
+    deployment_id:
+      typeof missionRes.data.deployment_id === "number"
+        ? missionRes.data.deployment_id
+        : null,
     journal,
   };
 }

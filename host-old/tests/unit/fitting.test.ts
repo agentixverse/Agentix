@@ -26,6 +26,7 @@ import { admit } from "../../src/threads/releases";
 import { Manifest } from "../../src/threads/manifest";
 import { sha256 } from "@agentix/kernel";
 import { readFileSync } from "node:fs";
+import { installEverything } from "../fixtures/install";
 
 const oneTradeFile = (): any => JSON.parse(readFileSync(new URL("../../../templates/one-trade.json", import.meta.url), "utf8"));
 const TRADE = { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: { amount: "5", asset: "x:ok-ok", decimals: 0 }, type: "market" } };
@@ -42,25 +43,32 @@ function world() {
   // trigger's default only: its deployments fit qty, and the scout may still set the trigger.
   const version = (id: number, defaults: Record<string, number>) => {
     const file = oneTradeFile();
-    for (const [name, value] of Object.entries(defaults)) file.connections[name].value.default = value;
+    file.uses.main.orb = "paper-dex";
+    delete file.inputs.qty.default;
+    delete file.inputs.trigger.default;
+    for (const [name, value] of Object.entries(defaults)) file.inputs[name].default = value;
     db.run("INSERT INTO template_versions (id, template_id, hash, file, created_at) VALUES (?, 1, ?, ?, ?)", [id, `v${id}`, JSON.stringify(file), now]);
   };
   version(1, {});
   version(2, { qty: 5, trigger: 1 });
   version(3, { trigger: 1 });
-  // The one-trade file's venue: a real host has paper-dex installed, and the file is checked against it.
-  admit(db, Manifest.parse({
-    name: "paper-dex",
-    version: "1.0.0",
-    author: "test",
-    hosts: [],
-    permissions: [],
-    account: "Test.",
-    requires: { network: "paper@^1" },
-    capabilities: { trade: { spot: { order_types: ["market", "stop_loss"] } }, instruments: { kinds: ["spot"] } },
-  }), {}, sha256("paper-dex-1.0.0"), () => {});
-  // A lane names its orb's thread by name; the file's venue needs paper-dex attached.
+  // Admit paper-net and paper-dex so both one-trade.json (uses paper-net) and version 1..3 (uses paper-dex) check cleanly.
+  for (const name of ["paper-net", "paper-dex"]) {
+    admit(db, Manifest.parse({
+      name,
+      version: "1.0.0",
+      author: "test",
+      hosts: [],
+      permissions: [],
+      account: "Test.",
+      requires: { network: "paper@^1" },
+      capabilities: { trade: { spot: { order_types: ["market", "stop_loss"] } }, instruments: { kinds: ["spot"] } },
+    }), {}, sha256(`${name}-1.0.0`), () => {});
+  }
+  // A lane names its orb's thread by name; attach both paper-net and paper-dex.
   db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, ?, 'paper-dex', 'extension', 'attached', ?)", [sha256("paper-dex-1.0.0"), now]);
+  db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (2, 1, ?, 'paper-net', 'network', 'attached', ?)", [sha256("paper-net-1.0.0"), now]);
+  installEverything(db, 1);
   return db;
 }
 
@@ -153,8 +161,8 @@ describe("a trade you ask for", () => {
 
   test("ask with no model set is refused by name, as today", async () => {
     const db = world();
-    // The ask deploys the one-trade file now: its open values are qty and trigger, named per deployments.mdx rule 1.
-    expect(() => createFromAsk(db, { command_id: "c-ask-nomodel", orb_id: 1, ask: "buy 1 ETH" })).toThrow(/doesn't state qty, trigger/);
+    // The ask deploys the one-trade file: its unset deploy input is trigger.
+    expect(() => createFromAsk(db, { command_id: "c-ask-nomodel", orb_id: 1, ask: "buy 1 ETH" })).toThrow(/doesn't state.*trigger/);
   });
 });
 
@@ -373,17 +381,18 @@ describe("the fitting scout, with a stubbed model", () => {
   });
 });
 
-describe("a strategy file with open values (F3)", () => {
-  // A file with two `open` value connections (connections.mdx: open is filled before deploy).
+describe("a strategy file with deploy inputs (F3)", () => {
+  // A file with two `by: "deploy"` inputs (filled before deploy).
   const OPEN_FILE = JSON.stringify({
-    agentix: 1,
+    agentix: 2,
     name: "t",
     directions: "d",
-    connections: {
-      qty: { value: { type: "number", exclusiveMinimum: 0 }, set_by: "open" },
-      size: { value: { type: "number", minimum: 50, maximum: 150 }, set_by: "open" },
+    uses: { main: { orb: "paper-dex" } },
+    inputs: {
+      qty: { schema: { type: "number", exclusiveMinimum: 0 }, by: "deploy" },
+      size: { schema: { type: "number", minimum: 50, maximum: 150 }, by: "deploy" },
     },
-    tree: { type: "line", id: "t_0", children: [{ type: "logic", id: "t_1", pass: "qty > 0" }] },
+    tree: { id: "t_0", kind: "line", children: [{ id: "t_1", kind: "let", values: { ok: "qty > 0.0 && size > 0.0" } }] },
   });
 
   test("with a model set, missing open values enter fitting and the journal names them", () => {
@@ -434,12 +443,12 @@ describe("a strategy file with open values (F3)", () => {
     expect(d.sources).toMatchObject({ qty: { source: "you" }, size: { source: "you" } });
     expect(fittedOf(d).values).toMatchObject({ qty: 2, size: 100 });
     const prog = deploymentProgram(db, d.id)!;
-    expect(JSON.parse(prog.file).connections.qty).toMatchObject({ set_by: "written", is: 2 });
-    expect(JSON.parse(prog.file).connections.qty.value).toMatchObject({ type: "number" });
-    expect(JSON.parse(prog.file).connections.size).toMatchObject({ set_by: "written", is: 100 });
+    expect(JSON.parse(prog.file).inputs.qty).toMatchObject({ by: "fixed", default: 2 });
+    expect(JSON.parse(prog.file).inputs.qty.schema).toMatchObject({ type: "number" });
+    expect(JSON.parse(prog.file).inputs.size).toMatchObject({ by: "fixed", default: 100 });
     const versions = deploymentVersions(db, d.id);
     expect(versions).toHaveLength(1);
-    expect(JSON.parse(versions[0]!.file).connections.qty).toMatchObject({ set_by: "written", is: 2 });
+    expect(JSON.parse(versions[0]!.file).inputs.qty).toMatchObject({ by: "fixed", default: 2 });
   });
 
   test("ask deploys the one-trade file with explore once", () => {
@@ -448,10 +457,10 @@ describe("a strategy file with open values (F3)", () => {
     expect(r.deployment.state).toBe("fitting");
     const row = db.query("SELECT file, explore FROM deployments WHERE id = ?").get(r.deployment.id) as any;
     expect(JSON.parse(row.file).name).toBe("one-trade");
-    expect(JSON.parse(row.file).connections.qty.set_by).toBe("open");
+    expect(JSON.parse(row.file).inputs.trigger.by).toBe("deploy");
     expect(JSON.parse(row.explore)).toBe("once");
     const fitting = entries(db, "deployment.fitting");
-    expect(fitting[0]!.content.missing).toEqual(expect.arrayContaining(["qty", "trigger"]));
+    expect(fitting[0]!.content.missing).toEqual(expect.arrayContaining(["trigger"]));
   });
 });
 

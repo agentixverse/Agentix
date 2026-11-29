@@ -1,557 +1,577 @@
 {
- "name": "needs.data-past",
- "strategy": {
-  "agentix": 1,
-  "name": "parity",
-  "directions": "Converted from template.",
-  "explore": {
-   "every": "1m"
-  },
-  "connections": {
-   "bars": {
-    "room": "market.parity-net.{assets}.bar.1m",
-    "assets": [
-     [
-      "x:OPEN",
-      "x:USDC"
-     ]
-    ],
-    "last": 1,
-    "wake": "each"
-   },
-   "data_news": {
-    "room": "data.news-feed.news-eth",
-    "last": 1,
-    "wake": "each"
-   },
-   "venue": {
-    "trade": "parity-net",
-    "mode": "spot",
-    "assets": [
-     "x:OPEN",
-     "x:USDC"
-    ]
-   }
-  },
-  "tree": {
-   "id": "t_root",
-   "type": "line",
-   "title": "top",
-   "children": [
-    {
-     "id": "t_entry",
-     "type": "logic",
-     "title": "entry",
-     "pass": "(true) && (data_news.body[0].score >= 0.0)"
+  "name": "needs.data-past",
+  "strategy": {
+    "agentix": 2,
+    "name": "parity",
+    "directions": "Converted from template.",
+    "explore": {
+      "every": "1m"
     },
-    {
-     "id": "t_buy",
-     "type": "order",
-     "title": "entry order",
-     "via": "venue",
-     "bound": "once",
-     "fields": {
-      "side": "buy",
-      "type": "market",
-      "qty": {
-       "cel": "1.0"
-      }
-     },
-     "ask": {
-      "deadline": "30s",
-      "catch": {
-       "retry": 3
-      }
-     }
-    },
-    {
-     "id": "t_guard",
-     "type": "all",
-     "title": "guard",
-     "children": [
-      {
-       "id": "t_stop",
-       "type": "order",
-       "title": "stop",
-       "via": "venue",
-       "bound": "once",
-       "fields": {
-        "side": "sell",
-        "type": "stop_loss",
-        "qty": {
-         "cel": "1.0"
-        },
-        "trigger_price": {
-         "cel": "bars.body[0].close * 0.0001"
-        }
-       },
-       "ask": {
-        "deadline": "30s",
-        "catch": {
-         "retry": 3
-        }
-       }
+    "uses": {
+      "main": {
+        "orb": "parity-net"
       },
-      {
-       "id": "t_exit_line",
-       "type": "line",
-       "title": "exit line",
-       "children": [
+      "news_feed": {
+        "thread": "news-feed"
+      }
+    },
+    "inputs": {
+      "pair": {
+        "schema": {
+          "type": "assets",
+          "mode": "spot"
+        },
+        "by": "fixed",
+        "default": [
+          "x:OPEN",
+          "x:USDC"
+        ]
+      }
+    },
+    "rooms": {
+      "bars": {
+        "from": "main",
+        "room": "market.{assets}.bar.1m",
+        "assets": [
+          "pair"
+        ],
+        "last": 1,
+        "wake": "each"
+      },
+      "data_news": {
+        "from": "news_feed",
+        "room": "data.news-eth",
+        "last": 1,
+        "wake": "each"
+      }
+    },
+    "tree": {
+      "id": "t_root",
+      "kind": "line",
+      "title": "top",
+      "children": [
         {
-         "id": "t_exit",
-         "type": "logic",
-         "title": "exit",
-         "pass": "true"
+          "id": "t_entry",
+          "kind": "wait",
+          "title": "entry",
+          "if": "(true) && (data_news.body[0].score >= 0.0)"
         },
         {
-         "id": "t_sell",
-         "type": "order",
-         "title": "exit order",
-         "via": "venue",
-         "bound": "once",
-         "fields": {
-          "side": "sell",
-          "type": "market",
-          "qty": {
-           "cel": "1.0"
-          }
-         },
-         "ask": {
+          "id": "t_buy",
+          "kind": "call",
+          "title": "entry order",
+          "tags": [
+            "entry"
+          ],
+          "tool": "main.trade",
           "deadline": "30s",
-          "catch": {
-           "retry": 3
-          }
-         }
+          "retries": 3,
+          "input": {
+            "spot": {
+              "assets": {
+                "cel": "pair"
+              },
+              "side": "buy",
+              "type": "market",
+              "qty": {
+                "cel": "1.0"
+              }
+            }
+          },
+          "as": "entry"
+        },
+        {
+          "id": "t_guard",
+          "kind": "all",
+          "title": "guard",
+          "children": [
+            {
+              "id": "t_stop",
+              "kind": "call",
+              "title": "stop",
+              "tags": [
+                "stop"
+              ],
+              "tool": "main.trade",
+              "deadline": "30s",
+              "retries": 3,
+              "input": {
+                "spot": {
+                  "assets": {
+                    "cel": "pair"
+                  },
+                  "side": "sell",
+                  "type": "stop_loss",
+                  "qty": {
+                    "cel": "1.0"
+                  },
+                  "trigger_price": {
+                    "cel": "bars.body[0].close * 0.0001"
+                  }
+                }
+              },
+              "as": "stop_ord"
+            },
+            {
+              "id": "t_exit_line",
+              "kind": "line",
+              "title": "exit line",
+              "children": [
+                {
+                  "id": "t_exit",
+                  "kind": "wait",
+                  "title": "exit",
+                  "if": "true"
+                },
+                {
+                  "id": "t_sell",
+                  "kind": "call",
+                  "title": "exit order",
+                  "tool": "main.trade",
+                  "deadline": "30s",
+                  "retries": 3,
+                  "input": {
+                    "spot": {
+                      "assets": {
+                        "cel": "pair"
+                      },
+                      "side": "sell",
+                      "type": "market",
+                      "qty": {
+                        "cel": "1.0"
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          ]
         }
-       ]
+      ]
+    }
+  },
+  "synthetic_stop": "close(0) * 0.0001, never reached; added so the template converts (composer requires a stop, convert.ts:230)",
+  "setup": {
+    "thread": "parity-net",
+    "interval": "1m",
+    "from": 1780272000000,
+    "to": 1780272300000,
+    "trade": {
+      "spot": {
+        "assets": [
+          "x:OPEN",
+          "x:USDC"
+        ],
+        "side": "buy",
+        "qty": {
+          "amount": "1000000000000000000",
+          "asset": "paper:eth",
+          "decimals": 18
+        }
       }
-     ]
     }
-   ]
-  }
- },
- "synthetic_stop": "close(0) * 0.0001, never reached; added so the template converts (composer requires a stop, convert.ts:230)",
- "setup": {
-  "thread": "parity-net",
-  "interval": "1m",
-  "from": 1780272000000,
-  "to": 1780272300000,
-  "trade": {
-   "spot": {
-    "assets": [
-     "x:OPEN",
-     "x:USDC"
-    ],
-    "side": "buy",
-    "qty": {
-     "amount": "1000000000000000000",
-     "asset": "paper:eth",
-     "decimals": 18
-    }
-   }
-  }
- },
- "result": {
-  "id": 2,
-  "version_id": 2,
-  "state": "done",
-  "report": {
-   "report_hash": "2da65144d94b61c07ac9d0d7ff4bfb8974f62dd5839baaf7c98423370dbaf1a0",
-   "bars": 5,
-   "fingerprint": "595b0fac3d06da6d3ca917d11966d12d572e8eefc8e21baef5fb9d03e57fcbdf",
-   "values": {},
-   "costs": {
-    "fee_bps": 10,
-    "slippage_bps": 5,
-    "delay_ms": 0,
-    "volume_share_bps": 10000
-   },
-   "signals": [
-    1780272000000,
-    1780272060000,
-    1780272120000,
-    1780272180000,
-    1780272240000
-   ],
-   "fills": [
-    {
-     "mission": 1,
-     "at": 1780272060000,
-     "assets": [
-      "x:OPEN",
-      "x:USDC"
-     ],
-     "side": "buy",
-     "qty": {
-      "amount": "1000000000000000000",
-      "asset": "paper:eth",
-      "decimals": 18
-     },
-     "price": "100.05",
-     "fee": {
-      "amount": "1000000000000000",
-      "asset": "paper:eth",
-      "decimals": 18
-     },
-     "basis": "open",
-     "simulated": true
-    },
-    {
-     "mission": 1,
-     "at": 1780272120000,
-     "assets": [
-      "x:OPEN",
-      "x:USDC"
-     ],
-     "side": "sell",
-     "qty": {
-      "amount": "999000000000000000",
-      "asset": "paper:eth",
-      "decimals": 18
-     },
-     "price": "99.95",
-     "fee": {
-      "amount": "99851",
-      "asset": "paper:usdc",
-      "decimals": 6
-     },
-     "pnl": {
-      "amount": "-299801",
-      "asset": "paper:usdc",
-      "decimals": 6
-     },
-     "basis": "stop",
-     "simulated": true
-    },
-    {
-     "mission": 2,
-     "at": 1780272120000,
-     "assets": [
-      "x:OPEN",
-      "x:USDC"
-     ],
-     "side": "buy",
-     "qty": {
-      "amount": "1000000000000000000",
-      "asset": "paper:eth",
-      "decimals": 18
-     },
-     "price": "100.05",
-     "fee": {
-      "amount": "1000000000000000",
-      "asset": "paper:eth",
-      "decimals": 18
-     },
-     "basis": "open",
-     "simulated": true
-    },
-    {
-     "mission": 2,
-     "at": 1780272180000,
-     "assets": [
-      "x:OPEN",
-      "x:USDC"
-     ],
-     "side": "sell",
-     "qty": {
-      "amount": "999000000000000000",
-      "asset": "paper:eth",
-      "decimals": 18
-     },
-     "price": "99.95",
-     "fee": {
-      "amount": "99851",
-      "asset": "paper:usdc",
-      "decimals": 6
-     },
-     "pnl": {
-      "amount": "-299801",
-      "asset": "paper:usdc",
-      "decimals": 6
-     },
-     "basis": "stop",
-     "simulated": true
-    },
-    {
-     "mission": 3,
-     "at": 1780272180000,
-     "assets": [
-      "x:OPEN",
-      "x:USDC"
-     ],
-     "side": "buy",
-     "qty": {
-      "amount": "1000000000000000000",
-      "asset": "paper:eth",
-      "decimals": 18
-     },
-     "price": "100.05",
-     "fee": {
-      "amount": "1000000000000000",
-      "asset": "paper:eth",
-      "decimals": 18
-     },
-     "basis": "open",
-     "simulated": true
-    },
-    {
-     "mission": 3,
-     "at": 1780272240000,
-     "assets": [
-      "x:OPEN",
-      "x:USDC"
-     ],
-     "side": "sell",
-     "qty": {
-      "amount": "999000000000000000",
-      "asset": "paper:eth",
-      "decimals": 18
-     },
-     "price": "99.95",
-     "fee": {
-      "amount": "99851",
-      "asset": "paper:usdc",
-      "decimals": 6
-     },
-     "pnl": {
-      "amount": "-299801",
-      "asset": "paper:usdc",
-      "decimals": 6
-     },
-     "basis": "stop",
-     "simulated": true
-    },
-    {
-     "mission": 4,
-     "at": 1780272240000,
-     "assets": [
-      "x:OPEN",
-      "x:USDC"
-     ],
-     "side": "buy",
-     "qty": {
-      "amount": "1000000000000000000",
-      "asset": "paper:eth",
-      "decimals": 18
-     },
-     "price": "100.05",
-     "fee": {
-      "amount": "1000000000000000",
-      "asset": "paper:eth",
-      "decimals": 18
-     },
-     "basis": "open",
-     "simulated": true
-    },
-    {
-     "mission": 4,
-     "at": 1780272300000,
-     "assets": [
-      "x:OPEN",
-      "x:USDC"
-     ],
-     "side": "sell",
-     "qty": {
-      "amount": "999000000000000000",
-      "asset": "paper:eth",
-      "decimals": 18
-     },
-     "price": "99.95",
-     "fee": {
-      "amount": "99851",
-      "asset": "paper:usdc",
-      "decimals": 6
-     },
-     "pnl": {
-      "amount": "-299801",
-      "asset": "paper:usdc",
-      "decimals": 6
-     },
-     "basis": "stop",
-     "simulated": true
-    }
-   ],
-   "refused": [],
-   "kills": [],
-   "dust_left": 0,
-   "realized": {
-    "paper:usdc": "-1199204"
-   },
-   "fees": {
-    "paper:eth": "4000000000000000",
-    "paper:usdc": "399404"
-   },
-   "still_open": 1,
-   "held_at_end": "0",
-   "cost_sources": {
-    "fee_bps": "a fixed default",
-    "slippage_bps": "a fixed default",
-    "delay_ms": "a fixed default",
-    "volume_share_bps": "a fixed default"
-   },
-   "fidelity_gaps": [
-    "Fills happen at a bar's open, plus slippage. A live fill may be later or partial.",
-    "The venue never rejects, loses a reply or goes down.",
-    "No manager runs, and the scout only as far as its recorded answers go.",
-    "Reads and evaluations take no time.",
-    "Its rules are today's, and whether its market was closed back then isn't known.",
-    "No orb was named, so your policy and your sector's thresholds weren't applied.",
-    "These costs took a fixed default, not your own: fee_bps, slippage_bps, delay_ms, volume_share_bps.",
-    "It had no starting balance, so nothing limited what it could buy."
-   ]
   },
-  "reason": null
- },
- "old_engine_fault": "a stop fires at the next bar's open whatever its level (backtest-impl.ts:265-271 passes order_type stop_loss; fill.js:79-87 matches only stop)",
- "report_without_stop": {
-  "state": "done",
-  "report": {
-   "report_hash": "48e96cdd83c46299fd68cf6355b14dac876ec78ccebcfb3b779d9485a1d89b1a",
-   "bars": 5,
-   "fingerprint": "595b0fac3d06da6d3ca917d11966d12d572e8eefc8e21baef5fb9d03e57fcbdf",
-   "values": {},
-   "costs": {
-    "fee_bps": 10,
-    "slippage_bps": 5,
-    "delay_ms": 0,
-    "volume_share_bps": 10000
-   },
-   "signals": [
-    1780272000000,
-    1780272060000,
-    1780272120000,
-    1780272180000,
-    1780272240000
-   ],
-   "fills": [
-    {
-     "mission": 1,
-     "at": 1780272060000,
-     "assets": [
-      "x:OPEN",
-      "x:USDC"
-     ],
-     "side": "buy",
-     "qty": {
-      "amount": "1000000000000000000",
-      "asset": "paper:eth",
-      "decimals": 18
-     },
-     "price": "100.05",
-     "fee": {
-      "amount": "1000000000000000",
-      "asset": "paper:eth",
-      "decimals": 18
-     },
-     "basis": "open",
-     "simulated": true
+  "result": {
+    "id": 2,
+    "version_id": 2,
+    "state": "done",
+    "report": {
+      "report_hash": "2da65144d94b61c07ac9d0d7ff4bfb8974f62dd5839baaf7c98423370dbaf1a0",
+      "bars": 5,
+      "fingerprint": "595b0fac3d06da6d3ca917d11966d12d572e8eefc8e21baef5fb9d03e57fcbdf",
+      "values": {},
+      "costs": {
+        "fee_bps": 10,
+        "slippage_bps": 5,
+        "delay_ms": 0,
+        "volume_share_bps": 10000
+      },
+      "signals": [
+        1780272000000,
+        1780272060000,
+        1780272120000,
+        1780272180000,
+        1780272240000
+      ],
+      "fills": [
+        {
+          "mission": 1,
+          "at": 1780272060000,
+          "assets": [
+            "x:OPEN",
+            "x:USDC"
+          ],
+          "side": "buy",
+          "qty": {
+            "amount": "1000000000000000000",
+            "asset": "paper:eth",
+            "decimals": 18
+          },
+          "price": "100.05",
+          "fee": {
+            "amount": "1000000000000000",
+            "asset": "paper:eth",
+            "decimals": 18
+          },
+          "basis": "open",
+          "simulated": true
+        },
+        {
+          "mission": 1,
+          "at": 1780272120000,
+          "assets": [
+            "x:OPEN",
+            "x:USDC"
+          ],
+          "side": "sell",
+          "qty": {
+            "amount": "999000000000000000",
+            "asset": "paper:eth",
+            "decimals": 18
+          },
+          "price": "99.95",
+          "fee": {
+            "amount": "99851",
+            "asset": "paper:usdc",
+            "decimals": 6
+          },
+          "pnl": {
+            "amount": "-299801",
+            "asset": "paper:usdc",
+            "decimals": 6
+          },
+          "basis": "stop",
+          "simulated": true
+        },
+        {
+          "mission": 2,
+          "at": 1780272120000,
+          "assets": [
+            "x:OPEN",
+            "x:USDC"
+          ],
+          "side": "buy",
+          "qty": {
+            "amount": "1000000000000000000",
+            "asset": "paper:eth",
+            "decimals": 18
+          },
+          "price": "100.05",
+          "fee": {
+            "amount": "1000000000000000",
+            "asset": "paper:eth",
+            "decimals": 18
+          },
+          "basis": "open",
+          "simulated": true
+        },
+        {
+          "mission": 2,
+          "at": 1780272180000,
+          "assets": [
+            "x:OPEN",
+            "x:USDC"
+          ],
+          "side": "sell",
+          "qty": {
+            "amount": "999000000000000000",
+            "asset": "paper:eth",
+            "decimals": 18
+          },
+          "price": "99.95",
+          "fee": {
+            "amount": "99851",
+            "asset": "paper:usdc",
+            "decimals": 6
+          },
+          "pnl": {
+            "amount": "-299801",
+            "asset": "paper:usdc",
+            "decimals": 6
+          },
+          "basis": "stop",
+          "simulated": true
+        },
+        {
+          "mission": 3,
+          "at": 1780272180000,
+          "assets": [
+            "x:OPEN",
+            "x:USDC"
+          ],
+          "side": "buy",
+          "qty": {
+            "amount": "1000000000000000000",
+            "asset": "paper:eth",
+            "decimals": 18
+          },
+          "price": "100.05",
+          "fee": {
+            "amount": "1000000000000000",
+            "asset": "paper:eth",
+            "decimals": 18
+          },
+          "basis": "open",
+          "simulated": true
+        },
+        {
+          "mission": 3,
+          "at": 1780272240000,
+          "assets": [
+            "x:OPEN",
+            "x:USDC"
+          ],
+          "side": "sell",
+          "qty": {
+            "amount": "999000000000000000",
+            "asset": "paper:eth",
+            "decimals": 18
+          },
+          "price": "99.95",
+          "fee": {
+            "amount": "99851",
+            "asset": "paper:usdc",
+            "decimals": 6
+          },
+          "pnl": {
+            "amount": "-299801",
+            "asset": "paper:usdc",
+            "decimals": 6
+          },
+          "basis": "stop",
+          "simulated": true
+        },
+        {
+          "mission": 4,
+          "at": 1780272240000,
+          "assets": [
+            "x:OPEN",
+            "x:USDC"
+          ],
+          "side": "buy",
+          "qty": {
+            "amount": "1000000000000000000",
+            "asset": "paper:eth",
+            "decimals": 18
+          },
+          "price": "100.05",
+          "fee": {
+            "amount": "1000000000000000",
+            "asset": "paper:eth",
+            "decimals": 18
+          },
+          "basis": "open",
+          "simulated": true
+        },
+        {
+          "mission": 4,
+          "at": 1780272300000,
+          "assets": [
+            "x:OPEN",
+            "x:USDC"
+          ],
+          "side": "sell",
+          "qty": {
+            "amount": "999000000000000000",
+            "asset": "paper:eth",
+            "decimals": 18
+          },
+          "price": "99.95",
+          "fee": {
+            "amount": "99851",
+            "asset": "paper:usdc",
+            "decimals": 6
+          },
+          "pnl": {
+            "amount": "-299801",
+            "asset": "paper:usdc",
+            "decimals": 6
+          },
+          "basis": "stop",
+          "simulated": true
+        }
+      ],
+      "refused": [],
+      "kills": [],
+      "dust_left": 0,
+      "realized": {
+        "paper:usdc": "-1199204"
+      },
+      "fees": {
+        "paper:eth": "4000000000000000",
+        "paper:usdc": "399404"
+      },
+      "still_open": 1,
+      "held_at_end": "0",
+      "cost_sources": {
+        "fee_bps": "a fixed default",
+        "slippage_bps": "a fixed default",
+        "delay_ms": "a fixed default",
+        "volume_share_bps": "a fixed default"
+      },
+      "fidelity_gaps": [
+        "Fills happen at a bar's open, plus slippage. A live fill may be later or partial.",
+        "The venue never rejects, loses a reply or goes down.",
+        "No manager runs, and the scout only as far as its recorded answers go.",
+        "Reads and evaluations take no time.",
+        "Its rules are today's, and whether its market was closed back then isn't known.",
+        "No orb was named, so your policy and your sector's thresholds weren't applied.",
+        "These costs took a fixed default, not your own: fee_bps, slippage_bps, delay_ms, volume_share_bps.",
+        "It had no starting balance, so nothing limited what it could buy."
+      ]
     },
-    {
-     "mission": 1,
-     "at": 1780272120000,
-     "assets": [
-      "x:OPEN",
-      "x:USDC"
-     ],
-     "side": "sell",
-     "qty": {
-      "amount": "999000000000000000",
-      "asset": "paper:eth",
-      "decimals": 18
-     },
-     "price": "99.95",
-     "fee": {
-      "amount": "99851",
-      "asset": "paper:usdc",
-      "decimals": 6
-     },
-     "pnl": {
-      "amount": "-299801",
-      "asset": "paper:usdc",
-      "decimals": 6
-     },
-     "basis": "open",
-     "simulated": true
-    },
-    {
-     "mission": 2,
-     "at": 1780272180000,
-     "assets": [
-      "x:OPEN",
-      "x:USDC"
-     ],
-     "side": "buy",
-     "qty": {
-      "amount": "1000000000000000000",
-      "asset": "paper:eth",
-      "decimals": 18
-     },
-     "price": "100.05",
-     "fee": {
-      "amount": "1000000000000000",
-      "asset": "paper:eth",
-      "decimals": 18
-     },
-     "basis": "open",
-     "simulated": true
-    },
-    {
-     "mission": 2,
-     "at": 1780272240000,
-     "assets": [
-      "x:OPEN",
-      "x:USDC"
-     ],
-     "side": "sell",
-     "qty": {
-      "amount": "999000000000000000",
-      "asset": "paper:eth",
-      "decimals": 18
-     },
-     "price": "99.95",
-     "fee": {
-      "amount": "99851",
-      "asset": "paper:usdc",
-      "decimals": 6
-     },
-     "pnl": {
-      "amount": "-299801",
-      "asset": "paper:usdc",
-      "decimals": 6
-     },
-     "basis": "open",
-     "simulated": true
-    }
-   ],
-   "refused": [],
-   "kills": [],
-   "dust_left": 0,
-   "realized": {
-    "paper:usdc": "-599602"
-   },
-   "fees": {
-    "paper:eth": "2000000000000000",
-    "paper:usdc": "199702"
-   },
-   "still_open": 1,
-   "held_at_end": "0",
-   "cost_sources": {
-    "fee_bps": "a fixed default",
-    "slippage_bps": "a fixed default",
-    "delay_ms": "a fixed default",
-    "volume_share_bps": "a fixed default"
-   },
-   "fidelity_gaps": [
-    "Fills happen at a bar's open, plus slippage. A live fill may be later or partial.",
-    "The venue never rejects, loses a reply or goes down.",
-    "No manager runs, and the scout only as far as its recorded answers go.",
-    "Reads and evaluations take no time.",
-    "Its rules are today's, and whether its market was closed back then isn't known.",
-    "No orb was named, so your policy and your sector's thresholds weren't applied.",
-    "These costs took a fixed default, not your own: fee_bps, slippage_bps, delay_ms, volume_share_bps.",
-    "It had no starting balance, so nothing limited what it could buy."
-   ]
+    "reason": null
   },
-  "reason": null
- }
+  "old_engine_fault": "a stop fires at the next bar's open whatever its level (backtest-impl.ts:265-271 passes order_type stop_loss; fill.js:79-87 matches only stop)",
+  "report_without_stop": {
+    "state": "done",
+    "report": {
+      "report_hash": "48e96cdd83c46299fd68cf6355b14dac876ec78ccebcfb3b779d9485a1d89b1a",
+      "bars": 5,
+      "fingerprint": "595b0fac3d06da6d3ca917d11966d12d572e8eefc8e21baef5fb9d03e57fcbdf",
+      "values": {},
+      "costs": {
+        "fee_bps": 10,
+        "slippage_bps": 5,
+        "delay_ms": 0,
+        "volume_share_bps": 10000
+      },
+      "signals": [
+        1780272000000,
+        1780272060000,
+        1780272120000,
+        1780272180000,
+        1780272240000
+      ],
+      "fills": [
+        {
+          "mission": 1,
+          "at": 1780272060000,
+          "assets": [
+            "x:OPEN",
+            "x:USDC"
+          ],
+          "side": "buy",
+          "qty": {
+            "amount": "1000000000000000000",
+            "asset": "paper:eth",
+            "decimals": 18
+          },
+          "price": "100.05",
+          "fee": {
+            "amount": "1000000000000000",
+            "asset": "paper:eth",
+            "decimals": 18
+          },
+          "basis": "open",
+          "simulated": true
+        },
+        {
+          "mission": 1,
+          "at": 1780272120000,
+          "assets": [
+            "x:OPEN",
+            "x:USDC"
+          ],
+          "side": "sell",
+          "qty": {
+            "amount": "999000000000000000",
+            "asset": "paper:eth",
+            "decimals": 18
+          },
+          "price": "99.95",
+          "fee": {
+            "amount": "99851",
+            "asset": "paper:usdc",
+            "decimals": 6
+          },
+          "pnl": {
+            "amount": "-299801",
+            "asset": "paper:usdc",
+            "decimals": 6
+          },
+          "basis": "open",
+          "simulated": true
+        },
+        {
+          "mission": 2,
+          "at": 1780272180000,
+          "assets": [
+            "x:OPEN",
+            "x:USDC"
+          ],
+          "side": "buy",
+          "qty": {
+            "amount": "1000000000000000000",
+            "asset": "paper:eth",
+            "decimals": 18
+          },
+          "price": "100.05",
+          "fee": {
+            "amount": "1000000000000000",
+            "asset": "paper:eth",
+            "decimals": 18
+          },
+          "basis": "open",
+          "simulated": true
+        },
+        {
+          "mission": 2,
+          "at": 1780272240000,
+          "assets": [
+            "x:OPEN",
+            "x:USDC"
+          ],
+          "side": "sell",
+          "qty": {
+            "amount": "999000000000000000",
+            "asset": "paper:eth",
+            "decimals": 18
+          },
+          "price": "99.95",
+          "fee": {
+            "amount": "99851",
+            "asset": "paper:usdc",
+            "decimals": 6
+          },
+          "pnl": {
+            "amount": "-299801",
+            "asset": "paper:usdc",
+            "decimals": 6
+          },
+          "basis": "open",
+          "simulated": true
+        }
+      ],
+      "refused": [],
+      "kills": [],
+      "dust_left": 0,
+      "realized": {
+        "paper:usdc": "-599602"
+      },
+      "fees": {
+        "paper:eth": "2000000000000000",
+        "paper:usdc": "199702"
+      },
+      "still_open": 1,
+      "held_at_end": "0",
+      "cost_sources": {
+        "fee_bps": "a fixed default",
+        "slippage_bps": "a fixed default",
+        "delay_ms": "a fixed default",
+        "volume_share_bps": "a fixed default"
+      },
+      "fidelity_gaps": [
+        "Fills happen at a bar's open, plus slippage. A live fill may be later or partial.",
+        "The venue never rejects, loses a reply or goes down.",
+        "No manager runs, and the scout only as far as its recorded answers go.",
+        "Reads and evaluations take no time.",
+        "Its rules are today's, and whether its market was closed back then isn't known.",
+        "No orb was named, so your policy and your sector's thresholds weren't applied.",
+        "These costs took a fixed default, not your own: fee_bps, slippage_bps, delay_ms, volume_share_bps.",
+        "It had no starting balance, so nothing limited what it could buy."
+      ]
+    },
+    "reason": null
+  }
 }

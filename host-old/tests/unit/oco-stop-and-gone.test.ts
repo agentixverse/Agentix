@@ -20,6 +20,7 @@ import { activeStop, admitClose, missionView } from "../../src/trading/door";
 import { append } from "../../src/trading/journal";
 import { actionsOf, getMission, tradeOf } from "../../src/trading/positions";
 import { createTrading } from "../../src/trading/trading";
+import { installEverything } from "../fixtures/install";
 
 const THREADS = join(import.meta.dir, "../../../threads");
 const PAPER_NET = Manifest.parse(JSON.parse(readFileSync(join(THREADS, "paper-net/agx.json"), "utf8")));
@@ -71,6 +72,7 @@ function setupDb(mode: "paper" | "live" = "paper") {
   admit(db, LIVE_NET, {}, sha256("live-net"), () => {});
   admit(db, OCO_DEX, {}, sha256("oco-dex"), () => {});
   const { sector } = createSector(db, { command_id: "s1", name: "S", mode });
+  installEverything(db, sector.id);
   const { orb } = createOrb(db, {
     command_id: "o1",
     sector_id: sector.id,
@@ -258,22 +260,27 @@ describe("9.4f: activeStop, moves, whole closes, and gone for OCO", () => {
 
   test("orderRequirementsOf does not require brackets for an oco order block", () => {
     const file = JSON.stringify({
+      agentix: 2,
+      name: "oco-req",
+      uses: { main: { orb: "oco-dex" } },
       tree: {
         id: "t1",
-        type: "order",
-        via: "venue",
-        fields: {
-          side: "sell",
-          type: "oco",
-          qty: "held",
-          stop_loss: { trigger_price: 95 },
-          take_profit: { trigger_price: 110 },
+        kind: "call",
+        tool: "main.trade",
+        input: {
+          spot: {
+            side: "sell",
+            type: "oco",
+            qty: { cel: "entry.qty" },
+            stop_loss: { trigger_price: { cel: "95.0" } },
+            take_profit: { trigger_price: { cel: "110.0" } },
+          },
         },
       },
     });
     const reqs = orderRequirementsOf(file);
-    expect(reqs.get("venue")?.types.has("oco")).toBe(true);
-    expect(reqs.get("venue")?.brackets).toBe(false);
+    expect(reqs.get("main")?.types.has("oco")).toBe(true);
+    expect(reqs.get("main")?.brackets).toBe(false);
   });
 
   test("replay: moving a held stop_loss over a resting oco replaces both oco legs", async () => {
@@ -293,72 +300,79 @@ describe("9.4f: activeStop, moves, whole closes, and gone for OCO", () => {
       },
     } as any;
     const strategy = JSON.stringify({
-      agentix: 1,
+      agentix: 2,
       name: "move-over-oco",
       directions: "Buy, arm oco, then move stop higher.",
       explore: "once",
-      connections: {
-        bars: { room: "market.parity-net.x:OPEN-x:USDC.bar.1h", assets: [["x:OPEN", "x:USDC"]], last: 2, wake: "each" },
-        venue: { trade: "parity-net", mode: "spot", assets: ["x:OPEN", "x:USDC"] },
+      uses: { main: { orb: "parity-net" } },
+      inputs: {
+        pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["x:OPEN", "x:USDC"] },
+      },
+      rooms: {
+        bars: { from: "main", room: "market.{assets}.bar.1h", assets: ["pair"], last: 2, wake: "each" },
       },
       tree: {
         id: "r_top",
-        type: "line",
+        kind: "line",
         title: "top",
         children: [
-          { id: "r_first", type: "listen", title: "first-bar", on: "bars", pass: "bars.body[0].close > 0.0" },
+          { id: "r_first", kind: "wait", title: "first-bar", if: "bars.body[0].close > 0.0" },
           {
             id: "r_buy",
-            type: "order",
+            kind: "call",
             title: "buy",
-            via: "venue",
-            bound: "once",
-            fields: { side: "buy", type: "market", qty: { cel: "1.0" } },
-            ask: { deadline: "1h", catch: "up" },
+            tags: ["entry"],
+            tool: "main.trade",
+            deadline: "1h",
+            input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "1.0" } } },
+            as: "entry",
           },
           {
             id: "r_oco",
-            type: "order",
+            kind: "call",
             title: "oco",
-            via: "venue",
-            bound: "once",
-            fields: {
-              side: "sell",
-              type: "oco",
-              qty: "held",
-              stop_loss: { trigger_price: { cel: "95.0" } },
-              take_profit: { trigger_price: { cel: "110.0" } },
+            tool: "main.trade",
+            deadline: "1h",
+            input: {
+              spot: {
+                assets: { cel: "pair" },
+                side: "sell",
+                type: "oco",
+                qty: { cel: "entry.qty" },
+                stop_loss: { trigger_price: { cel: "95.0" } },
+                take_profit: { trigger_price: { cel: "110.0" } },
+              },
             },
-            ask: { deadline: "1h", catch: "up" },
+            as: "oco_ord",
           },
+          { id: "r_wait", kind: "wait", title: "wait-up", if: "bars.body[0].close >= 105.0" },
           {
-            id: "r_wait",
-            type: "listen",
-            title: "wait-up",
-            on: "bars",
-            pass: "bars.body[0].close >= 105.0",
+            id: "r_cancel_oco",
+            kind: "call",
+            title: "cancel-oco",
+            tool: "main.cancel",
+            try: true,
+            input: { handle: { cel: "oco_ord.handle" } },
           },
           {
             id: "r_move",
-            type: "order",
+            kind: "call",
             title: "move-stop",
-            via: "venue",
-            bound: "once",
-            fields: {
-              side: "sell",
-              type: "stop_loss",
-              qty: "held",
-              trigger_price: { cel: "102.0" },
+            tags: ["stop"],
+            tool: "main.trade",
+            deadline: "1h",
+            input: {
+              spot: {
+                assets: { cel: "pair" },
+                side: "sell",
+                type: "stop_loss",
+                qty: { cel: "entry.qty" },
+                trigger_price: { cel: "102.0" },
+              },
             },
-            ask: { deadline: "1h", catch: "up" },
+            as: "stop_ord",
           },
-          {
-            id: "r_hold",
-            type: "listen",
-            title: "hold",
-            on: "bars",
-            pass: "bars.body[0].close > 99999.0",
-          },
+          { id: "r_hold", kind: "wait", title: "hold", if: "stop_ord.state == 'filled'" },
         ],
       },
     });

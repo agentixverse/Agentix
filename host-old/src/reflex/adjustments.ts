@@ -335,11 +335,34 @@ export function raiseFinding(d: Database, issueId: number, f: { scope: "orb" | "
 }
 
 
+export const ORB_OUTAGE_KINDS = new Set(["no_statement", "unanswering"] as const);
+
+export type RaiseReviewResult =
+  | { outcome: "opened"; issue_id: number }
+  | { outcome: "appended"; issue_id: number }
+  | { outcome: "covered"; issue_id: number; message: string };
+
 /** The officer thinks something looks wrong. It tells you and blocks nothing. */
-export function raiseReview(d: Database, sectorId: number, c: { orbId: number | null; missionId: number | null; why: string }) {
-  d.transaction(() => {
-    const key = `review:${c.why.slice(0, 80)}`;
-    if (!openIssues(d, sectorId).some((i) => i.key === key)) open(d, { sector_id: sectorId, orb_id: c.orbId, mission_id: c.missionId, key, kind: "review", summary: c.why, blocked: null, byOfficer: true });
+export function raiseReview(d: Database, sectorId: number, c: { orbId: number | null; missionId: number | null; why: string }): RaiseReviewResult {
+  return d.transaction((): RaiseReviewResult => {
+    const open_ = openIssues(d, sectorId);
+    if (c.orbId !== null && c.missionId === null) {
+      const hostIssue = open_.find((i) => (ORB_OUTAGE_KINDS as ReadonlySet<string>).has(i.kind) && i.orb_id === c.orbId);
+      if (hostIssue) {
+        const seq = append(d, { sector_id: sectorId, mission_id: null, type: "issue.said", by: OFFICER, cause: causeOf(hostIssue.id), content: { issue_id: hostIssue.id, text: c.why, through_seq: hostIssue.seen_seq } });
+        d.query("UPDATE issues SET seen_seq = ? WHERE id = ? AND seen_seq < ?").run(seq, hostIssue.id, seq);
+        return { outcome: "covered", issue_id: hostIssue.id, message: `already open as issue #${hostIssue.id}` };
+      }
+    }
+    const key = `review:orb-${c.orbId ?? "none"}:mission-${c.missionId ?? "none"}`;
+    const existing = open_.find((i) => i.key === key);
+    if (existing) {
+      const seq = append(d, { sector_id: sectorId, mission_id: c.missionId, type: "issue.said", by: OFFICER, cause: causeOf(existing.id), content: { issue_id: existing.id, text: c.why, through_seq: existing.seen_seq } });
+      d.query("UPDATE issues SET seen_seq = ? WHERE id = ? AND seen_seq < ?").run(seq, existing.id, seq);
+      return { outcome: "appended", issue_id: existing.id };
+    }
+    const id = open(d, { sector_id: sectorId, orb_id: c.orbId, mission_id: c.missionId, key, kind: "review", summary: c.why, blocked: null, byOfficer: true });
+    return { outcome: "opened", issue_id: id };
   }).immediate();
 }
 

@@ -16,25 +16,24 @@ The app shows missions the way a chat app shows chats: a list down the side, and
 | History page | every mission across every sector |
 | Issue | something that needs your decision, raised by [reconciliation](/reference/laws/reconciliation). It is pinned at the top of the sidebar, and opens as a conversation with the compliance officer, the agent that looks into it |
 | Agents screen | the compliance officer's model budget ([agents](/concepts/agents)), its past issues and reviews, and the daily closes |
-| Block side pane | opened by clicking a block in the studio or a mission: its fields, properties, store, `directions` and last trace lines, the same five things the scout's [`read`](/reference/composer/scout-tools/read) gives |
+| Node side pane | opened by clicking a node in the studio or a mission: its `id`, `tags`, fields, lexical bindings, `state`, `directions`, and recent trace lines ([agent channel](/reference/composer/agent-channel)) |
 | Orb page | the orb's state and why, what it holds, its threads with their versions and trust, every kill over it, and what it can't do yet and why |
 | Install screen | everything [the trust step](/reference/threads/trust) lists, line by line from the manifest and the scan |
 | Studio | a strategy drawn as its tree, each block's state, its side pane, and its tests |
 
-### The three signs
+### Mission status signs
 
 | Sign | Means |
 |---|---|
 | The chart glyph | still working: exploring, or a run with a trade open |
+| The neutral close mark | closed with zero realized profit or loss, or no priced result |
 | Arrow up | closed, and it made money |
 | Arrow down | closed, and it lost money |
 
-These are the same three signs the earlier version of Agentix used.
-
 ## Rules
 
-1. **An arrow is decided by the sign of the realized profit or loss,** never by how the run ended. A losing trade that closed normally is an arrow down. With more than one quote asset, the amounts are summed in USD at your price source at the time of `mission.closed`. With no price for one of them, the sign is the chart glyph, by rule 2.
-2. **An arrow is never faked.** With no result yet, the sign is the chart glyph.
+1. **An arrow follows the sign of realized profit or loss.** A losing trade that closed normally shows an arrow down. With more than one quote asset, the amounts are summed in USD at your price source at the time of `mission.closed`.
+2. **An active mission uses the chart glyph.** A closed mission uses the neutral close mark when realized profit or loss is zero or the value is unavailable.
 3. **Opening a mission in the sidebar shows its journal,** as a conversation. A closed mission's journal is read-only, apart from your chat and feedback.
 4. **The composer's messages show in the conversation,** between the scout's turns, as journal entries ([the agent channel](/reference/composer/agent-channel)).
 5. **The scout's answer shows with its result.** It lists the blocks it changed, and the blocks that refused the change, each with the reason.

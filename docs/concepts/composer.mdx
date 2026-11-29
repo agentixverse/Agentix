@@ -1,281 +1,75 @@
 ---
 title: "The composer"
-description: "One Rust program, built to WebAssembly, that runs a strategy as a tree of blocks kept as data. Threads carry data in and orders out, CEL decides what may pass, and money moves only through the door."
+description: "One Rust program compiled to WebAssembly that executes agentix: 2 strategy files as fractal trees of 5 combinators and 4 leaves, over explicit thread capabilities."
 ---
 
-<Note>**Settled, partly built.** Build plan 6.6a to 6.10b; its connections, formulas, tree, selectors, blocks, groups and stores are built in the composer (6.3, 6.5, 6.4a to 6.4c). Every deployment is a strategy file, and runs on it. A deployment of the old shape, with no file, is refused by name at boot: it opens nothing new, and you're asked to close it or redeploy it as a file (build plan 10.1e). Decided 2026-11-14, corrected 2026-11-15, and built in 6.7e: a room's message is a list, newest first, replaced whole, with no item ids or gaps, and a listener names how many items it needs (`last`); a connection gives `body` (the list), `as_of` and `age`, and `range` goes. [How to read the spec](/reference/conventions).</Note>
+**A strategy in `agentix: 2` is pure data: a fractal tree of 9 primitives executed by one deterministic WebAssembly runtime (`composer.wasm`).** Nobody writes a strategy as arbitrary code. You, or an agent, author a structured JSON strategy file that declares its explicit thread capabilities (`uses`), read-only parameters (`inputs`), continuous subscriptions (`rooms`), and execution tree (`tree`).
 
-**A strategy is a tree of blocks, the way a web page is a tree of elements.** Each block has a type, fields and a place in the tree, and any block can be found, read or changed by a selector. The composer is the one program that runs every strategy. Nobody writes a strategy as a program: you, or an agent, fill in blocks.
+Everything outside the tree is a **thread**: market venues (`binance-testnet`, `paper-net`), technical indicators (`indicators`), messaging channels (`telegram`), agents (`scout`), and custom data feeds. The Composer never hardcodes indicator math or venue quirks — it speaks exactly **two verbs forever**: `subscribe(room)` and `call(tool)`.
+
+## The 4 Irreducible Fundamentals
+
+1. **Capabilities (`uses`) — Object-Capability Scoping**
+   - Holding a handle in `uses` is both the scope and the authorization to talk to that capability. There are zero ambient capabilities.
+   - Exactly two capability kinds exist: `{ "orb": "<network>" }` (an authenticated trading account scope with `orb_id = N`, carrying its credentials, rooms, and attached tools) and `{ "thread": "<name>" }` (a global/stateless thread scope with `orb_id = 0`, such as `indicators`, `scout`, or `telegram`).
+2. **Rooms (`rooms`) — Continuous State (`subscribe`)**
+   - Every room delivers a newest-first list replaced whole, exposed in CEL with a fixed 3-field envelope: `{ body, as_of, age }`.
+   - Room patterns are written relative to their `from` handle in `uses` (for example, `"from": "main", "room": "market.{assets}.bar.5m"`), so swapping venues or switching to a paper/fork sector changes `uses`, never the tree.
+3. **Tools (`call`) — Three Host-Enforced Safety Classes**
+   - **`pure: true` (Compute):** deterministic, zero side effects (such as `indicators.ema` or `indicators.atr`). Callable directly inside CEL expressions and resolved via Cap'n Web pipelined pure-gather plans before state commits.
+   - **`effect` (`pure: false`, non-money):** channels, agent prompts, and stateful reads (`tg.send`, `tg.ask`, `scout.ask`, `scout.notify`). Refused in CEL at `check()`; invoked only through a `call` leaf and journaled before dispatch.
+   - **`money` (`trade`, `amend`, `cancel`, `close`, `transfer`):** refused in CEL at `check()`. Invoked only through a `call` leaf on an `orb` capability, routed exclusively through the Door, and automatically commits the mission when passed.
+4. **Fractal Tree (`tree`) — 9 Primitives Total**
+   - **5 Combinators:** `line`, `if`, `all`, `race`, `watch`
+   - **4 Leaves:** `wait`, `let`, `set`, `call`
 
 ```text
-connection "sol"      room: market.binance.{assets}.bar.1h     assets: [[binance:SOL, binance:USDT]]
-connection "sma50"    function: indicators.sma                 when: sol
-connection "size"     value: number, 50..150, set_by: scout
+uses:   main (orb), indicators (thread), scout (thread), tg (thread)
+inputs: pair, risk_atr, trail_atr, tp_r, max_hold_ms
+rooms:  bars (5m from main), quotes (quote from main)
 
-1      line "trend trade"
-1.1      logic  "breakout"      sol.body[0].close > sma50.body
-1.2      order  "buy"           type: market, qty: size
-1.3      all
-1.3·1      order  "stop 2 atr"       type: stop_loss
-1.3·2      logic  "lost trend"  → order "sell"
-1.3·3      listen "bad news"    → notify the scout, → order "sell"
+line "SOL SMC Sweep"
+  wait  "5m SSL sweep + OB reclaim"        if: bars.body[0].low < indicators.min(...) && ...
+  let   "capture_sweep"                    sweep_low, atr
+  call  "scout_check"  scout.ask           try: true, deadline: 60s -> scout_res
+  let   "resolve_verdict"                  verdict
+  if    "enter_if_go"                      if: verdict.go
+    call  "entry_buy"   main.trade         market buy -> entry (auto-commits mission)
+    call  "place_stop"  main.trade         stop_loss  -> stop_ord (live Door handle)
+    race  "exits"
+      wait  "stop_filled"                  if: stop_ord.state == 'filled'
+      wait  "target_or_timeout"            if: bars.body[0].close >= target || (now - entry.at) >= max_hold_ms
+      wait  "shock_exit"                   if: quotes.body[0].bid <= stop * 0.99
+      watch "trail_stop"  on: bars         if: bars.body[0].close >= entry.price + risk -> set high_water + main.amend
+    if    "exit_cleanup"                   if: stop_ord.state != 'filled'
+      call  "cancel_stop"  main.cancel     handle: stop_ord.handle
+      call  "close_pos"    main.close      fraction: 1.0
 ```
 
-**This watches SOL's hourly bars, buys a breakout, and then guards the trade three ways at once.** The bars come from a venue's thread and the average from an indicator thread. The scout is asked for one thing, the size, inside bounds you set.
+## How the Parts Fit Together
 
-## The parts
-
-Read them in order: each builds on the one before.
-
-| # | Part | Is |
+| # | Part | Role |
 |---|---|---|
-| 1 | [Rooms and tools](/reference/threads/rooms/overview) | how data moves between a thread and anyone else |
-| 2 | [Connections](/reference/composer/connections) | how a strategy plugs into a room or a tool |
-| 3 | [Blocks](/reference/composer/blocks/overview) | what a strategy is made of |
-| 4 | [CEL](/reference/composer/cel) | the formulas that decide what may pass |
-| 5 | [The runtime](/reference/composer/runtime) | how one event travels through the composer |
-| 6 | [The agent channel](/reference/composer/agent-channel) | how the composer and the scout talk |
-| 7 | [Missions](/reference/composer/missions) | how a strategy runs: explorations and runs |
-| 8 | [The strategy file](/reference/composer/strategy-file) | how a strategy is stored |
-| 9 | [The composer's rules](/reference/composer/overview) | what holds across every part |
-
-## Why this shape
-
-| Strength | Why it matters |
-|---|---|
-| Two verbs for all data | the composer, an agent, a panel and a thread all use `subscribe` and `call` |
-| Threads carry data; blocks don't | a new indicator or news source is an installed thread, and the composer never changes for it |
-| Three blocks and three groups | the smallest set that still says a condition, a reaction and an order |
-| The order block is the mode's own order | a mock thread that follows the spec gives a backtest |
-| One cycle at a time, on one snapshot | no two blocks act on the same event; a cycle reads one snapshot of the connections, and a later block in a line sees what the blocks before it wrote in the same pass |
-| A strategy is still data | nothing a user or an agent writes runs as a program |
-
-## Where a thread comes in
-
-**A thread supplies data and takes orders. It never supplies a block.** A strategy names what it takes from each thread as a [connection](/reference/composer/connections): a room to listen in, a tool to call, or a trading thread to send orders to through the door. Swapping a venue, or a real thread for a mock one in a test, changes a connection and no block.
-
-## Why each part is shaped as it is
-
-One section per part of the composer. Rule numbers in a Costs table refer to that part's reference page.
-
-### Connections
-
-#### Why
-
-A block should say `sol.body[0].close`, and never name a thread, a room or a schema. You plug in the threads a strategy uses, name what you take from each, and blocks read those names. This is the connection pane. Swapping a venue, or a real thread for a mock one in a test, changes a connection and no block.
-
-#### What is in v1
-
-All of it, for one mode: `spot`.
-
-#### Costs
-
-| Cost | Handled by |
-|---|---|
-| A tool is called for every new message | one call may carry many jobs ([tools](/reference/threads/tools/overview#rules), rule 3) |
-| The answer and the bar could come from different moments | rule 6 |
-| A list can be shorter than a formula needs | rule 7 |
-| `{ "all": "30s" }` makes a ranking wait up to 30 seconds | the deadline caps it; without waiting, the first coins to arrive would win |
-| An indicator is someone else's code | `agx test` sends the same input twice; a replay reads the recorded answers |
-| A thread update changes a room's body under a running strategy | the deployment keeps the shapes it was checked against ([connections](/reference/composer/connections), rule 13) |
-| One call per bar to an indicator thread | ⚠️ Open. Not measured |
-
-### Blocks
-
-#### Why
-
-Two old ideas give the whole set.
-
-- **The groups are structured programming** (Böhm and Jacopini, 1966): do things in order, or choose a branch. `all` is the third, for things that watch at the same time.
-- **The order block is the mode's own order.** Its fields are exactly the mode's order spec ([the spot order](/reference/modes/spot/overview#the-order)), so a new mode adds fields and never a block. A spec that is a standard order becomes a block. A spec that is data, rather than an order, stays a connection, and a `logic` block references it.
-
-- **The tree is a statechart** (Harel, 1987). A `line` is states in sequence, an `if` is a choice, an `all` is regions running side by side, and a block has seven states. So which blocks can be in which state is fixed when the strategy is saved.
-
-Each block is a node you can find with a selector, the way a web page's elements are. Finding many blocks at once, and switching them together, is the point: "every buy off" is one line, with no block named.
-
-#### What is in v1
-
-| In v1 | After v1 |
-|---|---|
-| `logic`, `listen`, `order` | blocks for ladders, scaling in, two trades together |
-| `line`, `if`, `all` | handing a trade from one branch to another |
-| a field is a value or a formula. A value is `written` in the file, left `open` for you to fill before deploy, or picked by the `scout` within a range | the scout changing a running strategy more widely than a range |
-| stored as JSON | editing a strategy as text |
-| one mode: `spot` | other modes |
-
-#### Costs
-
-| Cost | Handled by |
-|---|---|
-| Any block may read any store | rule 5; a block reading itself through any path is refused at edit |
-| Renaming a block breaks a formula that selects it by title | checked at every edit: each `$("…")` must match a block |
-| A `locked` block can't run again until the trade closes | rule 8 doing its job; rule 9 says what may replay |
-| The scout can fill a field or switch a block off | a field says who may change it; every call is checked and journaled |
-| Two blocks set the same property in one cycle | the later in tree order wins ([blocks](/reference/composer/blocks/overview), rule 14) |
-| A block is switched off while it is `waiting` | it keeps its ask, and moves to `idle` when the answer comes (blocks rule 16) |
-| A loop of sets: A switches B, B switches A | a set is a write: a later block in the pass sees it, a later sibling in an `all` included (blocks rules 13 and 15) |
-| Three blocks can't say a ladder, scaling in, or two trades together | ⚠️ Open, by choice. They are after v1 |
-| The scout changing a running strategy more widely than a range | ⚠️ Open |
-| `each` over 50 coins is 50 copies of a group's state | ⚠️ Open. Not measured |
-
-### CEL
-
-#### Why
-
-CEL is a small expression language that can't loop forever, reach the network or write. Kubernetes and Envoy use it for the same job: deciding what may pass. So a strategy stays data, and nothing a user or an agent writes runs as a program.
-
-The composer is Rust, so it uses a Rust engine: `cel-core`, which has a type checker, for parsing, checking and running every formula (the owner, 2026-11-14: one engine).
-
-#### What is in v1
-
-| In v1 | After v1 |
-|---|---|
-| `cel-core`, vendored at an unreleased revision | a released `cel-core`, once it has PR 75 and `chrono` without its default features |
-| our own cost count | the engine's, if it gains one |
-
-#### Costs
-
-| Cost | Handled by |
-|---|---|
-| An unreleased engine, vendored | the composer's ledger row names the step that moves it to a release |
-| No cost limit in the engine | rule 8 |
-| A panic on bad input | a panic restarts the program from its last commit |
-| No sort in CEL | `sort`, one of the five list functions ([CEL](/reference/composer/cel), rule 1) |
-| A slow formula holds up every event behind it, a close included | rule 8 |
-| A side of `a \|\| b` a run never takes | the type checker reads both sides at save (build plan 6.3c) |
-| "Behaviour still differs subtly from other CEL implementations" (maintainer, issue #260) | ⚠️ Open. No list of the differences exists |
-| Speed on 50 coins and 1m bars | ⚠️ Open. Not measured |
-
-#### The checker, as of 2026-11-10
-
-| Fact | Source |
-|---|---|
-| `Program` offers `compile`, `execute`, `references`. No check | docs.rs/cel |
-| The maintainers plan one: milestone "Phase 2: Type checking & checker API", due 2027-01-31, 6 issues open, 0 closed, nobody assigned | `gh issue list --milestone` |
-| The type system it needs is nearly done: 75 of 78 issues closed | milestones |
-| No open pull request adds a checker | `gh pr list --search` |
-| `ponix-dev/cel-core` has a checker and looks abandoned: 5 stars, one author, last push 2026-02-16. Its licence, MIT and Apache-2.0, lets us take it | GitHub |
-
-### The runtime
-
-#### Why
-
-State plus one event gives new state plus a list of effects. That is the actor model (Erlang, 1986) and the Elm architecture, and it is why a test can replay a day and get the same trades.
-
-The tree runs in sync: one cycle at a time, on one whole picture of the data. This is how a PLC runs a factory line: read every input, run the logic once, write every output, then start again. A `line`, an `if` and an `all` are steps and branches, and they are simple to follow when the connections don't change halfway through, and each step sees what the steps before it wrote.
-
-#### What is in v1
-
-All of it.
-
-#### Costs
-
-| Cost | Handled by |
-|---|---|
-| A slow tool holds up everything behind it, a close included | rule 5: every function has a deadline, and the cycle goes on without it |
-| A slow formula does the same | every formula is under a cost limit ([CEL](/reference/composer/cel)) |
-| The composer dies between saving and sending | rules 7 and 8 |
-| The door or the scout never answers | rule 11 |
-| A deadline is only as exact as its clock room | a finer room, such as `clock.1s`, at the price of more events |
-| A room with no list in its shape and no history tool leaves blocks unable to say for the past | an entry is blocked and an exit is held; a stop already set at the venue still stands |
-| A panic in wasm kills the program | restart from the last commit |
-| Events arrive faster than cycles finish | rule 13: a room's list and a clock tick keep only the newest; `connection` and `edit` events queue and are not dropped |
-| `ego-tree`, `selectors`, `cssparser`, `cel` and a JSON Schema crate must build to wasm | they do, with `boon`, into one `wasm32-unknown-unknown` module of 4.6 MB (1.1 MB gzipped) that runs in workerd ([runtime](/reference/composer/runtime), "Crates"; build history, 6.1e) |
-
-### The agent channel
-
-#### Why
-
-The composer is always on. The scout is a model in a conversation. A coding harness solves the same problem: it drops "the background task finished" into the model's conversation between turns, and the model sees it on its next turn. The channel does that, so no second model is needed.
-
-#### What is in v1
-
-| In v1 | After v1 |
-|---|---|
-| `select`, `read`, `fill`, `set` | tools a strategy declares itself |
-| notify, and ask with a deadline | pre and post hooks on the scout's input |
-
-#### Costs
-
-| Cost | Handled by |
-|---|---|
-| A noisy room floods the scout | rules 4 and 5 |
-| The scout answers late | rule 2 |
-| A venue's text could try to trick the scout | values arrive marked as evidence; rule 9 |
-| A tool call waits its turn in the mailbox | by design: rule 6, and a test can replay it |
-| The scout is down while notes are sent | kept: every message is a journal entry, read on the scout's next turn |
-| What the scout's data tools look like under two verbs | ⚠️ Open. As written here: each tool passed through under its thread's name, plus `subscribe(room)` |
-
-### Missions
-
-#### Why
-
-A strategy that starts a fresh look every 2 seconds, whatever the last one is doing, fills the screen with explorers and no trade. So the schedule is read against what is already alive.
-
-#### What is in v1
-
-All of it.
-
-#### Costs
-
-| Cost | Handled by |
-|---|---|
-| A fast schedule floods the screen with explorers | rule 2 |
-| One run opens thousands of trades | rule 5: the policy's caps |
-| Runs pile up, one per exploration that went live | rule 5: trades per day and money out cap them |
-| An exploration that finds nothing holds back every new one | rule 4: a second one would find nothing either |
-| Many missions of one strategy alive at once | rule 8: each keeps its own block states and stores |
-
-### The strategy file
-
-#### Why
-
-A web page is one document: a tree of elements, each with a type and attributes. A strategy is stored the same way, so anything that can read JSON can read, check, compare or change one: you, the scout, your editor, git.
-
-#### What is in v1
-
-| In v1 | After v1 |
-|---|---|
-| JSON, checked against one schema | a text view you can edit |
-| one `trade` mode: `spot` | other modes' fields |
-
-#### Costs
-
-| Cost | Handled by |
-|---|---|
-| A formula is a string, so the schema can't check inside it | [the three checks](/reference/composer/cel) at save |
-| JSON is tiring to write by hand | the app draws it; the scout writes it with tools; a text view comes after v1 |
-| A renamed title breaks a selector that names it | checked at every edit: each `$("…")` must match a block |
-| A format change strands old files | `agentix` names the format, so an old file is read by its own number |
-
-### Reasons given in the rules
-
-- **In the agent channel,** every tool call becomes a `connection` event on `scout` and waits its turn in the mailbox, so nothing changes in the middle of a cycle. A bar does not wait there: the room's newest list replaces the last.
-- **In CEL,** a selector is a literal string, so the runtime knows what every formula reads before anything runs.
-- **In connections,** CEL passes JSON between connections, so a room's list can be shaped into a function's input. CEL shapes a function's input but never makes the call, because the answer takes time.
-- **In the runtime,** gathering only reads, so making a gathered call again after a crash is harmless. The composer never reads the wall clock, so a replay gives the same result. A connection holds its newest message, so a replay of the same messages gives the same result.
-- **In the strategy file,** a field the schema doesn't know refuses the file, because a key nobody reads is a promise nobody keeps.
-- **In missions,** a second explorer would only repeat the first. The same strategy on the same data does the same thing, so one is enough.
-
-## Settled
-
-| # | Decision |
-|---|---|
-| 1 | One Rust composer, built to WebAssembly, in workerd. No JS in it |
-| 2 | CEL stays, on one Rust engine, `cel-core`, which parses, checks and runs every formula (the owner, 2026-11-14) |
-| 3 | The mailbox is a plain first-in, first-out queue, a Rust `VecDeque`, with no extra library |
-| 4 | A selector is used inside standard CEL through one function, `$("selector")` |
-| 5 | Indicators live in a data thread, never in a block and never as a CEL function |
-| 6 | Data moves by two verbs: `subscribe` to a room, `call` a tool. No URLs |
-| 7 | A room carries its newest message: a list, newest first, in a fixed envelope with no item ids, replaced whole |
-| 8 | A thread is a server with handlers. It is not an MCP server |
-| 9 | Mode and coins come from the thread a block connects to |
-| 10 | Three groups: `line`, `if`, `all`. Three blocks: `logic`, `listen`, `order`. A stop, a take profit or a close is an order block |
-| 11 | The composer and the scout talk over a channel, not a second model |
-| 12 | The tree runs in sync: gather every input, run once, one cycle at a time |
-| 13 | A strategy is stored as JSON |
-| 14 | One error shape, wherever something can't answer |
-
-## The rules
-
-The 21 rules that hold across every part are on [the composer's rules](/reference/composer/overview). Each part's own rules are on its page.
+| 1 | [Overview & Rules](/reference/composer/overview) | Invariants that hold across every strategy, cycle, and protection posture |
+| 2 | [Strategy File](/reference/composer/strategy-file) | Top-level `agentix: 2` schema and the canonical `sol-smc-sweep` reference |
+| 3 | [Uses, Inputs & Rooms](/reference/composer/uses-inputs-rooms) | Object-capability handles, read-only inputs, and relative room subscriptions |
+| 4 | [Tool Outputs](/reference/composer/tool-outputs) | Standardized `TryResult<T>`, live `OrderHandle`, and channel/agent contracts |
+| 5 | [Combinators](/reference/composer/groups/line) & [Leaves](/reference/composer/blocks/overview) | The 5 combinators and 4 leaves that compose every strategy tree |
+| 6 | [CEL](/reference/composer/cel) & [Types](/reference/composer/types) | The 3 strict syntax laws, `now` clock, pure tool calls, and static typing |
+| 7 | [Protection](/reference/composer/protection) | Static classification of `venue`, `venue_and_harness`, `harness_only`, and `none` |
+| 8 | [Runtime](/reference/composer/runtime) | Two-phase Cap'n Web Pure Gather Plan + synchronous commit/outbox cycle |
+| 9 | [Deployments](/reference/composer/deployments), [Missions](/reference/composer/missions) & [Agent Channel](/reference/composer/agent-channel) | How strategies deploy, explore, run, and collaborate safely with the Scout |
+
+## Why This Shape
+
+- **Zero ambient magic:** Every venue, indicator, channel, and agent is explicitly declared in `uses`. Swapping a live venue for a forked/paper venue or a backtest changes `uses` and `in_test` policies without editing the tree.
+- **Pure computation in CEL without bloating WASM:** Calling `indicators.atr(...)` inside CEL compiles into a Cap'n Web content-addressed DAG with `$ref` pipelining and automatic deduplication, executed by the Host in Phase 1 before any mission state mutates.
+- **Live Door order handles:** `<orb>.trade` returns a live `OrderHandle` whose `state`, `price`, `qty`, and `trigger_price` update automatically from venue reports and atomic `<orb>.amend` cancel+replace operations.
+- **Explicit error handling:** Every `call` is fail-fast by default (binding unwrapped `T` to `as`). Opting into `"try": true` binds `TryResult<T>` (`{ ok, value, error }`), unifying live errors, timeouts, and backtest `"in_test": "skip"` into one branchable contract.
+- **Pairs with Fork Mode:** In `paper` sectors and Studio backtests, strategies run only against `capabilities.simulated: true` threads or real threads declaring `capabilities.fork: true` (with live trading secrets stripped).
+
+## See Also
+
+- [The Composer's Rules](/reference/composer/overview)
+- [Strategy File (`agentix: 2`)](/reference/composer/strategy-file)
+- [The Runtime](/reference/composer/runtime)

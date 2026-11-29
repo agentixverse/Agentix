@@ -1,0 +1,300 @@
+[
+  {
+    "name": "canonical sol-smc-sweep (venue_and_harness)",
+    "proves": ["composer/strategy-file.2", "composer/protection.2"],
+    "fits": true,
+    "strategy": {
+      "agentix": 2,
+      "name": "sol-smc-sweep",
+      "directions": "Buy 5m SOL/USDT sell-side liquidity sweeps with bullish OB reclaim. Trail venue stop after +1R; exit on 2.8R, 4h timeout, or quote shock.",
+      "explore": { "every": "5m" },
+      "uses": {
+        "main": { "orb": "binance-testnet" },
+        "indicators": { "thread": "indicators" },
+        "scout": { "thread": "scout", "in_test": "skip" },
+        "tg": { "thread": "telegram", "in_test": "skip" }
+      },
+      "inputs": {
+        "pair": { "schema": { "type": "assets", "mode": "spot" }, "by": "fixed", "default": ["binance:SOL", "binance:USDT"] },
+        "risk_atr": { "schema": { "type": "number", "exclusiveMinimum": 0 }, "by": "fixed", "default": 2.2 },
+        "trail_atr": { "schema": { "type": "number", "exclusiveMinimum": 0 }, "by": "fixed", "default": 1.6 },
+        "tp_r": { "schema": { "type": "number", "exclusiveMinimum": 0 }, "by": "fixed", "default": 2.8 },
+        "max_hold_ms": { "schema": { "type": "integer", "minimum": 60000 }, "by": "deploy", "default": 14400000 }
+      },
+      "rooms": {
+        "bars": { "from": "main", "room": "market.{assets}.bar.5m", "assets": ["pair"], "last": 100, "wake": "each" },
+        "quotes": { "from": "main", "room": "market.{assets}.quote", "assets": ["pair"], "last": 5, "wake": "each", "in_test": "block" }
+      },
+      "tree": {
+        "id": "root",
+        "kind": "line",
+        "title": "SOL SMC Sweep",
+        "children": [
+          {
+            "id": "sweep",
+            "kind": "wait",
+            "title": "5m SSL sweep + OB reclaim",
+            "if": "bars.body[0].low < indicators.min({'real': bars.body.map(b, b.low), 'time_period': 9})[2] && bars.body[0].close > bars.body[0].open"
+          },
+          {
+            "id": "capture_sweep",
+            "kind": "let",
+            "values": {
+              "sweep_low": "min(bars.body[0].low, bars.body[1].low)",
+              "atr": "indicators.atr({'high': bars.body.map(b, b.high), 'low': bars.body.map(b, b.low), 'close': bars.body.map(b, b.close), 'time_period': 14})[0]"
+            }
+          },
+          {
+            "id": "scout_check",
+            "kind": "call",
+            "title": "Scout confirmation & sizing",
+            "tool": "scout.ask",
+            "try": true,
+            "deadline": "60s",
+            "input": {
+              "prompt": "Confirm 5m sweep structure and pick size",
+              "output_schema": {
+                "type": "object",
+                "properties": {
+                  "go": { "type": "boolean" },
+                  "qty": { "type": "number", "minimum": 0.01, "maximum": 20 }
+                },
+                "required": ["go", "qty"]
+              }
+            },
+            "as": "scout_res"
+          },
+          {
+            "id": "resolve_verdict",
+            "kind": "let",
+            "values": {
+              "verdict": "scout_res.ok ? scout_res.value : {'go': true, 'qty': 1.0}"
+            }
+          },
+          {
+            "id": "enter_if_go",
+            "kind": "if",
+            "if": "verdict.go",
+            "then": [
+              {
+                "id": "entry_buy",
+                "kind": "call",
+                "title": "Buy SOL",
+                "tags": ["entry"],
+                "tool": "main.trade",
+                "input": {
+                  "spot": {
+                    "assets": { "cel": "pair" },
+                    "side": "buy",
+                    "type": "market",
+                    "qty": { "cel": "verdict.qty" }
+                  }
+                },
+                "as": "entry"
+              },
+              {
+                "id": "slippage_check",
+                "kind": "if",
+                "if": "entry.slippage > 0.015",
+                "then": [
+                  {
+                    "id": "warn_slippage",
+                    "kind": "call",
+                    "tool": "scout.notify",
+                    "try": true,
+                    "input": { "text": { "cel": "'High entry slippage: ' + string(entry.slippage)" } }
+                  }
+                ]
+              },
+              {
+                "id": "manage",
+                "kind": "line",
+                "title": "Manage position",
+                "state": {
+                  "high_water": "entry.price"
+                },
+                "children": [
+                  {
+                    "id": "levels",
+                    "kind": "let",
+                    "values": {
+                      "risk": "max(entry.price - sweep_low, risk_atr * atr)",
+                      "stop": "entry.price - risk",
+                      "target": "entry.price + tp_r * risk"
+                    }
+                  },
+                  {
+                    "id": "notify_entry",
+                    "kind": "call",
+                    "tool": "tg.send",
+                    "try": true,
+                    "input": { "text": { "cel": "'Entered SOL @ ' + string(entry.price)" }, "severity": "info" }
+                  },
+                  {
+                    "id": "place_stop",
+                    "kind": "call",
+                    "title": "Place venue stop",
+                    "tool": "main.trade",
+                    "input": {
+                      "spot": {
+                        "assets": { "cel": "pair" },
+                        "side": "sell",
+                        "type": "stop_loss",
+                        "qty": { "cel": "entry.qty" },
+                        "trigger_price": { "cel": "stop" }
+                      }
+                    },
+                    "as": "stop_ord"
+                  },
+                  {
+                    "id": "exits",
+                    "kind": "race",
+                    "title": "Protection & exits",
+                    "children": [
+                      {
+                        "id": "stop_filled",
+                        "kind": "wait",
+                        "title": "Venue stop filled",
+                        "if": "stop_ord.state == 'filled'"
+                      },
+                      {
+                        "id": "target_or_timeout",
+                        "kind": "wait",
+                        "title": "Target or 4h timeout",
+                        "if": "bars.body[0].close >= target || (now - entry.at) >= max_hold_ms"
+                      },
+                      {
+                        "id": "shock_exit",
+                        "kind": "wait",
+                        "title": "Quote shock",
+                        "if": "quotes.body[0].bid <= stop * 0.99"
+                      },
+                      {
+                        "id": "trail_stop",
+                        "kind": "watch",
+                        "title": "Trail stop after +1R",
+                        "on": "bars",
+                        "if": "bars.body[0].close >= entry.price + risk",
+                        "children": [
+                          {
+                            "id": "bump_hw",
+                            "kind": "set",
+                            "values": { "high_water": "max(state.high_water, bars.body[0].close)" }
+                          },
+                          {
+                            "id": "amend_stop",
+                            "kind": "call",
+                            "tool": "main.amend",
+                            "try": true,
+                            "input": {
+                              "handle": { "cel": "stop_ord.handle" },
+                              "trigger_price": { "cel": "max(stop, state.high_water - trail_atr * atr)" }
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "id": "exit_cleanup",
+                    "kind": "if",
+                    "if": "stop_ord.state != 'filled'",
+                    "then": [
+                      {
+                        "id": "cancel_stop",
+                        "kind": "call",
+                        "tool": "main.cancel",
+                        "try": true,
+                        "input": { "handle": { "cel": "stop_ord.handle" } }
+                      },
+                      {
+                        "id": "close_pos",
+                        "kind": "call",
+                        "tool": "main.close",
+                        "retries": 3,
+                        "input": { "spot": { "assets": { "cel": "pair" }, "fraction": 1.0 } }
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "refuses agentix: 1",
+    "proves": ["composer/strategy-file.1"],
+    "fits": false,
+    "refused_by": "schema",
+    "strategy": {
+      "agentix": 1,
+      "name": "legacy-v1",
+      "uses": { "main": { "orb": "paper-net" } },
+      "tree": { "id": "root", "kind": "wait", "if": "now > 0" }
+    }
+  },
+  {
+    "name": "refuses legacy connections key",
+    "proves": ["composer/strategy-file.1"],
+    "fits": false,
+    "refused_by": "schema",
+    "strategy": {
+      "agentix": 2,
+      "name": "bad-connections",
+      "connections": {},
+      "uses": { "main": { "orb": "paper-net" } },
+      "tree": { "id": "root", "kind": "wait", "if": "now > 0" }
+    }
+  },
+  {
+    "name": "refuses legacy logic block kind",
+    "proves": ["composer/strategy-file.1"],
+    "fits": false,
+    "refused_by": "schema",
+    "strategy": {
+      "agentix": 2,
+      "name": "bad-logic",
+      "uses": { "main": { "orb": "paper-net" } },
+      "tree": { "id": "root", "kind": "logic", "expr": "true" }
+    }
+  },
+  {
+    "name": "refuses legacy no_return on call",
+    "proves": ["composer/strategy-file.1"],
+    "fits": false,
+    "refused_by": "schema",
+    "strategy": {
+      "agentix": 2,
+      "name": "bad-no-return",
+      "uses": { "main": { "orb": "paper-net" } },
+      "tree": { "id": "buy", "kind": "call", "tool": "main.trade", "input": {}, "no_return": true }
+    }
+  },
+  {
+    "name": "refuses reserved uses name now",
+    "proves": ["composer/uses-inputs-rooms.1"],
+    "fits": false,
+    "refused_by": "schema",
+    "strategy": {
+      "agentix": 2,
+      "name": "bad-uses-now",
+      "uses": { "now": { "thread": "indicators" } },
+      "tree": { "id": "root", "kind": "wait", "if": "now > 0" }
+    }
+  },
+  {
+    "name": "refuses extensions key inside uses orb",
+    "proves": ["composer/uses-inputs-rooms.1"],
+    "fits": false,
+    "refused_by": "schema",
+    "strategy": {
+      "agentix": 2,
+      "name": "bad-extensions",
+      "uses": { "main": { "orb": "paper-net", "extensions": ["paper-dex"] } },
+      "tree": { "id": "root", "kind": "wait", "if": "now > 0" }
+    }
+  }
+]

@@ -9,6 +9,7 @@ import { waitUntil } from "../fixtures/wait";
 import { migrate } from "../../src/infrastructure/database";
 import { FILLS_TO_MEASURE, measuredCosts } from "../../src/reflex/studio";
 import { on, saveTemplate, strategy } from "../fixtures/template";
+import { installEverythingOver } from "../fixtures/install";
 
 let shared: TestHost;
 const dedicated: TestHost[] = [];
@@ -203,6 +204,7 @@ describe("the tradespace limit and thresholds in a live sector", () => {
     await w.call("PUT", "/price_source", { thread: "parity-net" });
     await w.call("PUT", "/tradespace/policy", { max_at_risk_usd: { asset: "fiat:usd", amount: "1" } });
     const live = (await w.call("POST", "/sectors", { command_id: cmd(), name: "L", mode: "live" })).body;
+    await installEverythingOver(w.call, live.id);
     const oLive = (await w.call("POST", "/orbs", { command_id: cmd(), sector_id: live.id, name: "Live Orb", network: "parity-net", extensions: [] })).body;
     expect(oLive.id).toBeGreaterThan(0);
     const blocked = await w.runTest(buy.version_id, { assets: ["x:OPEN", "x:USDC"], orb_id: oLive.id });
@@ -216,6 +218,7 @@ describe("the tradespace limit and thresholds in a live sector", () => {
     const buy = await template(w);
     await w.call("PUT", "/tradespace/policy", { thresholds: [{ id: "t1", code: "open_missions > 0", effect: "reduce" }] });
     const live = (await w.call("POST", "/sectors", { command_id: cmd(), name: "L", mode: "live" })).body;
+    await installEverythingOver(w.call, live.id);
     const oLive = (await w.call("POST", "/orbs", { command_id: cmd(), sector_id: live.id, name: "Live Orb", network: "parity-net", extensions: [] })).body;
     expect(oLive.id).toBeGreaterThan(0);
     const blocked = await w.runTest(buy.version_id, { assets: ["x:OPEN", "x:USDC"], orb_id: oLive.id });
@@ -270,6 +273,7 @@ describe("thresholds in a test", () => {
     const w = await world();
     await w.call("PUT", "/sectors/:live", { name: "Live", mode: "live" }).catch(() => null);
     const live = (await w.call("POST", "/sectors", { command_id: cmd(), name: "Live", mode: "live" })).body;
+    await installEverythingOver(w.call, live.id);
     const oLive = (await w.call("POST", "/orbs", { command_id: cmd(), sector_id: live.id, name: "Live orb", network: "parity-net", extensions: [] })).body;
     // The host connects its orbs on its own; wait for it the way world() does for its orb.
     for (let i = 0; i < 600 && (await w.call("GET", `/orbs/${oLive.id}`)).body.state !== "connected"; i++) await Bun.sleep(50);

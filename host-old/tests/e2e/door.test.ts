@@ -22,6 +22,7 @@ import { quoteOfPrice } from "../../src/trading/positions";
 const committedOn = (db: Database, orbId: number, asset: string) => committedByMission(db, orbId).filter((m) => m.held.asset === asset).reduce((n, m) => n + BigInt(m.held.amount), 0n);
 import { append } from "../../src/trading/journal";
 import { fillLegs, post } from "../../src/trading/books";
+import { installEverythingOver } from "../fixtures/install";
 
 // A realistic default for a file that boots a host (testing rule 2); a test that needs longer says why.
 setDefaultTimeout(30_000);
@@ -135,6 +136,7 @@ async function setup(env: Record<string, string> = {}, extensions = ["fault-dex"
   const threads = threadsDir();
   const h = await host(dir, threads, env);
   const sector = (await h.call("POST", "/sectors", { command_id: cmd(), name: "Desk", mode: "paper" })).body;
+  await installEverythingOver(h.call, sector.id);
   const orb = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Main", ...(extensions.includes("paper-dex") ? { network: "paper-net", starting: [{ amount: "100000000000", asset: "paper:usdc", decimals: 6 }] } : { network: "fault-net" }), extensions })).body;
   await until(async () => (await h.call("GET", `/orbs/${orb.id}`)).body.state === "connected", 8000, "connected");
   return { dir, threads, h, sector, orb };

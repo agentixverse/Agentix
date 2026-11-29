@@ -14,6 +14,7 @@ import { createOrb } from "../../src/tradespace/orbs";
 import { createSector } from "../../src/tradespace/sectors";
 import { actionsOf } from "../../src/trading/positions";
 import { createTrading } from "../../src/trading/trading";
+import { installEverything } from "../fixtures/install";
 
 const BINANCE = Manifest.parse(JSON.parse(readFileSync(join(import.meta.dir, "../../../threads/binance-testnet/agx.json"), "utf8")));
 const PAIR: [string, string] = ["binance:ETH", "binance:USDT"];
@@ -33,6 +34,7 @@ describe("stampClosePrices urgent quote read (F7)", () => {
       migrate(db);
       admit(db, BINANCE, {}, sha256(JSON.stringify(BINANCE)), () => {});
       const { sector } = createSector(db, { command_id: "s1", name: "S", mode: "paper" });
+      installEverything(db, sector.id);
       const { orb } = createOrb(db, { command_id: "o1", sector_id: sector.id, name: "O", network: "binance-testnet" });
       db.query("UPDATE orbs SET state = 'connected' WHERE id = ?").run(orb.id);
 

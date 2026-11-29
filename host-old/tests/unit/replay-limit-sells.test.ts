@@ -30,28 +30,34 @@ const TRADE = {
 
 function strategyWithOrders(extraChildren: Record<string, unknown>[]) {
   return JSON.stringify({
-    agentix: 1,
+    agentix: 2,
     name: "limit-sells-94e",
     directions: "limit-sells-94e",
     explore: "once",
-    connections: {
-      bars: { room: "market.parity-net.x:OPEN-x:USDC.bar.1h", assets: [["x:OPEN", "x:USDC"]], last: 2, wake: "each" },
-      venue: { trade: "parity-net", mode: "spot", assets: ["x:OPEN", "x:USDC"] },
+    uses: {
+      main: { orb: "parity-net" },
+    },
+    inputs: {
+      pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["x:OPEN", "x:USDC"] },
+    },
+    rooms: {
+      bars: { from: "main", room: "market.{assets}.bar.1h", assets: ["pair"], last: 2, wake: "each" },
     },
     tree: {
-      type: "line",
-      title: "main",
       id: "n_1",
+      kind: "line",
+      title: "main",
       children: [
-        { type: "listen", title: "first-bar", on: "bars", pass: "bars.body[0].close > 0.0", id: "n_1_0" },
+        { id: "n_1_0", kind: "wait", title: "first-bar", if: "bars.body[0].close > 0.0" },
         {
-          type: "order",
-          title: "buy",
-          via: "venue",
-          bound: "once",
-          fields: { side: "buy", type: "market", qty: { cel: "1.0" } },
-          ask: { deadline: "1h", catch: "up" },
           id: "n_1_buy",
+          kind: "call",
+          title: "buy",
+          tags: ["entry"],
+          tool: "main.trade",
+          deadline: "1h",
+          input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "1.0" } } },
+          as: "entry",
         },
         ...extraChildren,
       ],
@@ -121,28 +127,16 @@ describe("9.4e: replay rests limit, stop_loss_limit, and take_profit_limit sells
   test("(a) a limit sell above the market rests and does not fill until a bar crosses it (no fidelity gap)", async () => {
     const file = strategyWithOrders([
       {
-        type: "order",
-        title: "limit-sell",
-        via: "venue",
-        bound: "once",
-        fields: { side: "sell", type: "limit", qty: { cel: "1.0" }, price: { cel: "115.0" } },
-        ask: { deadline: "1h", catch: "up" },
         id: "n_1_lim",
+        kind: "call",
+        title: "limit-sell",
+        tool: "main.trade",
+        deadline: "1h",
+        input: { spot: { assets: { cel: "pair" }, side: "sell", type: "limit", qty: { cel: "1.0" }, price: { cel: "115.0" } } },
+        as: "lim_ord",
       },
-      {
-        type: "order",
-        title: "stop",
-        via: "venue",
-        bound: "once",
-        fields: { side: "sell", type: "stop_loss", qty: { cel: "1.0" }, trigger_price: { cel: "80.0" } },
-        ask: { deadline: "1h", catch: "up" },
-        id: "n_1_stop",
-      },
+      { id: "n_1_wait", kind: "wait", title: "done", if: "lim_ord.state == 'filled'" },
     ]);
-    // Bar 0 (closes T0+H): triggers buy.
-    // Bar 1 (opens T0+H, closes T0+2H): buy fills at open=100; limit sell rests at 115; bar high=112 < 115 -> does NOT fill.
-    // Bar 2 (opens T0+2H, closes T0+3H): high=114 < 115 -> does NOT fill.
-    // Bar 3 (opens T0+3H, closes T0+4H): open=110, high=118 >= 115 -> fills at 115!
     const bars: Bar[] = [
       [T0, 100, 102, 99, 100, 1_000_000],
       [T0 + H, 100, 112, 99, 105, 1_000_000],
@@ -161,28 +155,17 @@ describe("9.4e: replay rests limit, stop_loss_limit, and take_profit_limit sells
   test("(b) a stop_loss_limit triggers on one bar, rests at its limit, and fills on a later bar that reaches the limit", async () => {
     const file = strategyWithOrders([
       {
-        type: "order",
-        title: "stop",
-        via: "venue",
-        bound: "once",
-        fields: { side: "sell", type: "stop_loss", qty: "held", trigger_price: { cel: "80.0" } },
-        ask: { deadline: "1h", catch: "up" },
-        id: "n_1_stop",
-      },
-      {
-        type: "order",
-        title: "sll",
-        via: "venue",
-        bound: "once",
-        fields: { side: "sell", type: "stop_loss_limit", qty: "held", trigger_price: { cel: "95.0" }, price: { cel: "94.0" } },
-        ask: { deadline: "1h", catch: "up" },
         id: "n_1_sll",
+        kind: "call",
+        title: "sll",
+        tags: ["stop"],
+        tool: "main.trade",
+        deadline: "1h",
+        input: { spot: { assets: { cel: "pair" }, side: "sell", type: "stop_loss_limit", qty: { cel: "entry.qty" }, trigger_price: { cel: "95.0" }, price: { cel: "94.0" } } },
+        as: "sll_ord",
       },
+      { id: "n_1_wait", kind: "wait", title: "done", if: "sll_ord.state == 'filled'" },
     ]);
-    // Bar 0: buy armed.
-    // Bar 1: buy fills at 100; sll rests (trigger 95, limit 94). Bar 1 low=98 > 95 -> not triggered.
-    // Bar 2: gaps down open=90, high=92, low=88 -> triggers (low <= 95), latches resting at limit 94, but high=92 < 94 -> does NOT fill!
-    // Bar 3: bounces open=93, high=96, low=92 -> already resting at 94, high=96 >= 94 -> fills at 94!
     const bars: Bar[] = [
       [T0, 100, 101, 99, 100, 1_000_000],
       [T0 + H, 100, 102, 98, 100, 1_000_000],
@@ -201,27 +184,16 @@ describe("9.4e: replay rests limit, stop_loss_limit, and take_profit_limit sells
   test("(c) a take_profit_limit triggers on one bar, rests at its limit, and fills on a later bar that reaches the limit", async () => {
     const file = strategyWithOrders([
       {
-        type: "order",
-        title: "tpl",
-        via: "venue",
-        bound: "once",
-        fields: { side: "sell", type: "take_profit_limit", qty: { cel: "1.0" }, trigger_price: { cel: "110.0" }, price: { cel: "112.0" } },
-        ask: { deadline: "1h", catch: "up" },
         id: "n_1_tpl",
+        kind: "call",
+        title: "tpl",
+        tool: "main.trade",
+        deadline: "1h",
+        input: { spot: { assets: { cel: "pair" }, side: "sell", type: "take_profit_limit", qty: { cel: "1.0" }, trigger_price: { cel: "110.0" }, price: { cel: "112.0" } } },
+        as: "tpl_ord",
       },
-      {
-        type: "order",
-        title: "stop",
-        via: "venue",
-        bound: "once",
-        fields: { side: "sell", type: "stop_loss", qty: { cel: "1.0" }, trigger_price: { cel: "80.0" } },
-        ask: { deadline: "1h", catch: "up" },
-        id: "n_1_stop",
-      },
+      { id: "n_1_wait", kind: "wait", title: "done", if: "tpl_ord.state == 'filled'" },
     ]);
-    // Bar 1: buy fills at 100; tpl rests (trigger 110, limit 112). Bar 1 high=105 < 110 -> not triggered.
-    // Bar 2: high=111 >= 110 -> triggers and latches resting at limit 112, but high=111 < 112 -> does NOT fill!
-    // Bar 3: open=109, high=114 >= 112 -> fills at 112!
     const bars: Bar[] = [
       [T0, 100, 101, 99, 100, 1_000_000],
       [T0 + H, 100, 105, 99, 104, 1_000_000],
@@ -240,37 +212,35 @@ describe("9.4e: replay rests limit, stop_loss_limit, and take_profit_limit sells
   test("(d) a whole close cancels resting limit-type sells first, so they never fill later", async () => {
     const file = strategyWithOrders([
       {
-        type: "order",
-        title: "limit-sell",
-        via: "venue",
-        bound: "once",
-        fields: { side: "sell", type: "limit", qty: { cel: "1.0" }, price: { cel: "120.0" } },
-        ask: { deadline: "1h", catch: "up" },
         id: "n_1_lim",
+        kind: "call",
+        title: "limit-sell",
+        tool: "main.trade",
+        deadline: "1h",
+        input: { spot: { assets: { cel: "pair" }, side: "sell", type: "limit", qty: { cel: "0.5" }, price: { cel: "120.0" } } },
+        as: "lim_ord",
       },
       {
-        type: "order",
-        title: "stop",
-        via: "venue",
-        bound: "once",
-        fields: { side: "sell", type: "stop_loss", qty: { cel: "1.0" }, trigger_price: { cel: "50.0" } },
-        ask: { deadline: "1h", catch: "up" },
         id: "n_1_stop",
+        kind: "call",
+        title: "stop",
+        tags: ["stop"],
+        tool: "main.trade",
+        deadline: "1h",
+        input: { spot: { assets: { cel: "pair" }, side: "sell", type: "stop_loss", qty: { cel: "0.5" }, trigger_price: { cel: "50.0" } } },
+        as: "stop_ord",
       },
-      { type: "listen", title: "exit-signal", on: "bars", pass: "bars.body[0].close <= 95.0", id: "n_1_wait" },
+      { id: "n_1_wait", kind: "wait", title: "exit-signal", if: "bars.body[0].close <= 95.0" },
       {
-        type: "order",
-        title: "market-close",
-        via: "venue",
-        bound: "once",
-        fields: { side: "sell", type: "market", qty: { cel: "1.0" } },
-        ask: { deadline: "1h", catch: "up" },
         id: "n_1_close",
+        kind: "call",
+        title: "market-close",
+        tags: ["exit"],
+        tool: "main.trade",
+        deadline: "1h",
+        input: { spot: { assets: { cel: "pair" }, side: "sell", type: "market", qty: { cel: "1.0" } } },
       },
     ]);
-    // Bar 1: buy fills at 100; limit sell rests at 120. Bar 1 closes at 95 -> exit-signal fires -> market-close cancels resting limit sell!
-    // Bar 2: market-close fills at open=95.
-    // Bar 3: spikes to 130 (past 120) -> resting limit sell was cancelled, so NO second sell!
     const bars: Bar[] = [
       [T0, 100, 101, 99, 100, 1_000_000],
       [T0 + H, 100, 101, 94, 95, 1_000_000],
@@ -288,30 +258,31 @@ describe("9.4e: replay rests limit, stop_loss_limit, and take_profit_limit sells
   test("(e) replay refuses a limit-type sell whose order type is not declared in batch.allowed.orderTypes", async () => {
     const file = strategyWithOrders([
       {
-        type: "order",
-        title: "limit-sell",
-        via: "venue",
-        bound: "once",
-        fields: { side: "sell", type: "limit", qty: { cel: "1.0" }, price: { cel: "115.0" } },
-        ask: { deadline: "1h", catch: "up" },
         id: "n_1_lim",
+        kind: "call",
+        title: "limit-sell",
+        tool: "main.trade",
+        deadline: "1h",
+        input: { spot: { assets: { cel: "pair" }, side: "sell", type: "limit", qty: { cel: "1.0" }, price: { cel: "115.0" } } },
+        as: "lim_ord",
       },
       {
-        type: "order",
-        title: "stop",
-        via: "venue",
-        bound: "once",
-        fields: { side: "sell", type: "stop_loss", qty: { cel: "1.0" }, trigger_price: { cel: "80.0" } },
-        ask: { deadline: "1h", catch: "up" },
         id: "n_1_stop",
+        kind: "call",
+        title: "stop",
+        tags: ["stop"],
+        tool: "main.trade",
+        deadline: "1h",
+        input: { spot: { assets: { cel: "pair" }, side: "sell", type: "stop_loss", qty: { cel: "1.0" }, trigger_price: { cel: "80.0" } } },
+        as: "stop_ord",
       },
+      { id: "n_1_wait", kind: "wait", title: "done", if: "lim_ord.state == 'filled' || stop_ord.state == 'filled'" },
     ]);
     const bars: Bar[] = [
       [T0, 100, 101, 99, 100, 1_000_000],
       [T0 + H, 100, 120, 99, 118, 1_000_000],
       [T0 + 2 * H, 118, 125, 117, 122, 1_000_000],
     ];
-    // Venue only declares market and stop_loss (no limit):
     const r = await runReplay(file, bars, { orderTypes: { spot: ["market", "stop_loss"] } });
     expect(r.refused.map((x) => `${x.step}:${x.reason}`)).toContain("kind:parity-net doesn't declare limit orders");
     expect(r.fills.filter((f: any) => f.side === "sell")).toEqual([]);
@@ -320,26 +291,26 @@ describe("9.4e: replay rests limit, stop_loss_limit, and take_profit_limit sells
   test("(f) replay and paper venue (firedInBar) agree on limit sell fill price with slippage and bar-open gap", async () => {
     const file = strategyWithOrders([
       {
-        type: "order",
-        title: "limit-sell",
-        via: "venue",
-        bound: "once",
-        fields: { side: "sell", type: "limit", qty: { cel: "1.0" }, price: { cel: "110.0" } },
-        ask: { deadline: "1h", catch: "up" },
         id: "n_1_lim",
+        kind: "call",
+        title: "limit-sell",
+        tool: "main.trade",
+        deadline: "1h",
+        input: { spot: { assets: { cel: "pair" }, side: "sell", type: "limit", qty: { cel: "1.0" }, price: { cel: "110.0" } } },
+        as: "lim_ord",
       },
       {
-        type: "order",
-        title: "stop",
-        via: "venue",
-        bound: "once",
-        fields: { side: "sell", type: "stop_loss", qty: { cel: "1.0" }, trigger_price: { cel: "80.0" } },
-        ask: { deadline: "1h", catch: "up" },
         id: "n_1_stop",
+        kind: "call",
+        title: "stop",
+        tags: ["stop"],
+        tool: "main.trade",
+        deadline: "1h",
+        input: { spot: { assets: { cel: "pair" }, side: "sell", type: "stop_loss", qty: { cel: "1.0" }, trigger_price: { cel: "80.0" } } },
+        as: "stop_ord",
       },
+      { id: "n_1_wait", kind: "wait", title: "done", if: "lim_ord.state == 'filled' || stop_ord.state == 'filled'" },
     ]);
-    // Bar 2 opens at 110.2 (just above limit 110): 50 bps slippage would be 109.649 for a market sell,
-    // but paper's firedInBar caps a limit sell at >= 110!
     const capBar: Bar = [T0 + 2 * H, 110.2, 112, 109, 111, 1_000_000];
     const bars: Bar[] = [
       [T0, 100, 101, 99, 100, 1_000_000],

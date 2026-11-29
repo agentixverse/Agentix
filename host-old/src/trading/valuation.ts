@@ -81,8 +81,25 @@ function paperVenue(db: Database, on: { orbId?: number | undefined; sectorId?: n
 /** Where a USD price comes from: your source for real money; the simulated thread that prices made-up money. */
 export const priceRelease = (db: Database, madeUp: boolean, own?: Release) => (madeUp ? (own && servesQuotes(own.manifest) ? own : paperVenue(db)) : chosenSource(db));
 
+const QuotesBatch = z.object({
+  items: z.array(
+    z.object({
+      assets: z.array(z.string()),
+      quote: Quote.optional(),
+      error: z.string().optional(),
+    }),
+  ),
+});
+
 export function createValuation(deps: { db: () => Database | null; sandboxes: Pick<Sandboxes, "ask">; maxAgeMs?: number; timeoutMs?: number }) {
   const maxAgeMs = deps.maxAgeMs ?? 60_000;
+
+  function resolveRelease(o: { mode: "paper" | "live" | "sector"; orbId?: number; sectorId?: number }) {
+    const d = deps.db();
+    if (!d) throw new NoValue("the database is closed");
+    const on = { orbId: o.orbId, sectorId: o.sectorId };
+    return o.mode === "paper" ? paperVenue(d, on) : o.mode === "sector" ? (priceSource(d) ? chosenSource(d) : paperVenue(d, on)) : chosenSource(d);
+  }
 
   return {
     /** Made-up money uses the simulated thread that prices it; real money, the source you chose. A paper sector's own value prefers your source. */
@@ -98,10 +115,7 @@ export function createValuation(deps: { db: () => Database | null; sandboxes: Pi
     },
 
     async quoteOf(asset: string, o: { mode: "paper" | "live" | "sector"; at?: number; orbId?: number; sectorId?: number }) {
-      const d = deps.db();
-      if (!d) throw new NoValue("the database is closed");
-      const on = { orbId: o.orbId, sectorId: o.sectorId };
-      const release = o.mode === "paper" ? paperVenue(d, on) : o.mode === "sector" ? (priceSource(d) ? chosenSource(d) : paperVenue(d, on)) : chosenSource(d);
+      const release = resolveRelease(o);
       const source = release.manifest.name;
       let reply: unknown;
       try {
@@ -112,6 +126,47 @@ export function createValuation(deps: { db: () => Database | null; sandboxes: Pi
       const quote = Quote.safeParse(reply);
       if (!quote.success) throw new NoValue(`${source} answered in the wrong shape`);
       return { quote: quote.data, source };
+    },
+
+    /** Batch-price many assets in USD via a single `quotes` IPC call (no host-side price cache). */
+    async quotesOf(
+      assets: readonly string[],
+      o: { mode: "paper" | "live" | "sector"; at?: number; orbId?: number; sectorId?: number },
+    ): Promise<Map<string, { quote: Quote; source: string } | { error: string; source: string }>> {
+      const unique = [...new Set(assets)];
+      const out = new Map<string, { quote: Quote; source: string } | { error: string; source: string }>();
+      if (unique.length === 0) return out;
+      const release = resolveRelease(o);
+      const source = release.manifest.name;
+      let reply: unknown;
+      try {
+        reply = await deps.sandboxes.ask(
+          { release_hash: release.hash, thread: source, orb_id: 0, sector_id: 0 },
+          "quotes",
+          { lists: unique.map((a) => [a, USD.asset]), ...(o.at === undefined ? {} : { at: o.at }) },
+          { ...(deps.timeoutMs === undefined ? {} : { timeoutMs: deps.timeoutMs }) },
+        );
+      } catch (error) {
+        throw new NoValue(`${source} can't be asked for prices: ${(error as Error).message}`);
+      }
+      const parsed = QuotesBatch.safeParse(reply);
+      if (!parsed.success) throw new NoValue(`${source} answered in the wrong shape`);
+      for (let i = 0; i < parsed.data.items.length; i++) {
+        const item = parsed.data.items[i]!;
+        const asset = item.assets[0] ?? unique[i];
+        if (!asset) continue;
+        if (item.quote) {
+          out.set(asset, { quote: item.quote, source });
+        } else {
+          out.set(asset, { error: item.error ?? `${source} has no price for ${asset}`, source });
+        }
+      }
+      for (const asset of unique) {
+        if (!out.has(asset)) {
+          out.set(asset, { error: `${source} has no price for ${asset}`, source });
+        }
+      }
+      return out;
     },
   };
 }

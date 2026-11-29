@@ -9,28 +9,96 @@ import { ACTION_FINAL } from "../lifecycle/machines";
 import { lanesOf } from "../reflex/lanes";
 import { ExpectationTable, measureApplies, type Measure } from "../trading/expectations";
 import { AssetList } from "../modes/assets";
-import { filledOf, tradeOf, type Action } from "../trading/positions";
+import { filledOf, getAction, positionOf, tradeOf, type Action } from "../trading/positions";
 import type { Trading } from "../trading/trading";
 import { deploymentProgram, versionFileFor } from "./store";
-
-// The composer's ask to a trade connection, turned into exactly one call on the door (order rules 7, 9 and 11; door,
-// Fields). The ask's `to` connection picks its lane's orb: a missing or stopped lane is refused by name (6.9, Q9). The ask's fields choose the call: a buy is an entry; a sell names no trade, so it is split first-in,
-// first-out over the trades on its coin; a sell `stop_loss` rests at the venue; a branch close sells the trades it names.
-// The answer is what that call made, found by the ask's id (runtime rule 8), so a resent ask makes nothing new. Each
-// later state or fill of what it made is answered again on the same connection (`answerLater`; order rule 10).
 
 const COMPOSER: By = { kind: "composer" };
 
 type Status = "refused" | "sent" | "unknown" | "resting" | "done" | "failed";
-export type DoorReport = { ask: string; status: Status; filled?: string; price?: number; trade?: string; reason?: string };
+export type OrderHandle = {
+  handle: string;
+  trade_id: string;
+  state: "filled" | "resting" | "cancelled" | "rejected";
+  price: number | null;
+  qty: number;
+  trigger_price: number | null;
+  slippage: number | null;
+  fee_usd: number | null;
+  at: number;
+};
+export type AmendResult = {
+  handle: string;
+  state: "resting" | "filled";
+  trigger_price: number | null;
+  price: number | null;
+  at: number;
+};
+export type CancelResult = {
+  handle: string;
+  state: "cancelled" | "filled";
+  filled_qty: number;
+  at: number;
+};
+export type CloseResult = {
+  trade_id: string;
+  state: "filled";
+  price: number;
+  qty: number;
+  pnl_usd: number | null;
+  slippage: number | null;
+  at: number;
+};
+export type DoorReport = {
+  ask: string;
+  status: Status;
+  filled?: string;
+  price?: number;
+  trade?: string;
+  reason?: string;
+  value?: OrderHandle | AmendResult | CancelResult | CloseResult;
+  error?: { kind: string; message: string };
+};
 export type DoorAsk = { id: string; mission: number; block: string; block_id?: string; to: string; body: unknown };
+
+export type HandleEntry = {
+  handle: string;
+  actionId: string;
+  tradeId: string;
+  missionId: number;
+  orbId: number;
+  scope: string;
+  assets: AssetList;
+  mode: string;
+  triggerPrice: number | null;
+  price: number | null;
+  state: "filled" | "resting" | "cancelled" | "rejected";
+  chain: Promise<unknown>;
+};
+
+export type HandleRegistry = {
+  byHandle: Map<string, HandleEntry>;
+  byActionId: Map<string, HandleEntry>;
+  byAskId: Map<string, HandleEntry>;
+  inFlightAsks: Set<string>;
+  pendingAsks: Set<string>;
+};
+
+export function createHandleRegistry(): HandleRegistry {
+  return {
+    byHandle: new Map(),
+    byActionId: new Map(),
+    byAskId: new Map(),
+    inFlightAsks: new Set(),
+    pendingAsks: new Set(),
+  };
+}
 
 const Price = z.union([z.number(), z.string()]);
 const Bracket = z.object({ trigger_price: Price, price: Price.optional() });
-// composer.order.schema.json: the resolved order, its sizes and prices numbers in the coin's own units.
-const Order = z.object({
+const TradeInput = z.looseObject({
   side: z.string().optional(),
-  type: z.string(),
+  type: z.string().default("market"),
   qty: Price.optional(),
   quote_qty: Price.optional(),
   price: Price.optional(),
@@ -39,24 +107,53 @@ const Order = z.object({
   post_only: z.boolean().optional(),
   stop_loss: Bracket.optional(),
   take_profit: Bracket.optional(),
-});
-const Body = z.object({
-  order: Order.optional(),
-  close: z.string().optional(),
-  trades: z.array(z.string()).optional(),
-  coin: z.unknown().optional(),
-  // Build plan 8.2a: expectation ranges ride outside the strict venue schema so a valid one
-  // survives order runtime (blocks/order.12); validated as a table here, never refused on.
+  assets: z.unknown().optional(),
+  replace: z.boolean().optional(),
   expect: z.unknown().optional(),
 });
-const Connection = z.object({ mode: z.string().optional(), assets: z.unknown().optional() });
+const AmendInput = z.looseObject({
+  handle: z.string().min(1),
+  trigger_price: Price.optional(),
+  price: Price.optional(),
+  qty: Price.optional(),
+});
+const CancelInput = z.looseObject({
+  handle: z.string().min(1),
+});
+const CloseInput = z.looseObject({
+  trade_id: z.string().optional(),
+  fraction: z.number().optional(),
+  qty: Price.optional(),
+  assets: z.unknown().optional(),
+  type: z.string().optional(),
+  price: Price.optional(),
+  expect: z.unknown().optional(),
+});
+const V2AskBody = z.looseObject({
+  tool: z.string(),
+  scope: z.string().optional(),
+  input: z.unknown().optional(),
+});
+const UseEntry = z.union([
+  z.string(),
+  z.looseObject({
+    thread: z.string().optional(),
+    capability: z.string().optional(),
+    mode: z.string().optional(),
+    assets: z.unknown().optional(),
+  }),
+]);
+const InputDef = z.looseObject({
+  default: z.unknown().optional(),
+});
+const StrategyMeta = z.looseObject({
+  uses: z.record(z.string(), UseEntry).optional(),
+  inputs: z.record(z.string(), InputDef).optional(),
+});
+const MeasureName = z.enum(["slippage_bps", "fill_seconds", "unfilled_pct", "stop_resting_seconds", "bar_late_seconds"]);
 
 class Unsendable extends Error {}
 
-/**
- * A number exactly as the composer wrote it. JSON gives it as a double, whose shortest text is the composer's own
- * (both print the shortest round trip); only an exponent is spelled out, by moving the point in the text.
- */
 export function decimalText(value: number | string): string {
   const text = typeof value === "number" ? String(value) : value.trim();
   const m = /^(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/i.exec(text);
@@ -70,7 +167,6 @@ export function decimalText(value: number | string): string {
   return f ? `${w}.${f}` : w;
 }
 
-/** A plain number in whole units of `decimals`, exactly. One with more places than that is refused, never rounded. */
 export function unitsOf(value: number | string, decimals: number, asset: string): bigint {
   const text = decimalText(value);
   const [whole, frac = ""] = text.split(".");
@@ -78,7 +174,6 @@ export function unitsOf(value: number | string, decimals: number, asset: string)
   return BigInt(`${whole}${frac.padEnd(decimals, "0")}`);
 }
 
-/** Whole units back as the plain number the composer reads (shapes `DoorEvent.filled`). */
 export function decimalOf(units: bigint, decimals: number): string {
   const text = units.toString().padStart(decimals + 1, "0");
   const whole = text.slice(0, text.length - decimals);
@@ -86,13 +181,20 @@ export function decimalOf(units: bigint, decimals: number): string {
   return frac ? `${whole}.${frac}` : whole;
 }
 
-/**
- * What the ask's call made, as one answer. Several actions (a sell split over trades) answer as one: still in flight
- * while any is, done once any filled, failed only when all failed.
- */
+function toNumberOrNull(v: number | string | undefined): number | null {
+  if (v === undefined) return null;
+  const n = typeof v === "number" ? v : Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+function handleStateOf(status: Status): OrderHandle["state"] {
+  if (status === "done") return "filled";
+  if (status === "resting" || status === "sent" || status === "unknown") return "resting";
+  if (status === "refused" || status === "failed") return "rejected";
+  return "resting";
+}
+
 function reportOf(db: Database, ask: string, made: readonly Action[]): DoorReport {
-  // A resting stop's cancel goes first under a sell's or move's ask; the ask is answered by the trade once placed.
-  // If every cancel is final and nothing is still owed (`ask_stop`/`ask_sell` cleared), the ask failed.
   const actions = made.filter((a) => a.kind !== "cancel");
   if (!actions.length) {
     const cancels = made.filter((a) => a.kind === "cancel");
@@ -114,8 +216,6 @@ function reportOf(db: Database, ask: string, made: readonly Action[]): DoorRepor
   const sold = actions.filter((a) => a.kind === "trade" && a.trade !== null);
   const fills = sold.flatMap((a) => fillsOf(db, a.id));
   const decimals = sold[0] ? baseOf(tradeOf(sold[0]).mode.moves(tradeOf(sold[0]).ticket)).decimals : 0;
-  // Report net received base quantity on buy fills when fees are taken in the base asset (`fee_in: "received"`),
-  // so Composer's holdings match actual held balance (no phantom 0.001 SOL left after selling "held").
   const netFilled = sold.reduce((n, a) => {
     const t = tradeOf(a);
     const baseAsset = baseOf(t.mode.moves(t.ticket)).asset;
@@ -152,84 +252,97 @@ function reportOf(db: Database, ask: string, made: readonly Action[]): DoorRepor
   return { ask, status: "failed", reason, ...fill, ...price, ...trade };
 }
 
-/** The door bridge for one composer deployment: each door ask in its outbox becomes one call on `trading`. */
-export function createDoorBridge(deps: { db: Database; trading: Trading; deploymentId: number }) {
-  // Connections are read per mission, from the file of the version that mission started under (F1): after an
-  // upgrade a later mission's renamed trade connection isn't a trade connection of the older file, and the
-  // reverse too. Cached by version id; a missing mission reads the deployment's current file.
-  // Lanes (6.9) are read per ask, not once at construction: a lane stopped mid-mission must be refused by name.
-  const cache = new Map<number | null, Record<string, unknown>>();
-  const connectionsFor = (missionId: number): Record<string, unknown> => {
+function filterExpect(raw: unknown, orderType: string, hasBracket: boolean): Partial<Record<string, unknown>> | null {
+  if (raw === undefined) return null;
+  const parsed = ExpectationTable.safeParse(raw);
+  if (!parsed.success) return null;
+  const usable: Record<string, unknown> = {};
+  for (const [m, r] of Object.entries(parsed.data)) {
+    if (m === "on_miss" || m === "runs") {
+      usable[m] = r;
+      continue;
+    }
+    const name = MeasureName.safeParse(m);
+    if (!name.success) continue;
+    const measure: Measure = name.data;
+    if (!measureApplies(measure, orderType, hasBracket)) continue;
+    usable[m] = r;
+  }
+  return Object.keys(usable).length ? usable : null;
+}
+
+/** The `agentix: 2` Door bridge for one composer deployment: handles `<orb>.trade`, `<orb>.amend`, `<orb>.cancel`, `<orb>.close` with logical order handles. */
+export function createDoorBridge(deps: { db: Database; trading: Trading; deploymentId: number; handles?: HandleRegistry }) {
+  const handles = deps.handles ?? createHandleRegistry();
+  const metaCache = new Map<number | null, z.infer<typeof StrategyMeta>>();
+
+  const metaFor = (missionId: number): z.infer<typeof StrategyMeta> => {
     const m = row(z.object({ version_id: z.number().nullable() }), deps.db.query("SELECT version_id FROM missions WHERE id = ?").get(missionId));
     const vid = m?.version_id ?? null;
-    const hit = cache.get(vid);
+    const hit = metaCache.get(vid);
     if (hit) return hit;
     let file: string | null = null;
-    // The deployment's current version runs the deployment's own file; an older one, its own (store.ts versionFileFor).
     if (vid != null) file = versionFileFor(deps.db, deps.deploymentId, vid);
     if (!file) file = deploymentProgram(deps.db, deps.deploymentId)?.file ?? "{}";
-    const parsed = z.object({ connections: z.record(z.string(), z.unknown()).optional() }).safeParse(JSON.parse(file));
-    const connections = parsed.success ? (parsed.data.connections ?? {}) : {};
-    cache.set(vid, connections);
-    return connections;
+    const parsed = StrategyMeta.safeParse(JSON.parse(file));
+    const meta = parsed.success ? parsed.data : {};
+    metaCache.set(vid, meta);
+    return meta;
   };
 
-  async function call(ask: DoorAsk): Promise<Action[] | DoorReport> {
-    const body = Body.safeParse(ask.body ?? {});
-    if (!body.success) throw new Unsendable(`the ask's body isn't an order or a close: ${body.error.issues[0]?.message ?? "wrong shape"}`);
-    const { order, close, trades } = body.data;
-    const bodyExpect = (body.data as { expect?: unknown }).expect;
-    // Build plan 8.2a (composer/expectations.2, blocks/order.12): the block's own expectation,
-    // validated at save time (rule 9): known measures, normal at most limit, measure applies to
-    // the order type. At order time an expectation never refuses the order (rule 12): a
-    // malformed one is ignored here; save-time check() refuses it by name.
-    const askExpect = bodyExpect !== undefined ? ExpectationTable.safeParse(bodyExpect) : null;
-    // Null-prototype-safe measure filter: drops (never refuses on) measures that don't apply
-    // to this order's type (rule 9); the door measures only what applies from what remains.
-    let askExpectValid: Partial<Record<string, unknown>> | null = null;
-    if (askExpect?.success && order) {
-      const usable: Record<string, unknown> = {};
-      for (const [m, r] of Object.entries(askExpect.data)) {
-        if (m !== "on_miss" && m !== "runs" && !measureApplies(m as Measure, order.type, !!(order as { stop_loss?: unknown }).stop_loss)) continue;
-        usable[m] = r;
-      }
-      askExpectValid = Object.keys(usable).length ? usable : null;
-    }
-    // A branch close sells the trades the branch opened (if rule 4). It is never refused, and never guessed.
-    if (close !== undefined) {
-      if (!trades?.length) return { ask: ask.id, status: "failed", reason: "the branch close names no trades" };
-      return deps.trading.closeBranch(ask.mission, trades, COMPOSER, { id: ask.id, to: ask.to });
-    }
-    if (!order) throw new Unsendable("the ask has no order and no close");
+  const resolveScope = (missionId: number, scope: string, overrideAssets?: unknown) => {
+    const meta = metaFor(missionId);
+    const use = meta.uses?.[scope];
+    const useObj = use && typeof use === "object" ? use : undefined;
+    const mode = useObj?.mode ?? "spot";
+    const lane = lanesOf(deps.db, deps.deploymentId).find((l) => l.connection === scope);
+    if (!lane) throw new Unsendable(`lane ${scope} names no orb on this deployment`);
+    if (lane.stopped_at !== null) throw new Unsendable(`lane ${scope} on orb ${lane.orb_id} is stopped`);
+    const rawAssets = overrideAssets ?? useObj?.assets ?? meta.inputs?.assets?.default;
+    const coin = AssetList.safeParse(rawAssets);
+    if (!coin.success) throw new Unsendable(`${scope} names no single coin for this order`);
+    return { lane, mode, coin: coin.data };
+  };
 
-    const conn = Connection.safeParse(connectionsFor(ask.mission)[ask.to]);
-    if (!conn.success) throw new Unsendable(`${ask.to} isn't a trade connection of this strategy`);
-    const lane = lanesOf(deps.db, deps.deploymentId).find((l) => l.connection === ask.to);
-    if (!lane) throw new Unsendable(`lane ${ask.to} names no orb on this deployment`);
-    if (lane.stopped_at !== null) throw new Unsendable(`lane ${ask.to} on orb ${lane.orb_id} is stopped`);
-    const coin = AssetList.safeParse(body.data.coin ?? conn.data.assets);
-    if (!coin.success) throw new Unsendable(`${ask.to} names no single coin for this order`);
-    // Universal mode-agnostic `type: "close"` translates through the mode's `close` contract at the Door.
-    if (order.type === "close") {
-      const i = await deps.trading.instrumentFor(lane.orb_id, coin.data, conn.data.mode, { urgent: true });
-      const held = order.qty === "held" || order.qty === undefined;
-      const amount = held ? undefined : unitsOf(order.qty!, i.qty_decimals, i.qty_asset);
-      const exit = Exit.parse({ type: "market" });
-      await deps.trading.close(ask.mission, amount === undefined ? undefined : String(amount), COMPOSER, {
-        ask: { id: ask.id, to: ask.to, block: ask.block, expect: askExpectValid },
-        coin: coin.data,
-        exit,
-        orbId: lane.orb_id,
-        instrument: i,
-        ...(held ? { held: true } : {}),
-      });
-      return deps.trading.actionsOfAsk(ask.mission, ask.id);
-    }
+  const toOrderHandle = (entry: HandleEntry, report: DoorReport): OrderHandle => {
+    const state = handleStateOf(report.status);
+    entry.state = state;
+    if (report.price !== undefined) entry.price = report.price;
+    return {
+      handle: entry.handle,
+      trade_id: report.trade ?? entry.tradeId,
+      state,
+      price: report.price ?? entry.price,
+      qty: report.filled !== undefined ? Number(report.filled) : 0,
+      trigger_price: entry.triggerPrice,
+      slippage: null,
+      fee_usd: null,
+      at: Date.now(),
+    };
+  };
 
-    // Whether it opens is the mode's to say (`openProblem`), never a side's name: one that can open is an entry, and
-    // anything else gets out of what is held. An order with no size is asked about at none, and can't open.
-    const bracket = (b: z.infer<typeof Bracket>) => ({ trigger_price: decimalText(b.trigger_price), ...(b.price !== undefined ? { price: decimalText(b.price) } : {}) });
-    // How it is placed, as written: the same words for an entry and for an exit (order rule 4).
+  async function handleTrade(ask: DoorAsk, rawInput: unknown): Promise<DoorReport> {
+    const rawObj = z.record(z.string(), z.unknown()).safeParse(rawInput ?? {});
+    const meta = metaFor(ask.mission);
+    const use = meta.uses?.[ask.to];
+    const modeHint = use && typeof use === "object" ? (use.mode ?? "spot") : "spot";
+    const unwrapped = rawObj.success && typeof rawObj.data[modeHint] === "object" && rawObj.data[modeHint] !== null
+      ? rawObj.data[modeHint]
+      : rawObj.success && typeof rawObj.data.spot === "object" && rawObj.data.spot !== null
+        ? rawObj.data.spot
+        : rawObj.success && typeof rawObj.data.perp === "object" && rawObj.data.perp !== null
+          ? rawObj.data.perp
+          : (rawInput ?? {});
+    const parsed = TradeInput.safeParse(unwrapped);
+    if (!parsed.success) throw new Unsendable(`invalid trade input: ${parsed.error.issues[0]?.message ?? "wrong shape"}`);
+    const order = parsed.data;
+    const { lane, mode, coin } = resolveScope(ask.mission, ask.to, order.assets);
+    const askExpectValid = filterExpect(order.expect, order.type, !!order.stop_loss);
+
+    const bracket = (b: z.infer<typeof Bracket>) => ({
+      trigger_price: decimalText(b.trigger_price),
+      ...(b.price !== undefined ? { price: decimalText(b.price) } : {}),
+    });
     const placed = {
       type: order.type,
       ...(order.price !== undefined ? { price: decimalText(order.price) } : {}),
@@ -239,97 +352,392 @@ export function createDoorBridge(deps: { db: Database; trading: Trading; deploym
       ...(order.take_profit ? { take_profit: bracket(order.take_profit) } : {}),
     };
 
-    // Whether it opens is known from the ask alone, placed as written (the mode reads its side, type, prices and
-    // brackets; no size is needed), so the one instrument read is decided here: an exit or a stop goes past a shut gate,
-    // an entry never reaches the thread behind one (threads/errors.mdx, the gate). An ask the mode can't read is an entry.
     const exits = (() => {
       try {
-        const probe = readTrade({ [conn.data.mode ?? "spot"]: { assets: coin.data, side: order.side, qty: { amount: "0", asset: coin.data[0], decimals: 0 }, ...placed } });
+        const probe = readTrade({ [mode]: { assets: coin, side: order.side, qty: { amount: "0", asset: coin[0], decimals: 0 }, ...placed } });
         return probe.mode.openProblem(probe.ticket) !== null;
       } catch {
         return false;
       }
     })();
-    const i = await deps.trading.instrumentFor(lane.orb_id, coin.data, conn.data.mode, { urgent: exits });
+    const i = await deps.trading.instrumentFor(lane.orb_id, coin, mode, { urgent: exits });
     if (order.qty !== undefined && order.quote_qty !== undefined) throw new Unsendable("the order names both qty and quote_qty");
-    // `"held"` (spot rule 8) is a sell's size the door works out at placing time: no amount is sent from here.
     const held = order.qty === "held";
     const amount = order.qty === undefined || held ? undefined : unitsOf(order.qty, i.qty_decimals, i.qty_asset);
     const spend = order.quote_qty === undefined ? undefined : unitsOf(order.quote_qty, i.quote_decimals, i.quote);
 
     const asked = {
-      [conn.data.mode ?? "spot"]: {
-        assets: coin.data,
+      [mode]: {
+        assets: coin,
         side: order.side,
-        ...(spend !== undefined ? { quote_qty: { amount: String(spend), asset: i.quote, decimals: i.quote_decimals } } : { qty: { amount: String(amount ?? 0n), asset: i.qty_asset, decimals: i.qty_decimals } }),
+        ...(spend !== undefined
+          ? { quote_qty: { amount: String(spend), asset: i.quote, decimals: i.quote_decimals } }
+          : { qty: { amount: String(amount ?? 0n), asset: i.qty_asset, decimals: i.qty_decimals } }),
         ...placed,
         ...(order.post_only !== undefined ? { post_only: order.post_only } : {}),
       },
     };
     const read = readTrade(asked);
+    let made: Action[];
     if (read.mode.openProblem(read.ticket) === null) {
-      if (held) throw new Unsendable("a buy can't be sized \"held\": it holds nothing yet");
+      if (held) throw new Unsendable("an entry can't be sized \"held\": it holds nothing yet");
       if (amount === undefined && spend === undefined) throw new Unsendable("the order names no qty");
-      // The read above is the door's too: it is handed on, never made twice.
-      return deps.trading.enter(ask.mission, lane.orb_id, asked, COMPOSER, { id: ask.id, to: ask.to, block: ask.block, expect: askExpectValid }, i);
+      made = await deps.trading.enter(ask.mission, lane.orb_id, asked, COMPOSER, { id: ask.id, to: ask.to, block: ask.block, expect: askExpectValid }, i);
+    } else {
+      const exit = Exit.parse(placed);
+      if (exit.type === "stop_loss" || exit.type === "stop_loss_limit") {
+        if (exit.trigger_price === undefined) throw new Unsendable("the stop names no trigger_price");
+        await deps.trading.armStop(ask.mission, exit.trigger_price, COMPOSER, {
+          qty: held ? "held" : amount,
+          ask: { id: ask.id, to: ask.to, block: ask.block, expect: askExpectValid },
+          coin,
+          orbId: lane.orb_id,
+          instrument: i,
+          ...(exit.price !== undefined ? { price: exit.price } : {}),
+          ...(order.replace === true ? { replace: true } : {}),
+        });
+        made = deps.trading.actionsOfAsk(ask.mission, ask.id);
+      } else {
+        await deps.trading.close(ask.mission, amount === undefined ? undefined : String(amount), COMPOSER, {
+          ask: { id: ask.id, to: ask.to, block: ask.block, expect: askExpectValid },
+          coin,
+          exit,
+          orbId: lane.orb_id,
+          instrument: i,
+          ...(held ? { held: true } : {}),
+        });
+        made = deps.trading.actionsOfAsk(ask.mission, ask.id);
+      }
     }
-    // An exit: a stop rests over the trade it guards (`admitStop`); any other type sells what is held, first-in,
-    // first-out, placed as asked. Both are the one close path in the door (`closingTrade`).
-    const exit = Exit.parse(placed);
-    if (exit.type === "stop_loss" || exit.type === "stop_loss_limit") {
-      if (exit.trigger_price === undefined) throw new Unsendable("the stop names no trigger_price");
-      const parsedReplace = z.object({ replace: z.boolean().optional() }).safeParse(ask.body);
-      const replace = parsedReplace.success && parsedReplace.data.replace === true;
-      await deps.trading.armStop(ask.mission, exit.trigger_price, COMPOSER, { qty: held ? "held" : amount, ask: { id: ask.id, to: ask.to, block: ask.block, expect: askExpectValid }, coin: coin.data, orbId: lane.orb_id, instrument: i, ...(exit.price !== undefined ? { price: exit.price } : {}), ...(replace ? { replace: true } : {}) });
-      return deps.trading.actionsOfAsk(ask.mission, ask.id);
+
+    if (!made.length) return { ask: ask.id, status: "failed", reason: "nothing to close until what is in flight settles", error: { kind: "venue", message: "nothing to close until what is in flight settles" } };
+    const rep = reportOf(deps.db, ask.id, made);
+    const primary = made.find((a) => a.kind !== "cancel") ?? made[0]!;
+    const existing = handles.byAskId.get(ask.id);
+    const entry: HandleEntry = existing ?? {
+      handle: `ord_${primary.id}`,
+      actionId: primary.id,
+      tradeId: rep.trade ?? primary.trade_id,
+      missionId: ask.mission,
+      orbId: lane.orb_id,
+      scope: ask.to,
+      assets: coin,
+      mode,
+      triggerPrice: toNumberOrNull(order.trigger_price),
+      price: toNumberOrNull(order.price),
+      state: handleStateOf(rep.status),
+      chain: Promise.resolve(),
+    };
+    handles.byHandle.set(entry.handle, entry);
+    handles.byActionId.set(primary.id, entry);
+    handles.byAskId.set(ask.id, entry);
+    return { ...rep, value: toOrderHandle(entry, rep) };
+  }
+
+  async function handleAmend(ask: DoorAsk, rawInput: unknown): Promise<DoorReport> {
+    const parsed = AmendInput.safeParse(rawInput ?? {});
+    if (!parsed.success) throw new Unsendable(`invalid amend input: ${parsed.error.issues[0]?.message ?? "wrong shape"}`);
+    const { handle, trigger_price, price, qty } = parsed.data;
+    const entry = handles.byHandle.get(handle);
+    if (!entry) throw new Unsendable(`unknown order handle ${handle}`);
+
+    const run = async (): Promise<DoorReport> => {
+      const current = getAction(deps.db, entry.actionId);
+      if (entry.state === "filled" || current?.state === "done") {
+        entry.state = "filled";
+        const val: AmendResult = { handle: entry.handle, state: "filled", trigger_price: entry.triggerPrice, price: entry.price, at: Date.now() };
+        return { ask: ask.id, status: "done", value: val };
+      }
+      if (trigger_price === undefined) throw new Unsendable("amend requires trigger_price");
+      const i = await deps.trading.instrumentFor(entry.orbId, entry.assets, entry.mode, { urgent: true });
+      const amount = qty === undefined || qty === "held" ? "held" : unitsOf(qty, i.qty_decimals, i.qty_asset);
+      await deps.trading.armStop(ask.mission, decimalText(trigger_price), COMPOSER, {
+        qty: amount,
+        ask: { id: ask.id, to: ask.to, block: ask.block },
+        coin: entry.assets,
+        orbId: entry.orbId,
+        instrument: i,
+        ...(price !== undefined ? { price: decimalText(price) } : {}),
+        replace: true,
+      });
+      const made = deps.trading.actionsOfAsk(ask.mission, ask.id);
+      const rep = reportOf(deps.db, ask.id, made);
+      const replacement = made.find((a) => a.kind !== "cancel");
+      if (replacement) {
+        entry.actionId = replacement.id;
+        handles.byActionId.set(replacement.id, entry);
+      }
+      entry.triggerPrice = toNumberOrNull(trigger_price);
+      if (price !== undefined) entry.price = toNumberOrNull(price);
+      const nextState: AmendResult["state"] = rep.status === "done" ? "filled" : "resting";
+      entry.state = nextState;
+      const val: AmendResult = {
+        handle: entry.handle,
+        state: nextState,
+        trigger_price: entry.triggerPrice,
+        price: rep.price ?? entry.price,
+        at: Date.now(),
+      };
+      return { ...rep, value: val };
+    };
+
+    const next = entry.chain.then(run, run);
+    entry.chain = next.then(() => undefined, () => undefined);
+    return next;
+  }
+
+  async function handleCancel(ask: DoorAsk, rawInput: unknown): Promise<DoorReport> {
+    const parsed = CancelInput.safeParse(rawInput ?? {});
+    if (!parsed.success) throw new Unsendable(`invalid cancel input: ${parsed.error.issues[0]?.message ?? "wrong shape"}`);
+    const entry = handles.byHandle.get(parsed.data.handle);
+    if (!entry) throw new Unsendable(`unknown order handle ${parsed.data.handle}`);
+
+    const run = async (): Promise<DoorReport> => {
+      const current = getAction(deps.db, entry.actionId);
+      const decimals = current && current.trade ? baseOf(tradeOf(current).mode.moves(tradeOf(current).ticket)).decimals : 0;
+      const alreadyFilled = current ? Number(decimalOf(filledOf(deps.db, current.id), decimals)) : 0;
+      if (entry.state === "cancelled" || entry.state === "filled") {
+        const val: CancelResult = { handle: entry.handle, state: entry.state, filled_qty: alreadyFilled, at: Date.now() };
+        return { ask: ask.id, status: "done", value: val };
+      }
+      if (current?.state === "done") {
+        entry.state = "filled";
+        const val: CancelResult = { handle: entry.handle, state: "filled", filled_qty: alreadyFilled, at: Date.now() };
+        return { ask: ask.id, status: "done", value: val };
+      }
+      await deps.trading.cancelAction(entry.actionId, COMPOSER, { id: ask.id, to: ask.to, block: ask.block });
+      const after = getAction(deps.db, entry.actionId);
+      const filledQty = after ? Number(decimalOf(filledOf(deps.db, after.id), decimals)) : alreadyFilled;
+      const finalState: CancelResult["state"] = after?.state === "done" && filledQty > 0 ? "filled" : "cancelled";
+      entry.state = finalState;
+      const val: CancelResult = { handle: entry.handle, state: finalState, filled_qty: filledQty, at: Date.now() };
+      return { ask: ask.id, status: "done", value: val };
+    };
+
+    const next = entry.chain.then(run, run);
+    entry.chain = next.then(() => undefined, () => undefined);
+    return next;
+  }
+
+  async function handleClose(ask: DoorAsk, rawInput: unknown): Promise<DoorReport> {
+    const rawObj = z.record(z.string(), z.unknown()).safeParse(rawInput ?? {});
+    const meta = metaFor(ask.mission);
+    const use = meta.uses?.[ask.to];
+    const modeHint = use && typeof use === "object" ? (use.mode ?? "spot") : "spot";
+    const unwrapped = rawObj.success && typeof rawObj.data[modeHint] === "object" && rawObj.data[modeHint] !== null
+      ? rawObj.data[modeHint]
+      : rawObj.success && typeof rawObj.data.spot === "object" && rawObj.data.spot !== null
+        ? rawObj.data.spot
+        : rawObj.success && typeof rawObj.data.perp === "object" && rawObj.data.perp !== null
+          ? rawObj.data.perp
+          : (rawInput ?? {});
+    const parsed = CloseInput.safeParse(unwrapped);
+    if (!parsed.success) throw new Unsendable(`invalid close input: ${parsed.error.issues[0]?.message ?? "wrong shape"}`);
+    const input = parsed.data;
+    if (input.fraction !== undefined && !(input.fraction > 0 && input.fraction <= 1)) {
+      throw new Unsendable("close fraction must satisfy 0 < fraction <= 1.0");
     }
-    await deps.trading.close(ask.mission, amount === undefined ? undefined : String(amount), COMPOSER, { ask: { id: ask.id, to: ask.to, block: ask.block, expect: askExpectValid }, coin: coin.data, exit, orbId: lane.orb_id, instrument: i, ...(held ? { held: true } : {}) });
-    return deps.trading.actionsOfAsk(ask.mission, ask.id);
+    const { lane, mode, coin } = resolveScope(ask.mission, ask.to, input.assets);
+    const i = await deps.trading.instrumentFor(lane.orb_id, coin, mode, { urgent: true });
+    const askExpectValid = filterExpect(input.expect, input.type ?? "market", false);
+
+    let amount: bigint | undefined;
+    let held = false;
+    if (input.qty !== undefined && input.qty !== "held") {
+      amount = unitsOf(input.qty, i.qty_decimals, i.qty_asset);
+    } else if (input.fraction !== undefined && input.fraction < 1) {
+      const pos = positionOf(deps.db, ask.mission, i.qty_asset, lane.orb_id);
+      const scaledFrac = BigInt(Math.round(input.fraction * 1_000_000));
+      amount = (pos * scaledFrac) / 1_000_000n;
+    } else {
+      held = true;
+    }
+
+    const exit = Exit.parse({
+      type: input.type ?? "market",
+      ...(input.price !== undefined ? { price: decimalText(input.price) } : {}),
+    });
+
+    if (input.trade_id && held && exit.type === "market") {
+      await deps.trading.closeBranch(ask.mission, [input.trade_id], COMPOSER, { id: ask.id, to: ask.to });
+    } else {
+      await deps.trading.close(ask.mission, amount === undefined ? undefined : String(amount), COMPOSER, {
+        ask: { id: ask.id, to: ask.to, block: ask.block, expect: askExpectValid },
+        coin,
+        exit,
+        orbId: lane.orb_id,
+        instrument: i,
+        ...(held ? { held: true } : {}),
+      });
+    }
+
+    const made = deps.trading.actionsOfAsk(ask.mission, ask.id);
+    if (!made.length) return { ask: ask.id, status: "failed", reason: "nothing to close until what is in flight settles", error: { kind: "venue", message: "nothing to close until what is in flight settles" } };
+    const rep = reportOf(deps.db, ask.id, made);
+    const val: CloseResult = {
+      trade_id: input.trade_id ?? rep.trade ?? made[0]!.trade_id,
+      state: "filled",
+      price: rep.price ?? 0,
+      qty: rep.filled !== undefined ? Number(rep.filled) : 0,
+      pnl_usd: null,
+      slippage: null,
+      at: Date.now(),
+    };
+    return { ...rep, value: val };
   }
 
   return async (ask: DoorAsk): Promise<DoorReport> => {
-    // A resent ask finds what it made the first time (runtime rule 8).
-    // If the mission is already closed, always answer from the recorded actions and never dispatch again (F14).
+    const finish = (rep: DoorReport): DoorReport => {
+      if (rep.status === "sent" || rep.status === "unknown") handles.pendingAsks.add(ask.id);
+      else handles.pendingAsks.delete(ask.id);
+      return rep;
+    };
     const made = deps.trading.actionsOfAsk(ask.mission, ask.id);
     if (made.length) {
       const rep = reportOf(deps.db, ask.id, made);
       const closed = row(z.object({ state: z.string() }), deps.db.query("SELECT state FROM missions WHERE id = ?").get(ask.mission))?.state === "closed";
-      if (closed || made.some((a) => a.kind !== "cancel") || rep.status === "failed") return rep;
+      if (closed || made.some((a) => a.kind !== "cancel") || rep.status === "failed") {
+        const existing = handles.byAskId.get(ask.id);
+        return finish(existing ? { ...rep, value: toOrderHandle(existing, rep) } : rep);
+      }
     }
+    handles.inFlightAsks.add(ask.id);
     try {
-      const out = await call(ask);
-      if (!Array.isArray(out)) return out;
-      if (!out.length) return { ask: ask.id, status: "failed", reason: "nothing to sell until what is in flight settles" };
-      // While only a stop's cancel exists (it didn't settle in time), the answer is `sent`, filled 0 (`reportOf`).
-      return reportOf(deps.db, ask.id, out);
+      const v2 = V2AskBody.safeParse(ask.body ?? {});
+      if (!v2.success) throw new Unsendable("the ask body must name a tool");
+      const dot = v2.data.tool.lastIndexOf(".");
+      const op = dot >= 0 ? v2.data.tool.slice(dot + 1) : v2.data.tool;
+      if (op === "trade") return finish(await handleTrade(ask, v2.data.input));
+      if (op === "amend") return finish(await handleAmend(ask, v2.data.input));
+      if (op === "cancel") return finish(await handleCancel(ask, v2.data.input));
+      if (op === "close") return finish(await handleClose(ask, v2.data.input));
+      throw new Unsendable(`unsupported door tool ${v2.data.tool}`);
     } catch (err) {
       if (err instanceof Unsendable || err instanceof Refused || err instanceof Refusal || err instanceof TradeRefused) {
-        // A door refusal raised before `enter` (the instrument lookup) is journaled here; `enter` journals its own.
         if (err instanceof Refused) {
-          const m = deps.db.query("SELECT sector_id FROM missions WHERE id = ?").get(ask.mission) as { sector_id: number } | null;
-          if (m) deps.db.transaction(() => { if (!refusalOfAsk(deps.db, ask.mission, ask.id)) journalRefusal(deps.db, m.sector_id, ask.mission, String((ask.body as { order?: { side?: unknown } } | null)?.order?.side ?? ""), err, ask.id); }).immediate();
+          const m = row(z.object({ sector_id: z.number() }), deps.db.query("SELECT sector_id FROM missions WHERE id = ?").get(ask.mission));
+          const rawInput = z.looseObject({ input: z.record(z.string(), z.unknown()).optional() }).safeParse(ask.body).data?.input;
+          let side = typeof rawInput?.side === "string" ? rawInput.side : "";
+          if (!side && rawInput) {
+            for (const v of Object.values(rawInput)) {
+              const nested = z.looseObject({ side: z.string().optional() }).safeParse(v);
+              if (nested.success && nested.data.side) {
+                side = nested.data.side;
+                break;
+              }
+            }
+          }
+          if (m && side) {
+            try {
+              deps.db.transaction(() => { if (!refusalOfAsk(deps.db, ask.mission, ask.id)) journalRefusal(deps.db, m.sector_id, ask.mission, side, err, ask.id); }).immediate();
+            } catch {
+              // Best-effort refusal journal: never crash the door bridge if the mission/side schema rejects it.
+            }
+          }
         }
-        return { ask: ask.id, status: "refused", reason: err.message };
+        return finish({ ask: ask.id, status: "refused", reason: err.message, error: { kind: "refused", message: err.message } });
       }
-      return { ask: ask.id, status: "failed", reason: err instanceof Error ? err.message : String(err) };
+      const message = err instanceof Error ? err.message : String(err);
+      return finish({ ask: ask.id, status: "failed", reason: message, error: { kind: "venue", message } });
+    } finally {
+      handles.inFlightAsks.delete(ask.id);
     }
   };
 }
 
 /**
- * Later door answers (order rule 10): each time an action a composer ask made is recorded, a new state or a fill, the
- * mission's program takes the ask's answer again on the connection the ask went to, built by the same `reportOf` as the
- * first answer, so the two can't disagree. An ask the program no longer waits on is dropped by the composer itself.
- * It never waits on the program: the record that tells it may be inside that program's own door call.
+ * Later door answers: when an action settles from `sent`/`unknown`, deliver the connection reply
+ * to resolve the pending `call` node; when an already-settled resting handle updates (fill, cancel),
+ * deliver a live `order_update` event so Composer updates its `let`-bound `OrderHandle` immediately.
  */
-export function answerLater(deps: { db: Database; trading: Trading; program: (missionId: number) => { deliver: (event: unknown) => Promise<void> } | undefined; log?: (event: string, detail?: Record<string, unknown>) => void }) {
+export function answerLater(deps: {
+  db: Database;
+  trading: Trading;
+  program: (missionId: number) => { deliver: (event: unknown) => Promise<void> } | undefined;
+  handles?: HandleRegistry;
+  log?: (event: string, detail?: Record<string, unknown>) => void;
+}) {
   let seq = 0;
   const offAsk = deps.trading.onAsk((missionId, ask) => {
+    if (deps.handles?.inFlightAsks.has(ask.id)) return;
     const program = deps.program(missionId);
     if (!program) return;
-    const report = reportOf(deps.db, ask.id, deps.trading.actionsOfAsk(missionId, ask.id));
-    const event = { kind: "connection", id: `door:${ask.id}:later:${++seq}`, connection: ask.to, time: Date.now(), body: report };
-    void program.deliver(event).catch((error) => deps.log?.("composer.later-answer-failed", { ask: ask.id, reason: error instanceof Error ? error.message : String(error) }));
+    const actions = deps.trading.actionsOfAsk(missionId, ask.id);
+    const report = reportOf(deps.db, ask.id, actions);
+    if (report.status === "sent" || report.status === "unknown") return;
+    const wasPending = deps.handles?.pendingAsks.delete(ask.id) ?? false;
+    const entry = deps.handles?.byAskId.get(ask.id)
+      ?? actions.map((a) => deps.handles?.byActionId.get(a.id)).find((e) => e !== undefined);
+    const nonCancel = actions.find((a) => a.kind !== "cancel");
+    const cancelled = actions.some((a) => a.kind !== "cancel" && a.state === "failed" && (a.reason?.toLowerCase().includes("cancel") ?? false));
+    const nextState: OrderHandle["state"] = cancelled ? "cancelled" : handleStateOf(report.status);
+    if (wasPending || !entry) {
+      if (report.status === "failed" || report.status === "refused") {
+        if (entry) entry.state = "rejected";
+        const errEvent = {
+          kind: "connection",
+          id: `door:${ask.id}:later:${++seq}`,
+          connection: ask.to,
+          time: Date.now(),
+          error: {
+            kind: report.status === "refused" ? "refused" : "venue",
+            message: report.reason ?? "order failed",
+            ask: ask.id,
+          },
+        };
+        void program.deliver(errEvent).catch((error) => deps.log?.("composer.later-answer-failed", { ask: ask.id, reason: error instanceof Error ? error.message : String(error) }));
+        return;
+      }
+      if (entry) {
+        if (nonCancel && nonCancel.id !== entry.actionId) {
+          entry.actionId = nonCancel.id;
+          deps.handles?.byActionId.set(nonCancel.id, entry);
+        }
+        entry.state = nextState;
+        if (report.price !== undefined) entry.price = report.price;
+      }
+      const orderValue: OrderHandle = {
+        handle: entry?.handle ?? (nonCancel ? `ord_${nonCancel.id}` : `ord_${ask.id}`),
+        trade_id: report.trade ?? entry?.tradeId ?? nonCancel?.trade_id ?? "",
+        state: nextState,
+        price: report.price ?? entry?.price ?? null,
+        qty: report.filled !== undefined ? Number(report.filled) : 0,
+        trigger_price: entry?.triggerPrice ?? null,
+        slippage: null,
+        fee_usd: null,
+        at: Date.now(),
+      };
+      const event = {
+        kind: "connection",
+        id: `door:${ask.id}:later:${++seq}`,
+        connection: ask.to,
+        time: Date.now(),
+        body: { ask: ask.id, value: orderValue },
+      };
+      void program.deliver(event).catch((error) => deps.log?.("composer.later-answer-failed", { ask: ask.id, reason: error instanceof Error ? error.message : String(error) }));
+      return;
+    }
+    entry.state = nextState;
+    if (report.price !== undefined) entry.price = report.price;
+    const updateEvent = {
+      kind: "order_update",
+      id: `order_update:${entry.handle}:${++seq}`,
+      mission: missionId,
+      handle: entry.handle,
+      time: Date.now(),
+      order: {
+        handle: entry.handle,
+        trade_id: report.trade ?? entry.tradeId,
+        state: nextState,
+        price: report.price ?? entry.price,
+        qty: report.filled !== undefined ? Number(report.filled) : 0,
+        trigger_price: entry.triggerPrice,
+        slippage: null,
+        fee_usd: null,
+        at: Date.now(),
+      },
+    };
+    void program.deliver(updateEvent).catch((error) => deps.log?.("composer.order-update-failed", { handle: entry.handle, reason: error instanceof Error ? error.message : String(error) }));
   });
   const offGone = deps.trading.onGone((missionId, gone) => {
     const program = deps.program(missionId);

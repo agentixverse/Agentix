@@ -6,6 +6,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, write
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { canonicalHash } from "@agentix/kernel";
+import { installEverythingOver } from "../fixtures/install";
 
 // A realistic default for a file that boots a host (testing rule 2); a test that needs longer says why.
 setDefaultTimeout(30_000);
@@ -72,8 +73,11 @@ async function until(check: () => Promise<boolean>, ms = 6000) {
   }
   throw new Error("timed out waiting");
 }
-const paperSector = (h: Awaited<ReturnType<typeof start>>, command_id = "sector-cmd-1") =>
-  h.call("POST", "/sectors", { command_id, name: "Paper desk", mode: "paper" });
+const paperSector = async (h: Awaited<ReturnType<typeof start>>, command_id = "sector-cmd-1") => {
+  const r = await h.call("POST", "/sectors", { command_id, name: "Paper desk", mode: "paper" });
+  if (r.status < 300) await installEverythingOver(h.call, r.body.id);
+  return r;
+};
 const orbBody = (sector_id: number, command_id = "orb-cmd-0001") => ({
   command_id,
   sector_id,
@@ -237,6 +241,7 @@ describe("creating a paper orb", () => {
   test("a paper thread can't go in a live sector", async () => {
     const h = await start(tempDir());
     const live = (await h.call("POST", "/sectors", { command_id: "live-sector-1", name: "Live", mode: "live" })).body;
+    await installEverythingOver(h.call, live.id);
     const res = await h.call("POST", "/orbs", orbBody(live.id));
     expect(res.status).toBe(400);
     expect(res.body.error).toContain("live sector");

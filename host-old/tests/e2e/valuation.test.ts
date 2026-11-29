@@ -8,6 +8,7 @@ import { Money } from "@agentix/kernel";
 import { migrate } from "../../src/infrastructure/database";
 import { revokeRelease } from "../../src/trading/revoking";
 import { createValuation, NoValue, setPriceSource, valueInUsd } from "../../src/trading/valuation";
+import { installEverythingOver } from "../fixtures/install";
 
 // A realistic default for a file that boots a host (testing rule 2); a test that needs longer says why.
 setDefaultTimeout(30_000);
@@ -217,6 +218,7 @@ describe("through the API, with the real paper venue", () => {
     };
     const money = { amount: "1000000000000000000", asset: "paper:eth", decimals: 18 };
     const paper = (await call("POST", "/sectors", { command_id: "s-p-0001", name: "P", mode: "paper" })).body;
+    await installEverythingOver(call, paper.id);
     const r = await call("POST", `/sectors/${paper.id}/value`, { money });
     expect(r.status).toBe(200);
     expect(r.body.source).toBe("paper-dex");
@@ -228,6 +230,7 @@ describe("through the API, with the real paper venue", () => {
     expect(usdc.body.usd.amount).toBe("100000000");
 
     const live = (await call("POST", "/sectors", { command_id: "s-l-0001", name: "L", mode: "live" })).body;
+    await installEverythingOver(call, live.id);
     const none = await call("POST", `/sectors/${live.id}/value`, { money });
     expect(none.status).toBe(409);
     expect(none.body.error).toContain("no price source");

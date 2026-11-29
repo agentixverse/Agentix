@@ -132,6 +132,77 @@ function toMessages(entries: Entry[]): ModelMessage[] {
   return out;
 }
 
+const MONEY_TOOLS = new Set(["trade", "amend", "cancel", "close", "transfer"]);
+
+/**
+ * Validates a `scout.ask` structured reply against its declared `output_schema` (agentix: 2 §4.3).
+ * Returns `null` when valid, or a concise error message describing the schema mismatch.
+ */
+export function validateScoutAskOutput(output: unknown, outputSchema: unknown): string | null {
+  const schema = RecordShape.safeParse(outputSchema);
+  if (!schema.success) return null;
+  const s = schema.data;
+  if (s.type === "object") {
+    const rec = RecordShape.safeParse(output);
+    if (!rec.success) return "scout.ask output must be a JSON object";
+    if (Array.isArray(s.required)) {
+      for (const key of s.required) {
+        if (typeof key === "string" && !(key in rec.data)) {
+          return `scout.ask output missing required property "${key}"`;
+        }
+      }
+    }
+    const props = RecordShape.safeParse(s.properties);
+    if (props.success) {
+      for (const [k, propSchemaRaw] of Object.entries(props.data)) {
+        if (!(k in rec.data)) continue;
+        const propSchema = RecordShape.safeParse(propSchemaRaw);
+        if (!propSchema.success) continue;
+        const val = rec.data[k];
+        const pt = propSchema.data.type;
+        if (pt === "boolean" && typeof val !== "boolean") return `scout.ask "${k}" must be boolean`;
+        if (pt === "string" && typeof val !== "string") return `scout.ask "${k}" must be string`;
+        if ((pt === "number" || pt === "integer") && typeof val !== "number") return `scout.ask "${k}" must be number`;
+        if (typeof val === "number") {
+          if (pt === "integer" && !Number.isInteger(val)) return `scout.ask "${k}" must be integer`;
+          if (typeof propSchema.data.minimum === "number" && val < propSchema.data.minimum) {
+            return `scout.ask "${k}" (${val}) is below minimum ${propSchema.data.minimum}`;
+          }
+          if (typeof propSchema.data.maximum === "number" && val > propSchema.data.maximum) {
+            return `scout.ask "${k}" (${val}) exceeds maximum ${propSchema.data.maximum}`;
+          }
+        }
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Derives Scout's non-money tool exposure strictly from an `agentix: 2` deployment's `uses` map (§4.5):
+ * exposes read-only tools + non-money channel send tools, and NEVER exposes money tools (`trade`/`amend`/`cancel`/`close`/`transfer`).
+ */
+export function scoutAllowedChannelHandles(file: string | null | undefined): { handle: string; thread: string }[] {
+  if (!file) return [];
+  try {
+    const parsed = z
+      .looseObject({
+        uses: z.record(z.string(), z.looseObject({ thread: z.string().optional(), orb: z.string().optional() })).optional(),
+      })
+      .safeParse(JSON.parse(file));
+    if (!parsed.success || !parsed.data.uses) return [];
+    const out: { handle: string; thread: string }[] = [];
+    for (const [handle, u] of Object.entries(parsed.data.uses)) {
+      if (typeof u.thread === "string" && u.thread && !MONEY_TOOLS.has(u.thread) && u.thread !== "scout" && u.thread !== "indicators") {
+        out.push({ handle, thread: u.thread });
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
 export type BlockToolName = "select" | "read" | "fill" | "set";
 
 const NO_MODEL = "no model is set";
@@ -331,22 +402,36 @@ export function createMissionScouts(deps: {
     }).immediate();
   }
 
-  /** Whether the block with this stable id asks the scout for a go or no-go, read from its deployment's strategy file. */
+  /** Whether the `agentix: 2` node with this stable id is a `scout.ask` call, read from its deployment's strategy file. */
   function asksGo(d: Database, m: Mission, blockId: unknown): boolean {
     if (typeof blockId !== "string" || m.deployment_id === null) return false;
     const file = rowsOf(z.object({ file: z.string().nullable() }), d.query("SELECT file FROM deployments WHERE id = ?").all(m.deployment_id))[0]?.file;
     if (!file) return false;
-    const find = (node: unknown): unknown => {
-      if (!node || typeof node !== "object") return undefined;
-      const n = node as { id?: unknown; children?: unknown[] };
-      if (n.id === blockId) return n;
-      for (const child of n.children ?? []) {
-        const found = find(child);
-        if (found) return found;
+    const NodeCheck = z.looseObject({
+      id: z.string().optional(),
+      kind: z.string().optional(),
+      tool: z.string().optional(),
+      children: z.array(z.unknown()).optional(),
+      then: z.array(z.unknown()).optional(),
+      else: z.array(z.unknown()).optional(),
+    });
+    const find = (node: unknown): z.infer<typeof NodeCheck> | undefined => {
+      const parsed = NodeCheck.safeParse(node);
+      if (!parsed.success) return undefined;
+      if (parsed.data.id === blockId) return parsed.data;
+      for (const list of [parsed.data.children, parsed.data.then, parsed.data.else]) {
+        if (!list) continue;
+        for (const child of list) {
+          const found = find(child);
+          if (found) return found;
+        }
       }
       return undefined;
     };
-    return (find((JSON.parse(file) as { tree?: unknown }).tree) as { asks_scout?: unknown } | undefined)?.asks_scout === "go";
+    const doc = z.looseObject({ tree: z.unknown().optional() }).safeParse(JSON.parse(file));
+    if (!doc.success) return false;
+    const target = find(doc.data.tree);
+    return target?.kind === "call" && typeof target.tool === "string" && target.tool.endsWith(".ask");
   }
 
   /**

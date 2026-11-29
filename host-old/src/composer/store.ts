@@ -26,20 +26,32 @@ function fittedValuesOf(raw: string | null): Record<string, number> {
   }
 }
 
-/** Turns fitted open values into written connections: the runnable file the composer loads. */
+const InputsDoc = z.looseObject({
+  inputs: z
+    .record(
+      z.string(),
+      z.looseObject({
+        by: z.string().optional(),
+        default: z.unknown().optional(),
+      }),
+    )
+    .optional(),
+});
+
+/** Materializes deploy-time `inputs` (`by: "deploy"`) into fixed defaults for Composer execution. */
 export function materializeOpen(file: string, values: Record<string, number>): string {
   try {
-    const parsed = JSON.parse(file) as { connections?: Record<string, Record<string, unknown>> } & Record<string, unknown>;
-    const conns = parsed.connections;
-    if (!conns) return file;
+    const parsed = InputsDoc.safeParse(JSON.parse(file));
+    if (!parsed.success || !parsed.data.inputs) return file;
+    const inputs = { ...parsed.data.inputs };
     let changed = false;
-    for (const [name, conn] of Object.entries(conns)) {
-      if (conn.set_by === "open" && values[name] !== undefined) {
-        conns[name] = { ...conn, set_by: "written", is: values[name] };
+    for (const [name, inp] of Object.entries(inputs)) {
+      if (inp.by === "deploy" && values[name] !== undefined) {
+        inputs[name] = { ...inp, by: "fixed", default: values[name] };
         changed = true;
       }
     }
-    return changed ? JSON.stringify(parsed) : file;
+    return changed ? JSON.stringify({ ...parsed.data, inputs }) : file;
   } catch {
     return file;
   }

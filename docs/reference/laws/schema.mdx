@@ -21,7 +21,7 @@ A retried command finds what it already made, by its `command_id`, compared with
 | `deployment_lanes` | one row per `trade` connection: `deployment_id`, `connection`, `orb_id`, `stopped_at` |
 | `missions` | deployment, state, started_by. A mission's coins are its trades' coins, and each of its trades carries its own orb. A position is what one mission holds of one coin, summed over its trades. The trade it opened with is read from its entry, never copied |
 | `journal` | typed entries, fills among them, stored per sector, each with the `mission_id` it belongs to, or none. The database refuses updates and deletes |
-| `actions` | the door's record: one row per action, its trade as [its mode's JSON](/modes/overview#an-order), kept whole, its state, its `trade_id` (the entry it opens or the trade it closes, build plan 6.8a), and its `decided_price` ([expectations](/reference/composer/expectations), build plan 8.2a) |
+| `actions` | the door's record: one row per action, its trade as [its mode's JSON](/modes/overview#an-order), kept whole, its state, its `trade_id` (the entry it opens or the trade it closes), and its `decided_price` ([composer rules](/reference/composer/overview)) |
 | `templates`, `template_versions` | a template and its versions, each with its blocks and its own values; a version never changes |
 | `tests` | tests run in the studio: setup, state and report. A test writes nothing else: its trades are calculated, and appear only in the report |
 | `managers` | one per mission: its state, and the journal `seq` it has read to |

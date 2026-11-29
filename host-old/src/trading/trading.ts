@@ -1525,6 +1525,38 @@ export function createTrading(deps: {
       return getMission(d, missionId)!;
     },
 
+    /** Cancels one in-flight action by id (idempotent: returns null if already settled/not in flight). */
+    async cancelAction(actionId: string, by: By = USER, ask?: AskRef): Promise<Action | null> {
+      const d = db();
+      let cancelId: string | null = null;
+      d.transaction(() => {
+        const target = getAction(d, actionId);
+        if (!target || !isInFlight(target)) return;
+        const existing = target.mission_id !== null
+          ? actionsOf(d, target.mission_id).find((a) => a.kind === "cancel" && a.target_id === target.id && a.state !== "failed")
+          : undefined;
+        if (existing) {
+          cancelId = existing.id;
+          return;
+        }
+        const id = `act_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+        d.query(
+          `INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, target_id, trade, usd, trade_id, state, started_by, decided_price, expect, created_at)
+           VALUES (?, ?, ?, ?, ?, 'cancel', ?, NULL, 0, ?, 'requested', ?, NULL, NULL, ?)`
+        ).run(id, target.sector_id, target.orb_id, target.mission_id, target.thread_id, target.id, target.trade_id, by.kind, Date.now());
+        const minted = row(ActionRow, d.query("SELECT * FROM actions WHERE id = ?").get(id));
+        if (minted) {
+          cancelId = minted.id;
+          if (ask) stamp(d, ask, [minted]);
+        }
+      }).immediate();
+      if (cancelId !== null) {
+        await track(send(cancelId));
+        return getAction(d, cancelId);
+      }
+      return null;
+    },
+
     /**
      * You press the kill switch. `flatten` is on the record before anything closes, so nothing
      * opens behind it and a crash only delays the closes.
@@ -1595,8 +1627,16 @@ export function createTrading(deps: {
       if (!d) return;
       const reason = kind === "unauthorized" ? "login_refused" : "unanswering";
       d.transaction(() => {
-        if (standing) raiseKill(d, s.sector_id, { reason, scope: { kind: "orb", id: s.orb_id }, detail: s.thread, why: `${s.thread}: ${kind === "unauthorized" ? "its login is missing, wrong or expired" : "its venue isn't answering"}` }, HOST);
-        else liftKill(d, s.sector_id, `${reason}:orb-${s.orb_id}:${s.thread}`, `${s.thread} is answering again`, HOST, "conditionMet");
+        if (standing) {
+          // Never raise `login_refused` on an orb that is still in `created` state (credentials not configured yet).
+          if (kind === "unauthorized" && s.orb_id > 0) {
+            const orb = row(z.object({ state: z.string() }), d.query("SELECT state FROM orbs WHERE id = ?").get(s.orb_id));
+            if (orb && orb.state === "created") return;
+          }
+          raiseKill(d, s.sector_id, { reason, scope: { kind: "orb", id: s.orb_id }, detail: s.thread, why: `${s.thread}: ${kind === "unauthorized" ? "its login is missing, wrong or expired" : "its venue isn't answering"}` }, HOST);
+        } else {
+          liftKill(d, s.sector_id, `${reason}:orb-${s.orb_id}:${s.thread}`, `${s.thread} is answering again`, HOST, "conditionMet");
+        }
       }).immediate();
     },
 

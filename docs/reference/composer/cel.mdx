@@ -1,75 +1,83 @@
 ---
 title: "CEL"
-description: "The formulas that decide what may pass. A formula gives an answer, and the block decides what to do with it."
+description: "How formulas work in agentix: 2 — the 3 strict syntax laws, built-in now clock, Cap'n Web pure thread tool calls, and lexical scope."
 ---
 
-<Note>**Settled, partly built.** Built in the composer (build plans 6.5 and 6.3c): parsing, type checking and running on one engine, `$("…")` with a literal selector, the five list functions, the checks, the cost limit, and the names each formula reads, each typed from its schema on the surface (6.3). A formula is run by the loop from 6.6a. Decided 2026-11-14, corrected 2026-11-15, and built in 6.7e: a connection's names are `body` (a list, newest first, so `sol.body[1].close` is the bar before the newest), `as_of` and `age`, and `range` went. [How to read the spec](/reference/conventions).</Note>
+Every decision, computation, and dynamic payload field in an `agentix: 2` strategy is a **CEL** (Common Expression Language) expression. CEL expressions are pure, terminating, statically type-checked at `check()`, and evaluated deterministically against the current cycle snapshot.
 
-## Fields
+## The 3 Strict Syntax Laws
 
-| Part | Is |
-|---|---|
-| The engine | `cel-core`, a Rust library for CEL, the Common Expression Language, with a type checker. It parses, checks and runs every formula, and builds to WebAssembly, so it runs inside the composer. It is vendored at an unreleased revision until a release has what the composer needs (build plan, the composer's ledger row) |
-| `$("…")` | a function we add, beside the five list functions of rule 1. It takes a [selector](/reference/composer/selectors) and gives the matching blocks' stores and properties, in tree order |
-| The checks | the engine's type checker, with every name typed from its JSON Schema, and the answer's type on every run |
-| The cost limit | a cap on how much work one formula may do |
+1. **One condition key:** Condition expressions always use `"if"` — on [`wait`](/reference/composer/blocks/wait), [`if`](/reference/composer/groups/if), and [`watch`](/reference/composer/groups/watch).
+2. **One expression rule:** Formula-only slots (`if`, `let.values`, `set.values`, and combinator `state` initializers) are **always bare CEL strings**. The wrapper `{ "cel": "..." }` exists **exclusively inside JSON data payloads (`call.input`)** where static JSON literals and dynamic formulas mix.
+3. **One trigger rule:** `"on"` exists **exclusively on `watch`**. `wait` derives its wakeup subscriptions statically from the rooms, live order handles, and `now` referenced in its `"if"` expression.
 
-### What a formula sees
+```jsonc
+// Bare CEL strings in formula slots:
+{ "id": "bump_hw", "kind": "set", "values": { "high_water": "max(state.high_water, bars.body[0].close)" } }
 
-| Name | Is |
-|---|---|
-| a connection's name, such as `sol` or `sma50` | its `body`, `as_of`, `age` ([connections](/reference/composer/connections)) |
-| `self` | this block's own store and properties |
-| `$("selector")` | a list, in tree order, one item per block found: `{ number, title, type, tags, state, active, runs, passed_at, store }`. Read only |
-| `event` | the event being handled: `{ kind, room, id, time }`. `room` is absent on a `door`, `agent` or `edit` event |
-| everything else | plain CEL: `&&`, `>`, `map`, `filter`, `exists`, `all`, `size`, `has` |
+// { "cel": "..." } ONLY inside call.input:
+{
+  "id": "amend_stop",
+  "kind": "call",
+  "tool": "main.amend",
+  "try": true,
+  "input": {
+    "handle": { "cel": "stop_ord.handle" },
+    "trigger_price": { "cel": "max(stop, state.high_water - trail_atr * atr)" }
+  }
+}
+```
 
-### The checks
+## What Is in Scope
 
-See [the composer’s types](/reference/composer/types) for records, optional fields, and tagged choices.
+CEL expressions resolve names lexically from innermost to outermost scope:
 
-| Check | When | Catches |
+| Scope | Source | Example |
 |---|---|---|
-| Every name and field exists, and every operator fits what it is given | at save, by the engine's type checker, each name typed from its JSON Schema ([connections](/reference/composer/connections#the-type-of-every-name)), on every branch, taken or not | a connection, block or field that isn't there; text read as a number; `a \|\| b` where `b` is a number |
-| The answer's type | at save, from the type checked; and on every run | a guard that answers a number; anything a value brings that its schema didn't say |
+| **Built-in clock** | `now` (UTC epoch milliseconds for the current cycle; deterministic in replay) | `(now - entry.at) >= max_hold_ms` |
+| **Mutable state** | `state.<name>` declared on an enclosing combinator's `state` map | `max(state.high_water, bars.body[0].close)` |
+| **Lexical bindings** | Variables bound by preceding `let` leaves or `call.as` outputs in enclosing `line` scopes | `entry.price`, `stop_ord.state`, `verdict.qty`, `atr` |
+| **Rooms** | Room names declared in top-level `rooms`, each with `{ body, as_of, age }` | `bars.body[0].close`, `quotes.body[0].bid`, `bars.age` |
+| **Inputs** | Read-only parameters declared in top-level `inputs` | `pair`, `risk_atr`, `tp_r`, `max_hold_ms` |
+| **Pure tools** | `<uses-key>.<tool>(input)` for any `pure: true` tool on a capability in `uses` | `indicators.atr({'high': ..., 'low': ..., 'close': ..., 'time_period': 14})[0]` |
 
-## Rules
+There is no ambient `elapsed` variable — compute elapsed time explicitly using `now` (for example, `now - entry.at >= max_hold_ms`).
 
-1. **Standard CEL, plus `$("…")` and five list functions:** `sum`, `min`, `max` and `sort` take a list of numbers, and `flatten` a list of lists. Nothing else is added to the language, and CEL's `dyn()` isn't offered: it turns the type checks off. A list or map literal of mixed types, read where a type is wanted, is refused for the same reason.
-2. **A selector is a literal string.** `$("order")` is allowed; `$(self.target)` is refused.
-3. **CEL doesn't call a thread.** A call takes time, and CEL can't wait. A call is a function connection, gathered before the tree runs.
-4. **CEL doesn't compute an indicator.** That is a data thread's tool.
-5. **CEL doesn't write.**
-6. **A formula is parsed once and run many times.** It is parsed and checked at save, and its program is run on each event.
-7. **A formula that can't give an answer of the right type is can't say.** It is journaled, it blocks an entry, and it holds an exit.
-8. **Every formula is under a cost limit of 100,000, counted at save.** Cost is the formula's size times the sizes of the lists it nests through, a list's size being the longest its room's schema allows. Over the limit, it is refused with its cost and the limit. Two lists joined with `+` are as long as both; a flattened list is as long as its outer list times its inner lists.
-9. **A number is a decimal, and a whole number is not mixed with one in arithmetic.** Every number a formula reads from a connection, `self` or a store is a decimal, however the JSON wrote it. A whole number written in a formula is refused at save when arithmetic puts it beside a decimal, with the reason to write it as a decimal: `2.0 * atr14.body`, not `2 * atr14.body`. A comparison mixes them, exactly: `3 > 2.5` and `2 == 2.0` are true, and `9007199254740991 < x` is true when `x` is `9007199254740992.0`. A whole number written in a formula above 2^53 (9007199254740992) in magnitude is refused at save as too large to compare exactly, since a decimal can't hold every whole number past it; money, which can be larger, stays a whole-number string handled by the door, not by a formula.
+## Calling Pure Thread Tools in CEL (Cap'n Web)
 
-## Money too big for a number
+Any tool declared with `"pure": true` in its thread's `agx.json` (such as `indicators.ema`, `indicators.atr`, `indicators.min`, or any third-party pure quant thread) can be called directly inside CEL expressions:
 
-Not built: build plan 12.3b. A formula can't yet hold an amount in the smallest unit of ether. Until it can, a mode whose amounts need more than 15 significant digits is refused at check time with `money_too_large`.
-
-## Example
-
-```
-$("#breakout").exists(b, b.runs > 0) && sol.body[0].close > sma50.body && !$("order").exists(e, e.state == "waiting")
+```cel
+bars.body[0].low < indicators.min({'real': bars.body.map(b, b.low), 'time_period': 9})[2]
+  && bars.body[0].close > bars.body[0].open
 ```
 
-### Cases
+- **Raw return values:** Pure tools return their JSON output directly (no `{ body, as_of, age }` room envelope).
+- **Pipelining and deduplication:** During Phase 1 of every cycle, Composer compiles pure tool calls into a content-addressed Cap'n Web Gather Plan with `$ref` pipelining, automatic CSE deduplication, and `.map()` vectorization. See [The Runtime](/reference/composer/runtime).
+- **Static safety refusal:** Calling any `effect` or `money` tool (`pure !== true`) inside CEL is refused at `check()`.
 
-These cases are `packages/spec/cases/cel.json`, written and run by build plan 6.5.
+## Wait Wakeup Extraction
 
-| Case | What happens |
-|---|---|
-| A guard is written as `sol.body[0].close`, with no comparison | the checker refuses it at save: a guard must be true or false |
-| A formula names a connection that isn't plugged in | refused at save |
-| `sol.body[0].close > 1.0 \|\| sol.body[0].close`, whose other side is a number | refused at save: `\|\|` takes true or false, on both sides, taken or not |
-| `sol.body.map(a, sol.body.filter(b, b.close > a.close).size())` on a list of 1,000 | a million steps; refused at save if over the limit |
-| A formula needs "the best 2 of 50" | `sort` ranks the coins' numbers, and the formula takes the first two |
-| `sol.body[0].close - 2 * atr14.body` | refused at save: write `2.0`. Rule 9 |
-| `sol.body[0].close - 2.0 * atr14.body` | accepted |
-| A bar's close written `3598` in the JSON | read as `3598.0`: rule 9 |
-| `3 > 2.5`, `2 == 2.0` | true: a comparison mixes them |
-| `sol.body[0].close > 9007199254740993` | refused at save: too large to compare exactly. Rule 9 |
-| `"$("` inside a string | left alone: only `$("…")` outside a string is a selector |
+A `wait` leaf does not declare a separate trigger list. At `check()` time, Composer statically extracts every dependency referenced in `wait.if`:
 
+- Any `rooms` handle (`bars`, `quotes`) → wakes whenever that room delivers a new message (subject to its `wake` rule).
+- Any live `OrderHandle` binding (`stop_ord.state`) → wakes whenever the Door updates that handle from `orders.<thread>.{orb}.report` or `<orb>.amend`.
+- Any `state.<name>` key → wakes when updated.
+- `now` → wakes on the runtime clock.
+
+If `wait.if` references none of these, `check()` refuses the strategy because the `wait` could never wake up.
+
+## Formula Errors ("Can't Say")
+
+If a formula cannot produce a value at runtime — for example, indexing `bars.body[14]` before 15 bars have arrived, or dividing by zero — the evaluation yields **"can't say"**:
+
+- A `wait` or `watch` condition that can't say does not fire (holds).
+- An entry cannot pass while its condition or sizing formula can't say.
+- The runtime journals `block.cant_say` once per distinct reason until the formula succeeds again, avoiding log spam on every tick.
+
+## See Also
+
+- [Types](/reference/composer/types)
+- [Tool Outputs](/reference/composer/tool-outputs)
+- [The Runtime](/reference/composer/runtime)
+- [Uses, Inputs & Rooms](/reference/composer/uses-inputs-rooms)

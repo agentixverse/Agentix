@@ -1,0 +1,26 @@
+{/* Made by packages/spec/build.ts from the shape "composer.try-result". Don't edit: run `bun run build` there. */}
+
+<AccordionGroup>
+<Accordion title="ok">
+  <ResponseField name="ok" type={"true"} required>
+  </ResponseField>
+  <ResponseField name="value" type={"any"} required>
+  </ResponseField>
+  <ResponseField name="error" type={"null"} required>
+  </ResponseField>
+</Accordion>
+<Accordion title="err">
+  <ResponseField name="ok" type={"false"} required>
+  </ResponseField>
+  <ResponseField name="value" type={"null"} required>
+  </ResponseField>
+  <ResponseField name="error" type={"object"} required>
+    <Expandable title="fields">
+      <ResponseField name="kind" type={"\"refused\" | \"timeout\" | \"rate_limited\" | \"unauthorized\" | \"venue_down\" | \"skipped_in_test\" | \"failed\""} required>
+      </ResponseField>
+      <ResponseField name="message" type={"string"} required>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+</Accordion>
+</AccordionGroup>

@@ -26,7 +26,7 @@ const isOrigin = (h: string) => {
 };
 
 /** The tools capabilities own (capabilities "What each capability must serve"). A tool of its own can't take one of these names. */
-export const CAPABILITY_TOOLS: readonly string[] = ["bars", "quote", "depth", "mark", "funding", "items", "instruments", "trade", "cancel", "status", "statement", "transfer"];
+export const CAPABILITY_TOOLS: readonly string[] = ["bars", "quote", "quotes", "depth", "mark", "funding", "items", "instruments", "trade", "cancel", "status", "statement", "transfer"];
 /** The tools that move money: only the door calls them (tools rule 1). */
 export const MONEY_TOOLS: readonly string[] = ["trade", "cancel", "transfer"];
 
@@ -65,6 +65,7 @@ function broken(m: Manifest): string[] {
     [!!md && !md.intervals?.length && !md.quotes, "market_data must declare intervals or quotes"],
     [!!md?.intervals?.length && md.history_days === undefined, "intervals need history_days"],
     [c.simulated === true && !!c.transfer, "a simulated thread moves no real money, so it can't declare transfer"],
+    [c.simulated === true && c.fork === true, "a simulated thread is already fake money; it doesn't declare fork"],
     [!!c.credentials && !can.includes("secrets"), "credentials need the secrets permission"],
     [!!c.sign && !can.includes("wallet"), "sign needs the wallet permission"],
     [m.network?.custody === "thread" && c.simulated !== true && !c.credentials, "a live thread-custody network needs credentials"],
@@ -98,6 +99,8 @@ export type { Trade };
 
 export const kindOf = (m: Manifest) => (m.network ? "network" : m.requires ? "extension" : "data");
 export const isSimulated = (m: Manifest) => m.capabilities.simulated === true;
+export const isOffline = (m: Manifest) => m.offline === true;
+export const supportsFork = (m: Manifest) => m.capabilities.fork === true;
 /** A simulated network with a statement is a venue of its own, such as a testnet. Every other paper orb uses the paper venue. */
 export const isOwnVenue = (network: Manifest) => isSimulated(network) && !!network.capabilities.statement;
 export const servesQuotes = (m: Manifest) => m.capabilities.market_data?.quotes === true;

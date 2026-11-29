@@ -1,0 +1,11 @@
+{/* Made by packages/spec/build.ts from the shape "tool.quotes.input". Don't edit: run `bun run build` there. */}
+
+<ResponseField name="lists" type={"asset_list[]"} required>
+  The asset pairs to price in one batch.
+</ResponseField>
+<ResponseField name="at" type={"integer"}>
+  A past time, in epoch ms. Left out, it means now.
+</ResponseField>
+<ResponseField name="ttl_ms" type={"integer"}>
+  Optional thread-side ticker cache TTL hint, in ms.
+</ResponseField>

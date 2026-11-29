@@ -5,7 +5,7 @@ description: "How every money number you see is valued in US dollars, with when 
 
 import MoneyView from "/snippets/schema/money.view.mdx";
 
-<Note>**Settled, partly built.** Valuing any amount in USD from your price source is built (build history 1.4). The views below are build plan 8.1a. [How to read the spec](/reference/conventions).</Note>
+<Note>**Built.** Valuing amounts in USD from your price source and the money views below (`sectorValue`, `orbValue`, `orbBalances`, `figures`) are built and priced in a single batch `quotes` round-trip per view. [How to read the spec](/reference/conventions).</Note>
 
 A money view is a sum in US dollars from the books, with the time it was true and the holdings it covers.
 
@@ -53,5 +53,5 @@ Made from `money.view.schema.json`:
 |---|---|
 | `GET /sectors/:id/value` | the sector's value, as a money view |
 | `GET /orbs/:id/value` | the orb's value, as a money view |
-| `GET /orbs/:id/balances` | each asset held, with its `usd` and `as_of`, or `unpriced` with the reason |
+| `GET /orbs/:id/balances` | each asset held, with its `usd` and `as_of`, or `unpriced` with the reason — priced holdings ordered highest USD value first, followed by unpriced holdings sorted alphabetically by asset |
 | `GET /sectors/:id/figures` | the figures above, each a money view or a count, each saying its window |

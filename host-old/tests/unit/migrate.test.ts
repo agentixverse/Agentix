@@ -18,7 +18,7 @@ describe("migrate", () => {
       "0019-secrets",
       "0020-revoking",
       "0021-assets",
-      "0022-trade", "0023-no-bus-log", "0024-thread-store", "0025-spot-order-words", "0026-journal-mission", "0027-mission-exploring", "0028-drop-managers", "0029-door-counts-trades", "0030-deployment-file", "0031-action-ask", "0032-ask-sell", "0033-drop-briefs-and-scout-on", "0034-template-file", "0035-mission-checkins", "0036-deployment-explore", "0037-fitting", "0038-deployment-lanes", "0039-drop-legacy-orb-columns", "0040-tradespace-policy", "0041-action-ask-stop", "0042-order-expectations", "0043-old-template-shape", "0044-q5-drop-legacy-data"]);
+      "0022-trade", "0023-no-bus-log", "0024-thread-store", "0025-spot-order-words", "0026-journal-mission", "0027-mission-exploring", "0028-drop-managers", "0029-door-counts-trades", "0030-deployment-file", "0031-action-ask", "0032-ask-sell", "0033-drop-briefs-and-scout-on", "0034-template-file", "0035-mission-checkins", "0036-deployment-explore", "0037-fitting", "0038-deployment-lanes", "0039-drop-legacy-orb-columns", "0040-tradespace-policy", "0041-action-ask-stop", "0042-order-expectations", "0043-old-template-shape", "0044-q5-drop-legacy-data", "0045-sector-threads"]);
     expect(tables(db)).toContain("boots");
     expect(() => assertChecksMatch(db)).not.toThrow();
   });
@@ -397,7 +397,7 @@ describe("0044 q5 drop legacy data", () => {
     db.run("INSERT INTO templates (id, command_id, command_hash, name, created_at) VALUES (1, 'c-t', 'h', 't', 1)");
     db.run("INSERT INTO template_versions (id, template_id, hash, file, created_at) VALUES (1, 1, 'v-hash', '{\"tree\":{}}', 1)");
     db.run("INSERT INTO deployments (id, sector_id, version_id, state, command_id, command_hash, save, created_at) VALUES (1, 1, 1, 'deployed', 'c-d', 'h', '{\"version\":1,\"missions\":{}}', 1)");
-    expect(migrate(db)).toEqual(["0044-q5-drop-legacy-data"]);
+    expect(migrate(db)).toEqual(["0044-q5-drop-legacy-data", "0045-sector-threads"]);
     const saved = (db.query("SELECT save FROM deployments WHERE id = 1").get() as { save: string }).save;
     expect(JSON.parse(saved)).toEqual({ "v-hash": '{"version":1,"missions":{}}' });
   });

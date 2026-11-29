@@ -110,16 +110,99 @@ async function instruments() {
   return cachedAssets();
 }
 
-async function quote({ assets }, now) {
+const DEFAULT_QUOTE_TTL_MS = 5_000;
+const MIN_QUOTE_TTL_MS = 500;
+const MAX_QUOTE_TTL_MS = 60_000;
+const QUOTE_BATCH_CONCURRENCY = 8;
+
+/** Per-symbol short-lived quote cache + in-flight request coalescing (thread-side caching, Quote Rule 9). */
+const quoteCache = new Map();
+const quoteInflight = new Map();
+
+function resolveQuoteTtlMs(source) {
+  const raw = Number(source?.ttl_ms ?? source?.QUOTE_CACHE_TTL_MS);
+  if (!Number.isFinite(raw) || raw <= 0) return DEFAULT_QUOTE_TTL_MS;
+  return Math.min(MAX_QUOTE_TTL_MS, Math.max(MIN_QUOTE_TTL_MS, raw));
+}
+
+async function cachedCandleQuote(sym, now, ttlMs = DEFAULT_QUOTE_TTL_MS) {
+  const hit = quoteCache.get(sym);
+  if (hit && now - hit.at < ttlMs) return hit.quote;
+  const inflight = quoteInflight.get(sym);
+  if (inflight) return inflight;
+  const p = pub("/v1/defi/market/prices/candles", { symbol: sym })
+    .then((payload) => {
+      const q = quoteFromCandles(payload, Date.now());
+      if (!q) throw new Says(`no quote available for ${sym}`, { kind: "refused" });
+      quoteCache.set(sym, { at: Date.now(), quote: q });
+      return q;
+    })
+    .finally(() => {
+      quoteInflight.delete(sym);
+    });
+  quoteInflight.set(sym, p);
+  return p;
+}
+
+async function quote({ assets }, now, ttlMs = DEFAULT_QUOTE_TTL_MS) {
   const [base, quoted] = assets;
   const sym = coinOf(base);
   if (quoted === "fiat:usd" && (sym === "USDC" || sym === "USDT")) {
     return { bid: "1", ask: "1", bid_size: null, ask_size: null, as_of: now, simulated: true };
   }
-  const payload = await pub("/v1/defi/market/prices/candles", { symbol: sym });
-  const q = quoteFromCandles(payload, now);
-  if (!q) throw new Says(`no quote available for ${sym}`, { kind: "refused" });
-  return q;
+  return cachedCandleQuote(sym, now, ttlMs);
+}
+
+async function quotes(input, now, env) {
+  const lists = Array.isArray(input?.lists) ? input.lists : [];
+  const ttlMs = resolveQuoteTtlMs(input?.ttl_ms !== undefined ? input : env);
+  const results = new Array(lists.length);
+
+  // Deduplicate symbols to fetch with bounded concurrency so multi-asset orbs don't serialize or flood UAT.
+  const symbols = [];
+  const seen = new Set();
+  for (const assets of lists) {
+    if (!Array.isArray(assets) || assets.length !== 2) continue;
+    const [base, quoted] = assets;
+    const sym = coinOf(base);
+    if (quoted === "fiat:usd" && (sym === "USDC" || sym === "USDT")) continue;
+    if (!seen.has(sym)) {
+      seen.add(sym);
+      symbols.push(sym);
+    }
+  }
+
+  const fetched = new Map();
+  for (let i = 0; i < symbols.length; i += QUOTE_BATCH_CONCURRENCY) {
+    const chunk = symbols.slice(i, i + QUOTE_BATCH_CONCURRENCY);
+    await Promise.all(
+      chunk.map(async (sym) => {
+        try {
+          fetched.set(sym, { quote: await cachedCandleQuote(sym, now, ttlMs) });
+        } catch (error) {
+          fetched.set(sym, { error: error instanceof Error ? error.message : String(error) });
+        }
+      }),
+    );
+  }
+
+  for (let i = 0; i < lists.length; i++) {
+    const assets = lists[i];
+    if (!Array.isArray(assets) || assets.length !== 2) {
+      results[i] = { assets, error: `invalid asset list: ${JSON.stringify(assets)}` };
+      continue;
+    }
+    const [base, quoted] = assets;
+    const sym = coinOf(base);
+    if (quoted === "fiat:usd" && (sym === "USDC" || sym === "USDT")) {
+      results[i] = { assets, quote: { bid: "1", ask: "1", bid_size: null, ask_size: null, as_of: now, simulated: true } };
+      continue;
+    }
+    const entry = fetched.get(sym);
+    if (entry?.quote) results[i] = { assets, quote: entry.quote };
+    else results[i] = { assets, error: entry?.error ?? `no quote available for ${sym}` };
+  }
+  return { items: results };
 }
 
 async function venueBars(assets, interval, from, to) {
@@ -339,7 +422,8 @@ async function onClock(env, at) {
 export default thread({
   serves: {
     instruments: () => instruments(),
-    quote: (input) => quote(input, Date.now()),
+    quote: (input, env) => quote(input, Date.now(), resolveQuoteTtlMs(env)),
+    quotes: (input, env) => quotes(input, Date.now(), env),
     bars: async (input, env) => ({
       items: (await bars(input, env))
         .map(({ time, visible_at, body }) => ({ time, ...(visible_at !== undefined ? { visible_at } : {}), body }))

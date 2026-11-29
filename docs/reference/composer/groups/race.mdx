@@ -1,51 +1,87 @@
 ---
 title: "race"
-description: "A group whose children listen at the same time; the first child to pass completes the group and disarms the rest."
+description: "Runs all children concurrently; the first child to complete cancels all remaining children immediately."
 ---
 
-import Fields from "/snippets/schema/group/race.mdx";
+A `race` combinator runs all of its `children` concurrently. The **first child to complete** wins the race, cancels every remaining child (including any active [`watch`](/reference/composer/groups/watch) loops), and completes the `race` so the next step in the enclosing [`line`](/reference/composer/groups/line) runs.
 
-<Note>**Settled, built** in the composer. [How to read the spec](/reference/conventions).</Note>
+## Shape
 
-A `race` holds blocks and groups that listen at the same time. Unlike `all`, the first child to pass completes the `race` and disarms all remaining sibling children.
-
-## Schema
-
-{/* schema: group.json */}
-```json App-side exit race with shared let expressions
-{ "id": "ex_race_1", "type": "race", "title": "exits",
-  "let": { "target_px": "sol.body[0].close * 1.05" },
+```json
+{
+  "id": "exits",
+  "kind": "race",
+  "title": "Protection & exits",
   "children": [
-    { "id": "ex_race_2", "type": "line", "title": "target lane", "children": [
-      { "id": "ex_race_3", "type": "logic", "title": "target hit", "pass": "sol.body[0].close >= target_px" },
-      { "id": "ex_race_4", "type": "order", "title": "close target", "via": "venue", "bound": "once",
-        "fields": { "type": "close", "qty": "held" },
-        "ask": { "deadline": "30s", "catch": { "retry": 3 } } } ] },
-    { "id": "ex_race_5", "type": "line", "title": "time lane", "children": [
-      { "id": "ex_race_6", "type": "logic", "title": "stalled", "pass": "sol.body[0].time >= 1000" },
-      { "id": "ex_race_7", "type": "order", "title": "close time", "via": "venue", "bound": "once",
-        "fields": { "type": "close", "qty": "held" },
-        "ask": { "deadline": "30s", "catch": { "retry": 3 } } } ] } ] }
+    {
+      "id": "stop_filled",
+      "kind": "wait",
+      "title": "Venue stop filled",
+      "if": "stop_ord.state == 'filled'"
+    },
+    {
+      "id": "target_or_timeout",
+      "kind": "wait",
+      "title": "Target or 4h timeout",
+      "if": "bars.body[0].close >= target || (now - entry.at) >= max_hold_ms"
+    },
+    {
+      "id": "shock_exit",
+      "kind": "wait",
+      "title": "Quote shock",
+      "if": "quotes.body[0].bid <= stop * 0.99"
+    },
+    {
+      "id": "trail_stop",
+      "kind": "watch",
+      "title": "Trail stop after +1R",
+      "on": "bars",
+      "if": "bars.body[0].close >= entry.price + risk",
+      "children": [
+        {
+          "id": "bump_hw",
+          "kind": "set",
+          "values": { "high_water": "max(state.high_water, bars.body[0].close)" }
+        },
+        {
+          "id": "amend_stop",
+          "kind": "call",
+          "tool": "main.amend",
+          "try": true,
+          "input": {
+            "handle": { "cel": "stop_ord.handle" },
+            "trigger_price": { "cel": "max(stop, state.high_water - trail_atr * atr)" }
+          }
+        }
+      ]
+    }
+  ]
+}
 ```
 
 ## Fields
 
-<Fields />
-
-## Use
-
-Use a `race` for mutually exclusive app-side exit lanes (such as target, time, or quote-shock exits) without `on_pass` boilerplate. Place a venue-resting `stop_loss` *before* the `race` (or in a sibling branch of an `all` beside the `race`) rather than as a direct child of `race`.
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `id` | `string` | Yes | Unique node id across the tree (`^[a-z][a-z0-9_-]*$`). |
+| `kind` | `"race"` | Yes | Combinator kind. |
+| `children` | `Node[]` | Yes | Competing child combinators or leaves. |
+| `title` | `string` | No | Human-readable label shown on the Studio canvas. |
+| `tags` | `string[]` | No | Optional labels for UI grouping and Scout/operator inspection. |
+| `each` | `string` | No | Name of a multi-asset room in `rooms` to run one isolated copy per asset list. |
+| `state` | `Record<string, string>` | No | Cross-cycle mutable accumulators shared across children of this `race`. |
 
 ## Rules
 
-1. Every child starts listening when the `race` starts.
-2. When any child passes, the `race` passes immediately and every remaining sibling child is disarmed: `listening` blocks and pending non-order `waiting` asks (`asks_user` / `asks_scout`) are moved to `idle` and their pending ask cleared (already-sent door `order` blocks keep their tracking).
-3. A resting order (`stop_loss`, `limit`, `take_profit`, `oco`) passes on placement ([`order`](/reference/composer/blocks/order#rules), rule 10), so placing one as a direct child of `race` would immediately win the race and disarm its siblings; `check` refuses or warns on a resting order directly inside `race`.
-4. Children of a `race` are isolated from one another's states and stores while running, as in [`all`](/reference/composer/groups/all#rules) rule 5.
-5. A lane that ends via `catch: "end_group"` drops out of the `race` without winning and without disarming its siblings. If every direct child of the `race` ends this way, the `race` ends cleanly with no winner.
+1. **First-to-complete wins:** Every child activates together when `race` is entered. As soon as any single child completes, `race` completes immediately and cancels all remaining children.
+2. **Clean cancellation of `watch` loops:** A [`watch`](/reference/composer/groups/watch) child never completes on its own; it stays active for the lifetime of the `race` (for example, trailing a venue stop via `<orb>.amend`) and is cleanly cancelled the instant any competing `wait` or exit branch finishes.
+3. **Place venue stops before `race`, not inside it:** A `<orb>.trade` call placing a resting `stop_loss` or `oco` order completes as soon as the venue accepts the order and returns its live `OrderHandle`. Place that `call` **before** the `race`, then wait on `stop_ord.state == 'filled'` inside the `race`.
+4. **Cleanup after `race`:** Follow the `race` with an `if` node checking `stop_ord.state != 'filled'` to run `<orb>.cancel` + `<orb>.close` whenever a harness exit branch won instead of the venue stop.
+5. **Sibling isolation:** Competing children do not see each other's lexical `let`/`as` bindings. Shared accumulators live in an enclosing combinator's `state`.
 
 ## See also
 
+- [`watch`](/reference/composer/groups/watch)
 - [`all`](/reference/composer/groups/all)
 - [`line`](/reference/composer/groups/line)
-- [Blocks](/reference/composer/blocks/overview)
+- [Protection postures](/reference/composer/protection)

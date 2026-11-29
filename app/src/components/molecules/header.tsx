@@ -13,6 +13,7 @@ import {
 } from "@/components/atoms/breadcrumb";
 import { SidebarTrigger } from "@/components/atoms/sidebar";
 import { useMissionPanelsStore } from "@/stores/mission-panels-store";
+import { useStrategyPanelsStore } from "@/stores/strategy-panels-store";
 import { cn } from "@/utils";
 
 /**
@@ -81,8 +82,16 @@ const Header = () => {
     togglePaneDrawer,
   } = useMissionPanelsStore();
 
+  const {
+    bottomOpen: strategyBottomOpen,
+    inspectorOpen: strategyInspectorOpen,
+    toggleBottom: toggleStrategyBottom,
+    toggleInspector: toggleStrategyInspector,
+  } = useStrategyPanelsStore();
+
   const segments = pathname?.slice(1).split("/").filter(Boolean) || [];
   const isMissionDetail = /^\/missions\/\d+(?:\/|$)/.test(pathname ?? "");
+  const isStrategyDetail = /^\/observatory\/strategies\/[^/]+(?:\/|$)/.test(pathname ?? "");
 
   return (
     <header className="flex h-11 shrink-0 items-center justify-between gap-2 sticky top-0 z-30 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 border-b">
@@ -169,6 +178,43 @@ const Header = () => {
             className={cn(
               "grid size-7 place-items-center rounded-lg transition-colors cursor-pointer",
               paneDrawerOpen
+                ? "bg-accent/90 text-foreground"
+                : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
+            )}
+          >
+            <PanelRight className="size-4" strokeWidth={1.75} />
+          </button>
+        </div>
+      )}
+
+      {isStrategyDetail && (
+        <div className="flex items-center gap-1 pr-3 shrink-0">
+          <button
+            type="button"
+            onClick={toggleStrategyBottom}
+            aria-pressed={strategyBottomOpen}
+            title={strategyBottomOpen ? "Hide bottom drawer" : "Show bottom drawer"}
+            aria-label="Toggle bottom drawer"
+            data-testid="toggle-strategy-bottom"
+            className={cn(
+              "grid size-7 place-items-center rounded-lg transition-colors cursor-pointer",
+              strategyBottomOpen
+                ? "bg-accent/90 text-foreground"
+                : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
+            )}
+          >
+            <PanelBottom className="size-4" strokeWidth={1.75} />
+          </button>
+          <button
+            type="button"
+            onClick={toggleStrategyInspector}
+            aria-pressed={strategyInspectorOpen}
+            title={strategyInspectorOpen ? "Hide inspector" : "Show inspector"}
+            aria-label="Toggle right inspector"
+            data-testid="toggle-strategy-inspector"
+            className={cn(
+              "grid size-7 place-items-center rounded-lg transition-colors cursor-pointer",
+              strategyInspectorOpen
                 ? "bg-accent/90 text-foreground"
                 : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
             )}

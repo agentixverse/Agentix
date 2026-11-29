@@ -14,33 +14,29 @@ export type PolicyField = {
   key: string;
   label: string;
   kind: "usd" | "count" | "modes";
-  /** Every field is door-checked while Agentix runs (policy.mdx rule 1). */
-  mark: string;
 };
-
-const ONLY_RUNNING = "(only while Agentix runs)";
 
 // Sector layer (door.ts:33-48): the USD caps and counts. `thresholds` is not
 // a field — its CEL code is carried through untouched by buildPolicyBody.
 export const POLICY_FIELDS: Record<Layer, PolicyField[]> = {
   tradespace: [
-    { key: "max_at_risk_usd", label: "Max at risk (USD)", kind: "usd", mark: ONLY_RUNNING },
+    { key: "max_at_risk_usd", label: "Max at risk (USD)", kind: "usd" },
   ],
   sector: [
-    { key: "max_open_missions", label: "Max open missions", kind: "count", mark: ONLY_RUNNING },
-    { key: "max_trades_per_run", label: "Max trades per run", kind: "count", mark: ONLY_RUNNING },
-    { key: "max_trades_per_day", label: "Max trades per day", kind: "count", mark: ONLY_RUNNING },
-    { key: "max_out_per_day", label: "Max out per day (USD)", kind: "usd", mark: ONLY_RUNNING },
-    { key: "reserve_floor_usd", label: "Reserve floor (USD)", kind: "usd", mark: ONLY_RUNNING },
-    { key: "modes", label: "Modes", kind: "modes", mark: ONLY_RUNNING },
-    { key: "auto_approve_usd", label: "Auto-approve (USD)", kind: "usd", mark: ONLY_RUNNING },
-    { key: "dust_usd", label: "Dust (USD)", kind: "usd", mark: ONLY_RUNNING },
+    { key: "max_open_missions", label: "Max open missions", kind: "count" },
+    { key: "max_trades_per_run", label: "Max trades per run", kind: "count" },
+    { key: "max_trades_per_day", label: "Max trades per day", kind: "count" },
+    { key: "max_out_per_day", label: "Max out per day (USD)", kind: "usd" },
+    { key: "reserve_floor_usd", label: "Reserve floor (USD)", kind: "usd" },
+    { key: "modes", label: "Modes", kind: "modes" },
+    { key: "auto_approve_usd", label: "Auto-approve (USD)", kind: "usd" },
+    { key: "dust_usd", label: "Dust (USD)", kind: "usd" },
   ],
   orb: [
-    { key: "max_per_trade", label: "Max per trade (USD)", kind: "usd", mark: ONLY_RUNNING },
-    { key: "max_position", label: "Max position (USD)", kind: "usd", mark: ONLY_RUNNING },
-    { key: "max_trades_per_day", label: "Max trades per day", kind: "count", mark: ONLY_RUNNING },
-    { key: "max_out_per_day", label: "Max out per day (USD)", kind: "usd", mark: ONLY_RUNNING },
+    { key: "max_per_trade", label: "Max per trade (USD)", kind: "usd" },
+    { key: "max_position", label: "Max position (USD)", kind: "usd" },
+    { key: "max_trades_per_day", label: "Max trades per day", kind: "count" },
+    { key: "max_out_per_day", label: "Max out per day (USD)", kind: "usd" },
   ],
 };
 

@@ -74,7 +74,13 @@ const Call = z.object({ connection: z.string(), tool: z.string(), input: z.unkno
 const Ask = z.object({ id: z.string(), mission: z.number(), block: z.string(), block_id: z.string().optional(), to: z.string(), body: z.unknown() });
 export const ComposerAnswer = z.discriminatedUnion("answer", [
   z.object({ answer: z.literal("idle") }),
-  z.object({ answer: z.literal("gather"), event: z.string().optional(), calls: z.array(Call), version: z.string().optional() }),
+  z.object({
+    answer: z.literal("gather"),
+    event: z.string().optional(),
+    plan: z.record(z.string(), z.unknown()).optional(),
+    calls: z.array(Call).default([]),
+    version: z.string().optional(),
+  }),
   z.object({
     answer: z.literal("commit"),
     save: z.unknown(),

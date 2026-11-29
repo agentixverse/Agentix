@@ -13,8 +13,11 @@
   <ResponseField name="event" type={"string"} required>
     The id of the event this cycle is taking, the same id its asks are made from. The host writes each answer it gathered against it, so a replay can find it.
   </ResponseField>
-  <ResponseField name="calls" type={"object[]"} required>
+  <ResponseField name="calls" type={"object[]"}>
     The calls to make.
+  </ResponseField>
+  <ResponseField name="plan" type={"object"}>
+    Cap'n Web Phase 1 pure-gather DAG plan.
   </ResponseField>
 </Accordion>
 <Accordion title="commit">

@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { startTrade } from "../fixtures/start-trade";
 import { saveTemplate } from "../fixtures/template";
 import { decideClose, decideEntry, decideStart, NO_KILLS, type MissionView, type OrbView } from "../../src/trading/engine";
+import { installEverythingOver } from "../fixtures/install";
 
 // A realistic default for a file that boots a host (testing rule 2); a test that needs longer says why.
 setDefaultTimeout(30_000);
@@ -138,6 +139,7 @@ describe("host caps and state moves", () => {
   test("a trade past max_trades_per_day refuses at explore time (build plan 6.9 Q6)", async () => {
     const h = await boot();
     const s = (await h.call("POST", "/sectors", { command_id: cmd(), name: "S", mode: "paper" })).body;
+    await installEverythingOver(h.call, s.id);
     await h.call("PUT", `/sectors/${s.id}/policy`, { max_trades_per_day: 1 });
     const o = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: s.id, name: "O", network: "fault-net", extensions: ["fault-dex"] })).body;
     for (let i = 0; i < 200 && (await h.call("GET", `/orbs/${o.id}`)).body.state !== "connected"; i++) await Bun.sleep(25);
@@ -183,6 +185,7 @@ describe("host caps and state moves", () => {
   test("max_open_missions counts only live and closing, not exploring", async () => {
     const h = await boot();
     const s = (await h.call("POST", "/sectors", { command_id: cmd(), name: "S", mode: "paper" })).body;
+    await installEverythingOver(h.call, s.id);
     await h.call("PUT", `/sectors/${s.id}/policy`, { max_open_missions: 1 });
     const o = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: s.id, name: "O", network: "fault-net", extensions: ["fault-dex"] })).body;
     for (let i = 0; i < 200 && (await h.call("GET", `/orbs/${o.id}`)).body.state !== "connected"; i++) await Bun.sleep(25);
@@ -197,6 +200,7 @@ describe("host caps and state moves", () => {
   test("a paper sector's trades aren't measured against the tradespace limit, and GET returns what PUT set", async () => {
     const h = await boot();
     const s = (await h.call("POST", "/sectors", { command_id: cmd(), name: "S", mode: "paper" })).body;
+    await installEverythingOver(h.call, s.id);
     const set = (await h.call("PUT", "/tradespace/policy", { max_at_risk_usd: { asset: "fiat:usd", amount: "1" } })).body;
     expect((await h.call("GET", "/tradespace/policy")).body).toMatchObject(set);
     const o = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: s.id, name: "O", network: "paper-net", extensions: ["paper-dex"], starting: [{ amount: "100000000000", asset: "paper:usdc", decimals: 6 }] })).body;
@@ -255,6 +259,7 @@ describe("host caps and state moves", () => {
   test("a second entry into a live mission past max_trades_per_run is journaled refused, and the mission stays live; a start is still blocked", async () => {
     const h = await boot();
     const s = (await h.call("POST", "/sectors", { command_id: cmd(), name: "S", mode: "paper" })).body;
+    await installEverythingOver(h.call, s.id);
     const o = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: s.id, name: "O", network: "fault-net", extensions: ["fault-dex"] })).body;
     for (let i = 0; i < 200 && (await h.call("GET", `/orbs/${o.id}`)).body.state !== "connected"; i++) await Bun.sleep(25);
     const m = await startTrade(h, o, { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: { amount: "10", asset: "paper:eth", decimals: 0 } } });
@@ -279,6 +284,7 @@ describe("host caps and state moves", () => {
   test("GET /sectors/:id and /orbs/:id return the policy the PUT wrote", async () => {
     const h = await boot();
     const s = (await h.call("POST", "/sectors", { command_id: cmd(), name: "S", mode: "paper" })).body;
+    await installEverythingOver(h.call, s.id);
     const sectorPolicy = { max_open_missions: 2, dust_usd: "50000000", modes: ["spot"] };
     await h.call("PUT", `/sectors/${s.id}/policy`, sectorPolicy);
     const o = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: s.id, name: "O", network: "fault-net", extensions: ["fault-dex"] })).body;
@@ -531,6 +537,7 @@ test("a tradespace threshold_flatten breach via the reflex closes missions in bo
   test("model_calls_per_day round-trips through the sector policy, and a negative is refused", async () => {
     const h = await boot();
     const s = (await h.call("POST", "/sectors", { command_id: cmd(), name: "S", mode: "paper" })).body;
+    await installEverythingOver(h.call, s.id);
     const ok = await h.call("PUT", `/sectors/${s.id}/policy`, { model_calls_per_day: 1 });
     expect(ok.status).toBe(200);
     expect((await h.call("GET", `/sectors/${s.id}`)).body.policy.model_calls_per_day).toBe(1);

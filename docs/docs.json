@@ -303,45 +303,36 @@
             "pages": [
               "reference/composer/overview",
               "reference/composer/strategy-file",
-              "reference/composer/connections",
-              "reference/composer/data-plane",
-              "reference/composer/modifiers",
+              "reference/composer/uses-inputs-rooms",
+              "reference/composer/tool-outputs",
               {
-                "group": "Groups",
+                "group": "Combinators",
                 "pages": [
                   "reference/composer/groups/line",
                   "reference/composer/groups/if",
                   "reference/composer/groups/all",
-                  "reference/composer/groups/race"
+                  "reference/composer/groups/race",
+                  "reference/composer/groups/watch"
                 ]
               },
               {
-                "group": "Blocks",
+                "group": "Leaves",
                 "root": "reference/composer/blocks/overview",
                 "pages": [
-                  "reference/composer/blocks/logic",
-                  "reference/composer/blocks/listen",
-                  "reference/composer/blocks/order"
+                  "reference/composer/blocks/wait",
+                  "reference/composer/blocks/let",
+                  "reference/composer/blocks/set",
+                  "reference/composer/blocks/call"
                 ]
               },
-              "reference/composer/selectors",
               "reference/composer/cel",
               "reference/composer/types",
+              "reference/composer/protection",
               "reference/composer/codes",
               "reference/composer/runtime",
               "reference/composer/deployments",
               "reference/composer/missions",
-              "reference/composer/expectations",
-              {
-                "group": "The agent channel",
-                "root": "reference/composer/agent-channel",
-                "pages": [
-                  "reference/composer/scout-tools/select",
-                  "reference/composer/scout-tools/read",
-                  "reference/composer/scout-tools/fill",
-                  "reference/composer/scout-tools/set"
-                ]
-              }
+              "reference/composer/agent-channel"
             ]
           },
           {

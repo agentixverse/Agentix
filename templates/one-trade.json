@@ -1,35 +1,74 @@
 {
-  "agentix": 1,
+  "agentix": 2,
   "name": "one-trade",
-  "directions": "A trade you ask for. Enter once at market for the named quantity, then hold a stop at the named price.",
-  "explore": { "every": "1s" },
-  "connections": {
-    "venue": { "trade": "paper-dex", "mode": "spot", "assets": ["paper:ETH", "paper:USDC"] },
-    "qty": { "value": { "type": "number", "exclusiveMinimum": 0 }, "set_by": "open" },
-    "trigger": { "value": { "type": "number", "exclusiveMinimum": 0 }, "set_by": "open" }
+  "directions": "A trade you ask for. Enter once at market for the named quantity, then hold a venue-resting stop at the named trigger price.",
+  "explore": {
+    "every": "1s"
+  },
+  "uses": {
+    "main": { "orb": "paper-net" }
+  },
+  "inputs": {
+    "pair": {
+      "schema": { "type": "assets", "mode": "spot" },
+      "by": "fixed",
+      "default": ["paper:ETH", "paper:USDC"]
+    },
+    "qty": {
+      "schema": { "type": "number", "exclusiveMinimum": 0 },
+      "by": "deploy",
+      "default": 1.0
+    },
+    "trigger": {
+      "schema": { "type": "number", "exclusiveMinimum": 0 },
+      "by": "deploy"
+    }
   },
   "tree": {
-    "id": "ot_0",
-    "type": "line",
-    "title": "one trade",
+    "id": "root",
+    "kind": "line",
+    "title": "One Trade",
     "children": [
       {
-        "id": "ot_buy",
-        "type": "order",
-        "title": "buy",
-        "via": "venue",
-        "bound": "once",
-        "fields": { "side": "buy", "type": "market", "qty": { "cel": "qty" } },
-        "ask": { "deadline": "1h", "catch": "up" }
+        "id": "entry_buy",
+        "kind": "call",
+        "title": "Buy at market",
+        "tags": ["entry"],
+        "tool": "main.trade",
+        "deadline": "1h",
+        "input": {
+          "spot": {
+            "assets": { "cel": "pair" },
+            "side": "buy",
+            "type": "market",
+            "qty": { "cel": "qty" }
+          }
+        },
+        "as": "entry"
       },
       {
-        "id": "ot_stop",
-        "type": "order",
-        "title": "stop",
-        "via": "venue",
-        "bound": "once",
-        "fields": { "side": "sell", "type": "stop_loss", "qty": "held", "trigger_price": { "cel": "trigger" } },
-        "ask": { "deadline": "1h", "catch": "up" }
+        "id": "place_stop",
+        "kind": "call",
+        "title": "Place venue stop",
+        "tags": ["stop"],
+        "tool": "main.trade",
+        "deadline": "1h",
+        "input": {
+          "spot": {
+            "assets": { "cel": "pair" },
+            "side": "sell",
+            "type": "stop_loss",
+            "qty": { "cel": "entry.qty" },
+            "trigger_price": { "cel": "trigger" }
+          }
+        },
+        "as": "stop_ord"
+      },
+      {
+        "id": "stop_filled",
+        "kind": "wait",
+        "title": "Wait for stop fill",
+        "if": "stop_ord.state == 'filled'"
       }
     ]
   }

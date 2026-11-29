@@ -21,6 +21,10 @@ export interface Manifest {
    */
   group?: string;
   /**
+   * Whether this thread works offline without network access. Left out: false.
+   */
+  offline?: boolean;
+  /**
    * Makes this a network thread, which makes orbs. `custody: "thread"` means it holds the venue's credentials itself; `"wallet"` means it signs with [the wallet](/reference/threads/bindings/wallet).
    */
   network?: {
@@ -41,6 +45,10 @@ export interface Manifest {
      * `true` means everything this thread says about money is made up. Left out: `false`.
      */
     simulated?: boolean;
+    /**
+     * Whether this real thread implements fork mode for paper sectors and backtests. Left out: false.
+     */
+    fork?: boolean;
     /**
      * Market data: bars, quotes, depth, marks and funding.
      */

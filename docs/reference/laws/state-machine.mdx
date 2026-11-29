@@ -211,14 +211,14 @@ stateDiagram-v2
   passed --> spent: its bound is used up
   failed --> listening: its catch retries it
   failed --> idle: its catch goes back to an earlier block, which listens again; ends its group; or fails it upward
-  idle --> locked: a block after it with no_return passed
-  listening --> locked: a block after it with no_return passed
-  passed --> locked: a block after it with no_return passed
+  idle --> locked: a money call (or commit: true node) after it passed
+  listening --> locked: a money call (or commit: true node) after it passed
+  passed --> locked: a money call (or commit: true node) after it passed
   locked --> idle: its mission is closed
   spent --> [*]
 ```
 
-An order block passes on the door's first answer that the order stands ([the order block](/reference/composer/blocks/order), rule 10). Later fills move the mission, not the block.
+In `agentix: 2`, a `money` [`call` leaf](/reference/composer/blocks/call) (`<orb>.trade`, `<orb>.transfer`) automatically commits the mission when it passes (locking prior steps without needing a separate flag), and resolves on the Door's first answer returning a live [`OrderHandle`](/reference/composer/tool-outputs). Later fills update the live handle and move the mission.
 
 ### Issue
 
@@ -391,6 +391,10 @@ stateDiagram-v2
 ```
 
 Threads that ship with Agentix are trusted by shipping unless the scan flags them or an update asks for more; then they wait in `scanned` for the user, and the old release keeps running. So does a release older than the installed one, which can't be trusted at all. The scan reports what it didn't check. A `superseded` release stays on disk until no attachment pins it and it has no action left to answer about.
+
+### Sector thread install
+
+A sector installs a trusted thread by name (`sector_threads`), following whatever release the tradespace currently has `installed` for that name. Installing is idempotent (re-installing an already-installed thread returns its row with `200`). New sectors start with no threads installed. Making an orb, checking a deployment and approving it are each refused (`409`) while a thread they use isn't installed in the sector; the host's own handles `scout`, `user` and `journal` are the only `uses` names that need no install, and any other name not installed, a typo included, is refused by name. Uninstalling is refused (`409`) while an orb that isn't archived, or a deployment that isn't stopped, in the sector uses that thread, and the refusal names them.
 
 ### Attachment
 

@@ -20,12 +20,11 @@ const ORB_POLICY = {
 };
 
 describe("policy screen functions", () => {
-  test("every sector and orb field is marked only-while-running", () => {
+  test("only-while-running is said once, in the page sentence, not on every field", () => {
+    expect(OFFLINE_SENTENCE).toContain("while Agentix runs");
     for (const layer of ["sector", "orb"] as const) {
       expect(POLICY_FIELDS[layer].length).toBeGreaterThan(0);
-      for (const field of POLICY_FIELDS[layer]) {
-        expect(field.mark).toContain("only while Agentix runs");
-      }
+      for (const field of POLICY_FIELDS[layer]) expect("mark" in field).toBe(false);
     }
   });
 
@@ -47,7 +46,7 @@ describe("policy screen functions", () => {
   test("a USD edit goes back as a Limit object, a modes edit as a list", () => {
     const body = buildPolicyBody(
       SECTOR_POLICY,
-      { max_out_per_day: "70000000000", modes: "spot, short" },
+      { max_out_per_day: "700", modes: "spot, short" },
       POLICY_FIELDS.sector,
     );
     expect(body).toEqual({
@@ -66,7 +65,8 @@ describe("policy screen functions", () => {
 
   test("fieldText reads a count, a Limit amount, a modes list, and a missing key", () => {
     expect(fieldText(SECTOR_POLICY, "max_open_missions")).toBe("3");
-    expect(fieldText(SECTOR_POLICY, "max_out_per_day")).toBe("50000000000");
+    // Since 9f4ce62c the field shows dollars (policy.ts:52-75, USD_DECIMALS = 8): 50000000000 atomic is $500.
+    expect(fieldText(SECTOR_POLICY, "max_out_per_day")).toBe("500");
     expect(fieldText(SECTOR_POLICY, "modes")).toBe("spot");
     expect(fieldText(SECTOR_POLICY, "max_trades_per_run")).toBe("");
   });

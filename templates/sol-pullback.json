@@ -1,212 +1,251 @@
 {
-  "agentix": 1,
+  "agentix": 2,
   "name": "sol-pullback",
-  "directions": "Buy SOL dips inside an uptrend on paper-dex. Size down when volatile. Protect with a venue-resting trailing stop and exit on target, stall, or sudden quote shock.",
+  "directions": "Buy 1m SOL/USDC dips inside an uptrend on paper-net. Size down when volatile. Protect with a venue-resting trailing stop and exit on target, timeout, or sudden quote shock.",
   "explore": {
     "every": "1m"
   },
-  "connections": {
+  "uses": {
+    "main": { "orb": "paper-net" },
+    "indicators": { "thread": "indicators" },
+    "scout": { "thread": "scout", "in_test": "skip" }
+  },
+  "inputs": {
+    "pair": {
+      "schema": { "type": "assets", "mode": "spot" },
+      "by": "fixed",
+      "default": ["paper:sol", "paper:usdc"]
+    },
+    "risk_atr": {
+      "schema": { "type": "number", "exclusiveMinimum": 0 },
+      "by": "fixed",
+      "default": 2.0
+    },
+    "trail_atr": {
+      "schema": { "type": "number", "exclusiveMinimum": 0 },
+      "by": "fixed",
+      "default": 1.5
+    },
+    "tp_r": {
+      "schema": { "type": "number", "exclusiveMinimum": 0 },
+      "by": "fixed",
+      "default": 3.0
+    },
+    "base_qty": {
+      "schema": { "type": "number", "minimum": 0.1, "maximum": 10 },
+      "by": "fixed",
+      "default": 1.0
+    },
+    "max_hold_ms": {
+      "schema": { "type": "integer", "minimum": 60000 },
+      "by": "deploy",
+      "default": 86400000
+    }
+  },
+  "rooms": {
     "bars": {
-      "room": "market.paper-dex.{assets}.bar.1m",
-      "assets": [["paper:sol", "paper:usdc"]],
+      "from": "main",
+      "room": "market.{assets}.bar.1m",
+      "assets": ["pair"],
       "last": 100,
       "wake": "each"
     },
-    "ema50": {
-      "function": "indicators.ema",
-      "when": "bars",
-      "deadline": "2s",
-      "input": "{'real': bars.body.map(b, b.close), 'time_period': 50}"
-    },
-    "rsi14": {
-      "function": "indicators.rsi",
-      "when": "bars",
-      "deadline": "2s",
-      "input": "{'real': bars.body.map(b, b.close), 'time_period': 14}"
-    },
-    "atr14": {
-      "function": "indicators.atr",
-      "when": "bars",
-      "deadline": "2s",
-      "input": "{'high': bars.body.map(b, b.high), 'low': bars.body.map(b, b.low), 'close': bars.body.map(b, b.close), 'time_period': 14}"
-    },
     "quotes": {
-      "room": "market.paper-dex.{assets}.quote",
-      "assets": [["paper:sol", "paper:usdc"]],
+      "from": "main",
+      "room": "market.{assets}.quote",
+      "assets": ["pair"],
       "last": 5,
       "wake": "each",
       "in_test": "block"
-    },
-    "risk_atr": {
-      "value": { "type": "number" },
-      "set_by": "written",
-      "is": 2.0
-    },
-    "base_qty": {
-      "value": { "type": "number", "minimum": 0.1, "maximum": 10 },
-      "set_by": "written",
-      "is": 1.0
-    },
-    "scout_size": {
-      "value": { "type": "number", "minimum": 0.5, "maximum": 5 },
-      "set_by": "scout"
-    },
-    "max_hold_ms": {
-      "value": { "type": "number", "exclusiveMinimum": 0, "default": 86400000 },
-      "set_by": "open"
-    },
-    "instruments": {
-      "value": {
-        "type": "object",
-        "properties": {
-          "tick": { "type": "number" },
-          "scale": { "type": "number" }
-        },
-        "required": ["tick", "scale"]
-      },
-      "set_by": "written",
-      "is": { "tick": 0.01, "scale": 100.0 }
-    },
-    "venue": {
-      "trade": "paper-dex",
-      "mode": "spot",
-      "assets": ["paper:sol", "paper:usdc"],
-      "modifiers": {
-        "out": [
-          "data.type == 'stop_loss' ? {'side': data.side, 'type': data.type, 'qty': data.qty, 'trigger_price': double(int(double(int(data.trigger_price / instruments.tick)) * instruments.tick * instruments.scale + 0.5)) / instruments.scale} : data"
-        ]
-      }
     }
   },
   "tree": {
-    "id": "sp_1",
-    "type": "line",
-    "title": "sol pullback",
+    "id": "root",
+    "kind": "line",
+    "title": "SOL Pullback",
     "children": [
       {
-        "id": "sp_3",
-        "type": "logic",
-        "title": "pullback",
-        "pass": "bars.body[0].close > ema50.body[0] && rsi14.body[0] < 45.0",
-        "keep": {
-          "low": "bars.body[0].low",
-          "atr": "atr14.body[0]",
-          "at": "bars.body[0].time"
+        "id": "pullback",
+        "kind": "wait",
+        "title": "1m SOL pullback in uptrend",
+        "if": "bars.body[0].close > indicators.ema({'real': bars.body.map(b, b.close), 'time_period': 50})[0] && indicators.rsi({'real': bars.body.map(b, b.close), 'time_period': 14})[0] < 45.0"
+      },
+      {
+        "id": "capture_pullback",
+        "kind": "let",
+        "title": "Capture pullback metrics",
+        "values": {
+          "pullback_low": "bars.body[0].low",
+          "atr": "indicators.atr({'high': bars.body.map(b, b.high), 'low': bars.body.map(b, b.low), 'close': bars.body.map(b, b.close), 'time_period': 14})[0]",
+          "default_qty": "atr / bars.body[0].close < 0.03 ? base_qty : base_qty / 2.0"
         }
       },
       {
-        "id": "sp_4",
-        "type": "logic",
-        "title": "scout check",
-        "asks_scout": "go",
-        "directions": "Confirm the SOL pullback entry inside the uptrend. Hold off if volatility looks disorderly.",
-        "ask": { "deadline": "60s", "catch": "up" }
-      },
-      {
-        "id": "sp_7",
-        "type": "order",
-        "title": "buy",
-        "tags": ["buys"],
-        "via": "venue",
-        "bound": "once",
-        "fields": {
-          "side": "buy",
-          "type": "market",
-          "qty": { "cel": "$('#pullback')[0].store.atr / bars.body[0].close < 0.03 ? base_qty : base_qty / 2.0" }
-        },
-        "ask": { "deadline": "30s", "catch": { "retry": 3 } },
-        "no_return": true
-      },
-      {
-        "id": "sp_10",
-        "type": "line",
-        "title": "manage",
-        "let": {
-          "stop_px": "$('#pullback')[0].store.low - risk_atr * $('#pullback')[0].store.atr",
-          "target_px": "$('#pullback')[0].store.low + 3.0 * risk_atr * $('#pullback')[0].store.atr",
-          "shock_px": "$('#pullback')[0].store.low - 1.5 * risk_atr * $('#pullback')[0].store.atr"
-        },
-        "children": [
-          {
-            "id": "sp_11",
-            "type": "order",
-            "title": "trailing stop",
-            "tags": ["stops"],
-            "via": "venue",
-            "bound": "once",
-            "fields": {
-              "side": "sell",
-              "type": "stop_loss",
-              "qty": "held",
-              "trigger_price": { "cel": "stop_px" }
+        "id": "scout_check",
+        "kind": "call",
+        "title": "Scout confirmation & sizing",
+        "tool": "scout.ask",
+        "try": true,
+        "deadline": "60s",
+        "input": {
+          "prompt": "Confirm the 1m SOL/USDC pullback entry inside the uptrend and pick size. Hold off if volatility looks disorderly.",
+          "output_schema": {
+            "type": "object",
+            "properties": {
+              "go": { "type": "boolean" },
+              "qty": { "type": "number", "minimum": 0.1, "maximum": 10 }
             },
-            "update": {
-              "on": "bars",
-              "when": "bars.body[0].high - risk_atr * atr14.body[0] > self.trigger_price",
-              "fields": {
-                "trigger_price": { "cel": "bars.body[0].high - risk_atr * atr14.body[0]" }
+            "required": ["go", "qty"]
+          }
+        },
+        "as": "scout_res"
+      },
+      {
+        "id": "resolve_verdict",
+        "kind": "let",
+        "values": {
+          "verdict": "scout_res.ok ? scout_res.value : {'go': true, 'qty': default_qty}"
+        }
+      },
+      {
+        "id": "enter_if_go",
+        "kind": "if",
+        "if": "verdict.go",
+        "then": [
+          {
+            "id": "entry_buy",
+            "kind": "call",
+            "title": "Buy SOL",
+            "tags": ["entry"],
+            "tool": "main.trade",
+            "deadline": "30s",
+            "retries": 3,
+            "input": {
+              "spot": {
+                "assets": { "cel": "pair" },
+                "side": "buy",
+                "type": "market",
+                "qty": { "cel": "verdict.qty" }
               }
             },
-            "ask": { "deadline": "30s", "catch": { "retry": 3 } }
+            "as": "entry"
           },
           {
-            "id": "sp_exits",
-            "type": "race",
-            "title": "app exits",
+            "id": "manage",
+            "kind": "line",
+            "title": "Manage position",
+            "state": {
+              "high_water": "entry.price"
+            },
             "children": [
               {
-                "id": "sp_bar_exit_lane",
-                "type": "line",
-                "title": "target or timeout",
+                "id": "levels",
+                "kind": "let",
+                "values": {
+                  "risk": "max(entry.price - pullback_low, risk_atr * atr)",
+                  "stop": "entry.price - risk",
+                  "target": "entry.price + tp_r * risk",
+                  "shock": "entry.price - 1.5 * risk"
+                }
+              },
+              {
+                "id": "place_stop",
+                "kind": "call",
+                "title": "Place venue stop",
+                "tags": ["stop"],
+                "tool": "main.trade",
+                "deadline": "30s",
+                "retries": 3,
+                "input": {
+                  "spot": {
+                    "assets": { "cel": "pair" },
+                    "side": "sell",
+                    "type": "stop_loss",
+                    "qty": { "cel": "entry.qty" },
+                    "trigger_price": { "cel": "stop" }
+                  }
+                },
+                "as": "stop_ord"
+              },
+              {
+                "id": "exits",
+                "kind": "race",
+                "title": "Protection & exits",
                 "children": [
                   {
-                    "id": "sp_bar_exit_cond",
-                    "type": "logic",
-                    "title": "target or stalled",
-                    "pass": "bars.body[0].close >= target_px || bars.body[0].time - $('#pullback')[0].store.at >= max_hold_ms"
+                    "id": "stop_filled",
+                    "kind": "wait",
+                    "title": "Venue stop filled",
+                    "if": "stop_ord.state == 'filled'"
                   },
                   {
-                    "id": "sp_bar_close",
-                    "type": "order",
-                    "title": "close position",
-                    "tags": ["exits"],
-                    "via": "venue",
-                    "bound": "once",
-                    "fields": { "type": "close", "qty": "held" },
-                    "ask": { "deadline": "30s", "catch": { "retry": 3 } }
+                    "id": "target_or_timeout",
+                    "kind": "wait",
+                    "title": "Target or timeout",
+                    "if": "bars.body[0].close >= target || (now - entry.at) >= max_hold_ms"
+                  },
+                  {
+                    "id": "shock_exit",
+                    "kind": "wait",
+                    "title": "Quote shock",
+                    "if": "quotes.body[0].bid <= shock"
+                  },
+                  {
+                    "id": "trail_stop",
+                    "kind": "watch",
+                    "title": "Trail stop",
+                    "on": "bars",
+                    "if": "bars.body[0].close >= entry.price + risk",
+                    "children": [
+                      {
+                        "id": "bump_hw",
+                        "kind": "set",
+                        "values": {
+                          "high_water": "max(state.high_water, bars.body[0].close)"
+                        }
+                      },
+                      {
+                        "id": "amend_stop",
+                        "kind": "call",
+                        "tool": "main.amend",
+                        "try": true,
+                        "input": {
+                          "handle": { "cel": "stop_ord.handle" },
+                          "trigger_price": { "cel": "max(stop, state.high_water - trail_atr * atr)" }
+                        }
+                      }
+                    ]
                   }
                 ]
               },
               {
-                "id": "sp_18",
-                "type": "line",
-                "title": "shock lane",
-                "children": [
+                "id": "exit_cleanup",
+                "kind": "if",
+                "if": "stop_ord.state != 'filled'",
+                "then": [
                   {
-                    "id": "sp_19",
-                    "type": "listen",
-                    "title": "price shock",
-                    "on": "quotes",
-                    "notify": true,
-                    "pass": "has(quotes.body[0].bid) && double(quotes.body[0].bid) < shock_px",
-                    "directions": "Explain the sudden quote drop relative to the pullback low."
+                    "id": "cancel_stop",
+                    "kind": "call",
+                    "tool": "main.cancel",
+                    "try": true,
+                    "input": {
+                      "handle": { "cel": "stop_ord.handle" }
+                    }
                   },
                   {
-                    "id": "sp_20",
-                    "type": "logic",
-                    "title": "confirm exit",
-                    "asks_user": "go",
-                    "ask": { "deadline": "15m", "catch": "end_group" }
-                  },
-                  {
-                    "id": "sp_21",
-                    "type": "order",
-                    "title": "shock exit",
-                    "tags": ["exits"],
-                    "via": "venue",
-                    "bound": "once",
-                    "fields": { "type": "close", "qty": "held" },
-                    "ask": { "deadline": "30s", "catch": { "retry": 3 } }
+                    "id": "close_pos",
+                    "kind": "call",
+                    "title": "Close position",
+                    "tags": ["exit"],
+                    "tool": "main.close",
+                    "deadline": "30s",
+                    "retries": 3,
+                    "input": {
+                      "spot": {
+                        "assets": { "cel": "pair" },
+                        "fraction": 1.0
+                      }
+                    }
                   }
                 ]
               }

@@ -1,122 +1,204 @@
 import * as React from "react";
 import Link from "@/components/atoms/link";
-import {
-  Card,
-  CardHeader,
-  CardTitle,
-  CardDescription,
-  CardContent,
-  CardFooter,
-  CardAction,
-} from "@/components/atoms/card";
-import { Button } from "@/components/atoms/button";
-import { OrbBadge, type OrbStatus } from "@/components/atoms/orb-badge";
-import { Trash2 } from "lucide-react";
+import { AlertTriangle, GitCommitHorizontal } from "lucide-react";
+import { useOrbBalances, type OrbStatement, type SectorKill } from "@/api/hooks/use-orbs";
+import type { HostDeployment } from "@/api/hooks/use-deployments";
+import type { Trade } from "@/api/types";
 import type { Orb } from "@/types/orb";
+import {
+  computeOrbMetrics,
+  deploymentDisplayName,
+  filterOrbDeployments,
+  resolveOrbBadges,
+  type OrbBadgeReleaseLike,
+} from "@/orbs/orb-metrics";
+import { filterRelevantKills } from "@/utils/kill-scope";
+import { cn } from "@/utils";
 
-/**
- * ── WHAT THIS CARD USED TO INVENT ─────────────────────────────────────────
- * Three props with defaults, all fabricated at the call site with a `TODO`:
- *
- *     status="active"          // every orb, unconditionally
- *     currentPnL={0}           // rendered "$0.00" in green, with an up-arrow
- *     activeStrategyName={undefined}   // rendered "No strategy"
- *
- * None of them exist on the wire. `Orb` has `id, sector_id, name,
- * network, address (the host's row; the old chain/pairs fields never arrive).
- * created_at, updated_at` — there is no status field, no P&L, no strategy
- * link. So the card was not showing stale data or empty data; it was showing
- * ANSWERS TO QUESTIONS NOBODY ASKED THE SERVER, and "$0.00" in profit-green is
- * a specific, confident, wrong claim about money.
- *
- * Worse than an empty state, because an empty state is legible as empty. A
- * green $0.00 reads as "this orb has traded and is exactly break-even".
- *
- * The props are deleted rather than defaulted to something honest. A component
- * that accepts `currentPnL` will eventually be handed one, and the next caller
- * has no way to know the number cannot be sourced. No slot, no temptation.
- *
- * `chain` IS real and stamped at creation, so the badge derives from it — a
- * paper orb is genuinely a paper orb. Pause/Resume are gone with the fake
- * status they were gated on: they were never wired by any caller, and there is
- * no pause endpoint on the orb router to wire them to.
- *
- * `onEdit` went the same way (R22). It was optional, so nothing dead rendered —
- * but it was a gear-icon button and a whole edit affordance waiting on a flow
- * that has never been designed, with no orb-update route to call. A prop that
- * cannot be supplied is the claim class in plumbing form: it tells the next
- * reader this component supports editing. `onDelete` stays because a caller
- * genuinely passes it and `DELETE /api/orbs/:id` genuinely exists.
- */
 interface OrbCardProps {
   orb: Orb;
-  onDelete?: () => void;
+  index?: number;
+  allOrbs?: Orb[];
+  sectorMode?: string | null;
+  releases?: OrbBadgeReleaseLike[];
+  trades?: Trade[];
+  deployments?: HostDeployment[];
+  kills?: SectorKill[];
 }
 
-function OrbCard({ orb, onDelete }: OrbCardProps) {
-  // The one status the wire can actually support.
-  const status: OrbStatus = orb.network === "paper" ? "paper" : "active";
+function formatCompactUsd(value: number): string {
+  const sign = value < 0 ? "-" : "";
+  const abs = Math.abs(value);
+  if (abs >= 1_000_000_000) return `${sign}$${(abs / 1_000_000_000).toFixed(2)}B`;
+  if (abs >= 1_000_000) return `${sign}$${(abs / 1_000_000).toFixed(2)}M`;
+  if (abs >= 100_000) return `${sign}$${(abs / 1_000).toFixed(1)}K`;
+  return `${sign}$${abs.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function totalStatementUsd(statement: OrbStatement | undefined): number | null {
+  if (!statement || statement.balances.length === 0) return null;
+  let sum = 0;
+  let priced = false;
+  for (const b of statement.balances) {
+    if (b.usd && typeof b.usd.amount === "string") {
+      const n = Number(b.usd.amount) / 10 ** (b.usd.decimals ?? 8);
+      if (Number.isFinite(n)) {
+        sum += n;
+        priced = true;
+      }
+      continue;
+    }
+    const upper = b.asset.toUpperCase();
+    if (
+      upper === "FIAT:USD" ||
+      upper.endsWith(":USD") ||
+      upper.endsWith(":USDT") ||
+      upper.endsWith(":USDC")
+    ) {
+      const n = Number(b.amount) / 10 ** (b.decimals ?? 0);
+      if (Number.isFinite(n)) {
+        sum += n;
+        priced = true;
+      }
+    }
+  }
+  return priced ? sum : null;
+}
+
+function OrbCard({
+  orb,
+  index = 0,
+  allOrbs,
+  sectorMode,
+  releases,
+  trades = [],
+  deployments = [],
+  kills = [],
+}: OrbCardProps) {
+  const isUnconnected = orb.state === "created";
+  const balancesState = useOrbBalances(isUnconnected ? undefined : orb.id);
+  const balanceUsd =
+    balancesState.status === "ready" ? totalStatementUsd(balancesState.data) : null;
+
+  const badges = resolveOrbBadges(orb, { sectorMode, releases });
+  const metrics = computeOrbMetrics(trades, orb.id);
+  const orbDeployments = filterOrbDeployments(deployments, orb.id, true);
+  const orbKills = filterRelevantKills(kills, {
+    orbIds: [orb.id],
+    orbs: allOrbs ?? [orb],
+    sectorId: orb.sector_id,
+  });
+
+  const primaryDeployment = orbDeployments[0];
+  const networkThreadName =
+    (orb.threads ?? []).find((t) => t.role === "network")?.name ?? orb.network;
+  const isHalted = orbKills.length > 0;
+  const balanceText = balanceUsd !== null ? formatCompactUsd(balanceUsd) : null;
+  const balanceFull =
+    balanceUsd !== null
+      ? `${balanceUsd < 0 ? "-" : ""}$${Math.abs(balanceUsd).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+      : undefined;
 
   return (
-    <Link href={`/observatory/orbs/${orb.id}`}>
-      <Card className="hover:shadow-md transition-shadow cursor-pointer">
-        <CardHeader>
-          <div className="flex items-start justify-between">
-            <div className="flex-1">
-              <CardTitle className="text-xl mb-2">{orb.name}</CardTitle>
-              <CardDescription className="capitalize text-sm">
-                {orb.network} Network
-              </CardDescription>
-              <div className="mt-2">
-                <OrbBadge status={status} />
-              </div>
-            </div>
-            <CardAction>
-              <div className="flex gap-1">
-                {onDelete && (
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      onDelete();
-                    }}
-                    aria-label="Delete orb"
-                  >
-                    <Trash2 className="size-4" />
-                  </Button>
-                )}
-              </div>
-            </CardAction>
+    <Link
+      href={`/observatory/orbs/${orb.id}`}
+      className={cn(
+        "group flex min-h-[212px] cursor-pointer flex-col justify-between overflow-hidden rounded-2xl bg-card",
+        "ring-1 ring-inset ring-border shadow-[0_1px_2px_rgba(0,0,0,0.04)]",
+        "transition-[box-shadow,ring-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]",
+        "hover:ring-foreground/25 dark:hover:ring-white/25 hover:shadow-[0_10px_24px_-12px_rgba(0,0,0,0.18)]",
+        "active:scale-[0.99] focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none",
+        "motion-reduce:transform-none",
+      )}
+    >
+      {/* Upper Content */}
+      <div className="flex flex-1 flex-col justify-between gap-6 p-5">
+        {/* Identity on left, index number on right */}
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h3 className="truncate font-outfit text-xl font-semibold tracking-tight text-foreground transition-colors duration-150 group-hover:text-primary">
+              {orb.name}
+            </h3>
+            <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">
+              {networkThreadName}
+              {sectorMode !== "paper" && badges.mode === "simulated" ? " · simulated" : ""}
+              {orb.address ? ` · ${orb.address.slice(0, 6)}…${orb.address.slice(-4)}` : ""}
+            </p>
           </div>
-        </CardHeader>
 
-        <CardContent>
-          <div className="space-y-2">
-            <div className="flex justify-between items-center text-xs">
-              <span className="text-muted-foreground">State</span>
-              <span className="font-medium capitalize text-foreground">
-                {orb.state}
-              </span>
-            </div>
-            <div className="flex justify-between items-center text-xs">
-              <span className="text-muted-foreground">Threads</span>
-              <span className="font-mono font-medium text-foreground">
-                {(orb.threads ?? []).length} attached
-              </span>
-            </div>
+          <span className="mt-1 shrink-0 font-mono text-xs tabular-nums text-muted-foreground/50">
+            {String(index + 1).padStart(2, "0")}
+          </span>
+        </div>
+
+        {/* Pure Typographic Focal Point */}
+        {isHalted ? (
+          <div className="flex items-start gap-2 text-xs text-destructive">
+            <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+            <p className="line-clamp-3 text-pretty leading-relaxed">
+              {orbKills[0]?.why || orbKills[0]?.reason || "Trading halted by standing kill"}
+            </p>
           </div>
-        </CardContent>
-
-        <CardFooter className="text-xs text-muted-foreground">
-          {orb.address && (
-            <div className="truncate">
-              Wallet: {orb.address?.slice(0, 6)}...
-              {orb.address?.slice(-4)}
+        ) : orb.state === "created" ? (
+          <div className="space-y-1.5">
+            <p className="font-outfit text-2xl font-light tracking-[-0.02em] text-foreground">
+              Awaiting credentials
+            </p>
+            <p className="text-xs text-muted-foreground">
+              Add credentials to connect.
+            </p>
+          </div>
+        ) : balanceText !== null || metrics.totalTrades > 0 ? (
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-4">
+            <div className="min-w-0">
+              <div
+                title={balanceFull}
+                className="truncate font-outfit text-2xl font-normal tracking-[-0.02em] tabular-nums text-foreground"
+              >
+                {balanceText ?? "—"}
+              </div>
+              <p className="mt-1 font-mono text-[10px] tracking-[0.12em] text-muted-foreground uppercase">
+                Balance
+              </p>
             </div>
-          )}
-        </CardFooter>
-      </Card>
+            {metrics.totalTrades > 0 ? (
+              <div className="shrink-0 text-right">
+                <div className="font-outfit text-2xl font-normal tracking-[-0.02em] tabular-nums text-foreground">
+                  {metrics.winRate !== null ? `${metrics.winRate.toFixed(0)}%` : "—"}
+                </div>
+                <p className="mt-1 font-mono text-[10px] tracking-[0.12em] text-muted-foreground uppercase tabular-nums">
+                  Win · {metrics.totalTrades}T
+                  {metrics.activeTrades > 0 ? ` · ${metrics.activeTrades} Open` : ""}
+                </p>
+              </div>
+            ) : null}
+          </div>
+        ) : (
+          <div className="space-y-1">
+            <p className="font-outfit text-2xl font-light tracking-[-0.02em] text-foreground">
+              No trades yet
+            </p>
+            <p className="text-xs text-muted-foreground">
+              Deploy a strategy to start tracking performance.
+            </p>
+          </div>
+        )}
+      </div>
+
+      {/* Recessed Footer — strategy icon + name only when bound */}
+      {primaryDeployment ? (
+        <div className="flex items-center gap-2 border-t border-border/60 bg-muted/35 px-5 py-3 text-xs dark:bg-black/20">
+          <GitCommitHorizontal className="size-3.5 shrink-0 text-muted-foreground" />
+          <span className="truncate font-medium text-foreground">
+            {deploymentDisplayName(primaryDeployment)}
+          </span>
+          {orbDeployments.length > 1 ? (
+            <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
+              +{orbDeployments.length - 1}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
     </Link>
   );
 }

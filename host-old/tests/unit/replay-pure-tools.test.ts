@@ -30,42 +30,64 @@ const TRADE = {
 } as any;
 
 const strategyFile = JSON.stringify({
-  agentix: 1,
+  agentix: 2,
   name: "native-indicator",
   directions: "native-indicator",
   explore: "once",
-  connections: {
-    bars: { room: "market.parity-net.x:OPEN-x:USDC.bar.1h", assets: [["x:OPEN", "x:USDC"]], last: 5, wake: "each" },
-    sma3: {
-      function: "indicators.sma",
-      when: "bars",
-      input: "{'real': bars.body.map(b, b.close), 'time_period': 3}",
+  uses: {
+    main: { orb: "parity-net" },
+    indicators: { thread: "indicators" },
+  },
+  inputs: {
+    pair: {
+      schema: { type: "assets", mode: "spot" },
+      by: "fixed",
+      default: ["x:OPEN", "x:USDC"],
     },
-    venue: { trade: "parity-net", mode: "spot", assets: ["x:OPEN", "x:USDC"] },
+  },
+  rooms: {
+    bars: { from: "main", room: "market.{assets}.bar.1h", assets: ["pair"], last: 5, wake: "each" },
   },
   tree: {
-    type: "line",
-    title: "main",
     id: "n_1",
+    kind: "line",
+    title: "main",
     children: [
-      { type: "listen", title: "above-sma", on: "bars", pass: "size(sma3.body) > 0 && sma3.body[0] > 105.0", id: "n_1_1" },
       {
-        type: "order",
-        title: "buy",
-        via: "venue",
-        bound: "once",
-        fields: { side: "buy", type: "market", qty: { cel: "1.0" } },
-        ask: { deadline: "1h", catch: "up" },
-        id: "n_1_2",
+        id: "n_1_1",
+        kind: "wait",
+        title: "above-sma",
+        if: "size(bars.body) >= 3 && indicators.sma({'real': bars.body.map(b, b.close), 'time_period': 3})[0] > 105.0",
       },
       {
-        type: "order",
-        title: "stop",
-        via: "venue",
-        bound: "once",
-        fields: { side: "sell", type: "stop_loss", qty: { cel: "1.0" }, trigger_price: { cel: "80.0" } },
-        ask: { deadline: "1h", catch: "up" },
+        id: "n_1_2",
+        kind: "call",
+        title: "buy",
+        tags: ["entry"],
+        tool: "main.trade",
+        deadline: "1h",
+        input: {
+          spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "1.0" } },
+        },
+        as: "entry",
+      },
+      {
         id: "n_1_3",
+        kind: "call",
+        title: "stop",
+        tags: ["stop"],
+        tool: "main.trade",
+        deadline: "1h",
+        input: {
+          spot: { assets: { cel: "pair" }, side: "sell", type: "stop_loss", qty: { cel: "1.0" }, trigger_price: { cel: "80.0" } },
+        },
+        as: "stop_ord",
+      },
+      {
+        id: "n_1_4",
+        kind: "wait",
+        title: "stop filled",
+        if: "stop_ord.state == 'filled'",
       },
     ],
   },
@@ -128,7 +150,7 @@ describe("F20 (D3): replay runs pure: true tools on gather", () => {
     } as any;
     const [r] = await replayBatch(batch);
     expect(r).toBeDefined();
-    expect(r!.unmatched.filter((u) => u.connection === "sma3")).toEqual([]);
+    expect(r!.unmatched.filter((u) => u.connection === "indicators.sma")).toEqual([]);
     expect(r!.fills).toHaveLength(1);
     expect((r!.fills[0] as any).basis).toBe("open");
   });

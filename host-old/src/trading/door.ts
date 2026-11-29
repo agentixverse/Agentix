@@ -463,10 +463,12 @@ export function admitStopMove(db: Database, missionId: number, triggerPrice: str
   if ("refusal" in d) throw new Refused(d.refusal.step, d.refusal.reason);
   const exit: Exit = price === undefined ? { type: "stop_loss", trigger_price: triggerPrice } : { type: "stop_loss_limit", trigger_price: triggerPrice, price };
   const roomOf = (entry: Action) => closableOfTrade(db, entry.id) + (entry.id === resting.trade_id ? move.restingQty : 0n);
-  const target = trades.find((entry) => roomOf(entry) >= d.qty);
+  // A stop that names its trade is that trade's, capped to it below (rule 13); one that doesn't needs a trade that holds it.
+  const target = trades.find((entry) => roomOf(entry) >= d.qty) ?? (tradeId !== undefined && roomOf(trades[0]!) > 0n ? trades[0] : undefined);
   if (!target) throw new Refused("policy", `no single trade holds ${d.qty}; the largest holds ${trades.reduce((n, entry) => { const v = roomOf(entry); return v > n ? v : n; }, 0n)}`);
   requireDeclared(db, target.thread_id, { type: exit.type });
-  const qty = requested === undefined && d.qty > roomOf(target) ? roomOf(target) : d.qty;
+  // Never more than its own trade can lock (door rule 13), whether the size was asked or worked out (rule 29).
+  const qty = d.qty > roomOf(target) ? roomOf(target) : d.qty;
   // Validate the replacement stop ticket (including mode.fit tick/lot checks) before minting the cancel.
   closingTrade(db, m, target.id, qty, { exit, instrument, asked: asked === "held" ? "held" : true });
   return mint(db, {
@@ -499,10 +501,12 @@ function admitStopInner(db: Database, missionId: number, triggerPrice: string, b
   const d = decideStop(orbView(db, first.orb_id)!, view, by.kind, requested);
   if ("refusal" in d) throw new Refused(d.refusal.step, d.refusal.reason);
   const exit: Exit = price === undefined ? { type: "stop_loss", trigger_price: triggerPrice } : { type: "stop_loss_limit", trigger_price: triggerPrice, price };
-  const target = trades.find((entry) => closableOfTrade(db, entry.id) >= d.qty);
+  // A stop that names its trade is that trade's, capped to it below (rule 13); one that doesn't needs a trade that holds it.
+  const target = trades.find((entry) => closableOfTrade(db, entry.id) >= d.qty) ?? (tradeId !== undefined && closableOfTrade(db, trades[0]!.id) > 0n ? trades[0] : undefined);
   if (!target) throw new Refused("policy", `no single trade holds ${d.qty}; the largest holds ${trades.reduce((n, entry) => { const v = closableOfTrade(db, entry.id); return v > n ? v : n; }, 0n)}`);
   requireDeclared(db, target.thread_id, { type: exit.type });
-  const qty = requested === undefined && d.qty > closableOfTrade(db, target.id) ? closableOfTrade(db, target.id) : d.qty;
+  // Never more than its own trade holds unlocked (door rule 13), whether the size was asked or worked out (rule 29).
+  const qty = d.qty > closableOfTrade(db, target.id) ? closableOfTrade(db, target.id) : d.qty;
   return mint(db, {
     sector_id: m.sector_id, orb_id: target.orb_id, mission_id: m.id, thread_id: target.thread_id, kind: "trade", trade_id: target.id,
     target_id: null, trade: closingTrade(db, m, target.id, qty, { exit, instrument, asked: asked === "held" ? "held" : true }), started_by: by.kind,

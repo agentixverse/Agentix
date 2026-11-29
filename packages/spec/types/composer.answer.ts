@@ -33,7 +33,7 @@ export interface Gather {
    *
    * @minItems 1
    */
-  calls: [
+  calls?: [
     {
       /**
        * The function connection asking.
@@ -65,6 +65,25 @@ export interface Gather {
       deadline_ms: number;
     }[]
   ];
+  /**
+   * Cap'n Web Phase 1 pure-gather DAG plan.
+   */
+  plan?: {
+    [k: string]: Call | Map;
+  };
+}
+export interface Call {
+  scope: string;
+  tool: string;
+  input: unknown;
+}
+export interface Map {
+  $map: {
+    items: unknown;
+    scope: string;
+    tool: string;
+    template: unknown;
+  };
 }
 /**
  * Save this, then send that.

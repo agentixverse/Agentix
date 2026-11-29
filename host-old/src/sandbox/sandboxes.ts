@@ -17,6 +17,7 @@ import { canonicalHash, isOneOf, MoneyWire, row, rows, sha256 } from "@agentix/k
 import type { Part } from "../composition/readiness";
 import { SANDBOX_ENDING, SANDBOX_STOPPABLE, sandboxMachine, type SandboxState } from "../lifecycle/machines";
 import { byHash, loadRelease } from "../threads/releases";
+import { isSimulated, type Manifest } from "../threads/manifest";
 import { onPaper } from "../threads/paper";
 import { createGates, type Gates } from "../infrastructure/gate";
 import { workerdConfig } from "./config";
@@ -40,6 +41,26 @@ export class ThreadSaysNo extends ThreadUnavailable {
 
 
 export type Scope = { release_hash: string; thread: string; orb_id: number; sector_id: number };
+export type SandboxMode = "fork" | "live";
+
+/**
+ * Resolves sandbox runtime mode and host-side capability gates for a thread.
+ * Security guard: a real thread running in a paper sector runs in `fork` mode and NEVER receives live secrets.
+ */
+export function resolveSandboxRuntime(manifest: Manifest, sectorMode: string | null, opts: { isNetworkThread: boolean; onPaperOrb: boolean }) {
+  const fork = sectorMode === "paper" && !isSimulated(manifest);
+  const mode: SandboxMode = fork ? "fork" : "live";
+  const can = {
+    storage: manifest.permissions.includes("storage::isolated"),
+    secrets: !fork && manifest.permissions.includes("secrets"),
+    networkStorage: manifest.permissions.includes("storage::network"),
+    writesNetwork: opts.isNetworkThread && manifest.permissions.includes("storage::network"),
+    fills: manifest.permissions.includes("journal:fills"),
+    account: opts.onPaperOrb,
+    store: manifest.permissions.includes("store"),
+  };
+  return { mode, fork, can };
+}
 
 /** What a venue says an account holds, at one moment (docs/reference/laws/reconciliation.mdx#what-a-thread-provides). */
 // The page's statement (docs/reference/threads/tools/statement.mdx), from @agentix/spec, with nothing of this host's own (build plan 6.2e).
@@ -132,7 +153,7 @@ export async function storeRoute(d: Database, thread: string, req: Request, quot
 const storeFull = (thread: string, quota: number) => `${thread}'s store is full: a thread keeps at most ${quota} bytes`;
 
 /** The tools that only read (tools "The tools"): routine, so a thread's shut gate holds them. */
-const READ_TOOLS = new Set(["bars", "quote", "depth", "mark", "funding", "items", "instruments", "status", "statement"]);
+const READ_TOOLS = new Set(["bars", "quote", "quotes", "depth", "mark", "funding", "items", "instruments", "status", "statement"]);
 
 /** A data folder's socket folder: in the tmp folder when that is short enough for a socket path, else in /tmp (a socket path is capped at 104 characters). */
 export function socketFolderPath(dataDir: string): string {
@@ -352,9 +373,10 @@ export function createSandboxes(deps: {
     // Every thread is written against the kit (build plan 6.2e), and reached through its link.
     if (!deps.kit) throw new ThreadUnavailable(`${scope.thread}: this host has no router for agentix:thread`);
 
+    const sectorMode = scope.sector_id !== 0 && d ? (row(z.object({ mode: z.string() }), d.query("SELECT mode FROM sectors WHERE id = ?").get(scope.sector_id))?.mode ?? null) : null;
     const onPaperOrb = scope.orb_id !== 0 && !!deps.db() && onPaper(deps.db()!, scope.orb_id);
     const isNetworkThread = row(z.object({ role: z.string() }), deps.db()?.query("SELECT role FROM threads WHERE orb_id = ? AND name = ?").get(scope.orb_id, scope.thread) ?? null)?.role === "network";
-    const can = { storage: manifest.permissions.includes("storage::isolated"), secrets: manifest.permissions.includes("secrets"), networkStorage: manifest.permissions.includes("storage::network"), writesNetwork: isNetworkThread && manifest.permissions.includes("storage::network"), fills: manifest.permissions.includes("journal:fills"), account: onPaperOrb, store: manifest.permissions.includes("store") };
+    const { mode, can } = resolveSandboxRuntime(manifest, sectorMode, { isNetworkThread, onPaperOrb });
     const bindings: BindingName[] = [...(can.storage ? (["storage"] as const) : []), ...(can.secrets ? (["secrets"] as const) : []), ...(can.networkStorage ? (["network_storage"] as const) : []), ...(can.fills ? (["fills"] as const) : []), ...(can.account ? (["account"] as const) : []), ...(can.store ? (["store"] as const) : [])];
     mkdirSync(join(dir, "ext"), { recursive: true });
     for (const b of bindings) writeFileSync(join(dir, "ext", `${b}.js`), BINDINGS[b]);
@@ -384,8 +406,8 @@ export function createSandboxes(deps: {
     writeFileSync(join(dir, "logic", "kit-entry.js"), `export { default } from "./${paper ? "paper-entry.js" : "worker.js"}";\nexport { KitObject } from "agentix:thread";\n`);
     modules.push("kit-entry.js");
     const wantsHost = bindings.length > 0;
-    writeFileSync(join(dir, "scope.json"), JSON.stringify({ orb_id: scope.orb_id, sector_id: scope.sector_id }));
-    writeFileSync(join(dir, "config.capnp"), workerdConfig({ modules, socket, hostSocket: wantsHost ? hostSocket : null, bindings, kit: Object.keys(kit.modules), paper: !!paper, outbound: manifest.hosts.length && !deps.offline ? (deps.devMode ? "dev" : "public") : null }));
+    writeFileSync(join(dir, "scope.json"), JSON.stringify({ orb_id: scope.orb_id, sector_id: scope.sector_id, mode }));
+    writeFileSync(join(dir, "config.capnp"), workerdConfig({ modules, socket, hostSocket: wantsHost ? hostSocket : null, bindings, kit: Object.keys(kit.modules), paper: !!paper, mode, outbound: manifest.hosts.length && !deps.offline ? (deps.devMode ? "dev" : "public") : null }));
 
     const hostServer = wantsHost ? hostSide(hostSocket, scope, can) : null;
     const proc = Bun.spawn([binary, "serve", join(dir, "config.capnp")], {

@@ -13,6 +13,7 @@ import { admit } from "../../src/threads/releases";
 import { createOrb } from "../../src/tradespace/orbs";
 import { createSector } from "../../src/tradespace/sectors";
 import { admitEntry } from "../../src/trading/door";
+import { installEverything } from "../fixtures/install";
 
 const THREADS = join(import.meta.dir, "../../../threads");
 const PAPER_NET = Manifest.parse(JSON.parse(readFileSync(join(THREADS, "paper-net/agx.json"), "utf8")));
@@ -24,6 +25,7 @@ function setupPaperWorld() {
   admit(db, PAPER_NET, {}, sha256("paper-net"), () => {});
   admit(db, PAPER_DEX, {}, sha256("paper-dex"), () => {});
   const { sector } = createSector(db, { command_id: "s1", name: "S", mode: "paper" });
+  installEverything(db, sector.id);
   const { orb } = createOrb(db, {
     command_id: "o1",
     sector_id: sector.id,
@@ -70,67 +72,75 @@ describe("F19 (D5): mode shape rules run before thread declarations and paper si
   test("commands.ts createDeployment refuses a file-only buying oco with the mode refusal before lane/paper checks", () => {
     const { db, orb } = setupPaperWorld();
     const validFile = JSON.stringify({
-      agentix: 1,
+      agentix: 2,
       name: "valid-spot",
       directions: "valid-spot",
       explore: "once",
-      connections: {
-        venue: { trade: "paper-dex", mode: "spot", assets: ["paper:eth", "paper:usdc"] },
+      uses: { main: { orb: "paper-dex" } },
+      inputs: {
+        pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["paper:eth", "paper:usdc"] },
       },
       tree: {
-        type: "line",
-        title: "t",
         id: "n_1",
+        kind: "line",
+        title: "t",
         children: [
           {
-            type: "order",
-            title: "buy",
-            via: "venue",
-            bound: "once",
-            fields: { side: "buy", type: "market", qty: { cel: "1" } },
-            ask: { deadline: "1h", catch: "up" },
             id: "n_1_1",
+            kind: "call",
+            title: "buy",
+            tags: ["entry"],
+            tool: "main.trade",
+            deadline: "1h",
+            input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "1" } } },
+            as: "entry",
           },
           {
-            type: "order",
-            title: "stop",
-            via: "venue",
-            bound: "once",
-            fields: { side: "sell", type: "stop_loss", qty: { cel: "1" }, trigger_price: { cel: "2000" } },
-            ask: { deadline: "1h", catch: "up" },
             id: "n_1_2",
+            kind: "call",
+            title: "stop",
+            tags: ["stop"],
+            tool: "main.trade",
+            deadline: "1h",
+            input: { spot: { assets: { cel: "pair" }, side: "sell", type: "stop_loss", qty: { cel: "1" }, trigger_price: { cel: "2000" } } },
+            as: "stop_ord",
           },
+          { id: "n_1_3", kind: "wait", if: "stop_ord.state == 'filled'" },
         ],
       },
     });
     const { template } = createTemplateFile(db, { command_id: "t1", name: "T", file: validFile });
     const file = JSON.stringify({
-      agentix: 1,
+      agentix: 2,
       name: "bad-oco",
       directions: "bad-oco",
       explore: "once",
-      connections: {
-        venue: { trade: "paper-dex", mode: "spot", assets: ["paper:eth", "paper:usdc"] },
+      uses: { main: { orb: "paper-dex" } },
+      inputs: {
+        pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["paper:eth", "paper:usdc"] },
       },
       tree: {
-        type: "line",
-        title: "t",
         id: "n_1",
+        kind: "line",
+        title: "t",
         children: [
           {
-            type: "order",
-            title: "buy-oco",
-            via: "venue",
-            bound: "once",
-            fields: {
-              side: "buy",
-              type: "oco",
-              qty: { cel: "1" },
-              stop_loss: { trigger_price: { cel: "2500" } },
-              take_profit: { trigger_price: { cel: "3500" } },
-            },
-            ask: { deadline: "1h", catch: "up" },
             id: "n_1_1",
+            kind: "call",
+            title: "buy-oco",
+            tags: ["entry"],
+            tool: "main.trade",
+            deadline: "1h",
+            input: {
+              spot: {
+                assets: { cel: "pair" },
+                side: "buy",
+                type: "oco",
+                qty: { cel: "1" },
+                stop_loss: { trigger_price: { cel: "2500" } },
+                take_profit: { trigger_price: { cel: "3500" } },
+              },
+            },
           },
         ],
       },

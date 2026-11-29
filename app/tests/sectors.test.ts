@@ -138,6 +138,7 @@ describe("the sector screens through the client", () => {
       method: "POST",
       body: { command_id: crypto.randomUUID(), name: "WithOrb", mode: "paper" },
     })) as Sector;
+    await client.request(`/sectors/${sector.id}/threads/paper-net/install`, { method: "POST" });
     await client.request("/orbs", {
       method: "POST",
       body: {

@@ -21,6 +21,10 @@
       "description": "The name of the group it installs with. Threads that share it are installed together.",
       "type": "string"
     },
+    "offline": {
+      "description": "Whether this thread works offline without network access. Left out: false.",
+      "type": "boolean"
+    },
     "network": {
       "description": "Makes this a network thread, which makes orbs. `custody: \"thread\"` means it holds the venue's credentials itself; `\"wallet\"` means it signs with [the wallet](/reference/threads/bindings/wallet).",
       "type": "object",
@@ -63,6 +67,10 @@
       "properties": {
         "simulated": {
           "description": "`true` means everything this thread says about money is made up. Left out: `false`.",
+          "type": "boolean"
+        },
+        "fork": {
+          "description": "Whether this real thread implements fork mode for paper sectors and backtests. Left out: false.",
           "type": "boolean"
         },
         "market_data": {

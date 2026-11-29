@@ -352,16 +352,33 @@ export const useSectorMissions = (sectorId: number | undefined): QueryState<OrbM
 export interface OrbSecretEntry {
   thread: string;
   name: string;
+  set_at?: number;
 }
 
 /** Wire shape returned by `GET /orbs/:id/secrets` (`server.ts:657-660`). */
 export interface HostOrbSecretGroup {
   thread: string;
-  secrets: string[];
+  secrets: Array<string | { name: string; set_at?: number }>;
 }
 
 export function flattenOrbSecrets(groups: HostOrbSecretGroup[]): OrbSecretEntry[] {
-  return groups.flatMap((g) => (g.secrets ?? []).map((name) => ({ thread: g.thread, name })));
+  return groups.flatMap((g) =>
+    (g.secrets ?? []).flatMap((item): OrbSecretEntry[] => {
+      if (typeof item === "string" && item.length > 0) {
+        return [{ thread: g.thread, name: item }];
+      }
+      if (item && typeof item === "object" && typeof item.name === "string" && item.name.length > 0) {
+        return [
+          {
+            thread: g.thread,
+            name: item.name,
+            ...(typeof item.set_at === "number" ? { set_at: item.set_at } : {}),
+          },
+        ];
+      }
+      return [];
+    }),
+  );
 }
 
 export async function orbSecretsQueryFn(orbId: number): Promise<OrbSecretEntry[]> {
@@ -381,13 +398,4 @@ export const useOrbSecrets = (orbId: number | undefined): QueryState<OrbSecretEn
 /** Store one secret for an orb's thread (PUT /orbs/:id/secrets/:name). */
 export function putOrbSecretRequest(orbId: number, name: string, thread: string, value: string): Promise<unknown> {
   return api.put(`/orbs/${orbId}/secrets/${encodeURIComponent(name)}`, { thread, value }).then(({ data }) => data);
-}
-
-/** Paper deposit into an orb (POST /orbs/:id/deposit). */
-export function depositOrbRequest(
-  orbId: number,
-  money: Array<{ asset: string; amount: string; decimals: number }>,
-  commandId = `deposit:${crypto.randomUUID()}`,
-): Promise<unknown> {
-  return api.post(`/orbs/${orbId}/deposit`, { command_id: commandId, money }).then(({ data }) => data);
 }

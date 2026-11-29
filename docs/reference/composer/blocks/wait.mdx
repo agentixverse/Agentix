@@ -1,0 +1,71 @@
+---
+title: "wait"
+description: "Pauses until a CEL boolean condition becomes true, waking automatically on referenced rooms, live order handles, state, or the now clock."
+---
+
+A `wait` leaf pauses execution until its `"if"` CEL expression evaluates to `true`. It does not declare an `"on"` trigger — Composer derives its wakeup subscriptions statically from everything `"if"` reads.
+
+## Shape
+
+### Waiting on room data and pure indicators
+
+```json
+{
+  "id": "sweep",
+  "kind": "wait",
+  "title": "5m SSL sweep + OB reclaim",
+  "if": "bars.body[0].low < indicators.min({'real': bars.body.map(b, b.low), 'time_period': 9})[2] && bars.body[0].close > bars.body[0].open"
+}
+```
+
+### Waiting on a live `OrderHandle`
+
+```json
+{
+  "id": "stop_filled",
+  "kind": "wait",
+  "title": "Venue stop filled",
+  "if": "stop_ord.state == 'filled'"
+}
+```
+
+### Waiting on price target or `now` clock timeout
+
+```json
+{
+  "id": "target_or_timeout",
+  "kind": "wait",
+  "title": "Target or 4h timeout",
+  "if": "bars.body[0].close >= target || (now - entry.at) >= max_hold_ms"
+}
+```
+
+## Fields
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `id` | `string` | Yes | Unique node id across the tree (`^[a-z][a-z0-9_-]*$`). |
+| `kind` | `"wait"` | Yes | Leaf kind. |
+| `if` | `string` | Yes | Bare CEL boolean expression. Completes the `wait` when `true`. |
+| `commit` | `boolean` | No | Optional explicit commit barrier (`true`) to lock prior steps before any `money` call runs. |
+| `title` | `string` | No | Human-readable label shown on the Studio canvas. |
+| `tags` | `string[]` | No | Optional labels for UI grouping and Scout/operator inspection. |
+
+## Rules
+
+1. **Implicit wakeup derivation:** Composer statically inspects `"if"` and wakes the `wait` whenever:
+   - Any referenced room in `rooms` publishes a new message.
+   - Any referenced live [`OrderHandle`](/reference/composer/tool-outputs) updates from `orders.<thread>.{orb}.report` or `<orb>.amend`.
+   - Any referenced `state.<name>` key is mutated by a concurrent sibling's [`set`](/reference/composer/blocks/set).
+   - The deterministic runtime clock `now` advances (when `"if"` references `now`).
+2. **Static liveness check:** `check()` refuses any `wait` whose `"if"` references zero rooms, zero live order handles, zero mutable `state` keys, and no `now` clock (`wait.no_wakeup`). A condition over only static constants or immutable `inputs`/`let` variables can never change after first evaluation and would wait forever.
+3. **Boolean result:** `"if"` must type-check as `bool`. Pure thread tools (`pure: true`) are allowed inside `"if"`; `effect` and `money` tools are refused at `check()`.
+4. **Immediate pass:** If `"if"` is already `true` when the `wait` is entered, it completes immediately in the same cycle and execution advances to the next node.
+5. **No `"on"` field:** `"on"` is valid only on [`watch`](/reference/composer/groups/watch).
+
+## See also
+
+- [`watch`](/reference/composer/groups/watch)
+- [`race`](/reference/composer/groups/race)
+- [`let`](/reference/composer/blocks/let)
+- [Refusal and error codes](/reference/composer/codes)

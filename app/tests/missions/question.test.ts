@@ -59,7 +59,7 @@ describe('the question pinned at the top of the mission screen', () => {
 
 describe('the question on the mission screen', () => {
   test('the route renders the pinned question, Yes and No posting to the answer endpoint', () => {
-    const page = readFileSync('src/routes/_main/actions/$actionId.tsx', 'utf8')
+    const page = readFileSync('src/routes/_main/missions/$missionId.tsx', 'utf8')
     expect(page).toContain('data-testid="user-question"')
     expect(page).toContain('data-testid="answer-yes"')
     expect(page).toContain('data-testid="answer-no"')

@@ -6,10 +6,11 @@ import { deploymentsReading, stopDeployments } from "../reflex/commands";
 import { activeLanesOf } from "../reflex/lanes";
 import { append } from "../trading/journal";
 import { closeExploration, missionsOnOrb, positionsOf, tradesOf } from "../trading/positions";
-import { fitsNetwork, isSimulated, kindOf } from "../threads/manifest";
+import { fitsNetwork, isSimulated, kindOf, supportsFork } from "../threads/manifest";
 import { tradesOnPaper } from "../threads/paper";
 import { byHash, installedRelease, type Release } from "../threads/releases";
 import { Refusal } from "./errors";
+import { requireInstalledIn } from "./sector-threads";
 import { getSector } from "./sectors";
 
 export type Attachment = { id: number; name: string; release_hash: string; role: "network" | "extension"; state: "attached" | "detached" };
@@ -61,13 +62,19 @@ function attach(db: Database, orbId: number, release: Release, role: "network" |
   ).run(orbId, release.hash, release.name, role, Date.now());
 }
 
-function requireFits(extension: Release, network: Release) {
+const DEFAULT_PAPER_USD_STARTING: MoneyWire[] = [{ asset: "fiat:usd", amount: "1000000000000", decimals: 8 }];
+const DEFAULT_PAPER_NET_STARTING: MoneyWire[] = [{ asset: "paper:usdc", amount: "10000000000", decimals: 6 }];
+
+function requireFits(extension: Release, network: Release, sectorMode?: string) {
   if (kindOf(extension.manifest) !== "extension") throw new Refusal(400, `${extension.name} is not an extension thread`);
   if (!fitsNetwork(extension.manifest, network.manifest)) {
     throw new Refusal(400, `${extension.name} needs ${extension.manifest.requires?.network}; this orb's network is ${network.name}`);
   }
   // A paper extension on a live orb would report fills that never happened.
   if (isSimulated(extension.manifest) !== isSimulated(network.manifest)) throw new Refusal(400, `${extension.name} and ${network.name} aren't both simulated, or both real`);
+  if (sectorMode === "paper" && !isSimulated(extension.manifest) && !supportsFork(extension.manifest)) {
+    throw new Refusal(400, `${extension.name} does not support fork mode; it can only run in a live sector`);
+  }
   if (extension.manifest.capabilities.sign && network.manifest.network?.custody !== "wallet") throw new Refusal(400, `${extension.name} signs, and ${network.name} has no wallet`);
 }
 
@@ -106,23 +113,29 @@ export function createOrb(db: Database, c: CreateOrb): { orb: Orb; created: bool
 
     const network = requireInstalled(db, c.network);
     if (kindOf(network.manifest) !== "network") throw new Refusal(400, `${c.network} is not a network thread`);
-    // Made-up money can't pose as live. A paper sector can hold a real thread: its money routes are simulated.
+    // Made-up money can't pose as live. A paper sector accepts simulated threads or real threads declaring fork mode.
     if (isSimulated(network.manifest) && sector.mode === "live") throw new Refusal(400, `a live sector can't hold an orb made by ${c.network}`);
+    if (sector.mode === "paper" && !isSimulated(network.manifest) && !supportsFork(network.manifest)) {
+      throw new Refusal(400, `${c.network} does not support fork mode; it can only run in a live sector`);
+    }
     const paper = tradesOnPaper(sector.mode, network.manifest);
-    if (paper && !c.starting?.length) throw new Refusal(400, "a paper orb needs `starting`: what its account holds at first");
     if (!paper && (c.starting || c.costs)) throw new Refusal(400, `${c.network} keeps its own account, so it takes no \`starting\` or \`costs\``);
+    const defaultStarting = network.manifest.network?.id === "paper" ? DEFAULT_PAPER_NET_STARTING : DEFAULT_PAPER_USD_STARTING;
+    const starting = paper ? (c.starting?.length ? c.starting : defaultStarting) : undefined;
     const added = extensions.map((name) => {
       const release = requireInstalled(db, name);
-      requireFits(release, network);
+      requireFits(release, network, sector.mode);
       return release;
     });
+    // The sector must have installed each thread the orb is made of (host-issues-threads M4).
+    requireInstalledIn(db, sector.id, [c.network, ...extensions], `an orb made by ${c.network}`);
 
     const { id } = db
       .query(
         `INSERT INTO orbs (sector_id, command_id, command_hash, network, name, context, state, created_at, paper)
          VALUES (?, ?, ?, ?, ?, ?, 'created', ?, ?) RETURNING id`
       )
-      .get(c.sector_id, c.command_id, hash, network.manifest.network!.id, c.name, c.context ?? "", Date.now(), paper ? JSON.stringify({ starting: c.starting, ...(c.costs ? { costs: c.costs } : {}) }) : null) as { id: number };
+      .get(c.sector_id, c.command_id, hash, network.manifest.network!.id, c.name, c.context ?? "", Date.now(), paper ? JSON.stringify({ starting, ...(c.costs ? { costs: c.costs } : {}) }) : null) as { id: number };
     attach(db, id, network, "network");
     for (const release of added) attach(db, id, release, "extension");
     return { orb: getOrb(db, id), created: true };
@@ -180,9 +193,10 @@ export function updateOrb(db: Database, id: number, c: { name?: string; context?
 export function attachExtension(db: Database, orbId: number, name: string): Orb {
   return db.transaction(() => {
     const orb = requireNotArchived(getOrb(db, orbId));
+    const sector = getSector(db, orb.sector_id);
     const networkHash = orb.threads.find((t) => t.role === "network")!.release_hash;
     const release = requireInstalled(db, name);
-    requireFits(release, byHash(db, networkHash)!);
+    requireFits(release, byHash(db, networkHash)!, sector.mode);
     if (orb.threads.some((t) => t.name === name && t.state === "attached")) return orb;
     attach(db, orbId, release, "extension");
     return getOrb(db, orbId);

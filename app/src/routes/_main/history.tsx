@@ -2,6 +2,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQueries } from "@tanstack/react-query";
 
 import { useAllIssues } from "@/api/hooks/use-issues";
+import { useOrb, useOrbs } from "@/api/hooks/use-orbs";
 import { useSectors } from "@/api/hooks/use-sectors";
 import { useMissions } from "@/api/hooks/use-trades";
 import { DataSurface } from "@/components/molecules/data-surface";
@@ -34,10 +35,31 @@ const MISSION_STATE_RANK: Record<string, number> = {
   closed: 3,
 };
 
+type HistorySearch = {
+  tab?: HistoryTab;
+  sector?: number;
+  orb?: number;
+  state?: string;
+  range?: string;
+  sort?: string;
+};
+
+function parsePositiveInt(value: unknown): number | undefined {
+  const n = typeof value === "number" ? value : typeof value === "string" ? Number(value) : NaN;
+  return Number.isInteger(n) && n > 0 ? n : undefined;
+}
+
 export const Route = createFileRoute("/_main/history")({
-  validateSearch: (search: Record<string, unknown>): { tab?: HistoryTab } => ({
-    tab: search.tab === "issues" ? "issues" : search.tab === "missions" ? "missions" : undefined,
-  }),
+  validateSearch: (search: Record<string, unknown>): HistorySearch => {
+    const tab: HistoryTab | undefined =
+      search.tab === "issues" ? "issues" : search.tab === "missions" ? "missions" : undefined;
+    const sector = parsePositiveInt(search.sector);
+    const orb = parsePositiveInt(search.orb);
+    const state = typeof search.state === "string" && search.state ? search.state : undefined;
+    const range = typeof search.range === "string" && search.range ? search.range : undefined;
+    const sort = typeof search.sort === "string" && search.sort ? search.sort : undefined;
+    return { tab, sector, orb, state, range, sort };
+  },
   component: HistoryPage,
 });
 
@@ -91,9 +113,25 @@ function missionOutcome(
 }
 
 function HistoryPage() {
-  const { tab: searchTab } = Route.useSearch();
+  const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
-  const activeTab: HistoryTab = searchTab ?? "missions";
+  const activeTab: HistoryTab = search.tab ?? "missions";
+
+  const updateSearch = (patch: Partial<HistorySearch>) => {
+    void navigate({
+      search: (prev) => {
+        const next: HistorySearch = { ...prev, ...patch };
+        if (next.tab === "missions") delete next.tab;
+        if (!next.sector) delete next.sector;
+        if (!next.orb) delete next.orb;
+        if (!next.state || next.state === "all") delete next.state;
+        if (!next.range || next.range === "all") delete next.range;
+        if (!next.sort || next.sort === "newest") delete next.sort;
+        return next;
+      },
+      replace: true,
+    });
+  };
 
   const sectorsState = useSectors();
   const sectors = sectorsState.status === "ready" ? sectorsState.data : [];
@@ -102,6 +140,19 @@ function HistoryPage() {
     [sectors],
   );
   const sectorLabel = (id: number) => sectorNameById.get(id) ?? `Sector #${id}`;
+
+  // If navigated with ?orb=N without ?sector=, look up the orb so we can resolve its name & sector.
+  const urlOrbState = useOrb(search.orb ?? 0);
+  const resolvedSectorId =
+    search.sector ?? (urlOrbState.status === "ready" ? urlOrbState.data.sector_id : undefined);
+  const sectorOrbsState = useOrbs(resolvedSectorId);
+  const sectorOrbs = sectorOrbsState.status === "ready" ? sectorOrbsState.data : [];
+  const orbNameById = useMemo(() => {
+    const map = new Map<number, string>();
+    for (const o of sectorOrbs) map.set(o.id, o.name);
+    if (urlOrbState.status === "ready") map.set(urlOrbState.data.id, urlOrbState.data.name);
+    return map;
+  }, [sectorOrbs, urlOrbState]);
 
   // Reuse the sidebar's per-sector mission cache so closed missions show
   // realized outcome labels (Won / Lost / Stopped / No entry) instead of plain "Closed".
@@ -120,27 +171,47 @@ function HistoryPage() {
     return map;
   }, [sectorMissionQueries]);
 
-  // Shared sector filter
-  const [sectorFilter, setSectorFilter] = useState<string>("all");
+  // URL-synced filters
+  const sectorFilter = resolvedSectorId !== undefined ? String(resolvedSectorId) : "all";
+  const orbFilter = search.orb !== undefined ? String(search.orb) : "all";
 
   // Missions tab state
-  const [statusFilter, setStatusFilter] = useState<string>("all");
-  const [dateRange, setDateRange] = useState<string>("all");
-  const [missionSort, setMissionSort] = useState<MissionSort>("newest");
+  const statusFilter = activeTab === "missions" && search.state ? search.state : "all";
+  const dateRange =
+    search.range && DATE_OPTIONS.some((o) => o.value === search.range) ? search.range : "all";
+  const missionSort: MissionSort =
+    activeTab === "missions" &&
+    (search.sort === "oldest" ||
+      search.sort === "sector_asc" ||
+      search.sort === "sector_desc" ||
+      search.sort === "state")
+      ? search.sort
+      : "newest";
   const days = DATE_OPTIONS.find((o) => o.value === dateRange)?.days;
   const from = days === undefined ? undefined : Date.now() - days * DAY;
   const state = statusFilter === "all" ? undefined : (statusFilter as MissionState);
   const missionsState = useMissions({ state, from });
 
   // Issues tab state
-  const [issueStateFilter, setIssueStateFilter] = useState<"all" | "open" | "resolved">("all");
+  const issueStateFilter: "all" | "open" | "resolved" =
+    activeTab === "issues" && (search.state === "open" || search.state === "resolved")
+      ? search.state
+      : "all";
   const [issueKindFilter, setIssueKindFilter] = useState<string>("all");
-  const [issueSort, setIssueSort] = useState<IssueSort>("newest");
+  const issueSort: IssueSort =
+    activeTab === "issues" &&
+    (search.sort === "oldest" ||
+      search.sort === "sector_asc" ||
+      search.sort === "sector_desc" ||
+      search.sort === "kind" ||
+      search.sort === "state")
+      ? search.sort
+      : "newest";
   const issuesState = useAllIssues(issueStateFilter === "all" ? undefined : issueStateFilter);
 
   const handleTabChange = (next: string) => {
     const tab: HistoryTab = next === "issues" ? "issues" : "missions";
-    void navigate({ search: { tab }, replace: true });
+    updateSearch({ tab, state: undefined, sort: undefined });
   };
 
   return (
@@ -158,7 +229,16 @@ function HistoryPage() {
 
           <div className="flex min-h-8 flex-wrap items-center gap-2">
             {/* Shared Sector filter — always rendered with fixed width to prevent CLS */}
-            <Select value={sectorFilter} onValueChange={setSectorFilter} disabled={sectors.length === 0}>
+            <Select
+              value={sectorFilter}
+              onValueChange={(v) =>
+                updateSearch({
+                  sector: v === "all" ? undefined : Number(v),
+                  orb: undefined,
+                })
+              }
+              disabled={sectors.length === 0}
+            >
               <SelectTrigger className="h-8 w-36 shrink-0 text-xs">
                 <SelectValue />
               </SelectTrigger>
@@ -172,9 +252,39 @@ function HistoryPage() {
               </SelectContent>
             </Select>
 
+            {/* Orb filter — shown when a sector or orb is selected */}
+            {resolvedSectorId !== undefined || search.orb !== undefined ? (
+              <Select
+                value={orbFilter}
+                onValueChange={(v) =>
+                  updateSearch({ orb: v === "all" ? undefined : Number(v) })
+                }
+              >
+                <SelectTrigger className="h-8 w-36 shrink-0 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All orbs</SelectItem>
+                  {sectorOrbs.map((o) => (
+                    <SelectItem key={o.id} value={String(o.id)}>
+                      {o.name}
+                    </SelectItem>
+                  ))}
+                  {search.orb !== undefined && !sectorOrbs.some((o) => o.id === search.orb) ? (
+                    <SelectItem value={String(search.orb)}>
+                      {orbNameById.get(search.orb) ?? `Orb #${search.orb}`}
+                    </SelectItem>
+                  ) : null}
+                </SelectContent>
+              </Select>
+            ) : null}
+
             {activeTab === "missions" ? (
               <>
-                <Select value={statusFilter} onValueChange={setStatusFilter}>
+                <Select
+                  value={statusFilter}
+                  onValueChange={(v) => updateSearch({ state: v === "all" ? undefined : v })}
+                >
                   <SelectTrigger className="h-8 w-32 shrink-0 text-xs">
                     <SelectValue />
                   </SelectTrigger>
@@ -187,7 +297,10 @@ function HistoryPage() {
                   </SelectContent>
                 </Select>
 
-                <Select value={dateRange} onValueChange={setDateRange}>
+                <Select
+                  value={dateRange}
+                  onValueChange={(v) => updateSearch({ range: v === "all" ? undefined : v })}
+                >
                   <SelectTrigger className="h-8 w-36 shrink-0 text-xs">
                     <SelectValue />
                   </SelectTrigger>
@@ -208,7 +321,10 @@ function HistoryPage() {
                   </SelectContent>
                 </Select>
 
-                <Select value={missionSort} onValueChange={(v) => setMissionSort(v as MissionSort)}>
+                <Select
+                  value={missionSort}
+                  onValueChange={(v) => updateSearch({ sort: v === "newest" ? undefined : v })}
+                >
                   <SelectTrigger className="h-8 w-40 shrink-0 text-xs">
                     <ArrowUpDown className="mr-1.5 size-3 shrink-0 text-muted-foreground" />
                     <SelectValue />
@@ -226,7 +342,7 @@ function HistoryPage() {
               <>
                 <Select
                   value={issueStateFilter}
-                  onValueChange={(v) => setIssueStateFilter(v as "all" | "open" | "resolved")}
+                  onValueChange={(v) => updateSearch({ state: v === "all" ? undefined : v })}
                 >
                   <SelectTrigger className="h-8 w-32 shrink-0 text-xs">
                     <SelectValue />
@@ -255,7 +371,10 @@ function HistoryPage() {
                   </SelectContent>
                 </Select>
 
-                <Select value={issueSort} onValueChange={(v) => setIssueSort(v as IssueSort)}>
+                <Select
+                  value={issueSort}
+                  onValueChange={(v) => updateSearch({ sort: v === "newest" ? undefined : v })}
+                >
                   <SelectTrigger className="h-8 w-40 shrink-0 text-xs">
                     <ArrowUpDown className="mr-1.5 size-3 shrink-0 text-muted-foreground" />
                     <SelectValue />
@@ -277,10 +396,11 @@ function HistoryPage() {
         <TabsContent value="missions" className="mt-0 flex flex-col gap-3">
           <DataSurface state={missionsState}>
             {(rawMissions) => {
-              const filtered =
-                sectorFilter === "all"
-                  ? rawMissions
-                  : rawMissions.filter((m) => String(m.sector_id) === sectorFilter);
+              const filtered = rawMissions.filter((m) => {
+                if (sectorFilter !== "all" && String(m.sector_id) !== sectorFilter) return false;
+                if (orbFilter !== "all" && String(m.orb_id) !== orbFilter) return false;
+                return true;
+              });
               const missions = [...filtered].sort((a, b) => {
                 switch (missionSort) {
                   case "oldest":
@@ -361,6 +481,7 @@ function HistoryPage() {
             {(allIssues) => {
               const filtered = allIssues.filter((i) => {
                 if (sectorFilter !== "all" && String(i.sector_id) !== sectorFilter) return false;
+                if (orbFilter !== "all" && String(i.orb_id ?? "") !== orbFilter) return false;
                 if (issueKindFilter !== "all" && i.kind !== issueKindFilter) return false;
                 return true;
               });

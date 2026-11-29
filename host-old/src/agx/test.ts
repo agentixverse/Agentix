@@ -4,6 +4,7 @@
  * `call` for its tools and `subscribe` for its rooms (build plan 6.2d). It never sends an order unless
  * told to, and a check it can't run is reported as that, never as a pass.
  */
+import { installSectorThread } from "../tradespace/sector-threads";
 import { randomBytes } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -114,6 +115,8 @@ export async function testThread(folder: string, o: TestOptions = {}): Promise<T
     const { sector } = createSector(db, { command_id: "agx-sector", name: "agx", mode: needsPaperSector ? "paper" : "live" });
     const networkName = m.requires ? "agx-network" : m.name;
     const paperAccount = o.paper || (simulated && !c.statement && !m.requires);
+    // The agx world installs what it runs, as a user would (host-issues-threads M4).
+    for (const name of new Set([networkName, m.name])) installSectorThread(db, sector.id, name);
     const { orb } = createOrb(db, {
       command_id: "agx-orb", sector_id: sector.id, name: "agx", network: networkName, extensions: m.requires ? [m.name] : [],
       ...(paperAccount || (simulated && !installedRelease(db, networkName)?.manifest.capabilities.statement) ? { starting: [{ amount: "1000000000000", asset: "agx:usd", decimals: 6 }] } : {}),
@@ -198,6 +201,29 @@ export async function testThread(folder: string, o: TestOptions = {}): Promise<T
           if (bid !== null && offer !== null && Number(bid) > Number(offer)) return `crossed: bid ${bid} is over ask ${offer}`;
           if (!closed && Date.now() - as_of > FRESH_MS) return `it is ${Date.now() - as_of} ms old, and doesn't say its market is closed`;
           if (as_of > Date.now() + 5_000) return "its as_of is in the future";
+
+          const batch = z
+            .object({
+              items: z.array(
+                z.object({
+                  assets: AssetList,
+                  quote: Quote.optional(),
+                  error: z.string().optional(),
+                }),
+              ),
+            })
+            .safeParse(await ask("quotes", { lists: [assets] }));
+          if (!batch.success) return `batch quotes isn't in the spec's shape: ${batch.error.issues[0]?.path.join(".")}: ${batch.error.issues[0]?.message}`;
+          if (batch.data.items.length !== 1) return `batch quotes answered ${batch.data.items.length} items for 1 list`;
+          const firstItem = batch.data.items[0]!;
+          if (!firstItem.quote) return `batch quotes refused the sample asset: ${firstItem.error ?? "no quote"}`;
+          if (firstItem.quote.bid !== null && firstItem.quote.ask !== null && Number(firstItem.quote.bid) > Number(firstItem.quote.ask)) {
+            return `batch quote crossed: bid ${firstItem.quote.bid} is over ask ${firstItem.quote.ask}`;
+          }
+          if (!firstItem.quote.closed && Date.now() - firstItem.quote.as_of > FRESH_MS) {
+            return `batch quote is ${Date.now() - firstItem.quote.as_of} ms old, and doesn't say its market is closed`;
+          }
+          if (firstItem.quote.as_of > Date.now() + 5_000) return "batch quote as_of is in the future";
         });
     }
     const interval = c.market_data?.intervals?.slice().sort((a, b) => intervalMs(a) - intervalMs(b))[0];

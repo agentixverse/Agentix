@@ -1,53 +1,58 @@
 ---
 title: "The composer's rules"
-description: "The rules that hold across every part of the composer."
+description: "The invariants that hold across every agentix: 2 strategy, runtime cycle, Door call, and backtest."
 ---
 
-<Note>**Settled, partly built.** Build plan 6.3 to 6.10b: rules 1 to 6 and 10 to 19 are 6.3 to 6.7d, rule 7 is built in 6.4c, with the checks of rules 16 and 17 at save, rule 8 and the door's half of rule 9 are built in 6.8a, and rules 20 and 21 are 6.10a and 6.10b. [How to read the spec](/reference/conventions).</Note>
+The Composer runs **`agentix: 2`** strategy files: fractal trees built from **5 combinators** (`line`, `if`, `all`, `race`, `watch`) and **4 leaves** (`wait`, `let`, `set`, `call`), backed by explicit thread capabilities (`uses`), read-only parameters (`inputs`), and continuous subscriptions (`rooms`).
 
-The composer runs strategies. A strategy is a tree of blocks of three kinds (`logic`, `listen`, `order`), in groups of four kinds (`line`, `if`, `all`, `race`), with optional scoped `let` expressions, held in one JSON file. These rules hold across every part. Each part's own rules are on its page.
+These rules hold across every part of the Composer. Each primitive's detailed semantics live on its own reference page.
 
-## Rules
+## The Composer and the Host
 
-### The composer and the host
+1. **A strategy is data, and one program runs it.** No strategy is ever compiled into arbitrary executable code.
+2. **Everything is a thread.** Indicators, messaging channels, agents, market venues, and data feeds are all threads. `composer.wasm` never hardcodes indicator math or venue-specific logic.
+3. **Two verbs forever:** `subscribe(room)` and `call(tool)`.
+4. **The Composer ships with the Host** as one WebAssembly program (`composer.wasm`) running in workerd with host-granted bindings (`agentix:bus`, `agentix:trade`, `agentix:storage`, `agentix:agent`). Inside it, each mission maintains isolated node states, lexical bindings, and `state` accumulators.
+5. **The Host owns the Door and the Record.** It executes no strategy logic. Reaching the Door requires a host binding, and the Door enforces policy, kill switches, tick/lot fitting, and reconciliation on every money call.
+6. **The user approves exactly what runs.** Deployment approval binds the exact strategy file hash, resolved `inputs`, and capability bindings (`values_hash`). Running missions keep the version they started under.
 
-1. **A strategy is data, and one program runs it.** No strategy is ever compiled or turned into code.
-2. **The composer ships with the host:** one WebAssembly program runs per deployment, in workerd, with `logic/composer.js` and `logic/composer.wasm`. Its four bindings (`agentix:bus`, `agentix:trade`, `agentix:storage`, `agentix:agent`) are granted from `packages/composer/agx.json` alone, with no `thread_registry` row; any other binding name refuses to start. Inside it, each mission has its own block states and stores.
-3. **The host does two jobs: the door and the record.** It runs no strategy logic.
-4. **Reaching the door is a permission,** a binding the composer's manifest grants. Without it the ask can't be made, and the door still checks every trade.
-5. **The user approves exactly what runs.** What is approved is the strategy file's hash, a fingerprint of its exact contents, and a mission keeps the version it started under.
+## Capabilities, Scope, and Safety Classes
 
-### Trades
+7. **Zero ambient capabilities.** Every orb, indicator, channel, and agent (including `scout`) must be explicitly declared in `uses`.
+8. **Three host-enforced tool safety classes.** Declared in each thread's `agx.json` and checked statically by `check()`:
+   - **`pure: true`** tools are callable in CEL expressions and resolved during Phase 1 (Pure Gather Plan).
+   - **`effect`** tools (`pure: false`, non-money) are refused in CEL and invoked only through `call` leaves.
+   - **`money`** tools (`trade`, `amend`, `cancel`, `close`, `transfer`) are refused in CEL, invoked only through `call` leaves on an `orb` capability, and routed exclusively through the Door.
+9. **The Scout never receives money tools.** The Host derives the Scout's read and channel tools strictly from the deployment's `uses`, excluding all `money` tools.
 
-6. **Many trades in one run.** The composer holds nothing back and records each trade with its own id. [The policy](/concepts/policy) caps how many may open, and the door enforces it.
-7. **A strategy whose orders can't all get out is refused.** An entry gets out only by its stop (rule 12), so a sell after it isn't enough for an entry. [The runtime](/reference/composer/runtime#rules) states the check.
-8. **A close never sells more than its own trade holds,** and several stops on one coin together never lock more than is held.
-9. **An order whose reply never arrived is `unknown`.** The host asks the venue by id, and no second open is sent. Its block fails with `timeout`, and its catch runs without its `retry`: a retry is for an order the door refused or that failed. The ask stays open, so its late answer still counts toward the holding. While an open on a coin is unknown, no new entry on that coin is sent, whatever sent the block there (`back`, `end_group`, `up`, a new pass, another block): the entry holds, with "an open on its coin is unknown" in the trace, until the door answers it (a fill, refused, failed, or done with nothing filled). Exits are never held by it. Once the door answers, the hold lifts, and whether the block buys again is its own `bound`'s to say. The door asks the same question in 6.8a, for a mission's own open: it refuses a new entry on that coin, and never a sell.
+## Syntax, Scoping, and Liveness
 
-### Guards
+10. **Three strict syntax laws:**
+    - Condition expressions always use the key `"if"` (on `wait`, `if`, and `watch`).
+    - Formula-only slots (`if`, `let.values`, `set.values`, `state`) are always bare CEL strings; `{ "cel": "..." }` appears exclusively inside `call.input` JSON payloads.
+    - `"on"` appears exclusively on `watch`.
+11. **Guaranteed `wait` liveness.** `check()` refuses any `wait` node whose `"if"` expression references zero rooms, zero live `OrderHandle` bindings, zero mutable `state` keys, and no `now` clock.
+12. **Fail-fast by default, `try: true` by opt-in.** A `call` without `"try": true` aborts the mission cleanly on unhandled failure or timeout and types its `as` binding as unwrapped `T`. With `"try": true`, it never aborts and binds `TryResult<T>` (`{ ok, value, error }`).
 
-10. **Open: what makes data stale has no measured basis yet.** 9.6a measures live feed gaps; then the threshold, and whether exits run, are decided. Until then no block treats data as stale.
-11. **A formula that can't give an answer holds an exit and blocks an entry.** This is called "can't say", and it is journaled: a `block.cant_say` entry (room.journal), with the block, the formula, and why: `missing` when a name it reads has no value, else `error`, with the detail in the trace. A repeat with the same reason isn't journaled again until the block answers, so a formula waiting on a late connection is written once, not on every clock tick. A door answer no block waits on, and an event this composer can't run here, are noted in the trace, since the journal has no narrative type for them. `block.unknown` is never written: the strategy schema refuses a block of an unknown type at load and at every edit ([the runtime](/reference/composer/runtime#rules), rule 15), so the composer never meets one.
-12. **No entry without a stop whose price can be worked out.** An entry trades every coin of the `each` list it sits under, one copy per coin, or else its own pair, and each of those coins needs a stop. At save, an entry is refused for each coin no stop covers, naming the test that failed: `no stop` (no `stop_loss` or qualifying `oco` after it on its own trade and mode), `stop on another coin (<coin>)` (the stops after it cover other coins only), or `stop in another branch` (a stop covering the coin sits in an `if` or `all` branch the entry isn't in the same branch of). At run, an entry is held until its stop's price can be worked out, checked before the entry is sent, and a copy whose coin no stop covers is held with a trace note. An entry's stop is its `stop_loss` attachment, which covers all its coins, or else the first `stop_loss` or qualifying `oco` order after it in the tree that covers the coin, on the same trade and mode, in the same branch as the entry of every `if` or `all` they share, and in no `if` the entry isn't in. A valid spot `oco` sell qualifies as an entry's stop when its `stop_loss` leg carries a `trigger_price` and no limit `price` (a plain stop leg, guaranteed market protection once triggered; a `stop_loss_limit` leg with a limit `price` does not qualify), and it is subject to the same `stop_price`, wrong-side, and tick checks as a plain `stop_loss`. A sell after it doesn't count, and neither does a `stop_loss` on the entry's own side: a buy's stop is a sell. An entry whose `on_pass` switches its own stop off is refused at save, naming the entry and the stop. A mission that holds a coin with no stop resting and none on its way is always reported, whatever the catch says: a stop the door refused or failed, a stop or close whose tries are spent, an entry that filled after its deadline, so its stop never ran, or a stop not reached: at the end of the cycle that held the coin, the pass hadn't sent its stop, as behind a gate that hasn't opened; or a stop unknown: its deadline passed with no answer from the door, so it isn't known to rest (decision 50). An entry with its `stop_loss` attached has its stop on its way from the moment it is sent, and resting once it fills, so it is never reported; an entry whose own type is `stop_loss` (a buy stop) is an entry like any other, not a bracket. Each coin is the pair its order trades, inside a copy or out, so two pairs outside every copy are two coins, never netted together. When a stop the venue says is gone is placed again, its old ask no longer covers the coin. The runtime tells the scout, or you when the scout is down, with a `block.failed` whose error is `no_stop`, naming the mission, the coin and why, and journals it. It reports once when it starts, and again only if a stop has rested on that coin, or been sent for it, since.
-13. **A stop that goes missing is placed again,** for every open trade. When the venue says a resting stop or `oco` is gone that Agentix didn't cancel, and the trade still holds (the stop's own coin: its copy's, or its pair's outside every copy), that stop's block asks the door again, as a new placement (for a lost `oco`, sized `"held"` so any partial fill is covered). Nothing is placed again after a sibling leg executes, after Agentix cancelled it, while the trade is out, or while the block is switched off. The venue's word reaches the composer as a `gone` notice: the ask the stop was placed under, and whether Agentix cancelled it.
-14. **While a deployment is paused or winding down, only exits run.** The deployment's state reaches the composer each cycle (the host sends it, 6.8b). An entry holds while it isn't `deployed`, with the reason in the trace; an exit runs.
-15. **A late scout answer is a no.**
+## Trades, Commits, and Protection
 
-### Bounds and errors
+13. **Auto-commit on money calls.** Passing any `money` call (`<orb>.trade`, `<orb>.transfer`) automatically commits the mission (transitioning `exploring` → `live` and locking prior steps). Optional `"commit": true` on a `wait` or non-money `call` adds an explicit lock barrier before money moves.
+14. **Live Door order handles.** `<orb>.trade` returns a live `OrderHandle` whose fields (`state`, `price`, `qty`, `trigger_price`) update automatically from venue order reports and atomic `<orb>.amend` cancel+replace operations, waking any `wait` reading them.
+15. **A close never sells more than the mission holds.** `<orb>.close` accepts a numeric `fraction` (`0 < fraction <= 1.0`) or explicit `qty`; the Door computes the exact sellable net quantity from the mission's position so fee dust never fails a close.
+16. **Unknown orders block duplicate opens.** If a money call times out without a venue reply, its action becomes `unknown`. The Host resolves it by id; no duplicate open is sent on that coin while an open is `unknown`. Exits are never blocked.
+17. **Static protection analysis.** `check()` statically classifies every entry `call` into one of four postures (`venue`, `venue_and_harness`, `harness_only`, or `none`) and reports `survives_offline` and warnings before deployment. See [Protection](/reference/composer/protection).
+18. **Paused or winding-down deployments run exits only.** While a deployment is not `deployed`, new entry `call`s hold while exit paths continue to run.
 
-16. **No block lives forever.** A block that can pass more than once says its bound: `once`, `max n`, `ttl n` or `cooldown n`.
-17. **Every block that asks says what happens when it fails.** A catch can retry with a limit, go back to an earlier block, end its group, or pass the error up.
-18. **Errors climb,** from the block to its group, the strategy, the scout and then you. The scout acts only through its four block tools (`select`, `read`, `fill`, `set`) on its strategy's own blocks, and has no door call. At the top, the error goes to the scout as a message, or, when the scout can't take it (the host says so each cycle, 6.7d), to you: a `block.failed` journal entry addressed to you.
-19. **A close is retried, never dropped.** Each try has a deadline of 30 seconds; a try the door doesn't answer by then counts as failed, and the next goes out under a new id. A retry can't sell twice: the door sends a close for at most what is held, less every sell already in flight on that coin ([the door](/reference/laws/door#rules), rule 13), so a timed-out try that did reach the venue leaves the retry nothing more to sell. Each try is journaled or traced like any other ask. After 3 failed tries the runtime reports it and the close stays open. The host raises the kill `close_failed` on the mission, which opens an issue ([the kill switch](/reference/laws/kill-switch)).
+## Determinism and Replay
 
-### Tests
+19. **Two-phase deterministic cycles.** Phase 1 gathers all pure CEL tool calls via a content-addressed Cap'n Web DAG with zero state mutation; Phase 2 steps the tree synchronously once, commits mission state, and emits outbox/Door requests.
+20. **Deterministic clock (`now`).** `now` is the single built-in cycle timestamp (UTC epoch ms), replayed identically in Studio backtests.
+21. **Backtests obey Fork Mode.** Studio backtests accept only `capabilities.simulated: true` threads or real threads declaring `capabilities.fork: true`. Non-money capabilities with `"in_test": "skip"` return `{ ok: false, value: null, error: { kind: "skipped_in_test", message: "skipped in test" } }` under `"try": true`.
 
-20. **A test is a replay.** The same program, given the same events, makes the same asks.
-21. **What a test can't make the same is listed, never faked:** live quotes, USD limits priced from today's prices, kills, a venue refusing an order, and network timing.
+## See Also
 
-## See also
-
-- [Connections](/reference/composer/connections)
-- [Blocks](/reference/composer/blocks/overview)
-- [The runtime](/reference/composer/runtime)
-- [The composer](/concepts/composer)
+- [The Composer (Concepts)](/concepts/composer)
+- [Strategy File (`agentix: 2`)](/reference/composer/strategy-file)
+- [Uses, Inputs & Rooms](/reference/composer/uses-inputs-rooms)
+- [Tool Outputs](/reference/composer/tool-outputs)
+- [The Runtime](/reference/composer/runtime)

@@ -1,38 +1,46 @@
 ---
-title: "The paper venue"
-description: "Why a paper orb is built the way it is, what it refuses to guess, and what it can't tell you."
+title: "Simulated & fork-mode venues"
+description: "How paper sectors run self-contained simulated threads and fork-capable real threads with sensible defaults and zero host-side funding chrome."
 ---
 
-A paper orb uses the real thread with its real prices and rules, and replaces only the money routes. The facts are in [the paper venue](/reference/threads/paper-venue).
+Every thread declares **three independent, flat manifest facts** in `agx.json` that determine where and how it can run:
 
-## Why a paper order can't reach the venue
+1. **`offline: true | false`** *(top-level boolean)* — Does this thread work offline? Independent of whether money is real or fake.
+2. **`capabilities.simulated: true`** — Fake network / fake money (local like `paper-net`, or external like `binance-testnet`). Allowed in `paper` sectors only; refused in `live` sectors.
+3. **`capabilities.fork: true`** — A real thread that implements its own fork mode. Required for a real thread to run in a `paper` sector or backtest. If absent, the thread is **live-only** and is cleanly refused in `paper` sectors and backtests.
 
-Money calls stop at the paper venue, in front of the thread, so a bug in the door can't pass one. The thread isn't told it is on paper, since nothing here needs it to know. What the stop can't cover is a thread that starts a real order by itself: with a key, you are trusting what you installed, as you do live. That is why a key given to a paper orb should have trading rights off.
+The full contract is in [simulated & fork-mode threads](/reference/threads/paper-venue).
 
-## Why it trades only what it can simulate
+## One coalesced contract (no split-brain)
 
-A test and a paper orb trade the modes that are built, and refuse the rest with a plain reason, because a wrong simulation is worse than none: a perp that should have been liquidated looks like a winner.
+- **Sector mode (`paper` vs `live`)** is the single rule for whether money is real:
+  - A **`live` sector** runs real money only (`simulated: true` threads are refused).
+  - A **`paper` sector** never touches real money — it accepts `simulated: true` threads and real threads declaring `capabilities.fork: true`.
+- **Local fake networks** (`paper-net` + `paper-dex`) own their own state, synthetic prices, order matching, and `statement` — they are self-contained threads, not hollow shells wrapped by a host shim.
+- **External fake networks** (`binance-testnet`, `truemarkets-uat`) own their state externally and publish `statement` — using the **exact same host and UI contract** as local fake networks.
+- **Fork-capable real threads** (`capabilities.fork: true`) implement their own fork mode (optionally importing Agentix's reusable fork-kit helper library, or wiring a chain fork or bespoke simulator).
 
-## Why it is harsh
+## Why a fork-mode order can never reach a live venue
 
-The fee comes out of the coin you receive by default, because it is the harsher case and it is the one that breaks closes. Every fill shows its evidence so you can check it against the market, and fills are checked against your price source so a thread can't flatter its own results unseen. Paper fills teach nothing about real costs. The cost defaults measured from your own fills use live fills only, since paper fills would measure this simulator, not the market.
+When running a `fork`-capable real thread in a `paper` sector or backtest, the host provides:
 
-## Why a paper orb has no default wallet
+- `env.mode === "fork"`
+- An isolated per-orb / per-run fork storage namespace
+- A virtual clock where applicable
 
-A default would hide how much a result depended on it. So the starting money is always stated.
+**Hard security guard:** in `fork` mode, the host **never injects live trading secrets** into the thread sandbox.
 
-## Why a paper fill can land later than a test's
+## Sensible defaults and pure host views
 
-An order reaches the venue a moment after the close, and a bar's open that has passed can't be filled at. So on a thread that serves only bars, a paper fill can land up to one of the thread's shortest bars later than the same fill in a test with no delay.
+- **Host UI owns** standardized, read-only cross-orb views: **Holdings** (from `statement`), **Positions**, **Performance / Analytics**, **Kill Switches & Policy**, **Approvals**, and **Credentials** (`capabilities.credentials.fields`, rendered strictly outside thread iframes).
+- **Thread UI owns** venue-specific account management (leverage, internal transfers, claiming rewards, or a local fake network's own faucet/reset) via declared Thread UI actions.
+- **Zero host funding chrome:** there is no `+ Deposit` button on Orb Holdings and no mandatory starting-balance form when creating an orb. Local fake networks start with sensible defaults (for example, `paper-net` starts with 10,000 paper USDC and automatically attaches `paper-dex`), and any faucet or reset lives inside the thread's own UI.
 
-## Why it wakes and replays
+## Roadmap: v2 retroactive Auto-Fork
 
-A real venue fires your stop while your laptop sleeps. The paper venue can't, so it **wakes and replays**. Where the thread serves quotes, a wake checks the current quote too, since the latest bar hasn't closed.
+Because v1 keeps the thread-level `fork` contract clean and uniform (`env.mode === "fork"`, isolated fork storage, zero live secrets, standard `statement` / `trade` / declared UI actions), a future **v2 Auto-Fork** engine can target existing live-only threads retroactively without breaking changes to the host, Studio backtester, UI, or fork-native threads.
 
-## Why there are drills
+## See also
 
-On their own, the two records would nearly always agree, and the failure paths would never run. So you can run a drill, the way a firm runs a fire drill.
-
-## Why it refuses extras
-
-A thread's own lending, staking or other extras aren't available on a paper orb, since only the thread knows what they do.
+- [Sectors](/concepts/sector)
+- [Simulated & fork-mode threads](/reference/threads/paper-venue)

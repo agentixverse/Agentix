@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "author": "agentix",
   "group": "paper",
+  "offline": true,
   "requires": {
     "network": "paper@^1"
   },

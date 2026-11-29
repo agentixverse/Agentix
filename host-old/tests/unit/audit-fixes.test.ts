@@ -242,6 +242,8 @@ describe("Master audit fixes (M23-M30)", () => {
     });
     db.query("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('hash-pdex', 'paper-dex', '1.0.0', ?, 'installed', ?)").run(manifest, now);
     db.query("INSERT INTO threads (orb_id, name, release_hash, role, state, created_at) VALUES (?, 'paper-dex', 'hash-pdex', 'extension', 'attached', ?)").run(orb.id, now);
+    // The sector installed what its orb attaches (host-issues-threads M4).
+    for (const name of ["paper-net", "paper-dex"]) db.query("INSERT OR IGNORE INTO sector_threads (sector_id, name, installed_at, state) VALUES (?, ?, ?, 'installed')").run(sector.id, name, now);
 
     // Create a sector-level finding issue (orb_id = null, mission_id = null)
     const expId = openExpectationIssue(db, {

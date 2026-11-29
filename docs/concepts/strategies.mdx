@@ -14,7 +14,7 @@ A strategy is written once, as a **template**: [one JSON file](/reference/compos
 - **A template is always a strategy file.** There is no other shape, and nothing is converted into one.
 - **Its version is the hash of the file.** Changing anything makes a new version. A deployment keeps the version it started with, and is offered the upgrade.
 - **You, an agent, your editor or git can work on it,** because it is a file.
-- **It holds two things:** its [connections](/reference/composer/connections), which name what it takes from each thread, and its [tree of blocks](/reference/composer/blocks/overview).
+- **It holds two things:** its [`uses`, `inputs`, and `rooms`](/reference/composer/uses-inputs-rooms), which name its explicit thread capabilities, parameters, and subscriptions, and its [fractal `tree`](/reference/composer/blocks/overview) of 5 combinators and 4 leaves.
 - **Every opening has a way out,** or the strategy is refused. [The runtime](/reference/composer/runtime#rules) states the check.
 - Templates belong to the tradespace, so every sector can deploy any of them. The studio lists templates made in the current sector first, with a toggle for all.
 
@@ -36,7 +36,7 @@ A strategy is written once, as a **template**: [one JSON file](/reference/compos
 
 **Every formula is checked before the strategy can be saved:** it parses, every name it reads exists with the right type, its answer has the right type, and its cost is under the limit. A strategy that fails is refused, with the block's number and the reason. At run time, a formula that still can't give an answer is **can't say**. Can't say is never quiet: it blocks an entry, holds an exit, and is journaled.
 
-**Indicators are tools, not part of the language.** `sma`, `atr` and the rest are answered by a data thread, as [function connections](/reference/composer/connections). A new indicator is an installed thread, and the composer doesn't change for it.
+**Indicators are pure thread tools, not part of the language.** `sma`, `atr` and the rest are answered by a thread declared in [`uses`](/reference/composer/uses-inputs-rooms), called directly in CEL and pipelined via Cap'n Web ([the runtime](/reference/composer/runtime)). A new indicator is an installed thread, and the composer doesn't change for it.
 
 ## Lanes
 
@@ -61,23 +61,25 @@ A deployment has a lane for each `trade` connection, built in 6.9.
 |---|---|---|---|
 | A room, such as bars or news | a room connection | the thread that publishes it | when the room has a `history` tool |
 | A `pure` tool, such as an indicator | a function connection | the thread that answers it | always: it is computed again |
-| Any other tool, such as a live quote | a function connection | the thread that answers it | only where live ran, from the journal |
+| An effectful thread call, such as a live quote | a call through `uses` | the thread that answers it | only where live ran, from a compatible journal record |
 
 **One match, in two places.** At deploy, what a connection asks for and nothing offers is refused, by name. In a test, the same connections are matched against what a test can give:
 
 | In a test | What happens |
 |---|---|
 | It has a past | replayed as it became known: nothing is seen before it closed, or before its `visible_at` |
-| No past, and the connection says `in_test` | the block is disarmed that way, and the report lists it: `pass` lets every entry through, which makes the test bolder than live, and `block` stops them all |
+| A room has no past and declares `in_test` | gates are disarmed under the room policy, and the report lists it: `pass` lets them through and `block` stops them |
 | No past, and nothing said | the test is refused, by name. Quietly passing is how a test flatters you |
 | An entry's stop or target reads it | the test is refused: there is no such trade |
+
+An effectful thread call with no compatible recorded reply refuses the test by name, including under explicit `in_test: "pass"`. Use `in_test: "skip"` for optional effects. A recorded success or failure reaches the strategy when it became visible in the journal. Money calls use the replay door.
 
 **A model runs live only, and its answers become data.** In a test, a model knows what happened after the bar, because it was trained on it, and it won't answer the same way twice. So:
 
 - a data thread that scores the news with a model scores it live and publishes the score, which becomes history like any bar;
 - the scout's go and no-go are journaled with their inputs.
 
-A test over a range where live ran replays those recorded answers. Everywhere else, the block that needs a model is disarmed. [Comparing with the scout](/reference/composer/expectations#what-the-scout-changed) runs both, to show what the model's gates were worth.
+A test over a range where live ran can replay recorded answers, or skip the Scout via `"in_test": "skip"` under `"try": true` ([agent channel](/reference/composer/agent-channel)). Comparing with and without the Scout shows what its gates were worth.
 
 ## Three ways to try a strategy
 
@@ -162,7 +164,7 @@ A test is **a replay of one strategy, and a calculation, not a place**. There is
 
 ### Expectations
 
-**Every order says what it expects to happen once it's sent,** with a range around it: how far the fill may be from the price it was decided at, how long the fill may take, how soon its stop must rest at the venue. Your policy gives the ranges, and an order block can set its own. See [expectations](/reference/composer/expectations).
+**Every order can be measured against execution expectations** — how far the fill may be from the signal price, how long the fill may take, and how soon its stop must rest at the venue. Sector and orb [policy](/reference/laws/policy) define cross-run ranges, while per-trade slippage checks live naturally as an `if` node on `entry.slippage` ([protection](/reference/composer/protection)).
 
 | The measure is | It is | Written |
 |---|---|---|

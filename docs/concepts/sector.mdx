@@ -3,37 +3,40 @@ title: "Sectors"
 description: "A place of its own to trade in, paper or live, with its orbs, strategies, missions, rules and record."
 ---
 
-<Note>**Settled, partly built.** Built today are sectors, paper or live, with their orbs, deployments, policy and journal. The mission on every journal entry is build plan 6.7a. [How to read the spec](/reference/conventions).</Note>
-
-**A sector is a place of its own to trade in.** It holds everything it needs to trade, and nothing in it reaches another sector. You can have as many as you like: one on paper to rehearse, one live, one only for a chain.
+**A sector is a place of its own to trade in.** It holds everything it needs to trade, and nothing in it reaches another sector. You can have as many as you like: one on paper to rehearse, one live, one dedicated to a single venue or chain.
 
 | A sector holds | What it is |
 |---|---|
-| **Its mode** | `paper` or `live`, fixed for life. It says whether the money is real |
+| **Its mode** | `paper` or `live`, fixed for life. It is the single rule for whether money is real |
 | **[Orbs](/concepts/orb)** | its accounts: one per venue account or wallet |
-| **Deployments** | the [strategies](/concepts/strategies) running in it, each on one or more of its orbs |
+| **Deployments** | the [strategies](/concepts/strategies) running in it, each bound to one or more of its orbs |
 | **Missions** | one pass of a deployment each, with its own scout and its own journal |
 | **[Policy](/concepts/policy)** | its rules, over everything in it |
 | **The record** | its journal, its actions and its positions |
 | **Kills and issues** | what is stopped in it, and what needs you |
 
-**Threads and templates are not in a sector.** They belong to the tradespace, so every sector can use them without installing anything twice. A sector uses a thread when one of its orbs is made by it, or one of its deployments connects to it.
+**Templates are not in a sector.** They belong to the tradespace, so every sector can use them. **Threads are trusted once for the tradespace (by release hash), and installed per sector (by thread name).** A new sector starts with no threads installed; installing a thread into a sector is idempotent and follows the tradespace's current installed release for that name. An orb or deployment in a sector can only use threads installed in that sector.
 
 ## Paper or live
 
-**The mode says whether the money is real, and nothing else changes.**
+**The sector mode says whether the money is real, and nothing else changes.**
 
-- **A paper sector** uses the real threads, with their real prices and rules. Only the money routes are replaced: [the paper venue](/concepts/paper-venue) answers its orders and statements from a made-up account, so nothing it sends can reach the venue. A strategy deployed here runs whole, with its scout, the door and the record. That is a simulation.
-- **A live sector** sends real orders. It holds no simulated thread, so none of its money is made up.
-- **The mode is fixed for life,** so one record never mixes made-up money with real money.
-- **Going live is deploying the same strategy version in a live sector.** Nothing is rewritten. Positions don't carry over, because a simulated position isn't money.
+- **A `paper` sector** never touches real money. It accepts:
+  - **Simulated threads** (`capabilities.simulated: true`), whether local and offline (such as `paper-net` + `paper-dex`) or external testnets (such as `binance-testnet`).
+  - **Fork-capable real threads** (`capabilities.fork: true`), which run inside an isolated fork context (`env.mode === "fork"`, isolated per-orb fork storage, zero live trading secrets injected).
+  - Real threads that do **not** declare `capabilities.fork: true` are **live-only** and are refused cleanly in `paper` sectors (`"<thread> does not support fork mode"`).
+- **A `live` sector** sends real orders on real threads only. Threads declaring `capabilities.simulated: true` are refused.
+- **The mode is fixed for life,** so one record never mixes fake money with real money.
+- **Going live is deploying the same `agentix: 2` strategy version in a live sector.** Nothing in the strategy tree is rewritten. Positions do not carry over, because a simulated or forked position is not real money.
+
+See [simulated & fork-mode venues](/concepts/paper-venue) for the full manifest and runtime contract.
 
 ## Why a sector is the boundary
 
 Everything that has to agree is kept inside one sector, so it can agree.
 
 - **One record.** Every entry is stored once, in the sector's own order. A mission's journal is the entries that name that mission.
-- **One policy over all of it.** A reserve floor, the trades allowed a day and the [modes](/modes/overview) it may open cover every orb in it. Each orb and each deployment can only tighten them.
+- **One policy over all of it.** A reserve floor, the trades allowed a day, and the [modes](/modes/overview) it may open cover every orb in it. Each orb and each deployment can only tighten them.
 - **One kill can stop all of it.** A kill on the sector stops every orb and deployment in it.
 - **One compliance officer.** It looks into what doesn't add up between the sector's record and its venues, and an issue it works on shows in this sector. See [reconciliation](/concepts/reconciliation).
 - **Archiving keeps everything.** A sector is archived only once its orbs are, because money may still sit in them. Nothing is deleted, so its record stays readable.
@@ -44,7 +47,7 @@ Everything that has to agree is kept inside one sector, so it can agree.
 
 | Part | What it holds | Who writes it |
 |---|---|---|
-| **Journal** | typed entries that are only ever added. Each belongs to a [mission](/concepts/agents#missions), or to the sector itself | each entry type has one writer: the composer, the scout, the door, the host or you |
+| **Journal** | typed entries that are only ever added. Each belongs to a [mission](/concepts/agents#missions), or to the sector itself | each entry type has one writer: the composer, the scout, the door, the host, or you |
 | **Actions** | one row for each thing done to the outside world, with its state | only [the door](/concepts/door) |
 | **Positions** | what each mission holds of each list of assets | nobody: they are worked out from the journal |
 
@@ -52,7 +55,7 @@ Everything that has to agree is kept inside one sector, so it can agree.
 - **A fill is a journal entry,** whose cause is its action. There is no second copy that could disagree.
 - **A position belongs to a mission, and an orb's balance belongs to its venue.** If an orb already held 2 ETH and a mission buys and sells 0.25, the mission holds nothing and the orb still holds 2 ETH.
 - **Nothing is read before it was known.** Every entry and every bar carries the time Agentix could first see it, and nothing reads it before then. That stops a strategy seeing the future, live or in a test.
-- **The journal is also the agents' memory.** What you wrote, what an agent said and each tool it called are entries, so there is no second record that could disagree.
+- **The journal is also the agents' memory.** What you wrote, what an agent said, and each tool it called are entries, so there is no second record that could disagree.
 
 Every entry type is listed in [the journal room](/reference/threads/rooms/journal), and every table in [the schema](/reference/laws/schema).
 

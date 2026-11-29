@@ -11,6 +11,7 @@ import { assertHealthy, startTestHost, stopDedicated, uniqueCmd, type TestHost }
 import { threadsBundle } from "../fixtures/threads-bundle";
 import { waitUntil } from "../fixtures/wait";
 import { saveTemplate, strategy, withQty } from "../fixtures/template";
+import { installEverythingOver } from "../fixtures/install";
 
 let shared: TestHost | null = null;
 const dedicated: TestHost[] = [];
@@ -64,6 +65,7 @@ async function setup(env: Record<string, string> = {}, network = "fault-net", ex
 }
 async function desk(h: Host, network = "fault-net", extensions = ["fault-dex"]) {
   const sector = (await h.call("POST", "/sectors", { command_id: cmd(), name: "Desk", mode: "paper" })).body;
+  await installEverythingOver(h.call, sector.id);
   const orb = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Main", network, extensions })).body;
   await until(async () => (await h.call("GET", `/orbs/${orb.id}`)).body.state === "connected", 10_000, "connected");
   return { sector, orb };

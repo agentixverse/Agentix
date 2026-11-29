@@ -71,6 +71,7 @@ describe("the orb screens through the client", () => {
     })) as Sector;
 
     expect(await client.request(`/sectors/${sector.id}/orbs`)).toEqual([]);
+    await client.request(`/sectors/${sector.id}/threads/paper-net/install`, { method: "POST" });
 
     const out = (await client.request("/orbs", {
       method: "POST",

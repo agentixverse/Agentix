@@ -70,7 +70,7 @@ export function impliedTools(m: Manifest): string[] {
   const md = c.market_data;
   const tools = [
     ...(md?.intervals?.length ? ["bars"] : []),
-    ...(md?.quotes ? ["quote"] : []),
+    ...(md?.quotes ? ["quote", "quotes"] : []),
     ...(md?.depth ? ["depth"] : []),
     ...(md?.marks ? ["mark"] : []),
     ...(md?.funding ? ["funding"] : []),

@@ -1,0 +1,172 @@
+---
+title: "Tool outputs"
+description: "Standardized, closed output schemas for TryResult, live Door OrderHandle, AmendResult, CancelResult, CloseResult, channels, Scout, and rooms."
+---
+
+Every standard tool class in `agentix: 2` has a **closed, versioned output schema** known to both Composer `check()` (for static typing of `as` bindings) and the Host runtime. **Strategies never parse raw exchange JSON.**
+
+## `TryResult<T>` (`"try": true`)
+
+By default, a `call` leaf is fail-fast: any unhandled failure or timeout aborts the mission cleanly, and `as` is statically typed as unwrapped `T`.
+
+When a `call` sets `"try": true`, it never aborts the mission and instead binds `as` to `TryResult<T>`:
+
+```jsonc
+// Success
+{
+  "ok": true,
+  "value": /* T */,
+  "error": null
+}
+
+// Failure, timeout, or backtest skip
+{
+  "ok": false,
+  "value": null,
+  "error": {
+    "kind": "refused" | "timeout" | "rate_limited" | "unauthorized" | "venue_down" | "skipped_in_test" | "failed",
+    "message": "string"
+  }
+}
+```
+
+When a non-money capability declares `"in_test": "skip"`, backtest invocations immediately return:
+
+```jsonc
+{
+  "ok": false,
+  "value": null,
+  "error": { "kind": "skipped_in_test", "message": "skipped in test" }
+}
+```
+
+This unifies backtest fallbacks with live failure handling in one branchable shape (`scout_res.ok ? scout_res.value : ...`).
+
+## Door-Owned Money Outputs
+
+All money calls (`<orb>.trade`, `<orb>.amend`, `<orb>.cancel`, `<orb>.close`) route exclusively through the **Door**. The Door checks quantities and prices against the venue's `instruments()` tick and lot steps before submission, as [door rule 4](/reference/laws/door) says: an entry off the tick or the lot is refused; an exit's size is put down onto the lot, never above what its trade holds, and its prices onto the tick on the side that never loosens them. It returns the normalized numeric values.
+
+### `<orb>.trade` → `OrderHandle` (Live Handle)
+
+```jsonc
+{
+  "handle":        "ord_01J...",           // string — Door logical order handle (stable across cancel+replace)
+  "trade_id":      "trd_01J...",           // string — mission trade id
+  "state":         "filled" | "resting" | "cancelled" | "rejected",
+  "price":         142.35,                 // number | null — average fill price (null while resting)
+  "qty":           0.999,                  // number — net filled base qty (after fee-in-base if applicable; 0 while resting)
+  "trigger_price": 136.10,                 // number | null — active resting stop/tp trigger (null for market)
+  "slippage":      0.0012,                 // number | null — fractional adverse slippage vs signal ref price
+  "fee_usd":       0.14,                   // number | null — fee valued in USD (null if unpriced)
+  "at":            1764370000000           // integer — epoch ms of fill or venue acceptance
+}
+```
+
+**Live-Handle Invariant:** An `OrderHandle` bound via `as` (such as `stop_ord`) is a **live Door reference**, not a frozen snapshot. Whenever `orders.<thread>.{orb}.report` updates that order — or `<orb>.amend` executes an atomic cancel+replace (such as on Binance Spot, which has no native amend endpoint) — the Door updates `stop_ord.state`, `stop_ord.price`, `stop_ord.qty`, and `stop_ord.trigger_price` automatically and wakes any `wait` reading `stop_ord.*`.
+
+### `<orb>.amend` → `AmendResult`
+
+- **Input:** `{ "handle": "<ord_handle>", "trigger_price"?: number, "price"?: number, "qty"?: number }`
+- **Behavior:** Executes native venue amend when supported, or **atomic cancel-and-replace** keeping `handle` stable and preserving offline protection.
+
+```jsonc
+{
+  "handle":        "ord_01J...",           // string — same logical Door handle
+  "state":         "resting" | "filled",
+  "trigger_price": 144.50,                 // number | null
+  "price":         null,                   // number | null
+  "at":            1764370300000           // integer — epoch ms
+}
+```
+
+### `<orb>.cancel` → `CancelResult`
+
+- **Input:** `{ "handle": "<ord_handle>" }`
+- **Behavior:** Serializes behind any in-flight `amend` on `handle` and cancels the active venue order (idempotent if already filled or cancelled).
+
+```jsonc
+{
+  "handle":     "ord_01J...",
+  "state":      "cancelled" | "filled",
+  "filled_qty": 0.0,                       // number
+  "at":         1764370600000              // integer — epoch ms
+}
+```
+
+### `<orb>.close` → `CloseResult`
+
+- **Input:** `{ "spot": { "assets": ["binance:SOL", "binance:USDT"], "fraction": 1.0 } }` (numeric `0 < fraction <= 1.0`, or explicit `qty`). The Door computes the exact sellable net quantity from the mission's position so fee dust never fails a close.
+
+```jsonc
+{
+  "trade_id": "trd_01J...",
+  "state":    "filled",
+  "price":    148.90,                      // number
+  "qty":      0.999,                       // number
+  "pnl_usd":  6.40,                        // number | null
+  "slippage": 0.0008,                      // number | null
+  "at":       1764370601000                // integer — epoch ms
+}
+```
+
+## Channel and Agent Outputs
+
+### `<channel>.send` and `scout.notify` → `ChannelSendResult`
+
+```jsonc
+{
+  "message_id": "msg_01J...",
+  "sent_at":    1764370001000
+}
+```
+
+### `<channel>.ask` → `ChannelAskResult`
+
+Without `output_schema`:
+
+```jsonc
+{
+  "text":       "yes",
+  "from":       "user",
+  "replied_at": 1764370045000
+}
+```
+
+With `output_schema`:
+
+```jsonc
+{
+  "text":       "size 2.5",
+  "from":       "user",
+  "replied_at": 1764370045000,
+  "value":      /* validated against input.output_schema */
+}
+```
+
+### `scout.ask` → `ScoutAskResult`
+
+- **Input:** `{ "prompt": string, "output_schema": <JSON Schema> }`
+- **Output:** Validated by the Host directly against `input.output_schema` before replying. Composer `check()` types the `as` binding (or `as.value` under `"try": true`) directly from `input.output_schema`.
+
+## Pure and Custom Thread Tools
+
+Pure tools (`pure: true`) and custom thread tools declare their input and output JSON Schemas in `agx.json`. Pure tools called inside CEL return their **raw JSON output directly** (no `{ body, as_of, age }` room envelope).
+
+## Room Envelope
+
+Every room declared in `rooms` is exposed in CEL with the fixed 3-field envelope:
+
+```jsonc
+{
+  "body":  [/* newest-first array matching the room's item schema */],
+  "as_of": 1764370000000,                  // integer — epoch ms of body[0]
+  "age":   1200                            // integer — now - as_of in ms
+}
+```
+
+## See Also
+
+- [Uses, Inputs & Rooms](/reference/composer/uses-inputs-rooms)
+- [Types](/reference/composer/types)
+- [Agent Channel](/reference/composer/agent-channel)
+- [The Runtime](/reference/composer/runtime)

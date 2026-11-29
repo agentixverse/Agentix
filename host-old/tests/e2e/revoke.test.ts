@@ -11,6 +11,7 @@ import { MIGRATIONS } from "../../src/infrastructure/migrations";
 import { Refusal } from "../../src/tradespace/errors";
 import { raiseKill } from "../../src/trading/kills";
 import { revokeRelease } from "../../src/trading/revoking";
+import { installEverythingOver } from "../fixtures/install";
 
 // A realistic default for a file that boots a host (testing rule 2); a test that needs longer says why.
 setDefaultTimeout(30_000);
@@ -69,6 +70,7 @@ async function world() {
   cpSync(join(import.meta.dir, "../../../threads"), threads, { recursive: true });
   const h = await boot(dir, threads);
   const sector = (await h.call("POST", "/sectors", { command_id: cmd(), name: "S", mode: "paper" })).body;
+  await installEverythingOver(h.call, sector.id);
   const orb = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Main", network: "paper-net", extensions: ["paper-dex"], starting: START })).body;
   await until(async () => (await h.call("GET", `/orbs/${orb.id}`)).body.state === "connected", "connected");
   const release = async (name: string) => (await h.call("GET", "/threads")).body.find((t: any) => t.name === name);

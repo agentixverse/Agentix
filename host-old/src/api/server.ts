@@ -13,10 +13,12 @@ import type { Officer } from "../agents/compliance";
 import type { Sandboxes } from "../sandbox/sandboxes";
 import { AssetId, isOneOf, Money, MoneyWire, row, stopIfBroken } from "@agentix/kernel";
 import { NoValue, priceSource, setPriceSource, type Valuation } from "../trading/valuation";
-import { createMoneyViews } from "../trading/figures";
+import { createMoneyViews, type Price } from "../trading/figures";
 import { approveDeployment, approveProposal, approveUpgrade, copyGroup, createDeployment, createFromAsk, createTemplateFile, fileOfVersion, openValuesOfFile, declineDeployment, deploymentChat, deploymentView, existingDeployment, holdUpgrade, listDeployments, listTemplateFiles, readDeployment, pauseDeployment, rejectProposal, resumeDeployment, saveGroupAsTemplate, templateChat, undeployDeployment } from "../reflex/commands";
 import { COSTS, createTest, type CostSettings, moveTest, sweepCombinations } from "../reflex/studio";
-import { kindOf } from "../threads/manifest";
+import { intervalMs, type Bar } from "../reflex/bars";
+import { resolveMarketThread } from "../reflex/lanes";
+import { isSimulated, kindOf } from "../threads/manifest";
 import { onPaper } from "../threads/paper";
 import { append, joinJournal, journalWatcher, rateEntry, readMissionJournal } from "../trading/journal";
 import { getMission, homeOrbOf, listMissions, orbsOf, type Mission } from "../trading/positions";
@@ -38,6 +40,7 @@ import { answerUserQuestion, setCheckin, stopCheckin } from "../composer/checkin
 import { Refusal } from "../tradespace/errors";
 import * as orbs from "../tradespace/orbs";
 import * as sectors from "../tradespace/sectors";
+import * as sectorThreads from "../tradespace/sector-threads";
 import { ExpectationTable } from "../trading/expectations";
 import { AssetList } from "../modes/assets";
 import { TradeJson } from "../modes";
@@ -45,6 +48,143 @@ import { TradeJson } from "../modes";
 export type Status = { state: HostState; port: number | null; bootId: number | null; previous: string };
 
 const json = (body: unknown, status = 200) => Response.json(body, { status });
+
+const BarTupleSchema = z.tuple([z.number(), z.number(), z.number(), z.number(), z.number(), z.number()]);
+const BarBodySchema = z.object({
+  open: z.number(),
+  high: z.number(),
+  low: z.number(),
+  close: z.number(),
+  volume: z.number(),
+});
+const SpecBarItemSchema = z.object({
+  time: z.number(),
+  body: BarBodySchema,
+});
+const FlatBarItemSchema = z.object({
+  time: z.number().optional(),
+  t: z.number().optional(),
+  open: z.number().optional(),
+  o: z.number().optional(),
+  high: z.number().optional(),
+  h: z.number().optional(),
+  low: z.number().optional(),
+  l: z.number().optional(),
+  close: z.number().optional(),
+  c: z.number().optional(),
+  volume: z.number().optional(),
+  v: z.number().optional(),
+});
+
+export function normalizeMarketBars(raw: unknown): Bar[] {
+  const candidates = (() => {
+    if (Array.isArray(raw)) return raw;
+    const obj = z.record(z.string(), z.unknown()).safeParse(raw);
+    if (!obj.success) return [];
+    if (Array.isArray(obj.data.bars)) return obj.data.bars;
+    if (Array.isArray(obj.data.items)) return obj.data.items;
+    return [];
+  })();
+
+  const out: Bar[] = [];
+  for (const entry of candidates) {
+    const tup = BarTupleSchema.safeParse(entry);
+    if (tup.success) {
+      out.push(tup.data);
+      continue;
+    }
+    const spec = SpecBarItemSchema.safeParse(entry);
+    if (spec.success) {
+      const { time, body } = spec.data;
+      out.push([time, body.open, body.high, body.low, body.close, body.volume]);
+      continue;
+    }
+    const flat = FlatBarItemSchema.safeParse(entry);
+    if (flat.success) {
+      const d = flat.data;
+      const t = d.time ?? d.t;
+      const o = d.open ?? d.o;
+      const h = d.high ?? d.h;
+      const l = d.low ?? d.l;
+      const c = d.close ?? d.c;
+      const v = d.volume ?? d.v ?? 0;
+      if (t !== undefined && o !== undefined && h !== undefined && l !== undefined && c !== undefined) {
+        out.push([t, o, h, l, c, v]);
+      }
+    }
+  }
+  out.sort((a, b) => a[0] - b[0]);
+  return out;
+}
+
+export async function handleMarketBars(input: {
+  db: Database;
+  req: Request;
+  tools?: { call: (name: string, args: unknown, scope: { host: true; orb: number }) => Promise<unknown> } | null;
+}): Promise<Response> {
+  const { db, req, tools } = input;
+  const q = new URL(req.url).searchParams;
+  const requestedThread = q.get("thread")?.trim();
+  if (!requestedThread) return json({ error: "thread query parameter is required" }, 400);
+  const rawAssets = q.get("assets")?.trim();
+  if (!rawAssets) return json({ error: "assets query parameter is required" }, 400);
+  const assetsList = AssetList.safeParse(rawAssets.split(",").map((s) => s.trim()).filter(Boolean));
+  if (!assetsList.success) return json({ error: "assets must be a valid comma-separated asset list" }, 400);
+  const interval = q.get("interval")?.trim() || "5m";
+  let stepMs: number;
+  try {
+    stepMs = intervalMs(interval);
+  } catch {
+    return json({ error: `unsupported interval ${interval}`, intervals: [] }, 400);
+  }
+  const rawOrbId = q.get("orb_id");
+  let orbId: number | undefined;
+  if (rawOrbId !== null && rawOrbId !== "") {
+    const parsedOrb = Number(rawOrbId);
+    if (!Number.isInteger(parsedOrb) || parsedOrb <= 0) return json({ error: "orb_id must be a positive integer" }, 400);
+    orbId = parsedOrb;
+  }
+  const toRaw = q.get("to");
+  const to = toRaw !== null && toRaw !== "" ? Number(toRaw) : Date.now();
+  const fromRaw = q.get("from");
+  const from = fromRaw !== null && fromRaw !== "" ? Number(fromRaw) : to - 300 * stepMs;
+  if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) {
+    return json({ error: "from and to must be finite timestamps with to > from" }, 400);
+  }
+  const resolved = resolveMarketThread(db, requestedThread, orbId);
+  if (!resolved) return json({ error: `no installed thread called ${requestedThread}`, intervals: [] }, 400);
+  const intervals = resolved.manifest.capabilities.market_data?.intervals ?? [];
+  if (!intervals.includes(interval)) {
+    return json({ error: `${requestedThread} serves no ${interval} bars`, intervals }, 400);
+  }
+  if (!tools) return json({ error: "tool caller is unavailable" }, 503);
+  const effectiveOrbId =
+    orbId !== undefined &&
+    db
+      .query("SELECT 1 FROM threads WHERE orb_id = ? AND name = ? AND state = 'attached' LIMIT 1")
+      .get(orbId, resolved.manifest.name)
+      ? orbId
+      : 0;
+  try {
+    const res = await tools.call(
+      `${resolved.manifest.name}.bars`,
+      { assets: assetsList.data, interval, from, to },
+      { host: true, orb: effectiveOrbId },
+    );
+    const bars = normalizeMarketBars(res);
+    return json({
+      thread: resolved.manifest.name,
+      requested_thread: requestedThread,
+      interval,
+      assets: assetsList.data,
+      simulated: isSimulated(resolved.manifest),
+      intervals,
+      bars,
+    });
+  } catch (err) {
+    return json({ error: err instanceof Error ? err.message : String(err) }, 502);
+  }
+}
 
 // Commands, not row shapes. strictObject refuses unknown keys, so an orb update carrying
 // sector_id is an error rather than a move to someone else's sector (05 F01).
@@ -106,7 +246,14 @@ const Approve = z.strictObject({ values_hash: z.string().min(1) });
 const TemplateChat = z.strictObject({ sector_id: z.number().int().positive(), text: z.string().trim().min(1).max(4000) });
 // Copying a group (build plan 7.3): sector_id is the journal's, as on template chat.
 const CopyGroup = z.strictObject({ sector_id: z.number().int().positive(), from: z.strictObject({ version: z.string().min(1), path: z.string() }), to: z.strictObject({ path: z.string() }), rename: z.record(z.string(), z.string()).optional() });
-const SaveGroup = z.strictObject({ command_id: commandId, name: text, group: z.unknown(), connections: z.record(z.string(), z.unknown()).optional() });
+const SaveGroup = z.strictObject({
+  command_id: commandId,
+  name: text,
+  group: z.unknown(),
+  uses: z.record(z.string(), z.unknown()).optional(),
+  inputs: z.record(z.string(), z.unknown()).optional(),
+  rooms: z.record(z.string(), z.unknown()).optional(),
+});
 // Offering a template's newest strategy file to a deployment (build plan 7.2b).
 const Upgrade = z.strictObject({ version: z.string().min(1).optional() }).default({});
 const Undeploy = z.strictObject({ close: z.boolean().optional() }).default({});
@@ -179,7 +326,7 @@ function testView(db: Database, id: number) {
 // The shell: what GET /threads and the trust buttons answer, line by line from one release.
 // The added slices (9.2d) are the manifest rows the install screen shows: listens/calls
 // and contributes' panels/journal_types (docs/reference/threads/trust.mdx, Step "Trust").
-const publicRelease = (r: Release) => ({
+export const publicRelease = (r: Release) => ({
   hash: r.hash,
   name: r.name,
   version: r.version,
@@ -187,6 +334,7 @@ const publicRelease = (r: Release) => ({
   trusted_by: r.trusted_by,
   scan: r.scan,
   kind: kindOf(r.manifest),
+  offline: Boolean(r.manifest.offline),
   hosts: r.manifest.hosts,
   permissions: r.manifest.permissions,
   account: r.manifest.account ?? null,
@@ -197,6 +345,8 @@ const publicRelease = (r: Release) => ({
   panels: Object.keys(r.manifest.contributes?.panels ?? {}),
   journal_types: Object.keys(r.manifest.contributes?.journal_types ?? {}),
 });
+
+const sectorThreadView = (t: sectorThreads.SectorThread) => ({ name: t.name, kind: t.kind, installed: t.installed, installed_at: t.installed_at, release: publicRelease(t.release), used_by: t.used_by });
 
 function authorized(req: Request, token: string): boolean {
   const given = Buffer.from(req.headers.get("authorization") ?? "");
@@ -335,6 +485,7 @@ export function serve(api: Api) {
         const orderType = q.get("order_type") ?? "";
         return json(composerOrderSchema(installedSurface(db).surface, trade, mode, orderType));
     },
+    "GET /market/bars": async ({ db, req }) => handleMarketBars({ db, req, tools: api.tools?.() }),
     "GET /missions/:id/bars": async ({ db, req, num, at }) => {
         const missionId = num(at);
         const m = getMission(db, missionId);
@@ -445,7 +596,14 @@ export function serve(api: Api) {
     },
     "POST /templates/save-group": async ({ db, body }) => {
         const asked = await body(SaveGroup);
-        const r = saveGroupAsTemplate(db, { command_id: asked.command_id, name: asked.name, group: asked.group, connections: asked.connections });
+        const r = saveGroupAsTemplate(db, {
+          command_id: asked.command_id,
+          name: asked.name,
+          group: asked.group,
+          uses: asked.uses,
+          inputs: asked.inputs,
+          rooms: asked.rooms,
+        });
         return json(r, r.created ? 201 : 200);
     },
     "POST /templates/proposals/:entry/approve": async ({ db, num, at }) => {
@@ -655,21 +813,66 @@ export function serve(api: Api) {
         const sector = sectors.getSector(db, num(at));
         const v = api.valuation();
         if (!v) throw new Refusal(503, "the host isn't running threads, so nothing can be priced");
-        const views = createMoneyViews({ db, price: async (asset, o) => { try { const { quote, source } = await v.quoteOf(asset, { mode: sector.mode === "paper" ? "paper" : "sector", at: o.at, sectorId: o.sectorId, orbId: o.orbId }); return { bid: quote.bid, ask: quote.ask, as_of: quote.as_of, closed: quote.closed === true, source }; } catch { return null; } } });
+        const mode = sector.mode === "paper" ? "paper" : "sector";
+        const views = createMoneyViews({
+          db,
+          price: async (asset, o) => { try { const { quote, source } = await v.quoteOf(asset, { mode, at: o.at, sectorId: o.sectorId, orbId: o.orbId }); return { bid: quote.bid, ask: quote.ask, as_of: quote.as_of, closed: quote.closed === true, source }; } catch { return null; } },
+          prices: async (assets, o) => {
+            const out = new Map<string, Price | { error: string }>();
+            try {
+              const batch = await v.quotesOf(assets, { mode, at: o.at, sectorId: o.sectorId, orbId: o.orbId });
+              for (const [asset, entry] of batch) out.set(asset, "quote" in entry ? { bid: entry.quote.bid, ask: entry.quote.ask, as_of: entry.quote.as_of, closed: entry.quote.closed === true, source: entry.source } : { error: entry.error });
+            } catch (error) {
+              const msg = error instanceof Error ? error.message : String(error);
+              for (const asset of assets) out.set(asset, { error: msg });
+            }
+            return out;
+          },
+        });
         return json(await views.sectorValue(sector.id));
     },
     "GET /orbs/:id/value": async ({ db, num, at }) => {
         const orb = orbs.requireNotArchived(orbs.getOrb(db, num(at)));
         const v = api.valuation();
         if (!v) throw new Refusal(503, "the host isn't running threads, so nothing can be priced");
-        const views = createMoneyViews({ db, price: async (asset, o) => { try { const { quote, source } = await v.quoteOf(asset, { mode: sectors.getSector(db, orb.sector_id).mode === "paper" ? "paper" : "sector", at: o.at, sectorId: o.sectorId, orbId: o.orbId }); return { bid: quote.bid, ask: quote.ask, as_of: quote.as_of, closed: quote.closed === true, source }; } catch { return null; } } });
+        const mode = sectors.getSector(db, orb.sector_id).mode === "paper" ? "paper" : "sector";
+        const views = createMoneyViews({
+          db,
+          price: async (asset, o) => { try { const { quote, source } = await v.quoteOf(asset, { mode, at: o.at, sectorId: o.sectorId, orbId: o.orbId }); return { bid: quote.bid, ask: quote.ask, as_of: quote.as_of, closed: quote.closed === true, source }; } catch { return null; } },
+          prices: async (assets, o) => {
+            const out = new Map<string, Price | { error: string }>();
+            try {
+              const batch = await v.quotesOf(assets, { mode, at: o.at, sectorId: o.sectorId, orbId: o.orbId });
+              for (const [asset, entry] of batch) out.set(asset, "quote" in entry ? { bid: entry.quote.bid, ask: entry.quote.ask, as_of: entry.quote.as_of, closed: entry.quote.closed === true, source: entry.source } : { error: entry.error });
+            } catch (error) {
+              const msg = error instanceof Error ? error.message : String(error);
+              for (const asset of assets) out.set(asset, { error: msg });
+            }
+            return out;
+          },
+        });
         return json(await views.orbValue(orb.id));
     },
     "GET /sectors/:id/figures": async ({ db, num, at }) => {
         const sector = sectors.getSector(db, num(at));
         const v = api.valuation();
         if (!v) throw new Refusal(503, "the host isn't running threads, so nothing can be priced");
-        const views = createMoneyViews({ db, price: async (asset, o) => { try { const { quote, source } = await v.quoteOf(asset, { mode: sector.mode === "paper" ? "paper" : "sector", at: o.at, sectorId: o.sectorId, orbId: o.orbId }); return { bid: quote.bid, ask: quote.ask, as_of: quote.as_of, closed: quote.closed === true, source }; } catch { return null; } } });
+        const mode = sector.mode === "paper" ? "paper" : "sector";
+        const views = createMoneyViews({
+          db,
+          price: async (asset, o) => { try { const { quote, source } = await v.quoteOf(asset, { mode, at: o.at, sectorId: o.sectorId, orbId: o.orbId }); return { bid: quote.bid, ask: quote.ask, as_of: quote.as_of, closed: quote.closed === true, source }; } catch { return null; } },
+          prices: async (assets, o) => {
+            const out = new Map<string, Price | { error: string }>();
+            try {
+              const batch = await v.quotesOf(assets, { mode, at: o.at, sectorId: o.sectorId, orbId: o.orbId });
+              for (const [asset, entry] of batch) out.set(asset, "quote" in entry ? { bid: entry.quote.bid, ask: entry.quote.ask, as_of: entry.quote.as_of, closed: entry.quote.closed === true, source: entry.source } : { error: entry.error });
+            } catch (error) {
+              const msg = error instanceof Error ? error.message : String(error);
+              for (const asset of assets) out.set(asset, { error: msg });
+            }
+            return out;
+          },
+        });
         return json(await views.figures(sector.id));
     },
     "GET /bus": async (_) => {
@@ -755,7 +958,22 @@ export function serve(api: Api) {
         // Every holding is answered, priced or unpriced with the reason (valuation rule 2; permutations: read balances
         // on a created orb is 200): with no threads running, nothing can be priced, and each asset says so.
         if (!v) return json(await createMoneyViews({ db, price: async () => { throw new NoValue("the host isn't running threads, so nothing can be priced"); } }).orbBalances(orb.id));
-        const views = createMoneyViews({ db, price: async (asset, o) => { try { const { quote, source } = await v.quoteOf(asset, { mode: sectors.getSector(db, orb.sector_id).mode === "paper" ? "paper" : "sector", at: o.at, sectorId: o.sectorId, orbId: o.orbId }); return { bid: quote.bid, ask: quote.ask, as_of: quote.as_of, closed: quote.closed === true, source }; } catch { return null; } } });
+        const mode = sectors.getSector(db, orb.sector_id).mode === "paper" ? "paper" : "sector";
+        const views = createMoneyViews({
+          db,
+          price: async (asset, o) => { try { const { quote, source } = await v.quoteOf(asset, { mode, at: o.at, sectorId: o.sectorId, orbId: o.orbId }); return { bid: quote.bid, ask: quote.ask, as_of: quote.as_of, closed: quote.closed === true, source }; } catch { return null; } },
+          prices: async (assets, o) => {
+            const out = new Map<string, Price | { error: string }>();
+            try {
+              const batch = await v.quotesOf(assets, { mode, at: o.at, sectorId: o.sectorId, orbId: o.orbId });
+              for (const [asset, entry] of batch) out.set(asset, "quote" in entry ? { bid: entry.quote.bid, ask: entry.quote.ask, as_of: entry.quote.as_of, closed: entry.quote.closed === true, source: entry.source } : { error: entry.error });
+            } catch (error) {
+              const msg = error instanceof Error ? error.message : String(error);
+              for (const asset of assets) out.set(asset, { error: msg });
+            }
+            return out;
+          },
+        });
         return json(await views.orbBalances(orb.id));
     },
     "GET /sectors": async ({ db }) => {
@@ -773,6 +991,16 @@ export function serve(api: Api) {
     },
     "POST /sectors/:id/archive": async ({ db, num, at }) => {
         return json(sectors.archiveSector(db, num(at)));
+    },
+    // Which threads a sector installed (host-issues-threads M4; context/workers/tasks/host-issues-threads-m4.md).
+    "GET /sectors/:id/threads": async ({ db, num, at }) => {
+        return json(sectorThreads.listSectorThreads(db, num(at)).map(sectorThreadView));
+    },
+    "POST /sectors/:id/threads/:sub/install": async ({ db, num, at, sub }) => {
+        return json(sectorThreadView(sectorThreads.installSectorThread(db, num(at), sub)));
+    },
+    "DELETE /sectors/:id/threads/:sub": async ({ db, num, at, sub }) => {
+        return json(sectorThreadView(sectorThreads.uninstallSectorThread(db, num(at), sub)));
     },
     "GET /sectors/:id/orbs": async ({ db, num, at }) => {
         return json(orbs.listOrbs(db, sectors.getSector(db, num(at)).id));

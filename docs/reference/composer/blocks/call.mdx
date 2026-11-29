@@ -1,0 +1,115 @@
+---
+title: "call"
+description: "Invokes any non-pure effect or money tool declared in uses with structured JSON inputs, optional try: true handling, deadlines, and retries."
+---
+
+A `call` leaf invokes any non-pure tool (`effect` or `money`) on a capability handle declared in `uses`. It is strictly **request → reply** and replaces all legacy order, ask, and notify blocks.
+
+## Shape
+
+### Money call (`<orb>.trade`) — fail-fast by default, auto-commits mission
+
+```json
+{
+  "id": "entry_buy",
+  "kind": "call",
+  "title": "Buy SOL",
+  "tags": ["entry"],
+  "tool": "main.trade",
+  "input": {
+    "spot": {
+      "assets": { "cel": "pair" },
+      "side": "buy",
+      "type": "market",
+      "qty": { "cel": "verdict.qty" }
+    }
+  },
+  "as": "entry"
+}
+```
+
+### Effect call (`scout.ask`) with `try: true` and `deadline`
+
+```json
+{
+  "id": "scout_check",
+  "kind": "call",
+  "title": "Scout confirmation & sizing",
+  "tool": "scout.ask",
+  "try": true,
+  "deadline": "60s",
+  "input": {
+    "prompt": "Confirm 5m sweep structure and pick size",
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "go": { "type": "boolean" },
+        "qty": { "type": "number", "minimum": 0.01, "maximum": 20 }
+      },
+      "required": ["go", "qty"]
+    }
+  },
+  "as": "scout_res"
+}
+```
+
+### Closing a position (`<orb>.close`) with `retries`
+
+```json
+{
+  "id": "close_pos",
+  "kind": "call",
+  "tool": "main.close",
+  "retries": 3,
+  "input": {
+    "spot": {
+      "assets": { "cel": "pair" },
+      "fraction": 1.0
+    }
+  }
+}
+```
+
+## Fields
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `id` | `string` | Yes | Unique node id across the tree (`^[a-z][a-z0-9_-]*$`). |
+| `kind` | `"call"` | Yes | Leaf kind. |
+| `tool` | `string` | Yes | Qualified tool name `<uses-key>.<tool>` (e.g., `main.trade`, `main.amend`, `main.cancel`, `main.close`, `scout.ask`, `scout.notify`, `tg.send`). |
+| `input` | `object` | Yes | JSON payload matching the tool's input schema. Static JSON literals mix with dynamic `{ "cel": "<expr>" }` leaf objects. |
+| `as` | `string` | No | Lexical variable name bound in the enclosing `line` to the tool's typed output (`T`, or `TryResult<T>` when `"try": true`). |
+| `try` | `boolean` | No | Default `false` (fail-fast). When `true`, errors, timeouts, and backtest skips never abort the mission; `as` binds to `TryResult<T>` (`{ ok, value, error }`). |
+| `deadline` | `string` | No | Duration limit (e.g., `"30s"`, `"60s"`) for the reply before timing out. |
+| `retries` | `integer` | No | Maximum retry attempts on transient failure before surfacing an error (or returning `{ ok: false }` under `try: true`). |
+| `commit` | `boolean` | No | Optional explicit commit barrier (`true`) for non-money calls. Money calls always auto-commit automatically. |
+| `title` | `string` | No | Human-readable label shown on the Studio canvas. |
+| `tags` | `string[]` | No | Optional labels for UI grouping and Scout/operator inspection. |
+
+## Rules
+
+1. **Tool safety classes (host-enforced):**
+   - **`effect` tools** (`tg.send`, `tg.ask`, `scout.ask`, `scout.notify`, external stateful tools): journaled before dispatch; honor `in_test` policy in backtests.
+   - **`money` tools** (`<orb>.trade`, `<orb>.amend`, `<orb>.cancel`, `<orb>.close`, `<orb>.transfer`): must target an `orb` capability in `uses`; routed exclusively through the Door (policy, kill switches, tick/lot fitting from `instruments()`, reconciliation).
+   - **`pure: true` tools** belong in CEL expressions, not in `call` leaves.
+2. **Dynamic input leaves (`{ "cel": "..." }`):** `call.input` is the **only** place `{ "cel": "..." }` appears in `agentix: 2`. Every `{ "cel": "..." }` expression is statically type-checked against the target tool's JSON Schema at `check()`.
+3. **Fail-fast vs. `try: true`:**
+   - With `"try"` omitted (`false`), any refusal, error, or timeout aborts the mission cleanly, and `as` is statically typed as unwrapped `T`.
+   - With `"try": true`, the call never aborts the mission and `as` is statically typed as `TryResult<T>`:
+     ```json
+     { "ok": true, "value": { "...": "..." }, "error": null }
+     ```
+     or on failure / timeout / `"in_test": "skip"`:
+     ```json
+     { "ok": false, "value": null, "error": { "kind": "skipped_in_test", "message": "skipped in test" } }
+     ```
+4. **Auto-commit on `money` calls:** Passing a `money` call automatically commits the mission and locks all prior steps.
+5. **Live `OrderHandle` bindings:** When `<orb>.trade` binds `as` (for example `"as": "stop_ord"`), the bound `OrderHandle` is a **live Door reference** whose `state`, `price`, `qty`, and `trigger_price` update automatically on fill reports and `<orb>.amend` cancel+replace operations, waking any `wait` reading `stop_ord.*`.
+6. **Numeric `fraction` on `<orb>.close`:** Size full or partial closes with numeric `fraction` (`0 < fraction <= 1.0`) or explicit `qty`. The Door computes the exact sellable net quantity from the mission position so fee dust never breaks closes.
+
+## See also
+
+- [Tool outputs](/reference/composer/tool-outputs)
+- [Protection postures](/reference/composer/protection)
+- [`let`](/reference/composer/blocks/let)
+- [`wait`](/reference/composer/blocks/wait)

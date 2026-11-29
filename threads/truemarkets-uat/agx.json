@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "author": "agentix",
   "group": "truemarkets",
+  "offline": false,
   "network": {
     "id": "truemarkets-uat",
     "custody": "thread"

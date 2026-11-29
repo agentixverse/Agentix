@@ -12,24 +12,29 @@ import { admit } from "../../src/threads/releases";
 import { createOrb } from "../../src/tradespace/orbs";
 import { createSector } from "../../src/tradespace/sectors";
 import { raiseKill } from "../../src/trading/kills";
+import { installEverything } from "../fixtures/install";
 
 const THREADS = join(import.meta.dir, "../../../threads");
 const PAPER_NET = Manifest.parse(JSON.parse(readFileSync(join(THREADS, "paper-net/agx.json"), "utf8")));
 const PAPER_DEX = Manifest.parse(JSON.parse(readFileSync(join(THREADS, "paper-dex/agx.json"), "utf8")));
 
 const STRATEGY = JSON.stringify({
-  agentix: 1,
+  agentix: 2,
   name: "f4-test",
   directions: "Test",
   explore: { every: "1s" },
-  connections: { venue: { trade: "paper-dex", mode: "spot", assets: ["paper:eth", "paper:usdc"] } },
+  uses: { main: { orb: "paper-dex" } },
+  inputs: {
+    pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["paper:eth", "paper:usdc"] },
+  },
   tree: {
     id: "t0",
-    type: "line",
+    kind: "line",
     title: "top",
     children: [
-      { id: "t1", type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "1" } }, ask: { deadline: "1h", catch: "up" } },
-      { id: "t2", type: "order", title: "stop", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "1" }, trigger_price: { cel: "0.5" } }, ask: { deadline: "1h", catch: "up" } },
+      { id: "t1", kind: "call", title: "buy", tags: ["entry"], tool: "main.trade", deadline: "1h", input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "1" } } }, as: "entry" },
+      { id: "t2", kind: "call", title: "stop", tags: ["stop"], tool: "main.trade", deadline: "1h", input: { spot: { assets: { cel: "pair" }, side: "sell", type: "stop_loss", qty: { cel: "1" }, trigger_price: { cel: "0.5" } } }, as: "stop_ord" },
+      { id: "t3", kind: "wait", if: "stop_ord.state == 'filled'" },
     ],
   },
 });
@@ -41,6 +46,7 @@ describe("tickExplorations with strategy-scoped kill (F4)", () => {
     admit(db, PAPER_NET, {}, sha256("paper-net"), () => {});
     admit(db, PAPER_DEX, {}, sha256("paper-dex"), () => {});
     const { sector } = createSector(db, { command_id: "s1", name: "S", mode: "paper" });
+    installEverything(db, sector.id);
     const { orb } = createOrb(db, { command_id: "o1", sector_id: sector.id, name: "O", network: "paper-net", extensions: ["paper-dex"], starting: [{ amount: "100000000", asset: "paper:usdc", decimals: 6 }] });
     db.query("UPDATE orbs SET state = 'connected' WHERE id = ?").run(orb.id);
 
@@ -51,7 +57,7 @@ describe("tickExplorations with strategy-scoped kill (F4)", () => {
       db.query(
         "INSERT INTO deployments (id, sector_id, version_id, trade, interval, state, sources, file, surface, surface_hash, command_id, command_hash, created_at) VALUES (?, ?, 1, ?, '1m', 'deployed', '{}', ?, '{}', 'sh', ?, ?, 1)"
       ).run(id, sector.id, trade, STRATEGY, `d${id}`, `dh${id}`);
-      db.query("INSERT INTO deployment_lanes (deployment_id, connection, orb_id) VALUES (?, 'venue', ?)").run(id, orb.id);
+      db.query("INSERT INTO deployment_lanes (deployment_id, connection, orb_id) VALUES (?, 'main', ?)").run(id, orb.id);
     }
 
     // Raise a strategy-scoped reduce kill on deployment 1 only.

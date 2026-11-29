@@ -457,8 +457,10 @@ describe('9.4d spot.fit for a size the door worked out ("held")', () => {
     expect(() => spot.fit(stop("500000000000000"), free, null, "stop", "held")).toThrow("nothing of 500000000000000 held is a whole lot step of 0.001 on ETH/USDC");
   });
 
-  test("still refuses a trigger off the tick", () => {
-    expect(() => spot.fit(stop("998500000000000000", "90.005"), free, null, "stop", "held")).toThrow("isn't on the tick");
+  // Door rule 4 (host-issues-threads E2c): an exit's trigger off the tick is put onto it on the side that never
+  // loosens it, a sell's up, where v1 refused it.
+  test("puts a sell's trigger off the tick up onto it", () => {
+    expect((spot.fit(stop("998500000000000000", "90.005"), free, null, "stop", "held") as any).trigger_price).toBe("90.01");
   });
 });
 

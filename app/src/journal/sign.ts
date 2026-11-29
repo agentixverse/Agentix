@@ -1,10 +1,5 @@
-// The sign of a mission in the sidebar (9.2a, plan Q1): a pure function of
-// the row the host's list route returns. Screens rules 1 and 2: a realized
-// result prices the sign; with no result yet, or only a chart glyph... the
-// chart glyph is `working`, the old list's same glyph (labelled as working,
-// never as a guess). An arrow is never taken from `state` alone: a closed
-// mission whose close gives no number stays the chart glyph. Rows are frozen
-// by the route's `frozen_why`, never by this function.
+// The sidebar draws arrows from realized P&L and a neutral close mark when
+// a closed mission has no priced result. Active missions use the chart glyph.
 
 export type Sign = 'up' | 'down' | 'closed' | 'working' | 'working_up' | 'working_down';
 

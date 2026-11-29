@@ -52,42 +52,47 @@ async function tradeThreadOf(host: Host, orb: any): Promise<string> {
 }
 export async function startTrade(host: Host, orb: any, order: { spot: { assets: readonly string[]; side: string; qty?: Money; quote_qty?: Money; type?: string; price?: string; trigger_price?: string; time_in_force?: string; post_only?: boolean; stop_loss?: { trigger_price: string; price?: string }; take_profit?: { trigger_price: string; price?: string } } }, commandId?: string, tradeThread?: string, opts: { sent?: boolean } = {}): Promise<{ status: number; body: any }> {
   const file = oneTrade();
-  // The venue's pair comes from the order, and the venue is the orb's attached thread —
-  // the one-trade file's paper-dex isn't. An explicit tradeThread wins; otherwise it is the attached
-  // thread whose manifest declares `trade` (a network thread need not: fault-net with fault-dex).
-  (file.connections.venue.assets as string[]) = [...order.spot.assets];
+  // The venue's pair comes from the order, and the venue is the orb's attached trading thread.
+  // An explicit tradeThread wins; otherwise it is the attached thread whose manifest declares `trade`.
   const thread = tradeThread ?? (await tradeThreadOf(host, orb));
-  file.connections.venue.trade = thread;
+  file.uses.main.orb = thread;
+  file.inputs.pair.default = [...order.spot.assets];
   // A buy names its size in the base coin (qty) or a spend in the quote coin (quote_qty, 9.4c), never both.
   const sized = order.spot.quote_qty ?? order.spot.qty;
   if (!sized) throw new Error("the order names neither qty nor quote_qty");
   const units = Number(BigInt(sized.amount)) / 10 ** sized.decimals;
   if (!units || !(units > 0)) throw new Error(`order ${order.spot.quote_qty ? "quote_qty" : "qty"} ${sized.amount} is not a positive number of units`);
-  // The open values are not a named quantity: name the literals in the order fields instead. (Naming them
-  // qty/trigger would not deploy: those names are reserved at the route, and an open value must be given.)
-  delete file.connections.qty;
-  delete file.connections.trigger;
-  // The tree's two orders: buy gets the order's side, type and price; the stop stays at a fixed trigger.
-  // A deployed opening must hold a stop (the route refuses one without). A spend buys an amount of the base no
-  // one knows until it fills, so its stop is a token size; at a 0.5 trigger it never fires either way.
+  // Inline literals on the buy and stop calls so deploy-time inputs aren't required.
+  delete file.inputs.qty;
+  delete file.inputs.trigger;
+  // The tree's two orders: entry_buy gets the order's side, type, and price; place_stop stays at a fixed trigger.
   const [buy, stop] = file.tree.children;
   if (buy && stop) {
     const size = order.spot.quote_qty ? { quote_qty: { cel: String(units) } } : { qty: { cel: String(units) } };
-    // Every field the order names goes on the buy as written (composer/blocks/order.2): how it is placed is the asker's.
     const { trigger_price, time_in_force, post_only, stop_loss, take_profit } = order.spot;
-    buy.fields = {
-      side: order.spot.side,
-      type: order.spot.type ?? "market",
-      ...size,
-      ...(order.spot.price !== undefined ? { price: { cel: order.spot.price } } : {}),
-      ...(trigger_price !== undefined ? { trigger_price: { cel: trigger_price } } : {}),
-      ...(time_in_force !== undefined ? { time_in_force } : {}),
-      ...(post_only !== undefined ? { post_only } : {}),
-      ...(stop_loss !== undefined ? { stop_loss } : {}),
-      ...(take_profit !== undefined ? { take_profit } : {}),
+    buy.input = {
+      spot: {
+        assets: { cel: "pair" },
+        side: order.spot.side,
+        type: order.spot.type ?? "market",
+        ...size,
+        ...(order.spot.price !== undefined ? { price: { cel: order.spot.price } } : {}),
+        ...(trigger_price !== undefined ? { trigger_price: { cel: trigger_price } } : {}),
+        ...(time_in_force !== undefined ? { time_in_force } : {}),
+        ...(post_only !== undefined ? { post_only } : {}),
+        ...(stop_loss !== undefined ? { stop_loss } : {}),
+        ...(take_profit !== undefined ? { take_profit } : {}),
+      },
     };
-    if (stop.fields?.qty?.cel === "qty") stop.fields.qty.cel = order.spot.quote_qty ? "0.0001" : String(units);
-    if (stop.fields?.trigger_price?.cel === "trigger") stop.fields.trigger_price.cel = "0.5"; // on a 0.5 tick and a 0.01 one, under every fixture price
+    stop.input = {
+      spot: {
+        assets: { cel: "pair" },
+        side: "sell",
+        type: "stop_loss",
+        qty: "held",
+        trigger_price: { cel: "0.5" }, // on a 0.5 tick and a 0.01 one, under every fixture price
+      },
+    };
   }
   // The deployment interval must be one the venue serves: prefer 1s, fall back to the first it offers.
   let interval = "1s";

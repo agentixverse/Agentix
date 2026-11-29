@@ -26,12 +26,13 @@ const ROOM = "market.test.prices";
 
 const strategyFile = (directions: string): string =>
   JSON.stringify({
-    agentix: 1,
+    agentix: 2,
     name: "t",
     explore: { every: "1m" },
     directions,
-    connections: { prices: { room: ROOM, last: 1, wake: "each" } },
-    tree: { type: "line", children: [{ type: "logic", title: "t", directions: "d", id: "t_1" }], id: "t_0" },
+    uses: { main: { orb: "test" } },
+    rooms: { prices: { from: "main", room: ROOM, last: 1, wake: "each" } },
+    tree: { id: "t_0", kind: "line", children: [{ id: "t_1", kind: "let", title: "t", values: { ok: "true" } }] },
   });
 
 const releaseManifest = () =>
@@ -62,6 +63,7 @@ function world(): Database {
   admit(db, releaseManifest(), {}, sha256("test-1.0.0"), () => {});
   installedRelease(db, "test");
   db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, ?, 'test', 'extension', 'attached', ?)", [sha256("test-1.0.0"), now]);
+  db.run("INSERT INTO deployment_lanes (deployment_id, connection, orb_id) VALUES (1, 'main', 1)");
   const { surface, surface_hash } = installedSurface(db);
   const v = saveStrategyVersion(db, 1, strategyFile("base"));
   storeProgram(db, 1, v.file, surface, surface_hash);
@@ -217,9 +219,9 @@ describe("the upgrade offer", () => {
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', '{}', 's1', 'h', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, name, network, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'Main', 'paper-net', 'connected', '{}', 'o1', 'h', ?)", [now]);
     db.run("INSERT INTO templates (id, command_id, command_hash, name, created_at) VALUES (1, 'c-t', 'h', 'T', ?)", [now]);
-    const fileWith = (conns: Record<string, unknown>) => JSON.stringify({ agentix: 1, name: "t", connections: { venue: { trade: "test", mode: "spot", assets: [] }, ...conns }, tree: { type: "line", id: "t_0", children: [] } });
+    const fileWith = (uses: Record<string, unknown>) => JSON.stringify({ agentix: 2, name: "t", uses: { venue: { orb: "test" }, ...uses }, tree: { id: "t_0", kind: "line", children: [] } });
     const oldFile = fileWith({});
-    const newFile = fileWith({ side: { trade: "test", mode: "spot", assets: [] } });
+    const newFile = fileWith({ side: { orb: "test" } });
     db.run("INSERT INTO template_versions (id, template_id, hash, file, created_at) VALUES (1, 1, 'v-old', ?, ?)", [oldFile, now]);
     db.run("INSERT INTO template_versions (id, template_id, hash, file, created_at) VALUES (2, 1, 'v-new', ?, ?)", [newFile, now]);
     db.run("INSERT INTO deployments (id, sector_id, version_id, trade, interval, state, command_id, command_hash, created_at, file) VALUES (1, 1, 1, ?, '1m', 'deployed', 'c-d', 'h', ?, ?)", [JSON.stringify({ spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty: { amount: "5", asset: "paper:eth", decimals: 0 }, type: "market" } }), now, oldFile]);

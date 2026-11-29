@@ -14,6 +14,7 @@ import { Manifest } from "../../src/threads/manifest";
 import { discoverReleases, installedRelease } from "../../src/threads/releases";
 import { createOrb } from "../../src/tradespace/orbs";
 import { createSector } from "../../src/tradespace/sectors";
+import { installEverythingOver } from "../fixtures/install";
 
 // A realistic default for a file that boots a host (testing rule 2); a test that needs longer says why.
 setDefaultTimeout(30_000);
@@ -297,6 +298,7 @@ async function host(env: Record<string, string> = {}) {
     return { status: r.status, text: await r.text() };
   };
   const sector = JSON.parse((await call("POST", "/sectors", { command_id: "sector-cmd", name: "S", mode: "paper" })).text);
+  await installEverythingOver(async (m, p, b) => { const r = await call(m, p, b); return { status: r.status, body: JSON.parse(r.text) }; }, sector.id);
   const orb = JSON.parse((await call("POST", "/orbs", { command_id: "orbcmd-1", sector_id: sector.id, name: "O", network: "real-net", starting: [{ amount: "1000000", asset: "erc20:usdc", decimals: 6 }] })).text);
   return { dir, sector, orb, call, raw, output, proc, port: () => port };
 }

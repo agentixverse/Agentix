@@ -84,7 +84,7 @@ A thread provides its statement, which is what the platform says the account hol
 | A balance off, positions agreeing | If it is explained, such as by fees, funding, interest or a deposit, it is posted. If not, it waits in suspense until the user accepts the balances with `POST /orbs/:id/accept_balances`. Money that comes back clears it by itself |
 | A stop still waiting at the platform | Read from `open_orders`, so the orb is never skipped while a stop waits. A stop missing from that list has fired or been cancelled, so the thread is asked about it |
 | A difference below dust | Posted, and on the record |
-| No statement for 60 seconds | The orb is **unverified**: no new risk, and only closes the user starts. The host checks on its own clock, so it goes unverified within a few seconds of the limit |
+| No statement for 60 seconds | The orb is **unverified**: no new risk, and only closes the user starts. The host checks on its own clock, so it goes unverified within a few seconds of the limit. Time the host itself was suspended doesn't count as silence; on wake the silence clock restarts for every orb |
 
 ## Routes
 

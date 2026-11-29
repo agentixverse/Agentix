@@ -27,22 +27,24 @@ export interface MarketByQuantity {
    */
   type: "market";
   /**
-   * How much of the base.
+   * How much of the base. A sell can use `held` for the trade’s unlocked closable quantity, fitted down to the lot step.
    */
-  qty: {
-    /**
-     * A whole number in a string: the amount in the asset's smallest unit.
-     */
-    amount: string;
-    /**
-     * The asset's full name, such as `binance:SOL`.
-     */
-    asset: string;
-    /**
-     * How many decimal places the asset has.
-     */
-    decimals: number;
-  };
+  qty:
+    | {
+        /**
+         * A whole number in a string: the amount in the asset's smallest unit.
+         */
+        amount: string;
+        /**
+         * The asset's full name, such as `binance:SOL`.
+         */
+        asset: string;
+        /**
+         * How many decimal places the asset has.
+         */
+        decimals: number;
+      }
+    | "held";
   /**
    * A stop the venue places when this order fills. Needs a thread that declares `brackets`.
    */
@@ -147,22 +149,24 @@ export interface Limit {
    */
   type: "limit";
   /**
-   * How much of the base.
+   * How much of the base. A sell can use `held` for the trade’s unlocked closable quantity, fitted down to the lot step.
    */
-  qty: {
-    /**
-     * A whole number in a string: the amount in the asset's smallest unit.
-     */
-    amount: string;
-    /**
-     * The asset's full name, such as `binance:SOL`.
-     */
-    asset: string;
-    /**
-     * How many decimal places the asset has.
-     */
-    decimals: number;
-  };
+  qty:
+    | {
+        /**
+         * A whole number in a string: the amount in the asset's smallest unit.
+         */
+        amount: string;
+        /**
+         * The asset's full name, such as `binance:SOL`.
+         */
+        asset: string;
+        /**
+         * How many decimal places the asset has.
+         */
+        decimals: number;
+      }
+    | "held";
   /**
    * A limit price, in the quote.
    */
@@ -219,22 +223,24 @@ export interface StopLoss {
    */
   type: "stop_loss";
   /**
-   * How much of the base.
+   * How much of the base. A sell can use `held` for the trade’s unlocked closable quantity, fitted down to the lot step.
    */
-  qty: {
-    /**
-     * A whole number in a string: the amount in the asset's smallest unit.
-     */
-    amount: string;
-    /**
-     * The asset's full name, such as `binance:SOL`.
-     */
-    asset: string;
-    /**
-     * How many decimal places the asset has.
-     */
-    decimals: number;
-  };
+  qty:
+    | {
+        /**
+         * A whole number in a string: the amount in the asset's smallest unit.
+         */
+        amount: string;
+        /**
+         * The asset's full name, such as `binance:SOL`.
+         */
+        asset: string;
+        /**
+         * How many decimal places the asset has.
+         */
+        decimals: number;
+      }
+    | "held";
   /**
    * The price that wakes a resting order.
    */
@@ -257,22 +263,24 @@ export interface StopLossLimit {
    */
   type: "stop_loss_limit";
   /**
-   * How much of the base.
+   * How much of the base. A sell can use `held` for the trade’s unlocked closable quantity, fitted down to the lot step.
    */
-  qty: {
-    /**
-     * A whole number in a string: the amount in the asset's smallest unit.
-     */
-    amount: string;
-    /**
-     * The asset's full name, such as `binance:SOL`.
-     */
-    asset: string;
-    /**
-     * How many decimal places the asset has.
-     */
-    decimals: number;
-  };
+  qty:
+    | {
+        /**
+         * A whole number in a string: the amount in the asset's smallest unit.
+         */
+        amount: string;
+        /**
+         * The asset's full name, such as `binance:SOL`.
+         */
+        asset: string;
+        /**
+         * How many decimal places the asset has.
+         */
+        decimals: number;
+      }
+    | "held";
   /**
    * The price that wakes a resting order.
    */
@@ -303,22 +311,24 @@ export interface TakeProfit {
    */
   type: "take_profit";
   /**
-   * How much of the base.
+   * How much of the base. A sell can use `held` for the trade’s unlocked closable quantity, fitted down to the lot step.
    */
-  qty: {
-    /**
-     * A whole number in a string: the amount in the asset's smallest unit.
-     */
-    amount: string;
-    /**
-     * The asset's full name, such as `binance:SOL`.
-     */
-    asset: string;
-    /**
-     * How many decimal places the asset has.
-     */
-    decimals: number;
-  };
+  qty:
+    | {
+        /**
+         * A whole number in a string: the amount in the asset's smallest unit.
+         */
+        amount: string;
+        /**
+         * The asset's full name, such as `binance:SOL`.
+         */
+        asset: string;
+        /**
+         * How many decimal places the asset has.
+         */
+        decimals: number;
+      }
+    | "held";
   /**
    * The price that wakes a resting order.
    */
@@ -341,22 +351,24 @@ export interface TakeProfitLimit {
    */
   type: "take_profit_limit";
   /**
-   * How much of the base.
+   * How much of the base. A sell can use `held` for the trade’s unlocked closable quantity, fitted down to the lot step.
    */
-  qty: {
-    /**
-     * A whole number in a string: the amount in the asset's smallest unit.
-     */
-    amount: string;
-    /**
-     * The asset's full name, such as `binance:SOL`.
-     */
-    asset: string;
-    /**
-     * How many decimal places the asset has.
-     */
-    decimals: number;
-  };
+  qty:
+    | {
+        /**
+         * A whole number in a string: the amount in the asset's smallest unit.
+         */
+        amount: string;
+        /**
+         * The asset's full name, such as `binance:SOL`.
+         */
+        asset: string;
+        /**
+         * How many decimal places the asset has.
+         */
+        decimals: number;
+      }
+    | "held";
   /**
    * The price that wakes a resting order.
    */
@@ -387,22 +399,24 @@ export interface Oco {
    */
   type: "oco";
   /**
-   * How much of the base.
+   * How much of the base. A sell can use `held` for the trade’s unlocked closable quantity, fitted down to the lot step.
    */
-  qty: {
-    /**
-     * A whole number in a string: the amount in the asset's smallest unit.
-     */
-    amount: string;
-    /**
-     * The asset's full name, such as `binance:SOL`.
-     */
-    asset: string;
-    /**
-     * How many decimal places the asset has.
-     */
-    decimals: number;
-  };
+  qty:
+    | {
+        /**
+         * A whole number in a string: the amount in the asset's smallest unit.
+         */
+        amount: string;
+        /**
+         * The asset's full name, such as `binance:SOL`.
+         */
+        asset: string;
+        /**
+         * How many decimal places the asset has.
+         */
+        decimals: number;
+      }
+    | "held";
   /**
    * An order the venue places when this one fills, for the quantity that filled.
    */

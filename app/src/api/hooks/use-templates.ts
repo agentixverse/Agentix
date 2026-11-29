@@ -24,12 +24,24 @@ export interface TemplateFile {
   instruments: { via: string; tick_size: string; lot_step: string; min_qty: string }[];
 }
 
-/** `GET /templates`, optionally ordering the current sector's first. */
+function isAgentixV2Template(file: unknown): boolean {
+  let obj: unknown = file;
+  if (typeof file === "string") {
+    try {
+      obj = JSON.parse(file);
+    } catch {
+      return false;
+    }
+  }
+  return Boolean(obj && typeof obj === "object" && (obj as { agentix?: unknown }).agentix === 2);
+}
+
+/** `GET /templates`, optionally ordering the current sector's first. Strictly `agentix: 2` only. */
 export async function templatesQueryFn(sectorId?: number): Promise<TemplateFile[]> {
   const { data } = await api.get<TemplateFile[]>("/templates", {
     params: sectorId === undefined ? {} : { sector_id: sectorId },
   });
-  return data;
+  return data.filter((t) => isAgentixV2Template(t.file));
 }
 
 /** The current sector's files first, all files in tradespace order. */
@@ -53,7 +65,7 @@ export interface CheckWarning {
 
 export interface ProtectionSummary {
   entry_block: string;
-  via: string;
+  via?: string;
   posture: "venue" | "venue_and_harness" | "harness_only" | "none";
   reason?: "venue_unsupported" | "strategy_choice";
   venue_stop_block: string | null;
@@ -128,21 +140,6 @@ export async function checkTemplate(file: unknown): Promise<CheckAnswer> {
   });
   return data;
 }
-/** The check answer's names map, as the typed-path keys the side pane reads store from. */
-export const namesOf = (answer: CheckAnswer | null): string[] => (answer?.names ? Object.keys(answer.names) : []);
-
-/** `POST /templates/proposals/:entry/approve` — approves a journaled proposal (rules 11-12). */
-export async function approveProposalRequest(entryId: number): Promise<unknown> {
-  const { data } = await api.post(`/templates/proposals/${entryId}/approve`);
-  return data;
-}
-
-/** `POST /templates/proposals/:entry/reject` — rejects a journaled proposal. */
-export async function rejectProposalRequest(entryId: number): Promise<unknown> {
-  const { data } = await api.post(`/templates/proposals/${entryId}/reject`);
-  return data;
-}
-
 /** `POST /templates/:id/chat { sector_id, text }` — the user's words to the scout about one template. */
 export async function templateChatRequest(templateId: number, sectorId: number, text: string): Promise<{ seq: number }> {
   const { data } = await api.post<{ seq: number }>(`/templates/${templateId}/chat`, { sector_id: sectorId, text });
@@ -182,13 +179,17 @@ export async function saveGroupRequest(input: {
   command_id?: string;
   name: string;
   group: unknown;
-  connections?: Record<string, unknown>;
+  uses?: Record<string, unknown>;
+  inputs?: Record<string, unknown>;
+  rooms?: Record<string, unknown>;
 }): Promise<unknown> {
   const { data } = await api.post("/templates/save-group", {
     command_id: input.command_id ?? `grp:${crypto.randomUUID()}`,
     name: input.name,
     group: input.group,
-    ...(input.connections !== undefined ? { connections: input.connections } : {}),
+    ...(input.uses !== undefined ? { uses: input.uses } : {}),
+    ...(input.inputs !== undefined ? { inputs: input.inputs } : {}),
+    ...(input.rooms !== undefined ? { rooms: input.rooms } : {}),
   });
   return data;
 }

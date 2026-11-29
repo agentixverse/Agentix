@@ -14,6 +14,7 @@ import { readTrade } from "../../src/modes";
 import { Refused as DoorRefused } from "../../src/trading/door";
 import { Instrument } from "../../src/threads/market";
 import { decimal, e18, feeOf, firedAtQuote, firedInBar, moneyOf, notional, quoteProblem, slipped, volumeCap, walkBook } from "../../src/threads/kit/fill.js";
+import { installEverythingOver } from "../fixtures/install";
 
 // The words these orders speak: the shared fill takes a mode's own sides, so the test names spot's here.
 const SPOT = { openSide: "buy", closeSide: "sell" } as const;
@@ -237,7 +238,7 @@ describe("waking and replaying", () => {
     w.writePrices({ bars: [[t, 3000, 3010, 2400, 3005, 100]] });
     await until(async () => (await w.journal()).filter((e) => e.type === "fill").length >= 2, "the stop's fill", 8000);
     void m;
-    expect((await w.call("GET", "/bus")).body.room_counts[`orders.${w.orb.id}.report`]).toBeGreaterThan(0);
+    expect((await w.call("GET", "/bus")).body.room_counts[`orders.real-net.${w.orb.id}.report`]).toBeGreaterThan(0);
   }, 30_000);
 
   test("a stop rests while nothing moves, and its coins are held", async () => {
@@ -277,19 +278,19 @@ describe("making a paper orb", () => {
     expect(w.db.query("SELECT 1 FROM thread_storage WHERE thread = 'paper' AND orb_id = ?").get(w.orb.id)).toBeNull();
   }, 30_000);
 
-  test("it needs starting money, can't be the venue itself, and the venue isn't listed", async () => {
+  test("it defaults starting money when omitted, can't be the venue itself, and the venue isn't listed", async () => {
     const w = await world();
     const body = { command_id: cmd(), sector_id: w.sector.id, name: "X", network: "real-net" };
-    const none = await w.call("POST", "/orbs", body);
-    expect(none.status).toBe(400);
-    expect(none.body.error).toContain("starting");
-    expect((await w.call("POST", "/orbs", { ...body, network: "paper-venue", starting: [USDC(1)] })).status).toBe(400);
+    const defaulted = await w.call("POST", "/orbs", body);
+    expect(defaulted.status).toBe(201);
+    expect((await w.call("POST", "/orbs", { ...body, command_id: cmd(), network: "paper-venue", starting: [USDC(1)] })).status).toBe(400);
     expect(((await w.call("GET", "/threads")).body as any[]).map((t) => t.name)).not.toContain("paper-venue");
   }, 30_000);
 
   test("a live sector takes a real thread and no simulated one, and a real thread there keeps its own account", async () => {
     const w = await world();
     const live = (await w.call("POST", "/sectors", { command_id: cmd(), name: "L", mode: "live" })).body;
+    await installEverythingOver(w.call, live.id);
     expect((await w.call("POST", "/orbs", { command_id: cmd(), sector_id: live.id, name: "X", network: "paper-net" })).status).toBe(400);
     expect((await w.call("POST", "/orbs", { command_id: cmd(), sector_id: live.id, name: "X", network: "real-net", starting: [USDC(1)] })).status).toBe(400);
     expect((await w.call("POST", "/orbs", { command_id: cmd(), sector_id: live.id, name: "X", network: "real-net" })).status).toBe(201);
@@ -305,7 +306,7 @@ describe("what a real thread says about money on paper", () => {
     const record = JSON.stringify(await w.journal());
     expect(record).not.toContain("999999");
     expect(record).not.toContain("act_real");
-    expect((await bus())[`orders.${w.orb.id}.report`] ?? 0).toBe(0);
+    expect((await bus())[`orders.loud-net.${w.orb.id}.report`] ?? 0).toBe(0);
     expect(JSON.stringify((await w.call("GET", `/sectors/${w.sector.id}/kills`)).body)).toBe("[]");
   }, 30_000);
 });
@@ -554,6 +555,7 @@ describe("the statement and drills", () => {
   test("only a paper orb runs drills", async () => {
     const w = await world();
     const live_ = (await w.call("POST", "/sectors", { command_id: cmd(), name: "L", mode: "live" })).body;
+    await installEverythingOver(w.call, live_.id);
     const o = (await w.call("POST", "/orbs", { command_id: cmd(), sector_id: live_.id, name: "X", network: "real-net" })).body;
     expect((await w.call("POST", `/orbs/${o.id}/drills`, { kind: "reject_next" })).status).toBe(409);
   }, 30_000);

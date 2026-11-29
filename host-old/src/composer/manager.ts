@@ -5,18 +5,15 @@ import { DEPLOYMENT_WATCHED } from "../lifecycle/machines";
 import type { BlockToolName } from "../agents/scout";
 import type { Rooms } from "../infrastructure/rooms";
 import type { Tools } from "../infrastructure/tools";
-import { AssetList } from "../modes/assets";
 import { getMission } from "../trading/positions";
 import type { Trading } from "../trading/trading";
-import { answerLater, createDoorBridge } from "./door-bridge";
+import { answerLater, createDoorBridge, createHandleRegistry } from "./door-bridge";
 import { rmSync } from "node:fs";
 import { STOP_WAIT_MS, sweepComposerProcs } from "../sandbox/composer-spawn";
 import { startProgram, type RunningProgram } from "./runtime";
-import { deploymentProgram, deploymentVersions } from "./store";
+import { deploymentVersions } from "./store";
 import { tickExplorations } from "./schedule";
 
-// The trade connection a converted strategy names `venue` (convert.ts): its coin and mode, to read its instrument by.
-const VenueOf = z.object({ connections: z.object({ venue: z.object({ assets: z.unknown(), mode: z.string().optional() }).optional() }).optional() });
 const ActiveDep = z.object({ id: z.number(), sector_id: z.number(), orb_id: z.number(), state: z.string() });
 
 /**
@@ -36,7 +33,7 @@ export function createComposerManager(deps: {
    * the running map: `stopAll`'s final removal is owner-level, so no removal can be skipped by
    * an earlier map delete (the sandboxes model: removal is part of the owner's sweep). */
   const ownedFolders = new Set<string>();
-  const starting = new Set<number>();
+  const starting = new Map<number, Promise<void>>();
   const startingPromises = new Set<Promise<void>>();
   const stoppingPromises = new Set<Promise<unknown>>();
   const deliveredMissions = new Set<number>();
@@ -45,7 +42,8 @@ export function createComposerManager(deps: {
   let stoppedAll = false;
   // Per-host ownership token: the sweep registry only kills composers this host spawned.
   const owner = Symbol("manager-owner");
-  // One listener per trading: later door answers reach the program of the mission's deployment (order rule 10).
+  const handles = createHandleRegistry();
+  // One listener per trading: later door answers reach the program of the mission's deployment as `order_update` events.
   let listening: { trading: Trading; off: () => void } | null = null;
   function listen(d: Database, tr: Trading) {
     if (listening?.trading === tr) return;
@@ -54,57 +52,65 @@ export function createComposerManager(deps: {
       const depId = getMission(d, missionId)?.deployment_id;
       return depId == null ? undefined : running.get(depId);
     };
-    listening = { trading: tr, off: answerLater({ db: d, trading: tr, program, log: deps.log }) };
+    listening = { trading: tr, off: answerLater({ db: d, trading: tr, program, handles, log: deps.log }) };
   }
 
   async function ensureStarted(dep: z.infer<typeof ActiveDep>) {
-    if (stoppedAll || running.has(dep.id) || starting.has(dep.id)) return;
+    if (stoppedAll || running.has(dep.id)) return;
+    const inflight = starting.get(dep.id);
+    if (inflight) {
+      await inflight;
+      return;
+    }
     const d = deps.db();
     const tr = deps.trading();
     const rm = deps.rooms();
     if (!d || !tr) return;
     listen(d, tr);
-    starting.add(dep.id);
-    try {
-      const prog = await startProgram({
-        owner,
-        db: d,
-        deploymentId: dep.id,
-        sectorId: dep.sector_id,
-        orbId: dep.orb_id,
-        dataDir: deps.dataDir,
-        sendDoorAsk: createDoorBridge({ db: d, trading: tr, deploymentId: dep.id }),
-        callTool: async (call) => {
-          const ro = deps.tools();
-          if (!ro) throw new Error("no bus tool handler configured");
-          return { output: await ro.call(call.tool, call.input, { host: true, orb: dep.orb_id }, { deadlineMs: call.deadline_ms }) };
-        },
-        subscribeRoom: rm
-          ? (room, last, onMessage) =>
-              rm.subscribe(room, { last, who: "host", name: `composer:${dep.id}` }, (m) => {
-                if ("body" in m) onMessage({ room: m.room, body: m.body, time: m.time, visible_at: m.visible_at });
-              })
-          : undefined,
-        onRefused: (r) => {
-          deps.log("composer.refused", { deployment: dep.id, error: r.error, reason: r.reason });
-          running.delete(dep.id);
-        },
-        onAgentAsk: (ask) => {
-          agentReplyListeners.get(ask.mission)?.(ask);
-        },
-      });
-      ownedFolders.add(prog.handle.sockets);
-      if (stoppedAll) {
-        await prog.stop();
-        return;
+    const work = (async () => {
+      try {
+        const prog = await startProgram({
+          owner,
+          db: d,
+          deploymentId: dep.id,
+          sectorId: dep.sector_id,
+          orbId: dep.orb_id,
+          dataDir: deps.dataDir,
+          sendDoorAsk: createDoorBridge({ db: d, trading: tr, deploymentId: dep.id, handles }),
+          callTool: async (call) => {
+            const ro = deps.tools();
+            if (!ro) throw new Error("no bus tool handler configured");
+            return { output: await ro.call(call.tool, call.input, { host: true, orb: dep.orb_id }, { deadlineMs: call.deadline_ms }) };
+          },
+          subscribeRoom: rm
+            ? (room, last, onMessage) =>
+                rm.subscribe(room, { last, who: "host", name: `composer:${dep.id}` }, (m) => {
+                  if ("body" in m) onMessage({ room: m.room, body: m.body, time: m.time, visible_at: m.visible_at });
+                })
+            : undefined,
+          onRefused: (r) => {
+            deps.log("composer.refused", { deployment: dep.id, error: r.error, reason: r.reason });
+            running.delete(dep.id);
+          },
+          onAgentAsk: (ask) => {
+            agentReplyListeners.get(ask.mission)?.(ask);
+          },
+        });
+        ownedFolders.add(prog.handle.sockets);
+        if (stoppedAll) {
+          await prog.stop();
+          return;
+        }
+        running.set(dep.id, prog);
+        deps.log("composer.started", { deployment: dep.id, rooms: prog.rooms.length, sockets: prog.handle.sockets });
+      } catch (err) {
+        deps.log("composer.start_failed", { deployment: dep.id, error: err instanceof Error ? err.message : String(err) });
+      } finally {
+        starting.delete(dep.id);
       }
-      running.set(dep.id, prog);
-      deps.log("composer.started", { deployment: dep.id, rooms: prog.rooms.length, sockets: prog.handle.sockets });
-    } catch (err) {
-      deps.log("composer.start_failed", { deployment: dep.id, error: err instanceof Error ? err.message : String(err) });
-    } finally {
-      starting.delete(dep.id);
-    }
+    })();
+    starting.set(dep.id, work);
+    await work;
   }
 
   async function sync() {
@@ -170,13 +176,20 @@ export function createComposerManager(deps: {
       if (prog) await prog.drain();
     }
     const begun = tickExplorations(d);
-    for (const depId of begun) {
+    const pendingDepIds = new Set<number>(begun);
+    for (const depId of running.keys()) pendingDepIds.add(depId);
+    for (const depId of pendingDepIds) {
       const prog = running.get(depId);
       if (!prog) continue;
-      const m = row(z.object({ id: z.number() }), d.query("SELECT id FROM missions WHERE deployment_id = ? AND state = 'exploring' ORDER BY id DESC LIMIT 1").get(depId));
-      if (!m || deliveredMissions.has(m.id)) continue;
-      deliveredMissions.add(m.id);
-      await prog.deliver({ kind: "connection", id: `mission:${m.id}`, connection: "mission", body: { mission: m.id } });
+      const ms = rows(
+        z.object({ id: z.number() }),
+        d.query("SELECT id FROM missions WHERE deployment_id = ? AND state = 'exploring' ORDER BY id ASC").all(depId),
+      );
+      for (const m of ms) {
+        if (deliveredMissions.has(m.id)) continue;
+        deliveredMissions.add(m.id);
+        await prog.deliver({ kind: "connection", id: `mission:${m.id}`, connection: "mission", body: { mission: m.id } });
+      }
     }
   }
 

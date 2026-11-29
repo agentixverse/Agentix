@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { requireInstalledIn, threadsOfFile } from "../tradespace/sector-threads";
 import { z } from "zod";
 import { canonicalHash, isOneOf, move, row, rows, sqlList } from "@agentix/kernel";
 import { writeExpectationReport } from "../trading/expectations";
@@ -12,7 +13,7 @@ import { byHash, installedRelease, installedReleases } from "../threads/releases
 import { CheckAnswer, composerCheck } from "../composer/wasm";
 import { installedSurface } from "../composer/surface";
 import { DeploymentRow, type Deployment, type Values } from "./reflex";
-import { laneMap, lanesOf, resolveLanes, activeLanesOf, meetsLane, meetsRooms, orderRequirementsOf, tradeConnectionsOf } from "./lanes";
+import { laneMap, lanesOf, resolveLanes, activeLanesOf, meetsLane, meetsRooms, orderRequirementsOf, resolveRoomPattern, tradeConnectionsOf } from "./lanes";
 import { intervalMs } from "./bars";
 import type { OrderType } from "../modes";
 import { AssetList, assetsText, sameAssets } from "../modes/assets";
@@ -78,12 +79,11 @@ const SourcesShape = z.record(z.string(), ValueFromShape);
 /** Where each value came from, as stored. */
 const readSources = (s: string): ValueSources => SourcesShape.parse(JSON.parse(s));
 
-/** A strategy file's trade connection names, for lazy lane synthesis when no lanes are named (6.9). */
+/** A strategy file's `orb` capability handle names from `uses`, for lazy lane synthesis when no lanes are named. */
 const fileConnNames = (file: string | undefined): string[] => {
   if (file === undefined) return [];
   try {
-    const parsed = JSON.parse(file) as { connections?: Record<string, { trade?: unknown }> };
-    return Object.entries(parsed.connections ?? {}).filter(([, v]) => v?.trade !== undefined).map(([k]) => k);
+    return Object.keys(tradeConnectionsOf(file));
   } catch {
     return [];
   }
@@ -108,13 +108,17 @@ const valuesHash = (db: Database, d: Deployment) =>
 
 /** What the API hands back: the deployment, its values' sources, its lanes (6.9), and what approval checks. */
 /** `orb_id` is kept for readers not yet lane-aware: the first lane's orb (6.9). */
-export const deploymentView = (db: Database, d: Deployment) => ({
-  ...d,
-  orb_id: activeLanesOf(db, d.id)[0]?.orb_id ?? lanesOf(db, d.id)[0]?.orb_id ?? 0,
-  sources: readSources(d.sources),
-  values_hash: valuesHash(db, d),
-  lanes: Object.fromEntries(lanesOf(db, d.id).map((l) => [l.connection, { orb_id: l.orb_id, source: readSources(d.sources)[`lane:${l.connection}`]?.source ?? "you" }])),
-});
+export const deploymentView = (db: Database, d: Deployment) => {
+  const tv = row(z.object({ template_id: z.number() }), db.query("SELECT template_id FROM template_versions WHERE id = ?").get(d.version_id));
+  return {
+    ...d,
+    template_id: tv?.template_id ?? null,
+    orb_id: activeLanesOf(db, d.id)[0]?.orb_id ?? lanesOf(db, d.id)[0]?.orb_id ?? 0,
+    sources: readSources(d.sources),
+    values_hash: valuesHash(db, d),
+    lanes: Object.fromEntries(lanesOf(db, d.id).map((l) => [l.connection, { orb_id: l.orb_id, source: readSources(d.sources)[`lane:${l.connection}`]?.source ?? "you" }])),
+  };
+};
 
 function getDeployment(db: Database, id: number): Deployment {
   const d = db.query("SELECT * FROM deployments WHERE id = ?").get(id);
@@ -147,6 +151,9 @@ export function approveDeployment(db: Database, id: number, shown: string) {
     if (valuesHash(db, d) !== shown) throw new Refusal(409, `deployment ${id} isn't what you were shown; look at it again before approving`);
     if (d.state === "deployed") return deploymentView(db, d);
     if (d.state !== "awaiting_approval") throw new Refusal(409, `deployment ${id} is ${d.state}, so it can't be approved`);
+    // Checked again at deploy: a thread may have been uninstalled since the check.
+    const row = db.query("SELECT sector_id, file FROM deployments WHERE id = ?").get(id) as { sector_id: number; file: string | null };
+    requireInstalledIn(db, row.sector_id, threadsOfFile(row.file), `deployment #${id}`);
     move(db, deploymentMachine, "deployments", id, "awaiting_approval", "deployed");
     return readDeployment(db, id);
   }).immediate();
@@ -202,10 +209,18 @@ export function deploymentsReading(db: Database, manifest: Manifest, onOrb?: num
   // A strategy file reads a thread through any connection naming it (10.1e, Master ruling 2026-11-24): a data room
   // `data.<thread>.…`, a market room `market.<thread>.…`, or a tool `<thread>.<tool>`. No other thread stands in for it.
   const name = manifest.name;
+  const ReadsDoc = z.looseObject({
+    uses: z.record(z.string(), z.looseObject({ orb: z.string().optional(), thread: z.string().optional() })).default({}),
+    rooms: z.record(z.string(), z.looseObject({ from: z.string(), room: z.string() })).default({}),
+  });
   const readsThis = (file: string) => {
     try {
-      const conns = z.object({ connections: z.record(z.string(), z.looseObject({ room: z.string().optional(), function: z.string().optional() })).default({}) }).parse(JSON.parse(file)).connections;
-      return Object.values(conns).some((c) => !!c.room?.startsWith(`data.${name}.`) || !!c.room?.startsWith(`market.${name}.`) || !!c.function?.startsWith(`${name}.`));
+      const doc = ReadsDoc.parse(JSON.parse(file));
+      if (Object.values(doc.uses).some((u) => u.orb === name || u.thread === name)) return true;
+      return Object.values(doc.rooms).some((r) => {
+        const full = resolveRoomPattern(r.room, r.from, doc.uses);
+        return full.startsWith(`data.${name}.`) || full.startsWith(`market.${name}.`);
+      });
     } catch {
       return false;
     }
@@ -228,18 +243,23 @@ export function declineDeployment(db: Database, id: number) {
 }
 
 const FileTreeDoc = z.looseObject({ tree: z.unknown().optional() });
-const FileOrderNode = z.looseObject({
-  type: z.unknown().optional(),
-  via: z.string().optional(),
-  fields: z.looseObject({ type: z.string().optional(), side: z.string().optional() }).optional(),
+const FileCallNode = z.looseObject({
+  kind: z.string().optional(),
+  tool: z.string().optional(),
+  input: z.record(z.string(), z.unknown()).optional(),
   children: z.array(z.unknown()).optional(),
-  branches: z.array(z.unknown()).optional(),
+  then: z.array(z.unknown()).optional(),
+  else: z.array(z.unknown()).optional(),
+});
+const SpotOrderFields = z.looseObject({
+  type: z.string().optional(),
+  side: z.string().optional(),
 });
 
 /**
  * Mode shape rules come before thread declarations and paper simulation (spot overview "Refused when", D5).
- * Check any order block in a strategy file whose shape is illegal on every venue (e.g. a buying oco in spot)
- * before resolveLanes calls requireDeclared/simulatesOrder.
+ * Check any `<orb>.trade` call leaf in an `agentix: 2` strategy file whose shape is illegal on every venue
+ * (e.g. a buying oco in spot) before resolveLanes calls requireDeclared/simulatesOrder.
  */
 function checkFileOrderShapes(file: string): void {
   const conns = tradeConnectionsOf(file);
@@ -247,17 +267,19 @@ function checkFileOrderShapes(file: string): void {
   try { raw = JSON.parse(file); } catch { return; }
   const parsed = FileTreeDoc.safeParse(raw);
   if (!parsed.success) return;
-  const walk = (node: unknown) => {
-    const n = FileOrderNode.safeParse(node);
+  const walkNode = (node: unknown) => {
+    const n = FileCallNode.safeParse(node);
     if (!n.success) return;
-    if (n.data.type === "order" && n.data.via !== undefined && n.data.fields) {
-      const conn = conns[n.data.via];
+    if (n.data.kind === "call" && typeof n.data.tool === "string" && n.data.tool.endsWith(".trade") && n.data.input) {
+      const handle = n.data.tool.slice(0, n.data.tool.indexOf("."));
+      const conn = conns[handle];
       const mode = conn ? MODES[conn.mode] : undefined;
       const assets = conn ? AssetList.safeParse(conn.assets) : null;
-      if (mode && assets?.success && n.data.fields.type === "oco" && n.data.fields.side === mode.test?.fills.openSide) {
+      const spot = SpotOrderFields.safeParse(n.data.input[conn?.mode ?? "spot"] ?? n.data.input.spot);
+      if (mode && assets?.success && spot.success && spot.data.type === "oco" && spot.data.side === mode.test?.fills.openSide) {
         const sample = mode.trade.safeParse({
           assets: assets.data,
-          side: n.data.fields.side,
+          side: spot.data.side,
           type: "oco",
           qty: { amount: "1", asset: assets.data[0]!, decimals: 0 },
           stop_loss: { trigger_price: "1" },
@@ -269,14 +291,11 @@ function checkFileOrderShapes(file: string): void {
         }
       }
     }
-    if (n.data.children) {
-      for (const child of n.data.children) walk(child);
-    }
-    if (n.data.branches) {
-      for (const branch of n.data.branches) walk(branch);
+    for (const list of [n.data.children, n.data.then, n.data.else]) {
+      if (list) for (const child of list) walkNode(child);
     }
   };
-  walk(parsed.data.tree);
+  walkNode(parsed.data.tree);
 }
 /** A trade a strategy can open with, read through its mode, or a 400 saying why not. */
 function openable(raw: unknown): ReadTrade {
@@ -301,18 +320,33 @@ function exploreOf(raw: unknown): unknown {
   return answer.data;
 }
 
-// ── Strategy-file open values (7.2a): those a user or the scout fills before deploy (connections.mdx).
-/** A strategy file's `open` value connections, by name, each with its JSON Schema. */
+// ── Strategy-file deploy inputs (`agentix: 2` `inputs` with `by: "deploy"`).
+const InputsFileShape = z.looseObject({
+  inputs: z
+    .record(
+      z.string(),
+      z.looseObject({
+        schema: z.record(z.string(), z.unknown()).optional(),
+        by: z.string().optional(),
+        default: z.unknown().optional(),
+      }),
+    )
+    .optional(),
+});
+
+/** A strategy file's deploy-time inputs (`inputs.<name>` with `by === "deploy"`), each with its JSON Schema. */
 export function openValuesOfFile(file: string): { name: string; schema: Record<string, unknown> }[] {
-  let doc: { connections?: Record<string, { value?: unknown; set_by?: unknown }> };
+  let raw: unknown;
   try {
-    doc = JSON.parse(file);
+    raw = JSON.parse(file);
   } catch {
-    return []; // an unparseable file is refused by the check, never here
+    return [];
   }
-  return Object.entries(doc.connections ?? {})
-    .filter(([, k]) => k?.set_by === "open" && typeof k?.value === "object" && k?.value !== null)
-    .map(([name, k]) => ({ name, schema: k.value as Record<string, unknown> }));
+  const parsed = InputsFileShape.safeParse(raw);
+  if (!parsed.success || !parsed.data.inputs) return [];
+  return Object.entries(parsed.data.inputs)
+    .filter(([, inp]) => inp.by === "deploy" && inp.schema !== undefined)
+    .map(([name, inp]) => ({ name, schema: inp.schema! }));
 }
 
 /** A scout's value against its connection's JSON Schema and range (deployments.mdx rule 3): refused, never clamped. */
@@ -432,6 +466,8 @@ export function createDeployment(
   } else {
     throw new Refusal(400, "which orb does this deployment trade through?");
   }
+  // Every thread the file `uses` must be installed in the deployment's sector (host-issues-threads M4).
+  requireInstalledIn(db, sectorId, threadsOfFile(c.file), "this deployment");
   // A strategy file is checked against the exact installed surface before it is stored. A file
   // the surface refuses is refused with the check's error, and nothing is stored (build plan 6.8b, Q3).
   let program: { file: string; surface: string; surface_hash: string } | null = null;
@@ -883,6 +919,7 @@ export function listTemplateFiles(db: Database, opts: { sectorId?: number } = {}
     } catch {
       continue; // unreadable bytes are not a template; nothing writes one
     }
+    if (z.looseObject({ agentix: z.literal(2) }).safeParse(file).success === false) continue;
     const hash = canonicalHash(file);
     const entry = byHash.get(hash) ?? { file, name: "", sectors: new Set<number>(), created_at: r.created_at, orb_id: r.orb_id, template_id: templateOf.get(r.version_id) ?? 0, pairs: [] };
     if (entry.name === "") entry.name = typeof (file as { name?: unknown })?.name === "string" ? (file as { name: string }).name : "";
@@ -895,6 +932,59 @@ export function listTemplateFiles(db: Database, opts: { sectorId?: number } = {}
     if (!entry.pairs.length) entry.pairs = tradePairsOf(file);
     byHash.set(hash, entry);
   }
+  // Include the latest saved version of every template that has no deployment yet (e.g. newly created via POST /templates).
+  const savedTemplates = z
+    .array(z.object({ template_id: z.number().int(), name: z.string(), file: z.string(), created_at: z.number() }))
+    .parse(
+      db
+        .query(
+          `SELECT t.id AS template_id, t.name, tv.file, tv.created_at
+           FROM templates t
+           JOIN template_versions tv ON tv.id = (
+             SELECT id FROM template_versions WHERE template_id = t.id AND file IS NOT NULL AND file <> '' ORDER BY id DESC LIMIT 1
+           )
+           ORDER BY t.id`,
+        )
+        .all(),
+    );
+  const orbByThread = new Map(
+    z
+      .array(z.object({ name: z.string(), orb_id: z.number().int() }))
+      .parse(db.query("SELECT name, orb_id FROM threads WHERE state = 'attached' ORDER BY id").all())
+      .map((t) => [t.name, t.orb_id]),
+  );
+  for (const t of savedTemplates) {
+    let file: unknown;
+    try {
+      file = JSON.parse(t.file);
+    } catch {
+      continue;
+    }
+    if (z.looseObject({ agentix: z.literal(2) }).safeParse(file).success === false) continue;
+    const hash = canonicalHash(file);
+    if (byHash.has(hash)) continue;
+    const pairs = tradePairsOf(file);
+    const usesParsed = z.looseObject({ uses: z.record(z.string(), z.looseObject({ orb: z.string().optional() })).optional() }).safeParse(file);
+    let orbId = 0;
+    if (usesParsed.success && usesParsed.data.uses) {
+      for (const u of Object.values(usesParsed.data.uses)) {
+        if (u.orb && orbByThread.has(u.orb)) {
+          orbId = orbByThread.get(u.orb)!;
+          break;
+        }
+      }
+    }
+    const fileName = z.object({ name: z.string().optional() }).safeParse(file);
+    byHash.set(hash, {
+      file,
+      name: t.name || (fileName.success ? fileName.data.name ?? "" : ""),
+      sectors: new Set<number>(),
+      created_at: t.created_at,
+      orb_id: orbId,
+      template_id: t.template_id,
+      pairs,
+    });
+  }
   const entries = [...byHash.entries()].map(([hash, e]) => ({ name: e.name, hash, file: e.file, sectors: [...e.sectors].sort((a, b) => a - b), created_at: e.created_at, orb_id: e.orb_id, template_id: e.template_id, pairs: e.pairs, state: e.template_id ? templateState(db, e.template_id) : "ready" as const }));
   entries.sort((a, b) => {
     const at = opts.sectorId !== undefined && a.sectors.includes(opts.sectorId) ? 0 : 1;
@@ -903,52 +993,86 @@ export function listTemplateFiles(db: Database, opts: { sectorId?: number } = {}
   });
   return entries;
 }
+const TradePairsDoc = z.looseObject({
+  uses: z.record(z.string(), z.looseObject({ orb: z.string().optional() })).optional(),
+  inputs: z
+    .record(
+      z.string(),
+      z.looseObject({
+        schema: z.record(z.string(), z.unknown()).optional(),
+        default: z.unknown().optional(),
+      }),
+    )
+    .optional(),
+});
+
 function tradePairsOf(file: unknown): { via: string; assets: string[]; mode: string }[] {
-  const connections = (file as { connections?: unknown })?.connections;
-  if (!connections || typeof connections !== "object") return [];
+  const parsed = TradePairsDoc.safeParse(file);
+  if (!parsed.success || !parsed.data.uses) return [];
+  const inputs = parsed.data.inputs ?? {};
+  const pairInput =
+    inputs.pair ??
+    Object.values(inputs).find((inp) => inp.schema?.type === "assets");
+  const mode = typeof pairInput?.schema?.mode === "string" && pairInput.schema.mode ? pairInput.schema.mode : "spot";
+  const rawAssets = pairInput?.default;
+  const assetsParsed = z.array(z.string()).length(2).safeParse(rawAssets);
+  if (!assetsParsed.success) return [];
   const out: { via: string; assets: string[]; mode: string }[] = [];
-  for (const [via, connection] of Object.entries(connections as Record<string, unknown>)) {
-    if (!connection || typeof connection !== "object" || !("trade" in (connection as Record<string, unknown>))) continue;
-    const assets = (connection as { assets?: unknown }).assets;
-    if (Array.isArray(assets) && assets.length === 2 && assets.every((a) => typeof a === "string")) {
-      const mode = (connection as { mode?: unknown }).mode;
-      out.push({ via, assets: assets as string[], mode: typeof mode === "string" && mode ? mode : "spot" });
+  for (const [handle, u] of Object.entries(parsed.data.uses)) {
+    if (typeof u.orb === "string" && u.orb) {
+      out.push({ via: handle, assets: assetsParsed.data, mode });
     }
   }
   return out;
 }
 
-// ── 7.3: copying part of one strategy into another (strategy-file rule 13). A copy is one
-// more use of the proposal machinery above: build the RFC 6902 patch that adds the group
-// and every connection it reads, journal it as template.proposed, and approving saves the new
-// version. Titles and connection names that are already in the target refuse the copy by name,
-// unless `rename` maps each one, and the copied group carries `copied_from`.
-
+// ── 7.3: copying a combinator from one `agentix: 2` strategy into another.
 type JsonNode = Record<string, unknown>;
-const GROUP_TYPES = new Set(["line", "if", "all"]);
+const GROUP_KINDS = new Set(["line", "if", "all", "race", "watch"]);
+const JsonRecord = z.record(z.string(), z.unknown());
 
-/** Every node object under `root`, depth first. A branch is a node too, so rules that count
- * titles (rule 8) see it the same way. */
+/** Type guard for plain JSON objects, preserving object identity for in-place transforms. */
+function isJsonNode(x: unknown): x is JsonNode {
+  return typeof x === "object" && x !== null && !Array.isArray(x);
+}
+
+/** Every node object under `root`, depth first. */
 function walk(root: unknown, visit: (n: JsonNode) => void) {
   if (Array.isArray(root)) {
     for (const c of root) walk(c, visit);
     return;
   }
-  if (root && typeof root === "object") {
-    visit(root as JsonNode);
-    for (const v of Object.values(root as JsonNode)) walk(v, visit);
+  if (isJsonNode(root)) {
+    visit(root);
+    for (const v of Object.values(root)) walk(v, visit);
   }
 }
 
-/** The CEL strings a subtree carries: `pass`, a branch `guard`, order `{ cel }` fields and `keep`. */
+/** Collects every CEL expression inside an `agentix: 2` subtree (`if`, `values`, `state`, and `{ cel }` inside `call.input`). */
 function celStrings(root: unknown): string[] {
   const out: string[] = [];
-  walk(root, (n) => {
-    for (const k of ["pass", "guard"]) if (typeof n[k] === "string") out.push(n[k] as string);
-    if (n.fields && typeof n.fields === "object") for (const v of Object.values(n.fields as JsonNode)) {
-      if (v && typeof v === "object" && typeof (v as JsonNode).cel === "string") out.push((v as JsonNode).cel as string);
+  const collectInputCels = (val: unknown) => {
+    if (Array.isArray(val)) {
+      for (const item of val) collectInputCels(item);
+      return;
     }
-    if (n.keep && typeof n.keep === "object") for (const v of Object.values(n.keep as JsonNode)) if (typeof v === "string") out.push(v);
+    const rec = JsonRecord.safeParse(val);
+    if (!rec.success) return;
+    if (typeof rec.data.cel === "string") {
+      out.push(rec.data.cel);
+      return;
+    }
+    for (const v of Object.values(rec.data)) collectInputCels(v);
+  };
+  walk(root, (n) => {
+    if (typeof n.if === "string") out.push(n.if);
+    for (const mapKey of ["values", "state"] as const) {
+      const m = JsonRecord.safeParse(n[mapKey]);
+      if (m.success) {
+        for (const v of Object.values(m.data)) if (typeof v === "string") out.push(v);
+      }
+    }
+    if (n.kind === "call" && n.input !== undefined) collectInputCels(n.input);
   });
   return out;
 }
@@ -965,8 +1089,11 @@ function resolvePointer(root: unknown, pointer: string, what: string): unknown {
     if (Array.isArray(cur)) {
       if (!/^\d+$/.test(token) || Number(token) >= cur.length) throw new Refusal(400, `no ${what} at ${pointer}`);
       cur = cur[Number(token)];
-    } else if (cur && typeof cur === "object" && token in (cur as JsonNode)) cur = (cur as JsonNode)[token];
-    else throw new Refusal(400, `no ${what} at ${pointer}`);
+    } else {
+      const rec = JsonRecord.safeParse(cur);
+      if (rec.success && token in rec.data) cur = rec.data[token];
+      else throw new Refusal(400, `no ${what} at ${pointer}`);
+    }
   }
   return cur;
 }
@@ -984,122 +1111,166 @@ const titlesOf = (root: unknown): Set<string> => {
 };
 
 /**
- * Copies the group at `from.path` in the template version `from.version` into template
- * `template_id` at `to.path`, as a proposal (rule 13). The patch adds the group and every
- * connection it reads: through `via`, `on`, `asks_scout` and `each`, through its formulas,
- * and transitively through each of those connections' own `when` and function input.
- * A title or connection name already in the target refuses the copy, naming it, unless
- * `rename` maps it. The copied group carries `copied_from: { version, path }`.
+ * Copies the combinator at `from.path` in `from.version` into template `template_id` at `to.path`,
+ * adding referenced `uses`, `inputs`, and `rooms` entries cleanly via RFC 6902 patch.
  */
 export function copyGroup(db: Database, c: { sector_id: number; template_id: number; from: { version: string; path: string }; to: { path: string }; rename?: Record<string, string> }) {
   const src = row(FileVersion, db.query("SELECT id, template_id, hash, file FROM template_versions WHERE hash = ? AND file IS NOT NULL ORDER BY id DESC LIMIT 1").get(c.from.version));
   if (!src?.file) throw new Refusal(404, `no strategy file for version ${c.from.version}`);
-  const srcFile = JSON.parse(src.file) as JsonNode;
+  const srcFile = JsonRecord.parse(JSON.parse(src.file));
   const group = intoTree(srcFile, c.from.path, "group");
-  if (!group || typeof group !== "object" || !GROUP_TYPES.has((group as JsonNode).type as string))
+  const groupRec = JsonRecord.safeParse(group);
+  if (!groupRec.success || typeof groupRec.data.kind !== "string" || !GROUP_KINDS.has(groupRec.data.kind)) {
     throw new Refusal(400, `no group at ${c.from.path} in version ${c.from.version}`);
-  const srcConns = ((srcFile.connections ?? {}) as JsonNode);
-  const needed = new Set<string>();
-  const note = (name: unknown) => { if (typeof name === "string" && name in srcConns) needed.add(name); };
-  walk(group, (n) => { for (const k of ["via", "on", "asks_scout", "each"]) note(n[k]); });
-  for (const cel of celStrings(group)) for (const id of identifiers(cel)) note(id);
-  // The connections those connections read, in turn (a function's `when` and its input).
-  let grew = true;
-  while (grew) {
-    grew = false;
-    for (const name of [...needed]) {
-      const conn = srcConns[name] as JsonNode;
-      const refs = new Set<string>();
-      if (typeof conn.when === "string") refs.add(conn.when);
-      if (typeof conn.input === "string") for (const id of identifiers(conn.input)) refs.add(id);
-      const mods = (conn.modifiers ?? {}) as JsonNode;
-      for (const k of ["in", "out"]) if (Array.isArray(mods[k])) for (const f of mods[k] as unknown[]) if (typeof f === "string") for (const id of identifiers(f)) refs.add(id);
-      for (const r of refs) if (r in srcConns && !needed.has(r)) { needed.add(r); grew = true; }
-    }
   }
+  const srcUses = JsonRecord.safeParse(srcFile.uses).data ?? {};
+  const srcInputs = JsonRecord.safeParse(srcFile.inputs).data ?? {};
+  const srcRooms = JsonRecord.safeParse(srcFile.rooms).data ?? {};
+
+  const neededUses = new Set<string>();
+  const neededInputs = new Set<string>();
+  const neededRooms = new Set<string>();
+
+  const noteId = (name: unknown) => {
+    if (typeof name !== "string") return;
+    if (name in srcUses) neededUses.add(name);
+    if (name in srcInputs) neededInputs.add(name);
+    if (name in srcRooms) neededRooms.add(name);
+  };
+
+  walk(group, (n) => {
+    if (typeof n.tool === "string") noteId(n.tool.split(".")[0]);
+    noteId(n.on);
+    noteId(n.each);
+  });
+  for (const cel of celStrings(group)) for (const id of identifiers(cel)) noteId(id);
+  for (const rName of [...neededRooms]) {
+    const r = JsonRecord.safeParse(srcRooms[rName]).data;
+    if (!r) continue;
+    noteId(r.from);
+    if (Array.isArray(r.assets)) for (const a of r.assets) noteId(a);
+  }
+
   const target = newestFileVersion(db, c.template_id);
   if (!target?.file) {
     if (!db.query("SELECT 1 FROM templates WHERE id = ?").get(c.template_id)) throw new Refusal(404, `no template ${c.template_id}`);
     throw new Refusal(400, `template ${c.template_id} has no strategy file yet`);
   }
-  const tgtFile = JSON.parse(target.file) as JsonNode;
-  // The destination must be a real place in the target tree: fast-json-patch would append
-  // past the end of an array, silently ignoring a position that is not there.
+  const tgtFile = JsonRecord.parse(JSON.parse(target.file));
   const toParentPath = c.to.path.replace(/\/[^/]*$/, "");
   const toParent = intoTree(tgtFile, toParentPath, "destination");
   const toToken = c.to.path.split("/").at(-1)!.replace(/~1/g, "/").replace(/~0/g, "~");
   if (Array.isArray(toParent) && toToken !== "-" && (!/^\d+$/.test(toToken) || Number(toToken) > toParent.length)) throw new Refusal(400, `no destination at ${c.to.path}`);
   if (!Array.isArray(toParent) && !(toParent && typeof toParent === "object")) throw new Refusal(400, `no destination at ${c.to.path}`);
+
   const tgtTitles = titlesOf(tgtFile.tree);
-  const tgtConns = new Set(Object.keys((tgtFile.connections ?? {}) as JsonNode));
+  const tgtUses = new Set(Object.keys(JsonRecord.safeParse(tgtFile.uses).data ?? {}));
+  const tgtInputs = new Set(Object.keys(JsonRecord.safeParse(tgtFile.inputs).data ?? {}));
+  const tgtRooms = new Set(Object.keys(JsonRecord.safeParse(tgtFile.rooms).data ?? {}));
   const srcTitles = titlesOf(group);
   const rename = c.rename ?? {};
-  // A renamed name landing on one the target already has would silently overwrite it through
-  // the patch's `add` (identity renames and chains like { a: "b", b: "c" } included).
+
+  const allNeeded = new Set([...neededUses, ...neededInputs, ...neededRooms]);
+  const allTgtRefs = new Set([...tgtUses, ...tgtInputs, ...tgtRooms]);
+
   for (const [old, next] of Object.entries(rename)) {
     if (srcTitles.has(old) && tgtTitles.has(next)) throw new Refusal(400, `copy refused: title ${next} is already in the target`);
-    if (needed.has(old) && tgtConns.has(next)) throw new Refusal(400, `copy refused: connection ${next} is already in the target`);
+    if (allNeeded.has(old) && allTgtRefs.has(next)) throw new Refusal(400, `copy refused: ${next} is already in the target`);
   }
   const clashTitles = [...srcTitles].filter((t) => tgtTitles.has(t) && !(t in rename));
   if (clashTitles.length) throw new Refusal(400, `copy refused: title(s) already in the target: ${clashTitles.sort().join(", ")}`);
-  const clashConns = [...needed].filter((n) => tgtConns.has(n) && !(n in rename));
-  if (clashConns.length) throw new Refusal(400, `copy refused: connection(s) already in the target: ${clashConns.sort().join(", ")}`);
-  const connRenames = Object.fromEntries(Object.entries(rename).filter(([old]) => needed.has(old)));
+  const clashRefs = [...allNeeded].filter((n) => allTgtRefs.has(n) && !(n in rename));
+  if (clashRefs.length) throw new Refusal(400, `copy refused: reference(s) already in the target: ${clashRefs.sort().join(", ")}`);
+
+  const refRenames = Object.fromEntries(Object.entries(rename).filter(([old]) => allNeeded.has(old)));
   const titleRenames = Object.fromEntries(Object.entries(rename).filter(([old]) => srcTitles.has(old)));
-  // One pass, so a chain or swap ({ a: "b", b: "c" }) doesn't rewrite twice; a name after a
-  // `.` is a property, never a connection, so it is left alone.
-  const renameKeys = Object.keys(connRenames);
+  const renameKeys = Object.keys(refRenames);
   const renameRe = renameKeys.length ? new RegExp(`(?<!\\.)\\b(${renameKeys.join("|")})\\b`, "g") : null;
-  const renameCel = (cel: string) => (renameRe ? cel.replace(renameRe, (m) => connRenames[m]!) : cel);
-  const copied = JSON.parse(JSON.stringify(group)) as JsonNode;
+  const renameCel = (cel: string) => (renameRe ? cel.replace(renameRe, (m) => refRenames[m]!) : cel);
+  const rewriteInputCels = (val: unknown): unknown => {
+    if (Array.isArray(val)) return val.map(rewriteInputCels);
+    const rec = JsonRecord.safeParse(val);
+    if (!rec.success) return val;
+    if (typeof rec.data.cel === "string") return { cel: renameCel(rec.data.cel) };
+    const out: JsonNode = {};
+    for (const [k, v] of Object.entries(rec.data)) out[k] = rewriteInputCels(v);
+    return out;
+  };
+
+  const copied: unknown = JSON.parse(JSON.stringify(group));
   walk(copied, (n) => {
     if (typeof n.title === "string" && titleRenames[n.title]) n.title = titleRenames[n.title];
-    for (const k of ["via", "on", "asks_scout", "each"]) if (typeof n[k] === "string" && connRenames[n[k] as string]) n[k] = connRenames[n[k] as string];
-    if (typeof n.pass === "string") n.pass = renameCel(n.pass);
-    if (typeof n.guard === "string") n.guard = renameCel(n.guard);
-    if (n.fields && typeof n.fields === "object") for (const v of Object.values(n.fields as JsonNode)) {
-      if (v && typeof v === "object" && typeof (v as JsonNode).cel === "string") (v as JsonNode).cel = renameCel((v as JsonNode).cel as string);
+    if (typeof n.on === "string" && refRenames[n.on]) n.on = refRenames[n.on];
+    if (typeof n.each === "string" && refRenames[n.each]) n.each = refRenames[n.each];
+    if (typeof n.tool === "string") {
+      const dot = n.tool.indexOf(".");
+      if (dot > 0) {
+        const handle = n.tool.slice(0, dot);
+        if (refRenames[handle]) n.tool = `${refRenames[handle]}${n.tool.slice(dot)}`;
+      }
     }
-    if (n.keep && typeof n.keep === "object") for (const k of Object.keys(n.keep as JsonNode)) {
-      const v = (n.keep as JsonNode)[k];
-      if (typeof v === "string") (n.keep as JsonNode)[k] = renameCel(v);
+    if (typeof n.if === "string") n.if = renameCel(n.if);
+    for (const mapKey of ["values", "state"] as const) {
+      const m = n[mapKey];
+      if (isJsonNode(m)) {
+        for (const k of Object.keys(m)) {
+          const v = m[k];
+          if (typeof v === "string") m[k] = renameCel(v);
+        }
+      }
     }
+    if (n.kind === "call" && n.input !== undefined) n.input = rewriteInputCels(n.input);
   });
-  copied.copied_from = { version: c.from.version, path: c.from.path };
+
   const patch: unknown[] = [];
-  for (const name of [...needed].sort()) {
-    const value = JSON.parse(JSON.stringify(srcConns[name])) as JsonNode;
-    if (typeof value.when === "string" && connRenames[value.when]) value.when = connRenames[value.when];
-    if (typeof value.input === "string") value.input = renameCel(value.input);
-    const mods = (value.modifiers ?? {}) as JsonNode;
-    for (const k of ["in", "out"]) if (Array.isArray(mods[k])) mods[k] = (mods[k] as unknown[]).map((f: unknown) => (typeof f === "string" ? renameCel(f) : f));
-    const key = connRenames[name] ?? name;
-    patch.push({ op: "add", path: `/connections/${key.replace(/~/g, "~0").replace(/\//g, "~1")}`, value });
+  const escPtr = (k: string) => k.replace(/~/g, "~0").replace(/\//g, "~1");
+  for (const name of [...neededUses].sort()) {
+    const key = refRenames[name] ?? name;
+    patch.push({ op: "add", path: `/uses/${escPtr(key)}`, value: JSON.parse(JSON.stringify(srcUses[name])) });
+  }
+  if (neededInputs.size > 0 && !tgtFile.inputs) patch.push({ op: "add", path: "/inputs", value: {} });
+  for (const name of [...neededInputs].sort()) {
+    const key = refRenames[name] ?? name;
+    patch.push({ op: "add", path: `/inputs/${escPtr(key)}`, value: JSON.parse(JSON.stringify(srcInputs[name])) });
+  }
+  if (neededRooms.size > 0 && !tgtFile.rooms) patch.push({ op: "add", path: "/rooms", value: {} });
+  for (const name of [...neededRooms].sort()) {
+    const value = JsonRecord.parse(JSON.parse(JSON.stringify(srcRooms[name])));
+    if (typeof value.from === "string" && refRenames[value.from]) value.from = refRenames[value.from];
+    if (Array.isArray(value.assets)) value.assets = value.assets.map((a) => (typeof a === "string" && refRenames[a] ? refRenames[a] : a));
+    const key = refRenames[name] ?? name;
+    patch.push({ op: "add", path: `/rooms/${escPtr(key)}`, value });
   }
   patch.push({ op: "add", path: c.to.path === "/tree" || c.to.path.startsWith("/tree/") ? c.to.path : `/tree${c.to.path}`, value: copied });
   return proposeTemplateChange(db, { sector_id: c.sector_id, template_version: target.hash, patch });
 }
 
 /**
- * A template's state (state-machine #template): `ready` when its newest file yields an entry
- * and an exit, `draft` otherwise. An entry is a buy-side order; an exit is a sell-side or stop
- * order. A reflex template (no file) is ready exactly as createTemplate leaves it: probe and
- * auto_exit blocks, which that path already requires. Archiving has no storage yet, so no
- * third state is derived here.
+ * A template's state (state-machine #template): `ready` when its newest `agentix: 2` file yields an entry
+ * and an exit, `draft` otherwise.
  */
 export function templateState(db: Database, templateId: number): "draft" | "ready" {
   if (!db.query("SELECT 1 FROM templates WHERE id = ?").get(templateId)) throw new Refusal(404, `no template ${templateId}`);
   const newest = newestFileVersion(db, templateId);
   if (newest?.file) {
     let entry = false, exit = false;
-    // The sides and stop types stored in a template are the modes' own, read through their test parts.
     const fills = Object.values(MODES).map((m) => m.test?.fills).filter((f): f is NonNullable<typeof f> => !!f);
-    walk((JSON.parse(newest.file) as JsonNode).tree, (n) => {
-      if (n.type !== "order") return;
-      const fields = (n.fields ?? {}) as JsonNode;
-      if (typeof fields.side === "string" && fills.some((f) => fields.side === f.openSide)) entry = true;
-      if (typeof fields.side === "string" && fills.some((f) => fields.side === f.closeSide)) exit = true;
-      if (typeof fields.type === "string" && fills.some((f) => fields.type === f.stopType || fields.type === `${f.stopType}_limit`)) exit = true;
+    const parsedDoc = FileTreeDoc.safeParse(JSON.parse(newest.file));
+    if (!parsedDoc.success) return "draft";
+    walk(parsedDoc.data.tree, (n) => {
+      if (n.kind !== "call" || typeof n.tool !== "string") return;
+      if (n.tool.endsWith(".close")) {
+        exit = true;
+        return;
+      }
+      if (!n.tool.endsWith(".trade")) return;
+      const inputRec = JsonRecord.safeParse(n.input);
+      if (!inputRec.success) return;
+      const spot = SpotOrderFields.safeParse(inputRec.data.spot ?? Object.values(inputRec.data)[0]);
+      if (!spot.success) return;
+      if (typeof spot.data.side === "string" && fills.some((f) => spot.data.side === f.openSide)) entry = true;
+      if (typeof spot.data.side === "string" && fills.some((f) => spot.data.side === f.closeSide)) exit = true;
+      if (typeof spot.data.type === "string" && fills.some((f) => spot.data.type === f.stopType || spot.data.type === `${f.stopType}_limit`)) exit = true;
     });
     return entry && exit ? "ready" : "draft";
   }
@@ -1114,7 +1285,7 @@ export function templateState(db: Database, templateId: number): "draft" | "read
  */
 export function createTemplateFile(db: Database, c: { command_id: string; name: string; file: string }) {
   let parsed: unknown;
-  try { parsed = JSON.parse(c.file); } catch (error) { throw new Refusal(400, `the strategy file is not json: ${(error as Error).message}`); }
+  try { parsed = JSON.parse(c.file); } catch (error) { throw new Refusal(400, `the strategy file is not json: ${error instanceof Error ? error.message : String(error)}`); }
   const hash = canonicalHash({ name: c.name, file: parsed });
   const seen = row(z.object({ id: z.number(), command_hash: z.string() }), db.query("SELECT id, command_hash FROM templates WHERE command_id = ?").get(c.command_id));
   if (seen) {
@@ -1133,40 +1304,58 @@ export function createTemplateFile(db: Database, c: { command_id: string; name: 
 export const fileOfVersion = (db: Database, versionId: number): string | null =>
   row(z.object({ file: z.string().nullable() }), db.query("SELECT file FROM template_versions WHERE id = ?").get(versionId))?.file ?? null;
 
-/** The `open` values a file states for itself: each one's `value.default`, when it has one (deployments.mdx rule 3). */
+/** The deploy-time numeric defaults a strategy file states in `inputs.<name>.default` (`by: "deploy"`). */
 export function openDefaultsOfFile(file: string): Values {
   const out: Values = {};
-  const Open = z.looseObject({ set_by: z.literal("open"), value: z.looseObject({ default: z.number() }) });
   try {
-    const conns = z.looseObject({ connections: z.record(z.string(), z.unknown()).default({}) }).parse(JSON.parse(file)).connections;
-    for (const [name, raw] of Object.entries(conns)) {
-      const c = Open.safeParse(raw);
-      if (c.success) out[name] = c.data.value.default;
+    const parsed = InputsFileShape.safeParse(JSON.parse(file));
+    if (!parsed.success || !parsed.data.inputs) return out;
+    for (const [name, inp] of Object.entries(parsed.data.inputs)) {
+      if (inp.by === "deploy" && typeof inp.default === "number") {
+        out[name] = inp.default;
+      }
     }
   } catch { /* an unreadable file is the check's to refuse */ }
   return out;
 }
 
 /**
- * Saves a group alone as a template in `draft`: a strategy file whose tree is that group
- * (state-machine #template), checked and stored the same way any strategy version is, so no
- * entry or exit is required of it yet. One transaction: a file check refuses, and nothing of
- * the template is left behind.
+ * Saves an `agentix: 2` combinator alone as a template in `draft`.
  */
-export function saveGroupAsTemplate(db: Database, c: { command_id: string; name: string; group: unknown; connections?: Record<string, unknown> }) {
-  if (!c.group || typeof c.group !== "object" || !GROUP_TYPES.has((c.group as JsonNode).type as string))
-    throw new Refusal(400, "a group saved alone must be a group: line, if or all");
-  const connections = c.connections ?? {};
-  const file = JSON.stringify({ agentix: 1, name: c.name, connections, tree: c.group });
-  const hash = canonicalHash({ name: c.name, group: c.group, connections });
-  const seen = db.query("SELECT id, command_hash FROM templates WHERE command_id = ?").get(c.command_id) as { id: number; command_hash: string } | null;
+export function saveGroupAsTemplate(
+  db: Database,
+  c: {
+    command_id: string;
+    name: string;
+    group: unknown;
+    uses?: Record<string, unknown>;
+    inputs?: Record<string, unknown>;
+    rooms?: Record<string, unknown>;
+  },
+) {
+  const groupRec = JsonRecord.safeParse(c.group);
+  if (!groupRec.success || typeof groupRec.data.kind !== "string" || !GROUP_KINDS.has(groupRec.data.kind)) {
+    throw new Refusal(400, "a group saved alone must be a combinator: line, if, all, race, or watch");
+  }
+  const uses = c.uses ?? {};
+  const doc = {
+    agentix: 2,
+    name: c.name,
+    uses,
+    ...(c.inputs !== undefined ? { inputs: c.inputs } : {}),
+    ...(c.rooms !== undefined ? { rooms: c.rooms } : {}),
+    tree: c.group,
+  };
+  const file = JSON.stringify(doc);
+  const hash = canonicalHash(doc);
+  const seen = row(z.object({ id: z.number(), command_hash: z.string() }), db.query("SELECT id, command_hash FROM templates WHERE command_id = ?").get(c.command_id));
   if (seen) {
     if (seen.command_hash !== hash) throw new Refusal(409, `command ${c.command_id} already made a different template`);
-    const v = db.query("SELECT id, hash FROM template_versions WHERE template_id = ? ORDER BY id DESC LIMIT 1").get(seen.id) as { id: number; hash: string };
+    const v = row(z.object({ id: z.number(), hash: z.string() }), db.query("SELECT id, hash FROM template_versions WHERE template_id = ? ORDER BY id DESC LIMIT 1").get(seen.id))!;
     return { created: false, template: { id: seen.id, version_id: v.id, hash: v.hash }, state: templateState(db, seen.id) };
   }
   return db.transaction(() => {
-    const t = db.query("INSERT INTO templates (command_id, command_hash, name, created_at) VALUES (?, ?, ?, ?) RETURNING id").get(c.command_id, hash, c.name, Date.now()) as { id: number };
+    const t = row(z.object({ id: z.number() }), db.query("INSERT INTO templates (command_id, command_hash, name, created_at) VALUES (?, ?, ?, ?) RETURNING id").get(c.command_id, hash, c.name, Date.now()))!;
     const version = saveStrategyVersionNow(db, t.id, file);
     return { created: true, template: { id: t.id, version_id: version.id, hash: version.hash }, state: templateState(db, t.id) };
   }).immediate();

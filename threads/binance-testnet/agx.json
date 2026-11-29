@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "author": "agentix",
   "group": "binance",
+  "offline": false,
   "network": {
     "id": "binance-testnet",
     "custody": "thread"

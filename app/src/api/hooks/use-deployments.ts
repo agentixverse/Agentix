@@ -28,6 +28,8 @@ export interface HostDeployment {
   sector_id: number;
   orb_id: number;
   version_id: number;
+  template_id?: number | null;
+  lanes?: Record<string, { orb_id: number; source: string }>;
   trade: unknown;
   interval: string;
   state: string;
@@ -50,6 +52,17 @@ const post = <T>(path: string, body?: unknown) => api.post<T>(path, body).then((
 /** `GET /deployments/:id` — the read the approval screen approves against. */
 export async function deploymentQueryFn(id: number): Promise<HostDeployment> {
   return get<HostDeployment>(`/deployments/${id}`);
+}
+
+/** `GET /deployments/:id` — fetch one deployment by id (e.g. for mission strategy/chart context). */
+export function useDeployment(deploymentId: number | null | undefined) {
+  return useQuery({
+    queryKey: ["deployment", deploymentId ?? null],
+    queryFn: () => deploymentQueryFn(deploymentId!),
+    enabled: typeof deploymentId === "number" && deploymentId > 0,
+    staleTime: 60_000,
+    retry: false,
+  });
 }
 
 /** `GET /deployments?sector_id=` — what is trading in a sector (dashboard cards, archive list). */

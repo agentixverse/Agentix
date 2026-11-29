@@ -26,68 +26,82 @@ const TRADE = {
 
 const strategyJson = (targetLimitPrice?: string) =>
   JSON.stringify({
-    agentix: 1,
+    agentix: 2,
     name: "tp-fill",
     directions: "tp-fill",
     explore: "once",
-    connections: {
-      bars: { room: "market.parity-net.x:OPEN-x:USDC.bar.1h", assets: [["x:OPEN", "x:USDC"]], last: 1, wake: "each" },
-      venue: { trade: "parity-net", mode: "spot", assets: ["x:OPEN", "x:USDC"] },
+    uses: {
+      main: { orb: "parity-net" },
+    },
+    inputs: {
+      pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["x:OPEN", "x:USDC"] },
+    },
+    rooms: {
+      bars: { from: "main", room: "market.{assets}.bar.1h", assets: ["pair"], last: 1, wake: "each" },
     },
     tree: {
-      type: "line",
-      title: "t",
       id: "n_1",
+      kind: "line",
+      title: "t",
       children: [
-        { type: "logic", title: "gate", pass: "true", id: "n_1_1" },
+        { id: "n_1_1", kind: "wait", title: "gate", if: "true" },
         {
-          type: "order",
-          title: "buy",
-          via: "venue",
-          bound: "once",
-          fields: { side: "buy", type: "market", qty: { cel: "1.0" } },
-          ask: { deadline: "1h", catch: "up" },
           id: "n_1_2",
+          kind: "call",
+          title: "buy",
+          tags: ["entry"],
+          tool: "main.trade",
+          deadline: "1h",
+          input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "1.0" } } },
+          as: "entry",
         },
         {
-          type: "order",
-          title: "stand-alone stop",
-          via: "venue",
-          bound: "once",
-          fields: { side: "sell", type: "stop_loss", qty: { cel: "0.2" }, trigger_price: { cel: "80.0" } },
-          ask: { deadline: "1h", catch: "up" },
           id: "n_1_3",
+          kind: "call",
+          title: "stand-alone stop",
+          tags: ["stop"],
+          tool: "main.trade",
+          deadline: "1h",
+          input: { spot: { assets: { cel: "pair" }, side: "sell", type: "stop_loss", qty: { cel: "0.2" }, trigger_price: { cel: "80.0" } } },
+          as: "stop_ord",
         },
         targetLimitPrice !== undefined
           ? {
-              type: "order",
-              title: "oco",
-              via: "venue",
-              bound: "once",
-              fields: {
-                side: "sell",
-                type: "oco",
-                qty: { cel: "0.6" },
-                stop_loss: { trigger_price: { cel: "80.0" } },
-                take_profit: { trigger_price: { cel: "105.0" }, price: { cel: targetLimitPrice } },
-              },
-              ask: { deadline: "1h", catch: "up" },
               id: "n_1_4",
+              kind: "call",
+              title: "oco",
+              tool: "main.trade",
+              deadline: "1h",
+              input: {
+                spot: {
+                  assets: { cel: "pair" },
+                  side: "sell",
+                  type: "oco",
+                  qty: { cel: "0.6" },
+                  stop_loss: { trigger_price: { cel: "80.0" } },
+                  take_profit: { trigger_price: { cel: "105.0" }, price: { cel: targetLimitPrice } },
+                },
+              },
+              as: "tp_ord",
             }
           : {
-              type: "order",
-              title: "tp",
-              via: "venue",
-              bound: "once",
-              fields: {
-                side: "sell",
-                type: "take_profit",
-                qty: { cel: "0.6" },
-                trigger_price: { cel: "105.0" },
-              },
-              ask: { deadline: "1h", catch: "up" },
               id: "n_1_4",
+              kind: "call",
+              title: "tp",
+              tool: "main.trade",
+              deadline: "1h",
+              input: {
+                spot: {
+                  assets: { cel: "pair" },
+                  side: "sell",
+                  type: "take_profit",
+                  qty: { cel: "0.6" },
+                  trigger_price: { cel: "105.0" },
+                },
+              },
+              as: "tp_ord",
             },
+        { id: "n_1_5", kind: "wait", title: "done", if: "tp_ord.state == 'filled' || stop_ord.state == 'filled'" },
       ],
     },
   });
@@ -149,7 +163,6 @@ describe("F17 (D4): plain take_profit gets bar-open gap and adverse slippage", (
     const r: any = await runReplay(strategyJson(), bars, 10);
     const tp = r.fills.find((f: any) => f.basis === "target");
     expect(tp).toBeDefined();
-    // 105 * (1 - 10/10000) = 104.895
     expect(tp.price).toBe("104.895");
   });
 
@@ -159,7 +172,6 @@ describe("F17 (D4): plain take_profit gets bar-open gap and adverse slippage", (
     const r: any = await runReplay(strategyJson(), bars, 10);
     const tp = r.fills.find((f: any) => f.basis === "target");
     expect(tp).toBeDefined();
-    // open 110 >= trigger 105 -> fires at 110, less 10 bps adverse slippage = 109.89
     expect(tp.price).toBe("109.89");
   });
 
@@ -169,7 +181,6 @@ describe("F17 (D4): plain take_profit gets bar-open gap and adverse slippage", (
     const r: any = await runReplay(strategyJson("105.0"), bars, 10);
     const tp = r.fills.find((f: any) => f.basis === "target");
     expect(tp).toBeDefined();
-    // limit sell at 105 capped at 105 despite 10 bps slippage
     expect(tp.price).toBe("105");
   });
 });

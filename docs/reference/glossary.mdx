@@ -45,19 +45,19 @@ Agentix keeps its own words, and each one means one thing everywhere. A new word
 | **template** | A strategy as written: one JSON file, the same in a test, on paper and live | [The strategy file](/reference/composer/strategy-file) |
 | **fitting** | A deployment waiting while the scout proposes the values and lanes left open, before you approve | [Deployments](/reference/composer/deployments) |
 | **deployment** | A template version running in one sector, with its values approved by you | [Strategies](/concepts/strategies#deploying) |
-| **block** | One step of a strategy: `logic`, `listen` or `order`, held in a group: a `line`, an `if` or an `all` | [Blocks](/reference/composer/blocks/overview) |
-| **connection** | A name a strategy gives to something it reads: a value, a room, a tool's answer, or the thread its orders go to | [Connections](/reference/composer/connections) |
-| **selector** | A CSS-like way to find blocks, such as `.buys` or `order[state=waiting]` | [Selectors](/reference/composer/selectors) |
-| **composer** | The one program that runs every strategy's tree of blocks. It uses no model | [The composer](/concepts/composer) |
-| **runtime** | The composer's loop: it takes one event, runs the tree once, saves, then sends | [The runtime](/reference/composer/runtime) |
-| **cycle** | One event handled start to finish by the runtime, in seven steps | [The runtime](/reference/composer/runtime#rules) |
-| **expression** | A formula in CEL, the Common Expression Language. It always finishes, and can't reach anything outside | [CEL](/reference/composer/cel) |
+| **node** | One step in an `agentix: 2` strategy tree: one of 5 combinators (`line`, `if`, `all`, `race`, `watch`) or 4 leaves (`wait`, `let`, `set`, `call`) | [Leaves](/reference/composer/blocks/overview) |
+| **capability (`uses`)** | An explicit object-capability handle in `uses` (`{ "orb": "<network>" }` or `{ "thread": "<name>" }`) that scopes rooms and tool calls | [Uses, inputs, and rooms](/reference/composer/uses-inputs-rooms) |
+| **node `id` / `tags`** | Stable unique identifier and optional tags on every node in `tree`, paired with lexical `let`/`as` bindings | [Strategy file](/reference/composer/strategy-file) |
+| **composer** | The one WebAssembly program (`composer.wasm`) that runs every strategy's fractal tree. It uses no model | [The composer](/concepts/composer) |
+| **runtime** | The composer's two-phase cycle: Phase 1 Cap'n Web Pure Gather Plan, then Phase 2 synchronous step, commit, and outbox | [The runtime](/reference/composer/runtime) |
+| **cycle** | One event handled start to finish by the runtime in two deterministic phases | [The runtime](/reference/composer/runtime) |
+| **expression** | A formula in CEL, the Common Expression Language. It always finishes, and may call only `pure: true` thread tools | [CEL](/reference/composer/cel) |
 | **can't say** | What a formula is when it can't give an answer. It blocks an entry and holds an exit | [The composer's rules](/reference/composer/overview) |
-| **indicator** | A function over a series of prices, such as `sma` or `atr`, answered by a data thread | [Connections](/reference/composer/connections) |
+| **indicator** | A `pure: true` function over a series of prices, such as `sma` or `atr`, served by a thread in `uses` and pipelined in CEL | [Uses, inputs, and rooms](/reference/composer/uses-inputs-rooms) |
 | **test** | A replay of one strategy over the past. It makes nothing and leaves only its report | [Strategies](/concepts/strategies#a-test) |
 | **engine** | The venue a test trades against, and the judge of its fills | [Strategies](/concepts/strategies#one-engine) |
 | **simulation** | A whole strategy running in a paper sector, on today's clock, with its scout | [Strategies](/concepts/strategies#three-ways-to-try-a-strategy) |
-| **expectation** | What an order should do once sent, with a normal range and a limit. Past normal it has drifted; past the limit it is missed | [Expectations](/reference/composer/expectations) |
+| **protection posture** | Static classification (`venue`, `venue_and_harness`, `harness_only`, or `none`) of how an entry is protected, plus cross-run execution expectations in policy | [Protection](/reference/composer/protection) |
 | **simulator** | The whole host run many times on a pretend clock against pretend venues, each run from one seed, to check the state machine's rules. A tool for building Agentix, not a place to trade | [The simulator](/project/state-machine-checks#the-simulator) |
 | **studio** | Where you write and test templates | [Strategies](/concepts/strategies) |
 

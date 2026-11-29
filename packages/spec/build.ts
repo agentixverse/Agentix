@@ -115,7 +115,8 @@ export function fieldsOf(id: string): string {
     if (item.properties) return `${head}A list, each item:\n\n${fields(item, 0)}\n`;
     return `${head}<ResponseField name="${esc(top.title ?? id)}" type={${JSON.stringify(typeOf(top))}}>\n  ${esc(top.description ?? "")}\n</ResponseField>\n`;
   }
-  return `${head}${fields(top, 0)}\n`;
+  const body = fields(top, 0);
+  return body ? `${head}${body}\n` : `${head.trimEnd()}\n`;
 }
 
 const slugOf = (title: string) => title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");

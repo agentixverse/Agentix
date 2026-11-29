@@ -85,15 +85,14 @@ const bar1h = (t: number, o: number, h: number, l: number, c: number) => [t, o, 
 const sub = (t: number, o: number, h: number, l: number, c: number) => [t, o, h, l, c, 1] as any;
 const INSTRU = JSON.parse('{"assets":["x:OPEN","x:USDC"],"display":"OPEN/USDC","kind":"spot","base":"paper:eth","quote":"paper:usdc","quote_decimals":6,"settle":"paper:usdc","price_asset":"paper:usdc","qty_asset":"paper:eth","qty_decimals":18,"contract_size":"1","contract_asset":"paper:eth","min_qty":"0.001","lot_step":"0.001","tick_size":"0.01"}');
 const TRADE = { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: { amount: "1000000000000000000", asset: "paper:eth", decimals: 18 }, type: "market" } } as any;
-// The native strategy each entry runs (tests/fixtures/strategies): a buy above 99.5 with the entry's stop, and its
-// target as a resting take profit. Each file is what the converter made of the same entry, so no number moved.
+// The native strategies buy above 99.5 and rest either a stop or a full-position OCO.
 const FILES: Record<string, string> = {
   "close(0) * 0.99|close(0) * 1.05": "tie-engine",
   "close(0) * 0.99005|close(0) * 1.05": "tie-engine-offtick",
   "close(0) * 0.99|": "tie-engine-stop-only",
 };
-const batchOf = async (bars: any[], others: any, entry: { stop: string; target?: string }) => {
-  const name = FILES[`${entry.stop}|${entry.target ?? ""}`];
+const batchOf = async (bars: any[], others: any, entry: { stop: string; target?: string }, fixture?: string) => {
+  const name = fixture ?? FILES[`${entry.stop}|${entry.target ?? ""}`];
   if (!name) throw new Error(`no native strategy for the entry ${JSON.stringify(entry)}`);
   const file = JSON.stringify(strategy(name));
   const events = batchEvents({ file, interval: "1h", from: bars[0][0], to: bars[bars.length - 1][0] + M, ms: M, bars, others, data: {}, thread: "parity-net", assets: ["x:OPEN", "x:USDC"], missions: [] });
@@ -108,6 +107,25 @@ const batchOf = async (bars: any[], others: any, entry: { stop: string; target?:
   } as any;
 };
 const run = async (bars: any[], others: any, entry: any) => (await replayBatch(await batchOf(bars, others, entry)))[0]!;
+
+test("a stop and a take profit on separate halves both fill in the same bar", async () => {
+  const t = T0 + 2 * M;
+  const bars = [bar1h(T0, 100, 100, 100, 100), bar1h(T0 + M, 100, 100, 100, 100), bar1h(t, 100, 115, 95, 100)];
+  const small = [sub(t, 100, 106, 100, 106), sub(t + 60_000, 106, 106, 95, 100),
+    ...Array.from({ length: 58 }, (_, i) => sub(t + (i + 2) * 60_000, 100, 100, 100, 100))];
+  const batch = await batchOf(bars, { "1m": { ms: 60_000, bars: small } },
+    { stop: "close(0) * 0.99", target: "close(0) * 1.05" }, "independent-exits");
+  const [report] = await replayBatch(batch);
+  expect(report!.refused).toEqual([]);
+  expect(report!.fidelity_gaps).toEqual([]);
+  const exits = report!.fills.filter((fill) => fill.side === "sell");
+  expect(exits.map((fill) => fill.basis).sort()).toEqual(["stop", "target"]);
+  expect(exits.map((fill) => fill.qty)).toEqual([
+    { amount: "500000000000000000", asset: "paper:eth", decimals: 18 },
+    { amount: "500000000000000000", asset: "paper:eth", decimals: 18 },
+  ]);
+  expect(report!.still_open).toBe(0);
+});
 
 describe("the engine, through replayBatch (composer world, 9.4b ties restored)", () => {
   test("take profit touched first in the 1m bars — the target fills at the exact level", async () => {
@@ -205,9 +223,12 @@ describe("the engine, through replayBatch (composer world, 9.4b ties restored)",
     expect(r).toBeDefined();
     const exit = (r!.fills as any[]).find((f: any) => f.basis === "target");
     expect(exit).toBeDefined();
-    const done = seen.find((e: any) => e?.body?.status === "done" && e?.body?.price === Number(exit.price));
+    const done = seen.find(
+      (e: any) =>
+        (e?.kind === "order_update" && e?.order?.state === "filled" && e?.order?.price === Number(exit.price)) ||
+        (e?.body?.status === "done" && e?.body?.price === Number(exit.price)),
+    );
     expect(done).toBeDefined();
-    expect(done.connection).toBe("venue");
   });
 
   test("a target limit paired with a stop: tangled minutes resolve by each leg's activation", async () => {
@@ -218,16 +239,15 @@ describe("the engine, through replayBatch (composer world, 9.4b ties restored)",
     // a parent-bar latch that leaks into the scan would pre-activate the target in minute 1.
     const t = T0 + 2 * M;
     const entryFile = JSON.stringify({
-      agentix: 1, name: "t", directions: "t", explore: "once",
-      connections: {
-        bars: { room: "market.parity-net.x:OPEN-x:USDC.bar.1h", assets: [["x:OPEN", "x:USDC"]], last: 1, wake: "each" },
-        venue: { trade: "parity-net", mode: "spot", assets: ["x:OPEN", "x:USDC"] },
-      },
-      tree: { type: "line", title: "t", id: "n_1", children: [
-        { type: "logic", title: "gate", pass: "true", id: "n_1_1" },
-        { type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "1.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_2" },
-        { type: "order", title: "stand-alone stop", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "0.2" }, trigger_price: { cel: "99.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_3" },
-        { type: "order", title: "oco", via: "venue", bound: "once", fields: { side: "sell", type: "oco", qty: { cel: "0.6" }, stop_loss: { trigger_price: { cel: "99.0" } }, take_profit: { trigger_price: { cel: "105.0" }, price: { cel: "104.0" } } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_4" },
+      agentix: 2, name: "t", directions: "t", explore: "once",
+      uses: { main: { orb: "parity-net" } },
+      inputs: { pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["x:OPEN", "x:USDC"] } },
+      rooms: { bars: { from: "main", room: "market.{assets}.bar.1h", assets: ["pair"], last: 1, wake: "each" } },
+      tree: { id: "n_1", kind: "line", title: "t", children: [
+        { id: "n_1_1", kind: "wait", title: "gate", if: "size(bars.body) > 0" },
+        { id: "n_1_2", kind: "call", title: "buy", tool: "main.trade", deadline: "1h", input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: 1.0 } }, as: "entry" },
+        { id: "n_1_3", kind: "call", title: "stand-alone stop", tool: "main.trade", deadline: "1h", input: { spot: { assets: { cel: "pair" }, side: "sell", type: "stop_loss", qty: 0.2, trigger_price: 99.0 } }, as: "s1" },
+        { id: "n_1_4", kind: "call", title: "oco", tool: "main.trade", deadline: "1h", input: { spot: { assets: { cel: "pair" }, side: "sell", type: "oco", qty: 0.6, stop_loss: { trigger_price: 99.0 }, take_profit: { trigger_price: 105.0, price: 104.0 } } }, as: "o1" },
       ] },
     });
     const bars = [bar1h(T0, 100, 100, 100, 100), bar1h(t - M, 104, 106, 97, 106)];
@@ -246,16 +266,15 @@ describe("the engine, through replayBatch (composer world, 9.4b ties restored)",
     // must seed from the leg's pre-bar activation, not from a latch invented at the gate.
     const t = T0 + 2 * M;
     const entryFile = JSON.stringify({
-      agentix: 1, name: "t", directions: "t", explore: "once",
-      connections: {
-        bars: { room: "market.parity-net.x:OPEN-x:USDC.bar.1h", assets: [["x:OPEN", "x:USDC"]], last: 1, wake: "each" },
-        venue: { trade: "parity-net", mode: "spot", assets: ["x:OPEN", "x:USDC"] },
-      },
-      tree: { type: "line", title: "t", id: "n_1", children: [
-        { type: "logic", title: "gate", pass: "true", id: "n_1_1" },
-        { type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "1.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_2" },
-        { type: "order", title: "stand-alone stop", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "0.2" }, trigger_price: { cel: "99.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_3" },
-        { type: "order", title: "oco", via: "venue", bound: "once", fields: { side: "sell", type: "oco", qty: { cel: "0.6" }, stop_loss: { trigger_price: { cel: "99.0" }, price: { cel: "98.0" } }, take_profit: { trigger_price: { cel: "105.0" } } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_4" },
+      agentix: 2, name: "t", directions: "t", explore: "once",
+      uses: { main: { orb: "parity-net" } },
+      inputs: { pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["x:OPEN", "x:USDC"] } },
+      rooms: { bars: { from: "main", room: "market.{assets}.bar.1h", assets: ["pair"], last: 1, wake: "each" } },
+      tree: { id: "n_1", kind: "line", title: "t", children: [
+        { id: "n_1_1", kind: "wait", title: "gate", if: "size(bars.body) > 0" },
+        { id: "n_1_2", kind: "call", title: "buy", tool: "main.trade", deadline: "1h", input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: 1.0 } }, as: "entry" },
+        { id: "n_1_3", kind: "call", title: "stand-alone stop", tool: "main.trade", deadline: "1h", input: { spot: { assets: { cel: "pair" }, side: "sell", type: "stop_loss", qty: 0.2, trigger_price: 99.0 } }, as: "s1" },
+        { id: "n_1_4", kind: "call", title: "oco", tool: "main.trade", deadline: "1h", input: { spot: { assets: { cel: "pair" }, side: "sell", type: "oco", qty: 0.6, stop_loss: { trigger_price: 99.0, price: 98.0 }, take_profit: { trigger_price: 105.0 } } }, as: "o1" },
       ] },
     });
     const bars = [bar1h(T0, 100, 100, 100, 100), bar1h(T0 + M, 100, 97, 95, 96), bar1h(t, 99.5, 106, 99, 105)];
@@ -278,16 +297,15 @@ describe("the engine, through replayBatch (composer world, 9.4b ties restored)",
     // (minute 2). Reseeding at the narrow window would forget the trip and pick the stop.
     const t = T0 + 2 * M;
     const entryFile = JSON.stringify({
-      agentix: 1, name: "t", directions: "t", explore: "once",
-      connections: {
-        bars: { room: "market.parity-net.x:OPEN-x:USDC.bar.1h", assets: [["x:OPEN", "x:USDC"]], last: 1, wake: "each" },
-        venue: { trade: "parity-net", mode: "spot", assets: ["x:OPEN", "x:USDC"] },
-      },
-      tree: { type: "line", title: "t", id: "n_1", children: [
-        { type: "logic", title: "gate", pass: "true", id: "n_1_1" },
-        { type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "1.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_2" },
-        { type: "order", title: "stand-alone stop", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "0.2" }, trigger_price: { cel: "99.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_3" },
-        { type: "order", title: "oco", via: "venue", bound: "once", fields: { side: "sell", type: "oco", qty: { cel: "0.6" }, stop_loss: { trigger_price: { cel: "99.0" }, price: { cel: "108.0" } }, take_profit: { trigger_price: { cel: "105.0" } } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_4" },
+      agentix: 2, name: "t", directions: "t", explore: "once",
+      uses: { main: { orb: "parity-net" } },
+      inputs: { pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["x:OPEN", "x:USDC"] } },
+      rooms: { bars: { from: "main", room: "market.{assets}.bar.1h", assets: ["pair"], last: 1, wake: "each" } },
+      tree: { id: "n_1", kind: "line", title: "t", children: [
+        { id: "n_1_1", kind: "wait", title: "gate", if: "size(bars.body) > 0" },
+        { id: "n_1_2", kind: "call", title: "buy", tool: "main.trade", deadline: "1h", input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: 1.0 } }, as: "entry" },
+        { id: "n_1_3", kind: "call", title: "stand-alone stop", tool: "main.trade", deadline: "1h", input: { spot: { assets: { cel: "pair" }, side: "sell", type: "stop_loss", qty: 0.2, trigger_price: 99.0 } }, as: "s1" },
+        { id: "n_1_4", kind: "call", title: "oco", tool: "main.trade", deadline: "1h", input: { spot: { assets: { cel: "pair" }, side: "sell", type: "oco", qty: 0.6, stop_loss: { trigger_price: 99.0, price: 108.0 }, take_profit: { trigger_price: 105.0 } } }, as: "o1" },
       ] },
     });
     const bars = [bar1h(T0, 100, 100, 100, 100), bar1h(t, 100, 109, 98, 106)];

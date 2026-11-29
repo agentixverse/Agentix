@@ -1,0 +1,21 @@
+{/* Made by packages/spec/build.ts from the shape "composer.channel-result". Don't edit: run `bun run build` there. */}
+
+<AccordionGroup>
+<Accordion title="ChannelSendResult">
+  <ResponseField name="message_id" type={"string"} required>
+  </ResponseField>
+  <ResponseField name="sent_at" type={"integer"} required>
+  </ResponseField>
+</Accordion>
+<Accordion title="ChannelAskResult">
+  <ResponseField name="text" type={"string"} required>
+  </ResponseField>
+  <ResponseField name="from" type={"string"} required>
+  </ResponseField>
+  <ResponseField name="replied_at" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="value" type={"any"}>
+    Validated structured value when `output_schema` was supplied.
+  </ResponseField>
+</Accordion>
+</AccordionGroup>

@@ -431,6 +431,18 @@ function holdable(s: Statement): boolean {
   return true;
 }
 
+// The host's own last tick. A gap far longer than the tick means the host itself was suspended
+// (a laptop asleep): that time isn't silence, so every orb's silence clock restarts (laws/reconciliation.mdx).
+const lastTick = new WeakMap<Database, number>();
+export function noticeClockGap(d: Database, tickMs: number, now = Date.now()): boolean {
+  const prev = lastTick.get(d);
+  lastTick.set(d, now);
+  if (prev === undefined || now - prev <= tickMs * 3) return false;
+  const heard = heardMap(d);
+  for (const id of heard.keys()) heard.set(id, now);
+  return true;
+}
+
 /** On the clock: an orb that has said nothing for too long is unverified. A wait isn't silence, until it has gone on so long that nobody can check it. */
 export function noticeSilence(d: Database, sandboxes: Pick<Sandboxes, "statementGateSince" | "gateMaxMs">, orb: { id: number; sector_id: number }, dueMs: number, now = Date.now()) {
   const heard = heardMap(d);

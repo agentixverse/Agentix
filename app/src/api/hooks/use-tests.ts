@@ -8,8 +8,6 @@
 import api, { getApiErrorDetail, getApiErrorMessage } from "@/api/client";
 import type { QueryState } from "@/api/query-state";
 
-export const TESTS_QUERY_KEY = ["tests"] as const;
-
 export interface TestInput {
   command_id: string;
   version_id: number;

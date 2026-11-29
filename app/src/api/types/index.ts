@@ -112,6 +112,12 @@ export type MissionState = "exploring" | "live" | "closing" | "closed";
 export interface Trade {
   id: number;
   sector_id: number;
+  /** Primary orb id this mission traded on or was deployed to. */
+  orb_id?: number | null;
+  /** All orb ids attributed to this mission (actions union deployment_lanes). */
+  orb_ids?: number[];
+  /** Strategy name derived from the deployment file, if present. */
+  strategy_name?: string | null;
   /** The old action-row status is gone on the new host (9.1b P2). */
   status: string;
   /**
@@ -208,25 +214,6 @@ export interface TradeStrategy {
   createdAt: string;
 }
 
-/**
- * A portfolio snapshot, named as the host serves it.
- *
- * These were camelCase here and snake_case on the wire, so every read was
- * `undefined` wearing a number's type — the chart drew nothing and the metric
- * cards crashed on `.toFixed`. Snake_case is not a style choice; it is what
- * arrives.
- */
-export interface PortfolioSnapshot {
-  id: number;
-  sector_id: number;
-  total_value: number;
-  total_pnl: number;
-  pnl_percentage: number;
-  vs_inflation_performance: number | null;
-  snapshot_date: string;
-  created_at: string;
-}
-
 // Journal Entry Types
 /**
  * A journal entry as `journal_entries` stores it and
@@ -250,6 +237,7 @@ export interface TradeDetail extends Trade {
   trade_context: Record<string, unknown> | null;
   trading_pair: string | null;
   orb_id: number | null;
+  deployment_id?: number | null;
   journal: JournalEntry[];
   /** The mission view's actions (host `trading().view`), when the read carries them. */
   actions?: { id: string; kind: string; trade_id: string; state: string; trade: Record<string, unknown> | null; started_by: string; reason: string | null; filled: string }[];

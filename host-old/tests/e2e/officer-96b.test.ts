@@ -37,6 +37,7 @@ afterAll(() => model.stop(true));
 
 import { startTestHost, uniqueCmd, type TestHost } from "../fixtures/test-host";
 import { waitUntil } from "../fixtures/wait";
+import { installEverythingOver } from "../fixtures/install";
 
 // A realistic default for a file that boots a host (testing rule 2); a test that needs longer says why.
 setDefaultTimeout(30_000);
@@ -187,6 +188,7 @@ describe("9.6b the officer reviews a real difference", () => {
     const w = await world();
     // Sector B with its own orb on a different thread, so its tools are name-distinct.
     const sectorB = (await w.call("POST", "/sectors", { command_id: cmd(), name: "B", mode: "paper" })).body;
+    await installEverythingOver(w.call, sectorB.id);
     const orbB = (await w.call("POST", "/orbs", { command_id: cmd(), sector_id: sectorB.id, name: "Other", network: "parity-net", extensions: [], starting: [{ amount: "100000000000", asset: "paper:usdc", decimals: 6 }] })).body;
     await until(async () => (await w.call("GET", `/orbs/${orbB.id}`)).body.state === "connected", "B connected");
     await until(async () => ((await w.call("GET", `/sectors/${sectorB.id}/journal`)).body as any[]).some((e) => e.type === "reconcile.baseline"), "B baseline");

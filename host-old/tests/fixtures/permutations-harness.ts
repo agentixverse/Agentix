@@ -3,6 +3,7 @@ import { afterAll } from "bun:test";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { installEverythingOver } from "./install";
 
 const FIXTURE = join(import.meta.dir, "host.ts");
 export const THREADS = join(import.meta.dir, "../../../threads");
@@ -101,7 +102,11 @@ export const stop = async (h: Host) => {
   h.proc.kill("SIGTERM");
   await h.proc.exited;
 };
-export const sectorOn = async (h: Host, mode = "paper") => (await h.call("POST", "/sectors", { command_id: fresh(), name: "S", mode })).body;
+export const sectorOn = async (h: Host, mode = "paper") => {
+  const s = (await h.call("POST", "/sectors", { command_id: fresh(), name: "S", mode })).body;
+  await installEverythingOver(h.call, s.id);
+  return s;
+};
 export const orbBody = (sector_id: number, command_id = fresh(), extensions = ["paper-dex"]) => ({ command_id, sector_id, name: "Main", network: "paper-net", starting: [{ amount: "100000000000", asset: "paper:usdc", decimals: 6 }], extensions });
 
 // startTrade's no-mission answer, checked: the approved deployment opened no exploration and nothing was blocked.

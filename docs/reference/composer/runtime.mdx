@@ -1,205 +1,75 @@
 ---
 title: "The runtime"
-description: "The part of the composer that isn't a block. It takes one event, gathers what the blocks read, runs the tree once, and sends out what they ask for."
+description: "How composer.wasm executes agentix: 2 strategies in two deterministic phases: Cap'n Web Pure Gather Plan + synchronous commit/outbox, Door logical handles, and auto-commit."
 ---
 
-import Event from "/snippets/schema/composer.event.mdx";
-import Answer from "/snippets/schema/composer.answer.mdx";
-import Answers from "/snippets/schema/composer.answers.mdx";
-import Commit from "/snippets/schema/composer.commit.mdx";
-import Trace from "/snippets/schema/composer.trace.mdx";
-import CheckResult from "/snippets/schema/composer.check.mdx";
-import Rooms from "/snippets/schema/composer.rooms.mdx";
-import Threshold from "/snippets/schema/composer.threshold.mdx";
-import Refusal from "/snippets/schema/composer.refusal.mdx";
+Every deployment runs one instance of `composer.wasm` inside workerd. Inside that instance, every mission maintains isolated node states, lexical `let`/`as` bindings, and combinator `state` accumulators.
 
-<Note>**Built in 6.6a: rules 1 to 8, 10, 12 to 14, 16 and 17.** `connection` and `edit` events queue and are never merged or dropped. Room data and clock ticks don't queue: each connection holds its newest message, replaced on arrival. A `scout_state` event doesn't queue: the newest replaces the last. A group under `each` runs a copy per coin, and a block outside the copies sees every coin together. Built in 6.6b: rules 9 and 11 (asks wait, and deadlines on `clock.1s`, a close's included), rule 15 for the file's own checks at load, and the `all` wake round (connections rule 9). The composer-side events of overview rules 11, 13, 14 and 18 (a can't say journaled, a stop placed again, a paused deployment, an error to you) are built against synthetic events; the host sends the real ones in 6.7d, 6.8a and 6.8b — except the `gone` notice of overview rule 13, which the host does not send yet; build plan 9.4a owns that. The installed surface is checked at deployment (6.8b). A block sees what the blocks before it in its line wrote in the same pass (rule 4). A `set` is a write, applied when its block passes (rule 4; blocks rule 13), and a copy under `each` reaches the blocks after it once it passes (line rule 2). `load` refuses an `each` inside an `each`, built later. [How to read the spec](/reference/conventions).</Note>
+Every incoming event — a room arrival, a clock tick (`now`), a Door reply, a live `OrderHandle` update from `orders.<thread>.{orb}.report`, or an `effect` tool reply — executes in **two strictly separated, deterministic phases**.
 
-The runtime is the loop that runs a strategy. It takes one event at a time, gathers what the blocks read, runs the tree once, saves the result, and only then sends what the blocks asked for.
+## Phase 1 — Cap'n Web Pure Gather Plan
 
-## Fields
+Before any mission state is mutated or any side effect is emitted, Composer evaluates active formulas (`wait.if`, `let.values`, `if.if`, `watch.if`, `set.values`, `call.input`) against the current immutable snapshot and collects every external `pure: true` thread tool invocation into a **content-addressed Call Plan DAG**:
 
-| Part | Is | Holds |
-|---|---|---|
-| Mailbox | a `VecDeque` | `connection` and `edit` events, in the order they arrived |
-| Held messages | a slot per connection | each connection's newest message, its id and its arrival time, replaced when the next arrives. A clock room holds its newest tick the same way |
-| Held answers | a slot per function, per job | each function's newest answer for each coin it was called for, with when it arrived. A late answer doesn't replace it |
-| Cycle | one event, handled start to finish | nothing of its own. It is the seven steps below |
-| Mission state | one mission of the strategy ([missions](/reference/composer/missions)) | its own block states and stores. One program holds many |
-| Snapshot table | a copy of the held messages | what every connection holds when a cycle starts (rule 3). Messages are shared, not copied |
-| Tree | the strategy, shared by every mission | every block and its fields |
-| Programs | a map, block field → compiled CEL | each formula, parsed once |
-| Listeners | a map, connection → blocks | which blocks read which connection |
-| Open asks | a table | each ask to the door or the scout that is waiting for its answer, with its id and deadline |
-| Outbox | a list | asks made in this cycle, not yet sent |
-| Trace | a log | one line per block per cycle, which the side pane and a test report read |
-
-**Stores.** A store sees only what cycles read, so a value that came and went between two cycles is never seen. A strategy that needs every bar reads a list from a room whose shape carries one.
-
-**Timing.** A strategy that needs two connections from the same moment says so in its formula, for example `sol.as_of == eth.as_of`.
-
-### Events
-
-Everything that can change the strategy arrives as one of these.
-
-| Kind | From | Example |
-|---|---|---|
-| `data` | a room | a list whose newest item is a bar that just closed |
-| `connection` | a trade connection, `scout`, or `mission` | a door answer (`refused`, `sent`, `unknown`, `resting`, `done`, `failed`), carrying `filled` and, once the action has filled, its `price`; a scout tool call; "start mission 32". The host sends a mission start only when none of the strategy's missions is exploring and the policy's caps allow a trade. The runtime makes the mission's block states from the id in the body |
-| `clock` | a clock room, such as `clock.1s` | "1 second passed". `load` always joins `clock.1s` |
-| `scout_state` | the host | `scout_down` true or false. The newest replaces the last, and it does not queue |
-| `deployment` | the host, when the deployment's state changes | "paused: only exits run". The newest state (`deployed`, `paused`, or `winding_down`) is read at the start of each cycle, and it does not queue. While it isn't `deployed`, only exits run |
-| `edit` | the user, in the app | the same four tools, by hand |
-
-Every event carries `kind` and `id`; an ask's id is made from the event's (rule 8). Made from `composer.event.schema.json`:
-
-<Event />
-
-What `next()` and `answer()` give back, made from `composer.answer.schema.json`:
-
-<Answer />
-
-A commit over the host's limit on one write is answered `refused` instead (rule 17).
-
-A commit is one of them: what to save, what to send, and the trace of the cycle that made it. Made from `composer.commit.schema.json`, with its trace from `composer.trace.schema.json`:
-
-<Commit />
-
-<Trace />
-
-The answers a gather asks for, which `answer(answers)` takes, made from `composer.answers.schema.json`:
-
-<Answers />
-
-What the composer's other calls give back: `check(file, surface)`, from `composer.check.schema.json`, which when it passes carries `names`, the type of every name a formula can read ([connections](/reference/composer/connections#the-type-of-every-name)); `load(file, saved)`, the rooms to join, or why the file can't run here, from `composer.rooms.schema.json`; and `threshold(formula, facts)`, from `composer.threshold.schema.json`.
-
-<CheckResult />
-
-<Rooms />
-
-<Threshold />
-
-A tool's answer is not an event. It is gathered inside the cycle that asked for it. A `gather` names the id of the event that cycle is taking, in `event`: the same id its asks are made from. The host writes each answer it gathered for a tool that isn't `pure` as a `tool.answered` entry in the journal of each open mission of the deployment, under that event's id, so a replay can find it.
-
-### Asks
-
-A block never acts. It asks, and the runtime sends.
-
-| Ask | Goes to | Answer comes back as |
-|---|---|---|
-| an order | the door | a `connection` event on the trade connection |
-| a message | the scout | a `connection` event on `scout`, if an answer is wanted |
-| `set(selector, property, value)` | the blocks the selector finds ([blocks](/reference/composer/blocks/overview)) | none: it is applied in the same cycle |
-
-### Where it runs
-
-One WebAssembly program runs per deployment, in workerd. Inside it, each mission has its own block states and stores. `next()` and `answer()` give back `idle`, `gather`, `commit`, or `refused`. On `refused` the host stops that deployment and sends nothing (rule 17). A kill doesn't wait for the program to stop. The door refuses the program's next order at once, and that refusal is what keeps money safe. A program holding its rooms open can take about 2 seconds to stop (6.8b spike 1: under 1 ms from a `flatten` to the door's refusal, about 2 s for the program to stop).
-
-| Binding | For |
-|---|---|
-| `agentix:bus` | `subscribe` and `call` |
-| `agentix:trade` | asking the door |
-| `agentix:storage` | the commit |
-| `agentix:agent` | messages to and from the scout |
-
-### Crates
-
-| Job | Crate |
-|---|---|
-| CEL | `cel-core`, vendored at PR 75's revision with `chrono`'s default features off, so the module imports nothing ([CEL](/reference/composer/cel)) |
-| The tree | `ego-tree`, a tree of nodes |
-| Selectors | `selectors` + `cssparser`. A node implements `selectors::Element`, following `scraper` ([selectors](/reference/composer/selectors)) |
-| JSON Schema | `boon` 0.6: draft 2020-12, the schema built into the module, nothing fetched. `jsonschema` 0.61 also builds and agrees on every case, and adds 1.2 MB more (build history, 6.1e) |
-
-## Rules
-
-1. **One cycle at a time, through seven steps.** A cycle starts on the next queued event, or, with the queue empty, on held messages that changed and whose wake rule is met. Each queued event gets a cycle of its own, which reads the held messages as they are when it starts. The next cycle waits until this one ends.
-
-   | # | Step | What happens |
-   |---|---|---|
-   | 1 | Take | a cycle starts on the next queued event, or, with the queue empty, on held messages that changed and whose wake rule is met |
-   | 2 | Store | a changed slot (a message no cycle has posted yet) wakes the cycle by its wake rule. The cycle copies every slot as its snapshot |
-   | 3 | Gather | call every function connection that depends on what is new, and wait for each answer up to its deadline |
-   | 4 | Route | in each mission, find the blocks that read what changed and are `listening` or `waiting` |
-   | 5 | Pass | pass through the tree once, in tree order. Each block reads the connections' snapshot and what the blocks before it wrote, runs its CEL, moves to its next state, and adds its asks to the outbox |
-   | 6 | Commit | in one write: every changed store and state, the message id each connection's cycle read, the outbox |
-   | 7 | Send | send the outbox |
-
-2. **The cycle ends at Store** if nothing is new, or if the connection's wake rule isn't met yet.
-3. **A cycle reads one snapshot of the connections.** Each connection's names are what it held when the cycle started. A block's writes during the pass don't change them.
-4. **A pass goes as far as it can, and each block sees what the blocks before it wrote.** In a `line`, when a block passes, the next one runs in the same cycle and sees the states, stores and `active` flags that the passed block wrote, its `set`s included. It stops at a block that doesn't pass, or one that must ask the door or the scout. A block's formulas read its own store and state as they stood before its pass, so its `keep` writes after they run. The children of an `all`, and the copies of a group under `each`, never see one another's states or stores (groups, `all` rule 5; line rule 2). A `set` is the one write that crosses, to the later ones at once; the blocks after the `all` or the `each` in its `line` see what they wrote once it passes. A `set` is applied when its block passes (blocks rule 13): a block after it in the pass reads its effect, a later sibling included, and a block before it reads it from the next cycle.
-5. **A function that misses its deadline gives no answer this cycle,** so the blocks reading it can't say that cycle. Its late answer is dropped, and what it missed stays as it was. A function's answer is held like a message: per job (per coin), replaced when a new answer arrives, and its `age` shows how old it is. A coin with no new input keeps its last answer, so its readers can say and its exits run.
-6. **Gathering only reads.** A gathered call moves no money.
-7. **Commit before send.** The door has the same rule: [an action is written before anything is sent](/reference/laws/door#rules). The host's `agentix:storage` binding writes a commit as one transaction, or not at all.
-8. **Every ask's id is a hash of the mission, the block's address, the event's id and the try number.** The same event, replayed, makes the same ask with the same id, and the door drops the copy. A retry under a block's `catch` is a new try, so it gets a new id.
-9. **The runtime waits for nothing outside a cycle.** A block that asked the door or the scout moves to `waiting`. The answer, or the deadline, arrives later as an event of its own.
-10. **The clock is a room.** The composer never reads the wall clock.
-11. **A deadline is checked on each `clock` event.** The runtime always listens to `clock.1s` for this, whatever the strategy reads. Every open ask has a deadline. One still open past its deadline fails with [`timeout`](/reference/threads/errors). It ends on the first `clock.1s` message at or after its deadline, so up to 1 second late, plus that room's own delay. The measured worst case (spike 1, `packages/composer/tests/spike1_clock.rs`) is about 2.5 seconds late: ticks a second apart, and delivery up to 1.5 seconds, so 1 second of tick plus up to 1.5 seconds of delivery. The owner accepted that on 2026-11-14.
-12. **The newest message is the truth.** A connection holds only its newest message. A message replaced before a cycle read it is never seen, and that is not a gap. The composer keeps no last item per connection to compare against.
-13. **Room data and clock ticks don't queue.** Each connection holds its newest message, replaced on arrival, and a cycle copies what every connection holds when it starts (rule 3). A `connection` event (a door answer, a scout tool call, or a mission start) and an `edit` queue in arrival order and are never merged or dropped. A `scout_state` event does not queue: the newest replaces the last.
-14. **Who an event wakes is known at save.** `Program::references()` lists the names each formula reads, and the listeners map is built from that.
-15. **The strategy is checked at every edit,** and refused with the block's number and the reason. At load, the composer runs the file's own checks, which need no installed surface. The host checks the installed surface before deployment and restart, against the exact surface whose hash it keeps (6.8b); `load` alone can't establish installed names or types.
-
-    | Check | Catches |
-    |---|---|
-    | Every formula parses | a typo |
-    | Every name a formula uses exists | a connection or block that isn't there |
-    | Every `$("…")` is a plain string, and every type, title, tag and property it names exists | a selector naming a block that isn't there. A property's value isn't checked: `order[state=waiting]` is allowed ([selectors](/reference/composer/selectors), rules 6 and 7) |
-    | A store cycle that can't get a first value, or can't settle to one type | a store that never holds a value, or holds two types at once. Reads of `self` and of selectors are allowed: a store may read its own value, as the store rules allow |
-    | Every connection's shape fits the input it feeds | a number sent where a list is expected |
-    | Every entry (a buy) has a stop for each coin it trades: its `stop_loss` attachment, which covers them all, or else the first `stop_loss` order after it that covers the coin, on the same trade and mode, in the same branch as the entry of every `if` or `all` they share and in no `if` the entry isn't in, with a `trigger_price` | a coin with no way out. A sell after it doesn't count; `no stop`, `stop on another coin (<coin>)` and `stop in another branch` name the test that failed |
-    | Every `if` ends in an `else` | no branch alive |
-    | Every ask has a deadline and a catch | a block stuck in `waiting` |
-    | A `back` catch names a block earlier in the same `line` | a catch that jumps forward, or out of its group |
-    | Each formula is under its cost limit | an expression that would stall the mailbox |
-
-    Each reason the check refuses a file with is one of these, made from `composer.refusal.schema.json`: the block it names, the JSON Pointer to the part refused, and why.
-
-    <Refusal />
-16. **A function connection that gives no `deadline` waits 2 seconds.**
-17. **A commit over the host's limit on one write is refused, by name.** One write holds at most 128 MiB of JSON (134,217,728 bytes), counted in bytes: decision 43, measured on the self-hosted runtime (`context/reports/storage-limit.md`). Decision 43 has the host refuse a larger body before it reads it; the host's side of that is its own step, and the composer's `WRITE_LIMIT` is the same figure. A commit over it is answered `refused`, with `error: "commit_too_large"`, its size and the limit. Nothing is saved or sent, and the program gives that answer until it is loaded again. The host stops the strategy with the error named. A `load` with the last save resumes from it; the events the refused cycle took are the host's to replay (6.8b).
-
-## Example
-
-One hourly bar for SOL, in one cycle.
-
-```text
-1 Take     data  sol  [… , bar 14:00]   held in sol's slot, replacing bar 13:00
-2 Store    sol's slot changed: bar 14:00 is not posted yet, so the cycle wakes
-3 Gather   call indicators.sma for bar 14:00 → 142.7, inside its 2s deadline
-4 Route    block 1.1 "breakout" reads sol and sma50, and is listening
-5 Pass     1.1 "breakout": close 145.1 > 142.7 → passed
-           1.2 "buy": asks the door to place its order → waiting
-6 Commit   states, stores, sol's posted message id = bar 14:00, outbox = [the order]
-7 Send     the order goes to the door
-
-1 Take     connection  venue  done, for 1.2's order
-2 Store    nothing to store
-3 Gather   nothing to gather
-4 Route    block 1.2, waiting
-5 Pass     1.2 → passed; it keeps the trade's id; 1.3, the `all` with the stop, starts listening
-6 Commit   states, stores
-7 Send     nothing
+```jsonc
+{
+  "p0": { "scope": "indicators", "tool": "rsi", "input": { "real": [142.1, 141.8, 143.0], "time_period": 14 } },
+  "p1": { "scope": "indicators", "tool": "ema", "input": { "real": { "$ref": "p0" }, "time_period": 9 } }
+}
 ```
 
-### Cases
+- **Automatic CSE Deduplication:** Every plan node is keyed by `canonical_hash(scope, tool, canonical_input)`. If five nodes read `indicators.atr(bars, 14)` on the same bar, it appears **once** in the plan and executes **once**.
+- **Promise Pipelining (`$ref`, 1 Round-Trip):** Dependent pure calls (`ema(rsi(...))`) link via `{ "$ref": "p0" }`. The Host executes the DAG in topological order inside the Host without bouncing back to WASM between chained calls.
+- **Symbolic `.map()` Vectorization:** Evaluating `majors.map(c, indicators.ema(...))` batches all coin jobs into a single `{ jobs: [...] }` request per thread.
+- **Bounded Pure Waves (max 4 waves, max 256 calls/cycle):** When a pure CEL branch sits between two pure calls (for example, `period = atr > 3 ? 10 : 50; ema(bars, period)`), Phase 1 runs Wave 1 (`atr`), evaluates the pure branch in WASM with zero state mutation, and runs Wave 2 (`ema`). Exceeding 4 waves or 256 pure calls fails the formula cleanly (`can't say` / cycle limit).
+- **Zero Side Effects in Phase 1:** Only tools declared `"pure": true` in `agx.json` may enter a Gather Plan; calling any `effect` or `money` tool in CEL is refused statically at `check()`.
 
-These cases are `packages/spec/cases/runtime-cycle.json`, written and run by build plan 6.6a. Each runs its script through the composer's calls twice, and every answer is what the case says. They cover the rows that need no ask to wait and no host: rows 1 to 5 and 7 of the table below. Row 6 is 6.8b's; rows 8 to 10 are the runtime's later rules. The asks, deadlines and checks are written and run by build plan 6.6b in `packages/spec/cases/runtime-asks.json`, `runtime-guards.json` and `runtime-checks.json`. The sets and `each` visibility are in `packages/spec/cases/visibility.json`, in blocks.json's form, and a refusal's shape is `packages/spec/schemas/composer.refusal.schema.json`.
+## Phase 2 — Synchronous Tree Step, Commit, and Outbox
 
-| Case | What happens |
-|---|---|
-| A bar arrives with one exploration and two runs alive | all three missions are run on it, in the order they started, inside the one cycle |
-| The next bar arrives while a cycle is gathering | it replaces the held message, and the next cycle reads it: rule 12 |
-| A burst of 6 and 8 bars arrives behind a gather | one cycle reads the newest, and its blocks can still say: rule 12 |
-| A function answers after its deadline | rule 5: the blocks reading it can't say that cycle, so an entry is blocked and an exit is held. The older answer stays held |
-| A coin has no new bar, and its exit reads an answer held from before | the coin's readers say on the held answer, and the exit runs once its age passes the limit: rule 5 |
-| The composer dies between Commit and Send | it restarts, finds the outbox and sends it |
-| It restarts while a mission is still exploring | the host closes that mission when nothing is in flight, and its scout's open asks end as no, with `timeout`. Both are journaled ([missions](/reference/composer/missions), rule 9) |
-| It dies before Commit | the event is taken again, gathered again, and gives the same asks with the same ids |
-| It restarts | stores and states come from the last commit; each room is joined again and hands over its newest message; CEL is parsed again; open trades are asked from the door and the thread |
-| The door never answers | rule 11 |
-| A test replays a room's list | from the thread's `history` tool, in the order each item became known |
-| A test replays a tool's answer | computed again, when the tool is `pure`; otherwise read from the journal |
-| A test replays an agent's tool call | read from the journal |
-| A test replays the clock | the test's clock publishes in the same room, at the recorded times |
+With all pure results populated in the cycle memo table, Composer steps the active mission tree **synchronously once** over the snapshot:
 
+1. **Evaluate and advance active nodes** (`line`, `if`, `all`, `race`, `watch`, `wait`, `let`, `set`, `call`).
+2. **Commit mission state atomically** to SQLite (node cursor positions, lexical `let`/`as` bindings, `state` accumulators, and pending call ids).
+3. **Emit outbox requests:**
+   - `effect` calls (`scout.ask`, `scout.notify`, `tg.send`, `tg.ask`) → journaled before dispatch to the target thread.
+   - `money` calls (`<orb>.trade`, `<orb>.amend`, `<orb>.cancel`, `<orb>.close`, `<orb>.transfer`) → routed exclusively through the **Door**.
+
+Because Phase 1 performs zero state mutation and Phase 2 commits atomically before dispatching the outbox, a crash or restart never leaves half-applied mission state.
+
+## Auto-Commit and Lock Barriers
+
+- Passing any **`money` call** (`<orb>.trade`, `<orb>.transfer`) **automatically commits** the mission:
+  - Transitions the mission from `exploring` → `live` once the first fill lands.
+  - Locks all prior steps so live strategy upgrades or restarts cannot rewind before money moved.
+- Optional **`"commit": true`** may be placed on a `wait` or non-money `call` when a strategy needs an explicit lock barrier *before* money moves (for example, locking after a one-time external confirmation).
+
+## Door Logical Order Handles & Atomic Cancel+Replace
+
+When a `call` invokes `<orb>.trade`, the Door creates a **logical order handle** (`ord_01J...`) and returns a live `OrderHandle`:
+
+- **Live updates:** Whenever `orders.<thread>.{orb}.report` arrives for that order, the Door updates the handle's `state`, `price`, `qty`, and `trigger_price` and delivers a wakeup to the mission, waking any `wait` reading `stop_ord.*`.
+- **Atomic `<orb>.amend`:** If the venue supports native order amendment, the Door calls it directly. If the venue does not (such as Binance Spot), the Door performs an **atomic cancel-and-replace** while keeping the same logical `handle` stable and preserving offline stop protection.
+- **Serialized `<orb>.cancel`:** Cancelling a `handle` serializes behind any in-flight `amend` on that same handle and is idempotent if the order already filled or cancelled.
+- **Exact `<orb>.close`:** Given a numeric `fraction` (`0 < fraction <= 1.0`), the Door computes the exact sellable net base quantity from the mission's position (accounting for fee-in-base dust) and fits it to the venue's `instruments()` lot step before submission.
+
+## Concurrency and Cancellation (`race` and `watch`)
+
+- Inside a `race`, the first child to complete immediately cancels all remaining sibling branches (tearing down their active `wait` and `watch` subscriptions).
+- A `watch` loop never completes on its own; it runs on every matching message on its `on` room until cancelled by an enclosing `race` or mission close.
+- In-flight `call` replies arriving for a cancelled branch are ignored cleanly by the tree (while any filled money action is still reconciled by the Door into the mission's books).
+
+## Replay and Backtest Determinism
+
+Studio backtests run the exact same `composer.wasm` binary over historical room feeds:
+
+- `now` advances deterministically from replayed bar timestamps.
+- Pure tool outputs from Phase 1 are deterministic and cached per canonical input.
+- Capabilities with `"in_test": "skip"` resolve immediately to `{ ok: false, value: null, error: { kind: "skipped_in_test", message: "skipped in test" } }` under `"try": true`.
+- Rooms with `"in_test": "block"` (such as live-only quote streams) emit no messages during replay.
+
+## See Also
+
+- [Overview & Rules](/reference/composer/overview)
+- [Tool Outputs](/reference/composer/tool-outputs)
+- [CEL](/reference/composer/cel)
+- [Missions](/reference/composer/missions)

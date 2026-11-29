@@ -61,7 +61,7 @@ export const barsFrom = (klines, stepMs, from, to, now) =>
 export function whyFrom(status, retryAfterSeconds, body) {
   const code = body?.code;
   if (status === 429 || status === 418) return { kind: "rate_limited", ...(retryAfterSeconds ? { retry_after_ms: retryAfterSeconds * 1000 } : {}) };
-  if (status >= 500) return { kind: "venue_down" };
+  if (status >= 500 || status === 408 || code === -1007) return { kind: "venue_down" };
   if (status === 401 || status === 403 || code === -2014 || code === -2015 || code === -1022 || code === -2008) return { kind: "unauthorized" };
   return null;
 }

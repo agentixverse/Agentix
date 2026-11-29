@@ -4,6 +4,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSectorStore } from '@/stores/sector-store'
 import { client } from '@/api/client'
 import { useApiError } from '@/api/use-api-error'
+import { ShieldOff } from 'lucide-react'
+import { Button } from '@/components/atoms/button'
+import { EmptyState } from '@/components/molecules/empty-state'
+import { PAGE_CARD, PAGE_CONTAINER, PageHeader } from '@/components/molecules/page-header'
+import { cn } from '@/utils'
 import { PRESSES, canLift, conditionLine, confirmedPress, liftBody, pressBody, scopeName, type KillRow, type PendingPress } from '@/controls/kills'
 
 export const Route = createFileRoute('/_main/observatory/kills')({ component: Kills })
@@ -41,7 +46,7 @@ function Row({ kill, sectorId }: { kill: KillRow; sectorId: number }) {
   })
 
   return (
-    <li className="rounded-lg border border-border bg-card text-card-foreground p-4">
+    <li className={PAGE_CARD}>
       <div className="flex items-center justify-between gap-3">
         <div className="text-sm">
           <p className="font-medium">
@@ -56,12 +61,9 @@ function Row({ kill, sectorId }: { kill: KillRow; sectorId: number }) {
           {kill.lifter === 'condition' && <p className="mt-1 text-xs text-muted-foreground">{conditionLine(kill)}</p>}
         </div>
         {canLift(kill) && (
-          <button
-            onClick={() => lift.mutate()}
-            className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground"
-          >
+          <Button size="sm" variant="outline" onClick={() => lift.mutate()} disabled={lift.isPending}>
             Lift
-          </button>
+          </Button>
         )}
       </div>
       {apiError.value && <p className="mt-2 text-xs text-red-600">{apiError.value.detail ?? apiError.value.message}</p>}
@@ -120,8 +122,8 @@ function Press({ sectorId }: { sectorId: number }) {
 
 
   return (
-    <section className="rounded-lg border border-border bg-card text-card-foreground p-4">
-      <h2 className="font-medium">Press</h2>
+    <section className={PAGE_CARD}>
+      <h2 className="font-outfit text-lg font-semibold tracking-tight">Press</h2>
       <form
         className="mt-3 flex flex-col gap-3"
         onSubmit={(e) => {
@@ -129,8 +131,9 @@ function Press({ sectorId }: { sectorId: number }) {
           send()
         }}
       >
-        <div className="flex items-center gap-2 text-sm">
-          <label className="text-muted-foreground">Level</label>
+        <div className="grid grid-cols-[4rem_minmax(0,1fr)] items-start gap-3 text-sm">
+          <span className="pt-2 text-muted-foreground">Level</span>
+          <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Kill level">
           {PRESSES.map((p) => (
             <button
               key={p.level}
@@ -140,19 +143,24 @@ function Press({ sectorId }: { sectorId: number }) {
                 edit()
               }}
               disabled={!p.wired}
-              className={
+              role="radio"
+              aria-checked={level === p.level}
+              className={cn(
+                'cursor-pointer rounded-xl px-3 py-2 text-left ring-1 ring-inset transition-[box-shadow,background-color] duration-150 disabled:cursor-not-allowed disabled:opacity-40',
                 level === p.level
-                  ? 'rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground'
-                  : 'rounded-md border border-neutral-300 px-3 py-1.5 text-sm dark:border-neutral-700'
-              }
+                  ? 'bg-primary/10 text-foreground ring-primary/60'
+                  : 'bg-background ring-border hover:ring-foreground/25',
+              )}
             >
-              <span className="block">{LEVEL_LABELS[p.level]?.label ?? p.level}</span>
-              <span className="block text-xs opacity-70">{LEVEL_LABELS[p.level]?.detail}</span>
+              <span className="block font-medium">{LEVEL_LABELS[p.level]?.label ?? p.level}</span>
+              <span className="block text-xs text-muted-foreground">{LEVEL_LABELS[p.level]?.detail}</span>
             </button>
           ))}
+          </div>
         </div>
-        <div className="flex items-center gap-2 text-sm">
-          <label className="text-muted-foreground">Scope</label>
+        <div className="grid grid-cols-[4rem_minmax(0,1fr)] items-center gap-3 text-sm">
+          <span className="text-muted-foreground">Scope</span>
+          <div className="flex flex-wrap items-center gap-2">
           <select
             value={scopeKind}
             onChange={(e) => {
@@ -181,8 +189,9 @@ function Press({ sectorId }: { sectorId: number }) {
               ))}
             </select>
           )}
+          </div>
         </div>
-        <label className="flex items-center gap-2 text-sm">
+        <label className="grid grid-cols-[4rem_minmax(0,1fr)] items-center gap-3 text-sm">
           <span className="text-muted-foreground">Why</span>
           <input
             value={why}
@@ -191,37 +200,26 @@ function Press({ sectorId }: { sectorId: number }) {
               edit()
             }}
             placeholder="name it for the record"
-            className="flex-1 rounded-md border border-input bg-background px-2.5 py-1.5 text-sm"
+            className="w-full rounded-md border border-input bg-background px-2.5 py-1.5 text-sm"
           />
         </label>
         <div>
-          <button
-            type="submit"
-            disabled={!canSend || !pressButton?.wired}
-            className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-40 dark:bg-neutral-100 dark:text-neutral-900"
-          >
+          <Button type="submit" variant="destructive" disabled={!canSend || !pressButton?.wired || press.isPending}>
             Press {LEVEL_LABELS[level]?.label ?? level}
-          </button>
+          </Button>
         </div>
       </form>
       {pending && (
-        <div className="mt-3 rounded-lg border border-red-300 bg-red-50 p-4 dark:border-red-900 dark:bg-red-950">
+        <div className="mt-4 rounded-xl bg-destructive/10 p-4 ring-1 ring-inset ring-destructive/40">
           <h3 className="font-medium">Liquidate {scopeName(pending, (orbs.data ?? []).find((o) => o.id === pending.scope.id)?.name)}?</h3>
           <p className="mt-1 text-sm">Every position in {scopeName(pending, (orbs.data ?? []).find((o) => o.id === pending.scope.id)?.name)} is sold at market now. Under Liquidate, everything in scope is closed until it is flat (docs/reference/laws/kill-switch.mdx:42), and it stands: the sweep closes whatever is still open in its scope on each pass (:44). A crash or a freeze only delays it (:44).</p>
           <div className="mt-3 flex gap-2">
-            <button
-              onClick={confirm}
-              disabled={press.isPending}
-              className="rounded-md bg-red-600 px-3 py-1.5 text-sm text-white disabled:opacity-40"
-            >
+            <Button size="sm" variant="destructive" onClick={confirm} disabled={press.isPending}>
               Liquidate now
-            </button>
-            <button
-              onClick={() => setPending(null)}
-              className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm dark:border-neutral-700"
-            >
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => setPending(null)}>
               Cancel
-            </button>
+            </Button>
           </div>
         </div>
       )}
@@ -240,19 +238,25 @@ function Kills() {
 
   if (sectorId === null) {
     return (
-      <main className="mx-auto max-w-xl p-6">
+      <main className={PAGE_CONTAINER}>
         <p className="text-sm text-muted-foreground">Choose a sector first.</p>
       </main>
     )
   }
 
   return (
-    <main className="mx-auto flex max-w-xl flex-col gap-4 p-6">
-      <h1 className="text-2xl font-bold">Kill switch</h1>
+    <main className={PAGE_CONTAINER} data-testid="kills-page">
+      <PageHeader
+        title="Kill switch"
+        subtitle="Stop trading in a sector or an orb. Every press and lift is on the record."
+      />
+      <div className="grid max-w-3xl gap-6">
       {kills.isLoading ? (
         <p className="text-sm text-muted-foreground">Loading kills…</p>
       ) : (kills.data ?? []).length === 0 ? (
-        <p className="text-sm text-muted-foreground">Nothing standing.</p>
+        <div className={PAGE_CARD}>
+          <EmptyState icon={ShieldOff} title="Nothing standing." description="No kill is raised in this sector." />
+        </div>
       ) : (
         <ul className="flex flex-col gap-3">
           {(kills.data ?? []).map((k) => (
@@ -266,6 +270,7 @@ function Kills() {
           {((kills.error as { detail?: string })?.detail ?? (kills.error as Error).message) || ''}
         </p>
       )}
+      </div>
     </main>
   )
 }

@@ -1,32 +1,45 @@
 import * as React from "react";
-import { OrbCard } from "@/components/molecules/orb-card";
-import { Button } from "@/components/atoms/button";
 import { Plus } from "lucide-react";
+import { OrbCard } from "@/components/molecules/orb-card";
 import type { Orb } from "@/types/orb";
+import type { SectorKill } from "@/api/hooks/use-orbs";
+import type { HostDeployment } from "@/api/hooks/use-deployments";
+import type { Trade } from "@/api/types";
+import type { OrbBadgeReleaseLike } from "@/orbs/orb-metrics";
 
-/*
-  `onPause` / `onResume` removed. No caller ever passed them, and there is no
-  pause or resume route on the orb router to pass — so the props existed to
-  carry an action the system cannot perform. Same family as the seven phantom
-  endpoints from R6: plumbing for a feature that was never on the other end.
-
-  `onEdit` joined them in R22, for the same reason one round later: no caller,
-  no orb-update route, no designed flow. Every remaining prop here is one the
-  single call site actually passes.
-*/
 interface OrbListProps {
   orbs: Orb[];
+  allOrbs?: Orb[];
+  sectorMode?: string | null;
+  releases?: OrbBadgeReleaseLike[];
+  trades?: Trade[];
+  deployments?: HostDeployment[];
+  kills?: SectorKill[];
   onCreateNew?: () => void;
-  onDelete?: (orbId: number) => void;
   isLoading?: boolean;
+  emptyLabel?: string;
 }
 
-function OrbList({ orbs, onCreateNew, onDelete, isLoading }: OrbListProps) {
+function OrbList({
+  orbs,
+  allOrbs,
+  sectorMode,
+  releases,
+  trades,
+  deployments,
+  kills,
+  onCreateNew,
+  isLoading,
+  emptyLabel,
+}: OrbListProps) {
   if (isLoading) {
     return (
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-        {[...Array(6)].map((_, i) => (
-          <div key={i} className="h-64 bg-gray-100 animate-pulse rounded-lg" />
+        {[1, 2, 3].map((i) => (
+          <div
+            key={i}
+            className="h-64 animate-pulse rounded-2xl bg-card/60 ring-1 ring-border/60"
+          />
         ))}
       </div>
     );
@@ -34,48 +47,41 @@ function OrbList({ orbs, onCreateNew, onDelete, isLoading }: OrbListProps) {
 
   if (!orbs || orbs.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center p-12 border-2 border-dashed rounded-lg">
-        <h3 className="text-lg font-semibold mb-2">No orbs yet</h3>
-        <p className="text-muted-foreground mb-4 text-center max-w-sm">
-          Create your first orb to start trading. Orbs are multi-chain asset
-          collections with specific infrastructure and strategies.
+      <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border/80 bg-card/40 px-6 py-16 text-center">
+        <h3 className="font-outfit text-lg font-semibold tracking-tight text-foreground">
+          {emptyLabel ?? "No orbs in this sector"}
+        </h3>
+        <p className="mt-1.5 max-w-sm text-sm text-muted-foreground text-pretty">
+          Create your first orb to connect a trading venue or paper desk.
         </p>
-        {onCreateNew && (
-          <Button onClick={onCreateNew}>
-            <Plus className="mr-2 size-4" />
-            Create Orb
-          </Button>
-        )}
+        {onCreateNew ? (
+          <button
+            type="button"
+            onClick={onCreateNew}
+            className="mt-5 inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-sm transition-[opacity,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:opacity-90 active:scale-[0.96]"
+          >
+            <Plus className="size-4" /> New Orb
+          </button>
+        ) : null}
       </div>
     );
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex justify-between items-center">
-        <div>
-          <h2 className="text-2xl font-bold">Your Orbs</h2>
-          <p className="text-muted-foreground">
-            {orbs.length} {orbs.length === 1 ? "orb" : "orbs"}
-          </p>
-        </div>
-        {onCreateNew && (
-          <Button onClick={onCreateNew}>
-            <Plus className="mr-2 size-4" />
-            New Orb
-          </Button>
-        )}
-      </div>
-
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-        {orbs.map((orb) => (
-          <OrbCard
-            key={orb.id}
-            orb={orb}
-            onDelete={onDelete ? () => onDelete(orb.id) : undefined}
-          />
-        ))}
-      </div>
+    <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3" data-testid="orb-list">
+      {orbs.map((orb, index) => (
+        <OrbCard
+          key={orb.id}
+          orb={orb}
+          index={index}
+          allOrbs={allOrbs ?? orbs}
+          sectorMode={sectorMode}
+          releases={releases}
+          trades={trades}
+          deployments={deployments}
+          kills={kills}
+        />
+      ))}
     </div>
   );
 }

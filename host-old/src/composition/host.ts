@@ -15,7 +15,7 @@ import { createSandboxes, type Sandboxes } from "../sandbox/sandboxes";
 import { realThreads } from "../sandbox/caller";
 import { discoverReleases } from "../threads/releases";
 import { evaluateThreshold } from "../composer/wasm";
-import { acceptBalances, acceptPosition, adoptPosition, markOutsideCare, noticeSilence, statementHeard } from "../reflex/reconcile";
+import { acceptBalances, acceptPosition, adoptPosition, markOutsideCare, noticeClockGap, noticeSilence, statementHeard } from "../reflex/reconcile";
 import { createThresholds, type ThresholdRunner } from "../reflex/reflex";
 import { createComposerManager, type ComposerManager } from "../composer/manager";
 import { prepareAllRestartSaves } from "../composer/runtime";
@@ -417,6 +417,7 @@ export function createHost(config: Config, deps: Deps = {}) {
       expireUserAnswers(db);
       managers?.tick();
       fitting?.tick();
+      noticeClockGap(d, recheckMs);
       for (const orb of rows(OrbIds, d.query("SELECT id, sector_id FROM orbs WHERE state = 'connected'").all())) {
         noticeSilence(d, sb, orb, deps.statementSilentMs ?? STATEMENT_SILENT_MS);
         void sb.listening(orb.id);

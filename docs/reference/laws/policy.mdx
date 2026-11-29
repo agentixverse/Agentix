@@ -22,7 +22,7 @@ A policy is the rules of one place: the tradespace, a sector, an orb or a deploy
 | Sector, orb | `max_trades_per_day` | how many trades may open in a day |
 | Sector, orb | `max_out_per_day` | how much may go into new trades in a day, in USD |
 | Orb | `assets`, `max_per_trade`, `max_position` | as built today |
-| Sector, orb | `expectations` | the ranges every order on it is measured against, by measure, unless the order block sets its own. See [expectations](/reference/composer/expectations#where-the-ranges-come-from) |
+| Sector, orb | `expectations` | cross-run execution degradation ranges (slippage, fill latency, stop placement) enforced by sector/deployment policy; per-trade slippage checks live in the strategy tree ([protection](/reference/composer/protection)) |
 <PolicyFields />
 ## Rules
 

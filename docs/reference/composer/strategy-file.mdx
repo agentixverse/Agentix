@@ -1,139 +1,289 @@
 ---
 title: "The strategy file"
-description: "How a strategy is stored, as one JSON file holding its connections and its tree of blocks."
+description: "The exact agentix: 2 JSON strategy file schema, node envelope, and canonical sol-smc-sweep reference."
 ---
 
-import Strategy from "/snippets/schema/strategy.mdx";
-import Connection from "/snippets/schema/connection.mdx";
-import Group from "/snippets/schema/group.mdx";
-import Block from "/snippets/schema/block.mdx";
+Every strategy in Agentix is a single JSON document with `"agentix": 2`. The file is checked statically by `composer.wasm` (`check()`) before save, versioned by content hash, and approved by hash before deployment.
 
-<Note>**Settled, partly built.** Decisions 1, 2, 3 and 17 approved this page on 2026-11-12. The tree and its numbers, and rules 5, 8 and 10, are built in the composer's `check` (build plan 6.4a). Decided 2026-11-14, corrected 2026-11-15, and built in 6.7e: a room connection names `last`, required with no default, and a function's input reads the room's `body`, a list, newest first. [How to read the spec](/reference/conventions).</Note>
+## Top-Level Keys
 
-A strategy is stored as one JSON file holding its connections and its tree of blocks.
+| Key | Required | Type / Shape | Meaning |
+|---|---|---|---|
+| `agentix` | Yes | `2` (const) | Strategy language version. |
+| `name` | Yes | `string` (`^[a-z0-9-]+$`) | Lowercase strategy slug. |
+| `directions` | No | `string` | Plain-English strategy intent read by the Scout and displayed in Studio. |
+| `explore` | No | `{ "every": "<duration>" }` \| `"once"` | Mission exploration cadence. |
+| `uses` | Yes | `Record<string, Capability>` | Explicit object-capability handles: `{ "orb": "<network>", "in_test"?: ... }` or `{ "thread": "<name>", "in_test"?: ... }`. |
+| `inputs` | No | `Record<string, InputSpec>` | Read-only parameters: `{ "schema": <JSON Schema>, "by": "fixed" \| "deploy", "default"?: <value> }`. |
+| `rooms` | No | `Record<string, RoomSpec>` | Relative room subscriptions: `{ "from": "<uses-key>", "room": "<pattern>", "assets"?: [...], "last": <int >= 1>, "wake"?: ..., "in_test"?: ... }`. |
+| `tree` | Yes | `Node` | Root node of the fractal strategy tree. |
 
-## Fields
+## Uniform Node Envelope
 
-| Part | Is |
-|---|---|
-| `connections` | every named source the blocks read ([connections](/reference/composer/connections)) |
-| `let` | optional named CEL expressions scoped to the strategy root or any group (`line`, `if`, `all`, `race`), evaluated in dependency order |
-| `tree` | one group (`line`, `if`, `all`, or `race`), holding blocks and groups ([blocks](/reference/composer/blocks/overview)) |
-| Version | the hash of the file. Changing anything makes a new version |
-| Schema | `strategy.schema.json`, a JSON Schema the file is checked against at every save |
+Every node in `tree` shares the same four base fields:
 
-### The top
+| Field | Required | Meaning |
+|---|---|---|
+| `id` | Yes | Unique identifier across the tree (`^[a-z][a-z0-9_-]*$`). |
+| `kind` | Yes | One of the 9 primitives: `line`, `if`, `all`, `race`, `watch`, `wait`, `let`, `set`, `call`. |
+| `title` | No | Human-readable label shown on the Studio canvas and in journal entries. |
+| `tags` | No | Optional `string[]` for UI grouping and Scout/operator inspection. |
 
-<Strategy />
+### Combinators (5)
 
-### A connection
+Any combinator may optionally declare `each` (name of a multi-asset room in `rooms`, spawning one isolated copy per asset list) and `state` (`Record<string, "<cel-init-expr>">`, cross-cycle mutable accumulators read via `state.<name>`).
 
-Exactly one of `value`, `room`, `function` or `trade` says its kind. A strategy file never writes a room name with its assets already joined in. The room name holds `{assets}`, and `assets` beside it lists them, as a list of lists.
+| `kind` | Required fields | Optional fields |
+|---|---|---|
+| [`line`](/reference/composer/groups/line) | `children: Node[]` | `each`, `state` |
+| [`if`](/reference/composer/groups/if) | `if: "<cel>"`, `then: Node[]` | `else: Node[]`, `each`, `state` |
+| [`all`](/reference/composer/groups/all) | `children: Node[]` | `each`, `state` |
+| [`race`](/reference/composer/groups/race) | `children: Node[]` | `each`, `state` |
+| [`watch`](/reference/composer/groups/watch) | `on: "<room-name>"`, `children: Node[]` | `if: "<cel>"`, `each`, `state` |
 
-<Connection />
+### Leaves (4)
 
-Any connection may also give `in_test`: `"pass"` or `"block"`. It says how a block that reads the connection behaves in a test that can't supply it: it passes, or it blocks.
+| `kind` | Required fields | Optional fields |
+|---|---|---|
+| [`wait`](/reference/composer/blocks/wait) | `if: "<cel>"` | `commit: true` |
+| [`let`](/reference/composer/blocks/let) | `values: Record<string, "<cel>">` | — |
+| [`set`](/reference/composer/blocks/set) | `values: Record<string, "<cel>">` | — |
+| [`call`](/reference/composer/blocks/call) | `tool: "<uses-key>.<tool>"`, `input: <JSON>` | `try: true`, `deadline: "<dur>"`, `retries: <int>`, `as: "<name>"`, `commit: true` |
 
-### A group
+## Canonical Reference Strategy (`sol-smc-sweep`)
 
-<Group />
+This complete `agentix: 2` strategy demonstrates explicit `uses`, `inputs`, relative `rooms`, Cap'n Web pure indicator calls in CEL, optional Scout confirmation under `try: true`, auto-commit on `main.trade`, live `OrderHandle` tracking, `watch` trailing via `main.amend`, and `venue_and_harness` protection:
 
-A branch of an `if` is `{ "id": "ex_13", "guard": "<CEL>", "children": [...] }`, with an optional `title`. The last has no `guard`: it is the `else`.
-
-### A block
-
-<Block />
-
-## Rules
-
-1. **One file is one strategy.** Nothing a strategy needs sits outside it.
-2. **The version is the hash of the file** as canonical JSON: keys sorted, no spaces.
-3. **The file is checked against its schema at every save,** before [the runtime's own checks](/reference/composer/runtime).
-4. **A field not on this page refuses the file.**
-5. **A number comes from the place in the tree.** It is never written in the file.
-6. **Every formula is a string of CEL.** Nothing else in the file is run.
-7. **A duration is a whole number of at least 1 and `s`, `m`, `h`, `d` or `w`,** such as `"30s"`, as [a clock room's interval](/reference/threads/rooms/clock) is.
-8. **A title is unique across the whole tree, among blocks, groups and branches together,** so `#title` finds one.
-9. **A connection's name is lowercase letters, digits and `_`, starting with a letter,** so a formula can read it, and it is never `self` or `event`.
-10. **A title is letters, digits, spaces and `-`, and starts with a letter,** so `#title` is a selector that parses.
-11. **A change the scout writes is a proposal, never a save.** It is a JSON Patch against one version, journaled as `template.proposed` with `check`'s answer. Nothing is saved until the user approves it. The host enforces it. Build plan 7.2b.
-12. **A proposal is approved only if `check` passed and its base version is still the newest.** Otherwise approving is refused, with the reason.
-13. **Copying a group copies the connections it reads.** A copy whose block title or connection name is already in the target is refused, by name, unless each clash is renamed. A copy is a proposal (rule 11). Build plan 7.3.
-
-## Example
-
-{/* schema: strategy.json */}
-```json trend-trade
+```jsonc
 {
-  "agentix": 1,
-  "name": "trend-trade",
-  "directions": "Buy strength on SOL. Stay small when the news is mixed.",
-  "explore": { "every": "1h" },
+  "agentix": 2,
+  "name": "sol-smc-sweep",
+  "directions": "Buy 5m SOL/USDT sell-side liquidity sweeps with bullish OB reclaim. Trail venue stop after +1R; exit on 2.8R, 4h timeout, or quote shock.",
+  "explore": { "every": "5m" },
 
-  "connections": {
-    "sol":   { "room": "market.binance.{assets}.bar.1h", "assets": [["binance:SOL", "binance:USDT"]], "last": 50, "wake": "each" },
-    "sma50": { "function": "indicators.sma", "when": "sol", "deadline": "2s",
-               "input": "{'values': sol.body.map(b, b.close), 'period': 50}" },
-    "atr14": { "function": "indicators.atr", "when": "sol", "deadline": "2s",
-               "input": "{'bars': sol.body.map(b, b), 'period': 14}" },
-    "news":  { "room": "data.cryptonews.news-sol", "last": 5, "wake": "each" },
-    "size":  { "value": { "type": "number", "minimum": 50, "maximum": 150 }, "set_by": "scout" },
-    "venue": { "trade": "binance", "mode": "spot", "assets": ["binance:SOL", "binance:USDT"] }
+  "uses": {
+    "main":       { "orb": "binance-testnet" },
+    "indicators": { "thread": "indicators" },
+    "scout":      { "thread": "scout",    "in_test": "skip" },
+    "tg":         { "thread": "telegram", "in_test": "skip" }
   },
 
-  "tree": { "id": "ex_1", "type": "line", "title": "trend trade",
+  "inputs": {
+    "pair":        { "schema": { "type": "assets", "mode": "spot" },        "by": "fixed",  "default": ["binance:SOL", "binance:USDT"] },
+    "risk_atr":    { "schema": { "type": "number", "exclusiveMinimum": 0 }, "by": "fixed",  "default": 2.2 },
+    "trail_atr":   { "schema": { "type": "number", "exclusiveMinimum": 0 }, "by": "fixed",  "default": 1.6 },
+    "tp_r":        { "schema": { "type": "number", "exclusiveMinimum": 0 }, "by": "fixed",  "default": 2.8 },
+    "max_hold_ms": { "schema": { "type": "integer", "minimum": 60000 },     "by": "deploy", "default": 14400000 }
+  },
+
+  "rooms": {
+    "bars":   { "from": "main", "room": "market.{assets}.bar.5m", "assets": ["pair"], "last": 100, "wake": "each" },
+    "quotes": { "from": "main", "room": "market.{assets}.quote",  "assets": ["pair"], "last": 5,   "wake": "each", "in_test": "block" }
+  },
+
+  "tree": {
+    "id": "root",
+    "kind": "line",
+    "title": "SOL SMC Sweep",
     "children": [
-      { "id": "ex_2", "type": "logic", "title": "breakout",
-        "pass": "sol.body[0].close > sma50.body" },
-
-      { "id": "ex_3", "type": "logic", "title": "pick size", "asks_scout": "size",
-        "directions": "Pick a size between 50 and 150. Smaller if the news is mixed.",
-        "ask": { "deadline": "20s", "catch": "up" } },
-
-      { "id": "ex_4", "type": "order", "title": "buy", "tags": ["buys"], "bound": "once", "via": "venue",
-        "fields": { "side": "buy", "type": "market", "qty": { "cel": "size" } },
-        "ask": { "deadline": "30s", "catch": { "retry": 3 } },
-        "no_return": true },
-
-      { "id": "ex_5", "type": "all", "title": "guard",
-        "children": [
-          { "id": "ex_6", "type": "order", "title": "stop 2 atr", "via": "venue",
-            "fields": { "side": "sell", "type": "stop_loss", "qty": { "cel": "size" },
-                        "trigger_price": { "cel": "sol.body[0].close - 2.0 * atr14.body" } },
-            "ask": { "deadline": "30s", "catch": { "retry": 3 } } },
-
-          { "id": "ex_7", "type": "line", "children": [
-            { "id": "ex_8", "type": "logic", "title": "lost trend",
-              "pass": "sol.body[0].close < sma50.body" },
-            { "id": "ex_9", "type": "order", "title": "sell", "via": "venue",
-              "fields": { "side": "sell", "type": "market", "qty": { "cel": "size" } },
-              "ask": { "deadline": "30s", "catch": { "retry": 3 } } } ] },
-
-          { "id": "ex_10", "type": "line", "children": [
-            { "id": "ex_11", "type": "listen", "title": "bad news", "on": "news", "notify": true,
-              "pass": "news.body[0].score < -0.5",
-              "directions": "Tell me what the news was." },
-            { "id": "ex_12", "type": "order", "title": "sell on news", "via": "venue",
-              "fields": { "side": "sell", "type": "market", "qty": { "cel": "size" } },
-              "ask": { "deadline": "30s", "catch": { "retry": 3 } } } ] }
-        ] }
+      {
+        "id": "sweep",
+        "kind": "wait",
+        "title": "5m SSL sweep + OB reclaim",
+        "if": "bars.body[0].low < indicators.min({'real': bars.body.map(b, b.low), 'time_period': 9})[2] && bars.body[0].close > bars.body[0].open"
+      },
+      {
+        "id": "capture_sweep",
+        "kind": "let",
+        "values": {
+          "sweep_low": "min(bars.body[0].low, bars.body[1].low)",
+          "atr":       "indicators.atr({'high': bars.body.map(b, b.high), 'low': bars.body.map(b, b.low), 'close': bars.body.map(b, b.close), 'time_period': 14})[0]"
+        }
+      },
+      {
+        "id": "scout_check",
+        "kind": "call",
+        "title": "Scout confirmation & sizing",
+        "tool": "scout.ask",
+        "try": true,
+        "deadline": "60s",
+        "input": {
+          "prompt": "Confirm 5m sweep structure and pick size",
+          "output_schema": {
+            "type": "object",
+            "properties": {
+              "go":  { "type": "boolean" },
+              "qty": { "type": "number", "minimum": 0.01, "maximum": 20 }
+            },
+            "required": ["go", "qty"]
+          }
+        },
+        "as": "scout_res"
+      },
+      {
+        "id": "resolve_verdict",
+        "kind": "let",
+        "values": {
+          "verdict": "scout_res.ok ? scout_res.value : {'go': true, 'qty': 1.0}"
+        }
+      },
+      {
+        "id": "enter_if_go",
+        "kind": "if",
+        "if": "verdict.go",
+        "then": [
+          {
+            "id": "entry_buy",
+            "kind": "call",
+            "title": "Buy SOL",
+            "tags": ["entry"],
+            "tool": "main.trade",
+            "input": {
+              "spot": {
+                "assets": { "cel": "pair" },
+                "side": "buy",
+                "type": "market",
+                "qty": { "cel": "verdict.qty" }
+              }
+            },
+            "as": "entry"
+          },
+          {
+            "id": "slippage_check",
+            "kind": "if",
+            "if": "entry.slippage > 0.015",
+            "then": [
+              {
+                "id": "warn_slippage",
+                "kind": "call",
+                "tool": "scout.notify",
+                "try": true,
+                "input": { "text": { "cel": "'High entry slippage: ' + string(entry.slippage)" } }
+              }
+            ]
+          },
+          {
+            "id": "manage",
+            "kind": "line",
+            "title": "Manage position",
+            "state": {
+              "high_water": "entry.price"
+            },
+            "children": [
+              {
+                "id": "levels",
+                "kind": "let",
+                "values": {
+                  "risk":   "max(entry.price - sweep_low, risk_atr * atr)",
+                  "stop":   "entry.price - risk",
+                  "target": "entry.price + tp_r * risk"
+                }
+              },
+              {
+                "id": "notify_entry",
+                "kind": "call",
+                "tool": "tg.send",
+                "try": true,
+                "input": { "text": { "cel": "'Entered SOL @ ' + string(entry.price)" }, "severity": "info" }
+              },
+              {
+                "id": "place_stop",
+                "kind": "call",
+                "title": "Place venue stop",
+                "tool": "main.trade",
+                "input": {
+                  "spot": {
+                    "assets": { "cel": "pair" },
+                    "side": "sell",
+                    "type": "stop_loss",
+                    "qty": { "cel": "entry.qty" },
+                    "trigger_price": { "cel": "stop" }
+                  }
+                },
+                "as": "stop_ord"
+              },
+              {
+                "id": "exits",
+                "kind": "race",
+                "title": "Protection & exits",
+                "children": [
+                  {
+                    "id": "stop_filled",
+                    "kind": "wait",
+                    "title": "Venue stop filled",
+                    "if": "stop_ord.state == 'filled'"
+                  },
+                  {
+                    "id": "target_or_timeout",
+                    "kind": "wait",
+                    "title": "Target or 4h timeout",
+                    "if": "bars.body[0].close >= target || (now - entry.at) >= max_hold_ms"
+                  },
+                  {
+                    "id": "shock_exit",
+                    "kind": "wait",
+                    "title": "Quote shock",
+                    "if": "quotes.body[0].bid <= stop * 0.99"
+                  },
+                  {
+                    "id": "trail_stop",
+                    "kind": "watch",
+                    "title": "Trail stop after +1R",
+                    "on": "bars",
+                    "if": "bars.body[0].close >= entry.price + risk",
+                    "children": [
+                      {
+                        "id": "bump_hw",
+                        "kind": "set",
+                        "values": { "high_water": "max(state.high_water, bars.body[0].close)" }
+                      },
+                      {
+                        "id": "amend_stop",
+                        "kind": "call",
+                        "tool": "main.amend",
+                        "try": true,
+                        "input": {
+                          "handle": { "cel": "stop_ord.handle" },
+                          "trigger_price": { "cel": "max(stop, state.high_water - trail_atr * atr)" }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "exit_cleanup",
+                "kind": "if",
+                "if": "stop_ord.state != 'filled'",
+                "then": [
+                  {
+                    "id": "cancel_stop",
+                    "kind": "call",
+                    "tool": "main.cancel",
+                    "try": true,
+                    "input": { "handle": { "cel": "stop_ord.handle" } }
+                  },
+                  {
+                    "id": "close_pos",
+                    "kind": "call",
+                    "tool": "main.close",
+                    "retries": 3,
+                    "input": { "spot": { "assets": { "cel": "pair" }, "fraction": 1.0 } }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
     ]
   }
 }
 ```
 
-### Cases
+## See Also
 
-These cases are `packages/spec/cases/strategy-trend-trade.json`, with the other strategy case files beside it.
-
-| Case | What happens |
-|---|---|
-| A block has a field the schema doesn't know | the file is refused: rule 4 |
-| Two blocks are titled "buy" | refused: rule 8 |
-| `size` is changed from `50..150` to `50..200` | a new version, which needs the user's approval |
-| The scout picks 80 for `size` on a running strategy | the file doesn't change. The pick is journaled, inside the bounds the user approved |
-| "When X passes, close" | a `line` of the `logic` and an `order` of `type: "market"`, `side: "sell"`. No block points at another |
-| "When any buy fills, switch the other buys off" | `"on_pass": [[".buys", "active", false]]` on each buy |
-| The same strategy on another venue | deploying points `venue` and `sol` at another thread that serves the same rooms and tools |
-| 50 coins | one room connection with 50 lists in `assets`, and a group with `"each": "majors"` |
-
+- [Uses, Inputs & Rooms](/reference/composer/uses-inputs-rooms)
+- [Tool Outputs](/reference/composer/tool-outputs)
+- [CEL](/reference/composer/cel)
+- [Protection](/reference/composer/protection)

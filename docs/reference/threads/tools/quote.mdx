@@ -5,15 +5,18 @@ description: "The best bid and ask of one list, now or at a past time."
 
 import Input from "/snippets/schema/tool.quote.input.mdx";
 import Output from "/snippets/schema/tool.quote.output.mdx";
+import QuotesInput from "/snippets/schema/tool.quotes.input.mdx";
+import QuotesOutput from "/snippets/schema/tool.quotes.output.mdx";
 
-<Note>**Settled, partly built.** Served as a tool by the shipped threads on `agentix:thread`, and called by the host (build plan 6.2c). [How to read the spec](/reference/conventions).</Note>
+<Note>**Built.** `quote` and batch `quotes` are served by the shipped threads on `agentix:thread` and called by the host for order limits and money views. [How to read the spec](/reference/conventions).</Note>
 
-`quote` answers what one unit of the list's base is worth, in its `price_asset`, according to the thread, at one moment.
+`quote` answers what one unit of the list's base is worth, in its `price_asset`, according to the thread, at one moment. `quotes` answers a batch of lists in a single round-trip.
 
 ## Schema
 
 ```ts
-call("binance.quote", { assets, at, size })   // best bid and ask; no `at` means now
+call("binance.quote", { assets, at, size })       // best bid and ask; no `at` means now
+call("binance.quotes", { lists, at })             // batch: [{ assets, quote? | error? }]
 ```
 
 {/* schema: tool.quote.output.json */}
@@ -21,9 +24,24 @@ call("binance.quote", { assets, at, size })   // best bid and ask; no `at` means
 { "bid": "3117.20", "bid_size": "1.5", "ask": "3117.30", "ask_size": "0.8", "as_of": 1793106000000, "simulated": true }
 ```
 
+{/* schema: tool.quotes.output.json */}
+```json A batch quotes response
+{
+  "items": [
+    { "assets": ["binance:BTC", "fiat:usd"], "quote": { "bid": "98010.00", "bid_size": "0.4", "ask": "98011.00", "ask_size": "0.5", "as_of": 1793106000000, "simulated": true } },
+    { "assets": ["binance:PEPE", "fiat:usd"], "error": "PEPE has no USDT price here" }
+  ]
+}
+```
+
 ## Fields
 
-The input and the answer are made from their schemas, `tool.quote.input.json` and `tool.quote.output.json`.
+The input and the answer of `quote` are made from their schemas, `tool.quote.input.json` and `tool.quote.output.json`.
+
+For batch `quotes`:
+
+- **Input:** `{ lists: AssetList[], at?: number }` — each element of `lists` is an `[base, quote]` asset pair.
+- **Output:** `{ items: Array<{ assets: AssetList; quote?: Quote; error?: string }> }` — one entry per requested list in order; an unpriceable list carries `error` instead of failing the batch.
 
 ### Input
 
@@ -32,6 +50,14 @@ The input and the answer are made from their schemas, `tool.quote.input.json` an
 ### Output
 
 <Output />
+
+### Batch `quotes` Input
+
+<QuotesInput />
+
+### Batch `quotes` Output
+
+<QuotesOutput />
 
 ## Rules
 
@@ -43,16 +69,17 @@ The input and the answer are made from their schemas, `tool.quote.input.json` an
 6. `at` asks about a past time. A thread that can't answer says so. It never answers with now.
 7. `size` asks what that quantity would get. Without it, the thread answers for the smallest trade. A side it can't give for that size is `null`. A thread declares this with `sized_quotes`.
 8. `closed: true` means the market isn't trading. The thread answers with the last price and its time. It can value what is held, shown as closed. The door takes no new entry on it.
-9. A mark price is a quote, asked when needed and never stored.
+9. A mark price is a quote, asked when needed and never stored by the host. **Caching venue ticker responses is the thread's concern** (for example, coalescing a venue's bulk ticker endpoint behind a short configurable TTL), keeping host valuation stateless and honest to Rule 9.
+10. `quotes` is part of `market_data.quotes`. If a thread implements `serves.quote` without overriding `serves.quotes`, `agentix:thread` automatically shims `serves.quotes` over `quote` per item; threads whose venue offers a bulk ticker endpoint (such as Binance) override `serves.quotes` directly so multi-asset host views (`orbBalances`, `orbValue`, `sectorValue`) complete in one round-trip.
 
 ### The price source
 
 One thread that declares `quotes` is chosen as the price source.
 
-10. Agentix values any amount in USD by calling the source's `quote` with the asset and `fiat:usd`, at the midpoint between bid and ask: `{ assets: ["erc20:0xA0b8…", "fiat:usd"] }`.
-11. It answers for every asset it can price in USD, and an error for the rest. It never assumes a stablecoin is worth exactly one dollar. It answers 1 only when the quote says 1.
-12. If there is no price, the price is old, the source is down, or the quote has one side or is crossed, the value is refused. It is never guessed.
-13. An orb on a real thread uses the user's source, even on paper. An orb on a [simulated thread](/reference/threads/paper-venue#simulated-threads) uses its own thread if that thread declares `quotes`. Otherwise it uses the simulated thread that does.
+11. Agentix values any amount in USD by calling the source's `quote` (or `quotes` for multi-holding views) with the asset and `fiat:usd`, at the midpoint between bid and ask: `{ assets: ["erc20:0xA0b8…", "fiat:usd"] }`.
+12. It answers for every asset it can price in USD, and an error for the rest. It never assumes a stablecoin is worth exactly one dollar. It answers 1 only when the quote says 1.
+13. If there is no price, the price is old, the source is down, or the quote has one side or is crossed, the value is refused. It is never guessed.
+14. An orb on a real thread uses the user's source, even on paper. An orb on a [simulated thread](/reference/threads/paper-venue) uses its own thread if that thread declares `quotes`. Otherwise it uses the simulated thread that does.
 
 ## Errors
 

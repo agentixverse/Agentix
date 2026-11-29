@@ -43,31 +43,32 @@ describe("Master review 1 fixes (10.1e + 10.1d)", () => {
   test("1b: checkFileOrderShapes walks if-branches and refuses a buying oco inside a branch (D5)", () => {
     const db = makeDb();
     const file = JSON.stringify({
-      version: 1,
+      agentix: 2,
+      name: "IfOco",
       explore: { every: "1m" },
-      connections: {
-        venue: { trade: "paper-dex", mode: "spot", assets: ["paper:eth", "paper:usdc"] },
+      uses: { main: { orb: "paper-dex" } },
+      inputs: {
+        pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["paper:eth", "paper:usdc"] },
       },
       tree: {
         id: "root",
-        type: "if",
-        branches: [
+        kind: "if",
+        if: "true",
+        then: [
           {
-            when: "true",
-            children: [
-              {
-                id: "bad_oco",
-                type: "order",
-                via: "venue",
-                fields: {
-                  side: "buy",
-                  type: "oco",
-                  qty: { cel: "1" },
-                  stop_loss: { trigger_price: { cel: "90" } },
-                  take_profit: { trigger_price: { cel: "110" } },
-                },
+            id: "bad_oco",
+            kind: "call",
+            tool: "main.trade",
+            input: {
+              spot: {
+                assets: { cel: "pair" },
+                side: "buy",
+                type: "oco",
+                qty: { cel: "1" },
+                stop_loss: { trigger_price: { cel: "90" } },
+                take_profit: { trigger_price: { cel: "110" } },
               },
-            ],
+            },
           },
         ],
       },
@@ -85,18 +86,16 @@ describe("Master review 1 fixes (10.1e + 10.1d)", () => {
 
   test("1c: competingExits walks if-branches", () => {
     const file = JSON.stringify({
-      version: 1,
+      agentix: 2,
+      name: "competing",
+      uses: { main: { orb: "paper-dex" } },
       tree: {
         id: "root",
-        type: "if",
-        branches: [
-          {
-            when: "true",
-            children: [
-              { id: "s1", type: "order", fields: { type: "stop_loss", side: "sell" } },
-              { id: "t1", type: "order", fields: { type: "take_profit", side: "sell" } },
-            ],
-          },
+        kind: "if",
+        if: "true",
+        then: [
+          { id: "s1", kind: "call", tool: "main.trade", input: { spot: { type: "stop_loss", side: "sell" } } },
+          { id: "t1", kind: "call", tool: "main.trade", input: { spot: { type: "take_profit", side: "sell" } } },
         ],
       },
     });
@@ -161,23 +160,30 @@ describe("Master review 1 fixes (10.1e + 10.1d)", () => {
     admit(db, newsManifest, {}, sha256("quiet-news"), () => {});
 
     const file = JSON.stringify({
-      agentix: 1,
+      agentix: 2,
       name: "quiet-news-test",
       directions: "Test a quiet history_days > 0 topic.",
       explore: { every: "1h" },
-      connections: {
-        venue: { trade: "paper-dex", mode: "spot", assets: ["paper:eth", "paper:usdc"] },
-        bars: { room: "market.paper-dex.{assets}.bar.1h", assets: [["paper:eth", "paper:usdc"]], last: 1, wake: "each" },
-        news: { room: "data.quiet-news.headlines", last: 1, wake: "each" },
+      uses: {
+        main: { orb: "paper-dex" },
+        quiet: { thread: "quiet-news" },
+      },
+      inputs: {
+        pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["paper:eth", "paper:usdc"] },
+      },
+      rooms: {
+        bars: { from: "main", room: "market.{assets}.bar.1h", assets: ["pair"], last: 1, wake: "each" },
+        news: { from: "quiet", room: "data.quiet-news.headlines", last: 1, wake: "each" },
       },
       tree: {
         id: "root",
-        type: "line",
+        kind: "line",
         title: "quiet news",
         children: [
-          { id: "g", type: "logic", title: "news gate", pass: "size(news.body) > 0 && news.body[0].score > 0.0" },
-          { id: "b", type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "1" } }, ask: { deadline: "1h", catch: "up" } },
-          { id: "s", type: "order", title: "stop", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: "held", trigger_price: { cel: "50" } }, ask: { deadline: "1h", catch: "up" } },
+          { id: "g", kind: "wait", title: "news gate", if: "size(news.body) > 0 && news.body[0].score > 0.0" },
+          { id: "b", kind: "call", title: "buy", tags: ["entry"], tool: "main.trade", deadline: "1h", input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "1" } } }, as: "entry" },
+          { id: "s", kind: "call", title: "stop", tags: ["stop"], tool: "main.trade", deadline: "1h", input: { spot: { assets: { cel: "pair" }, side: "sell", type: "stop_loss", qty: { cel: "entry.qty" }, trigger_price: { cel: "50" } } }, as: "stop_ord" },
+          { id: "w", kind: "wait", if: "stop_ord.state == 'filled'" },
         ],
       },
     });

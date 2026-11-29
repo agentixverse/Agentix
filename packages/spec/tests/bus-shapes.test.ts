@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import Ajv2020 from "ajv/dist/2020";
-import { CONTENT, Entry } from "../index";
+import { CONTENT, Entry, TradeInput } from "../index";
 
 const ajv = new Ajv2020({ strict: false, allErrors: true });
 const read = (id: string) => ajv.getSchema(`${id}.schema.json`) ?? ajv.compile(JSON.parse(readFileSync(join(import.meta.dir, `../schemas/${id}.schema.json`), "utf8")));
@@ -50,6 +50,17 @@ describe("tools", () => {
   test("a statement's balances are money", () => expect(fits("tool.statement.output", { as_of: 1, balances: [money] })).toBe(true));
   test("a trade carries the spot order", () =>
     expect(fits("tool.trade.input", { action_id: "a1", spot: { assets: ["binance:SOL", "binance:USDT"], side: "buy", type: "market", qty: { amount: "1", asset: "binance:SOL", decimals: 9 } } })).toBe(true));
+  test("held sizes a spot sell and is refused for a buy", () => {
+    const order = { assets: ["binance:SOL", "binance:USDT"], qty: "held" };
+    for (const fields of [{ type: "market" }, { type: "limit", price: "100" }, { type: "stop_loss", trigger_price: "90" }]) {
+      const sell = { action_id: "a1", spot: { ...order, ...fields, side: "sell" } };
+      const buy = { ...sell, spot: { ...sell.spot, side: "buy" } };
+      expect(fits("tool.trade.input", sell)).toBe(true);
+      expect(fits("tool.trade.input", buy)).toBe(false);
+      expect(TradeInput.safeParse(sell).success).toBe(true);
+      expect(TradeInput.safeParse(buy).success).toBe(false);
+    }
+  });
   test("an action id over 32 characters is refused", () => expect(fits("tool.status.input", { action_id: "x".repeat(33) })).toBe(false));
 });
 

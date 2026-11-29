@@ -14,6 +14,7 @@ import { createSector } from "../../src/tradespace/sectors";
 import { liftKill, raiseKill } from "../../src/trading/kills";
 import { actionsOf, getMission } from "../../src/trading/positions";
 import { createTrading } from "../../src/trading/trading";
+import { installEverything } from "../fixtures/install";
 
 const BINANCE = JSON.parse(readFileSync(join(import.meta.dir, "../../../threads/binance-testnet/agx.json"), "utf8"));
 const LIVE_MANIFEST = Manifest.parse({ ...BINANCE, capabilities: { ...BINANCE.capabilities, simulated: false } });
@@ -35,10 +36,12 @@ describe("exitScope stale flatten guard (F5)", () => {
       admit(db, LIVE_MANIFEST, {}, sha256(JSON.stringify(LIVE_MANIFEST)), () => {});
 
       const { sector: s1 } = createSector(db, { command_id: "s1", name: "S1", mode: "live" });
+      installEverything(db, s1.id);
       const { orb: o1 } = createOrb(db, { command_id: "o1", sector_id: s1.id, name: "O1", network: "binance-testnet" });
       db.query("UPDATE orbs SET state = 'connected' WHERE id = ?").run(o1.id);
 
       const { sector: s2 } = createSector(db, { command_id: "s2", name: "S2", mode: "live" });
+      installEverything(db, s2.id);
       const { orb: o2 } = createOrb(db, { command_id: "o2", sector_id: s2.id, name: "O2", network: "binance-testnet" });
       db.query("UPDATE orbs SET state = 'connected' WHERE id = ?").run(o2.id);
 

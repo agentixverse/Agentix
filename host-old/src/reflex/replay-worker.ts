@@ -3,8 +3,13 @@
 // `globalThis.self.postMessage` in ordinary scripts too, so touching `self.*` at import in the
 // replay module would keep a host process alive waiting for messages.
 import { canonicalHash } from "@agentix/kernel";
+import { z } from "zod";
 import { replayBatch } from "./replay";
 import type { Batch } from "./replay";
+
+const SweepFileSchema = z.looseObject({
+  inputs: z.record(z.string(), z.looseObject({ default: z.unknown().optional() })).optional(),
+});
 
 function fingerprintOfBatch(batch: Batch): string {
   if (batch.fingerprint) return batch.fingerprint;
@@ -34,17 +39,15 @@ self.onmessage = async (e) => {
     // instead of blocking the host thread with main-thread replays.
     let ranked: { values: Record<string, number>; realized: string; fills: number }[] | undefined;
     if (combos?.length && batch.costs[0] !== undefined) {
-      const baseFile = JSON.parse(batch.file!) as { connections: Record<string, { is?: number }> };
+      const baseFile = SweepFileSchema.parse(JSON.parse(batch.file!));
       const rows: { values: Record<string, number>; made: bigint; fills: number }[] = [];
       for (let i = 0; i < combos.length; i++) {
         // A cancel lands between combinations, never inside one: a cancelled sweep reports the cancel.
         if (cancelAfter !== undefined && i === cancelAfter) throw new Error("cancelled");
         const combo = combos[i]!;
-        const comboFile = JSON.parse(JSON.stringify(baseFile)) as typeof baseFile;
+        const comboFile = SweepFileSchema.parse(JSON.parse(JSON.stringify(baseFile)));
         for (const [k, v] of Object.entries(combo)) {
-          // A file's own open value by its name (10.1e), else a converted value's `val_` name.
-          const name = comboFile.connections[k] ? k : `val_${k.toLowerCase().replace(/[^a-z0-9_]/g, "_")}`;
-          if (comboFile.connections[name]) comboFile.connections[name]!.is = v;
+          if (comboFile.inputs?.[k]) comboFile.inputs[k]!.default = v;
         }
         const rep = (await replayBatch({ ...batch, values: combo, file: JSON.stringify(comboFile), costs: [batch.costs[0]!] }))[0]!;
         rows.push({ values: combo, made: BigInt(rep.realized[batch.instrument.quote] ?? "0"), fills: rep.fills.length });

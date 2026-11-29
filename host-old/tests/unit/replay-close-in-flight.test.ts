@@ -11,80 +11,85 @@ const instrument = JSON.parse(
   '{"assets":["x:OPEN","x:USDC"],"display":"OPEN/USDC","kind":"spot","base":"paper:eth","quote":"paper:usdc","quote_decimals":6,"settle":"paper:usdc","price_asset":"paper:usdc","qty_asset":"paper:eth","qty_decimals":18,"contract_size":"1","contract_asset":"paper:eth","min_qty":"0.001","lot_step":"0.001","tick_size":"0.01"}',
 );
 
-// F10: While a close is in flight in replay, a second close ask (here a branch close from an `if`
-// switching branches in parallel with a delayed market sell) must mirror live (`door-bridge.ts`):
+// F10: While a close is in flight in replay, a second close ask must mirror live (`door-bridge.ts`):
 // answer `status: "failed"` ("nothing to sell until what is in flight settles"), never a phantom
 // `status: "resting"` that leaves the ask hanging.
 describe("F10: replay closeMission while a close is in flight", () => {
   test("answers failed instead of resting when a close is already in flight", async () => {
     const file = JSON.stringify({
-      agentix: 1,
+      agentix: 2,
       name: "f10-in-flight",
       directions: "t",
       explore: "once",
-      connections: {
-        bars: { room: "market.parity-net.x:OPEN-x:USDC.bar.1m", assets: [["x:OPEN", "x:USDC"]], last: 1, wake: "each" },
-        venue: { trade: "parity-net", mode: "spot", assets: ["x:OPEN", "x:USDC"] },
+      uses: {
+        main: { orb: "parity-net" },
+      },
+      inputs: {
+        pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["x:OPEN", "x:USDC"] },
+      },
+      rooms: {
+        bars: { from: "main", room: "market.{assets}.bar.1m", assets: ["pair"], last: 1, wake: "each" },
       },
       tree: {
-        type: "all",
-        title: "top",
         id: "n_top",
+        kind: "all",
+        title: "top",
         children: [
           {
-            type: "line",
-            title: "sell-side",
             id: "n_sell_line",
+            kind: "line",
+            title: "sell-side",
             children: [
-              { id: "n_sell_gate", type: "logic", title: "sell-gate", pass: "bars.body[0].close == 90.0" },
+              { id: "n_sell_gate", kind: "wait", title: "sell-gate", if: "bars.body[0].close == 90.0" },
               {
                 id: "n_sell",
-                type: "order",
+                kind: "call",
                 title: "sell",
-                via: "venue",
-                bound: "once",
-                fields: { side: "sell", type: "market", qty: "held" },
-                ask: { deadline: "1h", catch: "up" },
+                tags: ["exit"],
+                tool: "main.close",
+                deadline: "1h",
+                input: { spot: { assets: { cel: "pair" }, fraction: 1.0 } },
               },
             ],
           },
           {
-            type: "if",
-            title: "pick",
-            id: "n_if",
+            id: "n_sell_line_2",
+            kind: "line",
+            title: "sell-side-2",
             children: [
+              { id: "n_sell_gate_2", kind: "wait", title: "sell-gate-2", if: "bars.body[0].close == 90.0" },
               {
-                id: "n_br",
-                guard: "bars.body[0].close >= 100.0",
-                children: [
-                  {
-                    id: "n_buy",
-                    type: "order",
-                    title: "buy",
-                    via: "venue",
-                    bound: "once",
-                    fields: { side: "buy", type: "market", qty: { cel: "1.0" }, stop_loss: { trigger_price: { cel: "50.0" } } },
-                    ask: { deadline: "1h", catch: "up" },
-                  },
-                  {
-                    id: "n_hold",
-                    type: "logic",
-                    title: "hold",
-                    pass: "bars.body[0].close > 1000.0",
-                  },
-                ],
+                id: "n_sell_2",
+                kind: "call",
+                title: "sell-2",
+                tags: ["exit"],
+                tool: "main.close",
+                try: true,
+                deadline: "1h",
+                input: { spot: { assets: { cel: "pair" }, fraction: 1.0 } },
               },
+            ],
+          },
+          {
+            id: "n_if",
+            kind: "if",
+            title: "pick",
+            if: "bars.body[0].close >= 100.0",
+            then: [
               {
-                id: "n_else",
-                children: [
-                  {
-                    id: "n_noop",
-                    type: "logic",
-                    title: "noop",
-                    pass: "true",
-                  },
-                ],
+                id: "n_buy",
+                kind: "call",
+                title: "buy",
+                tags: ["entry"],
+                tool: "main.trade",
+                deadline: "1h",
+                input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "1.0" }, stop_loss: { trigger_price: { cel: "50.0" } } } },
+                as: "entry",
               },
+              { id: "n_hold", kind: "wait", title: "hold", if: "bars.body[0].close > 1000.0" },
+            ],
+            else: [
+              { id: "n_noop", kind: "wait", title: "noop", if: "true" },
             ],
           },
         ],
@@ -162,12 +167,11 @@ describe("F10: replay closeMission while a close is in flight", () => {
     expect(report!.fills).toHaveLength(2);
 
     const venueReplies = replies
-      .filter((r) => r.connection === "venue")
+      .filter((r) => r.connection === "main")
       .map((r) => r.body!);
 
     const failed = venueReplies.find((r) => r.status === "failed");
     expect(failed?.reason).toBe("nothing to sell until what is in flight settles");
-    // No phantom resting reply for the branch close ask (only the buy + the first sell rest).
-    expect(venueReplies.filter((r) => r.status === "resting")).toHaveLength(2);
+    expect(venueReplies.filter((r) => r.status === "resting")).toHaveLength(0);
   }, 30_000);
 });

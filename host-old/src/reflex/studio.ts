@@ -3,7 +3,7 @@ import { z } from "zod";
 import { canonicalHash, MoneyWire, move, row, rows } from "@agentix/kernel";
 import { testMachine, type TestState } from "../lifecycle/machines";
 import type { Sandboxes } from "../sandbox/sandboxes";
-import { isSimulated } from "../threads/manifest";
+import { isSimulated, supportsFork } from "../threads/manifest";
 import { Instrument } from "../threads/market";
 import { byHash, installedRelease } from "../threads/releases";
 import { Refusal } from "../tradespace/errors";
@@ -22,7 +22,9 @@ import { surfaceOf } from "../composer/surface";
 import type { Bar } from "./bars";
 import { DATA_WINDOW_MS, readData, type World } from "./needs";
 import { AssetList, assetsKey, assetsPath, assetsSubject, assetsText, sameAssets } from "../modes/assets";
-import { tradeConnectionsOf } from "./lanes";
+import { resolveMarketThread, resolveRoomPattern, tradeConnectionsOf } from "./lanes";
+
+import { TOOL_ASK_CAUSE } from "../composer/recorded-tool";
 
 export { COSTS };
 export type CostSettings = Partial<Record<CostName, number | number[]>>;
@@ -112,8 +114,11 @@ export function createTest(
     return { created: false, id: seen.id };
   }
   if (!db.query("SELECT 1 FROM template_versions WHERE id = ?").get(version_id)) throw new Refusal(404, `no template version ${version_id}`);
-  const release = installedRelease(db, c.thread);
+  const release = resolveMarketThread(db, c.thread, c.orb_id);
   if (!release) throw new Refusal(400, `no installed thread called ${c.thread}`);
+  if (!isSimulated(release.manifest) && !supportsFork(release.manifest)) {
+    throw new Refusal(400, `${c.thread} does not support fork mode, so it cannot run in a backtest`);
+  }
   // Bars at an interval the thread doesn't serve have no past, and a test with no past is refused, by name
   // (concepts/strategies.mdx, a test's table): quietly running on nothing is how a test flatters you.
   const intervals = release.manifest.capabilities.market_data?.intervals ?? [];
@@ -180,43 +185,90 @@ export function journalForDeployment(db: Database, deploymentId: number, from: n
   const scoped = "mission_id IN (SELECT id FROM missions WHERE deployment_id = ?)";
   const missions = rows(z.object({ mission_id: z.number(), at: z.number() }), db.query(`SELECT mission_id, at FROM journal WHERE type = 'mission.started' AND mission_id IS NOT NULL AND ${scoped} AND at >= ? AND at < ?`).all(deploymentId, from, to)).map((r) => ({ at: r.at, mission: r.mission_id }));
   const toolAnswered: Batch["toolAnswered"] = {};
-  for (const r of rows(z.object({ cause: z.string(), at: z.number(), content: z.string() }), db.query(`SELECT cause, at, content FROM journal WHERE type = 'tool.answered' AND mission_id IS NOT NULL AND ${scoped} AND at >= ? AND at < ?`).all(deploymentId, from, to))) {
+  for (const r of rows(z.object({ cause: z.string(), at: z.number(), content: z.string() }), db.query(`SELECT cause, at, content FROM journal WHERE type = 'tool.answered' AND mission_id IS NOT NULL AND ${scoped} AND at >= ? AND at < ? AND cause IS NOT NULL AND substr(cause, 1, ?) != ?`).all(deploymentId, from, to, TOOL_ASK_CAUSE.length, TOOL_ASK_CAUSE))) {
     const body = JSON.parse(r.content) as { connection?: string; tool?: string; answer?: unknown };
     toolAnswered[r.cause] = { cause: r.cause, at: r.at, connection: body.connection ?? "", tool: body.tool ?? "", answer: body.answer };
   }
+  const recordedTools = rows(z.object({
+    cause: z.string(), mission_id: z.number(), at: z.number(), visible_at: z.number(), seq: z.number(), content: z.string(),
+  }), db.query(`
+    SELECT j.cause, j.mission_id, j.at, j.visible_at, j.seq, j.content
+    FROM journal j
+    JOIN missions m ON m.id = j.mission_id AND m.sector_id = j.sector_id AND m.deployment_id = j.deployment_id
+    JOIN deployments d ON d.id = j.deployment_id AND d.sector_id = j.sector_id
+    WHERE j.type = 'tool.answered' AND j.by_kind = 'composer' AND d.id = ?
+      AND j.visible_at >= ? AND j.visible_at < ? AND substr(j.cause, 1, ?) = ?
+    ORDER BY j.visible_at, j.seq
+  `).all(deploymentId, from, to, TOOL_ASK_CAUSE.length, TOOL_ASK_CAUSE));
   const scoutAnswered: Batch["scoutAnswered"] = {};
-  for (const r of rows(z.object({ cause: z.string(), at: z.number(), seq: z.number(), content: z.string(), mission_id: z.number() }), db.query(`SELECT cause, at, seq, content, mission_id FROM journal WHERE type = 'scout.answered' AND mission_id IS NOT NULL AND ${scoped} AND at >= ? AND at < ? ORDER BY seq`).all(deploymentId, from, to))) {
+  for (const r of rows(z.object({ cause: z.string(), at: z.number(), visible_at: z.number(), seq: z.number(), content: z.string(), mission_id: z.number() }), db.query(`SELECT cause, at, visible_at, seq, content, mission_id FROM journal WHERE type = 'scout.answered' AND mission_id IS NOT NULL AND ${scoped} AND visible_at >= ? AND visible_at < ? ORDER BY seq`).all(deploymentId, from, to))) {
     const body = JSON.parse(r.content) as { tool?: string | null; input?: unknown };
-    (scoutAnswered[r.cause] ??= []).push({ cause: r.cause, at: r.at, seq: r.seq, tool: body.tool ?? null, input: body.input, mission: r.mission_id });
+    (scoutAnswered[r.cause] ??= []).push({ cause: r.cause, at: r.at, visible_at: r.visible_at, seq: r.seq, tool: body.tool ?? null, input: body.input, mission: r.mission_id });
   }
-  return { missions, toolAnswered, scoutAnswered };
+  return { missions, toolAnswered, scoutAnswered, recordedTools };
 }
+const StudioV2File = z.looseObject({
+  uses: z
+    .record(
+      z.string(),
+      z.looseObject({
+        orb: z.string().optional(),
+        thread: z.string().optional(),
+        in_test: z.enum(["pass", "block", "skip"]).optional(),
+      }),
+    )
+    .optional(),
+  rooms: z
+    .record(
+      z.string(),
+      z.looseObject({
+        from: z.string(),
+        room: z.string(),
+        last: z.number().optional(),
+        in_test: z.enum(["pass", "block"]).optional(),
+      }),
+    )
+    .optional(),
+  tree: z.unknown().optional(),
+});
+
 /** Rooms from history, in visible_at order, plus the clock and the mission connection.
- * A connection whose room has no events and which says nothing (`in_test`) refuses by name (Q9). */
+ * A room with no events and no `in_test` refuses by name. */
 export function batchEvents(input: {
   file: string; interval: string; from: number; to: number; ms: number;
   bars: readonly Bar[]; others: Record<string, { ms: number; bars: readonly Bar[] }>;
+  extraBars?: Record<string, { ms: number; bars: readonly Bar[] }>;
   data: Record<string, readonly { visible_at: number; fields: Record<string, number> }[]>;
   thread: string; assets: AssetList;
   missions: readonly { at: number; mission: number }[];
 }): BatchEvent[] {
-  const parsed = z.object({ connections: z.record(z.string(), z.object({ room: z.string().optional(), last: z.number().optional(), in_test: z.string().optional(), trade: z.string().optional() }).passthrough()).optional() }).passthrough().parse(JSON.parse(input.file));
+  const parsed = StudioV2File.parse(JSON.parse(input.file));
+  const uses = parsed.uses ?? {};
+  const rooms = parsed.rooms ?? {};
   const barItem = (b: Bar) => ({ time: b[0], open: b[1], high: b[2], low: b[3], close: b[4], volume: b[5] });
   const lastOf = new Map<string, number>();
   const barHistory = new Map<string, { ms: number; bars: readonly Bar[] }>();
   const dataHistory = new Map<string, readonly { visible_at: number; fields: Record<string, number> }[]>();
-  // A room is named as its connection writes it, `{assets}` and all (composer/convert.ts), and its history by the list it
-  // trades: fill the list in, or every room falls back to one item and a block reading close(1) never sees a value.
-  for (const c of Object.values(parsed.connections ?? {})) if (c.room) lastOf.set(c.room.replaceAll("{assets}", assetsSubject(input.assets)), c.last ?? 1);
+
+  for (const r of Object.values(rooms)) {
+    const full = resolveRoomPattern(r.room, r.from, uses).replaceAll("{assets}", assetsSubject(input.assets));
+    lastOf.set(full, r.last ?? 1);
+  }
   const barEntries: [string, { ms: number; bars: readonly Bar[] }][] = [[input.interval, { ms: input.ms, bars: input.bars }], ...Object.entries(input.others)];
   for (const [iv, history] of barEntries) {
-    barHistory.set(`market.${input.thread}.${assetsSubject(input.assets)}.bar.${iv}`, history);
-    if (!lastOf.has(`market.${input.thread}.${assetsSubject(input.assets)}.bar.${iv}`)) lastOf.set(`market.${input.thread}.${assetsSubject(input.assets)}.bar.${iv}`, 1);
+    const roomName = `market.${input.thread}.${assetsSubject(input.assets)}.bar.${iv}`;
+    barHistory.set(roomName, history);
+    if (!lastOf.has(roomName)) lastOf.set(roomName, 1);
+  }
+  for (const [roomName, history] of Object.entries(input.extraBars ?? {})) {
+    if (!barHistory.has(roomName)) {
+      barHistory.set(roomName, history);
+      if (!lastOf.has(roomName)) lastOf.set(roomName, 1);
+    }
   }
   for (const [role, items] of Object.entries(input.data)) {
-    // The connection a data role reads through is named `data_${role}` (composer/convert.ts:276); its room is `data.<thread>.<topic>`.
-    const room = parsed.connections?.[role]?.room ?? parsed.connections?.[`data_${role}`]?.room;
-    if (room) dataHistory.set(room, items);
+    const r = rooms[role] ?? rooms[`data_${role}`];
+    if (r) dataHistory.set(resolveRoomPattern(r.room, r.from, uses), items);
   }
   const events: BatchEvent[] = [];
   for (const [room, history] of barHistory) {
@@ -240,23 +292,16 @@ export function batchEvents(input: {
   for (let t = input.from; t < input.to; t += input.ms) events.push({ kind: "clock", id: "", room: `clock.${input.interval}`, time: t, visible_at: t });
   for (const m of input.missions) events.push({ kind: "connection", id: "", connection: "mission", time: m.at, visible_at: m.at, body: { mission: m.mission } });
   const hasEvent = (room: string) => events.some((e) => "room" in e && e.room === room.replaceAll("{assets}", assetsSubject(input.assets)));
-  for (const [role, c] of Object.entries(parsed.connections ?? {})) {
-    if (!c.room || !(c.room.startsWith("market.") || c.room.startsWith("data."))) continue;
-    if (c.in_test) continue;
-    if (!hasEvent(c.room)) throw new Refusal(400, `the ${role} connection has no past to replay`);
+  for (const [role, r] of Object.entries(rooms)) {
+    const full = resolveRoomPattern(r.room, r.from, uses);
+    if (!(full.startsWith("market.") || full.startsWith("data."))) continue;
+    if (r.in_test) continue;
+    if (!hasEvent(full)) throw new Refusal(400, `the ${role} room has no past to replay`);
   }
   events.sort((a, b) => a.visible_at - b.visible_at || ("room" in a && "room" in b ? a.room.localeCompare(b.room) : a.kind.localeCompare(b.kind)));
   for (let i = 0; i < events.length; i++) events[i]!.id = `e${i}`;
   return events;
 }
-
-const StrategyTreeFile = z.looseObject({
-  connections: z.record(z.string(), z.looseObject({
-    room: z.string().optional(),
-    in_test: z.string().optional(),
-  })).optional(),
-  tree: z.unknown().optional(),
-});
 
 function collectCels(value: unknown, out: string[]): void {
   if (!value || typeof value !== "object") return;
@@ -270,31 +315,34 @@ function collectCels(value: unknown, out: string[]): void {
   }
 }
 
-function walkOrderBlocks(node: unknown, visit: (block: Record<string, unknown>) => void): void {
+function walkCallNodes(node: unknown, visit: (block: Record<string, unknown>) => void): void {
   if (!node || typeof node !== "object") return;
   if (Array.isArray(node)) {
-    for (const item of node) walkOrderBlocks(item, visit);
+    for (const item of node) walkCallNodes(item, visit);
     return;
   }
   const obj = z.record(z.string(), z.unknown()).safeParse(node);
   if (!obj.success) return;
-  if (obj.data.type === "order") visit(obj.data);
-  if (obj.data.children) walkOrderBlocks(obj.data.children, visit);
-  if (obj.data.branches) walkOrderBlocks(obj.data.branches, visit);
-  if (obj.data.body) walkOrderBlocks(obj.data.body, visit);
+  if (obj.data.kind === "call") visit(obj.data);
+  if (obj.data.children) walkCallNodes(obj.data.children, visit);
+  if (obj.data.then) walkCallNodes(obj.data.then, visit);
+  if (obj.data.else) walkCallNodes(obj.data.else, visit);
 }
 
-/** Exact unsupplied connections for a test (build plan 10.1d, F21 / D2):
- * refuses any unsupplied connection with no `in_test`, and any order/stop/target block reading one. */
+/** Exact unsupplied rooms/uses for an `agentix: 2` test:
+ * refuses any unsupplied room with no `in_test`, and any `<orb>.trade` call reading an unsupplied room. */
 export function unsuppliedConnectionsFromRooms(file: string, suppliedRooms: ReadonlySet<string>, assets: AssetList): string[] {
-  const parsed = StrategyTreeFile.parse(JSON.parse(file));
+  const parsed = StudioV2File.parse(JSON.parse(file));
+  const uses = parsed.uses ?? {};
+  const rooms = parsed.rooms ?? {};
   const unsupplied: string[] = [];
-  for (const [role, c] of Object.entries(parsed.connections ?? {})) {
-    if (!c.room || !(c.room.startsWith("market.") || c.room.startsWith("data."))) continue;
-    const resolved = c.room.replaceAll("{assets}", assetsSubject(assets));
+  for (const [role, r] of Object.entries(rooms)) {
+    const full = resolveRoomPattern(r.room, r.from, uses);
+    if (!(full.startsWith("market.") || full.startsWith("data."))) continue;
+    const resolved = full.replaceAll("{assets}", assetsSubject(assets));
     if (suppliedRooms.has(resolved)) continue;
-    if (c.in_test !== "pass" && c.in_test !== "block") {
-      throw new Refusal(400, `the ${role} connection has no past to replay and does not declare in_test`);
+    if (r.in_test !== "pass" && r.in_test !== "block") {
+      throw new Refusal(400, `the ${role} room has no past to replay and does not declare in_test`);
     }
     unsupplied.push(role);
   }
@@ -303,18 +351,15 @@ export function unsuppliedConnectionsFromRooms(file: string, suppliedRooms: Read
       name,
       re: new RegExp(`(?<![A-Za-z0-9_$.])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![A-Za-z0-9_$])`),
     }));
-    walkOrderBlocks(parsed.tree, (block) => {
+    walkCallNodes(parsed.tree, (block) => {
+      const tool = typeof block.tool === "string" ? block.tool : "";
+      if (!tool.endsWith(".trade") && !tool.endsWith(".close")) return;
       const cels: string[] = [];
-      collectCels(block.fields, cels);
-      if (block.keep && typeof block.keep === "object") {
-        for (const v of Object.values(block.keep)) if (typeof v === "string") cels.push(v);
-      }
-      if (typeof block.pass === "string") cels.push(block.pass);
-      const via = typeof block.via === "string" ? block.via : "";
+      collectCels(block.input, cels);
       for (const { name, re } of unsuppliedPatterns) {
-        if (via === name || cels.some((cel) => re.test(cel))) {
-          const title = typeof block.title === "string" ? block.title : "order";
-          throw new Refusal(400, `order block "${title}" reads unsupplied connection ${name}, which cannot be disarmed in a test`);
+        if (cels.some((cel) => re.test(cel))) {
+          const title = typeof block.title === "string" ? block.title : typeof block.id === "string" ? block.id : "call";
+          throw new Refusal(400, `order call "${title}" reads unsupplied room ${name}, which cannot be disarmed in a test`);
         }
       }
     });
@@ -340,7 +385,7 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
   // proves: a test of a mode with test: null is refused here, by name, before the replay runs
   checkTestable(opens.mode);
   const assets = opens.ticket.assets;
-  const scope = { release_hash: setup.release_hash, thread: setup.thread, orb_id: 0, sector_id: 0 };
+  const scope = { release_hash: setup.release_hash, thread: manifest.name, orb_id: 0, sector_id: 0 };
   const askThread = (tool: string, input: unknown) => {
     if (cancelled?.()) throw new Refusal(409, "the test was cancelled during preparation");
     return sandboxes.ask(scope, tool, input);
@@ -407,7 +452,11 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
     // A file names its venue and pair, and a test runs it as written (10.1e: nothing converts it to the test's
     // trade). A test asking for another thread or pair is refused by name, never re-pointed.
     const trades = Object.values(tradeConnectionsOf(versionFile));
-    const same = (c: (typeof trades)[number]) => c.trade === setup.thread && AssetList.safeParse(c.assets).success && sameAssets(AssetList.parse(c.assets), assets);
+    const matchesVenue = (tradeName: string) =>
+      tradeName === setup.thread ||
+      tradeName === manifest.name ||
+      resolveMarketThread(db, tradeName, setup.orb_id)?.hash === setup.release_hash;
+    const same = (c: (typeof trades)[number]) => matchesVenue(c.trade) && AssetList.safeParse(c.assets).success && sameAssets(AssetList.parse(c.assets), assets);
     if (trades.length && !trades.some(same)) throw new Refusal(400, `this strategy trades ${trades.map((c) => `${AssetList.safeParse(c.assets).success ? assetsText(AssetList.parse(c.assets)) : "nothing named"} on ${c.trade}`).join(", ")}, not ${assetsText(assets)} on ${setup.thread}`);
     const open = openValuesOfFile(versionFile).map((o) => o.name);
     for (const name of [...Object.keys(setup.values ?? {}), ...Object.keys(setup.sweep ?? {})]) if (!open.includes(name)) throw new Refusal(400, `this strategy has no open value called ${name}`);
@@ -433,14 +482,31 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
     if (answer.passed !== true) throw new Refusal(400, answer.refusals?.[0]?.reason ?? "the strategy file failed its check");
   }
 
-  // Which rooms the file reads, from its connections: the intervals (with how far back), and the
-  // data roles. Reads come from the file now, not from cel-checked blocks.
-  const parsedFile = JSON.parse(file) as { connections?: Record<string, { room?: string; in_test?: string; last?: number }> };
+  // Which rooms the `agentix: 2` file reads, from its `rooms` + `uses`: the intervals (with how far back) and data topics.
+  const parsedFile = StudioV2File.parse(JSON.parse(file));
+  const fileUses = parsedFile.uses ?? {};
+  const fileRooms = parsedFile.rooms ?? {};
   const barIv = new Map<string, number>();
-  for (const c of Object.values(parsedFile.connections ?? {})) {
-    // A bar room ends `.bar.<interval>`; a quote room (`….quote`) is a market room too, and has no interval.
-    const iv = typeof c.room === "string" && c.room.startsWith("market.") ? /\.bar\.([^.]+)$/.exec(c.room)?.[1] : undefined;
-    if (iv) barIv.set(iv, Math.max(barIv.get(iv) ?? 0, c.last ?? 1));
+  const extraBarSpecs: { room: string; thread: string; iv: string; last: number }[] = [];
+  const subj = assetsSubject(assets);
+  for (const r of Object.values(fileRooms)) {
+    const full = resolveRoomPattern(r.room, r.from, fileUses);
+    const barMatch = /^market\.([^.]+)\.(.+)\.bar\.([^.]+)$/.exec(full);
+    if (!barMatch) continue;
+    const [, roomThread, , iv] = barMatch;
+    if (!roomThread || !iv) continue;
+    const isPrimary =
+      roomThread === setup.thread ||
+      roomThread === manifest.name ||
+      resolveMarketThread(db, roomThread, setup.orb_id)?.hash === setup.release_hash;
+    if (isPrimary) {
+      barIv.set(iv, Math.max(barIv.get(iv) ?? 0, r.last ?? 1));
+      if (roomThread !== setup.thread) {
+        extraBarSpecs.push({ room: full.replaceAll("{assets}", subj), thread: roomThread, iv, last: r.last ?? 1 });
+      }
+    } else {
+      extraBarSpecs.push({ room: full.replaceAll("{assets}", subj), thread: roomThread, iv, last: r.last ?? 1 });
+    }
   }
 
   // What it needs, against what a test can give: each connection's `in_test` from the file.
@@ -462,7 +528,7 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
   // The warm-up comes first, so a block sees a window of the same length from its first step.
   // Skip main-thread canonicalHash here (build plan 10.1d, F22 / D1): the replay worker hashes off the main thread.
   const warmUp = barIv.has(setup.interval) ? barIv.get(setup.interval)! : 1;
-  const read = await readBars(askThread, setup.thread, assets, setup.interval, setup.from - (warmUp - 1) * ms, setup.to, { skipFingerprint: true });
+  const read = await readBars(askThread, manifest.name, assets, setup.interval, setup.from - (warmUp - 1) * ms, setup.to, { skipFingerprint: true });
   const bars = closedBy(read.bars, setup.interval, setup.to + ms);
   const first = bars.findIndex((b) => b[0] >= setup.from);
   if (first < 0) throw new Error("the thread has no bars in that range");
@@ -474,9 +540,38 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
     // A smaller series read only for a tie may not be served by this thread. Its absence is graceful:
     // the replay guesses (it says so in fidelity_gaps) and carries on.
     let other;
-    try { other = await readBars(askThread, setup.thread, assets, iv, setup.from - (n - 1) * ivMs, setup.to, { skipFingerprint: true }); }
+    try { other = await readBars(askThread, manifest.name, assets, iv, setup.from - (n - 1) * ivMs, setup.to, { skipFingerprint: true }); }
     catch { continue; }
     others[iv] = { ms: ivMs, bars: other.bars };
+  }
+  const extraBars: Record<string, { ms: number; bars: readonly Bar[] }> = {};
+  for (const spec of extraBarSpecs) {
+    if (extraBars[spec.room]) continue;
+    const resolved = resolveMarketThread(db, spec.thread, setup.orb_id);
+    if (!resolved) continue;
+    if (resolved.hash === setup.release_hash) {
+      const reused = spec.iv === setup.interval ? { ms, bars } : others[spec.iv];
+      if (reused && reused.bars.length > 0) extraBars[spec.room] = reused;
+      continue;
+    }
+    const served = resolved.manifest.capabilities.market_data?.intervals ?? [];
+    if (!served.includes(spec.iv)) continue;
+    const ivMs = intervalMs(spec.iv);
+    try {
+      const otherRead = await readBars(
+        (tool, input) => sandboxes.ask({ release_hash: resolved.hash, thread: resolved.manifest.name, orb_id: 0, sector_id: 0 }, tool, input),
+        resolved.manifest.name,
+        assets,
+        spec.iv,
+        setup.from - (spec.last - 1) * ivMs,
+        setup.to,
+        { skipFingerprint: true },
+      );
+      const closed = closedBy(otherRead.bars, spec.iv, setup.to + ivMs);
+      if (closed.length > 0) extraBars[spec.room] = { ms: ivMs, bars: closed };
+    } catch {
+      // Missing secondary thread bars fall through to unsupplied handling.
+    }
   }
   const data: Batch["data"] = {};
   const dataTopics: Record<string, string> = {};
@@ -517,7 +612,7 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
   }
 
   // What each cost is, and where it came from.
-  const measured = measuredCosts(db, setup.thread, assets);
+  const measured = measuredCosts(db, manifest.name, assets);
   const defaults: Costs = { ...FIXED_DEFAULTS, ...(accountFee ? { fee_bps: accountFee.value } : {}), ...(measured ? { slippage_bps: measured.slippage_bps, delay_ms: measured.delay_ms } : {}) };
   const cost_sources: Partial<Record<CostName, string>> = {};
   for (const name of COSTS) {
@@ -529,18 +624,20 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
   }
 
 
-  const journal = setup.deployment_id !== undefined ? journalForDeployment(db, setup.deployment_id, setup.from, setup.to) : { missions: [], toolAnswered: {} as Batch["toolAnswered"], scoutAnswered: {} as Batch["scoutAnswered"] };
+  const journal = setup.deployment_id !== undefined ? journalForDeployment(db, setup.deployment_id, setup.from, setup.to) : { missions: [], toolAnswered: {}, scoutAnswered: {}, recordedTools: [] };
   // Build events inside the replay worker from compact bars (build plan 10.1d, F22 / D1):
   // only compact bars cross postMessage, and unsupplied connections are checked directly from supplied rooms.
   const suppliedRooms = new Set<string>();
-  const subj = assetsSubject(assets);
   if (bars.length > 0) suppliedRooms.add(`market.${setup.thread}.${subj}.bar.${setup.interval}`);
   for (const [iv, o] of Object.entries(others)) {
     if (o.bars.length > 0) suppliedRooms.add(`market.${setup.thread}.${subj}.bar.${iv}`);
   }
+  for (const [roomName, o] of Object.entries(extraBars)) {
+    if (o.bars.length > 0) suppliedRooms.add(roomName);
+  }
   for (const role of Object.keys(data)) {
-    const room = parsedFile.connections?.[role]?.room ?? parsedFile.connections?.[`data_${role}`]?.room;
-    if (room) suppliedRooms.add(room.replaceAll("{assets}", subj));
+    const r = fileRooms[role] ?? fileRooms[`data_${role}`];
+    if (r) suppliedRooms.add(resolveRoomPattern(r.room, r.from, fileUses).replaceAll("{assets}", subj));
   }
   const unsupplied = unsuppliedConnectionsFromRooms(file, suppliedRooms, assets);
   return {
@@ -551,6 +648,7 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
     ms,
     first,
     others,
+    ...(Object.keys(extraBars).length ? { extraBars } : {}),
     data,
     dataTopics,
     fingerprint: "",
@@ -577,6 +675,7 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
     missions: journal.missions,
     unsupplied,
     toolAnswered: journal.toolAnswered,
+    recordedTools: journal.recordedTools,
     // When the scout is disarmed as pass, its recorded answers are out (build plan 8.2b):
     // the replay answers each scout ask go=yes itself, so nothing the scout answered may steer it.
     scoutAnswered: setup.scout_pass === true ? {} : journal.scoutAnswered,
@@ -622,8 +721,11 @@ export async function runInSandbox(deps: { id: number; batch: Batch; cancelled: 
   const replayBatches = (parsed as Record<string, unknown>[]).length > 1 ? parsed as Record<string, unknown>[] : null;
   const sweep = envelope.sweep;
   const fixed = COSTS.filter((c) => deps.batch.cost_sources[c] === "a fixed default");
+  const baseGaps = deps.batch.scout_pass
+    ? GAPS.filter((g) => !g.startsWith("No manager runs, and the scout only as far as"))
+    : GAPS;
   const fidelity_gaps = [
-    ...GAPS,
+    ...baseGaps,
     ...((replay as { fidelity_gaps?: string[] }).fidelity_gaps ?? []),
     ...deps.batch.gaps,
     ...deps.batch.disarmed.map((d) => `${d.block} needs what a test can't give (${d.why}), so it was disarmed, and it ${d.in_test === "block" ? "blocked every block that reads it" : "passed every time, which makes this test bolder than live"}.`),
@@ -648,19 +750,20 @@ export const moveTest = (db: Database, id: number, from: TestState, to: TestStat
   move(db, testMachine, "tests", id, from, to, also);
 
 /**
- * What a test can't give a strategy file, connection by connection (10.1e; connections.mdx `in_test`): a room with no
- * past — a quote, depth, bars the market keeps no history of, a topic that only exists live — is disarmed the way its
- * `in_test` says, or the test is refused by name. Its data connections with a past are the ones to fetch.
+ * Rooms with no past (quote, depth, bars without history, live-only data topics) are disarmed per
+ * `rooms.<name>.in_test`. A capability's policy is applied when a call is reached.
  */
 export function inTestOfFile(file: string, w: World): { disarmed: Batch["disarmed"]; data: { name: string; thread: string; topic: string }[] } {
-  const conns = z.object({ connections: z.record(z.string(), z.looseObject({ room: z.string().optional(), in_test: z.enum(["pass", "block"]).optional() })).default({}) }).parse(JSON.parse(file)).connections;
+  const parsed = StudioV2File.parse(JSON.parse(file));
+  const uses = parsed.uses ?? {};
+  const rooms = parsed.rooms ?? {};
   const disarmed: Batch["disarmed"] = [];
   const data: { name: string; thread: string; topic: string }[] = [];
-  for (const [name, c] of Object.entries(conns)) {
-    if (!c.room) continue;
+  for (const [name, r] of Object.entries(rooms)) {
+    const full = resolveRoomPattern(r.room, r.from, uses);
     let what: string | null = null;
-    const market = /^market\.[^.]+\..+\.(bar\.([^.]+)|quote|depth)$/.exec(c.room);
-    const topic = /^data\.([^.]+)\.(.+)$/.exec(c.room);
+    const market = /^market\.[^.]+\..+\.(bar\.([^.]+)|quote|depth)$/.exec(full);
+    const topic = /^data\.([^.]+)\.(.+)$/.exec(full);
     if (market) {
       if (market[1] === "quote") what = "a quote";
       else if (market[1] === "depth") what = "depth";
@@ -672,34 +775,49 @@ export function inTestOfFile(file: string, w: World): { disarmed: Batch["disarme
       else what = `the ${name_} topic`;
     }
     if (what === null) continue;
-    if (!c.in_test) throw new Refusal(400, `${name} needs ${what}, which a test can't give, and it doesn't say in_test`);
-    disarmed.push({ block: name, in_test: c.in_test, why: `${what} has no past to replay` });
+    if (!r.in_test) throw new Refusal(400, `${name} needs ${what}, which a test can't give, and it doesn't say in_test`);
+    disarmed.push({ block: name, in_test: r.in_test, why: `${what} has no past to replay` });
   }
   return { disarmed, data };
 }
 
 /**
- * Whether a file rests exits that compete within one bar (Master check 2 on 10.1e): an oco, an order with its own
- * stop_loss or take_profit attached (a bracket), or a resting stop beside a take profit or a limit sell. Only then
- * does a test fetch the smaller bars that settle which fired first.
+ * Whether an `agentix: 2` strategy rests exits that compete within one bar: an oco, a bracket on entry,
+ * or a resting stop beside a take profit or a closing limit.
  */
-const TreeNode = z.looseObject({ type: z.unknown().optional(), fields: z.record(z.string(), z.unknown()).optional(), children: z.array(z.unknown()).optional(), branches: z.array(z.unknown()).optional() });
+const TreeNode = z.looseObject({
+  kind: z.string().optional(),
+  tool: z.string().optional(),
+  input: z.record(z.string(), z.unknown()).optional(),
+  children: z.array(z.unknown()).optional(),
+  then: z.array(z.unknown()).optional(),
+  else: z.array(z.unknown()).optional(),
+});
+const SpotExitCheck = z.looseObject({
+  type: z.string().optional(),
+  side: z.string().optional(),
+  stop_loss: z.unknown().optional(),
+  take_profit: z.unknown().optional(),
+});
 export function competingExits(file: string): boolean {
   let stop = false, other = false, both = false;
-  // A limit is an exit when it is on a mode's closing side, read through the modes' own test parts.
   const closing = new Set(Object.values(MODES).map((m) => m.test?.fills.closeSide).filter((s): s is string => typeof s === "string"));
   const visit = (n: unknown): void => {
     const node = TreeNode.safeParse(n);
     if (!node.success) return;
-    const { type, fields, children, branches } = node.data;
-    if (type === "order" && fields) {
-      const t = String(fields.type ?? "");
-      if (t === "oco" || fields.stop_loss !== undefined || fields.take_profit !== undefined) both = true;
-      if (t.startsWith("stop_loss")) stop = true;
-      if (t.startsWith("take_profit") || (t === "limit" && closing.has(String(fields.side)))) other = true;
+    const { kind, tool, input, children, then: thenKids, else: elseKids } = node.data;
+    if (kind === "call" && typeof tool === "string" && tool.endsWith(".trade") && input) {
+      const spot = SpotExitCheck.safeParse(input.spot ?? Object.values(input)[0]);
+      if (spot.success) {
+        const t = spot.data.type ?? "";
+        if (t === "oco" || spot.data.stop_loss !== undefined || spot.data.take_profit !== undefined) both = true;
+        if (t.startsWith("stop_loss")) stop = true;
+        if (t.startsWith("take_profit") || (t === "limit" && closing.has(spot.data.side ?? ""))) other = true;
+      }
     }
     for (const c of children ?? []) visit(c);
-    for (const b of branches ?? []) visit(b);
+    for (const c of thenKids ?? []) visit(c);
+    for (const c of elseKids ?? []) visit(c);
   };
   try { visit(z.looseObject({ tree: z.unknown() }).parse(JSON.parse(file)).tree); } catch { return false; }
   return both || (stop && other);

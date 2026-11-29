@@ -60,9 +60,29 @@ export function holdings(db: Database, o: { sectorId: number; orbId?: number }):
 export function createMoneyViews(deps: {
   db: Database;
   price: (asset: string, o: { at: number; sectorId: number; orbId?: number }) => Promise<Price>;
+  prices?: (assets: readonly string[], o: { at: number; sectorId: number; orbId?: number }) => Promise<Map<string, Price | { error: string }>>;
   now?: () => number;
 }) {
   const now = deps.now ?? (() => Date.now());
+
+  async function resolvePrices(
+    assets: readonly string[],
+    o: { at: number; sectorId: number; orbId?: number },
+  ): Promise<Map<string, Price | { error: string }>> {
+    const unique = [...new Set(assets)];
+    if (unique.length === 0) return new Map();
+    if (deps.prices) return deps.prices(unique, o);
+    const out = new Map<string, Price | { error: string }>();
+    for (const asset of unique) {
+      try {
+        out.set(asset, await deps.price(asset, o));
+      } catch (error) {
+        if (!(error instanceof NoValue)) throw error;
+        out.set(asset, { error: error.message });
+      }
+    }
+    return out;
+  }
 
   async function viewFromHoldings(list: Holding[], o: { at: number; sectorId: number; orbId?: number; mode: "paper" | "live" }) {
     let total = 0n;
@@ -71,9 +91,12 @@ export function createMoneyViews(deps: {
     const source = o.mode === "paper" ? "paper-dex" : (priceSource(deps.db) ?? "paper-dex");
     const priced: string[] = [];
     const unpriced: { asset: string; why: string }[] = [];
+    const quotes = await resolvePrices(list.map((h) => h.asset), { at: o.at, sectorId: o.sectorId, orbId: o.orbId });
     for (const h of list) {
-      const quote = await deps.price(h.asset, { at: o.at, sectorId: o.sectorId, orbId: o.orbId });
+      const entry = quotes.get(h.asset) ?? null;
       try {
+        if (entry && "error" in entry) throw new NoValue(entry.error);
+        const quote = entry;
         if (!quote) throw new NoValue(`${source} has no price for ${h.asset}`);
         const value = valueInUsd(
           Money.of(h.amount, h.asset, h.decimals),
@@ -184,26 +207,42 @@ export function createMoneyViews(deps: {
     async orbBalances(orbId: number, at = now()) {
       const orb = getOrb(deps.db, orbId);
       const list = holdings(deps.db, { sectorId: orb.sector_id, orbId });
+      const fallbackSource = sectorMode(orb.sector_id) === "paper" ? "paper-dex" : (priceSource(deps.db) ?? "paper-dex");
+      const quotes = await resolvePrices(list.map((h) => h.asset), { at, sectorId: orb.sector_id, orbId });
       const out: {
         asset: string;
         amount: MoneyWire;
         usd?: MoneyWire;
         as_of?: number;
         unpriced?: string;
-      }[] = [];
-      for (const h of list) {
+      }[] = list.map((h) => {
         const money: MoneyWire = { amount: String(h.amount), asset: h.asset, decimals: h.decimals };
+        const entry = quotes.get(h.asset) ?? null;
         try {
-          // A price that can't be had says why (NoValue), and the asset is unpriced with that reason (valuation rule 2).
-          const quote = await deps.price(h.asset, { at, sectorId: orb.sector_id, orbId });
-          if (!quote) throw new NoValue(`${sectorMode(orb.sector_id) === "paper" ? "paper-dex" : (priceSource(deps.db) ?? "paper-dex")} has no price for ${h.asset}`);
-          const value = valueInUsd(Money.of(h.amount, h.asset, h.decimals), { bid: quote.bid, ask: quote.ask, as_of: quote.as_of ?? at, closed: quote.closed === true }, { at, maxAgeMs: 60_000, source: quote.source ?? (sectorMode(orb.sector_id) === "paper" ? "paper-dex" : (priceSource(deps.db) ?? "paper-dex")) });
-          out.push({ asset: h.asset, amount: money, usd: value.usd.toWire(), as_of: value.as_of });
+          if (entry && "error" in entry) throw new NoValue(entry.error);
+          const quote = entry;
+          if (!quote) throw new NoValue(`${fallbackSource} has no price for ${h.asset}`);
+          const value = valueInUsd(
+            Money.of(h.amount, h.asset, h.decimals),
+            { bid: quote.bid, ask: quote.ask, as_of: quote.as_of ?? at, closed: quote.closed === true },
+            { at, maxAgeMs: 60_000, source: quote.source ?? fallbackSource },
+          );
+          return { asset: h.asset, amount: money, usd: value.usd.toWire(), as_of: value.as_of };
         } catch (error) {
           if (!(error instanceof NoValue)) throw error;
-          out.push({ asset: h.asset, amount: money, unpriced: error.message });
+          return { asset: h.asset, amount: money, unpriced: error.message };
         }
-      }
+      });
+      out.sort((a, b) => {
+        if (a.usd && b.usd) {
+          const diff = BigInt(b.usd.amount) - BigInt(a.usd.amount);
+          if (diff !== 0n) return diff > 0n ? 1 : -1;
+          return a.asset.localeCompare(b.asset);
+        }
+        if (a.usd) return -1;
+        if (b.usd) return 1;
+        return a.asset.localeCompare(b.asset);
+      });
       return out;
     },
 

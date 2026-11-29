@@ -1,92 +1,108 @@
 {
- "agentix": 1,
- "name": "parity",
- "directions": "Converted from template.",
- "explore": {
-  "every": "1m"
- },
- "connections": {
-  "bars": {
-   "room": "market.parity-net.{assets}.bar.1m",
-   "assets": [
-    [
-     "x:GONE",
-     "x:USDC"
-    ]
-   ],
-   "last": 1,
-   "wake": "each"
+  "agentix": 2,
+  "name": "parity",
+  "directions": "Converted from template.",
+  "explore": {
+    "every": "1m"
   },
-  "venue": {
-   "trade": "parity-net",
-   "mode": "spot",
-   "assets": [
-    "x:GONE",
-    "x:USDC"
-   ]
-  }
- },
- "tree": {
-  "id": "t_root",
-  "type": "line",
-  "title": "top",
-  "children": [
-   {
-    "id": "t_entry",
-    "type": "logic",
-    "title": "entry",
-    "pass": "true"
-   },
-   {
-    "id": "t_buy",
-    "type": "order",
-    "title": "entry order",
-    "via": "venue",
-    "bound": "once",
-    "fields": {
-     "side": "buy",
-     "type": "market",
-     "qty": {
-      "cel": "1.0"
-     }
-    },
-    "ask": {
-     "deadline": "30s",
-     "catch": {
-      "retry": 3
-     }
+  "uses": {
+    "main": {
+      "orb": "parity-net"
     }
-   },
-   {
-    "id": "t_guard",
-    "type": "all",
-    "title": "guard",
-    "children": [
-     {
-      "id": "t_stop",
-      "type": "order",
-      "title": "stop",
-      "via": "venue",
-      "bound": "once",
-      "fields": {
-       "side": "sell",
-       "type": "stop_loss",
-       "qty": {
-        "cel": "1.0"
-       },
-       "trigger_price": {
-        "cel": "bars.body[0].close * 0.0001"
-       }
+  },
+  "inputs": {
+    "pair": {
+      "schema": {
+        "type": "assets",
+        "mode": "spot"
       },
-      "ask": {
-       "deadline": "30s",
-       "catch": {
-        "retry": 3
-       }
+      "by": "fixed",
+      "default": [
+        "x:GONE",
+        "x:USDC"
+      ]
+    }
+  },
+  "rooms": {
+    "bars": {
+      "from": "main",
+      "room": "market.{assets}.bar.1m",
+      "assets": [
+        "pair"
+      ],
+      "last": 1,
+      "wake": "each"
+    }
+  },
+  "tree": {
+    "id": "t_root",
+    "kind": "line",
+    "title": "top",
+    "children": [
+      {
+        "id": "t_entry",
+        "kind": "wait",
+        "title": "entry",
+        "if": "true"
+      },
+      {
+        "id": "t_buy",
+        "kind": "call",
+        "title": "entry order",
+        "tags": [
+          "entry"
+        ],
+        "tool": "main.trade",
+        "deadline": "30s",
+        "retries": 3,
+        "input": {
+          "spot": {
+            "assets": {
+              "cel": "pair"
+            },
+            "side": "buy",
+            "type": "market",
+            "qty": {
+              "cel": "1.0"
+            }
+          }
+        },
+        "as": "entry"
+      },
+      {
+        "id": "t_guard",
+        "kind": "all",
+        "title": "guard",
+        "children": [
+          {
+            "id": "t_stop",
+            "kind": "call",
+            "title": "stop",
+            "tags": [
+              "stop"
+            ],
+            "tool": "main.trade",
+            "deadline": "30s",
+            "retries": 3,
+            "input": {
+              "spot": {
+                "assets": {
+                  "cel": "pair"
+                },
+                "side": "sell",
+                "type": "stop_loss",
+                "qty": {
+                  "cel": "1.0"
+                },
+                "trigger_price": {
+                  "cel": "bars.body[0].close * 0.0001"
+                }
+              }
+            },
+            "as": "stop_ord"
+          }
+        ]
       }
-     }
     ]
-   }
-  ]
- }
+  }
 }

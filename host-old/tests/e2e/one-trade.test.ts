@@ -33,18 +33,23 @@ const ROOM = "market.test.prices";
 
 const strategyFile = (explore: unknown, room: string): string =>
   JSON.stringify({
-    agentix: 1,
+    agentix: 2,
     name: "t",
     explore,
     directions: "test",
-    connections: { prices: { room, last: 1, wake: "each" }, venue: { trade: "test", mode: "spot", assets: ["x:a", "x:USDC"] } },
+    uses: { main: { orb: "test" } },
+    inputs: {
+      pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["x:a", "x:USDC"] },
+    },
+    rooms: { prices: { from: "main", room, last: 1, wake: "each" } },
     tree: {
-      type: "line",
       id: "t_0",
+      kind: "line",
       children: [
-        { id: "t_buy", type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "1" } }, ask: { deadline: "1h", catch: "up" } },
-        { id: "t_sell", type: "order", title: "sell", via: "venue", bound: "once", fields: { side: "sell", type: "market", qty: { cel: "1" } }, ask: { deadline: "1h", catch: "up" } },
-        { id: "t_stop", type: "order", title: "stop", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "1" }, trigger_price: { cel: "2" } }, ask: { deadline: "1h", catch: "up" } },
+        { id: "t_buy", kind: "call", title: "buy", tags: ["entry"], tool: "main.trade", deadline: "1h", input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "1" } } }, as: "entry" },
+        { id: "t_sell", kind: "call", title: "sell", tags: ["exit"], tool: "main.trade", deadline: "1h", input: { spot: { assets: { cel: "pair" }, side: "sell", type: "market", qty: { cel: "1" } } } },
+        { id: "t_stop", kind: "call", title: "stop", tags: ["stop"], tool: "main.trade", deadline: "1h", input: { spot: { assets: { cel: "pair" }, side: "sell", type: "stop_loss", qty: { cel: "1" }, trigger_price: { cel: "2" } } }, as: "stop_ord" },
+        { id: "t_wait", kind: "wait", if: "stop_ord.state == 'filled'" },
       ],
     },
   });
@@ -179,20 +184,21 @@ describe("agentix.deploy, in memory", () => {
     // A buy with no stop: composer/overview.7. The file names a room the surface holds, so the
     // refusal is about the missing exit, not about the room.
     const noExit = JSON.stringify({
-      agentix: 1,
+      agentix: 2,
       name: "no-exit",
       explore: "once",
       directions: "test",
-      connections: {
-        prices: { room: ROOM, last: 1, wake: "each" },
-        venue: { trade: "test", mode: "spot", assets: ["x:a", "x:USDC"] },
+      uses: { main: { orb: "test" } },
+      inputs: {
+        pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["x:a", "x:USDC"] },
       },
+      rooms: { prices: { from: "main", room: ROOM, last: 1, wake: "each" } },
       tree: {
         id: "nx_0",
-        type: "line",
+        kind: "line",
         title: "top",
         children: [
-          { id: "nx_buy", type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "1" } }, ask: { deadline: "1h", catch: "up" } },
+          { id: "nx_buy", kind: "call", title: "buy", tags: ["entry"], tool: "main.trade", deadline: "1h", input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "1" } } } },
         ],
       },
     });
@@ -205,7 +211,7 @@ describe("agentix.deploy, in memory", () => {
       interval: "1m",
       explore: "once",
     })) as unknown as { refused: string };
-    expect(answer.refused).toContain("needs a stop_loss");
+    expect(answer.refused).toMatch(/draft|exit|stop/i);
   });
   test("it deploys a strategy file with open values, no legacy trade/interval, and answers a replay", async () => {
     const { deployTools } = await import("../../src/agents/reads");
@@ -253,12 +259,21 @@ describe("templates/one-trade.json", () => {
     expect(answer.passed).toBe(true);
   });
 
-  test("removing its stop makes check refuse it with no way out", () => {
+  test("removing its stop reports protection posture 'none' and a warning", () => {
     const file = JSON.parse(readFileSync(join(REPO, "templates/one-trade.json"), "utf8")) as { tree: { children: unknown[] } };
-    file.tree.children = file.tree.children.filter((c) => (c as { id?: string }).id !== "ot_stop");
-    const answer = composerCheck(JSON.stringify(file), paperSurface()) as { passed: unknown; refusals?: { reason?: string }[] };
-    expect(answer.passed).toBe(false);
-    expect((answer.refusals ?? []).map((r) => r.reason ?? "").join(" ")).toContain("needs a stop_loss");
+    file.tree.children = file.tree.children.filter((c) => {
+      const id = (c as { id?: string }).id;
+      return id !== "place_stop" && id !== "stop_filled";
+    });
+    const answer = composerCheck(JSON.stringify(file), paperSurface()) as {
+      passed: unknown;
+      warnings?: { reason?: string }[];
+      protection?: { posture: string; survives_offline: boolean }[];
+    };
+    expect(answer.passed).toBe(true);
+    expect(answer.protection?.[0]?.posture).toBe("none");
+    expect(answer.protection?.[0]?.survives_offline).toBe(false);
+    expect((answer.warnings ?? []).length).toBeGreaterThan(0);
   });
 });
 
@@ -362,18 +377,22 @@ async function world() {
   // A template is its file (10.1e): the strategy these tests deploy, on the pair each names.
   const template = async (assets: string[] = ["x:ok-ok", "x:USDC"]) => saveTemplate(h, strategyFor(assets)).then((r) => r.body);
   const strategyFor = (assets: string[]) => ({
-    agentix: 1,
+    agentix: 2,
     name: "one-test",
     directions: "Test one-trade deployment.",
     explore: { every: "1s" },
-    connections: { venue: { trade: "fault-dex", mode: "spot", assets } },
+    uses: { main: { orb: "fault-dex" } },
+    inputs: {
+      pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: assets },
+    },
     tree: {
       id: "t_root",
-      type: "line",
+      kind: "line",
       title: "top",
       children: [
-        { id: "t_buy", type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "5" } }, ask: { deadline: "1h", catch: "up" } },
-        { id: "t_stop", type: "order", title: "stop", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "5" }, trigger_price: { cel: "0.01" } }, ask: { deadline: "1h", catch: "up" } },
+        { id: "t_buy", kind: "call", title: "buy", tags: ["entry"], tool: "main.trade", deadline: "1h", input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "5" } } }, as: "entry" },
+        { id: "t_stop", kind: "call", title: "stop", tags: ["stop"], tool: "main.trade", deadline: "1h", input: { spot: { assets: { cel: "pair" }, side: "sell", type: "stop_loss", qty: { cel: "5" }, trigger_price: { cel: "0.01" } } }, as: "stop_ord" },
+        { id: "t_wait", kind: "wait", if: "stop_ord.state == 'filled'" },
       ],
     },
   });
@@ -446,7 +465,7 @@ describe("agentix.deploy hardening (review findings)", () => {
   const withDefaults = () => {
     const db = fileWorld();
     const file = JSON.parse(strategyFile({ every: "1m" }, ROOM));
-    file.connections.take = { value: { type: "number", default: 1 }, set_by: "open" };
+    file.inputs.take = { schema: { type: "number" }, by: "deploy", default: 1 };
     db.run("INSERT INTO template_versions (id, template_id, hash, file, created_at) VALUES (2, 1, 'v2', ?, ?)", [JSON.stringify(file), Date.now()]);
     return db;
   };

@@ -111,7 +111,24 @@ export function thread(definition) {
   // The last definition made is the worker's: a thread in front is made after the one it imports.
   // A guard, once set, stays: a thread behind the paper venue can't clear it by making itself again.
   guard = definition.guard ?? guard;
-  const handlers = { ...serves, ...tools };
+  const effectiveServes = { ...serves };
+  if (typeof effectiveServes.quote === "function" && typeof effectiveServes.quotes !== "function") {
+    effectiveServes.quotes = async (input, env) => {
+      const lists = Array.isArray(input?.lists) ? input.lists : [];
+      const at = input?.at;
+      const items = [];
+      for (const assets of lists) {
+        try {
+          const q = await effectiveServes.quote(at === undefined ? { assets } : { assets, at }, env);
+          items.push({ assets, quote: q });
+        } catch (error) {
+          items.push({ assets, error: error instanceof Error ? error.message : String(error) });
+        }
+      }
+      return { items };
+    };
+  }
+  const handlers = { ...effectiveServes, ...tools };
 
   async function heard(message, env) {
     if (message.t === "rooms") {
@@ -141,7 +158,7 @@ export function thread(definition) {
     definition,
     async fetch(request, env) {
       const { pathname } = new URL(request.url);
-      if (pathname === "/kit/hello") return Response.json({ kit: 1, tools: Object.keys(tools), serves: Object.keys(serves) });
+      if (pathname === "/kit/hello") return Response.json({ kit: 1, tools: Object.keys(tools), serves: Object.keys(effectiveServes) });
       if (pathname !== "/kit" || request.headers.get("Upgrade") !== "websocket") return new Response("this thread speaks agentix:thread", { status: 404 });
       // The socket lives in the thread's one Durable Object, which is never evicted: everything the thread
       // does, a venue's push included, happens there, on the same connection (rules "The transport").

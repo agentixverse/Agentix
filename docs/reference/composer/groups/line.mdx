@@ -1,39 +1,76 @@
 ---
 title: "line"
-description: "A group whose children run in order. When one passes, the next listens."
+description: "Runs children in strict sequence (0 → N-1), lexically scoping let and as bindings to subsequent siblings."
 ---
 
-import Fields from "/snippets/schema/group/line.mdx";
+A `line` combinator runs its `children` in strict order from first to last. Once a child completes, it never re-runs within the same pass, and any `let` or `call` (`as`) bindings it introduced stay in lexical scope for all following siblings and their descendants.
 
-<Note>**Settled, partly built.** Built in the composer (build plan 6.4b): rule 1. A copy per coin under `each` (rule 2) runs with the loop, 6.6a. Decided 2026-11-14: connection names `body`, `as_of`, `age`; built in 6.7e. [How to read the spec](/reference/conventions).</Note>
+## Shape
 
-A `line` holds blocks and groups that run in order. When one passes, the next listens.
-
-## Schema
-
-{/* schema: group.json */}
-```json One copy per coin
-{ "id": "ex_21", "type": "line", "title": "trend trade", "each": "majors", "children": [
-  { "id": "ex_22", "type": "logic", "title": "breakout", "pass": "majors.body[0].close > sma50.body" },
-  { "id": "ex_23", "type": "order", "title": "buy", "via": "venue", "bound": "once", "fields": { "side": "buy", "type": "market", "qty": { "cel": "size" } }, "ask": { "deadline": "30s", "catch": { "retry": 3 } } } ] }
+```json
+{
+  "id": "entry_flow",
+  "kind": "line",
+  "title": "Sweep entry & management",
+  "state": {
+    "high_water": "0.0"
+  },
+  "children": [
+    {
+      "id": "wait_setup",
+      "kind": "wait",
+      "if": "bars.body[0].close > indicators.ema({'real': bars.body.map(b, b.close), 'time_period': 50})[0]"
+    },
+    {
+      "id": "capture_atr",
+      "kind": "let",
+      "values": {
+        "atr": "indicators.atr({'high': bars.body.map(b, b.high), 'low': bars.body.map(b, b.low), 'close': bars.body.map(b, b.close), 'time_period': 14})[0]"
+      }
+    },
+    {
+      "id": "buy",
+      "kind": "call",
+      "tool": "main.trade",
+      "input": {
+        "spot": {
+          "assets": { "cel": "pair" },
+          "side": "buy",
+          "type": "market",
+          "qty": 1.0
+        }
+      },
+      "as": "entry"
+    }
+  ]
+}
 ```
 
 ## Fields
 
-<Fields />
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `id` | `string` | Yes | Unique node id across the tree (`^[a-z][a-z0-9_-]*$`). |
+| `kind` | `"line"` | Yes | Combinator kind. |
+| `children` | `Node[]` | Yes | Ordered list of child combinators or leaves (`0 → N-1`). |
+| `title` | `string` | No | Human-readable label shown on the Studio canvas. |
+| `tags` | `string[]` | No | Optional labels for UI grouping and Scout/operator inspection. |
+| `each` | `string` | No | Name of a multi-asset room in `rooms`. Runs one isolated copy of the `line` per asset list. |
+| `state` | `Record<string, string>` | No | Cross-cycle mutable accumulators initialized once when the `line` activates (bare CEL init expressions), read as `state.<name>` and mutated via [`set`](/reference/composer/blocks/set). |
 
 ## Rules
 
-1. Children run in order. When one passes, the next runs in the same cycle and sees what the one that passed wrote, until one doesn't pass or must ask the door or the scout.
-2. A group with `each` runs one copy per list, each with its own state. The copies are isolated from one another's states and stores, as the children of an `all` are (`all` rule 5). A `set` a copy makes on a block outside the copies reaches the copies after it at once, as in an `all`. Once the group passes, the blocks after it in their `line` see what every copy wrote. A block outside such a group reads every list together, as a list in asset order ([connections](/reference/composer/connections), rule 8). A group under `each` passes when every copy has passed: a copy that never passes holds the group, as a block that never passes holds its line.
-3. A group can be collapsed to one card with its title.
-
-## Use
-
-Use a `line` for steps in order: watch for a setup, confirm it, then place the order.
+1. **Strict sequence:** Children run in order `0 → N-1`. When a child completes synchronously (such as `let`, `set`, or a `wait` whose condition is already `true`), the next child runs immediately in the same cycle until a child pauses (`wait` is `false`), awaits an effectful `call`, or the `line` finishes.
+2. **Earlier steps never re-run:** Once child `i` has completed, the runtime advances its cursor to `i + 1` and never re-evaluates child `i` during that activation of the `line`.
+3. **Lexical scoping:** Bindings introduced by [`let`](/reference/composer/blocks/let) and [`call`](/reference/composer/blocks/call) (`as`) are visible to every subsequent sibling (`j > i`) and all descendants of those siblings. They are never visible to earlier siblings or outside the enclosing `line`.
+4. **Scoped `state`:** Keys declared in `state` initialize once when the `line` enters, persist across cycles while the `line` is active, and are read via `state.<name>`. Only [`set`](/reference/composer/blocks/set) may mutate declared `state` keys.
+5. **Per-asset copies (`each`):** When `each` names a multi-asset room in `rooms`, the `line` spawns one isolated copy per asset list, each with its own cursor, lexical bindings, and `state`. The `line` completes when every copy completes. Nested `each` inside an already-`each` combinator is refused at `check()`.
+6. **Auto-commit on money calls:** Passing any `money` call (`<orb>.trade`, `<orb>.transfer`) inside a `line` automatically commits the mission and locks all prior steps so live edits cannot rewind before money moved.
 
 ## See also
 
-- [Blocks](/reference/composer/blocks/overview)
 - [`if`](/reference/composer/groups/if)
 - [`all`](/reference/composer/groups/all)
+- [`race`](/reference/composer/groups/race)
+- [`watch`](/reference/composer/groups/watch)
+- [Leaves overview](/reference/composer/blocks/overview)

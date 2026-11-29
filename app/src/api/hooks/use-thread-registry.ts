@@ -17,9 +17,10 @@
  * `useThreadAssets`) are cut — no new-host twin, listed in the P2 report.
  */
 
-import { useQuery, type UseQueryResult } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 
-import api from "@/api/client";
+import api, { ApiError } from "@/api/client";
+import type { PublicRelease } from "@/threads/install";
 
 /** One installed release, as `GET /threads` answers it. */
 export interface ThreadRelease {
@@ -30,6 +31,10 @@ export interface ThreadRelease {
   trusted_by: string | null;
   scan: { flags: string[]; checked: string[]; not_checked: string[] } | null;
   kind: string;
+  group?: string | null;
+  offline?: boolean;
+  network?: { id?: string; custody?: string } | null;
+  requires?: { network?: string } | null;
   hosts: string[];
   permissions: string[];
   account: string | null;
@@ -56,5 +61,59 @@ export function useThreadRegistry(): UseThreadsResult {
     },
     staleTime: 5 * 60 * 1000,
     refetchOnWindowFocus: false,
+  });
+}
+
+/**
+ * One row per thread name, with sector installation state and the orbs and
+ * deployments using the thread.
+ */
+export interface SectorThreadRow {
+  name: string;
+  kind: string;
+  installed: boolean;
+  installed_at: number | null;
+  release: PublicRelease;
+  used_by: { orbs: number[]; deployments: number[] };
+}
+
+const sectorThreadsKey = (sectorId: number | null | undefined) => ["sector-threads", sectorId] as const;
+
+/** The selected sector's installed and available threads. */
+export function useSectorThreads(sectorId: number | null | undefined): UseQueryResult<SectorThreadRow[], Error> {
+  return useQuery({
+    queryKey: sectorThreadsKey(sectorId),
+    queryFn: async () => {
+      const { data } = await api.get<SectorThreadRow[]>(`/sectors/${sectorId}/threads`);
+      return data;
+    },
+    enabled: sectorId !== null && sectorId !== undefined,
+    retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 2,
+  });
+}
+
+/** Install a thread in a sector (idempotent: 200 with the row). */
+export function useInstallSectorThread(sectorId: number | null | undefined) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (name: string) => {
+      const { data } = await api.post<SectorThreadRow>(
+        `/sectors/${sectorId}/threads/${encodeURIComponent(name)}/install`,
+        {},
+      );
+      return data;
+    },
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: sectorThreadsKey(sectorId) }),
+  });
+}
+
+/** Uninstall a thread from a sector. A 409 carries the server's sentence, shown verbatim. */
+export function useUninstallSectorThread(sectorId: number | null | undefined) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (name: string) => {
+      await api.delete(`/sectors/${sectorId}/threads/${encodeURIComponent(name)}`);
+    },
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: sectorThreadsKey(sectorId) }),
   });
 }

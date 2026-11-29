@@ -45,27 +45,6 @@ type SlideKey =
   | "review"
   | "profile";
 
-/**
- * Slide 6: Sector name.
- *
- * (Renamed from `SectorPolicySlide` — E16. The policy collection it was named
- * for was removed in R10; the name was the last policy-era word in app/.)
- *
- * ── WHAT WAS REMOVED AND WHY ──────────────────────────────────────────────
- * This slide also demanded 50–2000 characters of "Sector Policy" — the ideals
- * and goals for the agents in the sector. Every character of it was deleted on
- * arrival: `sectorController.createSector` hardcodes `policy_prompt: ""` and
- * discards the body's value, and policies themselves were replaced by
- * strategies. First-run was making people write an essay to satisfy a validator
- * for a concept that no longer exists — a fake obligation, and the most
- * expensive kind, because it was the first thing anyone did here.
- *
- * The COPY is parked, not deleted — see `PARKED_POLICY_COPY` in
- * `constants/parked-onboarding-copy.ts`. First-run prose capture is coming back
- * in a later round, where what the user writes seeds a real strategy draft file
- * instead of a discarded column. The words were the good part; the destination
- * was the problem.
- */
 function SectorNameSlide({
   onValidationChange,
 }: {

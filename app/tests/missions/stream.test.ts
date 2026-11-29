@@ -39,7 +39,7 @@ describe('streamMissionJournal', () => {
   const originalFetch = globalThis.fetch
 
   /** A fetch that stands in for the stream and the journal read. */
-  function fakeFetch(responses: { stream?: string[]; journal?: JournalEntry[] }) {
+  function fakeFetch(responses: { stream?: string[]; journal?: JournalEntry[] }, refills: number[] = []) {
     globalThis.fetch = (async (url: string) => {
       if (String(url).includes('/stream')) {
         const body = new ReadableStream({
@@ -51,6 +51,7 @@ describe('streamMissionJournal', () => {
         return new Response(body, { headers: { 'content-type': 'text/event-stream' } })
       }
       const after = Number(/after=(\d+)/.exec(String(url))?.[1] ?? -1)
+      refills.push(after)
       return new Response(JSON.stringify((responses.journal ?? []).filter((e) => e.seq > after)), {
         headers: { 'content-type': 'application/json' },
       })
@@ -76,16 +77,18 @@ describe('streamMissionJournal', () => {
 
   test('a gap in seq refetches from the last seq held (journal rule 10)', async () => {
     const heard: JournalEntry[] = []
+    const refills: number[] = []
     fakeFetch({
       stream: [`event: chat\ndata: ${JSON.stringify(entry(5))}\n\n`, `event: chat\ndata: ${JSON.stringify(entry(8))}\n\n`],
       journal: [entry(6), entry(7)],
-    })
+    }, refills)
     const off = streamMissionJournal(1, 7, (e) => heard.push(e), { sinceSeq: 4 })
     await sleep()
     await sleep()
     off()
     globalThis.fetch = originalFetch
-    expect(heard.map((e) => e.seq)).toEqual([5, 6, 7])
+    expect(refills).toEqual([5])
+    expect(heard.map((e) => e.seq)).toEqual([5, 6, 7, 8])
   })
 
   test('the off function stops the loop', async () => {

@@ -1,0 +1,60 @@
+---
+title: "let"
+description: "Evaluates CEL expressions in declaration order and binds immutable lexical variables into the enclosing line scope."
+---
+
+A `let` leaf computes one or more immutable lexical variables and binds them into the enclosing [`line`](/reference/composer/groups/line) scope for all subsequent siblings and their descendants.
+
+`let` exists **only** as a leaf node — combinators do not carry an inline `let` property.
+
+## Shape
+
+```json
+{
+  "id": "levels",
+  "kind": "let",
+  "title": "Compute risk, stop, and target",
+  "values": {
+    "risk": "max(entry.price - sweep_low, risk_atr * atr)",
+    "stop": "entry.price - risk",
+    "target": "entry.price + tp_r * risk"
+  }
+}
+```
+
+### Unwrapping a `try: true` call result
+
+```json
+{
+  "id": "resolve_verdict",
+  "kind": "let",
+  "values": {
+    "verdict": "scout_res.ok ? scout_res.value : {'go': true, 'qty': 1.0}"
+  }
+}
+```
+
+## Fields
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `id` | `string` | Yes | Unique node id across the tree (`^[a-z][a-z0-9_-]*$`). |
+| `kind` | `"let"` | Yes | Leaf kind. |
+| `values` | `Record<string, string>` | Yes | Map of variable name → bare CEL expression, evaluated sequentially in declaration order. |
+| `title` | `string` | No | Human-readable label shown on the Studio canvas. |
+| `tags` | `string[]` | No | Optional labels for UI grouping and Scout/operator inspection. |
+
+## Rules
+
+1. **Sequential declaration order:** Each entry in `values` may reference earlier entries declared in the same `let` node (for example, `stop` and `target` reading `risk` above). Circular references are refused at `check()`.
+2. **Immutable lexical scope:** Bindings are frozen once the `let` completes and are visible to every subsequent sibling in the enclosing `line` (and any nested combinators inside those siblings). They cannot be mutated — for cross-cycle mutable accumulators, declare `state` on a combinator and update it with [`set`](/reference/composer/blocks/set).
+3. **No shadowing:** A `let` binding may not shadow a declared `uses` handle, `inputs` key, `rooms` key, existing in-scope `let`/`as` binding, or reserved identifier (`state`, `now`).
+4. **Pure formulas only:** `values` entries are bare CEL strings. They may call `pure: true` thread tools (automatically batched and deduplicated in Phase 1); `effect` and `money` tools are refused at `check()`.
+5. **Synchronous completion:** A `let` leaf completes in the same cycle it is entered and immediately advances to the next node in its `line`.
+
+## See also
+
+- [`set`](/reference/composer/blocks/set)
+- [`line`](/reference/composer/groups/line)
+- [`call`](/reference/composer/blocks/call)
+- [Leaves overview](/reference/composer/blocks/overview)

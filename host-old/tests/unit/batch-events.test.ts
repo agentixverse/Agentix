@@ -22,17 +22,27 @@ const base = (file: unknown) => ({
   missions: [],
 });
 const strategy = {
-  connections: { bars: { room, assets: [assets], last: 2 } },
+  agentix: 2,
+  name: "batch-events-test",
+  uses: { main: { orb: thread } },
+  inputs: { pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: [...assets] } },
+  rooms: { bars: { from: "main", room: "market.{assets}.bar.1m", assets: ["pair"], last: 2 } },
+  tree: { id: "root", kind: "wait", if: "size(bars.body) > 0" },
 };
 
 describe("batchEvents (6.10a R2)", () => {
   test("a data item whose visible_at comes after its time arrives after a bar that closed between them", () => {
     const input = {
       ...base({
-        connections: {
-          bars: { room, assets: [assets], last: 2 },
-          data_scores: { room: "data.parity-net.news-eth", last: 1 },
+        agentix: 2,
+        name: "batch-events-data",
+        uses: { main: { orb: thread } },
+        inputs: { pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: [...assets] } },
+        rooms: {
+          bars: { from: "main", room: "market.{assets}.bar.1m", assets: ["pair"], last: 2 },
+          data_scores: { from: "main", room: "data.news-eth", last: 1 },
         },
+        tree: { id: "root", kind: "wait", if: "size(bars.body) > 0" },
       }),
       data: { scores: [{ visible_at: 150_000, fields: { score: 1 } }] },
     } as never;
@@ -48,7 +58,7 @@ describe("batchEvents (6.10a R2)", () => {
   // A strategy names its room with `{assets}` (rooms rule 4); its `last` still holds, so a block
   // reading close(1) sees the bar before (threads/rooms: a room's message is its newest `last` items, newest first).
   test("a room written with {assets} gets its last items, newest first", () => {
-    const all = batchEvents(base({ connections: { bars: { room: "market.parity-net.{assets}.bar.1m", assets: [assets], last: 2 } } }) as never);
+    const all = batchEvents(base(strategy) as never);
     const bodies = all.filter((e) => e.kind === "data").map((e) => (e as { body: { time: number }[] }).body.map((b) => b.time));
     expect(bodies).toEqual([[0], [60_000, 0], [120_000, 60_000], [180_000, 120_000]]);
   });
@@ -62,10 +72,15 @@ describe("batchEvents (6.10a R2)", () => {
 
   test("a connection with no past and no in_test refuses by name; in_test silences it", () => {
     const file = {
-      connections: {
-        bars: { room, assets: [assets], last: 1 },
-        data_scores: { room: "data.parity-net.news-eth", last: 1 },
+      agentix: 2,
+      name: "batch-events-no-past",
+      uses: { main: { orb: thread } },
+      inputs: { pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: [...assets] } },
+      rooms: {
+        bars: { from: "main", room: "market.{assets}.bar.1m", assets: ["pair"], last: 1 },
+        data_scores: { from: "main", room: "data.news-eth", last: 1 },
       },
+      tree: { id: "root", kind: "wait", if: "size(bars.body) > 0" },
     };
     let error: unknown;
     try {
@@ -74,13 +89,14 @@ describe("batchEvents (6.10a R2)", () => {
       error = e;
     }
     expect(error).toBeInstanceOf(Refusal);
-    expect((error as Error).message).toBe("the data_scores connection has no past to replay");
+    expect((error as Error).message).toBe("the data_scores room has no past to replay");
     expect(() =>
       batchEvents({
         ...base({
-          connections: {
-            bars: { room, assets: [assets], last: 1 },
-            data_scores: { room: "data.parity-net.news-eth", last: 1, in_test: "block" },
+          ...file,
+          rooms: {
+            bars: { from: "main", room: "market.{assets}.bar.1m", assets: ["pair"], last: 1 },
+            data_scores: { from: "main", room: "data.news-eth", last: 1, in_test: "block" },
           },
         }),
         data: { scores: [] },
@@ -131,10 +147,13 @@ describe("batchEvents (6.10a R2)", () => {
     db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'x', 'live', 'active', '{}', 's', 'h', 1)").run();
     db.query("INSERT INTO missions (id, sector_id, started_by, state, command_id, command_hash, created_at, deployment_id) VALUES (1, 1, 'host', 'live', 'a', 'h', 1, 7)").run();
     append(db, { sector_id: 1, mission_id: 1, type: "mission.started", by: { kind: "host" }, content: { deployment_id: 7, version: "1", lane: {} } });
-    append(db, { sector_id: 1, mission_id: 1, type: "scout.answered", by: { kind: "scout" }, cause: "scout-1", content: { tool: "a", input: { n: 1 }, changed: [], refused: [] } });
+    const from = Date.now();
+    append(db, { sector_id: 1, mission_id: 1, at: 1, type: "scout.answered", by: { kind: "scout" }, cause: "scout-1", content: { tool: "a", input: { n: 1 }, changed: [], refused: [] } });
     append(db, { sector_id: 1, mission_id: 1, type: "scout.answered", by: { kind: "scout" }, cause: "scout-1", content: { tool: "b", input: { n: 2 }, changed: [], refused: [] } });
-    const got = journalForDeployment(db, 7, 0, Date.now() + 1);
+    const got = journalForDeployment(db, 7, from, Date.now() + 1);
     expect(Object.keys(got.scoutAnswered)).toEqual(["scout-1"]);
     expect(got.scoutAnswered["scout-1"]!.map((r) => r.tool)).toEqual(["a", "b"]);
+    expect(got.scoutAnswered["scout-1"]![0]!.at).toBe(1);
+    expect(got.scoutAnswered["scout-1"]![0]!.visible_at).toBeGreaterThanOrEqual(from);
   });
 });

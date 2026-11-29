@@ -1,23 +1,26 @@
 {/* Made by packages/spec/build.ts from the shape "strategy". Don't edit: run `bun run build` there. */}
 
-<ResponseField name="agentix" type={"1"} required>
-  The file format's number.
+<ResponseField name="agentix" type={"2"} required>
+  Strategy file format version.
 </ResponseField>
 <ResponseField name="name" type={"string"} required>
-  Lowercase letters, digits and `-`.
+  Lowercase strategy slug.
 </ResponseField>
 <ResponseField name="directions" type={"string"}>
-  How the user trades, in their own words. The scout reads it.
+  Plain-English strategy intent read by the Scout and displayed in Studio.
 </ResponseField>
-<ResponseField name="explore" type={"object | \"once\""}>
-  How often to check whether to start an exploration, such as `&#123; "every": "2s" &#125;`, or `once`: one exploration in the deployment's life. Read once, at deploy, and it can be changed for one deployment without a new version.
+<ResponseField name="explore" type={"\"once\" | object"}>
+  Mission exploration cadence.
 </ResponseField>
-<ResponseField name="connections" type={"object"} required>
-  Name → connection.
+<ResponseField name="uses" type={"object"} required>
+  Explicit object-capability handles (`orb` or `thread`).
 </ResponseField>
-<ResponseField name="tree" type={"group"} required>
-  One group, holding blocks and groups.
+<ResponseField name="inputs" type={"object"}>
+  Read-only strategy parameters.
 </ResponseField>
-<ResponseField name="let" type={"object"}>
-  Named CEL expressions scoped to this strategy or group, evaluated in dependency order.
+<ResponseField name="rooms" type={"object"}>
+  Relative room subscriptions.
+</ResponseField>
+<ResponseField name="tree" type={"node"} required>
+  Root node of the fractal strategy tree.
 </ResponseField>

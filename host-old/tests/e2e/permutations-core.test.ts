@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startTrade } from "../fixtures/start-trade";
 import { THREADS, LIVE_PAGE, SET_UP, type Host, drainHosts, table, fresh, until, boot, stop, sectorOn, orbBody, noExploration } from "../fixtures/permutations-harness";
+import { installEverythingOver } from "../fixtures/install";
 
 describe("orb", () => {
   afterAll(drainHosts, 30_000);
@@ -88,6 +89,7 @@ describe("sector", () => {
   async function sectorIn(state: string, withOrb = false) {
     const body = { command_id: fresh(), name: "S", mode: "paper" };
     const s = (await h.call("POST", "/sectors", body)).body;
+    await installEverythingOver(h.call, s.id);
     if (withOrb) await h.call("POST", "/orbs", orbBody(s.id));
     if (state === "archived") await h.call("POST", `/sectors/${s.id}/archive`);
     return { id: s.id as number, body };

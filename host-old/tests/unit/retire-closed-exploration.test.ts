@@ -9,28 +9,32 @@ import { createSector } from "../../src/tradespace/sectors";
 import { closeExploration } from "../../src/trading/positions";
 
 const STRATEGY = JSON.stringify({
-  agentix: 1,
+  agentix: 2,
   name: "f13-retire",
   directions: "t",
   explore: "once",
-  connections: {
-    bars: { room: "market.parity-net.x:OPEN-x:USDC.bar.1m", assets: [["x:OPEN", "x:USDC"]], last: 1, wake: "each" },
-    venue: { trade: "parity-net", mode: "spot", assets: ["x:OPEN", "x:USDC"] },
+  uses: { main: { orb: "parity-net" } },
+  inputs: {
+    pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["x:OPEN", "x:USDC"] },
+  },
+  rooms: {
+    bars: { from: "main", room: "market.{assets}.bar.1m", assets: ["pair"], last: 1, wake: "each" },
   },
   tree: {
-    type: "line",
-    title: "top",
     id: "n_top",
+    kind: "line",
+    title: "top",
     children: [
-      { id: "n_gate", type: "logic", title: "gate", pass: "bars.body[0].close > 100.0" },
+      { id: "n_gate", kind: "wait", title: "gate", if: "bars.body[0].close > 100.0" },
       {
         id: "n_buy",
-        type: "order",
+        kind: "call",
         title: "buy",
-        via: "venue",
-        bound: "once",
-        fields: { side: "buy", type: "market", qty: { cel: "1.0" }, stop_loss: { trigger_price: { cel: "90.0" } } },
-        ask: { deadline: "1h", catch: "up" },
+        tags: ["entry"],
+        tool: "main.trade",
+        deadline: "1h",
+        input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "1.0" }, stop_loss: { trigger_price: { cel: "90.0" } } } },
+        as: "entry",
       },
     ],
   },

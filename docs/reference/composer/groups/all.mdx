@@ -1,45 +1,74 @@
 ---
 title: "all"
-description: "A group whose children listen at the same time."
+description: "Runs all children concurrently and completes when every child completes."
 ---
 
-import Fields from "/snippets/schema/group/all.mdx";
+An `all` combinator activates all of its `children` concurrently and completes once **every** child has completed.
 
-<Note>**Settled, built** in the composer (build plan 6.4b), on the mission's holdings, which each pass is given. [How to read the spec](/reference/conventions).</Note>
+## Shape
 
-An `all` holds blocks and groups that listen at the same time.
-
-## Schema
-
-{/* schema: group.json */}
-```json A guard over one open trade
-{ "id": "ex_29", "type": "all", "title": "guard", "children": [
-  { "id": "ex_30", "type": "order", "title": "stop 2 atr", "via": "venue",
-    "fields": { "side": "sell", "type": "stop_loss", "qty": { "cel": "size" }, "trigger_price": { "cel": "sol.body[0].close - 2.0 * atr14.body" } },
-    "ask": { "deadline": "30s", "catch": { "retry": 3 } } },
-  { "id": "ex_31", "type": "line", "children": [
-    { "id": "ex_32", "type": "logic", "title": "lost trend", "pass": "sol.body[0].close < sma50.body" },
-    { "id": "ex_33", "type": "order", "title": "sell", "via": "venue", "fields": { "side": "sell", "type": "market", "qty": { "cel": "size" } },
-      "ask": { "deadline": "30s", "catch": { "retry": 3 } } } ] } ] }
+```json
+{
+  "id": "post_entry_tasks",
+  "kind": "all",
+  "title": "Notify and place venue stop",
+  "children": [
+    {
+      "id": "notify_entry",
+      "kind": "call",
+      "tool": "tg.send",
+      "try": true,
+      "input": {
+        "text": { "cel": "'Entered SOL @ ' + string(entry.price)" },
+        "severity": "info"
+      }
+    },
+    {
+      "id": "place_stop",
+      "kind": "call",
+      "tool": "main.trade",
+      "input": {
+        "spot": {
+          "assets": { "cel": "pair" },
+          "side": "sell",
+          "type": "stop_loss",
+          "qty": { "cel": "entry.qty" },
+          "trigger_price": { "cel": "stop" }
+        }
+      },
+      "as": "stop_ord"
+    }
+  ]
+}
 ```
 
 ## Fields
 
-<Fields />
-
-## Use
-
-Use an `all` to guard one open trade with a stop, a time exit and a news listener at the same time.
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `id` | `string` | Yes | Unique node id across the tree (`^[a-z][a-z0-9_-]*$`). |
+| `kind` | `"all"` | Yes | Combinator kind. |
+| `children` | `Node[]` | Yes | Concurrent child combinators or leaves. |
+| `title` | `string` | No | Human-readable label shown on the Studio canvas. |
+| `tags` | `string[]` | No | Optional labels for UI grouping and Scout/operator inspection. |
+| `each` | `string` | No | Name of a multi-asset room in `rooms` to run one isolated copy per asset list. |
+| `state` | `Record<string, string>` | No | Cross-cycle mutable accumulators shared across children of this `all`, initialized once on entry. |
 
 ## Rules
 
-1. Every child starts listening when the `all` starts.
-2. The `all` ends when the trade it guards is out: the mission's fills show it holds nothing of the assets it traded, and nothing is in flight. Under `each`, that is the copy's own coin: one coin's holding never keeps another coin's `all` open. Its children still listening then stop, and move to `idle`. An `all` whose mission holds nothing and has nothing in flight when it starts never ends this way: it passes when any one of its children passes.
-3. When one child sells everything, the others keep listening until the fill lands. A sell of theirs for what is already gone is refused by the door ([the door](/reference/laws/door), rule 13).
-4. When the `all` ends, it passes, and the block after it in its `line` runs.
-5. Its children don't see one another's states or stores while it runs: each starts from the states and stores the `all` began its pass with. A `set` is the one write that crosses: a set an earlier child makes reaches the later children at once, in the same pass, so a child switched off by an earlier sibling doesn't run. A child earlier in the tree than the one that sets it still runs in that pass. So a set's effect inside an `all` depends on tree order, as it does in a line. Once it passes, the blocks after it in their `line` see what its children wrote ([the runtime](/reference/composer/runtime#rules), rule 4).
+1. **Concurrent activation:** Every child in `children` starts when `all` is entered.
+2. **Join semantics:** `all` completes only when **all** children have completed.
+3. **Never place an uncancelled `watch` inside `all`:** A [`watch`](/reference/composer/groups/watch) loop never completes on its own, so putting one directly inside `all` prevents `all` from ever completing. Use [`race`](/reference/composer/groups/race) when pairing a `watch` loop with terminal exit conditions.
+4. **Lexical isolation:** Siblings inside `all` do not see each other's `let` or `as` bindings while running concurrently. Shared cross-cycle mutations use an enclosing combinator's `state` and [`set`](/reference/composer/blocks/set).
+5. **Failure propagation:** If any child fails with an unhandled error (e.g., a non-`try` [`call`](/reference/composer/blocks/call) fails or times out), the `all` aborts and cancels remaining siblings.
+
+## Use
+
+Use `all` when independent steps must all finish before moving on — for example, waiting for multiple independent confirmations across rooms, or dispatching parallel non-dependent calls before proceeding. For mutually exclusive exits where the first condition wins, use [`race`](/reference/composer/groups/race).
 
 ## See also
 
-- [Blocks](/reference/composer/blocks/overview)
+- [`race`](/reference/composer/groups/race)
 - [`line`](/reference/composer/groups/line)
+- [`watch`](/reference/composer/groups/watch)
+- [Leaves overview](/reference/composer/blocks/overview)

@@ -1,12 +1,33 @@
 import * as React from "react";
 import { Link } from "@tanstack/react-router";
 import { AnimatePresence, motion } from "framer-motion";
-import { AlertTriangle, ArrowRight, Check, Code2, ExternalLink, Layers, OctagonX, Send, ShieldAlert, Sparkles, X, XCircle } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  Code2,
+  ExternalLink,
+  Layers,
+  OctagonX,
+  Plus,
+  Send,
+  ShieldAlert,
+  Sparkles,
+  Trash2,
+  X,
+  XCircle,
+} from "lucide-react";
 
 import { getApiErrorMessage } from "@/api/client";
 import type { HostDeployment } from "@/api/hooks/use-deployments";
 import type { MissionRow } from "@/api/hooks/use-trades";
-import { saveGroupRequest, templateChatRequest, useOrderSchema, type CheckAnswer } from "@/api/hooks/use-templates";
+import {
+  saveGroupRequest,
+  templateChatRequest,
+  useOrderSchema,
+  type CheckAnswer,
+} from "@/api/hooks/use-templates";
 import type { JournalRow } from "@/api/hooks/use-tests";
 import { closeRequest, killRequest, stopRequest } from "@/api/hooks/use-trades";
 import type { Orb } from "@/types/orb";
@@ -16,10 +37,15 @@ import { cn } from "@/utils";
 import { deploymentChatRequest } from "./api-extra";
 import {
   SPOT_ORDER_TYPES,
-  connectionKind,
+  decodeSourceRef,
   describeNode,
-  nodeConnections,
-  primaryTradeConnection,
+  encodeSourceRef,
+  extractSpotInput,
+  isCombinator,
+  isMoneyTool,
+  nodeReferences,
+  primaryOrbCapability,
+  removeNodeFromDoc,
   updateNodeInDoc,
   walkStrategyTree,
   type BuilderMode,
@@ -28,6 +54,8 @@ import {
   type SpotOrderType,
   type StrategyDoc,
   type StrategyNode,
+  type StrategyRoom,
+  type StrategyUse,
   type TimeInForce,
 } from "./types";
 
@@ -75,7 +103,14 @@ export function LiveDetailsPanel({
   onRefreshLive: () => void;
 }) {
   const { search } = nav;
-  const panelKey = search.mission != null ? `mission-${search.mission}` : search.source ? `source-${search.source}` : search.block ? `block-${search.block}` : "overview";
+  const panelKey =
+    search.mission != null
+      ? `mission-${search.mission}`
+      : search.source
+        ? `source-${search.source}`
+        : search.block
+          ? `block-${search.block}`
+          : "overview";
 
   return (
     <AnimatePresence mode="wait" initial={false}>
@@ -97,7 +132,13 @@ export function LiveDetailsPanel({
             onRefreshLive={onRefreshLive}
           />
         ) : search.source ? (
-          <LiveSourcePanel sourceKey={search.source} doc={doc} onChangeDoc={onChangeDoc} threads={threads} nav={nav} />
+          <LiveSourcePanel
+            sourceKey={search.source}
+            doc={doc}
+            onChangeDoc={onChangeDoc}
+            threads={threads}
+            nav={nav}
+          />
         ) : search.block ? (
           <LiveBlockPanel
             blockId={search.block}
@@ -118,7 +159,10 @@ export function LiveDetailsPanel({
             orbs={orbs}
             selectedOrbId={selectedOrbId}
             onSelectOrb={onSelectOrb}
+            sectorId={sectorId}
+            templateId={templateId}
             deployment={deployment}
+            journal={journal}
             nav={nav}
           />
         )}
@@ -127,7 +171,107 @@ export function LiveDetailsPanel({
   );
 }
 
-// ── Block Inspector ─────────────────────────────────────────────────────────────────────────────
+// ── Key-Value CEL Map Editor (`let.values`, `set.values`, `state`) ──────────────────────────────
+
+function CelMapEditor({
+  label,
+  prefix = "",
+  map,
+  onChange,
+  placeholderKey = "name",
+  placeholderExpr = "0.0",
+}: {
+  label: string;
+  prefix?: string;
+  map: Record<string, string>;
+  onChange: (next: Record<string, string> | undefined) => void;
+  placeholderKey?: string;
+  placeholderExpr?: string;
+}) {
+  const [newKey, setNewKey] = React.useState("");
+  const [newExpr, setNewExpr] = React.useState("");
+  const entries = Object.entries(map);
+
+  const updateKey = (k: string, expr: string) => {
+    onChange({ ...map, [k]: expr });
+  };
+
+  const removeKey = (k: string) => {
+    const next = { ...map };
+    delete next[k];
+    onChange(Object.keys(next).length > 0 ? next : undefined);
+  };
+
+  const addEntry = () => {
+    const k = newKey.trim();
+    if (!k) return;
+    onChange({ ...map, [k]: newExpr.trim() || placeholderExpr });
+    setNewKey("");
+    setNewExpr("");
+  };
+
+  return (
+    <div className="space-y-2.5 rounded-xl bg-muted/30 p-3.5 ring-1 ring-inset ring-border/70 dark:bg-black/20">
+      <div className="font-mono text-[10px] font-semibold tracking-[0.12em] text-muted-foreground/85 uppercase">
+        {label}
+      </div>
+      {entries.length === 0 ? (
+        <div className="text-[11.5px] text-muted-foreground">None declared.</div>
+      ) : (
+        <div className="space-y-2">
+          {entries.map(([k, expr]) => (
+            <div key={k} className="space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-[11px] font-semibold text-foreground">
+                  {prefix}
+                  {k}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => removeKey(k)}
+                  className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-destructive active:scale-[0.95]"
+                  aria-label={`Remove ${k}`}
+                >
+                  <Trash2 className="size-3" />
+                </button>
+              </div>
+              <input
+                value={expr}
+                onChange={(e) => updateKey(k, e.target.value)}
+                className="w-full rounded-lg border border-border/80 bg-background px-2.5 py-1.5 font-mono text-[11px] outline-none transition-colors focus:border-primary"
+              />
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="flex items-center gap-1.5 pt-1">
+        <input
+          value={newKey}
+          onChange={(e) => setNewKey(e.target.value)}
+          placeholder={placeholderKey}
+          className="w-24 rounded-lg border border-border/80 bg-background px-2 py-1 font-mono text-[11px] outline-none transition-colors focus:border-primary"
+        />
+        <input
+          value={newExpr}
+          onChange={(e) => setNewExpr(e.target.value)}
+          placeholder={placeholderExpr}
+          className="min-w-0 flex-1 rounded-lg border border-border/80 bg-background px-2 py-1 font-mono text-[11px] outline-none transition-colors focus:border-primary"
+        />
+        <button
+          type="button"
+          onClick={addEntry}
+          disabled={!newKey.trim()}
+          className="grid size-7 shrink-0 place-items-center rounded-lg border border-border/80 bg-card transition-[background-color,transform] duration-150 hover:bg-muted active:scale-[0.95] disabled:opacity-40"
+          aria-label="Add entry"
+        >
+          <Plus className="size-3.5" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ── Node Inspector (`agentix: 2` 9-primitive editor) ────────────────────────────────────────────
 
 function LiveBlockPanel({
   blockId,
@@ -154,92 +298,171 @@ function LiveBlockPanel({
   const flat = React.useMemo(() => walkStrategyTree(doc.tree), [doc.tree]);
   const parsed = flat.find((p) => p.id === blockId);
   const tab = nav.search.tab ?? "details";
-  const orderVia = parsed?.node.type === "order" ? parsed.node.via : undefined;
-  const viaConn = orderVia ? (doc.connections[orderVia] as { trade?: string; mode?: string } | undefined) : undefined;
-  const orderTypeNow = parsed?.node.type === "order" ? String(parsed.node.fields?.type ?? "market") : undefined;
-  const orderSchemaQuery = useOrderSchema(viaConn?.trade, viaConn?.mode ?? "spot", orderTypeNow);
+
+  const n = parsed?.node;
+  const isTradeCall = n?.kind === "call" && Boolean(n.tool?.endsWith(".trade"));
+  const isCloseCall = n?.kind === "call" && Boolean(n.tool?.endsWith(".close"));
+  const toolHandle = n?.tool?.split(".")[0];
+  const toolUse = toolHandle ? doc.uses[toolHandle] : undefined;
+  const orbName = toolUse && "orb" in toolUse ? toolUse.orb : undefined;
+  const spotInput = n ? extractSpotInput(n) : undefined;
+  const orderTypeNow = isTradeCall && spotInput ? String(spotInput.type ?? "market") : undefined;
+  const orderSchemaQuery = useOrderSchema(orbName, "spot", orderTypeNow);
   const orderSchema = orderSchemaQuery.data;
 
-  if (!parsed) {
+  const [rawInputText, setRawInputText] = React.useState("");
+  const [rawInputError, setRawInputError] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (n?.kind === "call") {
+      setRawInputText(JSON.stringify(n.input ?? {}, null, 2));
+      setRawInputError(null);
+    }
+  }, [parsed?.id, n?.kind, n?.input]);
+
+  if (!parsed || !n) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center text-[13px] text-muted-foreground">
-        <div>Block &ldquo;{blockId}&rdquo; not found in this strategy.</div>
-        <button type="button" onClick={() => nav.go({ block: undefined })} className="rounded-lg border px-3 py-1 text-xs font-semibold text-foreground hover:bg-muted">
+        <div>Node &ldquo;{blockId}&rdquo; not found in this strategy.</div>
+        <button
+          type="button"
+          onClick={() => nav.go({ block: undefined })}
+          className="rounded-lg border px-3 py-1 text-xs font-semibold text-foreground hover:bg-muted"
+        >
           Back to overview
         </button>
       </div>
     );
   }
 
-  const n = parsed.node;
   const refusals = (check?.refusals ?? []).filter(
-    (r) => r.block === parsed.number || r.pointer === parsed.pointer || r.pointer.startsWith(`${parsed.pointer}/`),
+    (r) =>
+      r.block === parsed.number ||
+      r.block === parsed.id ||
+      r.pointer === parsed.pointer ||
+      r.pointer.startsWith(`${parsed.pointer}/`),
   );
-  const connKeys = Object.keys(doc.connections);
-  const reads = nodeConnections(n, connKeys);
-  const blockJournal = journal.filter((j) => j.content.block === parsed.number || j.content.id === parsed.id).slice(-20).reverse();
+  const refs = nodeReferences(n, doc);
+  const totalRefs = refs.uses.length + refs.inputs.length + refs.rooms.length;
+  const blockJournal = journal
+    .filter((j) => j.content.block === parsed.number || j.content.id === parsed.id)
+    .slice(-20)
+    .reverse();
+
+  const roomKeys = Object.keys(doc.rooms ?? {});
+  const moneyCall = n.kind === "call" && isMoneyTool(n.tool);
 
   const patchNode = (patch: Partial<StrategyNode>) => {
     onChangeDoc(updateNodeInDoc(doc, parsed.id, (cur) => ({ ...cur, ...patch })));
   };
 
-  const patchOrderField = (fieldPatch: Record<string, unknown>) => {
+  const patchSpotField = (fieldPatch: Record<string, unknown>) => {
     onChangeDoc(
       updateNodeInDoc(doc, parsed.id, (cur) => {
-        const nextFields: Record<string, unknown> = { ...(cur.fields ?? {}), ...fieldPatch };
-        for (const [k, v] of Object.entries(nextFields)) {
-          if (v === undefined) delete nextFields[k];
+        const curInput = cur.input ?? {};
+        const curSpot =
+          curInput.spot && typeof curInput.spot === "object"
+            ? (curInput.spot as Record<string, unknown>)
+            : {};
+        const nextSpot: Record<string, unknown> = { ...curSpot, ...fieldPatch };
+        for (const [k, v] of Object.entries(nextSpot)) {
+          if (v === undefined) delete nextSpot[k];
         }
-        return { ...cur, fields: nextFields };
+        return { ...cur, input: { ...curInput, spot: nextSpot } };
       }),
     );
   };
 
+  const protectionForNode = (check?.protection ?? []).find(
+    (p) => p.entry_block === parsed.number || p.entry_block === parsed.id,
+  );
+
   return (
     <div className="flex h-full flex-col" data-testid="live-details-panel">
-      <div className="border-b px-5 pt-4 pb-3.5">
-        <div className="flex items-center gap-2 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
-          <span className="rounded bg-muted px-1 py-0.5 font-mono text-[10px] text-foreground">{parsed.number}</span>
-          <span>{n.type ?? "branch"}</span>
-          <span className="text-muted-foreground/40">·</span>
-          <span className="truncate">{n.title || parsed.id}</span>
-          <button type="button" onClick={() => nav.go({ block: undefined })} className="ml-auto rounded-md p-1 transition-colors hover:bg-muted active:scale-[0.95]" aria-label="close">
-            <X className="size-4" />
+      <div className="border-b border-border/60 px-4 pt-3 pb-3">
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => nav.go({ block: undefined })}
+            className="inline-flex cursor-pointer items-center gap-1 font-mono text-[10.5px] text-muted-foreground transition-colors hover:text-foreground"
+            aria-label="Back to strategy"
+          >
+            <ArrowLeft className="size-3" /> Strategy
           </button>
+          <div className="flex items-center gap-1">
+            {doc.tree.id !== parsed.id ? (
+              <button
+                type="button"
+                onClick={() => {
+                  onChangeDoc(removeNodeFromDoc(doc, parsed.id));
+                  nav.go({ block: undefined });
+                }}
+                title="Delete node"
+                aria-label="Delete node"
+                data-testid="delete-node-button"
+                className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive active:scale-[0.95]"
+              >
+                <Trash2 className="size-3.5" />
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => nav.go({ block: undefined })}
+              className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground active:scale-[0.95]"
+              aria-label="close"
+            >
+              <X className="size-4" />
+            </button>
+          </div>
         </div>
-        <div className="mt-2 text-[14px] leading-snug font-medium">{describeNode(n)}</div>
+        <div className="flex items-center gap-2 font-mono text-[10.5px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
+          <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-foreground tabular-nums">
+            {parsed.number}
+          </span>
+          <span className="text-primary">{n.kind}</span>
+          <span className="text-muted-foreground/40">·</span>
+          <span className="truncate text-[10.5px] tracking-normal normal-case">{parsed.id}</span>
+        </div>
+        <div className="mt-1.5 font-outfit text-[15px] leading-snug font-medium text-foreground">
+          {describeNode(n)}
+        </div>
       </div>
 
-      <div className="flex gap-1 border-b px-3" role="tablist">
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            role="tab"
-            aria-selected={tab === t.id}
-            onClick={() => nav.go({ tab: t.id })}
-            className={cn(
-              "relative px-2.5 py-2 text-[12px] font-medium transition-colors duration-150",
-              tab === t.id ? "text-foreground" : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            {t.label}
-            {tab === t.id ? (
-              <motion.span
-                layoutId="live-details-tab"
-                transition={{ type: "spring", visualDuration: 0.2, bounce: 0.1 }}
-                className="absolute inset-x-2 -bottom-px h-0.5 rounded-full bg-primary"
-              />
-            ) : null}
-          </button>
-        ))}
+      {/* Recessed tab bar matching orbs/$orbId.tsx */}
+      <div
+        className="flex items-center gap-4 border-b border-border/60 bg-muted/35 px-5 dark:bg-black/20"
+        role="tablist"
+      >
+        {TABS.map((t) => {
+          const active = tab === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => nav.go({ tab: t.id })}
+              className={cn(
+                "relative -mb-px cursor-pointer py-2.5 text-[12px] transition-colors",
+                active
+                  ? "font-semibold text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-primary"
+                  : "font-medium text-muted-foreground/80 hover:text-foreground",
+              )}
+            >
+              {t.label}
+            </button>
+          );
+        })}
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 text-[12.5px]">
         {tab === "details" ? (
           <div className="space-y-3">
             {refusals.map((r, idx) => (
-              <div key={`${r.code}-${idx}`} className="flex items-start gap-2 rounded-xl border border-red-500/40 bg-red-500/[0.06] px-3 py-2.5 text-[12px] text-red-700 dark:text-red-300">
+              <div
+                key={`${r.code}-${idx}`}
+                className="flex items-start gap-2 rounded-xl border border-red-500/40 bg-red-500/[0.06] px-3 py-2.5 text-[12px] text-red-700 dark:text-red-300"
+              >
                 <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
                 <div>
                   <div className="font-mono text-[10.5px] font-semibold">{r.code}</div>
@@ -249,7 +472,9 @@ function LiveBlockPanel({
             ))}
 
             <label className="block space-y-1">
-              <span className="text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">Title</span>
+              <span className="text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">
+                Title
+              </span>
               <input
                 value={n.title ?? ""}
                 onChange={(e) => patchNode({ title: e.target.value || undefined })}
@@ -257,413 +482,537 @@ function LiveBlockPanel({
               />
             </label>
 
-            {n.type === "listen" ? (
-              <div className="space-y-2 rounded-xl border bg-muted/30 p-3">
-                <div className="text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">Listener</div>
-                <div className="flex items-center justify-between gap-2 text-[12px]">
-                  <span className="text-muted-foreground">Room connection</span>
-                  <span className="rounded bg-background px-2 py-0.5 font-mono text-[11.5px]">{n.on ?? "—"}</span>
-                </div>
-                <label className="flex cursor-pointer items-center gap-1.5 text-[12px]">
-                  <input
-                    type="checkbox"
-                    checked={!!n.notify}
-                    onChange={(e) => patchNode({ notify: e.target.checked || undefined })}
-                    className="accent-primary"
-                  />
-                  <span>Notify scout when triggered</span>
-                </label>
-              </div>
-            ) : null}
-
-            {n.type === "logic" && (n.asks_scout || n.asks_user) ? (
-              <div className="space-y-1.5 rounded-xl border bg-muted/30 p-3 text-[12px]">
-                <div className="text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">
-                  {n.asks_scout ? "Scout gate" : "User approval gate"}
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">Asks for</span>
-                  <span className="rounded bg-background px-2 py-0.5 font-mono text-[11.5px]">{n.asks_scout ?? n.asks_user}</span>
-                </div>
-                {n.ask?.deadline ? (
-                  <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">Deadline</span>
-                    <span className="font-mono text-[11.5px]">{n.ask.deadline}</span>
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-
-            {n.keep && Object.keys(n.keep).length > 0 ? (
-              <div className="space-y-1.5 rounded-xl border bg-muted/30 p-3">
-                <div className="text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">Saved store (`keep`)</div>
-                {Object.entries(n.keep).map(([k, expr]) => (
-                  <div key={k} className="flex items-center justify-between gap-2 text-[11.5px]">
-                    <span className="font-mono font-semibold">{k}</span>
-                    <span className="truncate font-mono text-muted-foreground">{expr}</span>
-                  </div>
-                ))}
-              </div>
-            ) : null}
-
-            {n.type === "logic" || n.type === "listen" ? (
+            {/* `watch` room trigger */}
+            {n.kind === "watch" ? (
               <label className="block space-y-1">
-                <span className="text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">Pass (CEL formula)</span>
-                <input
-                  value={n.pass ?? ""}
-                  onChange={(e) => patchNode({ pass: e.target.value || undefined })}
+                <span className="text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">
+                  On room (`on`)
+                </span>
+                <select
+                  value={n.on ?? ""}
+                  onChange={(e) => patchNode({ on: e.target.value })}
+                  className="w-full rounded-lg border bg-background px-2.5 py-1.5 font-mono text-[12px] outline-none focus:border-primary"
+                >
+                  {roomKeys.length === 0 ? <option value={n.on ?? ""}>{n.on ?? "—"}</option> : null}
+                  {roomKeys.map((rk) => (
+                    <option key={rk} value={rk}>
+                      {rk}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
+
+            {/* Condition (`if`) on `wait`, `if`, and `watch` */}
+            {n.kind === "wait" || n.kind === "if" || n.kind === "watch" ? (
+              <label className="block space-y-1">
+                <span className="text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">
+                  Condition (`if` CEL){n.kind === "watch" ? " — optional" : ""}
+                </span>
+                <textarea
+                  rows={3}
+                  value={n.if ?? ""}
+                  onChange={(e) => patchNode({ if: e.target.value || undefined })}
+                  placeholder={n.kind === "watch" ? "Run on every message if blank…" : "bars.body[0].close > target"}
                   className="w-full rounded-lg border bg-background px-2.5 py-1.5 font-mono text-[11.5px] outline-none focus:border-primary"
                 />
               </label>
             ) : null}
 
-            {parsed.isBranch ? (
-              <label className="block space-y-1">
-                <span className="text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">Branch guard (CEL)</span>
+            {/* `wait` optional commit */}
+            {n.kind === "wait" ? (
+              <label className="flex cursor-pointer items-center gap-2 text-[12px]">
                 <input
-                  value={n.guard ?? ""}
-                  onChange={(e) => patchNode({ guard: e.target.value || undefined })}
-                  placeholder="Leave blank for fallback branch"
-                  className="w-full rounded-lg border bg-background px-2.5 py-1.5 font-mono text-[11.5px] outline-none focus:border-primary"
+                  type="checkbox"
+                  checked={!!n.commit}
+                  onChange={(e) => patchNode({ commit: e.target.checked || undefined })}
+                  className="accent-primary"
                 />
+                <span>Explicit commit barrier (`commit: true`)</span>
               </label>
             ) : null}
 
-            {n.type === "order" ? (
-              <div className="space-y-2.5 rounded-xl border bg-muted/30 p-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">
-                    {(orderSchema?.mode ?? viaConn?.mode ?? "spot").toUpperCase()} order fields
-                  </div>
-                  {orderSchema && !orderSchema.venue_supports_stops ? (
-                    <span className="rounded bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">
-                      Harness-managed exits
-                    </span>
-                  ) : null}
-                </div>
-                {orderSchema && !orderSchema.venue_supports_stops ? (
-                  <p className="text-[11px] leading-snug text-muted-foreground">
-                    This venue does not support native resting stops. Exits are harness-managed — Agentix must stay online to exit.
-                  </p>
-                ) : null}
-                <div className="grid grid-cols-2 gap-2">
-                  {String(n.fields?.type ?? "market") !== "close" ? (
-                    <label className="space-y-1">
-                      <span className="text-[10.5px] text-muted-foreground">Side</span>
-                      <select
-                        value={String(n.fields?.side ?? "buy")}
-                        onChange={(e) => patchOrderField({ side: e.target.value })}
-                        className="w-full rounded-lg border bg-background px-2 py-1 font-medium outline-none"
-                      >
-                        <option value="buy">buy</option>
-                        <option value="sell">sell</option>
-                      </select>
-                    </label>
-                  ) : (
-                    <div className="space-y-1">
-                      <span className="text-[10.5px] text-muted-foreground">Action</span>
-                      <div className="rounded-lg border bg-muted/40 px-2 py-1 text-[11.5px] font-medium text-muted-foreground">
-                        Mode-agnostic close
-                      </div>
-                    </div>
-                  )}
-                  <label className="space-y-1">
-                    <span className="text-[10.5px] text-muted-foreground">Order type</span>
-                    <select
-                      value={String(n.fields?.type ?? "market")}
-                      onChange={(e) => {
-                        const nextType = e.target.value as SpotOrderType | "close";
-                        const extra: Record<string, unknown> = { type: nextType };
-                        if (nextType === "close") {
-                          extra.side = undefined;
-                          if (!n.fields?.qty) extra.qty = "held";
-                        } else if (!n.fields?.side) {
-                          extra.side = "buy";
-                        }
-                        if (nextType === "stop_loss" || nextType === "stop_loss_limit" || nextType === "take_profit" || nextType === "take_profit_limit") {
-                          if (!n.fields?.trigger_price) extra.trigger_price = { cel: "bars.body[0].close * 0.95" };
-                        } else {
-                          extra.trigger_price = undefined;
-                        }
-                        if (nextType === "limit" || nextType === "stop_loss_limit" || nextType === "take_profit_limit") {
-                          if (!n.fields?.price) extra.price = { cel: "bars.body[0].close" };
-                          if (!n.fields?.time_in_force) extra.time_in_force = "gtc";
-                        } else {
-                          extra.price = undefined;
-                          extra.post_only = undefined;
-                        }
-                        if (nextType === "oco") {
-                          extra.stop_loss = { trigger_price: { cel: "bars.body[0].close * 0.95" } };
-                          extra.take_profit = { trigger_price: { cel: "bars.body[0].close * 1.08" } };
-                        } else if (!orderSchema?.brackets) {
-                          extra.stop_loss = undefined;
-                          extra.take_profit = undefined;
-                        }
-                        patchOrderField(extra);
-                      }}
-                      className="w-full rounded-lg border bg-background px-2 py-1 font-medium outline-none"
-                    >
-                      {orderSchema?.subtypes?.length ? (
-                        <>
-                          <optgroup label="Execution">
-                            {orderSchema.subtypes
-                              .filter((s) => s.category === "execution")
-                              .map((s) => (
-                                <option key={s.type} value={s.type}>
-                                  {s.type === "close" ? "Close (mode-agnostic)" : s.type}
-                                </option>
-                              ))}
-                          </optgroup>
-                          {orderSchema.subtypes.some((s) => s.category === "venue_protection") ? (
-                            <optgroup label="Venue Protection (survives offline)">
-                              {orderSchema.subtypes
-                                .filter((s) => s.category === "venue_protection")
-                                .map((s) => (
-                                  <option key={s.type} value={s.type}>
-                                    {s.type.replaceAll("_", " ")} ✓
-                                  </option>
-                                ))}
-                            </optgroup>
-                          ) : null}
-                        </>
-                      ) : (
-                        <>
-                          <optgroup label="Execution">
-                            <option value="market">Market</option>
-                            <option value="limit">Limit</option>
-                            <option value="close">Close (mode-agnostic)</option>
-                          </optgroup>
-                          <optgroup label="Venue Protection (survives offline)">
-                            {SPOT_ORDER_TYPES.filter((o) => o.id !== "market" && o.id !== "limit").map((o) => (
-                              <option key={o.id} value={o.id}>
-                                {o.label} {o.qualifiesStop ? "✓" : ""}
-                              </option>
-                            ))}
-                          </optgroup>
-                        </>
-                      )}
-                    </select>
-                  </label>
-                </div>
+            {/* `let` lexical bindings */}
+            {n.kind === "let" ? (
+              <CelMapEditor
+                label="Lexical bindings (`values`)"
+                map={n.values ?? {}}
+                onChange={(next) => patchNode({ values: next ?? {} })}
+                placeholderKey="risk"
+                placeholderExpr="risk_atr * atr"
+              />
+            ) : null}
 
-                {/* Sparse optional Venue Protection brackets (only shown when venue declares brackets: true) */}
-                {orderSchema?.brackets && (n.fields?.type === "market" || n.fields?.type === "limit") && n.fields?.side === "buy" ? (
-                  <div className="space-y-1.5 rounded-lg border border-dashed bg-background/60 p-2">
-                    <div className="text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
-                      Venue Protection Brackets (survives offline)
-                    </div>
-                    {(["stop_loss", "take_profit"] as const).map((bk) => {
-                      const val = n.fields?.[bk] as { trigger_price?: unknown } | undefined;
-                      return (
-                        <div key={bk} className="flex items-center justify-between gap-2 text-[11px]">
-                          <span className="font-mono text-muted-foreground">{bk}</span>
-                          {val ? (
-                            <div className="flex items-center gap-1.5">
-                              <input
-                                value={
-                                  typeof val.trigger_price === "object" && val.trigger_price && "cel" in val.trigger_price
-                                    ? String((val.trigger_price as { cel: string }).cel)
-                                    : String(val.trigger_price ?? "")
-                                }
-                                onChange={(e) => patchOrderField({ [bk]: { trigger_price: { cel: e.target.value } } })}
-                                className="w-36 rounded border bg-background px-1.5 py-0.5 font-mono text-[10.5px] outline-none focus:border-primary"
-                              />
-                              <button
-                                type="button"
-                                onClick={() => patchOrderField({ [bk]: undefined })}
-                                className="text-[10px] text-muted-foreground hover:text-foreground"
-                              >
-                                Clear
-                              </button>
-                            </div>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                patchOrderField({
-                                  [bk]: { trigger_price: { cel: bk === "stop_loss" ? "bars.body[0].close * 0.95" : "bars.body[0].close * 1.05" } },
-                                })
-                              }
-                              className="rounded border border-dashed px-2 py-0.5 text-[10px] text-muted-foreground hover:border-foreground/40 hover:text-foreground"
-                            >
-                              Empty · + Set
-                            </button>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                ) : null}
+            {/* `set` state mutations */}
+            {n.kind === "set" ? (
+              <CelMapEditor
+                label="State mutations (`values`)"
+                prefix="state."
+                map={n.values ?? {}}
+                onChange={(next) => patchNode({ values: next ?? {} })}
+                placeholderKey="high_water"
+                placeholderExpr="max(state.high_water, bars.body[0].close)"
+              />
+            ) : null}
 
-                {/* Protection Posture summary for this entry block from `composer check` */}
-                {(() => {
-                  const prot = (check?.protection ?? []).find((p) => p.entry_block === parsed.number);
-                  if (!prot) return null;
-                  return (
-                    <div className="flex items-center justify-between gap-2 rounded-lg border bg-background/70 px-2.5 py-1.5 text-[11px]">
-                      <span className="text-muted-foreground">Protection</span>
-                      {prot.survives_offline ? (
-                        <span className="font-medium text-emerald-500">
-                          Venue-held stop · survives offline{prot.venue_stop_updates_on ? " (trailing needs online)" : ""}
-                        </span>
-                      ) : (
-                        <span className="font-medium text-amber-500">
-                          Harness-managed exit only · Agentix must stay online
-                        </span>
-                      )}
-                    </div>
-                  );
-                })()}
-
+            {/* Combinator `each` & `state` */}
+            {isCombinator(n.kind) ? (
+              <>
                 <label className="block space-y-1">
-                  <span className="text-[10.5px] text-muted-foreground">Quantity (`held` or CEL expression)</span>
-                  <input
-                    value={
-                      n.fields?.qty === "held"
-                        ? "held"
-                        : typeof n.fields?.qty === "object" && n.fields?.qty && "cel" in n.fields.qty
-                          ? String((n.fields.qty as { cel: string }).cel)
-                          : String(n.fields?.qty ?? "")
-                    }
-                    onChange={(e) => {
-                      const v = e.target.value.trim();
-                      patchOrderField({ qty: v === "held" ? "held" : { cel: v || "0.1" }, quote_qty: undefined });
-                    }}
-                    className="w-full rounded-lg border bg-background px-2.5 py-1 font-mono text-[11.5px] outline-none focus:border-primary"
-                  />
+                  <span className="text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">
+                    Per-asset loop (`each`)
+                  </span>
+                  <select
+                    value={n.each ?? ""}
+                    onChange={(e) => patchNode({ each: e.target.value || undefined })}
+                    className="w-full rounded-lg border bg-background px-2.5 py-1.5 font-mono text-[12px] outline-none focus:border-primary"
+                  >
+                    <option value="">None (single instance)</option>
+                    {roomKeys.map((rk) => (
+                      <option key={rk} value={rk}>
+                        {rk}
+                      </option>
+                    ))}
+                  </select>
                 </label>
 
-                {n.fields?.trigger_price !== undefined ? (
-                  <label className="block space-y-1">
-                    <span className="text-[10.5px] text-muted-foreground">Trigger price (CEL)</span>
+                <CelMapEditor
+                  label="Scoped mutable accumulators (`state`)"
+                  prefix="state."
+                  map={n.state ?? {}}
+                  onChange={(next) => patchNode({ state: next })}
+                  placeholderKey="high_water"
+                  placeholderExpr="entry.price"
+                />
+              </>
+            ) : null}
+
+            {/* `call` leaf inspector */}
+            {n.kind === "call" ? (
+              <div className="space-y-3">
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="space-y-1">
+                    <span className="text-[10.5px] font-semibold text-muted-foreground uppercase">
+                      Tool
+                    </span>
                     <input
-                      value={
-                        typeof n.fields.trigger_price === "object" && n.fields.trigger_price && "cel" in n.fields.trigger_price
-                          ? String((n.fields.trigger_price as { cel: string }).cel)
-                          : String(n.fields.trigger_price ?? "")
-                      }
-                      onChange={(e) => patchOrderField({ trigger_price: { cel: e.target.value } })}
-                      className="w-full rounded-lg border bg-background px-2.5 py-1 font-mono text-[11.5px] outline-none focus:border-primary"
+                      value={n.tool ?? ""}
+                      onChange={(e) => patchNode({ tool: e.target.value })}
+                      className="w-full rounded-lg border bg-background px-2 py-1 font-mono text-[11.5px] outline-none focus:border-primary"
                     />
                   </label>
-                ) : null}
+                  <label className="space-y-1">
+                    <span className="text-[10.5px] font-semibold text-muted-foreground uppercase">
+                      Bind output (`as`)
+                    </span>
+                    <input
+                      value={n.as ?? ""}
+                      onChange={(e) => patchNode({ as: e.target.value || undefined })}
+                      placeholder="optional"
+                      className="w-full rounded-lg border bg-background px-2 py-1 font-mono text-[11.5px] outline-none focus:border-primary"
+                    />
+                  </label>
+                </div>
 
-                {n.fields?.type === "limit" || n.fields?.type === "stop_loss_limit" || n.fields?.type === "take_profit_limit" ? (
-                  <div className="flex items-center gap-3">
-                    <label className="flex items-center gap-1.5 text-[11.5px]">
-                      <span className="text-muted-foreground">TIF</span>
-                      <select
-                        value={String(n.fields?.time_in_force ?? "gtc")}
-                        onChange={(e) => patchOrderField({ time_in_force: e.target.value as TimeInForce })}
-                        className="rounded border bg-background px-1.5 py-0.5 uppercase outline-none"
-                      >
-                        <option value="gtc">GTC</option>
-                        <option value="ioc">IOC</option>
-                        <option value="fok">FOK</option>
-                      </select>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="space-y-1">
+                    <span className="text-[10.5px] font-semibold text-muted-foreground uppercase">
+                      Deadline
+                    </span>
+                    <input
+                      value={n.deadline ?? ""}
+                      onChange={(e) => patchNode({ deadline: e.target.value || undefined })}
+                      placeholder="e.g. 30s"
+                      className="w-full rounded-lg border bg-background px-2 py-1 font-mono text-[11.5px] outline-none focus:border-primary"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-[10.5px] font-semibold text-muted-foreground uppercase">
+                      Retries
+                    </span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={10}
+                      value={n.retries ?? ""}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        patchNode({ retries: v === "" ? undefined : Math.max(0, Number(v)) });
+                      }}
+                      placeholder="0"
+                      className="w-full rounded-lg border bg-background px-2 py-1 font-mono text-[11.5px] outline-none focus:border-primary"
+                    />
+                  </label>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-4 text-[11.5px]">
+                  <label className="flex cursor-pointer items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={!!n.try}
+                      onChange={(e) => patchNode({ try: e.target.checked || undefined })}
+                      className="accent-primary"
+                    />
+                    <span>`try: true` (return `TryResult`)</span>
+                  </label>
+                  {!moneyCall ? (
+                    <label className="flex cursor-pointer items-center gap-1.5">
+                      <input
+                        type="checkbox"
+                        checked={!!n.commit}
+                        onChange={(e) => patchNode({ commit: e.target.checked || undefined })}
+                        className="accent-primary"
+                      />
+                      <span>`commit: true`</span>
                     </label>
-                    {n.fields?.type === "limit" ? (
-                      <label className="flex cursor-pointer items-center gap-1.5 text-[11.5px]">
-                        <input
-                          type="checkbox"
-                          checked={!!n.fields?.post_only}
-                          onChange={(e) => patchOrderField({ post_only: e.target.checked || undefined })}
-                          className="accent-primary"
-                        />
-                        <span>post_only</span>
+                  ) : (
+                    <span className="rounded bg-emerald-500/10 px-1.5 py-0.5 text-[10.5px] font-medium text-emerald-600 dark:text-emerald-400">
+                      Auto-commits mission
+                    </span>
+                  )}
+                </div>
+
+                {/* Structured Spot trade editor when calling `<orb>.trade` */}
+                {isTradeCall && spotInput ? (
+                  <div className="space-y-2.5 rounded-xl border bg-muted/30 p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">
+                        Spot order (`input.spot`)
+                      </span>
+                      {orbName ? (
+                        <span className="rounded border bg-background/80 px-1.5 py-0.5 font-mono text-[10px] text-foreground/80">
+                          {toolHandle} → {orbName}
+                        </span>
+                      ) : null}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="space-y-1">
+                        <span className="text-[10.5px] text-muted-foreground">Side</span>
+                        <select
+                          value={String(spotInput.side ?? "buy")}
+                          onChange={(e) => patchSpotField({ side: e.target.value })}
+                          className="w-full rounded-lg border bg-background px-2 py-1 font-medium outline-none"
+                        >
+                          <option value="buy">buy</option>
+                          <option value="sell">sell</option>
+                        </select>
                       </label>
+
+                      <label className="space-y-1">
+                        <span className="text-[10.5px] text-muted-foreground">Order type</span>
+                        <select
+                          value={String(spotInput.type ?? "market")}
+                          onChange={(e) => {
+                            const nextType = e.target.value as SpotOrderType;
+                            const extra: Record<string, unknown> = { type: nextType };
+                            if (
+                              nextType === "stop_loss" ||
+                              nextType === "stop_loss_limit" ||
+                              nextType === "take_profit" ||
+                              nextType === "take_profit_limit"
+                            ) {
+                              if (!spotInput.trigger_price) {
+                                extra.trigger_price = { cel: "stop" };
+                              }
+                            } else {
+                              extra.trigger_price = undefined;
+                            }
+                            if (
+                              nextType === "limit" ||
+                              nextType === "stop_loss_limit" ||
+                              nextType === "take_profit_limit"
+                            ) {
+                              if (!spotInput.price) extra.price = { cel: "bars.body[0].close" };
+                              if (!spotInput.time_in_force) extra.time_in_force = "gtc";
+                            } else {
+                              extra.price = undefined;
+                              extra.post_only = undefined;
+                            }
+                            patchSpotField(extra);
+                          }}
+                          className="w-full rounded-lg border bg-background px-2 py-1 font-medium outline-none"
+                        >
+                          {SPOT_ORDER_TYPES.map((o) => (
+                            <option key={o.id} value={o.id}>
+                              {o.label} {o.qualifiesStop ? "✓" : ""}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+
+                    {orderSchema && !orderSchema.venue_supports_stops ? (
+                      <p className="text-[11px] leading-snug text-amber-600 dark:text-amber-400">
+                        Venue does not declare resting stops — exits will be harness-managed.
+                      </p>
+                    ) : null}
+
+                    {protectionForNode ? (
+                      <div className="flex items-center justify-between gap-2 rounded-lg border bg-background/70 px-2.5 py-1.5 text-[11px]">
+                        <span className="text-muted-foreground">Protection</span>
+                        <span
+                          className={cn(
+                            "font-medium",
+                            protectionForNode.posture === "none"
+                              ? "text-red-500"
+                              : protectionForNode.survives_offline
+                                ? "text-emerald-500"
+                                : "text-amber-500",
+                          )}
+                        >
+                          {protectionForNode.posture.replace(/_/g, " ")}
+                          {protectionForNode.survives_offline ? " · survives offline" : " · online required"}
+                        </span>
+                      </div>
+                    ) : null}
+
+                    <label className="block space-y-1">
+                      <span className="text-[10.5px] text-muted-foreground">Quantity (CEL)</span>
+                      <input
+                        value={
+                          spotInput.qty && typeof spotInput.qty === "object" && "cel" in spotInput.qty
+                            ? String((spotInput.qty as { cel: string }).cel)
+                            : String(spotInput.qty ?? "")
+                        }
+                        onChange={(e) => {
+                          const v = e.target.value.trim();
+                          const num = Number(v);
+                          patchSpotField({
+                            qty: v !== "" && Number.isFinite(num) && /^\d+(\.\d+)?$/.test(v) ? num : { cel: v || "1.0" },
+                          });
+                        }}
+                        className="w-full rounded-lg border bg-background px-2.5 py-1 font-mono text-[11.5px] outline-none focus:border-primary"
+                      />
+                    </label>
+
+                    {spotInput.trigger_price !== undefined ? (
+                      <label className="block space-y-1">
+                        <span className="text-[10.5px] text-muted-foreground">Trigger price (CEL)</span>
+                        <input
+                          value={
+                            spotInput.trigger_price &&
+                            typeof spotInput.trigger_price === "object" &&
+                            "cel" in spotInput.trigger_price
+                              ? String((spotInput.trigger_price as { cel: string }).cel)
+                              : String(spotInput.trigger_price ?? "")
+                          }
+                          onChange={(e) => patchSpotField({ trigger_price: { cel: e.target.value } })}
+                          className="w-full rounded-lg border bg-background px-2.5 py-1 font-mono text-[11.5px] outline-none focus:border-primary"
+                        />
+                      </label>
+                    ) : null}
+
+                    {spotInput.type === "limit" ||
+                    spotInput.type === "stop_loss_limit" ||
+                    spotInput.type === "take_profit_limit" ? (
+                      <div className="flex items-center gap-3">
+                        <label className="flex items-center gap-1.5 text-[11.5px]">
+                          <span className="text-muted-foreground">TIF</span>
+                          <select
+                            value={String(spotInput.time_in_force ?? "gtc")}
+                            onChange={(e) => patchSpotField({ time_in_force: e.target.value as TimeInForce })}
+                            className="rounded border bg-background px-1.5 py-0.5 uppercase outline-none"
+                          >
+                            <option value="gtc">GTC</option>
+                            <option value="ioc">IOC</option>
+                            <option value="fok">FOK</option>
+                          </select>
+                        </label>
+                        {spotInput.type === "limit" ? (
+                          <label className="flex cursor-pointer items-center gap-1.5 text-[11.5px]">
+                            <input
+                              type="checkbox"
+                              checked={!!spotInput.post_only}
+                              onChange={(e) => patchSpotField({ post_only: e.target.checked || undefined })}
+                              className="accent-primary"
+                            />
+                            <span>post_only</span>
+                          </label>
+                        ) : null}
+                      </div>
                     ) : null}
                   </div>
                 ) : null}
 
-                <div className="flex flex-wrap items-center gap-3 pt-1 text-[11.5px]">
-                  <label className="flex cursor-pointer items-center gap-1.5">
-                    <input
-                      type="checkbox"
-                      checked={!!n.no_return}
-                      onChange={(e) => patchNode({ no_return: e.target.checked || undefined })}
-                      className="accent-primary"
-                    />
-                    <span>no_return</span>
-                  </label>
-                  <label className="flex items-center gap-1.5">
-                    <span className="text-muted-foreground">bound</span>
-                    <select
-                      value={typeof n.bound === "string" ? n.bound : ""}
-                      onChange={(e) => patchNode({ bound: e.target.value || undefined })}
-                      className="rounded border bg-background px-1.5 py-0.5 text-[11px] outline-none"
-                    >
-                      <option value="">none</option>
-                      <option value="once">once</option>
-                    </select>
-                  </label>
-                </div>
+                {/* Structured Spot close editor when calling `<orb>.close` */}
+                {isCloseCall && spotInput ? (
+                  <div className="space-y-2 rounded-xl border bg-muted/30 p-3">
+                    <div className="text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">
+                      Spot close (`input.spot`)
+                    </div>
+                    <label className="block space-y-1">
+                      <span className="text-[10.5px] text-muted-foreground">
+                        Fraction (`0 &lt; fraction &lt;= 1.0`)
+                      </span>
+                      <input
+                        type="number"
+                        min={0.01}
+                        max={1}
+                        step={0.05}
+                        value={Number(spotInput.fraction ?? 1.0)}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          if (Number.isFinite(v) && v > 0 && v <= 1) {
+                            patchSpotField({ fraction: v });
+                          }
+                        }}
+                        className="w-full rounded-lg border bg-background px-2.5 py-1 font-mono text-[11.5px] outline-none focus:border-primary"
+                      />
+                    </label>
+                  </div>
+                ) : null}
+
+                {/* Raw `call.input` JSON editor (supports `{ "cel": "..." }` leaves) */}
+                <label className="block space-y-1">
+                  <span className="text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">
+                    Input payload (`call.input` JSON)
+                  </span>
+                  <textarea
+                    rows={6}
+                    value={rawInputText}
+                    onChange={(e) => {
+                      const nextText = e.target.value;
+                      setRawInputText(nextText);
+                      try {
+                        const parsedJson = JSON.parse(nextText);
+                        if (parsedJson && typeof parsedJson === "object" && !Array.isArray(parsedJson)) {
+                          setRawInputError(null);
+                          patchNode({ input: parsedJson as Record<string, unknown> });
+                        } else {
+                          setRawInputError("Input must be a JSON object.");
+                        }
+                      } catch {
+                        setRawInputError("Invalid JSON.");
+                      }
+                    }}
+                    className="w-full rounded-lg border bg-background px-2.5 py-1.5 font-mono text-[11px] outline-none focus:border-primary"
+                  />
+                  {rawInputError ? <span className="text-[11px] text-red-500">{rawInputError}</span> : null}
+                </label>
               </div>
             ) : null}
-
-            <label className="block space-y-1">
-              <span className="text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">Directions (for scout)</span>
-              <textarea
-                rows={2}
-                value={n.directions ?? ""}
-                onChange={(e) => patchNode({ directions: e.target.value || undefined })}
-                placeholder="Plain-language guidance for the scout…"
-                className="w-full rounded-lg border bg-background px-2.5 py-1.5 text-[12px] outline-none focus:border-primary"
-              />
-            </label>
           </div>
         ) : null}
 
         {tab === "reads" ? (
-          reads.length === 0 ? (
-            <p className="text-muted-foreground">This node does not directly reference a named connection.</p>
+          totalRefs === 0 ? (
+            <p className="text-muted-foreground">
+              This node does not directly reference a capability, input, or room.
+            </p>
           ) : (
-            <div className="space-y-2">
-              {reads.map((k) => (
-                <button
-                  key={k}
-                  type="button"
-                  onClick={() => nav.go({ source: k, block: undefined, mission: undefined })}
-                  className="flex w-full items-center justify-between rounded-xl border px-3 py-2.5 text-left transition-colors hover:border-primary hover:bg-muted/40"
-                >
-                  <div>
-                    <div className="font-mono text-[12px] font-semibold">{k}</div>
-                    <div className="text-[11px] text-muted-foreground">{connectionKind(doc.connections[k]!)}</div>
+            <div className="space-y-4">
+              {(
+                [
+                  { section: "uses" as const, label: "Capabilities (`uses`)", keys: refs.uses },
+                  { section: "rooms" as const, label: "Rooms (`rooms`)", keys: refs.rooms },
+                  { section: "inputs" as const, label: "Inputs (`inputs`)", keys: refs.inputs },
+                ] as const
+              )
+                .filter((g) => g.keys.length > 0)
+                .map((group) => (
+                  <div key={group.section} className="space-y-1.5">
+                    <div className="font-mono text-[10px] font-semibold tracking-[0.12em] text-muted-foreground/85 uppercase">
+                      {group.label}
+                    </div>
+                    {group.keys.map((k) => (
+                      <button
+                        key={`${group.section}-${k}`}
+                        type="button"
+                        onClick={() =>
+                          nav.go({
+                            source: encodeSourceRef(group.section, k),
+                            block: undefined,
+                            mission: undefined,
+                          })
+                        }
+                        className="flex w-full items-center justify-between rounded-xl bg-muted/25 px-3 py-2 text-left ring-1 ring-inset ring-border/70 transition-colors hover:bg-sidebar-accent/40 hover:ring-primary/50"
+                      >
+                        <span className="font-mono text-[12px] font-semibold">{k}</span>
+                        <ArrowRight className="size-3.5 text-muted-foreground" />
+                      </button>
+                    ))}
                   </div>
-                  <ArrowRight className="size-3.5 text-muted-foreground" />
-                </button>
-              ))}
+                ))}
             </div>
           )
         ) : null}
 
         {tab === "affects" ? (
-          n.on_pass?.length ? (
-            <ul className="space-y-2">
-              {n.on_pass.map((rule, idx) => (
-                <li key={idx} className="flex items-center gap-2 rounded-xl border bg-muted/40 px-3 py-2 font-mono text-[11.5px]">
-                  <ArrowRight className="size-3.5 shrink-0 text-primary" />
-                  set({JSON.stringify(rule[0])}, {JSON.stringify(rule[1])}, {JSON.stringify(rule[2])})
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="text-muted-foreground">No `on_pass` rules on this node.</p>
-          )
+          <div className="space-y-2 text-[12px]">
+            {n.kind === "let" && n.values && Object.keys(n.values).length > 0 ? (
+              <div className="rounded-xl border bg-muted/40 p-3">
+                <div className="text-[10.5px] font-semibold text-muted-foreground uppercase">
+                  Binds lexical variables
+                </div>
+                <ul className="mt-1.5 space-y-1 font-mono text-[11.5px]">
+                  {Object.keys(n.values).map((k) => (
+                    <li key={k}>{k}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+            {n.kind === "set" && n.values && Object.keys(n.values).length > 0 ? (
+              <div className="rounded-xl border bg-muted/40 p-3">
+                <div className="text-[10.5px] font-semibold text-muted-foreground uppercase">
+                  Mutates combinator state
+                </div>
+                <ul className="mt-1.5 space-y-1 font-mono text-[11.5px]">
+                  {Object.keys(n.values).map((k) => (
+                    <li key={k}>state.{k}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+            {n.kind === "call" && n.as ? (
+              <div className="rounded-xl border bg-muted/40 p-3">
+                <div className="text-[10.5px] font-semibold text-muted-foreground uppercase">
+                  Binds tool output
+                </div>
+                <div className="mt-1 font-mono text-[11.5px]">
+                  {n.as} ({n.try ? "TryResult<T>" : "T"})
+                </div>
+              </div>
+            ) : null}
+            {moneyCall ? (
+              <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/[0.06] p-3 text-emerald-700 dark:text-emerald-300">
+                Money call via Door — automatically commits the mission and locks prior steps.
+              </div>
+            ) : null}
+            {n.commit ? (
+              <div className="rounded-xl border border-primary/30 bg-primary/[0.06] p-3 text-primary">
+                Explicit commit barrier (`commit: true`).
+              </div>
+            ) : null}
+            {!(
+              (n.kind === "let" && n.values && Object.keys(n.values).length > 0) ||
+              (n.kind === "set" && n.values && Object.keys(n.values).length > 0) ||
+              (n.kind === "call" && n.as) ||
+              moneyCall ||
+              n.commit
+            ) ? (
+              <p className="text-muted-foreground">No bindings, state mutations, or commit effects on this node.</p>
+            ) : null}
+          </div>
         ) : null}
 
         {tab === "activity" ? (
           blockJournal.length === 0 ? (
-            <p className="text-muted-foreground">No durable journal entries recorded for block {parsed.number} yet.</p>
+            <p className="text-muted-foreground">
+              No durable journal entries recorded for node {parsed.id} yet.
+            </p>
           ) : (
             <ol className="relative space-y-3 border-l pl-4">
               {blockJournal.map((row) => (
                 <li key={row.id} className="relative">
                   <span className="absolute top-1 -left-[21px] size-2.5 rounded-full border-2 border-background bg-primary" />
                   <div className="text-[11px] text-muted-foreground tabular-nums">
-                    {new Date(row.at).toLocaleTimeString()} · <b className="font-mono text-foreground">{row.type}</b>
+                    {new Date(row.at).toLocaleTimeString()} ·{" "}
+                    <b className="font-mono text-foreground">{row.type}</b>
                   </div>
-                  <div className="mt-0.5 break-all font-mono text-[11px] text-muted-foreground">{JSON.stringify(row.content)}</div>
+                  <div className="mt-0.5 break-all font-mono text-[11px] text-muted-foreground">
+                    {JSON.stringify(row.content)}
+                  </div>
                 </li>
               ))}
             </ol>
@@ -671,30 +1020,73 @@ function LiveBlockPanel({
         ) : null}
 
         {tab === "chat" ? (
-          <LiveChatTab sectorId={sectorId} templateId={templateId} deploymentId={deployment?.id} label={n.title || parsed.id} />
+          <LiveChatTab
+            sectorId={sectorId}
+            templateId={templateId}
+            deploymentId={deployment?.id}
+            label={n.title || parsed.id}
+          />
         ) : null}
       </div>
 
       <AnimatePresence initial={false}>
-        {nav.search.dev ? (
-          <motion.div
-            key="live-dev-json"
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: "38%" }}
-            exit={{ opacity: 0, height: 0 }}
-            transition={{ duration: 0.18, ease: PANEL_EASE }}
-            className="overflow-hidden border-t"
-          >
-            <div className="h-full overflow-auto bg-zinc-950 px-4 py-3 font-mono text-[11px] leading-relaxed text-zinc-300">
-              <div className="mb-1.5 flex items-center gap-1.5 font-sans text-[10px] font-semibold tracking-wider text-zinc-500 uppercase">
-                <Code2 className="size-3" /> Block JSON ({parsed.pointer})
-              </div>
-              <pre>{JSON.stringify(n, null, 2)}</pre>
-            </div>
-          </motion.div>
-        ) : null}
+        {nav.search.dev ? <DevJsonDrawer pointer={parsed.pointer} node={n} doc={doc} /> : null}
       </AnimatePresence>
     </div>
+  );
+}
+
+function DevJsonDrawer({
+  pointer,
+  node,
+  doc,
+}: {
+  pointer: string;
+  node: StrategyNode;
+  doc: StrategyDoc;
+}) {
+  const [scope, setScope] = React.useState<"block" | "strategy">("block");
+  return (
+    <motion.div
+      key="live-dev-json"
+      initial={{ opacity: 0, height: 0 }}
+      animate={{ opacity: 1, height: "38%" }}
+      exit={{ opacity: 0, height: 0 }}
+      transition={{ duration: 0.18, ease: PANEL_EASE }}
+      className="overflow-hidden border-t"
+    >
+      <div className="h-full overflow-auto bg-zinc-950 px-4 py-3 font-mono text-[11px] leading-relaxed text-zinc-300">
+        <div className="mb-1.5 flex items-center justify-between gap-2 font-sans text-[10px] font-semibold tracking-wider text-zinc-500 uppercase">
+          <span className="flex items-center gap-1.5">
+            <Code2 className="size-3" />{" "}
+            {scope === "block" ? `Node JSON (${pointer})` : `Full Strategy JSON (${doc.name})`}
+          </span>
+          <div className="inline-flex rounded-md border border-zinc-800 bg-zinc-900 p-0.5 text-[10px] normal-case">
+            <button
+              type="button"
+              onClick={() => setScope("block")}
+              className={cn(
+                "rounded px-2 py-0.5 font-medium transition-colors",
+                scope === "block" ? "bg-zinc-700 text-zinc-100" : "text-zinc-400 hover:text-zinc-200",
+              )}
+            >
+              Node JSON
+            </button>
+            <button
+              type="button"
+              onClick={() => setScope("strategy")}
+              className={cn(
+                "rounded px-2 py-0.5 font-medium transition-colors",
+                scope === "strategy" ? "bg-zinc-700 text-zinc-100" : "text-zinc-400 hover:text-zinc-200",
+              )}
+            >
+              Full Strategy JSON
+            </button>
+          </div>
+        </div>
+        <pre>{JSON.stringify(scope === "block" ? node : doc, null, 2)}</pre>
+      </div>
+    </motion.div>
   );
 }
 
@@ -728,7 +1120,10 @@ function LiveChatTab({
         const res = await templateChatRequest(templateId, sectorId, trimmed);
         setMessages((m) => [...m, { role: "system", text: `Sent to template #${templateId} (seq #${res.seq}).` }]);
       } else {
-        setMessages((m) => [...m, { role: "system", text: "Save the strategy as a template first to chat with the scout." }]);
+        setMessages((m) => [
+          ...m,
+          { role: "system", text: "Save the strategy as a template first to chat with the scout." },
+        ]);
       }
     } catch (err) {
       setMessages((m) => [...m, { role: "system", text: getApiErrorMessage(err, "Request failed") }]);
@@ -741,7 +1136,8 @@ function LiveChatTab({
     <div className="flex h-full flex-col gap-3">
       {messages.length === 0 ? (
         <p className="text-[12px] text-muted-foreground">
-          Send instructions or questions about <b>{label}</b> directly to the host journal (`POST /templates/:id/chat` or `/deployments/:id/chat`).
+          Send instructions or questions about <b>{label}</b> directly to the host journal (`POST
+          /templates/:id/chat` or `/deployments/:id/chat`).
         </p>
       ) : (
         <div className="space-y-2">
@@ -750,7 +1146,9 @@ function LiveChatTab({
               key={i}
               className={cn(
                 "rounded-xl px-3 py-2 text-[12px]",
-                m.role === "user" ? "ml-auto max-w-[85%] bg-primary text-primary-foreground" : "max-w-[92%] bg-muted text-muted-foreground",
+                m.role === "user"
+                  ? "ml-auto max-w-[85%] bg-primary text-primary-foreground"
+                  : "max-w-[92%] bg-muted text-muted-foreground",
               )}
             >
               {m.text}
@@ -758,7 +1156,10 @@ function LiveChatTab({
           ))}
         </div>
       )}
-      <form onSubmit={send} className="mt-auto flex items-center gap-1.5 rounded-xl border bg-background py-1.5 pr-1.5 pl-3 focus-within:border-primary/60">
+      <form
+        onSubmit={send}
+        className="mt-auto flex items-center gap-1.5 rounded-xl border bg-background py-1.5 pr-1.5 pl-3 focus-within:border-primary/60"
+      >
         <input
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -779,7 +1180,7 @@ function LiveChatTab({
   );
 }
 
-// ── Source / Connection Inspector ───────────────────────────────────────────────────────────────
+// ── Capabilities (`uses`), Inputs (`inputs`), and Rooms (`rooms`) Inspector ──────────────────────
 
 function LiveSourcePanel({
   sourceKey,
@@ -794,89 +1195,309 @@ function LiveSourcePanel({
   threads: ThreadRelease[];
   nav: BuilderNav;
 }) {
-  const conn = doc.connections[sourceKey];
-  if (!conn) return null;
-  const kind = connectionKind(conn);
-  const tradingThreads = threads.filter((t) => t.state === "installed" && Boolean((t.capabilities as Record<string, unknown> | undefined)?.trading));
+  const decoded = decodeSourceRef(sourceKey, doc);
+  const [defaultDraft, setDefaultDraft] = React.useState("");
 
-  const patchConn = (patch: Record<string, unknown>) => {
+  React.useEffect(() => {
+    if (decoded?.section === "inputs") {
+      const inp = doc.inputs?.[decoded.key];
+      setDefaultDraft(inp?.default !== undefined ? JSON.stringify(inp.default) : "");
+    }
+  }, [decoded?.section, decoded?.key, doc.inputs]);
+
+  if (!decoded) return null;
+  const { section, key } = decoded;
+  const installedNetworks = threads.filter((t) => t.kind === "network" && t.state === "installed");
+  const installedThreads = threads.filter((t) => t.state === "installed");
+
+  if (section === "uses") {
+    const use = doc.uses[key]!;
+    const isOrb = "orb" in use;
+    const targetName = isOrb ? use.orb : use.thread;
+
+    const patchUse = (next: StrategyUse) => {
+      onChangeDoc({ ...doc, uses: { ...doc.uses, [key]: next } });
+    };
+
+    return (
+      <div className="flex h-full flex-col" data-testid="live-source-panel">
+        <div className="border-b border-border/60 px-5 py-4">
+          <div className="flex items-center font-mono text-[10.5px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
+            Capability (`uses`) · {isOrb ? "orb" : "thread"}
+            <button
+              type="button"
+              onClick={() => nav.go({ source: undefined })}
+              className="ml-auto rounded-md p-1 transition-colors hover:bg-muted active:scale-[0.95]"
+              aria-label="close"
+            >
+              <X className="size-4" />
+            </button>
+          </div>
+          <div className="mt-1 font-mono text-lg font-semibold">{key}</div>
+        </div>
+
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-4 text-[12.5px]">
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                patchUse({
+                  orb: targetName || installedNetworks[0]?.name || "paper-net",
+                  ...(use.in_test ? { in_test: use.in_test } : {}),
+                })
+              }
+              className={cn(
+                "rounded-lg border px-2.5 py-1.5 text-[12px] font-semibold",
+                isOrb ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted",
+              )}
+            >
+              Orb scope
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                patchUse({
+                  thread: targetName || "indicators",
+                  ...(use.in_test ? { in_test: use.in_test } : {}),
+                })
+              }
+              className={cn(
+                "rounded-lg border px-2.5 py-1.5 text-[12px] font-semibold",
+                !isOrb ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted",
+              )}
+            >
+              Thread scope
+            </button>
+          </div>
+
+          <label className="block space-y-1">
+            <span className="text-[10.5px] font-semibold text-muted-foreground uppercase">
+              {isOrb ? "Orb network" : "Thread name"}
+            </span>
+            <select
+              value={targetName}
+              onChange={(e) => {
+                const v = e.target.value;
+                patchUse(
+                  isOrb
+                    ? { orb: v, ...(use.in_test ? { in_test: use.in_test } : {}) }
+                    : { thread: v, ...(use.in_test ? { in_test: use.in_test } : {}) },
+                );
+              }}
+              className="w-full rounded-lg border bg-background px-2.5 py-1.5 font-mono text-[12px] outline-none focus:border-primary"
+            >
+              <option value={targetName}>{targetName}</option>
+              {(isOrb ? installedNetworks : installedThreads)
+                .filter((t) => t.name !== targetName)
+                .map((t) => (
+                  <option key={t.hash} value={t.name}>
+                    {t.name} (v{t.version})
+                  </option>
+                ))}
+            </select>
+          </label>
+
+          <label className="block space-y-1">
+            <span className="text-[10.5px] font-semibold text-muted-foreground uppercase">
+              In test (`in_test`)
+            </span>
+            <select
+              value={use.in_test ?? ""}
+              onChange={(e) => {
+                const v = e.target.value as "" | "pass" | "block" | "skip";
+                patchUse(
+                  isOrb
+                    ? { orb: use.orb, ...(v ? { in_test: v } : {}) }
+                    : { thread: use.thread, ...(v ? { in_test: v } : {}) },
+                );
+              }}
+              className="w-full rounded-lg border bg-background px-2.5 py-1.5 outline-none"
+            >
+              <option value="">Default (run normally)</option>
+              <option value="skip">skip (return skipped_in_test)</option>
+              <option value="pass">pass</option>
+              <option value="block">block</option>
+            </select>
+          </label>
+
+          <div className="rounded-xl border bg-zinc-950 p-3 font-mono text-[11px] text-zinc-300">
+            <pre className="overflow-x-auto">{JSON.stringify(use, null, 2)}</pre>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (section === "inputs") {
+    const inp = doc.inputs?.[key];
+    if (!inp) return null;
+
+    const patchInput = (patch: Partial<typeof inp>) => {
+      onChangeDoc({
+        ...doc,
+        inputs: { ...(doc.inputs ?? {}), [key]: { ...inp, ...patch } },
+      });
+    };
+
+    return (
+      <div className="flex h-full flex-col" data-testid="live-source-panel">
+        <div className="border-b border-border/60 px-5 py-4">
+          <div className="flex items-center font-mono text-[10.5px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
+            Input (`inputs`) · {inp.by}
+            <button
+              type="button"
+              onClick={() => nav.go({ source: undefined })}
+              className="ml-auto rounded-md p-1 transition-colors hover:bg-muted active:scale-[0.95]"
+              aria-label="close"
+            >
+              <X className="size-4" />
+            </button>
+          </div>
+          <div className="mt-1 font-mono text-lg font-semibold">{key}</div>
+        </div>
+
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-4 text-[12.5px]">
+          <label className="block space-y-1">
+            <span className="text-[10.5px] font-semibold text-muted-foreground uppercase">
+              Supplied by (`by`)
+            </span>
+            <select
+              value={inp.by}
+              onChange={(e) => patchInput({ by: e.target.value as "fixed" | "deploy" })}
+              className="w-full rounded-lg border bg-background px-2.5 py-1.5 outline-none"
+            >
+              <option value="fixed">fixed (written in strategy)</option>
+              <option value="deploy">deploy (set at deploy time)</option>
+            </select>
+          </label>
+
+          <label className="block space-y-1">
+            <span className="text-[10.5px] font-semibold text-muted-foreground uppercase">
+              Default value (JSON)
+            </span>
+            <input
+              value={defaultDraft}
+              onChange={(e) => {
+                const raw = e.target.value;
+                setDefaultDraft(raw);
+                if (!raw.trim()) {
+                  patchInput({ default: undefined });
+                  return;
+                }
+                try {
+                  patchInput({ default: JSON.parse(raw) });
+                } catch {
+                  // wait for valid JSON
+                }
+              }}
+              className="w-full rounded-lg border bg-background px-2.5 py-1.5 font-mono text-[11.5px] outline-none focus:border-primary"
+            />
+          </label>
+
+          <div className="rounded-xl border bg-zinc-950 p-3 font-mono text-[11px] text-zinc-300">
+            <div className="mb-1 font-sans text-[10px] font-semibold text-zinc-500 uppercase">
+              JSON Schema
+            </div>
+            <pre className="overflow-x-auto">{JSON.stringify(inp.schema, null, 2)}</pre>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // `rooms`
+  const room = doc.rooms?.[key];
+  if (!room) return null;
+
+  const patchRoom = (patch: Partial<StrategyRoom>) => {
     onChangeDoc({
       ...doc,
-      connections: {
-        ...doc.connections,
-        [sourceKey]: { ...conn, ...patch },
-      },
+      rooms: { ...(doc.rooms ?? {}), [key]: { ...room, ...patch } },
     });
   };
 
   return (
     <div className="flex h-full flex-col" data-testid="live-source-panel">
-      <div className="border-b px-5 py-4">
-        <div className="flex items-center text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
-          {kind} connection
-          <button type="button" onClick={() => nav.go({ source: undefined })} className="ml-auto rounded-md p-1 hover:bg-muted" aria-label="close">
+      <div className="border-b border-border/60 px-5 py-4">
+        <div className="flex items-center font-mono text-[10.5px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
+          Room (`rooms`) · from {room.from}
+          <button
+            type="button"
+            onClick={() => nav.go({ source: undefined })}
+            className="ml-auto rounded-md p-1 transition-colors hover:bg-muted active:scale-[0.95]"
+            aria-label="close"
+          >
             <X className="size-4" />
           </button>
         </div>
-        <div className="mt-1 font-mono text-lg font-semibold">{sourceKey}</div>
+        <div className="mt-1 font-mono text-lg font-semibold">{key}</div>
       </div>
 
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-4 text-[12.5px]">
-        {kind === "trade" ? (
-          <>
-            <label className="block space-y-1">
-              <span className="text-[10.5px] font-semibold text-muted-foreground uppercase">Trading thread</span>
-              <select
-                value={String(conn.trade ?? "")}
-                onChange={(e) => patchConn({ trade: e.target.value })}
-                className="w-full rounded-lg border bg-background px-2.5 py-1.5 font-medium outline-none focus:border-primary"
-              >
-                {tradingThreads.length === 0 ? <option value={String(conn.trade ?? "")}>{String(conn.trade ?? "paper-dex")}</option> : null}
-                {tradingThreads.map((t) => (
-                  <option key={t.hash} value={t.name}>
-                    {t.name} (v{t.version})
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="block space-y-1">
-              <span className="text-[10.5px] font-semibold text-muted-foreground uppercase">Mode</span>
-              <input
-                value={String(conn.mode ?? "spot")}
-                onChange={(e) => patchConn({ mode: e.target.value })}
-                className="w-full rounded-lg border bg-background px-2.5 py-1.5 font-mono text-[12px] outline-none"
-              />
-            </label>
-          </>
-        ) : null}
+        <label className="block space-y-1">
+          <span className="text-[10.5px] font-semibold text-muted-foreground uppercase">
+            From capability (`from`)
+          </span>
+          <select
+            value={room.from}
+            onChange={(e) => patchRoom({ from: e.target.value })}
+            className="w-full rounded-lg border bg-background px-2.5 py-1.5 font-mono text-[12px] outline-none"
+          >
+            {Object.keys(doc.uses).map((u) => (
+              <option key={u} value={u}>
+                {u}
+              </option>
+            ))}
+          </select>
+        </label>
 
-        {kind === "room" ? (
-          <>
-            <label className="block space-y-1">
-              <span className="text-[10.5px] font-semibold text-muted-foreground uppercase">Room pattern</span>
-              <input
-                value={String(conn.room ?? "")}
-                onChange={(e) => patchConn({ room: e.target.value })}
-                className="w-full rounded-lg border bg-background px-2.5 py-1.5 font-mono text-[11.5px] outline-none"
-              />
-            </label>
-            <label className="block space-y-1">
-              <span className="text-[10.5px] font-semibold text-muted-foreground uppercase">In test (`in_test`)</span>
-              <select
-                value={String(conn.in_test ?? "")}
-                onChange={(e) => patchConn({ in_test: e.target.value || undefined })}
-                className="w-full rounded-lg border bg-background px-2.5 py-1.5 outline-none"
-              >
-                <option value="">refuse test if unsupplied (default)</option>
-                <option value="pass">pass (disarm as pass)</option>
-                <option value="block">block (disarm as block)</option>
-              </select>
-            </label>
-          </>
-        ) : null}
+        <label className="block space-y-1">
+          <span className="text-[10.5px] font-semibold text-muted-foreground uppercase">
+            Relative room pattern
+          </span>
+          <input
+            value={room.room}
+            onChange={(e) => patchRoom({ room: e.target.value })}
+            className="w-full rounded-lg border bg-background px-2.5 py-1.5 font-mono text-[11.5px] outline-none focus:border-primary"
+          />
+        </label>
+
+        <label className="block space-y-1">
+          <span className="text-[10.5px] font-semibold text-muted-foreground uppercase">
+            Window size (`last`)
+          </span>
+          <input
+            type="number"
+            min={1}
+            value={room.last}
+            onChange={(e) => {
+              const v = Math.max(1, Number(e.target.value) || 1);
+              patchRoom({ last: v });
+            }}
+            className="w-full rounded-lg border bg-background px-2.5 py-1.5 font-mono text-[11.5px] outline-none focus:border-primary"
+          />
+        </label>
+
+        <label className="block space-y-1">
+          <span className="text-[10.5px] font-semibold text-muted-foreground uppercase">
+            In test (`in_test`)
+          </span>
+          <select
+            value={room.in_test ?? ""}
+            onChange={(e) => {
+              const v = e.target.value as "" | "pass" | "block";
+              patchRoom({ in_test: v || undefined });
+            }}
+            className="w-full rounded-lg border bg-background px-2.5 py-1.5 outline-none"
+          >
+            <option value="">Default (require in test)</option>
+            <option value="pass">pass</option>
+            <option value="block">block (disarm in backtest)</option>
+          </select>
+        </label>
 
         <div className="rounded-xl border bg-zinc-950 p-3 font-mono text-[11px] text-zinc-300">
-          <pre className="overflow-x-auto">{JSON.stringify(conn, null, 2)}</pre>
+          <pre className="overflow-x-auto">{JSON.stringify(room, null, 2)}</pre>
         </div>
       </div>
     </div>
@@ -923,24 +1544,31 @@ function LiveMissionPanel({
 
   return (
     <div className="flex h-full flex-col" data-testid="live-mission-panel">
-      <div className="border-b px-5 py-4">
-        <div className="flex items-center text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+      <div className="border-b border-border/60 px-5 py-4">
+        <div className="flex items-center font-mono text-[10.5px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
           Live Mission
-          <button type="button" onClick={() => nav.go({ mission: undefined })} className="ml-auto rounded-md p-1 hover:bg-muted" aria-label="close">
+          <button
+            type="button"
+            onClick={() => nav.go({ mission: undefined })}
+            className="ml-auto rounded-md p-1 transition-colors hover:bg-muted active:scale-[0.95]"
+            aria-label="close"
+          >
             <X className="size-4" />
           </button>
         </div>
-        <div className="mt-1 flex items-baseline gap-2.5">
-          <span className="font-outfit text-2xl font-semibold tabular-nums">#{missionId}</span>
-          <span className="rounded-full bg-primary/12 px-2 py-0.5 text-[11px] font-semibold text-primary">{m?.state ?? "unknown"}</span>
+        <div className="mt-1.5 flex items-baseline gap-2.5">
+          <span className="font-outfit text-2xl font-semibold tracking-tight tabular-nums">#{missionId}</span>
+          <span className="rounded-full bg-primary/12 px-2 py-0.5 font-mono text-[10.5px] font-semibold text-primary">
+            {m?.state ?? "unknown"}
+          </span>
         </div>
 
-        <div className="mt-3 grid grid-cols-3 gap-1.5">
+        <div className="mt-3.5 grid grid-cols-3 gap-1.5">
           <button
             type="button"
             disabled={busy}
             onClick={() => runAction("Close mission", () => closeRequest(missionId, 1))}
-            className="flex items-center justify-center gap-1 rounded-lg bg-foreground px-1.5 py-2 text-[11.5px] font-semibold whitespace-nowrap text-background transition-opacity hover:opacity-90 disabled:opacity-40"
+            className="flex items-center justify-center gap-1 rounded-xl bg-foreground px-1.5 py-2 text-[11.5px] font-semibold whitespace-nowrap text-background transition-[opacity,transform] duration-150 hover:opacity-90 active:scale-[0.96] disabled:opacity-40"
           >
             <XCircle className="size-3.5 shrink-0" /> Close
           </button>
@@ -948,15 +1576,20 @@ function LiveMissionPanel({
             type="button"
             disabled={busy}
             onClick={() => setMovingStop((v) => !v)}
-            className="flex items-center justify-center gap-1 rounded-lg border px-1.5 py-2 text-[11.5px] font-semibold whitespace-nowrap hover:bg-muted disabled:opacity-40"
+            className="flex items-center justify-center gap-1 rounded-xl border border-border/80 bg-card px-1.5 py-2 text-[11.5px] font-semibold whitespace-nowrap transition-[background-color,transform] duration-150 hover:bg-muted/60 active:scale-[0.96] disabled:opacity-40"
           >
             <ShieldAlert className="size-3.5 shrink-0" /> Move stop
           </button>
           <button
             type="button"
             disabled={busy || !sectorId}
-            onClick={() => sectorId && runAction("Mission kill", () => killRequest(sectorId, missionId, "Operator halt from Strategy Builder"))}
-            className="flex items-center justify-center gap-1 rounded-lg border border-red-500/40 px-1.5 py-2 text-[11.5px] font-semibold whitespace-nowrap text-red-600 hover:bg-red-500/10 disabled:opacity-40"
+            onClick={() =>
+              sectorId &&
+              runAction("Mission kill", () =>
+                killRequest(sectorId, missionId, "Operator halt from Strategy Builder"),
+              )
+            }
+            className="flex items-center justify-center gap-1 rounded-xl border border-destructive/40 px-1.5 py-2 text-[11.5px] font-semibold whitespace-nowrap text-destructive transition-[background-color,transform] duration-150 hover:bg-destructive/10 active:scale-[0.96] disabled:opacity-40"
           >
             <OctagonX className="size-3.5 shrink-0" /> Halt
           </button>
@@ -985,7 +1618,9 @@ function LiveMissionPanel({
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 text-[12px]">
-        <div className="mb-2 text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">Journal events ({missionEvents.length})</div>
+        <div className="mb-2 text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">
+          Journal events ({missionEvents.length})
+        </div>
         {missionEvents.length === 0 ? (
           <p className="text-muted-foreground">No journal entries recorded for mission #{missionId} yet.</p>
         ) : (
@@ -994,9 +1629,12 @@ function LiveMissionPanel({
               <li key={e.id} className="relative">
                 <span className="absolute top-1 -left-[21px] size-2.5 rounded-full border-2 border-background bg-primary" />
                 <div className="text-[11px] text-muted-foreground tabular-nums">
-                  {new Date(e.at).toLocaleTimeString()} · <b className="font-mono text-foreground">{e.type}</b>
+                  {new Date(e.at).toLocaleTimeString()} ·{" "}
+                  <b className="font-mono text-foreground">{e.type}</b>
                 </div>
-                <div className="mt-0.5 break-all font-mono text-[10.5px] text-muted-foreground">{JSON.stringify(e.content)}</div>
+                <div className="mt-0.5 break-all font-mono text-[10.5px] text-muted-foreground">
+                  {JSON.stringify(e.content)}
+                </div>
               </li>
             ))}
           </ol>
@@ -1014,7 +1652,10 @@ function LiveOverviewPanel({
   orbs,
   selectedOrbId,
   onSelectOrb,
+  sectorId,
+  templateId,
   deployment,
+  journal,
   nav,
 }: {
   doc: StrategyDoc;
@@ -1022,13 +1663,23 @@ function LiveOverviewPanel({
   orbs: Orb[];
   selectedOrbId?: number;
   onSelectOrb: (orbId: number) => void;
+  sectorId?: number;
+  templateId?: number;
   deployment: HostDeployment | null;
+  journal: JournalRow[];
   nav: BuilderNav;
 }) {
-  const trade = primaryTradeConnection(doc);
+  const [overviewTab, setOverviewTab] = React.useState<"inspector" | "surface" | "activity" | "chat">("inspector");
+  const trade = primaryOrbCapability(doc);
   const selectedOrb = orbs.find((o) => o.id === selectedOrbId) ?? orbs[0];
   const orbDisconnected = selectedOrb && (selectedOrb.state !== "connected" || !!selectedOrb.last_error);
   const [groupMsg, setGroupMsg] = React.useState<string | null>(null);
+
+  const usesEntries = Object.entries(doc.uses);
+  const roomEntries = Object.entries(doc.rooms ?? {});
+  const inputEntries = Object.entries(doc.inputs ?? {});
+  const surfaceCount = usesEntries.length + roomEntries.length + inputEntries.length;
+  const recentJournal = journal.slice(-25).reverse();
 
   const handleSaveRootGroup = async () => {
     setGroupMsg(null);
@@ -1036,110 +1687,350 @@ function LiveOverviewPanel({
       await saveGroupRequest({
         name: `${doc.name}-group`,
         group: doc.tree,
-        connections: doc.connections,
+        uses: doc.uses,
+        inputs: doc.inputs,
+        rooms: doc.rooms,
       });
-      setGroupMsg("Saved root group as reusable template.");
+      setGroupMsg("Saved root tree as reusable template.");
     } catch (err) {
       setGroupMsg(getApiErrorMessage(err, "Request failed"));
     }
   };
 
   return (
-    <div className="flex h-full flex-col overflow-y-auto px-5 py-4 text-[12.5px]" data-testid="live-overview-panel">
-      <div className="text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">Strategy file</div>
-
-      <label className="mt-2 block space-y-1">
-        <span className="text-[10.5px] text-muted-foreground">Name (slug)</span>
-        <input
-          value={doc.name}
-          onChange={(e) => onChangeDoc({ ...doc, name: e.target.value })}
-          className="w-full rounded-lg border bg-background px-2.5 py-1.5 font-mono text-[12px] outline-none focus:border-primary"
-        />
-      </label>
-
-      <label className="mt-2.5 block space-y-1">
-        <span className="text-[10.5px] text-muted-foreground">Directions (scout prose)</span>
-        <textarea
-          rows={2}
-          value={doc.directions ?? ""}
-          onChange={(e) => onChangeDoc({ ...doc, directions: e.target.value || undefined })}
-          className="w-full rounded-lg border bg-background px-2.5 py-1.5 text-[12px] outline-none focus:border-primary"
-        />
-      </label>
-
-      <div className="mt-3 space-y-2 rounded-xl border bg-muted/30 p-3">
-        <div className="text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">Target orb & venue</div>
-        {orbs.length > 0 ? (
-          <select
-            value={selectedOrb?.id ?? ""}
-            onChange={(e) => onSelectOrb(Number(e.target.value))}
-            className="w-full rounded-lg border bg-background px-2.5 py-1.5 text-[12px] font-medium outline-none focus:border-primary"
-          >
-            {orbs.map((o) => (
-              <option key={o.id} value={o.id}>
-                {o.name} ({o.network} · {o.state})
-              </option>
-            ))}
-          </select>
-        ) : (
-          <div className="text-[11.5px] text-muted-foreground">
-            No orbs in this sector yet.{" "}
-            <Link to="/observatory/orbs" className="font-semibold text-primary underline underline-offset-2">
-              Create an orb →
-            </Link>
-          </div>
-        )}
-
-        {orbDisconnected && selectedOrb ? (
-          <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 text-[11.5px] text-amber-800 dark:text-amber-200">
-            <div className="font-semibold">Orb &ldquo;{selectedOrb.name}&rdquo; is {selectedOrb.state}</div>
-            {selectedOrb.last_error ? <div className="mt-0.5 text-[11px] opacity-85">{selectedOrb.last_error}</div> : null}
-            <Link
-              to="/observatory/orbs/$orbId"
-              params={{ orbId: String(selectedOrb.id) }}
-              className="mt-1.5 inline-flex items-center gap-1 font-semibold text-primary underline underline-offset-2"
+    <div className="flex h-full flex-col text-[12.5px]" data-testid="live-overview-panel">
+      {/* 36px Flush Tab Header */}
+      <div
+        className="flex h-9 shrink-0 items-center gap-4 border-b border-border/60 px-4"
+        role="tablist"
+        aria-label="Inspector sections"
+      >
+        {(
+          [
+            { id: "inspector", label: "Inspector" },
+            { id: "surface", label: `Surface${surfaceCount ? ` (${surfaceCount})` : ""}` },
+            { id: "activity", label: "Activity" },
+            { id: "chat", label: "Chat" },
+          ] as const
+        ).map((t) => {
+          const active = overviewTab === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setOverviewTab(t.id)}
+              className={cn(
+                "relative -mb-px flex h-full cursor-pointer items-center text-[11.5px] transition-colors",
+                active
+                  ? "font-semibold text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-primary"
+                  : "font-medium text-muted-foreground/80 hover:text-foreground",
+              )}
             >
-              Connect orb & add API keys <ExternalLink className="size-3" />
-            </Link>
+              {t.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Tab Body */}
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {overviewTab === "inspector" ? (
+          <div className="divide-y divide-border/60">
+            <div className="space-y-3 px-4 py-3.5">
+              <div className="flex items-center justify-between">
+                <span className="font-mono text-[10px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
+                  Strategy
+                </span>
+                <span className="font-mono text-[10px] text-muted-foreground/75">agentix: 2</span>
+              </div>
+
+              <label className="block space-y-1">
+                <span className="font-mono text-[10px] tracking-[0.08em] text-muted-foreground/80 uppercase">
+                  Name
+                </span>
+                <input
+                  value={doc.name}
+                  onChange={(e) => onChangeDoc({ ...doc, name: e.target.value })}
+                  className="w-full rounded-lg border border-border/60 bg-muted/30 px-2.5 py-1.5 font-mono text-[12px] outline-none transition-colors focus:border-primary focus:bg-background"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <span className="font-mono text-[10px] tracking-[0.08em] text-muted-foreground/80 uppercase">
+                  Directions
+                </span>
+                <textarea
+                  rows={3}
+                  value={doc.directions ?? ""}
+                  onChange={(e) => onChangeDoc({ ...doc, directions: e.target.value || undefined })}
+                  placeholder="Scout guidance & trading thesis…"
+                  className="w-full resize-none rounded-lg border border-border/60 bg-muted/30 px-2.5 py-1.5 text-[12px] leading-relaxed outline-none transition-colors focus:border-primary focus:bg-background"
+                />
+              </label>
+            </div>
+
+            <div className="space-y-2.5 px-4 py-3.5">
+              <div className="font-mono text-[10px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
+                Target Orb &amp; Venue
+              </div>
+              {orbs.length > 0 ? (
+                <select
+                  value={selectedOrb?.id ?? ""}
+                  onChange={(e) => onSelectOrb(Number(e.target.value))}
+                  className="w-full rounded-lg border border-border/60 bg-muted/30 px-2.5 py-1.5 text-[12px] font-medium outline-none transition-colors focus:border-primary focus:bg-background"
+                >
+                  {orbs.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.name} ({o.network} · {o.state})
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <div className="text-[11.5px] text-muted-foreground">
+                  No orbs in this sector yet.{" "}
+                  <Link to="/observatory/orbs" className="font-semibold text-primary underline underline-offset-2">
+                    Create an orb →
+                  </Link>
+                </div>
+              )}
+
+              {orbDisconnected && selectedOrb ? (
+                <div className="rounded-lg border border-amber-500/30 bg-amber-500/[0.08] px-2.5 py-2 text-[11.5px] text-amber-700 dark:text-amber-300">
+                  <div className="font-medium">
+                    {selectedOrb.name} is {selectedOrb.state}
+                  </div>
+                  {selectedOrb.last_error ? (
+                    <div className="mt-0.5 text-[11px] opacity-85">{selectedOrb.last_error}</div>
+                  ) : null}
+                  <Link
+                    to="/observatory/orbs/$orbId"
+                    params={{ orbId: String(selectedOrb.id) }}
+                    className="mt-1 inline-flex items-center gap-1 font-medium text-primary underline underline-offset-2"
+                  >
+                    Connect orb <ExternalLink className="size-3" />
+                  </Link>
+                </div>
+              ) : null}
+
+              <div className="flex items-center justify-between font-mono text-[10.5px] text-muted-foreground">
+                <span>{trade ? `${trade.key} → ${trade.thread}` : "no venue capability"}</span>
+                <span>{trade?.mode ?? "spot"}</span>
+              </div>
+            </div>
+
+            {deployment ? (
+              <div className="space-y-1.5 px-4 py-3.5">
+                <div className="font-mono text-[10px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
+                  Active Deployment
+                </div>
+                <div className="flex items-center justify-between text-[12px]">
+                  <span className="font-mono font-semibold tabular-nums">
+                    #{deployment.id} · {deployment.state}
+                  </span>
+                  <span className="font-mono text-[11px] text-muted-foreground">v{deployment.version_id}</span>
+                </div>
+              </div>
+            ) : null}
+
+            <div className="space-y-2 px-4 py-3.5">
+              <button
+                type="button"
+                onClick={handleSaveRootGroup}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-border/70 bg-muted/30 px-2.5 py-1.5 text-[11.5px] font-medium text-foreground transition-colors hover:bg-muted/70 active:scale-[0.97]"
+              >
+                <Layers className="size-3.5 text-muted-foreground" /> Save tree as reusable group
+              </button>
+              {groupMsg ? <div className="font-mono text-[11px] text-muted-foreground">{groupMsg}</div> : null}
+              <p className="text-[11px] leading-relaxed text-muted-foreground/80">
+                Click any node on the canvas to edit its parameters, conditions, or order details.
+              </p>
+            </div>
           </div>
         ) : null}
 
-        <div className="text-[11px] text-muted-foreground">
-          Trade thread: <code className="rounded bg-muted px-1 py-0.5 font-mono text-[10.5px]">{trade?.thread ?? "none"}</code> · Mode:{" "}
-          <code className="rounded bg-muted px-1 py-0.5 font-mono text-[10.5px]">{trade?.mode ?? "spot"}</code>
-        </div>
-      </div>
+        {overviewTab === "surface" ? (
+          <div className="divide-y divide-border/60">
+            <div className="py-2.5">
+              <div className="flex items-center justify-between px-4 pb-1.5">
+                <span className="font-mono text-[10px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
+                  Capabilities ({usesEntries.length})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    let k = "tool";
+                    let n = 2;
+                    while (doc.uses[k]) k = `tool_${n++}`;
+                    onChangeDoc({ ...doc, uses: { ...doc.uses, [k]: { thread: "indicators" } } });
+                    nav.go({ source: encodeSourceRef("uses", k), block: undefined, mission: undefined });
+                  }}
+                  className="inline-flex cursor-pointer items-center gap-0.5 rounded px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                >
+                  <Plus className="size-3" /> Add
+                </button>
+              </div>
+              {usesEntries.length === 0 ? (
+                <p className="px-4 py-1 text-[11.5px] text-muted-foreground">None declared.</p>
+              ) : (
+                usesEntries.map(([k, u]) => (
+                  <button
+                    key={`u-${k}`}
+                    type="button"
+                    onClick={() => nav.go({ source: encodeSourceRef("uses", k), block: undefined, mission: undefined })}
+                    className="flex w-full items-center gap-2 px-4 py-2 text-left transition-colors hover:bg-muted/40"
+                  >
+                    <span className="size-1.5 shrink-0 rounded-full bg-emerald-500" />
+                    <span className="font-mono text-[12px] font-medium text-foreground">{k}</span>
+                    <span className="ml-auto truncate font-mono text-[11px] text-muted-foreground">
+                      {"orb" in u ? u.orb : u.thread}
+                    </span>
+                    <ArrowRight className="size-3 shrink-0 text-muted-foreground/60" />
+                  </button>
+                ))
+              )}
+            </div>
 
-      {deployment ? (
-        <div className="mt-3 rounded-xl border px-3 py-2.5 text-[12px]">
-          <div className="text-[10.5px] font-semibold text-muted-foreground uppercase">Active deployment</div>
-          <div className="mt-1 flex items-center justify-between">
-            <span className="font-semibold tabular-nums">#{deployment.id} · {deployment.state}</span>
-            <span className="font-mono text-[11px] text-muted-foreground">v{deployment.version_id}</span>
+            <div className="py-2.5">
+              <div className="flex items-center justify-between px-4 pb-1.5">
+                <span className="font-mono text-[10px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
+                  Rooms ({roomEntries.length})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    let k = "feed";
+                    let n = 2;
+                    while (doc.rooms?.[k]) k = `feed_${n++}`;
+                    const fromHandle = Object.keys(doc.uses)[0] ?? "main";
+                    onChangeDoc({
+                      ...doc,
+                      rooms: {
+                        ...(doc.rooms ?? {}),
+                        [k]: { from: fromHandle, room: "market.{pair}.bar.5m", last: 50, wake: "each" },
+                      },
+                    });
+                    nav.go({ source: encodeSourceRef("rooms", k), block: undefined, mission: undefined });
+                  }}
+                  className="inline-flex cursor-pointer items-center gap-0.5 rounded px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                >
+                  <Plus className="size-3" /> Add
+                </button>
+              </div>
+              {roomEntries.length === 0 ? (
+                <p className="px-4 py-1 text-[11.5px] text-muted-foreground">None declared.</p>
+              ) : (
+                roomEntries.map(([k, r]) => (
+                  <button
+                    key={`r-${k}`}
+                    type="button"
+                    onClick={() => nav.go({ source: encodeSourceRef("rooms", k), block: undefined, mission: undefined })}
+                    className="flex w-full items-center gap-2 px-4 py-2 text-left transition-colors hover:bg-muted/40"
+                  >
+                    <span className="size-1.5 shrink-0 rounded-full bg-sky-500" />
+                    <span className="font-mono text-[12px] font-medium text-foreground">{k}</span>
+                    <span className="ml-auto truncate font-mono text-[11px] text-muted-foreground">
+                      {r.from} · last {r.last}
+                    </span>
+                    <ArrowRight className="size-3 shrink-0 text-muted-foreground/60" />
+                  </button>
+                ))
+              )}
+            </div>
+
+            <div className="py-2.5">
+              <div className="flex items-center justify-between px-4 pb-1.5">
+                <span className="font-mono text-[10px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
+                  Inputs ({inputEntries.length})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    let k = "param";
+                    let n = 2;
+                    while (doc.inputs?.[k]) k = `param_${n++}`;
+                    onChangeDoc({
+                      ...doc,
+                      inputs: {
+                        ...(doc.inputs ?? {}),
+                        [k]: { schema: { type: "number" }, by: "fixed", default: 1 },
+                      },
+                    });
+                    nav.go({ source: encodeSourceRef("inputs", k), block: undefined, mission: undefined });
+                  }}
+                  className="inline-flex cursor-pointer items-center gap-0.5 rounded px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                >
+                  <Plus className="size-3" /> Add
+                </button>
+              </div>
+              {inputEntries.length === 0 ? (
+                <p className="px-4 py-1 text-[11.5px] text-muted-foreground">None declared.</p>
+              ) : (
+                inputEntries.map(([k, inp]) => (
+                  <button
+                    key={`i-${k}`}
+                    type="button"
+                    onClick={() => nav.go({ source: encodeSourceRef("inputs", k), block: undefined, mission: undefined })}
+                    className="flex w-full items-center gap-2 px-4 py-2 text-left transition-colors hover:bg-muted/40"
+                  >
+                    <span className="size-1.5 shrink-0 rounded-full bg-muted-foreground/60" />
+                    <span className="font-mono text-[12px] font-medium text-foreground">{k}</span>
+                    <span className="ml-auto truncate font-mono text-[11px] text-muted-foreground">
+                      {inp.default !== undefined ? String(inp.default) : inp.by}
+                    </span>
+                    <ArrowRight className="size-3 shrink-0 text-muted-foreground/60" />
+                  </button>
+                ))
+              )}
+            </div>
           </div>
-        </div>
-      ) : null}
+        ) : null}
 
-      <div className="mt-3 flex items-center gap-2">
-        <button
-          type="button"
-          onClick={handleSaveRootGroup}
-          className="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11.5px] font-semibold transition-colors hover:bg-muted active:scale-[0.97]"
-        >
-          <Layers className="size-3.5" /> Save group as template
-        </button>
+        {overviewTab === "activity" ? (
+          <div className="px-4 py-3.5">
+            {recentJournal.length === 0 ? (
+              <p className="text-[12px] text-muted-foreground">No durable journal entries recorded yet.</p>
+            ) : (
+              <ol className="relative space-y-3 border-l border-border/70 pl-4">
+                {recentJournal.map((row) => (
+                  <li key={row.id} className="relative">
+                    <span className="absolute top-1 -left-[21px] size-2 rounded-full border border-background bg-primary" />
+                    <div className="text-[11px] text-muted-foreground tabular-nums">
+                      {new Date(row.at).toLocaleTimeString()} ·{" "}
+                      <b className="font-mono text-foreground">{row.type}</b>
+                    </div>
+                    <div className="mt-0.5 break-all font-mono text-[10.5px] text-muted-foreground">
+                      {JSON.stringify(row.content)}
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </div>
+        ) : null}
+
+        {overviewTab === "chat" ? (
+          <div className="h-full px-4 py-3.5">
+            <LiveChatTab
+              sectorId={sectorId}
+              templateId={templateId}
+              deploymentId={deployment?.id}
+              label={doc.name}
+            />
+          </div>
+        ) : null}
       </div>
-      {groupMsg ? <div className="mt-1.5 text-[11px] text-muted-foreground">{groupMsg}</div> : null}
 
       <AnimatePresence initial={false}>
         {nav.search.dev ? (
           <motion.div
             key="full-doc-json"
             initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: 220 }}
+            animate={{ opacity: 1, height: 200 }}
             exit={{ opacity: 0, height: 0 }}
-            transition={{ duration: 0.18, ease: PANEL_EASE }}
-            className="mt-3 overflow-hidden rounded-xl border bg-zinc-950"
+            transition={{ duration: 0.16, ease: PANEL_EASE }}
+            className="shrink-0 overflow-hidden border-t border-border/60 bg-zinc-950"
           >
             <div className="h-full overflow-auto p-3 font-mono text-[10.5px] leading-relaxed text-zinc-300">
               <div className="mb-1 flex items-center gap-1 font-sans text-[10px] font-semibold text-zinc-500 uppercase">
@@ -1150,13 +2041,6 @@ function LiveOverviewPanel({
           </motion.div>
         ) : null}
       </AnimatePresence>
-
-      <div className="mt-auto pt-4">
-        <div className="rounded-xl border border-dashed p-3 text-[11.5px] text-muted-foreground">
-          <Sparkles className="mr-1 inline size-3.5 text-primary" />
-          Click any card, connection chip, or live mission to inspect and edit it.
-        </div>
-      </div>
     </div>
   );
 }

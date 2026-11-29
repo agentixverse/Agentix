@@ -27,6 +27,7 @@ import { standingKills } from "../../src/trading/kills";
 import { evaluateThreshold } from "../../src/composer/wasm";
 import { Refused } from "../../src/trading/door";
 import { threadsBundle } from "./threads-bundle";
+import { installEverything } from "./install";
 
 export const THREADS_SOURCE = join(import.meta.dir, "../../../threads");
 export const FAULT_THREADS = join(import.meta.dir, "fault-threads");
@@ -104,6 +105,7 @@ export async function tradingWorld(opts: { extensions?: string[]; env?: Record<s
   // its sector and Main orb already made: no new rows on every boot.
   const existing = (db.query("SELECT * FROM sectors WHERE name = 'Desk'").all() as any[]);
   const sector = existing[0] ?? createSector(db, { command_id: cmd(), name: "Desk", mode: "paper" }).sector;
+  installEverything(db, sector.id);
   const existingOrbs = (db.query("SELECT * FROM orbs WHERE sector_id = ? ORDER BY id LIMIT 1").all(sector.id) as any[]);
   const orb = existingOrbs[0] ?? createOrb(db, {
     command_id: cmd(),
@@ -142,7 +144,7 @@ export async function tradingWorld(opts: { extensions?: string[]; env?: Record<s
       if (method === "PUT" && seg[0] === "orbs" && seg[2] === "policy") return ok(orbsMod.setPolicy(db, orbsMod.getOrb(db, num(1)), body));
       if (method === "PUT" && seg[0] === "sectors" && seg[2] === "policy") return ok(sectorsMod.setPolicy(db, num(1), body));
       if (method === "GET" && seg[0] === "sectors" && seg.length === 2) return ok(sectorsMod.getSector(db, num(1)));
-      if (method === "POST" && seg[0] === "orbs" && seg.length === 1) { const r = createOrb(db, body as any); await connectHandler(() => db, realThreads(sb))({ orb_id: r.orb.id }); rooms.watch("orders.{thread}.{orb}.report", { name: "the door" }, (msg) => { const orbId = Number(msg.room.split(".")[2]); if ("body" in msg) for (const report of [...msg.body].reverse()) trading.reported(orbId, report); }); await sb.listening(r.orb.id); return ok(r.orb, r.created ? 201 : 200); }
+      if (method === "POST" && seg[0] === "orbs" && seg.length === 1) { installEverything(db, (body as any).sector_id); const r = createOrb(db, body as any); await connectHandler(() => db, realThreads(sb))({ orb_id: r.orb.id }); rooms.watch("orders.{thread}.{orb}.report", { name: "the door" }, (msg) => { const orbId = Number(msg.room.split(".")[2]); if ("body" in msg) for (const report of [...msg.body].reverse()) trading.reported(orbId, report); }); await sb.listening(r.orb.id); return ok(r.orb, r.created ? 201 : 200); }
       if (method === "POST" && seg[0] === "orbs" && seg[2] === "archive") return ok(orbsMod.archiveOrb(db, num(1)));
       if (method === "DELETE" && seg[0] === "orbs" && seg[2] === "threads") return ok(orbsMod.detachExtension(db, num(1), num(3)));
     } catch (error) {

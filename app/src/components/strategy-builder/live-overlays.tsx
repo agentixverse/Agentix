@@ -2,7 +2,22 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 import { Link } from "@tanstack/react-router";
 import { AnimatePresence, motion } from "framer-motion";
-import { AlertTriangle, CheckCircle2, ExternalLink, Flame, GitCompare, OctagonX, Rocket, ShieldAlert, SlidersHorizontal, UploadCloud, X } from "lucide-react";
+import {
+  AlertTriangle,
+  Braces,
+  Check,
+  CheckCircle2,
+  Copy,
+  ExternalLink,
+  Flame,
+  GitCompare,
+  OctagonX,
+  Rocket,
+  ShieldAlert,
+  SlidersHorizontal,
+  UploadCloud,
+  X,
+} from "lucide-react";
 
 import { getApiErrorMessage } from "@/api/client";
 import {
@@ -28,9 +43,9 @@ import type { UndeployRefusal } from "@/types/deployment";
 import { cn } from "@/utils";
 
 import { buildKillScope, buildTradePayload, liftSectorKillRequest, raiseSectorKillRequest } from "./api-extra";
-import { primaryBarInterval, primaryTradeConnection, walkStrategyTree, type BuilderNav, type StrategyDoc } from "./types";
+import { primaryBarInterval, primaryOrbCapability, walkStrategyTree, type BuilderNav, type StrategyDoc } from "./types";
 
-export type LiveModalKind = null | "checks" | "fidelity" | "sweep" | "compare" | "deploy" | "upgrade" | "undeploy" | "kill" | "issues";
+export type LiveModalKind = null | "checks" | "json" | "fidelity" | "sweep" | "compare" | "deploy" | "upgrade" | "undeploy" | "kill" | "issues";
 
 const MODAL_EASE = [0.23, 1, 0.32, 1] as const;
 
@@ -59,7 +74,7 @@ function ModalShell({
     <AnimatePresence>
       {open ? (
         <motion.div
-          className="fixed inset-0 z-[2000] grid place-items-center bg-black/45 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-[2000] grid place-items-center bg-black/50 p-4 backdrop-blur-sm"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -67,12 +82,15 @@ function ModalShell({
           onClick={onClose}
         >
           <motion.div
-            initial={{ opacity: 0, y: 12, scale: 0.97 }}
+            initial={{ opacity: 0, y: 10, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 8, scale: 0.98 }}
+            exit={{ opacity: 0, y: 6, scale: 0.97 }}
             transition={{ duration: 0.2, ease: MODAL_EASE }}
             onClick={(e) => e.stopPropagation()}
-            className={cn("flex max-h-[85vh] flex-col overflow-hidden rounded-2xl border bg-card shadow-2xl", widthClass)}
+            className={cn(
+              "flex max-h-[85vh] flex-col overflow-hidden rounded-2xl bg-card ring-1 ring-inset ring-border shadow-2xl",
+              widthClass,
+            )}
           >
             {children}
           </motion.div>
@@ -119,6 +137,7 @@ export function LiveOverlays({
   return (
     <>
       <ChecksModal open={modal === "checks"} onClose={onClose} doc={doc} check={check} nav={nav} />
+      <JsonModal open={modal === "json"} onClose={onClose} doc={doc} />
       <FidelityModal open={modal === "fidelity"} onClose={onClose} testView={testView} />
       <SweepModal open={modal === "sweep"} onClose={onClose} testView={testView} />
       <CompareModal open={modal === "compare"} onClose={onClose} deployment={deployment} />
@@ -145,10 +164,13 @@ function ChecksModal({ open, onClose, doc, check, nav }: { open: boolean; onClos
   const refusals = check?.refusals ?? [];
   return (
     <ModalShell open={open} onClose={onClose}>
-      <div className="flex items-center gap-2 border-b px-5 py-3.5">
+      <div className="flex items-center gap-2 border-b border-border/60 px-5 py-3.5">
         <ShieldAlert className="size-4 text-primary" />
-        <span className="font-semibold">Live composer check (POST /templates/check)</span>
-        <button type="button" onClick={onClose} className="ml-auto rounded-md p-1 hover:bg-muted" aria-label="close">
+        <span className="font-outfit text-sm font-semibold">Live composer check</span>
+        <span className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+          POST /templates/check
+        </span>
+        <button type="button" onClick={onClose} className="ml-auto rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground" aria-label="close">
           <X className="size-4" />
         </button>
       </div>
@@ -206,10 +228,10 @@ function FidelityModal({ open, onClose, testView }: { open: boolean; onClose: ()
   const costKeys = Array.from(new Set([...Object.keys(costSources), ...Object.keys(costs)]));
   return (
     <ModalShell open={open} onClose={onClose}>
-      <div className="flex items-center gap-2 border-b px-5 py-3.5">
+      <div className="flex items-center gap-2 border-b border-border/60 px-5 py-3.5">
         <AlertTriangle className="size-4 text-amber-500" />
-        <span className="font-semibold">Studio fidelity gaps & cost sources</span>
-        <button type="button" onClick={onClose} className="ml-auto rounded-md p-1 hover:bg-muted" aria-label="close">
+        <span className="font-outfit text-sm font-semibold">Studio fidelity gaps &amp; cost sources</span>
+        <button type="button" onClick={onClose} className="ml-auto rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground" aria-label="close">
           <X className="size-4" />
         </button>
       </div>
@@ -266,10 +288,10 @@ function SweepModal({ open, onClose, testView }: { open: boolean; onClose: () =>
   const ranked = Array.isArray(report?.ranked) ? (report.ranked as Record<string, unknown>[]) : [];
   return (
     <ModalShell open={open} onClose={onClose}>
-      <div className="flex items-center gap-2 border-b px-5 py-3.5">
+      <div className="flex items-center gap-2 border-b border-border/60 px-5 py-3.5">
         <SlidersHorizontal className="size-4 text-primary" />
-        <span className="font-semibold">Parameter sweep results</span>
-        <button type="button" onClick={onClose} className="ml-auto rounded-md p-1 hover:bg-muted" aria-label="close">
+        <span className="font-outfit text-sm font-semibold">Parameter sweep results</span>
+        <button type="button" onClick={onClose} className="ml-auto rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground" aria-label="close">
           <X className="size-4" />
         </button>
       </div>
@@ -307,10 +329,13 @@ function CompareModal({ open, onClose, deployment }: { open: boolean; onClose: (
 
   return (
     <ModalShell open={open} onClose={onClose}>
-      <div className="flex items-center gap-2 border-b px-5 py-3.5">
+      <div className="flex items-center gap-2 border-b border-border/60 px-5 py-3.5">
         <GitCompare className="size-4 text-primary" />
-        <span className="font-semibold">Scout comparison (POST /deployments/:id/compare)</span>
-        <button type="button" onClick={onClose} className="ml-auto rounded-md p-1 hover:bg-muted" aria-label="close">
+        <span className="font-outfit text-sm font-semibold">Scout comparison</span>
+        <span className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+          POST /deployments/:id/compare
+        </span>
+        <button type="button" onClick={onClose} className="ml-auto rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground" aria-label="close">
           <X className="size-4" />
         </button>
       </div>
@@ -365,6 +390,13 @@ function DeployModal({
   const [error, setError] = React.useState<string | null>(null);
 
   React.useEffect(() => {
+    if (open) {
+      setPending(null);
+      setError(null);
+    }
+  }, [open]);
+
+  React.useEffect(() => {
     if (selectedOrbId) setOrbId(selectedOrbId);
     else if (orbs[0]?.id && !orbId) setOrbId(orbs[0].id);
   }, [selectedOrbId, orbs, orbId]);
@@ -386,7 +418,7 @@ function DeployModal({
     setError(null);
     try {
       const resolvedVersionId = await ensureVersionId();
-      const trade = primaryTradeConnection(doc);
+      const trade = primaryOrbCapability(doc);
       const created = await createDeploymentRequest({
         command_id: `dep:${crypto.randomUUID()}`,
         version_id: resolvedVersionId,
@@ -409,7 +441,7 @@ function DeployModal({
     setError(null);
     try {
       const resolvedVersionId = await ensureVersionId();
-      const trade = primaryTradeConnection(doc);
+      const trade = primaryOrbCapability(doc);
       const targetOrbIds = secondaryOrbId && secondaryOrbId !== orbId ? [orbId, secondaryOrbId] : [orbId];
       let firstApproved: HostDeployment | null = null;
       for (const targetOrb of targetOrbIds) {
@@ -454,10 +486,10 @@ function DeployModal({
 
   return (
     <ModalShell open={open} onClose={onClose} widthClass="w-[520px] max-w-[calc(100vw-2rem)]">
-      <div className="flex items-center gap-2 border-b px-5 py-3.5">
+      <div className="flex items-center gap-2 border-b border-border/60 px-5 py-3.5">
         <Rocket className="size-4 text-primary" />
-        <span className="font-semibold">Deploy & approve strategy</span>
-        <button type="button" onClick={onClose} className="ml-auto rounded-md p-1 hover:bg-muted" aria-label="close">
+        <span className="font-outfit text-sm font-semibold">Deploy &amp; approve strategy</span>
+        <button type="button" onClick={onClose} className="ml-auto rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground" aria-label="close">
           <X className="size-4" />
         </button>
       </div>
@@ -581,25 +613,25 @@ function DeployModal({
             ) : null}
             {error ? <div className="rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-[12px] text-red-600 dark:text-red-300">{error}</div> : null}
             <div className="flex justify-end gap-2 pt-1">
-              <button type="button" onClick={onClose} className="rounded-lg border px-3 py-1.5 font-semibold hover:bg-muted">
+              <button type="button" onClick={onClose} className="rounded-xl border border-border/80 bg-card px-3.5 py-2 text-xs font-medium transition-[background-color,transform] duration-150 hover:bg-muted/60 active:scale-[0.97]">
                 Cancel
               </button>
               <button
                 type="button"
                 disabled={busy || !orbId}
                 onClick={handleCreate}
-                className="rounded-lg border px-3 py-1.5 font-semibold hover:bg-muted disabled:opacity-40"
+                className="rounded-xl border border-border/80 bg-card px-3.5 py-2 text-xs font-medium transition-[background-color,transform] duration-150 hover:bg-muted/60 active:scale-[0.97] disabled:opacity-40"
               >
-                {busy ? "Creating…" : "Stage deployment"}
+                {busy ? "Staging…" : "Stage for approval"}
               </button>
               <button
                 type="button"
                 disabled={busy || !orbId}
                 onClick={handleLaunchFreestyle}
-                className="rounded-lg bg-primary px-3 py-1.5 font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-40"
+                className="rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-[0_1px_2px_rgba(0,0,0,0.08),0_6px_16px_-6px_oklch(0.64_0.17_36/0.45)] transition-[opacity,transform] duration-150 hover:opacity-92 active:scale-[0.97] disabled:opacity-40"
                 data-testid="deploy-launch-freestyle-submit"
               >
-                {busy ? "Launching…" : secondaryOrb ? "Launch across 2 orbs" : "Launch freestyle"}
+                {busy ? "Deploying…" : secondaryOrb ? "Deploy across 2 orbs" : "Deploy & approve"}
               </button>
             </div>
           </>
@@ -612,14 +644,14 @@ function DeployModal({
             </div>
             {error ? <div className="rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-[12px] text-red-600 dark:text-red-300">{error}</div> : null}
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setPending(null)} className="rounded-lg border px-3 py-1.5 font-semibold hover:bg-muted">
+              <button type="button" onClick={() => setPending(null)} className="rounded-xl border border-border/80 bg-card px-3.5 py-2 text-xs font-medium transition-[background-color,transform] duration-150 hover:bg-muted/60 active:scale-[0.97]">
                 Back
               </button>
               <button
                 type="button"
                 disabled={busy}
                 onClick={handleApprove}
-                className="rounded-lg bg-primary px-3 py-1.5 font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-40"
+                className="rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-[0_1px_2px_rgba(0,0,0,0.08),0_6px_16px_-6px_oklch(0.64_0.17_36/0.45)] transition-[opacity,transform] duration-150 hover:opacity-92 active:scale-[0.97] disabled:opacity-40"
               >
                 {busy ? "Approving…" : "Approve & go live"}
               </button>
@@ -652,10 +684,10 @@ function UpgradeModal({ open, onClose, deployment, onRefreshLive }: { open: bool
   };
   return (
     <ModalShell open={open} onClose={onClose} widthClass="w-[480px] max-w-[calc(100vw-2rem)]">
-      <div className="flex items-center gap-2 border-b px-5 py-3.5">
+      <div className="flex items-center gap-2 border-b border-border/60 px-5 py-3.5">
         <UploadCloud className="size-4 text-primary" />
-        <span className="font-semibold">Upgrade live deployment #{deployment?.id}</span>
-        <button type="button" onClick={onClose} className="ml-auto rounded-md p-1 hover:bg-muted" aria-label="close">
+        <span className="font-outfit text-sm font-semibold">Upgrade live deployment #{deployment?.id}</span>
+        <button type="button" onClick={onClose} className="ml-auto rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground" aria-label="close">
           <X className="size-4" />
         </button>
       </div>
@@ -663,12 +695,12 @@ function UpgradeModal({ open, onClose, deployment, onRefreshLive }: { open: bool
         <p className="text-muted-foreground">
           Hold and approve upgrade to version <b>{deployment?.upgrade?.version ?? "latest"}</b> (`POST /deployments/:id/upgrade` + `upgrade/approve`).
         </p>
-        {error ? <div className="rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-[12px] text-red-600">{error}</div> : null}
+        {error ? <div className="rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-[12px] text-destructive">{error}</div> : null}
         <div className="flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="rounded-lg border px-3 py-1.5 font-semibold hover:bg-muted">
+          <button type="button" onClick={onClose} className="rounded-xl border border-border/80 bg-card px-3.5 py-2 text-xs font-medium transition-[background-color,transform] duration-150 hover:bg-muted/60 active:scale-[0.97]">
             Cancel
           </button>
-          <button type="button" disabled={busy} onClick={handleUpgrade} className="rounded-lg bg-primary px-3 py-1.5 font-semibold text-primary-foreground disabled:opacity-40">
+          <button type="button" disabled={busy} onClick={handleUpgrade} className="rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-[0_1px_2px_rgba(0,0,0,0.08),0_6px_16px_-6px_oklch(0.64_0.17_36/0.45)] transition-[opacity,transform] duration-150 hover:opacity-92 active:scale-[0.97] disabled:opacity-40">
             {busy ? "Upgrading…" : "Approve live upgrade"}
           </button>
         </div>
@@ -702,9 +734,9 @@ function UndeployModal({ open, onClose, deployment, onRefreshLive }: { open: boo
 
   return (
     <ModalShell open={open} onClose={onClose} widthClass="w-[480px] max-w-[calc(100vw-2rem)]">
-      <div className="flex items-center gap-2 border-b px-5 py-3.5">
-        <span className="font-semibold">Undeploy deployment #{deployment?.id}</span>
-        <button type="button" onClick={onClose} className="ml-auto rounded-md p-1 hover:bg-muted" aria-label="close">
+      <div className="flex items-center gap-2 border-b border-border/60 px-5 py-3.5">
+        <span className="font-outfit text-sm font-semibold">Undeploy deployment #{deployment?.id}</span>
+        <button type="button" onClick={onClose} className="ml-auto rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground" aria-label="close">
           <X className="size-4" />
         </button>
       </div>
@@ -713,12 +745,12 @@ function UndeployModal({ open, onClose, deployment, onRefreshLive }: { open: boo
           <>
             <p className="text-foreground">{question.message}</p>
             <div className="grid grid-cols-2 gap-2.5">
-              <button type="button" disabled={busy} onClick={() => attempt(false)} className="rounded-xl border p-3 text-left hover:bg-muted">
+              <button type="button" disabled={busy} onClick={() => attempt(false)} className="rounded-xl border border-border/80 bg-card p-3 text-left transition-[background-color,transform] duration-150 hover:bg-muted/60 active:scale-[0.97]">
                 <div className="font-semibold">Keep managed</div>
                 <div className="mt-0.5 text-[11.5px] text-muted-foreground">Stop exploring; existing stops stay active.</div>
               </button>
-              <button type="button" disabled={busy} onClick={() => attempt(true)} className="rounded-xl border border-red-500/40 bg-red-500/[0.04] p-3 text-left hover:bg-red-500/[0.08]">
-                <div className="font-semibold text-red-600 dark:text-red-400">Close now</div>
+              <button type="button" disabled={busy} onClick={() => attempt(true)} className="rounded-xl border border-destructive/40 bg-destructive/[0.04] p-3 text-left transition-[background-color,transform] duration-150 hover:bg-destructive/[0.08] active:scale-[0.97]">
+                <div className="font-semibold text-destructive">Close now</div>
                 <div className="mt-0.5 text-[11.5px] text-muted-foreground">Close open missions and stop deployment.</div>
               </button>
             </div>
@@ -726,12 +758,12 @@ function UndeployModal({ open, onClose, deployment, onRefreshLive }: { open: boo
         ) : (
           <>
             <p className="text-muted-foreground">Stop new explorations for deployment #{deployment?.id}. If positions are open, the host will ask how to handle them.</p>
-            {error ? <div className="rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-[12px] text-red-600">{error}</div> : null}
+            {error ? <div className="rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-[12px] text-destructive">{error}</div> : null}
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={onClose} className="rounded-lg border px-3 py-1.5 font-semibold hover:bg-muted">
+              <button type="button" onClick={onClose} className="rounded-xl border border-border/80 bg-card px-3.5 py-2 text-xs font-medium transition-[background-color,transform] duration-150 hover:bg-muted/60 active:scale-[0.97]">
                 Cancel
               </button>
-              <button type="button" disabled={busy || !deployment} onClick={() => attempt(undefined)} className="rounded-lg bg-red-600 px-3 py-1.5 font-semibold text-white disabled:opacity-40">
+              <button type="button" disabled={busy || !deployment} onClick={() => attempt(undefined)} className="rounded-xl bg-destructive px-4 py-2 text-xs font-semibold text-destructive-foreground transition-[opacity,transform] duration-150 hover:opacity-92 active:scale-[0.97] disabled:opacity-40">
                 {busy ? "Stopping…" : "Undeploy"}
               </button>
             </div>
@@ -795,10 +827,10 @@ function KillModal({
 
   return (
     <ModalShell open={open} onClose={onClose} widthClass="w-[540px] max-w-[calc(100vw-2rem)]">
-      <div className="flex items-center gap-2 border-b px-5 py-3.5">
-        <OctagonX className="size-4 text-red-500" />
-        <span className="font-semibold">Kill switch & standing kills</span>
-        <button type="button" onClick={onClose} className="ml-auto rounded-md p-1 hover:bg-muted" aria-label="close">
+      <div className="flex items-center gap-2 border-b border-border/60 px-5 py-3.5">
+        <OctagonX className="size-4 text-destructive" />
+        <span className="font-outfit text-sm font-semibold">Kill switch &amp; standing kills</span>
+        <button type="button" onClick={onClose} className="ml-auto rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground" aria-label="close">
           <X className="size-4" />
         </button>
       </div>
@@ -873,10 +905,10 @@ function IssuesModal({ open, onClose, issues, onRefreshLive }: { open: boolean; 
 
   return (
     <ModalShell open={open} onClose={onClose}>
-      <div className="flex items-center gap-2 border-b px-5 py-3.5">
+      <div className="flex items-center gap-2 border-b border-border/60 px-5 py-3.5">
         <AlertTriangle className="size-4 text-amber-500" />
-        <span className="font-semibold">Open sector issues ({issues.length})</span>
-        <button type="button" onClick={onClose} className="ml-auto rounded-md p-1 hover:bg-muted" aria-label="close">
+        <span className="font-outfit text-sm font-semibold">Open sector issues ({issues.length})</span>
+        <button type="button" onClick={onClose} className="ml-auto rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground" aria-label="close">
           <X className="size-4" />
         </button>
       </div>
@@ -925,6 +957,52 @@ function IssuesModal({ open, onClose, issues, onRefreshLive }: { open: boolean; 
             </div>
           ))
         )}
+      </div>
+    </ModalShell>
+  );
+}
+
+function JsonModal({ open, onClose, doc }: { open: boolean; onClose: () => void; doc: StrategyDoc }) {
+  const [copied, setCopied] = React.useState(false);
+  const formatted = React.useMemo(() => JSON.stringify(doc, null, 2), [doc]);
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(formatted);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
+    } catch {
+      // ignore clipboard restrictions
+    }
+  };
+
+  return (
+    <ModalShell open={open} onClose={onClose} widthClass="w-[720px] max-w-[calc(100vw-2rem)]">
+      <div className="flex items-center gap-2 border-b border-border/60 px-5 py-3.5">
+        <Braces className="size-4 text-muted-foreground" />
+        <span className="font-outfit text-sm font-semibold">Strategy JSON</span>
+        <span className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+          agentix: 2 · {doc.name}
+        </span>
+        <button
+          type="button"
+          onClick={handleCopy}
+          className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-border/80 bg-card px-2.5 py-1 text-xs font-medium text-foreground transition-[background-color,transform] duration-150 hover:bg-muted/60 active:scale-[0.96]"
+        >
+          {copied ? <Check className="size-3.5 text-emerald-500" /> : <Copy className="size-3.5 text-muted-foreground" />}
+          {copied ? "Copied" : "Copy JSON"}
+        </button>
+        <button
+          type="button"
+          onClick={onClose}
+          className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          aria-label="close"
+        >
+          <X className="size-4" />
+        </button>
+      </div>
+      <div className="min-h-0 flex-1 overflow-auto bg-zinc-950 p-5 font-mono text-[11.5px] leading-relaxed text-zinc-200">
+        <pre>{formatted}</pre>
       </div>
     </ModalShell>
   );

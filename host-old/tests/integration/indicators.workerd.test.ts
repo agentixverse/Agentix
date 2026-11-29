@@ -27,6 +27,7 @@ import { createOrb } from "../../src/tradespace/orbs";
 import { createSector } from "../../src/tradespace/sectors";
 import { positionOf } from "../../src/trading/positions";
 import { createValuation } from "../../src/trading/valuation";
+import { installEverythingOver } from "../fixtures/install";
 
 const REPO_ROOT = join(import.meta.dir, "../../..");
 const THREADS_DIR = join(REPO_ROOT, "threads");
@@ -320,6 +321,7 @@ describe("6.9b: indicators thread and fill price on the door's answer", () => {
       };
       const sectorAll = await call("POST", "/sectors", { command_id: `s-${Date.now()}`, name: "Desk", mode: "paper" });
       const sector = sectorAll.body;
+      await installEverythingOver(call, sector.id);
       const orbAll = await call("POST", "/orbs", { command_id: `o-${Date.now()}`, sector_id: sector.id, name: "Paper", network: "paper-net", extensions: ["paper-dex"], starting: [{ amount: "100000000000", asset: "paper:usdc", decimals: 6 }] });
       expect(orbAll.status).toBe(201);
       const orb = orbAll.body;

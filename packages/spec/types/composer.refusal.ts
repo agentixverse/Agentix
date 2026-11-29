@@ -5,7 +5,7 @@
  */
 export interface ComposerRefusal {
   /**
-   * The block's or group's number, such as `1.3a` or `1a.1`, or null for the file's top.
+   * The node's id or tree number (such as `entry_buy` or `1.2`), or null for the file's top.
    */
   block: string | null;
   /**

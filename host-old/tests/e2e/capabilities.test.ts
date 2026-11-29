@@ -15,6 +15,7 @@ import { Instrument } from "../../src/threads/market";
 import { z } from "zod";
 import { startTrade } from "../fixtures/start-trade";
 import { SHAPES } from "@agentix/spec";
+import { installEverythingOver } from "../fixtures/install";
 
 // A realistic default for a file that boots a host (testing rule 2); a test that needs longer says why.
 setDefaultTimeout(30_000);
@@ -271,7 +272,7 @@ describe("through the door, with real workerd", () => {
     const market = await shared!.freshSector({ name: "M", mode: "paper", network: "fault-net", extensions: ["lots-dex"] });
     const stop = await startTrade({ call }, market.orb, { spot: { assets: ["x:ETH", "x:USDC"], side: "buy", qty: QTY("100") } });
     expect(stop.status).toBe(400);
-    expect(stop.body.error).toContain("lots-dex doesn't declare the order type stop_loss");
+    expect(stop.body.error).toContain("`lots-dex` doesn't declare `stop_loss` orders for `spot`");
   }, 30_000);
 
   test("a close is never measured against the declaration: it always goes", async () => {
@@ -284,6 +285,7 @@ describe("through the door, with real workerd", () => {
   test("at attach: a paper extension can't go on a live network, and a signer needs a wallet", async () => {
     const { call } = await world();
     const live = (await call("POST", "/sectors", { command_id: "s-2-aaaa", name: "L", mode: "live" })).body;
+    await installEverythingOver(call, live.id);
     const orb = (body: object) => call("POST", "/orbs", { command_id: `o-${Math.random()}-a`, sector_id: live.id, name: "L", network: "live-net", ...body });
     const paper = await orb({ extensions: ["lots-dex"] });
     expect(paper.status).toBe(400);

@@ -26,6 +26,7 @@ export type PublicRelease = {
   trusted_by: string | null;
   scan: { flags: string[]; checked: string[]; not_checked: string[] } | null;
   kind: string;
+  offline?: boolean;
   hosts: string[];
   permissions: string[];
   account: string | null;
@@ -45,6 +46,7 @@ export function capabilityLines(capabilities: CapabilityMap): string[] {
   const lines: string[] = [];
   const text = (v: unknown) => Array.isArray(v) && v.every((x) => typeof x === "string") ? v : null;
   if (capabilities.simulated === true) lines.push("Simulated: no real money");
+  if (capabilities.fork === true) lines.push("Supports fork mode (paper & backtest)");
   const md = capabilities.market_data as CapabilityMap | undefined;
   if (md) {
     lines.push("Serves prices");

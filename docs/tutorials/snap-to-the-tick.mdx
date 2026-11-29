@@ -1,35 +1,18 @@
 ---
 title: "Snap to the tick"
-description: "Why your prices and sizes must sit on the venue's steps, and the modifier that puts them there."
+description: "How the Door checks entry prices and sizes and fits exits to the venue's steps."
 ---
 
 ## Why you need it
 
 A venue takes prices only in steps of its **tick** (for example `0.01` USDT on ETH/USDT) and sizes only in steps of its **lot step** (for example `0.001` ETH). A price your formula gives, such as `sma * 0.98`, is rarely on the tick.
 
-Agentix doesn't snap a value for you. The door refuses a price off the tick and a size off the lot step, and names the value, the step and the block. If that refused order was a stop on a trade you hold, you are told at once, since the trade then has no stop.
+The Door refuses an entry price off the tick or an entry size off the lot step. For an exit, it rounds the sell price up or the buy price down. This applies to stop triggers, limit prices, and take-profit prices. It rounds the exit quantity down to the lot step within what the trade can sell, and refuses it if the fitted size falls below the venue minimum.
 
-## What you build
+## Write the exit price
 
-Add a `modifiers.out` formula on your trade connection that reads `data` (the resolved order) and your `instruments` connection, a value holding the tick and how many decimal places it has:
+In a v2 strategy, put the price or CEL formula in the `call` to your orb's trade tool. For a spot sell stop, use `input.spot.trigger_price`. By [Door rules 4 and 29](/reference/laws/door), the Door fits literal and computed exit prices the same way.
 
-```json
-"venue": {
-  "trade": "binance",
-  "mode": "spot",
-  "assets": ["binance:ETH", "binance:USDT"],
-  "modifiers": {
-    "out": [
-      "data.type == 'stop_loss' ? {'side': data.side, 'type': data.type, 'qty': data.qty, 'trigger_price': double(int(double(int(data.trigger_price / instruments.tick + 0.999999999)) * instruments.tick * instruments.scale + 0.5)) / instruments.scale} : data"
-    ]
-  }
-}
-```
+On a `0.01` tick, a sell stop trigger of `2400.0043` fits to `2400.01`. On a `0.07` tick, a sell stop trigger of `0.205` fits to exactly `0.21`, three ticks. A stop's fill price can differ from its fitted trigger because of gaps or slippage.
 
-Here `instruments` is `{ "tick": 0.01, "scale": 100.0 }`: the scale is ten to the tick's decimal places. When a stop order with `trigger_price: 2400.0043` leaves through `venue`, the modifier snaps it to `2400.01` inside the cycle before commit, and the composer journals `order.modified` with both `asked` and `sent`.
-
-The second rounding, to the tick's own decimal places, is needed because a whole number of ticks times the tick is a binary fraction that can miss it: `3 * 0.07` is `0.21000000000000002`, which the door refuses as off the tick. Rounding `21.000000000000004` to the whole `21` and dividing by `100.0` gives the double printed `0.21`.
-
-The `+ 0.999999999` that rounds up also counts a price within a billionth of a tick of one as already on it, so `2400.01` stays `2400.01` though a double divides it to `240000.99999999997` ticks. The cost is that a price that close above a tick is moved down onto it, by less than a billionth of a tick. A double holds about 15 significant digits, so a tick with more than 12 decimal places can't be landed on exactly.
-
-A stop on a sell rounds its trigger up, so it triggers sooner; a take profit or a limit sell rounds down (`+ 0.000000001` in place of `+ 0.999999999`).
+Use `qty: "held"` to size the exit from the trade's unlocked quantity. If the trade has `0.9985` units unlocked and the lot step is `0.001`, the fitted size is `0.998`. Studio uses the same fitting rules in replay.

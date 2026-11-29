@@ -1,36 +1,35 @@
 ---
 title: "Deployments"
-description: "A template version running in one sector, with the values you approved and where each came from."
+description: "A checked agentix: 2 template version bound to one sector, with approved inputs, orb bindings, and version hash."
 ---
-import DeploymentRequest from "/snippets/schema/deployment.request.mdx";
 
-<Note>**Settled, partly built.** Values from you and the template, approval by `values_hash`, pause, resume and undeploy are built (build history 2.4b, 4.1a). `explore: "once"` and `agentix.deploy` are build plan 7.1; `fitting` and values from the scout, 7.2a; the upgrade, 7.2b. [How to read the spec](/reference/conventions).</Note>
-
-A deployment is a template version running in one sector, with the values you approved and where each came from.
+A **deployment** binds one version of an `agentix: 2` strategy template to a single sector (`paper` or `live`), pairing every `orb` capability in `uses` with a concrete orb in that sector and resolving every `deploy` input in `inputs`.
 
 ## Fields
 
-| Field | Is |
+| Field | Meaning |
 |---|---|
-| `version` | the template version it runs: the hash of the strategy file |
-| `values` | each value connection's value, by name |
-| `sources` | for each value and each lane, where it came from: `you`, `template` or `scout`. A value from the scout also carries its `reason` |
-| `values_hash` | the hash of `values`, `sources` and the lanes, as you were shown them |
-| `explore` | the strategy file's `explore`, or this deployment's own |
-| `upgrade` | a newer version of its template, when there is one |
-| state | the [deployment machine](/reference/laws/state-machine#deployment) |
-
-## The request
-
-What `POST /deployments` takes: which template version runs, where, and this deployment's own values.
-
-<DeploymentRequest />
+| `version_id` | The template version this deployment runs (identified by the exact hash of its `agentix: 2` strategy file). |
+| `sector_id` | The sector (`paper` or `live`) the deployment belongs to. |
+| `uses` / orb bindings | Maps each `{ "orb": "<network>" }` handle in `uses` to a concrete orb in `sector_id`. |
+| `inputs` | Resolved values for every input declared in `inputs`, validated against each input's JSON Schema. |
+| `values_hash` | Canonical hash of the strategy file, resolved `inputs`, and capability bindings that you reviewed and approved. |
+| `explore` | The strategy file's `explore` cadence (`{ "every": "<duration>" }` or `"once"`), or a deployment-level override. |
+| `protection` | The `ProtectionSummary` (`posture`, `survives_offline`, `warnings`) produced by `check()` for this deployment's bound orbs. |
+| `state` | Current state in the [deployment state machine](/reference/laws/state-machine#deployment). |
 
 ## Rules
 
-1. **Each value comes from the first place that has it:** what you said, then the template, then the scout. A value nobody gave is refused, by name. The host enforces it.
-2. **Approving sends `values_hash` back,** and is refused if it isn't the hash of what you were shown.
-3. **A value from the scout is checked like any value:** against its connection's JSON Schema and range. One outside them is refused, never moved to fit.
-4. **A value from the scout says so,** with `source: "scout"` and its reason, and is part of `values_hash`.
-5. **Saying what to change while it waits for approval moves it back to `fitting`.**
-6. **An upgrade is approved like a deployment.** It applies to new missions only. A running mission keeps the version it started under.
+1. **Static `check()` before approval.** Before a deployment can be approved, the Host runs `composer.wasm` `check()` against the installed thread surface and verifies that every `orb` capability in `uses` is valid for the sector mode (`paper` sectors accept only `capabilities.simulated: true` or `capabilities.fork: true` threads; `live` sectors refuse `simulated: true` threads).
+2. **Input resolution and schema enforcement.** Every `fixed` input uses the template's `default`. Every `deploy` input uses the value supplied in the deployment request or falls back to its `default`; any missing required input or value failing its JSON Schema is refused by name.
+3. **Approval binds `values_hash`.** Approving a deployment sends `values_hash` back to the Host and is refused if it does not match the exact file, inputs, and orb bindings shown to you.
+4. **Pause and wind-down run exits only.** While a deployment is `paused` or `winding_down`, no new explorations start and new entry `call`s hold, while active exit paths (`race`, `wait`, `watch`, `cancel`, `close`) continue to run.
+5. **Upgrades apply to new missions only.** Approving a newer template version updates future missions; every running mission finishes under the exact version hash it started with.
+6. **Scout tool surface is pinned at approval.** The Scout's read and channel tools are derived strictly from the deployment's approved `uses` (with all `money` tools excluded).
+
+## See Also
+
+- [Missions](/reference/composer/missions)
+- [Uses, Inputs & Rooms](/reference/composer/uses-inputs-rooms)
+- [Protection](/reference/composer/protection)
+- [Strategy File (`agentix: 2`)](/reference/composer/strategy-file)
