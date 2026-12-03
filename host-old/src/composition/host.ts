@@ -14,7 +14,7 @@ import { createSecrets, createSystemSecrets, keychainKey } from "../sandbox/secr
 import { createSandboxes, type Sandboxes } from "../sandbox/sandboxes";
 import { createInvocationRegistry } from "../sandbox/wallet-provider";
 import { createTreasuryService } from "../wallet/treasury-service";
-import { createHostSignHandler } from "../wallet/sign-handler";
+import { bookRevertedSend, createHostSignHandler } from "../wallet/sign-handler";
 import { realThreads } from "../sandbox/caller";
 import { discoverReleases } from "../threads/releases";
 import { evaluateThreshold } from "../composer/wasm";
@@ -272,6 +272,7 @@ export function createHost(config: Config, deps: Deps = {}) {
               ...(entry.sponsor ? { sponsor: entry.sponsor } : {}),
             },
           });
+          bookRevertedSend(db, entry);
         } catch (err) {
           log("wallet.signed.journal_error", { actionId: entry.actionId, error: String(err) });
         }

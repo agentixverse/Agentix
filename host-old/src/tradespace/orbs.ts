@@ -77,38 +77,48 @@ export type CreateOrb = {
 };
 export type PaperCosts = { fee_bps?: number; slippage_bps?: number; delay_ms?: number; volume_share_bps?: number; fee_in?: "received" | "quote" };
 
+export function checkCreateOrb(db: Database, c: CreateOrb) {
+  const hash = canonicalHash({ sector_id: c.sector_id, name: c.name, context: c.context ?? "", network: c.network, ...(c.starting ? { starting: c.starting } : {}), ...(c.costs ? { costs: c.costs } : {}) });
+  const seen = db.query(`SELECT ${COLUMNS}, command_hash FROM orbs WHERE command_id = ?`).get(c.command_id) as
+    | (Row & { command_hash: string })
+    | null;
+  if (seen) {
+    if (seen.command_hash !== hash) throw new Refusal(409, `command ${c.command_id} already made a different orb`);
+    const { command_hash: _, ...row } = seen;
+    return { existing: decode(db, row), hash } as const;
+  }
+
+  const sector = getSector(db, c.sector_id);
+  if (sector.state !== "active") throw new Refusal(409, `sector ${sector.id} is archived`);
+
+  const network = requireInstalled(db, c.network);
+  if (kindOf(network.manifest) !== "network") throw new Refusal(400, `${c.network} is not a network thread`);
+  // Made-up money can't pose as live. A paper sector accepts simulated threads or real threads declaring fork mode.
+  if (isSimulated(network.manifest) && sector.mode === "live") throw new Refusal(400, `a live sector can't hold an orb made by ${c.network}`);
+  if (sector.mode === "paper" && !isSimulated(network.manifest) && !supportsFork(network.manifest)) {
+    throw new Refusal(400, `${c.network} does not support fork mode; it can only run in a live sector`);
+  }
+  const paper = tradesOnPaper(sector.mode, network.manifest);
+  if (!paper && (c.starting || c.costs)) throw new Refusal(400, `${c.network} keeps its own account, so it takes no \`starting\` or \`costs\``);
+  const defaultStarting = network.manifest.network?.id === "paper" ? DEFAULT_PAPER_NET_STARTING : DEFAULT_PAPER_USD_STARTING;
+  const starting = paper ? (c.starting?.length ? c.starting : defaultStarting) : undefined;
+  // The sector must have installed the thread the orb is made of (host-issues-threads M4).
+  requireInstalledIn(db, sector.id, [c.network], `an orb made by ${c.network}`);
+
+  return { existing: null, hash, sector, network, paper, starting } as const;
+}
+
 /**
  * Everything local goes in one transaction, so there is no half-built orb to find later, and
  * the same command id gives back the same orb. Reaching the outside comes afterwards, as a job.
  */
 export function createOrb(db: Database, c: CreateOrb): { orb: Orb; created: boolean } {
-  const hash = canonicalHash({ sector_id: c.sector_id, name: c.name, context: c.context ?? "", network: c.network, ...(c.starting ? { starting: c.starting } : {}), ...(c.costs ? { costs: c.costs } : {}) });
   return db.transaction(() => {
-    const seen = db.query(`SELECT ${COLUMNS}, command_hash FROM orbs WHERE command_id = ?`).get(c.command_id) as
-      | (Row & { command_hash: string })
-      | null;
-    if (seen) {
-      if (seen.command_hash !== hash) throw new Refusal(409, `command ${c.command_id} already made a different orb`);
-      const { command_hash: _, ...row } = seen;
-      return { orb: decode(db, row), created: false };
+    const checked = checkCreateOrb(db, c);
+    if (checked.existing) {
+      return { orb: checked.existing, created: false };
     }
-
-    const sector = getSector(db, c.sector_id);
-    if (sector.state !== "active") throw new Refusal(409, `sector ${sector.id} is archived`);
-
-    const network = requireInstalled(db, c.network);
-    if (kindOf(network.manifest) !== "network") throw new Refusal(400, `${c.network} is not a network thread`);
-    // Made-up money can't pose as live. A paper sector accepts simulated threads or real threads declaring fork mode.
-    if (isSimulated(network.manifest) && sector.mode === "live") throw new Refusal(400, `a live sector can't hold an orb made by ${c.network}`);
-    if (sector.mode === "paper" && !isSimulated(network.manifest) && !supportsFork(network.manifest)) {
-      throw new Refusal(400, `${c.network} does not support fork mode; it can only run in a live sector`);
-    }
-    const paper = tradesOnPaper(sector.mode, network.manifest);
-    if (!paper && (c.starting || c.costs)) throw new Refusal(400, `${c.network} keeps its own account, so it takes no \`starting\` or \`costs\``);
-    const defaultStarting = network.manifest.network?.id === "paper" ? DEFAULT_PAPER_NET_STARTING : DEFAULT_PAPER_USD_STARTING;
-    const starting = paper ? (c.starting?.length ? c.starting : defaultStarting) : undefined;
-    // The sector must have installed the thread the orb is made of (host-issues-threads M4).
-    requireInstalledIn(db, sector.id, [c.network], `an orb made by ${c.network}`);
+    const { hash, network, paper, starting } = checked;
 
     const { id } = db
       .query(

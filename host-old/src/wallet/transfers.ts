@@ -31,7 +31,7 @@ import {
   type Hex,
 } from "@agentix/wallet";
 import { Refusal } from "../tradespace/errors";
-import { accounts, post, postedSeq, type Leg } from "../trading/books";
+import { accounts, post, postedSeq, postGasBurned, type Leg } from "../trading/books";
 import { append } from "../trading/journal";
 import { createSqlitePipelineStore, fetchTxStatusOrResend, sharedAccountNonceQueue } from "./sign-handler";
 
@@ -419,6 +419,32 @@ function negateMoney(m: MoneyWire): MoneyWire {
   return { ...m, amount: String(-BigInt(m.amount)) };
 }
 
+function feeMoney(chain: Caip2, feeWei: bigint): MoneyWire | undefined {
+  if (feeWei <= 0n) return undefined;
+  return { amount: feeWei.toString(), asset: resolveChainAsset(chain).id, decimals: 18 };
+}
+
+function postRevertedFeeEntry(
+  db: Database,
+  input: {
+    sectorId: number;
+    orbId: number;
+    transferId: string;
+    chain: Caip2;
+    feeWei: bigint;
+    at: number;
+  },
+): void {
+  postGasBurned(db, {
+    sectorId: input.sectorId,
+    orbId: input.orbId,
+    entry: `transfer:${input.transferId}:gas`,
+    asset: resolveChainAsset(input.chain).id,
+    feeWei: input.feeWei,
+    at: input.at,
+  });
+}
+
 function postTransferEntry(
   db: Database,
   input: {
@@ -428,6 +454,7 @@ function postTransferEntry(
     kind: "deposit" | "withdrawal" | "transfer";
     money: MoneyWire;
     counterAccount: string;
+    fee?: MoneyWire;
     at: number;
   },
 ): number {
@@ -437,6 +464,8 @@ function postTransferEntry(
   return db.transaction(() => {
     const posted = postedSeq(db, entry, input.orbId);
     if (posted !== null) return posted;
+    const hasFee = Boolean(input.fee && BigInt(input.fee.amount) > 0n);
+    const moved: MoneyWire[] = hasFee ? [input.money, negateMoney(input.fee!)] : [input.money];
     const seq = append(db, {
       sector_id: input.sectorId,
       mission_id: null,
@@ -447,7 +476,7 @@ function postTransferEntry(
         line: {
           id: `transfer:${input.transferId}`,
           kind: input.kind,
-          moved: [input.money],
+          moved,
           at: input.at,
         },
       },
@@ -456,6 +485,12 @@ function postTransferEntry(
       { account: accounts.asset(input.money.asset), money: input.money },
       { account: input.counterAccount, money: negateMoney(input.money) },
     ];
+    if (hasFee) {
+      legs.push(
+        { account: accounts.asset(input.fee!.asset), money: negateMoney(input.fee!) },
+        { account: accounts.fees, money: input.fee! },
+      );
+    }
     post(db, {
       sectorId: input.sectorId,
       orbId: input.orbId,
@@ -539,6 +574,7 @@ async function executeOnChainTransfer(input: {
   rpcUrl: string;
   receiptTimeoutMs?: number;
   pollIntervalMs?: number;
+  onRevertedFee?: (feeWei: bigint) => void;
   fetchImpl?: typeof fetch;
 }): Promise<{ txHash: Hex; gasUsed?: bigint; feeWei: bigint; l1FeeWei: bigint }> {
   const fetchImpl = input.fetchImpl ?? globalThis.fetch;
@@ -583,14 +619,15 @@ async function executeOnChainTransfer(input: {
           throw ended("failed", `on-chain transfer can't be sent (${now.status.detail ?? existingHash})`);
         }
         const receipt = await waitForReceipt(input.rpcUrl, existingHash, timeoutMs, fetchImpl);
-        if (receipt.status === "0x0") {
-          store.updateIntent(intent.id, { state: "reverted", txHash: existingHash });
-          throw ended("reverted", `on-chain transfer reverted (${existingHash})`);
-        }
         const gasUsed = receipt.gasUsed ? BigInt(receipt.gasUsed) : 0n;
         const effectiveGasPrice = receipt.effectiveGasPrice ? BigInt(receipt.effectiveGasPrice) : 0n;
         const l1FeeWei = receipt.l1Fee ? BigInt(receipt.l1Fee) : 0n;
         const feeWei = gasUsed * effectiveGasPrice + l1FeeWei;
+        if (receipt.status === "0x0") {
+          store.updateIntent(intent.id, { state: "reverted", txHash: existingHash, feeWei, l1FeeWei });
+          if (feeWei > 0n) input.onRevertedFee?.(feeWei);
+          throw ended("reverted", `on-chain transfer reverted (${existingHash})`);
+        }
         store.updateIntent(intent.id, { state: "confirmed", txHash: existingHash, feeWei, l1FeeWei });
         return { txHash: existingHash, gasUsed, feeWei, l1FeeWei };
       }
@@ -607,6 +644,7 @@ async function executeOnChainTransfer(input: {
       const feeWei = gasUsed * (status.effectiveGasPrice ?? 0n) + l1FeeWei;
       if (status.state !== "confirmed") {
         store.updateIntent(intent.id, { state: status.state === "reverted" ? "reverted" : "failed", txHash, feeWei, l1FeeWei });
+        if (status.state === "reverted" && feeWei > 0n) input.onRevertedFee?.(feeWei);
         throw ended(status.state === "reverted" ? "reverted" : "failed", `on-chain transfer ${status.state} (${txHash})`);
       }
       store.updateIntent(intent.id, { state: "confirmed", txHash, feeWei, l1FeeWei });
@@ -685,6 +723,7 @@ async function executeOnChainTransfer(input: {
 
       if (receipt.status === "0x0") {
         store.updateIntent(intent.id, { state: "reverted", txHash, feeWei, l1FeeWei });
+        if (feeWei > 0n) input.onRevertedFee?.(feeWei);
         throw ended("reverted", `on-chain transfer reverted (${txHash})`);
       }
 
@@ -715,6 +754,7 @@ async function executeOnChainTransfer(input: {
         feeWei,
         l1FeeWei,
       });
+      if (status.state === "reverted" && feeWei > 0n) input.onRevertedFee?.(feeWei);
       throw ended(status.state === "reverted" ? "reverted" : "failed", `on-chain transfer ${status.state} (${txHash})`);
     }
     store.updateIntent(intent.id, { state: "confirmed", txHash, feeWei, l1FeeWei });
@@ -943,6 +983,15 @@ export function createTreasuryTransferService(deps: TransferServiceDeps) {
         rpcUrl,
         receiptTimeoutMs: input.receiptTimeoutMs,
         pollIntervalMs: input.pollIntervalMs,
+        onRevertedFee: (fee) =>
+          postRevertedFeeEntry(db, {
+            sectorId: orb.sector_id,
+            orbId: orb.id,
+            transferId,
+            chain: input.chain,
+            feeWei: fee,
+            at: input.now ?? Date.now(),
+          }),
         fetchImpl: deps.fetchImpl,
       });
 
@@ -953,6 +1002,7 @@ export function createTreasuryTransferService(deps: TransferServiceDeps) {
         kind: "withdrawal",
         money: { amount: (-amountBigInt).toString(), asset: assetId, decimals },
         counterAccount: accounts.external,
+        fee: feeMoney(input.chain, feeWei),
         at: input.now ?? Date.now(),
       });
 
@@ -1073,6 +1123,15 @@ export function createTreasuryTransferService(deps: TransferServiceDeps) {
             rpcUrl,
             receiptTimeoutMs: input.receiptTimeoutMs,
             pollIntervalMs: input.pollIntervalMs,
+            onRevertedFee: (fee) =>
+              postRevertedFeeEntry(db, {
+                sectorId: orb.sector_id,
+                orbId: orb.id,
+                transferId,
+                chain: input.chain,
+                feeWei: fee,
+                at: now,
+              }),
             fetchImpl,
           });
 
@@ -1083,6 +1142,7 @@ export function createTreasuryTransferService(deps: TransferServiceDeps) {
             kind: "withdrawal",
             money: { amount: (-balance).toString(), asset, decimals },
             counterAccount: accounts.external,
+            fee: feeMoney(input.chain, feeWei),
             at: now,
           });
 
@@ -1179,6 +1239,17 @@ export function createTreasuryTransferService(deps: TransferServiceDeps) {
         rpcUrl,
         receiptTimeoutMs: input.receiptTimeoutMs,
         pollIntervalMs: input.pollIntervalMs,
+        onRevertedFee: orb
+          ? (fee) =>
+              postRevertedFeeEntry(db, {
+                sectorId: orb.sector_id,
+                orbId: orb.id,
+                transferId,
+                chain: input.chain,
+                feeWei: fee,
+                at: now,
+              })
+          : undefined,
         fetchImpl: deps.fetchImpl,
       });
 
@@ -1190,6 +1261,7 @@ export function createTreasuryTransferService(deps: TransferServiceDeps) {
           kind: "withdrawal",
           money: { amount: (-amountBigInt).toString(), asset: assetId, decimals },
           counterAccount: accounts.external,
+          fee: feeMoney(input.chain, feeWei),
           at: now,
         });
       }
@@ -1236,6 +1308,9 @@ export function createTreasuryTransferService(deps: TransferServiceDeps) {
       const toOrb = getOrbRow(db, input.toOrbId);
       assertLiveOrb(fromOrb);
       assertLiveOrb(toOrb);
+      if (fromOrb.sector_id !== toOrb.sector_id) {
+        throw new Refusal(400, "orb-to-orb transfer must stay within one sector");
+      }
 
       const fromAcc = getOrbWalletAccount(db, input.fromOrbId);
       const toAcc = getOrbWalletAccount(db, input.toOrbId);
@@ -1265,6 +1340,15 @@ export function createTreasuryTransferService(deps: TransferServiceDeps) {
         rpcUrl,
         receiptTimeoutMs: input.receiptTimeoutMs,
         pollIntervalMs: input.pollIntervalMs,
+        onRevertedFee: (fee) =>
+          postRevertedFeeEntry(db, {
+            sectorId: fromOrb.sector_id,
+            orbId: fromOrb.id,
+            transferId,
+            chain: input.chain,
+            feeWei: fee,
+            at: now,
+          }),
         fetchImpl: deps.fetchImpl,
       });
 
@@ -1277,6 +1361,7 @@ export function createTreasuryTransferService(deps: TransferServiceDeps) {
         kind: "transfer",
         money: { amount: (-amountBigInt).toString(), asset: assetId, decimals },
         counterAccount: accounts.transfer,
+        fee: feeMoney(input.chain, feeWei),
         at: now,
       });
 

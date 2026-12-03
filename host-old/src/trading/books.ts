@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
 import { Amounts, Money, type MoneyWire, rows } from "@agentix/kernel";
+import { append } from "./journal";
 
 // The books (docs/reference/laws/reconciliation.mdx#double-entry). Every orb keeps its own accounts, and
 // every movement is one entry whose legs cancel out coin by coin, with a trading account per coin
@@ -91,4 +92,58 @@ export function balanceOf(db: Database, account: string, asset: string, orbId?: 
 export function balancesOf(db: Database, orbId: number, afterSeq = 0): Amounts {
   const legs = rows(Posting, db.query("SELECT asset, decimals, amount FROM postings WHERE orb_id = ? AND account LIKE 'asset:%' AND seq > ? ORDER BY id").all(orbId, afterSeq));
   return new Amounts().addAll(legs.map((p) => Money.of(p.amount, p.asset, p.decimals)));
+}
+
+/**
+ * Posts a once-only fee-only entry for gas burned by a reverted on-chain send (transfer or swap).
+ * Writes `reconcile.posted`, posts balanced native-out / `fees`-in legs, and guards with `entry` + `orb_id`.
+ */
+export function postGasBurned(
+  db: Database,
+  input: {
+    sectorId: number;
+    orbId: number;
+    entry: string;
+    asset: string;
+    decimals?: number;
+    feeWei: bigint;
+    at?: number;
+  },
+): number | null {
+  if (input.feeWei <= 0n) return null;
+  const fee: MoneyWire = {
+    amount: input.feeWei.toString(),
+    asset: input.asset,
+    decimals: input.decimals ?? 18,
+  };
+  return db.transaction(() => {
+    const seen = postedSeq(db, input.entry, input.orbId);
+    if (seen !== null) return seen;
+    const seq = append(db, {
+      sector_id: input.sectorId,
+      mission_id: null,
+      type: "reconcile.posted",
+      by: { kind: "host" },
+      content: {
+        orb_id: input.orbId,
+        line: {
+          id: input.entry,
+          kind: "transfer",
+          moved: [negate(fee)],
+          at: input.at ?? Date.now(),
+        },
+      },
+    });
+    post(db, {
+      sectorId: input.sectorId,
+      orbId: input.orbId,
+      seq,
+      entry: input.entry,
+      legs: [
+        { account: accounts.asset(fee.asset), money: negate(fee) },
+        { account: accounts.fees, money: fee },
+      ],
+    });
+    return seq;
+  })();
 }

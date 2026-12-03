@@ -1264,9 +1264,11 @@ export function serve(api: Api) {
     "POST /orbs": async ({ db, body }) => {
         const asked = await body(CreateOrb);
         const { wallet: walletReq, ...orbInput } = asked;
+        // Run all orb creation checks BEFORE asking an engine to make an address (Bug 5 / P8).
+        const checked = orbs.checkCreateOrb(db, orbInput);
         let provisioningId: string | null = null;
         let provisionedAccount: { id: string; address: string; gas_reserve: string | null } | null = null;
-        if (walletReq) {
+        if (walletReq && !checked.existing) {
           const sector = sectors.getSector(db, asked.sector_id);
           if (sector.mode !== "live") {
             throw new Refusal(400, "paper orbs cannot be provisioned with a wallet");
@@ -1293,9 +1295,22 @@ export function serve(api: Api) {
             });
           }
         }
-        const { orb, created } = orbs.createOrb(db, orbInput);
+        let orbResult: { orb: ReturnType<typeof orbs.createOrb>["orb"]; created: boolean };
+        try {
+          orbResult = orbs.createOrb(db, orbInput);
+        } catch (err) {
+          if (provisioningId) {
+            treasury().releaseUnboundProvisionedAccount(provisioningId);
+          }
+          throw err;
+        }
+        const { orb, created } = orbResult;
         if (provisioningId) {
           const bound = treasury().bindProvisionedAccount(provisioningId, orb.id);
+          if (bound) provisionedAccount = bound;
+        } else if (walletReq && checked.existing) {
+          const existingProvId = walletReq.provisioning_id ?? asked.command_id;
+          const bound = treasury().bindProvisionedAccount(existingProvId, orb.id);
           if (bound) provisionedAccount = bound;
         }
         // The orb is committed. A failure here must not report that it wasn't: the next boot,

@@ -635,6 +635,13 @@ export function createTreasuryService(deps: TreasuryServiceDeps) {
       return d.query("SELECT * FROM wallet_accounts WHERE id = ?").get(existing.id) as WalletAccountRow;
     },
 
+    releaseUnboundProvisionedAccount(provisioningId: string): void {
+      const d = requireDb();
+      d.query("DELETE FROM wallet_accounts WHERE provisioning_id = ? AND orb_id IS NULL").run(
+        provisioningId,
+      );
+    },
+
     listChains(): HostChainEntry[] {
       return listChainRows().map(toHostChain);
     },

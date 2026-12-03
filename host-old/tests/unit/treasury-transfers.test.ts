@@ -418,4 +418,356 @@ describe("12.3h Treasury Transfers & 24h Allowlist on Anvil", () => {
     expect(() => resolveChainAsset("eip155:177", "erc20:eip155:1:0xF1B50eD67A9e2CC94Ad3c477779E2d4cBfFf9029")).toThrow(/not one this chain can name/);
     expect(() => resolveChainAsset("eip155:177", "native:eip155:1")).toThrow(/not one this chain can name/);
   });
+
+  test("M1 (Bug 1): orb-paid transfers post gas as a fee leg in the same entry; fund posts no fee; retry posts once", async () => {
+    const masterKey = randomBytes(32);
+    const systemSecrets = createSystemSecrets({ db: () => db, masterKey: async () => masterKey });
+    const treasury = createTreasuryService({ db: () => db, systemSecrets });
+    treasury.updateChain(ANVIL_CHAIN, { nodes: [ANVIL_RPC], native: "ETH", name: "Anvil Local" });
+    const wallet = await treasury.createWallet({ name: "Gas Fee Treasury", engine: "local", config: {} });
+    const treasuryAddr = wallet.addresses[0]!.address;
+
+    const now = Date.now();
+    const { sector } = createSector(db, { name: "gas-sec", mode: "live", command_id: "cmd-sec-gas" });
+    db.query(
+      `INSERT INTO orbs (sector_id, command_id, command_hash, name, network, state, created_at)
+       VALUES (?, 'cmd-orb-gas', 'hash-orb-gas', 'orb-gas', 'local', 'connected', ?)`,
+    ).run(sector.id, now);
+    const orbId = Number((db.query("SELECT last_insert_rowid() AS id").get() as { id: number }).id);
+
+    const prov = await treasury.provisionOrbWallet({
+      treasuryAccountId: wallet.id,
+      orbId: null,
+      label: "orb-gas",
+      family: "eip155",
+      provisioningId: "prov-orb-gas",
+    });
+    treasury.bindProvisionedAccount("prov-orb-gas", orbId);
+
+    const TEN_ETH = "0x8ac7230489e80000";
+    await rpc("anvil_setBalance", [treasuryAddr, TEN_ETH]);
+    await rpc("anvil_setBalance", [prov.address, TEN_ETH]);
+
+    const nativeAsset = "native:eip155:31337";
+
+    // 1) Fund (treasury -> orb): treasury pays gas, so orb gets NO fee leg
+    const fundRes = await treasury.fundOrb({
+      treasuryAccountId: wallet.id,
+      orbId,
+      asset: nativeAsset,
+      amount: "100000000000000000", // 0.1 ETH
+      chain: ANVIL_CHAIN,
+      transferId: "gas-fund-1",
+    });
+    expect(BigInt(fundRes.feeWei ?? "0")).toBeGreaterThan(0n);
+    expect(balanceOf(db, accounts.fees, nativeAsset, orbId)).toBe(0n);
+    expect(balanceOf(db, accounts.asset(nativeAsset), nativeAsset, orbId)).toBe(100_000_000_000_000_000n);
+
+    // 2) Sweep (orb -> treasury): orb pays gas -> fee leg posted in the SAME entry,
+    //    so books asset balance drops by exact (amount + feeWei) matching on-chain balance drop!
+    const chainBalBefore = BigInt(await rpc<string>("eth_getBalance", [prov.address, "latest"]));
+    const booksBalBefore = balanceOf(db, accounts.asset(nativeAsset), nativeAsset, orbId);
+    const sweepRes = await treasury.sweepOrb({
+      treasuryAccountId: wallet.id,
+      orbId,
+      asset: nativeAsset,
+      amount: "50000000000000000", // 0.05 ETH
+      chain: ANVIL_CHAIN,
+      transferId: "gas-sweep-1",
+    });
+    const sweepFee = BigInt(sweepRes.feeWei ?? "0");
+    expect(sweepFee).toBeGreaterThan(0n);
+
+    const chainBalAfter = BigInt(await rpc<string>("eth_getBalance", [prov.address, "latest"]));
+    const booksBalAfter = balanceOf(db, accounts.asset(nativeAsset), nativeAsset, orbId);
+    // On-chain drop === books drop === amount + feeWei (zero gap -> zero suspense!)
+    expect(chainBalBefore - chainBalAfter).toBe(50_000_000_000_000_000n + sweepFee);
+    expect(booksBalBefore - booksBalAfter).toBe(50_000_000_000_000_000n + sweepFee);
+    expect(balanceOf(db, accounts.fees, nativeAsset, orbId)).toBe(sweepFee);
+
+    // 3) Retry with the same transferId posts NO second fee
+    await treasury.sweepOrb({
+      treasuryAccountId: wallet.id,
+      orbId,
+      asset: nativeAsset,
+      amount: "50000000000000000",
+      chain: ANVIL_CHAIN,
+      transferId: "gas-sweep-1",
+    });
+    expect(balanceOf(db, accounts.fees, nativeAsset, orbId)).toBe(sweepFee);
+  });
+
+  test("M2 (Bug 4): orb-to-orb transfer across two live sectors is refused before any engine/chain call", async () => {
+    const masterKey = randomBytes(32);
+    const systemSecrets = createSystemSecrets({ db: () => db, masterKey: async () => masterKey });
+    const treasury = createTreasuryService({ db: () => db, systemSecrets });
+    const wallet = await treasury.createWallet({ name: "Cross Sector Treasury", engine: "local", config: {} });
+
+    const now = Date.now();
+    const sec1 = createSector(db, { name: "xsec-1", mode: "live", command_id: "cmd-xsec-1" }).sector;
+    const sec2 = createSector(db, { name: "xsec-2", mode: "live", command_id: "cmd-xsec-2" }).sector;
+
+    db.query(
+      `INSERT INTO orbs (sector_id, command_id, command_hash, name, network, state, created_at)
+       VALUES (?, 'cmd-xorb-1', 'hash-xorb-1', 'xorb-1', 'local', 'connected', ?)`,
+    ).run(sec1.id, now);
+    const orb1 = Number((db.query("SELECT last_insert_rowid() AS id").get() as { id: number }).id);
+
+    db.query(
+      `INSERT INTO orbs (sector_id, command_id, command_hash, name, network, state, created_at)
+       VALUES (?, 'cmd-xorb-2', 'hash-xorb-2', 'xorb-2', 'local', 'connected', ?)`,
+    ).run(sec2.id, now);
+    const orb2 = Number((db.query("SELECT last_insert_rowid() AS id").get() as { id: number }).id);
+
+    const p1 = await treasury.provisionOrbWallet({
+      treasuryAccountId: wallet.id,
+      orbId: null,
+      label: "xorb-1",
+      family: "eip155",
+      provisioningId: "prov-xorb-1",
+    });
+    treasury.bindProvisionedAccount("prov-xorb-1", orb1);
+    const p2 = await treasury.provisionOrbWallet({
+      treasuryAccountId: wallet.id,
+      orbId: null,
+      label: "xorb-2",
+      family: "eip155",
+      provisioningId: "prov-xorb-2",
+    });
+    treasury.bindProvisionedAccount("prov-xorb-2", orb2);
+    expect(p1.address).not.toBe(p2.address);
+
+    const sendsBefore = (db.query("SELECT COUNT(*) AS n FROM wallet_sends").get() as { n: number }).n;
+    await expect(
+      treasury.transferBetweenOrbs({
+        fromOrbId: orb1,
+        toOrbId: orb2,
+        asset: "native:eip155:31337",
+        amount: "10000000000000000",
+        chain: ANVIL_CHAIN,
+        transferId: "xsec-refused-1",
+      }),
+    ).rejects.toThrow(/same sector|one sector/i);
+
+    const sendsAfter = (db.query("SELECT COUNT(*) AS n FROM wallet_sends").get() as { n: number }).n;
+    expect(sendsAfter).toBe(sendsBefore);
+  });
+
+  test("M4: reverted orb withdraw posts fee-only entry once; retry posts no second fee; failed send posts no fee", async () => {
+    const now = Date.now();
+    const { sector } = createSector(db, { name: "rev-sec", mode: "live", command_id: "cmd-sec-rev" });
+    db.query(
+      `INSERT INTO orbs (sector_id, command_id, command_hash, name, network, state, created_at)
+       VALUES (?, 'cmd-orb-rev', 'hash-orb-rev', 'orb-rev', 'local', 'connected', ?)`,
+    ).run(sector.id, now);
+    const orbId = Number((db.query("SELECT last_insert_rowid() AS id").get() as { id: number }).id);
+
+    db.query(
+      `INSERT INTO treasury_accounts (id, kind, name, engine, config, created_at)
+       VALUES ('tw_rev', 'wallet', 'Rev Test', 'zerodev', '{}', ?)`,
+    ).run(now);
+    db.query(
+      `INSERT INTO wallet_accounts (id, treasury_account_id, role, orb_id, family, engine_ref, address, account_type, created_at)
+       VALUES ('wa_rev_o', 'tw_rev', 'orb', ?, 'eip155', 'ref_rev', '0x3333333333333333333333333333333333333333', 'smart-4337', ?)`,
+    ).run(orbId, now);
+
+    const destAddr = "0x8888888888888888888888888888888888888888";
+    const t0 = now - ALLOWLIST_COOLING_OFF_MS - 10_000;
+    const gasUsed = 50_000n;
+    const effectiveGasPrice = 2_000_000_000n;
+    const l1Fee = 500n;
+    const expectedFee = gasUsed * effectiveGasPrice + l1Fee;
+
+    const fakeFetch = (async (_url: unknown, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as { id?: number; method?: string };
+      if (body.method === "eth_getTransactionCount") return Response.json({ jsonrpc: "2.0", id: body.id ?? 1, result: "0x0" });
+      if (body.method === "eth_gasPrice") return Response.json({ jsonrpc: "2.0", id: body.id ?? 1, result: "0x3b9aca00" });
+      return Response.json({ jsonrpc: "2.0", id: body.id ?? 1, result: null });
+    }) as unknown as typeof fetch;
+
+    const makeEngine = (finalState: "reverted" | "failed"): EngineSession => {
+      const hash = ("0x" + "ef".repeat(32)) as Hex;
+      return {
+        descriptor: {
+          id: "mock-rev",
+          name: "Mock Rev",
+          kinds: ["wallet"],
+          families: ["eip155"],
+          chains: "any",
+          custody: "local",
+          account: "smart-4337",
+          export: "none",
+          config: [],
+          broadcastByChain: () => "engine",
+          capabilities: { atomicBatch: true, gasSponsorship: false, sessionKeys: false, signMessage: false, signTypedData: false },
+        },
+        async health() { return { ok: true, detail: "ok", latencyMs: 1 }; },
+        async createAccount() { throw new Error("unused"); },
+        async prepare(req) { return { id: hash, broadcast: "engine", payload: req, txHash: hash }; },
+        async submit(p) { return { id: p.id }; },
+        async status(id) {
+          return { id, state: finalState, txHash: hash, gasUsed, effectiveGasPrice, l1Fee };
+        },
+      };
+    };
+
+    const revSvc = createTreasuryTransferService({
+      db: () => db,
+      getEngineForTreasury: async () => makeEngine("reverted"),
+      fetchImpl: fakeFetch,
+    });
+    revSvc.addAllowlist("tw_rev", { chain: ANVIL_CHAIN, address: destAddr, label: "Cold", now: t0 });
+
+    const nativeAsset = "native:eip155:31337";
+
+    // 1) Reverted orb withdraw throws 503 settled=reverted AND posts fee-only entry
+    await expect(
+      revSvc.withdraw({
+        treasuryAccountId: "tw_rev",
+        orbId,
+        toAddress: destAddr,
+        asset: nativeAsset,
+        amount: "100000000000000000",
+        chain: ANVIL_CHAIN,
+        transferId: "rev-wd-1",
+        receiptTimeoutMs: 200,
+        pollIntervalMs: 10,
+        now,
+      }),
+    ).rejects.toThrow(/reverted/i);
+
+    expect(balanceOf(db, accounts.fees, nativeAsset, orbId)).toBe(expectedFee);
+    expect(balanceOf(db, accounts.asset(nativeAsset), nativeAsset, orbId)).toBe(-expectedFee);
+
+    // 2) Retry with same transferId posts NO second fee
+    await expect(
+      revSvc.withdraw({
+        treasuryAccountId: "tw_rev",
+        orbId,
+        toAddress: destAddr,
+        asset: nativeAsset,
+        amount: "100000000000000000",
+        chain: ANVIL_CHAIN,
+        transferId: "rev-wd-1",
+        receiptTimeoutMs: 200,
+        pollIntervalMs: 10,
+        now,
+      }),
+    ).rejects.toThrow(/reverted/i);
+    expect(balanceOf(db, accounts.fees, nativeAsset, orbId)).toBe(expectedFee);
+
+    // 3) Failed (never mined) send posts NO fee
+    const failSvc = createTreasuryTransferService({
+      db: () => db,
+      getEngineForTreasury: async () => makeEngine("failed"),
+      fetchImpl: fakeFetch,
+    });
+    await expect(
+      failSvc.withdraw({
+        treasuryAccountId: "tw_rev",
+        orbId,
+        toAddress: destAddr,
+        asset: nativeAsset,
+        amount: "100000000000000000",
+        chain: ANVIL_CHAIN,
+        transferId: "fail-wd-1",
+        receiptTimeoutMs: 200,
+        pollIntervalMs: 10,
+        now,
+      }),
+    ).rejects.toThrow(/failed/i);
+    expect(balanceOf(db, accounts.fees, nativeAsset, orbId)).toBe(expectedFee);
+  });
+
+  test("M5: host-broadcast transfer that times out then reverts on retry computes and posts its gas fee", async () => {
+    const now = Date.now();
+    const { sector } = createSector(db, { name: "retry-rev-sec", mode: "live", command_id: "cmd-sec-rrev" });
+    db.query(
+      `INSERT INTO orbs (sector_id, command_id, command_hash, name, network, state, created_at)
+       VALUES (?, 'cmd-orb-rrev', 'hash-orb-rrev', 'orb-rrev', 'local', 'connected', ?)`,
+    ).run(sector.id, now);
+    const orbId = Number((db.query("SELECT last_insert_rowid() AS id").get() as { id: number }).id);
+
+    const masterKey = randomBytes(32);
+    const systemSecrets = createSystemSecrets({ db: () => db, masterKey: async () => masterKey });
+    let returnReceipt = false;
+    const gasUsed = 42_000n;
+    const effectiveGasPrice = 2_000_000_000n;
+    const l1Fee = 700n;
+    const expectedFee = gasUsed * effectiveGasPrice + l1Fee;
+
+    const fakeFetch = (async (_url: unknown, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as { id?: number; method?: string; params?: unknown[] };
+      if (body.method === "eth_getTransactionCount") return Response.json({ jsonrpc: "2.0", id: body.id ?? 1, result: "0x0" });
+      if (body.method === "eth_gasPrice") return Response.json({ jsonrpc: "2.0", id: body.id ?? 1, result: "0x3b9aca00" });
+      if (body.method === "eth_sendRawTransaction") {
+        return Response.json({ jsonrpc: "2.0", id: body.id ?? 1, result: "0x" + "cc".repeat(32) });
+      }
+      if (body.method === "eth_getTransactionReceipt") {
+        if (!returnReceipt) return Response.json({ jsonrpc: "2.0", id: body.id ?? 1, result: null });
+        return Response.json({
+          jsonrpc: "2.0",
+          id: body.id ?? 1,
+          result: {
+            status: "0x0",
+            gasUsed: "0x" + gasUsed.toString(16),
+            effectiveGasPrice: "0x" + effectiveGasPrice.toString(16),
+            l1Fee: "0x" + l1Fee.toString(16),
+            blockNumber: "0x10",
+            transactionHash: "0x" + "cc".repeat(32),
+          },
+        });
+      }
+      return Response.json({ jsonrpc: "2.0", id: body.id ?? 1, result: null });
+    }) as unknown as typeof fetch;
+
+    const treasury = createTreasuryService({ db: () => db, systemSecrets, fetchImpl: fakeFetch });
+    const wallet = await treasury.createWallet({ name: "Retry Rev Treasury", engine: "local", config: {} });
+    const prov = await treasury.provisionOrbWallet({
+      treasuryAccountId: wallet.id,
+      orbId: null,
+      label: "orb-rrev",
+      family: "eip155",
+      provisioningId: "prov-orb-rrev",
+    });
+    treasury.bindProvisionedAccount("prov-orb-rrev", orbId);
+    expect(prov.address).toMatch(/^0x/);
+
+    const nativeAsset = "native:eip155:31337";
+
+    // First call times out before receipt arrives
+    await expect(
+      treasury.sweepOrb({
+        treasuryAccountId: wallet.id,
+        orbId,
+        asset: nativeAsset,
+        amount: "10000000000000000",
+        chain: ANVIL_CHAIN,
+        transferId: "retry-rev-1",
+        receiptTimeoutMs: 25,
+        pollIntervalMs: 10,
+        now,
+      }),
+    ).rejects.toThrow(/timed out/i);
+    expect(balanceOf(db, accounts.fees, nativeAsset, orbId)).toBe(0n);
+
+    // Retry with same transferId: receipt now shows reverted -> fee is computed, stored, and posted!
+    returnReceipt = true;
+    await expect(
+      treasury.sweepOrb({
+        treasuryAccountId: wallet.id,
+        orbId,
+        asset: nativeAsset,
+        amount: "10000000000000000",
+        chain: ANVIL_CHAIN,
+        transferId: "retry-rev-1",
+        receiptTimeoutMs: 200,
+        pollIntervalMs: 10,
+        now,
+      }),
+    ).rejects.toThrow(/reverted/i);
+
+    expect(balanceOf(db, accounts.fees, nativeAsset, orbId)).toBe(expectedFee);
+    expect(balanceOf(db, accounts.asset(nativeAsset), nativeAsset, orbId)).toBe(-expectedFee);
+  });
 });

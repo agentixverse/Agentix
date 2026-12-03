@@ -50,7 +50,7 @@ When a step finishes, the history records how long it really took, and the guess
 |---|---|
 | Built | sectors, orbs, threads in sandboxes, the door (counting trades), the kill switch, reconciliation, the paper venue, and `spot`, which has traded on the Binance test network. The composer runs every live strategy in workerd (6.8b); old deployments are converted and the old live engine is gone (6.8c); mission journals, four mission states, the agent channel and one scout per mission whose memory is its journal (6.7a–6.7d); rooms as lists, the data plane, types, codes, stable ids and shells (6.7e–6.7j); TA-Lib indicators as a data thread (6.9b); a test is a replay through the composer, in a worker, and the Go CEL is gone (6.10a); each mode brings its own test part (6.10b); what the scout changed, as a test you ask for (8.2b); a resting exit sized `"qty": "held"`, worked out by the door at placing time (9.4d); replay rests `limit`, `stop_loss_limit`, and `take_profit_limit` sells with declared-type checks (9.4e); qualifying spot `oco` as an entry's stop and lost `oco` re-placed sized `"held"` (9.4f); tradespace policy screen and foreign-position adopt button (9.2f); old things destroyed — converter, old template/block/needs/defaults shapes, Q5 legacy data shims, and old app strategy screens gone (10.1e); known faults F0–F22 fixed including D1 part 1 replay speed, D2 `in_test`, D3 pure tools in replay, D4 take-profit gap/slippage, D5 refusal order, and D8 compare fidelity gap (10.1d faults); chain wallets: the treasury and its engines (local, Openfort, ZeroDev), an orb's wallet, named contracts, the door's chain-swap limits, the signing pipeline with `AgentixCheck`, the provider in the sandbox, moving money, and the first chain thread `hsk-chain` on HSKSwap (12.3a, 12.3c to 12.3j; their proofs on a real chain are still owed) |
 | In progress (2026-12-03) | 12.3 merged on `main` (`976a6923`, `d09a9774` and the follow-up fixes); what it still owes on a real chain stays in steps 12.3g and 12.3i, which wait on your keys and funds. 12.3b, wei in formulas, is not built |
-| Next | **Phase D, the True Markets demo (2026-11-29):** `context/workers/tasks/demo-tm.md` (steps W1-S1…S6, W2-S1…S5, W3-S1…S4, plus the owed list), the storyboard in `context/design/demo-storyboard.md`, and the right panel in `context/design/right-panel-surfaces.md`. After it: 10.1b/c/d (the move); 10.2 (optimise with numbers) |
+| Next | **12.3k, then 12.3l (Solana as a second chain type),** planned 2026-12-03 in `context/design/wallet-folders.md`. Before them: **Phase D, the True Markets demo (2026-11-29):** `context/workers/tasks/demo-tm.md` (steps W1-S1…S6, W2-S1…S5, W3-S1…S4, plus the owed list), the storyboard in `context/design/demo-storyboard.md`, and the right panel in `context/design/right-panel-surfaces.md`. After it: 10.1b/c/d (the move); 10.2 (optimise with numbers) |
 
 | Phase | Is | Steps | Size |
 |---|---|---|---|
@@ -60,7 +60,7 @@ When a step finishes, the history records how long it really took, and the guess
 | 9 | [The app, and the first small real trade](#9-the-app-and-the-first-small-real-trade) | 9.1 to 9.7g | very large |
 | 10 | [Move the code to its final home](#10-move-the-code-to-its-final-home) | 10.1a to 10.2 | large |
 | 11 | [Proof](#11-proof) | 11.1a to 11.3 | large |
-| 12 | [Built when something needs them](#12-built-when-something-needs-them) | 12.1, 12.3b, the live proofs 12.3g and 12.3i owe, 12.4a to 12.5 (12.2 was removed by decision 49; 12.3a and 12.3c to 12.3j are built) | large or medium |
+| 12 | [Built when something needs them](#12-built-when-something-needs-them) | 12.1, 12.3k and 12.3l (wallets in folders, then Solana), 12.3b, the live proofs 12.3g and 12.3i owe, 12.4a to 12.5 (12.2 was removed by decision 49; 12.3a and 12.3c to 12.3j are built) | large or medium |
 | 13 | [Panels, last by your choice](#13-panels-last-by-your-choice) | 13.1 to 13.7 | large |
 | 14 | [Parity with Pine Script, after the native app](#14-parity-with-pine-script-after-the-native-app) | a step per row, written when the phase starts | large |
 
@@ -197,6 +197,11 @@ The docs are already written on the answer shown, so no step waits for your answ
 | 62 | Who decides that an action needs you: the door when it admits the action, or the wallet when it is asked to sign? | the door, at admission, before `sent`, using the policy's auto-approve. The wallet never waits for a person inside the door's 10-second call to a thread; mid-call it only matches or refuses | 12.3j |
 | 63 | Where do a chain swap's least-out and most-in come from? | the door works them out at admission from your price source, with 1% slippage unless you set another, as decision 22 uses 1%. Never from the thread or its quote | 12.3j |
 | 64 | A close's coin has no price right now. What least-out does it carry? | the door's last price for it within 15 minutes, at double the slippage. With none, the close is blocked and raised as an issue naming the coin, and a kill's `flatten` keeps retrying it, as when an exchange is down. A close never waits for size | 12.3j |
+| 65 | How are an orb's chain wallets laid out? | **Decided 2026-12-03 (you):** a Treasury per sector; in it a folder per orb; in that, one address per chain type, each with the engine you pick; each address branching into networks, each with its own gas reserve. No root address and no funding pot: money arrives at the orb's address and leaves by Withdraw or orb-to-orb (`context/design/wallet-folders.md`) | 12.3k |
+| 66 | May an orb's thread add a network? | **Decided 2026-12-03 (you):** yes, as a website asks MetaMask (`wallet_addEthereumChain`, EIP-3085); you approve it and see its node. The on-chain guard holds `min_out` whatever the node says | 12.3k |
+| 67 | Keep the list of allowed addresses, with a 24-hour wait for a new one? | yes, only for money leaving Agentix to an outside address, per sector. Its first reason, an untrusted thread sending money away, is gone (threads only swap through contracts you trusted, and only you move money, decision 25); what is left is someone holding your Agentix token | 12.3k |
+| 68 | You approve a buy of a token that has no price. What least-out does it carry? | you type the least you'll accept when you approve; without it the approval is refused. Today the approval sends it with no limits and the wallet refuses it | 12.3k |
+| 69 | What guards a Solana swap on chain, as `AgentixCheck` does on EVM? | an assertion instruction in the same transaction that the orb's token account rose by at least `min_out`, from an audited, immutable program or our own; never only the venue's own slippage setting, which trusts the thread | 12.3l |
 
 ## The composer's shape
 
@@ -850,6 +855,92 @@ Gone after this step:
 - `git diff --stat` for the step touches only `packages/wallet/src/engines/` and its tests.
 - The 12.3e script swaps through both Openfort and ZeroDev on a test network.
 
+#### 12.3k Wallets in folders: one address per chain type, routed by network
+
+**What it is.** The owner's layout for chain wallets, replacing the "treasury wallet" shape of 12.3c and 12.3d. A Treasury per sector holds a folder per orb; in it, one address per chain type, each with the engine you picked, branching into networks; a thread may propose a network and you approve it. Behind it, three plug points with a spec each (chain types, engines, networks) and one set of wallet calls inside Agentix. EVM only in this step: the HSK swap must behave exactly as it does now. It also fixes the six bugs found on 2026-12-03. The design, permutations and reasons are in `context/design/wallet-folders.md`.
+
+**Size.** large
+
+**Read first.** `context/design/wallet-folders.md` · `context/design/treasury.md` · `docs/reference/threads/bindings/wallet.mdx` · `docs/reference/threads/capabilities/sign.mdx` · `docs/reference/threads/tools/transfer.mdx` · `docs/reference/threads/assets.mdx` · `threads/legacy-wallets-2` in the agentixverse repo (its verbs per chain, with the key provider apart)
+
+**Finished shape.**
+
+Exists after this step:
+- **`packages/wallet/src/chain-types/evm/`,** implementing the chain-type spec (wallet-folders.md section 2): addresses, asset names, transfers, fees, `AgentixCheck`, simulation and checks, submit, status and re-send, the EIP-1193 provider, network checks. The EVM code in `transfers.ts`, `pipeline.ts`, `wallet-provider.ts` and `chain-limits.ts` moves here.
+- **The engine spec:** what each engine can hold per chain type, `covers` asked at run time, `createAddress`, `sign`, and a conformance test that calls every capability an engine declares. Openfort gets its own client per connection and declares only what it implements.
+- **One set of wallet calls in `packages/wallet`:** `createOrbAddress`, `addNetwork`, `send`, `transfer` (posting the gas as a fee leg), `recover`, balances and deposit addresses per network. `host-old` only wires them.
+- **Data:** engine connections per sector; orb addresses, one per chain type per orb by a unique index; networks per address, each with its gas reserve; the network list with each chain type's guard settings; the withdrawal list per sector (decision 67); `wallet_sends` keyed by address and network, its fee in the native coin's base units.
+- **Routing:** `env.wallet.request({ scope, request })`, refusing a network not approved for the orb with `4100`, reads included; `evm(env.wallet, network)` in the kit; the door takes a trade's network from its instrument and the address of that network's chain type.
+- **Adding a network:** `wallet_addEthereumChain` from a thread raises an issue; you approve it and its gas reserve. You can add one yourself on the orb's folder.
+- **The app:** the Treasury under the sector (not the Observatory): folders per orb, each address with its engine, each network with its balance, deposit address and QR code, Withdraw and orb-to-orb; making an orb asks for an engine per chain type its thread needs; installed engines as their own list.
+- **Docs:** `wallet.mdx`, `sign.mdx`, the transfer pages, `assets.mdx` and the kit's `thread.mdx` say the above.
+
+Gone after this step:
+- the "treasury wallet" with its own `treasury` accounts, and Fund from it;
+- one gas reserve per account; the door's first-chain and first-account lookups;
+- EVM code outside `chain-types/evm/`.
+
+**Spikes.**
+1. *Does each engine answer `covers` honestly at run time?* Ask ZeroDev's bundler for `eth_supportedEntryPoints` per network and Openfort for its chains. Decides: whether `covers` can be a live probe for both, or needs the connection's settings.
+
+**Do.**
+- [ ] First, on `main`: the transfer fee leg, Openfort's own client and honest capabilities, orb-to-orb within a sector, and every check before an engine makes an address (wallet-folders.md section 5, bugs 1, 2, 4 and 5).
+- [ ] The chain-type and engine specs as types and conformance tests; the EVM code moved into `chain-types/evm/` with no change in behaviour.
+- [ ] The data, and the migration of wallet-folders.md section 8.
+- [ ] Routing: `env.wallet` by network, the door by instrument and chain type, gas reserves per network, `hsk-chain` updated to pass its network.
+- [ ] Adding a network, by a thread with your approval and by you.
+- [ ] The app's Treasury per sector, the orb's folder, and the engine picker per chain type.
+- [ ] Decision 68 for an unpriced buy (bug 3).
+- [ ] The docs.
+
+**Waits on you.** Decisions 65, 66, 67 and 68.
+
+**Done when.**
+- The HSK suite passes unchanged: the Anvil end-to-end test, `agx test threads/hsk-chain`, and the door's limits.
+- A test makes one orb with an EVM address under one engine connection and runs two networks on it, each with its own gas reserve; a trade on each reaches the same address.
+- Two Openfort connections sign at the same moment, each under its own account (P1).
+- A sweep from an orb reconciles with no suspense (P6); orb-to-orb across sectors is refused (P7); a failed orb creation leaves no address (P8).
+- Switching sector: the API refuses another sector's folder (P14).
+- A thread's request for an unapproved network gets `4100`, for a read and for a send (P4).
+
+#### 12.3l Solana as a second chain type
+
+**What it is.** `packages/wallet/src/chain-types/solana/` behind the same spec as EVM, a Solana key in the local engine, the guard that holds `min_out` on chain, and `solana(env.wallet, network)` for threads. Proved on a local Solana test validator, as EVM is on Anvil. Built after 12.3k. The reasons are in `context/design/wallet-folders.md`.
+
+**Size.** large
+
+**Read first.** `context/design/wallet-folders.md` · `docs/reference/threads/bindings/wallet.mdx` · `docs/reference/threads/assets.mdx`
+
+**Finished shape.**
+
+Exists after this step:
+- **`chain-types/solana/`:** base58 addresses; `native:<network>` and `spl:<network>:<mint>` asset names; SOL and SPL transfers that create the receiver's token account; fees by compute units; simulation with token balance changes, rent counted as an allowed outflow (P10); submit, status and re-send while the blockhash is valid (P9); the guard of decision 69; network checks by genesis hash.
+- **The local engine holds Solana keys** (ed25519), backed up and exported as its EVM keys are.
+- **`solana(env.wallet, network)`** in the kit, the signer `@solana/kit` takes.
+- **One orb with two addresses:** EVM under one engine, Solana under another.
+
+Gone after this step:
+- Nothing. It is new.
+
+**Spikes.**
+1. *What guards a Solana swap on chain?* Check whether Lighthouse, an assertion program some Solana wallets use, is deployed, immutable and can assert a token account's rise; otherwise write our own small program. Decides: decision 69's program.
+2. *Does Openfort sign Solana transactions?* Create an SVM backend wallet and sign a transfer on devnet. Decides: whether Openfort declares Solana.
+3. *What signer does `@solana/kit` take?* Read its signer interfaces. Decides: the shape of `solana(env.wallet, network)`.
+
+**Do.**
+- [ ] The three spikes.
+- [ ] `chain-types/solana/` against the spec's conformance tests.
+- [ ] Solana keys in the local engine.
+- [ ] The guard.
+- [ ] `solana(env.wallet, network)`, and a test thread that swaps on the local validator.
+
+**Waits on you.** Decision 69, and which Solana venue the first real thread trades on.
+
+**Done when.**
+- On a local Solana test validator: a swap returning less than `min_out` fails on chain at the guard; a transaction with an extra instruction that drains SOL is refused at simulation (P11); a first buy of a token pays its account rent within the checks (P10).
+- One sector, one orb, two addresses under different engines: an EVM request reaches the EVM address and a Solana request the Solana address; switching sector removes access to both; a restart keeps every pending send tied to its address, and recovers each by its chain type (P9).
+- The HSK suite still passes unchanged.
+
 #### 12.3b Money in formulas, large enough for wei
 
 **What it is.** A formula can hold an amount in the smallest unit of ether, so a mode whose amounts are that small can be traded.
@@ -1240,7 +1331,7 @@ What is built, how you reach it today, and which step finishes it. A row leaves 
 |---|---|---|---|
 | Sectors | `GET /sectors`, `POST /sectors`, `GET /sectors/:id`, `PATCH /sectors/:id`, `POST /sectors/:id/archive`, `GET /sectors/:id/orbs` | a screen | 9.1 |
 | Orbs | `POST /orbs`, `GET /orbs/:id`, `PATCH /orbs/:id`, `POST /orbs/:id/connect`, `POST /orbs/:id/archive`, `POST /orbs/:id/deposit`, `GET /orbs/:id/account` | a screen. Archiving an orb with trades open is refused today; the screen must list those trades and the strategies running there, and offer to close them, through the door's close or a `flatten` on the orb, before you archive. Archiving with no trades open still stops the strategies there, and the app asks first (decision 39) | 9.1, 9.2d |
-| Treasury wallets, chains & transfers | `GET /wallet/engines`, `GET /treasury/wallets`, `POST /treasury/wallets/test`, `POST /treasury/wallets`, `GET /treasury/wallets/:id`, `POST /treasury/wallets/:id/health`, `POST /treasury/wallets/:id/export`, `GET /treasury/wallets/:id/allowlist`, `POST /treasury/wallets/:id/allowlist`, `DELETE /treasury/wallets/:id/allowlist/:chain/:address`, `POST /treasury/wallets/:id/fund`, `POST /treasury/wallets/:id/sweep`, `POST /treasury/wallets/:id/sweep-all`, `POST /treasury/wallets/:id/withdraw`, `POST /treasury/transfers/orb-to-orb`, `GET /treasury/chains`, `PUT /treasury/chains/:id`, `POST /treasury/chains/:id/health` | the proof on a real chain: `AgentixCheck` on HSK mainnet, a mainnet-fork test against the real router, one real trade reconciled; a swap through Openfort and ZeroDev on a test network | 12.3g, 12.3i |
+| Treasury wallets, chains & transfers | `GET /wallet/engines`, `GET /treasury/wallets`, `POST /treasury/wallets/test`, `POST /treasury/wallets`, `GET /treasury/wallets/:id`, `POST /treasury/wallets/:id/health`, `POST /treasury/wallets/:id/export`, `GET /treasury/wallets/:id/allowlist`, `POST /treasury/wallets/:id/allowlist`, `DELETE /treasury/wallets/:id/allowlist/:chain/:address`, `POST /treasury/wallets/:id/fund`, `POST /treasury/wallets/:id/sweep`, `POST /treasury/wallets/:id/sweep-all`, `POST /treasury/wallets/:id/withdraw`, `POST /treasury/transfers/orb-to-orb`, `GET /treasury/chains`, `PUT /treasury/chains/:id`, `POST /treasury/chains/:id/health` | the proof on a real chain: `AgentixCheck` on HSK mainnet, a mainnet-fork test against the real router, one real trade reconciled; a swap through Openfort and ZeroDev on a test network; the layout of decision 65 (a Treasury per sector, a folder per orb, an address per chain type with its engine, networks under it) and Solana | 12.3g, 12.3i, 12.3k, 12.3l |
 | Threads installed per sector | `GET /sectors/:id/threads`, `POST /sectors/:id/threads/:sub/install`, `DELETE /sectors/:id/threads/:sub` | the sector's Threads screen (Worker 5, host-issues-threads M4) | host-issues-threads |
 | Trades, each its mode's own JSON | `POST /missions`, `GET /missions`, `GET /sectors/:id/missions`, `GET /missions/:id`, `GET /missions/:id/bars`, `POST /missions/:id/close`, `POST /missions/:id/stop`, `POST /missions/:id/chat`, `GET /missions/:id/chat`, `POST /missions/:id/checkins`, `DELETE /missions/:id/checkins`, `POST /missions/:id/answer` | a mission as one pass of a strategy, with one scout and its own journal at `GET /missions/:id/journal`. A screen, with a frozen mark. `POST /missions` goes | 6.7a, 6.7b, 7.1, 9.2a, 9.5 |
 | Issues and corrections | `GET /issues`, `GET /sectors/:id/issues`, `GET /issues/:id`, `POST /issues/:id/chat`, `POST /issues/:id/dismiss`, `POST /adjustments/:id/approve`, `POST /adjustments/:id/reject`, `POST /actions/:id/approve`, `POST /actions/:id/decline` | a screen, with reminders | 9.2c |

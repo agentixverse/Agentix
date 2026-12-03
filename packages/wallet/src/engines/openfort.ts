@@ -13,7 +13,7 @@ import {
   type TransactionSerializableEIP7702,
 } from "viem";
 import { hashAuthorization } from "viem/utils";
-import { buildAtomicSelfCall } from "../calibur";
+import { buildAtomicSelfCall } from "../chain-types/evm/calibur";
 import {
   parseEip155ChainId,
   type AccountRef,
@@ -37,7 +37,7 @@ export const OPENFORT_ENGINE_DESCRIPTOR: EngineDescriptor = {
   id: "openfort",
   name: "Openfort Backend Wallets",
   kinds: ["wallet"],
-  families: ["eip155", "solana"],
+  families: ["eip155"],
   chains: "any",
   custody: "remote-tee",
   account: "eip7702",
@@ -73,8 +73,8 @@ export const OPENFORT_ENGINE_DESCRIPTOR: EngineDescriptor = {
     atomicBatch: true,
     gasSponsorship: false,
     sessionKeys: false,
-    signMessage: true,
-    signTypedData: true,
+    signMessage: false,
+    signTypedData: false,
   },
 };
 
@@ -110,19 +110,26 @@ class OpenfortEngineSession implements EngineSession {
     this.basePath = ctx.config["baseUrl"] || DEFAULT_OPENFORT_BASE_URL;
   }
 
-  private applyClientConfig(): void {
+  /**
+   * Configures a fresh Axios instance (`@openfort/openfort-node` `dist/index.mjs:430`)
+   * and invokes the SDK function in the same synchronous tick, before its first await
+   * (`openfortApiClient` reads the module-global `axiosInstance` synchronously at
+   * `dist/index.mjs:734`). This is safe only while the SDK reads `axiosInstance` before
+   * its first await; `packages/wallet/tests/openfort.test.ts` guards this invariant.
+   */
+  private call<T>(fn: () => Promise<T>): Promise<T> {
     configure({
       apiKey: this.apiSecretKey,
       walletSecret: this.walletSecret,
       basePath: this.basePath,
     });
+    return fn();
   }
 
   async health(): Promise<EngineHealth> {
     const started = performance.now();
     try {
-      this.applyClientConfig();
-      await getAccountsV2({ limit: 1 });
+      await this.call(() => getAccountsV2({ limit: 1 }));
       return {
         ok: true,
         detail: "Openfort API reachable",
@@ -138,12 +145,15 @@ class OpenfortEngineSession implements EngineSession {
   }
 
   async createAccount(req: CreateAccountRequest): Promise<AccountRef> {
-    this.applyClientConfig();
-    const chainType = req.family === "solana" ? "SVM" : "EVM";
+    if (!this.descriptor.families.includes(req.family)) {
+      throw new Error(`Openfort engine does not support family "${req.family}"`);
+    }
     // Use low-level createBackendWallet so X-Idempotency-Key is actually sent!
-    const created = await createBackendWallet(
-      { chainType },
-      { idempotencyKey: req.idempotencyKey },
+    const created = await this.call(() =>
+      createBackendWallet(
+        { chainType: "EVM" },
+        { idempotencyKey: req.idempotencyKey },
+      ),
     );
 
     return {
@@ -158,7 +168,6 @@ class OpenfortEngineSession implements EngineSession {
     if (req.calls.length === 0) {
       throw new Error("prepare requires at least one call");
     }
-    this.applyClientConfig();
     const chainId = parseEip155ChainId(req.chain);
 
     const hasAuth = Boolean(req.authorizationList && req.authorizationList.length > 0);
@@ -182,9 +191,11 @@ class OpenfortEngineSession implements EngineSession {
           chainId: auth.chainId,
           nonce: auth.nonce,
         });
-        const authSig = await openfortSign(req.account.engineRef, {
-          data: authHash,
-        });
+        const authSig = await this.call(() =>
+          openfortSign(req.account.engineRef, {
+            data: authHash,
+          }),
+        );
         const { r, s, yParity } = parseSignatureHex(authSig.signature);
         signedAuthList.push({
           address: auth.address,
@@ -210,9 +221,11 @@ class OpenfortEngineSession implements EngineSession {
       };
       const unsignedSerialized = serializeTransaction(tx);
       const txHashToSign = keccak256(unsignedSerialized);
-      const sigResp = await openfortSign(req.account.engineRef, {
-        data: txHashToSign,
-      });
+      const sigResp = await this.call(() =>
+        openfortSign(req.account.engineRef, {
+          data: txHashToSign,
+        }),
+      );
       const { r, s, yParity } = parseSignatureHex(sigResp.signature);
       signedBytes = serializeTransaction(tx, { r, s, yParity });
     } else {
@@ -229,9 +242,11 @@ class OpenfortEngineSession implements EngineSession {
       };
       const unsignedSerialized = serializeTransaction(tx);
       const txHashToSign = keccak256(unsignedSerialized);
-      const sigResp = await openfortSign(req.account.engineRef, {
-        data: txHashToSign,
-      });
+      const sigResp = await this.call(() =>
+        openfortSign(req.account.engineRef, {
+          data: txHashToSign,
+        }),
+      );
       const { r, s, yParity } = parseSignatureHex(sigResp.signature);
       signedBytes = serializeTransaction(tx, { r, s, yParity });
     }
@@ -265,11 +280,13 @@ class OpenfortEngineSession implements EngineSession {
         "Openfort exportKey requires browserPublicKey (base64 SPKI DER RSA-4096 public key)",
       );
     }
-    this.applyClientConfig();
+    const encryptionKey = req.browserPublicKey;
     // Low-level exportPrivateKey returns sealed ciphertext; NEVER decrypt in Node!
-    const resp = await exportPrivateKey(req.account.engineRef, {
-      encryptionKey: req.browserPublicKey,
-    });
+    const resp = await this.call(() =>
+      exportPrivateKey(req.account.engineRef, {
+        encryptionKey,
+      }),
+    );
 
     return {
       mode: "browser-sealed",

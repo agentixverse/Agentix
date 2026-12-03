@@ -48,6 +48,8 @@ import type {
   WalletSignResult,
 } from "../sandbox/wallet-provider";
 import { createWalletProvider } from "../sandbox/wallet-provider";
+import { postGasBurned } from "../trading/books";
+import { resolveChainAsset } from "./transfers";
 import {
   RELEASE_TRUSTED,
   WALLET_SEND_INACTIVE,
@@ -1211,4 +1213,32 @@ export function createHostSignHandler(deps: HostSignHandlerDeps) {
     recoverPendingSends,
     buildWalletProvider,
   };
+}
+
+/**
+ * Books gas burned by a reverted swap onto the orb's books via `postGasBurned` (entry `gas:<chain>:<txHash>`).
+ * Confirmed swaps book gas through their fill's `fee`; `failed` sends were never mined and burned nothing.
+ */
+export function bookRevertedSend(
+  db: Database,
+  entry: WalletSignedJournalEntry,
+  at?: number,
+): number | null {
+  if (entry.status !== "reverted") return null;
+  if (entry.feeWei <= 0n) return null;
+  const act = db
+    .query<{ sector_id: number; orb_id: number }, [string]>(
+      "SELECT sector_id, orb_id FROM actions WHERE id = ?",
+    )
+    .get(entry.actionId);
+  if (!act) return null;
+  const key = `gas:${entry.chain}:${entry.txHash ?? entry.actionId}`;
+  return postGasBurned(db, {
+    sectorId: act.sector_id,
+    orbId: act.orb_id,
+    entry: key,
+    asset: resolveChainAsset(entry.chain).id,
+    feeWei: entry.feeWei,
+    at,
+  });
 }
