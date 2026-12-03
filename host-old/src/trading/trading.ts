@@ -622,7 +622,7 @@ export function createTrading(deps: {
   // ── sending ────────────────────────────────────────────────────────────────
   // `sent` is written first, so a crash can never hide something that already left. After that,
   // only a report can say what happened: no reply is `unknown`, never `failed`.
-  async function send(actionId: string, opts?: { skipNeedsYou?: boolean }) {
+  async function send(actionId: string, opts?: { skipNeedsYou?: boolean; overrideMinOut?: string }) {
     const d = db();
     const a = getAction(d, actionId)!;
     if (a.state !== "requested") return;
@@ -700,11 +700,32 @@ export function createTrading(deps: {
           },
           getLastKnownQuote: (asset, maxAgeMs, nowMs) => deps.valuation.lastKnownPriceOf(asset, { orbId: a.orb_id, maxAgeMs, now: nowMs }),
         });
-        if (admission.limits) persistActionLimits(d, a.id, admission.limits);
+        if (opts?.overrideMinOut !== undefined) {
+          persistActionLimits(d, a.id, {
+            chain: orbChain,
+            account: walletAcct.address,
+            recipient: walletAcct.address,
+            in_asset: resolveChainAssetAddress(inAsset),
+            max_in: (isBaseQtyBuy ? 0n : inAmount).toString(),
+            out_asset: resolveChainAssetAddress(outAsset),
+            min_out: opts.overrideMinOut,
+            expiry: Math.floor((Date.now() + 120_000) / 1000),
+            exact: isBaseQtyBuy ? "out" : "in",
+          });
+        } else if (admission.limits) {
+          persistActionLimits(d, a.id, admission.limits);
+        }
         if (admission.needsYou && !opts?.skipNeedsYou) {
           const reasonCode = admission.reason ?? "approval_required";
           const usdText = admission.usdSize !== null ? `$${(Number(admission.usdSize) / 1e8).toFixed(2)}` : "unpriced";
           const summary = `Action ${a.id} needs your approval (${reasonCode}, size: ${usdText})`;
+          const outSymbol = outAsset.split(":").pop() ?? outAsset;
+          const issuePayload = JSON.stringify({
+            reason: reasonCode,
+            out_asset: outAsset,
+            out_symbol: outSymbol,
+            out_decimals: outDecimals,
+          });
           d.transaction(() => {
             d.query("UPDATE actions SET reason = ? WHERE id = ?").run(`needs_you:${reasonCode}`, a.id);
             openChainIssue(d, {
@@ -714,6 +735,7 @@ export function createTrading(deps: {
               key: `needs_you:${a.id}`,
               kind: "needs_you",
               summary,
+              blocked: issuePayload,
             });
           }).immediate();
           return;
@@ -1795,17 +1817,25 @@ export function createTrading(deps: {
     },
 
     /** Approve a `needs_you:*` action, skipping only the "needs you" decision and sending it. */
-    async approveAction(actionId: string) {
+    async approveAction(actionId: string, opts?: { min_out?: string }) {
       const d = db();
       const a = getAction(d, actionId);
       if (!a) throw new Refusal(404, `no action ${actionId}`);
       if (a.state !== "requested" || !a.reason?.startsWith("needs_you:")) {
         throw new Refusal(409, `action ${actionId} is not waiting for approval`);
       }
+      let overrideMinOut: string | undefined;
+      if (a.reason === "needs_you:unpriced_token") {
+        const raw = opts?.min_out?.trim();
+        if (!raw) throw new Refusal(400, "min_out_required");
+        if (!/^\d+$/.test(raw)) throw new Refusal(400, "min_out must be a base-unit integer string");
+        if (BigInt(raw) === 0n) throw new Refusal(400, "min_out_zero");
+        overrideMinOut = raw;
+      }
       d.transaction(() => {
         resolveIssueByKey(d, `needs_you:${actionId}`);
       }).immediate();
-      await send(actionId, { skipNeedsYou: true });
+      await send(actionId, { skipNeedsYou: true, overrideMinOut });
       return getAction(d, actionId)!;
     },
 

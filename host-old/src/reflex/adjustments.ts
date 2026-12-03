@@ -107,6 +107,70 @@ export function openRetiredAddressIssue(
   });
 }
 
+export const NetworkProposalPayload = z.object({
+  orbId: z.number().int(),
+  addressId: z.string(),
+  network: z.string(),
+  chainName: z.string(),
+  rpcUrls: z.array(z.string()),
+  nativeCurrency: z.object({ name: z.string(), symbol: z.string(), decimals: z.number().int() }),
+  blockExplorerUrls: z.array(z.string()).optional(),
+});
+export type NetworkProposalPayload = z.infer<typeof NetworkProposalPayload>;
+
+/**
+ * Opens (or finds) one `network_proposed` issue per (addressId, network) when a thread calls
+ * `wallet_addEthereumChain` (12.3k M1, decision 66). Dismissing/resolving the issue denies it;
+ * a later proposal of the same network opens a new issue.
+ */
+export function openNetworkProposedIssue(
+  db: Database,
+  sectorId: number,
+  payload: NetworkProposalPayload,
+): number {
+  const key = `network_proposed:${payload.addressId}:${payload.network}`;
+  const existing = db
+    .query<{ id: number }, [string]>("SELECT id FROM issues WHERE key = ? AND state = 'open'")
+    .get(key);
+  if (existing) return existing.id;
+  const summary = `Thread proposed adding network ${payload.chainName} (${payload.network}) to orb ${payload.orbId}.`;
+  return open(db, {
+    sector_id: sectorId,
+    orb_id: payload.orbId,
+    mission_id: null,
+    key,
+    kind: "network_proposed",
+    summary,
+    blocked: JSON.stringify(payload),
+    byOfficer: false,
+  });
+}
+
+export function readNetworkProposedIssue(
+  db: Database,
+  issueId: number,
+): { id: number; sectorId: number; payload: NetworkProposalPayload } | null {
+  const row_ = db
+    .query<{ id: number; sector_id: number; kind: string; state: string; blocked: string | null }, [number]>(
+      "SELECT id, sector_id, kind, state, blocked FROM issues WHERE id = ?",
+    )
+    .get(issueId);
+  if (!row_ || row_.kind !== "network_proposed" || row_.state !== "open" || !row_.blocked) return null;
+  try {
+    const parsed = NetworkProposalPayload.safeParse(JSON.parse(row_.blocked));
+    return parsed.success ? { id: row_.id, sectorId: row_.sector_id, payload: parsed.data } : null;
+  } catch {
+    return null;
+  }
+}
+
+export function resolveIssueById(db: Database, issueId: number): void {
+  db.query("UPDATE issues SET state = 'resolved', closed_at = ? WHERE id = ? AND state = 'open'").run(
+    Date.now(),
+    issueId,
+  );
+}
+
 /** The program started: what the `start_failed` issue was blocking on has cleared. */
 export function resolveStartFailedIssue(db: Database, deploymentId: number) {
   const i = row(IssueRow, db.query("SELECT * FROM issues WHERE key = ? AND state = 'open'").get(`start_failed:${deploymentId}`));
@@ -116,13 +180,13 @@ export function resolveStartFailedIssue(db: Database, deploymentId: number) {
 /** Opens a chain-trading issue (`needs_you` or `unpriced_close`) if one with the same key isn't already open. */
 export function openChainIssue(
   db: Database,
-  input: { sectorId: number; orbId: number; missionId: number | null; key: string; kind: string; summary: string },
+  input: { sectorId: number; orbId: number; missionId: number | null; key: string; kind: string; summary: string; blocked?: string | null },
 ) {
   try {
     if (db.query("SELECT 1 FROM issues WHERE key = ? AND state = 'open'").get(input.key)) return;
     db.query(
-      "INSERT INTO issues (sector_id, orb_id, mission_id, key, kind, state, summary, blocked, seen_seq, opened_at) VALUES (?, ?, ?, ?, ?, 'open', ?, NULL, 0, ?)",
-    ).run(input.sectorId, input.orbId, input.missionId, input.key, input.kind, input.summary, Date.now());
+      "INSERT INTO issues (sector_id, orb_id, mission_id, key, kind, state, summary, blocked, seen_seq, opened_at) VALUES (?, ?, ?, ?, ?, 'open', ?, ?, 0, ?)",
+    ).run(input.sectorId, input.orbId, input.missionId, input.key, input.kind, input.summary, input.blocked ?? null, Date.now());
   } catch {
     // Issues table schema may vary in minimal unit-test fixtures.
   }
@@ -498,8 +562,17 @@ export function issueView(d: Database, id: number) {
   if (!i) throw new Refusal(404, `no issue ${id}`);
   const { seen_seq: _seen, key: _key, ...shown } = i;
   const messages = rows(z.object({ seq: z.number(), type: z.string(), by_kind: z.string(), at: z.number(), content: z.string() }), d.query("SELECT seq, type, by_kind, at, content FROM journal WHERE sector_id = ? AND cause = ? ORDER BY seq").all(i.sector_id, causeOf(id)));
+  let payload: unknown = null;
+  if ((i.kind === "network_proposed" || i.kind === "needs_you") && i.blocked?.startsWith("{")) {
+    try {
+      payload = JSON.parse(i.blocked);
+    } catch {
+      payload = null;
+    }
+  }
   return {
     ...shown,
+    ...(payload !== null ? { payload } : {}),
     kill_id: i.kind === "finding" ? i.key : null,
     held: i.orb_id !== null && i.state === "open" ? suspenseOf(d, i.orb_id) : [],
     // The write-off button's exact targets: `unknown` only (writeOff refuses

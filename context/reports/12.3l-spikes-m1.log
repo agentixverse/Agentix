@@ -1,0 +1,10 @@
+Lighthouse program: L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95
+Payer: DehzLppstC4RFNjcJmdPuxFjFWAsWXkpWbyJugRaBMYT
+Receiver: 7Ce5av355BA2XqNUyT1XiXNZKXTmCwnDmDQxRie4Sbtw
+Airdrop confirmed: mHGGN21ks4fEmksCBUmToFwWK2FTzJjLx1VCmTZYosv1iWBaqvEcf7AVdDspmhtbq8K11m1FqNEApY2MaLZKvp3
+Receiver balance before: 0
+Failing assertion reverted as expected: Transaction simulation failed
+Receiver balance after reverted tx (must still be 0): 0
+Passing assertion confirmed: 28KsY2mXbwpHj1pjJkV9HbPBkPqb3aBAuorrL1n58VGDLysWyU8DvwuH84UL1CQuJxUo3dYFyE8i5sYH9yp39aCd
+Receiver balance after passing tx (must be 2000000): 2000000
+SPIKE 1 PROOF: PASS

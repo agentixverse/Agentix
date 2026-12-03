@@ -220,6 +220,11 @@ const ExportAddressKey = z.strictObject({
   browserPublicKeySpki: z.string().min(1).optional(),
   passphrase: z.string().min(1).optional(),
 });
+const AddAddressNetwork = z.strictObject({
+  network: z.string().min(1),
+  gasReserve: z.string().regex(/^\d+$/),
+  issueId: z.number().int().positive().optional(),
+});
 const UpdateTreasuryChain = z.strictObject({
   nodes: z.array(z.string().min(1)).min(1),
   native: z.string().min(1).optional(),
@@ -864,10 +869,13 @@ export function serve(api: Api) {
     "POST /adjustments/:id/reject": async ({ db, body, num, at }) => {
         return json(rejectAdjustment(db, num(at), (await body(Reject)).note));
     },
-    "POST /actions/:id/approve": async ({ at }) => {
+    "POST /actions/:id/approve": async ({ body, at }) => {
         const trading = api.trading();
         if (!trading) throw new Refusal(503, "trading is not running");
-        return json(await trading.approveAction(at));
+        // Decision 68: `min_out` (base-unit integer string) is required for `unpriced_token` holds
+        // and ignored for any other hold.
+        const parsed = await body(z.object({ min_out: z.string().optional() })).catch(() => ({ min_out: undefined }));
+        return json(await trading.approveAction(at, { min_out: parsed.min_out }));
     },
     "POST /actions/:id/decline": async ({ body, at }) => {
         const trading = api.trading();
@@ -1168,6 +1176,15 @@ export function serve(api: Api) {
     },
     "GET /sectors/:id/treasury/folders": async ({ num, at }) => {
         return json(treasury().listFolders(num(at)));
+    },
+    "POST /sectors/:id/treasury/addresses/:sub/networks": async ({ num, at, sub, body }) => {
+        const input = await body(AddAddressNetwork);
+        const network = await treasury().addAddressNetwork(num(at), decodeURIComponent(sub), {
+          network: input.network as `eip155:${string}` | `solana:${string}`,
+          gasReserve: input.gasReserve,
+          issueId: input.issueId,
+        });
+        return json({ network }, 201);
     },
     "POST /sectors/:id/treasury/export": async ({ num, at, body }) => {
         const input = await body(ExportAddressKey);

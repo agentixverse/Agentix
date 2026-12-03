@@ -18,6 +18,8 @@ import {
   type Family,
   type SecretStore,
   EngineRegistry,
+  WalletCallRefused,
+  addNetwork,
   balances,
   chainTypeOf,
   checkChainNodeHealth,
@@ -25,6 +27,7 @@ import {
   depositAddress,
   recover,
 } from "@agentix/wallet";
+import { readNetworkProposedIssue, resolveIssueById } from "../reflex/adjustments";
 import { createSqliteWalletStore } from "./wallet-store";
 import type { SystemSecrets } from "../sandbox/secrets";
 import { Refusal } from "../tradespace/errors";
@@ -930,6 +933,103 @@ export function createTreasuryService(deps: TreasuryServiceDeps) {
 
     getDepositAddress: (addressId: string, network: Caip2) =>
       depositAddress({ store: createSqliteWalletStore(deps.db, deps.fetchImpl) }, { addressId, network }),
+
+    async addAddressNetwork(
+      sectorId: number,
+      addressId: string,
+      input: { network: Caip2; gasReserve: string; issueId?: number },
+    ): Promise<AddressNetworkEntry> {
+      const d = requireDb();
+      requireSector(sectorId);
+      const addrRow = d
+        .query<OrbAddressRow, [string, number]>(
+          "SELECT * FROM orb_addresses WHERE id = ? AND sector_id = ? AND released_at IS NULL",
+        )
+        .get(addressId, sectorId);
+      if (!addrRow) {
+        throw new Refusal(404, `address "${addressId}" not found in sector ${sectorId}`);
+      }
+
+      if (!/^\d+$/.test(input.gasReserve)) {
+        throw new Refusal(400, "gasReserve must be a non-negative base-unit integer string");
+      }
+      const gasReserveBig = BigInt(input.gasReserve);
+
+      if (input.issueId !== undefined) {
+        const proposal = readNetworkProposedIssue(d, input.issueId);
+        if (!proposal || proposal.sectorId !== sectorId) {
+          throw new Refusal(404, `network proposal issue ${input.issueId} not found in sector ${sectorId}`);
+        }
+        const p = proposal.payload;
+        if (p.network !== input.network) {
+          throw new Refusal(400, `issue ${input.issueId} proposes "${p.network}", not "${input.network}"`);
+        }
+        // Add or refresh the chains row from the proposal's fields before addNetwork runs checkNetwork.
+        const existingChain = d
+          .query<ChainRow, [string]>("SELECT * FROM chains WHERE caip2 = ?")
+          .get(p.network);
+        if (existingChain) {
+          d.query("UPDATE chains SET name = ?, nodes = ?, native = ?, explorer = ? WHERE caip2 = ?").run(
+            p.chainName,
+            JSON.stringify(p.rpcUrls),
+            p.nativeCurrency.symbol,
+            p.blockExplorerUrls?.[0] ?? existingChain.explorer,
+            p.network,
+          );
+        } else {
+          d.query("INSERT INTO chains (caip2, name, nodes, native, explorer) VALUES (?, ?, ?, ?, ?)").run(
+            p.network,
+            p.chainName,
+            JSON.stringify(p.rpcUrls),
+            p.nativeCurrency.symbol,
+            p.blockExplorerUrls?.[0] ?? "",
+          );
+        }
+      }
+
+      const walletStore = createSqliteWalletStore(deps.db, deps.fetchImpl);
+      let rec;
+      try {
+        rec = await addNetwork(
+          {
+            store: walletStore,
+            getEngine: async (connectionId: string) => getEngineInstance(getConnectionRow(connectionId)),
+          },
+          {
+            addressId,
+            network: input.network,
+            gasReserve: gasReserveBig,
+            addedBy: input.issueId !== undefined ? "thread" : "owner",
+          },
+        );
+      } catch (err) {
+        if (err instanceof WalletCallRefused) {
+          const status: 400 | 404 | 409 | 503 =
+            err.status === 404 ? 404 : err.status === 409 ? 409 : err.status === 503 ? 503 : 400;
+          throw new Refusal(status, err.message);
+        }
+        throw err;
+      }
+
+      if (input.issueId !== undefined) {
+        resolveIssueById(d, input.issueId);
+      }
+
+      let dep: { address: string; qrPayload: string } | null = null;
+      try {
+        dep = depositAddress({ store: walletStore }, { addressId, network: rec.network });
+      } catch {
+        // non-fatal
+      }
+
+      return {
+        network: rec.network,
+        gasReserve: rec.gasReserve.toString(),
+        addedBy: rec.addedBy,
+        addedAt: new Date(rec.addedAt).toISOString(),
+        ...(dep ? { depositAddress: dep.address, depositQrPayload: dep.qrPayload } : {}),
+      };
+    },
 
     recoverUnsettledSends: () =>
       recover({

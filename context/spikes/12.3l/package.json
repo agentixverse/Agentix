@@ -1,0 +1,19 @@
+{
+  "name": "12.3l",
+  "module": "index.ts",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "typecheck": "bun check"
+  },
+  "devDependencies": {
+    "@types/bun": "latest"
+  },
+  "peerDependencies": {
+    "typescript": "^7"
+  },
+  "dependencies": {
+    "@solana/kit": "^8.6.0",
+    "lighthouse-sdk": "^3.0.0"
+  }
+}

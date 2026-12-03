@@ -52,6 +52,7 @@ import {
   type WalletSignedJournalEntry,
 } from "@agentix/wallet";
 import { postGasBurned } from "../trading/books";
+import { openNetworkProposedIssue } from "../reflex/adjustments";
 import { resolveChainAsset } from "./transfers";
 import {
   RELEASE_TRUSTED,
@@ -994,6 +995,33 @@ export function createHostSignHandler(deps: HostSignHandlerDeps) {
         };
       },
       allowedTypedDataTypes: opts?.allowedTypedDataTypes ?? new Set<string>(),
+      async proposeNetwork({ orbId, network, params }) {
+        const db = deps.db();
+        if (!db) return "proposed";
+        const chainType = network.split(":")[0] ?? "eip155";
+        const addrRow = db
+          .query<{ id: string; sector_id: number }, [number, string]>(
+            "SELECT id, sector_id FROM orb_addresses WHERE orb_id = ? AND chain_type = ? AND released_at IS NULL",
+          )
+          .get(orbId, chainType);
+        if (!addrRow) return "proposed";
+        const existingNet = db
+          .query<unknown, [string, string]>(
+            "SELECT 1 FROM address_networks WHERE address_id = ? AND network = ? LIMIT 1",
+          )
+          .get(addrRow.id, network);
+        if (existingNet) return "approved";
+        openNetworkProposedIssue(db, addrRow.sector_id, {
+          orbId,
+          addressId: addrRow.id,
+          network,
+          chainName: params.chainName,
+          rpcUrls: params.rpcUrls,
+          nativeCurrency: params.nativeCurrency,
+          ...(params.blockExplorerUrls ? { blockExplorerUrls: params.blockExplorerUrls } : {}),
+        });
+        return "proposed";
+      },
     };
 
     const providersByNetwork = new Map<
@@ -1017,18 +1045,30 @@ export function createHostSignHandler(deps: HostSignHandlerDeps) {
         if (!db) {
           return { error: { code: 4100, message: "Database is not open" } };
         }
-        const approved = checkNetworkApproved(db, threadScope, body.scope);
-        if (!approved.ok) {
-          return approved.error;
+        const isProposal = body.request.method === "wallet_addEthereumChain";
+        let targetNetwork: Caip2;
+        if (isProposal) {
+          if (!/^(eip155|solana):.+/.test(body.scope)) {
+            return { error: { code: 4100, message: `Unsupported network scope "${body.scope}"` } };
+          }
+          targetNetwork = body.scope.startsWith("solana:")
+            ? `solana:${body.scope.slice("solana:".length)}`
+            : `eip155:${body.scope.replace(/^eip155:/, "")}`;
+        } else {
+          const approved = checkNetworkApproved(db, threadScope, body.scope);
+          if (!approved.ok) {
+            return approved.error;
+          }
+          targetNetwork = approved.network;
         }
-        let provider = providersByNetwork.get(approved.network);
+        let provider = providersByNetwork.get(targetNetwork);
         if (!provider) {
-          const makeProvider = chainTypeOf(approved.network).provider;
+          const makeProvider = chainTypeOf(targetNetwork).provider;
           if (!makeProvider) {
-            return { error: { code: 4100, message: `No wallet provider for network "${approved.network}"` } };
+            return { error: { code: 4100, message: `No wallet provider for network "${targetNetwork}"` } };
           }
           provider = makeProvider({
-            network: approved.network,
+            network: targetNetwork,
             deps: providerDeps,
           }) as {
             handle(
@@ -1037,7 +1077,7 @@ export function createHostSignHandler(deps: HostSignHandlerDeps) {
               invocationId: string | null,
             ): Promise<WalletRpcResult>;
           };
-          providersByNetwork.set(approved.network, provider);
+          providersByNetwork.set(targetNetwork, provider);
         }
         return provider.handle(threadScope, body.request, invocationId);
       },
