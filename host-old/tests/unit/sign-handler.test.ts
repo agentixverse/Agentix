@@ -410,6 +410,36 @@ describe("M2: Host Sign Handler & Wallet Provider Wiring", () => {
       db.close();
     }
   });
+
+  test("recoverPendingSends() releases orphaned reserved rows with no handle_id from mid-prepare crashes", async () => {
+    const { db, actionId } = setupFixture();
+    try {
+      const now = Date.now();
+      db.query(
+        `INSERT INTO wallet_sends (
+           id, action_id, seq, wallet_account_id, chain, intent_hash,
+           budget_asset, budget_amount, handle_id, state, created_at, updated_at
+         ) VALUES ('ws_orphan_reserved', ?, 1, 'wa_1', ?, 'intent-orphan-1', ?, '1000000', NULL, 'reserved', ?, ?)`,
+      ).run(actionId, CHAIN, TOKEN_IN, now, now);
+
+      const capturedCalls: Call[][] = [];
+      const hostSign = createHostSignHandler({
+        db: () => db,
+        getEngineForTreasury: async () => makeStubEngine(capturedCalls),
+        invocations: createInvocationRegistry(),
+      });
+
+      await hostSign.recoverPendingSends();
+      const row = db
+        .query<{ state: string; budget_amount: string | null }, [string]>(
+          "SELECT state, budget_amount FROM wallet_sends WHERE id = ?",
+        )
+        .get("ws_orphan_reserved");
+      expect(row).toEqual({ state: "failed", budget_amount: null });
+    } finally {
+      db.close();
+    }
+  });
 });
 
 // A node that answers each method from a table, and records what it was sent.

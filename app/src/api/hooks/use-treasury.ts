@@ -253,6 +253,7 @@ function buildTransferAssetBody(input: {
   decimals?: number;
   amount: string;
   amountUnits?: "base" | "human";
+  transferId?: string;
 }) {
   const trimmedAsset = input.asset.trim();
   const inferredToken =
@@ -264,6 +265,7 @@ function buildTransferAssetBody(input: {
     amountUnits: input.amountUnits ?? ("human" as const),
     ...(inferredToken ? { tokenAddress: inferredToken } : {}),
     ...(input.decimals !== undefined ? { decimals: input.decimals } : {}),
+    ...(input.transferId ? { transferId: input.transferId } : {}),
   };
 }
 
@@ -329,6 +331,7 @@ export function useFundOrb(walletId: string) {
       tokenAddress?: string;
       decimals?: number;
       amountUnits?: "base" | "human";
+      transferId?: string;
     }) => {
       const res = (await client.request(`/treasury/wallets/${encodeURIComponent(walletId)}/fund`, {
         method: "POST",
@@ -358,6 +361,7 @@ export function useSweepOrb(walletId: string) {
       tokenAddress?: string;
       decimals?: number;
       amountUnits?: "base" | "human";
+      transferId?: string;
     }) => {
       const res = (await client.request(`/treasury/wallets/${encodeURIComponent(walletId)}/sweep`, {
         method: "POST",
@@ -420,6 +424,7 @@ export function useWithdrawTreasury(walletId: string) {
       tokenAddress?: string;
       decimals?: number;
       amountUnits?: "base" | "human";
+      transferId?: string;
     }) => {
       const res = (await client.request(`/treasury/wallets/${encodeURIComponent(walletId)}/withdraw`, {
         method: "POST",
@@ -453,6 +458,7 @@ export function useTransferOrbToOrb(walletId?: string) {
       tokenAddress?: string;
       decimals?: number;
       amountUnits?: "base" | "human";
+      transferId?: string;
     }) => {
       const res = (await client.request("/treasury/transfers/orb-to-orb", {
         method: "POST",

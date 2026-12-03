@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
   ArrowLeft,
@@ -741,19 +741,26 @@ function OrbTransferDialog({
   const [amount, setAmount] = useState("");
   const [result, setResult] = useState<TreasuryTransferResult | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
+  const attemptRef = useRef<{ key: string; id: string } | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!orb || !chain || !asset.trim() || !amount.trim()) return;
     setLocalError(null);
     setResult(null);
+    const key = `${mode}:${orb.orbId}:${chain}:${asset.trim()}:${amount.trim()}`;
+    if (!attemptRef.current || attemptRef.current.key !== key) {
+      attemptRef.current = { key, id: crypto.randomUUID() };
+    }
     try {
       const res = await mutation.mutateAsync({
         orbId: orb.orbId,
         chain,
         asset: asset.trim(),
         amount: amount.trim(),
+        transferId: attemptRef.current.id,
       });
+      attemptRef.current = null;
       setResult(res);
     } catch (err) {
       setLocalError(err instanceof Error ? err.message : `Failed to ${mode} orb`);
@@ -766,6 +773,7 @@ function OrbTransferDialog({
       onOpenChange={(next) => {
         onOpenChange(next);
         if (!next) {
+          attemptRef.current = null;
           setAmount("");
           setResult(null);
           setLocalError(null);
@@ -1031,6 +1039,7 @@ function WithdrawDialog({
   const withdrawMutation = useWithdrawTreasury(wallet.id);
   const [result, setResult] = useState<TreasuryTransferResult | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
+  const attemptRef = useRef<{ key: string; id: string } | null>(null);
 
   const handleWithdraw = async (input: {
     orbId?: string;
@@ -1041,8 +1050,16 @@ function WithdrawDialog({
   }) => {
     setLocalError(null);
     setResult(null);
+    const key = `${input.orbId ?? "treasury"}:${input.toAddress}:${input.chain}:${input.asset}:${input.amount}`;
+    if (!attemptRef.current || attemptRef.current.key !== key) {
+      attemptRef.current = { key, id: crypto.randomUUID() };
+    }
     try {
-      const res = await withdrawMutation.mutateAsync(input);
+      const res = await withdrawMutation.mutateAsync({
+        ...input,
+        transferId: attemptRef.current.id,
+      });
+      attemptRef.current = null;
       setResult(res);
     } catch (err) {
       setLocalError(err instanceof Error ? err.message : "Failed to withdraw");
@@ -1055,6 +1072,7 @@ function WithdrawDialog({
       onOpenChange={(next) => {
         onOpenChange(next);
         if (!next) {
+          attemptRef.current = null;
           setResult(null);
           setLocalError(null);
           withdrawMutation.reset();

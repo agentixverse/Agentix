@@ -1034,6 +1034,11 @@ export function createHostSignHandler(deps: HostSignHandlerDeps) {
   async function recoverPendingSends(): Promise<number> {
     const db = deps.db();
     if (!db) return 0;
+    // Release any `reserved` intents with no handleId left behind by a crash mid-prepare,
+    // so they cannot permanently lock an action's budget across restarts.
+    db.query(
+      "UPDATE wallet_sends SET state = 'failed', budget_amount = NULL, updated_at = ? WHERE state = 'reserved' AND handle_id IS NULL",
+    ).run(Date.now());
     const pending = store.getPendingIntents();
     let recovered = 0;
     for (const intent of pending) {
