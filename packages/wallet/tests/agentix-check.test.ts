@@ -17,7 +17,7 @@ import {
   encodeAssertAllowanceZeroCall,
   encodeAssertMinDeltaCall,
   encodeSnapshotCall,
-} from "../src/check-contract";
+} from "../src/chain-types/evm/check-contract";
 
 // Default Anvil account #0
 const ANVIL_PK =

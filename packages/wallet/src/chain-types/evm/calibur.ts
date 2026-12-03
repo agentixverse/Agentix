@@ -8,7 +8,7 @@
  * Verified against Uniswap/calibur v1.1.0 in `context/reports/12.3-r5-calibur-openfort-abi.md`.
  */
 import { encodeAbiParameters, encodeFunctionData } from "viem";
-import type { Call, Hex } from "./engine";
+import type { Call, Hex } from "../../engine";
 
 export const ERC7821_BATCHED_CALL_MODE: Hex =
   "0x0100000000000000000000000000000000000000000000000000000000000000";

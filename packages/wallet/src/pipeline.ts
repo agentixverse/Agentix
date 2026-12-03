@@ -34,38 +34,27 @@ import {
   type SendStatus,
 } from "./engine";
 import {
-  encodeAssertAllowanceZeroCall,
-  encodeAssertMinDeltaCall,
-  encodeSnapshotCall,
-} from "./check-contract";
+  chainTypeOf,
+  decodeErc20Approve,
+  encodeErc20Approve,
+  WalletSignRefused,
+  type SimulationApprovalEvent,
+  type SimulationResult,
+  type SwapLimits,
+} from "./chain-types";
+
+export {
+  decodeErc20Approve,
+  encodeErc20Approve,
+  WalletSignRefused,
+  type SimulationApprovalEvent,
+  type SimulationResult,
+  type SwapLimits,
+};
 
 export const NATIVE_TOKEN: Hex = "0x0000000000000000000000000000000000000000";
 
-export function encodeErc20Approve(spender: Hex, amount: bigint): Hex {
-  const addr = spender.replace(/^0x/i, "").toLowerCase().padStart(64, "0");
-  const amt = amount.toString(16).padStart(64, "0");
-  return `0x095ea7b3${addr}${amt}` as Hex;
-}
-
-export class WalletSignRefused extends Error {
-  readonly code: string;
-  constructor(code: string, message: string) {
-    super(message);
-    this.name = "WalletSignRefused";
-    this.code = code;
-  }
-}
-
 export type KillLevel = "none" | "reduce" | "freeze";
-
-export interface SwapLimits {
-  inAsset: Hex;
-  outAsset: Hex;
-  maxIn: bigint;
-  minOut: bigint;
-  expiry?: number;
-  riskReducing?: boolean;
-}
 
 export interface ActionContext {
   actionId: string;
@@ -79,23 +68,6 @@ export interface ActionContext {
   riskReducing?: boolean;
   sizeLimit?: bigint;
   limits?: SwapLimits;
-}
-
-export interface SimulationApprovalEvent {
-  token: Hex;
-  spender: Hex;
-  amount: bigint;
-  kind: "Approval" | "ApprovalForAll" | "Permit2";
-}
-
-export interface SimulationResult {
-  ok: boolean;
-  revertReason?: string;
-  /** Asset address -> net outflow (positive = spent by account). */
-  outflows: Record<string, bigint>;
-  /** Asset address -> net inflow (positive = received by account). */
-  inflows: Record<string, bigint>;
-  approvals?: SimulationApprovalEvent[];
 }
 
 export interface WalletSendIntent {
@@ -222,30 +194,6 @@ export interface SignOutcome {
   status: SendStatus;
   wrappedCalls: Call[];
   deduplicated: boolean;
-}
-
-const ERC20_APPROVE_SELECTOR = "0x095ea7b3";
-
-interface DecodedApprove {
-  token: Hex;
-  spender: Hex;
-  amount: bigint;
-}
-
-function normalizeAddr(addr: string): string {
-  return addr.toLowerCase();
-}
-
-export function decodeErc20Approve(call: Call): DecodedApprove | null {
-  if (!call.data || call.data.length < 10 + 64 + 64) return null;
-  if (call.data.slice(0, 10).toLowerCase() !== ERC20_APPROVE_SELECTOR) return null;
-  const spenderHex = `0x${call.data.slice(10 + 24, 10 + 64)}` as Hex;
-  const amountHex = `0x${call.data.slice(10 + 64, 10 + 128)}`;
-  return {
-    token: call.to,
-    spender: spenderHex,
-    amount: BigInt(amountHex),
-  };
 }
 
 export function computeIntentHash(actionId: string, chain: Caip2, calls: readonly Call[]): string {
@@ -524,82 +472,19 @@ export function createSigningPipeline(deps: PipelineDeps) {
       );
     }
 
-    // 4. Check every call target and approval spender in thread calls is in `sign.contracts`.
-    const allowedSet = new Set(req.allowedContracts.map(normalizeAddr));
-    const approvals: DecodedApprove[] = [];
-
-    for (const call of req.calls) {
-      if (!allowedSet.has(normalizeAddr(call.to))) {
-        throw new WalletSignRefused(
-          "contract_not_allowed",
-          `call target ${call.to} is outside sign.contracts`
-        );
-      }
-      const decoded = decodeErc20Approve(call);
-      if (decoded) {
-        if (!allowedSet.has(normalizeAddr(decoded.spender))) {
-          throw new WalletSignRefused(
-            "spender_not_allowed",
-            `approval spender ${decoded.spender} is outside sign.contracts`
-          );
-        }
-        approvals.push(decoded);
-      }
-    }
-
-    // 5. Approvals allowed ONLY inside a batch that also spends them (calls.length >= 2),
-    //    for exact amount <= max_in.
-    if (approvals.length > 0) {
-      if (req.calls.length < 2) {
-        throw new WalletSignRefused(
-          "standalone_approve",
-          "send it with its swap in one wallet_sendCalls"
-        );
-      }
-      if (action.limits) {
-        for (const app of approvals) {
-          if (app.amount > action.limits.maxIn) {
-            throw new WalletSignRefused(
-              "approval_exceeds_max_in",
-              `approval amount ${app.amount} exceeds max_in ${action.limits.maxIn}`
-            );
-          }
-        }
-      }
-    }
-
-    // 6. Wrap swaps with AgentixCheck:
-    //    [snapshot(out_asset), ...threadCalls, approve(spender, 0) + assertAllowanceZero(token, spender), assertMinDelta(out_asset, min_out)]
-    const wrappedCalls: Call[] = [];
-    if (action.limits && req.checkContract) {
-      wrappedCalls.push({
-        to: req.checkContract,
-        data: encodeSnapshotCall(action.limits.outAsset),
-        value: 0n,
-      });
-    }
-    wrappedCalls.push(...req.calls);
-    if (req.checkContract) {
-      for (const app of approvals) {
-        wrappedCalls.push({
-          to: app.token,
-          data: encodeErc20Approve(app.spender, 0n),
-          value: 0n,
-        });
-        wrappedCalls.push({
-          to: req.checkContract,
-          data: encodeAssertAllowanceZeroCall(app.token, app.spender),
-          value: 0n,
-        });
-      }
-      if (action.limits) {
-        wrappedCalls.push({
-          to: req.checkContract,
-          data: encodeAssertMinDeltaCall(action.limits.outAsset, action.limits.minOut),
-          value: 0n,
-        });
-      }
-    }
+    // 4-7. Chain-type check, on-chain guard wrap, simulation, and flow/approval verification.
+    const ct = chainTypeOf(req.chain);
+    const checked = ct.check({
+      payload: req.calls,
+      limits: action.limits,
+      allowedContracts: req.allowedContracts,
+    });
+    const wrappedCalls: Call[] = ct.guard({
+      payload: req.calls,
+      limits: action.limits,
+      checked,
+      settings: { checkContract: req.checkContract },
+    });
 
     // Simulate as ONE call on the chain list's node (with 7702 delegation stateOverride when needed).
     const sim = await deps.simulate({
@@ -615,48 +500,11 @@ export function createSigningPipeline(deps: PipelineDeps) {
       );
     }
 
-    // 7. Verify outflows <= max_in of in_asset, inflows are out_asset, and decoded approvals match.
-    if (action.limits) {
-      const inKey = normalizeAddr(action.limits.inAsset);
-      const outKey = normalizeAddr(action.limits.outAsset);
-      for (const [asset, amt] of Object.entries(sim.outflows)) {
-        if (amt <= 0n) continue;
-        if (normalizeAddr(asset) !== inKey) {
-          throw new WalletSignRefused("unexpected_outflow", `unexpected outflow of asset ${asset}`);
-        }
-        if (amt > action.limits.maxIn) {
-          throw new WalletSignRefused(
-            "outflow_exceeds_max_in",
-            `simulated outflow ${amt} exceeds max_in ${action.limits.maxIn}`
-          );
-        }
-      }
-      for (const [asset, amt] of Object.entries(sim.inflows)) {
-        if (amt <= 0n) continue;
-        if (normalizeAddr(asset) !== outKey) {
-          throw new WalletSignRefused("unexpected_inflow", `unexpected inflow of asset ${asset}`);
-        }
-      }
-      const received = sim.inflows[action.limits.outAsset] ?? sim.inflows[outKey] ?? 0n;
-      if (received < action.limits.minOut) {
-        throw new WalletSignRefused(
-          "inflow_below_min_out",
-          `simulated inflow ${received} is below min_out ${action.limits.minOut}`
-        );
-      }
-    }
-
-    if (sim.approvals) {
-      for (const ev of sim.approvals) {
-        if (ev.amount === 0n) continue;
-        if (!allowedSet.has(normalizeAddr(ev.spender))) {
-          throw new WalletSignRefused("approval_event_unallowed", `approval event for unallowed spender ${ev.spender}`);
-        }
-        if (action.limits && ev.amount > action.limits.maxIn) {
-          throw new WalletSignRefused("approval_event_exceeds_max_in", `approval event amount ${ev.amount} exceeds max_in`);
-        }
-      }
-    }
+    ct.verify({
+      sim,
+      limits: action.limits,
+      allowedContracts: req.allowedContracts,
+    });
 
     // 8-10. Serialize per (account, chain) via SerialNonceQueue.
     // Final re-check of kill switch, action state, and expiry happens INSIDE the queue,

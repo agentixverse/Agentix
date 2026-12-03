@@ -1,7 +1,7 @@
 import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from "node:crypto";
 import { keccak256 } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
-import { buildAtomicSelfCall } from "../calibur";
+import { buildAtomicSelfCall } from "../chain-types/evm/calibur";
 import {
   parseEip155ChainId,
   type AccountRef,

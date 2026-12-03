@@ -1,0 +1,26 @@
+import type { Caip2 } from "../engine";
+import { evm } from "./evm";
+import type { ChainType } from "./types";
+
+export * from "./types";
+export * from "./evm";
+
+const REGISTRY = new Map<string, ChainType<any, any, any>>([
+  [evm.namespace, evm],
+]);
+
+/** Returns the ChainType module for a CAIP-2 chain id's namespace, or throws a clear error. */
+export function chainTypeOf(chain: Caip2): ChainType<any, any, any> {
+  const sep = chain.indexOf(":");
+  const namespace = sep === -1 ? chain : chain.slice(0, sep);
+  const ct = REGISTRY.get(namespace);
+  if (!ct) {
+    throw new Error(`Unsupported chain type namespace "${namespace}" for chain "${chain}"`);
+  }
+  return ct;
+}
+
+/** Lists all registered ChainType modules. */
+export function listChainTypes(): ChainType<any, any, any>[] {
+  return [...REGISTRY.values()];
+}

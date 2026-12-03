@@ -1,5 +1,5 @@
 import { encodeFunctionData } from "viem";
-import type { Hex } from "./engine";
+import type { Hex } from "../../engine";
 
 export const NATIVE_TOKEN_ADDRESS: Hex =
   "0x0000000000000000000000000000000000000000";
