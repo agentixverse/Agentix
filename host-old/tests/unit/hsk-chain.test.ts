@@ -248,15 +248,15 @@ describe("12.3g threads/hsk-chain", () => {
       side: "buy",
       inTokenAddr: USDT,
       outTokenAddr: WHSK,
-      inAssetId: "crypto:usdt",
-      outAssetId: "crypto:hsk",
+      inAssetId: "erc20:eip155:177:0xF1B50eD67A9e2CC94Ad3c477779E2d4cBfFf9029",
+      outAssetId: "native:eip155:177",
       inDecimals: 6,
       outDecimals: 18,
-      feeAssetId: "crypto:hsk",
+      feeAssetId: "native:eip155:177",
     });
     expect(decoded.filled?.amount).toBe((25n * 10n ** 18n).toString());
     expect(decoded.filled?.decimals).toBe(18);
-    expect(decoded.fee?.asset).toBe("crypto:hsk");
+    expect(decoded.fee?.asset).toBe("native:eip155:177");
     // 200_000 * 1e9 + 100e9 = 200_100_000_000_000 wei
     expect(decoded.fee?.amount).toBe((200_000n * 1_000_000_000n + 100_000_000_000n).toString());
 
@@ -268,7 +268,7 @@ describe("12.3g threads/hsk-chain", () => {
       fee: decoded.fee,
       moved: decoded.moved,
       side: "buy",
-      assets: ["crypto:hsk", "crypto:usdt"],
+      assets: ["native:eip155:177", "erc20:eip155:177:0xF1B50eD67A9e2CC94Ad3c477779E2d4cBfFf9029"],
       simulated: false,
       at: Date.now(),
     };
@@ -277,8 +277,8 @@ describe("12.3g threads/hsk-chain", () => {
     const statementOut = {
       as_of: Date.now(),
       balances: [
-        { asset: "crypto:hsk", amount: "1000000000000000000", decimals: 18 },
-        { asset: "crypto:usdt", amount: "50000000", decimals: 6 },
+        { asset: "native:eip155:177", amount: "1000000000000000000", decimals: 18 },
+        { asset: "erc20:eip155:177:0xF1B50eD67A9e2CC94Ad3c477779E2d4cBfFf9029", amount: "50000000", decimals: 6 },
       ],
       positions: [],
       open_orders: [],

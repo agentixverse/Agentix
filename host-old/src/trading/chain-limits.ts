@@ -52,7 +52,8 @@ export function resolveChainAssetAddress(asset: string, nativeAsset?: string): s
   if (
     trimmed.toLowerCase() === NATIVE_ASSET_ADDRESS ||
     trimmed.toLowerCase() === "native" ||
-    trimmed.toLowerCase() === "crypto:hsk" ||
+    // The one spelling for a chain's own coin (docs/reference/threads/assets.mdx), as hsk-chain names HSK.
+    trimmed.toLowerCase().startsWith("native:") ||
     trimmed.toLowerCase().endsWith(":native") ||
     trimmed.toLowerCase().includes("slip44:") ||
     (nativeAsset !== undefined && trimmed === nativeAsset)

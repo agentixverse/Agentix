@@ -5,34 +5,33 @@ description: "Agentix's key store, and how a thread that holds no keys gets a si
 
 <Note>**Built, for EVM chains,** in build plan 12.3a and 12.3e. Its proof on a real chain comes with the first chain thread, 12.3g. Trades on paper need no signature. [How to read the spec](/reference/conventions).</Note>
 
-A network thread with `custody: "wallet"` never holds a key. The keys live in **the wallet**, Agentix's key store on the user's machine. The thread builds what needs signing; the wallet decides whether to sign it. Chains like Ethereum and Solana work this way. A thread with `custody: "thread"`, like an exchange that uses an API key, never touches the wallet.
+A network thread with `custody: "wallet"` never holds a key. The keys live in **the wallet**, behind the engine of the treasury wallet the orb was made from. The thread builds the calls. The wallet decides whether to sign them, signs, and sends them to the chain. EVM chains work this way today. A thread with `custody: "thread"`, like an exchange that uses an API key, never touches the wallet.
 
 ## Fields
 
 ### The keys
 
-- Made on the user's machine, stored encrypted in the operating system's keychain.
-- Never given to a thread, a panel, an agent or the journal. Exporting one is something only the user can do, by hand.
-- One address per orb, unless the user imports one they already own.
+- Held by the engine of the treasury wallet you pick: your keychain (`local`, and the owner keys of ZeroDev's accounts), or Openfort's secure enclave (`remote-tee`), shown as a badge.
+- Never given to a thread, a panel, an agent or the journal. Exporting one is something only the user does, sealed for their browser or under a passphrase.
+- One account per orb, made from the treasury wallet when the orb is created. A paper orb has none.
 
 ### A signature, step by step
 
 <Steps>
-  <Step title="The door lets an action through">A trade or a transfer passes the user's rules and becomes `sent`. Nothing is signed without an action the door let through.</Step>
-  <Step title="The thread builds the payload">The transaction, or the typed message, ready to sign. It asks the wallet through its wallet binding: the action id, the payload, and the standard it follows (`eip1559`, `eip712`, `eip191`, `solana`).</Step>
-  <Step title="The wallet checks it is that action">The action exists, it is `sent`, and it belongs to this orb and to the thread asking. The payload is **simulated**: the balance changes it would cause must match the action, meaning the same destination, the same asset and no more than the amount. A swap of 100 USDC that would also approve unlimited spending is refused.</Step>
-  <Step title="The wallet checks the limits">The destination is on the user's list of allowed addresses; a new address must wait 24 hours before it can receive anything. Token approvals are for the exact amount, never unlimited. Each transfer and each day stay under the user's USD limits.</Step>
-  <Step title="The user approves, if it matters">Below a size the user sets, it signs. With no size set, every signature waits for the user. Above it, or for anything unusual, the user sees what it does in plain words, such as "Send 500 USDC to 0x9f…a1 (your Ledger)", never a blob of hex. That is **clear signing**. The user approves or refuses.</Step>
-  <Step title="Sign and record">The wallet signs, and journals what it signed and the transaction's hash. Sending it to the chain is the thread's job.</Step>
+  <Step title="The door lets an action through">A trade or a transfer passes the user's rules and becomes `sent`. For a swap, the door sets its limits as it admits it, from the user's price source: `min_out`, or `max_in` when a buy is sized in the coin bought, at 1% slippage unless the user set another, and an expiry. Whether the action needs the user is decided here too, before `sent`, from the policy's auto-approve. The wallet never waits for a person.</Step>
+  <Step title="The thread builds the calls">During the door's call to it, the thread sends its calls through `env.wallet`, a standard EIP-1193 provider: `wallet_sendCalls` (EIP-5792), with the approve and the swap in one batch. A send outside the door's call gets `4100`; `eth_sign` and `eth_signTransaction` get `4200`. Reads such as `eth_call` are answered at any time.</Step>
+  <Step title="The wallet checks it is that action">The action exists, it is `sent`, and it belongs to this orb and to the trusted release of the thread asking. Every call goes to a contract named in the manifest's `sign.contracts`. An approve sent without its swap is refused.</Step>
+  <Step title="The wallet wraps and simulates the batch">It wraps the calls with `AgentixCheck`: a snapshot of the coin bought, the thread's calls, each approval set back to 0 and checked, and a check that the coin bought rose by at least `min_out`. The whole batch is **simulated** as one call. What leaves must stay within `max_in` of the coin paid, what arrives must be the coin bought, and less than `min_out` is refused. On the chain, the same check reverts the whole batch if the price moved past `min_out`.</Step>
+  <Step title="Sign, send and record">The wallet signs, and stores the signed bytes and the hash before anything is sent. It sends them itself: to the chain's node, or for an ERC-4337 account through its engine's bundler. Once the send settles, it journals `wallet.signed` with the hash, the fee and `l1Fee`.</Step>
 </Steps>
 
 ## Rules
 
-1. **No action, no signature.** Even a sign-in message is an action, `sign`, started by the user. An agent can't start one.
-2. **The wallet keeps each account's transaction counter, the nonce.** Two actions on one orb, such as a swap and a loan repayment, can't race each other into a stuck or doubled transaction.
+1. **No action, no signature.** A request with no admitted action, for an action that isn't `sent`, or from a paper sector, is refused. An agent can't start one.
+2. **The wallet keeps each account's transaction counter, the nonce.** Two sends on one account and chain, such as a swap and a loan repayment, go one after the other, so they can't race into a stuck or doubled transaction.
 3. **A kill reaches the wallet.** `freeze` on an orb means the wallet signs nothing for it. `reduce` means it signs only what takes risk off.
-4. **A crash between signing and sending is safe.** The hash is on the record and the nonce is spent once. The thread asks the chain about that hash. It never signs a second, different transaction for the same action.
-5. **What the thread says is evidence, not instruction.** The wallet trusts the simulation, never the thread's description of its own payload.
+4. **A crash between signing and sending is safe.** The signed bytes and the hash are on the record before anything is sent. After a restart, the wallet asks the chain about that hash: a send the node doesn't know is sent again from the same bytes, and one the node refuses for good is failed. It never signs a second, different transaction for the same action.
+5. **What the thread says is evidence, not instruction.** The wallet trusts the simulation and the on-chain check, never the thread's description of its own calls.
 
 ## Example
 
@@ -42,16 +41,19 @@ These cases are `packages/spec/cases/wallet.json`, written and run by build plan
 
 | What happens | The wallet |
 |---|---|
-| A payload that does more than its action | refuses |
-| An unlimited token approval | refuses; it signs the exact amount only |
-| A destination the user hasn't allowed | refuses |
-| A destination allowed an hour ago | waits out the cooling-off period |
-| Over the per-transfer or per-day USD limit | asks the user |
-| A message to sign with no action | refuses |
-| An extension asking to sign for another extension's action | refuses |
+| A message to sign with no admitted action | refuses |
+| An action that isn't `sent` | refuses |
+| A request from a paper sector | refuses |
+| Two sends at once on one account and chain | sends them one after the other, each with its own nonce |
 | The orb is frozen | signs nothing |
-| The simulation can't run | refuses |
-| The user refuses | the action ends `failed`, with the user's reason |
+| Under `reduce`, a close above the size limit | signs it |
+| Under `reduce`, a swap that adds risk | refuses |
+| A crash after the engine accepts a send, before its outcome is stored | recovers one transaction, without signing again |
+| A swap whose simulation returns less than `min_out` | refuses |
+| An approve sent without its swap | refuses |
+| A call to a contract outside `sign.contracts` | refuses |
+| A token whose approve returns `false` | fails the batch at `assertAllowanceZero` |
+| A sell into the native coin that meets `min_out` | signs it |
 
 ## See also
 

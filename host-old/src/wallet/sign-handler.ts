@@ -287,6 +287,10 @@ export function createSqlitePipelineStore(
       return writeIntent(id, patch, ` AND state NOT IN ${sqlList(WALLET_SEND_SETTLED)}`) > 0;
     },
 
+    advanceSigningIntent(id, patch) {
+      return writeIntent(id, patch, " AND state = 'signing'") > 0;
+    },
+
     releaseBudget(id) {
       const d = requireDb();
       d.query(

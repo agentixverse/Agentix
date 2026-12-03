@@ -20,6 +20,7 @@ import {
   resolveChainAssetAddress,
 } from "../../src/trading/chain-limits";
 import type { Quote } from "../../src/threads/market";
+import { encodeAssertMinDeltaCall, encodeSnapshotCall } from "@agentix/wallet";
 
 const WHSK_ADDR = "0x4200000000000000000000000000000000000006";
 const USDC_ADDR = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
@@ -42,13 +43,13 @@ describe("12.3j door swap limits, admission needs-you, 15m close fallback & gas 
       inAsset: USDC_ADDR,
       inDecimals: 6,
       inAmount: 100_000_000n, // 100 USDC
-      outAsset: "crypto:hsk",
+      outAsset: "native:eip155:177",
       outDecimals: 18,
       autoApproveUsd: 500_00000000n, // $500 limit
       nowMs: now,
       getLiveQuote: async (asset) => {
         if (asset === USDC_ADDR) return { quote: quote("1.00", now), source: "door-oracle" };
-        if (asset === "crypto:hsk") return { quote: quote("2.00", now), source: "door-oracle" };
+        if (asset === "native:eip155:177") return { quote: quote("2.00", now), source: "door-oracle" };
         return null;
       },
       getLastKnownQuote: () => null,
@@ -69,7 +70,12 @@ describe("12.3j door swap limits, admission needs-you, 15m close fallback & gas 
 
     // WHSK keeps its ERC-20 address, never collapsed to address(0)
     expect(resolveChainAssetAddress(`erc20:eip155:177:${WHSK_ADDR}`)).toBe(WHSK_ADDR);
-    expect(resolveChainAssetAddress("crypto:hsk")).toBe(NATIVE_ASSET_ADDRESS);
+    expect(resolveChainAssetAddress("native:eip155:177")).toBe(NATIVE_ASSET_ADDRESS);
+    // The thread's own name for HSK reaches the wallet as address(0), which AgentixCheck's calls take;
+    // the literal name would make the pipeline throw before anything is signed.
+    expect(() => encodeSnapshotCall(result.limits!.out_asset as `0x${string}`)).not.toThrow();
+    expect(() => encodeAssertMinDeltaCall(result.limits!.out_asset as `0x${string}`, BigInt(result.limits!.min_out))).not.toThrow();
+    expect(resolveChainAssetAddress("native:eip155:133")).toBe(NATIVE_ASSET_ADDRESS);
 
     // Persisting limits onto an actions table works cleanly
     const db = new Database(":memory:");
@@ -115,7 +121,7 @@ describe("12.3j door swap limits, admission needs-you, 15m close fallback & gas 
       inAsset: USDC_ADDR,
       inDecimals: 6,
       inAmount: 500_000_000n, // $500
-      outAsset: "crypto:hsk",
+      outAsset: "native:eip155:177",
       outDecimals: 18,
       autoApproveUsd: 100_00000000n, // $100 limit
       nowMs: now,
@@ -140,7 +146,7 @@ describe("12.3j door swap limits, admission needs-you, 15m close fallback & gas 
     });
 
     // Door saw a valid price for HSK at t = 0
-    valuation.recordLastPrice("crypto:hsk", quote("2.00", clock), "door-oracle", { orbId: 7, seenAt: clock });
+    valuation.recordLastPrice("native:eip155:177", quote("2.00", clock), "door-oracle", { orbId: 7, seenAt: clock });
 
     // Advance 5 minutes (within 15-minute fallback window)
     clock += 5 * 60_000;
@@ -151,7 +157,7 @@ describe("12.3j door swap limits, admission needs-you, 15m close fallback & gas 
       chain: "eip155:177",
       account: ORB_ADDR,
       recipient: ORB_ADDR,
-      inAsset: "crypto:hsk",
+      inAsset: "native:eip155:177",
       inDecimals: 18,
       inAmount: 10n * 10n ** 18n, // 10 HSK = $20
       outAsset: USDC_ADDR,
@@ -239,7 +245,7 @@ describe("12.3j door swap limits, admission needs-you, 15m close fallback & gas 
       chain: "eip155:177",
       account: ORB_ADDR,
       recipient: ORB_ADDR,
-      inAsset: "crypto:hsk",
+      inAsset: "native:eip155:177",
       inDecimals: 18,
       inAmount: 4n * 10n ** 18n,
       inQuote: quote("2.00", 1_700_000_000_000),
@@ -289,14 +295,14 @@ describe("12.3j door swap limits, admission needs-you, 15m close fallback & gas 
 
     const calls: Array<{ kind: string; input: Record<string, unknown> }> = [];
     const instrument = {
-      assets: [USDT_ASSET, "crypto:hsk"],
+      assets: [USDT_ASSET, "native:eip155:177"],
       display: "USDT/HSK",
       kind: "spot",
       base: USDT_ASSET,
-      quote: "crypto:hsk",
+      quote: "native:eip155:177",
       quote_decimals: 18,
-      settle: "crypto:hsk",
-      price_asset: "crypto:hsk",
+      settle: "native:eip155:177",
+      price_asset: "native:eip155:177",
       qty_asset: USDT_ASSET,
       qty_decimals: 6,
       contract_size: "1",
@@ -337,7 +343,7 @@ describe("12.3j door swap limits, admission needs-you, 15m close fallback & gas 
 
     const valuation: any = {
       quoteOf: async (asset: string) => {
-        if (asset === "crypto:hsk") return { quote: quote("2.00", now), source: "door-oracle" };
+        if (asset === "native:eip155:177") return { quote: quote("2.00", now), source: "door-oracle" };
         if (asset === USDT_ASSET) return { quote: quote("1.00", now), source: "door-oracle" };
         return null;
       },
@@ -361,10 +367,10 @@ describe("12.3j door swap limits, admission needs-you, 15m close fallback & gas 
       1,
       {
         spot: {
-          assets: [USDT_ASSET, "crypto:hsk"],
+          assets: [USDT_ASSET, "native:eip155:177"],
           side: "buy",
           type: "market",
-          quote_qty: { amount: (10n * 10n ** 18n).toString(), asset: "crypto:hsk", decimals: 18 },
+          quote_qty: { amount: (10n * 10n ** 18n).toString(), asset: "native:eip155:177", decimals: 18 },
         },
       },
       { kind: "user" },
@@ -417,7 +423,7 @@ describe("12.3j door swap limits, admission needs-you, 15m close fallback & gas 
 
       // Seed an already-filled entry of 20 USDT (6 decimals)
       const qty = { amount: "20000000", asset: USDT_ASSET, decimals: 6 };
-      const assets = [USDT_ASSET, "crypto:hsk"] as const;
+      const assets = [USDT_ASSET, "native:eip155:177"] as const;
       const tradeJson = { spot: { assets, side: "buy", type: "market", qty } };
       db.run(
         "INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('act_e1', 1, 1, 1, 1, 'trade', ?, 'act_e1', 'done', 'user', ?)",
@@ -434,7 +440,7 @@ describe("12.3j door swap limits, admission needs-you, 15m close fallback & gas 
       post(db, { sectorId: 1, orbId: 1, seq, entry: `fill:act_e1:${seq}`, legs: fillLegs({ missionId: 1, opens: true, qty }) });
       if (seedQuotePosting) {
         db.run(
-          "INSERT INTO postings (sector_id, orb_id, seq, entry, account, asset, decimals, amount) VALUES (1, 1, ?, 'fill:act_e1:quote', 'asset:crypto:hsk', 'crypto:hsk', 18, '-10000000000000000000')",
+          "INSERT INTO postings (sector_id, orb_id, seq, entry, account, asset, decimals, amount) VALUES (1, 1, ?, 'fill:act_e1:quote', 'asset:native:eip155:177', 'native:eip155:177', 18, '-10000000000000000000')",
           [seq],
         );
       }
@@ -442,14 +448,14 @@ describe("12.3j door swap limits, admission needs-you, 15m close fallback & gas 
       const calls: Array<{ kind: string; input: Record<string, unknown> }> = [];
       let instrumentCalls = 0;
       const instrument = {
-        assets: [USDT_ASSET, "crypto:hsk"],
+        assets: [USDT_ASSET, "native:eip155:177"],
         display: "USDT/HSK",
         kind: "spot",
         base: USDT_ASSET,
-        quote: "crypto:hsk",
+        quote: "native:eip155:177",
         quote_decimals: 18,
-        settle: "crypto:hsk",
-        price_asset: "crypto:hsk",
+        settle: "native:eip155:177",
+        price_asset: "native:eip155:177",
         qty_asset: USDT_ASSET,
         qty_decimals: 6,
         contract_size: "1",
@@ -475,7 +481,7 @@ describe("12.3j door swap limits, admission needs-you, 15m close fallback & gas 
       };
       const valuation: any = {
         quoteOf: async (asset: string) => {
-          if (asset === "crypto:hsk") return { quote: quote("2.00", now), source: "door-oracle" };
+          if (asset === "native:eip155:177") return { quote: quote("2.00", now), source: "door-oracle" };
           if (asset === USDT_ASSET) return { quote: quote("1.00", now), source: "door-oracle" };
           return null;
         },
@@ -485,19 +491,19 @@ describe("12.3j door swap limits, admission needs-you, 15m close fallback & gas 
       return { db, trading, calls };
     };
 
-    // Case A: crypto:hsk (18) is in the books -> close succeeds with 18-decimal min_out
+    // Case A: native:eip155:177 (18) is in the books -> close succeeds with 18-decimal min_out
     const a = setup(true);
     await a.trading.close(1, undefined, { kind: "user" });
     expect(a.calls.length).toBe(1);
     expect((a.calls[0]!.input.limits as any).min_out).toBe("9900000000000000000");
 
-    // Case B: crypto:hsk is NOT in the books -> close fails before `sent` with clear reason
+    // Case B: native:eip155:177 is NOT in the books -> close fails before `sent` with clear reason
     const b = setup(false);
     await b.trading.close(1, undefined, { kind: "user" });
     expect(b.calls.length).toBe(0);
     const failedClose = b.db.query("SELECT state, reason FROM actions WHERE id != 'act_e1'").get() as { state: string; reason: string };
     expect(failedClose.state).toBe("failed");
-    expect(failedClose.reason).toContain("unknown_decimals:crypto:hsk");
+    expect(failedClose.reason).toContain("unknown_decimals:native:eip155:177");
   });
 
   test("8. needs-you raises an issue, survives boot recovery, and can be approved or declined", async () => {
@@ -518,14 +524,14 @@ describe("12.3j door swap limits, admission needs-you, 15m close fallback & gas 
 
     const calls: Array<{ kind: string; input: Record<string, unknown> }> = [];
     const instrument = {
-      assets: [USDT_ASSET, "crypto:hsk"],
+      assets: [USDT_ASSET, "native:eip155:177"],
       display: "USDT/HSK",
       kind: "spot",
       base: USDT_ASSET,
-      quote: "crypto:hsk",
+      quote: "native:eip155:177",
       quote_decimals: 18,
-      settle: "crypto:hsk",
-      price_asset: "crypto:hsk",
+      settle: "native:eip155:177",
+      price_asset: "native:eip155:177",
       qty_asset: USDT_ASSET,
       qty_decimals: 6,
       contract_size: "1",
@@ -546,7 +552,7 @@ describe("12.3j door swap limits, admission needs-you, 15m close fallback & gas 
     };
     const valuation: any = {
       quoteOf: async (asset: string) => {
-        if (asset === "crypto:hsk") return { quote: quote("2.00", now), source: "door-oracle" };
+        if (asset === "native:eip155:177") return { quote: quote("2.00", now), source: "door-oracle" };
         if (asset === USDT_ASSET) return { quote: quote("1.00", now), source: "door-oracle" };
         return null;
       },
@@ -556,7 +562,7 @@ describe("12.3j door swap limits, admission needs-you, 15m close fallback & gas 
 
     // Spend 250 HSK ($500 > $100 auto_approve_usd) -> needs you!
     const [a1] = await trading.enter(1, 1, {
-      spot: { assets: [USDT_ASSET, "crypto:hsk"], side: "buy", type: "market", quote_qty: { amount: (250n * 10n ** 18n).toString(), asset: "crypto:hsk", decimals: 18 } },
+      spot: { assets: [USDT_ASSET, "native:eip155:177"], side: "buy", type: "market", quote_qty: { amount: (250n * 10n ** 18n).toString(), asset: "native:eip155:177", decimals: 18 } },
     }, { kind: "user" });
 
     expect(calls.length).toBe(0);
@@ -574,7 +580,7 @@ describe("12.3j door swap limits, admission needs-you, 15m close fallback & gas 
     // Insert a stray non-needs-you `requested` action to verify boot recovery still fails it (door rule 19)
     db.run(
       "INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('act_stray', 1, 1, 1, 1, 'trade', ?, 'act_stray', 'requested', 'user', ?)",
-      [JSON.stringify({ spot: { assets: [USDT_ASSET, "crypto:hsk"], side: "buy", type: "market", qty: { amount: "1", asset: USDT_ASSET, decimals: 6 } } }), now],
+      [JSON.stringify({ spot: { assets: [USDT_ASSET, "native:eip155:177"], side: "buy", type: "market", qty: { amount: "1", asset: USDT_ASSET, decimals: 6 } } }), now],
     );
 
     await trading.recover();
@@ -589,7 +595,7 @@ describe("12.3j door swap limits, admission needs-you, 15m close fallback & gas 
 
     // Second oversize action -> decline it with a reason
     const [a2] = await trading.enter(1, 1, {
-      spot: { assets: [USDT_ASSET, "crypto:hsk"], side: "buy", type: "market", quote_qty: { amount: (250n * 10n ** 18n).toString(), asset: "crypto:hsk", decimals: 18 } },
+      spot: { assets: [USDT_ASSET, "native:eip155:177"], side: "buy", type: "market", quote_qty: { amount: (250n * 10n ** 18n).toString(), asset: "native:eip155:177", decimals: 18 } },
     }, { kind: "user" });
     const declined = trading.declineAction(a2!.id, "too large today");
     expect(declined.state).toBe("failed");
@@ -610,7 +616,7 @@ describe("12.3j door swap limits, admission needs-you, 15m close fallback & gas 
       inAsset: USDC_ADDR,
       inDecimals: 6,
       inAmount: 0n,
-      outAsset: "crypto:hsk",
+      outAsset: "native:eip155:177",
       outDecimals: 18,
       outAmount: 10n * 10n ** 18n,
       autoApproveUsd: 100_00000000n,
@@ -636,7 +642,7 @@ describe("12.3j door swap limits, admission needs-you, 15m close fallback & gas 
       inAsset: USDC_ADDR,
       inDecimals: 6,
       inAmount: 1_000_000n, // $1
-      outAsset: "crypto:hsk",
+      outAsset: "native:eip155:177",
       outDecimals: 18,
       autoApproveUsd: null,
       nowMs: now,
@@ -678,18 +684,18 @@ describe("12.3j door swap limits, admission needs-you, 15m close fallback & gas 
 
     const calls: Array<{ input: Record<string, unknown> }> = [];
     const inst = {
-      assets: ["crypto:hsk", USDT_ASSET],
+      assets: ["native:eip155:177", USDT_ASSET],
       display: "HSK/USDT",
       kind: "spot",
-      base: "crypto:hsk",
+      base: "native:eip155:177",
       quote: USDT_ASSET,
       quote_decimals: 6,
       settle: USDT_ASSET,
       price_asset: USDT_ASSET,
-      qty_asset: "crypto:hsk",
+      qty_asset: "native:eip155:177",
       qty_decimals: 18,
       contract_size: "1",
-      contract_asset: "crypto:hsk",
+      contract_asset: "native:eip155:177",
       lot_step: "1",
       min_qty: "1",
       tick_size: "1",
@@ -703,13 +709,13 @@ describe("12.3j door swap limits, admission needs-you, 15m close fallback & gas 
         statementOf: async () => null,
         call: async (_s: any, _k: string, input: Record<string, unknown>) => {
           calls.push({ input });
-          return { action_id: input.action_id, state: "filled", filled: { amount: (10n * 10n ** 18n).toString(), asset: "crypto:hsk", decimals: 18 }, price: "2.00", side: "buy", at: nowLive };
+          return { action_id: input.action_id, state: "filled", filled: { amount: (10n * 10n ** 18n).toString(), asset: "native:eip155:177", decimals: 18 }, price: "2.00", side: "buy", at: nowLive };
         },
       } as any,
       log: () => {},
       drainMs: 0,
       valuation: {
-        quoteOf: async (asset: string) => ({ quote: quote(asset === "crypto:hsk" ? "2.00" : "1.00", nowLive), source: "door-oracle" }),
+        quoteOf: async (asset: string) => ({ quote: quote(asset === "native:eip155:177" ? "2.00" : "1.00", nowLive), source: "door-oracle" }),
         lastKnownPriceOf: () => null,
       } as any,
       evaluate: (async () => ({ outcome: "quiet" })) as any,
@@ -718,10 +724,10 @@ describe("12.3j door swap limits, admission needs-you, 15m close fallback & gas 
 
     await trading.enter(1, 1, {
       spot: {
-        assets: ["crypto:hsk", USDT_ASSET],
+        assets: ["native:eip155:177", USDT_ASSET],
         side: "buy",
         type: "market",
-        qty: { amount: (10n * 10n ** 18n).toString(), asset: "crypto:hsk", decimals: 18 },
+        qty: { amount: (10n * 10n ** 18n).toString(), asset: "native:eip155:177", decimals: 18 },
       },
     }, { kind: "user" });
 

@@ -149,6 +149,11 @@ export interface PipelineStore {
    * Two status checks that overlap then settle (and journal) a send once. Without it, `updateIntent` is used.
    */
   settleIntent?(id: string, patch: Partial<WalletSendIntent>): boolean;
+  /**
+   * Compare-and-set: apply `patch` only while the stored intent is still `signing`, and say whether it changed.
+   * A status read before another check settled the send can't then move it back to `submitted`.
+   */
+  advanceSigningIntent?(id: string, patch: Partial<WalletSendIntent>): boolean;
   /** Release budget reserved by an intent (e.g. when engine.prepare throws before signing). */
   releaseBudget?(id: string): void;
   getPendingIntents(): WalletSendIntent[];
@@ -340,6 +345,12 @@ export function createInMemoryPipelineStore(): PipelineStore & {
       intents.set(id, { ...cur, ...patch });
       return true;
     },
+    advanceSigningIntent(id, patch) {
+      const cur = intents.get(id);
+      if (!cur || cur.state !== "signing") return false;
+      intents.set(id, { ...cur, ...patch });
+      return true;
+    },
     releaseBudget(id) {
       const cur = intents.get(id);
       if (!cur) return;
@@ -404,8 +415,13 @@ export function settleSend(store: PipelineStore, intent: WalletSendIntent, statu
   const settled = settledStateOf(status.state);
   const txHash = status.txHash ?? intent.txHash;
   if (!settled) {
-    if (intent.state === "signing") store.updateIntent(intent.id, { state: "submitted", txHash });
-    return intent.state === "signing" ? "submitted" : intent.state;
+    // Only a send still `signing` moves on, checked against the store: `intent` may have been read before
+    // another check settled it, and a late "pending" must never reopen a settled send.
+    if (intent.state !== "signing") return intent.state;
+    const moved = store.advanceSigningIntent
+      ? store.advanceSigningIntent(intent.id, { state: "submitted", txHash })
+      : (store.updateIntent(intent.id, { state: "submitted", txHash }), true);
+    return moved ? "submitted" : intent.state;
   }
   const l1FeeWei = status.l1Fee ?? 0n;
   const feeWei = (status.gasUsed ?? 0n) * (status.effectiveGasPrice ?? 0n) + l1FeeWei;

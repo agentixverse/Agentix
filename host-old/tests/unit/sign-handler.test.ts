@@ -21,12 +21,13 @@ import {
   type EngineSession,
   type Hex,
   type PreparedSend,
+  settleSend,
 } from "@agentix/wallet";
 import { openDatabase, migrate } from "../../src/infrastructure/database";
 import { MIGRATIONS } from "../../src/infrastructure/migrations";
 import { createSector } from "../../src/tradespace/sectors";
 import { createInvocationRegistry } from "../../src/sandbox/wallet-provider";
-import { createHostSignHandler, fetchTxStatusOrResend } from "../../src/wallet/sign-handler";
+import { createHostSignHandler, createSqlitePipelineStore, fetchTxStatusOrResend } from "../../src/wallet/sign-handler";
 import { persistActionLimits } from "../../src/trading/chain-limits";
 
 const ROUTER: Hex = "0x1111111111111111111111111111111111111111";
@@ -436,6 +437,27 @@ describe("M2: Host Sign Handler & Wallet Provider Wiring", () => {
         )
         .get("ws_orphan_reserved");
       expect(row).toEqual({ state: "failed", budget_amount: null });
+    } finally {
+      db.close();
+    }
+  });
+
+  test("a late in-flight status read while signing never reopens a send another check settled, so its fee is journaled once", () => {
+    const { db, actionId } = setupFixture();
+    try {
+      const journaled: unknown[] = [];
+      const store = createSqlitePipelineStore(() => db, (e) => journaled.push(e));
+      const { intent } = store.reserveAndPersistIntent({ actionId, accountId: "wa_1", chain: CHAIN, intentHash: "late-pending" });
+      const tx = `0x${"cd".repeat(32)}` as Hex;
+      store.updateIntent(intent.id, { state: "signing", txHash: tx });
+      const seen = { ...intent, state: "signing" as const, txHash: tx };
+      const confirmed = { id: tx, state: "confirmed" as const, txHash: tx, gasUsed: 21_000n, effectiveGasPrice: 2n };
+      settleSend(store, seen, confirmed);
+      settleSend(store, seen, { id: tx, state: "pending" as const });
+      const state = db.query<{ state: string }, [string]>("SELECT state FROM wallet_sends WHERE id = ?").get(intent.id)!.state;
+      expect(state).toBe("confirmed");
+      settleSend(store, { ...seen, state: "submitted" as const }, confirmed);
+      expect(journaled.length).toBe(1);
     } finally {
       db.close();
     }

@@ -143,4 +143,19 @@ describe("settling a send", () => {
     expect(settleSend(store, { ...intent, state: "confirmed" }, { id: TX, state: "pending" })).toBe("confirmed");
     expect([...store.intents.values()][0]!.state).toBe("confirmed");
   });
+
+  test("a late in-flight status, read while the send was signing, never reopens it once another check settled it", () => {
+    const store = createInMemoryPipelineStore();
+    const { intent } = store.reserveAndPersistIntent({ actionId: "a", accountId: "wa", chain: "eip155:1", intentHash: "h" });
+    store.updateIntent(intent.id, { state: "signing", txHash: TX });
+    // Both checks read the send while it was `signing`; one is answered "confirmed", the other, later, "pending".
+    const seen = { ...intent, state: "signing" as const, txHash: TX };
+    const confirmed: SendStatus = { id: TX, state: "confirmed", txHash: TX, gasUsed: 21_000n, effectiveGasPrice: 2n };
+    expect(settleSend(store, seen, confirmed)).toBe("confirmed");
+    settleSend(store, seen, { id: TX, state: "pending" });
+    expect([...store.intents.values()][0]!.state).toBe("confirmed");
+    // A third check that confirms again journals nothing more.
+    settleSend(store, { ...seen, state: "submitted" }, confirmed);
+    expect(store.journal.length).toBe(1);
+  });
 });
