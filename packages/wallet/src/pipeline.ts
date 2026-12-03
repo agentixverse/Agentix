@@ -1,7 +1,7 @@
 /**
  * 12.3a Signing Pipeline (`packages/wallet/src/pipeline.ts`).
  * Owns: wallet_sends
- * Today: host-old/src/wallet/sign-handler.ts
+ * Today: host-old/src/wallet/sign-handler.ts, host-old/src/wallet/wallet-store.ts
  *
  * Implements `sign(request)` in the exact check order from build-plan.md 12.3a:
  * 1. Active door invocation for action_id, action state === "sent", orb & trusted release hash match.

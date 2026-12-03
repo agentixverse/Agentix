@@ -16,38 +16,41 @@ import { z } from "zod";
 import { sqlList } from "@agentix/kernel";
 import {
   NATIVE_TOKEN,
+  RpcNodeError,
   SerialNonceQueue,
-  settleSend,
-  settledStateOf,
   WalletSignRefused,
   buildAtomicSelfCall,
+  chainTypeOf,
   createSigningPipeline,
   eip7702DelegationCode,
+  evmJsonRpc,
+  fetchEvmTxStatus,
+  fetchEvmTxStatusOrResend,
+  settleSend,
+  settledStateOf,
+  simulateEvmBatch,
   type AccountRef,
   type ActionContext,
   type Caip2,
   type Call,
   type EngineSession,
+  type EvmProviderDeps,
   type Family,
   type Hex,
+  type InvocationRegistry,
   type KillLevel,
   type PipelineStore,
   type SendStatus,
-  type SimulationApprovalEvent,
   type SimulationResult,
+  type WalletBatchReceipt,
+  type WalletCallsStatus,
+  type WalletRpcResult,
   type WalletSendIntent,
+  type WalletSignContext,
+  type WalletSignRequest,
+  type WalletSignResult,
   type WalletSignedJournalEntry,
 } from "@agentix/wallet";
-import type {
-  InvocationRegistry,
-  WalletBatchReceipt,
-  WalletCallsStatus,
-  WalletProviderDeps,
-  WalletSignContext,
-  WalletSignRequest,
-  WalletSignResult,
-} from "../sandbox/wallet-provider";
-import { createWalletProvider } from "../sandbox/wallet-provider";
 import { postGasBurned } from "../trading/books";
 import { resolveChainAsset } from "./transfers";
 import {
@@ -316,13 +319,34 @@ export function createSqlitePipelineStore(
   };
 }
 
-const RpcEnvelope = z.object({
-  result: z.unknown().optional(),
-  error: z.object({ message: z.string().optional() }).optional(),
-});
+export { RpcNodeError };
 
-/** The node answered and refused (a JSON-RPC error), as opposed to not being reached at all. */
-export class RpcNodeError extends Error {}
+function parseHexBigInt(val: string | undefined): bigint {
+  if (!val || val === "0x") return 0n;
+  return BigInt(val);
+}
+
+function toBatchReceipt(
+  r: {
+    logs: unknown[];
+    status: string;
+    blockHash?: string;
+    blockNumber?: string;
+    gasUsed?: string;
+    transactionHash?: string;
+  } | null,
+  fallbackTxHash: Hex,
+): WalletBatchReceipt | null {
+  if (!r) return null;
+  return {
+    logs: r.logs as WalletBatchReceipt["logs"],
+    status: r.status === "0x1" || r.status === "1" ? "0x1" : "0x0",
+    blockHash: r.blockHash ?? "0x0",
+    blockNumber: r.blockNumber ?? "0x0",
+    gasUsed: r.gasUsed ?? "0x0",
+    transactionHash: r.transactionHash ?? fallbackTxHash,
+  };
+}
 
 async function jsonRpc(
   rpcUrl: string,
@@ -330,75 +354,7 @@ async function jsonRpc(
   params: unknown[],
   fetchImpl: typeof fetch = globalThis.fetch,
 ): Promise<unknown> {
-  const res = await fetchImpl(rpcUrl, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-  });
-  if (!res.ok) {
-    throw new Error(`RPC ${method} failed with HTTP ${res.status}`);
-  }
-  const parsed = RpcEnvelope.parse(await res.json());
-  if (parsed.error) {
-    throw new RpcNodeError(`RPC ${method} error: ${parsed.error.message ?? "unknown"}`);
-  }
-  return parsed.result;
-}
-
-const SimulateV1Result = z.array(
-  z.object({
-    calls: z
-      .array(
-        z.object({
-          status: z.string().optional(),
-          error: z.object({ message: z.string().optional() }).optional(),
-          logs: z
-            .array(
-              z.object({
-                address: z.string(),
-                topics: z.array(z.string()),
-                data: z.string(),
-              }),
-            )
-            .optional(),
-        }),
-      )
-      .optional(),
-  }),
-);
-
-const TxReceiptSchema = z.object({
-  status: z.string().optional(),
-  blockHash: z.string().optional(),
-  blockNumber: z.string().optional(),
-  gasUsed: z.string().optional(),
-  effectiveGasPrice: z.string().optional(),
-  gasPrice: z.string().optional(),
-  l1Fee: z.string().optional(),
-  transactionHash: z.string().optional(),
-  logs: z.array(z.unknown()).optional(),
-});
-
-function parseHexBigInt(val: string | undefined): bigint | undefined {
-  if (!val || val === "0x") return undefined;
-  try {
-    return BigInt(val);
-  } catch {
-    return undefined;
-  }
-}
-
-
-async function fetchTxReceipt(
-  rpcUrl: string,
-  txHash: Hex,
-  fetchImpl: typeof fetch = globalThis.fetch,
-): Promise<z.infer<typeof TxReceiptSchema> | null> {
-  if (!rpcUrl) return null;
-  const raw = await jsonRpc(rpcUrl, "eth_getTransactionReceipt", [txHash], fetchImpl);
-  if (!raw || typeof raw !== "object") return null;
-  const parsed = TxReceiptSchema.safeParse(raw);
-  return parsed.success ? parsed.data : null;
+  return evmJsonRpc({ url: rpcUrl, fetch: fetchImpl }, method, params);
 }
 
 export async function fetchTxStatus(
@@ -406,77 +362,24 @@ export async function fetchTxStatus(
   txHash: Hex,
   fetchImpl: typeof fetch = globalThis.fetch,
 ): Promise<{ status: SendStatus; receipt: WalletBatchReceipt | null }> {
-  const rec = await fetchTxReceipt(rpcUrl, txHash, fetchImpl);
-  if (!rec) {
-    return {
-      status: { id: txHash, state: "pending", txHash },
-      receipt: null,
-    };
-  }
-  const ok = rec.status === "0x1";
-  const gasUsed = parseHexBigInt(rec.gasUsed);
-  const effectiveGasPrice = parseHexBigInt(rec.effectiveGasPrice) ?? parseHexBigInt(rec.gasPrice);
-  const l1Fee = parseHexBigInt(rec.l1Fee) ?? 0n;
-  const blockNumber = parseHexBigInt(rec.blockNumber);
-  const resolvedHash = rec.transactionHash ? toHex(rec.transactionHash) : txHash;
-  return {
-    status: {
-      id: txHash,
-      state: ok ? "confirmed" : "reverted",
-      txHash: resolvedHash,
-      blockNumber,
-      gasUsed,
-      effectiveGasPrice,
-      l1Fee,
-    },
-    receipt: {
-      logs: Array.isArray(rec.logs) ? rec.logs : [],
-      status: ok ? "0x1" : "0x0",
-      blockHash: rec.blockHash ?? "0x0",
-      blockNumber: rec.blockNumber ?? "0x0",
-      gasUsed: rec.gasUsed ?? "0x0",
-      ...(rec.effectiveGasPrice ? { effectiveGasPrice: rec.effectiveGasPrice } : {}),
-      ...(rec.l1Fee ? { l1Fee: rec.l1Fee } : {}),
-      transactionHash: resolvedHash,
-    },
-  };
+  const res = await fetchEvmTxStatus({ node: { url: rpcUrl, fetch: fetchImpl }, handle: txHash });
+  return { status: res.status, receipt: toBatchReceipt(res.receipt, txHash) };
 }
 
-/**
- * A host-broadcast tx's status, made to move. With a receipt it settles. Known to the node, it is in flight.
- * Unknown to the node (the send failed, or the node dropped it) and given its signed bytes, it is sent again:
- * the same bytes, so it can only ever land once. If the node refuses those bytes (its nonce is spent, the
- * funds are short), the tx can never land and it comes back `failed`. Not reaching the node throws, so the
- * send stays in flight for the next check.
- */
 export async function fetchTxStatusOrResend(
   rpcUrl: string,
   txHash: Hex,
-  signedBytes: Hex | undefined,
+  signedBytes?: string,
   fetchImpl: typeof fetch = globalThis.fetch,
 ): Promise<{ status: SendStatus; receipt: WalletBatchReceipt | null }> {
-  const got = await fetchTxStatus(rpcUrl, txHash, fetchImpl);
-  if (got.receipt || !signedBytes) return got;
-  const known = await jsonRpc(rpcUrl, "eth_getTransactionByHash", [txHash], fetchImpl);
-  if (known) return got;
-  try {
-    await jsonRpc(rpcUrl, "eth_sendRawTransaction", [signedBytes], fetchImpl);
-    return got;
-  } catch (err) {
-    if (!(err instanceof RpcNodeError)) throw err;
-    if (/already known|known transaction/i.test(err.message)) return got;
-    // Mined between the two reads, so its nonce looks spent: the receipt says which.
-    const again = await fetchTxStatus(rpcUrl, txHash, fetchImpl);
-    if (again.receipt) return again;
-    return { status: { id: txHash, state: "failed", txHash, detail: `the node refused it: ${err.message}` }, receipt: null };
-  }
+  const res = await fetchEvmTxStatusOrResend({
+    node: { url: rpcUrl, fetch: fetchImpl },
+    handle: txHash,
+    signedBytes,
+  });
+  return { status: res.status, receipt: toBatchReceipt(res.receipt, txHash) };
 }
 
-/**
- * Simulates a call batch as ONE atomic ERC-7821 self-call via `eth_simulateV1` on the chain list's
- * node, applying an EIP-7702 delegation `stateOverrides` when `delegateContract` is set and the
- * account is not yet delegated.
- */
 export async function simulateBatchWithEthSimulateV1(input: {
   rpcUrl: string;
   account: AccountRef;
@@ -484,172 +387,12 @@ export async function simulateBatchWithEthSimulateV1(input: {
   delegateContract?: Hex;
   fetchImpl?: typeof fetch;
 }): Promise<SimulationResult> {
-  const fetchImpl = input.fetchImpl ?? globalThis.fetch;
-  const accountLower = input.account.address.toLowerCase();
-
-  let stateOverrides: Record<string, { code?: string }> | undefined;
-  if (input.delegateContract && input.account.accountType === "eip7702") {
-    const expectedCode = eip7702DelegationCode(input.delegateContract);
-    try {
-      const code = await jsonRpc(
-        input.rpcUrl,
-        "eth_getCode",
-        [input.account.address, "latest"],
-        fetchImpl,
-      );
-      if (typeof code !== "string" || code.toLowerCase() !== expectedCode) {
-        stateOverrides = {
-          [input.account.address]: {
-            code: expectedCode,
-          },
-        };
-      }
-    } catch {
-      stateOverrides = {
-        [input.account.address]: {
-          code: expectedCode,
-        },
-      };
-    }
-  }
-
-  // Wrap multi-call / EIP-7702 batches into ONE atomic ERC-7821 self-call so EIP-1153 transient
-  // storage (AgentixCheck snapshot -> assertMinDelta) persists across the entire batch!
-  const useAtomicSelfCall =
-    input.calls.length > 1 ||
-    Boolean(input.delegateContract && input.account.accountType === "eip7702");
-  const simCalls: Call[] = useAtomicSelfCall
-    ? [buildAtomicSelfCall(input.account.address, input.calls)]
-    : input.calls;
-
-  const blockStateCall = {
-    calls: simCalls.map((c) => ({
-      from: input.account.address,
-      to: c.to,
-      data: c.data ?? "0x",
-      value: c.value ? `0x${c.value.toString(16)}` : "0x0",
-    })),
-    ...(stateOverrides ? { stateOverrides } : {}),
-  };
-
-  try {
-    const rawBlocks = await jsonRpc(
-      input.rpcUrl,
-      "eth_simulateV1",
-      [{ blockStateCalls: [blockStateCall], validation: false, traceTransfers: true }, "latest"],
-      fetchImpl,
-    );
-    const blocks = SimulateV1Result.parse(rawBlocks);
-    const callResults = blocks[0]?.calls ?? [];
-    if (callResults.length === 0) {
-      return {
-        ok: false,
-        revertReason: "eth_simulateV1 returned no call results",
-        outflows: {},
-        inflows: {},
-        approvals: [],
-      };
-    }
-
-    const netByAsset = new Map<string, bigint>();
-    const approvals: SimulationApprovalEvent[] = [];
-    let sawNativeTrace = false;
-
-    for (let i = 0; i < callResults.length; i++) {
-      const res = callResults[i]!;
-      if (res.status === "0x0" || res.error) {
-        return {
-          ok: false,
-          revertReason: res.error?.message ?? `call ${i} reverted`,
-          outflows: {},
-          inflows: {},
-          approvals,
-        };
-      }
-      for (const log of res.logs ?? []) {
-        const topic0 = log.topics[0]?.toLowerCase();
-        if (topic0 === TRANSFER_TOPIC && log.topics.length >= 3) {
-          const from = `0x${log.topics[1]!.slice(-40)}`.toLowerCase();
-          const to = `0x${log.topics[2]!.slice(-40)}`.toLowerCase();
-          const value = BigInt(log.data && log.data !== "0x" ? log.data : "0x0");
-          const rawAddr = log.address.toLowerCase();
-          const token = rawAddr === NATIVE_TRACE_ADDRESS ? NATIVE_TOKEN : rawAddr;
-          if (from === accountLower && to !== accountLower) {
-            if (token === NATIVE_TOKEN) sawNativeTrace = true;
-            netByAsset.set(token, (netByAsset.get(token) ?? 0n) - value);
-          } else if (to === accountLower && from !== accountLower) {
-            if (token === NATIVE_TOKEN) sawNativeTrace = true;
-            netByAsset.set(token, (netByAsset.get(token) ?? 0n) + value);
-          }
-        } else if (topic0 === APPROVAL_TOPIC && log.topics.length >= 3) {
-          const owner = `0x${log.topics[1]!.slice(-40)}`.toLowerCase();
-          const spender: Hex = `0x${log.topics[2]!.slice(-40)}`;
-          const amount = BigInt(log.data && log.data !== "0x" ? log.data : "0x0");
-          if (owner === accountLower) {
-            approvals.push({
-              token: toHex(log.address),
-              spender,
-              amount,
-              kind: "Approval",
-            });
-          }
-        } else if (topic0 === APPROVAL_FOR_ALL_TOPIC && log.topics.length >= 3) {
-          const owner = `0x${log.topics[1]!.slice(-40)}`.toLowerCase();
-          const spender: Hex = `0x${log.topics[2]!.slice(-40)}`;
-          const approved = BigInt(log.data && log.data !== "0x" ? log.data : "0x0") !== 0n;
-          if (owner === accountLower && approved) {
-            approvals.push({
-              token: toHex(log.address),
-              spender,
-              amount: MAX_UINT256,
-              kind: "ApprovalForAll",
-            });
-          }
-        } else if (topic0 === PERMIT2_APPROVAL_TOPIC && log.topics.length >= 4) {
-          const owner = `0x${log.topics[1]!.slice(-40)}`.toLowerCase();
-          const token: Hex = `0x${log.topics[2]!.slice(-40)}`;
-          const spender: Hex = `0x${log.topics[3]!.slice(-40)}`;
-          const rawData = log.data.replace(/^0x/i, "");
-          const amount = rawData.length >= 64 ? BigInt(`0x${rawData.slice(0, 64)}`) : 0n;
-          if (owner === accountLower) {
-            approvals.push({
-              token,
-              spender,
-              amount,
-              kind: "Permit2",
-            });
-          }
-        }
-      }
-    }
-
-    // Fallback for nodes/mocks that don't emit 0xeeee...eeee Transfer logs for native value sends.
-    if (!sawNativeTrace) {
-      let nativeSent = 0n;
-      for (const c of input.calls) {
-        if (c.value && c.value > 0n) nativeSent += c.value;
-      }
-      if (nativeSent > 0n) {
-        netByAsset.set(NATIVE_TOKEN, (netByAsset.get(NATIVE_TOKEN) ?? 0n) - nativeSent);
-      }
-    }
-
-    const outflows: Record<string, bigint> = {};
-    const inflows: Record<string, bigint> = {};
-    for (const [asset, delta] of netByAsset.entries()) {
-      if (delta < 0n) outflows[asset] = -delta;
-      else if (delta > 0n) inflows[asset] = delta;
-    }
-
-    return { ok: true, outflows, inflows, approvals };
-  } catch (err) {
-    return {
-      ok: false,
-      revertReason: err instanceof Error ? err.message : String(err),
-      outflows: {},
-      inflows: {},
-    };
-  }
+  return simulateEvmBatch({
+    node: { url: input.rpcUrl, fetch: input.fetchImpl },
+    account: input.account,
+    payload: input.calls,
+    ...(input.delegateContract ? { guard: { delegateContract: input.delegateContract } } : {}),
+  });
 }
 
 const ManifestSignMeta = z.object({
@@ -1080,10 +823,59 @@ export function createHostSignHandler(deps: HostSignHandlerDeps) {
     return recovered;
   }
 
+  /** Single owner for P4 network-approval check (refuses reads AND writes with 4100). */
+  function checkNetworkApproved(
+    db: Database,
+    threadScope: { orb_id: number; release_hash: string },
+    network: string,
+  ): { ok: true; network: Caip2; address: string } | { ok: false; error: WalletRpcResult } {
+    if (!/^(eip155|solana):.+/.test(network)) {
+      return {
+        ok: false,
+        error: { error: { code: 4100, message: `Unsupported network scope "${network}"` } },
+      };
+    }
+    const relRow = db
+      .query<{ manifest: string }, [string]>(
+        `SELECT manifest FROM thread_registry WHERE hash = ? AND state IN ${sqlList(RELEASE_TRUSTED)} LIMIT 1`,
+      )
+      .get(threadScope.release_hash);
+    if (!relRow) {
+      return {
+        ok: false,
+        error: { error: { code: 4100, message: "Release is not trusted for this orb's wallet" } },
+      };
+    }
+    const parsed = ManifestSignMeta.safeParse(JSON.parse(relRow.manifest));
+    const declaredChains = parsed.success ? parsed.data.capabilities?.sign?.chains ?? [] : [];
+    if (!declaredChains.includes(network)) {
+      return {
+        ok: false,
+        error: { error: { code: 4100, message: `Network "${network}" is not declared in release sign.chains` } },
+      };
+    }
+    const chainType = network.split(":")[0] ?? "eip155";
+    const row = db
+      .query<{ address: string }, [string, number, string]>(
+        `SELECT oa.address
+         FROM orb_addresses oa
+         JOIN address_networks an ON an.address_id = oa.id AND an.network = ?
+         WHERE oa.orb_id = ? AND oa.chain_type = ? AND oa.released_at IS NULL`,
+      )
+      .get(network, threadScope.orb_id, chainType);
+    if (!row) {
+      return {
+        ok: false,
+        error: { error: { code: 4100, message: `Network "${network}" is not approved on this orb's address` } },
+      };
+    }
+    return { ok: true, network: network as Caip2, address: row.address };
+  }
+
   function buildWalletProvider(opts?: {
     allowedTypedDataTypes?: ReadonlySet<string>;
   }) {
-    const providerDeps: WalletProviderDeps = {
+    const providerDeps: EvmProviderDeps = {
       isTrustedRelease(scope) {
         const db = deps.db();
         if (!db) return false;
@@ -1097,16 +889,13 @@ export function createHostSignHandler(deps: HostSignHandlerDeps) {
       getAccount(orbId) {
         const db = deps.db();
         if (!db) return null;
-        const chain = resolveOrbChain(db, orbId);
-        const chainType = chain.split(":")[0] ?? "eip155";
         const wa = db
-          .query<{ address: string }, [number, string]>(
-            "SELECT address FROM orb_addresses WHERE orb_id = ? AND chain_type = ? AND released_at IS NULL",
+          .query<{ address: string }, [number]>(
+            "SELECT address FROM orb_addresses WHERE orb_id = ? AND chain_type = 'eip155' AND released_at IS NULL",
           )
-          .get(orbId, chainType);
+          .get(orbId);
         if (!wa) return null;
-        const chainId = Number.parseInt(chain.replace(/^eip155:/, ""), 10) || 177;
-        return { address: wa.address, chainId };
+        return { address: wa.address };
       },
       invocations: deps.invocations,
       async rpcCall(chainId, method, params) {
@@ -1206,7 +995,53 @@ export function createHostSignHandler(deps: HostSignHandlerDeps) {
       },
       allowedTypedDataTypes: opts?.allowedTypedDataTypes ?? new Set<string>(),
     };
-    return createWalletProvider(providerDeps);
+
+    const providersByNetwork = new Map<
+      Caip2,
+      {
+        handle(
+          scope: { orb_id: number; release_hash: string; thread: string },
+          body: { method: string; params?: unknown },
+          invocationId: string | null,
+        ): Promise<WalletRpcResult>;
+      }
+    >();
+
+    return {
+      async handle(
+        threadScope: { orb_id: number; release_hash: string; thread: string },
+        body: { scope: string; request: { method: string; params?: unknown } },
+        invocationId: string | null,
+      ): Promise<WalletRpcResult> {
+        const db = deps.db();
+        if (!db) {
+          return { error: { code: 4100, message: "Database is not open" } };
+        }
+        const approved = checkNetworkApproved(db, threadScope, body.scope);
+        if (!approved.ok) {
+          return approved.error;
+        }
+        let provider = providersByNetwork.get(approved.network);
+        if (!provider) {
+          const makeProvider = chainTypeOf(approved.network).provider;
+          if (!makeProvider) {
+            return { error: { code: 4100, message: `No wallet provider for network "${approved.network}"` } };
+          }
+          provider = makeProvider({
+            network: approved.network,
+            deps: providerDeps,
+          }) as {
+            handle(
+              scope: { orb_id: number; release_hash: string; thread: string },
+              body: { method: string; params?: unknown },
+              invocationId: string | null,
+            ): Promise<WalletRpcResult>;
+          };
+          providersByNetwork.set(approved.network, provider);
+        }
+        return provider.handle(threadScope, body.request, invocationId);
+      },
+    };
   }
 
   return {
@@ -1239,7 +1074,7 @@ export function bookRevertedSend(
     sectorId: act.sector_id,
     orbId: act.orb_id,
     entry: key,
-    asset: resolveChainAsset(entry.chain).id,
+    asset: resolveChainAsset(entry.chain, `native:${entry.chain}`).id,
     feeWei: entry.feeWei,
     at,
   });

@@ -110,7 +110,7 @@ export default (env) => new Account(env.host);`,
     const r = await this.#host.fetch("http://host/wallet", {
       method: "POST",
       headers,
-      body: JSON.stringify({ method: args?.method, params: args?.params }),
+      body: JSON.stringify({ scope: args?.scope, request: args?.request }),
     });
     const said = await r.json();
     if (!r.ok || (said && said.error)) {

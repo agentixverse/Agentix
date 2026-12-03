@@ -25,9 +25,8 @@ import {
   ALLOWLIST_COOLING_OFF_MS,
   createTreasuryTransferService,
   resolveChainAsset,
-  encodeErc20BalanceOf,
 } from "../../src/wallet/transfers";
-import type { EngineSession, Hex } from "@agentix/wallet";
+import { encodeErc20BalanceOf, type EngineSession, type Hex } from "@agentix/wallet";
 import { accounts, balanceOf } from "../../src/trading/books";
 
 const ANVIL_PORT = 18548;

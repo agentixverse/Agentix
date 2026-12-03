@@ -1,7 +1,7 @@
 /**
  * Wallet Engine Contract (`packages/wallet/src/engine.ts`).
  * Owns: engine_connections, orb_addresses, address_networks, retired_addresses, system_secrets, wallet_allowlist
- * Today: host-old/src/wallet/treasury-service.ts, host-old/src/sandbox/secrets.ts, host-old/src/wallet/transfers.ts
+ * Today: host-old/src/wallet/treasury-service.ts, host-old/src/sandbox/secrets.ts, host-old/src/wallet/transfers.ts, host-old/src/wallet/wallet-store.ts
  */
 export type Family = "eip155" | "solana";
 

@@ -8,6 +8,7 @@ import {
   ASSET_USDT,
   ASSET_WHSK,
   BALANCE_OF_SELECTOR,
+  CHAIN_CAIP2,
   CHAIN_HEX,
   USDT,
   WHSK,
@@ -139,7 +140,7 @@ async function statement(_input, env) {
   if (!env?.wallet) {
     throw new Says("HSK wallet binding is not available", { kind: "unauthorized" });
   }
-  const provider = evm(env.wallet);
+  const provider = evm(env.wallet, CHAIN_CAIP2);
   try {
     const accounts = await provider.request({ method: "eth_accounts", params: [] });
     const address = Array.isArray(accounts) ? accounts[0] : null;
@@ -231,7 +232,7 @@ async function trade(called, env) {
     throw new Says("HSK wallet binding is not available", { kind: "unauthorized" });
   }
 
-  const provider = evm(env.wallet);
+  const provider = evm(env.wallet, CHAIN_CAIP2);
   const accounts = await provider.request({ method: "eth_accounts", params: [] });
   const orbAddress = Array.isArray(accounts) ? accounts[0] : null;
   if (!orbAddress) throw new Says("No wallet account connected for this orb", { kind: "unauthorized" });
@@ -332,7 +333,7 @@ async function status({ action_id }, env) {
   if (!env?.wallet) {
     throw new Says("HSK wallet binding is not available", { kind: "unauthorized" });
   }
-  const provider = evm(env.wallet);
+  const provider = evm(env.wallet, CHAIN_CAIP2);
   try {
     const res = await provider.request({
       method: "wallet_getCallsStatus",

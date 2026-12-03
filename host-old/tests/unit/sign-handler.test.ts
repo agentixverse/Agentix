@@ -25,9 +25,9 @@ import {
 import { openDatabase, migrate } from "../../src/infrastructure/database";
 import { MIGRATIONS } from "../../src/infrastructure/migrations";
 import { createSector } from "../../src/tradespace/sectors";
-import { createInvocationRegistry } from "../../src/sandbox/wallet-provider";
+import { createInvocationRegistry } from "@agentix/wallet";
 import { createHostSignHandler, createSqlitePipelineStore, fetchTxStatusOrResend } from "../../src/wallet/sign-handler";
-import { persistActionLimits } from "../../src/trading/chain-limits";
+import { orbGasReserveOf, persistActionLimits } from "../../src/trading/chain-limits";
 
 const ROUTER: Hex = "0x1111111111111111111111111111111111111111";
 const TOKEN_IN: Hex = "0x2222222222222222222222222222222222222222";
@@ -75,6 +75,7 @@ function setupFixture(opts?: { checkContract?: Hex | null }) {
     account: "Signs swaps on HSK Chain.",
     capabilities: {
       sign: {
+        chains: [CHAIN],
         contracts: [
           `${CHAIN}:${TOKEN_IN}`,
           `${CHAIN}:${ROUTER}`,
@@ -207,7 +208,8 @@ describe("M2: Host Sign Handler & Wallet Provider Wiring", () => {
           inflows: { [TOKEN_OUT]: 950_000n },
         }),
       });
-      const provider = hostSign.buildWalletProvider();
+      const rawProvider = hostSign.buildWalletProvider();
+    const provider = { handle: (sc: { orb_id: number; release_hash: string; thread: string }, req: { method: string; params?: unknown }, inv: string | null) => rawProvider.handle(sc, { scope: CHAIN, request: req }, inv) };
 
       // 1. Door registers active invocation for this trade action
       const invocationId = invocations.register(orbId, actionId, RELEASE_HASH);
@@ -280,7 +282,8 @@ describe("M2: Host Sign Handler & Wallet Provider Wiring", () => {
           inflows: { [TOKEN_OUT]: 950_000n },
         }),
       });
-      const provider = hostSign.buildWalletProvider();
+      const rawProvider = hostSign.buildWalletProvider();
+    const provider = { handle: (sc: { orb_id: number; release_hash: string; thread: string }, req: { method: string; params?: unknown }, inv: string | null) => rawProvider.handle(sc, { scope: CHAIN, request: req }, inv) };
       const invocationId = invocations.register(orbId, actionId, RELEASE_HASH);
 
       const res = await provider.handle(
@@ -370,7 +373,8 @@ describe("M2: Host Sign Handler & Wallet Provider Wiring", () => {
           inflows: { [TOKEN_OUT]: 950_000n },
         }),
       });
-      const provider = hostSign.buildWalletProvider();
+      const rawProvider = hostSign.buildWalletProvider();
+    const provider = { handle: (sc: { orb_id: number; release_hash: string; thread: string }, req: { method: string; params?: unknown }, inv: string | null) => rawProvider.handle(sc, { scope: CHAIN, request: req }, inv) };
       const invocationId = invocations.register(orbId, actionId, RELEASE_HASH);
 
       const reqBody = {
@@ -507,5 +511,78 @@ describe("a host-broadcast send the node doesn't have", () => {
       throw new TypeError("fetch failed");
     }) as unknown as typeof fetch;
     await expect(fetchTxStatusOrResend("http://node", TX, BYTES, down)).rejects.toThrow("fetch failed");
+  });
+});
+
+describe("12.3k M3: multi-network routing, per-network gas reserve, and 4100 on unapproved networks", () => {
+  test("one orb address serves two networks with distinct gas reserves; unapproved network returns 4100 for reads and writes", async () => {
+    const { db, orbId } = setupFixture();
+    try {
+      const now = Date.now();
+      const SECOND_CHAIN = "eip155:31337";
+      db.query(
+        `INSERT OR IGNORE INTO chains (caip2, name, nodes, native, explorer)
+         VALUES (?, 'Anvil', '["http://127.0.0.1:8545"]', 'ETH', '')`,
+      ).run(SECOND_CHAIN);
+      db.query("UPDATE address_networks SET gas_reserve = '1000000000000000000' WHERE address_id = 'oa_1' AND network = ?").run(CHAIN);
+      db.query(
+        `INSERT INTO address_networks (address_id, network, gas_reserve, added_by, added_at)
+         VALUES ('oa_1', ?, '2000000000000000000', 'owner', ?)`,
+      ).run(SECOND_CHAIN, now);
+
+      const MULTI_HASH = "rel-multi-net";
+      const rel = db.query<{ manifest: string }, [string]>("SELECT manifest FROM thread_registry WHERE hash = ?").get(RELEASE_HASH)!;
+      const manifest = JSON.parse(rel.manifest) as { capabilities: { sign: { chains: string[] } } };
+      manifest.capabilities.sign.chains = [CHAIN, SECOND_CHAIN];
+      db.query(
+        `INSERT INTO thread_registry (hash, name, version, manifest, state, trusted_by, found_at)
+         VALUES (?, 'hsk-multi', '1.0.0', ?, 'installed', 'bundled', ?)`,
+      ).run(MULTI_HASH, JSON.stringify(manifest), now);
+
+      // Door holds back each network's own gas reserve (P5)
+      expect(orbGasReserveOf(db, orbId, CHAIN)).toBe(1_000_000_000_000_000_000n);
+      expect(orbGasReserveOf(db, orbId, SECOND_CHAIN)).toBe(2_000_000_000_000_000_000n);
+
+      const capturedCalls: Call[][] = [];
+      const stubEngine = makeStubEngine(capturedCalls);
+      const invocations = createInvocationRegistry();
+      const hostSign = createHostSignHandler({
+        db: () => db,
+        getEngineForConnection: async () => stubEngine,
+        invocations,
+      });
+      const provider = hostSign.buildWalletProvider();
+      const scope = { orb_id: orbId, release_hash: MULTI_HASH, thread: "hsk-multi" };
+
+      // Both approved networks return their own chainId and the SAME orb address
+      const cid1 = await provider.handle(scope, { scope: CHAIN, request: { method: "eth_chainId" } }, null);
+      const cid2 = await provider.handle(scope, { scope: SECOND_CHAIN, request: { method: "eth_chainId" } }, null);
+      expect("result" in cid1 && cid1.result).toBe("0xb1");
+      expect("result" in cid2 && cid2.result).toBe("0x7a69");
+
+      const acc1 = await provider.handle(scope, { scope: CHAIN, request: { method: "eth_accounts" } }, null);
+      const acc2 = await provider.handle(scope, { scope: SECOND_CHAIN, request: { method: "eth_accounts" } }, null);
+      expect("result" in acc1 && acc1.result).toEqual([ORB_ADDRESS]);
+      expect("result" in acc2 && acc2.result).toEqual([ORB_ADDRESS]);
+
+      // Unapproved network gets 4100 for BOTH reads (eth_chainId) and writes (wallet_sendCalls) (P4)
+      const unapprovedRead = await provider.handle(scope, { scope: "eip155:1", request: { method: "eth_chainId" } }, null);
+      expect("error" in unapprovedRead && unapprovedRead.error.code).toBe(4100);
+
+      const unapprovedWrite = await provider.handle(
+        scope,
+        {
+          scope: "eip155:1",
+          request: {
+            method: "wallet_sendCalls",
+            params: [{ version: "2.0.0", chainId: "0x1", from: ORB_ADDRESS, calls: [{ to: ROUTER, data: "0xdeadbeef" }] }],
+          },
+        },
+        null,
+      );
+      expect("error" in unapprovedWrite && unapprovedWrite.error.code).toBe(4100);
+    } finally {
+      db.close();
+    }
   });
 });

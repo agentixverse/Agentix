@@ -24,6 +24,8 @@ import {
   NATIVE_ASSET_ADDRESS,
   applyGasReserve,
   evaluateChainAdmission,
+  networkFromAsset,
+  networkFromAssets,
   orbGasReserveOf,
   orbWalletAccountOf,
   readActionLimits,
@@ -624,11 +626,13 @@ export function createTrading(deps: {
     const d = db();
     const a = getAction(d, actionId)!;
     if (a.state !== "requested") return;
-    // 12.3j: For chain orbs, compute & persist swap limits and evaluate admission-time "needs you" BEFORE `sent`.
+    // 12.3j/k: For chain orbs, derive the trade's network from the instrument's assets (P5),
+    // compute & persist swap limits and evaluate admission-time "needs you" BEFORE `sent`.
     if (a.kind === "trade" && a.trade !== null) {
-      const walletAcct = orbWalletAccountOf(d, a.orb_id);
+      const read = tradeOf(a);
+      const tradeNetwork = networkFromAssets(read.ticket.assets) ?? resolveOrbChain(d, a.orb_id);
+      const walletAcct = orbWalletAccountOf(d, a.orb_id, tradeNetwork);
       if (walletAcct) {
-        const read = tradeOf(a);
         const moves = read.mode.moves(read.ticket);
         const entryAction = isEntry(a);
         const isBaseQtyBuy = entryAction && moves.kind !== "spend";
@@ -673,7 +677,7 @@ export function createTrading(deps: {
         const sectorPolicy = sectorRow ? SectorPolicy.parse(JSON.parse(sectorRow.policy)) : null;
         const autoApproveUsd = sectorPolicy?.auto_approve_usd !== undefined ? BigInt(sectorPolicy.auto_approve_usd) : null;
         const mode = madeUpMoney(d, a.orb_id) ? "paper" : "live";
-        const orbChain = resolveOrbChain(d, a.orb_id);
+        const orbChain = tradeNetwork;
         const admission = await evaluateChainAdmission({
           kind: entryAction ? "entry" : "close",
           chain: orbChain,
@@ -987,7 +991,8 @@ export function createTrading(deps: {
     const stated = await statementSays();
     const mostRaw = stated !== null && stated < left ? stated : left;
     const isNative = resolveChainAssetAddress(coin.asset) === NATIVE_ASSET_ADDRESS;
-    const gasReserve = isNative ? orbGasReserveOf(d, selected.orb_id) : 0n;
+    const coinNetwork = networkFromAsset(coin.asset) ?? networkFromAssets(assets) ?? undefined;
+    const gasReserve = isNative ? orbGasReserveOf(d, selected.orb_id, coinNetwork) : 0n;
     const most = gasReserve > 0n ? applyGasReserve(mostRaw, gasReserve) : mostRaw;
     try {
       // The caller's read when it is this orb's and coin's (a composer exit, door-bridge), else an urgent one.

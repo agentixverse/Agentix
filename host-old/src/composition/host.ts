@@ -12,7 +12,7 @@ import { Money, move, onBrokenRule, row, rows, singleFlight } from "@agentix/ker
 import { DEPLOYMENT_UNAPPROVED, TEST_CANCELLABLE, hostMachine, type HostState } from "../lifecycle/machines";
 import { createSecrets, createSystemSecrets, keychainKey } from "../sandbox/secrets";
 import { createSandboxes, type Sandboxes } from "../sandbox/sandboxes";
-import { createInvocationRegistry } from "../sandbox/wallet-provider";
+import { createInvocationRegistry } from "@agentix/wallet";
 import { createTreasuryService } from "../wallet/treasury-service";
 import { bookRevertedSend, createHostSignHandler } from "../wallet/sign-handler";
 import { realThreads } from "../sandbox/caller";
@@ -34,7 +34,7 @@ import { runReplay, type ReplayReport, type Batch } from "../reflex/replay";
 import { Refusal } from "../tradespace/errors";
 import { createOfficer, type Officer } from "../agents/compliance";
 import { createRunner } from "../agents/runner";
-import { clearDust, closeDay, openOldDeploymentIssue, syncIssues } from "../reflex/adjustments";
+import { clearDust, closeDay, openOldDeploymentIssue, openRetiredAddressIssue, syncIssues } from "../reflex/adjustments";
 import { stopOldDeployments } from "../reflex/winding";
 import type { Valuation } from "../trading/valuation";
 import { fittedOf, installedThreads, readDeployment, readVersion } from "../reflex/commands";
@@ -242,9 +242,17 @@ export function createHost(config: Config, deps: Deps = {}) {
         masterKey: deps.masterKey ?? (() => keychainKey(config.dataDir)),
       }),
     });
-    // Boot-time retired addresses check (wallet-folders.md section 8): raises sector-less issue if any retired address holds balance.
-    void treasurySvc.checkRetiredAddressesBalances().catch((e) =>
-      log("retired-addresses-check-error", { message: e instanceof Error ? e.message : String(e) }),
+    // Boot-time retired addresses check (wallet-folders.md section 8): raises issue if any retired address holds balance.
+    void treasurySvc
+      .checkRetiredAddressesBalances((finding) => {
+        if (db) openRetiredAddressIssue(db, finding);
+      })
+      .catch((e) =>
+        log("retired-addresses-check-error", { message: e instanceof Error ? e.message : String(e) }),
+      );
+    // Boot-time unsettled wallet_sends recovery (12.3k M1): delegates to @agentix/wallet recover().
+    void treasurySvc.recoverUnsettledSends().catch((e) =>
+      log("wallet-recover-error", { message: e instanceof Error ? e.message : String(e) }),
     );
     const hostSign = createHostSignHandler({
       db: () => db,

@@ -82,6 +82,31 @@ export function openStartFailedIssue(db: Database, dep: { id: number; sector_id:
   open(db, { sector_id: dep.sector_id, orb_id: lane?.orb_id ?? null, mission_id: null, key, kind: "start_failed", summary: error, blocked: "No new explorations start until the program runs.", byOfficer: false });
 }
 
+/**
+ * Opens an issue once per retired address and network that still holds a non-zero native balance (12.3k M0).
+ * Dedupe key `retired:<id>:<network>` ensures a second boot does not raise a second issue.
+ */
+export function openRetiredAddressIssue(
+  db: Database,
+  finding: { sectorId: number | null; key: string; summary: string },
+): void {
+  if (db.query("SELECT 1 FROM issues WHERE key = ? AND state = 'open'").get(finding.key)) return;
+  const sectorId =
+    finding.sectorId ??
+    (db.query<{ id: number }, []>("SELECT id FROM sectors ORDER BY id LIMIT 1").get()?.id ?? null);
+  if (sectorId === null) return;
+  open(db, {
+    sector_id: sectorId,
+    orb_id: null,
+    mission_id: null,
+    key: finding.key,
+    kind: "money_at_retired_address",
+    summary: finding.summary,
+    blocked: null,
+    byOfficer: false,
+  });
+}
+
 /** The program started: what the `start_failed` issue was blocking on has cleared. */
 export function resolveStartFailedIssue(db: Database, deploymentId: number) {
   const i = row(IssueRow, db.query("SELECT * FROM issues WHERE key = ? AND state = 'open'").get(`start_failed:${deploymentId}`));

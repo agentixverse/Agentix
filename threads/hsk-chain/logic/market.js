@@ -5,6 +5,7 @@
 
 export const CHAIN_ID = 177;
 export const CHAIN_HEX = "0xb1";
+export const CHAIN_CAIP2 = `eip155:${CHAIN_ID}`;
 export const RPC_URL = "https://mainnet.hsk.xyz";
 export const BLOCKSCOUT_ORIGIN = "https://hsk.blockscout.com";
 
@@ -195,7 +196,7 @@ export function aggregateSwapLogsToBars(logs, { interval, from, to, now = Date.n
 
 export async function rpcRequest(env, method, params) {
   if (env?.wallet && typeof env.wallet.request === "function") {
-    return env.wallet.request({ method, params });
+    return env.wallet.request({ scope: CHAIN_CAIP2, request: { method, params } });
   }
   const res = await fetch(RPC_URL, {
     method: "POST",

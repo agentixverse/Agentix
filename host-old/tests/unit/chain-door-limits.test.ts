@@ -226,16 +226,23 @@ describe("12.3j door swap limits, admission needs-you, 15m close fallback & gas 
     // 0.5 HSK held, 1 HSK gas reserve -> 0n (never negative)
     expect(applyGasReserve(5n * 10n ** 17n, DEFAULT_HSK_GAS_RESERVE)).toBe(0n);
 
-    // Reads orb gas_reserve from wallet_accounts safely
+    // Reads orb gas_reserve from orb_addresses + address_networks safely
     const db = new Database(":memory:");
     expect(orbGasReserveOf(db, 42)).toBe(0n); // table missing -> safe 0n
 
     db.run(
-      "CREATE TABLE wallet_accounts (id INTEGER PRIMARY KEY, orb_id INTEGER, role TEXT, family TEXT, address TEXT, gas_reserve TEXT, released_at INTEGER)",
+      "CREATE TABLE orb_addresses (id TEXT PRIMARY KEY, orb_id INTEGER, chain_type TEXT, address TEXT, released_at INTEGER)",
     );
     db.run(
-      "INSERT INTO wallet_accounts (orb_id, role, family, address, gas_reserve, released_at) VALUES (42, 'orb', 'eip155:177', ?, ?, NULL)",
-      [ORB_ADDR, DEFAULT_HSK_GAS_RESERVE.toString()],
+      "CREATE TABLE address_networks (address_id TEXT, network TEXT, gas_reserve TEXT, added_by TEXT, added_at INTEGER)",
+    );
+    db.run(
+      "INSERT INTO orb_addresses (id, orb_id, chain_type, address, released_at) VALUES ('oa-42', 42, 'eip155', ?, NULL)",
+      [ORB_ADDR],
+    );
+    db.run(
+      "INSERT INTO address_networks (address_id, network, gas_reserve, added_by, added_at) VALUES ('oa-42', 'eip155:177', ?, 'agentix', 0)",
+      [DEFAULT_HSK_GAS_RESERVE.toString()],
     );
     expect(orbGasReserveOf(db, 42)).toBe(DEFAULT_HSK_GAS_RESERVE);
     expect(applyGasReserve(fiveHsk, orbGasReserveOf(db, 42))).toBe(4n * 10n ** 18n);
@@ -285,8 +292,16 @@ describe("12.3j door swap limits, admission needs-you, 15m close fallback & gas 
       [now],
     );
     db.run(
-      "INSERT INTO wallet_accounts (id, treasury_account_id, role, orb_id, family, engine_ref, address, account_type, gas_reserve, created_at) VALUES ('wa-1', 'ta-1', 'orb', 1, 'eip155:177', 'ref-1', ?, 'eoa', '0', ?)",
+      "INSERT INTO engine_connections (id, sector_id, name, engine, config, created_at) VALUES ('ec-1', 1, 'Main', 'local', '{}', ?)",
+      [now],
+    );
+    db.run(
+      "INSERT INTO orb_addresses (id, sector_id, orb_id, chain_type, engine_connection_id, engine_ref, address, account_type, created_at) VALUES ('oa-1', 1, 1, 'eip155', 'ec-1', 'ref-1', ?, 'eoa', ?)",
       [ORB_ADDR, now],
+    );
+    db.run(
+      "INSERT INTO address_networks (address_id, network, gas_reserve, added_by, added_at) VALUES ('oa-1', 'eip155:177', '0', 'agentix', ?)",
+      [now],
     );
     db.run(
       "INSERT INTO missions (id, sector_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 'user', 'live', 'c-m1', 'h-m1', ?)",
@@ -418,7 +433,9 @@ describe("12.3j door swap limits, admission needs-you, 15m close fallback & gas 
       db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o1', 'hsk-mainnet', 'hsk-orb', 'connected', ?)", [now]);
       db.run("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('rel-hsk', 'hsk-chain', '1.0.0', ?, 'installed', ?)", [manifest, now]);
       db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, 'rel-hsk', 'hsk-chain', 'network', 'attached', ?)", [now]);
-      db.run("INSERT INTO wallet_accounts (id, treasury_account_id, role, orb_id, family, engine_ref, address, account_type, gas_reserve, created_at) VALUES ('wa-1', 'ta-1', 'orb', 1, 'eip155:177', 'ref-1', ?, 'eoa', '0', ?)", [ORB_ADDR, now]);
+      db.run("INSERT INTO engine_connections (id, sector_id, name, engine, config, created_at) VALUES ('ec-1', 1, 'Main', 'local', '{}', ?)", [now]);
+      db.run("INSERT INTO orb_addresses (id, sector_id, orb_id, chain_type, engine_connection_id, engine_ref, address, account_type, created_at) VALUES ('oa-1', 1, 1, 'eip155', 'ec-1', 'ref-1', ?, 'eoa', ?)", [ORB_ADDR, now]);
+      db.run("INSERT INTO address_networks (address_id, network, gas_reserve, added_by, added_at) VALUES ('oa-1', 'eip155:177', '0', 'agentix', ?)", [now]);
       db.run("INSERT INTO missions (id, sector_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 'user', 'live', 'c-m1', 'h-m1', ?)", [now]);
 
       // Seed an already-filled entry of 20 USDT (6 decimals)
@@ -519,7 +536,9 @@ describe("12.3j door swap limits, admission needs-you, 15m close fallback & gas 
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o1', 'hsk-mainnet', 'hsk-orb', 'connected', ?)", [now]);
     db.run("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('rel-hsk', 'hsk-chain', '1.0.0', ?, 'installed', ?)", [manifest, now]);
     db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, 'rel-hsk', 'hsk-chain', 'network', 'attached', ?)", [now]);
-    db.run("INSERT INTO wallet_accounts (id, treasury_account_id, role, orb_id, family, engine_ref, address, account_type, gas_reserve, created_at) VALUES ('wa-1', 'ta-1', 'orb', 1, 'eip155:177', 'ref-1', ?, 'eoa', '0', ?)", [ORB_ADDR, now]);
+    db.run("INSERT INTO engine_connections (id, sector_id, name, engine, config, created_at) VALUES ('ec-1', 1, 'Main', 'local', '{}', ?)", [now]);
+    db.run("INSERT INTO orb_addresses (id, sector_id, orb_id, chain_type, engine_connection_id, engine_ref, address, account_type, created_at) VALUES ('oa-1', 1, 1, 'eip155', 'ec-1', 'ref-1', ?, 'eoa', ?)", [ORB_ADDR, now]);
+    db.run("INSERT INTO address_networks (address_id, network, gas_reserve, added_by, added_at) VALUES ('oa-1', 'eip155:177', '0', 'agentix', ?)", [now]);
     db.run("INSERT INTO missions (id, sector_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 'user', 'live', 'c-m1', 'h-m1', ?)", [now]);
 
     const calls: Array<{ kind: string; input: Record<string, unknown> }> = [];
@@ -665,7 +684,7 @@ describe("12.3j door swap limits, admission needs-you, 15m close fallback & gas 
     expect(parseGasReserveWei("1000000000000000000")).toBe(10n ** 18n);
     expect(parseGasReserveWei("0")).toBe(0n);
 
-    // 9d. trading.enter base-qty buy resolves CAIP-2 "eip155:177" (even when wallet_accounts.family = "eip155")
+    // 9d. trading.enter base-qty buy resolves CAIP-2 "eip155:177" (even when orb_addresses.chain_type = "eip155")
     // and computes quote max_in in 6 decimals instead of reusing base 18-dec qty!
     const nowLive = Date.now();
     const USDT_ADDR = "0xF1B50eD67A9e2CC94Ad3c477779E2d4cBfFf9029";
@@ -677,8 +696,10 @@ describe("12.3j door swap limits, admission needs-you, 15m close fallback & gas 
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o9', 'hsk-mainnet', 'hsk-orb', 'connected', ?)", [nowLive]);
     db.run("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('rel-hsk', 'hsk-chain', '1.0.0', ?, 'installed', ?)", [manifest, nowLive]);
     db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, 'rel-hsk', 'hsk-chain', 'network', 'attached', ?)", [nowLive]);
-    // family is bare "eip155", gas_reserve is human "1"
-    db.run("INSERT INTO wallet_accounts (id, treasury_account_id, role, orb_id, family, engine_ref, address, account_type, gas_reserve, created_at) VALUES ('wa-9', 'ta-9', 'orb', 1, 'eip155', 'ref-9', ?, 'eip7702', '1', ?)", [ORB_ADDR, nowLive]);
+    // chain_type is bare "eip155", gas_reserve is human "1"
+    db.run("INSERT INTO engine_connections (id, sector_id, name, engine, config, created_at) VALUES ('ec-9', 1, 'Main', 'local', '{}', ?)", [nowLive]);
+    db.run("INSERT INTO orb_addresses (id, sector_id, orb_id, chain_type, engine_connection_id, engine_ref, address, account_type, created_at) VALUES ('oa-9', 1, 1, 'eip155', 'ec-9', 'ref-9', ?, 'eip7702', ?)", [ORB_ADDR, nowLive]);
+    db.run("INSERT INTO address_networks (address_id, network, gas_reserve, added_by, added_at) VALUES ('oa-9', 'eip155:177', '1', 'agentix', ?)", [nowLive]);
     db.run("INSERT INTO missions (id, sector_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 'user', 'live', 'c-m9', 'h-m9', ?)", [nowLive]);
     expect(orbGasReserveOf(db, 1)).toBe(10n ** 18n);
 

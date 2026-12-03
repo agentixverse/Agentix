@@ -24,7 +24,15 @@ import { workerdConfig } from "./config";
 import { connectKit, type KitHost, type KitLink } from "./kit";
 import type { Delivered } from "../infrastructure/tools";
 import { declaredLength, readCapped } from "./capped";
-import { createInvocationRegistry, type InvocationRegistry, type WalletProvider } from "./wallet-provider";
+import { createInvocationRegistry, type InvocationRegistry, type WalletRpcResult } from "@agentix/wallet";
+
+export interface WalletProvider {
+  handle(
+    scope: { orb_id: number; release_hash: string; thread: string },
+    body: { scope: string; request: { method: string; params?: unknown } },
+    invocationId: string | null,
+  ): Promise<WalletRpcResult>;
+}
 
 export class ThreadUnavailable extends Error {}
 
@@ -300,14 +308,17 @@ export function createSandboxes(deps: {
           if (!deps.walletProvider) {
             return Response.json({ error: { code: 4100, message: "Wallet provider is not configured on this host" } }, { status: 403 });
           }
-          const body = (await req.json().catch(() => null)) as { method?: string; params?: unknown } | null;
-          if (!body || typeof body.method !== "string") {
-            return Response.json({ error: { code: -32600, message: "Invalid JSON-RPC request" } }, { status: 400 });
+          const body = (await req.json().catch(() => null)) as {
+            scope?: string;
+            request?: { method?: string; params?: unknown };
+          } | null;
+          if (!body || typeof body.scope !== "string" || !body.request || typeof body.request.method !== "string") {
+            return Response.json({ error: { code: -32600, message: "Invalid CAIP-27 wallet request: expected { scope, request: { method, params? } }" } }, { status: 400 });
           }
           const invocationId = req.headers.get("x-agentix-invocation");
           const res = await deps.walletProvider.handle(
             { orb_id: scope.orb_id, release_hash: scope.release_hash, thread: scope.thread },
-            { method: body.method, params: body.params },
+            { scope: body.scope, request: { method: body.request.method, params: body.request.params } },
             invocationId,
           );
           if ("error" in res) {

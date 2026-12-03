@@ -26,7 +26,7 @@ import { createRooms } from "../../src/infrastructure/rooms";
 import { createTools } from "../../src/infrastructure/tools";
 import { declaredRooms, declaredTool, deliverTool } from "../../src/infrastructure/declared";
 import { createSandboxes, type Sandboxes } from "../../src/sandbox/sandboxes";
-import { createInvocationRegistry } from "../../src/sandbox/wallet-provider";
+import { createInvocationRegistry } from "@agentix/wallet";
 import { discoverReleases, installedRelease } from "../../src/threads/releases";
 import { createSector } from "../../src/tradespace/sectors";
 import { createHostSignHandler } from "../../src/wallet/sign-handler";
@@ -95,18 +95,21 @@ export default thread({
     cancel: async ({ action_id }) => ({ action_id, state: "cancelled" }),
     trade: async (input, env) => {
       const res = await env.wallet.request({
-        method: "wallet_sendCalls",
-        params: [
-          {
-            version: "2.0.0",
-            chainId: "0xb1",
-            from: "${ORB_ADDRESS}",
-            calls: [
-              { to: "${TOKEN_IN}", data: "${approveData}", value: "0x0" },
-              { to: "${ROUTER}", data: "0xdeadbeef", value: "0x0" }
-            ]
-          }
-        ]
+        scope: "${CHAIN}",
+        request: {
+          method: "wallet_sendCalls",
+          params: [
+            {
+              version: "2.0.0",
+              chainId: "0xb1",
+              from: "${ORB_ADDRESS}",
+              calls: [
+                { to: "${TOKEN_IN}", data: "${approveData}", value: "0x0" },
+                { to: "${ROUTER}", data: "0xdeadbeef", value: "0x0" }
+              ]
+            }
+          ]
+        }
       });
       return { action_id: input.action_id, state: "done", reference: res.id };
     }

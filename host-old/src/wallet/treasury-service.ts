@@ -18,9 +18,14 @@ import {
   type Family,
   type SecretStore,
   EngineRegistry,
+  balances,
+  chainTypeOf,
   checkChainNodeHealth,
   defaultEngineRegistry,
+  depositAddress,
+  recover,
 } from "@agentix/wallet";
+import { createSqliteWalletStore } from "./wallet-store";
 import type { SystemSecrets } from "../sandbox/secrets";
 import { Refusal } from "../tradespace/errors";
 import {
@@ -58,6 +63,8 @@ export interface AddressNetworkEntry {
   gasReserve: string | null;
   addedBy: "agentix" | "owner" | "thread";
   addedAt: string;
+  depositAddress?: string;
+  depositQrPayload?: string;
 }
 
 export interface OrbAddressEntry {
@@ -244,20 +251,12 @@ export async function checkRetiredAddressesBalances(
       if (!rpcUrl) continue;
       checked++;
       try {
-        const res = await fetchImpl(rpcUrl, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            jsonrpc: "2.0",
-            id: 1,
-            method: "eth_getBalance",
-            params: [r.address, "latest"],
-          }),
+        const ct = chainTypeOf(c.caip2 as Caip2);
+        const bal = await ct.balanceOf({
+          node: { url: rpcUrl, fetch: fetchImpl },
+          asset: { kind: "native", network: c.caip2 as Caip2 },
+          owner: r.address as `0x${string}`,
         });
-        if (!res.ok) continue;
-        const json = (await res.json()) as { result?: string; error?: unknown };
-        if (json.error || typeof json.result !== "string") continue;
-        const bal = BigInt(json.result);
         if (bal > 0n) {
           const key = `retired:${r.id}:${c.caip2}`;
           const summary = `Retired address ${r.address} holds native balance (${bal.toString()} wei) on ${c.caip2}. Export its key to recover funds.`;
@@ -603,14 +602,22 @@ export function createTreasuryService(deps: TreasuryServiceDeps) {
         )
         .all(sectorId);
 
+      const walletStore = createSqliteWalletStore(deps.db, deps.fetchImpl);
       const netsByAddr = new Map<string, AddressNetworkEntry[]>();
       for (const n of netRows) {
+        let dep: { address: string; qrPayload: string } | null = null;
+        try {
+          dep = depositAddress({ store: walletStore }, { addressId: n.address_id, network: n.network as Caip2 });
+        } catch {
+          // Non-fatal if network metadata is missing
+        }
         const list = netsByAddr.get(n.address_id) ?? [];
         list.push({
           network: n.network,
           gasReserve: n.gas_reserve,
           addedBy: n.added_by as "agentix" | "owner" | "thread",
           addedAt: new Date(n.added_at).toISOString(),
+          ...(dep ? { depositAddress: dep.address, depositQrPayload: dep.qrPayload } : {}),
         });
         netsByAddr.set(n.address_id, list);
       }
@@ -917,6 +924,18 @@ export function createTreasuryService(deps: TreasuryServiceDeps) {
 
     checkRetiredAddressesBalances: (onFinding?: (finding: RetiredBalanceFinding) => void) =>
       checkRetiredAddressesBalances(requireDb(), deps.fetchImpl, onFinding),
+
+    getAddressBalances: (addressId: string) =>
+      balances({ store: createSqliteWalletStore(deps.db, deps.fetchImpl) }, { addressId }),
+
+    getDepositAddress: (addressId: string, network: Caip2) =>
+      depositAddress({ store: createSqliteWalletStore(deps.db, deps.fetchImpl) }, { addressId, network }),
+
+    recoverUnsettledSends: () =>
+      recover({
+        store: createSqliteWalletStore(deps.db, deps.fetchImpl),
+        getEngine: async (connectionId: string) => getEngineInstance(getConnectionRow(connectionId)),
+      }),
 
     listAllowlist: transferService.listAllowlist,
     addAllowlist: transferService.addAllowlist,

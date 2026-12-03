@@ -7,6 +7,7 @@ import { openDatabase, migrate } from "../../src/infrastructure/database";
 import { MIGRATIONS } from "../../src/infrastructure/migrations";
 import { createSystemSecrets } from "../../src/sandbox/secrets";
 import { createTreasuryService } from "../../src/wallet/treasury-service";
+import { openRetiredAddressIssue } from "../../src/reflex/adjustments";
 import { createSector, archiveSector } from "../../src/tradespace/sectors";
 import { createOrb, checkCreateOrb, archiveOrb } from "../../src/tradespace/orbs";
 import { installSectorThread } from "../../src/tradespace/sector-threads";
@@ -422,6 +423,51 @@ describe("12.3c/d Host Treasury, Migration 0047 & Orb Wallet Provisioning", () =
       const bound = treasury.bindProvisionedAccount("cmd-m3-retry", orb.id);
       expect(bound?.orb_id).toBe(orb.id);
       expect(bound?.address).toBe(prov1.address);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("8. M0: retired-address boot check raises one money_at_retired_address issue, dedupes on second run, and raises none for zero balance", async () => {
+    const { db, systemSecrets } = setupDb();
+    try {
+      const { sector } = createSector(db, { command_id: "cmd-m0-sec", name: "M0 Live", mode: "live" });
+      const now = Date.now();
+      db.query(
+        `INSERT INTO engine_connections (id, sector_id, name, engine, config, created_at)
+         VALUES ('ec_m0', ?, 'M0 Local', 'local', '{}', ?)`,
+      ).run(sector.id, now);
+      db.query(
+        `INSERT INTO retired_addresses (id, address, chain_type, engine_connection_id, engine_ref, retired_at)
+         VALUES ('ra_funded', '0x1111111111111111111111111111111111111111', 'eip155', 'ec_m0', 'ref_1', ?),
+                ('ra_empty',  '0x2222222222222222222222222222222222222222', 'eip155', 'ec_m0', 'ref_2', ?)`,
+      ).run(now, now);
+
+      const stubFetch = (async (_url: unknown, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body ?? "{}")) as { id?: number; params?: string[] };
+        const addr = (body.params?.[0] ?? "").toLowerCase();
+        const result = addr === "0x1111111111111111111111111111111111111111" ? "0xde0b6b3a7640000" : "0x0";
+        return Response.json({ jsonrpc: "2.0", id: body.id ?? 1, result });
+      }) as unknown as typeof fetch;
+
+      const treasury = createTreasuryService({ db: () => db, systemSecrets, fetchImpl: stubFetch });
+      await treasury.checkRetiredAddressesBalances((f) => openRetiredAddressIssue(db, f));
+
+      const issues1 = db
+        .query<{ key: string; kind: string; summary: string }, []>(
+          "SELECT key, kind, summary FROM issues WHERE kind = 'money_at_retired_address' ORDER BY key",
+        )
+        .all();
+      // 2 default chains (eip155:133, eip155:177) x 1 funded retired address = 2 issues; 0 for ra_empty
+      expect(issues1.length).toBe(2);
+      expect(issues1.every((i) => i.key.startsWith("retired:ra_funded:"))).toBe(true);
+
+      // Second boot: deduped by key, no new issues raised
+      await treasury.checkRetiredAddressesBalances((f) => openRetiredAddressIssue(db, f));
+      const issues2 = db
+        .query<{ key: string }, []>("SELECT key FROM issues WHERE kind = 'money_at_retired_address'")
+        .all();
+      expect(issues2.length).toBe(2);
     } finally {
       db.close();
     }

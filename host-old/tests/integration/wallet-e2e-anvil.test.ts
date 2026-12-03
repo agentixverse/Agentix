@@ -33,7 +33,7 @@ import {
 import { openDatabase, migrate } from "../../src/infrastructure/database";
 import { MIGRATIONS } from "../../src/infrastructure/migrations";
 import { createSystemSecrets } from "../../src/sandbox/secrets";
-import { createInvocationRegistry } from "../../src/sandbox/wallet-provider";
+import { createInvocationRegistry } from "@agentix/wallet";
 import { createSector } from "../../src/tradespace/sectors";
 import { createTreasuryService } from "../../src/wallet/treasury-service";
 import { createHostSignHandler } from "../../src/wallet/sign-handler";
@@ -261,7 +261,8 @@ describe.skipIf(!ANVIL)("Real Unmocked EIP-7702 + AgentixCheck + 6-dec Token + R
       invocations,
       onJournal: (entry) => journaled.push(entry),
     });
-    const provider = hostSign.buildWalletProvider();
+    const rawProvider = hostSign.buildWalletProvider();
+    const provider = { handle: (sc: { orb_id: number; release_hash: string; thread: string }, req: { method: string; params?: unknown }, inv: string | null) => rawProvider.handle(sc, { scope: ANVIL_CHAIN, request: req }, inv) };
     const scope = { orb_id: orbId, release_hash: releaseHash, thread: "hsk-e2e" };
 
     // Verify eth_chainId resolves orb's thread manifest chain (31337 = 0x7a69), NOT testnet 133!

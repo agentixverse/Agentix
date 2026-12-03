@@ -437,11 +437,28 @@ export function resolveOrbChain(db: Database, orbId: number): string {
   return "eip155:177";
 }
 
-/** Safely reads an orb's active address row for its chain type (unique index guarantees <= 1 row). */
-export function orbWalletAccountOf(db: Database, orbId: number): OrbWalletAccount | null {
+/** Extracts the CAIP-2 network from a chain asset identifier (`native:eip155:177`, `erc20:eip155:177:0x...`, etc.). */
+export function networkFromAsset(asset: string): string | null {
+  const m = /^(?:native|erc20|spl):((?:eip155|solana):[^:]+)/i.exec(asset.trim());
+  return m ? m[1]! : null;
+}
+
+/** Extracts the CAIP-2 network from an instrument's asset list. */
+export function networkFromAssets(assets: readonly unknown[]): string | null {
+  for (const a of assets) {
+    if (typeof a === "string") {
+      const net = networkFromAsset(a);
+      if (net) return net;
+    }
+  }
+  return null;
+}
+
+/** Safely reads an orb's active address row for a network's chain type (unique index guarantees <= 1 row). */
+export function orbWalletAccountOf(db: Database, orbId: number, network?: string): OrbWalletAccount | null {
   try {
-    const network = resolveOrbChain(db, orbId);
-    const chainType = network.split(":")[0] ?? "eip155";
+    const net = network ?? resolveOrbChain(db, orbId);
+    const chainType = net.split(":")[0] ?? "eip155";
     const r = db
       .query(
         `SELECT oa.address, oa.chain_type AS family, an.gas_reserve
@@ -449,7 +466,7 @@ export function orbWalletAccountOf(db: Database, orbId: number): OrbWalletAccoun
          LEFT JOIN address_networks an ON an.address_id = oa.id AND an.network = ?
          WHERE oa.orb_id = ? AND oa.chain_type = ? AND oa.released_at IS NULL`,
       )
-      .get(network, orbId, chainType);
+      .get(net, orbId, chainType);
     const parsed = OrbWalletAccountSchema.safeParse(r);
     return parsed.success ? parsed.data : null;
   } catch {
@@ -486,10 +503,12 @@ export function parseGasReserveWei(raw: string | null | undefined, decimals = 18
   return 0n;
 }
 
-/** Returns the orb's configured native gas reserve in whole units (0n if not a chain orb or unset). */
-export function orbGasReserveOf(db: Database, orbId: number, decimals = 18): bigint {
-  const acct = orbWalletAccountOf(db, orbId);
-  return parseGasReserveWei(acct?.gas_reserve, decimals);
+/** Returns the orb's configured native gas reserve for `network` in whole units (0n if not a chain orb or unset). */
+export function orbGasReserveOf(db: Database, orbId: number, networkOrDecimals?: string | number, decimals = 18): bigint {
+  const network = typeof networkOrDecimals === "string" ? networkOrDecimals : undefined;
+  const dec = typeof networkOrDecimals === "number" ? networkOrDecimals : decimals;
+  const acct = orbWalletAccountOf(db, orbId, network);
+  return parseGasReserveWei(acct?.gas_reserve, dec);
 }
 
 const LimitsRowSchema = z.object({ limits: z.string().nullable() });
