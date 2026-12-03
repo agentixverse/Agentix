@@ -91,8 +91,25 @@ const QuotesBatch = z.object({
   ),
 });
 
-export function createValuation(deps: { db: () => Database | null; sandboxes: Pick<Sandboxes, "ask">; maxAgeMs?: number; timeoutMs?: number }) {
+export const CLOSE_PRICE_FALLBACK_MAX_AGE_MS = 15 * 60_000;
+
+export type CachedQuote = { quote: Quote; source: string; seenAt: number };
+
+export function createValuation(deps: { db: () => Database | null; sandboxes: Pick<Sandboxes, "ask">; maxAgeMs?: number; timeoutMs?: number; now?: () => number }) {
   const maxAgeMs = deps.maxAgeMs ?? 60_000;
+  const clock = deps.now ?? (() => Date.now());
+  const lastPrices = new Map<string, CachedQuote>();
+
+  function cacheKey(asset: string, orbId?: number) {
+    return orbId === undefined ? `:${asset}` : `${orbId}:${asset}`;
+  }
+
+  function recordLastPrice(asset: string, quote: Quote, source: string, o?: { orbId?: number; seenAt?: number }) {
+    if (quote.bid === null || quote.ask === null) return;
+    const entry: CachedQuote = { quote, source, seenAt: o?.seenAt ?? clock() };
+    lastPrices.set(cacheKey(asset, o?.orbId), entry);
+    if (o?.orbId !== undefined) lastPrices.set(cacheKey(asset, undefined), entry);
+  }
 
   function resolveRelease(o: { mode: "paper" | "live" | "sector"; orbId?: number; sectorId?: number }) {
     const d = deps.db();
@@ -102,16 +119,29 @@ export function createValuation(deps: { db: () => Database | null; sandboxes: Pi
   }
 
   return {
+    recordLastPrice,
+
+    /** Door-held last valid price for an asset within `maxAgeMs` (default 15 minutes, Decision 64). */
+    lastKnownPriceOf(asset: string, o?: { orbId?: number; maxAgeMs?: number; now?: number }): CachedQuote | null {
+      const limit = o?.maxAgeMs ?? CLOSE_PRICE_FALLBACK_MAX_AGE_MS;
+      const at = o?.now ?? clock();
+      const entry = (o?.orbId !== undefined ? lastPrices.get(cacheKey(asset, o.orbId)) : undefined) ?? lastPrices.get(cacheKey(asset, undefined));
+      if (!entry) return null;
+      if (at - entry.seenAt > limit) return null;
+      if (at - entry.quote.as_of > limit) return null;
+      return entry;
+    },
+
     /** Made-up money uses the simulated thread that prices it; real money, the source you chose. A paper sector's own value prefers your source. */
     async value(m: Money, o: { mode: "paper" | "live" | "sector"; at?: number; orbId?: number; sectorId?: number }): Promise<Value> {
       const { quote, source } = await this.quoteOf(m.asset, o);
-      return valueInUsd(m, quote, { at: o.at ?? Date.now(), maxAgeMs, source });
+      return valueInUsd(m, quote, { at: o.at ?? clock(), maxAgeMs, source });
     },
 
     /** One asset's price, to value amounts with later, when reading it isn't possible: inside the door's transaction. */
     async priced(asset: string, o: { mode: "paper" | "live"; orbId?: number }) {
       const { quote, source } = await this.quoteOf(asset, o);
-      return { closed: quote.closed === true, usd: (m: Money) => valueInUsd(m, quote, { at: Date.now(), maxAgeMs, source }).usd.amount };
+      return { closed: quote.closed === true, usd: (m: Money) => valueInUsd(m, quote, { at: clock(), maxAgeMs, source }).usd.amount };
     },
 
     async quoteOf(asset: string, o: { mode: "paper" | "live" | "sector"; at?: number; orbId?: number; sectorId?: number }) {
@@ -125,6 +155,7 @@ export function createValuation(deps: { db: () => Database | null; sandboxes: Pi
       }
       const quote = Quote.safeParse(reply);
       if (!quote.success) throw new NoValue(`${source} answered in the wrong shape`);
+      recordLastPrice(asset, quote.data, source, { orbId: o.orbId });
       return { quote: quote.data, source };
     },
 
@@ -156,6 +187,7 @@ export function createValuation(deps: { db: () => Database | null; sandboxes: Pi
         const asset = item.assets[0] ?? unique[i];
         if (!asset) continue;
         if (item.quote) {
+          recordLastPrice(asset, item.quote, source, { orbId: o.orbId });
           out.set(asset, { quote: item.quote, source });
         } else {
           out.set(asset, { error: item.error ?? `${source} has no price for ${asset}`, source });

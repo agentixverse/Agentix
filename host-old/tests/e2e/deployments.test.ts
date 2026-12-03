@@ -66,7 +66,7 @@ async function world(more?: (threads: string) => void, extra: Record<string, str
   const threads = th.threadsDir;
   const sector = (await h.call("POST", "/sectors", { command_id: cmd(), name: "Desk", mode: "paper" })).body;
   await installEverythingOver(h.call, sector.id);
-  const orb = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Main", network: "fault-net", extensions: ["fault-dex"] })).body;
+  const orb = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Main", network: "fault-dex" })).body;
   await until(async () => (await h.call("GET", `/orbs/${orb.id}`)).body.state === "connected", "connected");
   // A template is its file (10.1e). `exit` other than "false" sells on the first bar; `reads` names a data thread whose
   // news-eth room it reads, so its entry waits on news that never comes.
@@ -358,19 +358,6 @@ describe("what a strategy reads", () => {
     await w.call("POST", `/threads/${await hash("news-b")}/revoke`);
     expect(await w.state(b.id)).toBe("stopped");
   }, 40_000);
-
-  test("an extension publishing what a running strategy reads can't be detached", async () => {
-    const w = await world((t) => feed(t, "news-x", { requires: { network: "paper@^1" } }));
-    const orb = (await w.call("POST", `/orbs/${w.orb.id}/threads`, { thread: "news-x" })).body;
-    expect(orb.error).toBeUndefined();
-    const d = await w.deploy(await w.template("false", "news-x"));
-    const x = orb.threads.find((t: any) => t.name === "news-x");
-    const r = await w.call("DELETE", `/orbs/${w.orb.id}/threads/${x.id}`);
-    expect(r.status).toBe(409);
-    expect(r.body.error).toContain("news-x");
-    await post(w, d.id, "undeploy");
-    expect((await w.call("DELETE", `/orbs/${w.orb.id}/threads/${x.id}`)).status).toBe(200);
-  }, 40_000);
 });
 
 describe("6.9 M4: a deployment belongs to its sector", () => {
@@ -402,7 +389,7 @@ describe("6.9 M4: a deployment belongs to its sector", () => {
   });
 
   const secondOrb = async (w: any, name = "Second") => {
-    const o = (await w.call("POST", "/orbs", { command_id: cmd(), sector_id: w.sector.id, name, network: "fault-net", extensions: ["fault-dex"] })).body;
+    const o = (await w.call("POST", "/orbs", { command_id: cmd(), sector_id: w.sector.id, name, network: "fault-dex" })).body;
     await until(async () => (await w.call("GET", `/orbs/${o.id}`)).body.state === "connected", "connected");
     return o;
   };
@@ -452,7 +439,7 @@ describe("6.9 M4: a deployment belongs to its sector", () => {
 
   test("a lane on an orb lacking an order type is refused, naming the connection, the orb and the type", async () => {
     const w = await world();
-    const lots = (await w.call("POST", "/orbs", { command_id: cmd(), sector_id: w.sector.id, name: "Lots", network: "fault-net", extensions: ["lots-dex"] })).body;
+    const lots = (await w.call("POST", "/orbs", { command_id: cmd(), sector_id: w.sector.id, name: "Lots", network: "lots-dex" })).body;
     await until(async () => (await w.call("GET", `/orbs/${lots.id}`)).body.state === "connected", "connected");
     const t = await w.template();
     const d = await w.call("POST", "/deployments", {
@@ -523,7 +510,7 @@ describe("6.9 M4-2: helper review #1 fixes", () => {
     // An orb in another sector: the shorthand may not file a lane on it without checking.
     const other = (await w.call("POST", "/sectors", { command_id: cmd(), name: "Other", mode: "paper" })).body;
     await installEverythingOver(w.call, other.id);
-    const orb2 = (await w.call("POST", "/orbs", { command_id: cmd(), sector_id: other.id, name: "Foreign", network: "fault-net", extensions: ["fault-dex"] })).body;
+    const orb2 = (await w.call("POST", "/orbs", { command_id: cmd(), sector_id: other.id, name: "Foreign", network: "fault-dex" })).body;
     await until(async () => (await w.call("GET", `/orbs/${orb2.id}`)).body.state === "connected", "connected");
     const d = await w.call("POST", "/deployments", {
       command_id: cmd(), version_id: t.version_id, sector_id: w.sector.id, orb_id: orb2.id,
@@ -552,7 +539,7 @@ describe("6.9 M4-2: helper review #1 fixes", () => {
     const first = await w.call("POST", "/deployments", body);
     expect(first.status).toBe(201);
     const id = first.body.id;
-    const orb2 = (await w.call("POST", "/orbs", { command_id: cmd(), sector_id: w.sector.id, name: "Second", network: "fault-net", extensions: ["fault-dex"] })).body;
+    const orb2 = (await w.call("POST", "/orbs", { command_id: cmd(), sector_id: w.sector.id, name: "Second", network: "fault-dex" })).body;
     await until(async () => (await w.call("GET", `/orbs/${orb2.id}`)).body.state === "connected", "connected");
     const again = await w.call("POST", "/deployments", body);
     expect(again.status).toBe(200);
@@ -704,7 +691,7 @@ test("stopping a host with a full roster stops every composer and leaves no sock
   };
   const sector = (await h.call("POST", "/sectors", { command_id: uniqueCmd("dep"), name: "Desk", mode: "paper" })).body;
   await installEverythingOver(h.call, sector.id);
-  const orb = (await h.call("POST", "/orbs", { command_id: uniqueCmd("dep"), sector_id: sector.id, name: "Main", network: "fault-net", extensions: ["fault-dex"] })).body;
+  const orb = (await h.call("POST", "/orbs", { command_id: uniqueCmd("dep"), sector_id: sector.id, name: "Main", network: "fault-dex" })).body;
   await until(async () => (await h.call("GET", `/orbs/${orb.id}`)).body.state === "connected", "connected");
   // A template is its file (10.1e): the strategy below, saved as its own template each time.
   const template = async () => (await saveTemplate(h, strategy)).body;

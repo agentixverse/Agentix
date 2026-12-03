@@ -1,5 +1,6 @@
 import { useMemo } from "react";
-import { Clock, X } from "lucide-react";
+import { Clock } from "lucide-react";
+import { BottomPanel } from "@/components/molecules/bottom-panel";
 
 import { useDeployment } from "@/api/hooks/use-deployments";
 import { useOrbs } from "@/api/hooks/use-orbs";
@@ -32,14 +33,12 @@ export function MissionChartDrawer({
   isConcluded = false,
   stopLoss,
   takeProfit,
-  onClose,
 }: {
   trade: TradeDetail;
   journalEntries?: JournalEntry[];
   isConcluded?: boolean;
   stopLoss?: number | null;
   takeProfit?: number | null;
-  onClose: () => void;
 }) {
   const deploymentQuery = useDeployment(trade.deployment_id);
   const threadsState = useThreads();
@@ -149,38 +148,25 @@ export function MissionChartDrawer({
     return out;
   }, [fills]);
 
-  const rightActions = (
-    <>
-      {historicalRange ? (
-        <span
-          className="hidden sm:inline-flex items-center gap-1 rounded-md bg-background/85 px-2 py-1 font-mono text-[10px] text-muted-foreground backdrop-blur-md ring-1 ring-inset ring-border/60"
-          data-testid="chart-historical-range"
-        >
-          <Clock className="size-3 shrink-0" />
-          {formatRangeTimestamp(historicalRange.startMs)} →{" "}
-          {formatRangeTimestamp(historicalRange.endMs)}
-        </span>
-      ) : null}
-      <button
-        type="button"
-        onClick={onClose}
-        title="Close chart panel"
-        aria-label="Close chart panel"
-        className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-md bg-background/85 text-muted-foreground backdrop-blur-md ring-1 ring-inset ring-border/60 transition-colors hover:bg-accent hover:text-foreground"
-      >
-        <X className="size-3.5" />
-      </button>
-    </>
-  );
+  // The time range this concluded mission covered, beside the panel's title.
+  const rangeChip = historicalRange ? (
+    <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground tabular-nums" data-testid="chart-historical-range">
+      <Clock className="size-3 shrink-0" />
+      {formatRangeTimestamp(historicalRange.startMs)} to {formatRangeTimestamp(historicalRange.endMs)}
+    </span>
+  ) : null;
 
   return (
-    <div
-      className="flex shrink-0 flex-col border-t border-border/80 bg-card/60"
-      data-testid="mission-chart-drawer"
+    <BottomPanel
+      open
+      label="Chart"
+      testId="mission-chart-drawer"
+      header={<span className="font-medium text-foreground">Chart</span>}
+      actions={rangeChip}
     >
       <VelaChartGroup
         feeds={feeds}
-        height={260}
+        height="fill"
         live={!isConcluded}
         running={
           !isConcluded && feeds[0]
@@ -192,10 +178,9 @@ export function MissionChartDrawer({
         fallbackOrbId={trade.orb_id ?? undefined}
         levels={levels}
         vlines={vlines}
-        rightActions={rightActions}
         testId="mission-chart-group"
         chartTestId="mission-vela-chart"
       />
-    </div>
+    </BottomPanel>
   );
 }

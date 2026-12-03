@@ -5,7 +5,7 @@ description: "Everything a thread declares about itself in agx.json, field by fi
 
 import Manifest from "/snippets/schema/manifest.mdx";
 
-<Note>**Settled, partly built.** Built today, for `spot`, are the manifest's `capabilities` and `account`, checked at install and at attach. Rooms, tools, `listens`, `calls`, their refusals, and [the kit](/reference/threads/kit/overview) are built too (build plan 6.2b). [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Built today, for `spot`, are the manifest's `capabilities` and `account`, checked at install. Rooms, tools, `listens`, `calls`, their refusals, and [the kit](/reference/threads/kit/overview) are built too (build plan 6.2b). [How to read the spec](/reference/conventions).</Note>
 
 `agx.json` is at the root of a [release](/reference/threads/release). It builds on `AGX.json`, the manifest of agentixverse, the earlier thread spec Agentix grew from.
 
@@ -15,7 +15,8 @@ import Manifest from "/snippets/schema/manifest.mdx";
 ```json A network thread
 {
   "name": "binance", "version": "1.2.0", "author": "agentix",
-  "group": "binance",
+  "display_name": "Binance", "description": "Binance Spot: trade crypto pairs on the largest exchange.",
+  "icon": "icon.svg", "categories": ["exchange"], "license": "MIT",
   "network": { "id": "binance", "custody": "thread" },
   "capabilities": {
     "market_data": { "intervals": ["1m", "1h"], "history_days": 365, "quotes": true, "depth": true },
@@ -40,15 +41,16 @@ Made from `manifest.schema.json`.
 
 <Manifest />
 
-A thread that has neither `network` nor `requires` is a data thread. It makes no orb and moves no money. It supplies data, in its rooms and tools.
+A thread with no `network` is a data thread. It makes no orb and moves no money. It supplies data, in its rooms and tools.
 
 ## Rules
 
-1. One network thread per orb, fixed for life. An extension only goes on orbs its network made.
+1. One network thread per orb, fixed for life. It is the orb's only thread.
 2. A thread reaches another only through the host: a room named in its `listens`, or a tool named in its `calls`. Money moves only through the door.
 3. Units are always explicit. Time is epoch ms. Amounts are whole numbers in strings, with their asset and decimals.
 4. Simulated is always marked. A simulated thread answers this same spec, and declares `simulated: true`.
 5. A thread reports its own P&L in each fill. Agentix works it out too, and flags a difference.
+6. **How it is listed is display only.** `display_name`, `description`, `icon`, `categories`, `repository` and `license` set its name, one line, icon and category on the Threads screen, and links on its page. They grant nothing, and no check compares them with what the thread does: its page shows Agentix's own reading of the manifest beside them ([release](/reference/threads/release), rule 7).
 
 ## Refused when
 

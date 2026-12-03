@@ -4,17 +4,10 @@ import { Link } from "@tanstack/react-router";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertTriangle,
-  Braces,
-  Check,
   CheckCircle2,
-  Copy,
   ExternalLink,
-  Flame,
-  GitCompare,
-  OctagonX,
   Rocket,
   ShieldAlert,
-  SlidersHorizontal,
   UploadCloud,
   X,
 } from "lucide-react";
@@ -24,7 +17,6 @@ import {
   approveDeploymentRequest,
   approveUpgradeRequest,
   asUndeployQuestion,
-  compareDeploymentRequest,
   createDeploymentRequest,
   holdUpgradeRequest,
   undeployDeploymentRequest,
@@ -35,17 +27,17 @@ import {
   issueDismissRequest,
   type IssueRow,
 } from "@/api/hooks/use-issues";
-import type { SectorKill } from "@/api/hooks/use-orbs";
 import { createTemplateRequest, type CheckAnswer } from "@/api/hooks/use-templates";
 import type { TestView } from "@/api/hooks/use-tests";
 import type { Orb } from "@/types/orb";
+import { orbsForStrategy } from "./orb-fit";
 import type { UndeployRefusal } from "@/types/deployment";
 import { cn } from "@/utils";
 
-import { buildKillScope, buildTradePayload, liftSectorKillRequest, raiseSectorKillRequest } from "./api-extra";
-import { primaryBarInterval, primaryOrbCapability, walkStrategyTree, type BuilderNav, type StrategyDoc } from "./types";
+import { buildTradePayload } from "./api-extra";
+import { bindDocOrbs, primaryBarInterval, primaryOrbCapability, walkStrategyTree, type BuilderNav, type StrategyDoc } from "./types";
 
-export type LiveModalKind = null | "checks" | "json" | "fidelity" | "sweep" | "compare" | "deploy" | "upgrade" | "undeploy" | "kill" | "issues";
+export type LiveModalKind = null | "checks" | "fidelity" | "deploy" | "upgrade" | "undeploy" | "issues";
 
 const MODAL_EASE = [0.23, 1, 0.32, 1] as const;
 
@@ -113,7 +105,6 @@ export function LiveOverlays({
   deployment,
   orbs,
   selectedOrbId,
-  kills,
   issues,
   onRefreshLive,
   onDeployed,
@@ -129,7 +120,6 @@ export function LiveOverlays({
   deployment: HostDeployment | null;
   orbs: Orb[];
   selectedOrbId?: number;
-  kills: SectorKill[];
   issues: IssueRow[];
   onRefreshLive: () => void;
   onDeployed: (d: HostDeployment) => void;
@@ -137,10 +127,7 @@ export function LiveOverlays({
   return (
     <>
       <ChecksModal open={modal === "checks"} onClose={onClose} doc={doc} check={check} nav={nav} />
-      <JsonModal open={modal === "json"} onClose={onClose} doc={doc} />
       <FidelityModal open={modal === "fidelity"} onClose={onClose} testView={testView} />
-      <SweepModal open={modal === "sweep"} onClose={onClose} testView={testView} />
-      <CompareModal open={modal === "compare"} onClose={onClose} deployment={deployment} />
       <DeployModal
         open={modal === "deploy"}
         onClose={onClose}
@@ -153,7 +140,6 @@ export function LiveOverlays({
       />
       <UpgradeModal open={modal === "upgrade"} onClose={onClose} deployment={deployment} onRefreshLive={onRefreshLive} />
       <UndeployModal open={modal === "undeploy"} onClose={onClose} deployment={deployment} onRefreshLive={onRefreshLive} />
-      <KillModal open={modal === "kill"} onClose={onClose} sectorId={sectorId} deployment={deployment} selectedOrbId={selectedOrbId} kills={kills} onRefreshLive={onRefreshLive} />
       <IssuesModal open={modal === "issues"} onClose={onClose} issues={issues} onRefreshLive={onRefreshLive} />
     </>
   );
@@ -170,7 +156,7 @@ function ChecksModal({ open, onClose, doc, check, nav }: { open: boolean; onClos
         <span className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
           POST /templates/check
         </span>
-        <button type="button" onClick={onClose} className="ml-auto rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground" aria-label="close">
+        <button type="button" onClick={onClose} className="ml-auto rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground relative after:absolute after:-inset-2 after:content-['']" aria-label="close">
           <X className="size-4" />
         </button>
       </div>
@@ -231,7 +217,7 @@ function FidelityModal({ open, onClose, testView }: { open: boolean; onClose: ()
       <div className="flex items-center gap-2 border-b border-border/60 px-5 py-3.5">
         <AlertTriangle className="size-4 text-amber-500" />
         <span className="font-outfit text-sm font-semibold">Studio fidelity gaps &amp; cost sources</span>
-        <button type="button" onClick={onClose} className="ml-auto rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground" aria-label="close">
+        <button type="button" onClick={onClose} className="ml-auto rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground relative after:absolute after:-inset-2 after:content-['']" aria-label="close">
           <X className="size-4" />
         </button>
       </div>
@@ -241,7 +227,7 @@ function FidelityModal({ open, onClose, testView }: { open: boolean; onClose: ()
         ) : (
           <>
             <div>
-              <div className="mb-2 text-[11px] font-semibold text-muted-foreground uppercase">Fidelity gaps ({gaps.length})</div>
+              <div className="mb-2 text-xs font-medium text-muted-foreground">Fidelity gaps ({gaps.length})</div>
               {gaps.length === 0 ? (
                 <p className="text-[12px] text-muted-foreground">None reported.</p>
               ) : (
@@ -255,7 +241,7 @@ function FidelityModal({ open, onClose, testView }: { open: boolean; onClose: ()
               )}
             </div>
             <div>
-              <div className="mb-2 text-[11px] font-semibold text-muted-foreground uppercase">Cost assumptions & sources</div>
+              <div className="mb-2 text-xs font-medium text-muted-foreground">Cost assumptions & sources</div>
               <div className="divide-y rounded-xl border">
                 {costKeys.length === 0 ? (
                   <div className="px-3.5 py-2 text-[12px] text-muted-foreground">No cost source breakdown in this report.</div>
@@ -283,87 +269,6 @@ function FidelityModal({ open, onClose, testView }: { open: boolean; onClose: ()
   );
 }
 
-function SweepModal({ open, onClose, testView }: { open: boolean; onClose: () => void; testView: TestView | null }) {
-  const report = (testView?.report ?? null) as Record<string, unknown> | null;
-  const ranked = Array.isArray(report?.ranked) ? (report.ranked as Record<string, unknown>[]) : [];
-  return (
-    <ModalShell open={open} onClose={onClose}>
-      <div className="flex items-center gap-2 border-b border-border/60 px-5 py-3.5">
-        <SlidersHorizontal className="size-4 text-primary" />
-        <span className="font-outfit text-sm font-semibold">Parameter sweep results</span>
-        <button type="button" onClick={onClose} className="ml-auto rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground" aria-label="close">
-          <X className="size-4" />
-        </button>
-      </div>
-      <div className="overflow-y-auto p-5 text-[13px]">
-        {ranked.length === 0 ? (
-          <p className="text-muted-foreground">No ranked sweep runs in the current test report. Launch a test with parameter `sweep` ranges via `POST /tests`.</p>
-        ) : (
-          <pre className="rounded-xl border bg-zinc-950 p-3 font-mono text-[11px] text-zinc-300">{JSON.stringify(ranked.slice(0, 20), null, 2)}</pre>
-        )}
-      </div>
-    </ModalShell>
-  );
-}
-
-function CompareModal({ open, onClose, deployment }: { open: boolean; onClose: () => void; deployment: HostDeployment | null }) {
-  const [busy, setBusy] = React.useState(false);
-  const [result, setResult] = React.useState<unknown>(null);
-  const [error, setError] = React.useState<string | null>(null);
-
-  const runCompare = async () => {
-    if (!deployment) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const to = Date.now();
-      const from = to - 7 * 24 * 3_600_000;
-      const res = await compareDeploymentRequest(deployment.id, { from, to });
-      setResult(res);
-    } catch (err) {
-      setError(getApiErrorMessage(err, "Request failed"));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <ModalShell open={open} onClose={onClose}>
-      <div className="flex items-center gap-2 border-b border-border/60 px-5 py-3.5">
-        <GitCompare className="size-4 text-primary" />
-        <span className="font-outfit text-sm font-semibold">Scout comparison</span>
-        <span className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-          POST /deployments/:id/compare
-        </span>
-        <button type="button" onClick={onClose} className="ml-auto rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground" aria-label="close">
-          <X className="size-4" />
-        </button>
-      </div>
-      <div className="space-y-3 overflow-y-auto p-5 text-[13px]">
-        {!deployment ? (
-          <p className="text-muted-foreground">Deploy this strategy first to compare recorded scout decisions against a `scout_pass` baseline.</p>
-        ) : (
-          <>
-            <div className="flex items-center justify-between">
-              <span className="text-muted-foreground">Deployment #{deployment.id} · last 7 days</span>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={runCompare}
-                className="rounded-lg bg-primary px-3 py-1.5 text-[12px] font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-40"
-              >
-                {busy ? "Running…" : "Run comparison"}
-              </button>
-            </div>
-            {error ? <div className="rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-[12px] text-red-600 dark:text-red-300">{error}</div> : null}
-            {result ? <pre className="rounded-xl border bg-zinc-950 p-3 font-mono text-[11px] text-zinc-300">{JSON.stringify(result, null, 2)}</pre> : null}
-          </>
-        )}
-      </div>
-    </ModalShell>
-  );
-}
-
 function DeployModal({
   open,
   onClose,
@@ -383,7 +288,14 @@ function DeployModal({
   selectedOrbId?: number;
   onDeployed: (d: HostDeployment) => void;
 }) {
-  const [orbId, setOrbId] = React.useState<number>(selectedOrbId ?? orbs[0]?.id ?? 0);
+  // Only orbs on the strategy's own network (orb-fit.ts): a deployment binds `uses.main.orb` to an orb on that network.
+  const fitting = React.useMemo(() => orbsForStrategy(orbs, doc), [orbs, doc]);
+  // A strategy that names its orb by id deploys on that orb (orbsForStrategy returns only it); the trade payload
+  // reads the venue from the bound doc, as the host binds it.
+  const runDoc = React.useMemo(() => bindDocOrbs(doc, orbs), [doc, orbs]);
+  const namedOrb = primaryOrbCapability(doc)?.orbId;
+  const network = primaryOrbCapability(runDoc)?.thread || undefined;
+  const [orbId, setOrbId] = React.useState<number>(selectedOrbId ?? fitting[0]?.id ?? 0);
   const [secondaryOrbId, setSecondaryOrbId] = React.useState<number>(0);
   const [pending, setPending] = React.useState<HostDeployment | null>(null);
   const [busy, setBusy] = React.useState(false);
@@ -397,14 +309,14 @@ function DeployModal({
   }, [open]);
 
   React.useEffect(() => {
-    if (selectedOrbId) setOrbId(selectedOrbId);
-    else if (orbs[0]?.id && !orbId) setOrbId(orbs[0].id);
-  }, [selectedOrbId, orbs, orbId]);
+    if (selectedOrbId && fitting.some((o) => o.id === selectedOrbId)) setOrbId(selectedOrbId);
+    else if (!fitting.some((o) => o.id === orbId)) setOrbId(fitting[0]?.id ?? 0);
+  }, [selectedOrbId, fitting, orbId]);
 
   const orb = orbs.find((o) => o.id === orbId);
   const secondaryOrb = secondaryOrbId ? orbs.find((o) => o.id === secondaryOrbId) : undefined;
   const orbNotReady = orb && (orb.state !== "connected" || !!orb.last_error);
-  const secondaryOrbs = orbs.filter((o) => o.id !== orbId);
+  const secondaryOrbs = fitting.filter((o) => o.id !== orbId);
 
   const ensureVersionId = async (): Promise<number> => {
     if (versionId) return versionId;
@@ -418,7 +330,7 @@ function DeployModal({
     setError(null);
     try {
       const resolvedVersionId = await ensureVersionId();
-      const trade = primaryOrbCapability(doc);
+      const trade = primaryOrbCapability(runDoc);
       const created = await createDeploymentRequest({
         command_id: `dep:${crypto.randomUUID()}`,
         version_id: resolvedVersionId,
@@ -441,7 +353,7 @@ function DeployModal({
     setError(null);
     try {
       const resolvedVersionId = await ensureVersionId();
-      const trade = primaryOrbCapability(doc);
+      const trade = primaryOrbCapability(runDoc);
       const targetOrbIds = secondaryOrbId && secondaryOrbId !== orbId ? [orbId, secondaryOrbId] : [orbId];
       let firstApproved: HostDeployment | null = null;
       for (const targetOrb of targetOrbIds) {
@@ -489,7 +401,7 @@ function DeployModal({
       <div className="flex items-center gap-2 border-b border-border/60 px-5 py-3.5">
         <Rocket className="size-4 text-primary" />
         <span className="font-outfit text-sm font-semibold">Deploy &amp; approve strategy</span>
-        <button type="button" onClick={onClose} className="ml-auto rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground" aria-label="close">
+        <button type="button" onClick={onClose} className="ml-auto rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground relative after:absolute after:-inset-2 after:content-['']" aria-label="close">
           <X className="size-4" />
         </button>
       </div>
@@ -554,10 +466,23 @@ function DeployModal({
             ))}
           </div>
         ) : null}
-        {!pending ? (
+        {!pending && fitting.length === 0 ? (
+          <div className="rounded-xl border border-amber-500/30 bg-amber-500/[0.08] p-3 text-[12.5px] text-amber-700 dark:text-amber-300" data-testid="deploy-no-fitting-orb">
+            {namedOrb !== undefined ? (
+              <>This strategy trades through orb #{namedOrb}, which isn&apos;t in this sector. Pick an orb for it in its tool surface, or </>
+            ) : (
+              <>This strategy trades on <b>{network ?? "its venue"}</b>, and this sector has no {network ?? ""} orb yet.{" "}</>
+            )}
+            <Link to="/observatory/orbs" className="font-semibold text-primary underline">
+              Create one
+            </Link>
+            , then deploy.
+          </div>
+        ) : null}
+        {!pending && fitting.length > 0 ? (
           <>
             <label className="block space-y-1">
-              <span className="text-[11px] font-semibold text-muted-foreground uppercase">Primary orb</span>
+              <span className="text-xs font-medium text-muted-foreground">Primary orb</span>
               <select
                 value={orbId}
                 onChange={(e) => {
@@ -568,7 +493,7 @@ function DeployModal({
                 className="w-full rounded-lg border bg-background px-2.5 py-2 text-[12.5px] font-medium outline-none"
                 data-testid="deploy-primary-orb-select"
               >
-                {orbs.map((o) => (
+                {fitting.map((o) => (
                   <option key={o.id} value={o.id}>
                     {o.name} ({o.network} · {o.state})
                   </option>
@@ -577,7 +502,7 @@ function DeployModal({
             </label>
             {secondaryOrbs.length > 0 ? (
               <label className="block space-y-1">
-                <span className="text-[11px] font-semibold text-muted-foreground uppercase">Secondary orb (optional — multi-orb)</span>
+                <span className="text-xs font-medium text-muted-foreground">Secondary orb (optional — multi-orb)</span>
                 <select
                   value={secondaryOrbId}
                   onChange={(e) => setSecondaryOrbId(Number(e.target.value))}
@@ -635,7 +560,7 @@ function DeployModal({
               </button>
             </div>
           </>
-        ) : (
+        ) : pending ? (
           <>
             <div className="rounded-xl border bg-muted/30 p-3.5 text-[12.5px]">
               <div className="font-semibold">Deployment #{pending.id} awaiting approval</div>
@@ -657,7 +582,7 @@ function DeployModal({
               </button>
             </div>
           </>
-        )}
+        ) : null}
       </div>
     </ModalShell>
   );
@@ -687,7 +612,7 @@ function UpgradeModal({ open, onClose, deployment, onRefreshLive }: { open: bool
       <div className="flex items-center gap-2 border-b border-border/60 px-5 py-3.5">
         <UploadCloud className="size-4 text-primary" />
         <span className="font-outfit text-sm font-semibold">Upgrade live deployment #{deployment?.id}</span>
-        <button type="button" onClick={onClose} className="ml-auto rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground" aria-label="close">
+        <button type="button" onClick={onClose} className="ml-auto rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground relative after:absolute after:-inset-2 after:content-['']" aria-label="close">
           <X className="size-4" />
         </button>
       </div>
@@ -736,7 +661,7 @@ function UndeployModal({ open, onClose, deployment, onRefreshLive }: { open: boo
     <ModalShell open={open} onClose={onClose} widthClass="w-[480px] max-w-[calc(100vw-2rem)]">
       <div className="flex items-center gap-2 border-b border-border/60 px-5 py-3.5">
         <span className="font-outfit text-sm font-semibold">Undeploy deployment #{deployment?.id}</span>
-        <button type="button" onClick={onClose} className="ml-auto rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground" aria-label="close">
+        <button type="button" onClick={onClose} className="ml-auto rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground relative after:absolute after:-inset-2 after:content-['']" aria-label="close">
           <X className="size-4" />
         </button>
       </div>
@@ -774,118 +699,6 @@ function UndeployModal({ open, onClose, deployment, onRefreshLive }: { open: boo
   );
 }
 
-function KillModal({
-  open,
-  onClose,
-  sectorId,
-  deployment,
-  selectedOrbId,
-  kills,
-  onRefreshLive,
-}: {
-  open: boolean;
-  onClose: () => void;
-  sectorId?: number;
-  deployment: HostDeployment | null;
-  selectedOrbId?: number;
-  kills: SectorKill[];
-  onRefreshLive: () => void;
-}) {
-  const [scopeKind, setScopeKind] = React.useState<"sector" | "orb" | "strategy">(deployment ? "strategy" : "sector");
-  const [level, setLevel] = React.useState<"reduce" | "flatten">("reduce");
-  const [why, setWhy] = React.useState("Manual operator halt");
-  const [busy, setBusy] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
-
-  const handleRaise = async () => {
-    if (!sectorId) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const scope = buildKillScope(scopeKind, { sectorId, orbId: selectedOrbId, deploymentId: deployment?.id });
-      await raiseSectorKillRequest(sectorId, { scope, level, why: why.trim() || "Manual kill" });
-      onRefreshLive();
-    } catch (err) {
-      setError(getApiErrorMessage(err, "Request failed"));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleLift = async (id: string) => {
-    if (!sectorId) return;
-    setBusy(true);
-    try {
-      await liftSectorKillRequest(sectorId, id);
-      onRefreshLive();
-    } catch (err) {
-      setError(getApiErrorMessage(err, "Request failed"));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <ModalShell open={open} onClose={onClose} widthClass="w-[540px] max-w-[calc(100vw-2rem)]">
-      <div className="flex items-center gap-2 border-b border-border/60 px-5 py-3.5">
-        <OctagonX className="size-4 text-destructive" />
-        <span className="font-outfit text-sm font-semibold">Kill switch &amp; standing kills</span>
-        <button type="button" onClick={onClose} className="ml-auto rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground" aria-label="close">
-          <X className="size-4" />
-        </button>
-      </div>
-      <div className="space-y-4 overflow-y-auto p-5 text-[13px]">
-        <div className="space-y-3 rounded-xl border border-red-500/30 bg-red-500/[0.03] p-3.5">
-          <div className="grid grid-cols-2 gap-2 text-[12px]">
-            <label className="space-y-1">
-              <span className="text-[11px] font-semibold text-muted-foreground uppercase">Scope</span>
-              <select value={scopeKind} onChange={(e) => setScopeKind(e.target.value as typeof scopeKind)} className="w-full rounded-lg border bg-background px-2.5 py-1.5 font-medium">
-                {deployment ? <option value="strategy">Strategy / Deployment #{deployment.id}</option> : null}
-                {selectedOrbId ? <option value="orb">Orb #{selectedOrbId}</option> : null}
-                <option value="sector">Whole sector</option>
-              </select>
-            </label>
-            <label className="space-y-1">
-              <span className="text-[11px] font-semibold text-muted-foreground uppercase">Level</span>
-              <select value={level} onChange={(e) => setLevel(e.target.value as typeof level)} className="w-full rounded-lg border bg-background px-2.5 py-1.5 font-medium">
-                <option value="reduce">Reduce (no new entries)</option>
-                <option value="flatten">Flatten (close all open)</option>
-              </select>
-            </label>
-          </div>
-          <input value={why} onChange={(e) => setWhy(e.target.value)} className="w-full rounded-lg border bg-background px-3 py-1.5 text-[12.5px] outline-none focus:border-red-500" />
-          {error ? <div className="text-[12px] text-red-600">{error}</div> : null}
-          <button
-            type="button"
-            disabled={busy || !sectorId}
-            onClick={handleRaise}
-            className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-red-600 px-3 py-2 text-[13px] font-semibold text-white hover:opacity-90 disabled:opacity-40"
-          >
-            <Flame className="size-4" /> Raise {level} kill
-          </button>
-        </div>
-
-        {kills.length > 0 ? (
-          <div className="space-y-2">
-            <div className="text-[11px] font-semibold text-muted-foreground uppercase">Standing kills ({kills.length})</div>
-            {kills.map((k) => (
-              <div key={k.id} className="flex items-center justify-between rounded-xl border border-red-500/40 bg-red-500/[0.06] px-3 py-2 text-[12px]">
-                <div>
-                  <span className="font-semibold">{k.scope.kind} · {k.level}</span>
-                  <div className="text-muted-foreground">{k.why}</div>
-                </div>
-                <button type="button" disabled={busy} onClick={() => handleLift(k.id)} className="rounded-lg border bg-card px-2.5 py-1 font-semibold hover:bg-muted">
-                  Lift kill
-                </button>
-              </div>
-            ))}
-          </div>
-        ) : null}
-      </div>
-    </ModalShell>
-  );
-}
-
 function IssuesModal({ open, onClose, issues, onRefreshLive }: { open: boolean; onClose: () => void; issues: IssueRow[]; onRefreshLive: () => void }) {
   const [busyId, setBusyId] = React.useState<number | null>(null);
   const [error, setError] = React.useState<string | null>(null);
@@ -908,7 +721,7 @@ function IssuesModal({ open, onClose, issues, onRefreshLive }: { open: boolean; 
       <div className="flex items-center gap-2 border-b border-border/60 px-5 py-3.5">
         <AlertTriangle className="size-4 text-amber-500" />
         <span className="font-outfit text-sm font-semibold">Open sector issues ({issues.length})</span>
-        <button type="button" onClick={onClose} className="ml-auto rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground" aria-label="close">
+        <button type="button" onClick={onClose} className="ml-auto rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground relative after:absolute after:-inset-2 after:content-['']" aria-label="close">
           <X className="size-4" />
         </button>
       </div>
@@ -957,52 +770,6 @@ function IssuesModal({ open, onClose, issues, onRefreshLive }: { open: boolean; 
             </div>
           ))
         )}
-      </div>
-    </ModalShell>
-  );
-}
-
-function JsonModal({ open, onClose, doc }: { open: boolean; onClose: () => void; doc: StrategyDoc }) {
-  const [copied, setCopied] = React.useState(false);
-  const formatted = React.useMemo(() => JSON.stringify(doc, null, 2), [doc]);
-
-  const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(formatted);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
-    } catch {
-      // ignore clipboard restrictions
-    }
-  };
-
-  return (
-    <ModalShell open={open} onClose={onClose} widthClass="w-[720px] max-w-[calc(100vw-2rem)]">
-      <div className="flex items-center gap-2 border-b border-border/60 px-5 py-3.5">
-        <Braces className="size-4 text-muted-foreground" />
-        <span className="font-outfit text-sm font-semibold">Strategy JSON</span>
-        <span className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-          agentix: 2 · {doc.name}
-        </span>
-        <button
-          type="button"
-          onClick={handleCopy}
-          className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-border/80 bg-card px-2.5 py-1 text-xs font-medium text-foreground transition-[background-color,transform] duration-150 hover:bg-muted/60 active:scale-[0.96]"
-        >
-          {copied ? <Check className="size-3.5 text-emerald-500" /> : <Copy className="size-3.5 text-muted-foreground" />}
-          {copied ? "Copied" : "Copy JSON"}
-        </button>
-        <button
-          type="button"
-          onClick={onClose}
-          className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-          aria-label="close"
-        >
-          <X className="size-4" />
-        </button>
-      </div>
-      <div className="min-h-0 flex-1 overflow-auto bg-zinc-950 p-5 font-mono text-[11.5px] leading-relaxed text-zinc-200">
-        <pre>{formatted}</pre>
       </div>
     </ModalShell>
   );

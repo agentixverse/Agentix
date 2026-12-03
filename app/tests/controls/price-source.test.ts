@@ -7,7 +7,7 @@ import { isChoice, noneText, putBody } from "../../src/controls/price-source";
 
 // Recorded shapes from GET /threads (publicRelease carries `capabilities`)
 const QUOTER = { name: "paper-venue", capabilities: { market_data: { quotes: true } } };
-const PLAIN = { name: "paper-dex", capabilities: {} };
+const PLAIN = { name: "paper-net", capabilities: {} };
 const NO_QUOTES = { name: "fetcher", capabilities: { market_data: { quotes: false } } };
 
 describe("price-source screen functions", () => {

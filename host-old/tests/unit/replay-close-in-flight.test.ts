@@ -156,7 +156,7 @@ describe("F10: replay closeMission while a close is in flight", () => {
     } as never;
 
     const link = await makeInProcessInstance();
-    const replies: { connection?: string; body?: { ask?: string; status?: string; reason?: string } }[] = [];
+    const replies: { connection?: string; body?: { ask?: string; status?: string; reason?: string }; error?: { kind?: string; message?: string } }[] = [];
     const innerTake = link.take;
     link.take = (e: unknown) => {
       replies.push(JSON.parse(JSON.stringify(e)));
@@ -166,9 +166,10 @@ describe("F10: replay closeMission while a close is in flight", () => {
     const [report] = await replayBatch(batch, link);
     expect(report!.fills).toHaveLength(2);
 
+    // A failed order reaches the strategy as an error, as live's runtime sends it; a resting one as a body.
     const venueReplies = replies
       .filter((r) => r.connection === "main")
-      .map((r) => r.body!);
+      .map((r) => r.body ?? { status: "failed", reason: r.error?.message });
 
     const failed = venueReplies.find((r) => r.status === "failed");
     expect(failed?.reason).toBe("nothing to sell until what is in flight settles");

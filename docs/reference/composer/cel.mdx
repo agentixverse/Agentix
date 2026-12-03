@@ -1,6 +1,6 @@
 ---
 title: "CEL"
-description: "How formulas work in agentix: 2 — the 3 strict syntax laws, built-in now clock, Cap'n Web pure thread tool calls, and lexical scope."
+description: "How formulas work in agentix: 2 — the 3 strict syntax laws, `sys.now` clock, Cap'n Web pure thread tool calls, and lexical scope."
 ---
 
 Every decision, computation, and dynamic payload field in an `agentix: 2` strategy is a **CEL** (Common Expression Language) expression. CEL expressions are pure, terminating, statically type-checked at `check()`, and evaluated deterministically against the current cycle snapshot.
@@ -9,7 +9,7 @@ Every decision, computation, and dynamic payload field in an `agentix: 2` strate
 
 1. **One condition key:** Condition expressions always use `"if"` — on [`wait`](/reference/composer/blocks/wait), [`if`](/reference/composer/groups/if), and [`watch`](/reference/composer/groups/watch).
 2. **One expression rule:** Formula-only slots (`if`, `let.values`, `set.values`, and combinator `state` initializers) are **always bare CEL strings**. The wrapper `{ "cel": "..." }` exists **exclusively inside JSON data payloads (`call.input`)** where static JSON literals and dynamic formulas mix.
-3. **One trigger rule:** `"on"` exists **exclusively on `watch`**. `wait` derives its wakeup subscriptions statically from the rooms, live order handles, and `now` referenced in its `"if"` expression.
+3. **One trigger rule:** `"on"` exists **exclusively on `watch`**. `wait` derives its wakeup subscriptions statically from the rooms, live order handles, and `sys.now` referenced in its `"if"` expression.
 
 ```jsonc
 // Bare CEL strings in formula slots:
@@ -34,14 +34,14 @@ CEL expressions resolve names lexically from innermost to outermost scope:
 
 | Scope | Source | Example |
 |---|---|---|
-| **Built-in clock** | `now` (UTC epoch milliseconds for the current cycle; deterministic in replay) | `(now - entry.at) >= max_hold_ms` |
+| **The system** | `sys.*`: `sys.now` (UTC epoch ms for the cycle, deterministic in replay), `sys.mode`, `sys.mission`, … ([System](/reference/composer/system)) | `(sys.now - entry.at) >= max_hold_ms` |
 | **Mutable state** | `state.<name>` declared on an enclosing combinator's `state` map | `max(state.high_water, bars.body[0].close)` |
 | **Lexical bindings** | Variables bound by preceding `let` leaves or `call.as` outputs in enclosing `line` scopes | `entry.price`, `stop_ord.state`, `verdict.qty`, `atr` |
 | **Rooms** | Room names declared in top-level `rooms`, each with `{ body, as_of, age }` | `bars.body[0].close`, `quotes.body[0].bid`, `bars.age` |
 | **Inputs** | Read-only parameters declared in top-level `inputs` | `pair`, `risk_atr`, `tp_r`, `max_hold_ms` |
 | **Pure tools** | `<uses-key>.<tool>(input)` for any `pure: true` tool on a capability in `uses` | `indicators.atr({'high': ..., 'low': ..., 'close': ..., 'time_period': 14})[0]` |
 
-There is no ambient `elapsed` variable — compute elapsed time explicitly using `now` (for example, `now - entry.at >= max_hold_ms`).
+There is no ambient `elapsed` variable — compute elapsed time explicitly using `sys.now` (for example, `sys.now - entry.at >= max_hold_ms`).
 
 ## Calling Pure Thread Tools in CEL (Cap'n Web)
 
@@ -63,7 +63,7 @@ A `wait` leaf does not declare a separate trigger list. At `check()` time, Compo
 - Any `rooms` handle (`bars`, `quotes`) → wakes whenever that room delivers a new message (subject to its `wake` rule).
 - Any live `OrderHandle` binding (`stop_ord.state`) → wakes whenever the Door updates that handle from `orders.<thread>.{orb}.report` or `<orb>.amend`.
 - Any `state.<name>` key → wakes when updated.
-- `now` → wakes on the runtime clock.
+- `sys.now` → wakes on the runtime clock.
 
 If `wait.if` references none of these, `check()` refuses the strategy because the `wait` could never wake up.
 

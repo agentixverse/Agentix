@@ -81,6 +81,7 @@ describe("Thread UI v1 allow-list AST checker (U0 hostile suite)", () => {
       const files: Record<string, Uint8Array> = {
         "ui/connect.html": readFileSync(resolve(dir, "ui/connect.html")),
         "ui/card.html": readFileSync(resolve(dir, "ui/card.html")),
+        "ui/orb.html": readFileSync(resolve(dir, "ui/orb.html")),
       };
 
       expect(() => checkReleaseUi(manifest, files)).not.toThrow();
@@ -101,5 +102,43 @@ describe("Thread UI v1 allow-list AST checker (U0 hostile suite)", () => {
       expect(card.slot).toBe("card");
       expect(card.srcdoc).toContain(`Content-Security-Policy`);
     }
+  });
+});
+
+// The app's theme reaches a panel through the bridge (docs/reference/threads/panels.mdx, Theme).
+describe("a panel follows the app's theme", () => {
+  test("panel CSS may select on [data-theme] and read --agx-* tokens", () => {
+    const res = checkPanelHtml(`<style>.pane{color:var(--agx-foreground,#e6e8ee)}[data-theme="light"] .pane{border-color:var(--agx-border)}</style><main class="pane">x</main>`);
+    expect(res.canonicalHtml).toContain(`[data-theme="light"]`);
+    expect(res.canonicalHtml).toContain("var(--agx-foreground");
+  });
+
+  test("only the bridge sets data-theme: panel HTML can't", () => {
+    expect(() => checkPanelHtml(`<main data-theme="light">x</main>`)).toThrow(`panel HTML forbids attribute "data-theme"`);
+  });
+
+  test("the bridge applies the theme message: mode, preference and known tokens only", () => {
+    const script = checkPanelHtml("<p>x</p>").srcdoc.match(/<script>([\s\S]*)<\/script>/)![1]!;
+    const attrs: Record<string, string> = {};
+    const props: Record<string, string> = {};
+    let onPortMessage: ((m: { data: unknown }) => void) | null = null;
+    const listeners: Record<string, (e: unknown) => void> = {};
+    const root = { style: {} };
+    const parent = {};
+    const g = {
+      Document: { prototype: { querySelectorAll: () => [] } },
+      Element: { prototype: { closest: () => null, getAttribute: () => null, setAttribute(this: unknown, k: string, v: string) { if (this === root) attrs[k] = v; }, removeAttribute: () => {} } },
+      Node: { prototype: Object.defineProperty({}, "textContent", { set() {} }) },
+      CSSStyleDeclaration: { prototype: { setProperty(this: unknown, k: string, v: string) { if (this === root.style) props[k] = v; } } },
+      WeakMap,
+      document: { documentElement: root, addEventListener: () => {} },
+      window: { parent, addEventListener: (t: string, f: (e: unknown) => void) => (listeners[t] = f) },
+    };
+    new Function(...Object.keys(g), script)(...Object.values(g));
+    const port = { postMessage: () => {}, set onmessage(f: (m: { data: unknown }) => void) { onPortMessage = f; } };
+    listeners.message!({ source: parent, ports: [port] });
+    onPortMessage!({ data: { type: "theme", theme: { mode: "light", preference: "system", tokens: { background: "oklch(1 0 0)", foreground: "#111", evil: "red", border: "url(https://x)" } } } });
+    expect(attrs).toEqual({ "data-theme": "light", "data-theme-preference": "system" });
+    expect(props).toEqual({ "color-scheme": "light", "--agx-background": "oklch(1 0 0)", "--agx-foreground": "#111" });
   });
 });

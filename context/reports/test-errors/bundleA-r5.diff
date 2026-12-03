@@ -1,0 +1,792 @@
+diff --git a/host-old/src/api/server.ts b/host-old/src/api/server.ts
+index ac50b79..d728433 100644
+--- a/host-old/src/api/server.ts
++++ b/host-old/src/api/server.ts
+@@ -581,21 +581,21 @@ export function serve(api: Api) {
+         const sector = sectors.getSector(db, num(at));
+         const v = api.valuation();
+         if (!v) throw new Refusal(503, "the host isn't running threads, so nothing can be priced");
+-        const views = createMoneyViews({ db, price: async (asset, o) => { try { const { quote, source } = await v.quoteOf(asset, { mode: sector.mode === "paper" ? "paper" : "sector", at: o.at, sectorId: o.sectorId, orbId: o.orbId }); return { usdPerUnit: quote.bid ?? quote.ask ?? "", as_of: quote.as_of, closed: quote.closed === true, source }; } catch { return null; } } });
++        const views = createMoneyViews({ db, price: async (asset, o) => { try { const { quote, source } = await v.quoteOf(asset, { mode: sector.mode === "paper" ? "paper" : "sector", at: o.at, sectorId: o.sectorId, orbId: o.orbId }); return { bid: quote.bid, ask: quote.ask, as_of: quote.as_of, closed: quote.closed === true, source }; } catch { return null; } } });
+         return json(await views.sectorValue(sector.id));
+     },
+     "GET /orbs/:id/value": async ({ db, num, at }) => {
+         const orb = orbs.requireNotArchived(orbs.getOrb(db, num(at)));
+         const v = api.valuation();
+         if (!v) throw new Refusal(503, "the host isn't running threads, so nothing can be priced");
+-        const views = createMoneyViews({ db, price: async (asset, o) => { try { const { quote, source } = await v.quoteOf(asset, { mode: sectors.getSector(db, orb.sector_id).mode === "paper" ? "paper" : "sector", at: o.at, sectorId: o.sectorId, orbId: o.orbId }); return { usdPerUnit: quote.bid ?? quote.ask ?? "", as_of: quote.as_of, closed: quote.closed === true, source }; } catch { return null; } } });
++        const views = createMoneyViews({ db, price: async (asset, o) => { try { const { quote, source } = await v.quoteOf(asset, { mode: sectors.getSector(db, orb.sector_id).mode === "paper" ? "paper" : "sector", at: o.at, sectorId: o.sectorId, orbId: o.orbId }); return { bid: quote.bid, ask: quote.ask, as_of: quote.as_of, closed: quote.closed === true, source }; } catch { return null; } } });
+         return json(await views.orbValue(orb.id));
+     },
+     "GET /sectors/:id/figures": async ({ db, num, at }) => {
+         const sector = sectors.getSector(db, num(at));
+         const v = api.valuation();
+         if (!v) throw new Refusal(503, "the host isn't running threads, so nothing can be priced");
+-        const views = createMoneyViews({ db, price: async (asset, o) => { try { const { quote, source } = await v.quoteOf(asset, { mode: sector.mode === "paper" ? "paper" : "sector", at: o.at, sectorId: o.sectorId, orbId: o.orbId }); return { usdPerUnit: quote.bid ?? quote.ask ?? "", as_of: quote.as_of, closed: quote.closed === true, source }; } catch { return null; } } });
++        const views = createMoneyViews({ db, price: async (asset, o) => { try { const { quote, source } = await v.quoteOf(asset, { mode: sector.mode === "paper" ? "paper" : "sector", at: o.at, sectorId: o.sectorId, orbId: o.orbId }); return { bid: quote.bid, ask: quote.ask, as_of: quote.as_of, closed: quote.closed === true, source }; } catch { return null; } } });
+         return json(await views.figures(sector.id));
+     },
+     "GET /bus": async (_) => {
+@@ -679,7 +679,7 @@ export function serve(api: Api) {
+         const orb = orbs.requireNotArchived(orbs.getOrb(db, num(at)));
+         const v = api.valuation();
+         if (!v) throw new Refusal(503, "the host isn't running threads, so nothing can be priced");
+-        const views = createMoneyViews({ db, price: async (asset, o) => { try { const { quote, source } = await v.quoteOf(asset, { mode: sectors.getSector(db, orb.sector_id).mode === "paper" ? "paper" : "sector", at: o.at, sectorId: o.sectorId, orbId: o.orbId }); return { usdPerUnit: quote.bid ?? quote.ask ?? "", as_of: quote.as_of, closed: quote.closed === true, source }; } catch { return null; } } });
++        const views = createMoneyViews({ db, price: async (asset, o) => { try { const { quote, source } = await v.quoteOf(asset, { mode: sectors.getSector(db, orb.sector_id).mode === "paper" ? "paper" : "sector", at: o.at, sectorId: o.sectorId, orbId: o.orbId }); return { bid: quote.bid, ask: quote.ask, as_of: quote.as_of, closed: quote.closed === true, source }; } catch { return null; } } });
+         return json(await views.orbBalances(orb.id));
+     },
+     "GET /sectors": async ({ db }) => {
+diff --git a/host-old/src/composer/door-bridge.ts b/host-old/src/composer/door-bridge.ts
+index e567788..9fada37 100644
+--- a/host-old/src/composer/door-bridge.ts
++++ b/host-old/src/composer/door-bridge.ts
+@@ -1,10 +1,11 @@
+ import type { Database } from "bun:sqlite";
+-import { row } from "@agentix/kernel";
++import { isOneOf, row } from "@agentix/kernel";
+ import { z } from "zod";
+ import { Refusal } from "../tradespace/errors";
+ import { journalRefusal, Refused, refusalOfAsk } from "../trading/door";
+ import { fillsOf, type By } from "../trading/journal";
+ import { baseOf, Exit, readTrade, TradeRefused } from "../modes";
++import { ACTION_FINAL } from "../lifecycle/machines";
+ import { lanesOf } from "../reflex/lanes";
+ import { ExpectationTable, measureApplies, type Measure } from "../trading/expectations";
+ import { AssetList } from "../modes/assets";
+@@ -95,7 +96,7 @@ function reportOf(db: Database, ask: string, made: readonly Action[]): DoorRepor
+   const actions = made.filter((a) => a.kind !== "cancel");
+   if (!actions.length) {
+     const cancels = made.filter((a) => a.kind === "cancel");
+-    const allFinal = cancels.length > 0 && cancels.every((c) => c.state === "done" || c.state === "failed");
++    const allFinal = cancels.length > 0 && cancels.every((c) => isOneOf(ACTION_FINAL, c.state));
+     const stillOwed = cancels.some((c) => {
+       const r = row(z.object({ ask_sell: z.string().nullable(), ask_stop: z.string().nullable() }), db.query("SELECT ask_sell, ask_stop FROM actions WHERE id = ?").get(c.id));
+       return !!(r?.ask_sell || r?.ask_stop);
+@@ -192,13 +193,6 @@ export function createDoorBridge(deps: { db: Database; trading: Trading; deploym
+     if (lane.stopped_at !== null) throw new Unsendable(`lane ${ask.to} on orb ${lane.orb_id} is stopped`);
+     const coin = AssetList.safeParse(body.data.coin ?? conn.data.assets);
+     if (!coin.success) throw new Unsendable(`${ask.to} names no single coin for this order`);
+-    const i = await deps.trading.instrumentFor(lane.orb_id, coin.data, conn.data.mode);
+-    if (order.qty !== undefined && order.quote_qty !== undefined) throw new Unsendable("the order names both qty and quote_qty");
+-    // `"held"` (spot rule 8) is a sell's size the door works out at placing time: no amount is sent from here.
+-    const held = order.qty === "held";
+-    const amount = order.qty === undefined || held ? undefined : unitsOf(order.qty, i.qty_decimals, i.qty_asset);
+-    const spend = order.quote_qty === undefined ? undefined : unitsOf(order.quote_qty, i.quote_decimals, i.quote);
+-
+     // Whether it opens is the mode's to say (`openProblem`), never a side's name: one that can open is an entry, and
+     // anything else gets out of what is held. An order with no size is asked about at none, and can't open.
+     const bracket = (b: z.infer<typeof Bracket>) => ({ trigger_price: decimalText(b.trigger_price), ...(b.price !== undefined ? { price: decimalText(b.price) } : {}) });
+@@ -211,6 +205,25 @@ export function createDoorBridge(deps: { db: Database; trading: Trading; deploym
+       ...(order.stop_loss ? { stop_loss: bracket(order.stop_loss) } : {}),
+       ...(order.take_profit ? { take_profit: bracket(order.take_profit) } : {}),
+     };
++
++    // Whether it opens is known from the ask alone, placed as written (the mode reads its side, type, prices and
++    // brackets; no size is needed), so the one instrument read is decided here: an exit or a stop goes past a shut gate,
++    // an entry never reaches the thread behind one (threads/errors.mdx, the gate). An ask the mode can't read is an entry.
++    const exits = (() => {
++      try {
++        const probe = readTrade({ [conn.data.mode ?? "spot"]: { assets: coin.data, side: order.side, qty: { amount: "0", asset: coin.data[0], decimals: 0 }, ...placed } });
++        return probe.mode.openProblem(probe.ticket) !== null;
++      } catch {
++        return false;
++      }
++    })();
++    const i = await deps.trading.instrumentFor(lane.orb_id, coin.data, conn.data.mode, { urgent: exits });
++    if (order.qty !== undefined && order.quote_qty !== undefined) throw new Unsendable("the order names both qty and quote_qty");
++    // `"held"` (spot rule 8) is a sell's size the door works out at placing time: no amount is sent from here.
++    const held = order.qty === "held";
++    const amount = order.qty === undefined || held ? undefined : unitsOf(order.qty, i.qty_decimals, i.qty_asset);
++    const spend = order.quote_qty === undefined ? undefined : unitsOf(order.quote_qty, i.quote_decimals, i.quote);
++
+     const asked = {
+       [conn.data.mode ?? "spot"]: {
+         assets: coin.data,
+@@ -224,17 +237,18 @@ export function createDoorBridge(deps: { db: Database; trading: Trading; deploym
+     if (read.mode.openProblem(read.ticket) === null) {
+       if (held) throw new Unsendable("a buy can't be sized \"held\": it holds nothing yet");
+       if (amount === undefined && spend === undefined) throw new Unsendable("the order names no qty");
+-      return deps.trading.enter(ask.mission, lane.orb_id, asked, COMPOSER, { id: ask.id, to: ask.to, block: ask.block, expect: askExpectValid });
++      // The read above is the door's too: it is handed on, never made twice.
++      return deps.trading.enter(ask.mission, lane.orb_id, asked, COMPOSER, { id: ask.id, to: ask.to, block: ask.block, expect: askExpectValid }, i);
+     }
+     // An exit: a stop rests over the trade it guards (`admitStop`); any other type sells what is held, first-in,
+     // first-out, placed as asked. Both are the one close path in the door (`closingTrade`).
+     const exit = Exit.parse(placed);
+     if (exit.type === "stop_loss" || exit.type === "stop_loss_limit") {
+       if (exit.trigger_price === undefined) throw new Unsendable("the stop names no trigger_price");
+-      await deps.trading.armStop(ask.mission, exit.trigger_price, COMPOSER, { qty: held ? "held" : amount, ask: { id: ask.id, to: ask.to, block: ask.block, expect: askExpectValid }, coin: coin.data, orbId: lane.orb_id, ...(exit.price !== undefined ? { price: exit.price } : {}) });
++      await deps.trading.armStop(ask.mission, exit.trigger_price, COMPOSER, { qty: held ? "held" : amount, ask: { id: ask.id, to: ask.to, block: ask.block, expect: askExpectValid }, coin: coin.data, orbId: lane.orb_id, instrument: i, ...(exit.price !== undefined ? { price: exit.price } : {}) });
+       return deps.trading.actionsOfAsk(ask.mission, ask.id);
+     }
+-    await deps.trading.close(ask.mission, amount === undefined ? undefined : String(amount), COMPOSER, { ask: { id: ask.id, to: ask.to, block: ask.block, expect: askExpectValid }, coin: coin.data, exit, orbId: lane.orb_id, ...(held ? { held: true } : {}) });
++    await deps.trading.close(ask.mission, amount === undefined ? undefined : String(amount), COMPOSER, { ask: { id: ask.id, to: ask.to, block: ask.block, expect: askExpectValid }, coin: coin.data, exit, orbId: lane.orb_id, instrument: i, ...(held ? { held: true } : {}) });
+     return deps.trading.actionsOfAsk(ask.mission, ask.id);
+   }
+ 
+diff --git a/host-old/src/composer/wasm.ts b/host-old/src/composer/wasm.ts
+index e333843..dd8507a 100644
+--- a/host-old/src/composer/wasm.ts
++++ b/host-old/src/composer/wasm.ts
+@@ -118,7 +118,7 @@ export const evaluateThreshold: EvaluateThreshold = async (block, input) => comp
+ // compiles but crashes when run (1 / 0) or reads facts it doesn't have at run time. The door
+ // treats those crashes as violations; a policy write treats them as fine — they come to
+ // cant_say with a run-time reason, which these prefixes tell apart from parse/overload:
+-const COMPILE_ERRORS = ["it doesn't parse", "no matching overload", "undeclared reference", "no fact ", "it answered", "wasn't"] as const;
++const COMPILE_ERRORS = ["it doesn't parse", "no matching overload", "undeclared reference", "no fact ", "it answered", "wasn't", "it calls "] as const;
+ 
+ /** Whether a policy write can accept this formula: it must compile. Run-time failures are
+  * still refused when they happen, with `threshold <id> can't be evaluated` (decision 30). */
+diff --git a/host-old/src/lifecycle/machines.ts b/host-old/src/lifecycle/machines.ts
+index 6dbd180..0aec12b 100644
+--- a/host-old/src/lifecycle/machines.ts
++++ b/host-old/src/lifecycle/machines.ts
+@@ -63,6 +63,8 @@ export const ACTION_FINAL = actionMachine.final;
+ export const ACTION_IN_FLIGHT = actionMachine.states.filter((s) => !ACTION_FINAL.includes(s));
+ /** It may have left the box and nothing has answered: its orb stays frozen until it is resolved. */
+ export const ACTION_UNANSWERED: readonly ActionState[] = ["sent", "unknown"];
++/** Sent and not final: it may already have reached the venue. */
++export const ACTION_SENT_OPEN = ACTION_IN_FLIGHT.filter((s) => s !== "requested");
+ /** Asked about again: a reply that was lost, or an order the venue holds. */
+ export const ACTION_ASKED_ABOUT: readonly ActionState[] = ["unknown", "resting"];
+ 
+diff --git a/host-old/src/reflex/reconcile.ts b/host-old/src/reflex/reconcile.ts
+index 4f27ad3..e9e3a07 100644
+--- a/host-old/src/reflex/reconcile.ts
++++ b/host-old/src/reflex/reconcile.ts
+@@ -9,7 +9,7 @@ import { type Sandboxes, Statement, ThreadUnavailable } from "../sandbox/sandbox
+ import { Instrument } from "../threads/market";
+ import { onPaper } from "../threads/paper";
+ import { accounts, balancesOf, fillLegs, post, type Leg } from "../trading/books";
+-import { threadFor } from "../trading/door";
++import { recordAdopted, threadFor } from "../trading/door";
+ import { append, type By } from "../trading/journal";
+ import { liftKill, raiseKill, standingKills } from "../trading/kills";
+ import { Refusal } from "../tradespace/errors";
+@@ -352,6 +352,9 @@ export async function statementHeard(d: Database, sandboxes: Pick<Sandboxes, "st
+   const parsed = Statement.safeParse(body);
+   if (!parsed.success) return; // rubbish is no statement
+   const statement = parsed.data;
++  // A statement the record can't hold, such as one coin in two different decimals, is no statement: decided before
++  // anything here counts it as heard, so an old one can't keep a silent orb verified.
++  if (!holdable(statement)) return;
+   // Read before our newest fill, or with something on its way, it isn't of one moment with the
+   // record. The thread is alive, so this isn't silence, and the next one decides.
+   const unsettled = rows(ActionRow, d.query(`SELECT * FROM actions WHERE orb_id = ? AND state IN ${sqlList(UNSETTLED)}`).all(orb.id));
+@@ -415,6 +418,19 @@ export async function statementHeard(d: Database, sandboxes: Pick<Sandboxes, "st
+   for (const id of asks) await askAbout?.(id).catch(() => {});
+ }
+ 
++/** Whether the record can hold a statement: each coin in one count of decimals across the money it posts, its balances
++ * and its lines. A position's qty is the venue's own count, compared by its own decimals, and isn't posted. */
++function holdable(s: Statement): boolean {
++  const seen = new Map<string, number>();
++  const money = [...s.balances, ...(s.lines ?? []).flatMap((l) => l.moved ?? [])];
++  for (const m of money) {
++    const was = seen.get(m.asset);
++    if (was !== undefined && was !== m.decimals) return false;
++    seen.set(m.asset, m.decimals);
++  }
++  return true;
++}
++
+ /** On the clock: an orb that has said nothing for too long is unverified. A wait isn't silence, until it has gone on so long that nobody can check it. */
+ export function noticeSilence(d: Database, sandboxes: Pick<Sandboxes, "statementGateSince" | "gateMaxMs">, orb: { id: number; sector_id: number }, dueMs: number, now = Date.now()) {
+   const heard = heardMap(d);
+@@ -586,7 +602,6 @@ export async function adoptPosition(
+          VALUES (?, NULL, NULL, 'user', 'exploring', ?, ?, ?)`
+       ).run(orb.sector_id, cmdId, cmdHash, now).lastInsertRowid
+     );
+-    const actionId = newActionId();
+     // The adopted opening is the orb's own trade thread's mode's open, through its sample open (docs/concepts/strategies.mdx).
+     const manifest = row(z.object({ manifest: z.string() }), d.query("SELECT manifest FROM thread_registry WHERE hash = ?").get(thread.release_hash))!;
+     const trading = parseStored(JSON.parse(manifest.manifest)).capabilities.trade;
+@@ -594,10 +609,7 @@ export async function adoptPosition(
+     if (!mode) throw new Refusal(400, "the orb's trade thread declares no built trade mode to adopt through");
+     if (!mode.sampleOpen) throw new Refusal(400, `${mode.name} has no sample open to adopt through: adoption cannot open it`);
+     const trade = asJson(mode, mode.sampleOpen(assets, qty));
+-    d.query(
+-      `INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, target_id, trade, usd, trade_id, state, started_by, created_at)
+-       VALUES (?, ?, ?, ?, ?, 'trade', NULL, ?, 0, ?, 'done', 'user', ?)`
+-    ).run(actionId, orb.sector_id, orb.id, missionId, thread.id, JSON.stringify(trade), actionId, now);
++    const actionId = recordAdopted(d, { sector_id: orb.sector_id, orb_id: orb.id, mission_id: missionId, thread_id: thread.id, trade }, now);
+     append(d, {
+       sector_id: orb.sector_id,
+       mission_id: missionId,
+diff --git a/host-old/src/reflex/winding.ts b/host-old/src/reflex/winding.ts
+index 565a475..4e4f30d 100644
+--- a/host-old/src/reflex/winding.ts
++++ b/host-old/src/reflex/winding.ts
+@@ -27,7 +27,7 @@ export function finishWindDown(db: Database, deploymentId: number) {
+   const d = deployment(db, deploymentId);
+   if (!d) return;
+   // Paused counts too: a pause closes the one exploration, and nothing would ever start another (composer/missions.12).
+-  if ((d.state === "deployed" || d.state === "paused") && effectiveExplore(db, deploymentId) === "once") {
++  if (isOneOf(DEPLOYMENT_RUNNING, d.state) && effectiveExplore(db, deploymentId) === "once") {
+     const open = openMissionsOf(db, deploymentId);
+     const any = rows(z.object({ id: z.number() }), db.query("SELECT id FROM missions WHERE deployment_id = ?").all(deploymentId));
+     if (any.length && !open.length) {
+diff --git a/host-old/src/threads/kit/paper-core.js b/host-old/src/threads/kit/paper-core.js
+index 0cd3607..ff9003f 100644
+--- a/host-old/src/threads/kit/paper-core.js
++++ b/host-old/src/threads/kit/paper-core.js
+@@ -161,6 +161,7 @@ async function priceNow(env, blob, order, now) {
+   const size = decimal((BigInt(sizeQuote.amount) * 10n ** 18n) / 10n ** BigInt(sizeQuote.decimals));
+   if (market?.depth) {
+     const depth = await env.prices.depth(order.thread, assets, urgency(order));
++    now = Date.now(); // as of when the book came back: a fill is never dated before what priced it
+     if (now - depth.as_of > MAX_QUOTE_AGE_MS) return { refused: `the book is ${now - depth.as_of} ms old` };
+     if (spend !== null && side === words.openSide) {
+       // A spend order walks against the top of the book first, sized to the spend at that price; fill() caps it to what the spend actually buys at the walked average.
+@@ -180,6 +181,7 @@ async function priceNow(env, blob, order, now) {
+   }
+   if (market?.sized_quotes || market?.quotes) {
+     const quote = await readQuote(env, order.thread, assets, market.sized_quotes ? size : undefined, urgency(order));
++    now = Date.now(); // as of when the quote came back: a fill is never dated before what priced it
+     const problem = quoteProblem(quote, now, MAX_QUOTE_AGE_MS);
+     if (problem) return { refused: problem };
+     return { price: market.sized_quotes ? e18(side === words.openSide ? quote.ask : quote.bid) : atQuote(quote, side === words.openSide, blob.costs.slippage_bps), at: now, basis: { source: market.sized_quotes ? "sized_quote" : "quote", as_of: quote.as_of, bid: quote.bid, ask: quote.ask } };
+@@ -265,21 +267,23 @@ async function wake(env, blob, now) {
+     } catch {
+       continue;
+     }
+-    if (quoteProblem(quote, now, MAX_QUOTE_AGE_MS)) continue;
++    // As of when the quote came back: its age, who is eligible, and the fill's time (never before its quote).
++    const at = Date.now();
++    if (quoteProblem(quote, at, MAX_QUOTE_AGE_MS)) continue;
+     for (const order of orders) {
+-      if (!blob.resting[order.action_id] || now < order.placed_at) continue;
++      if (!blob.resting[order.action_id] || at < order.placed_at) continue;
+       const words = order.mode?.fills ?? own(order);
+       if (!words) {
+         // Only the owning sandbox retires an order naming no mode (group-head); a foreign one stays resting.
+-        if (thread === env.PAPER?.thread) finish(blob, order.action_id, { action_id: order.action_id, state: "cancelled", filled: money(0, qt(order).asset, qt(order).decimals), at: now, reason: "resting order names no mode the venue can settle", simulated: true });
++        if (thread === env.PAPER?.thread) finish(blob, order.action_id, { action_id: order.action_id, state: "cancelled", filled: money(0, qt(order).asset, qt(order).decimals), at, reason: "resting order names no mode the venue can settle", simulated: true });
+         continue;
+       }
+       // As in the bar path: a limit's fill is already slipped and capped; any other order is slipped here, once.
+       const fired = firedAtQuote(order, quote, blob.costs.slippage_bps, words);
+       if (fired === null) continue;
+       const price = order.order_type === "limit" ? fired : slipped(fired, blob.costs.slippage_bps, order.side === words.openSide);
+-      const done = fill(env, blob, order, { price, at: now, basis: { source: "quote", as_of: quote.as_of, bid: quote.bid, ask: quote.ask } });
+-      finish(blob, order.action_id, done.report ?? { action_id: order.action_id, state: "cancelled", filled: money(0, qt(order).asset, qt(order).decimals), at: now, reason: done.refused, simulated: true });
++      const done = fill(env, blob, order, { price, at, basis: { source: "quote", as_of: quote.as_of, bid: quote.bid, ask: quote.ask } });
++      finish(blob, order.action_id, done.report ?? { action_id: order.action_id, state: "cancelled", filled: money(0, qt(order).asset, qt(order).decimals), at, reason: done.refused, simulated: true });
+     }
+   }
+ }
+@@ -356,21 +360,24 @@ async function tradeNew(env, blob, args, now) {
+     } catch {
+       quote = null; // A read that fails changes nothing: the limit rests.
+     }
+-    if (quote && !quoteProblem(quote, now, MAX_QUOTE_AGE_MS)) {
++    // As of when the quote came back, after the delay: its age, the fill's time, and, resting, when it may first fill.
++    const at = Date.now();
++    order.placed_at = at;
++    if (quote && !quoteProblem(quote, at, MAX_QUOTE_AGE_MS)) {
+       const through = order.side === words.openSide ? e18(quote.ask) <= limit : e18(quote.bid) >= limit;
+       if (through) {
+-        if (args.post_only) return rejected(args, "a post_only limit that would fill on the quote is rejected, not rested", now);
++        if (args.post_only) return rejected(args, "a post_only limit that would fill on the quote is rejected, not rested", at);
+         let price = atQuote(quote, order.side === words.openSide, blob.costs.slippage_bps);
+         if (order.side === words.openSide ? price > limit : price < limit) price = limit;
+-        const done = fill(env, blob, order, { price, at: now, basis: { source: "quote", as_of: quote.as_of, bid: quote.bid, ask: quote.ask } });
+-        return done.report ?? rejected(args, done.refused, now);
++        const done = fill(env, blob, order, { price, at, basis: { source: "quote", as_of: quote.as_of, bid: quote.bid, ask: quote.ask } });
++        return done.report ?? rejected(args, done.refused, at);
+       }
+     }
+-    if (args.time_in_force === "ioc" || args.time_in_force === "fok") return rejected(args, `a ${args.time_in_force} limit that doesn't fill on the quote is rejected, not rested`, now);
++    if (args.time_in_force === "ioc" || args.time_in_force === "fok") return rejected(args, `a ${args.time_in_force} limit that doesn't fill on the quote is rejected, not rested`, at);
+     const refused = hold(env, blob, order, limit);
+-    if (refused) return rejected(args, refused, now);
++    if (refused) return rejected(args, refused, at);
+     blob.resting[action_id] = order;
+-    return { action_id, state: "resting", filled: money(0, qt(args).asset, qt(args).decimals), at: now, simulated: true };
++    return { action_id, state: "resting", filled: money(0, qt(args).asset, qt(args).decimals), at, simulated: true };
+   }
+ 
+   if (blob.costs.delay_ms > 0) await new Promise((r) => setTimeout(r, blob.costs.delay_ms));
+diff --git a/host-old/src/threads/kit/paper-kit.js b/host-old/src/threads/kit/paper-kit.js
+index 406cd60..c6071b0 100644
+--- a/host-old/src/threads/kit/paper-kit.js
++++ b/host-old/src/threads/kit/paper-kit.js
+@@ -56,6 +56,10 @@ let recentReports = [];
+ const MONEY_ROOMS = /^(statement\.|orders\.[^.]+\.report$)/;
+ let speaking = false;
+ let busy = false;
++// A venue that said wait isn't asked for its statement again until it has waited (errors rule 11): its wait, at
++// most 5 minutes, or 1 second doubling to 60, starting again once one is answered. Fills are never held back.
++let statementAt = 0;
++let statementWaitMs = 0;
+ 
+ /** The account's statement and its new fills, said once a clock message, one at a time. */
+ async function speak(env) {
+@@ -70,10 +74,16 @@ async function speak(env) {
+         speaking = false;
+       }
+     };
+-    try {
++    if (Date.now() >= statementAt) try {
+       const statement = await attempt(env, "statement", {});
++      statementAt = 0;
++      statementWaitMs = 0;
+       says("statement.{orb}", [statement], { time: statement.as_of });
+     } catch (error) {
++      if (error instanceof Says && error.kind === "rate_limited") {
++        statementWaitMs = error.retry_after_ms ? Math.min(error.retry_after_ms, 300_000) : statementWaitMs ? Math.min(statementWaitMs * 2, 60_000) : 1_000;
++        statementAt = Date.now() + statementWaitMs;
++      }
+       if (error instanceof Says && error.kind) {
+         speaking = true;
+         try {
+diff --git a/host-old/src/trading/door.ts b/host-old/src/trading/door.ts
+index 93e0274..866a670 100644
+--- a/host-old/src/trading/door.ts
++++ b/host-old/src/trading/door.ts
+@@ -231,6 +231,17 @@ function mint(db: Database, a: Omit<Action, "id" | "state" | "mismatches" | "rea
+   return row(ActionRow, db.query("SELECT * FROM actions WHERE id = ?").get(id))!;
+ }
+ 
++/** An adopted position's opening (reconciliation.mdx, adopting): the door records it as done, from the statement, and
++ * sends nothing. Only the door creates an action (door rule 1). The caller holds the transaction. */
++export function recordAdopted(db: Database, a: { sector_id: number; orb_id: number; mission_id: number; thread_id: number; trade: unknown }, at: number): string {
++  const id = newActionId();
++  db.query(
++    `INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, target_id, trade, usd, trade_id, state, started_by, created_at)
++     VALUES (?, ?, ?, ?, ?, 'trade', NULL, ?, 0, ?, 'done', 'user', ?)`
++  ).run(id, a.sector_id, a.orb_id, a.mission_id, a.thread_id, JSON.stringify(a.trade), id, at);
++  return id;
++}
++
+ function requireOpen(db: Database, missionId: number): Mission {
+   const m = getMission(db, missionId);
+   if (!m) throw new Refused("mission", `no mission ${missionId}`);
+diff --git a/host-old/src/trading/expectations.ts b/host-old/src/trading/expectations.ts
+index bb46bda..4a6e358 100644
+--- a/host-old/src/trading/expectations.ts
++++ b/host-old/src/trading/expectations.ts
+@@ -5,7 +5,8 @@
+ // from the journal and the reports (rule 4). A measurement never refuses nor closes an order
+ // (rule 5, blocks/order 12). The door's own on_miss settles the standing of the miss.
+ import type { Database } from "bun:sqlite";
+-import { row, rows } from "@agentix/kernel";
++import { row, rows, sqlList } from "@agentix/kernel";
++import { ACTION_FINAL, ACTION_SENT_OPEN, DEPLOYMENT_RUNNING } from "../lifecycle/machines";
+ import { z } from "zod";
+ import { append, type By } from "./journal";
+ import { filledOf, quoteSpentOf, tradeOf, isEntry, askedOf, type Action } from "./positions";
+@@ -573,7 +574,7 @@ export function sweepTimeouts(d: Database, now: number): void {
+     // Open actions never age out. A finished action stays only while some applicable stop is
+     // still unmeasured: its own attached bracket, or any STOP_TYPES sibling. A measured sibling
+     // releases nothing by itself (several stops may hang on one trade).
+-    d.query("SELECT id, sector_id, orb_id, mission_id, kind, trade, state, decided_price, expect, ask_block, created_at, resting_at FROM actions WHERE kind = 'trade' AND (state IN ('sent', 'unknown', 'resting') OR (state IN ('done','failed') AND EXISTS (SELECT 1 FROM journal WHERE type = 'fill' AND cause = actions.id) AND ((json_extract(trade, '$.spot.stop_loss') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM expectation_samples WHERE action_id = actions.id AND measure = 'stop_resting_seconds')) OR EXISTS (SELECT 1 FROM actions sib WHERE sib.trade_id = actions.id AND sib.kind = 'trade' AND sib.id != actions.id AND json_extract(sib.trade, '$.spot.type') IN ('stop_loss','stop','stop_loss_limit') AND NOT EXISTS (SELECT 1 FROM expectation_samples WHERE action_id = sib.id AND measure = 'stop_resting_seconds')))))").all(),
++    d.query(`SELECT id, sector_id, orb_id, mission_id, kind, trade, state, decided_price, expect, ask_block, created_at, resting_at FROM actions WHERE kind = 'trade' AND (state IN ${sqlList(ACTION_SENT_OPEN)} OR (state IN ${sqlList(ACTION_FINAL)} AND EXISTS (SELECT 1 FROM journal WHERE type = 'fill' AND cause = actions.id) AND ((json_extract(trade, '$.spot.stop_loss') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM expectation_samples WHERE action_id = actions.id AND measure = 'stop_resting_seconds')) OR EXISTS (SELECT 1 FROM actions sib WHERE sib.trade_id = actions.id AND sib.kind = 'trade' AND sib.id != actions.id AND json_extract(sib.trade, '$.spot.type') IN ('stop_loss','stop','stop_loss_limit') AND NOT EXISTS (SELECT 1 FROM expectation_samples WHERE action_id = sib.id AND measure = 'stop_resting_seconds')))))`).all(),
+   );
+   // One action's failure (e.g. its journal rejects a closed mission) must not skip the rest.
+   for (const a of open) try {
+@@ -695,7 +696,7 @@ function timerAlready(d: Database, action_id: string, measure: Measure): boolean
+ export function sweepDailyReports(d: Database, now: number): void {
+   const deployments = rows(
+     z.object({ id: z.number(), created_at: z.number() }),
+-    d.query("SELECT id, created_at FROM deployments WHERE state IN ('deployed', 'paused')").all(),
++    d.query(`SELECT id, created_at FROM deployments WHERE state IN ${sqlList(DEPLOYMENT_RUNNING)}`).all(),
+   );
+   for (const dep of deployments) {
+     // Never write a report dated before the deployment existed.
+diff --git a/host-old/src/trading/figures.ts b/host-old/src/trading/figures.ts
+index d09b6b1..07683a4 100644
+--- a/host-old/src/trading/figures.ts
++++ b/host-old/src/trading/figures.ts
+@@ -26,8 +26,11 @@ export const INFLATION = {
+   proration: "simple" as const,
+ };
+ 
++/** The price source's quote in USD, both sides as it gave them: valueInUsd takes the midpoint, and refuses a
++ * quote with one side or crossed (valuation rule 4, quote rules 10 and 12). */
+ export type Price = {
+-  usdPerUnit: string | number;
++  bid: string | null;
++  ask: string | null;
+   as_of?: number;
+   closed?: boolean;
+   source?: string;
+@@ -72,10 +75,9 @@ export function createMoneyViews(deps: {
+       const quote = await deps.price(h.asset, { at: o.at, sectorId: o.sectorId, orbId: o.orbId });
+       try {
+         if (!quote) throw new NoValue(`${source} has no price for ${h.asset}`);
+-        const p = String(quote.usdPerUnit);
+         const value = valueInUsd(
+           Money.of(h.amount, h.asset, h.decimals),
+-          { bid: p, ask: p, as_of: quote.as_of ?? o.at, closed: quote.closed === true },
++          { bid: quote.bid, ask: quote.ask, as_of: quote.as_of ?? o.at, closed: quote.closed === true },
+           { at: o.at, maxAgeMs: 60_000, source: quote.source ?? source },
+         );
+         total += value.usd.amount;
+@@ -144,10 +146,9 @@ export function createMoneyViews(deps: {
+       const quote = await deps.price(w.asset, { at: o.at, sectorId: o.sectorId });
+       try {
+         if (!quote) throw new NoValue(`${source} has no price for ${w.asset}`);
+-        const p = String(quote.usdPerUnit);
+         const value = valueInUsd(
+           Money.of(abs, w.asset, w.decimals),
+-          { bid: p, ask: p, as_of: quote.as_of ?? o.at, closed: quote.closed === true },
++          { bid: quote.bid, ask: quote.ask, as_of: quote.as_of ?? o.at, closed: quote.closed === true },
+           { at: o.at, maxAgeMs: 60_000, source: quote.source ?? source },
+         );
+         total += sign * value.usd.amount;
+@@ -195,8 +196,7 @@ export function createMoneyViews(deps: {
+         const money: MoneyWire = { amount: String(h.amount), asset: h.asset, decimals: h.decimals };
+         try {
+           if (!quote) throw new NoValue(`${sectorMode(orb.sector_id) === "paper" ? "paper-dex" : (priceSource(deps.db) ?? "paper-dex")} has no price for ${h.asset}`);
+-          const p = String(quote.usdPerUnit);
+-          const value = valueInUsd(Money.of(h.amount, h.asset, h.decimals), { bid: p, ask: p, as_of: quote.as_of ?? at, closed: quote.closed === true }, { at, maxAgeMs: 60_000, source: quote.source ?? (sectorMode(orb.sector_id) === "paper" ? "paper-dex" : (priceSource(deps.db) ?? "paper-dex")) });
++          const value = valueInUsd(Money.of(h.amount, h.asset, h.decimals), { bid: quote.bid, ask: quote.ask, as_of: quote.as_of ?? at, closed: quote.closed === true }, { at, maxAgeMs: 60_000, source: quote.source ?? (sectorMode(orb.sector_id) === "paper" ? "paper-dex" : (priceSource(deps.db) ?? "paper-dex")) });
+           out.push({ asset: h.asset, amount: money, usd: value.usd.toWire(), as_of: value.as_of });
+         } catch (error) {
+           if (!(error instanceof NoValue)) throw error;
+diff --git a/host-old/src/trading/trading.ts b/host-old/src/trading/trading.ts
+index 29aff1c..4508b10 100644
+--- a/host-old/src/trading/trading.ts
++++ b/host-old/src/trading/trading.ts
+@@ -448,7 +448,7 @@ export function createTrading(deps: {
+     if (cancels.some((c) => c.state !== "done")) return;
+     for (const c of cancels) {
+       const stop = c.target_id === null ? null : getAction(d, c.target_id);
+-      if (stop && isInFlight(stop)) await ask(stop).catch(() => {});
++      if (stop && isInFlight(stop)) await ask(stop, callTimeout, { urgent: true }).catch(() => {});
+     }
+     if (cancels.some((c) => { const stop = c.target_id === null ? null : getAction(d, c.target_id); return !!stop && isInFlight(stop); })) return;
+     if (sold()) return;
+@@ -498,7 +498,7 @@ export function createTrading(deps: {
+     if (cancel.state === "failed") { clear(); return; }
+     if (cancel.state !== "done") return;
+     let target = cancel.target_id === null ? null : getAction(d, cancel.target_id);
+-    if (target && isInFlight(target)) { await ask(target).catch(() => {}); target = getAction(d, target.id); }
++    if (target && isInFlight(target)) { await ask(target, callTimeout, { urgent: true }).catch(() => {}); target = getAction(d, target.id); }
+     if (target && isInFlight(target)) return;
+     const want = StopOwed.parse(JSON.parse(owed.ask_stop));
+     const mission = getMission(d, owed.mission_id);
+@@ -509,7 +509,7 @@ export function createTrading(deps: {
+     const targetTrade = tradeOf(target);
+     const coin = baseOf(targetTrade.mode.moves(targetTrade.ticket)).asset;
+     if (closableOf(d, owed.mission_id, coin, target.orb_id) <= 0n) { clear(); return; }
+-    const instrument = await instrumentOf(target.orb_id, target.thread_id, targetTrade.ticket.assets).catch((error) => { if (error instanceof Refused) return null; throw error; });
++    const instrument = await instrumentOf(target.orb_id, target.thread_id, targetTrade.ticket.assets, undefined, { urgent: true }).catch((error) => { if (error instanceof Refused) return null; throw error; });
+     const holder: { made: Action | null } = { made: null };
+     d.transaction(() => {
+       if (!owingStops(d, "c.id = ?", cancelId)[0]) return;
+@@ -579,7 +579,7 @@ export function createTrading(deps: {
+       // on it can go, instead of waiting for the next sweep.
+       if (a.kind === "cancel" && a.target_id) {
+         const target = getAction(d, a.target_id);
+-        if (target && isInFlight(target) && target.state !== "requested") await ask(target);
++        if (target && isInFlight(target) && target.state !== "requested") await ask(target, callTimeout, { urgent: true });
+         if (a.mission_id !== null) {
+           pruneIntents(a.mission_id);
+           const covering = (pendingClosing.get(a.mission_id) ?? []).filter((i) => i.orbs.has(a.orb_id));
+@@ -620,12 +620,12 @@ export function createTrading(deps: {
+   }
+ 
+   /** A venue's own quote, when it declares them: only it knows if its market is open. */
+-  async function venueQuote(orbId: number, threadId: number, assets: AssetList): Promise<Quote | null> {
++  async function venueQuote(orbId: number, threadId: number, assets: AssetList, o: { urgent?: boolean } = {}): Promise<Quote | null> {
+     const d = db();
+     const t = d.query("SELECT t.release_hash, t.name, o.sector_id FROM threads t JOIN orbs o ON o.id = t.orb_id WHERE t.id = ?").get(threadId) as { release_hash: string; name: string; sector_id: number };
+     if (!byHash(d, t.release_hash)?.manifest.capabilities.market_data?.quotes) return null;
+     try {
+-      const reply = await deps.sandboxes.ask({ release_hash: t.release_hash, thread: t.name, orb_id: orbId, sector_id: t.sector_id }, "quote", { assets }, { timeoutMs: Math.max(callTimeout, INSTRUMENTS_TIMEOUT_MS) });
++      const reply = await deps.sandboxes.ask({ release_hash: t.release_hash, thread: t.name, orb_id: orbId, sector_id: t.sector_id }, "quote", { assets }, { timeoutMs: Math.max(callTimeout, INSTRUMENTS_TIMEOUT_MS), ...o });
+       const quote = Quote.safeParse(reply);
+       if (!quote.success) throw new Refused("instrument", `${t.name} sent the quote for ${assetsText(assets)} in the wrong shape`);
+       return quote.data;
+@@ -727,7 +727,7 @@ export function createTrading(deps: {
+   }
+ 
+   /** Everything the door needs that can't be read inside its transaction, and the door's own question. It creates nothing. */
+-  async function prepare(c: { orb_id: number; trade: unknown }): Promise<Prepared> {
++  async function prepare(c: { orb_id: number; trade: unknown; instrument?: Instrument }): Promise<Prepared> {
+     const d = db();
+     const trade = tradeAsked(c.trade);
+     const start = { orb_id: c.orb_id, assets: trade.ticket.assets, mode: trade.mode.name };
+@@ -743,7 +743,8 @@ export function createTrading(deps: {
+         const gate = deps.sandboxes.gateOf({ thread: thread.name, orb_id: c.orb_id });
+         if (gate) throw new Refused("kind", `${thread.name} is rate limited for another ${gate.left_ms} ms, so nothing new opens`);
+       },
+-      rules: () => instrumentOf(c.orb_id, threadId, start.assets, start.mode),
++      // The composer's ask already read its instrument (door-bridge): an entry is read once, never twice.
++      rules: () => (c.instrument ? Promise.resolve(c.instrument) : instrumentOf(c.orb_id, threadId, start.assets, start.mode)),
+       venue: () => venueQuote(c.orb_id, threadId, start.assets),
+       measure: (i, held, venue) => measureUsd(c.orb_id, i, held, venue),
+       thresholds: () => checkThresholds((d.query("SELECT sector_id FROM orbs WHERE id = ?").get(c.orb_id) as { sector_id: number }).sector_id),
+@@ -773,9 +774,10 @@ export function createTrading(deps: {
+   // What the thread is sent is the tool's input (tools/trade, tools/cancel): the door's own `trade_id` stays in its record.
+   const toThread = (a: Action) => (a.kind === "cancel" ? { action_id: a.id, target: a.target_id } : { action_id: a.id, ...a.trade });
+ 
+-  /** Asks about the same id. This is the only way out of `unknown`. */
+-  async function ask(a: Action, timeoutMs = callTimeout) {
+-    const result = await deps.sandboxes.ask(scopeFor(a), "status", { action_id: a.id }, { timeoutMs });
++  /** Asks about the same id. This is the only way out of `unknown`. A question a close, a cancel or a stop depends on
++   * goes with it, past a shut gate (threads/errors.mdx, the gate: getting out never waits); any other waits. */
++  async function ask(a: Action, timeoutMs = callTimeout, o: { urgent?: boolean } = {}) {
++    const result = await deps.sandboxes.ask(scopeFor(a), "status", { action_id: a.id }, { timeoutMs, ...(o.urgent ? { urgent: true } : {}) });
+     apply(a.id, result);
+   }
+ 
+@@ -795,7 +797,7 @@ export function createTrading(deps: {
+    * What is smaller than a lot can't be sold, so it is left in the account, and the trade ends without it.
+    */
+   type CoinFit = { orbId: number; cap?: bigint; dust?: bigint; asset: string; decimals: number; assets: AssetList; instrument?: Instrument };
+-  async function closeFit(m: Mission, tradeId?: string): Promise<Partial<CoinFit>> {
++  async function closeFit(m: Mission, tradeId?: string, known?: { orbId: number; instrument: Instrument }): Promise<Partial<CoinFit>> {
+     const d = db();
+     const selected = tradeId !== undefined ? getAction(d, tradeId) : tradesOf(d, m.id)[0];
+     if (!selected || selected.mission_id !== m.id || !isEntry(selected)) return {};
+@@ -820,7 +822,8 @@ export function createTrading(deps: {
+     const stated = await statementSays();
+     const most = stated !== null && stated < left ? stated : left;
+     try {
+-      const i = await instrumentOf(selected.orb_id, selected.thread_id, assets, undefined, { urgent: true });
++      // The caller's read when it is this orb's and coin's (a composer exit, door-bridge), else an urgent one.
++      const i = known && known.orbId === selected.orb_id && sameAssets(known.instrument.assets, assets) ? known.instrument : await instrumentOf(selected.orb_id, selected.thread_id, assets, undefined, { urgent: true });
+       const fit = baseAmountOf(opened.mode.moves(opened.mode.fit(opened.mode.close(opened.ticket, { ...coin, amount: String(most) }), i, null, "close")));
+       return { orbId: selected.orb_id, cap: fit, ...(fit === 0n && most > 0n && most === left ? { dust: most } : {}), asset: coin.asset, decimals: coin.decimals, assets, instrument: i };
+     } catch (error) {
+@@ -829,12 +832,12 @@ export function createTrading(deps: {
+     }
+   }
+   const coinKey = (entry: Action) => { const t = tradeOf(entry); return `${entry.orb_id}:${assetsKey(t.ticket.assets)} ${t.mode.heldAs(t.ticket)}`; };
+-  async function closeFits(m: Mission): Promise<Map<string, CoinFit>> {
++  async function closeFits(m: Mission, known?: { orbId: number; instrument: Instrument }): Promise<Map<string, CoinFit>> {
+     const d = db();
+     const first = new Map<string, Action>();
+     for (const entry of tradesOf(d, m.id)) { const key = coinKey(entry); if (!first.has(key)) first.set(key, entry); }
+     const out = new Map<string, CoinFit>();
+-    for (const [key, entry] of first) { const fit = await closeFit(m, entry.id); if (fit.asset !== undefined) out.set(key, fit as CoinFit); }
++    for (const [key, entry] of first) { const fit = await closeFit(m, entry.id, known); if (fit.asset !== undefined) out.set(key, fit as CoinFit); }
+     return out;
+   }
+   /**
+@@ -920,12 +923,13 @@ export function createTrading(deps: {
+   }
+ 
+   /** An exit placed as asked, with the rules of the coin it sells; a sell at market needs neither. */
+-  async function placedOf(m: Mission, exit: Exit | undefined, coin: AssetList | undefined, orbId?: number, held?: boolean): Promise<Placed | undefined> {
++  async function placedOf(m: Mission, exit: Exit | undefined, coin: AssetList | undefined, orbId?: number, held?: boolean, known?: Instrument): Promise<Placed | undefined> {
+     if (!exit || exit.type === "market") return undefined;
+     const first = tradesOf(db(), m.id).find((a) => (orbId === undefined || a.orb_id === orbId) && (!coin || sameAssets(tradeOf(a).ticket.assets, coin)));
+     const assets = coin ?? (first ? tradeOf(first).ticket.assets : undefined);
+     if (!assets || !first) throw new Refused("mission", `mission ${m.id} has no trade to close`);
+-    return { exit, instrument: await instrumentOf(first.orb_id, first.thread_id, assets), asked: held ? "held" : true };
++    // Getting out never waits on a shut gate (threads/errors.mdx): the read is the caller's, or an urgent one.
++    return { exit, instrument: known ?? (await instrumentOf(first.orb_id, first.thread_id, assets, undefined, { urgent: true })), asked: held ? "held" : true };
+   }
+ 
+   /** The actions a composer ask made (runtime rule 8). One ask can make several: a sell split over trades. */
+@@ -1255,9 +1259,10 @@ export function createTrading(deps: {
+      * orb's books already hold its coin or its quote at other decimals, the order is refused here, naming both, so
+      * no fill is ever posted in two scales.
+      */
+-    async instrumentFor(orbId: number, assets: AssetList, mode?: string): Promise<Instrument> {
++    /** `urgent` for an exit or a stop, which never waits on a shut gate (threads/errors.mdx); an entry's read does. */
++    async instrumentFor(orbId: number, assets: AssetList, mode?: string, o: { urgent?: boolean } = {}): Promise<Instrument> {
+       const d = db();
+-      const i = await instrumentOf(orbId, threadFor(d, orbId, "trade").id, assets, mode);
++      const i = await instrumentOf(orbId, threadFor(d, orbId, "trade").id, assets, mode, o);
+       for (const [asset, decimals] of [[i.qty_asset, i.qty_decimals], [i.quote, i.quote_decimals]] as const) {
+         const held = rows(z.object({ decimals: z.number() }), d.query("SELECT DISTINCT decimals FROM postings WHERE orb_id = ? AND asset = ?").all(orbId, asset));
+         const other = held.find((h) => h.decimals !== decimals);
+@@ -1285,7 +1290,7 @@ export function createTrading(deps: {
+      * Admits and sends a new entry trade into an existing `exploring` or `live` mission (6.8a Q1 / 6.8b). With `ask`,
+      * an ask already sent makes nothing new: its actions are returned.
+      */
+-    async enter(missionId: number, orbId: number, rawTrade: unknown, by: By = USER, ask?: AskRef) {
++    async enter(missionId: number, orbId: number, rawTrade: unknown, by: By = USER, ask?: AskRef, instrument?: Instrument) {
+       const d = db();
+       const m = getMission(d, missionId);
+       if (!m) throw new Refusal(404, `no mission ${missionId}`);
+@@ -1296,7 +1301,7 @@ export function createTrading(deps: {
+       // The door's question refuses before the transaction too: that refusal is on the record as well.
+       let ready: Prepared;
+       try {
+-        ready = await prepare({ orb_id: orbId, trade: rawTrade });
++        ready = await prepare({ orb_id: orbId, trade: rawTrade, instrument });
+       } catch (error) {
+         if (!(error instanceof Refused)) throw error;
+         let side = "";
+@@ -1356,7 +1361,7 @@ export function createTrading(deps: {
+      * stop in the way is cancelled first; the sell follows under the same ask once it is gone (`sellAfterCancel`), so
+      * the ask is answered by the sell and never by the cancel.
+      */
+-    async close(missionId: number, qty?: string, by: By = USER, o: { ask?: AskRef; coin?: AssetList; exit?: Exit; orbId?: number; part?: number; held?: boolean } = {}) {
++    async close(missionId: number, qty?: string, by: By = USER, o: { ask?: AskRef; coin?: AssetList; exit?: Exit; orbId?: number; part?: number; held?: boolean; instrument?: Instrument } = {}) {
+       const d = db();
+       // Amount shapes are exclusive: the bridge/scout sell an absolute qty,
+       // the route sells a fraction. Both at once is a caller bug, refused here.
+@@ -1370,8 +1375,9 @@ export function createTrading(deps: {
+         return getMission(d, missionId)!;
+       }
+       let actions: Action[] = [];
+-      const fits = await closeFits(m);
+-      const placed = await placedOf(m, o.exit, o.coin, o.orbId, o.held);
++      const known = o.instrument && o.orbId !== undefined ? { orbId: o.orbId, instrument: o.instrument } : undefined;
++      const fits = await closeFits(m, known);
++      const placed = await placedOf(m, o.exit, o.coin, o.orbId, o.held, o.instrument);
+       const partial = qty === undefined ? undefined : BigInt(qty);
+       // `part` (screens rule 7): a fraction of what the mission holds, applied
+       // per coin inside the door. 1 stays the whole-close path (no partial).
+@@ -1401,7 +1407,7 @@ export function createTrading(deps: {
+ 
+ 
+     /** A stop resting at the venue: `o.qty` of `o.trade`, or as much as the door works out (`admitStop`). */
+-    async armStop(missionId: number, triggerPrice: string, by: By = USER, o: { qty?: bigint | "held"; trade?: string; ask?: AskRef; price?: string; coin?: AssetList; orbId?: number } = {}) {
++    async armStop(missionId: number, triggerPrice: string, by: By = USER, o: { qty?: bigint | "held"; trade?: string; ask?: AskRef; price?: string; coin?: AssetList; orbId?: number; instrument?: Instrument } = {}) {
+       const d = db();
+       const m = getMission(d, missionId);
+       if (!m) throw new Refusal(404, `no mission ${missionId}`);
+@@ -1413,10 +1419,13 @@ export function createTrading(deps: {
+       const coins = new Set(trades.map((a) => coinKey(a)));
+       const first = coins.size === 1 ? trades[0] : undefined;
+       const assets = first ? tradeOf(first).ticket.assets : [];
+-      const instrument = o.coin !== undefined
+-        ? await instrumentOf(first?.orb_id ?? tradesOf(d, m.id)[0]?.orb_id ?? 0, first?.thread_id ?? tradesOf(d, m.id)[0]?.thread_id ?? 0, assets)
++      // A stop never waits on a shut gate (threads/errors.mdx): the read is the caller's, or an urgent one.
++      const instrument = o.instrument
++        ? o.instrument
++        : o.coin !== undefined
++        ? await instrumentOf(first?.orb_id ?? tradesOf(d, m.id)[0]?.orb_id ?? 0, first?.thread_id ?? tradesOf(d, m.id)[0]?.thread_id ?? 0, assets, undefined, { urgent: true })
+         : first
+-          ? await instrumentOf(first.orb_id, first.thread_id, assets).catch((error) => {
++          ? await instrumentOf(first.orb_id, first.thread_id, assets, undefined, { urgent: true }).catch((error) => {
+               if (error instanceof Refused) return null;
+               throw error;
+             })
+@@ -1424,7 +1433,7 @@ export function createTrading(deps: {
+       // Prices are read before the transaction (door rule 7): read the venue's quote when a resting stop exists.
+       const coinAsset = first ? baseOf(tradeOf(first).mode.moves(tradeOf(first).ticket)).asset : undefined;
+       const preResting = activeStop(d, m, coinAsset, o.orbId);
+-      const moveQuote = preResting ? await venueQuote(preResting.orb_id, preResting.thread_id, tradeOf(preResting).ticket.assets) : null;
++      const moveQuote = preResting ? await venueQuote(preResting.orb_id, preResting.thread_id, tradeOf(preResting).ticket.assets, { urgent: true }) : null;
+       let action: Action | null = null;
+       let didMove = false;
+       d.transaction(() => {
+diff --git a/packages/composer/src/lib.rs b/packages/composer/src/lib.rs
+index 525d159..1217e1c 100644
+--- a/packages/composer/src/lib.rs
++++ b/packages/composer/src/lib.rs
+@@ -298,6 +298,12 @@ pub fn threshold(formula: &str, facts: &str) -> String {
+     if let Some(missing) = f.reads.iter().find(|n| !facts.contains_key(*n)) {
+         return cant(format!("no fact {missing}"));
+     }
++    // A function nothing offers is refused before it runs, as at save (cel rule 1): a branch that never
++    // reaches it would otherwise hide it from every check.
++    let unknown = f.unknown_functions();
++    if !unknown.is_empty() {
++        return cant(formula::not_offered(&unknown));
++    }
+     match f.run(&facts, &[], formula::Wants::Bool) {
+         Ok(v) => json!({ "result": v }).to_string(),
+         Err(why) => cant(why),
+diff --git a/packages/composer/tests/cases.rs b/packages/composer/tests/cases.rs
+index e13c4d8..3025479 100644
+--- a/packages/composer/tests/cases.rs
++++ b/packages/composer/tests/cases.rs
+@@ -26,7 +26,7 @@ fn every_strategy_case() {
+         .filter(|p| p.file_name().unwrap().to_string_lossy().starts_with("strategy-"))
+         .collect();
+     files.sort();
+-    assert_eq!(files.len(), 4, "the four strategies of build plan 6.1a");
++    assert_eq!(files.len(), 5, "the four strategies of build plan 6.1a, and 9.4b's tie inside a bar (strategy-tie.json)");
+     let (mut n, mut wrong) = (0, vec![]);
+     for path in files {
+         let cases: Vec<Value> = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+@@ -344,6 +344,11 @@ fn threshold_answers_true_false_or_cant_say() {
+     assert_eq!(at("open_missions > 2", json!({ "open_missions": 1 }))["result"], false);
+     assert_eq!(at("open_missions > 2", json!({}))["result"], "cant_say");
+     assert_eq!(at("open_missions", json!({ "open_missions": 1 }))["result"], "cant_say");
++    // A function nothing offers can't say, before it runs: even behind a branch that never reaches it.
++    let closes = at("close(0) > 1", json!({ "open_missions": 0 }));
++    assert_eq!(closes["result"], "cant_say");
++    assert!(closes["reason"].as_str().unwrap().starts_with("it calls close"), "{closes}");
++    assert_eq!(at("open_missions >= 0 || close(0) > 1", json!({ "open_missions": 0 }))["result"], "cant_say");
+     let schema: Value = serde_json::from_str(&fs::read_to_string(spec().join("schemas/composer.threshold.schema.json")).unwrap()).unwrap();
+     let (mut schemas, mut compiler) = (boon::Schemas::new(), boon::Compiler::new());
+     compiler.add_resource("s.json", schema).unwrap();
+diff --git a/packages/tradespace/src/strategy/deployments.ts b/packages/tradespace/src/strategy/deployments.ts
+index 9a360ea..da0a258 100644
+--- a/packages/tradespace/src/strategy/deployments.ts
++++ b/packages/tradespace/src/strategy/deployments.ts
+@@ -1,12 +1,14 @@
+ /**
+  * A template version fitted to a sector: fitting, awaiting your approval, deployed, wound down. Each value comes from the template, then the scout (when on), then you, and is shown with its source. A mission keeps the version it opened with.
+  *
+- * Owns:    deployments, the deployment machine
++ * Owns:    deployments, the deployment machine, deployment_lanes
+  * Offers:  —
+  * Asks:    —
+  * Today:   host-old/src/reflex/commands.ts
+  * Today:   host-old/src/reflex/winding.ts
+  * Today:   host-old/src/composer/store.ts (a composer deployment's save, written at each commit)
++ * Today:   host-old/src/composer/convert.ts (an old deployment's one venue lane, backfilled when it converts)
++ * Today:   host-old/src/tradespace/orbs.ts (stopping the lanes on an orb that stops or is archived)
+  * Was:     services/strategy/compile-service.ts (deploy, undeploy)
+  * Was:     services/trading/mission-population.ts
+  * Was:     services/strategy/compile-service.ts (fill-ins: what you didn't say, chosen and listed for your approval)
+diff --git a/packages/tradespace/src/trading/expectations.ts b/packages/tradespace/src/trading/expectations.ts
+new file mode 100644
+index 0000000..e83048d
+--- /dev/null
++++ b/packages/tradespace/src/trading/expectations.ts
+@@ -0,0 +1,11 @@
++/**
++ * What each order was expected to do, measured after it is sent: met, drifted or missed, counted per measure.
++ *
++ * Owns:    expectation_samples
++ * Offers:  —
++ * Asks:    —
++ * Today:   host-old/src/trading/expectations.ts
++ * Spec:    docs/reference/composer/expectations.mdx
++ * Status:  to move
++ */
++export {};
+diff --git a/packages/tradespace/src/trading/missions.ts b/packages/tradespace/src/trading/missions.ts
+index e39c3ba..16fd6b1 100644
+--- a/packages/tradespace/src/trading/missions.ts
++++ b/packages/tradespace/src/trading/missions.ts
+@@ -8,6 +8,7 @@
+  * Today:   the mission writes in host-old/src/trading/door.ts and host-old/src/trading/trading.ts: three writers
+  * Today:   a composer deployment's scheduled mission, started with no entry, in host-old/src/composer/schedule.ts: a fourth
+  * Today:   mission check-ins in host-old/src/composer/checkins.ts
++ * Today:   an adopted position's mission, opened by host-old/src/reflex/reconcile.ts in the adoption's transaction: a fifth
+  * Was:     services/trading/trade-action-service.ts (missions)
+  * Spec:    docs/concepts/agents.mdx#missions
+  * Status:  to merge
+diff --git a/packages/tradespace/src/trading/policy.ts b/packages/tradespace/src/trading/policy.ts
+index 3029c34..605fd1a 100644
+--- a/packages/tradespace/src/trading/policy.ts
++++ b/packages/tradespace/src/trading/policy.ts
+@@ -1,10 +1,11 @@
+ /**
+  * Your rules, stored on a place and cascaded tradespace → sector → orb; every change on the record.
+  *
+- * Owns:    policy.changed
++ * Owns:    policy.changed, tradespace_policy
+  * Offers:  —
+  * Asks:    —
+  * Today:   setPolicy in host-old/src/tradespace/sectors.ts and host-old/src/tradespace/orbs.ts
++ * Today:   the tradespace's own policy in host-old/src/tradespace/policy.ts
+  * Spec:    docs/concepts/policy.mdx
+  * Status:  to move
+  */
+diff --git a/packages/tradespace/src/trading/reconciliation.ts b/packages/tradespace/src/trading/reconciliation.ts
+index 63fa680..e73272f 100644
+--- a/packages/tradespace/src/trading/reconciliation.ts
++++ b/packages/tradespace/src/trading/reconciliation.ts
+@@ -6,6 +6,7 @@
+  * Asks:    —
+  * Today:   host-old/src/reflex/reconcile.ts (the code half)
+  * Today:   host-old/src/reflex/adjustments.ts (issues, adjusting entries, dust, fill review, the day's close)
++ * Today:   the issue an expectation's miss opens, in host-old/src/trading/expectations.ts (it writes the row itself, to avoid an import cycle)
+  * Was:     services/trading/reconciliation-service.ts
+  * Spec:    docs/reference/laws/reconciliation.mdx#the-process
+  * Status:  built, moving

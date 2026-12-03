@@ -54,24 +54,6 @@ function makeRealNetwork(name: string, opts: { fork?: boolean; offline?: boolean
   });
 }
 
-function makeRealExtension(name: string, networkId: string, opts: { fork?: boolean } = {}) {
-  return Manifest.parse({
-    name,
-    version: "1.0.0",
-    author: "test",
-    requires: { network: `${networkId}@^1` },
-    hosts: ["https://api.example.com"],
-    permissions: ["secrets"],
-    account: "Extension on example venue.",
-    capabilities: {
-      ...(opts.fork !== undefined ? { fork: opts.fork } : {}),
-      instruments: { kinds: ["spot"] },
-      trade: { spot: { order_types: ["market"] } },
-      credentials: { kinds: ["api_key"] },
-    },
-  });
-}
-
 describe("fork mode manifest & capabilities schema", () => {
   test("offline top-level boolean and capabilities.fork parse and validate", () => {
     const forkNet = makeRealNetwork("fork-net", { fork: true, offline: false });
@@ -118,7 +100,6 @@ describe("fork mode manifest & capabilities schema", () => {
   test("all bundled thread manifests declare the expected offline boolean", () => {
     const expected: Record<string, boolean> = {
       "paper-net": true,
-      "paper-dex": true,
       "indicators": true,
       "binance-testnet": false,
       "truemarkets-uat": false,
@@ -132,16 +113,13 @@ describe("fork mode manifest & capabilities schema", () => {
   });
 });
 
-describe("paper/live sector enforcement & sensible defaults in createOrb / attachExtension", () => {
+describe("paper/live sector enforcement & sensible defaults in createOrb", () => {
   test("paper sector accepts simulated threads and fork-capable real threads, and refuses live-only real threads", () => {
     const { db, cleanup } = freshDb();
     try {
       const forkNet = makeRealNetwork("fork-net", { fork: true });
       const liveOnly = makeRealNetwork("live-only");
-      const forkExt = makeRealExtension("fork-ext", "fork-net", { fork: true });
-      const liveOnlyExt = makeRealExtension("live-ext", "fork-net");
-
-      for (const m of [forkNet, liveOnly, forkExt, liveOnlyExt]) {
+      for (const m of [forkNet, liveOnly]) {
         const hash = sha256(JSON.stringify(m));
         admit(db, m, {}, hash, () => {});
       }
@@ -158,24 +136,15 @@ describe("paper/live sector enforcement & sensible defaults in createOrb / attac
       const testnetOrb = orbs.createOrb(db, { command_id: "orb-testnet", sector_id: paper.id, name: "Testnet", network: "binance-testnet" }).orb;
       expect(testnetOrb.network).toBe("binance-testnet");
 
-      // Paper sector accepts real thread with fork: true (and fork-capable extension)
-      const forkOrb = orbs.createOrb(db, { command_id: "orb-fork", sector_id: paper.id, name: "Fork Orb", network: "fork-net", extensions: ["fork-ext"] }).orb;
+      // Paper sector accepts real thread with fork: true
+      const forkOrb = orbs.createOrb(db, { command_id: "orb-fork", sector_id: paper.id, name: "Fork Orb", network: "fork-net" }).orb;
       expect(forkOrb.network).toBe("fork-net");
-      expect(forkOrb.threads.map((t) => t.name)).toEqual(["fork-net", "fork-ext"]);
+      expect(forkOrb.threads.map((t) => t.name)).toEqual(["fork-net"]);
 
       // Paper sector refuses live-only real network thread without fork: true
       expect(() =>
         orbs.createOrb(db, { command_id: "orb-live-only-in-paper", sector_id: paper.id, name: "Nope", network: "live-only" }),
       ).toThrow(new Refusal(400, "live-only does not support fork mode; it can only run in a live sector"));
-
-      // Paper sector refuses live-only real extension at createOrb and attachExtension
-      expect(() =>
-        orbs.createOrb(db, { command_id: "orb-live-ext-in-paper", sector_id: paper.id, name: "Nope Ext", network: "fork-net", extensions: ["live-ext"] }),
-      ).toThrow(new Refusal(400, "live-ext does not support fork mode; it can only run in a live sector"));
-
-      expect(() => orbs.attachExtension(db, forkOrb.id, "live-ext")).toThrow(
-        new Refusal(400, "live-ext does not support fork mode; it can only run in a live sector"),
-      );
 
       // Live sector accepts live-only real thread and refuses simulated threads
       const liveOrb = orbs.createOrb(db, { command_id: "orb-live-ok", sector_id: live.id, name: "Live OK", network: "live-only" }).orb;
@@ -267,7 +236,7 @@ describe("Studio backtest fork-mode enforcement (createTest)", () => {
         new Refusal(400, "live-bt does not support fork mode, so it cannot run in a backtest"),
       );
       expect(createTest(db, { ...base, command_id: "bt-fork", thread: "fork-bt" }).created).toBe(true);
-      expect(createTest(db, { ...base, command_id: "bt-sim", thread: "paper-dex" }).created).toBe(true);
+      expect(createTest(db, { ...base, command_id: "bt-sim", thread: "paper-net" }).created).toBe(true);
     } finally {
       cleanup();
     }
@@ -347,9 +316,20 @@ describe("publicRelease & sandbox fork-mode security guard", () => {
     }
   });
 
+  test("publicRelease exposes the thread's ui slots from manifest.ui", () => {
+    const { db, cleanup } = freshDb();
+    try {
+      const releases = listReleases(db);
+      const tm = releases.find((r) => r.name === "truemarkets-uat")!;
+      expect(publicRelease(tm).ui).toEqual(["connect", "card", "orb"]);
+    } finally {
+      cleanup();
+    }
+  });
+
   test("sandbox fork guard strips secrets capability and sets mode='fork' for real threads in paper sectors", () => {
     const forkNet = makeRealNetwork("fork-net", { fork: true });
-    const inPaper = resolveSandboxRuntime(forkNet, "paper", { isNetworkThread: true, onPaperOrb: true });
+    const inPaper = resolveSandboxRuntime(forkNet, "paper", { onPaperOrb: true });
     expect(inPaper.mode).toBe("fork");
     expect(inPaper.fork).toBe(true);
     expect(inPaper.can.secrets).toBe(false);
@@ -366,7 +346,7 @@ describe("publicRelease & sandbox fork-mode security guard", () => {
     expect(capnp).not.toContain('agentix:secrets');
 
     // In a live sector, the same real thread runs in live mode with secrets enabled
-    const inLive = resolveSandboxRuntime(forkNet, "live", { isNetworkThread: true, onPaperOrb: false });
+    const inLive = resolveSandboxRuntime(forkNet, "live", { onPaperOrb: false });
     expect(inLive.mode).toBe("live");
     expect(inLive.fork).toBe(false);
     expect(inLive.can.secrets).toBe(true);
@@ -374,7 +354,7 @@ describe("publicRelease & sandbox fork-mode security guard", () => {
     // Simulated external testnets (e.g. binance-testnet) in paper sectors keep their testnet secrets
     const testnetRaw = JSON.parse(readFileSync(join(THREADS_DIR, "binance-testnet/agx.json"), "utf8"));
     const testnet = Manifest.parse(testnetRaw);
-    const testnetInPaper = resolveSandboxRuntime(testnet, "paper", { isNetworkThread: true, onPaperOrb: false });
+    const testnetInPaper = resolveSandboxRuntime(testnet, "paper", { onPaperOrb: false });
     expect(testnetInPaper.mode).toBe("live");
     expect(testnetInPaper.fork).toBe(false);
     expect(testnetInPaper.can.secrets).toBe(true);

@@ -4,7 +4,7 @@ import { apply, type Book, decideClose, decideEntry, decideExploration, decideSt
 
 const SPOT = "spot";
 const orb = (o: Partial<OrbView> = {}): OrbView => ({
-  id: 1, sectorId: 1, state: "connected", sectorActive: true, traders: 1, openMissions: 0,
+  id: 1, sectorId: 1, state: "connected", sectorActive: true, trades: true, openMissions: 0,
   rules: { orb: {}, sector: {} }, kills: NO_KILLS, ...o,
 });
 const mission = (m: Partial<MissionView> = {}): MissionView => ({ id: 9, assets: ["x:a", "x:USDC"], state: "live", position: 10n, closable: 10n, stop: null, kills: NO_KILLS, ...m });
@@ -13,7 +13,7 @@ describe("decide", () => {
   test("starting: scope, the thread, the pair, kills, then policy, each with its reason", () => {
     expect(decideStart(orb(), { assets: ["x:a", "x:USDC"], mode: SPOT })).toBeNull();
     expect(decideStart(orb({ state: "archived" }), { assets: ["x:a", "x:USDC"], mode: SPOT })?.step).toBe("scope");
-    expect(decideStart(orb({ traders: 2 }), { assets: ["x:a", "x:USDC"], mode: SPOT })?.step).toBe("kind");
+    expect(decideStart(orb({ trades: false }), { assets: ["x:a", "x:USDC"], mode: SPOT })?.step).toBe("kind");
     // S5 withdrawn (state-machine.mdx:516): a coin may be held by several missions, so a second start isn't busy.
     expect(decideStart(orb(), { assets: ["x:a", "x:USDC"], mode: SPOT })).toBeNull();
     expect(decideStart(orb({ kills: { level: "reduce", why: ["you pressed it"] } }), { assets: ["x:a", "x:USDC"], mode: SPOT })).toEqual({ step: "kill", reason: "no new risk under reduce: you pressed it" });
@@ -85,7 +85,7 @@ describe("apply", () => {
   });
 
   test("a book in memory runs a mission to closed, and the door's rules read it", () => {
-    const book: Book = { orb: { id: 1, sectorId: 0, state: "connected", sectorActive: true, traders: 1, rules: { orb: {}, sector: {} }, kills: NO_KILLS }, missions: new Map(), next: 0 };
+    const book: Book = { orb: { id: 1, sectorId: 0, state: "connected", sectorActive: true, trades: true, rules: { orb: {}, sector: {} }, kills: NO_KILLS }, missions: new Map(), next: 0 };
     const m = apply(book, { kind: "started", assets: ["x:a", "x:USDC"] });
     expect(decideStart(orbOf(book), { assets: ["x:a", "x:USDC"], mode: SPOT })).toBeNull();
     apply(book, { kind: "sent", mission: m.id });

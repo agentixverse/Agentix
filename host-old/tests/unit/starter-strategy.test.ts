@@ -16,13 +16,13 @@ import { venueSupportsStopLoss } from "../../src/trading/expectations";
 import { installEverything } from "../fixtures/install";
 
 const THREADS_DIR = resolve(import.meta.dir, "../../../threads");
-const SAMPLE_STRATEGY_PATH = resolve(import.meta.dir, "../../../templates/sol-pullback.json");
+const SAMPLE_STRATEGY_PATH = resolve(import.meta.dir, "../../../templates/sol-pullback-paper.json");
 const SAMPLE_STRATEGY = JSON.parse(readFileSync(SAMPLE_STRATEGY_PATH, "utf8"));
 const ONE_TRADE_PATH = resolve(import.meta.dir, "../../../templates/one-trade.json");
 const ONE_TRADE_STRATEGY = JSON.parse(readFileSync(ONE_TRADE_PATH, "utf8"));
 
 function trustBundled(db: ReturnType<typeof openDatabase>) {
-  for (const name of ["paper-net", "paper-dex", "indicators", "binance-testnet"]) {
+  for (const name of ["paper-net", "indicators", "binance-testnet"]) {
     const rel = listReleases(db).find((r) => r.name === name && r.state === "scanned");
     if (rel) trustRelease(db, rel.hash);
   }
@@ -52,7 +52,7 @@ function collectNodes(node: any, out: any[] = []): any[] {
 }
 
 describe("Full starter strategy (sol-pullback on paper-net)", () => {
-  test("templates/sol-pullback.json passes Composer checks with 0 refusals and deploys cleanly with deploy inputs", async () => {
+  test("templates/sol-pullback-paper.json passes Composer checks with 0 refusals and deploys cleanly with deploy inputs", async () => {
     const { db, cleanup } = freshDb();
     try {
       trustBundled(db);
@@ -63,7 +63,6 @@ describe("Full starter strategy (sol-pullback on paper-net)", () => {
         sector_id: sector.id,
         name: "Paper Desk",
         network: "paper-net",
-        extensions: ["paper-dex"],
         starting: [{ asset: "paper:usdc", amount: "10000000000", decimals: 6 }],
       });
       orbs.connected(db, orb.id, null);
@@ -142,7 +141,7 @@ describe("Full starter strategy (sol-pullback on paper-net)", () => {
 
     // Key agentix: 2 constructs: scoped state, try-call scout, quote shock wait, trailing stop watch + amend, cancel + universal close
     expect(nodes.some((n) => n.id === "manage" && n.state && typeof n.state.high_water === "string")).toBe(true);
-    expect(nodes.some((n) => n.id === "scout_check" && n.kind === "call" && n.tool === "scout.ask" && n.try === true)).toBe(true);
+    expect(nodes.some((n) => n.id === "scout_check" && n.kind === "call" && n.tool === "sys.scout.ask" && n.try === true)).toBe(true);
     expect(nodes.some((n) => n.id === "shock_exit" && n.kind === "wait" && n.if?.includes("quotes.body[0].bid"))).toBe(true);
     expect(nodes.some((n) => n.id === "levels" && n.kind === "let" && typeof n.values?.stop === "string" && typeof n.values?.target === "string")).toBe(true);
     expect(nodes.some((n) => n.id === "place_stop" && n.kind === "call" && n.tool === "main.trade" && n.input?.spot?.type === "stop_loss")).toBe(true);
@@ -153,7 +152,7 @@ describe("Full starter strategy (sol-pullback on paper-net)", () => {
     // Top-level uses, inputs, rooms
     expect(SAMPLE_STRATEGY.uses.main).toEqual({ orb: "paper-net" });
     expect(SAMPLE_STRATEGY.uses.indicators).toEqual({ thread: "indicators" });
-    expect(SAMPLE_STRATEGY.uses.scout).toEqual({ thread: "scout", in_test: "skip" });
+    expect(SAMPLE_STRATEGY.uses.scout).toBeUndefined(); // the Scout is the system's (sys.scout.ask)
     expect(SAMPLE_STRATEGY.inputs.pair.default).toEqual(["paper:sol", "paper:usdc"]);
     expect(SAMPLE_STRATEGY.inputs.max_hold_ms.by).toBe("deploy");
     expect(Object.keys(SAMPLE_STRATEGY.rooms).sort()).toEqual(["bars", "quotes"]);
@@ -167,7 +166,7 @@ describe("Full starter strategy (sol-pullback on paper-net)", () => {
 
       const { surface } = installedSurface(db);
       const file = JSON.stringify(SAMPLE_STRATEGY);
-      const paperManifest = Manifest.parse(JSON.parse(readFileSync(`${THREADS_DIR}/paper-dex/agx.json`, "utf8")));
+      const paperManifest = Manifest.parse(JSON.parse(readFileSync(`${THREADS_DIR}/paper-net/agx.json`, "utf8")));
       const indicatorsManifest = Manifest.parse(JSON.parse(readFileSync(`${THREADS_DIR}/indicators/agx.json`, "utf8")));
 
       // Check in_test disarming for live quote room
@@ -324,10 +323,9 @@ describe("Full starter strategy (sol-pullback on paper-net)", () => {
         sector_id: sector.id,
         name: "Paper Desk 2",
         network: "paper-net",
-        extensions: ["paper-dex"],
         starting: [{ asset: "paper:usdc", amount: "10000000000", decimals: 6 }],
       });
-      const paperThread = db.query("SELECT id FROM threads WHERE orb_id = ? AND name = 'paper-dex'").get(orb.id) as { id: number };
+      const paperThread = db.query("SELECT id FROM threads WHERE orb_id = ? AND name = 'paper-net'").get(orb.id) as { id: number };
       expect(venueSupportsStopLoss(db, paperThread.id)).toBe(true);
 
       // Register a swap-only AMM thread with only `market` order_types
@@ -343,9 +341,11 @@ describe("Full starter strategy (sol-pullback on paper-net)", () => {
         }),
         Date.now(),
       );
+      // On an orb of its own: an orb has one thread.
+      const swapOrb = db.query("INSERT INTO orbs (sector_id, command_id, network, name, state, created_at) VALUES (?, 't:orb-swap', 'swap', 'Swap', 'connected', ?) RETURNING id").get(sector.id, Date.now()) as { id: number };
       const swapThread = db
-        .query("INSERT INTO threads (orb_id, name, role, release_hash, state, created_at) VALUES (?, 'swap-amm', 'extension', ?, 'attached', ?) RETURNING id")
-        .get(orb.id, swapHash, Date.now()) as { id: number };
+        .query("INSERT INTO threads (orb_id, name, role, release_hash, state, created_at) VALUES (?, 'swap-amm', 'network', ?, 'attached', ?) RETURNING id")
+        .get(swapOrb.id, swapHash, Date.now()) as { id: number };
       expect(venueSupportsStopLoss(db, swapThread.id)).toBe(false);
     } finally {
       cleanup();
@@ -368,7 +368,7 @@ describe("Full starter strategy (sol-pullback on paper-net)", () => {
       name: "stop-retire-regression",
       explore: "once",
       uses: {
-        main: { orb: "paper-dex" },
+        main: { orb: "paper-net" },
       },
       inputs: {
         pair: {
@@ -439,7 +439,7 @@ describe("Full starter strategy (sol-pullback on paper-net)", () => {
     const file = JSON.stringify(strategy);
     const surface = JSON.stringify({
       rooms: {
-        "market.paper-dex.paper:sol-paper:usdc.bar.1m": {
+        "market.paper-net.paper:sol-paper:usdc.bar.1m": {
           item: {
             type: "object",
             properties: {
@@ -454,7 +454,7 @@ describe("Full starter strategy (sol-pullback on paper-net)", () => {
         },
       },
       doors: {
-        "paper-dex": { modes: ["spot"], order_types: { spot: ["market", "limit", "stop_loss"] } },
+        "paper-net": { modes: ["spot"], order_types: { spot: ["market", "limit", "stop_loss"] } },
       },
     });
     const events = batchEvents({
@@ -466,7 +466,7 @@ describe("Full starter strategy (sol-pullback on paper-net)", () => {
       bars,
       others: {},
       data: {},
-      thread: "paper-dex",
+      thread: "paper-net",
       assets: ["paper:sol", "paper:usdc"],
       missions: [{ at: T0, mission: 23 }],
     });
@@ -489,7 +489,7 @@ describe("Full starter strategy (sol-pullback on paper-net)", () => {
     };
     const [result] = await replayBatch({
       assets: ["paper:sol", "paper:usdc"],
-      thread: "paper-dex",
+      thread: "paper-net",
       trade: { spot: { assets: ["paper:sol", "paper:usdc"], side: "buy", type: "market", qty: { amount: "1000000000000000000", asset: "paper:sol", decimals: 18 } } },
       bars,
       ms: H,

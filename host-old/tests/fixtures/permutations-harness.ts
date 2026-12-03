@@ -107,7 +107,7 @@ export const sectorOn = async (h: Host, mode = "paper") => {
   await installEverythingOver(h.call, s.id);
   return s;
 };
-export const orbBody = (sector_id: number, command_id = fresh(), extensions = ["paper-dex"]) => ({ command_id, sector_id, name: "Main", network: "paper-net", starting: [{ amount: "100000000000", asset: "paper:usdc", decimals: 6 }], extensions });
+export const orbBody = (sector_id: number, command_id = fresh()) => ({ command_id, sector_id, name: "Main", network: "paper-net", starting: [{ amount: "100000000000", asset: "paper:usdc", decimals: 6 }] });
 
 // startTrade's no-mission answer, checked: the approved deployment opened no exploration and nothing was blocked.
 export async function noExploration(h: { call: (m: string, p: string, b?: unknown) => Promise<{ status: number; body: any }> }, sectorId: number, r: { status: number; body: any }) {

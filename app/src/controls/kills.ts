@@ -31,6 +31,27 @@ export function liftBody(id: string): { id: string } {
   return { id };
 }
 
+/**
+ * The kill levels in the app's words. The host's level names (`reduce`, `freeze`, `flatten`, kill-switch.mdx)
+ * stay on the wire; every screen shows these instead: `label` on a button or a row, `detail` under it, `state`
+ * for what a standing kill has done to what it covers.
+ */
+export const KILL_LEVELS: Record<string, { label: string; detail: string; state: string }> = {
+  reduce: { label: "Drain", detail: "No new entries, exits run", state: "Draining" },
+  freeze: { label: "Freeze", detail: "Hold everything as-is", state: "Frozen" },
+  flatten: { label: "Liquidate", detail: "Sell all positions flat", state: "Liquidating" },
+};
+
+/** A level's name on screen (`reduce` → "Drain"); an unknown level shows as itself. */
+export function killLevelLabel(level: string | undefined): string {
+  return (level && KILL_LEVELS[level]?.label) ?? level ?? "";
+}
+
+/** What a standing kill of this level has done (`freeze` → "Frozen"). */
+export function killLevelState(level: string | undefined): string {
+  return (level && KILL_LEVELS[level]?.state) ?? "Stopped";
+}
+
 export type Press = { level: string; wired: boolean };
 
 /**

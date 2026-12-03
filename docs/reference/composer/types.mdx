@@ -11,7 +11,7 @@ Every name in CEL derives its static type from one of six closed sources:
 
 | Name / Binding | Static Type Source |
 |---|---|
-| `now` | Built-in `integer` (UTC epoch milliseconds). |
+| `sys.now` | Built-in `integer` (UTC epoch milliseconds). |
 | `inputs.<name>` | The input's `schema` in `inputs` (standard JSON Schema plus `{ "type": "assets", "mode": "spot" }`). |
 | `rooms.<name>` | Fixed 3-field room envelope `{ body: Item[], as_of: integer, age: integer }`, where `Item` comes from the room's declared schema on the `from` capability. |
 | `<uses-key>.<pure_tool>(...)` | Input and output JSON Schemas declared in the thread's `agx.json` (`surface.tools["<thread>.<tool>"]`). |
@@ -24,19 +24,19 @@ Every name in CEL derives its static type from one of six closed sources:
 | Type | CEL Representation | Examples |
 |---|---|---|
 | `boolean` | `bool` | `verdict.go`, `scout_res.ok`, `stop_ord.state == 'filled'` |
-| `integer` | `int` | `now`, `entry.at`, `max_hold_ms`, `bars.age` |
+| `integer` | `int` | `sys.now`, `entry.at`, `max_hold_ms`, `bars.age` |
 | `number` | `double` | `entry.price`, `entry.qty`, `risk_atr`, `atr` |
 | `string` | `string` | `stop_ord.handle`, `stop_ord.state`, `'info'` |
 | `assets` | `list<string>` | `["binance:SOL", "binance:USDT"]` (validated against the mode's asset list format) |
 | `array` | `list<T>` | `bars.body`, `bars.body.map(b, b.low)` |
-| `object` | `map` / typed record | `entry` (`OrderHandle`), `verdict` (from `scout.ask` `output_schema`) |
+| `object` | `map` / typed record | `entry` (`OrderHandle`), `verdict` (from `sys.scout.ask` `output_schema`) |
 | `null` | `null` | `entry.price` while resting, `scout_res.error` on success |
 
 ## Static Typing of `call` Outputs
 
 - **Door money calls** (`<orb>.trade`, `amend`, `cancel`, `close`) are typed from the closed Door schemas (`OrderHandle`, `AmendResult`, `CancelResult`, `CloseResult`). See [Tool Outputs](/reference/composer/tool-outputs).
-- **`scout.ask`** is typed directly from its own `input.output_schema`. Accessing a field not declared in `output_schema` is refused at `check()`.
-- **`<channel>.send` / `scout.notify`** are typed as `ChannelSendResult`; **`<channel>.ask`** is typed as `ChannelAskResult` (with `.value` typed from `input.output_schema` when provided).
+- **`sys.scout.ask`** is typed directly from its own `input.output_schema`. Accessing a field not declared in `output_schema` is refused at `check()`.
+- **`<channel>.send` / `sys.scout.notify`** are typed as `ChannelSendResult`; **`<channel>.ask`** is typed as `ChannelAskResult` (with `.value` typed from `input.output_schema` when provided).
 - **`try: true` narrowing:** When `"try": true` is set, `as` has type `TryResult<T>`. Strategies branch on `<as>.ok` before reading `<as>.value` or `<as>.error.kind`.
 
 ```jsonc

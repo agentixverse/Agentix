@@ -23,7 +23,7 @@ import api, { ApiError } from "@/api/client";
 import type { PublicRelease } from "@/threads/install";
 
 /** One installed release, as `GET /threads` answers it. */
-export interface ThreadRelease {
+export interface ThreadRelease extends Omit<PublicRelease, "waiting" | "scan" | "network"> {
   hash: string;
   name: string;
   version: string;
@@ -31,18 +31,19 @@ export interface ThreadRelease {
   trusted_by: string | null;
   scan: { flags: string[]; checked: string[]; not_checked: string[] } | null;
   kind: string;
-  group?: string | null;
   offline?: boolean;
   network?: { id?: string; custody?: string } | null;
-  requires?: { network?: string } | null;
   hosts: string[];
   permissions: string[];
   account: string | null;
   capabilities: Record<string, unknown>;
   custody: string | null;
+  sign?: { chains: string[]; contracts?: string[] };
   listens?: string[];
   calls?: string[];
   panels?: string[];
+  /** Slots the release declares (`manifest.ui` keys, server.ts `publicRelease`). */
+  ui?: string[];
   journal_types?: string[];
   // A release mid-revocation: what it is still waiting on (served by the host
   // only while state is `revoking`, server.ts:436).

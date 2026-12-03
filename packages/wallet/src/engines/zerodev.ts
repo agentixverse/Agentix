@@ -1,0 +1,488 @@
+import {
+  constants,
+  createKernelAccount,
+  createKernelAccountClient,
+  createZeroDevPaymasterClient,
+} from "@zerodev/sdk";
+import { signerToEcdsaValidator } from "@zerodev/ecdsa-validator";
+import {
+  formatUserOperationRequest,
+  getUserOperationHash,
+  type UserOperation,
+  type UserOperationReceipt,
+} from "viem/account-abstraction";
+import { createPublicClient, defineChain, http, type Chain } from "viem";
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+import {
+  parseEip155ChainId,
+  type AccountRef,
+  type Caip2,
+  type CreateAccountRequest,
+  type EngineConnectContext,
+  type EngineDescriptor,
+  type EngineHealth,
+  type EnginePlugin,
+  type EngineSession,
+  type ExportedKey,
+  type ExportKeyRequest,
+  type Hex,
+  type PreparedSend,
+  type PrepareRequest,
+  type SendStatus,
+  type SignMessageRequest,
+  type SignTypedDataRequest,
+} from "../engine";
+import { encryptLocalPrivateKey } from "./local";
+
+const KEY_PREFIX = "wallet:zerodev:key:";
+const IDEM_PREFIX = "wallet:zerodev:idem:";
+const ADDR_PREFIX = "wallet:zerodev:addr:";
+
+export const ENTRY_POINT_V07_ADDRESS: Hex =
+  "0x0000000071727De22E5E9d8BAf0edAc6f37da032";
+
+export const ZERODEV_ENGINE_DESCRIPTOR: EngineDescriptor = {
+  id: "zerodev",
+  name: "ZeroDev (Kernel 4337)",
+  kinds: ["wallet"],
+  families: ["eip155"],
+  chains: "any",
+  custody: "local",
+  account: "smart-4337",
+  export: "passphrase",
+  config: [
+    {
+      key: "projectId",
+      label: "ZeroDev Project ID",
+      help: "ZeroDev dashboard project ID used to construct v3 bundler/paymaster endpoints.",
+      required: true,
+      kind: "text",
+      placeholder: "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx",
+    },
+    {
+      key: "bundlerRpc",
+      label: "Bundler RPC URL",
+      help: "Optional custom ERC-4337 bundler RPC URL override.",
+      required: false,
+      kind: "url",
+      placeholder: "https://rpc.zerodev.app/api/v3/<projectId>/chain/<chainId>",
+    },
+    {
+      key: "paymasterRpc",
+      label: "Paymaster RPC URL",
+      help: "Optional custom paymaster RPC URL override.",
+      required: false,
+      kind: "url",
+      placeholder: "https://rpc.zerodev.app/api/v2/paymaster/<projectId>",
+    },
+    {
+      key: "sponsor",
+      label: "Gas Sponsorship",
+      help: "Enable ZeroDev paymaster gas sponsorship for UserOperations.",
+      required: false,
+      kind: "select",
+      options: [
+        { value: "on", label: "On" },
+        { value: "off", label: "Off" },
+      ],
+    },
+    {
+      key: "chains",
+      label: "Chains",
+      help: "Comma-separated CAIP-2 chains to probe and serve (e.g. eip155:84532).",
+      required: false,
+      kind: "chains",
+      placeholder: "eip155:84532",
+    },
+  ],
+  broadcastByChain: () => "engine",
+  capabilities: {
+    atomicBatch: true,
+    gasSponsorship: true,
+    sessionKeys: true,
+    signMessage: true,
+    signTypedData: true,
+  },
+};
+
+export interface ZeroDevPreparedPayload {
+  signedUserOp: UserOperation<"0.7">;
+  chain: Caip2;
+  entryPoint: Hex;
+}
+
+function makeChain(chainId: number, rpcUrl: string): Chain {
+  return defineChain({
+    id: chainId,
+    name: `eip155:${chainId}`,
+    nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+    rpcUrls: {
+      default: { http: [rpcUrl] },
+    },
+  });
+}
+
+function parseConfiguredChains(raw?: string): Caip2[] {
+  if (!raw || !raw.trim()) return ["eip155:84532"];
+  return raw
+    .split(",")
+    .map((s) => s.trim())
+    .filter((s): s is Caip2 => /^eip155:\d+$/.test(s));
+}
+
+function resolveBundlerUrl(config: Record<string, string>, chain: Caip2): string {
+  const chainId = parseEip155ChainId(chain);
+  if (config.bundlerRpc) {
+    return config.bundlerRpc.replace("{chainId}", String(chainId));
+  }
+  const projectId = config.projectId?.trim();
+  if (!projectId) {
+    throw new Error("ZeroDev engine requires config.projectId or config.bundlerRpc");
+  }
+  return `https://rpc.zerodev.app/api/v3/${projectId}/chain/${chainId}`;
+}
+
+function resolvePaymasterUrl(config: Record<string, string>, chain: Caip2): string {
+  const chainId = parseEip155ChainId(chain);
+  if (config.paymasterRpc) {
+    return config.paymasterRpc.replace("{chainId}", String(chainId));
+  }
+  return resolveBundlerUrl(config, chain);
+}
+
+function resolvePublicRpcUrl(config: Record<string, string>, chain: Caip2): string {
+  const chainId = parseEip155ChainId(chain);
+  if (config.rpcUrl) {
+    return config.rpcUrl.replace("{chainId}", String(chainId));
+  }
+  return resolveBundlerUrl(config, chain);
+}
+
+async function jsonRpcCall<T>(
+  fetchFn: typeof globalThis.fetch,
+  url: string,
+  method: string,
+  params: unknown[],
+): Promise<T> {
+  const res = await fetchFn(url, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+  });
+  if (!res.ok) {
+    throw new Error(`RPC ${method} failed with HTTP ${res.status}`);
+  }
+  const json = (await res.json()) as {
+    result?: T;
+    error?: { code?: number; message?: string };
+  };
+  if (json.error) {
+    throw new Error(`RPC ${method} error: ${json.error.message ?? JSON.stringify(json.error)}`);
+  }
+  return json.result as T;
+}
+
+class ZeroDevEngineSession implements EngineSession {
+  readonly descriptor = ZERODEV_ENGINE_DESCRIPTOR;
+  private readonly entryPoint = constants.getEntryPoint("0.7");
+  private readonly kernelVersion = constants.KERNEL_V3_1;
+
+  constructor(private readonly ctx: EngineConnectContext) {}
+
+  private get fetchFn(): typeof globalThis.fetch {
+    return this.ctx.fetch ?? globalThis.fetch;
+  }
+
+  async health(): Promise<EngineHealth> {
+    const started = performance.now();
+    const chains = parseConfiguredChains(this.ctx.config.chains);
+    const supportedChains: Caip2[] = [];
+    const errors: string[] = [];
+
+    for (const chain of chains) {
+      try {
+        const bundlerUrl = resolveBundlerUrl(this.ctx.config, chain);
+        const eps = await jsonRpcCall<string[]>(
+          this.fetchFn,
+          bundlerUrl,
+          "eth_supportedEntryPoints",
+          [],
+        );
+        const hasV07 =
+          Array.isArray(eps) &&
+          eps.some(
+            (ep) => ep.toLowerCase() === ENTRY_POINT_V07_ADDRESS.toLowerCase(),
+          );
+        if (hasV07) {
+          supportedChains.push(chain);
+        } else {
+          errors.push(`${chain}: EntryPoint v0.7 not listed`);
+        }
+      } catch (err) {
+        errors.push(`${chain}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+
+    const latencyMs = Math.round(performance.now() - started);
+    if (supportedChains.length > 0) {
+      return {
+        ok: true,
+        detail: `EntryPoint v0.7 supported on: ${supportedChains.join(", ")}`,
+        latencyMs,
+      };
+    }
+    return {
+      ok: false,
+      detail: errors.length > 0 ? errors.join("; ") : "no chains support EntryPoint v0.7",
+      latencyMs,
+    };
+  }
+
+  private async getOwnerKey(engineRef: string): Promise<Hex> {
+    const pk = await this.ctx.secrets.get(`${KEY_PREFIX}${engineRef}`);
+    if (!pk) {
+      throw new Error(`ZeroDev owner key not found for ${engineRef}`);
+    }
+    return pk as Hex;
+  }
+
+  private async buildKernelAccount(ownerPk: Hex, chain: Caip2) {
+    const chainId = parseEip155ChainId(chain);
+    const rpcUrl = resolvePublicRpcUrl(this.ctx.config, chain);
+    const viemChain = makeChain(chainId, rpcUrl);
+    const publicClient = createPublicClient({
+      chain: viemChain,
+      transport: http(rpcUrl, { fetchFn: this.fetchFn }),
+    });
+    const owner = privateKeyToAccount(ownerPk);
+    const validator = await signerToEcdsaValidator(publicClient, {
+      signer: owner,
+      entryPoint: this.entryPoint,
+      kernelVersion: this.kernelVersion,
+    });
+    const account = await createKernelAccount(publicClient, {
+      entryPoint: this.entryPoint,
+      kernelVersion: this.kernelVersion,
+      plugins: {
+        sudo: validator,
+      },
+    });
+    return { account, publicClient, viemChain };
+  }
+
+  async createAccount(req: CreateAccountRequest): Promise<AccountRef> {
+    if (req.family !== "eip155") {
+      throw new Error(`ZeroDev engine only supports eip155, got ${req.family}`);
+    }
+    const chain: Caip2 =
+      req.chain ?? parseConfiguredChains(this.ctx.config.chains)[0] ?? "eip155:84532";
+
+    const idemKey = `${IDEM_PREFIX}${req.idempotencyKey}`;
+    const existingRef = await this.ctx.secrets.get(idemKey);
+    if (existingRef) {
+      const existingAddr = await this.ctx.secrets.get(`${ADDR_PREFIX}${existingRef}`);
+      if (existingAddr) {
+        return {
+          engineRef: existingRef,
+          address: existingAddr as Hex,
+          family: "eip155",
+          accountType: "smart-4337",
+        };
+      }
+      const existingPk = await this.getOwnerKey(existingRef);
+      const { account } = await this.buildKernelAccount(existingPk, chain);
+      await this.ctx.secrets.set(`${ADDR_PREFIX}${existingRef}`, account.address);
+      return {
+        engineRef: existingRef,
+        address: account.address,
+        family: "eip155",
+        accountType: "smart-4337",
+      };
+    }
+
+    const pk = generatePrivateKey();
+    const { account } = await this.buildKernelAccount(pk, chain);
+    const engineRef = `zerodev_${account.address.toLowerCase()}`;
+    await this.ctx.secrets.set(`${KEY_PREFIX}${engineRef}`, pk);
+    await this.ctx.secrets.set(`${ADDR_PREFIX}${engineRef}`, account.address);
+    await this.ctx.secrets.set(idemKey, engineRef);
+
+    return {
+      engineRef,
+      address: account.address,
+      family: "eip155",
+      accountType: "smart-4337",
+    };
+  }
+
+  async prepare(req: PrepareRequest): Promise<PreparedSend> {
+    if (req.calls.length === 0) {
+      throw new Error("prepare requires at least one call");
+    }
+    const chainId = parseEip155ChainId(req.chain);
+    const bundlerUrl = resolveBundlerUrl(this.ctx.config, req.chain);
+    const ownerPk = await this.getOwnerKey(req.account.engineRef);
+    const { account, publicClient, viemChain } = await this.buildKernelAccount(
+      ownerPk,
+      req.chain,
+    );
+
+    const sponsorEnabled =
+      this.ctx.config.sponsor === "on" || Boolean(req.sponsor);
+
+    const paymaster = sponsorEnabled
+      ? {
+          getPaymasterData: async (userOperation: Parameters<ReturnType<typeof createZeroDevPaymasterClient>["sponsorUserOperation"]>[0]["userOperation"]) => {
+            const pm = createZeroDevPaymasterClient({
+              chain: viemChain,
+              transport: http(resolvePaymasterUrl(this.ctx.config, req.chain), {
+                fetchFn: this.fetchFn,
+              }),
+            });
+            return pm.sponsorUserOperation({ userOperation });
+          },
+        }
+      : undefined;
+
+    const kernelClient = createKernelAccountClient({
+      account,
+      chain: viemChain,
+      bundlerTransport: http(bundlerUrl, { fetchFn: this.fetchFn }),
+      client: publicClient,
+      paymaster,
+    });
+
+    const unsigned = (await kernelClient.prepareUserOperation({
+      account,
+      calls: req.calls.map((c) => ({
+        to: c.to,
+        data: c.data ?? "0x",
+        value: c.value ?? 0n,
+      })),
+    })) as UserOperation<"0.7">;
+
+    const signature = await account.signUserOperation({
+      ...unsigned,
+      chainId,
+    });
+
+    const signedUserOp: UserOperation<"0.7"> = {
+      ...unsigned,
+      signature,
+    };
+
+    const userOpHash = getUserOperationHash({
+      chainId,
+      entryPointAddress: this.entryPoint.address,
+      entryPointVersion: "0.7",
+      userOperation: signedUserOp,
+    });
+
+    const payload: ZeroDevPreparedPayload = {
+      signedUserOp,
+      chain: req.chain,
+      entryPoint: this.entryPoint.address,
+    };
+
+    return {
+      id: userOpHash,
+      broadcast: "engine",
+      userOpHash,
+      payload,
+    };
+  }
+
+  async submit(prepared: PreparedSend): Promise<{ id: string }> {
+    const payload = prepared.payload as ZeroDevPreparedPayload | undefined;
+    if (!payload?.signedUserOp || !payload.chain) {
+      throw new Error("ZeroDev submit requires a prepared payload with signedUserOp and chain");
+    }
+    const bundlerUrl = resolveBundlerUrl(this.ctx.config, payload.chain);
+    const rpcUserOp = formatUserOperationRequest(payload.signedUserOp);
+    const hash = await jsonRpcCall<Hex>(
+      this.fetchFn,
+      bundlerUrl,
+      "eth_sendUserOperation",
+      [rpcUserOp, payload.entryPoint ?? this.entryPoint.address],
+    );
+    if (hash.toLowerCase() !== prepared.id.toLowerCase()) {
+      throw new Error(
+        `Bundler returned userOpHash ${hash} which does not match prepared hash ${prepared.id}`,
+      );
+    }
+    return { id: hash };
+  }
+
+  async status(id: string, chain: Caip2): Promise<SendStatus> {
+    const bundlerUrl = resolveBundlerUrl(this.ctx.config, chain);
+    let raw: UserOperationReceipt | null = null;
+    try {
+      raw = await jsonRpcCall<UserOperationReceipt | null>(
+        this.fetchFn,
+        bundlerUrl,
+        "eth_getUserOperationReceipt",
+        [id],
+      );
+    } catch {
+      return { id, state: "pending" };
+    }
+
+    if (!raw) {
+      return { id, state: "pending" };
+    }
+
+    const actualGasCost = BigInt(raw.actualGasCost ?? 0);
+    const actualGasUsed = BigInt(raw.actualGasUsed ?? 0);
+    const effectiveGasPrice =
+      actualGasUsed > 0n ? actualGasCost / actualGasUsed : 0n;
+    const txHash = raw.receipt?.transactionHash as Hex | undefined;
+    const blockNumber =
+      raw.receipt?.blockNumber !== undefined
+        ? BigInt(raw.receipt.blockNumber)
+        : undefined;
+
+    return {
+      id,
+      state: raw.success ? "confirmed" : "failed",
+      txHash,
+      blockNumber,
+      gasUsed: actualGasUsed,
+      effectiveGasPrice,
+      detail: `actualGasCost=${actualGasCost.toString()}`,
+    };
+  }
+
+  async signMessage(req: SignMessageRequest): Promise<Hex> {
+    const pk = await this.getOwnerKey(req.account.engineRef);
+    const owner = privateKeyToAccount(pk);
+    const message =
+      typeof req.message === "string" ? req.message : { raw: req.message };
+    return owner.signMessage({ message });
+  }
+
+  async signTypedData(req: SignTypedDataRequest): Promise<Hex> {
+    const pk = await this.getOwnerKey(req.account.engineRef);
+    const owner = privateKeyToAccount(pk);
+    return owner.signTypedData({
+      domain: req.domain,
+      types: req.types,
+      primaryType: req.primaryType,
+      message: req.message,
+    });
+  }
+
+  async exportKey(req: ExportKeyRequest): Promise<ExportedKey> {
+    if (!req.passphrase) {
+      throw new Error("ZeroDev engine exportKey requires a passphrase");
+    }
+    const pk = await this.getOwnerKey(req.account.engineRef);
+    return encryptLocalPrivateKey(pk, req.passphrase);
+  }
+}
+
+export const zerodevEnginePlugin: EnginePlugin = {
+  descriptor: ZERODEV_ENGINE_DESCRIPTOR,
+  connect(ctx: EngineConnectContext): EngineSession {
+    return new ZeroDevEngineSession(ctx);
+  },
+};

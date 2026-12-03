@@ -23,6 +23,7 @@ import { Route as MainMissionsMissionIdRouteImport } from './routes/_main/missio
 import { Route as MainObservatoryAgentsRouteImport } from './routes/_main/observatory/agents'
 import { Route as MainObservatoryKillsRouteImport } from './routes/_main/observatory/kills'
 import { Route as MainObservatoryPolicyRouteImport } from './routes/_main/observatory/policy'
+import { Route as MainObservatoryThreadsRouteRouteImport } from './routes/_main/observatory/threads/route'
 import { Route as MainObservatoryOrbsIndexRouteImport } from './routes/_main/observatory/orbs/index'
 import { Route as MainObservatoryOrbsOrbIdRouteImport } from './routes/_main/observatory/orbs/$orbId'
 import { Route as MainObservatoryStrategiesIndexRouteImport } from './routes/_main/observatory/strategies/index'
@@ -30,6 +31,8 @@ import { Route as MainObservatoryStrategiesIdRouteImport } from './routes/_main/
 import { Route as MainObservatoryStrategiesNewRouteImport } from './routes/_main/observatory/strategies/new'
 import { Route as MainObservatoryThreadsIndexRouteImport } from './routes/_main/observatory/threads/index'
 import { Route as MainObservatoryThreadsIdRouteImport } from './routes/_main/observatory/threads/$id'
+import { Route as MainObservatoryTreasuryIndexRouteImport } from './routes/_main/observatory/treasury/index'
+import { Route as MainObservatoryTreasuryWalletIdRouteImport } from './routes/_main/observatory/treasury/$walletId'
 
 const AuthRouteRoute = AuthRouteRouteImport.update({
   id: '/_auth',
@@ -99,6 +102,12 @@ const MainObservatoryPolicyRoute = MainObservatoryPolicyRouteImport.update({
   path: '/observatory/policy',
   getParentRoute: () => MainRouteRoute,
 } as any)
+const MainObservatoryThreadsRouteRoute =
+  MainObservatoryThreadsRouteRouteImport.update({
+    id: '/observatory/threads',
+    path: '/observatory/threads',
+    getParentRoute: () => MainRouteRoute,
+  } as any)
 const MainObservatoryOrbsIndexRoute =
   MainObservatoryOrbsIndexRouteImport.update({
     id: '/observatory/orbs/',
@@ -131,14 +140,26 @@ const MainObservatoryStrategiesNewRoute =
   } as any)
 const MainObservatoryThreadsIndexRoute =
   MainObservatoryThreadsIndexRouteImport.update({
-    id: '/observatory/threads/',
-    path: '/observatory/threads/',
-    getParentRoute: () => MainRouteRoute,
+    id: '/',
+    path: '/',
+    getParentRoute: () => MainObservatoryThreadsRouteRoute,
   } as any)
 const MainObservatoryThreadsIdRoute =
   MainObservatoryThreadsIdRouteImport.update({
-    id: '/observatory/threads/$id',
-    path: '/observatory/threads/$id',
+    id: '/$id',
+    path: '/$id',
+    getParentRoute: () => MainObservatoryThreadsRouteRoute,
+  } as any)
+const MainObservatoryTreasuryIndexRoute =
+  MainObservatoryTreasuryIndexRouteImport.update({
+    id: '/observatory/treasury/',
+    path: '/observatory/treasury/',
+    getParentRoute: () => MainRouteRoute,
+  } as any)
+const MainObservatoryTreasuryWalletIdRoute =
+  MainObservatoryTreasuryWalletIdRouteImport.update({
+    id: '/observatory/treasury/$walletId',
+    path: '/observatory/treasury/$walletId',
     getParentRoute: () => MainRouteRoute,
   } as any)
 
@@ -149,6 +170,7 @@ export interface FileRoutesByFullPath {
   '/dashboard': typeof MainDashboardRoute
   '/history': typeof MainHistoryRoute
   '/settings': typeof MainSettingsRoute
+  '/observatory/threads': typeof MainObservatoryThreadsRouteRouteWithChildren
   '/issues/$id': typeof MainIssuesIdRoute
   '/missions/$missionId': typeof MainMissionsMissionIdRoute
   '/observatory/agents': typeof MainObservatoryAgentsRoute
@@ -159,9 +181,11 @@ export interface FileRoutesByFullPath {
   '/observatory/strategies/$id': typeof MainObservatoryStrategiesIdRoute
   '/observatory/strategies/new': typeof MainObservatoryStrategiesNewRoute
   '/observatory/threads/$id': typeof MainObservatoryThreadsIdRoute
+  '/observatory/treasury/$walletId': typeof MainObservatoryTreasuryWalletIdRoute
   '/observatory/orbs/': typeof MainObservatoryOrbsIndexRoute
   '/observatory/strategies/': typeof MainObservatoryStrategiesIndexRoute
   '/observatory/threads/': typeof MainObservatoryThreadsIndexRoute
+  '/observatory/treasury/': typeof MainObservatoryTreasuryIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof AuthIndexRoute
@@ -180,9 +204,11 @@ export interface FileRoutesByTo {
   '/observatory/strategies/$id': typeof MainObservatoryStrategiesIdRoute
   '/observatory/strategies/new': typeof MainObservatoryStrategiesNewRoute
   '/observatory/threads/$id': typeof MainObservatoryThreadsIdRoute
+  '/observatory/treasury/$walletId': typeof MainObservatoryTreasuryWalletIdRoute
   '/observatory/orbs': typeof MainObservatoryOrbsIndexRoute
   '/observatory/strategies': typeof MainObservatoryStrategiesIndexRoute
   '/observatory/threads': typeof MainObservatoryThreadsIndexRoute
+  '/observatory/treasury': typeof MainObservatoryTreasuryIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -194,6 +220,7 @@ export interface FileRoutesById {
   '/_main/history': typeof MainHistoryRoute
   '/_main/settings': typeof MainSettingsRoute
   '/_auth/': typeof AuthIndexRoute
+  '/_main/observatory/threads': typeof MainObservatoryThreadsRouteRouteWithChildren
   '/_main/issues/$id': typeof MainIssuesIdRoute
   '/_main/missions/$missionId': typeof MainMissionsMissionIdRoute
   '/_main/observatory/agents': typeof MainObservatoryAgentsRoute
@@ -204,9 +231,11 @@ export interface FileRoutesById {
   '/_main/observatory/strategies/$id': typeof MainObservatoryStrategiesIdRoute
   '/_main/observatory/strategies/new': typeof MainObservatoryStrategiesNewRoute
   '/_main/observatory/threads/$id': typeof MainObservatoryThreadsIdRoute
+  '/_main/observatory/treasury/$walletId': typeof MainObservatoryTreasuryWalletIdRoute
   '/_main/observatory/orbs/': typeof MainObservatoryOrbsIndexRoute
   '/_main/observatory/strategies/': typeof MainObservatoryStrategiesIndexRoute
   '/_main/observatory/threads/': typeof MainObservatoryThreadsIndexRoute
+  '/_main/observatory/treasury/': typeof MainObservatoryTreasuryIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -217,6 +246,7 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/history'
     | '/settings'
+    | '/observatory/threads'
     | '/issues/$id'
     | '/missions/$missionId'
     | '/observatory/agents'
@@ -227,9 +257,11 @@ export interface FileRouteTypes {
     | '/observatory/strategies/$id'
     | '/observatory/strategies/new'
     | '/observatory/threads/$id'
+    | '/observatory/treasury/$walletId'
     | '/observatory/orbs/'
     | '/observatory/strategies/'
     | '/observatory/threads/'
+    | '/observatory/treasury/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -248,9 +280,11 @@ export interface FileRouteTypes {
     | '/observatory/strategies/$id'
     | '/observatory/strategies/new'
     | '/observatory/threads/$id'
+    | '/observatory/treasury/$walletId'
     | '/observatory/orbs'
     | '/observatory/strategies'
     | '/observatory/threads'
+    | '/observatory/treasury'
   id:
     | '__root__'
     | '/_auth'
@@ -261,6 +295,7 @@ export interface FileRouteTypes {
     | '/_main/history'
     | '/_main/settings'
     | '/_auth/'
+    | '/_main/observatory/threads'
     | '/_main/issues/$id'
     | '/_main/missions/$missionId'
     | '/_main/observatory/agents'
@@ -271,9 +306,11 @@ export interface FileRouteTypes {
     | '/_main/observatory/strategies/$id'
     | '/_main/observatory/strategies/new'
     | '/_main/observatory/threads/$id'
+    | '/_main/observatory/treasury/$walletId'
     | '/_main/observatory/orbs/'
     | '/_main/observatory/strategies/'
     | '/_main/observatory/threads/'
+    | '/_main/observatory/treasury/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -381,6 +418,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MainObservatoryPolicyRouteImport
       parentRoute: typeof MainRouteRoute
     }
+    '/_main/observatory/threads': {
+      id: '/_main/observatory/threads'
+      path: '/observatory/threads'
+      fullPath: '/observatory/threads'
+      preLoaderRoute: typeof MainObservatoryThreadsRouteRouteImport
+      parentRoute: typeof MainRouteRoute
+    }
     '/_main/observatory/orbs/': {
       id: '/_main/observatory/orbs/'
       path: '/observatory/orbs'
@@ -418,16 +462,30 @@ declare module '@tanstack/react-router' {
     }
     '/_main/observatory/threads/': {
       id: '/_main/observatory/threads/'
-      path: '/observatory/threads'
+      path: '/'
       fullPath: '/observatory/threads/'
       preLoaderRoute: typeof MainObservatoryThreadsIndexRouteImport
-      parentRoute: typeof MainRouteRoute
+      parentRoute: typeof MainObservatoryThreadsRouteRoute
     }
     '/_main/observatory/threads/$id': {
       id: '/_main/observatory/threads/$id'
-      path: '/observatory/threads/$id'
+      path: '/$id'
       fullPath: '/observatory/threads/$id'
       preLoaderRoute: typeof MainObservatoryThreadsIdRouteImport
+      parentRoute: typeof MainObservatoryThreadsRouteRoute
+    }
+    '/_main/observatory/treasury/': {
+      id: '/_main/observatory/treasury/'
+      path: '/observatory/treasury'
+      fullPath: '/observatory/treasury/'
+      preLoaderRoute: typeof MainObservatoryTreasuryIndexRouteImport
+      parentRoute: typeof MainRouteRoute
+    }
+    '/_main/observatory/treasury/$walletId': {
+      id: '/_main/observatory/treasury/$walletId'
+      path: '/observatory/treasury/$walletId'
+      fullPath: '/observatory/treasury/$walletId'
+      preLoaderRoute: typeof MainObservatoryTreasuryWalletIdRouteImport
       parentRoute: typeof MainRouteRoute
     }
   }
@@ -447,11 +505,28 @@ const AuthRouteRouteWithChildren = AuthRouteRoute._addFileChildren(
   AuthRouteRouteChildren,
 )
 
+interface MainObservatoryThreadsRouteRouteChildren {
+  MainObservatoryThreadsIdRoute: typeof MainObservatoryThreadsIdRoute
+  MainObservatoryThreadsIndexRoute: typeof MainObservatoryThreadsIndexRoute
+}
+
+const MainObservatoryThreadsRouteRouteChildren: MainObservatoryThreadsRouteRouteChildren =
+  {
+    MainObservatoryThreadsIdRoute: MainObservatoryThreadsIdRoute,
+    MainObservatoryThreadsIndexRoute: MainObservatoryThreadsIndexRoute,
+  }
+
+const MainObservatoryThreadsRouteRouteWithChildren =
+  MainObservatoryThreadsRouteRoute._addFileChildren(
+    MainObservatoryThreadsRouteRouteChildren,
+  )
+
 interface MainRouteRouteChildren {
   MainSplatRoute: typeof MainSplatRoute
   MainDashboardRoute: typeof MainDashboardRoute
   MainHistoryRoute: typeof MainHistoryRoute
   MainSettingsRoute: typeof MainSettingsRoute
+  MainObservatoryThreadsRouteRoute: typeof MainObservatoryThreadsRouteRouteWithChildren
   MainIssuesIdRoute: typeof MainIssuesIdRoute
   MainMissionsMissionIdRoute: typeof MainMissionsMissionIdRoute
   MainObservatoryAgentsRoute: typeof MainObservatoryAgentsRoute
@@ -461,10 +536,10 @@ interface MainRouteRouteChildren {
   MainObservatoryOrbsOrbIdRoute: typeof MainObservatoryOrbsOrbIdRoute
   MainObservatoryStrategiesIdRoute: typeof MainObservatoryStrategiesIdRoute
   MainObservatoryStrategiesNewRoute: typeof MainObservatoryStrategiesNewRoute
-  MainObservatoryThreadsIdRoute: typeof MainObservatoryThreadsIdRoute
+  MainObservatoryTreasuryWalletIdRoute: typeof MainObservatoryTreasuryWalletIdRoute
   MainObservatoryOrbsIndexRoute: typeof MainObservatoryOrbsIndexRoute
   MainObservatoryStrategiesIndexRoute: typeof MainObservatoryStrategiesIndexRoute
-  MainObservatoryThreadsIndexRoute: typeof MainObservatoryThreadsIndexRoute
+  MainObservatoryTreasuryIndexRoute: typeof MainObservatoryTreasuryIndexRoute
 }
 
 const MainRouteRouteChildren: MainRouteRouteChildren = {
@@ -472,6 +547,8 @@ const MainRouteRouteChildren: MainRouteRouteChildren = {
   MainDashboardRoute: MainDashboardRoute,
   MainHistoryRoute: MainHistoryRoute,
   MainSettingsRoute: MainSettingsRoute,
+  MainObservatoryThreadsRouteRoute:
+    MainObservatoryThreadsRouteRouteWithChildren,
   MainIssuesIdRoute: MainIssuesIdRoute,
   MainMissionsMissionIdRoute: MainMissionsMissionIdRoute,
   MainObservatoryAgentsRoute: MainObservatoryAgentsRoute,
@@ -481,10 +558,10 @@ const MainRouteRouteChildren: MainRouteRouteChildren = {
   MainObservatoryOrbsOrbIdRoute: MainObservatoryOrbsOrbIdRoute,
   MainObservatoryStrategiesIdRoute: MainObservatoryStrategiesIdRoute,
   MainObservatoryStrategiesNewRoute: MainObservatoryStrategiesNewRoute,
-  MainObservatoryThreadsIdRoute: MainObservatoryThreadsIdRoute,
+  MainObservatoryTreasuryWalletIdRoute: MainObservatoryTreasuryWalletIdRoute,
   MainObservatoryOrbsIndexRoute: MainObservatoryOrbsIndexRoute,
   MainObservatoryStrategiesIndexRoute: MainObservatoryStrategiesIndexRoute,
-  MainObservatoryThreadsIndexRoute: MainObservatoryThreadsIndexRoute,
+  MainObservatoryTreasuryIndexRoute: MainObservatoryTreasuryIndexRoute,
 }
 
 const MainRouteRouteWithChildren = MainRouteRoute._addFileChildren(

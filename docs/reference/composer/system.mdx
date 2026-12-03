@@ -1,0 +1,66 @@
+---
+title: "System"
+description: "What every strategy has without declaring it: the clock, its own run, its missions, the journal, and the firm's roles — all under `sys`."
+---
+
+<Note>**Built.** [How to read the spec](/reference/conventions).</Note>
+
+A strategy reaches three kinds of things:
+
+| Kind | Is | Declared |
+|---|---|---|
+| **System** | The host: its clock, its record, the run itself, and the firm's roles (the Scout, you) | Never. It is always there, as `sys` |
+| **Orb** | An account: money, its venue's rooms and tools | In [`uses`](/reference/composer/uses-inputs-rooms), by orb id |
+| **Thread** | Installed code: data, compute, channels | In `uses`, by name |
+
+The system is the same for every strategy and can't be swapped, so nothing declares it. `sys`, `scout`, `user` and `journal` can't be `uses` handles (`uses.reserved`). It never moves money: money moves only through an orb.
+
+## Values
+
+Read in any formula, like any other name.
+
+| Name | Type | Is |
+|---|---|---|
+| `sys.now` | `integer` | The cycle's time, UTC epoch ms. In a test, the replayed bar's time. A `wait` that reads it wakes on the clock |
+| `sys.test` | `boolean` | Whether this run is a test |
+| `sys.mode` | `string` | `test`, `paper` or `live` |
+| `sys.deployment` | `integer \| null` | The deployment's id; null in a test of a template |
+| `sys.sector` | `integer \| null` | The sector it runs in |
+| `sys.version` | `string \| null` | The strategy version's hash |
+| `sys.orbs` | `object` | Each orb handle's orb: `{ "main": { "id": 1, "name": "gg", "network": "paper" } }` |
+| `sys.mission` | `object` | The mission this formula runs in: `{ "id": 12 }` |
+
+Any other `sys.<name>` is refused at check (`cel.unknown_name`). There is no bare `now`.
+
+```jsonc
+{ "id": "target_or_timeout", "kind": "wait", "if": "bars.body[0].close >= target || (sys.now - entry.at) >= max_hold_ms" }
+```
+
+## Tools
+
+Called with a [`call`](/reference/composer/blocks/call) leaf, as `sys.<role>.<tool>`.
+
+| Tool | Does | Answers |
+|---|---|---|
+| `sys.scout.ask` | Asks the sector's Scout, with a required `output_schema` | The answer, typed from `output_schema` ([the agent channel](/reference/composer/agent-channel)) |
+| `sys.scout.notify` | Tells the Scout something; no answer is awaited beyond delivery | `ChannelSendResult` |
+| `sys.user.ask` | Asks you, for an approval or a value | Your answer |
+| `sys.journal.note` | Writes a note to the journal: `{ "text": "...", "fields": { ... } }` | `{ "at": <ms> }`, at once |
+
+A note is the strategy's own entry, type `note`, on its deployment and its mission. It writes and goes on: nothing waits for the journal. A strategy can't write the host's own types (`reconcile.*`, `deployment.*`, …). `text` is required (`call.missing_input`); any other `sys` tool is refused (`call.unknown_tool`).
+
+```jsonc
+{ "id": "log_entry", "kind": "call", "tool": "sys.journal.note", "input": { "text": "entered on the pullback", "fields": { "price": { "cel": "entry.price" } } } }
+```
+
+## In a test
+
+The system replays like everything else, deterministically:
+
+- `sys.now` is the bar's time and `sys.mode` is `test`.
+- The Scout answers by the test's setting: yes to every entry, or the answers it recorded live. The file doesn't say; the test does. A yes is shaped to the ask's `output_schema`: a boolean is `true`, a field with a `default` takes it. A required field the schema can't decide, such as a size with no default, isn't invented: the ask goes unanswered, and the strategy's own fallback runs.
+- A note is part of the calculation, not the record: it is dropped, and nothing waits on it.
+
+## How the host gives it
+
+The host passes the run's values when it loads the strategy (`mode`, `deployment`, `sector`, `version`, `orbs`); the composer adds `now`, `test` and `mission` each cycle. A `sys.<role>` call goes out addressed to that role (`to: "scout"`), the way the host routes the Scout, you and the journal.

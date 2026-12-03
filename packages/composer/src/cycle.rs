@@ -24,6 +24,10 @@ pub struct LoadContext {
     pub inputs: BTreeMap<String, Value>,
     #[serde(default)]
     pub in_test: bool,
+    /// What the host says about this run, read as `sys.*` (mode, deployment, sector, version, orbs).
+    /// The composer adds `sys.now`, `sys.test` and `sys.mission` itself.
+    #[serde(default)]
+    pub sys: BTreeMap<String, Value>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -481,7 +485,11 @@ impl Program {
 
     fn base_bindings(&self, m: &MissionState, active_state: &BTreeMap<String, Value>) -> BTreeMap<String, Value> {
         let mut map = BTreeMap::new();
-        map.insert("now".into(), json!(self.now));
+        let mut sys: serde_json::Map<String, Value> = self.ctx.sys.clone().into_iter().collect();
+        sys.insert("now".into(), json!(self.now));
+        sys.insert("test".into(), json!(self.ctx.in_test));
+        sys.insert("mission".into(), json!({ "id": m.id }));
+        map.insert(crate::check::SYS.into(), Value::Object(sys));
         for (iname, ispec) in &self.strategy.inputs {
             if let Some(v) = self.ctx.inputs.get(iname).or(ispec.default.as_ref()) {
                 map.insert(iname.clone(), v.clone());
@@ -856,8 +864,16 @@ impl Program {
             }
             NodeKind::Call { tool, input, try_call, deadline, retries, bind_as, commit } => {
                 let mut parts = tool.splitn(2, '.');
-                let scope = parts.next().unwrap_or("").to_string();
-                let tool_name = parts.next().unwrap_or("").to_string();
+                let mut scope = parts.next().unwrap_or("").to_string();
+                let mut tool_name = parts.next().unwrap_or("").to_string();
+                // A system call goes to its role (`sys.scout.ask` → the scout's `ask`), the way the host routes it.
+                if scope == crate::check::SYS {
+                    let mut rp = tool_name.splitn(2, '.');
+                    let role = rp.next().unwrap_or("").to_string();
+                    let rest = rp.next().unwrap_or("").to_string();
+                    scope = role;
+                    tool_name = rest;
+                }
                 let money = is_money_tool(&tool_name);
 
                 // If currently waiting on a pending call, check if its reply arrived.
@@ -884,6 +900,12 @@ impl Program {
                                     }
                                     if let Some(as_name) = pc.bind_as {
                                         if pc.try_call {
+                                            // Under `try` an order is still a live handle: its updates land in `value`.
+                                            if pc.tool_name == "trade" {
+                                                if let Some(handle) = val.get("handle").and_then(Value::as_str) {
+                                                    m.live_handles.insert(handle.to_string(), as_name.clone());
+                                                }
+                                            }
                                             m.bindings.insert(
                                                 as_name,
                                                 json!({ "ok": true, "value": val, "error": null }),
@@ -962,6 +984,32 @@ impl Program {
                         return false;
                     }
                 };
+
+                // `sys.journal.note` writes and goes on: the journal doesn't answer, so nothing waits.
+                if scope == "journal" && tool_name == "note" {
+                    m.ask_seq += 1;
+                    let ask_id = format!("ask:{}:{}:{}", m.id, node.id, m.ask_seq);
+                    if !dry_run {
+                        let mut content = json!({ "block": node.id, "id": node.id, "text": resolved_input.get("text").cloned().unwrap_or(json!("")) });
+                        if let Some(f) = resolved_input.get("fields").filter(|f| f.is_object()) {
+                            content["fields"] = f.clone();
+                        }
+                        outbox.push(Ask {
+                            id: ask_id,
+                            mission: m.id,
+                            block: node.id.clone(),
+                            block_id: Some(node.id.clone()),
+                            to: scope.clone(),
+                            body: json!({ "type": "note", "content": content }),
+                        });
+                    }
+                    if let Some(as_name) = bind_as {
+                        let at = json!({ "at": self.now });
+                        m.bindings.insert(as_name.clone(), if *try_call { json!({ "ok": true, "value": at, "error": null }) } else { at });
+                    }
+                    m.set_state(&node.id, NodeState::Passed, &mut trace.lines);
+                    return false;
+                }
 
                 m.ask_seq += 1;
                 let ask_id = format!("ask:{}:{}:{}", m.id, node.id, m.ask_seq);
@@ -1051,7 +1099,16 @@ fn eval_call_input(
 }
 
 fn merge_order_handle(existing: Option<&mut Value>, update: &Value) {
-    let Some(Value::Object(dst)) = existing else { return };
+    let Some(Value::Object(outer)) = existing else { return };
+    // A `try` order is `{ ok, value, error }`: its handle's fields live in `value`.
+    let dst = if outer.contains_key("ok") && matches!(outer.get("value"), Some(Value::Object(_))) {
+        match outer.get_mut("value") {
+            Some(Value::Object(inner)) => inner,
+            _ => return,
+        }
+    } else {
+        outer
+    };
     let Some(Value::Object(src)) = Some(update) else { return };
     for (k, v) in src {
         if matches!(k.as_str(), "state" | "price" | "qty" | "trigger_price" | "slippage" | "fee_usd" | "at" | "handle") {
@@ -1268,6 +1325,15 @@ fn validate_unsupplied(strategy: &Strategy, ctx: &LoadContext) -> Vec<Refusal> {
     refusals
 }
 
+/// One word in a room's name (docs/reference/threads/assets.mdx, "In a room's name"): parts joined by `-`, with a
+/// `%`, `-`, `.` or `*` inside a part percent-encoded, as the host's `assetsSubject` and every thread write it.
+fn assets_word(list: &[String]) -> String {
+    list.iter()
+        .map(|a| a.replace('%', "%25").replace('-', "%2D").replace('.', "%2E").replace('*', "%2A"))
+        .collect::<Vec<_>>()
+        .join("-")
+}
+
 fn resolve_room_pattern(
     target: &str,
     pattern: &str,
@@ -1306,7 +1372,7 @@ fn resolve_room_pattern(
                     .filter_map(|v| v.as_str().map(String::from))
                     .collect();
                 if !joined.is_empty() {
-                    full = full.replace("{assets}", &joined.join("-"));
+                    full = full.replace("{assets}", &assets_word(&joined));
                 }
             }
         }

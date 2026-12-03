@@ -17,6 +17,7 @@
     "@agentix/harness": "workspace:*",
     "@agentix/kernel": "workspace:*",
     "@agentix/spec": "workspace:*",
+    "@agentix/wallet": "workspace:*",
     "ajv": "8.17.1",
     "bunqueue": "2.9.21",
     "css-tree": "^3.2.1",

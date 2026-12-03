@@ -85,7 +85,7 @@ describe("money views", () => {
     posting(db, "paper:eth", 10n * 10n ** 18n);
     const view = await views.sectorValue(1, NOW);
     expect(view.as_of).toBe(NOW);
-    expect(view.source).toBe("paper-dex");
+    expect(view.source).toBe("paper-net");
   });
 
   test("a paper orb's view lists all five cant_show items", async () => {

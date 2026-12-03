@@ -5,6 +5,7 @@ import type { Database } from "bun:sqlite";
 import { z } from "zod";
 import { canonicalHash, row, rows, sqlList } from "@agentix/kernel";
 import { MISSION_OPEN } from "../lifecycle/machines";
+import { boundFile } from "./orb-ref";
 
 const ProgramRow = z.object({
   file: z.string().nullable(),
@@ -69,7 +70,7 @@ export function deploymentProgram(db: Database, deploymentId: number, versionId?
   if (versionId !== undefined && versionId !== dep?.version_id) {
     const v = row(z.object({ hash: z.string(), file: z.string().nullable() }), db.query("SELECT hash, file FROM template_versions WHERE id = ?").get(versionId));
     if (!v?.file) return null;
-    return { file: materializeOpen(v.file, fittedValuesOf(r.fitted)), surface: r.surface, surface_hash: r.surface_hash, save: readVersionSaves(r.save, null).get(v.hash) ?? null };
+    return { file: boundFile(db, materializeOpen(v.file, fittedValuesOf(r.fitted))), surface: r.surface, surface_hash: r.surface_hash, save: readVersionSaves(r.save, null).get(v.hash) ?? null };
   }
   const currentHash = dep?.version_id ? row(z.object({ hash: z.string() }), db.query("SELECT hash FROM template_versions WHERE id = ?").get(dep.version_id))?.hash ?? fileHash(r.file) : fileHash(r.file);
   return { file: materializeOpen(r.file, fittedValuesOf(r.fitted)), surface: r.surface, surface_hash: r.surface_hash, save: readVersionSaves(r.save, currentHash).get(currentHash) ?? null };
@@ -145,7 +146,7 @@ export function deploymentVersions(db: Database, deploymentId: number): Deployme
     const v = row(VersionRow, db.query("SELECT id, file, hash FROM template_versions WHERE id = ?").get(id));
     if (!v?.file) continue;
     const hash = v.hash ?? fileHash(v.file);
-    byId.set(id, { versionId: id, hash, file: materializeOpen(v.file, fittedValues), surface: prog.surface, save: saves.get(hash) ?? null, current: id === dep?.version_id });
+    byId.set(id, { versionId: id, hash, file: boundFile(db, materializeOpen(v.file, fittedValues)), surface: prog.surface, save: saves.get(hash) ?? null, current: id === dep?.version_id });
   }
   const list = [...byId.values()].filter((v): v is DeploymentVersion => v !== null);
   if (!list.some((v) => v.current)) {

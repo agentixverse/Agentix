@@ -7,23 +7,26 @@ An `agentix: 2` strategy file separates **what it can talk to** (`uses`), **what
 
 ## `uses` — Object-Capability Handles
 
-Holding a handle in `uses` is both the scope and the authorization to call tools or subscribe to rooms on that capability. There are **zero ambient capabilities** — `indicators`, `scout`, `telegram`, and every trading venue must be declared explicitly.
+Holding a handle in `uses` is both the scope and the authorization to call tools or subscribe to rooms on that capability. Every orb and thread is declared explicitly: `indicators`, `telegram`, and every trading venue. Only the [system](/reference/composer/system) (`sys`: the clock, the journal, the Scout, you) is never declared, and `sys`, `scout`, `user` and `journal` can't be handles.
 
 Exactly **two** capability kinds exist:
 
 | Kind | Syntax | Scope | What it carries |
 |---|---|---|---|
-| **Orb** | `{ "orb": "<network>", "in_test"?: "pass" \| "block" \| "skip" }` | Authenticated account (`orb_id = N`) | The orb's credentials, private and public rooms (auto-resolving `{orb}`), and all tools on that orb's network and attached extensions. |
-| **Thread** | `{ "thread": "<name>", "in_test"?: "pass" \| "block" \| "skip" }` | Global / stateless thread (`orb_id = 0`) | Pure compute threads (`indicators`), agent threads (`scout`), messaging channels (`telegram`), and global data threads (`news`). Non-trading credentials (such as a Telegram `bot_token`) live in thread/tradespace secrets, never as a trading orb. |
+| **Orb** | `{ "orb": <orb id>, "in_test"?: "pass" \| "block" \| "skip" }` | Authenticated account (`orb_id = N`) | The orb's credentials, private and public rooms (auto-resolving `{orb}`), and all tools of that orb's network thread, its only thread. |
+| **Thread** | `{ "thread": "<name>", "in_test"?: "pass" \| "block" \| "skip" }` | Global / stateless thread (`orb_id = 0`) | Pure compute threads (`indicators`), messaging channels (`telegram`), and global data threads (`news`). Non-trading credentials (such as a Telegram `bot_token`) live in thread/tradespace secrets, never as a trading orb. |
 
 ```jsonc
 "uses": {
-  "main":       { "orb": "binance-testnet" },
+  "main":       { "orb": 1 },
   "indicators": { "thread": "indicators" },
-  "scout":      { "thread": "scout",    "in_test": "skip" },
   "tg":         { "thread": "telegram", "in_test": "skip" }
 }
 ```
+
+### An orb is named by its id
+
+A strategy is written for one account, so an `orb` handle names that orb by its id: `{ "orb": 1 }`. The orb's network thread comes from the orb, and so do its rooms and tools. When the strategy runs (a check, a backtest, a deployment), the Host binds each id to the orb's network thread; the template version keeps the id as written, and the deployment's lanes are those orbs. An id with no orb is refused by handle (`uses.main: there is no orb 9`). Files written before this rule name a network thread as a string, and still run.
 
 ### `in_test` Policy on Capabilities
 
@@ -80,7 +83,7 @@ Room patterns are written **relative to their `from` capability** in `uses` — 
 }
 ```
 
-When `from` points to an `orb` capability (`main`), the Host resolves `market.{assets}.bar.5m` to `market.<thread>.{assets}.bar.5m` and binds `orb_id`, supporting private/authenticated rooms identically to public ones.
+When `from` points to an `orb` capability (`main`), the Host resolves `market.{assets}.bar.5m` to `market.<thread>.{assets}.bar.5m`, where `<thread>` is the orb's network thread; if it doesn't declare `capabilities.market_data`, the deployment is refused at check, by name. The resolved `orb_id` is bound, supporting private/authenticated rooms identically to public ones.
 
 ### Room Descriptor Fields
 

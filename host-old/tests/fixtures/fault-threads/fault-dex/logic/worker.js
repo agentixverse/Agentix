@@ -1,5 +1,15 @@
 import { thread, publish, Says } from "agentix:thread";
 import { venue } from "./venue.js";
+// What its orb holds: what the orb's fills moved, from a starting 100,000 paper USDC. It keeps its own
+// account, so the paper venue stays out (a simulated network with a statement is a venue of its own).
+async function statement(_i, env) {
+  const held = new Map([["paper:usdc", { amount: 100000000000n, decimals: 6 }]]);
+  for (const m of await env.fills.moved()) {
+    const was = held.get(m.asset) ?? { amount: 0n, decimals: m.decimals };
+    held.set(m.asset, { amount: was.amount + BigInt(m.amount), decimals: m.decimals });
+  }
+  return { address: "0xfault", simulated: true, next: "", as_of: Date.now(), balances: [...held].map(([asset, v]) => ({ amount: String(v.amount), asset, decimals: v.decimals })) };
+}
 // A test names its own assets `x:<name>`, and shows them without it.
 const shown = (assets) => assets.map((a) => a.replace(/^x:/, "")).join("/");
 const assetsKey = (assets) => JSON.stringify(assets);
@@ -239,6 +249,7 @@ const LISTS = [
 const INSTRUMENTS = LISTS.map(instrument);
 
 export default thread(venue({
+  statement,
   serves: {
     instruments: () => INSTRUMENTS,
     // Every quote is $1 a unit, so a test can write a policy limit in USD as plain units.

@@ -1,0 +1,150 @@
+--- a/host-old/tests/e2e/door.test.ts
++++ b/host-old/tests/e2e/door.test.ts
+@@ -5,7 +5,7 @@
+ import { afterEach, describe, expect, test, setDefaultTimeout } from "bun:test";
+ import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+ import { tmpdir } from "node:os";
+-import { join } from "node:path";
++import { basename, join } from "node:path";
+ import { ACTION_IN_FLIGHT } from "../../src/lifecycle/machines";
+ import { socketFolderPath } from "../../src/sandbox/sandboxes";
+ import { sandboxPids, stopHost } from "../fixtures/stop";
+@@ -29,7 +29,7 @@
+ const FIXTURE = join(import.meta.dir, "../fixtures/host.ts");
+ const THREADS = join(import.meta.dir, "../../../threads");
+ const FAULT = join(import.meta.dir, "../fixtures/fault-threads");
+-const hosts: { proc: ReturnType<typeof Bun.spawn>; dir: string }[] = [];
++const hosts: { proc: ReturnType<typeof Bun.spawn>; dir: string; events: any[] }[] = [];
+ const dirs: string[] = [];
+ const worlds: TradingWorld[] = [];
+ // Runs after every test, even one that threw or timed out. A host still up is stopped the way the app stops:
+@@ -40,8 +40,13 @@
+   for (const w of worlds.splice(0)) await w.close().catch(() => {});
+   const failures: string[] = [];
+   const stopped = new Set<string>();
+-  for (const { proc, dir } of hosts.splice(0)) {
+-    if (proc.signalCode !== null) continue; // killed: its leftovers are cleaned below, quietly
++  for (const { proc, dir, events } of hosts.splice(0)) {
++    if (proc.signalCode !== null) {
++      // Killed: its leftovers are cleaned here and below, quietly. A killed host never ran its composers' stop, so
++      // their socket folders, which it logged as it started each one, go too (as test-host.ts does for its hosts).
++      for (const e of events) if (e.event === "composer.started" && typeof e.sockets === "string" && /^agx-c-[0-9a-f]{10}$/.test(basename(e.sockets))) rmSync(e.sockets, { recursive: true, force: true });
++      continue;
++    }
+     stopped.add(dir);
+     if (!(await stopHost(proc))) failures.push(`host ${proc.pid} did not stop on SIGTERM`);
+   }
+@@ -80,9 +85,9 @@
+     stdout: "pipe",
+     stderr: "ignore",
+   });
+-  hosts.push({ proc, dir });
+-  let port = 0;
+   const events: any[] = [];
++  hosts.push({ proc, dir, events });
++  let port = 0;
+   let onOpen!: () => void;
+   const opened = new Promise<void>((r) => (onOpen = r));
+   (async () => {
+--- a/host-old/tests/e2e/errors.test.ts
++++ b/host-old/tests/e2e/errors.test.ts
+@@ -175,6 +175,9 @@
+     const m = (await w.start()).body;
+     await until(async () => (await w.state(m.id)) === "live", "live");
+     await until(async () => (await w.journal()).some((e) => e.type === "reconcile.baseline"), "a statement");
++    // The entry's stop rests first (composer/overview.12): sent after the drill, the venue would refuse it too, and there'd
++    // be no order in the way for the close to cancel.
++    await until(async () => (w.db.query("SELECT trade FROM actions WHERE mission_id = ? AND kind = 'trade' AND state = 'resting'").all(m.id) as { trade: string }[]).some((a) => JSON.parse(a.trade).spot.type === "stop_loss"), "its stop resting");
+     await w.call("POST", `/orbs/${w.orb.id}/drills`, { kind: "rate_limit", retry_after_ms: 3000 });
+     await Bun.sleep(1300); // the next statement, on clock.1s (clock rule 7), shuts the gate, so reconciliation can't see this:
+     await w.call("POST", `/orbs/${w.orb.id}/drills`, { kind: "close_position", assets: ["x:ETH", "x:USDC"], explained: true });
+--- a/host-old/tests/e2e/paper.test.ts
++++ b/host-old/tests/e2e/paper.test.ts
+@@ -185,6 +185,8 @@
+ 
+   test("a deposit arrives once, however many times it is sent", async () => {
+     const w = await world();
++    // The books open from the first statement (valuation rule 5): a deposit sent before it is in the opening, not posted.
++    await until(async () => (await w.journal()).some((e) => e.type === "reconcile.baseline"), "a first statement");
+     const money = [USDC(5)];
+     expect((await w.call("POST", `/orbs/${w.orb.id}/deposit`, { command_id: "dep-1-aaaa", money })).status).toBe(200);
+     expect((await w.call("POST", `/orbs/${w.orb.id}/deposit`, { command_id: "dep-1-aaaa", money })).status).toBe(200);
+@@ -449,8 +451,12 @@
+     await w.call("POST", `/missions/${m.id}/close`, { part: 1 });
+     await Bun.sleep(300);
+     expect((await w.journal()).filter((e) => e.type === "fill").length).toBe(1);
+-    const actions = w.db.query("SELECT id, trade_id, kind FROM actions WHERE mission_id = ?").all(m.id) as { id: string; trade_id: string; kind: string }[];
+-    expect(actions.map((a) => a.trade_id)).toEqual(actions.map((a) => a.id));
++    // No sell leaves for a position that's gone. The entry's stop (sized "held" since 9.4d, so it rests) is the one
++    // order in the way, and a whole close cancels it first (door rule 16).
++    const actions = w.db.query("SELECT id, kind, target_id, trade FROM actions WHERE mission_id = ?").all(m.id) as { id: string; kind: string; target_id: string | null; trade: string | null }[];
++    const sells = actions.filter((a) => a.kind === "trade" && a.trade !== null && JSON.parse(a.trade).spot.side === "sell");
++    expect(sells.map((a) => JSON.parse(a.trade!).spot.type)).toEqual(["stop_loss"]);
++    expect(actions.filter((a) => a.kind === "cancel").map((a) => a.target_id)).toEqual(sells.map((a) => a.id));
+   }, 30_000);
+ 
+   test("a waiting stop no longer blinds the check", async () => {
+@@ -494,8 +500,11 @@
+     const m = (await w.start({})).body;
+     await w.settled(m.id, "live");
+     expect((await w.journal()).filter((e) => e.type === "fill").length).toBe(1);
+-    const actions = w.db.query("SELECT state FROM actions WHERE mission_id = ?").all(m.id) as { state: string }[];
+-    expect(actions.map((a) => a.state)).toEqual(["done"]);
++    // The entry, done once, and its stop resting beside it (one-trade deployments, 9.4d: the stop rests, composer/overview.12).
++    const rows = () => w.db.query("SELECT state, trade FROM actions WHERE mission_id = ?").all(m.id) as { state: string; trade: string }[];
++    await until(async () => rows().some((a) => a.state === "resting"), "its stop resting");
++    const actions = rows();
++    expect(actions.map((a) => [JSON.parse(a.trade).spot.type, a.state])).toEqual([["market", "done"], ["stop_loss", "resting"]]);
+   }, 30_000);
+ 
+   test("a lost reply leaves the action unknown, and the money moved at the venue", async () => {
+--- a/host-old/tests/fixtures/paper-threads/garbage-net/logic/worker.js
++++ b/host-old/tests/fixtures/paper-threads/garbage-net/logic/worker.js
+@@ -32,7 +32,11 @@
+   quote: () => ({ bid: "100", ask: "100", bid_size: null, ask_size: null, as_of: Date.now() }),
+   bars: () => [],
+   status: ({ action_id }) => ({ action_id, state: "not_found" }),
+-  trade: (a) => ({ action_id: a.action_id, state: "filled", filled: a.spot?.qty, price: "100", at: Date.now() }),
++  // A stop rests until its price is reached; at 100 an entry's stop below it never is (composer/overview.12), so the
++  // trade stays open: filling it at once would close every mission the moment it went live.
++  trade: (a) => a.spot?.type === "stop_loss"
++    ? { action_id: a.action_id, state: "resting", filled: { ...a.spot.qty, amount: "0" }, at: Date.now() }
++    : { action_id: a.action_id, state: "filled", filled: a.spot?.qty, price: "100", at: Date.now() },
+   cancel: (a) => ({ action_id: a.action_id, state: "filled", at: Date.now() }),
+ };
+ const answer = (name) => async (input, env) => {
+--- a/host-old/tests/integration/door-stops.workerd.test.ts
++++ b/host-old/tests/integration/door-stops.workerd.test.ts
+@@ -61,6 +61,32 @@
+     expect(moved.position).toBe("10");
+   }, 60_000);
+ 
++  test("// proves: threads/errors gate table (a close, a cancel, a stop: never waits, with every read on the way) — moving a stop reads the instrument urgently, for the cancel's owed stop too", async () => {
++    const { w, m } = await live();
++    await stop(w, m.id, "0");
++    const asked: (boolean | undefined)[] = [];
++    const reads: [string, boolean | undefined][] = [];
++    const instrument = w.sb.instrument;
++    const ask = w.sb.ask;
++    w.sb.instrument = (scope, assets, o) => { asked.push(o?.urgent); return instrument(scope, assets, o); };
++    w.sb.ask = (scope, name, input, o) => { reads.push([name, o?.urgent]); return ask(scope, name, input, o); };
++    try {
++      const moved = (await stop(w, m.id, "0.5")).body;
++      expect(restingStops(moved)).toHaveLength(1);
++    } finally {
++      w.sb.instrument = instrument;
++      w.sb.ask = ask;
++    }
++    // armStop's read and the owed stop's read after the cancel (door rule 29): each one urgent, so a shut gate holds none.
++    expect(asked.length).toBeGreaterThanOrEqual(2);
++    expect(asked.every((u) => u === true)).toBe(true);
++    // And the move's quote: it doesn't wait on a shut gate either. (The sweep's status asks are asked on their own, so they
++    // wait, as the gate table says; they aren't the move's.)
++    const quotes = reads.filter(([name]) => name === "quote");
++    expect(quotes.length).toBeGreaterThan(0);
++    expect(quotes.filter(([, urgent]) => urgent !== true)).toEqual([]);
++  }, 60_000);
++
+   test("// proves: laws/door.27 — if the cancel fails, the owed stop is cleared and never placed", async () => {
+     const { w, m } = await live();
+     await stop(w, m.id, "0");

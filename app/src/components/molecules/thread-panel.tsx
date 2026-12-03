@@ -1,5 +1,6 @@
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useTheme } from "next-themes";
 import api from "@/api/client";
 
 export interface ThreadPanelPayload {
@@ -12,10 +13,35 @@ export interface ThreadPanelPayload {
 
 export interface ThreadPanelProps {
   hash: string | undefined;
-  panel: "connect" | "card";
+  panel: "connect" | "card" | "orb";
   data?: Record<string, unknown>;
   onAsk?: (action: "connect") => void;
+  /** Called once when the host serves no panel for `panel` (undeclared slot). */
+  onMissing?: () => void;
   className?: string;
+  /** Fill the parent top to bottom (a whole pane), with no frame of its own. */
+  fill?: boolean;
+}
+
+/** The app tokens a panel gets as `--agx-<name>` (docs/reference/threads/panels.mdx, Theme). The bridge keeps only these. */
+const PANEL_TOKENS = [
+  "background", "foreground", "card", "card-foreground", "muted", "muted-foreground", "accent", "accent-foreground",
+  "primary", "primary-foreground", "destructive", "border", "ring", "chart-1", "chart-2", "chart-3", "chart-4", "chart-5",
+  "radius", "font-sans", "font-mono",
+] as const;
+
+export type PanelTheme = { mode: "light" | "dark"; preference: "light" | "dark" | "system"; tokens: Record<string, string> };
+
+/** The theme as the app shows it now. On "system" the mode is what the system resolved to, so a panel never guesses. */
+function readPanelTheme(preference: string | undefined, resolved: string | undefined): PanelTheme {
+  const mode = resolved === "light" ? "light" : "dark";
+  const css = getComputedStyle(document.documentElement);
+  const tokens: Record<string, string> = {};
+  for (const name of PANEL_TOKENS) {
+    const v = css.getPropertyValue(`--${name}`).trim();
+    if (v) tokens[name] = v;
+  }
+  return { mode, preference: preference === "light" || preference === "dark" ? preference : "system", tokens };
 }
 
 function safeHttpsUrl(raw: string | undefined): string | null {
@@ -38,17 +64,67 @@ function safeHttpsUrl(raw: string | undefined): string | null {
  * - Enforces strict `data-ask` slot authorization (`connect` only in `slot === "connect"`)
  * - Renders `help_url` (`https:` only, no userinfo) outside the iframe as a host-owned link
  */
-export function ThreadPanel({ hash, panel, data, onAsk, className }: ThreadPanelProps) {
+/** A thread's own surface content: its `orb` panel, else its `card`, else the
+ *  quiet line. When the host declares the slots (`ui`), the choice is read
+ *  directly; only with no declaration is a missing slot probed (remounting
+ *  per slot so each probed slot fetches on its own). */
+export function ThreadSurface({ hash, data, ui, fill }: { hash: string; data?: Record<string, unknown>; ui?: string[]; fill?: boolean }) {
+  const [panel, setPanel] = React.useState<"orb" | "card" | "none">(() =>
+    ui == null
+      ? "orb" // host hasn't said yet: probe
+      : ui.includes("orb")
+        ? "orb"
+        : ui.includes("card")
+          ? "card"
+          : "none",
+  );
+  if (panel === "none") {
+    return (
+      <p className="p-4 text-xs text-muted-foreground" data-testid="thread-no-panel">
+        This thread has no panel
+      </p>
+    );
+  }
+  const inner = (
+    <ThreadPanel
+      key={panel}
+      hash={hash}
+      panel={panel}
+      data={data}
+      fill={fill}
+      onMissing={() => setPanel(panel === "orb" ? "card" : "none")}
+    />
+  );
+  return fill ? inner : <div className="p-4">{inner}</div>;
+}
+
+export function ThreadPanel({ hash, panel, data, onAsk, onMissing, className, fill }: ThreadPanelProps) {
   const iframeRef = React.useRef<HTMLIFrameElement | null>(null);
   const portRef = React.useRef<MessagePort | null>(null);
   const readyRef = React.useRef(false);
   const loadCountRef = React.useRef(0);
   const dataRef = React.useRef(data);
   const onAskRef = React.useRef(onAsk);
+  const onMissingRef = React.useRef(onMissing);
   const [unwell, setUnwell] = React.useState(false);
+  // Hidden until the panel has its theme, so it never flashes in the wrong one.
+  const [themed, setThemed] = React.useState(false);
+  const { theme: preference, resolvedTheme } = useTheme();
+  const themeRef = React.useRef({ preference, resolvedTheme });
+  themeRef.current = { preference, resolvedTheme };
+  const sendTheme = React.useCallback(() => {
+    const port = portRef.current;
+    if (!port || !readyRef.current) return;
+    // After the app's own class flip has painted, so the tokens read are the new theme's.
+    requestAnimationFrame(() => {
+      port.postMessage({ type: "theme", theme: readPanelTheme(themeRef.current.preference, themeRef.current.resolvedTheme) });
+      setThemed(true);
+    });
+  }, []);
 
   dataRef.current = data;
   onAskRef.current = onAsk;
+  onMissingRef.current = onMissing;
 
   const serializedData = JSON.stringify(data ?? null);
 
@@ -67,6 +143,7 @@ export function ThreadPanel({ hash, panel, data, onAsk, className }: ThreadPanel
     loadCountRef.current = 0;
     readyRef.current = false;
     setUnwell(false);
+    setThemed(false);
     return () => {
       portRef.current?.close();
       portRef.current = null;
@@ -78,6 +155,13 @@ export function ThreadPanel({ hash, panel, data, onAsk, className }: ThreadPanel
       portRef.current.postMessage({ type: "data", data: dataRef.current });
     }
   }, [serializedData]);
+  React.useEffect(() => {
+    if (query.isError) onMissingRef.current?.();
+  }, [query.isError]);
+  React.useEffect(() => {
+    sendTheme();
+  }, [preference, resolvedTheme, sendTheme]);
+
 
   const handleLoad = React.useCallback(() => {
     loadCountRef.current += 1;
@@ -98,6 +182,7 @@ export function ThreadPanel({ hash, panel, data, onAsk, className }: ThreadPanel
       if (!msg || typeof msg !== "object") return;
       if (msg.type === "ready") {
         readyRef.current = true;
+        sendTheme();
         if (dataRef.current) channel.port1.postMessage({ type: "data", data: dataRef.current });
       } else if (msg.type === "ask") {
         // Strict slot authorization: `connect` only in `slot === "connect"`; drop unknown actions.
@@ -107,7 +192,7 @@ export function ThreadPanel({ hash, panel, data, onAsk, className }: ThreadPanel
       }
     };
     win.postMessage({ type: "init" }, "*", [channel.port2]);
-  }, [panel]);
+  }, [panel, sendTheme]);
 
   if (!hash || query.isError || !query.data) return null;
 
@@ -122,14 +207,15 @@ export function ThreadPanel({ hash, panel, data, onAsk, className }: ThreadPanel
   const safeHelpUrl = safeHttpsUrl(query.data.help_url);
 
   return (
-    <div className={className ?? "space-y-2"} data-testid={`thread-panel-${panel}`}>
+    <div className={className ?? (fill ? "flex h-full flex-col" : "space-y-2")} data-testid={`thread-panel-${panel}`}>
       <iframe
         ref={iframeRef}
         title={query.data.title}
         sandbox="allow-scripts"
         srcDoc={query.data.srcdoc}
         onLoad={handleLoad}
-        className="w-full min-h-[120px] rounded-md border bg-transparent"
+        style={{ opacity: themed ? 1 : 0, transition: "opacity 120ms ease-out" }}
+        className={fill ? "w-full flex-1 border-0 bg-transparent" : "w-full min-h-[120px] rounded-md border bg-transparent"}
       />
       {safeHelpUrl ? (
         <p className="text-xs text-muted-foreground">

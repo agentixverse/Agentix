@@ -683,6 +683,10 @@
 
   html {
     @apply scroll-smooth;
+    /* Chrome reads overscroll from the root scroller, not body. Turning it off here stops the two-finger
+       swipe from going Back/Forward inside the app: that history gesture is what left the sidebar carousel
+       and React Flow without their wheel events until a reload. Back stays on the browser button and ⌘[. */
+    overscroll-behavior: none;
   }
 
   body {

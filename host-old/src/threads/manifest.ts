@@ -39,14 +39,14 @@ function broken(m: Manifest): string[] {
   const md = c.market_data;
   const has = (...k: string[]) => k.some((x) => (kinds as string[]).includes(x));
   const can = m.permissions as string[];
-  const shape = m.network ? "network" : m.requires ? "extension" : "data";
+  const shape = kindOf(m);
   const wrong: [boolean, string][] = [
     // who can declare what
     [shape === "data" && !!(c.trade || c.transfer), "a data thread has no orb, so it can't trade or transfer"],
     [shape === "data" && !!c.sign, "a data thread can't sign"],
     [shape === "data" && !!c.instruments && !md, "a data thread declares instruments only with market_data"],
     [shape === "network" && !c.statement && c.simulated !== true, "a network thread must declare statement"],
-    [shape !== "network" && !!c.statement, "only a network thread declares statement: an orb has one account"],
+    [shape === "data" && !!c.statement, "only a network thread declares statement: an orb has one account"],
     [m.network?.custody === "wallet" && !c.sign, 'custody: "wallet" must declare sign'],
     [m.network?.custody === "thread" && !!c.sign, 'custody: "thread" holds its own keys, so it can\'t declare sign'],
     // what must go together
@@ -68,11 +68,19 @@ function broken(m: Manifest): string[] {
     [c.simulated === true && c.fork === true, "a simulated thread is already fake money; it doesn't declare fork"],
     [!!c.credentials && !can.includes("secrets"), "credentials need the secrets permission"],
     [!!c.sign && !can.includes("wallet"), "sign needs the wallet permission"],
+    ...(c.sign?.contracts ?? []).map((contract): [boolean, string] => {
+      const parts = contract.split(":");
+      const chain = `${parts[0]}:${parts[1]}`;
+      const declaredChains: readonly string[] = c.sign?.chains ?? [];
+      return [
+        !declaredChains.includes(chain),
+        `sign.contracts entry ${contract} names chain ${chain}, which is not in sign.chains`,
+      ];
+    }),
     [m.network?.custody === "thread" && c.simulated !== true && !c.credentials, "a live thread-custody network needs credentials"],
     // An origin and nothing else: where a thread says it talks to, which you see at install.
     [m.hosts.some((h) => !isOrigin(h)), "hosts lists origins, such as https://api.example.com: a scheme of http or https, a name, and a port if it isn't the default"],
     [!!(c.statement || c.trade || c.transfer || c.sign) && !m.account, "it touches your account, so it must say how in account"],
-    [!!m.network && !!m.requires, "a thread is a network or an extension, not both"],
     // rooms, tools, listens and calls (manifest "Refused when"; build plan 6.2b)
     ...Object.keys(m.rooms ?? {}).map((room): [boolean, string] => [room.split(".")[1] !== m.name, `${room}: a thread publishes only under its own name, as <kind>.${m.name}.…`]),
     // An empty schema takes anything, so it types nothing (rooms rule 13). Checked here, on a new release
@@ -93,26 +101,25 @@ export const Manifest = Shape.superRefine((m, ctx) => {
   for (const message of broken(m)) ctx.addIssue({ code: "custom", message });
 });
 
-/** A release already stored. */
-export const parseStored = (raw: unknown): Manifest => Shape.parse(raw);
+/** A release already stored. One stored before network and data became the only kinds (2026-11-30) may still say
+ *  `group` or `requires`; they no longer mean anything, so they are dropped rather than refused. */
+export const parseStored = (raw: unknown): Manifest => {
+  if (raw && typeof raw === "object" && ("group" in raw || "requires" in raw)) {
+    const { group: _g, requires: _r, ...rest } = raw as Record<string, unknown>;
+    return Shape.parse(rest);
+  }
+  return Shape.parse(raw);
+};
 export type { Trade };
 
-export const kindOf = (m: Manifest) => (m.network ? "network" : m.requires ? "extension" : "data");
+/** A network thread makes orbs and owns all they can do; any other thread is a data thread. */
+export const kindOf = (m: Pick<Manifest, "network">) => (m.network ? "network" : "data");
 export const isSimulated = (m: Manifest) => m.capabilities.simulated === true;
 export const isOffline = (m: Manifest) => m.offline === true;
 export const supportsFork = (m: Manifest) => m.capabilities.fork === true;
 /** A simulated network with a statement is a venue of its own, such as a testnet. Every other paper orb uses the paper venue. */
 export const isOwnVenue = (network: Manifest) => isSimulated(network) && !!network.capabilities.statement;
 export const servesQuotes = (m: Manifest) => m.capabilities.market_data?.quotes === true;
-
-/** Does this extension go on an orb made by that network thread? */
-export function fitsNetwork(extension: Manifest, network: Manifest): boolean {
-  if (!extension.requires || !network.network) return false;
-  const at = extension.requires.network.indexOf("@");
-  const id = extension.requires.network.slice(0, at);
-  const range = extension.requires.network.slice(at + 1);
-  return id === network.network.id && Bun.semver.satisfies(network.version, range);
-}
 
 /**
  * The rooms a thread's capabilities imply, from capabilities "What each capability must serve": each pattern,
@@ -171,7 +178,28 @@ export function asksForNothingNew(next: Manifest, installed: Manifest): boolean 
     (!n.sign || !!i.sign) &&
     within(n.sign?.chains, i.sign?.chains) &&
     within(n.sign?.standards, i.sign?.standards) &&
+    within(n.sign?.contracts, i.sign?.contracts) &&
     (!n.credentials || !!i.credentials) &&
     within(n.credentials?.kinds, i.credentials?.kinds)
+  );
+}
+
+/** Plain-language install permission summary lines for `sign.contracts`, grouped by CAIP-2 chain. */
+export function signContractSummary(m: Manifest): string[] {
+  const contracts = m.capabilities.sign?.contracts;
+  if (!contracts?.length) return [];
+  const byChain = new Map<string, string[]>();
+  for (const entry of contracts) {
+    const first = entry.indexOf(":");
+    const second = entry.indexOf(":", first + 1);
+    if (first === -1 || second === -1) continue;
+    const chain = entry.slice(0, second);
+    const address = entry.slice(second + 1);
+    const list = byChain.get(chain) ?? [];
+    list.push(address);
+    byChain.set(chain, list);
+  }
+  return [...byChain.entries()].map(
+    ([chain, addrs]) => `Calls these contracts on ${chain}: ${addrs.join(", ")}`
   );
 }

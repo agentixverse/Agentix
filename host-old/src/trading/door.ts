@@ -37,29 +37,18 @@ export function requireOrb(db: Database, orbId: number): OrbRow & { sector_state
   return orb;
 }
 
-/** The attached thread on this orb that declared this kind. It is config, never the asker's choice. */
-export function threadFor(db: Database, orbId: number, kind: string): { id: number; release_hash: string; name: string } {
-  const found = declaring(db, orbId, kind);
-  if (!found.length) throw new Refused("kind", `no thread on orb ${orbId} declares ${kind}`);
-  if (found.length > 1) throw new Refused("kind", `more than one thread on orb ${orbId} declares ${kind}`);
-  return found[0]!;
-}
-
-/** The attached threads on an orb whose manifests declare this kind. */
-function declaring(db: Database, orbId: number, kind: string) {
-  const attached = rows(
+/** The orb's network thread, when it declares this kind. An orb has one thread, so this is config, never the asker's choice. */
+export function threadFor(db: Database, orbId: number, kind: "trade" | "transfer"): { id: number; release_hash: string; name: string } {
+  const t = row(
     z.object({ id: z.number(), release_hash: z.string(), name: z.string(), manifest: z.string() }),
     db.query(
       `SELECT t.id, t.release_hash, t.name, r.manifest FROM threads t
-       JOIN thread_registry r ON r.hash = t.release_hash WHERE t.orb_id = ? AND t.state = 'attached'`
-    ).all(orbId)
+       JOIN thread_registry r ON r.hash = t.release_hash WHERE t.orb_id = ? AND t.role = 'network' AND t.state = 'attached'`
+    ).get(orbId)
   );
-  return attached
-    .filter((r) => {
-      const c = parseStored(JSON.parse(r.manifest)).capabilities;
-      return kind === "transfer" ? !!c.transfer : !!c.trade;
-    })
-    .map(({ manifest: _, ...thread }) => thread);
+  const c = t && parseStored(JSON.parse(t.manifest)).capabilities;
+  if (!t || !(kind === "transfer" ? c?.transfer : c?.trade)) throw new Refused("kind", `no thread on orb ${orbId} declares ${kind}`);
+  return { id: t.id, release_hash: t.release_hash, name: t.name };
 }
 
 export function requireDeclared(db: Database, threadId: number, ask: { type?: OrderType; mode?: string; brackets?: boolean } = {}) {
@@ -177,7 +166,13 @@ export function orbView(db: Database, orbId: number, strategyId?: number): OrbVi
     sectorId: orb.sector_id,
     state: orb.state,
     sectorActive: orb.sector_state === "active",
-    traders: declaring(db, orbId, "trade").length,
+    trades: (() => {
+      try {
+        return !!threadFor(db, orbId, "trade");
+      } catch {
+        return false;
+      }
+    })(),
     openMissions,
     orbTradesToday: orbToday.n,
     sectorTradesToday: sectorToday.n,

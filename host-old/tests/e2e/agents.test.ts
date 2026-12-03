@@ -7,6 +7,7 @@ import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { startTrade } from "../fixtures/start-trade";
+import { installEverythingOver } from "../fixtures/install";
 
 // A realistic default for a file that boots a host (testing rule 2); a test that needs longer says why.
 setDefaultTimeout(30_000);
@@ -143,7 +144,8 @@ async function setup(env: Record<string, string> = WITH_MODEL) {
   cpSync(FAULT, threads, { recursive: true });
   const h = await host(dir, threads, env);
   const sector = (await h.call("POST", "/sectors", { command_id: cmd(), name: "Desk", mode: "paper" })).body;
-  const orb = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Main", network: "fault-net", extensions: ["fault-dex"] })).body;
+  await installEverythingOver(h.call, sector.id);
+  const orb = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Main", network: "fault-dex" })).body;
   await until(async () => (await h.call("GET", `/orbs/${orb.id}`)).body.state === "connected", 10_000, "connected");
   return { dir, threads, h, sector, orb };
 }
@@ -181,7 +183,7 @@ describe("mission scouts (6.7b)", () => {
     const m = (await start(h, orb)).body;
     const answers = async () => (await said(h, m.id)).messages.filter((x: any) => x.type === "scout.said").length;
     await until(async () => (await answers()) === 1, 8000, "the fill's answer");
-    const other = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Other", network: "fault-net", extensions: ["fault-dex"] })).body;
+    const other = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Other", network: "fault-dex" })).body;
     expect((await h.call("POST", `/sectors/${sector.id}/kill`, { scope: { kind: "orb", id: other.id }, level: "reduce", why: "another orb" })).status).toBe(201);
     await Bun.sleep(600);
     expect(await answers()).toBe(1);
@@ -353,8 +355,8 @@ describe("6.7b: the scout remembers through its journal", () => {
     db.exec("PRAGMA foreign_keys = OFF;");
     db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'Desk', 'paper', 'active', '{}', 's1', 'h', 1)").run();
     db.query("INSERT INTO orbs (id, sector_id, name, network, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'Main', 'paper-net', 'connected', '{}', 'o1', 'h', 1)").run();
-    db.query("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('h', 'paper-dex', '1.0.0', ?, 'installed', 1)").run(MANIFEST);
-    db.query("INSERT INTO threads (id, orb_id, name, release_hash, role, state, created_at) VALUES (1, 1, 'paper-dex', 'h', 'network', 'attached', 1)").run();
+    db.query("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('h', 'paper-net', '1.0.0', ?, 'installed', 1)").run(MANIFEST);
+    db.query("INSERT INTO threads (id, orb_id, name, release_hash, role, state, created_at) VALUES (1, 1, 'paper-net', 'h', 'network', 'attached', 1)").run();
 
     // Strategy: buys 2 ETH, then a close block whose qty is filled by the scout (`fill` tool) to close half (1 ETH).
     const strat = {
@@ -496,8 +498,8 @@ describe("6.7b: the scout remembers through its journal", () => {
     db.exec("PRAGMA foreign_keys = OFF;");
     db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'Desk', 'paper', 'active', '{}', 's1', 'h', 1)").run();
     db.query("INSERT INTO orbs (id, sector_id, name, network, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'Main', 'paper-net', 'connected', '{}', 'o1', 'h', 1)").run();
-    db.query("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('h', 'paper-dex', '1.0.0', ?, 'installed', 1)").run(MANIFEST);
-    db.query("INSERT INTO threads (id, orb_id, name, release_hash, role, state, created_at) VALUES (1, 1, 'paper-dex', 'h', 'network', 'attached', 1)").run();
+    db.query("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('h', 'paper-net', '1.0.0', ?, 'installed', 1)").run(MANIFEST);
+    db.query("INSERT INTO threads (id, orb_id, name, release_hash, role, state, created_at) VALUES (1, 1, 'paper-net', 'h', 'network', 'attached', 1)").run();
 
     // Strategy: buys 2 ETH, then asks the scout for a go/no-go to close half (1 ETH).
     const strat = {

@@ -17,16 +17,59 @@
       "type": "string",
       "description": "Its author."
     },
-    "group": {
-      "description": "The name of the group it installs with. Threads that share it are installed together.",
-      "type": "string"
+    "display_name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "description": "Its name as people read it, such as `Paper Network`. Shown in the threads list and on its page; `name` stays its id. Display only: it grants nothing."
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "description": "One line under its name in the threads list: what it is for. Display only. What it does with an account is `account`."
+    },
+    "icon": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._/-]+\\.(svg|png)$",
+      "description": "A square image in the release, such as `icon.svg`: SVG, or PNG at least 128 pixels. Part of the release's hash, like the README."
+    },
+    "categories": {
+      "type": "array",
+      "uniqueItems": true,
+      "minItems": 1,
+      "maxItems": 3,
+      "items": {
+        "enum": [
+          "exchange",
+          "broker",
+          "chain",
+          "paper",
+          "market-data",
+          "indicators",
+          "news",
+          "research"
+        ]
+      },
+      "description": "Where it is listed in the threads screen. Display only."
+    },
+    "repository": {
+      "type": "string",
+      "format": "uri",
+      "pattern": "^https://",
+      "description": "Where its source lives, an https link. Shown on its page; never fetched."
+    },
+    "license": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Its license, as an SPDX id such as `MIT`."
     },
     "offline": {
       "description": "Whether this thread works offline without network access. Left out: false.",
       "type": "boolean"
     },
     "network": {
-      "description": "Makes this a network thread, which makes orbs. `custody: \"thread\"` means it holds the venue's credentials itself; `\"wallet\"` means it signs with [the wallet](/reference/threads/bindings/wallet).",
+      "description": "Makes this a network thread, which makes orbs and owns everything they can do. `custody: \"thread\"` means it holds the venue's credentials itself; `\"wallet\"` means it signs with [the wallet](/reference/threads/bindings/wallet). Without it, it is a data thread.",
       "type": "object",
       "properties": {
         "id": {
@@ -44,20 +87,6 @@
       "required": [
         "id",
         "custody"
-      ],
-      "additionalProperties": false
-    },
-    "requires": {
-      "description": "Makes this an extension, which goes only on orbs that network made. With neither `network` nor `requires`, it is a data thread.",
-      "type": "object",
-      "properties": {
-        "network": {
-          "type": "string",
-          "pattern": "^[a-z0-9-]+@.+$"
-        }
-      },
-      "required": [
-        "network"
       ],
       "additionalProperties": false
     },
@@ -229,6 +258,10 @@
             "fees": {
               "description": "It gives the account's fee rates. Left out: `false`.",
               "type": "boolean"
+            },
+            "totals": {
+              "description": "The statement carries `account`: the account's own totals as the venue says them. Left out: `false`, and Agentix shows its own valuation, labelled as its own.",
+              "type": "boolean"
             }
           },
           "additionalProperties": false
@@ -356,7 +389,6 @@
         "type": "string",
         "enum": [
           "storage::isolated",
-          "storage::network",
           "store",
           "secrets",
           "journal:fills",

@@ -53,7 +53,7 @@ const SAYS: Record<string, string> = {
 // On a paper orb the paper venue answers for the account (paper venue; tools "What an agent gets").
 const ACCOUNT = ["statement", "status"];
 
-/** A tool's name for a model, which allows no dot: `paper-dex.quote` is `paper_dex_quote`. */
+/** A tool's name for a model, which allows no dot: `paper-net.quote` is `paper_net_quote`. */
 export const toolName = (thread: string, tool: string) => `${thread.replaceAll("-", "_")}_${tool}`.slice(0, 64);
 
 type Offered = { name: string; description: string; input: z.ZodType };

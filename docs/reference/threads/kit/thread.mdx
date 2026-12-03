@@ -49,6 +49,41 @@ export default thread({
 });
 ```
 
+### Signing with `evm(env.wallet)`
+
+A chain thread with `custody: "wallet"` and the `wallet` permission gets `env.wallet`, an EIP-1193 / EIP-5792 provider. Wrap it with `evm(env.wallet)` from `agentix:thread` so existing `viem` or `ethers` code runs with a one-line swap. The door's action travels with the call in hand — never pass `action_id` to the wallet.
+
+```ts
+import { thread, evm } from "agentix:thread";
+import { createWalletClient, custom } from "viem";
+// Or with ethers v6: const provider = new BrowserProvider(evm(env.wallet));
+
+export default thread({
+  serves: {
+    async trade(called, env) {
+      const provider = evm(env.wallet);
+      const client = createWalletClient({ transport: custom(provider) });
+      const [from] = await client.getAddresses();
+
+      // Send approve + swap together in one atomic EIP-5792 batch (standalone approve is refused).
+      const { id } = await provider.request({
+        method: "wallet_sendCalls",
+        params: [{
+          version: "2.0.0",
+          chainId: "0xb1",
+          from,
+          calls: [
+            { to: tokenIn, data: approveCalldata, value: "0x0" },
+            { to: swapRouter, data: swapCalldata, value: "0x0" },
+          ],
+        }],
+      });
+      return { action_id: called.action_id, state: "pending", batch_id: id };
+    },
+  },
+});
+```
+
 ## See also
 
 - [The kit](/reference/threads/kit/overview)

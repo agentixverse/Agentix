@@ -51,16 +51,16 @@ async function until(check: () => Promise<boolean>, ms = 10_000, what = "") {
   await waitUntil(check, what || "condition", { timeoutMs: ms, intervalMs: 20 });
 }
 
-async function setup(env: Record<string, string> = {}, network = "fault-net", extensions = ["fault-dex"], isolate = false) {
+async function setup(env: Record<string, string> = {}, network = "fault-dex", isolate = false) {
   if (!isolate && Object.keys(env).length === 0) {
-    const { sector, orb } = await shared.freshSector({ network, extensions });
+    const { sector, orb } = await shared.freshSector({ network });
     return { dir: shared.dir, threads: shared.threadsDir, h: wrap(shared), sector, orb };
   }
   const dir = mkdtempSync(join(tmpdir(), "agentix-r-"));
   const threads = threadsBundle(["shipped", "fault-threads"]);
   const th = await startTestHost({ dir, threadsDir: threads, env });
   dedicated.push(th);
-  const { sector, orb } = await th.freshSector({ network, extensions });
+  const { sector, orb } = await th.freshSector({ network });
   return { dir, threads, h: wrap(th), sector, orb };
 }
 
@@ -237,7 +237,7 @@ describe("the bus moves it", () => {
 
 describe("listeners consume what threads broadcast", () => {
   test("after a restart, threads speak without anyone asking first", async () => {
-    const { h, orb, sector, dir, threads } = await setup({}, "fault-net", ["fault-dex"], true);
+    const { h, orb, sector, dir, threads } = await setup({}, "fault-dex", true);
     await until(async () => (await journal(h, sector)).some((e) => e.type === "reconcile.baseline"), 8000, "a baseline");
     await h.kill();
     const b = await host(dir, threads);
@@ -256,7 +256,7 @@ describe("listeners consume what threads broadcast", () => {
 
 describe("thresholds", () => {
   test("a reduce threshold kills new risk while violated and lifts when clear", async () => {
-    const { h, orb, sector } = await setup({}, "fault-net", ["fault-dex"], true);
+    const { h, orb, sector } = await setup({}, "fault-dex", true);
     // Opened first: with the threshold already there, the door would have refused this trade.
     const m = (await startTrade(h, orb, { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } })).body;
     await h.call("PUT", `/sectors/${sector.id}/policy`, {
@@ -270,7 +270,7 @@ describe("thresholds", () => {
   }, 30_000);
 
   test("a flatten threshold closes everything and stands until you lift it", async () => {
-    const { h, orb, sector } = await setup({}, "fault-net", ["fault-dex"], true);
+    const { h, orb, sector } = await setup({}, "fault-dex", true);
     const m = (await startTrade(h, orb, { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } })).body;
     await h.call("PUT", `/sectors/${sector.id}/policy`, { thresholds: [{ id: "stop-all", code: "fills > 0", effect: "flatten" }] });
     await until(async () => (await h.call("GET", `/missions/${m.id}`)).body.state === "closed", 8000, "the close");
@@ -310,7 +310,7 @@ describe("thresholds", () => {
 
 describe("reconciliation", () => {
   test("paper balances move with trades, and agree with the record", async () => {
-    const { h, orb, sector } = await setup({}, "paper-net", ["paper-dex"]);
+    const { h, orb, sector } = await setup({}, "paper-net");
     const qty = { amount: "250000000000000000", asset: "paper:eth", decimals: 18 };
     const m = (await startTrade(h, orb, { spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty } })).body;
     await until(async () => (await h.call("GET", `/missions/${m.id}`)).body.state === "live", 8000, "live");
@@ -324,7 +324,7 @@ describe("reconciliation", () => {
   });
 
   test("money that moved with no action kills new risk on the orb until you accept it", async () => {
-    const { h, orb, sector, dir } = await setup({}, "drift-net", ["fault-dex"]);
+    const { h, orb, sector, dir } = await setup({}, "drift-net");
     await until(async () => (await journal(h, sector)).some((e) => e.type === "reconcile.baseline"), 8000, "a baseline");
     const db = new Database(join(dir, "agentix.db"));
     db.query("INSERT INTO thread_storage (thread, orb_id, data, updated_at, version) VALUES ('drift-net', ?, '{\"drift\":\"-500\"}', 1, 1)").run(orb.id);
@@ -339,7 +339,7 @@ describe("reconciliation", () => {
   });
 
   test("trades on a network that follows its fills never look unexplained", async () => {
-    const { h, orb, sector } = await setup({}, "drift-net", ["fault-dex"]);
+    const { h, orb, sector } = await setup({}, "drift-net");
     for (let i = 0; i < 5; i++) {
       const m = (await startTrade(h, orb, { spot: { assets: [`x:ok-ok${i}`, "x:USDC"], side: "buy", qty: QTY } })).body;
       await h.call("POST", `/missions/${m.id}/close`, { part: 1 });
@@ -425,16 +425,28 @@ describe("the studio", () => {
     expect(part.fills.slice(0, 4).map((f: any) => f.at - now.fills[0].at)).toEqual([0, BAR, 2 * BAR, 3 * BAR]);
   }, 30_000);
 
-  test("a stop above a long's price is refused by name, as live refuses it, and the exit still closes at the next open", async () => {
+  // A sell stop above the price would fire at once: refused, naming why (modes/spot/order-types/stop-loss, "Refused
+  // when"), in the test as at the live door. What happens next is the strategy's to say (composer/blocks/call rule 3).
+  test("an unhandled refused stop aborts the mission, and what it holds is flattened at the next open", async () => {
     const { h } = await setup();
-    // A sell stop far above the price would fire at once: refused, naming why (modes/spot/order-types/stop-loss,
-    // "Refused when"), in the test as at the live door. The exit says yes on every close, so the trade still ends.
     const t = (await saveTemplate(h, strategy("studio-stop-above"))).body;
     const r = (await runStudio(h, t.version_id, T0, T0 + 10 * BAR)).report;
     expect(r.refused.length).toBeGreaterThan(0);
     expect(r.refused.every((x: any) => x.reason.endsWith("it would fire at once"))).toBe(true);
+    // composer/missions rule 6: a mission holding money that hits a failure it doesn't handle is flattened.
+    expect(r.kills.some((k: any) => k.id.startsWith("mission_aborted:") && k.level === "flatten" && k.change === "raised")).toBe(true);
+    expect(r.fills.map((f: any) => [f.side, f.basis])).toEqual([["buy", "open"], ["sell", "open"]]);
+    expect(r.fills[1].at - r.fills[0].at).toBe(BAR);
+  }, 30_000);
+
+  test("a refused stop the strategy handles (try) leaves it running, and its own exit closes at the next open", async () => {
+    const { h } = await setup();
+    const t = (await saveTemplate(h, strategy("studio-stop-above-handled"))).body;
+    const r = (await runStudio(h, t.version_id, T0, T0 + 10 * BAR)).report;
+    expect(r.refused.length).toBeGreaterThan(0);
+    expect(r.refused.every((x: any) => x.reason.endsWith("it would fire at once"))).toBe(true);
+    expect(r.kills.some((k: any) => k.id.startsWith("mission_aborted:"))).toBe(false);
     expect(r.fills.some((f: any) => f.basis === "stop")).toBe(false);
-    // The entry, then the exit: a market sell at the next bar's open (ReplayReport fills carry their own basis and at).
     expect(r.fills.map((f: any) => [f.side, f.basis])).toEqual([["buy", "open"], ["sell", "open"]]);
     expect(r.fills[1].at - r.fills[0].at).toBe(BAR);
   }, 30_000);
@@ -461,7 +473,7 @@ describe("the studio", () => {
   }, 30_000);
 
   test("it refuses what live refuses, read and never touched: a sell spot can't open, a mode your policy doesn't allow, and a limit in USD priced from your source's history", async () => {
-    const { h, orb, sector } = await setup({}, "fault-net", ["fault-dex"], true);
+    const { h, orb, sector } = await setup({}, "fault-dex", true);
     const t = (await template(h, ALWAYS, ALWAYS)).body;
     // A sell spot can't open: live refuses it at deploy, and a test is refused whole, by name, with no report
     // (strategies.mdx, a test's table: a test that can't be what live is, is refused, never quietly run).
@@ -586,11 +598,11 @@ describe("the studio", () => {
   test("a year of one-minute bars runs in one sandbox, and fast", async () => {
     const { h } = await setup();
     // An indicator-free gate (indicators are tool threads, concepts/strategies.mdx; that gap is on the 10.1d ledger).
-    // The year and its speed are what this proves: on paper-dex, buying 1e-12 ETH.
-    const t = (await saveTemplate(h, withQty(on(strategy("studio-two-up"), "paper-dex", ["paper:eth", "paper:usdc"]), "0.000000000001"))).body;
+    // The year and its speed are what this proves: on paper-net, buying 1e-12 ETH.
+    const t = (await saveTemplate(h, withQty(on(strategy("studio-two-up"), "paper-net", ["paper:eth", "paper:usdc"]), "0.000000000001"))).body;
     const from = Date.UTC(2025, 0, 1);
     const started = Date.now();
-    const run = (await h.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "paper-dex", trade: { spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty: { amount: "1000000", asset: "paper:eth", decimals: 18 } } }, interval: "1m", from, to: from + 365 * 86_400_000 })).body;
+    const run = (await h.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "paper-net", trade: { spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty: { amount: "1000000", asset: "paper:eth", decimals: 18 } } }, interval: "1m", from, to: from + 365 * 86_400_000 })).body;
     await until(async () => ["done", "failed"].includes((await h.call("GET", `/tests/${run.id}`)).body.state), 110_000, "the year");
     const done = (await h.call("GET", `/tests/${run.id}`)).body;
     expect(done.reason ?? null).toBeNull();
@@ -614,7 +626,7 @@ describe("the studio", () => {
   }, 30_000);
 
   test("a test leaves no row but its own, and opens no second database (build plan 0.3)", async () => {
-    const { h, dir, sector } = await setup({}, "fault-net", ["fault-dex"], true);
+    const { h, dir, sector } = await setup({}, "fault-dex", true);
     const t = (await template(h, RISING, ALWAYS)).body;
     const traces = async () => (await journal(h, sector)).filter((e) => !e.type.startsWith("reconcile")).length;
     const rows = () => {
@@ -638,7 +650,7 @@ describe("the studio", () => {
   }, 60_000);
 
   test("a test cut off by a crash is failed at the next boot; cancelling works", async () => {
-    const { h, dir, threads } = await setup({}, "fault-net", ["fault-dex"], true);
+    const { h, dir, threads } = await setup({}, "fault-dex", true);
     const t = (await template(h, RISING, ALWAYS)).body;
     await h.kill();
     const db = new Database(join(dir, "agentix.db"));
@@ -678,11 +690,11 @@ describe("the studio", () => {
 });
 
 describe("paper market data", () => {
-  test("paper-dex refuses a last-N read and serves from/to the same way every time", async () => {
-    const { h, orb } = await setup({}, "paper-net", ["paper-dex"]);
-    const t = (await saveTemplate(h, withQty(atInterval(on(strategy("studio-always-never"), "paper-dex", ["paper:eth", "paper:usdc"]), "1h"), "0.000000000000000001"))).body;
+  test("paper-net refuses a last-N read and serves from/to the same way every time", async () => {
+    const { h, orb } = await setup({}, "paper-net");
+    const t = (await saveTemplate(h, withQty(atInterval(on(strategy("studio-always-never"), "paper-net", ["paper:eth", "paper:usdc"]), "1h"), "0.000000000000000001"))).body;
     const from = Date.UTC(2026, 5, 1);
-    const run = () => h.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "paper-dex", trade: { spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty: { amount: "1", asset: "paper:eth", decimals: 18 } } }, interval: "1h", from, to: from + 48 * 3_600_000 });
+    const run = () => h.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "paper-net", trade: { spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty: { amount: "1", asset: "paper:eth", decimals: 18 } } }, interval: "1h", from, to: from + 48 * 3_600_000 });
     const a = (await run()).body;
     const b = (await run()).body;
     await until(async () => (await h.call("GET", `/tests/${b.id}`)).body.state === "done", 20_000, "done");

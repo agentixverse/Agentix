@@ -93,6 +93,8 @@ export function walkBook(depth, askward, units, decimals) {
 
 /** At most this share of a bar's volume. */
 export function volumeCap(units, decimals, volume, shareBps) {
+  // A venue that reports no trade sizes sends `volume: null` (room.bar): there is nothing to cap by.
+  if (volume === null || volume === undefined) return units;
   const cap = (((e18(volume) * 10n ** BigInt(decimals)) / SCALE) * BigInt(shareBps)) / 10_000n;
   return cap < units ? cap : units;
 }

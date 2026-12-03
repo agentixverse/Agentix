@@ -1,4 +1,5 @@
 import * as React from "react";
+import { killLevelState } from "@/controls/kills";
 import Link from "@/components/atoms/link";
 import { AlertTriangle, GitCommitHorizontal } from "lucide-react";
 import { useOrbBalances, type OrbStatement, type SectorKill } from "@/api/hooks/use-orbs";
@@ -136,7 +137,7 @@ function OrbCard({
           <div className="flex items-start gap-2 text-xs text-destructive">
             <AlertTriangle className="mt-0.5 size-4 shrink-0" />
             <p className="line-clamp-3 text-pretty leading-relaxed">
-              {orbKills[0]?.why || orbKills[0]?.reason || "Trading halted by standing kill"}
+              {killLevelState(orbKills[0]?.level)}{orbKills[0]?.why || orbKills[0]?.reason ? ` · ${orbKills[0]?.why || orbKills[0]?.reason}` : " by a kill"}
             </p>
           </div>
         ) : orb.state === "created" ? (

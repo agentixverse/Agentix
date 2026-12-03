@@ -43,9 +43,9 @@ const releaseManifest = () =>
     hosts: [],
     permissions: [],
     account: "Test.",
-    requires: { network: "paper@^1" },
+    network: { id: "paper", custody: "thread" },
     rooms: { [ROOM]: { body: { type: "object", properties: { x: { type: "number" } } } } },
-    capabilities: { trade: { spot: { order_types: ["market"] } }, instruments: { kinds: ["spot"] } },
+    capabilities: { simulated: true, statement: {}, trade: { spot: { order_types: ["market"] } }, instruments: { kinds: ["spot"] } },
   });
 
 function world(): Database {
@@ -62,7 +62,7 @@ function world(): Database {
   );
   admit(db, releaseManifest(), {}, sha256("test-1.0.0"), () => {});
   installedRelease(db, "test");
-  db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, ?, 'test', 'extension', 'attached', ?)", [sha256("test-1.0.0"), now]);
+  db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, ?, 'test', 'network', 'attached', ?)", [sha256("test-1.0.0"), now]);
   db.run("INSERT INTO deployment_lanes (deployment_id, connection, orb_id) VALUES (1, 'main', 1)");
   const { surface, surface_hash } = installedSurface(db);
   const v = saveStrategyVersion(db, 1, strategyFile("base"));

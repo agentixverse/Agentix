@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { KILL_LEVELS } from '@/controls/kills'
 import { createFileRoute } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSectorStore } from '@/stores/sector-store'
@@ -206,8 +207,8 @@ function TradespaceForm({ policy }: { policy: Policy }) {
                 }
                 className="rounded-md border border-input px-2 py-1  bg-background"
               >
-                <option value="reduce">reduce</option>
-                <option value="flatten">flatten</option>
+                <option value="reduce">{KILL_LEVELS.reduce.label}</option>
+                <option value="flatten">{KILL_LEVELS.flatten.label}</option>
               </select>
               <button
                 type="button"

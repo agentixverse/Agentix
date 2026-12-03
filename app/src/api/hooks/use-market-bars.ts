@@ -35,6 +35,15 @@ const INTERVAL_MS: Record<string, number> = {
   "1w": 7 * 24 * 60 * 60_000,
 };
 
+/** One bar's length in ms ("1m" → 60000); unknown or malformed intervals count as one minute. */
+export function intervalToMs(interval: string): number {
+  if (INTERVAL_MS[interval]) return INTERVAL_MS[interval]!;
+  const m = interval.match(/^([1-9][0-9]*)([smhdw])$/);
+  if (!m) return 60_000;
+  const unit = { s: 1_000, m: 60_000, h: 3_600_000, d: 86_400_000, w: 7 * 86_400_000 }[m[2] as "s" | "m" | "h" | "d" | "w"];
+  return Number(m[1]) * unit;
+}
+
 /** Compute a sensible historical lookback window (in ms) for ~250–300 candles of `interval`. */
 export function defaultMarketBarWindowMs(interval: string): number {
   const step = INTERVAL_MS[interval];
@@ -73,7 +82,8 @@ export function parseMarketBarTuples(raw: readonly MarketBarTuple[] | undefined)
     const high = Number(item[2]);
     const low = Number(item[3]);
     const close = Number(item[4]);
-    const volume = item.length >= 6 ? Number(item[5]) : undefined;
+    // null: the venue reports no trade sizes (room.bar), so the chart draws no volume rather than zero.
+    const volume = item.length >= 6 && item[5] !== null ? Number(item[5]) : undefined;
     if (
       time > 0 &&
       Number.isFinite(open) &&

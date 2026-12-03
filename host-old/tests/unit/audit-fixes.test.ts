@@ -226,10 +226,10 @@ describe("Master audit fixes (M23-M30)", () => {
     const { db, now, sector, orb } = setupDb();
     // Register & attach a simulated venue thread to the connected orb
     const manifest = JSON.stringify({
-      name: "paper-dex",
+      name: "paper-net",
       version: "1.0.0",
       author: "agentix",
-      group: "paper",
+      network: { id: "paper", custody: "thread" },
       account: "Serves made-up prices.",
       hosts: [],
       permissions: ["store"],
@@ -240,10 +240,10 @@ describe("Master audit fixes (M23-M30)", () => {
         trade: { spot: { order_types: ["market", "limit", "stop_loss"] } },
       },
     });
-    db.query("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('hash-pdex', 'paper-dex', '1.0.0', ?, 'installed', ?)").run(manifest, now);
-    db.query("INSERT INTO threads (orb_id, name, release_hash, role, state, created_at) VALUES (?, 'paper-dex', 'hash-pdex', 'extension', 'attached', ?)").run(orb.id, now);
+    db.query("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('hash-pdex', 'paper-net', '1.0.0', ?, 'installed', ?)").run(manifest, now);
+    db.query("INSERT INTO threads (orb_id, name, release_hash, role, state, created_at) VALUES (?, 'paper-net', 'hash-pdex', 'network', 'attached', ?)").run(orb.id, now);
     // The sector installed what its orb attaches (host-issues-threads M4).
-    for (const name of ["paper-net", "paper-dex"]) db.query("INSERT OR IGNORE INTO sector_threads (sector_id, name, installed_at, state) VALUES (?, ?, ?, 'installed')").run(sector.id, name, now);
+    for (const name of ["paper-net"]) db.query("INSERT OR IGNORE INTO sector_threads (sector_id, name, installed_at, state) VALUES (?, ?, ?, 'installed')").run(sector.id, name, now);
 
     // Create a sector-level finding issue (orb_id = null, mission_id = null)
     const expId = openExpectationIssue(db, {
@@ -284,7 +284,7 @@ describe("Master audit fixes (M23-M30)", () => {
         capturedInstructions = r.instructions;
         capturedPrompt = String(r.messages[r.messages.length - 1]?.content ?? "");
         capturedTools = Object.keys(r.tools ?? {});
-        return { text: "Checked sector journal and paper-dex quote.", toolCalls: [] };
+        return { text: "Checked sector journal and paper-net quote.", toolCalls: [] };
       },
       async judge() {
         return null;
@@ -304,8 +304,8 @@ describe("Master audit fixes (M23-M30)", () => {
 
     expect(capturedInstructions).toContain("NEVER a mission_id");
     expect(capturedPrompt).toContain(`Issue #${findingIssue.id} (kind: finding, scope: sector ${sector.id})`);
-    expect(capturedTools).toContain("paper_dex_quote");
-    expect(capturedTools).toContain("paper_dex_bars");
+    expect(capturedTools).toContain("paper_net_quote");
+    expect(capturedTools).toContain("paper_net_bars");
     db.close();
   });
 });

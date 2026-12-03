@@ -47,7 +47,7 @@ async function until(check: () => Promise<boolean>, what: string, ms = 8000) {
 
 const cmd = () => uniqueCmd("pv");
 
-async function world(o: { network?: string; extensions?: string[]; env?: Record<string, string>; costs?: object; starting?: object[]; connect?: boolean; isolate?: boolean } = {}) {
+async function world(o: { network?: string; env?: Record<string, string>; costs?: object; starting?: object[]; connect?: boolean; isolate?: boolean } = {}) {
   let th: TestHost;
   if (!o.isolate && !o.env) {
     shared ??= await startTestHost({ bundles: ["shipped", "paper-threads"] });
@@ -63,7 +63,6 @@ async function world(o: { network?: string; extensions?: string[]; env?: Record<
     name: "S",
     mode: "paper",
     network: o.network ?? "real-net",
-    extensions: o.extensions ?? [],
     starting: o.starting ?? [USDC(10_000)],
     ...(o.costs ? { costs: o.costs } : {}),
     connect: o.connect,
@@ -313,7 +312,7 @@ describe("what a real thread says about money on paper", () => {
 
 describe("an orb's one account", () => {
   test("a network and an extension: one statement each time the clock rechecks, not two", async () => {
-    const w = await world({ network: "paper-net", extensions: ["paper-dex"], starting: [{ amount: "1000000", asset: "paper:usdc", decimals: 6 }] });
+    const w = await world({ network: "paper-net", starting: [{ amount: "1000000", asset: "paper:usdc", decimals: 6 }] });
     // On the kit since build plan 6.2c: the network's entry says the statement on each clock.1s message.
     const rooms = async () => (await w.call("GET", "/bus")).body.room_counts as Record<string, number>;
     await until(async () => ((await rooms())[`statement.paper-net.${w.orb.id}`] ?? 0) >= 3, "a few statements", 20_000);
@@ -563,7 +562,7 @@ describe("the statement and drills", () => {
 
 test("history bar items contain no id", async () => {
   // proves: threads/tools/bars.7
-  for (const name of ["paper-dex", "binance-testnet"]) {
+  for (const name of ["paper-net", "binance-testnet"]) {
     const { barItem } = await import(`../../../threads/${name}/logic/market.js`);
     expect(barItem(1000, 1000, { open: 1, high: 1, low: 1, close: 1, volume: 1 })).toEqual({ time: 1000, visible_at: 2000, body: { open: 1, high: 1, low: 1, close: 1, volume: 1 } });
   }

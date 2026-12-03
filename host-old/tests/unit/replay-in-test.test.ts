@@ -367,7 +367,7 @@ describe("F21 (D2): composer in_test via unsupplied: string[]", () => {
       directions: "in-test-cap-skip",
       explore: "once",
       uses: baseUses({
-        scout: { thread: "scout", in_test: "skip" },
+        tg: { thread: "telegram", in_test: "skip" },
       }),
       inputs: baseInputs,
       rooms: baseRooms(),
@@ -380,10 +380,10 @@ describe("F21 (D2): composer in_test via unsupplied: string[]", () => {
           {
             id: "n_1_2",
             kind: "call",
-            title: "ask scout",
-            tool: "scout.ask",
+            title: "tell telegram",
+            tool: "tg.send",
             try: true,
-            input: { prompt: "go?" },
+            input: { text: "go?" },
             as: "scout_res",
           },
           {
@@ -395,7 +395,7 @@ describe("F21 (D2): composer in_test via unsupplied: string[]", () => {
         ],
       },
     });
-    const [r] = await replayBatch(makeBatch(file, { unsupplied: ["scout"] }));
+    const [r] = await replayBatch(makeBatch(file, { unsupplied: ["tg"] }));
     expect(r!.fills).toHaveLength(1);
     expect((r!.fills[0] as any).basis).toBe("open");
   });
@@ -478,7 +478,7 @@ test("recorded scout rows reach the v2 composer in journal sequence at their vis
   const { makeInProcessInstance } = await import("../../src/reflex/replay");
   const file = JSON.stringify({
     agentix: 2, name: "scout-sequence", directions: "test", explore: "once",
-    uses: { scout: { thread: "scout" } },
+    uses: { ind: { thread: "indicators" } },
     tree: { kind: "line", id: "line", children: [{ kind: "wait", id: "gate", if: "true" }] },
   });
   const visible = T0 + 10;

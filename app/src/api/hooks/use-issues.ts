@@ -9,6 +9,7 @@ export type IssueRow = {
   sector_id: number;
   orb_id: number | null;
   mission_id: number | null;
+  key?: string;
   kind: string;
   state: "open" | "resolved";
   summary: string;

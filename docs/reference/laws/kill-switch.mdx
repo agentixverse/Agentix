@@ -33,11 +33,11 @@ Every raise and every lift is a journal entry. A kill's entry has these fields:
 
 ### Levels
 
-| Level | New risk | Closes and stops | Use it when |
-|---|---|---|---|
-| `reduce` | refused | allowed | something is wrong, but taking risk off is safe |
-| `flatten` | refused | go, **and everything in scope is closed** | the user wants out |
-| `freeze` | refused | **refused too** | sending anything could be wrong: the thread can't answer, or a position is in dispute |
+| Level | In the app | New risk | Closes and stops | Use it when |
+|---|---|---|---|---|
+| `reduce` | Drain | refused | allowed | something is wrong, but taking risk off is safe |
+| `flatten` | Liquidate | refused | go, **and everything in scope is closed** | the user wants out |
+| `freeze` | Freeze | refused | **refused too** | sending anything could be wrong: the thread can't answer, or a position is in dispute |
 
 Under `reduce`, only what takes risk off goes. Under `flatten`, everything in scope is closed until it is flat. Under `freeze`, nothing is sent at all.
 
@@ -78,6 +78,7 @@ Every reason is declared once, in one table in the code. A reason that isn't in 
 | A finding | the compliance officer | orb or sector | `reduce` or `freeze` | the user |
 | A strategy wound down | the user | strategy | `reduce`: no new entries, exits keep running. `flatten` if the user chose to close what it holds | it stopping, with nothing left open |
 | A close failed 3 times (`close_failed`) | the host, when the composer reports it | mission | `reduce` | the user |
+| A strategy hit a failure it didn't handle (`mission_aborted`) | the host, when a `call` without `try` fails on a mission holding money | mission | `flatten`: its resting orders cancelled, its position closed | the mission closing |
 | The host stopping | the host | tradespace | `reduce` | the next boot |
 
 ## Revoking trust
@@ -87,7 +88,7 @@ The user revokes a release, with `POST /threads/:id/revoke`. No agent has this r
 <Steps>
   <Step title="Stop new trades at once">Every orb running the release gets `reduce`, whatever part the thread plays there. The release is no longer installed, so no new orb can use it. If nothing is open, it goes straight to the last step.</Step>
   <Step title="Keep it alive to leave">Its sandbox stays up only to close, to answer about actions it was sent, and to give statements. Send `{ "flatten": true }` to close everything on those orbs now, or send it later; otherwise trades close as their exits fire, or as the user closes them. A thread that won't close doesn't block this: closing on the venue lets reconciliation see the position gone, and the trade closes.</Step>
-  <Step title="Stop it">Once an orb has nothing open and every action resolved, the release leaves it. An extension is detached, and the deployments trading through it stop. A network thread can't be swapped, so its orb is archived, with its history kept and any money at the venue untouched. Once it has left every orb, its sandboxes stop and the release can't run again.</Step>
+  <Step title="Stop it">Once an orb has nothing open and every action resolved, the release leaves it. A network thread can't be swapped, so its orb is archived, with its history kept and any money at the venue untouched. Once it has left every orb, its sandboxes stop and the release can't run again.</Step>
 </Steps>
 
 If it was the price source, it stops being the source at once. Nothing can be valued in USD, so new risk waits until the user chooses another source. A newer version of the same name waits for the user's trust, even a bundled one.

@@ -50,16 +50,16 @@ function end(db: Database, r: Release) {
 
 /** Leaves every orb with nothing open. Says which workers to stop, since a transaction can't wait for them. */
 export function finishRevoking(db: Database) {
-  const left: { orbId: number; thread?: string }[] = [];
+  const left: { orbId: number }[] = [];
   const ended: string[] = [];
   for (const r of stillRevoking(db)) {
     db.transaction(() => {
       const on = attachments(db, r.hash);
       const free = on.filter((a) => nothingOpen(db, a.orb_id));
       for (const a of free) {
-        releaseLeaves(db, a.orb_id, a);
-        // An orb archived with its network has nothing left to run.
-        left.push({ orbId: a.orb_id, ...(a.role === "network" ? {} : { thread: a.name }) });
+        // An orb archived with its network thread has nothing left to run.
+        releaseLeaves(db, a.orb_id);
+        left.push({ orbId: a.orb_id });
       }
       if (free.length === on.length) {
         end(db, r);

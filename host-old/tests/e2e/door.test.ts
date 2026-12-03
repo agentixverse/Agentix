@@ -130,21 +130,21 @@ async function until(check: () => Promise<boolean>, ms = 8000, what = "") {
   throw new Error(`timed out waiting ${what}`);
 }
 
-async function setup(env: Record<string, string> = {}, extensions = ["fault-dex"]) {
+async function setup(env: Record<string, string> = {}, network = "fault-dex") {
   const dir = mkdtempSync(join(tmpdir(), "agentix-d-"));
   dirs.push(dir);
   const threads = threadsDir();
   const h = await host(dir, threads, env);
   const sector = (await h.call("POST", "/sectors", { command_id: cmd(), name: "Desk", mode: "paper" })).body;
   await installEverythingOver(h.call, sector.id);
-  const orb = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Main", ...(extensions.includes("paper-dex") ? { network: "paper-net", starting: [{ amount: "100000000000", asset: "paper:usdc", decimals: 6 }] } : { network: "fault-net" }), extensions })).body;
+  const orb = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Main", network, ...(network === "paper-net" ? { starting: [{ amount: "100000000000", asset: "paper:usdc", decimals: 6 }] } : {}) })).body;
   await until(async () => (await h.call("GET", `/orbs/${orb.id}`)).body.state === "connected", 8000, "connected");
   return { dir, threads, h, sector, orb };
 }
 // 7.1 part 2: door-invariant tests run in-process against trading (no HTTP POST /missions, which is gone).
 // Only the crash-recovery describes keep spawning fixtures/host.ts (through startTrade).
-async function setupLocal(env: Record<string, string> = {}, extensions = ["fault-dex"]) {
-  const w = await tradingWorld({ extensions, env });
+async function setupLocal(env: Record<string, string> = {}, network = "fault-dex") {
+  const w = await tradingWorld({ network, env });
   worlds.push(w);
   dirs.push(w.dir);
   const h = { call: w.call, kill: w.kill, w } as any;
@@ -272,8 +272,8 @@ describe("a round trip", () => {
     checkInvariants(dir, orb.id);
   }, budget(0, { callMs: 600 }));
 
-  test("with the real paper-dex: a fill carries units, a fee and the venue's own P&L", async () => {
-    const { h, orb, sector } = await setupLocal({ CALL_MS: "3000" }, ["paper-dex"]);
+  test("with the real paper-net: a fill carries units, a fee and the venue's own P&L", async () => {
+    const { h, orb, sector } = await setupLocal({ CALL_MS: "3000" }, "paper-net");
     const qty = { amount: "250000000000000000", asset: "paper:eth", decimals: 18 };
     const m = (await (h as any).w.startQty(["paper:eth", "paper:usdc"], qty, undefined, orb.id)).body;
     await settled(h, m.id, "live");
@@ -287,9 +287,9 @@ describe("a round trip", () => {
     expect(fills[0].content.fee.amount).toMatch(/^\d+$/);
   }, budget(2, { callMs: 3000 }));
 
-  test("a huge trade on paper-dex can't turn into a number the door refuses", async () => {
-    const { h, sector } = await setupLocal({ CALL_MS: "3000" }, ["paper-dex"]);
-    const orb = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Rich", network: "paper-net", starting: [{ amount: `1${"0".repeat(40)}`, asset: "paper:usdc", decimals: 6 }], extensions: ["paper-dex"] })).body;
+  test("a huge trade on paper-net can't turn into a number the door refuses", async () => {
+    const { h, sector } = await setupLocal({ CALL_MS: "3000" }, "paper-net");
+    const orb = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Rich", network: "paper-net", starting: [{ amount: `1${"0".repeat(40)}`, asset: "paper:usdc", decimals: 6 }] })).body;
     await until(async () => (await h.call("GET", `/orbs/${orb.id}`)).body.state === "connected", 8000, "connected");
     const qty = { amount: "250000000000000000000000", asset: "paper:eth", decimals: 0 };
     const m = (await (h as any).w.startQty(["paper:eth", "paper:usdc"], qty, undefined, orb.id)).body;
@@ -594,7 +594,8 @@ describe("policy and kills", () => {
 
   test("an orb that isn't connected can't act, and a thread with no trade kind can't", async () => {
     const { h, sector } = await setupLocal();
-    const none = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Bare", network: "paper-net", starting: [{ amount: "100000000000", asset: "paper:usdc", decimals: 6 }] })).body;
+    // fault-net keeps an account and trades nothing.
+    const none = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Bare", network: "fault-net" })).body;
     await until(async () => (await h.call("GET", `/orbs/${none.id}`)).body.state === "connected");
     const r = await start(h, none, ["x:ok-ok", "x:USDC"]);
     expect(r.status).toBe(409);
@@ -614,11 +615,9 @@ describe("policy and kills", () => {
     db.close();
   }, budget(0));
 
-  test("money still depends on it: no detach or archive with a mission open", async () => {
+  test("money still depends on it: no archive with a mission open", async () => {
     const { h, orb } = await setupLocal();
     const m = (await start(h, orb, ["x:ok-ok", "x:USDC"])).body;
-    const dex = orb.threads.find((t: any) => t.name === "fault-dex");
-    expect((await h.call("DELETE", `/orbs/${orb.id}/threads/${dex.id}`)).status).toBe(409);
     expect((await h.call("POST", `/orbs/${orb.id}/archive`)).status).toBe(409);
     await h.call("POST", `/missions/${m.id}/close`, { part: 1 });
     expect((await h.call("POST", `/orbs/${orb.id}/archive`)).status).toBe(200);
@@ -713,7 +712,7 @@ describe("a thread that can't answer at boot", () => {
 
   test("its orb is fenced, the door opens anyway, other orbs trade, and it recovers", async () => {
     const { dir, threads, h, orb, sector } = await setup({ SWEEP_MS: "100000", CALL_MS: "100" });
-    const other = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Other", network: "fault-net", extensions: ["fault-dex"] })).body;
+    const other = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Other", network: "fault-dex" })).body;
     await until(async () => (await h.call("GET", `/orbs/${other.id}`)).body.state === "connected");
     const stuck = (await start(h, orb, ["x:lost_reply-ok", "x:USDC"])).body;
     expect(stuck.actions[0].state).toBe("unknown");
@@ -835,7 +834,7 @@ describe("what's committed on an orb", () => {
   db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
   db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
   db.run("INSERT INTO thread_registry (id, hash, name, version, manifest, state, found_at) VALUES (1, 'h', 'fault-dex', '1.0.0', '{}', 'installed', ?)", [now]);
-  db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, 'h', 'fault-dex', 'extension', 'attached', ?)", [now]);
+  db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, 'h', 'fault-dex', 'network', 'attached', ?)", [now]);
   const mission = (id: number, assets: readonly string[]) =>
     db.run("INSERT INTO missions (id, sector_id, started_by, state, command_id, command_hash, created_at) VALUES (?, 1, 'user', 'live', ?, 'x', ?)", [id, `c-m${id}`, now]);
   const entry = (id: string, missionId: number, amount: string, state: string, asset = "paper:eth") =>
@@ -876,7 +875,7 @@ describe("what's committed on an orb", () => {
     fresh.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-sx', 'Desk', 'paper', 'active', ?)", [t0]);
     fresh.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-ox', 'paper-net', 'Main', 'connected', ?)", [t0]);
     fresh.run("INSERT INTO thread_registry (id, hash, name, version, manifest, state, found_at) VALUES (1, 'h', 'fault-dex', '1.0.0', '{}', 'installed', ?)", [t0]);
-    fresh.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, 'h', 'fault-dex', 'extension', 'attached', ?)", [t0]);
+    fresh.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, 'h', 'fault-dex', 'network', 'attached', ?)", [t0]);
     fresh.run("INSERT INTO missions (id, sector_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 'user', 'live', 'c-mx', 'x', ?)", [t0]); // a mission's orb is on its trades (0039)
     for (const [id, state] of [["sp_a", "resting"], ["sp_b", "sent"]] as const)
       fresh.run(
@@ -894,7 +893,7 @@ describe("what's committed on an orb", () => {
     fresh.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-sp', 'Desk', 'paper', 'active', ?)", [t0]);
     fresh.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-op', 'paper-net', 'Main', 'connected', ?)", [t0]);
     fresh.run("INSERT INTO thread_registry (id, hash, name, version, manifest, state, found_at) VALUES (1, 'h', 'fault-dex', '1.0.0', '{}', 'installed', ?)", [t0]);
-    fresh.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, 'h', 'fault-dex', 'extension', 'attached', ?)", [t0]);
+    fresh.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, 'h', 'fault-dex', 'network', 'attached', ?)", [t0]);
     fresh.run("INSERT INTO missions (id, sector_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 'user', 'live', 'c-mp', 'x', ?)", [t0]); // a mission's orb is on its trades (0039)
     const trade = JSON.stringify({ spot: { assets: ["x:A", "x:B"], side: "buy", type: "market", quote_qty: { amount: "100", asset: "paper:usdc", decimals: 6 }, base: { asset: "paper:eth", decimals: 0 } } });
     fresh.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('sp_p', 1, 1, 1, 1, 'trade', ?, 'sp_p', 'resting', 'user', ?)", [trade, t0]);
@@ -922,16 +921,16 @@ describe("6.8a: the door counts trades", () => {
   const USER = { kind: "user" } as const;
   const FAULT_DEX = JSON.parse(readFileSync(join(import.meta.dir, "../fixtures/fault-threads/fault-dex/agx.json"), "utf8")) as any;
   function world(manifest = FAULT_DEX, sectorMode = "paper") {
+    // Without a statement of its own, the orb's thread has the paper venue in front of it on a paper sector.
+    const { statement: _own, ...capabilities } = manifest.capabilities;
+    manifest = { ...manifest, capabilities };
     const db = new Database(":memory:", { strict: true });
     migrate(db);
     const now = Date.now();
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', ?, 'active', ?)", [sectorMode, now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
     db.run("INSERT INTO thread_registry (id, hash, name, version, manifest, state, found_at) VALUES (1, 'h', 'fault-dex', '1.0.0', ?, 'installed', ?)", [JSON.stringify(manifest), now]);
-    db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, 'h', 'fault-dex', 'extension', 'attached', ?)", [now]);
-    const net = { ...FAULT_DEX, name: "paper-net", capabilities: {} };
-    db.run("INSERT INTO thread_registry (id, hash, name, version, manifest, state, found_at) VALUES (2, 'h-net', 'paper-net', '1.0.0', ?, 'installed', ?)", [JSON.stringify(net), now]);
-    db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (2, 1, 'h-net', 'paper-net', 'network', 'attached', ?)", [now]);
+    db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, 'h', 'fault-dex', 'network', 'attached', ?)", [now]);
     return db;
   }
   const now = Date.now();
@@ -1279,7 +1278,7 @@ describe("6.9 M3: door caps count per lane, sector counts both", () => {
     for (const [orb, rel] of [[1, "rel-a"], [2, "rel-b"]] as const) {
       db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (?, 1, ?, 'paper-net', 'Main', 'connected', ?)", [orb, `c-o${orb}`, now]);
       db.run("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES (?, ?, '1.0.0', ?, 'installed', ?)", [rel, `fault-dex-${orb}`, MANIFEST, now]);
-      db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (?, ?, ?, 'fault-dex', 'extension', 'attached', ?)", [orb, orb, rel, now]);
+      db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (?, ?, ?, 'fault-dex', 'network', 'attached', ?)", [orb, orb, rel, now]);
     }
     const missionOn = (id: number, orb: number, assets: readonly string[], held: string, _home: { missionOrb?: number; missionThread?: number } = {}) => {
       void _home;

@@ -12,6 +12,7 @@ import { closeExploration } from "../trading/positions";
 import { byHash, installedRelease, installedReleases } from "../threads/releases";
 import { CheckAnswer, composerCheck } from "../composer/wasm";
 import { installedSurface } from "../composer/surface";
+import { bindOrbs, orbIdsOfFile, withOrbIds } from "../composer/orb-ref";
 import { DeploymentRow, type Deployment, type Values } from "./reflex";
 import { laneMap, lanesOf, resolveLanes, activeLanesOf, meetsLane, meetsRooms, orderRequirementsOf, resolveRoomPattern, tradeConnectionsOf } from "./lanes";
 import { intervalMs } from "./bars";
@@ -401,6 +402,26 @@ export function createDeployment(
   const trade = asked === undefined ? null : openable(asked);
   // A malformed strategy file is refused with 400, not a 500 (6.9 F3).
   try { JSON.parse(c.file); } catch (error) { throw new Refusal(400, `the strategy file is not json: ${(error as Error).message}`); }
+  // The orbs a file names by id are its lanes, and the only ones it can run on (composer/orb-ref.ts). The deployment
+  // stores the bound file (orb ids as their network threads), which is what lanes, rooms and the composer read.
+  {
+    const bound = bindOrbs(db, c.file);
+    const ids = Object.entries(bound.orbs);
+    if (ids.length > 0) {
+      for (const [handle, id] of ids) {
+        if (c.lanes?.[handle] !== undefined && c.lanes[handle] !== id) throw new Refusal(400, `lane ${handle} is orb ${id} in this strategy, not orb ${c.lanes[handle]}`);
+      }
+      if (c.orb_id !== undefined && !ids.some(([, id]) => id === c.orb_id)) {
+        throw new Refusal(400, `this strategy trades through orb ${ids.map(([, id]) => id).join(", ")}, so it can't deploy on orb ${c.orb_id}`);
+      }
+      const home = db.query("SELECT sector_id FROM orbs WHERE id = ?").get(ids[0]![1]) as { sector_id: number } | null;
+      if (c.sector_id !== undefined && home && home.sector_id !== c.sector_id) {
+        throw new Refusal(400, `orb ${ids[0]![1]} is in sector ${home.sector_id}, not sector ${c.sector_id}`);
+      }
+      c = { ...c, file: bound.file, lanes: Object.fromEntries(ids), orb_id: undefined, sector_id: c.sector_id ?? home?.sector_id };
+    }
+  }
+  if (c.file === undefined) throw new Refusal(400, "this template version is from the old engine: save it again as a strategy file");
   checkFileOrderShapes(c.file);
   const tid = db.query("SELECT template_id FROM template_versions WHERE id = ?").get(c.version_id) as { template_id: number } | null;
   // A draft yields no entry or no exit: there is nothing safe to deploy (7.3).
@@ -687,12 +708,15 @@ export function saveStrategyVersion(db: Database, templateId: number, file: stri
 /** The insert inside saveStrategyVersion, without its own transaction, for callers already in one. */
 export function saveStrategyVersionNow(db: Database, templateId: number, file: string) {
   if (!db.query("SELECT 1 FROM templates WHERE id = ?").get(templateId)) throw new Refusal(404, `no template ${templateId}`);
-  checkFileOrderShapes(file);
+  // Checked as it runs (orb ids bound to their threads), stored as written (orb ids): composer/orb-ref.ts.
+  const bound = bindOrbs(db, file);
+  checkFileOrderShapes(bound.file);
   const { surface } = installedSurface(db);
-  const answer = CheckOut.parse(composerCheck(file, surface));
+  const answer = CheckOut.parse(composerCheck(bound.file, surface));
   if (answer.passed !== true) throw new Refusal(400, answer.refusals?.[0]?.reason ?? "the strategy file failed its check");
-  const saved = savedFileOf(answer);
-  if (!saved) throw new Refusal(400, "the strategy file failed its check");
+  const checked = savedFileOf(answer);
+  if (!checked) throw new Refusal(400, "the strategy file failed its check");
+  const saved = withOrbIds(checked, bound.orbs);
   const hash = canonicalHash(JSON.parse(saved));
   const v = db
     .query("INSERT INTO template_versions (template_id, hash, file, created_at) VALUES (?, ?, ?, ?) RETURNING id")
@@ -710,9 +734,11 @@ export function proposeTemplateChange(db: Database, c: { sector_id: number; temp
     if (!base?.file) throw new Refusal(404, `no strategy file for version ${c.template_version}`);
     const patched = applyJsonPatch(JSON.parse(base.file), c.patch);
     const { surface } = installedSurface(db);
-    const answer = CheckOut.parse(composerCheck(JSON.stringify(patched), surface));
+    const bound = bindOrbs(db, JSON.stringify(patched));
+    const answer = CheckOut.parse(composerCheck(bound.file, surface));
     const check = journalCheck(answer);
-    const hash = check.passed ? canonicalHash(JSON.parse(savedFileOf(answer) ?? JSON.stringify(patched))) : canonicalHash(patched);
+    const checkedFile = savedFileOf(answer);
+    const hash = check.passed && checkedFile ? canonicalHash(JSON.parse(withOrbIds(checkedFile, bound.orbs))) : canonicalHash(patched);
     const seq = append(db, {
       sector_id: c.sector_id,
       mission_id: null,
@@ -762,10 +788,12 @@ export function approveProposal(db: Database, entryId: number) {
     if (!newest || newest.hash !== entry.base_version) throw new Refusal(409, "someone changed it since: this proposal's base is no longer the newest version");
     const patched = applyJsonPatch(JSON.parse(base.file), entry.patch);
     const { surface } = installedSurface(db);
-    const answer = CheckOut.parse(composerCheck(JSON.stringify(patched), surface));
+    const bound = bindOrbs(db, JSON.stringify(patched));
+    const answer = CheckOut.parse(composerCheck(bound.file, surface));
     if (answer.passed !== true) throw new Refusal(409, `proposal ${entryId} doesn't pass check now: ${answer.refusals?.[0]?.reason ?? "refused"}`);
-    const saved = savedFileOf(answer);
-    if (!saved) throw new Refusal(409, `proposal ${entryId} doesn't pass check now`);
+    const checkedFile = savedFileOf(answer);
+    if (!checkedFile) throw new Refusal(409, `proposal ${entryId} doesn't pass check now`);
+    const saved = withOrbIds(checkedFile, bound.orbs);
     // The second check binds what runs to what was proposed: a different file is a different proposal.
     if (canonicalHash(JSON.parse(saved)) !== entry.hash) throw new Refusal(409, `proposal ${entryId} changed since it was written; look at it again`);
     const version = saveStrategyVersionNow(db, base.template_id, saved);
@@ -856,11 +884,13 @@ export function approveUpgrade(db: Database, id: number, shown: string) {
     if (!target?.file) throw new Refusal(409, `deployment ${id}'s pending upgrade is gone`);
     // Approved like a deployment: the file it will run is checked against today's installed surface.
     // Re-validate lanes: archiving an orb or changing a trade thread since the hold must be caught here.
-    assertUpgradeLanes(db, d, target.file);
+    // The deployment stores the version's file bound to its orbs' threads, like a new deployment (composer/orb-ref.ts).
+    const targetFile = bindOrbs(db, target.file).file;
+    assertUpgradeLanes(db, d, targetFile);
     const { surface, surface_hash } = installedSurface(db);
-    const answer = CheckOut.parse(composerCheck(target.file, surface));
+    const answer = CheckOut.parse(composerCheck(targetFile, surface));
     if (answer.passed !== true) throw new Refusal(409, `the new version doesn't pass check: ${answer.refusals?.[0]?.reason ?? "refused"}`);
-    db.query("UPDATE deployments SET version_id = ?, file = ?, surface = ?, surface_hash = ?, upgrade_version = NULL, upgrade_hash = NULL WHERE id = ?").run(target.id, target.file, surface, surface_hash, id);
+    db.query("UPDATE deployments SET version_id = ?, file = ?, surface = ?, surface_hash = ?, upgrade_version = NULL, upgrade_hash = NULL WHERE id = ?").run(target.id, targetFile, surface, surface_hash, id);
     return readDeployment(db, id);
   }).immediate();
 }
@@ -965,8 +995,9 @@ export function listTemplateFiles(db: Database, opts: { sectorId?: number } = {}
     if (byHash.has(hash)) continue;
     const pairs = tradePairsOf(file);
     const usesParsed = z.looseObject({ uses: z.record(z.string(), z.looseObject({ orb: z.string().optional() })).optional() }).safeParse(file);
-    let orbId = 0;
-    if (usesParsed.success && usesParsed.data.uses) {
+    // The orb a strategy names by id is its orb; an older file names a network thread, read through the orb on it.
+    let orbId = Object.values(orbIdsOfFile(file))[0] ?? 0;
+    if (orbId === 0 && usesParsed.success && usesParsed.data.uses) {
       for (const u of Object.values(usesParsed.data.uses)) {
         if (u.orb && orbByThread.has(u.orb)) {
           orbId = orbByThread.get(u.orb)!;
@@ -994,7 +1025,7 @@ export function listTemplateFiles(db: Database, opts: { sectorId?: number } = {}
   return entries;
 }
 const TradePairsDoc = z.looseObject({
-  uses: z.record(z.string(), z.looseObject({ orb: z.string().optional() })).optional(),
+  uses: z.record(z.string(), z.looseObject({ orb: z.union([z.string(), z.number()]).optional() })).optional(),
   inputs: z
     .record(
       z.string(),
@@ -1019,7 +1050,7 @@ function tradePairsOf(file: unknown): { via: string; assets: string[]; mode: str
   if (!assetsParsed.success) return [];
   const out: { via: string; assets: string[]; mode: string }[] = [];
   for (const [handle, u] of Object.entries(parsed.data.uses)) {
-    if (typeof u.orb === "string" && u.orb) {
+    if ((typeof u.orb === "string" && u.orb) || typeof u.orb === "number") {
       out.push({ via: handle, assets: assetsParsed.data, mode });
     }
   }

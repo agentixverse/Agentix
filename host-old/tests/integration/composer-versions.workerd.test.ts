@@ -54,9 +54,9 @@ const releaseManifest = () =>
     hosts: [],
     permissions: [],
     account: "Test.",
-    requires: { network: "paper@^1" },
+    network: { id: "paper", custody: "thread" },
     rooms: { [ROOM]: { body: { type: "object", properties: { x: { type: "number" } } } } },
-    capabilities: { trade: { spot: { order_types: ["market"] } }, instruments: { kinds: ["spot"] } },
+    capabilities: { simulated: true, statement: {}, trade: { spot: { order_types: ["market"] } }, instruments: { kinds: ["spot"] } },
   });
 
 function world(): Database {
@@ -75,7 +75,7 @@ function world(): Database {
   db.run("INSERT INTO deployment_lanes (deployment_id, connection, orb_id, stopped_at) VALUES (1, 'venue', 1, NULL)");
   admit(db, releaseManifest(), {}, sha256("test-1.0.0"), () => {});
   installedRelease(db, "test");
-  db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, ?, 'test', 'extension', 'attached', ?)", [sha256("test-1.0.0"), now]);
+  db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, ?, 'test', 'network', 'attached', ?)", [sha256("test-1.0.0"), now]);
   const { surface, surface_hash } = installedSurface(db);
   const v = saveStrategyVersion(db, 1, strategyFile("base"));
   storeProgram(db, 1, v.file, surface, surface_hash);
@@ -194,13 +194,13 @@ describe("R2 F3: fitted open values are materialized into the runnable file", ()
   test("approved templates/one-trade.json with fitted qty + trigger emits its buy order with that qty", async () => {
     const db = world();
     const REPO = join(import.meta.dir, "../../..");
-    const manifest = Manifest.parse(JSON.parse(readFileSync(join(REPO, "threads/paper-dex/agx.json"), "utf8")));
-    admit(db, manifest, {}, sha256("paper-dex-1.0.0"), () => {});
-    installedRelease(db, "paper-dex");
+    const manifest = Manifest.parse(JSON.parse(readFileSync(join(REPO, "threads/paper-net/agx.json"), "utf8")));
+    admit(db, manifest, {}, sha256("paper-net-1.0.0"), () => {});
+    installedRelease(db, "paper-net");
     // A lane is met by an orb whose attached thread trades it (concepts/strategies.mdx, every connection is met):
-    // here that is paper-dex, in place of the world's own test thread.
-    db.run("UPDATE threads SET state = 'detached' WHERE id = 1");
-    db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (2, 1, ?, 'paper-dex', 'extension', 'attached', ?)", [sha256("paper-dex-1.0.0"), Date.now()]);
+    // here that is paper-net, in place of the world's own test thread.
+    db.run("DELETE FROM threads WHERE id = 1");
+    db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (2, 1, ?, 'paper-net', 'network', 'attached', ?)", [sha256("paper-net-1.0.0"), Date.now()]);
     const file = readFileSync(join(REPO, "templates/one-trade.json"), "utf8");
     const saved = saveStrategyVersion(db, 1, file);
     const made = createDeployment(db, { command_id: "c-one-trade-r2", version_id: saved.id, orb_id: 1, file, values: { qty: 3, trigger: 99 } } as never, null, { modelReady: false });

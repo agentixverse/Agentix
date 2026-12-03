@@ -19,6 +19,51 @@ export interface RoomStatement {
    */
   balances: AnAmount[];
   /**
+   * The account's own totals, as the venue says them (reconciliation rule 8). Agentix shows these and never works them out itself. Each one is given only when the venue gives it.
+   */
+  account?: {
+    /**
+     * What the whole account is worth, as the venue values it.
+     */
+    equity_usd?: {
+      amount: string;
+      asset: "fiat:usd";
+      decimals: number;
+    };
+    /**
+     * Cash and stablecoins, as the venue values them.
+     */
+    cash_usd?: {
+      amount: string;
+      asset: "fiat:usd";
+      decimals: number;
+    };
+    /**
+     * Margin committed to open positions.
+     */
+    margin_used_usd?: {
+      amount: string;
+      asset: "fiat:usd";
+      decimals: number;
+    };
+    /**
+     * Margin still free to use.
+     */
+    margin_free_usd?: {
+      amount: string;
+      asset: "fiat:usd";
+      decimals: number;
+    };
+    /**
+     * What the venue says the account can buy now.
+     */
+    buying_power_usd?: {
+      amount: string;
+      asset: "fiat:usd";
+      decimals: number;
+    };
+  };
+  /**
    * Its positions, if the platform has them.
    */
   positions?: {

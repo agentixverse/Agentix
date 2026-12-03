@@ -33,7 +33,7 @@ function world() {
   for (const [orb, rel] of [[1, "rel-a"], [2, "rel-b"]] as const) {
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (?, 1, ?, 'paper-net', 'Main', 'connected', ?)", [orb, `c-o${orb}`, now]);
     db.run("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES (?, ?, '1.0.0', ?, 'installed', ?)", [rel, `fault-dex-${orb}`, MANIFEST, now]);
-    db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (?, ?, ?, 'fault-dex', 'extension', 'attached', ?)", [orb, orb, rel, now]);
+    db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (?, ?, ?, 'fault-dex', 'network', 'attached', ?)", [orb, orb, rel, now]);
   }
   const mission = (id: number, orb: number, assets: readonly string[], held: string, deployment: number | null) => {
     db.run(

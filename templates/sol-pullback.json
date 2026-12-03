@@ -1,20 +1,17 @@
 {
   "agentix": 2,
-  "name": "sol-pullback",
-  "directions": "Buy 1m SOL/USDC dips inside an uptrend on paper-net. Size down when volatile. Protect with a venue-resting trailing stop and exit on target, timeout, or sudden quote shock.",
-  "explore": {
-    "every": "1m"
-  },
+  "name": "eth-pullback",
+  "directions": "Buy 1m ETH/USDC dips inside an uptrend on True Markets. Size down when volatile. True Markets takes market and limit orders, so protection runs in the harness: a trailing stop, a profit target, a timeout and a sudden-drop exit, each closing at market.",
+  "explore": { "every": "1m" },
   "uses": {
-    "main": { "orb": "paper-net" },
-    "indicators": { "thread": "indicators" },
-    "scout": { "thread": "scout", "in_test": "skip" }
+    "main": { "orb": "truemarkets-uat" },
+    "indicators": { "thread": "indicators" }
   },
   "inputs": {
     "pair": {
       "schema": { "type": "assets", "mode": "spot" },
       "by": "fixed",
-      "default": ["paper:sol", "paper:usdc"]
+      "default": ["truemarkets:ETH", "truemarkets:USDC"]
     },
     "risk_atr": {
       "schema": { "type": "number", "exclusiveMinimum": 0 },
@@ -49,25 +46,17 @@
       "assets": ["pair"],
       "last": 100,
       "wake": "each"
-    },
-    "quotes": {
-      "from": "main",
-      "room": "market.{assets}.quote",
-      "assets": ["pair"],
-      "last": 5,
-      "wake": "each",
-      "in_test": "block"
     }
   },
   "tree": {
     "id": "root",
     "kind": "line",
-    "title": "SOL Pullback",
+    "title": "ETH Pullback",
     "children": [
       {
         "id": "pullback",
         "kind": "wait",
-        "title": "1m SOL pullback in uptrend",
+        "title": "1m ETH pullback in uptrend",
         "if": "bars.body[0].close > indicators.ema({'real': bars.body.map(b, b.close), 'time_period': 50})[0] && indicators.rsi({'real': bars.body.map(b, b.close), 'time_period': 14})[0] < 45.0"
       },
       {
@@ -84,11 +73,11 @@
         "id": "scout_check",
         "kind": "call",
         "title": "Scout confirmation & sizing",
-        "tool": "scout.ask",
+        "tool": "sys.scout.ask",
         "try": true,
         "deadline": "60s",
         "input": {
-          "prompt": "Confirm the 1m SOL/USDC pullback entry inside the uptrend and pick size. Hold off if volatility looks disorderly.",
+          "prompt": "Confirm the 1m ETH/USDC pullback entry inside the uptrend and pick size. Hold off if volatility looks disorderly.",
           "output_schema": {
             "type": "object",
             "properties": {
@@ -103,9 +92,7 @@
       {
         "id": "resolve_verdict",
         "kind": "let",
-        "values": {
-          "verdict": "scout_res.ok ? scout_res.value : {'go': true, 'qty': default_qty}"
-        }
+        "values": { "verdict": "scout_res.ok ? scout_res.value : {'go': true, 'qty': default_qty}" }
       },
       {
         "id": "enter_if_go",
@@ -115,7 +102,7 @@
           {
             "id": "entry_buy",
             "kind": "call",
-            "title": "Buy SOL",
+            "title": "Buy ETH",
             "tags": ["entry"],
             "tool": "main.trade",
             "deadline": "30s",
@@ -134,9 +121,7 @@
             "id": "manage",
             "kind": "line",
             "title": "Manage position",
-            "state": {
-              "high_water": "entry.price"
-            },
+            "state": { "high_water": "entry.price" },
             "children": [
               {
                 "id": "levels",
@@ -149,105 +134,58 @@
                 }
               },
               {
-                "id": "place_stop",
-                "kind": "call",
-                "title": "Place venue stop",
-                "tags": ["stop"],
-                "tool": "main.trade",
-                "deadline": "30s",
-                "retries": 3,
-                "input": {
-                  "spot": {
-                    "assets": { "cel": "pair" },
-                    "side": "sell",
-                    "type": "stop_loss",
-                    "qty": { "cel": "entry.qty" },
-                    "trigger_price": { "cel": "stop" }
-                  }
-                },
-                "as": "stop_ord"
-              },
-              {
                 "id": "exits",
                 "kind": "race",
-                "title": "Protection & exits",
+                "title": "Protection & exits (harness)",
                 "children": [
                   {
-                    "id": "stop_filled",
+                    "id": "stop_hit",
                     "kind": "wait",
-                    "title": "Venue stop filled",
-                    "if": "stop_ord.state == 'filled'"
+                    "title": "Trailing stop hit",
+                    "if": "bars.body[0].close <= max(stop, state.high_water - trail_atr * atr)"
                   },
                   {
                     "id": "target_or_timeout",
                     "kind": "wait",
                     "title": "Target or timeout",
-                    "if": "bars.body[0].close >= target || (now - entry.at) >= max_hold_ms"
+                    "if": "bars.body[0].close >= target || (sys.now - entry.at) >= max_hold_ms"
                   },
                   {
                     "id": "shock_exit",
                     "kind": "wait",
-                    "title": "Quote shock",
-                    "if": "quotes.body[0].bid <= shock"
+                    "title": "Price shock",
+                    "if": "bars.body[0].low <= shock"
                   },
                   {
                     "id": "trail_stop",
                     "kind": "watch",
-                    "title": "Trail stop",
+                    "title": "Trail the stop",
                     "on": "bars",
                     "if": "bars.body[0].close >= entry.price + risk",
                     "children": [
                       {
                         "id": "bump_hw",
                         "kind": "set",
-                        "values": {
-                          "high_water": "max(state.high_water, bars.body[0].close)"
-                        }
-                      },
-                      {
-                        "id": "amend_stop",
-                        "kind": "call",
-                        "tool": "main.amend",
-                        "try": true,
-                        "input": {
-                          "handle": { "cel": "stop_ord.handle" },
-                          "trigger_price": { "cel": "max(stop, state.high_water - trail_atr * atr)" }
-                        }
+                        "values": { "high_water": "max(state.high_water, bars.body[0].close)" }
                       }
                     ]
                   }
                 ]
               },
               {
-                "id": "exit_cleanup",
-                "kind": "if",
-                "if": "stop_ord.state != 'filled'",
-                "then": [
-                  {
-                    "id": "cancel_stop",
-                    "kind": "call",
-                    "tool": "main.cancel",
-                    "try": true,
-                    "input": {
-                      "handle": { "cel": "stop_ord.handle" }
-                    }
-                  },
-                  {
-                    "id": "close_pos",
-                    "kind": "call",
-                    "title": "Close position",
-                    "tags": ["exit"],
-                    "tool": "main.close",
-                    "deadline": "30s",
-                    "retries": 3,
-                    "input": {
-                      "spot": {
-                        "assets": { "cel": "pair" },
-                        "fraction": 1.0
-                      }
-                    }
+                "id": "close_pos",
+                "kind": "call",
+                "title": "Close position",
+                "tags": ["exit"],
+                "tool": "main.close",
+                "deadline": "30s",
+                "retries": 3,
+                "input": {
+                  "spot": {
+                    "assets": { "cel": "pair" },
+                    "fraction": 1.0
                   }
-                ]
+                }
               }
             ]
           }

@@ -100,7 +100,8 @@ export type ComposerHandle = {
   dir: string;
   bindings: readonly ComposerBindingName[];
   check: (file: string, surface: string) => Promise<unknown>;
-  load: (file: string, saved: string, surface?: string) => Promise<ComposerRooms>;
+  /** `context` is the load context as JSON (its `sys` values, composer/system.ts). */
+  load: (file: string, saved: string, surface?: string, context?: string) => Promise<ComposerRooms>;
   loadVersion: (file: string, saved: string, surface?: string) => Promise<ComposerRooms>;
   take: (event: unknown) => Promise<unknown>;
   next: () => Promise<ComposerAnswer>;
@@ -259,7 +260,7 @@ export async function spawnComposer(opts: {
     sockets,
     bindings,
     check: (file, surface) => unixFetch(socket, "/check", { file, surface }),
-    load: async (file, saved, surface = "") => ComposerRooms.parse(await unixFetch(socket, "/load", { file, saved, surface })),
+    load: async (file, saved, surface = "", context) => ComposerRooms.parse(await unixFetch(socket, "/load", { file, saved, surface, ...(context === undefined ? {} : { context }) })),
     loadVersion: async (file, saved, surface = "") => ComposerRooms.parse(await unixFetch(socket, "/load-version", { file, saved, surface })),
     take: (event) => unixFetch(socket, "/take", { event }),
     next: async () => ComposerAnswer.parse(await unixFetch(socket, "/next")),

@@ -5,7 +5,7 @@
  * `connected --> archived: no open mission or action in flight`; the host
  * refuses 409 with the count). So the dialog says what is still open and
  * offers:
- *   1. `Close them first` — for each open mission a `POST /sectors/:id/kill`
+ *   1. `Liquidate them first` — for each open mission a `POST /sectors/:id/kill`
  *      flatten on the orb, then Archive proceeds now; if the host still
  *      refuses, its refusal is shown verbatim.
  *   2. `Ask me before I archive` — the user just closes this: the orb stays
@@ -195,7 +195,7 @@ export function ArchiveOrbDialog({
               disabled={busy !== null}
               onClick={() => void closeFirst()}
             >
-              {busy === "flatten" ? "Closing…" : "Close them first"}
+              {busy === "flatten" ? "Liquidating…" : "Liquidate them first"}
             </Button>
           ) : null}
           <Button

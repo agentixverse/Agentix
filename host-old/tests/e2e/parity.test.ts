@@ -32,13 +32,13 @@ const USDC = { amount: "100000000000", asset: "paper:usdc", decimals: 6 };
 const QTY = { amount: "1000000000000000000", asset: "paper:eth", decimals: 18 };
 const T0 = Date.UTC(2026, 5, 1);
 
-async function world(network = "parity-net", env: Record<string, string> = {}, extensions: string[] = [], isolate = false) {
+async function world(network = "parity-net", env: Record<string, string> = {}, isolate = false) {
   let h: TestHost;
-  if (!isolate && Object.keys(env).length === 0 && !extensions.includes("quote-dex")) {
+  if (!isolate && Object.keys(env).length === 0 && network !== "quote-dex") {
     h = shared;
     await h.call("PUT", "/tradespace/policy", {});
   } else {
-    const bundles = extensions.includes("quote-dex")
+    const bundles = network === "quote-dex"
       ? (["shipped", "parity-threads", "fault-threads", "quote-threads"] as const)
       : (["shipped", "parity-threads", "fault-threads"] as const);
     h = await startTestHost({ bundles, env });
@@ -48,8 +48,7 @@ async function world(network = "parity-net", env: Record<string, string> = {}, e
     name: "S",
     mode: "paper",
     network,
-    extensions,
-    ...(network === "fault-net" ? {} : { starting: [USDC] }),
+    ...(network === "fault-dex" ? {} : { starting: [USDC] }),
   });
   const runTest = async (version_id: number, extra: Record<string, unknown>) => {
     const { assets, side = "buy", qty = QTY, ...rest } = extra;
@@ -205,7 +204,7 @@ describe("the tradespace limit and thresholds in a live sector", () => {
     await w.call("PUT", "/tradespace/policy", { max_at_risk_usd: { asset: "fiat:usd", amount: "1" } });
     const live = (await w.call("POST", "/sectors", { command_id: cmd(), name: "L", mode: "live" })).body;
     await installEverythingOver(w.call, live.id);
-    const oLive = (await w.call("POST", "/orbs", { command_id: cmd(), sector_id: live.id, name: "Live Orb", network: "parity-net", extensions: [] })).body;
+    const oLive = (await w.call("POST", "/orbs", { command_id: cmd(), sector_id: live.id, name: "Live Orb", network: "parity-net" })).body;
     expect(oLive.id).toBeGreaterThan(0);
     const blocked = await w.runTest(buy.version_id, { assets: ["x:OPEN", "x:USDC"], orb_id: oLive.id });
     expect(String(blocked.report?.refused?.[0]?.reason ?? "")).toContain("the tradespace would have");
@@ -219,7 +218,7 @@ describe("the tradespace limit and thresholds in a live sector", () => {
     await w.call("PUT", "/tradespace/policy", { thresholds: [{ id: "t1", code: "open_missions > 0", effect: "reduce" }] });
     const live = (await w.call("POST", "/sectors", { command_id: cmd(), name: "L", mode: "live" })).body;
     await installEverythingOver(w.call, live.id);
-    const oLive = (await w.call("POST", "/orbs", { command_id: cmd(), sector_id: live.id, name: "Live Orb", network: "parity-net", extensions: [] })).body;
+    const oLive = (await w.call("POST", "/orbs", { command_id: cmd(), sector_id: live.id, name: "Live Orb", network: "parity-net" })).body;
     expect(oLive.id).toBeGreaterThan(0);
     const blocked = await w.runTest(buy.version_id, { assets: ["x:OPEN", "x:USDC"], orb_id: oLive.id });
     expect(blocked.report?.refused?.[0]?.reason).toContain("threshold t1");
@@ -274,7 +273,7 @@ describe("thresholds in a test", () => {
     await w.call("PUT", "/sectors/:live", { name: "Live", mode: "live" }).catch(() => null);
     const live = (await w.call("POST", "/sectors", { command_id: cmd(), name: "Live", mode: "live" })).body;
     await installEverythingOver(w.call, live.id);
-    const oLive = (await w.call("POST", "/orbs", { command_id: cmd(), sector_id: live.id, name: "Live orb", network: "parity-net", extensions: [] })).body;
+    const oLive = (await w.call("POST", "/orbs", { command_id: cmd(), sector_id: live.id, name: "Live orb", network: "parity-net" })).body;
     // The host connects its orbs on its own; wait for it the way world() does for its orb.
     for (let i = 0; i < 600 && (await w.call("GET", `/orbs/${oLive.id}`)).body.state !== "connected"; i++) await Bun.sleep(50);
     expect((await w.call("GET", `/orbs/${oLive.id}`)).body.state).toBe("connected");
@@ -286,7 +285,7 @@ describe("thresholds in a test", () => {
     const r = (await w.runTest(t.version_id, { assets: ["x:OPEN", "x:USDC"], orb_id: oLive.id })).report;
     expect(r.refused.map((x: any) => x.reason)).toContain("the tradespace would have 25250000000 fiat:usd at risk, over its limit of 1");
     // The door on the same live orb refuses the same trade for the same reason. Its venue lane
-    // names the orb's own network (paper-dex can never attach to a live orb).
+    // names the orb's own network (paper-net can never attach to a live orb).
     await startTrade(w, oLive, order as any, undefined, "parity-net");
     // The mission's first short reaches the door and is refused by the tradespace limit, in its
     // live sector's journal — the same refusal a test on the same orb gave.
@@ -320,7 +319,7 @@ describe("what a close can sell, in a test", () => {
 
 describe("a limit in USD", () => {
   test("is priced from your source's history, not assumed", async () => {
-    const w = await world("parity-net", {}, [], true);
+    const w = await world("parity-net", {}, true);
     const t = await template(w);
     await w.call("PUT", `/orbs/${w.orb.id}/policy`, { max_per_trade: { asset: "fiat:usd", amount: "1000000000000" } }); // $10,000
     // No source chosen: it can't be priced, and the door's words say so.
@@ -410,7 +409,7 @@ describe("what a strategy needs", () => {
 
 describe("a stop in a test", () => {
   test("rests on the tick, on the side that triggers sooner, as the door sets it", async () => {
-    const w = await world("agree-net", {}, [], true);
+    const w = await world("agree-net", {}, true);
     const t = await template(w, "parity-stop-snap", ["x:ETH", "x:USDC"]);
     // The stop is sized "held" (the Master's ruling 2026-11-23, point 3), so the entry fee's 0.999 is what it locks, and
     // its formula trigger is put on the tick by the strategy's own out modifier, reading the author's `instruments`
@@ -428,7 +427,7 @@ describe("a stop in a test", () => {
 
 describe("a test in its own sandbox", () => {
   test("the host keeps answering while a long test runs, and cancelling stops it", async () => {
-    const w = await world("parity-net", {}, [], true);
+    const w = await world("parity-net", {}, true);
     // A test is a replay through the composer in a worker of its own (composer/overview.20, build plan 6.10a), not a
     // sandbox the host lists, so the host's answers are timed while the test runs, until it is done. The exit is
     // indicator-free (the 10.1d ledger owns indicators).

@@ -1,0 +1,100 @@
+--- /private/tmp/claude-501/-Users-kelvx-Dev-projects-hackathons-agentix/e7a8c71f-242d-42f6-b1d2-4f56fb1c2c74/scratchpad/replay.before-E2e.ts	2026-11-29 18:53:08
++++ src/reflex/replay.ts	2026-11-29 18:55:50
+@@ -533,12 +533,12 @@
+   const reservedBy = (mission: number) => stops.filter((s) => s.ask.mission === mission).reduce((sum, s) => sum + baseAmountOf(mode.moves(s.ticket)), 0n);
+   // What every exit resting for the mission locks, each ask once: an oco's two arms are one order, locking its size once,
+   // as the door counts every sell in flight against closable.
++  const reservedKind = (mission: number, kind: "stop" | "target" | "limit") => stops.filter((s) => s.ask.mission === mission && s.kind === kind).reduce((sum, s) => sum + baseAmountOf(mode.moves(s.ticket)), 0n);
+   const lockedBy = (mission: number) => {
+     const once = new Map<string, Unit>();
+     for (const s of stops) if (s.ask.mission === mission && !once.has(s.ask.id)) once.set(s.ask.id, baseAmountOf(mode.moves(s.ticket)));
+     return [...once.values()].reduce((sum, n) => sum + n, 0n);
+   };
+-  const reservedKind = (mission: number, kind: "stop" | "target" | "limit") => stops.filter((s) => s.ask.mission === mission && s.kind === kind).reduce((sum, s) => sum + baseAmountOf(mode.moves(s.ticket)), 0n);
+   let dust = 0;
+   const pending: Pending[] = [];
+ 
+@@ -902,7 +902,8 @@
+           refused.push({ at: lastEventAt, step: "policy", reason: atOnce });
+           return { ask: ask.id, status: "refused", reason: atOnce, error: { kind: "refused", message: atOnce } };
+         }
+-        fitted = mode.fit(asked.ticket, instrument, null, "stop", false);
++        // As live: armStop → admitStop/admitStopMove → closingTrade (door.ts:471, :508): a size asked, else "held".
++        fitted = mode.fit(asked.ticket, instrument, null, "stop", parsed.data.qty !== undefined && parsed.data.qty !== "held" ? true : "held");
+       } catch (error) {
+         const reason = error instanceof Error ? error.message : String(error);
+         const step = error instanceof Refused ? error.step : "instrument";
+@@ -1054,24 +1055,16 @@
+         }
+         // The exit's size is admitted like live's decideStop (engine.ts:224), counted raw before the fit so a zero or
+         // oversized stop is refused, never rested as a done/zero-fill: the door refuses those. It is counted against the
+-        // owner's closable, like live admission allows (missionOf.closable: nothing in flight), net of what a resting stop of
+-        // ITS OWN KIND has already reserved (door.test.ts:899: a second ask that would exceed the closable is refused).
+-        // A stop and a resting take profit of the same position are alternatives (an OCO): each kind's pool guards the whole
+-        // position, so a stop and a take profit may both rest over it, never double-counting one lock.
++        // owner's closable, net of what every other resting sell already locks (door rules 13, 27, 29), as live's
++        // closableOf nets every sell in flight: a stop of 0.5 and a limit of 0.6 can't both rest over 0.999.
+         const closable = owner.state === "live" ? owner.position : 0n;
+         // `"held"` over a resting stop, as the door does it: a stop or stop_loss_limit is a move (door rule 27,
+         // decideStop's rule 28 checks) of the one resting stop, its lock counted again, and it is taken off only once
+-        // the new one fits; a limit, take profit, take_profit_limit, or oco is a sized close, which the door refuses
+-        // while a stop rests (decideClose, engine.ts), and the stop stays. Numeric exits keep their pools.
++        // the new one fits; any other resting sell is sized to what the stop leaves, and the stop stays.
+         let replaced: (typeof stops)[number] | undefined;
+         if (body.order.qty === "held" || body.replace === true) {
+           // The door's resting stop (activeStop): a stop_loss, stop_loss_limit, or oco's stop arm of the mission, oldest first.
+           const resting = stops.filter((s) => s.ask.mission === owner.id && s.kind === "stop");
+-          if (resting.length && !isStopType && body.order.qty === "held") {
+-            const reason = "a stop is resting; close the whole position or cancel it first";
+-            refused.push({ at: lastEventAt, step: "mission", reason });
+-            return { ask: ask.id, status: "refused", reason };
+-          }
+           if (resting.length && isStopType) {
+             replaced = resting[0]!;
+             const restingTrigger = triggerOf(replaced.ticket);
+@@ -1091,6 +1084,8 @@
+           return { ask: ask.id, status: "refused", reason: atOnce };
+         }
+         // An oco arms both kinds at once, so it is judged against both pools, whichever is deeper.
++        // HELD for the Master's ruling (E2e): live's closableOf nets every resting sell as one lock; these pools treat a
++        // stop and a take profit as alternatives. See context/workers/notes/host-issues-threads.md, E2e.
+         const reserved = isTargetType ? reservedKind(owner.id, "target")
+           : isLimitClose ? reservedKind(owner.id, "limit")
+           : orderType === "oco" ? (reservedKind(owner.id, "stop") > reservedKind(owner.id, "target") ? reservedKind(owner.id, "stop") : reservedKind(owner.id, "target"))
+@@ -1107,13 +1102,16 @@
+           return { ask: ask.id, status: "refused", reason: "nothing is left to lock on this coin" };
+         }
+         if (!held && requested > closable - reserved) {
+-          refused.push({ at: lastEventAt, step: "policy", reason: `only ${closable - reserved} is left to lock on this coin` });
+-          return { ask: ask.id, status: "refused", reason: `only ${closable - reserved} is left to lock on this coin` };
++          // Live's words: decideStop for a stop (engine.ts:273), decideClose for a sized close (engine.ts:233).
++          const reason = isStopType ? `only ${closable - reserved} is left to lock on this coin` : `only ${closable - reserved} is left to close`;
++          refused.push({ at: lastEventAt, step: "policy", reason });
++          return { ask: ask.id, status: "refused", reason };
+         }
+         let fitted: Ticket;
+         try {
+           // an oco has no single trigger to fit (its triggers rest nested: the arming below fits each arm)
+-          fitted = orderType === "oco" ? asked.ticket : mode.fit(asked.ticket, instrument, null, isLimitClose ? "close" : "stop", false);
++          // As live: admitStop (door.ts:508) and admitClose → closingTrade (door.ts:423, placement trading.ts:971).
++          fitted = orderType === "oco" ? asked.ticket : mode.fit(asked.ticket, instrument, null, isLimitClose ? "close" : "stop", held ? "held" : true);
+         } catch (error) {
+           const reason = error instanceof Error ? error.message : String(error);
+           const step = error instanceof Refused ? error.step : "instrument";
+@@ -1166,15 +1164,10 @@
+         const m = owner && owner.state === "live" && owner.position > 0n ? owner : null;
+         if (!m) {
+           const reason = `mission ${ask.mission ?? ""} has no trade to close`;
+-          refused.push({ at: lastEventAt, step: "mission", reason });
+-          return { ask: ask.id, status: "refused", reason, error: { kind: "refused", message: reason } };
+-        }
+-        const resting = body.order.qty === "held" ? stops.filter((s) => s.ask.mission === m.id && s.kind === "stop") : [];
+-        if (resting.length && body.order.type !== "market") {
+-          const reason = "a stop is resting; close the whole position or cancel it first";
+           refused.push({ at: lastEventAt, step: "mission", reason });
+           return { ask: ask.id, status: "refused", reason, error: { kind: "refused", message: reason } };
+         }
++        // A "held" resting sell over a resting stop is sized to what the stop leaves (closeMission, as admitClose).
+         const rep = closeMission(ask, m, body.order);
+         if (rep.status === "refused" || rep.status === "failed") {
+           return { ...rep, error: { kind: rep.status === "refused" ? "refused" : "venue", message: rep.reason ?? "close failed" } };

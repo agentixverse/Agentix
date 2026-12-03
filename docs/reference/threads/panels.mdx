@@ -72,13 +72,63 @@ The host checks each panel against an allow-list at release, and refuses a relea
 4. On the web, each panel runs in a sandboxed frame. It can't reach the page around it, move the page, or use the network. The only script in it is Agentix's, and only the app starts it.
 5. In the desktop app, Blitz, an HTML renderer, draws the panel, and no networking code is built in at all.
 6. The only way out is the bridge: messages over a channel made for that one panel. Through it a panel can call its own thread's tools on its own orb, subscribe to its rooms for live updates, and ask for a trade or a connection. A call about another orb is refused.
-7. The app passes theme tokens and the slot size.
+7. The app passes its theme (see [Theme](#theme)) and the slot size.
 
 ### Secrets and clicks
 
 8. A secret never enters a panel. A `connect` panel asks, and the app draws its own field outside the panel, naming the thread. What is typed goes into Agentix's [secret store](/reference/threads/bindings/secrets), for its thread to use. Nothing can read it back out, and the journal only records that the orb connected.
 9. A button only asks. A Buy click becomes a trade the user asks for, with the panel's values filled in. It needs a real click. The scout turns the click into a one-trade deployment, and the user approves it in the app's own screen, never the panel's, before anything is sent. See [a trade the user asks for](/concepts/strategies#a-trade-you-ask-for).
 10. The bridge has one route per ask, and each takes the attachment's id and nothing else: `POST /attachments/:id/panel/call`, `POST /attachments/:id/panel/subscribe`, `POST /attachments/:id/panel/connect` and `POST /attachments/:id/panel/trade`. The host rebuilds the orb and the thread from the attachment, never from the panel.
+
+## Theme
+
+A panel follows the app's light or dark theme. The app owns it; the panel only reads it.
+
+### What the app sends
+
+Over the panel's channel, right after the panel says it is ready and again whenever the theme changes:
+
+{/* schema: panel.theme.json */}
+```json The theme, while the system is dark
+{ "type": "theme", "theme": { "mode": "dark", "preference": "system", "tokens": { "background": "oklch(0.2 0.02 260)", "foreground": "oklch(0.95 0 0)" } } }
+```
+
+| Field | Is |
+|---|---|
+| `mode` | `light` or `dark`: what the app shows **now**. When you chose System, it is what your system resolved to, so a panel never guesses. |
+| `preference` | `light`, `dark` or `system`: what you chose. For a panel that wants to say so; it never changes how the panel draws. |
+| `tokens` | The app's colours and type, by name (below). Values are CSS colour, length or font strings. |
+
+### What the panel gets
+
+Agentix's bridge, not the panel, applies it to `<html>`:
+
+| On `<html>` | Value |
+|---|---|
+| `data-theme` | `light` or `dark` (the `mode`) |
+| `data-theme-preference` | `light`, `dark` or `system` |
+| `color-scheme` | the `mode`, so form controls and scrollbars match |
+| `--agx-<token>` | each token, as a CSS custom property |
+
+Tokens: `background`, `foreground`, `card`, `card-foreground`, `muted`, `muted-foreground`, `accent`, `accent-foreground`, `primary`, `primary-foreground`, `destructive`, `border`, `ring`, `chart-1` to `chart-5`, `radius`, `font-sans`, `font-mono`. The bridge drops any other name, and any value that is not a plain string under 200 characters or that holds `url(`, `image`, `expression`, `;`, braces, angle brackets or a backslash.
+
+### How a panel reads it
+
+Use the tokens, with your own value as the fallback for a host that sends none:
+
+```html
+<style>
+  .pane { background: var(--agx-card, #20242f); color: var(--agx-foreground, #e6e8ee); border: 1px solid var(--agx-border, #333a4b); font-family: var(--agx-font-sans, system-ui); }
+  .muted { color: var(--agx-muted-foreground, #8b93a5); }
+  [data-theme="light"] .chart { border-color: #e5e7eb; }
+</style>
+```
+
+`[data-theme="light"]` and `[data-theme="dark"]` are the only attribute selectors a panel may use besides `[data-state]`. A panel can't set `data-theme` itself: it isn't an allowed attribute. `@media (prefers-color-scheme)` is refused like every at-rule, and would follow the system, not the app.
+
+### Until it arrives
+
+The app keeps the panel hidden until the theme has been sent, so it never shows in the wrong one. A panel that never says it is ready stays hidden.
 
 ## See also
 

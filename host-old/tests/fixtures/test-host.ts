@@ -42,8 +42,8 @@ export type TestHost = {
   waitStdout: (pred: (e: Record<string, unknown>) => boolean, timeoutMs?: number, label?: string) => Promise<Record<string, unknown>>;
   call: (method: string, path: string, body?: unknown, opts?: { auth?: boolean; raw?: boolean }) => Promise<{ status: number; body: any }>;
   stream: (sectorId: number, opts?: { snapshotExisting?: boolean }) => Promise<SectorStream>;
-  freshSector: (opts?: { name?: string; mode?: "paper" | "live"; network?: string; extensions?: string[]; starting?: object[]; costs?: object; connect?: boolean }) => Promise<{ sector: any; orb: any }>;
-  freshOrb: (sectorId: number, opts?: { name?: string; network?: string; extensions?: string[]; starting?: object[]; costs?: object; connect?: boolean }) => Promise<any>;
+  freshSector: (opts?: { name?: string; mode?: "paper" | "live"; network?: string; starting?: object[]; costs?: object; connect?: boolean }) => Promise<{ sector: any; orb: any }>;
+  freshOrb: (sectorId: number, opts?: { name?: string; network?: string; starting?: object[]; costs?: object; connect?: boolean }) => Promise<any>;
   /** Intentional SIGKILL for crash-recovery tests; cleans up socket folder only when `cleanSocket: true` (after reboot checks). */
   killHard: (opts?: { cleanSocket?: boolean }) => Promise<void>;
   /** Graceful SIGTERM stop; fails loudly if host exits non-zero or leaks workerd/socket folder. */
@@ -200,8 +200,7 @@ export async function startTestHost(opts: StartHostOptions = {}): Promise<TestHo
   };
 
   const freshOrb: TestHost["freshOrb"] = async (sectorId, o = {}) => {
-    const network = o.network ?? "fault-net";
-    const extensions = o.extensions ?? (network === "fault-net" ? ["fault-dex"] : []);
+    const network = o.network ?? "fault-dex";
     const starting =
       o.starting ??
       (network === "paper-net" || network === "parity-net" || network === "real-net"
@@ -212,7 +211,6 @@ export async function startTestHost(opts: StartHostOptions = {}): Promise<TestHo
       sector_id: sectorId,
       name: o.name ?? `Orb-${seq}`,
       network,
-      extensions,
       ...(starting ? { starting } : {}),
       ...(o.costs ? { costs: o.costs } : {}),
     });

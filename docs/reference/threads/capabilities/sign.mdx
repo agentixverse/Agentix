@@ -7,7 +7,7 @@ import Fields from "/snippets/schema/capabilities/sign.mdx";
 
 <Note>**Settled, not built.** Build plan 12.3a, with the first chain thread. [How to read the spec](/reference/conventions).</Note>
 
-`sign` declares the chains and signing standards a thread asks [the wallet](/reference/threads/bindings/wallet) for. A network thread with `custody: "wallet"` declares it. An extension may declare it only on such a network. A data thread may not.
+`sign` declares the chains and signing standards a thread asks [the wallet](/reference/threads/bindings/wallet) for. A network thread with `custody: "wallet"` declares it. A data thread may not.
 
 ## Schema
 
@@ -27,8 +27,8 @@ Made from `capabilities.schema.json`.
 1. `custody: "wallet"` requires `sign`.
 2. `custody: "thread"` refuses `sign`.
 3. `sign` needs the `wallet` permission.
-4. **At attach:** an extension declaring `sign` needs a network with `custody: "wallet"`.
-5. `sign` needs `account`.
+4. `sign` needs `account`.
+5. Every entry in `sign.contracts` must be a CAIP-10 address whose chain prefix is listed in `sign.chains`.
 
 ## Refused when
 
@@ -37,10 +37,11 @@ Made from `capabilities.schema.json`.
 | `custody: "thread"` with `sign` | rule 2 |
 | `custody: "wallet"` with no `sign` | rule 1 |
 | `sign` with no `wallet` permission | rule 3 |
+| `sign.contracts` names a chain not in `sign.chains` | rule 5 |
 
 ## What the user sees at install
 
-"Signs with your wallet on *its chains*".
+"Signs with your wallet on *its chains*". When `sign.contracts` is declared: "Calls these contracts on *chain*", with each contract address and its explorer link.
 
 ## What the door enforces
 

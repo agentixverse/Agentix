@@ -1,0 +1,6 @@
+tests/unit/admit-close-held.test.ts
+tests/unit/e1-exit-net-qty.test.ts
+tests/unit/engine.test.ts
+tests/unit/kills.test.ts
+tests/unit/modes.test.ts
+tests/unit/oco-stop-and-gone.test.ts

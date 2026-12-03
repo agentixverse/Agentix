@@ -459,8 +459,8 @@ describe("the host's money rooms on a paper orb", () => {
   test("an order report the paper venue publishes as the host is checked against the room's schema", () => {
     // proves: threads/rooms/overview.8
     const { r } = roomsWorld();
-    expect(() => r.publish({ thread: "host", orb: 7, source: "host" }, "orders.paper-dex.{orb}.report", [{ rubbish: true }], at(1))).toThrow(/doesn't fit the room's schema/);
-    expect(r.newest("orders.paper-dex.7.report")).toBeNull();
+    expect(() => r.publish({ thread: "host", orb: 7, source: "host" }, "orders.paper-net.{orb}.report", [{ rubbish: true }], at(1))).toThrow(/doesn't fit the room's schema/);
+    expect(r.newest("orders.paper-net.7.report")).toBeNull();
   });
 
   test("order-report room replays newest-first reports oldest-first", () => {
@@ -475,7 +475,7 @@ describe("the host's money rooms on a paper orb", () => {
       state: "resting",
       at: ms,
     });
-    r.publish({ thread: "host", orb: 7, source: "host" }, "orders.paper-dex.{orb}.report", [rep("act-2", 2000), rep("act-1", 1000)], at(2));
+    r.publish({ thread: "host", orb: 7, source: "host" }, "orders.paper-net.{orb}.report", [rep("act-2", 2000), rep("act-1", 1000)], at(2));
     expect(applied).toEqual(["act-1", "act-2"]);
   });
 

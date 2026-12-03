@@ -1,0 +1,2220 @@
+diff --git a/docs/reference/composer/blocks/order.mdx b/docs/reference/composer/blocks/order.mdx
+index 21d0f3a..fb02c0a 100644
+--- a/docs/reference/composer/blocks/order.mdx
++++ b/docs/reference/composer/blocks/order.mdx
+@@ -40,6 +40,7 @@ An `order` block asks the door to place one order. Its fields are exactly the or
+ 10. **An order block passes on the door's first answer that the order stands:** filled, in whole or in part, for a type that doesn't rest; resting at the venue for one that does. Its `ask.deadline` covers only that answer. Fills that come later are door events that move the mission, not the block. Every door answer is matched by its ask id against the mission's own record of its asks, whether or not a block still waits on it, so a later fill and a stop that fills at the venue count toward the holding of the coin they trade.
+ 11. **A price is sent as the strategy gives it.** Agentix never moves a price you wrote or computed onto the tick. Where the thread's `instruments` give a tick, the door refuses a price off it, naming the price, the tick and the block. Putting prices on the tick is the author's own [modifier](/reference/composer/modifiers): see [Snap to the tick](/tutorials/snap-to-the-tick) (decided 2026-11-15, built in 6.7f and 6.8a).
+ 12. **Every order is measured against its [expectations](/reference/composer/expectations),** from its own `expect`, or else its orb's, its sector's or the host's ranges. An expectation never refuses or closes an order.
++13. **A sell's `qty` may be `"held"`: everything the trade holds.** It is written as that word, never a formula, so the approval screen shows it. The door works the amount out once, when it places the order: the trade's unlocked closable, put on the lot step ([spot rule 8](/reference/modes/spot/overview#rules)). Its prices stay as written. A resting order sized `"held"` is never re-sized; a new placement reads what is held then. A buy sized `"held"` is refused at save (`order.held_buy`), and one a modifier turns into a buy is refused when it is sent (decided 2026-11-23, built in 9.4d).
+ 
+ ## Example
+ 
+@@ -78,6 +79,7 @@ A stop as its own order block, and a close:
+ | has a field its type doesn't take | [the order](/reference/modes/spot/overview#refused-when) |
+ | has a type its thread didn't declare | rule 1 |
+ | attaches a stop to a thread without `brackets` | rule 6 |
++| sizes a buy `"held"` | rule 13 |
+ | names a `via` that isn't a `trade` connection | the block has no thread to ask |
+ 
+ ## See also
+diff --git a/docs/reference/composer/codes.mdx b/docs/reference/composer/codes.mdx
+index 4fd5763..2b3c202 100644
+--- a/docs/reference/composer/codes.mdx
++++ b/docs/reference/composer/codes.mdx
+@@ -42,6 +42,7 @@ Every refusal at save (`composer.refusal`) and every composer error at run (`blo
+ | `stop.none` | An entry opens a trade with no stop covering its coin (at save or at run) | Attach `stop_loss` or place a covering `stop_loss` order after the entry |
+ | `order.unsupported_type` | Order `type` is not declared by the trade thread for that mode | Use an order type declared by the trade thread |
+ | `order.no_brackets` | Attached `stop_loss` or `take_profit` used without `brackets` | Make the stop its own order block |
++| `order.held_buy` | A buy's `qty` is `"held"`: only a sell is sized by what is held | Give the buy its qty |
+ | `order.door_refused` | The door refused the order at run | Check the door refusal message and order fields |
+ | `order.invalid` | Resolved order fields are invalid at run | Fix the order field formula or values |
+ 
+diff --git a/docs/reference/laws/door.mdx b/docs/reference/laws/door.mdx
+index a745ed8..3ce4a93 100644
+--- a/docs/reference/laws/door.mdx
++++ b/docs/reference/laws/door.mdx
+@@ -86,8 +86,9 @@ Each action carries `trade_id`: an entry's own action id, or the trade a sell cl
+ 
+ ### Moving a stop
+ 
+-27. A resting stop is moved by cancelling it and then placing the new one, as two actions of the same mission. The new stop is sent only once the cancel is `done`. Several stops may rest on one coin, but together they never lock more than is held.
++27. A resting stop is moved by cancelling it and then placing the new one, as two actions of the same mission. The new stop is sent only once the cancel is `done`. Several stops may rest on one coin, but together they never lock more than is held. When the old stop partly filled before it went, a new stop of a set qty is dropped, and one sized `"held"` or left unsized is sized then, to what is left.
+ 28. A move is refused when the new trigger is further from the current price than the resting one: lower for a sell stop under a long, higher for a buy stop under a short. The refusal names both prices.
++29. A sell sized `"held"` is sized inside the transaction (rule 7): a stop to its trade's unlocked closable, and in a move to that plus what the resting stop locked (rule 27); any other resting sell to that trade's unlocked closable, never more than the venue says it holds (rules 13 to 15), and refused while a stop rests; a market sell is the whole close (rule 16). It is put on the lot step once, then, and never re-sized while it rests. A test sizes it the same way.
+ 
+ ## See also
+ 
+diff --git a/docs/reference/modes/spot/overview.mdx b/docs/reference/modes/spot/overview.mdx
+index 3a40906..141529c 100644
+--- a/docs/reference/modes/spot/overview.mdx
++++ b/docs/reference/modes/spot/overview.mdx
+@@ -68,7 +68,7 @@ The attached order is a sell when the entry is a buy, for the quantity that fill
+ 5. **A resting order is held by the venue, not by Agentix.** It fires while Agentix is off, and its action is `resting` until it fills or is cancelled.
+ 6. **Getting out is an ordinary sell of what is held.** The order carries no mark saying so. Agentix knows it is out when the fills show nothing is held.
+ 7. **An attachment is placed by the venue, not by Agentix.** It needs a thread that declares `brackets`. Without it, the order is refused, and the stop is a second order placed after the fill.
+-8. **Where the thread's instruments give a lot step and a tick, a size you send is a whole number of lot steps and a price sits on the tick.** The door refuses one that isn't, naming the value and the step; it never moves your value. An amount the door works out itself, such as selling everything a trade holds, it puts on the lot step. Snapping your own values is your [modifier](/reference/composer/modifiers) (decided 2026-11-15, built in 6.7f and 6.8a).
++8. **Where the thread's instruments give a lot step and a tick, a size you send is a whole number of lot steps and a price sits on the tick.** The door refuses one that isn't, naming the value and the step; it never moves your value. An amount the door works out itself, such as a sell sized `"held"` ([order rule 13](/reference/composer/blocks/order#rules)), it puts on the lot step: down to a whole number of steps, refused when that is below the minimum or nothing. A price beside it is still yours, and still refused off the tick. Snapping your own values is your [modifier](/reference/composer/modifiers) (decided 2026-11-15, built in 6.7f and 6.8a).
+ 9. **A field of an order block may be a value or a formula.** The schema is checked on the values the formulas give, each time the block asks.
+ 10. **A stock a venue quotes against a currency, such as `GOOG/USD`, can also be `spot`.** The thread decides, by how its venue works.
+ 11. **A spot list is two assets, `[base, quote]`:** what is held, then what pays. A trade connection or an order with one asset, or three, is refused when saved. Under `each`, the room's lists are checked by the composer, build plan 6.3.
+diff --git a/docs/tutorials/snap-to-the-tick.mdx b/docs/tutorials/snap-to-the-tick.mdx
+index e16166b..750e260 100644
+--- a/docs/tutorials/snap-to-the-tick.mdx
++++ b/docs/tutorials/snap-to-the-tick.mdx
+@@ -11,7 +11,7 @@ Agentix doesn't snap a value for you. The door refuses a price off the tick and
+ 
+ ## What you build
+ 
+-Add a `modifiers.out` formula on your trade connection that reads `data` (the resolved order) and your `instruments` connection:
++Add a `modifiers.out` formula on your trade connection that reads `data` (the resolved order) and your `instruments` connection, a value holding the tick and how many decimal places it has:
+ 
+ ```json
+ "venue": {
+@@ -20,10 +20,16 @@ Add a `modifiers.out` formula on your trade connection that reads `data` (the re
+   "assets": ["binance:ETH", "binance:USDT"],
+   "modifiers": {
+     "out": [
+-      "data.type == 'stop_loss' ? {'side': data.side, 'type': data.type, 'qty': data.qty, 'trigger_price': double(int(data.trigger_price / instruments.tick + 0.999999999)) * instruments.tick} : data"
++      "data.type == 'stop_loss' ? {'side': data.side, 'type': data.type, 'qty': data.qty, 'trigger_price': double(int(double(int(data.trigger_price / instruments.tick + 0.999999999)) * instruments.tick * instruments.scale + 0.5)) / instruments.scale} : data"
+     ]
+   }
+ }
+ ```
+ 
+-When a stop order with `trigger_price: 2400.0043` leaves through `venue` with `instruments.tick == 0.01`, the modifier snaps it to `2400.01` inside the cycle before commit, and the composer journals `order.modified` with both `asked` and `sent`.
++Here `instruments` is `{ "tick": 0.01, "scale": 100.0 }`: the scale is ten to the tick's decimal places. When a stop order with `trigger_price: 2400.0043` leaves through `venue`, the modifier snaps it to `2400.01` inside the cycle before commit, and the composer journals `order.modified` with both `asked` and `sent`.
++
++The second rounding, to the tick's own decimal places, is needed because a whole number of ticks times the tick is a binary fraction that can miss it: `3 * 0.07` is `0.21000000000000002`, which the door refuses as off the tick. Rounding `21.000000000000004` to the whole `21` and dividing by `100.0` gives the double printed `0.21`.
++
++The `+ 0.999999999` that rounds up also counts a price within a billionth of a tick of one as already on it, so `2400.01` stays `2400.01` though a double divides it to `240000.99999999997` ticks. The cost is that a price that close above a tick is moved down onto it, by less than a billionth of a tick. A double holds about 15 significant digits, so a tick with more than 12 decimal places can't be landed on exactly: the host refuses to run a converted strategy on one, rather than buy a trade whose stop the door would refuse.
++
++A stop on a sell rounds its trigger up, so it triggers sooner; a take profit or a limit sell rounds down (`+ 0.000000001` in place of `+ 0.999999999`). A strategy the host converts from a template carries this modifier for you, and the host fits its tick from the venue's instruments each time it runs it.
+diff --git a/host-old/src/composer/convert.ts b/host-old/src/composer/convert.ts
+index 7a10089..c05f42f 100644
+--- a/host-old/src/composer/convert.ts
++++ b/host-old/src/composer/convert.ts
+@@ -9,7 +9,7 @@ import { DeploymentRow, type Defaults } from "../reflex/reflex";
+ import { lanesOf } from "../reflex/lanes";
+ import { openMissionsOf, windDown } from "../reflex/winding";
+ import { threadFor } from "../trading/door";
+-import { storeProgram } from "./store";
++import { storeProgram, TICK, TICK_PLACES } from "./store";
+ import { installedSurface } from "./surface";
+ import { CheckAnswer, composerCheck } from "./wasm";
+ 
+@@ -37,6 +37,24 @@ export type ConvertInput = {
+   allowNoStop?: boolean;
+ };
+ 
++/**
++ * The `out` modifier that puts a converted exit's trigger on the tick (docs/tutorials/snap-to-the-tick.mdx), toward the
++ * side that triggers sooner: a sell stop's up, a sell take profit's down; the entry, a market buy, passes as written.
++ * The tick and its decimal places are `open` values the host fits from the instrument when the strategy runs (manager
++ * ruling 2026-11-23, (B)); nothing of the instrument is written here. A whole number of ticks times the tick is a double
++ * that can miss the tick (`3 * 0.07` is `0.21000000000000002`), and the door checks the tick exactly, so the snapped
++ * price is rounded again to the tick's own decimal places.
++ */
++function snapToTick(exitSide: string): string {
++  const scale = `[${Array.from({ length: 13 }, (_, k) => `1.0e${k}`).join(", ")}][int(${TICK_PLACES})]`;
++  const onTick = (steps: string) => `double(int(double(${steps}) * ${TICK} * ${scale} + 0.5)) / ${scale}`;
++  const up = (x: string) => onTick(`int(${x} / ${TICK} + 0.999999999)`);
++  const down = (x: string) => onTick(`int(${x} / ${TICK} + 0.000000001)`);
++  const sell = `data.side == '${exitSide}'`;
++  return `${sell} && data.type == 'stop_loss' ? {'side': data.side, 'type': data.type, 'qty': data.qty, 'trigger_price': ${up("data.trigger_price")}}`
++    + ` : ${sell} && data.type == 'take_profit' ? {'side': data.side, 'type': data.type, 'qty': data.qty, 'trigger_price': ${down("data.trigger_price")}} : data`;
++}
++
+ const INDICATORS = new Set(["sma", "ema", "rsi", "atr", "highest", "lowest"]);
+ const TRADE_VARS = new Set(["position", "entry_price", "bars_held"]);
+ const BAR_FIELDS: Record<string, string> = {
+@@ -353,7 +371,11 @@ export function convertTemplate(input: ConvertInput): Record<string, unknown> {
+     trade: venue,
+     mode: parsedTrade.mode.name,
+     assets: parsedTrade.ticket.assets,
++    modifiers: { out: [snapToTick(EXIT_SIDE)] },
+   };
++  // The instrument's tick, fitted by whoever runs the strategy: the composer manager at each start, a test from its batch.
++  connections[TICK] = { value: { type: "number", exclusiveMinimum: 0 }, set_by: "open" };
++  connections[TICK_PLACES] = { value: { type: "number", minimum: 0, maximum: 12 }, set_by: "open" };
+ 
+   const probeExpr = probes.length === 1 ? probes[0]! : probes.map((p) => `(${p})`).join(" || ");
+   const entryExpr = conditions.length === 0 ? probeExpr : `(${probeExpr}) && ${conditions.map((c) => `(${c})`).join(" && ")}`;
+@@ -392,7 +414,9 @@ export function convertTemplate(input: ConvertInput): Record<string, unknown> {
+     fields: {
+       side: EXIT_SIDE,
+       type: "stop_loss",
+-      qty: { cel: qtyCel },
++      // An exit sells what the trade holds, worked out by the door at placing time (spot rule 8): a fee taken in the
++      // coin bought leaves less than the entry's qty.
++      qty: "held",
+       trigger_price: { cel: stopCel },
+     },
+     ask: { deadline: "30s", catch: { retry: 3 } },
+@@ -406,6 +430,8 @@ export function convertTemplate(input: ConvertInput): Record<string, unknown> {
+   // take_profit order would be refused as unsupported — the live close-exit is what the venues run.
+   const guardChildren: Record<string, unknown>[] = [];
+   if (stopBlock) guardChildren.push(stopBlock);
++  // The studio's standing target keeps its numeric size beside the "held" stop, so the 9.4b tie can rest both
++  // (manager ruling 2026-11-23, round 3 (B)): one order holding both legs is an oco, build plan 9.4f.
+   if (targetCel && input.targetKind === "take_profit") {
+     guardChildren.push({
+       id: "t_target",
+@@ -439,7 +465,7 @@ export function convertTemplate(input: ConvertInput): Record<string, unknown> {
+           title: "exit order",
+           via: "venue",
+           bound: "once",
+-          fields: { side: EXIT_SIDE, type: "market", qty: { cel: qtyCel } },
++          fields: { side: EXIT_SIDE, type: "market", qty: "held" },
+           ask: { deadline: "30s", catch: { retry: 3 } },
+         },
+       ],
+diff --git a/host-old/src/composer/door-bridge.ts b/host-old/src/composer/door-bridge.ts
+index c7732f9..e567788 100644
+--- a/host-old/src/composer/door-bridge.ts
++++ b/host-old/src/composer/door-bridge.ts
+@@ -194,7 +194,9 @@ export function createDoorBridge(deps: { db: Database; trading: Trading; deploym
+     if (!coin.success) throw new Unsendable(`${ask.to} names no single coin for this order`);
+     const i = await deps.trading.instrumentFor(lane.orb_id, coin.data, conn.data.mode);
+     if (order.qty !== undefined && order.quote_qty !== undefined) throw new Unsendable("the order names both qty and quote_qty");
+-    const amount = order.qty === undefined ? undefined : unitsOf(order.qty, i.qty_decimals, i.qty_asset);
++    // `"held"` (spot rule 8) is a sell's size the door works out at placing time: no amount is sent from here.
++    const held = order.qty === "held";
++    const amount = order.qty === undefined || held ? undefined : unitsOf(order.qty, i.qty_decimals, i.qty_asset);
+     const spend = order.quote_qty === undefined ? undefined : unitsOf(order.quote_qty, i.quote_decimals, i.quote);
+ 
+     // Whether it opens is the mode's to say (`openProblem`), never a side's name: one that can open is an entry, and
+@@ -220,6 +222,7 @@ export function createDoorBridge(deps: { db: Database; trading: Trading; deploym
+     };
+     const read = readTrade(asked);
+     if (read.mode.openProblem(read.ticket) === null) {
++      if (held) throw new Unsendable("a buy can't be sized \"held\": it holds nothing yet");
+       if (amount === undefined && spend === undefined) throw new Unsendable("the order names no qty");
+       return deps.trading.enter(ask.mission, lane.orb_id, asked, COMPOSER, { id: ask.id, to: ask.to, block: ask.block, expect: askExpectValid });
+     }
+@@ -228,10 +231,10 @@ export function createDoorBridge(deps: { db: Database; trading: Trading; deploym
+     const exit = Exit.parse(placed);
+     if (exit.type === "stop_loss" || exit.type === "stop_loss_limit") {
+       if (exit.trigger_price === undefined) throw new Unsendable("the stop names no trigger_price");
+-      await deps.trading.armStop(ask.mission, exit.trigger_price, COMPOSER, { qty: amount, ask: { id: ask.id, to: ask.to, block: ask.block, expect: askExpectValid }, coin: coin.data, orbId: lane.orb_id, ...(exit.price !== undefined ? { price: exit.price } : {}) });
++      await deps.trading.armStop(ask.mission, exit.trigger_price, COMPOSER, { qty: held ? "held" : amount, ask: { id: ask.id, to: ask.to, block: ask.block, expect: askExpectValid }, coin: coin.data, orbId: lane.orb_id, ...(exit.price !== undefined ? { price: exit.price } : {}) });
+       return deps.trading.actionsOfAsk(ask.mission, ask.id);
+     }
+-    await deps.trading.close(ask.mission, amount === undefined ? undefined : String(amount), COMPOSER, { ask: { id: ask.id, to: ask.to, block: ask.block, expect: askExpectValid }, coin: coin.data, exit, orbId: lane.orb_id });
++    await deps.trading.close(ask.mission, amount === undefined ? undefined : String(amount), COMPOSER, { ask: { id: ask.id, to: ask.to, block: ask.block, expect: askExpectValid }, coin: coin.data, exit, orbId: lane.orb_id, ...(held ? { held: true } : {}) });
+     return deps.trading.actionsOfAsk(ask.mission, ask.id);
+   }
+ 
+diff --git a/host-old/src/composer/manager.ts b/host-old/src/composer/manager.ts
+index af48394..b27e701 100644
+--- a/host-old/src/composer/manager.ts
++++ b/host-old/src/composer/manager.ts
+@@ -5,13 +5,14 @@ import { DEPLOYMENT_WATCHED } from "../lifecycle/machines";
+ import type { BlockToolName } from "../agents/scout";
+ import type { Rooms } from "../infrastructure/rooms";
+ import type { Tools } from "../infrastructure/tools";
++import { AssetList } from "../modes/assets";
+ import { getMission } from "../trading/positions";
+ import type { Trading } from "../trading/trading";
+ import { answerLater, createDoorBridge } from "./door-bridge";
+ import { rmSync } from "node:fs";
+ import { STOP_WAIT_MS, sweepComposerProcs } from "../sandbox/composer-spawn";
+ import { startProgram, type RunningProgram } from "./runtime";
+-import { deploymentProgram, deploymentVersions } from "./store";
++import { deploymentProgram, deploymentVersions, fitTick, readsTick } from "./store";
+ import { tickExplorations } from "./schedule";
+ 
+ const ActiveDep = z.object({ id: z.number(), sector_id: z.number(), orb_id: z.number(), state: z.string() });
+@@ -61,6 +62,15 @@ export function createComposerManager(deps: {
+     listen(d, tr);
+     starting.add(dep.id);
+     try {
++      // A converted strategy reads its instrument's tick as an `open` value: fitted here, each time it starts, from the
++      // lane's instrument (manager ruling 2026-11-23, (B)). If the instrument can't be read, the program doesn't start.
++      const stored = row(z.object({ file: z.string().nullable() }), d.query("SELECT file FROM deployments WHERE id = ?").get(dep.id))?.file ?? null;
++      // Any version it loads may be a conversion that reads the tick (an older active one too).
++      if (stored !== null && (readsTick(stored) || deploymentVersions(d, dep.id).some((v) => readsTick(v.file)))) {
++        const venue = (JSON.parse(stored) as { connections?: { venue?: { assets?: unknown; mode?: string } } }).connections?.venue;
++        const i = await tr.instrumentFor(dep.orb_id, AssetList.parse(venue?.assets), venue?.mode);
++        fitTick(d, dep.id, i.tick_size);
++      }
+       const prog = await startProgram({
+         owner,
+         db: d,
+diff --git a/host-old/src/composer/runtime.ts b/host-old/src/composer/runtime.ts
+index 2d107d0..eb91976 100644
+--- a/host-old/src/composer/runtime.ts
++++ b/host-old/src/composer/runtime.ts
+@@ -10,7 +10,7 @@ import { NARRATIVE } from "@agentix/spec";
+ import { capped } from "../agents/reads";
+ import { MODES } from "../modes";
+ import { DEPLOYMENT_HELD, MISSION_OPEN } from "../lifecycle/machines";
+-import { deploymentProgram, deploymentVersions, fileHash, writeSave as persistSave, writeVersionSave } from "./store";
++import { deploymentProgram, deploymentVersions, fileHash, tickUnfitted, writeSave as persistSave, writeVersionSave } from "./store";
+ import { CheckAnswer, composerCheck } from "./wasm";
+ 
+ // What crosses the program's bindings and its `check`, read by shape (shapes.rs), never assumed.
+@@ -217,6 +217,9 @@ function alreadyJournaled(db: Database, sectorId: number, cause: string): boolea
+ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
+   const prog = deps.readProgram ? deps.readProgram() : deploymentProgram(deps.db, deps.deploymentId);
+   if (!prog) throw new Error(`deployment ${deps.deploymentId} has no strategy file`);
++  // A converted strategy's tick is an open value its snap reads to send the stop: unfitted, the stop could never be
++  // sent, so the program doesn't start (manager ruling 2026-11-23, (B): it fails closed).
++  if (tickUnfitted(prog.file)) throw new Error(`deployment ${deps.deploymentId}'s strategy reads its instrument's tick, and it isn't fitted`);
+ 
+   // Every active version (F1): oldest first, current last, so loading in order ends on `current`.
+   // The readProgram override (a single file) loads only that one version.
+@@ -224,6 +227,8 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
+     ? [{ hash: fileHash(prog.file), file: prog.file, surface: prog.surface, save: prog.save, current: true }]
+     : deploymentVersions(deps.db, deps.deploymentId);
+   const versionsOrSingle = versions.length ? versions : [{ hash: fileHash(prog.file), file: prog.file, surface: prog.surface, save: prog.save, current: true }];
++  // Every version it loads, not only the current one: an older converted version's stop needs its tick as much.
++  if (versionsOrSingle.some((v) => tickUnfitted(v.file))) throw new Error(`deployment ${deps.deploymentId}'s strategy reads its instrument's tick, and it isn't fitted`);
+   let currentVersionHash = versionsOrSingle[versionsOrSingle.length - 1]!.hash;
+   const currentHashNow = (): string | null => {
+     const vid = row(z.object({ version_id: z.number().nullable() }), deps.db.query("SELECT version_id FROM deployments WHERE id = ?").get(deps.deploymentId))?.version_id ?? null;
+diff --git a/host-old/src/composer/store.ts b/host-old/src/composer/store.ts
+index 3d87f4e..7a12d15 100644
+--- a/host-old/src/composer/store.ts
++++ b/host-old/src/composer/store.ts
+@@ -26,8 +26,59 @@ function fittedValuesOf(raw: string | null): Record<string, number> {
+   }
+ }
+ 
++/** The values a converted strategy's snap modifier reads (convert.ts): the instrument's tick, and its decimal places.
++ * Names of the conversion's own, so a strategy's own value called `tick` is never fitted over. */
++export const TICK = "instrument_tick";
++export const TICK_PLACES = "instrument_tick_places";
++/** The finest tick a snap can land on exactly: a double holds about 15 significant digits. */
++const MOST_PLACES = 12;
++
++/** The tick and its decimal places, from the instrument's own `tick_size` text (manager ruling 2026-11-23, (B)). A tick
++ * finer than 12 places is refused: no double puts a price on it exactly, so the door would refuse the stop. */
++export function tickValues(tickSize: string): Record<string, number> {
++  const fraction = tickSize.includes(".") ? tickSize.split(".")[1]!.replace(/0+$/, "") : "";
++  if (fraction.length > MOST_PLACES) throw new Error(`the tick ${tickSize} has ${fraction.length} decimal places; a stop can be put on a tick of at most ${MOST_PLACES}`);
++  return { [TICK]: Number(tickSize), [TICK_PLACES]: fraction.length };
++}
++
++/** Whether a strategy file is a conversion that reads the instrument's tick, so whoever runs it fits the tick first. */
++export function readsTick(file: string): boolean {
++  return connectionsOf(file)?.[TICK] !== undefined;
++}
++
++/** Whether the file's tick is still to be fitted: unfitted, its stop could never be sent. */
++export function tickUnfitted(file: string): boolean {
++  return connectionsOf(file)?.[TICK]?.set_by === "open";
++}
++
++function connectionsOf(file: string): Record<string, { set_by?: string }> | undefined {
++  try {
++    return (JSON.parse(file) as { connections?: Record<string, { set_by?: string }> }).connections;
++  } catch {
++    return undefined;
++  }
++}
++
++/** The file with its tick fitted from this instrument, whatever it was fitted with before (a test of a deployment). */
++export function fitTickInFile(file: string, tickSize: string): string {
++  const parsed = JSON.parse(file) as { connections: Record<string, Record<string, unknown>> } & Record<string, unknown>;
++  for (const [name, is] of Object.entries(tickValues(tickSize))) {
++    const conn = parsed.connections[name];
++    if (conn) parsed.connections[name] = { value: conn.value, set_by: "written", is };
++  }
++  return JSON.stringify(parsed);
++}
++
++/** The deployment's fitted tick, refreshed from its instrument each time its program starts. */
++export function fitTick(db: Database, deploymentId: number, tickSize: string): void {
++  const r = row(z.object({ fitted: z.string().nullable() }), db.query("SELECT fitted FROM deployments WHERE id = ?").get(deploymentId));
++  const fitted = r?.fitted ? (JSON.parse(r.fitted) as { values?: Record<string, number> } & Record<string, unknown>) : { values: {}, warm_up: 0, reads: [] };
++  const next = { ...fitted, values: { ...(fitted.values ?? {}), ...tickValues(tickSize) } };
++  db.query("UPDATE deployments SET fitted = ? WHERE id = ?").run(JSON.stringify(next), deploymentId);
++}
++
+ /** Turns fitted open values into written connections: the runnable file the composer loads. */
+-function materializeOpen(file: string, values: Record<string, number>): string {
++export function materializeOpen(file: string, values: Record<string, number>): string {
+   try {
+     const parsed = JSON.parse(file) as { connections?: Record<string, Record<string, unknown>> } & Record<string, unknown>;
+     const conns = parsed.connections;
+diff --git a/host-old/src/modes/index.ts b/host-old/src/modes/index.ts
+index b163ace..d9e1386 100644
+--- a/host-old/src/modes/index.ts
++++ b/host-old/src/modes/index.ts
+@@ -10,6 +10,10 @@ import type { Instrument, Quote } from "../threads/market";
+ import { type AssetList, AssetsRefused, readAssets, type Shape } from "./assets";
+ import { spot } from "./spot";
+ 
++/** What the asker wrote, so the fit refuses it off the lot or the tick instead of moving it. `held` is a qty the door
++ * worked out (`"qty": "held"`, spot rule 8): it floors onto the lot step and must still reach the minimum, while the
++ * prices, which the asker wrote, stay strictly on the tick. */
++export type Asked = boolean | "held";
+ export const OrderType = z.enum(["market", "limit", "stop_loss", "stop_loss_limit", "take_profit", "take_profit_limit", "oco"]);
+ export type OrderType = z.infer<typeof OrderType>;
+ 
+@@ -64,7 +68,7 @@ export type Mode<T extends Ticket = Ticket> = {
+   /** How much this trade adds to or takes from the position, in the units the books keep it in. */
+   moves(t: T): Size;
+   /** The trade on the venue's rules: lots, ticks, minimums. Throws Refused. */
+-  fit(t: T, i: Instrument, venue: Quote | null, as: "open" | "close" | "stop", asked?: boolean): T;
++  fit(t: T, i: Instrument, venue: Quote | null, as: "open" | "close" | "stop", asked?: Asked): T;
+   /** The most a position this size can lose, in the asset to value it in. */
+   atRisk(i: Instrument, held: MoneyWire, venue: Quote | null): Money;
+   /** The trade that closes what this opened, for what is held, placed as the exit asks: at market when none is given. */
+diff --git a/host-old/src/modes/spot.ts b/host-old/src/modes/spot.ts
+index 05ea458..a8cda81 100644
+--- a/host-old/src/modes/spot.ts
++++ b/host-old/src/modes/spot.ts
+@@ -107,12 +107,22 @@ export const spot: Mode<SpotTrade> = {
+       }
+       return { ...t, base: { asset: i.qty_asset, decimals: i.qty_decimals } };
+     }
+-    const strict = as === "open" || asked;
+-    if (as === "stop") return { ...t, qty: onLot(i, t.qty!, false, strict), trigger_price: strict ? requireTick(i, t.trigger_price!) : onTick(i, t.trigger_price!, t.side), ...(t.price !== undefined ? { price: requireTick(i, t.price) } : {}) };
+-    const qty = onLot(i, t.qty!, as === "open", strict);
++    // A size the door worked out (`held`) floors onto the lot and must reach the minimum; a size the asker wrote is
++    // refused off it. A price the asker wrote is refused off the tick either way (spot rule 8).
++    const strictQty = as === "open" || asked === true;
++    const strictPrice = as === "open" || asked !== false;
++    const minimum = as === "open" || asked === "held";
++    const lotted = (q: MoneyWire) => {
++      const fitted = onLot(i, q, minimum, strictQty);
++      // Nothing left on the lot step is refused, never sent as 0, even where the venue names no minimum.
++      if (asked === "held" && BigInt(fitted.amount) === 0n) throw new Refused("instrument", `nothing of ${q.amount} held is a whole lot step of ${i.lot_step} on ${i.display}`);
++      return fitted;
++    };
++    if (as === "stop") return { ...t, qty: lotted(t.qty!), trigger_price: strictPrice ? requireTick(i, t.trigger_price!) : onTick(i, t.trigger_price!, t.side), ...(t.price !== undefined ? { price: requireTick(i, t.price) } : {}) };
++    const qty = lotted(t.qty!);
+     t = { ...t, qty };
+     // A price the asker wrote sits on the tick or is refused, never moved: an entry's, and an exit's it asked for.
+-    if (strict) {
++    if (strictPrice) {
+       const fitted = { ...t };
+       if (fitted.price !== undefined) fitted.price = requireTick(i, fitted.price);
+       if (fitted.trigger_price !== undefined) fitted.trigger_price = requireTick(i, fitted.trigger_price);
+diff --git a/host-old/src/reflex/commands.ts b/host-old/src/reflex/commands.ts
+index 36dcc7a..263b961 100644
+--- a/host-old/src/reflex/commands.ts
++++ b/host-old/src/reflex/commands.ts
+@@ -337,7 +337,8 @@ export function openValuesOfFile(file: string): { name: string; schema: Record<s
+     return []; // an unparseable file is refused by the check, never here
+   }
+   return Object.entries(doc.connections ?? {})
+-    .filter(([, k]) => k?.set_by === "open" && typeof k?.value === "object" && k?.value !== null)
++    // The instrument's tick is fitted by the host from the venue, never proposed (composer/store.ts TICK, TICK_PLACES).
++    .filter(([name, k]) => k?.set_by === "open" && typeof k?.value === "object" && k?.value !== null && name !== "instrument_tick" && name !== "instrument_tick_places")
+     .map(([name, k]) => ({ name, schema: k.value as Record<string, unknown> }));
+ }
+ 
+diff --git a/host-old/src/reflex/replay.ts b/host-old/src/reflex/replay.ts
+index 2b956b4..d9db7d6 100644
+--- a/host-old/src/reflex/replay.ts
++++ b/host-old/src/reflex/replay.ts
+@@ -8,14 +8,15 @@ import { join } from "node:path";
+ import { z } from "zod";
+ import { composerThreshold, factVars, refuseOverThreshold } from "../composer/wasm";
+ import { canonicalHash, Money } from "@agentix/kernel";
+-import { apply, decideClose, NO_KILLS, missionOf, Refused, type Book } from "../trading/engine";
++import { fitTickInFile, readsTick } from "../composer/store";
++import { apply, decideClose, decideStop, NO_KILLS, missionOf, type OrbView, Refused, type Book } from "../trading/engine";
+ import { decimal, e18, firedInBar, firstTouched, losesMore, moneyOf, slipped, volumeCap } from "../threads/kit/fill.js";
+ import { scaled } from "../threads/market";
+ import { Amounts } from "@agentix/kernel";
+ import { type TradeJson } from "../modes";
+ import { decideStart } from "../trading/engine";
+ import { assetRules, doorQuestion, withBuffer, atRisk } from "../trading/instruments";
+-import { baseAmountOf, baseOf, checkTestable, readTrade, type Ticket } from "../modes";
++import { baseAmountOf, baseOf, checkTestable, type Exit, readTrade, type Ticket } from "../modes";
+ import type { MoneyWire } from "@agentix/kernel";
+ import type { Instrument } from "../threads/market";
+ import type { Quote } from "../threads/market";
+@@ -85,6 +86,24 @@ export async function makeInProcessInstance(): Promise<Link> {
+   };
+ }
+ 
++// Composer values are JSON numbers: String() of small values is scientific ("1e-8", "1.5e-7"),
++// which no money schema accepts (e18 requires plain decimal text). Expand the exponent.
++const decimalText = (v: number | string): string => {
++  const t = typeof v === "string" ? v : String(v);
++  if (!/[eE]/.test(t)) return t;
++  const [mant, exp] = t.split(/[eE]/) as [string, string];
++  const e = Number(exp);
++  const neg = mant.startsWith("-");
++  const m = neg ? mant.slice(1) : mant;
++  const parts = m.split(".");
++  const whole = parts[0] as string;
++  const frac = parts[1] ?? "";
++  const digits = whole + frac;
++  const point = whole.length + e;
++  if (point <= 0) return (neg ? "-" : "") + "0." + "0".repeat(-point) + digits;
++  if (point >= digits.length) return (neg ? "-" : "") + digits + "0".repeat(point - digits.length);
++  return (neg ? "-" : "") + digits.slice(0, point) + "." + digits.slice(point);
++};
+ /** A coin quantity off an ask (number or string) in whole units of the qty asset, priced as the door-price. Excess
+  * precision is a refusal, never rounded off (door-bridge.ts:68 unitsOf: a value with more places than the qty asset's
+  * decimals is refused, never rounded). */
+@@ -235,7 +254,8 @@ async function replayCosts(batch: Batch, costs: Costs, link: Link): Promise<Repl
+   // Resting stops, oldest first. Live admits several resting stops side by side (door.test.ts:899: two 0.7 asks on 1 held
+   // refuse the second when the first already reserved the quantity; 0.7+0.299 both rest) — a replacement would silently
+   // drop the first, so each is armed here separately and each fires on its own crossing bars, never on another's.
+-  type ArmedStop = { kind: "stop" | "target"; ticket: Ticket; ask: { id: string; to: string; mission: number }; nextBar: number; resting?: boolean };
++  // `oco`: an arm of an oco, which the door's resting stop (activeStop) never is.
++  type ArmedStop = { kind: "stop" | "target"; ticket: Ticket; ask: { id: string; to: string; mission: number }; nextBar: number; resting?: boolean; oco?: boolean };
+   const stops: ArmedStop[] = [];
+   // Reserved by an already-resting stop, for the admission check (door.test.ts:899: two 0.7 asks on 1 held refuse the
+   // second when the first reserves the quantity).
+@@ -243,6 +263,13 @@ async function replayCosts(batch: Batch, costs: Costs, link: Link): Promise<Repl
+   // against its own arms, so a stop and a resting take profit can coexist over the full position
+   // (an OCO, or two same-kind exits over it, behave the same as live).
+   const reservedBy = (mission: number) => stops.filter((s) => s.ask.mission === mission).reduce((sum, s) => sum + baseAmountOf(mode.moves(s.ticket)), 0n);
++  // What every exit resting for the mission locks, each ask once: an oco's two arms are one order, locking its size once,
++  // as the door counts every sell in flight against closable.
++  const lockedBy = (mission: number) => {
++    const once = new Map<string, Unit>();
++    for (const s of stops) if (s.ask.mission === mission && !once.has(s.ask.id)) once.set(s.ask.id, baseAmountOf(mode.moves(s.ticket)));
++    return [...once.values()].reduce((sum, n) => sum + n, 0n);
++  };
+   const reservedKind = (mission: number, kind: "stop" | "target") => stops.filter((s) => s.ask.mission === mission && s.kind === kind).reduce((sum, s) => sum + baseAmountOf(mode.moves(s.ticket)), 0n);
+   let dust = 0;
+   const pending: Pending[] = [];
+@@ -414,28 +441,11 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
+     // The mode's own fields from the batch trade, overwriting only what this ask actually names, including the bracket
+     // (door-bridge:156 carries a stop as stop_loss: bracket(...) — so the door's strict entry fit sees an attached trigger
+     // and spot.ts:91 refuses off-tick values instead of rounding them).
+-    // Composer values are JSON numbers: String() of small values is scientific ("1e-8", "1.5e-7"),
+-    // which no money schema accepts (e18 requires plain decimal text). Expand the exponent.
+-    const decimalText = (v: number | string): string => {
+-      const t = typeof v === "string" ? v : String(v);
+-      if (!/[eE]/.test(t)) return t;
+-      const [mant, exp] = t.split(/[eE]/) as [string, string];
+-      const e = Number(exp);
+-      const neg = mant.startsWith("-");
+-      const m = neg ? mant.slice(1) : mant;
+-      const parts = m.split(".");
+-      const whole = parts[0] as string;
+-      const frac = parts[1] ?? "";
+-      const digits = whole + frac;
+-      const point = whole.length + e;
+-      if (point <= 0) return (neg ? "-" : "") + "0." + "0".repeat(-point) + digits;
+-      if (point >= digits.length) return (neg ? "-" : "") + digits + "0".repeat(point - digits.length);
+-      return (neg ? "-" : "") + digits.slice(0, point) + "." + digits.slice(point);
+-    };
+     const askTradeJson = (fragment: { side?: string; qty?: number | string; type?: string; price?: number | string; trigger_price?: number | string; stop_loss?: { trigger_price?: number | string; price?: number | string }; take_profit?: { trigger_price?: number | string; price?: number | string } }): Record<string, unknown> => {
+       const base = (batch.trade as Record<string, Record<string, unknown>>)[mode.name]!;
+       const frag: Record<string, unknown> = { ...base, ...(fragment.side !== undefined ? { side: fragment.side } : {}), ...(fragment.type !== undefined ? { type: fragment.type } : {}) };
+-      if (fragment.qty !== undefined) frag.qty = { amount: String(unitsOf(fragment.qty, qty0.decimals, qty0.asset)), asset: qty0.asset, decimals: qty0.decimals };
++      // `"held"` is sized below, from what the owner holds, as the door sizes it (spot rule 8).
++      if (fragment.qty !== undefined && fragment.qty !== "held") frag.qty = { amount: String(unitsOf(fragment.qty, qty0.decimals, qty0.asset)), asset: qty0.asset, decimals: qty0.decimals };
+       if (fragment.price !== undefined) frag.price = decimalText(fragment.price);
+       if (fragment.trigger_price !== undefined) frag.trigger_price = decimalText(fragment.trigger_price);
+       // leg fields are formula products in the composer (numbers), so every money field is stringified
+@@ -486,29 +496,61 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
+         // A stop and a resting take profit of the same position are alternatives (an OCO): each kind's pool guards the whole
+         // position, so a stop and a take profit may both rest over it, never double-counting one lock.
+         const closable = owner.state === "live" ? owner.position : 0n;
++        // `"held"` over a resting stop, as the door does it: a stop is a move (door rule 27, decideStop's rule 28 checks) of
++        // the one resting stop, its lock counted again, and it is taken off only once the new one fits; a take profit or an
++        // oco is a sized close, which the door refuses while a stop rests (decideClose, engine.ts), and the stop stays.
++        // Numeric exits keep their pools.
++        let replaced: (typeof stops)[number] | undefined;
++        if (body.order.qty === "held") {
++          // The door's resting stop (activeStop): a stop_loss of the mission, never an oco's arm, the oldest first.
++          const resting = stops.filter((s) => s.ask.mission === owner.id && s.kind === "stop" && !s.oco);
++          if (resting.length && body.order.type !== testFills.stopType) {
++            const reason = "a stop is resting; close the whole position or cancel it first";
++            refused.push({ at: lastEventAt, step: "mission", reason });
++            return { ask: ask.id, status: "refused", reason };
++          }
++          if (resting.length && body.order.type === testFills.stopType) {
++            replaced = resting[0]!;
++            const restingTrigger = String((replaced.ticket as { trigger_price?: string }).trigger_price ?? "");
++            // decideStop reads only the orb's scope (its state and its sector's), which the book's orb carries.
++            const d = decideStop(book.orb as OrbView, missionOf(owner), "composer", undefined, { triggerPrice: decimalText(body.order.trigger_price ?? "0"), restingTrigger, currentPrice: String(currentBar()[4]), restingQty: baseAmountOf(mode.moves(replaced.ticket)) });
++            if ("refusal" in d) {
++              refused.push({ at: lastEventAt, ...d.refusal });
++              return { ask: ask.id, status: "refused", reason: d.refusal.reason };
++            }
++          }
++        }
+         // An oco arms both kinds at once, so it is judged against both pools, whichever is deeper.
+         const reserved = body.order.type === "take_profit" ? reservedKind(owner.id, "target")
+           : body.order.type === "oco" ? (reservedKind(owner.id, "stop") > reservedKind(owner.id, "target") ? reservedKind(owner.id, "stop") : reservedKind(owner.id, "target"))
+           : reservedKind(owner.id, "stop");
++        // `"held"`: what is left to lock, the door's unsized stop, floored onto the lot by the fit below (admitStopInner).
++        const held = body.order.qty === "held";
++        // Live counts every sell in flight against the trade's closable, a resting take profit too; a move gets back what
++        // the stop it replaces locked.
++        const heldRoom = closable - lockedBy(owner.id) + (replaced ? baseAmountOf(mode.moves(replaced.ticket)) : 0n);
++        if (held) asked = { ...asked, ticket: { ...(asked.ticket as Record<string, unknown>), qty: { ...qty0, amount: String(heldRoom > 0n ? heldRoom : 0n) } } as never };
+         const requested = baseAmountOf(mode.moves(asked.ticket));
+         if (requested <= 0n) {
+           refused.push({ at: lastEventAt, step: "policy", reason: "nothing is left to lock on this coin" });
+           return { ask: ask.id, status: "refused", reason: "nothing is left to lock on this coin" };
+         }
+-        if (requested > closable - reserved) {
++        if (!held && requested > closable - reserved) {
+           refused.push({ at: lastEventAt, step: "policy", reason: `only ${closable - reserved} is left to lock on this coin` });
+           return { ask: ask.id, status: "refused", reason: `only ${closable - reserved} is left to lock on this coin` };
+         }
+         let fitted: Ticket;
+         try {
+           // an oco has no single trigger to fit (its triggers rest nested: the arming below fits each arm)
+-          fitted = body.order.type === "oco" ? asked.ticket : mode.fit(asked.ticket, instrument, null, "stop", true);
++          fitted = body.order.type === "oco" ? asked.ticket : mode.fit(asked.ticket, instrument, null, "stop", held ? "held" : true);
+         } catch (error) {
+           const reason = error instanceof Error ? error.message : String(error);
+           const step = error instanceof Refused ? error.step : "instrument";
+           refused.push({ at: lastEventAt, step, reason });
+           return { ask: ask.id, status: "refused", reason };
+         }
++        // The new stop fits, so the one it replaces comes off now (door rule 27: the cancel, then the new stop).
++        if (replaced) stops.splice(stops.indexOf(replaced), 1);
+         // A stop alone arms a stop, a take_profit alone a target, and the bracket (oco) both —
+         // one ask, one lock, two armed entries whose tie the charge settles from smaller bars.
+         if (body.order.type === "take_profit") {
+@@ -519,7 +561,7 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
+           // an off-tick arm refuses the whole ask instead of leaving the other arm resting.
+           const arms: { kind: "stop" | "target"; ticket: Ticket }[] = [];
+           try {
+-            const legFit = (kind: "stop" | "target", price: string | undefined, att: { trigger_price?: string } | undefined): Ticket => mode.fit({ ...(fitted as unknown as Record<string, unknown>), type: kind === "stop" ? (price !== undefined ? "stop_loss_limit" : "stop_loss") : (price !== undefined ? "take_profit_limit" : "take_profit"), trigger_price: decimalText(att?.trigger_price ?? "0"), ...(price !== undefined ? { price } : {}) } as never, instrument, null, "stop", true);
++            const legFit = (kind: "stop" | "target", price: string | undefined, att: { trigger_price?: string } | undefined): Ticket => mode.fit({ ...(fitted as unknown as Record<string, unknown>), type: kind === "stop" ? (price !== undefined ? "stop_loss_limit" : "stop_loss") : (price !== undefined ? "take_profit_limit" : "take_profit"), trigger_price: decimalText(att?.trigger_price ?? "0"), ...(price !== undefined ? { price } : {}) } as never, instrument, null, "stop", held ? "held" : true);
+             if (oco.stop_loss) arms.push({ kind: "stop", ticket: legFit("stop", oco.stop_loss.price, oco.stop_loss) });
+             if (oco.take_profit) arms.push({ kind: "target", ticket: legFit("target", oco.take_profit.price, oco.take_profit) });
+           } catch (error) {
+@@ -528,7 +570,7 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
+             refused.push({ at: lastEventAt, step, reason });
+             return { ask: ask.id, status: "refused", reason };
+           }
+-          for (const a of arms) stops.push({ kind: a.kind, ticket: a.ticket, ask: { id: ask.id, to: ask.to, mission: owner.id }, nextBar: containingBar() });
++          for (const a of arms) stops.push({ kind: a.kind, ticket: a.ticket, ask: { id: ask.id, to: ask.to, mission: owner.id }, nextBar: containingBar(), oco: true });
+         } else {
+           stops.push({ kind: "stop", ticket: fitted, ask: { id: ask.id, to: ask.to, mission: owner.id }, nextBar: containingBar() });
+         }
+@@ -548,7 +590,27 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
+           refused.push({ at: lastEventAt, step: "mission", reason });
+           return { ask: ask.id, status: "refused", reason };
+         }
+-        return closeMission(ask, m, body.order);
++        // A "held" sell over a resting stop is admitted as the door admits it, before the replay sells anything at market:
++        // a stop_loss_limit is a move (door rules 27-28), any other resting type a sized close the door refuses while a
++        // stop rests (decideClose). A market sale is the whole close, which takes the stop off first.
++        const resting = body.order.qty === "held" ? stops.filter((s) => s.ask.mission === m.id && s.kind === "stop" && !s.oco) : [];
++        let replaced: (typeof stops)[number] | undefined;
++        if (resting.length && body.order.type === "stop_loss_limit") {
++          // The move replaces one resting stop, as the door's does (admitStopMove), crediting its lock.
++          replaced = resting[0]!;
++          const restingTrigger = String((replaced.ticket as { trigger_price?: string }).trigger_price ?? "");
++          // decideStop reads only the orb's scope (its state and its sector's), which the book's orb carries.
++          const d = decideStop(book.orb as OrbView, missionOf(m), "composer", undefined, { triggerPrice: decimalText(body.order.trigger_price ?? "0"), restingTrigger, currentPrice: String(currentBar()[4]), restingQty: baseAmountOf(mode.moves(replaced.ticket)) });
++          if ("refusal" in d) {
++            refused.push({ at: lastEventAt, ...d.refusal });
++            return { ask: ask.id, status: "refused", reason: d.refusal.reason };
++          }
++        } else if (resting.length && body.order.type !== "market") {
++          const reason = "a stop is resting; close the whole position or cancel it first";
++          refused.push({ at: lastEventAt, step: "mission", reason });
++          return { ask: ask.id, status: "refused", reason };
++        }
++        return closeMission(ask, m, body.order, replaced);
+       }
+       if (live) {
+         refused.push({ at: lastEventAt, step: "scope", reason: "a trade is already open" });
+@@ -842,17 +904,40 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
+     }
+     return true;
+   };
+-  const closeMission = (ask: Ask, m: NonNullable<ReturnType<typeof openMission>>, orderQty?: { qty?: number | string }): DoorReply => {
++  const closeMission = (ask: Ask, m: NonNullable<ReturnType<typeof openMission>>, orderQty?: { qty?: number | string; type?: string; price?: number | string; trigger_price?: number | string }, replaced?: (typeof stops)[number]): DoorReply => {
++    // A sell that would rest at its price is sold at market here: the replay can't rest a limit yet (build plan 9.4e).
++    if (orderQty?.type === "limit" || orderQty?.type === "stop_loss_limit" || orderQty?.type === "take_profit_limit") {
++      const gap = `a ${orderQty.type} sell was replayed as a sale at market: the replay can't rest it at its price yet (build plan 9.4e)`;
++      if (!fidelity_gaps.includes(gap)) fidelity_gaps.push(gap);
++    }
+     // The quantity conversion is a refusal, not a crash (door-bridge.ts:68 unitsOf throws there; the live door refuses the
+     // ask with that instrument reason instead of killing the replay).
+     let wanted: bigint;
+-    try { wanted = orderQty?.qty !== undefined ? unitsOf(orderQty.qty, qty0.decimals, qty0.asset) : m.position; }
++    try { wanted = orderQty?.qty !== undefined && orderQty.qty !== "held" ? unitsOf(orderQty.qty, qty0.decimals, qty0.asset) : m.position; }
+     catch (error) {
+       const reason = error instanceof Error ? error.message : String(error);
+       const step = error instanceof Refused ? error.step : "instrument";
+       refused.push({ at: lastEventAt, step, reason });
+       return { ask: ask.id, status: "refused", reason };
+     }
++    // A "held" sell that would rest is sized as the door sizes it (admitClose): what is left after every sell in flight,
++    // a resting take profit too, fitted with "held" so nothing and too little are refused, never left as dust; the
++    // exits it doesn't replace keep resting. A market sale is the whole close.
++    const heldResting = orderQty?.qty === "held" && orderQty.type !== undefined && orderQty.type !== "market";
++    if (heldResting) {
++      // A move gets back what the stop it replaces locked; the order is fitted with its own type and prices.
++      const room = m.position - lockedBy(m.id) + (replaced ? baseAmountOf(mode.moves(replaced.ticket)) : 0n);
++      const exit = { type: orderQty.type!, ...(orderQty.price !== undefined ? { price: decimalText(orderQty.price) } : {}), ...(orderQty.trigger_price !== undefined ? { trigger_price: decimalText(orderQty.trigger_price) } : {}) } as Exit;
++      try {
++        const own = mode.close(ticket, { amount: String(room > 0n ? room : 0n), asset: qty0.asset, decimals: qty0.decimals }, exit);
++        wanted = baseAmountOf(mode.moves(mode.fit(own, instrument, null, orderQty.type!.startsWith("stop_loss") ? "stop" : "close", "held")));
++      } catch (error) {
++        const reason = error instanceof Error ? error.message : String(error);
++        const step = error instanceof Refused ? error.step : "instrument";
++        refused.push({ at: lastEventAt, step, reason });
++        return { ask: ask.id, status: "refused", reason };
++      }
++    }
+     const d = decideClose(book.orb, missionOf(m), "host");
+     if ("refusal" in d) {
+       refused.push({ at: lastEventAt, ...d.refusal });
+@@ -862,8 +947,10 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
+     const closeable = sellable(d.send.close);
+     const units = closeable < wanted ? closeable : wanted;
+     // The close removes that mission's resting stops (live arms them against the mission, and closing its position
+-    // leaves nothing to stop); other missions' stops still rest.
+-    for (let i = stops.length - 1; i >= 0; i--) if (stops[i]!.ask.mission === m.id) stops.splice(i, 1);
++    // leaves nothing to stop); other missions' stops still rest. A sized "held" sell leaves them be.
++    if (!heldResting) for (let i = stops.length - 1; i >= 0; i--) if (stops[i]!.ask.mission === m.id) stops.splice(i, 1);
++    // The new order fits, so the stop it replaces comes off now (door rule 27).
++    if (replaced) stops.splice(stops.indexOf(replaced), 1);
+     if (units === 0n) {
+       // Only dust what can't be sold: a sold-nothing close leaves a sellable position open, it is not dust.
+       if (closeable === 0n && m.position > 0n) leaveDust(m.id);
+@@ -1062,7 +1149,10 @@ type DoorReply = { ask: string; status: string; filled?: string; price?: number;
+     if (cursor >= 0) fillAt(cursor);
+   };
+ 
+-  const loaded = JSON.parse(link.load(batch.file!, "null", batch.surface!)) as { refused?: string[] };
++  // A converted strategy reads its instrument's tick as an open value: a test fits it from its own instrument, as the
++  // composer manager does when a deployment runs (manager ruling 2026-11-23, (B)). Unfitted, its stop could never be sent.
++  const file = readsTick(batch.file!) ? fitTickInFile(batch.file!, instrument.tick_size) : batch.file!;
++  const loaded = JSON.parse(link.load(file, "null", batch.surface!)) as { refused?: string[] };
+   if (loaded.refused?.length) throw new Error(`composer load refused: ${loaded.refused.join("; ")}`);
+   // Recorded scout answers belong on the scout connection as their own events (keyed by mission), never as
+   // answers to outbox asks — the composer executes them itself as scout ToolEvents (cycle.rs).
+diff --git a/host-old/src/trading/door.ts b/host-old/src/trading/door.ts
+index c250a03..93e0274 100644
+--- a/host-old/src/trading/door.ts
++++ b/host-old/src/trading/door.ts
+@@ -5,7 +5,7 @@ import { AssetList, assetsKey, sameAssets } from "../modes/assets";
+ import { Amounts, isOneOf, Money, MoneyWire, move, newActionId, row, rows, sqlList } from "@agentix/kernel";
+ import { MISSION_CLOSABLE, MISSION_HOLDING, missionMachine } from "../lifecycle/machines";
+ import { parseStored } from "../threads/manifest";
+-import { asJson, baseOf, declaresOrder, type Exit, type OrderType, type ReadTrade, simulatesOrder } from "../modes";
++import { asJson, type Asked, baseOf, declaresOrder, type Exit, type OrderType, type ReadTrade, simulatesOrder } from "../modes";
+ import { places, scaled, type Instrument } from "../threads/market";
+ import { onPaper } from "../threads/paper";
+ import { byHash } from "../threads/releases";
+@@ -310,6 +310,19 @@ export function admitClose(db: Database, missionId: number, by: By, partial?: bi
+     const orb = row(z.object({ id: z.number(), state: z.string() }), db.query("SELECT id, state FROM orbs WHERE id = ?").get(first.orb_id))!;
+     const assets = tradeOf(first).ticket.assets;
+     const view = missionView(db, m, first.orb_id, assets);
++    // A sell sized `"held"` (door rule 29) is one trade's unlocked closable, worked out here, inside the transaction,
++    // as an unsized stop is (admitStopInner), and never more than the venue says it holds (the cap, rules 13 to 15);
++    // the fit puts it on the lot step and refuses nothing.
++    if (placed?.asked === "held") {
++      const holding = tradesOf(db, m.id).filter((a) => keyOf(a) === keyOf(first) && closableOfTrade(db, a.id) > 0n);
++      if (holding.length > 1) throw new Refused("policy", `a sell sized "held" is of one trade, and mission ${m.id} holds this coin in ${holding.length}`);
++      const own = closableOfTrade(db, first.id);
++      // The one trade that holds it is sized below; another of the coin, sold out, has nothing to send.
++      if (own === 0n && holding.length === 1) continue;
++      const least = [view.closable, own, ...(cap !== undefined ? [cap] : [])].reduce((a, b) => (b < a ? b : a));
++      if (least <= 0n) throw new Refused("policy", "nothing is held to sell");
++      partial = least;
++    }
+     const d = decideClose(orb, cap !== undefined && cap < view.closable ? { ...view, closable: cap } : view, by.kind, partial);
+     if ("refusal" in d) throw new Refused(d.refusal.step, d.refusal.reason);
+     // The flipped `closing` intent is mission-wide: the sweep would take every lane flat. The guard is per-orb:
+@@ -371,7 +384,7 @@ export function admitBranchClose(db: Database, missionId: number, by: By, tradeI
+ }
+ 
+ /** How an exit is placed, and the venue's rules to put it on: the asker's prices are refused off the tick, never moved. */
+-export type Placed = { exit: Exit; instrument: Instrument | null; asked?: boolean };
++export type Placed = { exit: Exit; instrument: Instrument | null; asked?: Asked };
+ const STOPS: readonly OrderType[] = ["stop_loss", "stop_loss_limit"];
+ 
+ /**
+@@ -395,14 +408,16 @@ function mintClose(db: Database, m: Mission, entry: Action, qty: bigint, by: By,
+ }
+ 
+ /** A stop that rests at the venue, so it holds while Agentix is offline. On the tick when the venue says it. */
+-export function admitStop(db: Database, missionId: number, triggerPrice: string, by: By, instrument: Instrument | null = null, requested?: bigint, tradeId?: string, price?: string, coin?: AssetList, orbId?: number): Action {
++export function admitStop(db: Database, missionId: number, triggerPrice: string, by: By, instrument: Instrument | null = null, requested?: bigint | "held", tradeId?: string, price?: string, coin?: AssetList, orbId?: number): Action {
+   return admitStopInner(db, missionId, triggerPrice, by, instrument, requested, tradeId, price, coin, orbId);
+ }
+ 
+ /** The move's first half (door rule 27): the cancel of the resting stop, decided by decideStop with the
+  * move's prices. Validates declaration, single-trade coverage, and `mode.fit` for the replacement stop
+  * BEFORE minting the cancel so an invalid move refuses without disarming the resting stop. */
+-export function admitStopMove(db: Database, missionId: number, triggerPrice: string, by: By, resting: Action, move: { restingTrigger: string; currentPrice?: string | null; restingQty: bigint }, instrument: Instrument | null = null, requested?: bigint, tradeId?: string, price?: string, coin?: AssetList, orbId?: number): Action {
++export function admitStopMove(db: Database, missionId: number, triggerPrice: string, by: By, resting: Action, move: { restingTrigger: string; currentPrice?: string | null; restingQty: bigint }, instrument: Instrument | null = null, asked?: bigint | "held", tradeId?: string, price?: string, coin?: AssetList, orbId?: number): Action {
++  // `"held"` (spot rule 8) is what an unsized stop locks, put on the lot step by the fit below.
++  const requested = asked === "held" ? undefined : asked;
+   const m = requireOpen(db, missionId);
+   if (!isInFlight(resting)) throw new Refused("mission", `stop ${resting.id} is no longer resting`);
+   if (actionsOf(db, m.id).some((a) => a.kind === "cancel" && a.target_id === resting.id && a.state !== "failed")) throw new Refused("mission", "a stop is already being cancelled");
+@@ -431,15 +446,17 @@ export function admitStopMove(db: Database, missionId: number, triggerPrice: str
+   requireDeclared(db, target.thread_id, { type: exit.type });
+   const qty = requested === undefined && d.qty > roomOf(target) ? roomOf(target) : d.qty;
+   // Validate the replacement stop ticket (including mode.fit tick/lot checks) before minting the cancel.
+-  closingTrade(db, m, target.id, qty, { exit, instrument, asked: true });
++  closingTrade(db, m, target.id, qty, { exit, instrument, asked: asked === "held" ? "held" : true });
+   return mint(db, {
+     sector_id: m.sector_id, orb_id: resting.orb_id, mission_id: m.id, thread_id: resting.thread_id, kind: "cancel",
+     target_id: resting.id, trade: null, trade_id: resting.trade_id, started_by: by.kind,
+   });
+ }
+ 
+-function admitStopInner(db: Database, missionId: number, triggerPrice: string, by: By, instrument: Instrument | null = null, requested?: bigint, tradeId?: string, price?: string, coin?: AssetList, orbId?: number): Action {
+-
++function admitStopInner(db: Database, missionId: number, triggerPrice: string, by: By, instrument: Instrument | null = null, asked?: bigint | "held", tradeId?: string, price?: string, coin?: AssetList, orbId?: number): Action {
++  // `"held"` (spot rule 8): the trade's unlocked closable, the same single-trade amount an unsized stop locks, floored
++  // onto the lot step by the fit (decision 42) while its trigger stays strictly on the tick. Worked out once, here.
++  const requested = asked === "held" ? undefined : asked;
+   const m = requireOpen(db, missionId);
+   let trades = tradesOf(db, m.id);
+   if (coin !== undefined) trades = trades.filter((a) => sameAssets(tradeOf(a).ticket.assets, coin));
+@@ -466,7 +483,7 @@ function admitStopInner(db: Database, missionId: number, triggerPrice: string, b
+   const qty = requested === undefined && d.qty > closableOfTrade(db, target.id) ? closableOfTrade(db, target.id) : d.qty;
+   return mint(db, {
+     sector_id: m.sector_id, orb_id: target.orb_id, mission_id: m.id, thread_id: target.thread_id, kind: "trade", trade_id: target.id,
+-    target_id: null, trade: closingTrade(db, m, target.id, qty, { exit, instrument, asked: true }), started_by: by.kind,
++    target_id: null, trade: closingTrade(db, m, target.id, qty, { exit, instrument, asked: asked === "held" ? "held" : true }), started_by: by.kind,
+   });
+ }
+ 
+diff --git a/host-old/src/trading/trading.ts b/host-old/src/trading/trading.ts
+index ab04315..29aff1c 100644
+--- a/host-old/src/trading/trading.ts
++++ b/host-old/src/trading/trading.ts
+@@ -398,7 +398,7 @@ export function createTrading(deps: {
+    */
+   const SellOwed = z.union([
+     z.object({ trades: z.array(z.string()) }),
+-    z.object({ qty: z.string().optional(), coin: AssetList.optional(), exit: Exit.optional(), orbId: z.number().optional() }),
++    z.object({ qty: z.string().optional(), coin: AssetList.optional(), exit: Exit.optional(), orbId: z.number().optional(), held: z.boolean().optional() }),
+   ]);
+   type SellOwed = z.infer<typeof SellOwed>;
+   function owe(d: Database, ask: AskRef | undefined, made: readonly Action[], sell: SellOwed) {
+@@ -454,7 +454,7 @@ export function createTrading(deps: {
+     if (sold()) return;
+     const sell = want.sell;
+     const fits = "trades" in sell ? null : await closeFits(getMission(d, want.missionId)!);
+-    const placed = "trades" in sell ? undefined : await placedOf(getMission(d, want.missionId)!, sell.exit, sell.coin, sell.orbId);
++    const placed = "trades" in sell ? undefined : await placedOf(getMission(d, want.missionId)!, sell.exit, sell.coin, sell.orbId, sell.held);
+     let made: Action[] = [];
+     d.transaction(() => {
+       if (sold()) return;
+@@ -502,7 +502,10 @@ export function createTrading(deps: {
+     if (target && isInFlight(target)) return;
+     const want = StopOwed.parse(JSON.parse(owed.ask_stop));
+     const mission = getMission(d, owed.mission_id);
+-    if (!mission || mission.state !== "live" || !target || filledOf(d, target.id) > 0n) { clear(); return; }
++    // A stop that sold some of the trade before it went: a set qty no longer fits, so it is dropped; a "held" or unsized
++    // one is sized now, at what is left (door rule 29), so the trade isn't left without its stop.
++    const sized = want.qty !== undefined && want.qty !== "held";
++    if (!mission || mission.state !== "live" || !target || (sized && filledOf(d, target.id) > 0n)) { clear(); return; }
+     const targetTrade = tradeOf(target);
+     const coin = baseOf(targetTrade.mode.moves(targetTrade.ticket)).asset;
+     if (closableOf(d, owed.mission_id, coin, target.orb_id) <= 0n) { clear(); return; }
+@@ -512,7 +515,7 @@ export function createTrading(deps: {
+       if (!owingStops(d, "c.id = ?", cancelId)[0]) return;
+       d.query("UPDATE actions SET ask_stop = NULL WHERE id = ?").run(cancelId);
+       try {
+-        holder.made = admitStop(d, owed.mission_id, want.trigger_price, { kind: owed.started_by }, instrument, want.qty === undefined ? undefined : BigInt(want.qty), want.trade, want.price, want.coin, want.orbId ?? target.orb_id);
++        holder.made = admitStop(d, owed.mission_id, want.trigger_price, { kind: owed.started_by }, instrument, want.qty === undefined || want.qty === "held" ? want.qty : BigInt(want.qty), want.trade, want.price, want.coin, want.orbId ?? target.orb_id);
+       } catch (err) {
+         if (err instanceof Refused) {
+           deps.log("stop-after-cancel-refused", { cancel: cancelId, reason: err.message });
+@@ -917,12 +920,12 @@ export function createTrading(deps: {
+   }
+ 
+   /** An exit placed as asked, with the rules of the coin it sells; a sell at market needs neither. */
+-  async function placedOf(m: Mission, exit: Exit | undefined, coin: AssetList | undefined, orbId?: number): Promise<Placed | undefined> {
++  async function placedOf(m: Mission, exit: Exit | undefined, coin: AssetList | undefined, orbId?: number, held?: boolean): Promise<Placed | undefined> {
+     if (!exit || exit.type === "market") return undefined;
+     const first = tradesOf(db(), m.id).find((a) => (orbId === undefined || a.orb_id === orbId) && (!coin || sameAssets(tradeOf(a).ticket.assets, coin)));
+     const assets = coin ?? (first ? tradeOf(first).ticket.assets : undefined);
+     if (!assets || !first) throw new Refused("mission", `mission ${m.id} has no trade to close`);
+-    return { exit, instrument: await instrumentOf(first.orb_id, first.thread_id, assets), asked: true };
++    return { exit, instrument: await instrumentOf(first.orb_id, first.thread_id, assets), asked: held ? "held" : true };
+   }
+ 
+   /** The actions a composer ask made (runtime rule 8). One ask can make several: a sell split over trades. */
+@@ -1353,7 +1356,7 @@ export function createTrading(deps: {
+      * stop in the way is cancelled first; the sell follows under the same ask once it is gone (`sellAfterCancel`), so
+      * the ask is answered by the sell and never by the cancel.
+      */
+-    async close(missionId: number, qty?: string, by: By = USER, o: { ask?: AskRef; coin?: AssetList; exit?: Exit; orbId?: number; part?: number } = {}) {
++    async close(missionId: number, qty?: string, by: By = USER, o: { ask?: AskRef; coin?: AssetList; exit?: Exit; orbId?: number; part?: number; held?: boolean } = {}) {
+       const d = db();
+       // Amount shapes are exclusive: the bridge/scout sell an absolute qty,
+       // the route sells a fraction. Both at once is a caller bug, refused here.
+@@ -1368,7 +1371,7 @@ export function createTrading(deps: {
+       }
+       let actions: Action[] = [];
+       const fits = await closeFits(m);
+-      const placed = await placedOf(m, o.exit, o.coin, o.orbId);
++      const placed = await placedOf(m, o.exit, o.coin, o.orbId, o.held);
+       const partial = qty === undefined ? undefined : BigInt(qty);
+       // `part` (screens rule 7): a fraction of what the mission holds, applied
+       // per coin inside the door. 1 stays the whole-close path (no partial).
+@@ -1382,7 +1385,7 @@ export function createTrading(deps: {
+         if (ask !== undefined && actionsOfAsk(d, missionId, ask.id).length) return;
+         actions = sendCloses(missionId, by, fits, fraction !== undefined ? undefined : partial, o.coin, placed, fraction, o.orbId);
+         stamp(d, ask, actions);
+-        owe(d, ask, actions, { ...(qty !== undefined ? { qty } : {}), ...(o.coin ? { coin: o.coin } : {}), ...(o.exit ? { exit: o.exit } : {}), ...(o.orbId !== undefined ? { orbId: o.orbId } : {}) });
++        owe(d, ask, actions, { ...(qty !== undefined ? { qty } : {}), ...(o.coin ? { coin: o.coin } : {}), ...(o.exit ? { exit: o.exit } : {}), ...(o.orbId !== undefined ? { orbId: o.orbId } : {}), ...(o.held ? { held: true } : {}) });
+       }).immediate();
+       if (o.ask?.block !== undefined && actions.length) await stampClosePrices(actions);
+       // A whole close (the compose bridge and exits) registers its scope as a settle
+@@ -1398,7 +1401,7 @@ export function createTrading(deps: {
+ 
+ 
+     /** A stop resting at the venue: `o.qty` of `o.trade`, or as much as the door works out (`admitStop`). */
+-    async armStop(missionId: number, triggerPrice: string, by: By = USER, o: { qty?: bigint; trade?: string; ask?: AskRef; price?: string; coin?: AssetList; orbId?: number } = {}) {
++    async armStop(missionId: number, triggerPrice: string, by: By = USER, o: { qty?: bigint | "held"; trade?: string; ask?: AskRef; price?: string; coin?: AssetList; orbId?: number } = {}) {
+       const d = db();
+       const m = getMission(d, missionId);
+       if (!m) throw new Refusal(404, `no mission ${missionId}`);
+@@ -1429,12 +1432,13 @@ export function createTrading(deps: {
+         // Re-read activeStop inside the transaction so a stop that settled during `await venueQuote` is never treated as resting.
+         const freshM = getMission(d, missionId);
+         const resting = freshM ? activeStop(d, freshM, coinAsset, o.orbId) : undefined;
+-        const isMove = !!resting && isInFlight(resting) && (o.qty === undefined || o.qty > closableOf(d, m.id, coinAsset, resting.orb_id));
++        const isMove = !!resting && isInFlight(resting) && (o.qty === undefined || o.qty === "held" || o.qty > closableOf(d, m.id, coinAsset, resting.orb_id));
+         if (isMove) {
+           const moveInfo = {
+             restingTrigger: (tradeOf(resting!).ticket as { trigger_price?: string }).trigger_price ?? "",
+             currentPrice: moveQuote ? (moveQuote.bid ?? moveQuote.ask) : null,
+-            restingQty: askedOf(resting!),
++            // What the resting stop still locks: its unfilled rest, as closable counts it (positions.ts closableOf).
++            restingQty: askedOf(resting!) - filledOf(d, resting!.id),
+           };
+           action = admitStopMove(d, missionId, triggerPrice, by, resting!, moveInfo, instrument, o.qty, o.trade, o.price, o.coin, o.orbId);
+           stamp(d, o.ask, [action]);
+diff --git a/host-old/tests/e2e/composer-host.test.ts b/host-old/tests/e2e/composer-host.test.ts
+index fd9c614..33832d5 100644
+--- a/host-old/tests/e2e/composer-host.test.ts
++++ b/host-old/tests/e2e/composer-host.test.ts
+@@ -10,6 +10,7 @@ import { prepareRestartSave, startProgram, type RunningProgram } from "../../src
+ import { answerLater, createDoorBridge } from "../../src/composer/door-bridge";
+ import { beginExploration, tickExplorations } from "../../src/composer/schedule";
+ import { ConversionRefused, convertOldDeployments, convertTemplate } from "../../src/composer/convert";
++import { fitTick, fitTickInFile } from "../../src/composer/store";
+ import { composerCheck } from "../../src/composer/wasm";
+ import { installedSurface, surfaceOf } from "../../src/composer/surface";
+ import { Manifest } from "../../src/threads/manifest";
+@@ -1548,6 +1549,58 @@ describe("the template converter", () => {
+     expect((db.query("SELECT COUNT(*) AS n FROM issues WHERE sector_id = 1 AND state = 'open'").get() as { n: number }).n).toBe(2);
+   });
+ 
++  test("a converted strategy whose tick isn't fitted doesn't start: its stop could never be sent", async () => {
++    const dir = mkdtempSync(join(tmpdir(), "agentix-convert-unfit-"));
++    dirs.push(dir);
++    const manifest = Manifest.parse(JSON.parse(MANIFEST));
++    const { surface, surface_hash } = surfaceOf([manifest]);
++    const strategy = convertTemplate({ name: "unfit", version: { blocks: [mkBlock("probe", "p", "true"), mkBlock("auto_exit", "x", "false")], entry: { stop: "close(0) * 0.9" }, needs: {}, defaults: {} }, trade: TRADE, interval: "1m", venue: manifest.name });
++    const db = testDb(strategy, "paper", MANIFEST);
++    db.query("UPDATE deployments SET surface = ?, surface_hash = ? WHERE id = 1").run(surface, surface_hash);
++    const trading = realTrading(db, { dataDir: dir, qtyDecimals: 0 });
++    const started = await startProgram({ db, deploymentId: 1, sectorId: 1, orbId: 1, dataDir: dir, sendDoorAsk: createDoorBridge({ db, trading, deploymentId: 1 }) }).then((p) => { programs.push(p); return null; }, (e) => e as Error);
++    expect(started?.message).toBe("deployment 1's strategy reads its instrument's tick, and it isn't fitted");
++  }, 30_000);
++
++  test("a tick finer than 12 places is refused at fitting: the program doesn't start, and nothing is bought", async () => {
++    // Manager ruling 2026-11-23 (round 3, a): f64 can't land a price on a 7e-18 tick, so the door would refuse the stop.
++    const dir = mkdtempSync(join(tmpdir(), "agentix-convert-fine-"));
++    dirs.push(dir);
++    const manifest = Manifest.parse(JSON.parse(MANIFEST));
++    const { surface, surface_hash } = surfaceOf([manifest]);
++    const strategy = convertTemplate({ name: "fine", version: { blocks: [mkBlock("probe", "p", "true"), mkBlock("auto_exit", "x", "false")], entry: { stop: "close(0) * 0.9" }, needs: {}, defaults: {} }, trade: TRADE, interval: "1m", venue: manifest.name });
++    const db = testDb(strategy, "paper", MANIFEST);
++    db.query("UPDATE deployments SET surface = ?, surface_hash = ? WHERE id = 1").run(surface, surface_hash);
++    expect(() => fitTick(db, 1, "0.000000000000000007")).toThrow("the tick 0.000000000000000007 has 18 decimal places; a stop can be put on a tick of at most 12");
++    const trading = realTrading(db, { dataDir: dir, qtyDecimals: 0 });
++    const asked: unknown[] = [];
++    const bridge = createDoorBridge({ db, trading, deploymentId: 1 });
++    const started = await startProgram({ db, deploymentId: 1, sectorId: 1, orbId: 1, dataDir: dir, sendDoorAsk: async (ask) => { asked.push(ask); return bridge(ask); } }).then((p) => { programs.push(p); return null; }, (e) => e as Error);
++    expect(started?.message).toBe("deployment 1's strategy reads its instrument's tick, and it isn't fitted");
++    expect(asked).toEqual([]);
++  }, 30_000);
++
++  test("an older converted version still run by an open mission, its tick unfitted, is refused at start: nothing is bought", async () => {
++    // A mission still runs an older converted version, whose stop needs its tick as much as the current one's does.
++    const dir = mkdtempSync(join(tmpdir(), "agentix-convert-older-"));
++    dirs.push(dir);
++    const manifest = Manifest.parse(JSON.parse(MANIFEST));
++    const { surface, surface_hash } = surfaceOf([manifest]);
++    const older = convertTemplate({ name: "older", version: { blocks: [mkBlock("probe", "p", "true"), mkBlock("auto_exit", "x", "false")], entry: { stop: "close(0) * 0.9" }, needs: {}, defaults: {} }, trade: TRADE, interval: "1m", venue: manifest.name });
++    // The current version is the same conversion, fitted; only the older version's tick is still open.
++    const current = JSON.parse(fitTickInFile(JSON.stringify(convertTemplate({ name: "current", version: { blocks: [mkBlock("probe", "p", "true"), mkBlock("auto_exit", "x", "false")], entry: { stop: "close(0) * 0.9" }, needs: {}, defaults: {} }, trade: TRADE, interval: "1m", venue: manifest.name })), "0.01"));
++    const db = testDb(current);
++    db.query("UPDATE deployments SET surface = ?, surface_hash = ? WHERE id = 1").run(surface, surface_hash);
++    db.query("INSERT INTO template_versions (id, template_id, hash, blocks, created_at, file) VALUES (2, 1, 'v-older', '[]', 1, ?)").run(JSON.stringify(older));
++    db.query("INSERT INTO missions (id, sector_id, deployment_id, version_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 2, 'composer', 'live', 'm1', 'h', 1)").run();
++    const trading = realTrading(db, { dataDir: dir, qtyDecimals: 0 });
++    const asked: unknown[] = [];
++    const bridge = createDoorBridge({ db, trading, deploymentId: 1 });
++    const started = await startProgram({ db, deploymentId: 1, sectorId: 1, orbId: 1, dataDir: dir, sendDoorAsk: async (ask) => { asked.push(ask); return bridge(ask); } }).then((p) => { programs.push(p); return null; }, (e) => e as Error);
++    expect(started?.message).toBe("deployment 1's strategy reads its instrument's tick, and it isn't fitted");
++    expect(asked).toEqual([]);
++  }, 30_000);
++
+   test("the converted composer produces the recorded door-call sequence on recorded bars", async () => {
+     const dir = mkdtempSync(join(tmpdir(), "agentix-convert-proof-"));
+     dirs.push(dir);
+@@ -1582,6 +1635,9 @@ describe("the template converter", () => {
+     });
+     const db = testDb(strategy, "paper", MANIFEST);
+     db.query("UPDATE deployments SET surface = ?, surface_hash = ? WHERE id = 1").run(surface, surface_hash);
++    // The converted strategy reads its instrument's tick as an open value, fitted when it runs (manager ruling
++    // 2026-11-23, (B)): here as the composer manager fits it, from the instrument (tick 0.01).
++    fitTick(db, 1, "0.01");
+     const trading = realTrading(db, { dataDir: dir, qtyDecimals: 0 });
+     const bridge = createDoorBridge({ db, trading, deploymentId: 1 });
+     const composerSeq: DoorSeq = [];
+@@ -1623,6 +1679,8 @@ describe("the template converter", () => {
+       await prog.deliver({ kind: "data", id: `b-${idx}`, room: "market.fault-dex.paper:eth-paper:usdc.bar.1m", time: bar[0], body: window });
+     }
+ 
+-    expect(composerSeq).toEqual(fixtureSeq);
++    // The converted exits now sell what is held (the Master's ruling 2026-11-23, point 3): the recorded sequence's
++    // sells are the same orders, sized "held" for the door to work out.
++    expect(composerSeq).toEqual(fixtureSeq.map((r) => (r.side === "sell" ? { ...r, qty: "held" } : r)));
+   }, 30_000);
+ });
+diff --git a/host-old/tests/e2e/parity.test.ts b/host-old/tests/e2e/parity.test.ts
+index 0f1f92f..222f3d5 100644
+--- a/host-old/tests/e2e/parity.test.ts
++++ b/host-old/tests/e2e/parity.test.ts
+@@ -401,14 +401,17 @@ describe("a stop in a test", () => {
+   test("rests on the tick, on the side that triggers sooner, as the door sets it", async () => {
+     const w = await world("agree-net", {}, [], true);
+     const t = await template(w, "buy", { entry: { stop: "close(0) - 1.234567" } });
+-    // Live (probed on the live door before this change): the entry fee leaves 0.999,
+-    // the full-qty stop exceeds what is closable, so the door refuses it naming what is left;
+-    // the same wording is what a live misson shows under `block.failed`, and the test here
+-    // asserts the same single refusal string the door itself prints.`
++    // The converted stop is sized "held" (the Master's ruling 2026-11-23, point 3), so the entry fee's 0.999 is what it
++    // locks, and its formula trigger is put on the tick by the strategy's own out modifier (manager ruling 2026-11-23,
++    // option a), up, the side that triggers sooner. Nothing is refused: not the size, not the tick.
+     const r = (await w.runTest(t.version_id, { assets: ["x:ETH", "x:USDC"], interval: "1s", from: T0, to: T0 + 30_000, costs: { slippage_bps: 0 } })).report;
+-    const refused = r.refused.find((x: any) => String(x.reason).includes("is left to lock on this coin"));
+-    expect(refused).toBeDefined();
+-    expect(r.fills.filter((f: any) => f.basis === "stop").length).toBe(0);
++    expect(r.refused).toEqual([]);
++    // agree-net's closes are whole numbers (100 to 106, a cycle a second), so close(0) - 1.234567 rounds up to n.77; the
++    // stop fires inside the window for the 0.999 the entry fee left.
++    const stops = r.fills.filter((f: any) => f.basis === "stop");
++    expect(stops.length).toBe(1);
++    expect(stops[0].price).toMatch(/^\d+\.77$/);
++    expect(stops[0].qty.amount).toBe("999000000000000000");
+   }, 40_000);
+ });
+ 
+diff --git a/host-old/tests/integration/replay.test.ts b/host-old/tests/integration/replay.test.ts
+index b27bfbd..01de8de 100644
+--- a/host-old/tests/integration/replay.test.ts
++++ b/host-old/tests/integration/replay.test.ts
+@@ -1111,6 +1111,7 @@ describe("R4 spike-2 refusals", () => {
+ // set's realized quote, descending.
+ import { runInSandbox } from "../../src/reflex/studio";
+ import { convertTemplate } from "../../src/composer/convert";
++import { materializeOpen, readsTick, tickValues } from "../../src/composer/store";
+ 
+ const sub = (t: number, o: number, h: number, l: number, c: number) => [t, o, h, l, c, 1] as any;
+ 
+@@ -1420,3 +1421,260 @@ describe("cost ranges and sweeps", () => {
+     expect(newest.file ?? "").toContain("t_levels");
+     db.close();
+   });
++
++describe('9.4d a resting exit sized "held", in the replay as at the door', () => {
++  const heldStop = (trigger: string) => JSON.stringify({
++    agentix: 1, name: "r3", directions: "t", explore: "once",
++    connections: {
++      bars: { room: "market.parity-net.x:OPEN-x:USDC.bar.1m", assets: [["x:OPEN", "x:USDC"]], last: 1, wake: "each" },
++      venue: { trade: "parity-net", mode: "spot", assets: ["x:OPEN", "x:USDC"] },
++    },
++    tree: { type: "line", title: "t", id: "n_1", children: [
++      { type: "logic", title: "gate", pass: "true", id: "n_1_1" },
++      { type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "1.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_2" },
++      { type: "order", title: "stop", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: "held", trigger_price: { cel: trigger } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_3" },
++    ] },
++  });
++  const run = async (trigger: string) => {
++    const file = heldStop(trigger);
++    const events = batchEvents({ file, interval: "1m", from: T0, to: T0 + 280_000, ms: 60_000, bars, others: {}, data: {}, thread: "parity-net", assets: ["x:OPEN", "x:USDC"], missions: [] });
++    // A 15 bps fee taken in the coin bought leaves 0.9985 of the 1.0 bought: off the 0.001 lot step.
++    const [report] = await replayBatch({ ...batchFor("105.0"), file, events, costs: [{ fee_bps: 15, slippage_bps: 5, delay_ms: 0, volume_share_bps: 10_000 }] } as never);
++    return report!;
++  };
++
++  test('a "held" stop rests for what the fee left, floored onto the lot step, and fires for it', async () => {
++    // proves: laws/door.29
++    const report = await run("105.0");
++    expect(report.refused).toEqual([]);
++    const stop = (report.fills as unknown as { basis: string; qty: { amount: string } }[]).find((f) => f.basis === "stop");
++    expect(stop).toBeDefined();
++    expect(stop!.qty.amount).toBe("998000000000000000");
++  }, 60_000);
++
++  test('a "held" stop with its trigger off the tick is refused, as the door refuses it', async () => {
++    const report = await run("105.005");
++    expect(report.refused.map((r: { reason: string }) => r.reason)).toEqual(["105.005 isn't on the tick of 0.01 on OPEN/USDC"]);
++    expect((report.fills as unknown as { basis: string }[]).filter((f) => f.basis === "stop")).toEqual([]);
++  }, 60_000);
++});
++
++describe('9.4d a "held" exit over a resting stop, in the replay as at the door', () => {
++  const tree = (exits: object[]) => JSON.stringify({
++    agentix: 1, name: "r3", directions: "t", explore: "once",
++    connections: {
++      bars: { room: "market.parity-net.x:OPEN-x:USDC.bar.1m", assets: [["x:OPEN", "x:USDC"]], last: 1, wake: "each" },
++      venue: { trade: "parity-net", mode: "spot", assets: ["x:OPEN", "x:USDC"] },
++    },
++    tree: { type: "line", title: "t", id: "n_1", children: [
++      { type: "logic", title: "gate", pass: "true", id: "n_1_1" },
++      { type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "1.0" } }, ask: { deadline: "1h", catch: "up" }, id: "n_1_2" },
++      ...exits.map((fields, i) => ({ type: "order", title: `exit${i}`, via: "venue", bound: "once", fields, ask: { deadline: "1h", catch: "up" }, id: `n_1_${i + 3}` })),
++    ] },
++  });
++  const run = async (exits: object[]) => {
++    const file = tree(exits);
++    const events = batchEvents({ file, interval: "1m", from: T0, to: T0 + 280_000, ms: 60_000, bars, others: {}, data: {}, thread: "parity-net", assets: ["x:OPEN", "x:USDC"], missions: [] });
++    const [report] = await replayBatch({ ...batchFor("105.0"), file, events, costs: [{ fee_bps: 15, slippage_bps: 0, delay_ms: 0, volume_share_bps: 10_000 }] } as never);
++    return report!;
++  };
++
++  test('a second "held" stop is a move (door rule 27): the first is cancelled, and the new one rests for all of it', async () => {
++    // proves: laws/door.29, laws/door.27
++    const report = await run([
++      { side: "sell", type: "stop_loss", qty: "held", trigger_price: { cel: "105.0" } },
++      { side: "sell", type: "stop_loss", qty: "held", trigger_price: { cel: "106.0" } },
++    ]);
++    expect(report.refused).toEqual([]);
++    const stops = (report.fills as unknown as { basis: string; qty: { amount: string }; price: string }[]).filter((f) => f.basis === "stop");
++    expect(stops.map((f) => [f.qty.amount, f.price])).toEqual([["998000000000000000", "106"]]);
++  }, 60_000);
++
++  for (const fields of [
++    { side: "sell", type: "limit", qty: "held", price: { cel: "111.0" } },
++    { side: "sell", type: "take_profit_limit", qty: "held", trigger_price: { cel: "111.0" }, price: { cel: "110.5" } },
++  ]) {
++    test(`a "held" ${fields.type} sell over a resting stop is refused, as the door refuses it, before any sale at market`, async () => {
++      const report = await run([{ side: "sell", type: "stop_loss", qty: "held", trigger_price: { cel: "105.0" } }, fields]);
++      expect(report.refused.map((r: { reason: string }) => r.reason)).toContain("a stop is resting; close the whole position or cancel it first");
++      const exits = (report.fills as unknown as { basis: string; qty: { amount: string } }[]).filter((f) => f.basis !== "open");
++      expect(exits.map((f) => [f.basis, f.qty.amount])).toEqual([["stop", "998000000000000000"]]);
++    }, 60_000);
++  }
++
++  test('a "held" move whose new trigger is off the tick is refused before the old stop is taken off: the old one still fires', async () => {
++    const report = await run([
++      { side: "sell", type: "stop_loss", qty: "held", trigger_price: { cel: "105.0" } },
++      { side: "sell", type: "stop_loss", qty: "held", trigger_price: { cel: "106.005" } },
++    ]);
++    expect(report.refused.map((r: { reason: string }) => r.reason)).toContain("106.005 isn't on the tick of 0.01 on OPEN/USDC");
++    const stops = (report.fills as unknown as { basis: string; price: string }[]).filter((f) => f.basis === "stop");
++    expect(stops.map((f) => f.price)).toEqual(["105"]);
++  }, 60_000);
++
++  test('a "held" stop counts what a resting take profit locks: what is left after it is too small to rest', async () => {
++    // Live: the resting take profit is a sell in flight, so the trade's closable is what it leaves: 0.9985 - 0.998.
++    const report = await run([
++      { side: "sell", type: "take_profit", qty: { cel: "0.998" }, trigger_price: { cel: "120.0" } },
++      { side: "sell", type: "stop_loss", qty: "held", trigger_price: { cel: "105.0" } },
++    ]);
++    expect(report.refused.map((r: { reason: string }) => r.reason)).toContain("500000000000000 is below the minimum of 0.001 on OPEN/USDC, once on its lot step of 0.001");
++  }, 60_000);
++
++  test('a "held" limit sell with no stop resting is sized as the door sizes it: net of a resting take profit, refused below the minimum', async () => {
++    // Live: the resting take profit is a sell in flight, so the trade's closable is 0.9985 - 0.998 = 0.0005, under 0.001.
++    const report = await run([
++      { side: "sell", type: "take_profit", qty: { cel: "0.998" }, trigger_price: { cel: "120.0" } },
++      { side: "sell", type: "limit", qty: "held", price: { cel: "111.0" } },
++      { side: "sell", type: "stop_loss", qty: "held", trigger_price: { cel: "50.0" } },
++    ]);
++    expect(report.refused.map((r: { reason: string }) => r.reason)).toContain("500000000000000 is below the minimum of 0.001 on OPEN/USDC, once on its lot step of 0.001");
++    expect((report.fills as unknown as { basis: string }[]).filter((f) => f.basis === "close")).toEqual([]);
++  }, 60_000);
++
++  test('a "held" limit sell is fitted with its own price, as the door fits it: off the tick it is refused, and nothing is sold', async () => {
++    const report = await run([
++      { side: "sell", type: "limit", qty: "held", price: { cel: "111.005" } },
++      { side: "sell", type: "stop_loss", qty: "held", trigger_price: { cel: "50.0" } },
++    ]);
++    expect(report.refused.map((r: { reason: string }) => r.reason)).toContain("111.005 isn't on the tick of 0.01 on OPEN/USDC");
++    expect((report.fills as unknown as { basis: string }[]).filter((f) => f.basis !== "open")).toEqual([]);
++  }, 60_000);
++
++  test('a "held" stop_loss_limit move that passes the door\'s checks replaces the stop: all of it is sold (9.4e), and the old stop no longer rests', async () => {
++    // Live: admitStopMove credits the old stop's lock, cancels it, and rests the new one for all of it; the replay can
++    // only sell it at market (build plan 9.4e), and says so.
++    const report = await run([
++      { side: "sell", type: "stop_loss", qty: "held", trigger_price: { cel: "105.0" } },
++      { side: "sell", type: "stop_loss_limit", qty: "held", trigger_price: { cel: "106.0" }, price: { cel: "105.5" } },
++    ]);
++    expect(report.refused).toEqual([]);
++    // A sale at market fills at the bar's open; the old stop at 105 never fires.
++    const sells = (report.fills as unknown as { side: string; basis: string; qty: { amount: string } }[]).filter((f) => f.side === "sell");
++    expect(sells.map((f) => [f.basis, f.qty.amount])).toEqual([["open", "998000000000000000"]]);
++    expect((report as any).fidelity_gaps).toContain("a stop_loss_limit sell was replayed as a sale at market: the replay can't rest it at its price yet (build plan 9.4e)");
++  }, 60_000);
++
++  test('with two stops resting, a "held" move replaces the oldest, as the door\'s activeStop does', async () => {
++    // The 0.5 at 105 is the oldest; the 0.4 at 104 keeps resting. 0.9985 - 0.9 locked + 0.5 back = 0.5985 → 0.598 at 106.
++    const report = await run([
++      { side: "sell", type: "stop_loss", qty: { cel: "0.5" }, trigger_price: { cel: "105.0" } },
++      { side: "sell", type: "stop_loss", qty: { cel: "0.4" }, trigger_price: { cel: "104.0" } },
++      { side: "sell", type: "stop_loss", qty: "held", trigger_price: { cel: "106.0" } },
++    ]);
++    expect(report.refused).toEqual([]);
++    const stops = (report.fills as unknown as { basis: string; qty: { amount: string }; price: string }[]).filter((f) => f.basis === "stop");
++    expect(stops.map((f) => [f.price, f.qty.amount]).sort()).toEqual([["104", "400000000000000000"], ["106", "598000000000000000"]]);
++  }, 60_000);
++
++  test('a "held" stop over a resting oco is a stop of its own, not a move: no move check, and the oco keeps resting, as it does live', async () => {
++    // Live's activeStop sees no oco, so a stop below the oco's own 95 is admitStop for what the oco leaves, never refused
++    // as a move further from the price: 0.9985 - 0.5 = 0.4985 → 0.498 at 94, which these bars never reach.
++    const report = await run([
++      { side: "sell", type: "oco", qty: { cel: "0.5" }, stop_loss: { trigger_price: { cel: "95.0" } }, take_profit: { trigger_price: { cel: "120.0" } } },
++      { side: "sell", type: "stop_loss", qty: "held", trigger_price: { cel: "94.0" } },
++    ]);
++    expect(report.refused).toEqual([]);
++    expect(report.held_at_end).toBe("998500000000000000");
++  }, 60_000);
++
++  test('a "held" stop_loss_limit over a resting stop is a move, checked as the door checks it: further from the price is refused', async () => {
++    const report = await run([
++      { side: "sell", type: "stop_loss", qty: "held", trigger_price: { cel: "105.0" } },
++      { side: "sell", type: "stop_loss_limit", qty: "held", trigger_price: { cel: "104.0" }, price: { cel: "103.5" } },
++    ]);
++    expect(report.refused.map((r: { reason: string }) => r.reason)).toContain("the new trigger 104 is further from the price than the resting 105");
++    const exits = (report.fills as unknown as { basis: string }[]).filter((f) => f.basis !== "open");
++    expect(exits.map((f) => f.basis)).toEqual(["stop"]);
++  }, 60_000);
++
++  for (const fields of [
++    { side: "sell", type: "limit", qty: "held", price: { cel: "111.0" } },
++    { side: "sell", type: "take_profit_limit", qty: "held", trigger_price: { cel: "111.0" }, price: { cel: "110.5" } },
++  ]) {
++    test(`a ${fields.type} sell the replay can only sell at market is said, as a fidelity gap (build plan 9.4e)`, async () => {
++      // The sell comes before its stop, so no stop rests yet: the door admits it, and the replay can only sell it at market.
++      const report = await run([fields, { side: "sell", type: "stop_loss", qty: "held", trigger_price: { cel: "50.0" } }]);
++      expect((report as any).fidelity_gaps).toContain(`a ${fields.type} sell was replayed as a sale at market: the replay can't rest it at its price yet (build plan 9.4e)`);
++    }, 60_000);
++  }
++
++  test('a "held" take profit over a resting stop is refused, as the door refuses it, and the stop stays to fire', async () => {
++    // Manager ruling 2026-11-23 (round 3, i): mirror the door. A sized close while a stop rests is refused (decideClose).
++    const report = await run([
++      { side: "sell", type: "stop_loss", qty: "held", trigger_price: { cel: "105.0" } },
++      { side: "sell", type: "take_profit", qty: "held", trigger_price: { cel: "111.0" } },
++    ]);
++    expect(report.refused.map((r: { reason: string }) => r.reason)).toContain("a stop is resting; close the whole position or cancel it first");
++    const exits = (report.fills as unknown as { basis: string; qty: { amount: string } }[]).filter((f) => f.basis !== "open");
++    expect(exits.map((f) => [f.basis, f.qty.amount])).toEqual([["stop", "998000000000000000"]]);
++  }, 60_000);
++});
++
++describe("9.4d a converted template's stop: sized held, its trigger snapped onto the tick by its own modifier", () => {
++  // Manager rulings 2026-11-23 ((a), then (B)): the converted trade connection snaps its exits' triggers with an out
++  // modifier reading the `open` values tick and tick_places, which whoever runs it fits from the instrument; the door
++  // never snaps (spot rule 8), and nothing of the instrument is written by the conversion.
++  // Unfitted, the snap can't say, so the stop is never sent: the studio and the composer manager each fit the tick
++  // before the strategy runs, or refuse to run it.
++  const converted = async (tick: string | null, stop = "close(0) - 1.234567", deployedTick?: string) => {
++    const trade: any = { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: { amount: "1000000000000000000", asset: "paper:eth", decimals: 18 }, type: "market" } };
++    const strategy = convertTemplate({
++      name: "snap", version: { blocks: [{ kind: "probe", name: "p", code: "true" }, { kind: "auto_exit", name: "x", code: "false" }] as any, entry: { stop }, needs: {}, defaults: {} },
++      trade, interval: "1m", venue: "parity-net",
++    });
++    let file = JSON.stringify(strategy);
++    if (deployedTick !== undefined) file = materializeOpen(file, tickValues(deployedTick));
++    else if (tick !== null) file = materializeOpen(file, tickValues(tick));
++    const events = batchEvents({ file, interval: "1m", from: T0, to: T0 + 280_000, ms: 60_000, bars, others: {}, data: {}, thread: "parity-net", assets: ["x:OPEN", "x:USDC"], missions: [] });
++    const run = await replayBatch({ ...batchFor("105.0"), trade, instrument: { ...instrument, tick_size: tick ?? instrument.tick_size }, file, events, costs: [{ fee_bps: 15, slippage_bps: 0, delay_ms: 0, volume_share_bps: 10_000 }] } as never).then(([r]) => r!);
++    return { strategy: strategy as any, run };
++  };
++  const stopFill = (report: any) => (report.fills as { basis: string; qty: { amount: string }; price: string }[]).find((f) => f.basis === "stop");
++
++  test("the tick's decimal places come from the instrument's own tick_size text", () => {
++    expect([tickValues("0.01"), tickValues("0.07"), tickValues("0.10"), tickValues("1"), tickValues("0.00000001")]).toEqual([
++      { instrument_tick: 0.01, instrument_tick_places: 2 }, { instrument_tick: 0.07, instrument_tick_places: 2 }, { instrument_tick: 0.1, instrument_tick_places: 1 }, { instrument_tick: 1, instrument_tick_places: 0 }, { instrument_tick: 1e-8, instrument_tick_places: 8 },
++    ]);
++  });
++
++  test("a tick finer than 12 places is refused: f64 can't put a price on it exactly, so the door would refuse its stop", () => {
++    // Manager ruling 2026-11-23 (round 3, a): refused at fitting, so nothing is bought whose stop can't rest.
++    expect(() => tickValues("0.000000000000000007")).toThrow("the tick 0.000000000000000007 has 18 decimal places; a stop can be put on a tick of at most 12");
++  });
++
++  test("only the conversion's own names are fitted: a strategy's own open value named tick is its author's", () => {
++    const own = JSON.stringify({ connections: { tick: { value: { type: "number" }, set_by: "open" } } });
++    expect(readsTick(own)).toBe(false);
++  });
++
++  test("a deployment's file, already fitted, is fitted again from the test's own instrument", async () => {
++    // The deployment ran with a 0.05 tick; the instrument the test reads says 0.01: 108.765433 snaps up to 108.77, not 108.80.
++    const { run } = await converted("0.01", undefined, "0.05");
++    expect([stopFill(run)!.qty.amount, stopFill(run)!.price]).toEqual(["998000000000000000", "108.77"]);
++  }, 60_000);
++
++  test("the conversion writes the tick as open values, never the instrument's own", async () => {
++    const { strategy } = await converted("0.01");
++    expect(strategy.connections.instrument_tick).toEqual({ value: { type: "number", exclusiveMinimum: 0 }, set_by: "open" });
++    expect(strategy.connections.instrument_tick_places).toEqual({ value: { type: "number", minimum: 0, maximum: 12 }, set_by: "open" });
++    expect(JSON.stringify(strategy)).not.toContain("0.01");
++  });
++
++  test("fitted with the instrument's tick, the stop rests on the tick, rounded up, for what is held, and fires", async () => {
++    // proves: laws/door.29
++    const { run } = await converted("0.01");
++    expect(run.refused).toEqual([]);
++    // 110 - 1.234567 = 108.765433 → up to 108.77; it fires at its trigger in bar1 for the 0.998 the fee left.
++    expect([stopFill(run)!.qty.amount, stopFill(run)!.price]).toEqual(["998000000000000000", "108.77"]);
++  }, 60_000);
++
++  test("a tick whose multiples aren't exact doubles still lands on the tick (3 × 0.07 is 0.21, not 0.21000000000000002)", async () => {
++    const { run } = await converted("0.07", "close(0) * 0.0 + 0.2");
++    expect(run.refused).toEqual([]);
++    // 0.2 rounds up to 3 ticks: 0.21. The stop rests there and never fires on these bars.
++    expect(run.refused.filter((r: { reason: string }) => r.reason.includes("tick"))).toEqual([]);
++  }, 60_000);
++
++});
++
+diff --git a/host-old/tests/unit/modes.test.ts b/host-old/tests/unit/modes.test.ts
+index 7bc1b8f..9874ab7 100644
+--- a/host-old/tests/unit/modes.test.ts
++++ b/host-old/tests/unit/modes.test.ts
+@@ -455,3 +455,22 @@ describe("a spend whose decimals are the instrument's quote decimals, never the
+     expect(() => baseOf(size as any)).toThrow(/base coin/);
+   });
+ });
++
++describe('9.4d spot.fit for a size the door worked out ("held")', () => {
++  // A venue with no minimum: a "held" size under one lot step floors to nothing, which is refused, never sent as 0.
++  const free = Instrument.parse({ assets: ["x:ETH", "x:USDC"], display: "ETH/USDC", kind: "spot", base: "eth", quote: "usdc", quote_decimals: 6, settle: "usdc", price_asset: "usdc", qty_asset: "eth", qty_decimals: 18, contract_size: "1", contract_asset: "eth", lot_step: "0.001", min_qty: "0", tick_size: "0.01" });
++  const stop = (amount: string, trigger = "90.00") => ({ assets: ["x:ETH", "x:USDC"], side: "sell", qty: { amount, asset: "eth", decimals: 18 }, type: "stop_loss", trigger_price: trigger }) as never;
++
++  test("floors onto the lot step, keeping the trigger as written", () => {
++    expect((spot.fit(stop("998500000000000000"), free, null, "stop", "held") as any).qty.amount).toBe("998000000000000000");
++  });
++
++  test("refuses one that floors to nothing, even with no minimum", () => {
++    // proves: modes/spot/overview.8
++    expect(() => spot.fit(stop("500000000000000"), free, null, "stop", "held")).toThrow("nothing of 500000000000000 held is a whole lot step of 0.001 on ETH/USDC");
++  });
++
++  test("still refuses a trigger off the tick", () => {
++    expect(() => spot.fit(stop("998500000000000000", "90.005"), free, null, "stop", "held")).toThrow("isn't on the tick");
++  });
++});
+diff --git a/host-old/tests/unit/testnet-96a.test.ts b/host-old/tests/unit/testnet-96a.test.ts
+index 7669447..cd2c2b7 100644
+--- a/host-old/tests/unit/testnet-96a.test.ts
++++ b/host-old/tests/unit/testnet-96a.test.ts
+@@ -64,11 +64,14 @@ function setupBinanceWorld(opts: {
+   onTrade?: (input: any) => Promise<any>;
+   onStatus?: (input: any) => Promise<any>;
+   onCancel?: (input: any) => Promise<any>;
++  /** A venue whose statement says what each position holds (capabilities.statement.positions). */
++  positions?: boolean;
+ } = {}) {
+   const { db, dir } = makeDb();
+-  const raw = JSON.stringify(BINANCE_MANIFEST);
++  const manifest = opts.positions ? { ...BINANCE_MANIFEST, capabilities: { ...BINANCE_MANIFEST.capabilities, statement: { ...BINANCE_MANIFEST.capabilities.statement, positions: true } } } : BINANCE_MANIFEST;
++  const raw = JSON.stringify(manifest);
+   const releaseHash = sha256(raw);
+-  admit(db, Manifest.parse(BINANCE_MANIFEST), {}, releaseHash, () => {});
++  admit(db, Manifest.parse(manifest), {}, releaseHash, () => {});
+   const { sector } = createSector(db, { command_id: "s-96a", name: "Testnet", mode: opts.mode ?? "paper" });
+   const { orb } = createOrb(db, { command_id: "o-96a", sector_id: sector.id, name: "Binance", network: "binance-testnet" });
+   db.query("UPDATE orbs SET state = 'connected' WHERE id = ?").run(orb.id);
+@@ -594,3 +597,200 @@ describe("a door refusal of an entry is on the record", () => {
+     expect(actionsOf(w.db, missionId).length).toBe(0);
+   });
+ });
++
++describe('9.4d a resting exit sized "held": what the trade holds, floored onto the lot', () => {
++  // Binance takes a market buy's fee in the coin bought: 0.05 ETH bought leaves 0.04995 held, off the 0.0001 lot step.
++  const feeInBase = (o: { commission?: string; positions?: boolean } = {}) => setupBinanceWorld({
++    ...(o.positions ? { positions: true } : {}),
++    onTrade: async (input) => {
++      const s = input.spot;
++      if (s.type === "market") {
++        const order = { symbol: "ETHUSDT", baseAsset: "ETH", quoteAsset: "USDT", orderId: 101, clientOrderId: input.action_id, executedQty: "0.05000000", status: "FILLED", side: s.side.toUpperCase(), transactTime: Date.now() };
++        return reportFrom(input.action_id, order, [{ qty: "0.05000000", quoteQty: "100.05000000", price: "2001.00000000", commission: o.commission ?? "0.00005000", commissionAsset: "ETH" }], s.qty);
++      }
++      return reportFrom(input.action_id, { symbol: "ETHUSDT", baseAsset: "ETH", quoteAsset: "USDT", orderId: 201, clientOrderId: input.action_id, executedQty: "0.00000000", status: "NEW", side: s.side.toUpperCase(), transactTime: Date.now() }, [], s.qty);
++    },
++  });
++  const bought = async (w: ReturnType<typeof setupBinanceWorld>) => {
++    const missionId = w.newMission();
++    await w.trading.enter(missionId, w.orb.id, { spot: { assets: PAIR, side: "buy", type: "market", qty: QTY } });
++    expect(getMission(w.db, missionId)!.state).toBe("live");
++    return missionId;
++  };
++  const stopSent = (w: ReturnType<typeof setupBinanceWorld>) => w.calls.filter((c) => c.tool === "trade" && c.input.spot.type === "stop_loss").map((c) => c.input.spot);
++
++  test('a "held" stop over a fee-in-base buy rests for exactly what is held, floored onto the lot step', async () => {
++    // proves: laws/door.29, modes/spot/overview.8
++    const w = feeInBase();
++    const missionId = await bought(w);
++    await w.trading.armStop(missionId, "1950.00", { kind: "composer" } as never, { qty: "held" });
++    const stop = actionsOf(w.db, missionId).find((a) => a.state === "resting");
++    expect(stop).toBeDefined();
++    // 0.04995 held floors to 0.0499 on the 0.0001 lot step; the 0.00005 under the step stays held.
++    expect((stop!.trade as { spot: { qty: unknown } }).spot.qty).toEqual({ amount: "4990000", asset: "binance:ETH", decimals: 8 });
++    expect(stopSent(w).map((s) => [s.qty.amount, s.trigger_price])).toEqual([["4990000", "1950.00"]]);
++  });
++
++  test('a "held" stop with its trigger off the tick is still refused, never moved', async () => {
++    // proves: modes/spot/overview.8
++    const w = feeInBase();
++    const missionId = await bought(w);
++    const thrown = await w.trading.armStop(missionId, "1950.005", { kind: "composer" } as never, { qty: "held" }).then(() => null, (e) => e);
++    expect(thrown).toBeInstanceOf(Refused);
++    expect(String(thrown.message)).toContain("isn't on the tick");
++    expect(stopSent(w)).toEqual([]);
++  });
++
++  test("an explicit stop qty over what is held is still refused, naming what is left", async () => {
++    const w = feeInBase();
++    const missionId = await bought(w);
++    const thrown = await w.trading.armStop(missionId, "1950.00", { kind: "composer" } as never, { qty: 5000000n }).then(() => null, (e) => e);
++    expect(thrown).toBeInstanceOf(Refused);
++    expect(String(thrown.message)).toBe("only 4995000 is left to lock on this coin");
++    expect(stopSent(w)).toEqual([]);
++  });
++
++  test('a "held" stop over a resting stop is a move: it keeps "held", and rests for closable plus what the old stop locked', async () => {
++    // proves: laws/door.29, laws/door.27
++    const w = feeInBase();
++    const missionId = await bought(w);
++    await w.trading.armStop(missionId, "1950.00", { kind: "composer" } as never, { qty: 2000000n });
++    const first = actionsOf(w.db, missionId).find((a) => a.state === "resting")!;
++    expect((first.trade as { spot: { qty: { amount: string } } }).spot.qty.amount).toBe("2000000");
++    await w.trading.armStop(missionId, "1960.00", { kind: "composer" } as never, { qty: "held" });
++    // The cancel goes first (door rule 27); the new stop is sent once it is done, sized then: 2995000 closable + the
++    // 2000000 the old stop locked, floored onto the 0.0001 lot step.
++    expect(actionsOf(w.db, missionId).some((a) => a.kind === "cancel" && a.target_id === first.id)).toBe(true);
++    const moved = actionsOf(w.db, missionId).filter((a) => a.kind === "trade" && a.id !== first.id && (a.trade as { spot: { type: string } } | null)?.spot.type === "stop_loss");
++    expect(moved.map((a) => [(a.trade as { spot: { qty: { amount: string }; trigger_price: string } }).spot.qty.amount, (a.trade as { spot: { trigger_price: string } }).spot.trigger_price])).toEqual([["4990000", "1960.00"]]);
++  });
++
++  test("a move over a partly filled stop credits only its unfilled rest, so a move too big is refused before the cancel", async () => {
++    // proves: laws/door.27
++    const w = feeInBase();
++    const missionId = w.newMission();
++    await w.trading.enter(missionId, w.orb.id, { spot: { assets: PAIR, side: "buy", type: "market", qty: QTY } });
++    await w.trading.armStop(missionId, "1950.00", { kind: "composer" } as never, { qty: 4000000n });
++    const first = actionsOf(w.db, missionId).find((a) => a.state === "resting")!;
++    // The venue reports 0.02 of the stop sold, and the rest still resting.
++    w.trading.reported(w.orb.id, reportFrom(first.id, { symbol: "ETHUSDT", baseAsset: "ETH", quoteAsset: "USDT", orderId: 201, clientOrderId: first.id, executedQty: "0.02000000", status: "PARTIALLY_FILLED", side: "SELL", updateTime: Date.now() }, [{ qty: "0.02000000", quoteQty: "39.00000000", price: "1950.00000000", commission: "0.00000000", commissionAsset: "USDT" }], { amount: "4000000", asset: "binance:ETH", decimals: 8 }));
++    expect(getAction(w.db, first.id)!.state).toBe("resting");
++    // 0.02 of the 0.04 stop sold: 2995000 held, 2000000 of it still locked by the stop. A move can lock 2995000 at most.
++    const thrown = await w.trading.armStop(missionId, "1960.00", { kind: "composer" } as never, { qty: 4000000n }).then(() => null, (e) => e);
++    expect(thrown).toBeInstanceOf(Refused);
++    expect(actionsOf(w.db, missionId).some((a) => a.kind === "cancel" && a.target_id === first.id)).toBe(false);
++  });
++
++  for (const exit of [{ type: "limit", price: "2100.00" }, { type: "take_profit", trigger_price: "2100.00" }] as const) {
++    test(`a "held" ${exit.type} sell rests for what is held, floored onto the lot step, its price as written`, async () => {
++      // proves: laws/door.29
++      const w = feeInBase();
++      const missionId = await bought(w);
++      await w.trading.close(missionId, undefined, { kind: "composer" } as never, { exit, held: true });
++      const sent = w.calls.filter((c) => c.tool === "trade" && c.input.spot.type === exit.type).map((c) => c.input.spot);
++      expect(sent.map((s) => [s.qty.amount, s.price ?? s.trigger_price])).toEqual([["4990000", "2100.00"]]);
++    });
++  }
++
++  for (const exit of [
++    { type: "take_profit_limit", trigger_price: "2100.00", price: "2099.00" },
++    { type: "oco", stop_loss: { trigger_price: "1950.00" }, take_profit: { trigger_price: "2100.00" } },
++  ] as const) {
++    test(`a "held" ${exit.type} sell rests for what is held, floored onto the lot step`, async () => {
++      // proves: laws/door.29
++      const w = feeInBase();
++      const missionId = await bought(w);
++      await w.trading.close(missionId, undefined, { kind: "composer" } as never, { exit: exit as never, held: true });
++      const sent = w.calls.filter((c) => c.tool === "trade" && c.input.spot.type === exit.type).map((c) => c.input.spot.qty.amount);
++      expect(sent).toEqual(["4990000"]);
++    });
++  }
++
++  test('a "held" stop_loss_limit rests for what is held, floored onto the lot step, both prices as written', async () => {
++    const w = feeInBase();
++    const missionId = await bought(w);
++    await w.trading.armStop(missionId, "1950.00", { kind: "composer" } as never, { qty: "held", price: "1949.00" });
++    const sent = w.calls.filter((c) => c.tool === "trade" && c.input.spot.type === "stop_loss_limit").map((c) => [c.input.spot.qty.amount, c.input.spot.trigger_price, c.input.spot.price]);
++    expect(sent).toEqual([["4990000", "1950.00", "1949.00"]]);
++  });
++
++  test('a "held" limit sell is no more than the venue says is held: its statement caps it (door rules 13-15)', async () => {
++    // proves: laws/door.29
++    const w = feeInBase({ positions: true });
++    const missionId = await bought(w);
++    // The venue says the position holds less than the book: 0.03 ETH.
++    w.sandboxes.statementOf = async () => ({ as_of: Date.now(), balances: [], positions: [{ assets: PAIR, side: "long", qty: { amount: "3000000", asset: "binance:ETH", decimals: 8 } }] });
++    await w.trading.close(missionId, undefined, { kind: "composer" } as never, { exit: { type: "limit", price: "2100.00" }, held: true });
++    const sent = w.calls.filter((c) => c.tool === "trade" && c.input.spot.type === "limit").map((c) => c.input.spot.qty.amount);
++    expect(sent).toEqual(["3000000"]);
++  });
++
++  test('a "held" limit sell with its price off the tick is still refused, never moved', async () => {
++    const w = feeInBase();
++    const missionId = await bought(w);
++    const thrown = await w.trading.close(missionId, undefined, { kind: "composer" } as never, { exit: { type: "limit", price: "2100.005" }, held: true }).then(() => null, (e) => e);
++    expect(String(thrown?.message)).toContain("isn't on the tick");
++    expect(w.calls.filter((c) => c.tool === "trade" && c.input.spot.type === "limit")).toEqual([]);
++  });
++
++  test('a "held" limit sell over less than one lot step is refused cleanly, not closed as dust', async () => {
++    const w = feeInBase({ commission: "0.04995000" });
++    const missionId = await bought(w);
++    const thrown = await w.trading.close(missionId, undefined, { kind: "composer" } as never, { exit: { type: "limit", price: "2100.00" }, held: true }).then(() => null, (e) => e);
++    expect(thrown).toBeInstanceOf(Refused);
++    expect(getMission(w.db, missionId)!.state).toBe("live");
++    expect(w.calls.filter((c) => c.tool === "trade" && c.input.spot.type === "limit")).toEqual([]);
++  });
++
++  test('a "held" limit sell names one trade: with two trades on the coin it is refused, not swept over both', async () => {
++    const w = feeInBase();
++    const missionId = await bought(w);
++    await w.trading.enter(missionId, w.orb.id, { spot: { assets: PAIR, side: "buy", type: "market", qty: QTY } });
++    const thrown = await w.trading.close(missionId, undefined, { kind: "composer" } as never, { exit: { type: "limit", price: "2100.00" }, held: true }).then(() => null, (e) => e);
++    expect(thrown).toBeInstanceOf(Refused);
++    expect(w.calls.filter((c) => c.tool === "trade" && c.input.spot.type === "limit")).toEqual([]);
++  });
++
++  test('a "held" move over a partly filled stop still places the new stop, for what is left once the old one is gone', async () => {
++    // proves: laws/door.27, laws/door.29
++    const w = feeInBase();
++    const missionId = await bought(w);
++    await w.trading.armStop(missionId, "1950.00", { kind: "composer" } as never, { qty: 4000000n });
++    const first = actionsOf(w.db, missionId).find((a) => a.state === "resting")!;
++    // The venue reports 0.02 of the 0.04 stop sold; 0.02995 is still held.
++    w.trading.reported(w.orb.id, reportFrom(first.id, { symbol: "ETHUSDT", baseAsset: "ETH", quoteAsset: "USDT", orderId: 201, clientOrderId: first.id, executedQty: "0.02000000", status: "PARTIALLY_FILLED", side: "SELL", updateTime: Date.now() }, [{ qty: "0.02000000", quoteQty: "39.00000000", price: "1950.00000000", commission: "0.00000000", commissionAsset: "USDT" }], { amount: "4000000", asset: "binance:ETH", decimals: 8 }));
++    // Asked after its cancel, the venue says the old stop is cancelled, with its 0.02 sold.
++    const ask = w.sandboxes.ask;
++    w.sandboxes.ask = async (scope: unknown, tool: string, input?: any) => tool === "status" && input?.action_id === first.id
++      ? reportFrom(first.id, { symbol: "ETHUSDT", baseAsset: "ETH", quoteAsset: "USDT", orderId: 201, clientOrderId: first.id, executedQty: "0.02000000", status: "CANCELED", side: "SELL", updateTime: Date.now() }, [{ qty: "0.02000000", quoteQty: "39.00000000", price: "1950.00000000", commission: "0.00000000", commissionAsset: "USDT" }], { amount: "4000000", asset: "binance:ETH", decimals: 8 })
++      : ask(scope, tool, input);
++    await w.trading.armStop(missionId, "1960.00", { kind: "composer" } as never, { qty: "held" });
++    const placed = stopSent(w).filter((s) => s.trigger_price === "1960.00").map((s) => s.qty.amount);
++    // 2995000 held, the old stop gone: floored onto the lot step, 2990000.
++    expect(placed).toEqual(["2990000"]);
++  });
++
++  test('a "held" limit sell with two trades of the coin, one sold out, goes to the other, and no refusal is journaled', async () => {
++    const w = feeInBase();
++    const missionId = await bought(w);
++    await w.trading.enter(missionId, w.orb.id, { spot: { assets: PAIR, side: "buy", type: "market", qty: QTY } });
++    // The first trade is sold out, first in, first out: 0.05 of it.
++    await w.trading.close(missionId, "5000000", { kind: "composer" } as never, {});
++    w.calls.length = 0;
++    await w.trading.close(missionId, undefined, { kind: "composer" } as never, { exit: { type: "limit", price: "2100.00" }, held: true });
++    const sent = w.calls.filter((c) => c.tool === "trade" && c.input.spot.type === "limit").map((c) => c.input.spot.qty.amount);
++    expect(sent).toEqual(["4990000"]);
++    expect((w.db.query("SELECT count(*) n FROM journal WHERE type = 'refused'").get() as { n: number }).n).toBe(0);
++  });
++
++  test('a "held" stop with nothing on the lot step to rest is refused cleanly', async () => {
++    // A fee of all but 0.00005 ETH leaves less than one 0.0001 lot step held.
++    const w = feeInBase({ commission: "0.04995000" });
++    const missionId = await bought(w);
++    const thrown = await w.trading.armStop(missionId, "1950.00", { kind: "composer" } as never, { qty: "held" }).then(() => null, (e) => e);
++    expect(thrown).toBeInstanceOf(Refused);
++    expect(String(thrown.message)).toBe("5000 is below the minimum of 0.0001 on ETH/USDT, once on its lot step of 0.0001");
++    expect(stopSent(w)).toEqual([]);
++    expect(actionsOf(w.db, missionId).filter((a) => a.state === "resting")).toEqual([]);
++  });
++});
+diff --git a/host-old/tests/unit/tie.test.ts b/host-old/tests/unit/tie.test.ts
+index 2698d9a..aae2a07 100644
+--- a/host-old/tests/unit/tie.test.ts
++++ b/host-old/tests/unit/tie.test.ts
+@@ -151,15 +151,16 @@ describe("the engine, through replayBatch (composer world, 9.4b ties restored)",
+     expect(r.fidelity_gaps.some((g: string) => g.includes("stop and a take profit"))).toBe(false);
+   });
+ 
+-  test("an off-tick stop the door refuses, like live (the old engine fitted it)", async () => {
++  test("an off-tick stop formula is snapped onto the tick by the converted strategy's own modifier, never by the door", async () => {
++    // Manager ruling 2026-11-23 (a): the converted trade connection snaps a sell stop's trigger up onto the tick, the
++    // side that triggers sooner, so the door, which still refuses off the tick (spot rule 8), never sees it off.
++    // 100 × 0.99005 = 99.005 → 99.01, which the 99.008 low reaches: the stop fires there, less its 10 bps slippage.
+     const t = T0 + 2 * M;
+     const bars = [bar1h(T0, 100, 100, 100, 100), bar1h(T0 + M, 100, 100, 100, 95), bar1h(t, 100, 106, 99.008, 95)];
+     const small = [sub(t, 100, 100, 99.008, 100), sub(t + 60_000, 100, 106, 99.9, 100)];
+     const r: any = await run(bars, { "1m": { ms: 60_000, bars: small } }, { stop: "close(0) * 0.99005", target: "close(0) * 1.05" });
+-    expect(r.refused.some((x: any) => x.reason.includes("isn't on the tick"))).toBe(true);
+-    expect(r.fills.filter((f: any) => f.basis === "stop")).toEqual([]);
+-    // The resting take profit still settles the trade: its level is touched inside the bar.
+-    expect(r.fills.some((f: any) => f.basis === "target")).toBe(true);
++    expect(r.refused.filter((x: any) => x.reason.includes("isn't on the tick"))).toEqual([]);
++    expect(r.fills.filter((f: any) => f.basis === "stop").map((f: any) => f.price)).toEqual(["98.91099"]);
+     expect(r.still_open).toBe(0);
+   });
+ 
+diff --git a/packages/composer/src/block/order.rs b/packages/composer/src/block/order.rs
+index 88978f7..727c885 100644
+--- a/packages/composer/src/block/order.rs
++++ b/packages/composer/src/block/order.rs
+@@ -4,8 +4,11 @@
+ //! the tick (order rules 9 and 11, build plan 6.8a). It passes on the door's first answer that the order
+ //! stands (order rule 10).
+ //!
+-//! At save: only the order types its thread declares (order rule 1), and an attachment only with `brackets`
+-//! (order rule 6; spot rule 7). That `via` names a trade connection is connections rule 14's check.
++//! A sell's `qty` may be `"held"`, everything the trade holds, passed to the door as written: the door works it out
++//! at placing time and puts it on the lot step (spot rule 8). It is never a number here, so it is refused on a buy.
++//!
++//! At save: only the order types its thread declares (order rule 1), an attachment only with `brackets`
++//! (order rule 6; spot rule 7), and `"held"` only on a sell. That `via` names a trade connection is connections rule 14's check.
+ //!
+ //! Spec: docs/reference/composer/blocks/order.mdx; docs/reference/modes/spot/overview.mdx rules 3, 7, 8, 9.
+ use super::{Act, Deployment, Reply, Run};
+@@ -188,7 +191,7 @@ pub fn validate_resolved(v: &Value) -> Result<(), String> {
+                 if value.is_number() && matches!(key.as_str(), "qty" | "quote_qty" | "price" | "trigger_price") && !value.as_f64().is_some_and(|n| n.is_finite() && n > 0.0) {
+                     return Err(format!("{key} must be above 0, got {value}"));
+                 }
+-                if value.is_number() && matches!(key.as_str(), "qty" | "quote_qty") {
++                if (value.is_number() && matches!(key.as_str(), "qty" | "quote_qty")) || (key == "qty" && value == "held") {
+                     *value = json!({"amount": "1", "asset": "validation", "decimals": 0});
+                 } else if value.is_number() && matches!(key.as_str(), "price" | "trigger_price") {
+                     *value = json!("1");
+@@ -199,6 +202,9 @@ pub fn validate_resolved(v: &Value) -> Result<(), String> {
+         }
+         Ok(())
+     }
++    if v.get("qty") == Some(&json!("held")) && v.get("side") == Some(&json!("buy")) {
++        return Err("a buy can't be sized \"held\": it sells what is held, and a buy holds nothing yet".into());
++    }
+     let mut order = v.clone();
+     normalized(&mut order)?;
+     if let Some(o) = order.as_object_mut() {
+@@ -424,6 +430,9 @@ fn check_one(doc: &Value, tree: &Tree<Node>, surface: &Value, id: NodeId) -> Vec
+             }
+         }
+     }
++    if block.pointer("/fields/qty") == Some(&json!("held")) && block.pointer("/fields/side") == Some(&json!("buy")) {
++        out.push(refuse("fields/qty", "order.held_buy", "a buy can't be sized \"held\": it sells what is held, and a buy holds nothing yet; give the buy its qty".into()));
++    }
+     if let Some(fields) = block.get("fields") {
+         let in_copy = n.ancestors().any(|a| a.value().each.is_some());
+         let mut names = if in_copy {
+diff --git a/packages/composer/src/connection.rs b/packages/composer/src/connection.rs
+index 131e87d..f432314 100644
+--- a/packages/composer/src/connection.rs
++++ b/packages/composer/src/connection.rs
+@@ -622,7 +622,12 @@ pub fn check(doc: &Json, tree: &Tree<Node>, surface: &Json) -> Vec<Refusal> {
+                 }
+             }
+         }
+-        check_modifiers(&connections, surface, &seen, &blocks, &mut out);
++        // The trade connections a sell sized `"held"` goes through: their `out` modifiers also take that form (9.4d).
++        let held_via: BTreeSet<String> = crate::tree::in_order(tree)
++            .filter(|n| doc.pointer(&format!("{}/fields/qty", n.value().pointer)) == Some(&json!("held")))
++            .filter_map(|n| n.value().via.clone())
++            .collect();
++        check_modifiers(&connections, surface, &seen, &blocks, &held_via, &mut out);
+     }
+     check_modifier_loops(&connections, &mut out);
+ 
+@@ -1086,6 +1091,7 @@ fn check_modifiers(
+     surface: &Json,
+     seen: &BTreeMap<String, Name>,
+     blocks: formula::BlocksAt<'_>,
++    held_via: &BTreeSet<String>,
+     out: &mut Vec<Refusal>,
+ ) {
+     let types = std::sync::Arc::new(crate::types::Types::new());
+@@ -1121,33 +1127,92 @@ fn check_modifiers(
+         }
+         if !c.modifiers.out_mods.is_empty() {
+             let target_schema = out_schema(c, surface);
+-            let mut data = Name { schema: target_schema.clone().unwrap_or(json!({})), last: None };
+-            let last_idx = c.modifiers.out_mods.len() - 1;
+-            for (idx, text) in c.modifiers.out_mods.iter().enumerate() {
+-                let mut scope = seen.clone();
+-                scope.insert("data".into(), data.clone());
+-                let pointer = format!("/connections/{name}/modifiers/out/{idx}");
+-                if let Some(why) = formula::refused_at(text, &scope, blocks, Wants::Any) {
+-                    out.push(Refusal { block: None, pointer, code: formula::code_of_reason(&why).to_string(), reason: format!("the modifier \"{text}\": {why}") });
+-                    break;
++            let full = target_schema.clone().unwrap_or(json!({}));
++            // A trade order reaches the modifiers in one of two forms, each its own input: a qty that is a number, and a
++            // sell's written `"held"` (spot rule 8), only on a connection such a sell goes through. Every result is
++            // checked against the whole receiver schema (modifiers rule 3).
++            let inputs = if matches!(c.kind, Kind::Trade { .. }) {
++                let mut forms = vec![qty_form(&full, false)];
++                if held_via.contains(name) {
++                    forms.push(qty_form(&full, true));
+                 }
+-                if let Ok(f) = formula::compile(text) {
+-                    if idx == last_idx {
+-                        if let Some(ref target) = target_schema {
+-                            if let Some(why) = f.input_refused_at(&scope, blocks, target) {
+-                                out.push(Refusal { block: None, pointer, code: "connection.modifier_mismatch".into(), reason: format!("{name}'s out modifier doesn't fit its schema: {why}") });
++                forms
++            } else {
++                vec![full]
++            };
++            let before = out.len();
++            for input in inputs {
++                let mut data = Name { schema: input, last: None };
++                let last_idx = c.modifiers.out_mods.len() - 1;
++                for (idx, text) in c.modifiers.out_mods.iter().enumerate() {
++                    let mut scope = seen.clone();
++                    scope.insert("data".into(), data.clone());
++                    let pointer = format!("/connections/{name}/modifiers/out/{idx}");
++                    if let Some(why) = formula::refused_at(text, &scope, blocks, Wants::Any) {
++                        out.push(Refusal { block: None, pointer, code: formula::code_of_reason(&why).to_string(), reason: format!("the modifier \"{text}\": {why}") });
++                        break;
++                    }
++                    if let Ok(f) = formula::compile(text) {
++                        if idx == last_idx {
++                            if let Some(ref target) = target_schema {
++                                if let Some(why) = f.input_refused_at(&scope, blocks, target) {
++                                    out.push(Refusal { block: None, pointer, code: "connection.modifier_mismatch".into(), reason: format!("{name}'s out modifier doesn't fit its schema: {why}") });
++                                }
+                             }
+                         }
+-                    }
+-                    if let Ok(schema) = f.output_schema(&scope, &|s| blocks(s, None), Wants::Any, &types) {
+-                        data = Name { schema, last: None };
++                        if let Ok(schema) = f.output_schema(&scope, &|s| blocks(s, None), Wants::Any, &types) {
++                            data = Name { schema, last: None };
++                        }
+                     }
+                 }
+             }
++            // One fault seen through both forms is said once.
++            let mut said = BTreeSet::new();
++            let mut i = before;
++            while i < out.len() {
++                if said.insert((out[i].pointer.clone(), out[i].reason.clone())) {
++                    i += 1;
++                } else {
++                    out.remove(i);
++                }
++            }
+         }
+     }
+ }
+ 
++/// The composer order schema with each `qty` as one form: a number (`held` false), or a sell's `"held"` (`held` true),
++/// dropping the order types that can't take that form. A union of a number and a string has no CEL type (types rule).
++fn qty_form(schema: &Json, held: bool) -> Json {
++    let mut s = schema.clone();
++    if let Some(branches) = s.get_mut("anyOf").and_then(Json::as_array_mut) {
++        branches.retain_mut(|b| {
++            let Some(q) = b.pointer_mut("/properties/qty") else { return !held };
++            let Some(choices) = q.get("anyOf").and_then(Json::as_array).cloned() else { return !held };
++            let (named, numbers): (Vec<Json>, Vec<Json>) = choices.into_iter().partition(|c| c.get("const") == Some(&json!("held")));
++            if held {
++                if named.is_empty() {
++                    return false;
++                }
++                *q = json!({ "const": "held" });
++                if let Some(required) = b.get_mut("required").and_then(Json::as_array_mut) {
++                    if !required.contains(&json!("qty")) {
++                        required.push(json!("qty"));
++                    }
++                } else {
++                    b["required"] = json!(["qty"]);
++                }
++                if let Some(side) = b.pointer_mut("/properties/side") {
++                    *side = json!({ "type": "string", "const": "sell" });
++                }
++            } else {
++                *q = if numbers.len() == 1 { numbers[0].clone() } else { json!({ "anyOf": numbers }) };
++            }
++            true
++        });
++    }
++    s
++}
++
+ pub struct CelModifier {
+     pub header: crate::shell::ShellHeader,
+     pub formula: String,
+diff --git a/packages/spec/schemas/block.schema.json b/packages/spec/schemas/block.schema.json
+index 615eb8f..e21657a 100644
+--- a/packages/spec/schemas/block.schema.json
++++ b/packages/spec/schemas/block.schema.json
+@@ -775,6 +775,11 @@
+                   "additionalProperties": false,
+                   "title": "a formula",
+                   "description": "A CEL formula whose answer is the field's value."
++                },
++                {
++                  "const": "held",
++                  "title": "held",
++                  "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell."
+                 }
+               ],
+               "description": "How much of the base."
+@@ -1274,6 +1279,11 @@
+                   "additionalProperties": false,
+                   "title": "a formula",
+                   "description": "A CEL formula whose answer is the field's value."
++                },
++                {
++                  "const": "held",
++                  "title": "held",
++                  "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell."
+                 }
+               ],
+               "description": "How much of the base."
+@@ -1616,6 +1626,11 @@
+                   "additionalProperties": false,
+                   "title": "a formula",
+                   "description": "A CEL formula whose answer is the field's value."
++                },
++                {
++                  "const": "held",
++                  "title": "held",
++                  "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell."
+                 }
+               ],
+               "description": "How much of the base."
+@@ -1721,6 +1736,11 @@
+                   "additionalProperties": false,
+                   "title": "a formula",
+                   "description": "A CEL formula whose answer is the field's value."
++                },
++                {
++                  "const": "held",
++                  "title": "held",
++                  "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell."
+                 }
+               ],
+               "description": "How much of the base."
+@@ -1882,6 +1902,11 @@
+                   "additionalProperties": false,
+                   "title": "a formula",
+                   "description": "A CEL formula whose answer is the field's value."
++                },
++                {
++                  "const": "held",
++                  "title": "held",
++                  "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell."
+                 }
+               ],
+               "description": "How much of the base."
+@@ -1987,6 +2012,11 @@
+                   "additionalProperties": false,
+                   "title": "a formula",
+                   "description": "A CEL formula whose answer is the field's value."
++                },
++                {
++                  "const": "held",
++                  "title": "held",
++                  "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell."
+                 }
+               ],
+               "description": "How much of the base."
+@@ -2145,6 +2175,11 @@
+                   "additionalProperties": false,
+                   "title": "a formula",
+                   "description": "A CEL formula whose answer is the field's value."
++                },
++                {
++                  "const": "held",
++                  "title": "held",
++                  "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell."
+                 }
+               ],
+               "description": "How much of the base."
+diff --git a/packages/spec/schemas/composer.order.schema.json b/packages/spec/schemas/composer.order.schema.json
+index 0d5c86b..acbcbaf 100644
+--- a/packages/spec/schemas/composer.order.schema.json
++++ b/packages/spec/schemas/composer.order.schema.json
+@@ -39,8 +39,17 @@
+           "const": "market"
+         },
+         "qty": {
+-          "type": "number",
+-          "exclusiveMinimum": 0
++          "anyOf": [
++            {
++              "type": "number",
++              "exclusiveMinimum": 0
++            },
++            {
++              "const": "held",
++              "title": "held",
++              "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell."
++            }
++          ]
+         },
+         "quote_qty": {
+           "type": "number",
+@@ -75,8 +84,17 @@
+           "const": "limit"
+         },
+         "qty": {
+-          "type": "number",
+-          "exclusiveMinimum": 0
++          "anyOf": [
++            {
++              "type": "number",
++              "exclusiveMinimum": 0
++            },
++            {
++              "const": "held",
++              "title": "held",
++              "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell."
++            }
++          ]
+         },
+         "price": {
+           "type": "number",
+@@ -124,8 +142,17 @@
+           "const": "stop_loss"
+         },
+         "qty": {
+-          "type": "number",
+-          "exclusiveMinimum": 0
++          "anyOf": [
++            {
++              "type": "number",
++              "exclusiveMinimum": 0
++            },
++            {
++              "const": "held",
++              "title": "held",
++              "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell."
++            }
++          ]
+         },
+         "trigger_price": {
+           "type": "number",
+@@ -156,8 +183,17 @@
+           "const": "stop_loss_limit"
+         },
+         "qty": {
+-          "type": "number",
+-          "exclusiveMinimum": 0
++          "anyOf": [
++            {
++              "type": "number",
++              "exclusiveMinimum": 0
++            },
++            {
++              "const": "held",
++              "title": "held",
++              "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell."
++            }
++          ]
+         },
+         "trigger_price": {
+           "type": "number",
+@@ -201,8 +237,17 @@
+           "const": "take_profit"
+         },
+         "qty": {
+-          "type": "number",
+-          "exclusiveMinimum": 0
++          "anyOf": [
++            {
++              "type": "number",
++              "exclusiveMinimum": 0
++            },
++            {
++              "const": "held",
++              "title": "held",
++              "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell."
++            }
++          ]
+         },
+         "trigger_price": {
+           "type": "number",
+@@ -233,8 +278,17 @@
+           "const": "take_profit_limit"
+         },
+         "qty": {
+-          "type": "number",
+-          "exclusiveMinimum": 0
++          "anyOf": [
++            {
++              "type": "number",
++              "exclusiveMinimum": 0
++            },
++            {
++              "const": "held",
++              "title": "held",
++              "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell."
++            }
++          ]
+         },
+         "trigger_price": {
+           "type": "number",
+@@ -275,8 +329,17 @@
+           "const": "oco"
+         },
+         "qty": {
+-          "type": "number",
+-          "exclusiveMinimum": 0
++          "anyOf": [
++            {
++              "type": "number",
++              "exclusiveMinimum": 0
++            },
++            {
++              "const": "held",
++              "title": "held",
++              "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell."
++            }
++          ]
+         },
+         "stop_loss": {
+           "$ref": "#/$defs/bracket"
+diff --git a/packages/spec/schemas/strategy.schema.json b/packages/spec/schemas/strategy.schema.json
+index 7cc49ba..9316066 100644
+--- a/packages/spec/schemas/strategy.schema.json
++++ b/packages/spec/schemas/strategy.schema.json
+@@ -1408,6 +1408,11 @@
+                   "additionalProperties": false,
+                   "title": "a formula",
+                   "description": "A CEL formula whose answer is the field's value."
++                },
++                {
++                  "const": "held",
++                  "title": "held",
++                  "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell."
+                 }
+               ],
+               "description": "How much of the base."
+@@ -1907,6 +1912,11 @@
+                   "additionalProperties": false,
+                   "title": "a formula",
+                   "description": "A CEL formula whose answer is the field's value."
++                },
++                {
++                  "const": "held",
++                  "title": "held",
++                  "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell."
+                 }
+               ],
+               "description": "How much of the base."
+@@ -2249,6 +2259,11 @@
+                   "additionalProperties": false,
+                   "title": "a formula",
+                   "description": "A CEL formula whose answer is the field's value."
++                },
++                {
++                  "const": "held",
++                  "title": "held",
++                  "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell."
+                 }
+               ],
+               "description": "How much of the base."
+@@ -2354,6 +2369,11 @@
+                   "additionalProperties": false,
+                   "title": "a formula",
+                   "description": "A CEL formula whose answer is the field's value."
++                },
++                {
++                  "const": "held",
++                  "title": "held",
++                  "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell."
+                 }
+               ],
+               "description": "How much of the base."
+@@ -2515,6 +2535,11 @@
+                   "additionalProperties": false,
+                   "title": "a formula",
+                   "description": "A CEL formula whose answer is the field's value."
++                },
++                {
++                  "const": "held",
++                  "title": "held",
++                  "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell."
+                 }
+               ],
+               "description": "How much of the base."
+@@ -2620,6 +2645,11 @@
+                   "additionalProperties": false,
+                   "title": "a formula",
+                   "description": "A CEL formula whose answer is the field's value."
++                },
++                {
++                  "const": "held",
++                  "title": "held",
++                  "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell."
+                 }
+               ],
+               "description": "How much of the base."
+@@ -2778,6 +2808,11 @@
+                   "additionalProperties": false,
+                   "title": "a formula",
+                   "description": "A CEL formula whose answer is the field's value."
++                },
++                {
++                  "const": "held",
++                  "title": "held",
++                  "description": "Everything the trade holds, worked out by the door at placing time: its unlocked closable, floored onto the lot step. Only on a sell."
+                 }
+               ],
+               "description": "How much of the base."
+diff --git a/templates/one-trade.json b/templates/one-trade.json
+index 8219cb7..81e87c3 100644
+--- a/templates/one-trade.json
++++ b/templates/one-trade.json
+@@ -28,7 +28,7 @@
+         "title": "stop",
+         "via": "venue",
+         "bound": "once",
+-        "fields": { "side": "sell", "type": "stop_loss", "qty": { "cel": "qty" }, "trigger_price": { "cel": "trigger" } },
++        "fields": { "side": "sell", "type": "stop_loss", "qty": "held", "trigger_price": { "cel": "trigger" } },
+         "ask": { "deadline": "1h", "catch": "up" }
+       }
+     ]
+
+=== NEW FILE packages/composer/tests/qty_held.rs ===
+//! Red-first tests for 9.4d: a sell sized `"held"`, everything the trade holds, worked out by the door at placing time.
+use agentix_composer::{check, load, next, take};
+use serde_json::{json, Value};
+
+fn surface() -> Value {
+    json!({
+        "rooms": {
+            "market.x.bar": {
+                "body": { "type": "object", "properties": { "close": { "type": "number" } }, "required": ["close"], "additionalProperties": false }
+            }
+        },
+        "tools": {},
+        "trading": { "binance": { "spot": { "order_types": ["market", "limit", "stop_loss", "take_profit", "oco"], "brackets": true } } }
+    })
+}
+
+fn strategy(buy: Value, exit: Value) -> Value {
+    json!({
+        "agentix": 1,
+        "name": "held",
+        "directions": "d",
+        "explore": { "every": "1h" },
+        "connections": {
+            "bars": { "room": "market.x.bar", "last": 1, "wake": "each" },
+            "venue": { "trade": "binance", "mode": "spot", "assets": ["binance:ETH", "binance:USDT"] }
+        },
+        "tree": {
+            "id": "n_1",
+            "type": "line",
+            "title": "top",
+            "children": [
+                { "id": "n_1_1", "type": "logic", "title": "go", "pass": "bars.body[0].close > 0.0" },
+                { "id": "n_1_2", "type": "order", "title": "buy", "via": "venue", "bound": "once", "fields": buy, "ask": { "deadline": "1h", "catch": "up" } },
+                { "id": "n_1_3", "type": "order", "title": "exit", "via": "venue", "bound": "once", "fields": exit, "ask": { "deadline": "1h", "catch": "up" } }
+            ]
+        }
+    })
+}
+
+fn checked(s: &Value) -> Value {
+    serde_json::from_str(&check(&s.to_string(), &surface().to_string())).unwrap()
+}
+
+// The entry carries its own stop (composer/overview rule 8), so every exit below is checked on its own.
+fn buy() -> Value {
+    json!({ "side": "buy", "type": "market", "qty": { "cel": "1.0" }, "stop_loss": { "trigger_price": { "cel": "80.0" } } })
+}
+
+#[test]
+fn a_sell_of_every_type_may_be_sized_held() {
+    // proves: composer/blocks/order.13
+    for exit in [
+        json!({ "side": "sell", "type": "market", "qty": "held" }),
+        json!({ "side": "sell", "type": "limit", "qty": "held", "price": { "cel": "110.0" } }),
+        json!({ "side": "sell", "type": "stop_loss", "qty": "held", "trigger_price": { "cel": "90.0" } }),
+        json!({ "side": "sell", "type": "stop_loss_limit", "qty": "held", "trigger_price": { "cel": "90.0" }, "price": { "cel": "89.0" } }),
+        json!({ "side": "sell", "type": "take_profit", "qty": "held", "trigger_price": { "cel": "120.0" } }),
+        json!({ "side": "sell", "type": "take_profit_limit", "qty": "held", "trigger_price": { "cel": "120.0" }, "price": { "cel": "119.0" } }),
+        json!({ "side": "sell", "type": "oco", "qty": "held", "stop_loss": { "trigger_price": { "cel": "90.0" } }, "take_profit": { "trigger_price": { "cel": "120.0" } } }),
+    ] {
+        let s = strategy(buy(), exit.clone());
+        let l: Value = serde_json::from_str(&load(&s.to_string(), "", "")).unwrap();
+        assert!(l.get("refused").is_none(), "{exit}: {l}");
+        let c = checked(&s);
+        let refusals: Vec<&Value> = c["refusals"].as_array().into_iter().flatten().filter(|r| r["code"] != "order.unsupported_type").collect();
+        assert!(refusals.is_empty(), "{exit}: {c}");
+    }
+}
+
+#[test]
+fn held_on_a_buy_is_refused_at_save() {
+    // proves: composer/blocks/order.13
+    for b in [
+        json!({ "side": "buy", "type": "market", "qty": "held" }),
+        json!({ "side": "buy", "type": "limit", "qty": "held", "price": { "cel": "100.0" } }),
+    ] {
+        let s = strategy(b.clone(), json!({ "side": "sell", "type": "stop_loss", "qty": "held", "trigger_price": { "cel": "90.0" } }));
+        let c = checked(&s);
+        assert!(
+            c["refusals"].as_array().is_some_and(|r| r.iter().any(|r| r["code"] == "order.held_buy" && r["pointer"] == "/tree/children/1/fields/qty")),
+            "{b}: {c}"
+        );
+    }
+}
+
+#[test]
+fn held_is_passed_to_the_door_as_written() {
+    let s = strategy(buy(), json!({ "side": "sell", "type": "stop_loss", "qty": "held", "trigger_price": { "cel": "90.0" } }));
+    let l: Value = serde_json::from_str(&load(&s.to_string(), "", "")).unwrap();
+    assert!(l.get("refused").is_none(), "{l}");
+    assert!(take(&json!({ "kind": "connection", "id": "m1", "connection": "mission", "body": { "mission": 1 } }).to_string()).is_empty());
+    let _: Value = serde_json::from_str(&next()).unwrap();
+    assert!(take(&json!({ "kind": "data", "id": "b1", "room": "market.x.bar", "time": 60000, "body": [{ "close": 100.0 }] }).to_string()).is_empty());
+    let first: Value = serde_json::from_str(&next()).unwrap();
+    let buy = first["outbox"].as_array().unwrap().iter().find(|a| a["to"] == "venue").unwrap_or_else(|| panic!("{first}"))["id"].clone();
+    assert!(take(&json!({ "kind": "connection", "id": "d-buy", "connection": "venue", "body": { "ask": buy, "status": "done", "filled": "1" } }).to_string()).is_empty());
+    let ans: Value = serde_json::from_str(&next()).unwrap();
+    let asks: Vec<&Value> = ans["outbox"].as_array().unwrap().iter().filter(|a| a["to"] == "venue").collect();
+    let stop = asks.iter().find(|a| a["body"]["order"]["type"] == "stop_loss").unwrap_or_else(|| panic!("{ans}"));
+    assert_eq!(stop["body"]["order"]["qty"], json!("held"), "{ans}");
+}
+
+#[test]
+fn an_out_modifier_sees_a_numeric_buy_and_a_held_sell_each_in_its_own_form() {
+    // Two stages: the first copies the order and moves a stop's trigger; the second copies it on. A numeric buy keeps its
+    // number, a held sell reaches the door as "held", and every result still fits the order (modifiers rule 3).
+    let mut s = strategy(buy(), json!({ "side": "sell", "type": "stop_loss", "qty": "held", "trigger_price": { "cel": "90.0" } }));
+    s["connections"]["venue"]["modifiers"] = json!({ "out": [
+        "data.type == 'stop_loss' ? {'side': data.side, 'type': data.type, 'qty': data.qty, 'trigger_price': data.trigger_price + 1.0} : data",
+        "data"
+    ] });
+    let c = checked(&s);
+    assert_eq!(c["passed"], true, "{c}");
+    let l: Value = serde_json::from_str(&load(&s.to_string(), "", "")).unwrap();
+    assert!(l.get("refused").is_none(), "{l}");
+    assert!(take(&json!({ "kind": "connection", "id": "m1", "connection": "mission", "body": { "mission": 1 } }).to_string()).is_empty());
+    let _: Value = serde_json::from_str(&next()).unwrap();
+    assert!(take(&json!({ "kind": "data", "id": "b1", "room": "market.x.bar", "time": 60000, "body": [{ "close": 100.0 }] }).to_string()).is_empty());
+    let first: Value = serde_json::from_str(&next()).unwrap();
+    let entry = first["outbox"].as_array().unwrap().iter().find(|a| a["to"] == "venue").unwrap_or_else(|| panic!("{first}")).clone();
+    assert_eq!(entry["body"]["order"]["qty"], json!(1.0), "{first}");
+    assert!(take(&json!({ "kind": "connection", "id": "d-buy", "connection": "venue", "body": { "ask": entry["id"], "status": "done", "filled": "1" } }).to_string()).is_empty());
+    let ans: Value = serde_json::from_str(&next()).unwrap();
+    let stop = ans["outbox"].as_array().unwrap().iter().find(|a| a["to"] == "venue" && a["body"]["order"]["type"] == "stop_loss").unwrap_or_else(|| panic!("{ans}"));
+    assert_eq!(stop["body"]["order"]["qty"], json!("held"), "{ans}");
+    assert_eq!(stop["body"]["order"]["trigger_price"], json!(91.0), "{ans}");
+}
+
+#[test]
+fn an_out_modifier_that_turns_a_held_sell_into_a_buy_sends_nothing() {
+    let mut s = strategy(buy(), json!({ "side": "sell", "type": "market", "qty": "held" }));
+    s["connections"]["venue"]["modifiers"] = json!({ "out": ["data.side == 'sell' ? {'side': 'buy', 'type': data.type, 'qty': data.qty} : data"] });
+    let l: Value = serde_json::from_str(&load(&s.to_string(), "", "")).unwrap();
+    assert!(l.get("refused").is_none(), "{l}");
+    assert!(take(&json!({ "kind": "connection", "id": "m1", "connection": "mission", "body": { "mission": 1 } }).to_string()).is_empty());
+    let _: Value = serde_json::from_str(&next()).unwrap();
+    assert!(take(&json!({ "kind": "data", "id": "b1", "room": "market.x.bar", "time": 60000, "body": [{ "close": 100.0 }] }).to_string()).is_empty());
+    let first: Value = serde_json::from_str(&next()).unwrap();
+    let entry = first["outbox"].as_array().unwrap().iter().find(|a| a["to"] == "venue").unwrap_or_else(|| panic!("{first}")).clone();
+    assert!(take(&json!({ "kind": "connection", "id": "d-buy", "connection": "venue", "body": { "ask": entry["id"], "status": "done", "filled": "1" } }).to_string()).is_empty());
+    let ans: Value = serde_json::from_str(&next()).unwrap();
+    assert!(!ans["outbox"].as_array().unwrap().iter().any(|a| a["to"] == "venue" && a["body"]["order"]["qty"] == json!("held")), "{ans}");
+}

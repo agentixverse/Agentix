@@ -123,7 +123,7 @@ async function setupWorld() {
   admit(db, parsed, {}, hash, () => {});
   const { sector } = createSector(db, { command_id: "s1", name: "paper", mode: "paper" });
   const sectorId = sector.id;
-  const { orb } = createOrb(db, { command_id: "o1", sector_id: sectorId, name: "orb", network: "paper-net", extensions: ["fault-dex"], starting: [{ amount: "1000000000000", asset: "paper:usdc", decimals: 8 }] });
+  const { orb } = createOrb(db, { command_id: "o1", sector_id: sectorId, name: "orb", network: "fault-dex" });
   const orbId = orb.id;
   db.query("UPDATE orbs SET state = 'connected' WHERE id = ?").run(orbId);
   const threadId = (db.query("SELECT id FROM threads WHERE orb_id = ? AND name = 'fault-dex' AND state = 'attached' LIMIT 1").get(orbId) as { id: number }).id;

@@ -3,7 +3,7 @@ title: "Orbs"
 description: "One account where money sits, made by one network thread for its whole life."
 ---
 
-<Note>**Settled, partly built.** Built today is an orb made by one network thread, with its extensions, its policy, and on paper its starting money. One strategy across several orbs is built in build plan 6.9. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Built today is an orb made by one network thread, with its policy, and on paper its starting money. One strategy across several orbs is built in build plan 6.9. [How to read the spec](/reference/conventions).</Note>
 
 **An orb is one account where money sits:** a Binance account, a wallet on a chain, a paper account. A [sector](/concepts/sector) holds as many as you like, and every trade happens in one of them.
 
@@ -12,7 +12,7 @@ description: "One account where money sits, made by one network thread for its w
 **Every orb is made by exactly one [network thread](/concepts/threads#network-threads-bridge-liquidity), fixed for life.** So it is always clear where its balances and its data come from.
 
 - **The network thread holds the account.** It keeps its own login, such as a Binance API key, or uses Agentix's key store for a wallet on a chain.
-- **Extensions add what the orb can do, inside that network:** futures on Binance, Uniswap or Aave on Ethereum. An extension goes only on orbs its network made.
+- **It is the orb's only thread.** Everything the orb can do, such as spot and futures on Binance, is declared by that one thread. See [one thread per orb](/concepts/threads#one-thread-per-orb).
 - **An orb can do what its threads declare, and nothing more.** A strategy with a stop order can run only on an orb whose thread declares stop orders.
 
 ## What the orb holds, and what a mission holds

@@ -9,15 +9,11 @@ import { Button } from '@/components/atoms/button'
 import { EmptyState } from '@/components/molecules/empty-state'
 import { PAGE_CARD, PAGE_CONTAINER, PageHeader } from '@/components/molecules/page-header'
 import { cn } from '@/utils'
-import { PRESSES, canLift, conditionLine, confirmedPress, liftBody, pressBody, scopeName, type KillRow, type PendingPress } from '@/controls/kills'
+import { KILL_LEVELS, PRESSES, canLift, conditionLine, confirmedPress, liftBody, pressBody, scopeName, type KillRow, type PendingPress } from '@/controls/kills'
 
 export const Route = createFileRoute('/_main/observatory/kills')({ component: Kills })
 
-const LEVEL_LABELS: Record<string, { label: string; detail: string }> = {
-  reduce: { label: 'Drain', detail: 'No new entries, exits run' },
-  freeze: { label: 'Freeze', detail: 'Hold everything as-is' },
-  flatten: { label: 'Liquidate', detail: 'Sell all positions flat' },
-}
+const LEVEL_LABELS = KILL_LEVELS
 
 // The kill screen (9.3 C3): every standing kill in the active sector — who
 // raised it, what it covers, why — with a lift button only where you are the

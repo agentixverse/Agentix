@@ -22,7 +22,7 @@ const reading = (extra: { uses?: Record<string, unknown>; rooms?: Record<string,
     name: "r",
     directions: "d",
     explore: { every: "1m" },
-    uses: { main: { orb: "paper-dex" }, ...(extra.uses ?? {}) },
+    uses: { main: { orb: "paper-net" }, ...(extra.uses ?? {}) },
     ...(extra.rooms ? { rooms: extra.rooms } : {}),
     tree: { id: "t_0", kind: "line", title: "t", children: [] },
   });

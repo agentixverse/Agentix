@@ -1,7 +1,7 @@
 //! `agentix: 2` static checker:
 //! - Schema & tree structure validation
 //! - `uses`, `inputs`, `rooms` resolution
-//! - Lexical scoping (`inputs`, `rooms`, `now`, `state`, `let`, `call.as`)
+//! - Lexical scoping (`inputs`, `rooms`, `sys`, `state`, `let`, `call.as`)
 //! - Tool safety class enforcement (refuses `pure !== true` in CEL; refuses money calls on `thread` capabilities)
 //! - `wait` liveness check (refuses static waits referencing zero reactive sources)
 //! - Protection Posture Analyzer (`venue`, `venue_and_harness`, `harness_only`, `none`)
@@ -15,6 +15,32 @@ pub const MONEY_TOOLS: [&str; 5] = ["trade", "amend", "cancel", "close", "transf
 
 pub fn is_money_tool(tool: &str) -> bool {
     MONEY_TOOLS.contains(&tool)
+}
+
+/// The system's one name (docs/reference/composer/system.mdx). It is never declared in `uses`, and neither are the
+/// roles it holds.
+pub const SYS: &str = "sys";
+pub const RESERVED_HANDLES: [&str; 4] = ["sys", "scout", "user", "journal"];
+/// What a strategy reads off `sys`.
+pub const SYS_FIELDS: [&str; 8] = ["now", "test", "mode", "deployment", "sector", "version", "orbs", "mission"];
+/// What a strategy calls on `sys`: the firm's roles and the journal. None moves money.
+pub const SYS_TOOLS: [&str; 4] = ["scout.ask", "scout.notify", "user.ask", "journal.note"];
+
+/// The type of `sys`, for the checker's names.
+pub fn sys_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "now": { "type": "integer" },
+            "test": { "type": "boolean" },
+            "mode": { "type": "string" },
+            "deployment": { "type": ["integer", "null"] },
+            "sector": { "type": ["integer", "null"] },
+            "version": { "type": ["string", "null"] },
+            "orbs": { "type": "object" },
+            "mission": { "type": "object", "properties": { "id": { "type": "integer" } } }
+        }
+    })
 }
 
 fn expand_room_pattern(target: &str, pattern: &str) -> String {
@@ -64,6 +90,18 @@ pub fn check_strategy(strategy: &Strategy, surface: &Value, check_declared_order
     let uses_scopes: BTreeSet<String> = strategy.uses.keys().cloned().collect();
     let room_names: BTreeSet<String> = strategy.rooms.keys().cloned().collect();
 
+    // 0. The system and its roles are never declared.
+    for handle in strategy.uses.keys() {
+        if RESERVED_HANDLES.contains(&handle.as_str()) {
+            refusals.push(Refusal {
+                block: None,
+                pointer: format!("/uses/{handle}"),
+                code: "uses.reserved".into(),
+                reason: format!("`{handle}` is the system's, not a capability"),
+            });
+        }
+    }
+
     // 1. Validate rooms reference declared `uses` handles, declared `inputs` for assets,
     // and (when `surface.rooms` is provided) match an installed room pattern.
     let surface_rooms = surface.get("rooms").and_then(Value::as_object);
@@ -112,10 +150,10 @@ pub fn check_strategy(strategy: &Strategy, surface: &Value, check_declared_order
 
     // 2. Build root lexical scope and typed names map.
     let mut names: BTreeMap<String, Value> = BTreeMap::new();
-    names.insert("now".into(), json!({ "type": "integer" }));
+    names.insert(SYS.into(), sys_schema());
 
     let mut root_vars: BTreeSet<String> = BTreeSet::new();
-    root_vars.insert("now".into());
+    root_vars.insert(SYS.into());
     for (iname, spec) in &strategy.inputs {
         root_vars.insert(iname.clone());
         names.insert(iname.clone(), spec.schema.clone());
@@ -235,6 +273,17 @@ fn check_cel(
                 pointer: pointer.into(),
                 code: "cel.unknown_state".into(),
                 reason: format!("`state.{k}` is not declared in any enclosing combinator's `state`"),
+            });
+        }
+    }
+    // Check `sys.<field>` reads name a field the system has.
+    for k in formula::member_reads(&ast, SYS) {
+        if !SYS_FIELDS.contains(&k.as_str()) {
+            ctx.refusals.push(Refusal {
+                block: Some(node_id.into()),
+                pointer: pointer.into(),
+                code: "cel.unknown_name".into(),
+                reason: format!("undeclared name `sys.{k}` in CEL expression"),
             });
         }
     }
@@ -383,14 +432,14 @@ fn check_node(
                 let has_room = free.iter().any(|n| ctx.room_names.contains(n));
                 let has_handle = free.iter().any(|n| live_handles.contains(n));
                 let has_state = !formula::state_reads(&ast).is_empty();
-                let has_now = free.contains("now");
+                let has_now = formula::member_reads(&ast, SYS).contains("now");
                 let is_literal_bool = matches!(cond.trim(), "true" | "false");
                 if !is_literal_bool && !has_room && !has_handle && !has_state && !has_now {
                     ctx.refusals.push(Refusal {
                         block: Some(node.id.clone()),
                         pointer: format!("{pointer}/if"),
                         code: "wait.never_wakes".into(),
-                        reason: "wait condition references zero rooms, zero live order handles, zero mutable state keys, and no `now` clock — it could never wake".into(),
+                        reason: "wait condition references zero rooms, zero live order handles, zero mutable state keys, and no `sys.now` clock — it could never wake".into(),
                     });
                 }
             }
@@ -420,6 +469,23 @@ fn check_node(
             let scope = parts.next().unwrap_or("");
             let tool_name = parts.next().unwrap_or("");
             match ctx.strategy.uses.get(scope) {
+                None if scope == SYS => {
+                    if !SYS_TOOLS.contains(&tool_name) {
+                        ctx.refusals.push(Refusal {
+                            block: Some(node.id.clone()),
+                            pointer: format!("{pointer}/tool"),
+                            code: "call.unknown_tool".into(),
+                            reason: format!("the system has no tool `{tool}`"),
+                        });
+                    } else if tool_name == "journal.note" && input.get("text").is_none() {
+                        ctx.refusals.push(Refusal {
+                            block: Some(node.id.clone()),
+                            pointer: format!("{pointer}/input/text"),
+                            code: "call.missing_input".into(),
+                            reason: "`sys.journal.note` needs `text`".into(),
+                        });
+                    }
+                }
                 None => {
                     ctx.refusals.push(Refusal {
                         block: Some(node.id.clone()),
@@ -459,9 +525,11 @@ fn check_node(
             check_call_input_cels(input, &node.id, &format!("{pointer}/input"), vars, state_keys, ctx);
             if let Some(as_name) = bind_as {
                 vars.insert(as_name.clone());
-                let out_schema = output_schema_for_call(tool_name, input, *try_call);
+                // A system tool is typed by its last part (`sys.scout.ask` like `ask`).
+                let out_schema = output_schema_for_call(tool_name.rsplit('.').next().unwrap_or(tool_name), input, *try_call);
                 ctx.names.insert(as_name.clone(), out_schema);
-                if tool_name == "trade" && !*try_call {
+                // An order is a live handle with or without `try`: under `try` its fields sit in `value`.
+                if tool_name == "trade" {
                     live_handles.insert(as_name.clone());
                 }
             }
@@ -540,6 +608,7 @@ fn output_schema_for_call(tool_name: &str, input: &Value, try_call: bool) -> Val
             }
         }),
         "ask" => input.get("output_schema").cloned().unwrap_or_else(|| json!({ "type": "object" })),
+        "note" => json!({ "type": "object", "properties": { "at": { "type": "integer" } } }),
         "send" | "notify" => json!({
             "type": "object",
             "properties": { "message_id": { "type": "string" }, "sent_at": { "type": "integer" } }

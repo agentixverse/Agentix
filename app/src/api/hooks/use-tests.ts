@@ -36,6 +36,8 @@ export interface TestView {
 /** One journal row as readJournal returns it (rows carry content as a string). */
 export interface JournalRow {
   id: number; type: string; at: number; seq: number; mission_id: number | null;
+  /** The deployment the row is about, or null (host bookkeeping such as `reconcile.*` is about the sector). */
+  deployment_id: number | null;
   content: { block?: string; id?: string; to?: string; [k: string]: unknown };
 }
 
@@ -44,10 +46,10 @@ export async function journalPage(sectorId: number, after = 0): Promise<JournalR
   const { data } = await api.get<unknown[]>(`/sectors/${sectorId}/journal`, { params: { after } });
   const rows: JournalRow[] = [];
   for (const raw of data) {
-    const row = raw as { id: number; type: string; at: number; seq: number; mission_id: number | null; content: string };
+    const row = raw as { id: number; type: string; at: number; seq: number; mission_id: number | null; deployment_id?: number | null; content: string };
     let content: JournalRow["content"] = {};
     try { content = JSON.parse(row.content) as JournalRow["content"]; } catch { content = {}; }
-    rows.push({ id: row.id, type: row.type, at: row.at, seq: row.seq, mission_id: row.mission_id, content });
+    rows.push({ id: row.id, type: row.type, at: row.at, seq: row.seq, mission_id: row.mission_id, deployment_id: row.deployment_id ?? null, content });
   }
   return rows;
 }

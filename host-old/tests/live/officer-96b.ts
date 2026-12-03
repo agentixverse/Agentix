@@ -43,7 +43,7 @@ if (!keys?.api_key || !keys?.api_secret || !process.env.AGENTIX_MODEL) {
 const FIXTURE = join(import.meta.dir, "../fixtures/host.ts");
 const dir = mkdtempSync(join(tmpdir(), "agx-officer96b-"));
 const threads = mkdtempSync(join(tmpdir(), "agx-officer96b-th-"));
-for (const t of ["binance-testnet", "paper-dex", "paper-net"]) cpSync(join(import.meta.dir, "../../../threads", t), join(threads, t), { recursive: true });
+for (const t of ["binance-testnet", "paper-net"]) cpSync(join(import.meta.dir, "../../../threads", t), join(threads, t), { recursive: true });
 const proc = Bun.spawn(["bun", "run", FIXTURE], { env: { ...process.env, AGENTIX_DATA_DIR: dir, AGENTIX_PORT: "0", AGENTIX_THREADS_DIR: threads, CONNECT: "real", CALL_MS: "30000", REFLEX_MS: "1000" }, stdout: "pipe", stderr: "inherit" });
 let port = 0;
 let opened!: () => void;

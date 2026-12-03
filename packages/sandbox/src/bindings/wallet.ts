@@ -12,6 +12,7 @@
  * Was:     interfaces/api/routes/internal/wallet-rpc.ts
  * Was:     types/wallet.ts
  * Spec:    docs/reference/threads/bindings/wallet.mdx
- * Status:  to build, with the first chain thread
+ * Today:   host-old/src/sandbox/bindings.ts (wallet) + host-old/src/sandbox/wallet-provider.ts
+ * Status:  built in host-old (12.3e)
  */
 export {};

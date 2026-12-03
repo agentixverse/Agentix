@@ -9,7 +9,7 @@ An `agentix: 2` strategy `tree` is built from **9 primitives total**: 5 combinat
 
 | Leaf | Required fields | Optional fields | What it does |
 |---|---|---|---|
-| [`wait`](/reference/composer/blocks/wait) | `if: "<cel>"` | `commit: true` | Pauses until `"if"` evaluates to `true`. Automatically wakes when referenced rooms, live order handles, `state`, or the `now` clock advance. |
+| [`wait`](/reference/composer/blocks/wait) | `if: "<cel>"` | `commit: true` | Pauses until `"if"` evaluates to `true`. Automatically wakes when referenced rooms, live order handles, `state`, or the `sys.now` clock advance. |
 | [`let`](/reference/composer/blocks/let) | `values: Record<string, "<cel>">` | — | Evaluates CEL expressions in declaration order and binds immutable lexical variables into the enclosing `line` scope. |
 | [`set`](/reference/composer/blocks/set) | `values: Record<string, "<cel>">` | — | Mutates keys previously declared in an enclosing combinator's `state`. |
 | [`call`](/reference/composer/blocks/call) | `tool`, `input` | `try`, `deadline`, `retries`, `as`, `commit` | Invokes any non-pure tool (`effect` or `money`) declared under `uses`. Strictly request → reply. |
@@ -29,17 +29,17 @@ Every node in `tree` — combinator or leaf — shares the same base envelope:
 
 1. **One condition key:** Always `"if"` (on `wait`, `if`, and `watch`).
 2. **One expression rule:** Formula-only slots (`wait.if`, `if.if`, `watch.if`, `let.values`, `set.values`, combinator `state`) are **always bare CEL strings**. `{ "cel": "..." }` exists **exclusively inside JSON data payloads (`call.input`)** where static JSON literals and dynamic formulas mix.
-3. **One trigger rule:** `"on"` exists **exclusively on `watch`**. `wait` derives its wakeup subscriptions statically from the rooms, live order handles, and `now` clock referenced in its `"if"`.
+3. **One trigger rule:** `"on"` exists **exclusively on `watch`**. `wait` derives its wakeup subscriptions statically from the rooms, live order handles, and `sys.now` clock referenced in its `"if"`.
 
-## Built-in cycle clock (`now`)
+## Built-in cycle clock (`sys.now`)
 
-`now` is the single built-in cycle timestamp (UTC epoch milliseconds, deterministic in replay). Compute elapsed durations explicitly against recorded timestamps such as `entry.at`:
+`sys.now` is the single built-in cycle timestamp (UTC epoch milliseconds, deterministic in replay). Compute elapsed durations explicitly against recorded timestamps such as `entry.at`:
 
 ```json
 {
   "id": "timeout_exit",
   "kind": "wait",
-  "if": "(now - entry.at) >= max_hold_ms"
+  "if": "(sys.now - entry.at) >= max_hold_ms"
 }
 ```
 

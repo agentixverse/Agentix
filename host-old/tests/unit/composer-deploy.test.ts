@@ -112,9 +112,9 @@ const releaseManifest = (version: string, rooms: boolean) =>
     hosts: [],
     permissions: [],
     account: "Test.",
-    requires: { network: "paper@^1" },
+    network: { id: "paper", custody: "thread" },
     ...(rooms ? { rooms: { [ROOM]: { body: { type: "object", properties: { x: { type: "number" } } } } } } : {}),
-    capabilities: { trade: { spot: { order_types: ["market"] } }, instruments: { kinds: ["spot"] } },
+    capabilities: { simulated: true, statement: {}, trade: { spot: { order_types: ["market"] } }, instruments: { kinds: ["spot"] } },
   });
 
 const install = (db: Database, version: string, rooms: boolean) => {
@@ -127,7 +127,7 @@ const install = (db: Database, version: string, rooms: boolean) => {
 function fileWorld(): Database {
   const db = world();
   install(db, "1.0.0", true);
-  db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, ?, 'test', 'extension', 'attached', ?)", [
+  db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, ?, 'test', 'network', 'attached', ?)", [
     sha256("test-1.0.0"),
     Date.now(),
   ]);
@@ -228,6 +228,27 @@ describe("the explore schedule (Q5)", () => {
     db.run("UPDATE missions SET state = 'live' WHERE deployment_id = (SELECT id FROM deployments WHERE command_id = 'c-d1')");
     expect(tickExplorations(db, 2000)).toEqual([]);
   });
+  test("one tick per `every`, even with instant closes (missions.mdx rule 2)", () => {
+    const db = fileWorld();
+    const { deployment } = deployFile(db, strategyFile({ every: "1m" }, ROOM));
+    // Each exploration closes at once; the schedule tick may still only fire once a minute.
+    let created = 0;
+    for (const now of [1_000, 5_000, 10_000, 20_000, 30_000, 45_000, 59_999]) {
+      created += tickExplorations(db, now).length;
+      db.run("UPDATE missions SET state = 'closed' WHERE deployment_id = ? AND state = 'exploring'", [deployment.id]);
+    }
+    expect(created).toBe(1);
+    expect(tickExplorations(db, 61_000).length).toBe(1);
+  });
+
+  test("a live run does not block the next exploration past `every` (missions.mdx rule 3)", () => {
+    const db = fileWorld();
+    const { deployment } = deployFile(db, strategyFile({ every: "1m" }, ROOM));
+    expect(tickExplorations(db, 1_000)).toHaveLength(1);
+    db.run("UPDATE missions SET state = 'live' WHERE deployment_id = ?", [deployment.id]);
+    expect(tickExplorations(db, 30_000)).toEqual([]);
+    expect(tickExplorations(db, 61_000)).toEqual([deployment.id]);
+  });
 
   test("beginExploration admits no entry", () => {
     const db = fileWorld();
@@ -236,6 +257,16 @@ describe("the explore schedule (Q5)", () => {
     expect(created).toBe(true);
     expect(beginExploration(db, { deploymentId: deployment.id, commandId: "c-e1" }).created).toBe(false);
     expect(db.query("SELECT COUNT(*) AS n FROM actions WHERE mission_id = ?").get(mission.id) as { n: number }).toEqual({ n: 0 });
+  });
+
+  test("a mission opens with the strategy's directions, written as you, right after it starts", () => {
+    const db = fileWorld();
+    const { deployment } = deployFile(db, strategyFile({ every: "1m" }, ROOM));
+    const { mission } = beginExploration(db, { deploymentId: deployment.id, commandId: "c-dir" });
+    const head = db.query("SELECT type, by_kind, content FROM journal WHERE mission_id = ? ORDER BY seq LIMIT 2").all(mission.id) as { type: string; by_kind: string; content: string }[];
+    expect(head.map((r) => r.type)).toEqual(["mission.started", "chat"]);
+    expect(head[1]!.by_kind).toBe("user");
+    expect(JSON.parse(head[1]!.content)).toEqual({ text: "test" });
   });
 });
 

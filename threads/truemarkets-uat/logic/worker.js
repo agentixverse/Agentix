@@ -3,7 +3,7 @@
  * Uses Own-Account API Key auth (EC P-256 / ES256) — never `TM-On-Behalf-Of`.
  */
 import { thread, publish, publishError, Says } from "agentix:thread";
-import { assetsOfWord, barItem, barList, keptBars, msOf } from "./market.js";
+import { assetsOfWord, barItem, barList, keep, msOf } from "./market.js";
 import {
   DEFAULT_HOST,
   candlesToBars,
@@ -68,7 +68,8 @@ async function send(method, path, { query, body, headers = {} } = {}) {
   const why = whyFrom(res.status, Number(res.headers.get("retry-after")) || 0, parsed);
   const msg = parsed?.message ?? parsed?.error ?? `True Markets UAT said ${res.status}`;
   if (why) throw new Says(msg, why);
-  throw Object.assign(new Error(msg), { status: res.status, body: parsed });
+  // Any other answer is True Markets refusing this request, said in the one error shape (threads/errors.mdx rule 1).
+  throw Object.assign(new Says(msg, { kind: "refused" }), { status: res.status, body: parsed });
 }
 
 const pub = (path, query) => send("GET", path, { query });
@@ -208,7 +209,12 @@ async function quotes(input, now, env) {
 async function venueBars(assets, interval, from, to) {
   const step = stepOf(interval);
   const sym = coinOf(assets[0]);
-  const payload = await pub("/v1/defi/market/prices/candles", { symbol: sym });
+  // The candles endpoint takes a window ending at `as_of` and a resolution (docs.truemarkets.co/market-data/overview).
+  // One call covers [from, to): the window is the span in hours (in days past 30 days), ending at `to`.
+  const hours = Math.max(1, Math.ceil((to - from) / 3_600_000));
+  const window = hours <= 720 ? `${hours}h` : `${Math.ceil(hours / 24)}d`;
+  const asOf = new Date(Math.min(to, Date.now())).toISOString();
+  const payload = await pub("/v1/defi/market/prices/candles", { symbol: sym, window, resolution: interval, as_of: asOf });
   return candlesToBars(payload, step, from, to, Date.now()).map(([t, open, high, low, close, volume]) =>
     barItem(t, step, { open, high, low, close, volume }),
   );
@@ -218,7 +224,12 @@ async function bars({ assets, interval, from, to }, env) {
   if (!UNITS[interval?.slice(-1)] || !(from < to)) {
     throw new Says("interval, from and to are required", { kind: "refused" });
   }
-  return keptBars(env.store, { assets, interval, from, to }, (lo, hi) => venueBars(assets, interval, lo, hi));
+  // One venue call for the whole range, then kept for later reads. Asking chunk by chunk made a 7-day test
+  // ~20 sequential calls, past the 10 s answer limit, and the venue has minutes with no candle, so the store
+  // can't be the judge of what's missing.
+  const items = (await venueBars(assets, interval, from, to)).filter((i) => i.time >= from && i.time < to);
+  await keep(env.store, { assets, interval }, items);
+  return items;
 }
 
 // ── isolated storage for order tracking ──────────────
@@ -236,7 +247,8 @@ const recorded = async (env) => ({ orders: {}, burned: {}, ...(await env.storage
 // ── account & trading ────────────────────────────────
 async function statement(env, now) {
   const [balances, openOrders] = await Promise.all([
-    authed(env, "GET", "/v1/gateway/balances"),
+    // The portfolio carries the account's own totals (total_usd, cash_usd) beside each balance.
+    authed(env, "GET", "/v1/gateway/portfolio"),
     authed(env, "GET", "/v1/gateway/orders", { query: { status: "open" } }).catch(() => []),
   ]);
   const openList = Array.isArray(openOrders) ? openOrders : Array.isArray(openOrders?.data) ? openOrders.data : [];
@@ -272,7 +284,7 @@ async function status({ action_id: id }, env) {
   }
 }
 
-const qtso = (a) => a.qty ?? { amount: "0", asset: a.base?.asset ?? "x:UNKNOWN", decimals: a.base?.decimals ?? 8 };
+const qtso = (a) => a.qty ?? { amount: "0", asset: a.base?.asset ?? "truemarkets:UNKNOWN", decimals: a.base?.decimals ?? 8 };
 const refused = (a, reason) => ({
   action_id: a.action_id,
   state: "rejected",
@@ -302,6 +314,9 @@ async function trade(called, env) {
   try {
     created = await authed(env, "POST", "/v1/gateway/orders", { body: payload });
   } catch (e) {
+    // A kinded error on a trade promises nothing reached the venue (threads/errors.mdx rule 2). A dropped
+    // connection or a 5xx can't promise that, so it is thrown plain and the action stays unknown (rule 3).
+    if (e instanceof Says && e.kind === "venue_down") throw new Error(e.message);
     if (e instanceof Says && e.kind !== "refused") throw e;
     await record(env, (x) => {
       const { [a.action_id]: _, ...orders } = x.orders;

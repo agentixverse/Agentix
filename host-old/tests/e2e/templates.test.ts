@@ -43,7 +43,7 @@ async function world(isolate = false) {
   const makeSector = async (name: string) => {
     const sector = (await h.call("POST", "/sectors", { command_id: cmd(), name, mode: "paper" })).body;
     await installEverythingOver(h.call, sector.id);
-    const orb = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Main", network: "fault-net", extensions: ["fault-dex"] })).body;
+    const orb = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Main", network: "fault-dex" })).body;
     await until(async () => (await h.call("GET", `/orbs/${orb.id}`)).body.state === "connected", "connected");
     return { sector, orb };
   };

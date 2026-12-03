@@ -24,7 +24,6 @@ import { REPO_ROOT } from "./threads-bundle";
 import { installEverything } from "./install";
 
 const PAPER_NET_RAW = readFileSync(join(REPO_ROOT, "threads/paper-net/agx.json"), "utf8");
-const PAPER_DEX_RAW = readFileSync(join(REPO_ROOT, "threads/paper-dex/agx.json"), "utf8");
 const FAULT_DEX_RAW = readFileSync(join(import.meta.dir, "fault-threads/fault-dex/agx.json"), "utf8");
 
 let seq = 0;
@@ -40,7 +39,7 @@ export function createInProcessHost(opts: InProcessOptions = {}) {
   const db = new Database(":memory:", { strict: true });
   migrate(db);
 
-  for (const raw of [PAPER_NET_RAW, PAPER_DEX_RAW, FAULT_DEX_RAW, ...(opts.extraManifests ?? [])]) {
+  for (const raw of [PAPER_NET_RAW, FAULT_DEX_RAW, ...(opts.extraManifests ?? [])]) {
     admit(db, Manifest.parse(JSON.parse(raw)), {}, sha256(raw), () => {});
   }
 
@@ -100,7 +99,7 @@ export function createInProcessHost(opts: InProcessOptions = {}) {
     return { status: res.status, body: parsed };
   };
 
-  const freshSector = (o: { name?: string; mode?: "paper" | "live"; network?: string; extensions?: string[] } = {}) => {
+  const freshSector = (o: { name?: string; mode?: "paper" | "live"; network?: string } = {}) => {
     const { sector } = createSector(db, { command_id: cmd("s"), name: o.name ?? `S-${seq}`, mode: o.mode ?? "paper" });
     installEverything(db, sector.id);
     const { orb } = createOrb(db, {
@@ -108,7 +107,6 @@ export function createInProcessHost(opts: InProcessOptions = {}) {
       sector_id: sector.id,
       name: `O-${seq}`,
       network: o.network ?? "paper-net",
-      extensions: o.extensions ?? ["paper-dex"],
       starting: [{ amount: "100000000000", asset: "paper:usdc", decimals: 6 }],
     });
     db.query("UPDATE orbs SET state = 'connected' WHERE id = ?").run(orb.id);

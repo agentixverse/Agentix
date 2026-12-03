@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { killLevelState } from "@/controls/kills";
 import { AlertTriangle, Radio, UploadCloud } from "lucide-react";
 import type { SectorKill } from "@/api/hooks/use-orbs";
 import { formatSignedUsd } from "@/components/organisms/orb-performance-card";
@@ -128,9 +129,10 @@ function StrategyCard({
           <div className="flex items-start gap-2 text-xs text-destructive">
             <AlertTriangle className="mt-0.5 size-4 shrink-0" />
             <p className="line-clamp-3 text-pretty leading-relaxed">
-              {relevantKills[0]?.why ||
-                relevantKills[0]?.reason ||
-                "Trading halted by standing kill"}
+              {killLevelState(relevantKills[0]?.level)}
+              {relevantKills[0]?.why || relevantKills[0]?.reason
+                ? ` · ${relevantKills[0]?.why || relevantKills[0]?.reason}`
+                : " by a kill"}
             </p>
           </div>
         ) : isDeployment ? (

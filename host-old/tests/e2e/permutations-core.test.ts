@@ -13,22 +13,15 @@ describe("orb", () => {
   let real: Host; // real workerd: orbs become `connected`
   const threads = mkdtempSync(join(tmpdir(), "agentix-pt-"));
   cpSync(THREADS, threads, { recursive: true });
-  // A second network and a data thread to try attaching.
-  mkdirSync(join(threads, "other-ext/logic"), { recursive: true });
-  writeFileSync(join(threads, "other-ext/logic/worker.js"), "export default { fetch() { return new Response('x'); } };");
-  writeFileSync(join(threads, "other-ext/agx.json"), JSON.stringify({ name: "other-ext", version: "1.0.0", author: "t", requires: { network: "elsewhere@^1" }, hosts: [], permissions: [], capabilities: { simulated: true } }));
-
-  async function orbIn(state: string, extensions: string[] = ["paper-dex"]) {
+  async function orbIn(state: string) {
     const h = state === "connected" ? real : off;
     const s = await sectorOn(h);
-    const body = orbBody(s.id, fresh(), extensions);
+    const body = orbBody(s.id, fresh());
     const orb = (await h.call("POST", "/orbs", body)).body;
     if (state === "connected") await until(async () => (await h.call("GET", `/orbs/${orb.id}`)).body.state === "connected", `orb ${orb.id} to connect`);
     if (state === "archived") await h.call("POST", `/orbs/${orb.id}/archive`);
     return { h, id: orb.id as number, body, orb };
   }
-  const network = (o: any) => o.threads.find((t: any) => t.role === "network").id;
-  const dex = (o: any) => o.threads.find((t: any) => t.name === "paper-dex").id;
 
   const ACTIONS: Record<string, (state: string) => Promise<number>> = {
     "read it": async (s) => { const o = await orbIn(s); return (await o.h.call("GET", `/orbs/${o.id}`)).status; },
@@ -38,13 +31,6 @@ describe("orb", () => {
     "send sector_id": async (s) => { const o = await orbIn(s); return (await o.h.call("PATCH", `/orbs/${o.id}`, { sector_id: 1 })).status; },
     "send state": async (s) => { const o = await orbIn(s); return (await o.h.call("PATCH", `/orbs/${o.id}`, { state: "created" })).status; },
     "ask to connect": async (s) => { const o = await orbIn(s); return (await o.h.call("POST", `/orbs/${o.id}/connect`)).status; },
-    "attach an extension": async (s) => { const o = await orbIn(s, []); return (await o.h.call("POST", `/orbs/${o.id}/threads`, { thread: "paper-dex" })).status; },
-    "attach one already there": async (s) => { const o = await orbIn(s); return (await o.h.call("POST", `/orbs/${o.id}/threads`, { thread: "paper-dex" })).status; },
-    "attach one for another network": async (s) => { const o = await orbIn(s); return (await o.h.call("POST", `/orbs/${o.id}/threads`, { thread: "other-ext" })).status; },
-    "attach a network thread": async (s) => { const o = await orbIn(s); return (await o.h.call("POST", `/orbs/${o.id}/threads`, { thread: "paper-net" })).status; },
-    "attach an unknown thread": async (s) => { const o = await orbIn(s); return (await o.h.call("POST", `/orbs/${o.id}/threads`, { thread: "nope" })).status; },
-    "detach an extension": async (s) => { const o = await orbIn(s); return (await o.h.call("DELETE", `/orbs/${o.id}/threads/${dex(o.orb)}`)).status; },
-    "detach the network thread": async (s) => { const o = await orbIn(s); return (await o.h.call("DELETE", `/orbs/${o.id}/threads/${network(o.orb)}`)).status; },
     archive: async (s) => { const o = await orbIn(s); return (await o.h.call("POST", `/orbs/${o.id}/archive`)).status; },
     delete: async (s) => { const o = await orbIn(s); return (await o.h.call("DELETE", `/orbs/${o.id}`)).status; },
     "retry the create": async (s) => { const o = await orbIn(s); return (await o.h.call("POST", "/orbs", o.body)).status; },
@@ -55,12 +41,6 @@ describe("orb", () => {
       const r = await o.h.call("POST", "/orbs", o.body);
       expect(r.body.id).toBe(o.id);
       return r.status;
-    },
-    "retry the create after attaching more": async (s) => {
-      const o = await orbIn(s === "archived" ? "created" : s, []);
-      await o.h.call("POST", `/orbs/${o.id}/threads`, { thread: "paper-dex" });
-      if (s === "archived") await o.h.call("POST", `/orbs/${o.id}/archive`);
-      return (await o.h.call("POST", "/orbs", o.body)).status;
     },
     "same command id, different content": async (s) => { const o = await orbIn(s); return (await o.h.call("POST", "/orbs", { ...o.body, name: "Other" })).status; },
   };
@@ -146,9 +126,8 @@ describe("network", () => {
   };
   write("sim-net", { network: { id: "sim", custody: "thread" }, capabilities: { simulated: true, statement: {} } });
   write("real-net", { network: { id: "real", custody: "thread" }, permissions: ["secrets"], capabilities: { statement: {}, credentials: { kinds: ["api_key"] } } });
-  write("an-ext", { requires: { network: "sim@^1" }, capabilities: { simulated: true } });
   write("a-data", {});
-  const NAMES: Record<string, string> = { "simulated network": "sim-net", "real network": "real-net", "extension thread": "an-ext", "data thread": "a-data" };
+  const NAMES: Record<string, string> = { "simulated network": "sim-net", "real network": "real-net", "data thread": "a-data" };
   test("set up", async () => {
     h = await boot({ AGENTIX_THREADS_DIR: threads });
     await h.opened;
@@ -188,9 +167,9 @@ describe("release", () => {
     }
     await stop(h);
     if (state === "superseded") {
-      writeFileSync(path, JSON.stringify({ ...manifest, version: "1.0.1" }));
+      writeFileSync(path, JSON.stringify({ ...manifest, version: "2.0.1" }));
     } else {
-      writeFileSync(path, JSON.stringify({ ...manifest, version: "1.1.0", hosts: ["https://api.example.com"] }));
+      writeFileSync(path, JSON.stringify({ ...manifest, version: "2.1.0", hosts: ["https://api.example.com"] }));
     }
     h = await boot(env, dir);
     await h.opened;
@@ -243,13 +222,13 @@ describe("release", () => {
         // orbs are made from names, and a name only means what is installed.
         const { h, hash } = await inState(s);
         const sec = await sectorOn(h);
-        const r = await h.call("POST", "/orbs", { command_id: fresh(), sector_id: sec.id, name: "O", network: hash, extensions: [] });
+        const r = await h.call("POST", "/orbs", { command_id: fresh(), sector_id: sec.id, name: "O", network: hash });
         await stop(h);
         return r.status;
       }
       const h = await onlyThisState(s);
       const sec = await sectorOn(h);
-      const r = await h.call("POST", "/orbs", { command_id: fresh(), sector_id: sec.id, name: "O", network: "paper-net", starting: [{ amount: "100000000000", asset: "paper:usdc", decimals: 6 }], extensions: [] });
+      const r = await h.call("POST", "/orbs", { command_id: fresh(), sector_id: sec.id, name: "O", network: "paper-net", starting: [{ amount: "100000000000", asset: "paper:usdc", decimals: 6 }] });
       await stop(h);
       return r.status;
     },
@@ -260,7 +239,7 @@ describe("release", () => {
       let h = await boot({ AGENTIX_THREADS_DIR: threads }, dir);
       await h.opened;
       const sec = await sectorOn(h);
-      const o = (await h.call("POST", "/orbs", orbBody(sec.id, fresh(), []))).body;
+      const o = (await h.call("POST", "/orbs", orbBody(sec.id, fresh()))).body;
       if (s === "superseded") {
         await stop(h);
         const path = join(threads, "paper-net/logic/worker.js");

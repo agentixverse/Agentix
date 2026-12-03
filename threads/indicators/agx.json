@@ -2,7 +2,13 @@
   "name": "indicators",
   "version": "1.0.0",
   "author": "agentix",
-  "group": "indicators",
+  "display_name": "Indicators",
+  "description": "237 TA-Lib indicators, from RSI to Bollinger Bands, as pure tools.",
+  "icon": "icon.svg",
+  "categories": [
+    "indicators"
+  ],
+  "license": "BSD-3-Clause",
   "offline": true,
   "hosts": [],
   "permissions": [],

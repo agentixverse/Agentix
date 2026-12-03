@@ -1,0 +1,457 @@
+/**
+ * M2 End-to-End Host Sign Handler & Wallet Provider Wiring Test.
+ *
+ * Proves:
+ * 1. Door `trade` registers active invocation + stores swap limits via `persistActionLimits`.
+ * 2. Thread calls `env.wallet` `wallet_sendCalls` -> reaches `createSigningPipeline.sign()`.
+ * 3. Stored limits from `actions.limits` and trusted release `sign.contracts` are applied.
+ * 4. `AgentixCheck` calls (`snapshot`, `approve(0)`, `assertAllowanceZero`, `assertMinDelta`)
+ *    are wrapped into the signed batch and persisted in SQLite `wallet_sends`.
+ * 5. A chain with `check_contract = NULL` refuses swaps (`no_check_contract`).
+ * 6. `recoverPendingSends()` recovers in-flight `wallet_sends` without re-signing.
+ */
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Database } from "bun:sqlite";
+import {
+  encodeErc20Approve,
+  type Call,
+  type EngineSession,
+  type Hex,
+  type PreparedSend,
+} from "@agentix/wallet";
+import { openDatabase, migrate } from "../../src/infrastructure/database";
+import { MIGRATIONS } from "../../src/infrastructure/migrations";
+import { createSector } from "../../src/tradespace/sectors";
+import { createInvocationRegistry } from "../../src/sandbox/wallet-provider";
+import { createHostSignHandler, fetchTxStatusOrResend } from "../../src/wallet/sign-handler";
+import { persistActionLimits } from "../../src/trading/chain-limits";
+
+const ROUTER: Hex = "0x1111111111111111111111111111111111111111";
+const TOKEN_IN: Hex = "0x2222222222222222222222222222222222222222";
+const TOKEN_OUT: Hex = "0x3333333333333333333333333333333333333333";
+const CHECK_CONTRACT: Hex = "0x4444444444444444444444444444444444444444";
+const ORB_ADDRESS: Hex = "0x5555555555555555555555555555555555555555";
+const CHAIN = "eip155:177" as const;
+const RELEASE_HASH = "sha256:trusted-hsk-release-1";
+
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    rmSync(tempDirs.pop()!, { recursive: true, force: true });
+  }
+});
+
+function setupFixture(opts?: { checkContract?: Hex | null }) {
+  const dir = mkdtempSync(join(tmpdir(), "agx-sign-handler-"));
+  tempDirs.push(dir);
+  const db = openDatabase(join(dir, "host.sqlite"));
+  migrate(db, MIGRATIONS);
+
+  const now = Date.now();
+  const { sector } = createSector(db, {
+    name: "live-chain",
+    mode: "live",
+    command_id: "cmd-sec-1",
+  });
+
+  // Insert trusted thread release with sign.contracts
+  const manifest = {
+    name: "hsk-chain",
+    version: "0.1.0",
+    author: "agentix",
+    display_name: "HSK Chain",
+    description: "Test HSK chain thread",
+    icon: "icon.svg",
+    categories: ["chain"],
+    license: "MIT",
+    offline: false,
+    network: { id: "hsk-chain", custody: "wallet" },
+    hosts: ["https://mainnet.hsk.xyz"],
+    permissions: ["wallet"],
+    account: "Signs swaps on HSK Chain.",
+    capabilities: {
+      sign: {
+        contracts: [
+          `${CHAIN}:${TOKEN_IN}`,
+          `${CHAIN}:${ROUTER}`,
+        ],
+      },
+    },
+  };
+  db.query(
+    `INSERT INTO thread_registry (hash, name, version, manifest, state, found_at)
+     VALUES (?, 'hsk-chain', '0.1.0', ?, 'trusted', ?)`,
+  ).run(RELEASE_HASH, JSON.stringify(manifest), now);
+
+  // Insert orb
+  db.query(
+    `INSERT INTO orbs (sector_id, command_id, command_hash, name, network, state, created_at)
+     VALUES (?, 'cmd-orb-1', 'hash-orb-1', 'hsk-orb', 'hsk-chain', 'connected', ?)`,
+  ).run(sector.id, now);
+  const orbId = Number((db.query("SELECT last_insert_rowid() AS id").get() as { id: number }).id);
+
+  // Insert treasury_accounts + wallet_accounts
+  db.query(
+    `INSERT INTO treasury_accounts (id, kind, name, engine, config, created_at)
+     VALUES ('ta_1', 'wallet', 'Main', 'local', '{}', ?)`,
+  ).run(now);
+  db.query(
+    `INSERT INTO wallet_accounts (id, treasury_account_id, role, orb_id, family, engine_ref, address, account_type, created_at)
+     VALUES ('wa_1', 'ta_1', 'orb', ?, 'eip155', 'stub_ref_1', ?, 'eip7702', ?)`,
+  ).run(orbId, ORB_ADDRESS, now);
+
+  // Set check_contract on chain eip155:177
+  const checkAddr = opts?.checkContract === undefined ? CHECK_CONTRACT : opts.checkContract;
+  db.query("UPDATE chains SET check_contract = ? WHERE caip2 = ?").run(checkAddr, CHAIN);
+
+  // Attach thread to orb
+  db.query(
+    `INSERT INTO threads (orb_id, release_hash, name, role, state, created_at)
+     VALUES (?, ?, 'hsk-chain', 'network', 'attached', ?)`,
+  ).run(orbId, RELEASE_HASH, now);
+  const threadId = Number((db.query("SELECT last_insert_rowid() AS id").get() as { id: number }).id);
+
+  // Insert an admitted action in state 'sent'
+  const actionId = "act-swap-1";
+  db.query(
+    `INSERT INTO actions (id, sector_id, orb_id, thread_id, kind, trade_id, state, started_by, created_at)
+     VALUES (?, ?, ?, ?, 'entry', ?, 'sent', 'host', ?)`,
+  ).run(actionId, sector.id, orbId, threadId, actionId, now);
+
+  persistActionLimits(db, actionId, {
+    chain: CHAIN,
+    account: ORB_ADDRESS,
+    recipient: ORB_ADDRESS,
+    in_asset: TOKEN_IN,
+    max_in: "1000000",
+    out_asset: TOKEN_OUT,
+    min_out: "900000",
+    expiry: Math.floor((now + 120_000) / 1000),
+  });
+
+  return { db, orbId, actionId };
+}
+
+function makeStubEngine(capturedCalls: Call[][]): EngineSession {
+  const txHash: Hex = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+  return {
+    descriptor: {
+      id: "stub",
+      name: "Stub",
+      kinds: ["wallet"],
+      families: ["eip155"],
+      chains: "any",
+      custody: "local",
+      account: "eip7702",
+      export: "none",
+      config: [],
+      broadcastByChain: () => "engine",
+      capabilities: {
+        atomicBatch: true,
+        gasSponsorship: false,
+        sessionKeys: false,
+        signMessage: true,
+        signTypedData: true,
+      },
+    },
+    async health() {
+      return { ok: true, detail: "ok", latencyMs: 1 };
+    },
+    async createAccount() {
+      return { engineRef: "stub_ref_1", address: ORB_ADDRESS, family: "eip155", accountType: "eip7702" };
+    },
+    async prepare(req): Promise<PreparedSend> {
+      capturedCalls.push(req.calls);
+      return { id: txHash, broadcast: "engine", payload: req, txHash };
+    },
+    async submit(prepared) {
+      return { id: prepared.id };
+    },
+    async status(id) {
+      return {
+        id,
+        state: "confirmed",
+        txHash,
+        blockNumber: 100n,
+        gasUsed: 80_000n,
+        effectiveGasPrice: 1_000_000_000n,
+      };
+    },
+  };
+}
+
+describe("M2: Host Sign Handler & Wallet Provider Wiring", () => {
+  test("env.wallet wallet_sendCalls reaches sign(), applies stored limits, wraps AgentixCheck, and persists in wallet_sends", async () => {
+    const { db, orbId, actionId } = setupFixture();
+    try {
+      const capturedCalls: Call[][] = [];
+      const stubEngine = makeStubEngine(capturedCalls);
+      const invocations = createInvocationRegistry();
+
+      const hostSign = createHostSignHandler({
+        db: () => db,
+        getEngineForTreasury: async () => stubEngine,
+        invocations,
+        fetchImpl: (async () =>
+          Response.json({ jsonrpc: "2.0", id: 1, result: "0x0" })) as unknown as typeof fetch,
+        simulate: async () => ({
+          ok: true,
+          outflows: { [TOKEN_IN]: 1_000_000n },
+          inflows: { [TOKEN_OUT]: 950_000n },
+        }),
+      });
+      const provider = hostSign.buildWalletProvider();
+
+      // 1. Door registers active invocation for this trade action
+      const invocationId = invocations.register(orbId, actionId, RELEASE_HASH);
+
+      // 2. Thread calls env.wallet wallet_sendCalls
+      const res = await provider.handle(
+        { orb_id: orbId, release_hash: RELEASE_HASH, thread: "hsk-chain" },
+        {
+          method: "wallet_sendCalls",
+          params: [
+            {
+              version: "2.0.0",
+              chainId: "0xb1", // 177
+              from: ORB_ADDRESS,
+              calls: [
+                { to: TOKEN_IN, data: encodeErc20Approve(ROUTER, 1_000_000n) },
+                { to: ROUTER, data: "0xdeadbeef" },
+              ],
+            },
+          ],
+        },
+        invocationId,
+      );
+
+      if ("error" in res) {
+        throw new Error(`unexpected wallet error: ${res.error.message}`);
+      }
+      expect("result" in res).toBe(true);
+      expect(capturedCalls.length).toBe(1);
+
+      // 3. Verify AgentixCheck calls were wrapped around the thread's calls:
+      // [snapshot(outAsset), approve(router, maxIn), swap, approve(router, 0), assertAllowanceZero, assertMinDelta]
+      const signedBatch = capturedCalls[0]!;
+      expect(signedBatch.length).toBe(6);
+      expect(signedBatch[0]!.to.toLowerCase()).toBe(CHECK_CONTRACT.toLowerCase());
+      expect(signedBatch[4]!.to.toLowerCase()).toBe(CHECK_CONTRACT.toLowerCase());
+      expect(signedBatch[5]!.to.toLowerCase()).toBe(CHECK_CONTRACT.toLowerCase());
+
+      // 4. Verify SQLite wallet_sends persisted the intent + confirmed state
+      const rows = db.query("SELECT * FROM wallet_sends WHERE action_id = ?").all(actionId) as Array<{
+        state: string;
+        tx_hash: string;
+      }>;
+      expect(rows.length).toBe(1);
+      expect(rows[0]!.state).toBe("confirmed");
+      expect(rows[0]!.tx_hash).toBe(
+        "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      );
+    } finally {
+      db.close();
+    }
+  });
+
+  test("refuses swap when chain list has no check_contract (no_check_contract)", async () => {
+    const { db, orbId, actionId } = setupFixture({ checkContract: null });
+    try {
+      const capturedCalls: Call[][] = [];
+      const stubEngine = makeStubEngine(capturedCalls);
+      const invocations = createInvocationRegistry();
+
+      const hostSign = createHostSignHandler({
+        db: () => db,
+        getEngineForTreasury: async () => stubEngine,
+        invocations,
+        fetchImpl: (async () =>
+          Response.json({ jsonrpc: "2.0", id: 1, result: "0x0" })) as unknown as typeof fetch,
+        simulate: async () => ({
+          ok: true,
+          outflows: { [TOKEN_IN]: 1_000_000n },
+          inflows: { [TOKEN_OUT]: 950_000n },
+        }),
+      });
+      const provider = hostSign.buildWalletProvider();
+      const invocationId = invocations.register(orbId, actionId, RELEASE_HASH);
+
+      const res = await provider.handle(
+        { orb_id: orbId, release_hash: RELEASE_HASH, thread: "hsk-chain" },
+        {
+          method: "wallet_sendCalls",
+          params: [
+            {
+              version: "2.0.0",
+              chainId: "0xb1",
+              from: ORB_ADDRESS,
+              calls: [{ to: ROUTER, data: "0xdeadbeef" }],
+            },
+          ],
+        },
+        invocationId,
+      );
+
+      expect("error" in res).toBe(true);
+      if ("error" in res) {
+        expect(res.error.message).toContain("AgentixCheck");
+      }
+      expect(capturedCalls.length).toBe(0);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("recoverPendingSends() recovers submitted wallet_sends at boot without re-signing", async () => {
+    const { db, actionId } = setupFixture();
+    try {
+      const now = Date.now();
+      db.query(
+        `INSERT INTO wallet_sends (
+           id, action_id, seq, wallet_account_id, chain, intent_hash,
+           handle_kind, handle_id, state, created_at, updated_at
+         ) VALUES ('ws_pending_1', ?, 1, 'wa_1', ?, 'intent-hash-1', 'tx', '0x1234', 'submitted', ?, ?)`,
+      ).run(actionId, CHAIN, now, now);
+
+      const capturedCalls: Call[][] = [];
+      const stubEngine = makeStubEngine(capturedCalls);
+      const hostSign = createHostSignHandler({
+        db: () => db,
+        getEngineForTreasury: async () => stubEngine,
+        invocations: createInvocationRegistry(),
+      });
+
+      const recovered = await hostSign.recoverPendingSends();
+      expect(recovered).toBe(1);
+      expect(capturedCalls.length).toBe(0); // never re-signed!
+
+      const row = db
+        .query("SELECT state FROM wallet_sends WHERE id = 'ws_pending_1'")
+        .get() as { state: string };
+      expect(row.state).toBe("confirmed");
+    } finally {
+      db.close();
+    }
+  });
+
+  test("superseded failed intent does not count against action budget on retry", async () => {
+    const { db, orbId, actionId } = setupFixture();
+    try {
+      const capturedCalls: Call[][] = [];
+      let failFirst = true;
+      const baseStub = makeStubEngine(capturedCalls);
+      const flakyStub: EngineSession = {
+        ...baseStub,
+        async prepare(req) {
+          if (failFirst) {
+            failFirst = false;
+            throw new Error("TRANSIENT_ENGINE_FAIL");
+          }
+          return baseStub.prepare(req);
+        },
+      };
+      const invocations = createInvocationRegistry();
+      const hostSign = createHostSignHandler({
+        db: () => db,
+        getEngineForTreasury: async () => flakyStub,
+        invocations,
+        fetchImpl: (async () =>
+          Response.json({ jsonrpc: "2.0", id: 1, result: "0x0" })) as unknown as typeof fetch,
+        simulate: async () => ({
+          ok: true,
+          outflows: { [TOKEN_IN]: 1_000_000n },
+          inflows: { [TOKEN_OUT]: 950_000n },
+        }),
+      });
+      const provider = hostSign.buildWalletProvider();
+      const invocationId = invocations.register(orbId, actionId, RELEASE_HASH);
+
+      const reqBody = {
+        method: "wallet_sendCalls",
+        params: [
+          {
+            version: "2.0.0",
+            chainId: "0xb1",
+            from: ORB_ADDRESS,
+            calls: [
+              { to: TOKEN_IN, data: encodeErc20Approve(ROUTER, 1_000_000n) },
+              { to: ROUTER, data: "0xdeadbeef" },
+            ],
+          },
+        ],
+      };
+
+      // First attempt fails at engine.prepare
+      const first = await provider.handle(
+        { orb_id: orbId, release_hash: RELEASE_HASH, thread: "hsk-chain" },
+        reqBody,
+        invocationId,
+      );
+      expect("error" in first).toBe(true);
+
+      // Retry with the exact same calls succeeds (superseded row excluded from budget sum)
+      const second = await provider.handle(
+        { orb_id: orbId, release_hash: RELEASE_HASH, thread: "hsk-chain" },
+        reqBody,
+        invocationId,
+      );
+      expect("result" in second).toBe(true);
+
+      // Both rows preserved in wallet_sends: 1 superseded + 1 confirmed
+      const rows = db
+        .query("SELECT state FROM wallet_sends WHERE action_id = ? ORDER BY seq")
+        .all(actionId) as Array<{ state: string }>;
+      expect(rows.map((r) => r.state)).toEqual(["superseded", "confirmed"]);
+    } finally {
+      db.close();
+    }
+  });
+});
+
+// A node that answers each method from a table, and records what it was sent.
+function fakeNode(answers: Record<string, { result?: unknown; error?: string }>) {
+  const sent: { method: string; params: unknown[] }[] = [];
+  const fetchImpl = (async (_url: string | URL | Request, init?: RequestInit) => {
+    const { method, params } = JSON.parse(String(init?.body)) as { method: string; params: unknown[] };
+    sent.push({ method, params });
+    const a = answers[method] ?? { result: null };
+    return new Response(JSON.stringify(a.error ? { jsonrpc: "2.0", id: 1, error: { message: a.error } } : { jsonrpc: "2.0", id: 1, result: a.result ?? null }));
+  }) as typeof fetch;
+  return { sent, fetchImpl };
+}
+
+describe("a host-broadcast send the node doesn't have", () => {
+  const TX = `0x${"cd".repeat(32)}` as const;
+  const BYTES = "0x02f8aa" as const;
+
+  test("is sent again from its stored bytes, and stays in flight", async () => {
+    const node = fakeNode({ eth_sendRawTransaction: { result: TX } });
+    const { status } = await fetchTxStatusOrResend("http://node", TX, BYTES, node.fetchImpl);
+    expect(status.state).toBe("pending");
+    expect(node.sent.find((s) => s.method === "eth_sendRawTransaction")?.params).toEqual([BYTES]);
+  });
+
+  test("is failed when the node refuses those bytes (its nonce is spent, or the funds are short)", async () => {
+    const node = fakeNode({ eth_sendRawTransaction: { error: "nonce too low" } });
+    const { status } = await fetchTxStatusOrResend("http://node", TX, BYTES, node.fetchImpl);
+    expect(status.state).toBe("failed");
+  });
+
+  test("is left in flight when the node already knows it", async () => {
+    const node = fakeNode({ eth_getTransactionByHash: { result: { hash: TX } } });
+    const { status } = await fetchTxStatusOrResend("http://node", TX, BYTES, node.fetchImpl);
+    expect(status.state).toBe("pending");
+    expect(node.sent.some((s) => s.method === "eth_sendRawTransaction")).toBe(false);
+  });
+
+  test("throws, and changes nothing, when the node can't be reached", async () => {
+    const down = (async () => {
+      throw new TypeError("fetch failed");
+    }) as unknown as typeof fetch;
+    await expect(fetchTxStatusOrResend("http://node", TX, BYTES, down)).rejects.toThrow("fetch failed");
+  });
+});

@@ -1,0 +1,17 @@
+{/* Made by packages/spec/build.ts from the shape "panel.theme". Don't edit: run `bun run build` there. */}
+
+<ResponseField name="type" type={"\"theme\""} required>
+</ResponseField>
+<ResponseField name="theme" type={"object"} required>
+  <Expandable title="fields">
+    <ResponseField name="mode" type={"\"light\" | \"dark\""} required>
+      What the app shows now. On System, what the system resolved to.
+    </ResponseField>
+    <ResponseField name="preference" type={"\"light\" | \"dark\" | \"system\""} required>
+      What you chose.
+    </ResponseField>
+    <ResponseField name="tokens" type={"object"} required>
+      The app's colours and type, by name. Each becomes --agx-&#60;name&#62; on the panel's &#60;html&#62;.
+    </ResponseField>
+  </Expandable>
+</ResponseField>

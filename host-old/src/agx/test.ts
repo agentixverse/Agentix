@@ -44,25 +44,6 @@ const said = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(
 /** It needs what it wasn't given, or its venue is out of reach: neither says the thread is wrong. */
 const unreachable = (e: unknown) => (e instanceof CallFailed && (e.error.kind === "venue_down" || e.error.kind === "rate_limited" || e.error.kind === "unauthorized")) || /fetch failed|unable to connect|network|internal error/i.test(said(e));
 
-// A network to stand on, for an extension. It holds no account, or says it holds nothing.
-const STUB = `import { thread } from "agentix:thread";
-export default thread({ serves: { statement: () => ({ as_of: Date.now(), next: "", balances: [] }) } });`;
-
-function stubNetwork(dir: string, requires: string, simulated: boolean, keepsAccount: boolean) {
-  const at = requires.indexOf("@");
-  const [id, range] = [requires.slice(0, at), requires.slice(at + 1)];
-  const version = /(\d+\.\d+\.\d+)/.exec(range)?.[1] ?? `${/(\d+)/.exec(range)?.[1] ?? "1"}.0.0`;
-  mkdirSync(join(dir, "agx-network", "logic"), { recursive: true });
-  writeFileSync(join(dir, "agx-network", "logic/worker.js"), STUB);
-  const speaks = keepsAccount || !simulated;
-  writeFileSync(join(dir, "agx-network", "agx.json"), JSON.stringify({
-    name: "agx-network", version, author: "agx", hosts: [], network: { id, custody: "thread" }, account: "A stand-in for agx test.",
-    permissions: simulated ? [] : ["secrets"],
-    capabilities: { ...(simulated ? { simulated: true } : { credentials: { kinds: ["api_key"] } }), ...(speaks ? { statement: {} } : {}) },
-    listens: [],
-  }));
-}
-
 export async function testThread(folder: string, o: TestOptions = {}): Promise<TestReport> {
   const checks: Check[] = [];
   const add = (name: string, status: Check["status"], detail?: string) => void checks.push({ name, status, ...(detail ? { detail } : {}) });
@@ -97,7 +78,6 @@ export async function testThread(folder: string, o: TestOptions = {}): Promise<T
     mkdirSync(dataDir, { recursive: true });
     mkdirSync(threads, { recursive: true });
     cpSync(path, join(threads, m.name), { recursive: true });
-    if (m.requires) stubNetwork(threads, m.requires.network, simulated, !o.paper);
     const db = openDatabase(join(dataDir, "agentix.db"));
     migrate(db);
     discoverReleases(db, threads, dataDir, () => {});
@@ -113,12 +93,12 @@ export async function testThread(folder: string, o: TestOptions = {}): Promise<T
     worlds.push({ sb, close: () => db.close() });
     const needsPaperSector = o.paper || simulated;
     const { sector } = createSector(db, { command_id: "agx-sector", name: "agx", mode: needsPaperSector ? "paper" : "live" });
-    const networkName = m.requires ? "agx-network" : m.name;
-    const paperAccount = o.paper || (simulated && !c.statement && !m.requires);
+    const networkName = m.name;
+    const paperAccount = o.paper || (simulated && !c.statement);
     // The agx world installs what it runs, as a user would (host-issues-threads M4).
-    for (const name of new Set([networkName, m.name])) installSectorThread(db, sector.id, name);
+    installSectorThread(db, sector.id, networkName);
     const { orb } = createOrb(db, {
-      command_id: "agx-orb", sector_id: sector.id, name: "agx", network: networkName, extensions: m.requires ? [m.name] : [],
+      command_id: "agx-orb", sector_id: sector.id, name: "agx", network: networkName,
       ...(paperAccount || (simulated && !installedRelease(db, networkName)?.manifest.capabilities.statement) ? { starting: [{ amount: "1000000000000", asset: "agx:usd", decimals: 6 }] } : {}),
     });
     const scope: Scope = { thread: m.name, orb_id: orb.id, sector_id: sector.id, release_hash: installedRelease(db, m.name)!.hash };
@@ -342,6 +322,9 @@ export async function testThread(folder: string, o: TestOptions = {}): Promise<T
 }
 
 
+// How many of a market or data room's last items the test joins for.
+const BAR_ROOM_LAST = 5;
+
 async function broadcasts(rooms: Rooms, tools: Pick<Tools, "call">, scope: Scope, m: Manifest, entry: boolean, assets: AssetList | null, interval: string | undefined, add: (n: string, s: Check["status"], d?: string) => void, hearMs: number, ms: number) {
   const c = m.capabilities;
   const word = assets ? assetsSubject(assets) : "";
@@ -362,7 +345,7 @@ async function broadcasts(rooms: Rooms, tools: Pick<Tools, "call">, scope: Scope
   for (const room of [...expect.values(), ...topics]) {
     // An orb's statement is said whether anyone joined; a market or data room is published once somebody joins it.
     if (room === statementRoom) offs.push(rooms.watch(room, { name: "agx" }, hear(room)));
-    else offs.push(rooms.subscribe(room, { last: 5, who: "host", name: "agx" }, hear(room)));
+    else offs.push(rooms.subscribe(room, { last: BAR_ROOM_LAST, who: "host", name: "agx" }, hear(room)));
   }
   // The clock rooms it listens to, and its bar interval's, as the host's clock would say them.
   const clocks = [...new Set([...(m.listens ?? []).map((r) => r.room).filter((r) => r.startsWith("clock.")), ...(interval ? [`clock.${interval}`] : [])])];
@@ -370,7 +353,8 @@ async function broadcasts(rooms: Rooms, tools: Pick<Tools, "call">, scope: Scope
   // arrives: one that doesn't listen to its bar's clock is heard until the next close.
   const pushed = interval && !(m.listens ?? []).some((r) => r.room === `clock.${interval}`);
   const nextClose = interval ? Math.ceil(Date.now() / intervalMs(interval)) * intervalMs(interval) + 5_000 - Date.now() : 0;
-  const end = Date.now() + (pushed ? Math.max(hearMs, nextClose) : hearMs);
+  const watchedFrom = Date.now();
+  const end = watchedFrom + (pushed ? Math.max(hearMs, nextClose) : hearMs);
   while (Date.now() < end && [...expect.values()].some((r) => !heard.has(r))) {
     for (const room of clocks) {
       const step = intervalMs(room.slice("clock.".length));
@@ -383,8 +367,19 @@ async function broadcasts(rooms: Rooms, tools: Pick<Tools, "call">, scope: Scope
     const got = heard.get(room);
     // A thread saying why it can't publish has spoken, and whether it can is another question.
     const why = got?.find((x) => "error" in x && x.error);
-    if (why && "error" in why) add(name, "not_checked", `it said ${why.error?.kind}`);
-    else add(name, got ? "pass" : "fail", got ? undefined : `it declares this, and said nothing in ${room} when the clock arrived`);
+    if (why && "error" in why) { add(name, "not_checked", `it said ${why.error?.kind}`); continue; }
+    if (!got && name === "broadcasts bars" && assets && interval) {
+      // A venue with no trade in an interval has no bar for it (a pool's price moves only on a swap): silence is
+      // right only when its own `bars` has nothing in the last bars the room was joined for.
+      const step = intervalMs(interval);
+      try {
+        const past = Bars.parse(await tools.call(`${m.name}.bars`, { assets, interval, from: watchedFrom - BAR_ROOM_LAST * step, to: Date.now() }, { host: true, orb: scope.orb_id }, { deadlineMs: ms }));
+        if (!past.items.length) { add(name, "not_checked", `no trade closed a ${interval} bar in the last ${BAR_ROOM_LAST}`); continue; }
+      } catch (e) {
+        if (unreachable(e)) { add(name, "not_checked", said(e)); continue; }
+      }
+    }
+    add(name, got ? "pass" : "fail", got ? undefined : `it declares this, and said nothing in ${room} when the clock arrived`);
   }
   const statement = heard.get(statementRoom)?.[0];
   if (statement && "body" in statement) {

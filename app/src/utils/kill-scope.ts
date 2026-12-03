@@ -21,7 +21,7 @@ export type KillScopeContext = {
 /**
  * Filter standing kills strictly to those whose scope applies to the currently viewed context.
  * Prevents an orb-scoped kill (e.g. `orb: 2` on `binance-testnet`) from leaking onto an unrelated
- * strategy, deployment, or orb (e.g. `orb: 1` on `paper-dex`).
+ * strategy, deployment, or orb (e.g. `orb: 1` on `paper-net`).
  */
 export function filterRelevantKills(kills: readonly SectorKill[], ctx: KillScopeContext): SectorKill[] {
   return kills.filter((k) => {

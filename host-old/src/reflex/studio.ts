@@ -7,6 +7,8 @@ import { isSimulated, supportsFork } from "../threads/manifest";
 import { Instrument } from "../threads/market";
 import { byHash, installedRelease } from "../threads/releases";
 import { Refusal } from "../tradespace/errors";
+import { bindOrbs, orbIdsOfFile } from "../composer/orb-ref";
+import { testSystem } from "../composer/system";
 import { OrbPolicy, SectorPolicy, tradespacePolicy } from "../trading/door";
 import type { Rules } from "../trading/engine";
 import { baseAmountOf, baseOf, checkTestable, declaresOrder, MODES, readTrade, type ReadTrade, TradeJson, TradeRefused } from "../modes";
@@ -22,7 +24,7 @@ import { surfaceOf } from "../composer/surface";
 import type { Bar } from "./bars";
 import { DATA_WINDOW_MS, readData, type World } from "./needs";
 import { AssetList, assetsKey, assetsPath, assetsSubject, assetsText, sameAssets } from "../modes/assets";
-import { resolveMarketThread, resolveRoomPattern, tradeConnectionsOf } from "./lanes";
+import { marketThread, resolveRoomPattern, tradeConnectionsOf } from "./lanes";
 
 import { TOOL_ASK_CAUSE } from "../composer/recorded-tool";
 
@@ -114,7 +116,7 @@ export function createTest(
     return { created: false, id: seen.id };
   }
   if (!db.query("SELECT 1 FROM template_versions WHERE id = ?").get(version_id)) throw new Refusal(404, `no template version ${version_id}`);
-  const release = resolveMarketThread(db, c.thread, c.orb_id);
+  const release = marketThread(db, c.thread);
   if (!release) throw new Refusal(400, `no installed thread called ${c.thread}`);
   if (!isSimulated(release.manifest) && !supportsFork(release.manifest)) {
     throw new Refusal(400, `${c.thread} does not support fork mode, so it cannot run in a backtest`);
@@ -273,7 +275,7 @@ export function batchEvents(input: {
   const events: BatchEvent[] = [];
   for (const [room, history] of barHistory) {
     const last = lastOf.get(room) ?? 1;
-    const window: { time: number; open: number; high: number; low: number; close: number; volume: number }[] = [];
+    const window: { time: number; open: number; high: number; low: number; close: number; volume: number | null }[] = [];
     for (const b of history.bars) {
       window.unshift(barItem(b));
       if (window.length > last) window.pop();
@@ -443,7 +445,11 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
   // A template version that is a strategy file (10.1e) runs as written: its own `open` values, each given or
   // its file's own default, and nothing converted. A deployment's stored program still wins over it.
   const program = setup.deployment_id !== undefined ? deploymentProgram(db, setup.deployment_id, versionId) : null;
-  const versionFile = program === null && versionId !== undefined ? fileOfVersion(db, versionId) : null;
+  // A version names its orbs by id; the test reads it bound to their threads, as everything that runs it does
+  // (composer/orb-ref.ts), and keeps the ids for `sys.orbs`.
+  const writtenFile = program === null && versionId !== undefined ? fileOfVersion(db, versionId) : null;
+  const versionFile = writtenFile === null ? null : bindOrbs(db, writtenFile).file;
+  const orbIds = writtenFile === null ? {} : orbIdsOfFile(writtenFile);
 
   // The values it runs under. The program that runs them is the composer file; the old blocks
   // and their cel-checked reads are no longer its reads.
@@ -455,7 +461,7 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
     const matchesVenue = (tradeName: string) =>
       tradeName === setup.thread ||
       tradeName === manifest.name ||
-      resolveMarketThread(db, tradeName, setup.orb_id)?.hash === setup.release_hash;
+      marketThread(db, tradeName)?.hash === setup.release_hash;
     const same = (c: (typeof trades)[number]) => matchesVenue(c.trade) && AssetList.safeParse(c.assets).success && sameAssets(AssetList.parse(c.assets), assets);
     if (trades.length && !trades.some(same)) throw new Refusal(400, `this strategy trades ${trades.map((c) => `${AssetList.safeParse(c.assets).success ? assetsText(AssetList.parse(c.assets)) : "nothing named"} on ${c.trade}`).join(", ")}, not ${assetsText(assets)} on ${setup.thread}`);
     const open = openValuesOfFile(versionFile).map((o) => o.name);
@@ -469,7 +475,8 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
   const combos = sweepCombinations(values, setup.sweep);
 
   // The program, and the check on it: a deployment's stored file, else the version's file.
-  const file = program?.file ?? (versionFile !== null ? materializeOpen(versionFile, values) : null);
+  // A version's file names its orbs by id; the test runs it bound to their threads (composer/orb-ref.ts).
+  const file = program?.file ?? (versionFile !== null ? bindOrbs(db, materializeOpen(versionFile, values)).file : null);
   if (file === null) throw new Refusal(400, "this template version is from the old engine: save it again as a strategy file");
   // The test's own thread at the release it is pinned to, beside every other installed thread: the file is checked
   // against what the orb would run it on, never the newest release under that name.
@@ -498,7 +505,7 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
     const isPrimary =
       roomThread === setup.thread ||
       roomThread === manifest.name ||
-      resolveMarketThread(db, roomThread, setup.orb_id)?.hash === setup.release_hash;
+      marketThread(db, roomThread)?.hash === setup.release_hash;
     if (isPrimary) {
       barIv.set(iv, Math.max(barIv.get(iv) ?? 0, r.last ?? 1));
       if (roomThread !== setup.thread) {
@@ -547,7 +554,7 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
   const extraBars: Record<string, { ms: number; bars: readonly Bar[] }> = {};
   for (const spec of extraBarSpecs) {
     if (extraBars[spec.room]) continue;
-    const resolved = resolveMarketThread(db, spec.thread, setup.orb_id);
+    const resolved = marketThread(db, spec.thread);
     if (!resolved) continue;
     if (resolved.hash === setup.release_hash) {
       const reused = spec.iv === setup.interval ? { ms, bars } : others[spec.iv];
@@ -680,6 +687,13 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
     // the replay answers each scout ask go=yes itself, so nothing the scout answered may steer it.
     scoutAnswered: setup.scout_pass === true ? {} : journal.scoutAnswered,
     ...(setup.scout_pass === true ? { scout_pass: true } : {}),
+    // What the strategy reads as `sys.*` in this run (composer/system.ts).
+    sys: testSystem(db, {
+      sector: setup.deployment_id !== undefined ? (row(z.object({ sector_id: z.number() }), db.query("SELECT sector_id FROM deployments WHERE id = ?").get(setup.deployment_id))?.sector_id ?? null) : null,
+      deployment: setup.deployment_id ?? null,
+      version: versionId !== undefined ? (row(z.object({ hash: z.string() }), db.query("SELECT hash FROM template_versions WHERE id = ?").get(versionId))?.hash ?? null) : null,
+      orbIds,
+    }),
   };
 }
 

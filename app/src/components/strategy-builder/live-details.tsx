@@ -1,19 +1,30 @@
 import * as React from "react";
+import { Tabs, TabsList, TabsTrigger } from "@/components/atoms/tabs";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/atoms/dropdown-menu";
+import { CHOICE } from "./test-panel";
 import { Link } from "@tanstack/react-router";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertTriangle,
   ArrowLeft,
+  ChevronDown,
+  ChevronRight,
+  MessageSquare,
+  Wrench,
   ArrowRight,
-  Check,
-  Code2,
-  ExternalLink,
-  Layers,
   OctagonX,
   Plus,
   Send,
   ShieldAlert,
-  Sparkles,
   Trash2,
   X,
   XCircle,
@@ -23,7 +34,6 @@ import { getApiErrorMessage } from "@/api/client";
 import type { HostDeployment } from "@/api/hooks/use-deployments";
 import type { MissionRow } from "@/api/hooks/use-trades";
 import {
-  saveGroupRequest,
   templateChatRequest,
   useOrderSchema,
   type CheckAnswer,
@@ -35,6 +45,7 @@ import type { ThreadRelease } from "@/api/hooks/use-thread-registry";
 import { cn } from "@/utils";
 
 import { deploymentChatRequest } from "./api-extra";
+import { orbFitsThread } from "./orb-fit";
 import {
   SPOT_ORDER_TYPES,
   decodeSourceRef,
@@ -44,7 +55,6 @@ import {
   isCombinator,
   isMoneyTool,
   nodeReferences,
-  primaryOrbCapability,
   removeNodeFromDoc,
   updateNodeInDoc,
   walkStrategyTree,
@@ -57,6 +67,7 @@ import {
   type StrategyRoom,
   type StrategyUse,
   type TimeInForce,
+  orbThreadOf,
 } from "./types";
 
 const TABS: { id: BuilderTab; label: string }[] = [
@@ -85,6 +96,7 @@ export function LiveDetailsPanel({
   missions,
   journal,
   onRefreshLive,
+  onDeploy,
 }: {
   doc: StrategyDoc;
   onChangeDoc: (next: StrategyDoc) => void;
@@ -101,6 +113,8 @@ export function LiveDetailsPanel({
   missions: MissionRow[];
   journal: JournalRow[];
   onRefreshLive: () => void;
+  /** Opens the deploy dialog: Build's next step once the strategy isn't running. */
+  onDeploy: () => void;
 }) {
   const { search } = nav;
   const panelKey =
@@ -137,11 +151,13 @@ export function LiveDetailsPanel({
             doc={doc}
             onChangeDoc={onChangeDoc}
             threads={threads}
+            orbs={orbs}
             nav={nav}
           />
         ) : search.block ? (
           <LiveBlockPanel
             blockId={search.block}
+            orbs={orbs}
             doc={doc}
             onChangeDoc={onChangeDoc}
             mode={mode}
@@ -164,10 +180,54 @@ export function LiveDetailsPanel({
             deployment={deployment}
             journal={journal}
             nav={nav}
+            onDeploy={onDeploy}
           />
         )}
       </motion.div>
     </AnimatePresence>
+  );
+}
+
+/**
+ * The orbs a strategy trades through, one per orb handle in its `uses`, each with the markets it trades there.
+ * Markets come from the rooms that read from that handle (`market.{pair}.bar.1m` → the `pair` input), so two orbs,
+ * two pairs, or a spot pair beside a perp each land on their own orb. The orb shown is the deployment's for the
+ * first handle, else the page's chosen orb, else the first orb in the sector that carries that handle's network.
+ */
+function strategyOrbs(doc: StrategyDoc, orbs: Orb[], deployment: HostDeployment | null, selectedOrbId?: number) {
+  const inputs = doc.inputs ?? {};
+  const asMarket = (key: string) => {
+    const inp = inputs[key];
+    if (!inp || inp.schema?.type !== "assets") return null;
+    const pair = Array.isArray(inp.default) ? inp.default.map((a) => String(a).split(":").pop()?.toUpperCase()).join("/") : key;
+    return { key, pair, mode: typeof inp.schema?.mode === "string" ? inp.schema.mode : "" };
+  };
+  const handles = Object.entries(doc.uses).flatMap(([k, u]) => ("orb" in u ? [{ handle: k, network: u.orb }] : []));
+  const allMarkets = Object.keys(inputs).map(asMarket).filter((m) => m !== null);
+  return handles.map(({ handle, network }, i) => {
+    const keys = new Set<string>();
+    for (const r of Object.values(doc.rooms ?? {})) {
+      if (r.from !== handle) continue;
+      for (const m of r.room.matchAll(/\{([a-zA-Z_][\w]*)\}/g)) keys.add(m[1]!);
+    }
+    let markets = [...keys].map(asMarket).filter((m) => m !== null);
+    if (!markets.length && handles.length === 1) markets = allMarkets;
+    // Named by id: that orb, and only that one. The older network form: the deployment's orb, the page's, or one on it.
+    const pinned = typeof network === "number" ? network : i === 0 ? (deployment?.orb_id ?? selectedOrbId) : undefined;
+    const orb =
+      (pinned !== undefined ? orbs.find((o) => o.id === pinned) : undefined) ??
+      (typeof network === "string" ? orbs.find((o) => orbFitsThread(o, network)) : undefined);
+    return { handle, ref: network, orb, markets };
+  });
+}
+
+/** One row of the property sheet: a muted label on the left, its value on the right, 32px tall like a sidebar row. */
+function PropRow({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex min-h-8 items-center gap-3 px-4">
+      <dt className="w-[76px] shrink-0 text-xs text-muted-foreground">{label}</dt>
+      <dd className="min-w-0 flex-1 truncate text-[13px] text-foreground">{children}</dd>
+    </div>
   );
 }
 
@@ -212,7 +272,7 @@ function CelMapEditor({
 
   return (
     <div className="space-y-2.5 rounded-xl bg-muted/30 p-3.5 ring-1 ring-inset ring-border/70 dark:bg-black/20">
-      <div className="font-mono text-[10px] font-semibold tracking-[0.12em] text-muted-foreground/85 uppercase">
+      <div className="text-xs font-medium text-muted-foreground">
         {label}
       </div>
       {entries.length === 0 ? (
@@ -275,6 +335,7 @@ function CelMapEditor({
 
 function LiveBlockPanel({
   blockId,
+  orbs,
   doc,
   onChangeDoc,
   nav,
@@ -285,6 +346,7 @@ function LiveBlockPanel({
   journal,
 }: {
   blockId: string;
+  orbs: Orb[];
   doc: StrategyDoc;
   onChangeDoc: (next: StrategyDoc) => void;
   mode: BuilderMode;
@@ -304,7 +366,16 @@ function LiveBlockPanel({
   const isCloseCall = n?.kind === "call" && Boolean(n.tool?.endsWith(".close"));
   const toolHandle = n?.tool?.split(".")[0];
   const toolUse = toolHandle ? doc.uses[toolHandle] : undefined;
-  const orbName = toolUse && "orb" in toolUse ? toolUse.orb : undefined;
+  // The order schema is the venue's: an orb named by id asks its orb's network thread.
+  const orbName =
+    toolUse && "orb" in toolUse
+      ? typeof toolUse.orb === "number"
+        ? (() => {
+            const o = orbs.find((x) => x.id === toolUse.orb);
+            return o ? orbThreadOf(o) : undefined;
+          })()
+        : toolUse.orb
+      : undefined;
   const spotInput = n ? extractSpotInput(n) : undefined;
   const orderTypeNow = isTradeCall && spotInput ? String(spotInput.type ?? "market") : undefined;
   const orderSchemaQuery = useOrderSchema(orbName, "spot", orderTypeNow);
@@ -384,7 +455,7 @@ function LiveBlockPanel({
           <button
             type="button"
             onClick={() => nav.go({ block: undefined })}
-            className="inline-flex cursor-pointer items-center gap-1 font-mono text-[10.5px] text-muted-foreground transition-colors hover:text-foreground"
+            className="inline-flex cursor-pointer items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
             aria-label="Back to strategy"
           >
             <ArrowLeft className="size-3" /> Strategy
@@ -408,14 +479,14 @@ function LiveBlockPanel({
             <button
               type="button"
               onClick={() => nav.go({ block: undefined })}
-              className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground active:scale-[0.95]"
+              className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground active:scale-[0.96] relative after:absolute after:-inset-2 after:content-['']"
               aria-label="close"
             >
               <X className="size-4" />
             </button>
           </div>
         </div>
-        <div className="flex items-center gap-2 font-mono text-[10.5px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
+        <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
           <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-foreground tabular-nums">
             {parsed.number}
           </span>
@@ -428,32 +499,16 @@ function LiveBlockPanel({
         </div>
       </div>
 
-      {/* Recessed tab bar matching orbs/$orbId.tsx */}
-      <div
-        className="flex items-center gap-4 border-b border-border/60 bg-muted/35 px-5 dark:bg-black/20"
-        role="tablist"
-      >
-        {TABS.map((t) => {
-          const active = tab === t.id;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => nav.go({ tab: t.id })}
-              className={cn(
-                "relative -mb-px cursor-pointer py-2.5 text-[12px] transition-colors",
-                active
-                  ? "font-semibold text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-primary"
-                  : "font-medium text-muted-foreground/80 hover:text-foreground",
-              )}
-            >
+      {/* The shadcn Tabs atom, line variant (as on the orb page) */}
+      <Tabs value={tab} onValueChange={(v) => nav.go({ tab: v as BuilderTab })}>
+        <TabsList variant="line" className="w-full justify-start border-b border-border/60 bg-muted/35 px-5 dark:bg-black/20">
+          {TABS.map((t) => (
+            <TabsTrigger key={t.id} value={t.id} className="text-xs">
               {t.label}
-            </button>
-          );
-        })}
-      </div>
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </Tabs>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 text-[12.5px]">
         {tab === "details" ? (
@@ -472,7 +527,7 @@ function LiveBlockPanel({
             ))}
 
             <label className="block space-y-1">
-              <span className="text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">
+              <span className="text-xs font-medium text-muted-foreground">
                 Title
               </span>
               <input
@@ -485,7 +540,7 @@ function LiveBlockPanel({
             {/* `watch` room trigger */}
             {n.kind === "watch" ? (
               <label className="block space-y-1">
-                <span className="text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">
+                <span className="text-xs font-medium text-muted-foreground">
                   On room (`on`)
                 </span>
                 <select
@@ -506,7 +561,7 @@ function LiveBlockPanel({
             {/* Condition (`if`) on `wait`, `if`, and `watch` */}
             {n.kind === "wait" || n.kind === "if" || n.kind === "watch" ? (
               <label className="block space-y-1">
-                <span className="text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">
+                <span className="text-xs font-medium text-muted-foreground">
                   Condition (`if` CEL){n.kind === "watch" ? " — optional" : ""}
                 </span>
                 <textarea
@@ -559,7 +614,7 @@ function LiveBlockPanel({
             {isCombinator(n.kind) ? (
               <>
                 <label className="block space-y-1">
-                  <span className="text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">
+                  <span className="text-xs font-medium text-muted-foreground">
                     Per-asset loop (`each`)
                   </span>
                   <select
@@ -592,7 +647,7 @@ function LiveBlockPanel({
               <div className="space-y-3">
                 <div className="grid grid-cols-2 gap-2">
                   <label className="space-y-1">
-                    <span className="text-[10.5px] font-semibold text-muted-foreground uppercase">
+                    <span className="text-xs font-medium text-muted-foreground">
                       Tool
                     </span>
                     <input
@@ -602,7 +657,7 @@ function LiveBlockPanel({
                     />
                   </label>
                   <label className="space-y-1">
-                    <span className="text-[10.5px] font-semibold text-muted-foreground uppercase">
+                    <span className="text-xs font-medium text-muted-foreground">
                       Bind output (`as`)
                     </span>
                     <input
@@ -616,7 +671,7 @@ function LiveBlockPanel({
 
                 <div className="grid grid-cols-2 gap-2">
                   <label className="space-y-1">
-                    <span className="text-[10.5px] font-semibold text-muted-foreground uppercase">
+                    <span className="text-xs font-medium text-muted-foreground">
                       Deadline
                     </span>
                     <input
@@ -627,7 +682,7 @@ function LiveBlockPanel({
                     />
                   </label>
                   <label className="space-y-1">
-                    <span className="text-[10.5px] font-semibold text-muted-foreground uppercase">
+                    <span className="text-xs font-medium text-muted-foreground">
                       Retries
                     </span>
                     <input
@@ -676,7 +731,7 @@ function LiveBlockPanel({
                 {isTradeCall && spotInput ? (
                   <div className="space-y-2.5 rounded-xl border bg-muted/30 p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">
+                      <span className="text-xs font-medium text-muted-foreground">
                         Spot order (`input.spot`)
                       </span>
                       {orbName ? (
@@ -838,7 +893,7 @@ function LiveBlockPanel({
                 {/* Structured Spot close editor when calling `<orb>.close` */}
                 {isCloseCall && spotInput ? (
                   <div className="space-y-2 rounded-xl border bg-muted/30 p-3">
-                    <div className="text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">
+                    <div className="text-xs font-medium text-muted-foreground">
                       Spot close (`input.spot`)
                     </div>
                     <label className="block space-y-1">
@@ -865,7 +920,7 @@ function LiveBlockPanel({
 
                 {/* Raw `call.input` JSON editor (supports `{ "cel": "..." }` leaves) */}
                 <label className="block space-y-1">
-                  <span className="text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">
+                  <span className="text-xs font-medium text-muted-foreground">
                     Input payload (`call.input` JSON)
                   </span>
                   <textarea
@@ -912,7 +967,7 @@ function LiveBlockPanel({
                 .filter((g) => g.keys.length > 0)
                 .map((group) => (
                   <div key={group.section} className="space-y-1.5">
-                    <div className="font-mono text-[10px] font-semibold tracking-[0.12em] text-muted-foreground/85 uppercase">
+                    <div className="text-xs font-medium text-muted-foreground">
                       {group.label}
                     </div>
                     {group.keys.map((k) => (
@@ -942,7 +997,7 @@ function LiveBlockPanel({
           <div className="space-y-2 text-[12px]">
             {n.kind === "let" && n.values && Object.keys(n.values).length > 0 ? (
               <div className="rounded-xl border bg-muted/40 p-3">
-                <div className="text-[10.5px] font-semibold text-muted-foreground uppercase">
+                <div className="text-xs font-medium text-muted-foreground">
                   Binds lexical variables
                 </div>
                 <ul className="mt-1.5 space-y-1 font-mono text-[11.5px]">
@@ -954,7 +1009,7 @@ function LiveBlockPanel({
             ) : null}
             {n.kind === "set" && n.values && Object.keys(n.values).length > 0 ? (
               <div className="rounded-xl border bg-muted/40 p-3">
-                <div className="text-[10.5px] font-semibold text-muted-foreground uppercase">
+                <div className="text-xs font-medium text-muted-foreground">
                   Mutates combinator state
                 </div>
                 <ul className="mt-1.5 space-y-1 font-mono text-[11.5px]">
@@ -966,7 +1021,7 @@ function LiveBlockPanel({
             ) : null}
             {n.kind === "call" && n.as ? (
               <div className="rounded-xl border bg-muted/40 p-3">
-                <div className="text-[10.5px] font-semibold text-muted-foreground uppercase">
+                <div className="text-xs font-medium text-muted-foreground">
                   Binds tool output
                 </div>
                 <div className="mt-1 font-mono text-[11.5px]">
@@ -1029,68 +1084,11 @@ function LiveBlockPanel({
         ) : null}
       </div>
 
-      <AnimatePresence initial={false}>
-        {nav.search.dev ? <DevJsonDrawer pointer={parsed.pointer} node={n} doc={doc} /> : null}
-      </AnimatePresence>
     </div>
   );
 }
 
-function DevJsonDrawer({
-  pointer,
-  node,
-  doc,
-}: {
-  pointer: string;
-  node: StrategyNode;
-  doc: StrategyDoc;
-}) {
-  const [scope, setScope] = React.useState<"block" | "strategy">("block");
-  return (
-    <motion.div
-      key="live-dev-json"
-      initial={{ opacity: 0, height: 0 }}
-      animate={{ opacity: 1, height: "38%" }}
-      exit={{ opacity: 0, height: 0 }}
-      transition={{ duration: 0.18, ease: PANEL_EASE }}
-      className="overflow-hidden border-t"
-    >
-      <div className="h-full overflow-auto bg-zinc-950 px-4 py-3 font-mono text-[11px] leading-relaxed text-zinc-300">
-        <div className="mb-1.5 flex items-center justify-between gap-2 font-sans text-[10px] font-semibold tracking-wider text-zinc-500 uppercase">
-          <span className="flex items-center gap-1.5">
-            <Code2 className="size-3" />{" "}
-            {scope === "block" ? `Node JSON (${pointer})` : `Full Strategy JSON (${doc.name})`}
-          </span>
-          <div className="inline-flex rounded-md border border-zinc-800 bg-zinc-900 p-0.5 text-[10px] normal-case">
-            <button
-              type="button"
-              onClick={() => setScope("block")}
-              className={cn(
-                "rounded px-2 py-0.5 font-medium transition-colors",
-                scope === "block" ? "bg-zinc-700 text-zinc-100" : "text-zinc-400 hover:text-zinc-200",
-              )}
-            >
-              Node JSON
-            </button>
-            <button
-              type="button"
-              onClick={() => setScope("strategy")}
-              className={cn(
-                "rounded px-2 py-0.5 font-medium transition-colors",
-                scope === "strategy" ? "bg-zinc-700 text-zinc-100" : "text-zinc-400 hover:text-zinc-200",
-              )}
-            >
-              Full Strategy JSON
-            </button>
-          </div>
-        </div>
-        <pre>{JSON.stringify(scope === "block" ? node : doc, null, 2)}</pre>
-      </div>
-    </motion.div>
-  );
-}
-
-function LiveChatTab({
+export function LiveChatTab({
   sectorId,
   templateId,
   deploymentId,
@@ -1187,12 +1185,14 @@ function LiveSourcePanel({
   doc,
   onChangeDoc,
   threads,
+  orbs,
   nav,
 }: {
   sourceKey: string;
   doc: StrategyDoc;
   onChangeDoc: (next: StrategyDoc) => void;
   threads: ThreadRelease[];
+  orbs: Orb[];
   nav: BuilderNav;
 }) {
   const decoded = decodeSourceRef(sourceKey, doc);
@@ -1207,123 +1207,113 @@ function LiveSourcePanel({
 
   if (!decoded) return null;
   const { section, key } = decoded;
-  const installedNetworks = threads.filter((t) => t.kind === "network" && t.state === "installed");
   const installedThreads = threads.filter((t) => t.state === "installed");
 
   if (section === "uses") {
     const use = doc.uses[key]!;
     const isOrb = "orb" in use;
-    const targetName = isOrb ? use.orb : use.thread;
-
-    const patchUse = (next: StrategyUse) => {
-      onChangeDoc({ ...doc, uses: { ...doc.uses, [key]: next } });
+    const inTest = use.in_test ?? "pass";
+    const patchUse = (next: StrategyUse) => onChangeDoc({ ...doc, uses: { ...doc.uses, [key]: next } });
+    const keepTest = (u: StrategyUse): StrategyUse => (use.in_test ? { ...u, in_test: use.in_test } : u);
+    // One choice for what the handle points at: an orb (by its id) or a thread. Its kind follows from that.
+    const target = isOrb ? `orb:${use.orb}` : `thread:${use.thread}`;
+    const pickTarget = (v: string) => {
+      if (v.startsWith("orb:")) patchUse(keepTest({ orb: Number(v.slice(4)) }));
+      else patchUse(keepTest({ thread: v.slice(7) }));
     };
+    const pickedOrb = isOrb && typeof use.orb === "number" ? orbs.find((o) => o.id === use.orb) : undefined;
+    const targetLabel = isOrb
+      ? pickedOrb
+        ? `${pickedOrb.name} #${pickedOrb.id}`
+        : typeof use.orb === "number"
+          ? `Orb #${use.orb} (not in this sector)`
+          : `${use.orb}: pick its orb`
+      : use.thread;
+    // A thread handle is a data or tool thread; a network thread belongs to an orb, so it's picked as one.
+    const dataThreads = installedThreads.filter((t) => t.kind !== "network" && !(t.capabilities as Record<string, unknown> | undefined)?.trade);
+    const TESTS = [
+      { value: "pass", label: "Runs as usual" },
+      { value: "skip", label: "Skipped" },
+      { value: "block", label: "Stops the test" },
+    ] as const;
 
     return (
-      <div className="flex h-full flex-col" data-testid="live-source-panel">
-        <div className="border-b border-border/60 px-5 py-4">
-          <div className="flex items-center font-mono text-[10.5px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
-            Capability (`uses`) · {isOrb ? "orb" : "thread"}
-            <button
-              type="button"
-              onClick={() => nav.go({ source: undefined })}
-              className="ml-auto rounded-md p-1 transition-colors hover:bg-muted active:scale-[0.95]"
-              aria-label="close"
-            >
-              <X className="size-4" />
-            </button>
-          </div>
-          <div className="mt-1 font-mono text-lg font-semibold">{key}</div>
+      <div className="flex h-full flex-col text-[13px]" data-testid="live-source-panel">
+        <div className="flex h-10 shrink-0 items-center gap-1 border-b border-sidebar-border px-2">
+          <button
+            type="button"
+            onClick={() => nav.go({ source: undefined, page: "tools" })}
+            aria-label="Back to the tool surface"
+            className="relative grid size-7 cursor-pointer place-items-center rounded-md text-muted-foreground transition-[background-color,color,scale] after:absolute after:-inset-1.5 hover:bg-sidebar-accent/60 hover:text-foreground active:scale-[0.96]"
+          >
+            <ArrowLeft className="size-3.5" />
+          </button>
+          <span className="truncate font-medium text-foreground">{key}</span>
         </div>
-
-        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-4 text-[12.5px]">
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() =>
-                patchUse({
-                  orb: targetName || installedNetworks[0]?.name || "paper-net",
-                  ...(use.in_test ? { in_test: use.in_test } : {}),
-                })
-              }
-              className={cn(
-                "rounded-lg border px-2.5 py-1.5 text-[12px] font-semibold",
-                isOrb ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted",
-              )}
-            >
-              Orb scope
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                patchUse({
-                  thread: targetName || "indicators",
-                  ...(use.in_test ? { in_test: use.in_test } : {}),
-                })
-              }
-              className={cn(
-                "rounded-lg border px-2.5 py-1.5 text-[12px] font-semibold",
-                !isOrb ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted",
-              )}
-            >
-              Thread scope
-            </button>
-          </div>
-
-          <label className="block space-y-1">
-            <span className="text-[10.5px] font-semibold text-muted-foreground uppercase">
-              {isOrb ? "Orb network" : "Thread name"}
-            </span>
-            <select
-              value={targetName}
-              onChange={(e) => {
-                const v = e.target.value;
-                patchUse(
-                  isOrb
-                    ? { orb: v, ...(use.in_test ? { in_test: use.in_test } : {}) }
-                    : { thread: v, ...(use.in_test ? { in_test: use.in_test } : {}) },
-                );
-              }}
-              className="w-full rounded-lg border bg-background px-2.5 py-1.5 font-mono text-[12px] outline-none focus:border-primary"
-            >
-              <option value={targetName}>{targetName}</option>
-              {(isOrb ? installedNetworks : installedThreads)
-                .filter((t) => t.name !== targetName)
-                .map((t) => (
-                  <option key={t.hash} value={t.name}>
-                    {t.name} (v{t.version})
-                  </option>
-                ))}
-            </select>
-          </label>
-
-          <label className="block space-y-1">
-            <span className="text-[10.5px] font-semibold text-muted-foreground uppercase">
-              In test (`in_test`)
-            </span>
-            <select
-              value={use.in_test ?? ""}
-              onChange={(e) => {
-                const v = e.target.value as "" | "pass" | "block" | "skip";
-                patchUse(
-                  isOrb
-                    ? { orb: use.orb, ...(v ? { in_test: v } : {}) }
-                    : { thread: use.thread, ...(v ? { in_test: v } : {}) },
-                );
-              }}
-              className="w-full rounded-lg border bg-background px-2.5 py-1.5 outline-none"
-            >
-              <option value="">Default (run normally)</option>
-              <option value="skip">skip (return skipped_in_test)</option>
-              <option value="pass">pass</option>
-              <option value="block">block</option>
-            </select>
-          </label>
-
-          <div className="rounded-xl border bg-zinc-950 p-3 font-mono text-[11px] text-zinc-300">
-            <pre className="overflow-x-auto">{JSON.stringify(use, null, 2)}</pre>
-          </div>
-        </div>
+        <dl className="py-2">
+          <PropRow label="Points at">
+            <DropdownMenu>
+              <DropdownMenuTrigger className={CHOICE} data-testid="use-target">
+                <span className="truncate">{targetLabel}</span>
+                <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="w-60">
+                <DropdownMenuRadioGroup value={target} onValueChange={pickTarget}>
+                  <DropdownMenuLabel className="text-[11px] font-normal text-muted-foreground">Orbs</DropdownMenuLabel>
+                  {orbs.length === 0 ? (
+                    <DropdownMenuItem disabled className="text-xs">No orbs in this sector</DropdownMenuItem>
+                  ) : (
+                    orbs.map((o) => (
+                      <DropdownMenuRadioItem key={o.id} value={`orb:${o.id}`} className="text-xs">
+                        {o.name}
+                        <span className="ml-auto text-[11px] text-muted-foreground tabular-nums">#{o.id}</span>
+                      </DropdownMenuRadioItem>
+                    ))
+                  )}
+                  <DropdownMenuSeparator />
+                  <DropdownMenuLabel className="text-[11px] font-normal text-muted-foreground">Threads</DropdownMenuLabel>
+                  {dataThreads.map((t) => (
+                    <DropdownMenuRadioItem key={t.hash} value={`thread:${t.name}`} className="text-xs">
+                      {t.name}
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </PropRow>
+          <PropRow label="In tests">
+            <DropdownMenu>
+              <DropdownMenuTrigger className={CHOICE} data-testid="use-in-test">
+                {TESTS.find((t) => t.value === inTest)?.label}
+                <ChevronDown className="size-3.5 text-muted-foreground" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="w-56">
+                <DropdownMenuRadioGroup
+                  value={inTest}
+                  onValueChange={(v) => {
+                    const base: StrategyUse = isOrb ? { orb: use.orb } : { thread: use.thread };
+                    patchUse(v === "pass" ? base : { ...base, in_test: v as "skip" | "block" });
+                  }}
+                >
+                  {TESTS.map((t) => (
+                    <DropdownMenuRadioItem key={t.value} value={t.value} className="text-xs">
+                      {t.label}
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </PropRow>
+        </dl>
+        <p className="px-4 text-xs leading-relaxed text-pretty text-muted-foreground">
+          {isOrb
+            ? "An orb handle trades through that one account: its network, its rooms and its tools. Calls on it run on that orb, in tests and live."
+            : inTest === "skip"
+              ? "In a backtest, its calls answer “skipped in test” and the strategy carries on."
+              : inTest === "block"
+                ? "A backtest that reaches one of its calls stops there."
+                : "In a backtest, its pure tools compute as usual and its other calls replay what it answered live."}
+        </p>
       </div>
     );
   }
@@ -1342,12 +1332,12 @@ function LiveSourcePanel({
     return (
       <div className="flex h-full flex-col" data-testid="live-source-panel">
         <div className="border-b border-border/60 px-5 py-4">
-          <div className="flex items-center font-mono text-[10.5px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
+          <div className="flex items-center text-xs font-medium text-muted-foreground">
             Input (`inputs`) · {inp.by}
             <button
               type="button"
               onClick={() => nav.go({ source: undefined })}
-              className="ml-auto rounded-md p-1 transition-colors hover:bg-muted active:scale-[0.95]"
+              className="ml-auto rounded-md p-1 transition-colors hover:bg-muted active:scale-[0.96] relative after:absolute after:-inset-2 after:content-['']"
               aria-label="close"
             >
               <X className="size-4" />
@@ -1358,7 +1348,7 @@ function LiveSourcePanel({
 
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-4 text-[12.5px]">
           <label className="block space-y-1">
-            <span className="text-[10.5px] font-semibold text-muted-foreground uppercase">
+            <span className="text-xs font-medium text-muted-foreground">
               Supplied by (`by`)
             </span>
             <select
@@ -1372,7 +1362,7 @@ function LiveSourcePanel({
           </label>
 
           <label className="block space-y-1">
-            <span className="text-[10.5px] font-semibold text-muted-foreground uppercase">
+            <span className="text-xs font-medium text-muted-foreground">
               Default value (JSON)
             </span>
             <input
@@ -1395,7 +1385,7 @@ function LiveSourcePanel({
           </label>
 
           <div className="rounded-xl border bg-zinc-950 p-3 font-mono text-[11px] text-zinc-300">
-            <div className="mb-1 font-sans text-[10px] font-semibold text-zinc-500 uppercase">
+            <div className="mb-1 text-xs font-medium text-muted-foreground">
               JSON Schema
             </div>
             <pre className="overflow-x-auto">{JSON.stringify(inp.schema, null, 2)}</pre>
@@ -1419,12 +1409,12 @@ function LiveSourcePanel({
   return (
     <div className="flex h-full flex-col" data-testid="live-source-panel">
       <div className="border-b border-border/60 px-5 py-4">
-        <div className="flex items-center font-mono text-[10.5px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
+        <div className="flex items-center text-xs font-medium text-muted-foreground">
           Room (`rooms`) · from {room.from}
           <button
             type="button"
             onClick={() => nav.go({ source: undefined })}
-            className="ml-auto rounded-md p-1 transition-colors hover:bg-muted active:scale-[0.95]"
+            className="ml-auto rounded-md p-1 transition-colors hover:bg-muted active:scale-[0.96] relative after:absolute after:-inset-2 after:content-['']"
             aria-label="close"
           >
             <X className="size-4" />
@@ -1435,7 +1425,7 @@ function LiveSourcePanel({
 
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-4 text-[12.5px]">
         <label className="block space-y-1">
-          <span className="text-[10.5px] font-semibold text-muted-foreground uppercase">
+          <span className="text-xs font-medium text-muted-foreground">
             From capability (`from`)
           </span>
           <select
@@ -1452,7 +1442,7 @@ function LiveSourcePanel({
         </label>
 
         <label className="block space-y-1">
-          <span className="text-[10.5px] font-semibold text-muted-foreground uppercase">
+          <span className="text-xs font-medium text-muted-foreground">
             Relative room pattern
           </span>
           <input
@@ -1463,7 +1453,7 @@ function LiveSourcePanel({
         </label>
 
         <label className="block space-y-1">
-          <span className="text-[10.5px] font-semibold text-muted-foreground uppercase">
+          <span className="text-xs font-medium text-muted-foreground">
             Window size (`last`)
           </span>
           <input
@@ -1479,7 +1469,7 @@ function LiveSourcePanel({
         </label>
 
         <label className="block space-y-1">
-          <span className="text-[10.5px] font-semibold text-muted-foreground uppercase">
+          <span className="text-xs font-medium text-muted-foreground">
             In test (`in_test`)
           </span>
           <select
@@ -1545,12 +1535,12 @@ function LiveMissionPanel({
   return (
     <div className="flex h-full flex-col" data-testid="live-mission-panel">
       <div className="border-b border-border/60 px-5 py-4">
-        <div className="flex items-center font-mono text-[10.5px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
+        <div className="flex items-center text-xs font-medium text-muted-foreground">
           Live Mission
           <button
             type="button"
             onClick={() => nav.go({ mission: undefined })}
-            className="ml-auto rounded-md p-1 transition-colors hover:bg-muted active:scale-[0.95]"
+            className="ml-auto rounded-md p-1 transition-colors hover:bg-muted active:scale-[0.96] relative after:absolute after:-inset-2 after:content-['']"
             aria-label="close"
           >
             <X className="size-4" />
@@ -1585,13 +1575,13 @@ function LiveMissionPanel({
             disabled={busy || !sectorId}
             onClick={() =>
               sectorId &&
-              runAction("Mission kill", () =>
-                killRequest(sectorId, missionId, "Operator halt from Strategy Builder"),
+              runAction("Drain", () =>
+                killRequest(sectorId, missionId, "drained from the Strategy Builder"),
               )
             }
             className="flex items-center justify-center gap-1 rounded-xl border border-destructive/40 px-1.5 py-2 text-[11.5px] font-semibold whitespace-nowrap text-destructive transition-[background-color,transform] duration-150 hover:bg-destructive/10 active:scale-[0.96] disabled:opacity-40"
           >
-            <OctagonX className="size-3.5 shrink-0" /> Halt
+            <OctagonX className="size-3.5 shrink-0" /> Drain
           </button>
         </div>
 
@@ -1618,7 +1608,7 @@ function LiveMissionPanel({
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 text-[12px]">
-        <div className="mb-2 text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">
+        <div className="mb-2 text-xs font-medium text-muted-foreground">
           Journal events ({missionEvents.length})
         </div>
         {missionEvents.length === 0 ? (
@@ -1657,6 +1647,7 @@ function LiveOverviewPanel({
   deployment,
   journal,
   nav,
+  onDeploy,
 }: {
   doc: StrategyDoc;
   onChangeDoc: (next: StrategyDoc) => void;
@@ -1668,379 +1659,143 @@ function LiveOverviewPanel({
   deployment: HostDeployment | null;
   journal: JournalRow[];
   nav: BuilderNav;
+  onDeploy: () => void;
 }) {
-  const [overviewTab, setOverviewTab] = React.useState<"inspector" | "surface" | "activity" | "chat">("inspector");
-  const trade = primaryOrbCapability(doc);
-  const selectedOrb = orbs.find((o) => o.id === selectedOrbId) ?? orbs[0];
-  const orbDisconnected = selectedOrb && (selectedOrb.state !== "connected" || !!selectedOrb.last_error);
-  const [groupMsg, setGroupMsg] = React.useState<string | null>(null);
 
   const usesEntries = Object.entries(doc.uses);
   const roomEntries = Object.entries(doc.rooms ?? {});
   const inputEntries = Object.entries(doc.inputs ?? {});
   const surfaceCount = usesEntries.length + roomEntries.length + inputEntries.length;
-  const recentJournal = journal.slice(-25).reverse();
+  // Every orb the strategy trades through, and every market it is given (an `assets` input), so two orbs, two
+  // pairs or a spot pair beside a perp all list here; nothing assumes one venue or one pair.
+  const orbRows = strategyOrbs(doc, orbs, deployment, selectedOrbId);
 
-  const handleSaveRootGroup = async () => {
-    setGroupMsg(null);
-    try {
-      await saveGroupRequest({
-        name: `${doc.name}-group`,
-        group: doc.tree,
-        uses: doc.uses,
-        inputs: doc.inputs,
-        rooms: doc.rooms,
-      });
-      setGroupMsg("Saved root tree as reusable template.");
-    } catch (err) {
-      setGroupMsg(getApiErrorMessage(err, "Request failed"));
-    }
-  };
 
   return (
-    <div className="flex h-full flex-col text-[12.5px]" data-testid="live-overview-panel">
-      {/* 36px Flush Tab Header */}
-      <div
-        className="flex h-9 shrink-0 items-center gap-4 border-b border-border/60 px-4"
-        role="tablist"
-        aria-label="Inspector sections"
-      >
-        {(
-          [
-            { id: "inspector", label: "Inspector" },
-            { id: "surface", label: `Surface${surfaceCount ? ` (${surfaceCount})` : ""}` },
-            { id: "activity", label: "Activity" },
-            { id: "chat", label: "Chat" },
-          ] as const
-        ).map((t) => {
-          const active = overviewTab === t.id;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => setOverviewTab(t.id)}
-              className={cn(
-                "relative -mb-px flex h-full cursor-pointer items-center text-[11.5px] transition-colors",
-                active
-                  ? "font-semibold text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-primary"
-                  : "font-medium text-muted-foreground/80 hover:text-foreground",
-              )}
-            >
-              {t.label}
-            </button>
-          );
-        })}
-      </div>
+    <div className="flex h-full flex-col text-[13px]" data-testid="live-overview-panel">
 
       {/* Tab Body */}
       <div className="min-h-0 flex-1 overflow-y-auto">
-        {overviewTab === "inspector" ? (
-          <div className="divide-y divide-border/60">
-            <div className="space-y-3 px-4 py-3.5">
-              <div className="flex items-center justify-between">
-                <span className="font-mono text-[10px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
-                  Strategy
-                </span>
-                <span className="font-mono text-[10px] text-muted-foreground/75">agentix: 2</span>
+        <div className="flex min-h-full flex-col pb-3">
+            {/* The orbs it trades through, each with the markets it trades there. */}
+            <section className="pt-2 pb-1" data-testid="strategy-orbs">
+              <div className="flex h-7 items-center px-4 text-xs text-muted-foreground">
+                {orbRows.length === 1 ? "Orb" : "Orbs"}
               </div>
-
-              <label className="block space-y-1">
-                <span className="font-mono text-[10px] tracking-[0.08em] text-muted-foreground/80 uppercase">
-                  Name
-                </span>
-                <input
-                  value={doc.name}
-                  onChange={(e) => onChangeDoc({ ...doc, name: e.target.value })}
-                  className="w-full rounded-lg border border-border/60 bg-muted/30 px-2.5 py-1.5 font-mono text-[12px] outline-none transition-colors focus:border-primary focus:bg-background"
-                />
-              </label>
-
-              <label className="block space-y-1">
-                <span className="font-mono text-[10px] tracking-[0.08em] text-muted-foreground/80 uppercase">
-                  Directions
-                </span>
-                <textarea
-                  rows={3}
-                  value={doc.directions ?? ""}
-                  onChange={(e) => onChangeDoc({ ...doc, directions: e.target.value || undefined })}
-                  placeholder="Scout guidance & trading thesis…"
-                  className="w-full resize-none rounded-lg border border-border/60 bg-muted/30 px-2.5 py-1.5 text-[12px] leading-relaxed outline-none transition-colors focus:border-primary focus:bg-background"
-                />
-              </label>
-            </div>
-
-            <div className="space-y-2.5 px-4 py-3.5">
-              <div className="font-mono text-[10px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
-                Target Orb &amp; Venue
-              </div>
-              {orbs.length > 0 ? (
-                <select
-                  value={selectedOrb?.id ?? ""}
-                  onChange={(e) => onSelectOrb(Number(e.target.value))}
-                  className="w-full rounded-lg border border-border/60 bg-muted/30 px-2.5 py-1.5 text-[12px] font-medium outline-none transition-colors focus:border-primary focus:bg-background"
-                >
-                  {orbs.map((o) => (
-                    <option key={o.id} value={o.id}>
-                      {o.name} ({o.network} · {o.state})
-                    </option>
-                  ))}
-                </select>
+              {orbRows.length === 0 ? (
+                <p className="px-4 pb-2 text-xs text-muted-foreground">It trades through no orb yet.</p>
               ) : (
-                <div className="text-[11.5px] text-muted-foreground">
-                  No orbs in this sector yet.{" "}
-                  <Link to="/observatory/orbs" className="font-semibold text-primary underline underline-offset-2">
-                    Create an orb →
-                  </Link>
-                </div>
+                orbRows.map((r) => {
+                  const body = (
+                    <>
+                      <span
+                        className={cn(
+                          "mt-[7px] size-1.5 shrink-0 rounded-full",
+                          !r.orb ? "bg-muted-foreground/40" : r.orb.state === "connected" && !r.orb.last_error ? "bg-emerald-500" : "bg-amber-500",
+                        )}
+                      />
+                      <span className="flex min-w-0 flex-1 flex-col gap-1">
+                        <span className="flex items-baseline gap-1.5">
+                          <span className="truncate font-medium text-foreground">
+                            {r.orb ? r.orb.name : typeof r.ref === "number" ? `Orb #${r.ref} isn't in this sector` : "No orb chosen"}
+                          </span>
+                          {r.orb ? <span className="text-xs text-muted-foreground tabular-nums">#{r.orb.id}</span> : null}
+                        </span>
+                        {r.markets.length ? (
+                          <span className="flex flex-wrap gap-1">
+                            {r.markets.map((m) => (
+                              <span key={m.key} className="inline-flex h-5 items-center gap-1 rounded-md bg-sidebar-accent px-1.5 text-[11px] text-sidebar-accent-foreground">
+                                {m.pair}
+                                {m.mode ? <span className="text-muted-foreground">{m.mode}</span> : null}
+                              </span>
+                            ))}
+                          </span>
+                        ) : null}
+                      </span>
+                      {r.orb ? <ChevronRight className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" /> : null}
+                    </>
+                  );
+                  const cls = "flex w-full items-start gap-2.5 px-4 py-2 text-left text-[13px] transition-colors";
+                  return r.orb ? (
+                    <Link key={r.handle} to="/observatory/orbs/$orbId" params={{ orbId: String(r.orb.id) }} className={cn(cls, "hover:bg-sidebar-accent/50")}>
+                      {body}
+                    </Link>
+                  ) : (
+                    <div key={r.handle} className={cls}>
+                      {body}
+                    </div>
+                  );
+                })
               )}
-
-              {orbDisconnected && selectedOrb ? (
-                <div className="rounded-lg border border-amber-500/30 bg-amber-500/[0.08] px-2.5 py-2 text-[11.5px] text-amber-700 dark:text-amber-300">
-                  <div className="font-medium">
-                    {selectedOrb.name} is {selectedOrb.state}
-                  </div>
-                  {selectedOrb.last_error ? (
-                    <div className="mt-0.5 text-[11px] opacity-85">{selectedOrb.last_error}</div>
-                  ) : null}
-                  <Link
-                    to="/observatory/orbs/$orbId"
-                    params={{ orbId: String(selectedOrb.id) }}
-                    className="mt-1 inline-flex items-center gap-1 font-medium text-primary underline underline-offset-2"
+            </section>
+            <dl className="pb-2">
+              <PropRow label="Running">
+                {deployment ? (
+                  <button
+                    type="button"
+                    onClick={() => nav.go({ mode: "live", block: undefined, source: undefined, mission: undefined })}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded text-foreground hover:underline"
                   >
-                    Connect orb <ExternalLink className="size-3" />
-                  </Link>
-                </div>
-              ) : null}
+                    <span className={cn("size-1.5 rounded-full", deployment.state === "deployed" ? "bg-emerald-500" : "bg-amber-500")} />
+                    Deployment #{deployment.id}, {deployment.state.replaceAll("_", " ")}
+                  </button>
+                ) : (
+                  <span className="text-muted-foreground">Not deployed</span>
+                )}
+              </PropRow>
+            </dl>
 
-              <div className="flex items-center justify-between font-mono text-[10.5px] text-muted-foreground">
-                <span>{trade ? `${trade.key} → ${trade.thread}` : "no venue capability"}</span>
-                <span>{trade?.mode ?? "spot"}</span>
-              </div>
-            </div>
+            <label className="block px-4 pt-1 pb-3">
+              <span className="mb-1 block text-xs text-muted-foreground">Directions for the Scout</span>
+              <textarea
+                rows={4}
+                ref={(el) => {
+                  if (el) fitTextarea(el);
+                }}
+                onInput={(e) => fitTextarea(e.currentTarget)}
+                value={doc.directions ?? ""}
+                onChange={(e) => onChangeDoc({ ...doc, directions: e.target.value || undefined })}
+                placeholder="The trading idea, in plain words. The Scout reads this before it answers."
+                className="-mx-2 block max-h-80 w-[calc(100%+1rem)] resize-none rounded-lg bg-transparent px-2 py-1.5 text-[13px] leading-relaxed text-pretty outline-none ring-1 ring-transparent transition-[box-shadow,background-color] hover:bg-sidebar-accent/40 focus:bg-sidebar-accent/40 focus:ring-sidebar-ring"
+              />
+            </label>
 
-            {deployment ? (
-              <div className="space-y-1.5 px-4 py-3.5">
-                <div className="font-mono text-[10px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
-                  Active Deployment
-                </div>
-                <div className="flex items-center justify-between text-[12px]">
-                  <span className="font-mono font-semibold tabular-nums">
-                    #{deployment.id} · {deployment.state}
-                  </span>
-                  <span className="font-mono text-[11px] text-muted-foreground">v{deployment.version_id}</span>
-                </div>
-              </div>
-            ) : null}
+            <div className="border-t border-sidebar-border" />
 
-            <div className="space-y-2 px-4 py-3.5">
+            {(
+              [
+                { page: "tools", icon: Wrench, label: "Tool surface", count: surfaceCount },
+                { page: "chat", icon: MessageSquare, label: "Chat with the agent", count: null },
+              ] as const
+            ).map((r) => (
               <button
+                key={r.page}
                 type="button"
-                onClick={handleSaveRootGroup}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-border/70 bg-muted/30 px-2.5 py-1.5 text-[11.5px] font-medium text-foreground transition-colors hover:bg-muted/70 active:scale-[0.97]"
+                onClick={() => nav.go({ page: r.page })}
+                data-testid={`open-page-${r.page}`}
+                className="flex h-10 w-full cursor-pointer items-center gap-2 border-b border-sidebar-border px-4 text-left text-[13px] transition-colors hover:bg-sidebar-accent/50"
               >
-                <Layers className="size-3.5 text-muted-foreground" /> Save tree as reusable group
+                <r.icon className="size-3.5 text-muted-foreground" />
+                {r.label}
+                {r.count !== null ? <span className="text-muted-foreground tabular-nums">{r.count}</span> : null}
+                <ChevronRight className="ml-auto size-3.5 text-muted-foreground" />
               </button>
-              {groupMsg ? <div className="font-mono text-[11px] text-muted-foreground">{groupMsg}</div> : null}
-              <p className="text-[11px] leading-relaxed text-muted-foreground/80">
-                Click any node on the canvas to edit its parameters, conditions, or order details.
-              </p>
-            </div>
-          </div>
-        ) : null}
+            ))}
 
-        {overviewTab === "surface" ? (
-          <div className="divide-y divide-border/60">
-            <div className="py-2.5">
-              <div className="flex items-center justify-between px-4 pb-1.5">
-                <span className="font-mono text-[10px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
-                  Capabilities ({usesEntries.length})
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    let k = "tool";
-                    let n = 2;
-                    while (doc.uses[k]) k = `tool_${n++}`;
-                    onChangeDoc({ ...doc, uses: { ...doc.uses, [k]: { thread: "indicators" } } });
-                    nav.go({ source: encodeSourceRef("uses", k), block: undefined, mission: undefined });
-                  }}
-                  className="inline-flex cursor-pointer items-center gap-0.5 rounded px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                >
-                  <Plus className="size-3" /> Add
-                </button>
-              </div>
-              {usesEntries.length === 0 ? (
-                <p className="px-4 py-1 text-[11.5px] text-muted-foreground">None declared.</p>
-              ) : (
-                usesEntries.map(([k, u]) => (
-                  <button
-                    key={`u-${k}`}
-                    type="button"
-                    onClick={() => nav.go({ source: encodeSourceRef("uses", k), block: undefined, mission: undefined })}
-                    className="flex w-full items-center gap-2 px-4 py-2 text-left transition-colors hover:bg-muted/40"
-                  >
-                    <span className="size-1.5 shrink-0 rounded-full bg-emerald-500" />
-                    <span className="font-mono text-[12px] font-medium text-foreground">{k}</span>
-                    <span className="ml-auto truncate font-mono text-[11px] text-muted-foreground">
-                      {"orb" in u ? u.orb : u.thread}
-                    </span>
-                    <ArrowRight className="size-3 shrink-0 text-muted-foreground/60" />
-                  </button>
-                ))
-              )}
-            </div>
+        </div>
 
-            <div className="py-2.5">
-              <div className="flex items-center justify-between px-4 pb-1.5">
-                <span className="font-mono text-[10px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
-                  Rooms ({roomEntries.length})
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    let k = "feed";
-                    let n = 2;
-                    while (doc.rooms?.[k]) k = `feed_${n++}`;
-                    const fromHandle = Object.keys(doc.uses)[0] ?? "main";
-                    onChangeDoc({
-                      ...doc,
-                      rooms: {
-                        ...(doc.rooms ?? {}),
-                        [k]: { from: fromHandle, room: "market.{pair}.bar.5m", last: 50, wake: "each" },
-                      },
-                    });
-                    nav.go({ source: encodeSourceRef("rooms", k), block: undefined, mission: undefined });
-                  }}
-                  className="inline-flex cursor-pointer items-center gap-0.5 rounded px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                >
-                  <Plus className="size-3" /> Add
-                </button>
-              </div>
-              {roomEntries.length === 0 ? (
-                <p className="px-4 py-1 text-[11.5px] text-muted-foreground">None declared.</p>
-              ) : (
-                roomEntries.map(([k, r]) => (
-                  <button
-                    key={`r-${k}`}
-                    type="button"
-                    onClick={() => nav.go({ source: encodeSourceRef("rooms", k), block: undefined, mission: undefined })}
-                    className="flex w-full items-center gap-2 px-4 py-2 text-left transition-colors hover:bg-muted/40"
-                  >
-                    <span className="size-1.5 shrink-0 rounded-full bg-sky-500" />
-                    <span className="font-mono text-[12px] font-medium text-foreground">{k}</span>
-                    <span className="ml-auto truncate font-mono text-[11px] text-muted-foreground">
-                      {r.from} · last {r.last}
-                    </span>
-                    <ArrowRight className="size-3 shrink-0 text-muted-foreground/60" />
-                  </button>
-                ))
-              )}
-            </div>
 
-            <div className="py-2.5">
-              <div className="flex items-center justify-between px-4 pb-1.5">
-                <span className="font-mono text-[10px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
-                  Inputs ({inputEntries.length})
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    let k = "param";
-                    let n = 2;
-                    while (doc.inputs?.[k]) k = `param_${n++}`;
-                    onChangeDoc({
-                      ...doc,
-                      inputs: {
-                        ...(doc.inputs ?? {}),
-                        [k]: { schema: { type: "number" }, by: "fixed", default: 1 },
-                      },
-                    });
-                    nav.go({ source: encodeSourceRef("inputs", k), block: undefined, mission: undefined });
-                  }}
-                  className="inline-flex cursor-pointer items-center gap-0.5 rounded px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                >
-                  <Plus className="size-3" /> Add
-                </button>
-              </div>
-              {inputEntries.length === 0 ? (
-                <p className="px-4 py-1 text-[11.5px] text-muted-foreground">None declared.</p>
-              ) : (
-                inputEntries.map(([k, inp]) => (
-                  <button
-                    key={`i-${k}`}
-                    type="button"
-                    onClick={() => nav.go({ source: encodeSourceRef("inputs", k), block: undefined, mission: undefined })}
-                    className="flex w-full items-center gap-2 px-4 py-2 text-left transition-colors hover:bg-muted/40"
-                  >
-                    <span className="size-1.5 shrink-0 rounded-full bg-muted-foreground/60" />
-                    <span className="font-mono text-[12px] font-medium text-foreground">{k}</span>
-                    <span className="ml-auto truncate font-mono text-[11px] text-muted-foreground">
-                      {inp.default !== undefined ? String(inp.default) : inp.by}
-                    </span>
-                    <ArrowRight className="size-3 shrink-0 text-muted-foreground/60" />
-                  </button>
-                ))
-              )}
-            </div>
-          </div>
-        ) : null}
 
-        {overviewTab === "activity" ? (
-          <div className="px-4 py-3.5">
-            {recentJournal.length === 0 ? (
-              <p className="text-[12px] text-muted-foreground">No durable journal entries recorded yet.</p>
-            ) : (
-              <ol className="relative space-y-3 border-l border-border/70 pl-4">
-                {recentJournal.map((row) => (
-                  <li key={row.id} className="relative">
-                    <span className="absolute top-1 -left-[21px] size-2 rounded-full border border-background bg-primary" />
-                    <div className="text-[11px] text-muted-foreground tabular-nums">
-                      {new Date(row.at).toLocaleTimeString()} ·{" "}
-                      <b className="font-mono text-foreground">{row.type}</b>
-                    </div>
-                    <div className="mt-0.5 break-all font-mono text-[10.5px] text-muted-foreground">
-                      {JSON.stringify(row.content)}
-                    </div>
-                  </li>
-                ))}
-              </ol>
-            )}
-          </div>
-        ) : null}
 
-        {overviewTab === "chat" ? (
-          <div className="h-full px-4 py-3.5">
-            <LiveChatTab
-              sectorId={sectorId}
-              templateId={templateId}
-              deploymentId={deployment?.id}
-              label={doc.name}
-            />
-          </div>
-        ) : null}
+
       </div>
 
-      <AnimatePresence initial={false}>
-        {nav.search.dev ? (
-          <motion.div
-            key="full-doc-json"
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: 200 }}
-            exit={{ opacity: 0, height: 0 }}
-            transition={{ duration: 0.16, ease: PANEL_EASE }}
-            className="shrink-0 overflow-hidden border-t border-border/60 bg-zinc-950"
-          >
-            <div className="h-full overflow-auto p-3 font-mono text-[10.5px] leading-relaxed text-zinc-300">
-              <div className="mb-1 flex items-center gap-1 font-sans text-[10px] font-semibold text-zinc-500 uppercase">
-                <Check className="size-3" /> Full Strategy JSON
-              </div>
-              <pre>{JSON.stringify(doc, null, 2)}</pre>
-            </div>
-          </motion.div>
-        ) : null}
-      </AnimatePresence>
     </div>
   );
+}
+
+/** Grows a textarea to fit its text (capped by its max-height), so long directions read in full. */
+function fitTextarea(el: HTMLTextAreaElement) {
+  el.style.height = "auto";
+  el.style.height = `${el.scrollHeight + 2}px`;
 }

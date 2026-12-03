@@ -24,17 +24,31 @@ export type PublicRelease = {
   version: string;
   state: string;
   trusted_by: string | null;
-  scan: { flags: string[]; checked: string[]; not_checked: string[] } | null;
+  scan: { flags: string[]; checked: string[]; not_checked: string[]; skipped?: string[] } | null;
   kind: string;
   offline?: boolean;
   hosts: string[];
   permissions: string[];
   account: string | null;
+  /** How it is listed (manifest, display only). Older rows read them absent. */
+  author?: string;
+  display_name?: string | null;
+  description?: string | null;
+  categories?: string[];
+  repository?: string | null;
+  license?: string | null;
+  /** Its icon as a data URL, when it ships one (`GET /threads`, `GET /sectors/:id/threads`). */
+  icon?: string | null;
   capabilities: Record<string, unknown>;
   custody: string | null;
+  /** The rooms it publishes, by pattern. */
+  publishes?: string[];
+  /** Its own tools, each with the description its input schema gives. */
+  tools?: { name: string; description: string | null; pure: boolean }[];
   listens?: string[];
   calls?: string[];
   panels?: string[];
+  ui?: string[];
   journal_types?: string[];
   waiting?: { orb_id: number; message: string }[];
 };
@@ -86,6 +100,47 @@ export function capabilityLines(capabilities: CapabilityMap): string[] {
     if (kinds) lines.push(`Stores ${kinds.join(", ")}`);
   }
   return lines;
+}
+
+/** Compact chip for the same declaration `capabilityLines` spells out full (chips[i]
+ * is the compact form of things[i], walked in the same order). */
+export function capabilityChips(capabilities: CapabilityMap): string[] {
+  const chips: string[] = [];
+  const text = (v: unknown) => Array.isArray(v) && v.every((x) => typeof x === "string") ? v : null;
+  const cap = (s: string) => s.replaceAll("_", " ").replace(/(^|\s)(\S)/g, (_, lead, ch) => lead + ch.toUpperCase());
+  if (capabilities.simulated === true) chips.push("Simulated");
+  if (capabilities.fork === true) chips.push("Fork mode");
+  if (capabilities.market_data) chips.push("Prices");
+  const data = capabilities.data as CapabilityMap | undefined;
+  if (data) {
+    const topics = text(data.topics) ?? text((data as CapabilityMap).name);
+    chips.push(topics ? `Data: ${topics.join(", ")}` : "Data");
+  }
+  const instruments = capabilities.instruments as CapabilityMap | undefined;
+  const kinds = instruments ? text(instruments.kinds) : null;
+  if (kinds) chips.push(kinds.map(cap).join(", "));
+  const trade = capabilities.trade as CapabilityMap | undefined;
+  if (trade) {
+    for (const mode of Object.keys(trade)) {
+      const settings = (trade[mode] as CapabilityMap) ?? {};
+      const orderTypes = text(settings.order_types);
+      if (!orderTypes) {
+        chips.push(cap(mode));
+      } else {
+        const shown = orderTypes.slice(0, 3).map(cap).join(" · ");
+        const extra = orderTypes.length > 3 ? ` +${orderTypes.length - 3}` : "";
+        chips.push(`${shown}${extra}`);
+      }
+    }
+  }
+  if (capabilities.statement) chips.push("Reads balances");
+  const transfer = capabilities.transfer as CapabilityMap | undefined;
+  if (transfer) chips.push("Moves money out");
+  const sign = capabilities.sign as CapabilityMap | undefined;
+  if (sign) chips.push("Signs with wallet");
+  const credentials = capabilities.credentials as CapabilityMap | undefined;
+  if (credentials) chips.push("Stores keys");
+  return chips;
 }
 
 /** Who holds the keys (install Step "Use" / orb.mdx, "Made by one network thread"). */

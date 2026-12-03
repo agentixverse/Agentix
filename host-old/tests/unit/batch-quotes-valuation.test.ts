@@ -20,10 +20,10 @@ function setupDb() {
   migrate(db);
   db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'sec-1', 'Paper', 'paper', 'active', 1)");
   db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'orb-1', 'paper', 'Main', 'connected', 1)");
-  const manifest = Manifest.parse(JSON.parse(readFileSync(join(THREADS_DIR, "paper-dex/agx.json"), "utf8")));
-  const hash = sha256("paper-dex-batch-test");
+  const manifest = Manifest.parse(JSON.parse(readFileSync(join(THREADS_DIR, "paper-net/agx.json"), "utf8")));
+  const hash = sha256("paper-net-batch-test");
   admit(db, manifest, {}, hash, () => {});
-  db.run("INSERT INTO threads (orb_id, release_hash, name, role, state, created_at) VALUES (1, ?, 'paper-dex', 'extension', 'attached', 1)", [hash]);
+  db.run("INSERT INTO threads (orb_id, release_hash, name, role, state, created_at) VALUES (1, ?, 'paper-net', 'network', 'attached', 1)", [hash]);
   return db;
 }
 
@@ -127,10 +127,10 @@ describe("batch quotes valuation", () => {
       price: async () => null,
       prices: async () =>
         new Map<string, Price | { error: string }>([
-          ["paper:big", { bid: "5", ask: "5", as_of: NOW, source: "paper-dex" }],
-          ["paper:mid", { bid: "1", ask: "1", as_of: NOW, source: "paper-dex" }],
-          ["paper:mid_a", { bid: "1", ask: "1", as_of: NOW, source: "paper-dex" }],
-          ["paper:small", { bid: "1", ask: "1", as_of: NOW, source: "paper-dex" }],
+          ["paper:big", { bid: "5", ask: "5", as_of: NOW, source: "paper-net" }],
+          ["paper:mid", { bid: "1", ask: "1", as_of: NOW, source: "paper-net" }],
+          ["paper:mid_a", { bid: "1", ask: "1", as_of: NOW, source: "paper-net" }],
+          ["paper:small", { bid: "1", ask: "1", as_of: NOW, source: "paper-net" }],
           ["paper:zeta", { error: "no market" }],
           ["paper:alpha", { error: "no market" }],
         ]),
@@ -175,7 +175,7 @@ describe("batch quotes valuation", () => {
     expect(hello.serves).toContain("quotes");
   });
 
-  test("real threads/paper-dex/logic/worker.js serves.quotes returns valid quotes + per-item errors in one call", async () => {
+  test("real threads/paper-net/logic/worker.js serves.quotes returns valid quotes + per-item errors in one call", async () => {
     mock.module("agentix:thread", () => ({
       thread: (cfg: unknown) => cfg,
       publish: () => {},
@@ -189,7 +189,7 @@ describe("batch quotes valuation", () => {
       },
     }));
 
-    const mod = (await import("../../../threads/paper-dex/logic/worker.js" as string)) as {
+    const mod = (await import("../../../threads/paper-net/logic/worker.js" as string)) as {
       default: {
         serves: {
           quotes: (input: { lists: string[][]; at?: number }) => {

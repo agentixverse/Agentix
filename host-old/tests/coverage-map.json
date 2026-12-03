@@ -885,7 +885,7 @@
       "provesBefore": [],
       "provesAfter": [],
       "newFile": "tests/integration/agx.workerd.test.ts",
-      "newTitle": "what passes > what it ships: paper-dex with the paper entry, and paper-net",
+      "newTitle": "what passes > what it ships: paper-net with the paper entry, and paper-net",
       "tier": "T2b",
       "status": "mapped"
     },
@@ -3869,7 +3869,8 @@
       "newFile": "tests/e2e/capabilities.test.ts",
       "newTitle": "through the door, with real workerd > at attach: a paper extension can't go on a live network, and a signer needs a wallet",
       "tier": "T3",
-      "status": "mapped"
+      "status": "dropped",
+      "reason": "Extension threads were removed (owner, 2026-11-30): an orb has one thread, its network thread, so attaching and detaching are gone."
     },
     {
       "oldFile": "tests/capabilities.test.ts",
@@ -6769,7 +6770,8 @@
       "newFile": "tests/e2e/deployments.test.ts",
       "newTitle": "what a strategy reads > an extension publishing what a running strategy reads can't be detached",
       "tier": "T3",
-      "status": "mapped"
+      "status": "dropped",
+      "reason": "Extension threads were removed (owner, 2026-11-30): an orb has one thread, its network thread, so attaching and detaching are gone."
     },
     {
       "oldFile": "tests/deployments.test.ts",
@@ -7111,7 +7113,7 @@
       "provesBefore": [],
       "provesAfter": [],
       "newFile": "tests/e2e/door.test.ts",
-      "newTitle": "a round trip > with the real paper-dex: a fill carries units, a fee and the venue's own P&L",
+      "newTitle": "a round trip > with the real paper-net: a fill carries units, a fee and the venue's own P&L",
       "tier": "T3",
       "status": "mapped"
     },
@@ -7124,7 +7126,7 @@
       "provesBefore": [],
       "provesAfter": [],
       "newFile": "tests/e2e/door.test.ts",
-      "newTitle": "a round trip > a huge trade on paper-dex can't turn into a number the door refuses",
+      "newTitle": "a round trip > a huge trade on paper-net can't turn into a number the door refuses",
       "tier": "T3",
       "status": "mapped"
     },
@@ -7527,7 +7529,7 @@
       "provesBefore": [],
       "provesAfter": [],
       "newFile": "tests/e2e/door.test.ts",
-      "newTitle": "policy and kills > money still depends on it: no detach or archive with a mission open",
+      "newTitle": "policy and kills > money still depends on it: no archive with a mission open",
       "tier": "T3",
       "status": "mapped"
     },
@@ -8881,7 +8883,8 @@
       "newFile": "tests/e2e/findings.test.ts",
       "newTitle": "nothing is removed from under what depends on it > the thread a running deployment trades through can't be detached",
       "tier": "T3",
-      "status": "mapped"
+      "status": "dropped",
+      "reason": "Extension threads were removed (owner, 2026-11-30): an orb has one thread, its network thread, so nothing can be detached."
     },
     {
       "oldFile": "tests/findings.test.ts",
@@ -14275,7 +14278,7 @@
       "provesBefore": [],
       "provesAfter": [],
       "newFile": "tests/e2e/reflex.test.ts",
-      "newTitle": "the studio > a stop above a long's price is refused by name, as live refuses it, and the exit still closes at the next open",
+      "newTitle": "the studio > a refused stop the strategy handles (try) leaves it running, and its own exit closes at the next open",
       "tier": "T3",
       "status": "kept_red_bug"
     },
@@ -14470,7 +14473,7 @@
       "provesBefore": [],
       "provesAfter": [],
       "newFile": "tests/e2e/reflex.test.ts",
-      "newTitle": "paper market data > paper-dex refuses a last-N read and serves from/to the same way every time",
+      "newTitle": "paper market data > paper-net refuses a last-N read and serves from/to the same way every time",
       "tier": "T3",
       "status": "mapped"
     },
@@ -15155,7 +15158,8 @@
       "newFile": "tests/e2e/revoke.test.ts",
       "newTitle": "with nothing open > an extension is revoked at once: it leaves the orb, which carries on, and no kill stands",
       "tier": "T3",
-      "status": "mapped"
+      "status": "dropped",
+      "reason": "Extension threads were removed (owner, 2026-11-30): an orb has one thread, its network thread; revoking it archives its orb."
     },
     {
       "oldFile": "tests/revoke.test.ts",
@@ -15244,7 +15248,7 @@
       "provesBefore": [],
       "provesAfter": [],
       "newFile": "tests/e2e/revoke.test.ts",
-      "newTitle": "with a position open > a network waits for what trades through its extension, then the orb goes",
+      "newTitle": "with a position open > a network waits for what trades through it, then the orb goes",
       "tier": "T3",
       "status": "kept_red_bug"
     },
@@ -15491,7 +15495,7 @@
       "provesBefore": [],
       "provesAfter": [],
       "newFile": "tests/integration/sandbox.workerd.test.ts",
-      "newTitle": "scope is fixed when the sandbox starts (16 F01, 07 F01) > two threads on one orb can't read each other's storage (threads never call threads)",
+      "newTitle": "scope is fixed when the sandbox starts (16 F01, 07 F01) > two threads can't read each other's storage (threads never call threads)",
       "tier": "T2b",
       "status": "mapped"
     },
@@ -15855,7 +15859,7 @@
       "provesBefore": [],
       "provesAfter": [],
       "newFile": "tests/integration/sandbox.workerd.test.ts",
-      "newTitle": "things at the same time > detach, then attach again right away: a fresh worker, and its storage is still there",
+      "newTitle": "things at the same time > stopped, then asked again right away: a fresh worker, and its storage is still there",
       "tier": "T2b",
       "status": "mapped"
     },
@@ -16326,7 +16330,7 @@
       "provesBefore": [],
       "provesAfter": [],
       "newFile": "tests/e2e/secrets.test.ts",
-      "newTitle": "a thread's binding, in a real sandbox > two threads on an orb, and one thread on two orbs, each see only their own",
+      "newTitle": "a thread's binding, in a real sandbox > one thread on two orbs, and two threads, each see only their own",
       "tier": "T3",
       "status": "mapped"
     },
@@ -16367,7 +16371,8 @@
       "newFile": "tests/e2e/secrets.test.ts",
       "newTitle": "storage::network > the network writes, and an extension that asked reads; nobody else",
       "tier": "T3",
-      "status": "mapped"
+      "status": "dropped",
+      "reason": "Extension threads were removed (owner, 2026-11-30): an orb has one thread, its network thread, so attaching and detaching are gone."
     },
     {
       "oldFile": "tests/secrets.test.ts",
@@ -16380,7 +16385,8 @@
       "newFile": "tests/e2e/secrets.test.ts",
       "newTitle": "storage::network > it's one orb's, and empty until written",
       "tier": "T3",
-      "status": "mapped"
+      "status": "dropped",
+      "reason": "Extension threads were removed (owner, 2026-11-30): an orb has one thread, its network thread, so there is no network storage for another thread to read."
     },
     {
       "oldFile": "tests/secrets.test.ts",
@@ -17394,7 +17400,7 @@
       "provesBefore": [],
       "provesAfter": [],
       "newFile": "tests/e2e/tradespace.test.ts",
-      "newTitle": "creating a paper orb > one orb, its network thread and its extension, in one step",
+      "newTitle": "creating a paper orb > one orb and its one thread, its network thread, in one step",
       "tier": "T3",
       "status": "mapped"
     },
@@ -17511,7 +17517,7 @@
       "provesBefore": [],
       "provesAfter": [],
       "newFile": "tests/e2e/tradespace.test.ts",
-      "newTitle": "what can't change > attaching and detaching never touch your context (10 F04)",
+      "newTitle": "what can't change > an orb has no thread routes: there is nothing to attach or detach",
       "tier": "T3",
       "status": "mapped"
     },
@@ -17526,7 +17532,8 @@
       "newFile": "tests/e2e/tradespace.test.ts",
       "newTitle": "what can't change > a network thread can't be detached, and attaching twice is one attachment",
       "tier": "T3",
-      "status": "mapped"
+      "status": "dropped",
+      "reason": "Extension threads were removed (owner, 2026-11-30): an orb has one thread, its network thread, so attaching and detaching are gone. tradespace.test.ts now proves an orb has no thread routes."
     },
     {
       "oldFile": "tests/tradespace.test.ts",
@@ -17992,7 +17999,7 @@
       "provesBefore": [],
       "provesAfter": [],
       "newFile": "tests/e2e/valuation.test.ts",
-      "newTitle": "through the API, with the real paper venue > a paper sector values paper ETH at paper-dex's price; a live one has no source until you choose",
+      "newTitle": "through the API, with the real paper venue > a paper sector values paper ETH at paper-net's price; a live one has no source until you choose",
       "tier": "T3",
       "status": "mapped"
     },

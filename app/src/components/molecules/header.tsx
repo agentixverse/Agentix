@@ -13,8 +13,11 @@ import {
 } from "@/components/atoms/breadcrumb";
 import { SidebarTrigger } from "@/components/atoms/sidebar";
 import { useMissionPanelsStore } from "@/stores/mission-panels-store";
+import { useMissionSurfacesStore } from "@/stores/mission-surfaces-store";
+import { useOrbSurfacesStore } from "@/stores/orb-surfaces-store";
 import { useStrategyPanelsStore } from "@/stores/strategy-panels-store";
 import { cn } from "@/utils";
+import { useRightPaneOpen } from "@/components/molecules/right-pane";
 
 /**
  * ── TWO THINGS THIS BREADCRUMB USED TO CLAIM (R24, rotation #14) ──────────
@@ -73,25 +76,9 @@ const formatPathSegment = (segment: string): string => {
 
 const Header = () => {
   const pathname = usePathname();
-  const {
-    chartOpen,
-    inspectorOpen,
-    paneDrawerOpen,
-    toggleChart,
-    toggleInspector,
-    togglePaneDrawer,
-  } = useMissionPanelsStore();
-
-  const {
-    bottomOpen: strategyBottomOpen,
-    inspectorOpen: strategyInspectorOpen,
-    toggleBottom: toggleStrategyBottom,
-    toggleInspector: toggleStrategyInspector,
-  } = useStrategyPanelsStore();
+  const rightPaneOpen = useRightPaneOpen();
 
   const segments = pathname?.slice(1).split("/").filter(Boolean) || [];
-  const isMissionDetail = /^\/missions\/\d+(?:\/|$)/.test(pathname ?? "");
-  const isStrategyDetail = /^\/observatory\/strategies\/[^/]+(?:\/|$)/.test(pathname ?? "");
 
   return (
     <header className="flex h-11 shrink-0 items-center justify-between gap-2 sticky top-0 z-30 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 border-b">
@@ -134,8 +121,57 @@ const Header = () => {
         </Breadcrumb>
       </div>
 
+      {/* The page's panel toggles live in the header only while no right pane is open; an open pane carries
+          them in its own top bar, at the same top-right spot (molecules/right-pane.tsx). */}
+      {rightPaneOpen ? null : (
+        <div className="pr-3">
+          <PaneToggles />
+        </div>
+      )}
+    </header>
+  );
+};
+
+export default Header;
+
+/**
+ * The current page's panel toggles (bottom panel, right pane, the mission inspector). One component, shown by
+ * the header when no right pane is open and by the open pane's top bar otherwise, always at the top-right.
+ */
+export function PaneToggles() {
+  const pathname = usePathname();
+  const {
+    chartOpen,
+    inspectorOpen,
+    toggleChart,
+    toggleInspector,
+  } = useMissionPanelsStore();
+
+  const {
+    open: paneSurfacesOpen,
+    setOpen: setPaneSurfacesOpen,
+  } = useMissionSurfacesStore();
+
+  const {
+    open: orbSurfacesOpen,
+    setOpen: setOrbSurfacesOpen,
+  } = useOrbSurfacesStore();
+
+  const {
+    bottomOpen: strategyBottomOpen,
+    inspectorOpen: strategyInspectorOpen,
+    toggleBottom: toggleStrategyBottom,
+    toggleInspector: toggleStrategyInspector,
+  } = useStrategyPanelsStore();
+
+  const isMissionDetail = /^\/missions\/\d+(?:\/|$)/.test(pathname ?? "");
+  const isStrategyDetail = /^\/observatory\/strategies\/[^/]+(?:\/|$)/.test(pathname ?? "");
+  const isOrbDetail = /^\/observatory\/orbs\/\d+(?:\/|$)/.test(pathname ?? "");
+
+  return (
+    <>
       {isMissionDetail && (
-        <div className="flex items-center gap-1 pr-3 shrink-0">
+        <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
             onClick={toggleInspector}
@@ -170,14 +206,14 @@ const Header = () => {
           </button>
           <button
             type="button"
-            onClick={togglePaneDrawer}
-            aria-pressed={paneDrawerOpen}
-            title={paneDrawerOpen ? "Hide right pane drawer" : "Show right pane drawer"}
-            aria-label={paneDrawerOpen ? "Hide right pane drawer" : "Show right pane drawer"}
+            onClick={() => setPaneSurfacesOpen(!paneSurfacesOpen)}
+            aria-pressed={paneSurfacesOpen}
+            title={paneSurfacesOpen ? "Hide right pane drawer" : "Show right pane drawer"}
+            aria-label={paneSurfacesOpen ? "Hide right pane drawer" : "Show right pane drawer"}
             data-testid="toggle-pane-drawer"
             className={cn(
               "grid size-7 place-items-center rounded-lg transition-colors cursor-pointer",
-              paneDrawerOpen
+              paneSurfacesOpen
                 ? "bg-accent/90 text-foreground"
                 : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
             )}
@@ -188,7 +224,7 @@ const Header = () => {
       )}
 
       {isStrategyDetail && (
-        <div className="flex items-center gap-1 pr-3 shrink-0">
+        <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
             onClick={toggleStrategyBottom}
@@ -223,8 +259,27 @@ const Header = () => {
           </button>
         </div>
       )}
-    </header>
-  );
-};
 
-export default Header;
+      {isOrbDetail && (
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => setOrbSurfacesOpen(!orbSurfacesOpen)}
+            aria-pressed={orbSurfacesOpen}
+            title={orbSurfacesOpen ? "Hide surfaces panel" : "Show surfaces panel"}
+            aria-label={orbSurfacesOpen ? "Hide surfaces panel" : "Show surfaces panel"}
+            data-testid="toggle-orb-surfaces-panel"
+            className={cn(
+              "grid size-7 place-items-center rounded-lg transition-colors cursor-pointer",
+              orbSurfacesOpen
+                ? "bg-accent/90 text-foreground"
+                : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
+            )}
+          >
+            <PanelRight className="size-4" strokeWidth={1.75} />
+          </button>
+        </div>
+      )}
+    </>
+  );
+}

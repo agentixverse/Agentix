@@ -116,8 +116,8 @@ fn static_refusals_reject_v1_impure_cel_dead_wait_and_undeclared_set() {
     let impure = json!({
         "agentix": 2,
         "name": "impure-cel",
-        "uses": { "main": { "orb": "paper-net" }, "scout": { "thread": "scout" } },
-        "tree": { "id": "w", "kind": "wait", "if": "now > 0 && scout.ask({'prompt': 'hi'})" }
+        "uses": { "main": { "orb": "paper-net" }, "tg": { "thread": "telegram" } },
+        "tree": { "id": "w", "kind": "wait", "if": "sys.now > 0 && tg.send({'text': 'hi'})" }
     });
     let r2: Value = serde_json::from_str(&check(&impure.to_string(), &surf)).unwrap();
     assert_eq!(r2["passed"], json!(false));
@@ -151,4 +151,40 @@ fn static_refusals_reject_v1_impure_cel_dead_wait_and_undeclared_set() {
     let r4: Value = serde_json::from_str(&check(&bad_set.to_string(), &surf)).unwrap();
     assert_eq!(r4["passed"], json!(false));
     assert!(r4["refusals"].as_array().unwrap().iter().any(|r| r["code"] == "set.undeclared_state"));
+}
+
+/// The system's names (docs/reference/composer/system.mdx): never declared, `sys.now` the clock, bare `now` nothing.
+#[test]
+fn sys_is_the_system() {
+    let surf = surface();
+    let run = |doc: Value| -> Value { serde_json::from_str(&check(&doc.to_string(), &surf)).unwrap() };
+    let codes = |out: &Value| -> Vec<String> { out["refusals"].as_array().unwrap().iter().map(|r| r["code"].as_str().unwrap().to_string()).collect() };
+
+    // `sys.now` wakes a wait; `sys.scout.ask` and `sys.journal.note` need no `uses`.
+    let ok = run(json!({
+        "agentix": 2, "name": "ok", "uses": { "main": { "orb": "paper-net" } },
+        "tree": { "id": "r", "kind": "line", "children": [
+            { "id": "w", "kind": "wait", "if": "sys.now > 0" },
+            { "id": "n", "kind": "call", "tool": "sys.journal.note", "input": { "text": "hi" } },
+            { "id": "a", "kind": "call", "tool": "sys.scout.ask", "try": true, "input": { "prompt": "go?", "output_schema": { "type": "object", "properties": { "go": { "type": "boolean" } } } }, "as": "res" },
+            { "id": "l", "kind": "let", "values": { "go": "res.ok && res.value.go", "m": "sys.mode" } }
+        ] }
+    }));
+    assert_eq!(ok["passed"], json!(true), "{ok}");
+
+    // Bare `now` is just an unknown name.
+    let bare = run(json!({ "agentix": 2, "name": "b", "uses": { "main": { "orb": "paper-net" } }, "tree": { "id": "w", "kind": "wait", "if": "now > 0" } }));
+    assert!(codes(&bare).contains(&"cel.unknown_name".to_string()), "{bare}");
+
+    // An unknown field, an unknown system tool, and a note with no text.
+    let bad = run(json!({
+        "agentix": 2, "name": "bad", "uses": { "main": { "orb": "paper-net" } },
+        "tree": { "id": "r", "kind": "line", "children": [
+            { "id": "w", "kind": "wait", "if": "sys.clock > 0" },
+            { "id": "x", "kind": "call", "tool": "sys.scout.trade", "input": {} },
+            { "id": "n", "kind": "call", "tool": "sys.journal.note", "input": {} }
+        ] }
+    }));
+    let c = codes(&bad);
+    assert!(c.contains(&"cel.unknown_name".to_string()) && c.contains(&"call.unknown_tool".to_string()) && c.contains(&"call.missing_input".to_string()), "{bad}");
 }

@@ -16,7 +16,7 @@ The full contract is in [simulated & fork-mode threads](/reference/threads/paper
 - **Sector mode (`paper` vs `live`)** is the single rule for whether money is real:
   - A **`live` sector** runs real money only (`simulated: true` threads are refused).
   - A **`paper` sector** never touches real money — it accepts `simulated: true` threads and real threads declaring `capabilities.fork: true`.
-- **Local fake networks** (`paper-net` + `paper-dex`) own their own state, synthetic prices, order matching, and `statement` — they are self-contained threads, not hollow shells wrapped by a host shim.
+- **The local fake network** (`paper-net`) is one thread: made-up prices, offline. On its orbs the paper venue keeps the account (balances, order matching, the statement), from the kit, inside `paper-net`'s own sandbox.
 - **External fake networks** (`binance-testnet`, `truemarkets-uat`) own their state externally and publish `statement` — using the **exact same host and UI contract** as local fake networks.
 - **Fork-capable real threads** (`capabilities.fork: true`) implement their own fork mode (optionally importing Agentix's reusable fork-kit helper library, or wiring a chain fork or bespoke simulator).
 
@@ -34,7 +34,7 @@ When running a `fork`-capable real thread in a `paper` sector or backtest, the h
 
 - **Host UI owns** standardized, read-only cross-orb views: **Holdings** (from `statement`), **Positions**, **Performance / Analytics**, **Kill Switches & Policy**, **Approvals**, and **Credentials** (`capabilities.credentials.fields`, rendered strictly outside thread iframes).
 - **Thread UI owns** venue-specific account management (leverage, internal transfers, claiming rewards, or a local fake network's own faucet/reset) via declared Thread UI actions.
-- **Zero host funding chrome:** there is no `+ Deposit` button on Orb Holdings and no mandatory starting-balance form when creating an orb. Local fake networks start with sensible defaults (for example, `paper-net` starts with 10,000 paper USDC and automatically attaches `paper-dex`), and any faucet or reset lives inside the thread's own UI.
+- **Zero host funding chrome:** there is no `+ Deposit` button on Orb Holdings and no mandatory starting-balance form when creating an orb. Local fake networks start with sensible defaults (for example, `paper-net` starts with 10,000 paper USDC), and any faucet or reset lives inside the thread's own UI.
 
 ## Roadmap: v2 retroactive Auto-Fork
 

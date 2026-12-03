@@ -80,7 +80,7 @@ describe("your price source", () => {
     const add = (name: string, implementing: string[], simulated = false) =>
       db.run("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES (?, ?, '1.0.0', ?, 'installed', 1)", [`h-${name}`, name, MANIFEST(name, implementing, simulated)]);
     add("oracle", ["quote"]);
-    add("paper-dex", ["quote"], true);
+    add("paper-net", ["quote"], true);
     add("paper-network", ["trade"], true);
     add("venue", ["trade"]);
     const asked: { thread: string; uri: string }[] = [];
@@ -145,22 +145,12 @@ describe("your price source", () => {
     await expect(v.value(USDC(1n), { mode: "paper" })).rejects.toThrow("more than one");
   });
 
-  test("two on one orb are a guess too, even with another to fall back on", async () => {
-    const { db, v, add } = world();
-    add("one-dex", ["quote"], true);
-    add("two-dex", ["quote"], true);
-    db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c', 'S', 'paper', 'active', 1)");
-    db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'o', 'n', 'o', 'connected', 1)");
-    for (const [name, role] of [["one-dex", "network"], ["two-dex", "extension"]]) db.run("INSERT INTO threads (orb_id, release_hash, name, role, state, created_at) VALUES (1, (SELECT hash FROM thread_registry WHERE name = ?), ?, ?, 'attached', 1)", [name!, name!, role!]);
-    await expect(v.value(USDC(1n), { mode: "paper", orbId: 1 })).rejects.toThrow("more than one paper venue serves quotes here");
-  });
-
   test("a paper sector uses the paper venue's prices, whatever you chose for live", async () => {
     const { db, v, asked, replies } = world();
     setPriceSource(db, "oracle");
-    replies["paper-dex"] = at("1", Date.now());
-    expect((await v.value(USDC(1n), { mode: "paper" })).source).toBe("paper-dex");
-    expect(asked.map((a) => a.thread)).toEqual(["paper-dex"]);
+    replies["paper-net"] = at("1", Date.now());
+    expect((await v.value(USDC(1n), { mode: "paper" })).source).toBe("paper-net");
+    expect(asked.map((a) => a.thread)).toEqual(["paper-net"]);
   });
 
   test("two paper venues serving prices: refused, not guessed between", async () => {
@@ -194,7 +184,7 @@ describe("through the API, with the real paper venue", () => {
     }
   });
 
-  test("a paper sector values paper ETH at paper-dex's price; a live one has no source until you choose", async () => {
+  test("a paper sector values paper ETH at paper-net's price; a live one has no source until you choose", async () => {
     const dir = mkdtempSync(join(tmpdir(), "agentix-v-"));
     const threads = mkdtempSync(join(tmpdir(), "agentix-vt-"));
     cpSync(join(import.meta.dir, "../../../threads"), threads, { recursive: true });
@@ -221,7 +211,7 @@ describe("through the API, with the real paper venue", () => {
     await installEverythingOver(call, paper.id);
     const r = await call("POST", `/sectors/${paper.id}/value`, { money });
     expect(r.status).toBe(200);
-    expect(r.body.source).toBe("paper-dex");
+    expect(r.body.source).toBe("paper-net");
     expect(r.body.usd.asset).toBe("fiat:usd");
     const dollars = Number(BigInt(r.body.usd.amount) / 100000000n);
     expect(dollars).toBeGreaterThan(4000);
@@ -235,7 +225,7 @@ describe("through the API, with the real paper venue", () => {
     expect(none.status).toBe(409);
     expect(none.body.error).toContain("no price source");
     expect((await call("PUT", "/price_source", { thread: "paper-net" })).status).toBe(409);
-    expect((await call("PUT", "/price_source", { thread: "paper-dex" })).status).toBe(200);
-    expect((await call("POST", `/sectors/${live.id}/value`, { money })).body.source).toBe("paper-dex");
+    expect((await call("PUT", "/price_source", { thread: "paper-net" })).status).toBe(200);
+    expect((await call("POST", `/sectors/${live.id}/value`, { money })).body.source).toBe("paper-net");
   }, 30_000);
 });

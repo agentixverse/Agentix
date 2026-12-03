@@ -168,7 +168,7 @@ Each rule is checked at install from the manifest alone, except the two marked *
 | `trade: { "perp::isolated": { … } }` | a mode with a spec, but not built, is refused |
 | `trade: { spot: { sides: ["long", "short"], … } }` | `spot` only opens long: shorting is a mode of its own |
 | `trade` with no `instruments` | sizes can't be checked |
-| `trade` on a thread with neither `network` nor `requires` | it has no orb to trade for |
+| `trade` on a thread with no `network` | it has no orb to trade for |
 | `network` with no `statement`, and not `simulated` | nothing to reconcile against |
 | `custody: "thread"` with `sign` | it holds its own keys, so it never asks the wallet |
 | `custody: "wallet"` with no `sign` | it could never act |

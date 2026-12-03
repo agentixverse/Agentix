@@ -20,7 +20,7 @@ function freshDb() {
   const db = openDatabase(join(dir, "agentix.db"));
   migrate(db);
   discoverReleases(db, THREADS_DIR, dir, () => {});
-  for (const name of ["paper-net", "paper-dex", "binance-testnet", "indicators"]) {
+  for (const name of ["paper-net", "binance-testnet", "indicators"]) {
     const rel = listReleases(db).find((r) => r.name === name && r.state === "scanned");
     if (rel) trustRelease(db, rel.hash);
   }
@@ -63,7 +63,6 @@ describe("Undeployed template visibility & unconnected orb login_refused isolati
         sector_id: sector.id,
         name: "Binance Testnet",
         network: "binance-testnet",
-        extensions: [],
       });
       expect(orb.state).toBe("created");
 
@@ -103,7 +102,6 @@ describe("Undeployed template visibility & unconnected orb login_refused isolati
         sector_id: sector.id,
         name: "Paper Desk",
         network: "paper-net",
-        extensions: ["paper-dex"],
         starting: [{ asset: "fiat:usd", amount: "100000000000", decimals: 8 }],
       });
       const { orb: orb2 } = orbs.createOrb(db, {
@@ -111,7 +109,6 @@ describe("Undeployed template visibility & unconnected orb login_refused isolati
         sector_id: sector.id,
         name: "Binance Testnet",
         network: "binance-testnet",
-        extensions: [],
       });
 
       const { template } = createTemplateFile(db, {

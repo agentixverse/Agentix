@@ -11,13 +11,13 @@ Everything outside the tree is a **thread**: market venues (`binance-testnet`, `
 
 1. **Capabilities (`uses`) — Object-Capability Scoping**
    - Holding a handle in `uses` is both the scope and the authorization to talk to that capability. There are zero ambient capabilities.
-   - Exactly two capability kinds exist: `{ "orb": "<network>" }` (an authenticated trading account scope with `orb_id = N`, carrying its credentials, rooms, and attached tools) and `{ "thread": "<name>" }` (a global/stateless thread scope with `orb_id = 0`, such as `indicators`, `scout`, or `telegram`).
+   - Exactly two capability kinds exist: `{ "orb": <orb id> }` (an authenticated trading account scope with `orb_id = N`, carrying its credentials, rooms, and attached tools) and `{ "thread": "<name>" }` (a global/stateless thread scope with `orb_id = 0`, such as `indicators`, `scout`, or `telegram`).
 2. **Rooms (`rooms`) — Continuous State (`subscribe`)**
    - Every room delivers a newest-first list replaced whole, exposed in CEL with a fixed 3-field envelope: `{ body, as_of, age }`.
    - Room patterns are written relative to their `from` handle in `uses` (for example, `"from": "main", "room": "market.{assets}.bar.5m"`), so swapping venues or switching to a paper/fork sector changes `uses`, never the tree.
 3. **Tools (`call`) — Three Host-Enforced Safety Classes**
    - **`pure: true` (Compute):** deterministic, zero side effects (such as `indicators.ema` or `indicators.atr`). Callable directly inside CEL expressions and resolved via Cap'n Web pipelined pure-gather plans before state commits.
-   - **`effect` (`pure: false`, non-money):** channels, agent prompts, and stateful reads (`tg.send`, `tg.ask`, `scout.ask`, `scout.notify`). Refused in CEL at `check()`; invoked only through a `call` leaf and journaled before dispatch.
+   - **`effect` (`pure: false`, non-money):** channels, agent prompts, and stateful reads (`tg.send`, `tg.ask`, `sys.scout.ask`, `sys.scout.notify`). Refused in CEL at `check()`; invoked only through a `call` leaf and journaled before dispatch.
    - **`money` (`trade`, `amend`, `cancel`, `close`, `transfer`):** refused in CEL at `check()`. Invoked only through a `call` leaf on an `orb` capability, routed exclusively through the Door, and automatically commits the mission when passed.
 4. **Fractal Tree (`tree`) — 9 Primitives Total**
    - **5 Combinators:** `line`, `if`, `all`, `race`, `watch`
@@ -31,14 +31,14 @@ rooms:  bars (5m from main), quotes (quote from main)
 line "SOL SMC Sweep"
   wait  "5m SSL sweep + OB reclaim"        if: bars.body[0].low < indicators.min(...) && ...
   let   "capture_sweep"                    sweep_low, atr
-  call  "scout_check"  scout.ask           try: true, deadline: 60s -> scout_res
+  call  "scout_check"  sys.scout.ask           try: true, deadline: 60s -> scout_res
   let   "resolve_verdict"                  verdict
   if    "enter_if_go"                      if: verdict.go
     call  "entry_buy"   main.trade         market buy -> entry (auto-commits mission)
     call  "place_stop"  main.trade         stop_loss  -> stop_ord (live Door handle)
     race  "exits"
       wait  "stop_filled"                  if: stop_ord.state == 'filled'
-      wait  "target_or_timeout"            if: bars.body[0].close >= target || (now - entry.at) >= max_hold_ms
+      wait  "target_or_timeout"            if: bars.body[0].close >= target || (sys.now - entry.at) >= max_hold_ms
       wait  "shock_exit"                   if: quotes.body[0].bid <= stop * 0.99
       watch "trail_stop"  on: bars         if: bars.body[0].close >= entry.price + risk -> set high_water + main.amend
     if    "exit_cleanup"                   if: stop_ord.state != 'filled'
@@ -55,7 +55,7 @@ line "SOL SMC Sweep"
 | 3 | [Uses, Inputs & Rooms](/reference/composer/uses-inputs-rooms) | Object-capability handles, read-only inputs, and relative room subscriptions |
 | 4 | [Tool Outputs](/reference/composer/tool-outputs) | Standardized `TryResult<T>`, live `OrderHandle`, and channel/agent contracts |
 | 5 | [Combinators](/reference/composer/groups/line) & [Leaves](/reference/composer/blocks/overview) | The 5 combinators and 4 leaves that compose every strategy tree |
-| 6 | [CEL](/reference/composer/cel) & [Types](/reference/composer/types) | The 3 strict syntax laws, `now` clock, pure tool calls, and static typing |
+| 6 | [CEL](/reference/composer/cel) & [Types](/reference/composer/types) | The 3 strict syntax laws, `sys.now` clock, pure tool calls, and static typing |
 | 7 | [Protection](/reference/composer/protection) | Static classification of `venue`, `venue_and_harness`, `harness_only`, and `none` |
 | 8 | [Runtime](/reference/composer/runtime) | Two-phase Cap'n Web Pure Gather Plan + synchronous commit/outbox cycle |
 | 9 | [Deployments](/reference/composer/deployments), [Missions](/reference/composer/missions) & [Agent Channel](/reference/composer/agent-channel) | How strategies deploy, explore, run, and collaborate safely with the Scout |

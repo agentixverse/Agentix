@@ -12,7 +12,7 @@ Each flow ends with something you can run and see, and each stands on the one be
 | Flow | You can see | Status |
 |---|---|---|
 | **01 Boot** | `bun run dev` starts, recovers, reports readiness, shuts down cleanly | Done |
-| **02 Paper orb** | create a paper orb with paper-net and paper-dex; retry-safe | Done |
+| **02 Paper orb** | create a paper orb with paper-net; retry-safe | Done |
 | **03 Sandbox** | threads run in workerd with scope fixed at start; no outbound unless a thread declares `hosts`, and then public addresses only | Done |
 | **04 Door and actions** | open and close through the door, with action ids, `unknown`, and boot recovery | Done, for trades. Transfers and signatures aren't built, and a manual mission has no deployment until Flow 07 |
 | **05 Reflex** | one block runs over history, then live, unchanged | Done. A deployment is created already deployed; fitting, pause and wind-down come in Flow 07 |
@@ -22,7 +22,7 @@ Each flow ends with something you can run and see, and each stands on the one be
 
 ## The "it works" test
 
-A candle sniffer enters, arms a stop, survives a restart, and closes with a reconciled fill. It runs once over replayed history and once against paper-dex live, with no strategy code changed.
+A candle sniffer enters, arms a stop, survives a restart, and closes with a reconciled fill. It runs once over replayed history and once against paper-net live, with no strategy code changed.
 
 ## After that
 

@@ -3,6 +3,7 @@
 // is `worker.terminate()`. Fills and stops use the old engine's book and money terms (decision
 // 20), except a stop reaches `firedInBar` in the shape the venue passes (`paper-core.js:376`),
 // so a stop fires at its trigger inside the bar, never at the next open.
+import type { SystemContext } from "../composer/system";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
@@ -265,7 +266,7 @@ export function* streamBatchEvents(input: {
     const bars = history.bars;
     const stepMs = history.ms;
     let idx = 0;
-    const window: { time: number; open: number; high: number; low: number; close: number; volume: number }[] = [];
+    const window: { time: number; open: number; high: number; low: number; close: number; volume: number | null }[] = [];
     streams.push({
       kind: "data",
       room,
@@ -441,6 +442,8 @@ export type Batch = {
   scout_pass?: boolean;
   /** Build plan 10.1d (F21 / D2): exact unsupplied connections for composer load/run context (empty live). */
   unsupplied?: string[];
+  /** What the strategy reads as `sys.*` (composer/system.ts). */
+  sys?: SystemContext;
 };
 export type Ask = { id: string; mission: number; block: string; block_id?: string; to: string; body: unknown };
 
@@ -494,7 +497,7 @@ async function replayCosts(batch: Batch, costs: Costs, link: Link): Promise<Repl
   const missionBook = new Map<number, number>(); // recorded id -> book id
   const recordedOf = (bookId: number) => missionAlias.get(bookId) ?? bookId;
   const noteMission = (recorded: number) => { pendingRecorded.push(recorded); };
-  const book: Book = { orb: { id: 0, sectorId: 0, state: "connected", sectorActive: true, traders: 1, rules: batch.rules, kills: NO_KILLS }, missions: new Map(), next: 0 };
+  const book: Book = { orb: { id: 0, sectorId: 0, state: "connected", sectorActive: true, trades: true, rules: batch.rules, kills: NO_KILLS }, missions: new Map(), next: 0 };
   const openMission = () => {
     for (const [id, m] of book.missions) {
       if (m.state !== "closed") return m;
@@ -1570,12 +1573,36 @@ type DoorReply = {
   const missingTool = (tool: string) => new Error(`no compatible recorded answer for ${tool} in this window; declare in_test: "skip" for optional effects`);
 
   /** Money goes through the replay door. Effectful thread calls wait for their recorded replies. */
+  /** A block that failed with no `try` aborts its mission. Holding money, it is flattened as live does it (the kill
+   *  `mission_aborted`): its resting stops cancelled, its position closed at market, the raise on the report. */
+  const abortedSeen = new Set<number>();
+  const flattenAborted = (ans: { trace?: { lines?: { mission: number; block: string; to: string }[] } }) => {
+    for (const line of ans.trace?.lines ?? []) {
+      if (line.to !== "failed" || abortedSeen.has(line.mission)) continue;
+      abortedSeen.add(line.mission);
+      const found = [...book.missions.entries()].find(([id, m]) => recordedOf(id) === line.mission && m.state !== "closed");
+      if (!found || found[1].state !== "live") continue;
+      const [bookId, m] = found;
+      kills.push({ at: lastEventAt, id: `mission_aborted:mission-${line.mission}`, level: "flatten", change: "raised" });
+      for (let i = stops.length - 1; i >= 0; i--) if (stops[i]!.ask.mission === line.mission) stops.splice(i, 1);
+      closeMission({ mission: bookId, id: `abort:${line.mission}`, to: "abort", body: { order: { side: testFills.closeSide, type: "market" } } } as unknown as Ask, m, undefined);
+    }
+  };
+
   const handleCommit = async (ans: { answer?: string; outbox?: Ask[] }) => {
     for (const ask of ans.outbox ?? []) {
       const v2 = ReplayV2Body.safeParse(ask.body ?? {});
-      if (ask.to === "scout" || ask.to === "journal" || ask.to === "user" || (v2.success && v2.data.tool.startsWith("scout."))) {
-        if (batch.scout_pass === true && v2.success && v2.data.tool === "scout.ask") {
-          takeConnection(ask.to, { ask: ask.id, value: { answered: true, value: true } }, ask.id);
+      // A strategy's note in a test is part of the calculation, not the record: it is dropped, and nothing waits on it.
+      if (ask.to === "journal" && (ask.body as { type?: unknown } | undefined)?.type === "note") continue;
+      if (ask.to === "scout" || ask.to === "journal" || ask.to === "user" || (v2.success && v2.data.tool.startsWith("sys."))) {
+        const yes = batch.scout_pass === true && v2.success && v2.data.tool === "sys.scout.ask" ? scoutYes((v2.data.input as { output_schema?: unknown } | undefined)?.output_schema) : null;
+        if (yes) {
+          // The answer itself, typed by the ask's output_schema (agent-channel): the composer binds it as the value.
+          takeConnection(ask.to, { ask: ask.id, value: yes.value }, ask.id);
+        } else if (batch.scout_pass === true && v2.success && v2.data.tool === "sys.scout.ask") {
+          // A yes the schema can't decide on its own (a size with no default) is not invented: the ask fails, so a
+          // `try` call binds ok: false and the strategy's own fallback runs.
+          take({ kind: "connection", id: ask.id, connection: ask.to, error: { kind: "unanswered", message: "the Scout gives no answer in this test: the ask's output_schema decides no value", ask: ask.id } });
         } else {
           unmatched.push({ at: lastEventAt, connection: ask.to, tool: v2.success ? v2.data.tool : ask.id });
           if (v2.success) {
@@ -1609,17 +1636,16 @@ type DoorReply = {
       const report = await doorAsk(ask);
       // Market orders queued in `pending` reply when `deliverPending` fills them (with real net qty & fill price).
       if (pending.some((p) => p.askId === ask.id)) continue;
-      const replyBody = report.error
-        ? {
-            ask: ask.id,
-            status: report.status,
-            ...(report.reason !== undefined ? { reason: report.reason } : {}),
-            error: { ...report.error, ask: ask.id },
-          }
-        : report.value !== undefined
-          ? { ask: ask.id, value: report.value }
-          : report;
-      takeConnection(ask.to, replyBody, ask.id);
+      // A refusal or failure reaches the strategy as an error, exactly as live's runtime sends it: the call fails, so
+      // without `try` the mission is aborted (and, holding money, flattened), and with `try` it binds `ok: false`.
+      if (report.error || report.status === "refused" || report.status === "failed") {
+        take({
+          kind: "connection", id: ask.id, connection: ask.to,
+          error: { kind: report.error?.kind ?? (report.status === "refused" ? "refused" : "venue"), message: report.error?.message ?? report.reason ?? "order failed", ask: ask.id },
+        });
+        continue;
+      }
+      takeConnection(ask.to, report.value !== undefined ? { ask: ask.id, value: report.value } : report, ask.id);
     }
   };
 
@@ -1680,6 +1706,7 @@ type DoorReply = {
       }
       if (ans.answer === "commit") {
         await handleCommit(ans);
+        flattenAborted(ans as Parameters<typeof flattenAborted>[0]);
         ans = AnswerEnvelope.parse(link.next());
         continue;
       }
@@ -1772,7 +1799,7 @@ type DoorReply = {
   let barCapLeft = 0n;
   // The bar's own cap, measured off an unbounded size (volumeCap only ever caps it by `left`, so an unbounded `left`
   // returns the raw cap, which stays what priced() judges the fill against).
-  const barCapFor = (bar: [number, number, number, number, number, number]): bigint =>
+  const barCapFor = (bar: readonly [number, number, number, number, number, number | null]): bigint =>
     volumeCap(1n << 2048n, qty0.decimals, bar[5], costs.volume_share_bps);
   const fillAt = (idx: number) => {
     const bar = batch.bars[idx]!;
@@ -1849,7 +1876,7 @@ type DoorReply = {
   // A converted strategy reads its instrument's tick as an open value: a test fits it from its own instrument, as the
   // composer manager does when a deployment runs (manager ruling 2026-11-23, (B)). Unfitted, its stop could never be sent.
   const file = batch.file!;
-  const loadCtx = JSON.stringify({ in_test: true, unsupplied: batch.unsupplied ?? [], inputs: batch.values });
+  const loadCtx = JSON.stringify({ in_test: true, unsupplied: batch.unsupplied ?? [], inputs: batch.values, ...(batch.sys ? { sys: batch.sys } : {}) });
   const loaded = JSON.parse(link.load(file, "null", batch.surface!, loadCtx)) as { refused?: string[] };
   if (loaded.refused?.length) throw new Error(`composer load refused: ${loaded.refused.join("; ")}`);
   // Scout history has its own connection. A cause can occur multiple times, so merge by visibility
@@ -1922,6 +1949,10 @@ type DoorReply = {
   await drain();
   for (const { ask } of pendingTools.values()) throw missingTool(ReplayV2Body.parse(ask.body).tool);
   const end = openMission();
+  // A venue with no trade sizes (`volume: null`, room.bar) caps nothing: the report says so instead of filling nothing.
+  if (batch.bars.some((b) => (b as unknown[])[5] === null || (b as unknown[])[5] === undefined)) {
+    fidelity_gaps.push("The venue reports no trade volume, so fills weren't capped by a share of each bar's volume.");
+  }
   const body: Omit<ReplayReport, "hash"> = {
     costs,
     fills,
@@ -1979,3 +2010,27 @@ export function runReplay(batch: Batch) {
   return { report, stop };
 }
 
+/**
+ * The Scout's "yes" in a test (system.mdx, In a test), shaped to what the ask's `output_schema` asks for: a boolean is
+ * true, a field with a `default` takes it, an object is its required fields. Anything the schema doesn't decide on its
+ * own, such as a size with no default, is not guessed: null, and the ask goes unanswered.
+ */
+export function scoutYes(schema: unknown): { value: unknown } | null {
+  if (schema === undefined || schema === null) return { value: true };
+  if (typeof schema !== "object") return null;
+  const s = schema as { type?: unknown; default?: unknown; const?: unknown; properties?: Record<string, unknown>; required?: unknown };
+  if (s.default !== undefined) return { value: s.default };
+  if (s.const !== undefined) return { value: s.const };
+  if (s.type === "boolean") return { value: true };
+  if (s.type === "object") {
+    const out: Record<string, unknown> = {};
+    const required = Array.isArray(s.required) ? (s.required as string[]) : [];
+    for (const key of required) {
+      const field = scoutYes(s.properties?.[key]);
+      if (!field) return null;
+      out[key] = field.value;
+    }
+    return { value: out };
+  }
+  return null;
+}

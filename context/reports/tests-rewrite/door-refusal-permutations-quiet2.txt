@@ -1,0 +1,432 @@
+bun test v1.4.3 (c6da4a4d3)
+
+tests/e2e/permutations.test.ts:
+188 |   for (const row of table("orb")) {
+189 |     for (const [state, want] of Object.entries(row.cells)) {
+190 |       if (want === "—") continue;
+191 |       test(`${row.label} · ${state}`, async () => {
+192 |         expect(ACTIONS[row.label]).toBeDefined();
+193 |         expect(await ACTIONS[row.label]!(state)).toBe(Number(want));
+                                                       ^
+error: expect(received).toBe(expected)
+
+Expected: 200
+Received: 503
+
+      at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:193:50)
+(fail) orb > read balances · created [1.72ms]
+389 |   for (const row of table("release")) {
+390 |     for (const [state, want] of Object.entries(row.cells)) {
+391 |       if (want === "—") continue;
+392 |       test(`${row.label} · ${state}`, async () => {
+393 |         expect(ACTIONS[row.label]).toBeDefined();
+394 |         expect(await ACTIONS[row.label]!(state)).toBe(Number(want));
+                                                       ^
+error: expect(received).toBe(expected)
+
+Expected: 200
+Received: 503
+
+      at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:394:50)
+(fail) release > run it on an orb already pinned to it · installed [500.58ms]
+389 |   for (const row of table("release")) {
+390 |     for (const [state, want] of Object.entries(row.cells)) {
+391 |       if (want === "—") continue;
+392 |       test(`${row.label} · ${state}`, async () => {
+393 |         expect(ACTIONS[row.label]).toBeDefined();
+394 |         expect(await ACTIONS[row.label]!(state)).toBe(Number(want));
+                                                       ^
+error: expect(received).toBe(expected)
+
+Expected: 200
+Received: 503
+
+      at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:394:50)
+(fail) release > run it on an orb already pinned to it · superseded [907.87ms]
+503 |   }, SET_UP);
+504 |   for (const row of table("mission", LIVE_PAGE)) {
+505 |     for (const [state, want] of Object.entries(row.cells)) {
+506 |       test(`${row.label} · ${state}`, async () => {
+507 |         expect(ACTIONS[row.label]).toBeDefined();
+508 |         expect(await ACTIONS[row.label]!(state)).toBe(parseInt(want, 10));
+                                                       ^
+error: expect(received).toBe(expected)
+
+Expected: 200
+Received: 409
+
+      at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:508:50)
+(fail) mission > archive its orb · exploring [3552.29ms]
+44 |   const end = Date.now() + ms;
+45 |   while (Date.now() < end) {
+46 |     if (await check()) return;
+47 |     await Bun.sleep(20);
+48 |   }
+49 |   throw new Error(`timed out waiting for ${what}`);
+                 ^
+error: timed out waiting for mission 53 to be live
+      at until (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:49:13)
+      at async missionIn (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:425:11)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:495:23)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:508:34)
+(fail) mission > archive its orb · live [25058.09ms]
+44 |   const end = Date.now() + ms;
+45 |   while (Date.now() < end) {
+46 |     if (await check()) return;
+47 |     await Bun.sleep(20);
+48 |   }
+49 |   throw new Error(`timed out waiting for ${what}`);
+                 ^
+error: timed out waiting for mission 55 to be closed
+      at until (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:49:13)
+      at async missionIn (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:425:11)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:495:23)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:508:34)
+(fail) mission > archive its orb · closed [16640.05ms]
+91 |     }),
+92 |   ]);
+93 |   const token = () => readFileSync(join(dir, "api.token"), "utf8");
+94 |   const call = async (method: string, path: string, body?: unknown, auth = true) => {
+95 |     // A request that never answers fails here, by name, rather than as a test timeout with no reason.
+96 |     const res = await fetch(`http://127.0.0.1:${port}${path}`, {
+                           ^
+TypeError: ECONNREFUSED: Unable to connect. Is the computer able to access the url?
+  path: "http://127.0.0.1:64656/sectors/4/journal",
+ errno: 0,
+  code: "ECONNREFUSED"
+
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:96:23)
+      at async startTrade (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/fixtures/start-trade.ts:128:33)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:544:23)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:564:34)
+(fail) kills > start a mission · flatten [14341.14ms]
+91 |     }),
+92 |   ]);
+93 |   const token = () => readFileSync(join(dir, "api.token"), "utf8");
+94 |   const call = async (method: string, path: string, body?: unknown, auth = true) => {
+95 |     // A request that never answers fails here, by name, rather than as a test timeout with no reason.
+96 |     const res = await fetch(`http://127.0.0.1:${port}${path}`, {
+                           ^
+TypeError: ECONNREFUSED: Unable to connect. Is the computer able to access the url?
+  path: "http://127.0.0.1:64656/sectors",
+ errno: 0,
+  code: "ECONNREFUSED"
+
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:96:23)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:111:62)
+      at async under (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:528:26)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:542:35)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:564:34)
+(fail) kills > start a mission · freeze [2.41ms]
+91 |     }),
+92 |   ]);
+93 |   const token = () => readFileSync(join(dir, "api.token"), "utf8");
+94 |   const call = async (method: string, path: string, body?: unknown, auth = true) => {
+95 |     // A request that never answers fails here, by name, rather than as a test timeout with no reason.
+96 |     const res = await fetch(`http://127.0.0.1:${port}${path}`, {
+                           ^
+TypeError: ECONNREFUSED: Unable to connect. Is the computer able to access the url?
+  path: "http://127.0.0.1:64656/sectors",
+ errno: 0,
+  code: "ECONNREFUSED"
+
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:96:23)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:111:62)
+      at async under (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:528:26)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:548:27)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:564:34)
+(fail) kills > close a mission · no kill [2.27ms]
+91 |     }),
+92 |   ]);
+93 |   const token = () => readFileSync(join(dir, "api.token"), "utf8");
+94 |   const call = async (method: string, path: string, body?: unknown, auth = true) => {
+95 |     // A request that never answers fails here, by name, rather than as a test timeout with no reason.
+96 |     const res = await fetch(`http://127.0.0.1:${port}${path}`, {
+                           ^
+TypeError: ECONNREFUSED: Unable to connect. Is the computer able to access the url?
+  path: "http://127.0.0.1:64656/sectors",
+ errno: 0,
+  code: "ECONNREFUSED"
+
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:96:23)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:111:62)
+      at async under (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:528:26)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:548:27)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:564:34)
+(fail) kills > close a mission · orb reduce [0.63ms]
+91 |     }),
+92 |   ]);
+93 |   const token = () => readFileSync(join(dir, "api.token"), "utf8");
+94 |   const call = async (method: string, path: string, body?: unknown, auth = true) => {
+95 |     // A request that never answers fails here, by name, rather than as a test timeout with no reason.
+96 |     const res = await fetch(`http://127.0.0.1:${port}${path}`, {
+                           ^
+TypeError: ECONNREFUSED: Unable to connect. Is the computer able to access the url?
+  path: "http://127.0.0.1:64656/sectors",
+ errno: 0,
+  code: "ECONNREFUSED"
+
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:96:23)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:111:62)
+      at async under (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:528:26)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:548:27)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:564:34)
+(fail) kills > close a mission · sector reduce [1.35ms]
+91 |     }),
+92 |   ]);
+93 |   const token = () => readFileSync(join(dir, "api.token"), "utf8");
+94 |   const call = async (method: string, path: string, body?: unknown, auth = true) => {
+95 |     // A request that never answers fails here, by name, rather than as a test timeout with no reason.
+96 |     const res = await fetch(`http://127.0.0.1:${port}${path}`, {
+                           ^
+TypeError: ECONNREFUSED: Unable to connect. Is the computer able to access the url?
+  path: "http://127.0.0.1:64656/sectors",
+ errno: 0,
+  code: "ECONNREFUSED"
+
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:96:23)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:111:62)
+      at async under (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:528:26)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:548:27)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:564:34)
+(fail) kills > close a mission · flatten [0.75ms]
+91 |     }),
+92 |   ]);
+93 |   const token = () => readFileSync(join(dir, "api.token"), "utf8");
+94 |   const call = async (method: string, path: string, body?: unknown, auth = true) => {
+95 |     // A request that never answers fails here, by name, rather than as a test timeout with no reason.
+96 |     const res = await fetch(`http://127.0.0.1:${port}${path}`, {
+                           ^
+TypeError: ECONNREFUSED: Unable to connect. Is the computer able to access the url?
+  path: "http://127.0.0.1:64656/sectors",
+ errno: 0,
+  code: "ECONNREFUSED"
+
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:96:23)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:111:62)
+      at async under (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:528:26)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:548:27)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:564:34)
+(fail) kills > close a mission · freeze [0.79ms]
+91 |     }),
+92 |   ]);
+93 |   const token = () => readFileSync(join(dir, "api.token"), "utf8");
+94 |   const call = async (method: string, path: string, body?: unknown, auth = true) => {
+95 |     // A request that never answers fails here, by name, rather than as a test timeout with no reason.
+96 |     const res = await fetch(`http://127.0.0.1:${port}${path}`, {
+                           ^
+TypeError: ECONNREFUSED: Unable to connect. Is the computer able to access the url?
+  path: "http://127.0.0.1:64656/sectors",
+ errno: 0,
+  code: "ECONNREFUSED"
+
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:96:23)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:111:62)
+      at async under (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:528:26)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:552:27)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:564:34)
+(fail) kills > arm a stop · no kill [1.93ms]
+91 |     }),
+92 |   ]);
+93 |   const token = () => readFileSync(join(dir, "api.token"), "utf8");
+94 |   const call = async (method: string, path: string, body?: unknown, auth = true) => {
+95 |     // A request that never answers fails here, by name, rather than as a test timeout with no reason.
+96 |     const res = await fetch(`http://127.0.0.1:${port}${path}`, {
+                           ^
+TypeError: ECONNREFUSED: Unable to connect. Is the computer able to access the url?
+  path: "http://127.0.0.1:64656/sectors",
+ errno: 0,
+  code: "ECONNREFUSED"
+
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:96:23)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:111:62)
+      at async under (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:528:26)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:552:27)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:564:34)
+(fail) kills > arm a stop · orb reduce [1.04ms]
+91 |     }),
+92 |   ]);
+93 |   const token = () => readFileSync(join(dir, "api.token"), "utf8");
+94 |   const call = async (method: string, path: string, body?: unknown, auth = true) => {
+95 |     // A request that never answers fails here, by name, rather than as a test timeout with no reason.
+96 |     const res = await fetch(`http://127.0.0.1:${port}${path}`, {
+                           ^
+TypeError: ECONNREFUSED: Unable to connect. Is the computer able to access the url?
+  path: "http://127.0.0.1:64656/sectors",
+ errno: 0,
+  code: "ECONNREFUSED"
+
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:96:23)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:111:62)
+      at async under (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:528:26)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:552:27)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:564:34)
+(fail) kills > arm a stop · sector reduce [0.76ms]
+91 |     }),
+92 |   ]);
+93 |   const token = () => readFileSync(join(dir, "api.token"), "utf8");
+94 |   const call = async (method: string, path: string, body?: unknown, auth = true) => {
+95 |     // A request that never answers fails here, by name, rather than as a test timeout with no reason.
+96 |     const res = await fetch(`http://127.0.0.1:${port}${path}`, {
+                           ^
+TypeError: ECONNREFUSED: Unable to connect. Is the computer able to access the url?
+  path: "http://127.0.0.1:64656/sectors",
+ errno: 0,
+  code: "ECONNREFUSED"
+
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:96:23)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:111:62)
+      at async under (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:528:26)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:552:27)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:564:34)
+(fail) kills > arm a stop · flatten [1.08ms]
+91 |     }),
+92 |   ]);
+93 |   const token = () => readFileSync(join(dir, "api.token"), "utf8");
+94 |   const call = async (method: string, path: string, body?: unknown, auth = true) => {
+95 |     // A request that never answers fails here, by name, rather than as a test timeout with no reason.
+96 |     const res = await fetch(`http://127.0.0.1:${port}${path}`, {
+                           ^
+TypeError: ECONNREFUSED: Unable to connect. Is the computer able to access the url?
+  path: "http://127.0.0.1:64656/sectors",
+ errno: 0,
+  code: "ECONNREFUSED"
+
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:96:23)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:111:62)
+      at async under (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:528:26)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:552:27)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:564:34)
+(fail) kills > arm a stop · freeze [1.09ms]
+91 |     }),
+92 |   ]);
+93 |   const token = () => readFileSync(join(dir, "api.token"), "utf8");
+94 |   const call = async (method: string, path: string, body?: unknown, auth = true) => {
+95 |     // A request that never answers fails here, by name, rather than as a test timeout with no reason.
+96 |     const res = await fetch(`http://127.0.0.1:${port}${path}`, {
+                           ^
+TypeError: ECONNREFUSED: Unable to connect. Is the computer able to access the url?
+  path: "http://127.0.0.1:64656/sectors",
+ errno: 0,
+  code: "ECONNREFUSED"
+
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:96:23)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:111:62)
+      at async under (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:528:26)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:556:27)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:564:34)
+(fail) kills > read a mission · no kill [1.04ms]
+91 |     }),
+92 |   ]);
+93 |   const token = () => readFileSync(join(dir, "api.token"), "utf8");
+94 |   const call = async (method: string, path: string, body?: unknown, auth = true) => {
+95 |     // A request that never answers fails here, by name, rather than as a test timeout with no reason.
+96 |     const res = await fetch(`http://127.0.0.1:${port}${path}`, {
+                           ^
+TypeError: ECONNREFUSED: Unable to connect. Is the computer able to access the url?
+  path: "http://127.0.0.1:64656/sectors",
+ errno: 0,
+  code: "ECONNREFUSED"
+
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:96:23)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:111:62)
+      at async under (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:528:26)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:556:27)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:564:34)
+(fail) kills > read a mission · orb reduce [0.63ms]
+91 |     }),
+92 |   ]);
+93 |   const token = () => readFileSync(join(dir, "api.token"), "utf8");
+94 |   const call = async (method: string, path: string, body?: unknown, auth = true) => {
+95 |     // A request that never answers fails here, by name, rather than as a test timeout with no reason.
+96 |     const res = await fetch(`http://127.0.0.1:${port}${path}`, {
+                           ^
+TypeError: ECONNREFUSED: Unable to connect. Is the computer able to access the url?
+  path: "http://127.0.0.1:64656/sectors",
+ errno: 0,
+  code: "ECONNREFUSED"
+
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:96:23)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:111:62)
+      at async under (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:528:26)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:556:27)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:564:34)
+(fail) kills > read a mission · sector reduce [0.86ms]
+91 |     }),
+92 |   ]);
+93 |   const token = () => readFileSync(join(dir, "api.token"), "utf8");
+94 |   const call = async (method: string, path: string, body?: unknown, auth = true) => {
+95 |     // A request that never answers fails here, by name, rather than as a test timeout with no reason.
+96 |     const res = await fetch(`http://127.0.0.1:${port}${path}`, {
+                           ^
+TypeError: ECONNREFUSED: Unable to connect. Is the computer able to access the url?
+  path: "http://127.0.0.1:64656/sectors",
+ errno: 0,
+  code: "ECONNREFUSED"
+
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:96:23)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:111:62)
+      at async under (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:528:26)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:556:27)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:564:34)
+(fail) kills > read a mission · flatten [0.60ms]
+91 |     }),
+92 |   ]);
+93 |   const token = () => readFileSync(join(dir, "api.token"), "utf8");
+94 |   const call = async (method: string, path: string, body?: unknown, auth = true) => {
+95 |     // A request that never answers fails here, by name, rather than as a test timeout with no reason.
+96 |     const res = await fetch(`http://127.0.0.1:${port}${path}`, {
+                           ^
+TypeError: ECONNREFUSED: Unable to connect. Is the computer able to access the url?
+  path: "http://127.0.0.1:64656/sectors",
+ errno: 0,
+  code: "ECONNREFUSED"
+
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:96:23)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:111:62)
+      at async under (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:528:26)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:556:27)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:564:34)
+(fail) kills > read a mission · freeze [0.58ms]
+619 |         const got = await ACTIONS[row.label]!(h);
+620 |         // A draining host's stop is under way already. A second SIGTERM more than a second later means "leave
+621 |         // now" (wireShutdown exits 130), which cut the drain short, so wait for the exit instead.
+622 |         if (state !== "draining") h.proc.kill("SIGTERM");
+623 |         await h.proc.exited;
+624 |         expect(got).toBe(Number(want));
+                          ^
+error: expect(received).toBe(expected)
+
+Expected: 200
+Received: 503
+
+      at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:624:21)
+(fail) host > read balances · open [1337.24ms]
+70 |   });
+71 |   rmSync(run, { recursive: true, force: true }); // gigabytes, by the end of a full run
+72 |   const problems: string[] = [];
+73 |   if (workers.length) problems.push(`workerd outlived its test and was killed:\n${workers.map(({ pid, command }) => `pid ${pid}: ${command}`).join("\n")}`);
+74 |   if (sockets.length) problems.push(`socket folders outlived their host:\n${socketDetails.join("\n")}`);
+75 |   if (problems.length) throw new Error(problems.join("\n"));
+                                                               ^
+error: workerd outlived its test and was killed:
+pid 55687: /Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/node_modules/workerd/bin/workerd serve /tmp/agx-42507-YLtLbu/agentix-p-DFo9kj/sandboxes/composer-1-18924d41/config.capnp
+pid 55715: /Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/node_modules/workerd/bin/workerd serve /tmp/agx-42507-YLtLbu/agentix-p-DFo9kj/sandboxes/composer-2-9e0c9a1f/config.capnp
+pid 55985: /Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/node_modules/workerd/bin/workerd serve /tmp/agx-42507-YLtLbu/agentix-p-DFo9kj/sandboxes/composer-3-77f2ed5f/config.capnp
+pid 56157: /Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/node_modules/workerd/bin/workerd serve /tmp/agx-42507-YLtLbu/agentix-p-DFo9kj/sandboxes/composer-4-fa97db98/config.capnp
+pid 56603: /Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/node_modules/workerd/bin/workerd serve /tmp/agx-42507-YLtLbu/agentix-p-DFo9kj/sandboxes/composer-5-f8242049/config.capnp
+pid 56726: /Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/node_modules/workerd/bin/workerd serve /tmp/agx-42507-YLtLbu/agentix-p-DFo9kj/sandboxes/composer-6-52b53c5b/config.capnp
+socket folders outlived their host:
+agx-c-77f2ed5ff1: composer socket directory
+agx-c-f8242049fc: composer socket directory
+agx-c-52b53c5bb5: composer socket directory
+agx-c-9e0c9a1fbd: composer socket directory
+agx-c-18924d4172: composer socket directory
+agx-c-fa97db9869: composer socket directory
+      at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/fixtures/tmp.ts:75:59)
+(fail) (unnamed) [687.81ms]
+
+ 188 pass
+ 25 fail
+ 396 expect() calls
+Ran 213 tests across 1 file. [521.13s]

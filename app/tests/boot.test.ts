@@ -140,7 +140,9 @@ describe("the guardrails G1–G3 (the master's three)", () => {
     };
   }
   // The bundle hash changes with the code; the test finds whatever the build emitted.
-  const ASSET = `/assets/${readdirSync(join(import.meta.dir, "../dist/assets")).find((f) => f.endsWith(".js")) ?? ""}`;
+  // The entry bundle (index-*.js): lazily loaded chunks such as shiki's grammars sort first and hold no React.
+  const ASSETS = readdirSync(join(import.meta.dir, "../dist/assets"));
+  const ASSET = `/assets/${ASSETS.find((f) => f.startsWith("index-") && f.endsWith(".js")) ?? ASSETS.find((f) => f.endsWith(".js")) ?? ""}`;
 
   test("G1: a script request for a real asset gets the file, before the split", async () => {
     const { base } = await fixture();

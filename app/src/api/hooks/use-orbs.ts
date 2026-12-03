@@ -73,26 +73,21 @@ export const useOrb = (id: number): QueryState<Orb> => {
 /** Build the strict `POST /orbs` body (host-old `CreateOrb` is `z.strictObject`). */
 export function buildCreateOrbBody(
   createData: CreateOrbDto & {
-    dex_registry_id?: string | null;
-    extensions?: string[];
     command_id?: string;
     sectorId?: number;
     starting?: Array<{ asset: string; amount: string; decimals: number }>;
     costs?: Record<string, unknown>;
   },
 ) {
-  const mergedExtensions = Array.from(
-    new Set([...(createData.extensions ?? []), ...(createData.dex_registry_id ? [createData.dex_registry_id] : [])]),
-  );
   return {
     command_id: createData.command_id ?? `orb:${crypto.randomUUID()}`,
     sector_id: createData.sector_id ?? createData.sectorId,
     name: createData.name,
     network: createData.network,
     ...(createData.context !== undefined ? { context: createData.context } : {}),
-    ...(mergedExtensions.length ? { extensions: mergedExtensions } : {}),
     ...(createData.starting !== undefined ? { starting: createData.starting } : {}),
     ...(createData.costs !== undefined ? { costs: createData.costs } : {}),
+    ...(createData.wallet !== undefined ? { wallet: createData.wallet } : {}),
   };
 }
 
@@ -102,8 +97,6 @@ export const useCreateOrb = () => {
   return useMutation({
     mutationFn: async (
       createData: CreateOrbDto & {
-        dex_registry_id?: string | null;
-        extensions?: string[];
         command_id?: string;
         sectorId?: number;
       },
@@ -248,6 +241,24 @@ export const useOrbBalances = (orbId: number | undefined): QueryState<OrbStateme
   return toQueryState(query, "Could not load what this orb holds.");
 };
 
+type UsdMoney = { amount: string; asset: string; decimals: number };
+/** The account's own totals as the venue last stated them (`GET /orbs/:id/account`, statement rule 5), or null. */
+export type VenueTotals = {
+  account: { equity_usd?: UsdMoney; cash_usd?: UsdMoney; margin_used_usd?: UsdMoney; margin_free_usd?: UsdMoney; buying_power_usd?: UsdMoney };
+  as_of: number;
+} | null;
+
+export const useOrbAccount = (orbId: number | undefined) =>
+  useQuery({
+    queryKey: ["orb-account", orbId],
+    queryFn: async () => (await api.get<VenueTotals>(`/orbs/${orbId}/account`)).data,
+    enabled: orbId !== undefined,
+    refetchInterval: 15_000,
+  });
+
+/** A venue-stated USD money as a number of dollars. */
+export const usdNumber = (m: UsdMoney | undefined): number | null => (m ? Number(m.amount) / 10 ** m.decimals : null);
+
 /** The mission states that count as holding (archive rule, machines.ts:79). */
 export const MISSION_HOLDING = ["live", "closing"] as const;
 
@@ -314,23 +325,13 @@ export function archiveOrbRequest(orbId: number): Promise<void> {
   return api.post(`/orbs/${orbId}/archive`).then(() => undefined);
 }
 
-/** Close them first (9.2d): one flatten on the orb, per open mission. */
+/** Liquidate them first (9.2d): one flatten on the orb, per open mission. */
 export function flattenOrbRequest(sectorId: number, orbId: number): Promise<unknown> {
   return api.post(`/sectors/${sectorId}/kill`, {
     scope: { kind: "orb", id: orbId },
     level: "flatten",
     why: "archive this orb",
   }).then(({ data }) => data);
-}
-
-/** Attach an installed extension by its registry name (POST /orbs/:id/threads). */
-export function attachThreadRequest(orbId: number, thread: string): Promise<unknown> {
-  return api.post(`/orbs/${orbId}/threads`, { thread }).then(({ data }) => data);
-}
-
-/** Detach an extension by attachment id (DELETE /orbs/:id/threads/:sub). */
-export function detachThreadRequest(orbId: number, attachmentId: number): Promise<unknown> {
-  return api.delete(`/orbs/${orbId}/threads/${attachmentId}`).then(({ data }) => data);
 }
 
 /** The sector's missions (GET /sectors/:id/missions) — for the kill filter. */

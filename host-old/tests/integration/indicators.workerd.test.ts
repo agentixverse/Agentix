@@ -102,7 +102,6 @@ describe("6.9b: indicators thread and fill price on the door's answer", () => {
       sector_id: sector.id,
       name: "Paper",
       network: "paper-net",
-      extensions: ["paper-dex"],
       starting: [{ amount: "1000000000", asset: "paper:usdc", decimals: 6 }],
     });
     const caller = { thread: "test-caller", orb: orb.id, calls: ["indicators.sma"] };
@@ -142,7 +141,6 @@ describe("6.9b: indicators thread and fill price on the door's answer", () => {
       sector_id: sector.id,
       name: "Paper",
       network: "paper-net",
-      extensions: ["paper-dex"],
       starting: [{ amount: "100000000000", asset: "paper:usdc", decimals: 6 }],
     });
     db.run("UPDATE orbs SET state = 'connected' WHERE id = ?", [orb.id]);
@@ -153,7 +151,7 @@ describe("6.9b: indicators thread and fill price on the door's answer", () => {
       directions: "Buy ETH when close > sma(20) and macd > signal, then verify fill price on the door answer.",
       explore: { every: "1h" },
       connections: {
-        bars: { room: "market.paper-dex.paper:eth-paper:usdc.bar.1h", last: 100, wake: "each" },
+        bars: { room: "market.paper-net.paper:eth-paper:usdc.bar.1h", last: 100, wake: "each" },
         sma20: {
           function: "indicators.sma",
           when: "bars",
@@ -166,7 +164,7 @@ describe("6.9b: indicators thread and fill price on the door's answer", () => {
           deadline: "5s",
           input: "{'real': bars.body.map(b, b.close)}",
         },
-        venue: { trade: "paper-dex", mode: "spot", assets: ["paper:eth", "paper:usdc"] },
+        venue: { trade: "paper-net", mode: "spot", assets: ["paper:eth", "paper:usdc"] },
       },
       tree: {
         id: "t_root",
@@ -248,7 +246,7 @@ describe("6.9b: indicators thread and fill price on the door's answer", () => {
     });
     programs.push(prog);
 
-    const dexThread = db.query("SELECT id FROM threads WHERE orb_id = ? AND name = 'paper-dex'").get(orb.id) as { id: number };
+    const dexThread = db.query("SELECT id FROM threads WHERE orb_id = ? AND name = 'paper-net'").get(orb.id) as { id: number };
     db.query(
       "INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, ?, 1, 'composer', 'exploring', 'm1', 'h', 1)"
     ).run(sector.id);
@@ -260,7 +258,7 @@ describe("6.9b: indicators thread and fill price on the door's answer", () => {
       const close = 4000 + i * i * 0.2;
       return { open: close - 2, high: close + 3, low: close - 3, close, volume: 1000 };
     });
-    await prog.deliver({ kind: "data", id: "b-1", room: "market.paper-dex.paper:eth-paper:usdc.bar.1h", time: Date.now(), body: risingBars });
+    await prog.deliver({ kind: "data", id: "b-1", room: "market.paper-net.paper:eth-paper:usdc.bar.1h", time: Date.now(), body: risingBars });
 
     expect(positionOf(db, 1, "paper:eth")).toBe(999_000_000_000_000_000n);
     // A deployment's save is kept per version (deployments.6); this is the current version's, as the runtime reads it.
@@ -322,7 +320,7 @@ describe("6.9b: indicators thread and fill price on the door's answer", () => {
       const sectorAll = await call("POST", "/sectors", { command_id: `s-${Date.now()}`, name: "Desk", mode: "paper" });
       const sector = sectorAll.body;
       await installEverythingOver(call, sector.id);
-      const orbAll = await call("POST", "/orbs", { command_id: `o-${Date.now()}`, sector_id: sector.id, name: "Paper", network: "paper-net", extensions: ["paper-dex"], starting: [{ amount: "100000000000", asset: "paper:usdc", decimals: 6 }] });
+      const orbAll = await call("POST", "/orbs", { command_id: `o-${Date.now()}`, sector_id: sector.id, name: "Paper", network: "paper-net", starting: [{ amount: "100000000000", asset: "paper:usdc", decimals: 6 }] });
       expect(orbAll.status).toBe(201);
       const orb = orbAll.body;
       // A lane is met only by a connected orb (reflex/lanes.ts): wait for it before deploying.
@@ -333,9 +331,9 @@ describe("6.9b: indicators thread and fill price on the door's answer", () => {
         directions: "Pass when sma is positive.",
         explore: { every: "1s" },
         connections: {
-          bars: { room: "market.paper-dex.paper:eth-paper:usdc.bar.1m", last: 100, wake: "each" },
+          bars: { room: "market.paper-net.paper:eth-paper:usdc.bar.1m", last: 100, wake: "each" },
           sma20: { function: "indicators.sma", when: "bars", deadline: "5s", input: "{'real': bars.body.map(b, b.close), 'time_period': 20}" },
-          venue: { trade: "paper-dex", mode: "spot", assets: ["paper:eth", "paper:usdc"] },
+          venue: { trade: "paper-net", mode: "spot", assets: ["paper:eth", "paper:usdc"] },
         },
         tree: {
           id: "t_root",

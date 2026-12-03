@@ -13,7 +13,7 @@ Every strategy in Agentix is a single JSON document with `"agentix": 2`. The fil
 | `name` | Yes | `string` (`^[a-z0-9-]+$`) | Lowercase strategy slug. |
 | `directions` | No | `string` | Plain-English strategy intent read by the Scout and displayed in Studio. |
 | `explore` | No | `{ "every": "<duration>" }` \| `"once"` | Mission exploration cadence. |
-| `uses` | Yes | `Record<string, Capability>` | Explicit object-capability handles: `{ "orb": "<network>", "in_test"?: ... }` or `{ "thread": "<name>", "in_test"?: ... }`. |
+| `uses` | Yes | `Record<string, Capability>` | Explicit object-capability handles: `{ "orb": <orb id>, "in_test"?: ... }` or `{ "thread": "<name>", "in_test"?: ... }`. |
 | `inputs` | No | `Record<string, InputSpec>` | Read-only parameters: `{ "schema": <JSON Schema>, "by": "fixed" \| "deploy", "default"?: <value> }`. |
 | `rooms` | No | `Record<string, RoomSpec>` | Relative room subscriptions: `{ "from": "<uses-key>", "room": "<pattern>", "assets"?: [...], "last": <int >= 1>, "wake"?: ..., "in_test"?: ... }`. |
 | `tree` | Yes | `Node` | Root node of the fractal strategy tree. |
@@ -62,9 +62,8 @@ This complete `agentix: 2` strategy demonstrates explicit `uses`, `inputs`, rela
   "explore": { "every": "5m" },
 
   "uses": {
-    "main":       { "orb": "binance-testnet" },
+    "main":       { "orb": 1 },
     "indicators": { "thread": "indicators" },
-    "scout":      { "thread": "scout",    "in_test": "skip" },
     "tg":         { "thread": "telegram", "in_test": "skip" }
   },
 
@@ -104,7 +103,7 @@ This complete `agentix: 2` strategy demonstrates explicit `uses`, `inputs`, rela
         "id": "scout_check",
         "kind": "call",
         "title": "Scout confirmation & sizing",
-        "tool": "scout.ask",
+        "tool": "sys.scout.ask",
         "try": true,
         "deadline": "60s",
         "input": {
@@ -156,7 +155,7 @@ This complete `agentix: 2` strategy demonstrates explicit `uses`, `inputs`, rela
               {
                 "id": "warn_slippage",
                 "kind": "call",
-                "tool": "scout.notify",
+                "tool": "sys.scout.notify",
                 "try": true,
                 "input": { "text": { "cel": "'High entry slippage: ' + string(entry.slippage)" } }
               }
@@ -217,7 +216,7 @@ This complete `agentix: 2` strategy demonstrates explicit `uses`, `inputs`, rela
                     "id": "target_or_timeout",
                     "kind": "wait",
                     "title": "Target or 4h timeout",
-                    "if": "bars.body[0].close >= target || (now - entry.at) >= max_hold_ms"
+                    "if": "bars.body[0].close >= target || (sys.now - entry.at) >= max_hold_ms"
                   },
                   {
                     "id": "shock_exit",

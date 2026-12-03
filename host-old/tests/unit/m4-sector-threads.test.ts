@@ -21,7 +21,7 @@ const manifestOf = (name: string) => JSON.parse(readFileSync(join(THREADS, name,
 function world() {
   const db = new Database(":memory:", { strict: true });
   migrate(db);
-  for (const name of ["paper-net", "paper-dex", "binance-testnet", "indicators"]) {
+  for (const name of ["paper-net", "binance-testnet", "indicators"]) {
     const m = manifestOf(name);
     admit(db, Manifest.parse(m), {}, sha256(JSON.stringify(m)), () => {});
   }
@@ -46,7 +46,7 @@ describe("M4: threads installed per sector", () => {
   test("a new sector has nothing installed, and lists every tradespace thread as available", () => {
     const { db, a } = world();
     const rows = listSectorThreads(db, a);
-    expect(rows.map((r) => r.name)).toEqual(["binance-testnet", "indicators", "news", "paper-dex", "paper-net"]);
+    expect(rows.map((r) => r.name)).toEqual(["binance-testnet", "indicators", "news", "paper-net"]);
     expect(rows.find((r) => r.name === "news")!.kind).toBe("data");
     expect(rows.every((r) => !r.installed && r.installed_at === null)).toBe(true);
     expect(rows.find((r) => r.name === "indicators")!.kind).toBe("data");
@@ -70,15 +70,11 @@ describe("M4: threads installed per sector", () => {
 
   test("making an orb from an uninstalled thread answers 409 with the sentence", () => {
     const { db, a } = world();
-    const r = refusal(() => createOrb(db, { command_id: "o-1", sector_id: a, name: "P", network: "paper-net", extensions: ["paper-dex"] }));
+    const r = refusal(() => createOrb(db, { command_id: "o-1", sector_id: a, name: "P", network: "paper-net" }));
     expect(r.status).toBe(409);
-    expect(r.message).toBe(`an orb made by paper-net uses paper-dex and paper-net, which aren't installed in sector ${a}: install them first`);
+    expect(r.message).toBe(`an orb made by paper-net uses paper-net, which isn't installed in sector ${a}: install it first`);
     installSectorThread(db, a, "paper-net");
-    expect(refusal(() => createOrb(db, { command_id: "o-1", sector_id: a, name: "P", network: "paper-net", extensions: ["paper-dex"] })).message).toBe(
-      `an orb made by paper-net uses paper-dex, which isn't installed in sector ${a}: install it first`,
-    );
-    installSectorThread(db, a, "paper-dex");
-    expect(createOrb(db, { command_id: "o-1", sector_id: a, name: "P", network: "paper-net", extensions: ["paper-dex"] }).created).toBe(true);
+    expect(createOrb(db, { command_id: "o-1", sector_id: a, name: "P", network: "paper-net" }).created).toBe(true);
   });
 
   test("scope: one thread, two sectors, installed in only one", () => {
@@ -115,9 +111,9 @@ describe("M4: threads installed per sector", () => {
 describe("M4: a deployment's uses, at check and at deploy", () => {
   const ROOM = "market.test.prices";
   const ext = Manifest.parse({
-    name: "test", version: "1.0.0", author: "test", hosts: [], permissions: [], account: "Test.", requires: { network: "paper@^1" },
+    name: "test", version: "1.0.0", author: "test", hosts: [], permissions: [], account: "Test.", network: { id: "paper", custody: "thread" },
     rooms: { [ROOM]: { body: { type: "object", properties: { x: { type: "number" } } } } },
-    capabilities: { trade: { spot: { order_types: ["market"] } }, instruments: { kinds: ["spot"] } },
+    capabilities: { simulated: true, statement: {}, trade: { spot: { order_types: ["market"] } }, instruments: { kinds: ["spot"] } },
   });
   const file = JSON.stringify({
     agentix: 2, name: "t", explore: { every: "1m" }, directions: "test",
@@ -137,7 +133,7 @@ describe("M4: a deployment's uses, at check and at deploy", () => {
     db.run("INSERT INTO templates (id, command_id, command_hash, name, created_at) VALUES (1, 'c-t', 'h', 'T', 1)");
     db.run("INSERT INTO template_versions (id, template_id, hash, file, created_at) VALUES (1, 1, 'v', ?, 1)", [versionFile]);
     admit(db, ext, {}, sha256("test-1.0.0"), () => {});
-    db.run("INSERT INTO threads (orb_id, release_hash, name, role, state, created_at) VALUES (1, ?, 'test', 'extension', 'attached', 1)", [sha256("test-1.0.0")]);
+    db.run("INSERT INTO threads (orb_id, release_hash, name, role, state, created_at) VALUES (1, ?, 'test', 'network', 'attached', 1)", [sha256("test-1.0.0")]);
     return db;
   }
   const create = (db: Database, cmd: string) => createDeployment(db, { command_id: cmd, version_id: 1, sector_id: 1, trade: TRADE, interval: "1m", file }, null).deployment;
@@ -202,11 +198,11 @@ describe("M4: the migration backfill", () => {
 });
 
 describe("M4 step A: the host's own handles in uses", () => {
-  test("uses.scout passes; a typo like binanse is refused, named", () => {
+  test("the system's roles need no install; a typo like binanse is refused, named", () => {
     const { db, a } = world();
     installSectorThread(db, a, "paper-net");
     expect(() => requireInstalledIn(db, a, ["paper-net", "scout", "user", "journal"], "this deployment")).not.toThrow();
-    const r = refusal(() => requireInstalledIn(db, a, threadsOfFile(JSON.stringify({ uses: { main: { orb: "paper-net" }, scout: { thread: "scout" }, x: { thread: "binanse" } } })), "this deployment"));
+    const r = refusal(() => requireInstalledIn(db, a, threadsOfFile(JSON.stringify({ uses: { main: { orb: "paper-net" }, x: { thread: "binanse" } } })), "this deployment"));
     expect(r.status).toBe(409);
     expect(r.message).toBe(`this deployment uses binanse, which isn't installed in sector ${a}: install it first`);
   });
@@ -215,14 +211,14 @@ describe("M4 step A: the host's own handles in uses", () => {
 describe("M4 step B: an orb's tools say which orb they are for (seq 266)", () => {
   test("the officer, handed a paper orb #1 and a binance-testnet orb #2, sees each tool named for its orb, and no paper: example", () => {
     const { db, a } = world();
-    for (const name of ["paper-net", "paper-dex", "binance-testnet"]) installSectorThread(db, a, name);
-    const paperOrb = createOrb(db, { command_id: "o-p", sector_id: a, name: "P", network: "paper-net", extensions: ["paper-dex"] }).orb;
+    for (const name of ["paper-net", "binance-testnet"]) installSectorThread(db, a, name);
+    const paperOrb = createOrb(db, { command_id: "o-p", sector_id: a, name: "P", network: "paper-net" }).orb;
     const binanceOrb = createOrb(db, { command_id: "o-b", sector_id: a, name: "B", network: "binance-testnet" }).orb;
     db.run("UPDATE orbs SET state = 'connected'");
     const tools = readTools({ db: () => db, tools: () => null }, { by: { kind: "compliance" }, sectorId: a, orbId: null } as never) as Record<string, { description?: string }>;
     const said = (name: string) => tools[name]!.description!;
     expect(said("binance_testnet_depth")).toEndWith(`From binance-testnet, for orb #${binanceOrb.id} (network binance-testnet). Pass only assets that binance_testnet_instruments lists for this orb.`);
-    expect(said("paper_dex_quote")).toEndWith(`From paper-dex, for orb #${paperOrb.id} (network paper-net). Pass only assets that paper_dex_instruments lists for this orb.`);
+    expect(said("paper_net_quote")).toEndWith(`From paper-net, for orb #${paperOrb.id} (network paper-net). Pass only assets that paper_net_instruments lists for this orb.`);
     const binance = Object.entries(tools).filter(([n]) => n.startsWith("binance_testnet_"));
     expect(binance.length).toBeGreaterThan(0);
     for (const [, t] of binance) {

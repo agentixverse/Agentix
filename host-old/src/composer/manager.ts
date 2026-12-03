@@ -13,6 +13,7 @@ import { STOP_WAIT_MS, sweepComposerProcs } from "../sandbox/composer-spawn";
 import { startProgram, type RunningProgram } from "./runtime";
 import { deploymentVersions } from "./store";
 import { tickExplorations } from "./schedule";
+import { openStartFailedIssue, resolveStartFailedIssue } from "../reflex/adjustments";
 
 const ActiveDep = z.object({ id: z.number(), sector_id: z.number(), orb_id: z.number(), state: z.string() });
 
@@ -102,9 +103,11 @@ export function createComposerManager(deps: {
           return;
         }
         running.set(dep.id, prog);
+        resolveStartFailedIssue(d, dep.id);
         deps.log("composer.started", { deployment: dep.id, rooms: prog.rooms.length, sockets: prog.handle.sockets });
       } catch (err) {
         deps.log("composer.start_failed", { deployment: dep.id, error: err instanceof Error ? err.message : String(err) });
+        openStartFailedIssue(d, { id: dep.id, sector_id: dep.sector_id }, err instanceof Error ? err.message : String(err));
       } finally {
         starting.delete(dep.id);
       }
@@ -175,7 +178,7 @@ export function createComposerManager(deps: {
       const prog = m?.deployment_id != null ? running.get(m.deployment_id) : undefined;
       if (prog) await prog.drain();
     }
-    const begun = tickExplorations(d);
+    const begun = tickExplorations(d, undefined, new Set(running.keys()));
     const pendingDepIds = new Set<number>(begun);
     for (const depId of running.keys()) pendingDepIds.add(depId);
     for (const depId of pendingDepIds) {

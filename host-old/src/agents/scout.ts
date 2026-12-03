@@ -135,7 +135,7 @@ function toMessages(entries: Entry[]): ModelMessage[] {
 const MONEY_TOOLS = new Set(["trade", "amend", "cancel", "close", "transfer"]);
 
 /**
- * Validates a `scout.ask` structured reply against its declared `output_schema` (agentix: 2 §4.3).
+ * Validates a `sys.scout.ask` structured reply against its declared `output_schema` (agentix: 2 §4.3).
  * Returns `null` when valid, or a concise error message describing the schema mismatch.
  */
 export function validateScoutAskOutput(output: unknown, outputSchema: unknown): string | null {
@@ -144,11 +144,11 @@ export function validateScoutAskOutput(output: unknown, outputSchema: unknown): 
   const s = schema.data;
   if (s.type === "object") {
     const rec = RecordShape.safeParse(output);
-    if (!rec.success) return "scout.ask output must be a JSON object";
+    if (!rec.success) return "sys.scout.ask output must be a JSON object";
     if (Array.isArray(s.required)) {
       for (const key of s.required) {
         if (typeof key === "string" && !(key in rec.data)) {
-          return `scout.ask output missing required property "${key}"`;
+          return `sys.scout.ask output missing required property "${key}"`;
         }
       }
     }
@@ -160,16 +160,16 @@ export function validateScoutAskOutput(output: unknown, outputSchema: unknown): 
         if (!propSchema.success) continue;
         const val = rec.data[k];
         const pt = propSchema.data.type;
-        if (pt === "boolean" && typeof val !== "boolean") return `scout.ask "${k}" must be boolean`;
-        if (pt === "string" && typeof val !== "string") return `scout.ask "${k}" must be string`;
-        if ((pt === "number" || pt === "integer") && typeof val !== "number") return `scout.ask "${k}" must be number`;
+        if (pt === "boolean" && typeof val !== "boolean") return `sys.scout.ask "${k}" must be boolean`;
+        if (pt === "string" && typeof val !== "string") return `sys.scout.ask "${k}" must be string`;
+        if ((pt === "number" || pt === "integer") && typeof val !== "number") return `sys.scout.ask "${k}" must be number`;
         if (typeof val === "number") {
-          if (pt === "integer" && !Number.isInteger(val)) return `scout.ask "${k}" must be integer`;
+          if (pt === "integer" && !Number.isInteger(val)) return `sys.scout.ask "${k}" must be integer`;
           if (typeof propSchema.data.minimum === "number" && val < propSchema.data.minimum) {
-            return `scout.ask "${k}" (${val}) is below minimum ${propSchema.data.minimum}`;
+            return `sys.scout.ask "${k}" (${val}) is below minimum ${propSchema.data.minimum}`;
           }
           if (typeof propSchema.data.maximum === "number" && val > propSchema.data.maximum) {
-            return `scout.ask "${k}" (${val}) exceeds maximum ${propSchema.data.maximum}`;
+            return `sys.scout.ask "${k}" (${val}) exceeds maximum ${propSchema.data.maximum}`;
           }
         }
       }
@@ -247,14 +247,16 @@ export function createMissionScouts(deps: {
   function pending(d: Database, m: Mission) {
     const since = lastSeen(d, m);
     const list = rowsOf(
-      z.object({ seq: z.number(), type: z.string(), content: z.string(), mission_id: z.number().nullable() }),
+      z.object({ seq: z.number(), type: z.string(), content: z.string(), mission_id: z.number().nullable(), cause: z.string().nullable() }),
       d
-        .query(`SELECT seq, type, content, mission_id FROM journal WHERE sector_id = ? AND seq > ? AND type IN (${SCOUT_LISTENS.map(() => "?").join(", ")}) ORDER BY seq`)
+        .query(`SELECT seq, type, content, mission_id, cause FROM journal WHERE sector_id = ? AND seq > ? AND type IN (${SCOUT_LISTENS.map(() => "?").join(", ")}) ORDER BY seq`)
         .all(m.sector_id, since, ...SCOUT_LISTENS)
     );
     const events: { seq: number; type: string; content: Record<string, unknown> }[] = [];
     for (const r of list) {
       const c = RecordShape.parse(JSON.parse(r.content));
+      // A mission's opening directions are its history, read when the scout wakes for something else: they don't wake it.
+      if (r.type === "chat" && r.cause?.endsWith(":directions")) continue;
       // A question to you is yours, not the scout's: it never wakes it (agent-channel rule 10).
       if (r.type === "block.asked" && c.to === "user") continue;
       // Build plan 8.2a (composer/expectations.8): an expectation miss only wakes when its on_miss says "wake".
@@ -402,7 +404,7 @@ export function createMissionScouts(deps: {
     }).immediate();
   }
 
-  /** Whether the `agentix: 2` node with this stable id is a `scout.ask` call, read from its deployment's strategy file. */
+  /** Whether the `agentix: 2` node with this stable id is a `sys.scout.ask` call, read from its deployment's strategy file. */
   function asksGo(d: Database, m: Mission, blockId: unknown): boolean {
     if (typeof blockId !== "string" || m.deployment_id === null) return false;
     const file = rowsOf(z.object({ file: z.string().nullable() }), d.query("SELECT file FROM deployments WHERE id = ?").all(m.deployment_id))[0]?.file;

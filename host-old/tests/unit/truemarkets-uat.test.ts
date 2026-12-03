@@ -55,6 +55,7 @@ describe("truemarkets-uat manifest & Thread UI v1", () => {
     const files = {
       "ui/connect.html": readFileSync(resolve(THREAD_DIR, "ui/connect.html")),
       "ui/card.html": readFileSync(resolve(THREAD_DIR, "ui/card.html")),
+      "ui/orb.html": readFileSync(resolve(THREAD_DIR, "ui/orb.html")),
     };
     expect(() => checkReleaseUi(manifest, files)).not.toThrow();
   });
@@ -155,8 +156,8 @@ describe("truemarkets-uat wire mappers (captured UAT fixtures)", () => {
     };
     const inst = instrumentsFromAssets(fixture);
     expect(inst.map((i: { assets: string[] }) => i.assets)).toEqual([
-      ["x:BTC", "x:USDC"],
-      ["x:ETH", "x:USDC"],
+      ["truemarkets:BTC", "truemarkets:USDC"],
+      ["truemarkets:ETH", "truemarkets:USDC"],
     ]);
   });
 
@@ -178,8 +179,9 @@ describe("truemarkets-uat wire mappers (captured UAT fixtures)", () => {
 
     const bars = candlesToBars(fixture, 60_000, from, to, now);
     expect(bars).toHaveLength(2);
-    expect(bars[0]).toEqual([Date.parse("2026-11-25T10:47:00Z"), 1643.86, 1644.1, 1643.5, 1644, 0]);
-    expect(bars[1]).toEqual([Date.parse("2026-11-25T10:48:00Z"), 1644.15, 1644.15, 1644.14, 1644.14, 0]);
+    // The captured candles carry no `volume`: True Markets reports no trade sizes, so volume is unknown (null), not 0 (room.bar).
+    expect(bars[0]).toEqual([Date.parse("2026-11-25T10:47:00Z"), 1643.86, 1644.1, 1643.5, 1644, null]);
+    expect(bars[1]).toEqual([Date.parse("2026-11-25T10:48:00Z"), 1644.15, 1644.15, 1644.14, 1644.14, null]);
 
     const q = quoteFromCandles(fixture, now);
     expect(q?.bid).toBe("1644.14");
@@ -193,14 +195,14 @@ describe("truemarkets-uat wire mappers (captured UAT fixtures)", () => {
       [],
       1795500000000,
     );
-    expect(stmt.balances).toEqual([{ asset: "x:USDC", amount: "10000500000", decimals: 6 }]);
+    expect(stmt.balances).toEqual([{ asset: "truemarkets:USDC", amount: "10000500000", decimals: 6 }]);
 
     const req = orderPayloadFrom({
       action_id: "act_1",
-      assets: ["x:ETH", "x:USDC"],
+      assets: ["truemarkets:ETH", "truemarkets:USDC"],
       side: "buy",
       type: "limit",
-      qty: { amount: "50000000", asset: "x:ETH", decimals: 8 },
+      qty: { amount: "50000000", asset: "truemarkets:ETH", decimals: 8 },
       price: "1640.00",
     });
     expect(req).toEqual({
@@ -216,7 +218,7 @@ describe("truemarkets-uat wire mappers (captured UAT fixtures)", () => {
     const rep = reportFromOrder(
       "act_1",
       { status: "filled", filled_quantity: "0.5", average_price: "1640.00" },
-      { amount: "50000000", asset: "x:ETH", decimals: 8 },
+      { amount: "50000000", asset: "truemarkets:ETH", decimals: 8 },
     );
     expect(rep.state).toBe("filled");
     expect(rep.filled.amount).toBe("50000000");

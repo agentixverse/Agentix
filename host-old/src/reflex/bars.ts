@@ -3,7 +3,7 @@ import { canonicalHash } from "@agentix/kernel";
 import { Bars } from "@agentix/spec";
 import type { AssetList } from "../modes/assets";
 
-export type Bar = [t: number, o: number, h: number, l: number, c: number, v: number];
+export type Bar = [t: number, o: number, h: number, l: number, c: number, v: number | null]; // v: null when the venue reports no trade sizes (room.bar)
 
 /** A thread's tool, asked: `(name, input)` gives its answer (build plan 6.2c). */
 export type Ask = (tool: string, input: unknown) => Promise<unknown>;

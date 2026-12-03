@@ -12,6 +12,9 @@ A thread is shipped as a release: logic, an optional UI and a manifest, pinned t
 ```text
 my-thread/
   agx.json      the manifest
+  README.md     what it is, in its author's words
+  CHANGELOG.md  optional: what changed in each version
+  icon.svg      optional: its icon, named by the manifest's `icon`
   logic/        runs in workerd, starting from logic/worker.js
   ui/           optional panels, shown in sandboxed frames
 ```
@@ -23,12 +26,33 @@ my-thread/
 | `agx.json` | [the manifest](/reference/threads/manifest) |
 | `logic/` | the code. It runs in workerd, starting from `logic/worker.js`, and is written against [the kit](/reference/threads/kit/overview) |
 | `ui/` | optional [panels](/reference/threads/panels), shown in sandboxed frames |
+| `README.md` | what the thread is, in its author's words. Shown as the Details tab of its page on the Threads screen ([screens](/reference/app/screens)) |
+| `CHANGELOG.md` | optional. What changed in each version, shown as its page's Changelog tab |
+| icon | optional. A square SVG, or a PNG of at least 128 pixels, at the path the manifest's `icon` names. At most 256 KB |
+
+### What a README says
+
+A README answers, in this order, under these headings:
+
+| Heading | Says |
+|---|---|
+| (title and first paragraph) | what the thread is for, in one paragraph |
+| What it does with your account | the manifest's `account` sentence, in more words. For a data thread: nothing |
+| Setup | what you need, such as an API key, and where to get it |
+| Markets and orders | instruments, order types, intervals and history. For a data thread: its tools or topics, and an example call |
+| Addresses it reaches | each of its `hosts`, and what it is |
+| Limits | what it can't do, or does differently from live |
+| Support | who to tell when it breaks |
 
 ## Rules
 
 1. A release is recorded under its content hash. A new hash is a new release.
 2. A thread declares its capabilities once, in `agx.json`.
 3. A thread publishes its rooms and answers its tools through the kit, and uses only the bindings its `permissions` ask for.
+4. **The README, CHANGELOG and icon are part of the release.** They count in its content hash, so the words you read are the release you trust, and a changed README is a new release.
+5. **They are shown, never run.** The scan skips `.md`, `.svg` and `.png` files and lists them as skipped. The app renders markdown without HTML, and doesn't load an image a README links to: a remote image would tell its owner who read the page. The icon is shown as an image, which can't run code or fetch anything.
+6. **A release with no README still has a page.** The app writes one from the manifest, and says it did.
+7. **The manifest's display fields grant nothing.** `display_name`, `description`, `icon`, `categories`, `repository` and `license` change how the thread is listed, never what it may do ([the manifest](/reference/threads/manifest)).
 
 ## A thread declares
 
@@ -37,8 +61,7 @@ One of three shapes, by its manifest:
 | Shape | Manifest | Does |
 |---|---|---|
 | Network thread | `network` | Connects Agentix to a broker, an exchange or a chain, and makes orbs |
-| Extension thread | `requires` | Adds to an orb on a network: a DEX, a lending market, futures |
-| Data thread | no `network` and no `requires` | Supplies data, such as news, sentiment or research. Moves no money |
+| Data thread | no `network` | Supplies data, such as news, sentiment or research. Moves no money |
 
 ## See also
 

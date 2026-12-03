@@ -1,0 +1,21 @@
+bun test v1.4.3 (c6da4a4d3)
+
+tests/e2e/limits.test.ts:
+160 |       if (stop.fields?.qty?.cel === "qty") stop.fields.qty.cel = "10";
+161 |       if (stop.fields?.trigger_price?.cel === "trigger") stop.fields.trigger_price.cel = "0.01";
+162 |     }
+163 |     const dresp = await h.call("POST", "/deployments", { command_id: cmd(), version_id: tpl.version_id, orb_id: o2.id, trade: { spot: { assets: ["x:ok-ok-2", "x:USDC"], side: "buy", qty: { amount: "10", asset: "paper:eth", decimals: 0 } } }, interval: "1s", file: JSON.stringify(file), explore: "once" });
+164 |     const dep = dresp.body;
+165 |     expect(dep.id).toBeDefined();
+                         ^
+error: expect(received).toBeDefined()
+
+Received: undefined
+
+      at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-start-trade/host-old/tests/e2e/limits.test.ts:165:20)
+(fail) host caps and state moves > a trade past max_trades_per_day refuses at explore time (build plan 6.9 Q6) [6416.87ms]
+
+ 23 pass
+ 1 fail
+ 73 expect() calls
+Ran 24 tests across 1 file. [74.04s]

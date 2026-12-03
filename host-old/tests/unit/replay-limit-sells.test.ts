@@ -285,7 +285,9 @@ describe("9.4e: replay rests limit, stop_loss_limit, and take_profit_limit sells
     ];
     const r = await runReplay(file, bars, { orderTypes: { spot: ["market", "stop_loss"] } });
     expect(r.refused.map((x) => `${x.step}:${x.reason}`)).toContain("kind:parity-net doesn't declare limit orders");
-    expect(r.fills.filter((f: any) => f.side === "sell")).toEqual([]);
+    // composer/missions rule 6: the refused sell has no `try`, so the mission, holding money, is flattened at market.
+    expect(r.kills.some((k: any) => k.id.startsWith("mission_aborted:") && k.level === "flatten")).toBe(true);
+    expect(r.fills.filter((f: any) => f.side === "sell" && f.basis !== "open")).toEqual([]);
   });
 
   test("(f) replay and paper venue (firedInBar) agree on limit sell fill price with slippage and bar-open gap", async () => {
@@ -306,10 +308,13 @@ describe("9.4e: replay rests limit, stop_loss_limit, and take_profit_limit sells
         tags: ["stop"],
         tool: "main.trade",
         deadline: "1h",
+        // The limit sell already holds the quantity, so this stop is refused; the strategy handles that (try) and waits
+        // on its limit, so the test is about the limit's fill price, not about an abort.
+        try: true,
         input: { spot: { assets: { cel: "pair" }, side: "sell", type: "stop_loss", qty: { cel: "1.0" }, trigger_price: { cel: "80.0" } } },
         as: "stop_ord",
       },
-      { id: "n_1_wait", kind: "wait", title: "done", if: "lim_ord.state == 'filled' || stop_ord.state == 'filled'" },
+      { id: "n_1_wait", kind: "wait", title: "done", if: "lim_ord.state == 'filled' || (stop_ord.ok && stop_ord.value.state == 'filled')" },
     ]);
     const capBar: Bar = [T0 + 2 * H, 110.2, 112, 109, 111, 1_000_000];
     const bars: Bar[] = [

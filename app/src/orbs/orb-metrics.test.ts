@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
   computeOrbMetrics,
-  defaultExtensionsForNetwork,
   deploymentDisplayName,
   filterOrbDeployments,
   filterOrbMissions,
@@ -200,31 +199,6 @@ describe("isNetworkAllowedInSector", () => {
     expect(isNetworkAllowedInSector({ capabilities: { simulated: true } }, undefined)).toBe(true);
     expect(isNetworkAllowedInSector({ capabilities: { simulated: false, fork: false } }, null)).toBe(true);
     expect(isNetworkAllowedInSector({ capabilities: { simulated: true } }, "custom")).toBe(true);
-  });
-});
-
-describe("defaultExtensionsForNetwork", () => {
-  const installedWithPaperDex = [
-    { name: "paper-net", kind: "network", state: "installed" },
-    { name: "paper-dex", kind: "extension", state: "installed" },
-    { name: "binance-testnet", kind: "network", state: "installed" },
-  ];
-  const withoutPaperDex = [
-    { name: "paper-net", kind: "network", state: "installed" },
-    { name: "paper-dex", kind: "extension", state: "scanned" },
-  ];
-
-  test("returns ['paper-dex'] for paper-net when paper-dex is installed", () => {
-    expect(defaultExtensionsForNetwork("paper-net", installedWithPaperDex)).toEqual(["paper-dex"]);
-  });
-
-  test("returns [] for paper-net when paper-dex is missing or not installed", () => {
-    expect(defaultExtensionsForNetwork("paper-net", withoutPaperDex)).toEqual([]);
-    expect(defaultExtensionsForNetwork("paper-net", [])).toEqual([]);
-  });
-
-  test("returns [] for non-paper-net networks even when paper-dex is installed", () => {
-    expect(defaultExtensionsForNetwork("binance-testnet", installedWithPaperDex)).toEqual([]);
   });
 });
 

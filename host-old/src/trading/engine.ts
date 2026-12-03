@@ -62,8 +62,8 @@ export type OrbView = {
   sectorId: number;
   state: string;
   sectorActive: boolean;
-  /** How many attached threads declare `trade`: exactly one may. */
-  traders: number;
+  /** Whether the orb's network thread declares `trade`. */
+  trades: boolean;
   /** Missions still open in its sector. */
   openMissions: number;
   rules: Rules | { unreadable: string };
@@ -103,8 +103,7 @@ function scope(o: OrbScope): Refusal | null {
 }
 
 function kind(o: OrbView): Refusal | null {
-  if (o.traders === 0) return refused("kind", `no thread on orb ${o.id} declares trade`);
-  if (o.traders > 1) return refused("kind", `more than one thread on orb ${o.id} declares trade`);
+  if (!o.trades) return refused("kind", `no thread on orb ${o.id} declares trade`);
   return null;
 }
 

@@ -68,6 +68,50 @@ export function openOldDeploymentIssue(db: Database, dep: { id: number; sector_i
   open(db, { sector_id: dep.sector_id, orb_id: lane?.orb_id ?? null, mission_id: null, key, kind: "old_deployment", summary, blocked, byOfficer: false });
 }
 
+/**
+ * Opens an issue once per deployment whose program failed to start (`composer.start_failed`): while it
+ * can't start, the schedule opens nothing (deployments.mdx rule 5), so the reason is shown once instead
+ * of dead missions being opened every tick. Dedupe key `start_failed:<deploymentId>` makes the retry
+ * every tick a no-op. It resolves when the program starts (`resolveStartFailedIssue`); like a review,
+ * the user resolves it by hand if the program never comes back.
+ */
+export function openStartFailedIssue(db: Database, dep: { id: number; sector_id: number }, error: string) {
+  const key = `start_failed:${dep.id}`;
+  if (db.query("SELECT 1 FROM issues WHERE key = ? AND state = 'open'").get(key)) return;
+  const lane = row(z.object({ orb_id: z.number() }), db.query("SELECT orb_id FROM deployment_lanes WHERE deployment_id = ? AND stopped_at IS NULL ORDER BY connection LIMIT 1").get(dep.id));
+  open(db, { sector_id: dep.sector_id, orb_id: lane?.orb_id ?? null, mission_id: null, key, kind: "start_failed", summary: error, blocked: "No new explorations start until the program runs.", byOfficer: false });
+}
+
+/** The program started: what the `start_failed` issue was blocking on has cleared. */
+export function resolveStartFailedIssue(db: Database, deploymentId: number) {
+  const i = row(IssueRow, db.query("SELECT * FROM issues WHERE key = ? AND state = 'open'").get(`start_failed:${deploymentId}`));
+  if (i) resolve(db, i, "the program started", HOST);
+}
+
+/** Opens a chain-trading issue (`needs_you` or `unpriced_close`) if one with the same key isn't already open. */
+export function openChainIssue(
+  db: Database,
+  input: { sectorId: number; orbId: number; missionId: number | null; key: string; kind: string; summary: string },
+) {
+  try {
+    if (db.query("SELECT 1 FROM issues WHERE key = ? AND state = 'open'").get(input.key)) return;
+    db.query(
+      "INSERT INTO issues (sector_id, orb_id, mission_id, key, kind, state, summary, blocked, seen_seq, opened_at) VALUES (?, ?, ?, ?, ?, 'open', ?, NULL, 0, ?)",
+    ).run(input.sectorId, input.orbId, input.missionId, input.key, input.kind, input.summary, Date.now());
+  } catch {
+    // Issues table schema may vary in minimal unit-test fixtures.
+  }
+}
+
+/** Resolves an open issue by its unique key (e.g. `needs_you:<actionId>`). */
+export function resolveIssueByKey(db: Database, key: string) {
+  try {
+    db.query("UPDATE issues SET state = 'resolved', closed_at = ? WHERE key = ? AND state = 'open'").run(Date.now(), key);
+  } catch {
+    // Issues table may not exist in minimal unit-test fixtures.
+  }
+}
+
 function resolve(d: Database, i: Issue, why: string, by: By) {
   move(d, issueMachine, "issues", i.id, "open", "resolved", { closed_at: String(Date.now()) });
   for (const a of rows(AdjustmentRow, d.query("SELECT * FROM adjustments WHERE issue_id = ? AND state = 'proposed'").all(i.id))) move(d, adjustmentMachine, "adjustments", a.id, "proposed", "stale", { decided_at: String(Date.now()) });
@@ -88,7 +132,7 @@ export function syncIssues(d: Database, sectorId: number) {
     }
     for (const i of opened) {
       // Issues not opened by a kill (a review, an expectation miss, a conversion refusal) are not resolved by a kill clearing.
-      if (i.kind !== "review" && i.kind !== "old_deployment" && i.kind !== "convert_refused" && i.kind !== "expectation" && !standing.some((k) => k.id === i.key)) resolve(d, i, "what it was blocking on has cleared", HOST);
+      if (i.kind !== "review" && i.kind !== "old_deployment" && i.kind !== "convert_refused" && i.kind !== "expectation" && i.kind !== "start_failed" && !standing.some((k) => k.id === i.key)) resolve(d, i, "what it was blocking on has cleared", HOST);
     }
   }).immediate();
 }

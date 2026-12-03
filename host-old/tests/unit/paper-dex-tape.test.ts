@@ -1,4 +1,4 @@
-// 9.4b L4: the paper-dex tape cap. Real worker code, `agentix:thread` mocked minimal, so the
+// 9.4b L4: the paper-net tape cap. Real worker code, `agentix:thread` mocked minimal, so the
 // pinned clock and the store are the test's, and tape() runs unmodified. Pinned past 2026-12-14,
 // when the epoch-distance count (500,000 1m bars after 2026-01-01) starts refusing asks:
 // a year of 1m ending at the pinned clock must be served; a range of more than 500,000 1m
@@ -42,7 +42,7 @@ const ASSETS = ["paper:eth", "paper:usdc"];
 const WORDS = "that range is too far from the start of this tape";
 
 const bars = async (input: unknown, store: unknown) => {
-  const mod = await import("../../../threads/paper-dex/logic/worker.js" as string);
+  const mod = await import("../../../threads/paper-net/logic/worker.js" as string);
   return mod.default.serves.bars(input, { store });
 };
 

@@ -29,8 +29,11 @@
           "description": "The last price."
         },
         "volume": {
-          "type": "number",
-          "description": "The volume traded."
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "The volume traded. `null` when the venue reports no trade sizes; a test then doesn't cap fills by volume, and says so."
         },
         "simulated": {
           "type": "boolean",

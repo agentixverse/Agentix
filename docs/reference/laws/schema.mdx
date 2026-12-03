@@ -15,7 +15,7 @@ A retried command finds what it already made, by its `command_id`, compared with
 | `users` | the tradespace, plus its policy |
 | `sectors` | name, mode (`live` or `paper`, which limits which orbs it may hold, fixed for life), policy |
 | `orbs` | sector and network (both fixed for life), name, the user's context, address, key reference, policy |
-| `thread_registry`, `threads` | releases installed in the tradespace; which orb each network thread made and which extensions are on it |
+| `thread_registry`, `threads` | releases installed in the tradespace; which orb each network thread made |
 | `thread_storage` | private thread state, per thread and orb, versioned so writers can't overwrite each other, never the record of money |
 | `deployments` | sector, template version, each lane's values and where each came from, state |
 | `deployment_lanes` | one row per `trade` connection: `deployment_id`, `connection`, `orb_id`, `stopped_at` |

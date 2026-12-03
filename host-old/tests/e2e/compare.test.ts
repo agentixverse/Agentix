@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { append } from "../../src/trading/journal";
 import { journalForDeployment } from "../../src/reflex/studio";
+import { installEverythingOver } from "../fixtures/install";
 
 // A realistic default for a file that boots a host (testing rule 2); a test that needs longer says why.
 setDefaultTimeout(30_000);
@@ -18,18 +19,18 @@ const FIXTURE = join(import.meta.dir, "../fixtures/host.ts");
 const THREADS = join(import.meta.dir, "../../../threads");
 const FAULT = join(import.meta.dir, "../fixtures/fault-threads");
 const PAPER = join(import.meta.dir, "../fixtures/paper-threads");
-// fault-net's statement, storage-driven like kinds-net's: the test sets fail against a connected
+// fault-dex's statement, storage-driven like kinds-net's: the test sets fail against a connected
 // orb, so the orb can connect healthy and only later refuse its own data. Patched into the temp copy.
 const breakStatement = (dir: string) => {
   const fs = require("node:fs") as typeof import("node:fs");
-  const mf = join(dir, "fault-net", "agx.json");
+  const mf = join(dir, "fault-dex", "agx.json");
   const manifest = JSON.parse(fs.readFileSync(mf, "utf8")) as { permissions: string[] };
   if (!manifest.permissions.includes("storage::isolated")) fs.writeFileSync(mf, JSON.stringify({ ...manifest, permissions: [...manifest.permissions, "storage::isolated"] }, null, 2));
-  const f = join(dir, "fault-net", "logic", "worker.js");
+  const f = join(dir, "fault-dex", "logic", "worker.js");
   const source = fs.readFileSync(f, "utf8");
   const start = source.indexOf("async function statement");
-  if (start < 0) throw new Error("fault-net statement shape changed");
-  const end = source.indexOf("export default");
+  if (start < 0) throw new Error("fault-dex statement shape changed");
+  const end = source.indexOf("\n}\n", start) + 3;
   const broken = `async function statement(input, env) {
   const { data } = await env.storage.read();
   const fail = data.fail?.statement;
@@ -136,7 +137,7 @@ async function until(check: () => Promise<boolean>, ms = 10_000, what = "") {
   throw new Error(`timed out waiting for ${what}`);
 }
 
-async function setup(network = "fault-net", extensions: string[] = ["fault-dex"]) {
+async function setup(network = "fault-dex") {
   const dir = mkdtempSync(join(tmpdir(), "agentix-cmp-"));
   dirs.push(dir);
   const threads = mkdtempSync(join(tmpdir(), "agentix-cmpt-"));
@@ -148,7 +149,8 @@ async function setup(network = "fault-net", extensions: string[] = ["fault-dex"]
   breakInstrument(threads);
   const h = await host(dir, threads);
   const sector = (await h.call("POST", "/sectors", { command_id: cmd(), name: "Desk", mode: "paper" })).body;
-  const orb = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Main", network, extensions })).body;
+  await installEverythingOver(h.call, sector.id);
+  const orb = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Main", network })).body;
   await until(async () => (await h.call("GET", `/orbs/${orb.id}`)).body.state === "connected", 10_000, "connected");
   return { dir, h, sector, orb };
 }
@@ -175,8 +177,8 @@ const TRADE = { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: { amoun
 // One deployment, deployed and run live over [T0, T0+300s], with the scout's one recorded answer of
 // "no" inside that period. The seeded mission is history, so the live host finishing the deployment
 // (a live mission at present) never enters the compared window.
-async function deployedWithOneNo(extensions?: string[], seedNo = true) {
-  const { dir, h, sector, orb } = await setup("fault-net", extensions);
+async function deployedWithOneNo(network = "fault-dex", seedNo = true) {
+  const { dir, h, sector, orb } = await setup(network);
   // The composer requires every entry to have a stop, so the stop strategy stands in every world.
   const line: typeof LINE = LINE;
   const name = "gated";
@@ -344,12 +346,12 @@ describe("8.2b: the scout's gates, as a test you ask for", () => {
   }, 60_000);
 
   test("the comparison reads no live statement: while the orb's venue would refuse its own login, it raises no kill and writes nothing outside the test rows", async () => {
-    // fault-net's statement (patched) follows its storage: fail it as unauthorized now that the orb
+    // fault-dex's statement (patched) follows its storage: fail it as unauthorized now that the orb
     // has connected on a healthy statement. The stop-free strategy keeps the live host from asking
     // statements of its own resting stops, so any statement ask must be the comparison's.
     const { h, dir, sector, orb, deployment_id } = await deployedWithOneNo();
     const db = openDb(dir);
-    db.query("INSERT INTO thread_storage (thread, orb_id, data, updated_at, version) VALUES ('fault-net', ?, ?, 1, 1) ON CONFLICT (thread, orb_id) DO UPDATE SET data = excluded.data").run(orb.id, JSON.stringify({ fail: { statement: { kind: "unauthorized" } } }));
+    db.query("INSERT INTO thread_storage (thread, orb_id, data, updated_at, version) VALUES ('fault-dex', ?, ?, 1, 1) ON CONFLICT (thread, orb_id) DO UPDATE SET data = json_patch(thread_storage.data, excluded.data)").run(orb.id, JSON.stringify({ fail: { statement: { kind: "unauthorized" } } }));
     db.close();
     const journalBefore = await h.call("GET", `/sectors/${sector.id}/journal?limit=5000`);
     const windowBefore = journalBefore.body.filter((e: any) => e.at >= T0 && e.at <= T0 + 300_000);

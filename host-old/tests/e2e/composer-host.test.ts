@@ -30,12 +30,11 @@ import { noticeSilence } from "../../src/reflex/reconcile";
 import { createTrading } from "../../src/trading/trading";
 import { stopHost } from "../fixtures/stop";
 import { strategy as nativeStrategy } from "../fixtures/template";
+import { installEverythingOver } from "../fixtures/install";
 
 // A realistic default for a file that boots a host (testing rule 2); a test that needs longer says why.
 setDefaultTimeout(30_000);
 
-const REPO_ROOT = join(import.meta.dir, "../../..");
-const TREND_CASE = join(REPO_ROOT, "packages/spec/cases/strategy-trend-trade.json");
 const MANIFEST = readFileSync(join(import.meta.dir, "../fixtures/fault-threads/fault-dex/agx.json"), "utf8");
 
 const dirs: string[] = [];
@@ -50,85 +49,83 @@ afterEach(async () => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
-function trendStrategy(): unknown {
-  const cases = JSON.parse(readFileSync(TREND_CASE, "utf8")) as { name: string; strategy: unknown }[];
-  return cases[0]!.strategy;
-}
-
-/** Minimal valid strategy (from packages/composer/tests/close.rs) that buys on close > 0 and closes on close <= 0. */
+/** Minimal valid agentix: 2 strategy that buys on close > 0 and closes on close <= 0. */
 function simpleStrategy() {
   return {
-    agentix: 1,
+    agentix: 2,
     name: "close",
     directions: "Buy while the bar closes up; close the trade when it closes down.",
     explore: { every: "1h" },
-    connections: {
-      bars: { room: "market.x.bar", last: 1, wake: "each" },
-      venue: { trade: "binance", mode: "spot", assets: ["paper:eth", "paper:usdc"] },
+    uses: {
+      venue: { orb: "binance" },
+    },
+    inputs: {
+      pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["paper:eth", "paper:usdc"] },
+    },
+    rooms: {
+      bars: { from: "venue", room: "market.x.bar", last: 1, wake: "each" },
     },
     tree: {
       id: "t_54",
-      type: "line",
+      kind: "line",
       title: "top",
       children: [
         {
           id: "t_55",
-          type: "if",
+          kind: "if",
           title: "pick",
-          children: [
+          if: "bars.body[0].close > 0.0",
+          then: [
             {
-              id: "t_62",
-              guard: "bars.body[0].close > 0.0",
-              children: [
-                {
-                  id: "t_56",
-                  type: "order",
-                  title: "buy",
-                  via: "venue",
-                  bound: "once",
-                  fields: { side: "buy", type: "market", qty: { cel: "1.0" } },
-                  ask: { deadline: "1h", catch: "up" },
-                },
-                { id: "t_57", type: "logic", title: "hold", pass: "bars.body[0].close > 1000.0" },
+              id: "t_56",
+              kind: "call",
+              title: "buy",
+              tags: ["entry"],
+              tool: "venue.trade",
+              deadline: "1h",
+              input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "1.0" } } },
+              as: "entry",
+            },
+            {
+              id: "t_61",
+              kind: "call",
+              title: "stop",
+              tags: ["stop"],
+              tool: "venue.trade",
+              deadline: "1h",
+              input: { spot: { assets: { cel: "pair" }, side: "sell", type: "stop_loss", qty: { cel: "1.0" }, trigger_price: { cel: "1.0" } } },
+              as: "stop_ord",
+            },
+            { id: "t_57", kind: "wait", title: "hold", if: "bars.body[0].close <= 0.0 || stop_ord.state == 'filled'" },
+            {
+              id: "t_60",
+              kind: "if",
+              if: "stop_ord.state != 'filled'",
+              then: [
+                { id: "t_60_sell", kind: "call", title: "sell", tags: ["exit"], tool: "venue.close", deadline: "1h", input: { spot: { assets: { cel: "pair" }, fraction: 1.0 } } },
               ],
             },
-            { id: "t_63", children: [{ id: "t_58", type: "logic", title: "flat", pass: "true" }] },
           ],
-        },
-        { id: "t_59", type: "logic", title: "gate", pass: "bars.body[0].close > 100.0" },
-        {
-          id: "t_60",
-          type: "order",
-          title: "sell",
-          via: "venue",
-          bound: "once",
-          fields: { side: "sell", type: "market", qty: { cel: "1.0" } },
-          ask: { deadline: "1h", catch: "up" },
-        },
-        {
-          id: "t_61",
-          type: "order",
-          title: "stop",
-          via: "venue",
-          bound: "once",
-          fields: { side: "sell", type: "stop_loss", qty: { cel: "1.0" }, trigger_price: { cel: "1.0" } },
-          ask: { deadline: "1h", catch: "up" },
+          else: [
+            { id: "t_58", kind: "let", title: "flat", values: { ok: "true" } },
+          ],
         },
       ],
     },
   };
 }
 
-/** A buy, then its stop: each order block asks once the one before it passed. */
+/** A buy, then its stop: each order call asks once the one before it passed. */
 function lineStrategy() {
   const s = simpleStrategy() as any;
   s.tree = {
     id: "t_54",
-    type: "line",
+    kind: "line",
     title: "top",
     children: [
-      { id: "t_56", type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "1.0" } }, ask: { deadline: "1h", catch: "up" } },
-      { id: "t_61", type: "order", title: "stop", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "1.0" }, trigger_price: { cel: "1.0" } }, ask: { deadline: "1h", catch: "up" } },
+      { id: "t_56", kind: "call", title: "buy", tags: ["entry"], tool: "venue.trade", deadline: "1h", input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "1.0" } } }, as: "entry" },
+      { id: "t_61", kind: "call", title: "stop", tags: ["stop"], tool: "venue.trade", deadline: "1h", input: { spot: { assets: { cel: "pair" }, side: "sell", type: "stop_loss", qty: { cel: "1.0" }, trigger_price: { cel: "1.0" } } }, as: "stop_ord" },
+      { id: "t_62", kind: "wait", if: "stop_ord.state == 'filled'" },
     ],
   };
   return s;
@@ -151,8 +148,8 @@ function testDb(strategy: unknown = simpleStrategy(), mode: "paper" | "live" = "
   db.exec("PRAGMA foreign_keys = OFF");
   db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'Desk', ?, 'active', '{}', 's1', 'h', 1)").run(mode);
   db.query("INSERT INTO orbs (id, sector_id, name, network, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'Main', 'paper-net', 'connected', '{}', 'o1', 'h', 1)").run();
-  db.query("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('h', 'paper-dex', '1.0.0', ?, 'installed', 1)").run(manifest);
-  db.query("INSERT INTO threads (id, orb_id, name, release_hash, role, state, created_at) VALUES (1, 1, 'paper-dex', 'h', 'network', 'attached', 1)").run();
+  db.query("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('h', 'paper-net', '1.0.0', ?, 'installed', 1)").run(manifest);
+  db.query("INSERT INTO threads (id, orb_id, name, release_hash, role, state, created_at) VALUES (1, 1, 'paper-net', 'h', 'network', 'attached', 1)").run();
   db.query("INSERT INTO deployments (id, sector_id, version_id, trade, interval, state, sources, command_id, command_hash, created_at, file, save, surface, surface_hash) VALUES (1, 1, 1, '{}', '1m', 'deployed', '{}', 'd1', 'h', 1, ?, NULL, '{}', 'sh1')").run(
     JSON.stringify(strategy)
   );
@@ -167,18 +164,21 @@ function twoOrbDb() {
   db.exec("PRAGMA foreign_keys = OFF");
   db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'Desk', 'paper', 'active', '{}', 's1', 'h', 1)").run();
   db.query("INSERT INTO orbs (id, sector_id, name, network, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'A', 'paper-net', 'connected', '{}', 'o1', 'h', 1), (2, 1, 'B', 'paper-net', 'connected', '{}', 'o2', 'h', 1)").run();
-  db.query("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('h', 'paper-dex', '1.0.0', ?, 'installed', 1)").run(MANIFEST);
-  db.query("INSERT INTO threads (id, orb_id, name, release_hash, role, state, created_at) VALUES (1, 1, 'paper-dex', 'h', 'network', 'attached', 1), (2, 2, 'paper-dex', 'h', 'network', 'attached', 1)").run();
+  db.query("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('h', 'paper-net', '1.0.0', ?, 'installed', 1)").run(MANIFEST);
+  db.query("INSERT INTO threads (id, orb_id, name, release_hash, role, state, created_at) VALUES (1, 1, 'paper-net', 'h', 'network', 'attached', 1), (2, 2, 'paper-net', 'h', 'network', 'attached', 1)").run();
   const file = JSON.stringify({
-    agentix: 1,
+    agentix: 2,
     name: "two",
     directions: "Two lanes.",
     explore: { every: "1h" },
-    connections: {
-      spot_a: { trade: "binance", mode: "spot", assets: ["paper:eth", "paper:usdc"] },
-      spot_b: { trade: "binance", mode: "spot", assets: ["paper:eth", "paper:usdc"] },
+    uses: {
+      spot_a: { orb: "binance" },
+      spot_b: { orb: "binance" },
     },
-    tree: { id: "t_0", type: "line", title: "top", children: [] },
+    inputs: {
+      pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["paper:eth", "paper:usdc"] },
+    },
+    tree: { id: "t_0", kind: "line", title: "top", children: [] },
   });
   db.query("INSERT INTO deployments (id, sector_id, version_id, trade, interval, state, sources, command_id, command_hash, created_at, file, save, surface, surface_hash) VALUES (1, 1, 1, '{}', '1m', 'deployed', '{}', 'd1', 'h', 1, ?, NULL, '{}', 'sh1')").run(file);
   db.query("INSERT INTO deployment_lanes (deployment_id, connection, orb_id, stopped_at) VALUES (1, 'spot_a', 1, NULL), (1, 'spot_b', 2, NULL)").run();
@@ -302,7 +302,16 @@ describe("the program", () => {
     }
     expect(seen).toEqual(["bus", "trade", "storage", "agent"]);
 
-    const loaded = await handle.load(JSON.stringify(trendStrategy()), "null");
+    const file = JSON.stringify({
+      agentix: 2,
+      name: "clock-smoke",
+      directions: "Take a clock tick in workerd.",
+      uses: { source: { thread: "clock" } },
+      rooms: { tick: { from: "source", room: "clock.1s", last: 1, wake: "each" } },
+      tree: { id: "root", kind: "line", children: [{ id: "ready", kind: "let", values: { ready: "true" } }] },
+    });
+    const loaded = await handle.load(file, "null");
+    expect(loaded.refused ?? []).toEqual([]);
     expect(loaded.rooms).toBeArray();
     expect(loaded.rooms.some((r) => r.room === "clock.1s")).toBe(true);
 
@@ -311,7 +320,7 @@ describe("the program", () => {
 
     await handle.take({ kind: "clock", id: "clk-1", room: "clock.1s", time: 1_700_000_000_000 });
     const after = await handle.next();
-    expect(["idle", "gather", "commit", "refused"]).toContain(after.answer);
+    expect(after).toMatchObject({ answer: "commit", trace: { event: "clk-1" } });
   }, 30_000);
 
   test("a deployed strategy file runs on the composer and opens a trade on a paper orb", async () => {
@@ -524,25 +533,30 @@ describe("the program", () => {
     };
 
     const sector = (await call("POST", "/sectors", { command_id: `s-${Date.now()}`, name: "Desk", mode: "paper" })).body;
-    const orb = (await call("POST", "/orbs", { command_id: `o-${Date.now()}`, sector_id: sector.id, name: "Main", network: "fault-net", extensions: ["fault-dex"] })).body;
+    await installEverythingOver(call, sector.id);
+    const orb = (await call("POST", "/orbs", { command_id: `o-${Date.now()}`, sector_id: sector.id, name: "Main", network: "fault-dex" })).body;
     await until(async () => (await call("GET", `/orbs/${orb.id}`)).body.state === "connected", "orb connected");
 
     // Strategy file whose order block buys on its first pass, with explore every 1s.
     const strategy = {
-      agentix: 1,
+      agentix: 2,
       name: "e2e-buy",
       directions: "Buy immediately on first pass.",
       explore: { every: "1s" },
-      connections: {
-        venue: { trade: "fault-dex", mode: "spot", assets: ["x:ok-ok", "x:USDC"] },
+      uses: {
+        main: { orb: "fault-dex" },
+      },
+      inputs: {
+        pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["x:ok-ok", "x:USDC"] },
       },
       tree: {
         id: "t_root",
-        type: "line",
+        kind: "line",
         title: "top",
         children: [
-          { id: "t_buy", type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "5" } }, ask: { deadline: "1h", catch: "up" } },
-          { id: "t_stop", type: "order", title: "stop", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "5" }, trigger_price: { cel: "1.0" } }, ask: { deadline: "1h", catch: "up" } },
+          { id: "t_buy", kind: "call", title: "buy", tags: ["entry"], tool: "main.trade", deadline: "1h", input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "5" } } }, as: "entry" },
+          { id: "t_stop", kind: "call", title: "stop", tags: ["stop"], tool: "main.trade", deadline: "1h", input: { spot: { assets: { cel: "pair" }, side: "sell", type: "stop_loss", qty: { cel: "5" }, trigger_price: { cel: "1.0" } } }, as: "stop_ord" },
+          { id: "t_done", kind: "wait", if: "stop_ord.state == 'filled'" },
         ],
       },
     };
@@ -1246,7 +1260,10 @@ describe("the door bridge", () => {
 
 describe("6.9 M5: each ask goes to its lane's orb", () => {
   const door = (db: Database, trading = realTrading(db)) => createDoorBridge({ db, trading, deploymentId: 1 });
-  const ask = (id: string, to: string, order: Record<string, unknown>) => ({ id, mission: 1, block: "1", to, body: { via: to, order } });
+  const ask = (id: string, to: string, order: Record<string, unknown>) => ({
+    id, mission: 1, block: "1", to,
+    body: { tool: `${to}.trade`, input: { spot: { assets: ["paper:eth", "paper:usdc"], ...order } } },
+  });
   const buy = (id: string, to: string) => ask(id, to, { side: "buy", type: "market", qty: 0.5 });
 
   test("an entry via each lane lands on that lane's orb", async () => {
@@ -1333,12 +1350,18 @@ describe("tool.answered", () => {
     const dir = mkdtempSync(join(tmpdir(), "agentix-composer-tool-"));
     dirs.push(dir);
     const strategy = simpleStrategy() as any;
-    strategy.connections.sma = { function: "paper-dex.sma", when: "bars", deadline: "2s", input: "{'values': bars.body.map(b, b.close)}" };
+    strategy.uses.sma_tool = { thread: "paper-net" };
+    strategy.tree.children.unshift({
+      id: "t_sma",
+      kind: "wait",
+      title: "sma",
+      if: "sma_tool.sma({'values': bars.body.map(b, b.close)}) > 0.0",
+    });
     const db = testDb(strategy);
     // A whole surface, so the check before load passes: the room's bar, the tool that isn't pure, and the trade thread.
     const surface = {
       rooms: { "market.x.bar": { body: { type: "object", properties: { close: { type: "number" } }, required: ["close"] } } },
-      tools: { "paper-dex.sma": { input: { type: "object", properties: { values: { type: "array", items: { type: "number" } } }, required: ["values"] }, output: { type: "number" }, pure: false } },
+      tools: { "paper-net.sma": { input: { type: "object", properties: { values: { type: "array", items: { type: "number" } } }, required: ["values"] }, output: { type: "number" }, pure: false } },
       trading: { binance: { spot: { order_types: ["market", "stop_loss"] } } },
     };
     db.query("UPDATE deployments SET surface = ? WHERE id = 1").run(JSON.stringify(surface));
@@ -1370,9 +1393,9 @@ describe("tool.answered", () => {
       for (const e of answered) {
         expect(CONTENT["tool.answered"].safeParse(e.content).success).toBe(true);
         expect(e).toMatchObject({ mission_id: mission, type: "tool.answered", by: { kind: "composer" } });
-        expect(e.content).toEqual({ connection: "sma", tool: "paper-dex.sma", input: { values: [-1] }, answer: 42 });
+        expect(e.content).toEqual({ connection: "sma", tool: "paper-net.sma", input: { values: [-1] }, answer: 42 });
         // The cycle's event (Gather.event), then the call and a hash of its input.
-        expect(e.cause).toMatch(/^bar-1:sma:paper-dex\.sma:[0-9a-f]{64}$/);
+        expect(e.cause).toMatch(/^bar-1:sma:paper-net\.sma:[0-9a-f]{64}$/);
       }
     }
   }, 30_000);
@@ -1412,8 +1435,12 @@ describe("exits of every type, through the one close path", () => {
     return db;
   };
   const door = (db: Database) => createDoorBridge({ db, trading: realTrading(db), deploymentId: 1 });
-  const buy = { id: "ask-buy", mission: 1, block: "1", to: "venue", body: { via: "venue", order: { side: "buy", type: "market", qty: 1 } } };
-  const sell = (order: Record<string, unknown>) => ({ id: "ask-exit", mission: 1, block: "2", to: "venue", body: { via: "venue", order: { side: "sell", ...order } } });
+  const trade = (id: string, block: string, order: Record<string, unknown>) => ({
+    id, mission: 1, block, to: "venue",
+    body: { tool: "venue.trade", input: { spot: { assets: ["paper:eth", "paper:usdc"], ...order } } },
+  });
+  const buy = trade("ask-buy", "1", { side: "buy", type: "market", qty: 1 });
+  const sell = (order: Record<string, unknown>) => trade("ask-exit", "2", { side: "sell", ...order });
   const exitOf = (db: Database) => (actionsOf(db, 1)[1]!.trade as { spot: Record<string, unknown> }).spot;
 
   const cases: [string, Record<string, unknown>, Record<string, unknown>][] = [
@@ -1437,14 +1464,14 @@ describe("exits of every type, through the one close path", () => {
     });
   }
 
-  test("an exit's price off the tick is refused, naming it, and never moved", async () => {
+  test("an exit's off-tick sell limit rounds up to the safe tick", async () => {
     const db = exitsDb();
     const bridge = door(db);
     await bridge(buy);
     const answer = await bridge(sell({ type: "limit", qty: 1, price: 120.005 }));
-    expect(answer.status).toBe("refused");
-    expect(answer.reason).toContain("120.005");
-    expect(actionsOf(db, 1).length).toBe(1);
+    expect(answer.status).toBe("done");
+    expect(actionsOf(db, 1)).toHaveLength(2);
+    expect(exitOf(db)).toMatchObject({ type: "limit", price: "120.01" });
   });
 
   test("an exit of a type the thread doesn't declare is refused", async () => {
@@ -1502,8 +1529,8 @@ describe("recorded door-call sequence", () => {
     const manifest = Manifest.parse(JSON.parse(MANIFEST));
     const { surface, surface_hash } = surfaceOf([manifest]);
     const strategy = nativeStrategy("door-sequence");
-    strategy.connections.instruments.is = { tick: 0.01, scale: 100 };
     const db = testDb(strategy, "paper", MANIFEST);
+    db.query("UPDATE deployment_lanes SET connection = 'main' WHERE deployment_id = 1").run();
     db.query("UPDATE deployments SET surface = ?, surface_hash = ? WHERE id = 1").run(surface, surface_hash);
     const trading = realTrading(db, { dataDir: dir, qtyDecimals: 0 });
     const bridge = createDoorBridge({ db, trading, deploymentId: 1 });

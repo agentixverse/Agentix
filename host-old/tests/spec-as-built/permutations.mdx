@@ -23,18 +23,10 @@ Each cell uses a fresh orb in that state.
 | send `sector_id` | 400 | 400 | 400 |
 | send `state` | 400 | 400 | 400 |
 | ask to connect | 200 | 200 | 409 |
-| attach an extension | 200 | 200 | 409 |
-| attach one already there | 200 | 200 | 409 |
-| attach one for another network | 400 | 400 | 409 |
-| attach a network thread | 400 | 400 | 409 |
-| attach an unknown thread | 400 | 400 | 409 |
-| detach an extension | 200 | 200 | 409 |
-| detach the network thread | 409 | 409 | 409 |
 | archive | 200 | 200 | 200 |
 | delete | 404 | 404 | 404 |
 | retry the create | 200 | 200 | 200 |
 | retry the create after a rename | 200 | 200 | 200 |
-| retry the create after attaching more | 200 | 200 | 200 |
 | same command id, different content | 409 | 409 | 409 |
 
 ## Sector
@@ -62,7 +54,6 @@ Each cell uses a fresh orb in that state.
 |---|---|---|
 | simulated network | 201 | 400 |
 | real network | 201 | 201 |
-| extension thread | 400 | 400 |
 | data thread | 400 | 400 |
 
 ## Release
@@ -96,7 +87,6 @@ Each cell uses a fresh mission in that state, on a venue set up to hold it there
 | start another on its assets | 409 | 409 | 409 | 201 |
 | retry the start | 200 | 200 | 200 | 200 |
 | same command id, different content | 409 | 409 | 409 | 409 |
-| detach its thread | 409 | 409 | 409 | 200 |
 | archive its orb | 409 | 409 | 409 | 200 |
 
 ## Kills
@@ -134,8 +124,6 @@ These can't fit a table of statuses, so each is a named test.
 | 20 retries of one create at once | one orb |
 | Archive an orb while its connect is in flight | `archived`, with no address |
 | Archive an orb with a running sandbox | the worker stopped |
-| Detach an extension with a running sandbox | its worker stopped; the network thread's still running |
-| Detach, then attach again right away | a fresh worker, and its storage still there |
 | 20 trades at once on one sandbox | all 20 trades in its storage, none lost |
 | 2 writes racing on one thread's storage | one refused, not silently overwritten |
 | A call while its worker is stopping | a fresh worker answers |
@@ -206,7 +194,6 @@ The API isn't the only way thread code runs.
 | A reflex entry | — | ends `no_go`: "the host is stopping" |
 | The door | — | opens nothing new; closes still go |
 | Workers for no orb: blocks, and a test's reads | — | end after a minute unused |
-| Detaching a thread | refused while a deployment trades through it | — |
 
 ### A verdict reads one moment
 

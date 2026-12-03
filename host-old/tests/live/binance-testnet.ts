@@ -12,7 +12,7 @@ const keys = JSON.parse(readFileSync(process.argv[2]!, "utf8"));
 const FIXTURE = join(import.meta.dir, "../fixtures/host.ts");
 const dir = mkdtempSync(join(tmpdir(), "agx-live-"));
 const threads = mkdtempSync(join(tmpdir(), "agx-live-th-"));
-for (const t of ["binance-testnet", "paper-dex", "paper-net"]) cpSync(join(import.meta.dir, "../../../threads", t), join(threads, t), { recursive: true });
+for (const t of ["binance-testnet", "paper-net"]) cpSync(join(import.meta.dir, "../../../threads", t), join(threads, t), { recursive: true });
 const proc = Bun.spawn(["bun", "run", FIXTURE], { env: { ...process.env, AGENTIX_DATA_DIR: dir, AGENTIX_PORT: "0", AGENTIX_THREADS_DIR: threads, CONNECT: "real", CALL_MS: "15000", REFLEX_MS: "1000" }, stdout: "pipe", stderr: "ignore" });
 let port = 0;
 const events: Record<string, unknown>[] = [];

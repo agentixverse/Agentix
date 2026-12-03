@@ -437,9 +437,8 @@ A thread on an orb, pinned to a release. The pin only moves to a newer release, 
 ```mermaid
 stateDiagram-v2
   %% machine: attachment
-  [*] --> attached: its required network made this orb
-  attached --> detached: no open mission or action in flight uses it
-  detached --> [*]
+  [*] --> attached: the network thread makes the orb
+  attached --> [*]: the orb is archived
 ```
 
 ### Orb

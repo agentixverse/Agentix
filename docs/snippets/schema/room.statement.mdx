@@ -9,6 +9,66 @@
 <ResponseField name="balances" type={"object[]"} required>
   What the account holds.
 </ResponseField>
+<ResponseField name="account" type={"object"}>
+  The account's own totals, as the venue says them (reconciliation rule 8). Agentix shows these and never works them out itself. Each one is given only when the venue gives it.
+  <Expandable title="fields">
+    <ResponseField name="equity_usd" type={"object"}>
+      What the whole account is worth, as the venue values it.
+      <Expandable title="fields">
+        <ResponseField name="amount" type={"string"} required>
+        </ResponseField>
+        <ResponseField name="asset" type={"\"fiat:usd\""} required>
+        </ResponseField>
+        <ResponseField name="decimals" type={"integer"} required>
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+    <ResponseField name="cash_usd" type={"object"}>
+      Cash and stablecoins, as the venue values them.
+      <Expandable title="fields">
+        <ResponseField name="amount" type={"string"} required>
+        </ResponseField>
+        <ResponseField name="asset" type={"\"fiat:usd\""} required>
+        </ResponseField>
+        <ResponseField name="decimals" type={"integer"} required>
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+    <ResponseField name="margin_used_usd" type={"object"}>
+      Margin committed to open positions.
+      <Expandable title="fields">
+        <ResponseField name="amount" type={"string"} required>
+        </ResponseField>
+        <ResponseField name="asset" type={"\"fiat:usd\""} required>
+        </ResponseField>
+        <ResponseField name="decimals" type={"integer"} required>
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+    <ResponseField name="margin_free_usd" type={"object"}>
+      Margin still free to use.
+      <Expandable title="fields">
+        <ResponseField name="amount" type={"string"} required>
+        </ResponseField>
+        <ResponseField name="asset" type={"\"fiat:usd\""} required>
+        </ResponseField>
+        <ResponseField name="decimals" type={"integer"} required>
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+    <ResponseField name="buying_power_usd" type={"object"}>
+      What the venue says the account can buy now.
+      <Expandable title="fields">
+        <ResponseField name="amount" type={"string"} required>
+        </ResponseField>
+        <ResponseField name="asset" type={"\"fiat:usd\""} required>
+        </ResponseField>
+        <ResponseField name="decimals" type={"integer"} required>
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+  </Expandable>
+</ResponseField>
 <ResponseField name="positions" type={"object[]"}>
   Its positions, if the platform has them.
 </ResponseField>

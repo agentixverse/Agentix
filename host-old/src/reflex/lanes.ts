@@ -6,33 +6,9 @@ import { Refused, requireDeclared } from "../trading/door";
 import { Refusal } from "../tradespace/errors";
 import { byHash, installedRelease, installedReleases, type Release } from "../threads/releases";
 
-/**
- * Resolves a thread or network name (e.g. `paper-net` -> `paper-dex`) to the installed release
- * that serves market data / trading capabilities. When `orbId` is given, prefers an extension
- * attached to that orb; otherwise falls back to any installed extension targeting that network.
- */
-export function resolveMarketThread(db: Database, threadName: string, orbId?: number): Release | null {
-  const direct = installedRelease(db, threadName);
-  if (!direct) return null;
-  if (direct.manifest.capabilities.market_data || direct.manifest.capabilities.trade) return direct;
-  const netId = direct.manifest.network?.id;
-  if (!netId) return direct;
-  const matchesNet = (r: Release) =>
-    r.manifest.requires?.network?.split("@")[0] === netId &&
-    Boolean(r.manifest.capabilities.market_data || r.manifest.capabilities.trade);
-  if (orbId !== undefined) {
-    const attached = rows(
-      z.object({ release_hash: z.string() }),
-      db.query("SELECT release_hash FROM threads WHERE orb_id = ? AND state = 'attached' ORDER BY id").all(orbId),
-    )
-      .map((t) => byHash(db, t.release_hash))
-      .filter((r): r is Release => r !== null && matchesNet(r));
-    const bestAttached = attached.find((r) => Boolean(r.manifest.capabilities.market_data)) ?? attached[0];
-    if (bestAttached) return bestAttached;
-  }
-  const installed = installedReleases(db).filter(matchesNet);
-  return installed.find((r) => Boolean(r.manifest.capabilities.market_data)) ?? installed[0] ?? direct;
-}
+/** The installed release a handle's thread name runs as. An orb handle names its network thread, which serves
+ *  everything the orb can do; a thread handle names a data thread. Null when nothing by that name is installed. */
+export const marketThread = (db: Database, threadName: string): Release | null => installedRelease(db, threadName);
 
 export const LaneRow = z.object({
   deployment_id: z.number(),
@@ -92,7 +68,9 @@ const StrategyV2Header = z.looseObject({
 
 /**
  * Expands a relative `agentix: 2` room pattern (e.g. `market.{assets}.bar.5m` with `from: "main"`)
- * into a fully-qualified room pattern (`market.binance-testnet.{assets}.bar.5m`) using `uses[from]`.
+ * into a fully-qualified room pattern (`market.paper-net.{assets}.bar.5m`) using `uses[from]`.
+ *
+ * `<thread>` is what `uses[from]` names: an orb handle's network thread, or a data thread.
  */
 export function resolveRoomPattern(
   room: string,
@@ -265,26 +243,15 @@ export function meetsLane(
   if (orb.sector_id !== sectorId) return `lane ${connName}: orb ${orbId} is not in sector ${sectorId}`;
   if (orb.state !== "connected") return `lane ${connName}: orb ${orbId} is ${orb.state}`;
 
-  // Look for an attached thread matching `conn.trade` directly, OR (when `conn.trade` is the orb's network, e.g. `paper-net`)
-  // any attached trading extension on that orb (e.g. `paper-dex`).
-  const attached = rows(
+  // An orb has one thread, its network thread: it is the lane's thread or there is none.
+  const tradeThread = row(
     z.object({ id: z.number(), name: z.string(), release_hash: z.string() }),
-    db.query("SELECT id, name, release_hash FROM threads WHERE orb_id = ? AND state = 'attached' ORDER BY id").all(orbId),
+    db.query("SELECT id, name, release_hash FROM threads WHERE orb_id = ? AND name = ? AND state = 'attached'").get(orbId, conn.trade),
   );
-  const direct = attached.find((t) => t.name === conn.trade);
-  const tradingCandidates = direct
-    ? [
-        direct,
-        ...attached.filter(
-          (t) => t.id !== direct.id && Boolean(byHash(db, t.release_hash)?.manifest.capabilities.trade),
-        ),
-      ]
-    : [];
-  const tradeThread =
-    tradingCandidates.find((t) => Boolean(byHash(db, t.release_hash)?.manifest.capabilities.trade)) ??
-    direct;
-
   if (!tradeThread) return `lane ${connName}: orb ${orbId} has no attached thread ${conn.trade}`;
+  // Nothing new opens on a release you stopped trusting (trust.mdx rule 1): it stays up only to close.
+  const trust = byHash(db, tradeThread.release_hash)?.state;
+  if (trust === "revoking" || trust === "revoked") return `lane ${connName}: you revoked your trust in ${conn.trade} on orb ${orbId}, so nothing new opens there`;
   try {
     requireDeclared(db, tradeThread.id, { mode: conn.mode, brackets: req.brackets });
     for (const type of req.types) {
@@ -398,7 +365,7 @@ export function meetsRooms(db: Database, file: string, orbIds: readonly number[]
       const useEntry = uses[r.from];
       if (useEntry && typeof useEntry === "object" && typeof useEntry.thread === "string") {
         // Non-orb thread capability (e.g. `uses.feed: { thread: "binance-testnet" }`): verify against installed releases.
-        const resolved = resolveMarketThread(db, thread!);
+        const resolved = marketThread(db, thread!);
         if (!resolved) {
           return `${name} reads ${room}, and no installed thread ${thread} exists`;
         }
@@ -414,19 +381,13 @@ export function meetsRooms(db: Database, file: string, orbIds: readonly number[]
         }
         continue;
       }
+      // The orb's one thread: the network thread the handle names, on an orb it runs on.
       const orbReleases = orbIds
-        .flatMap((orbId) => {
-          const attached = rows(
-            z.object({ name: z.string(), release_hash: z.string() }),
-            db.query("SELECT name, release_hash FROM threads WHERE orb_id = ? AND state = 'attached'").all(orbId),
-          );
-          const hasNamed = attached.some((t) => t.name === thread);
-          return hasNamed ? attached : [];
-        })
-        .map((t) => byHash(db, t.release_hash)?.manifest)
+        .map((orbId) => row(z.object({ release_hash: z.string() }), db.query("SELECT release_hash FROM threads WHERE orb_id = ? AND name = ? AND state = 'attached'").get(orbId, thread!)))
+        .map((t) => (t ? byHash(db, t.release_hash)?.manifest : undefined))
         .filter((m): m is NonNullable<typeof m> => !!m);
       if (!orbReleases.length) {
-        return `${name} reads ${room}, and no orb it runs on has ${thread} attached`;
+        return `${name} reads ${room}, and no orb it runs on is made by ${thread}`;
       }
       const md = (m: (typeof orbReleases)[number]) => m.capabilities.market_data;
       if (interval !== undefined && !orbReleases.some((m) => md(m)?.intervals?.includes(interval))) {

@@ -1,0 +1,25 @@
+bun test v1.4.3 (c6da4a4d3)
+
+tests/e2e/composer-host.test.ts:
+{"at":1795379074095,"event":"kill-close-failed","kill":"pressed:sector-1:atomic","mission":1,"reason":"boom"}
+{"at":1795379074186,"event":"kill-close-failed","kill":"threshold_reduce:tradespace","mission":12,"reason":"boom"}
+{"at":1795379074641,"event":"kill-close-failed","kill":"fill_for_final:orb-1:a1","mission":2,"reason":"boom"}
+{"at":1795379075425,"event":"kill-close-failed","kill":"threshold_flatten:tradespace","mission":20,"reason":"boom"}
+1083 |     expect(actionsOf(db, 1).slice(2).map((a) => a.kind)).toEqual(["cancel"]);
+1084 |     later.length = 0;
+1085 |     trading.reported(1, { action_id: stop!.id, state: "cancelled", at: Date.now() });
+1086 |     await until(() => actionsOf(db, 1).length === 4 && actionsOf(db, 1)[3]!.state === "done");
+1087 |     expect(actionsOf(db, 1)[3]!.trade_id).toBe(entry!.id);
+1088 |     await until(() => later.some((e: any) => e.body.ask === "ask-s" && e.body.status === "done"));
+                                                      ^
+TypeError: undefined is not an object (evaluating 'e.body.ask')
+      at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-start-trade/host-old/tests/e2e/composer-host.test.ts:1088:48)
+      at some (1:11)
+      at until (/Users/kelvx/Dev/projects/hackathons/agentix-start-trade/host-old/tests/e2e/composer-host.test.ts:139:11)
+      at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-start-trade/host-old/tests/e2e/composer-host.test.ts:1088:11)
+(fail) the door bridge > a sell of everything whose stop settles later: the sell is minted under its ask then, and answered late [75.94ms]
+
+ 68 pass
+ 1 fail
+ 252 expect() calls
+Ran 69 tests across 1 file. [14.38s]

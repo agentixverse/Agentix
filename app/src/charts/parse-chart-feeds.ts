@@ -2,9 +2,8 @@
  * Unified, pure room-to-chart-feeds parser for Agentix strategies and missions.
  *
  * Resolves `doc.rooms` + `doc.uses` into concrete `ChartFeed[]` descriptors for
- * `GET /market/bars`, mirroring `host-old/src/composer/surface.ts` for network
- * capability projection (e.g. `paper-net` -> `paper-dex`) with zero React
- * dependencies and zero hardcoded external exchanges.
+ * `GET /market/bars`: each handle's bars come from the thread it names (an orb's network thread, or a data
+ * thread), with zero React dependencies and zero hardcoded external exchanges.
  */
 import type { HostDeployment } from "@/api/hooks/use-deployments";
 import type { ThreadRelease } from "@/api/hooks/use-thread-registry";
@@ -22,7 +21,7 @@ import type { Orb } from "@/types/orb";
 const BAR_ROOM_RE = /^market\..*\.bar\.([1-9][0-9]*[smhdw])$/;
 
 export interface ResolvedMarketThread {
-  /** Concrete installed bar-serving thread name (e.g. `"paper-dex"`), or the requested name if unresolved. */
+  /** Concrete installed bar-serving thread name (e.g. `"paper-net"`), or the requested name if unresolved. */
   thread: string;
   /** Matched `ThreadRelease`, if installed. */
   release: ThreadRelease | null;
@@ -47,10 +46,12 @@ export interface ChartFeed {
   useKind: "orb" | "thread";
   /** Thread or network declared in `doc.uses[useKey]` (e.g. `"paper-net"`). */
   requestedThread: string;
-  /** Concrete bar-serving thread resolved against installed releases (e.g. `"paper-dex"`). */
+  /** Concrete bar-serving thread resolved against installed releases (e.g. `"paper-net"`). */
   resolvedThread: string;
   /** Optional orb id bound to this feed (from deployment `lanes` or fallback orb). */
   orbId?: number;
+  /** That orb's name: the feed's source as you know it (an account), not the venue thread behind it. */
+  orbName?: string;
   /** Native bar interval declared by the room (e.g. `"5m"`, `"15m"`, `"1h"`). */
   interval: string;
   /** Asset pair `[base, quote]` (e.g. `["paper:sol", "paper:usdc"]`). */
@@ -88,94 +89,20 @@ export function formatAssetsLabel(assets: readonly string[]): string {
 }
 
 /**
- * Resolve a requested thread or network name (e.g. `"paper-net"`, `"binance-testnet"`)
- * to the installed thread that actually serves `market_data.intervals`.
+ * The thread a handle's bars come from: the thread it names. An orb handle names the orb's network thread, which
+ * serves everything the orb can do; a thread handle names a data thread. Unresolved, it answers the name it was given.
  */
 export function resolveMarketDataThread(
   requestedThread: string,
   threads: readonly ThreadRelease[],
-  orbs?: readonly Orb[],
+  _orbs?: readonly Orb[],
 ): ResolvedMarketThread {
-  const installed = threads.filter((t) => t.state === "installed");
-  const direct = installed.find((t) => t.name === requestedThread) ?? null;
-  const directIntervals = readMarketDataIntervals(direct);
-
-  // 1. Direct thread already serves market_data intervals (e.g. `paper-dex`, `binance-testnet`, `truemarkets-uat`).
-  if (direct && directIntervals.length > 0) {
-    return {
-      thread: direct.name,
-      release: direct,
-      intervals: directIntervals,
-      simulated: isSimulatedRelease(direct),
-    };
-  }
-
-  // Determine the network id for projecting extensions that declare `requires.network`.
-  const matchingOrb = orbs?.find(
-    (o) =>
-      o.network === requestedThread ||
-      o.threads?.some((ot) => ot.name === requestedThread && ot.state !== "detached"),
-  );
-  const networkId =
-    (typeof direct?.network?.id === "string" && direct.network.id) ||
-    matchingOrb?.network ||
-    (requestedThread.endsWith("-net") ? requestedThread.slice(0, -4) : requestedThread);
-
-  // 2. Projection via `requires.network` (exact mirror of `host-old/src/composer/surface.ts`).
-  const byRequires = installed.find((ext) => {
-    const reqNet = ext.requires?.network?.split("@")[0];
-    if (!reqNet) return false;
-    if (reqNet !== networkId && reqNet !== requestedThread) return false;
-    return readMarketDataIntervals(ext).length > 0;
-  });
-  if (byRequires) {
-    return {
-      thread: byRequires.name,
-      release: byRequires,
-      intervals: readMarketDataIntervals(byRequires),
-      simulated: isSimulatedRelease(byRequires),
-    };
-  }
-
-  // 3. Projection via extensions attached to an orb on that network (works even if `GET /threads` omits `requires`).
-  if (matchingOrb?.threads?.length) {
-    for (const attached of matchingOrb.threads) {
-      if (attached.state === "detached") continue;
-      const ext = installed.find((t) => t.name === attached.name);
-      const ivs = readMarketDataIntervals(ext);
-      if (ext && ivs.length > 0) {
-        return {
-          thread: ext.name,
-          release: ext,
-          intervals: ivs,
-          simulated: isSimulatedRelease(ext),
-        };
-      }
-    }
-  }
-
-  // 4. Group or `<networkId>-*` prefix match for bundled network+extension pairs (e.g. `paper-net` -> `paper-dex`).
-  const byGroupOrPrefix = installed.find((ext) => {
-    if (ext.name === requestedThread) return false;
-    const ivs = readMarketDataIntervals(ext);
-    if (ivs.length === 0) return false;
-    if (ext.group && ext.group === networkId) return true;
-    return Boolean(networkId && ext.name.startsWith(`${networkId}-`));
-  });
-  if (byGroupOrPrefix) {
-    return {
-      thread: byGroupOrPrefix.name,
-      release: byGroupOrPrefix,
-      intervals: readMarketDataIntervals(byGroupOrPrefix),
-      simulated: isSimulatedRelease(byGroupOrPrefix),
-    };
-  }
-
+  const release = threads.find((t) => t.state === "installed" && t.name === requestedThread) ?? null;
   return {
     thread: requestedThread,
-    release: direct,
-    intervals: directIntervals,
-    simulated: isSimulatedRelease(direct),
+    release,
+    intervals: readMarketDataIntervals(release),
+    simulated: isSimulatedRelease(release),
   };
 }
 
@@ -270,6 +197,12 @@ function applySublabels(feeds: ChartFeed[]): ChartFeed[] {
   }));
 }
 
+/** `{ orbName }` for a feed on a known orb, else nothing. */
+function orbNameField(orbs: readonly Orb[] | undefined, orbId: number | undefined): { orbName?: string } {
+  const name = orbId === undefined ? undefined : orbs?.find((o) => o.id === orbId)?.name;
+  return name ? { orbName: name } : {};
+}
+
 function prioritizeOrb(orbs: readonly Orb[] | undefined, orbId: number | undefined): readonly Orb[] | undefined {
   if (!orbs || orbId === undefined) return orbs;
   const match = orbs.find((o) => o.id === orbId);
@@ -308,7 +241,8 @@ export function parseStrategyChartFeeds(
     const use = doc.uses?.[room.from];
     if (!use) continue;
     const useKind: "orb" | "thread" = "orb" in use ? "orb" : "thread";
-    const requestedThread = "orb" in use ? use.orb : use.thread;
+    // An orb named by id reads through its orb's thread: callers pass the doc bound (bindDocOrbs) to say which.
+    const requestedThread = "orb" in use ? (typeof use.orb === "string" ? use.orb : "") : use.thread;
     if (!requestedThread) continue;
 
     const laneOrbId = options?.lanes?.[room.from]?.orb_id;
@@ -340,6 +274,7 @@ export function parseStrategyChartFeeds(
       requestedThread,
       resolvedThread: resolved.thread,
       ...(orbId !== undefined ? { orbId } : {}),
+      ...orbNameField(orbs, orbId),
       interval,
       assets,
       pairLabel,
@@ -379,6 +314,7 @@ export function parseStrategyChartFeeds(
       requestedThread,
       resolvedThread: resolved.thread,
       ...(orbId !== undefined ? { orbId } : {}),
+      ...orbNameField(orbs, orbId),
       interval,
       assets,
       pairLabel,
@@ -566,6 +502,7 @@ export function parseMissionChartFeeds(input: {
       requestedThread,
       resolvedThread: resolved.thread,
       ...(fallbackOrbId !== undefined ? { orbId: fallbackOrbId } : {}),
+      ...orbNameField(orbs, fallbackOrbId),
       interval,
       assets,
       pairLabel,

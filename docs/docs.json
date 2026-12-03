@@ -97,6 +97,7 @@
             "pages": [
               "tutorials/overview",
               "tutorials/snap-to-the-tick",
+              "tutorials/when-a-call-fails",
               "tutorials/shape-your-data"
             ]
           }
@@ -326,6 +327,7 @@
                 ]
               },
               "reference/composer/cel",
+              "reference/composer/system",
               "reference/composer/types",
               "reference/composer/protection",
               "reference/composer/codes",

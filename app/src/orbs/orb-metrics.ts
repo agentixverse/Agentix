@@ -206,18 +206,6 @@ export function isNetworkAllowedInSector(
   return true;
 }
 
-/** Default extension thread names to auto-attach when creating an orb on `networkName`. */
-export function defaultExtensionsForNetwork(
-  networkName: string,
-  allThreads: ReadonlyArray<{ name: string; kind?: string; state?: string }>,
-): string[] {
-  if (networkName !== "paper-net") return [];
-  const hasInstalledPaperDex = allThreads.some(
-    (t) => t.name === "paper-dex" && (t.state === undefined || t.state === "installed"),
-  );
-  return hasInstalledPaperDex ? ["paper-dex"] : [];
-}
-
 /** Format a concise, non-duplicative venue subtitle for an orb card (never appends "Network"). */
 export function formatOrbVenueSubtitle(
   orb: { network: string },

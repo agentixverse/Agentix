@@ -81,24 +81,6 @@ export default (env) => new Fills(env.host);`,
   list() { return this.#ask({ op: "list" }); }
 }
 export default (env) => new Secrets(env.host);`,
-  /** The network thread's storage on this orb: it writes, and an extension that asked reads. */
-  network_storage: `class NetworkStorage {
-  #host;
-  constructor(host) { this.#host = host; }
-  async read() {
-    const r = await this.#host.fetch("http://host/network-storage");
-    if (!r.ok) throw new Error("network storage read failed: " + r.status);
-    return { data: await r.json(), version: r.headers.get("etag") };
-  }
-  /** False if someone else wrote first. Only the network thread can. */
-  async write(data, version) {
-    const r = await this.#host.fetch("http://host/network-storage", { method: "PUT", headers: { "if-match": version }, body: JSON.stringify(data) });
-    if (r.status === 412) return false;
-    if (!r.ok) throw new Error("network storage write refused: " + r.status);
-    return true;
-  }
-}
-export default (env) => new NetworkStorage(env.host);`,
   /** A paper orb's account, for the entry in front of its threads. The thread itself never holds this. */
   account: `class Account {
   #host;
@@ -116,5 +98,32 @@ export default (env) => new NetworkStorage(env.host);`,
   }
 }
 export default (env) => new Account(env.host);`,
+  /** The orb's EIP-1193 / EIP-5792 wallet provider (build plan 12.3e). Bound to this orb and release; signing requires an active door call. */
+  wallet: `class Wallet {
+  #host;
+  constructor(host) { this.#host = host; }
+  async request(args, invocationId) {
+    const headers = { "content-type": "application/json" };
+    if (typeof invocationId === "string" && invocationId.length > 0) {
+      headers["x-agentix-invocation"] = invocationId;
+    }
+    const r = await this.#host.fetch("http://host/wallet", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ method: args?.method, params: args?.params }),
+    });
+    const said = await r.json();
+    if (!r.ok || (said && said.error)) {
+      const errObj = said?.error;
+      const err = new Error(typeof errObj === "string" ? errObj : (errObj?.message ?? "wallet request failed: " + r.status));
+      if (errObj && typeof errObj === "object" && "code" in errObj) err.code = errObj.code;
+      else err.code = r.status;
+      if (errObj && typeof errObj === "object" && "data" in errObj) err.data = errObj.data;
+      throw err;
+    }
+    return said.result;
+  }
+}
+export default (env) => new Wallet(env.host);`,
 } as const;
 export type BindingName = keyof typeof BINDINGS;

@@ -11,14 +11,14 @@ import { canonicalHash, stateSchema } from "@agentix/kernel";
 import { approveAdjustment, closeReview, issuesList, rejectAdjustment } from "../reflex/adjustments";
 import type { Officer } from "../agents/compliance";
 import type { Sandboxes } from "../sandbox/sandboxes";
-import { AssetId, isOneOf, Money, MoneyWire, row, stopIfBroken } from "@agentix/kernel";
+import { AssetId, isOneOf, Money, MoneyWire, row, rows, stopIfBroken } from "@agentix/kernel";
 import { NoValue, priceSource, setPriceSource, type Valuation } from "../trading/valuation";
 import { createMoneyViews, type Price } from "../trading/figures";
 import { approveDeployment, approveProposal, approveUpgrade, copyGroup, createDeployment, createFromAsk, createTemplateFile, fileOfVersion, openValuesOfFile, declineDeployment, deploymentChat, deploymentView, existingDeployment, holdUpgrade, listDeployments, listTemplateFiles, readDeployment, pauseDeployment, rejectProposal, resumeDeployment, saveGroupAsTemplate, templateChat, undeployDeployment } from "../reflex/commands";
 import { COSTS, createTest, type CostSettings, moveTest, sweepCombinations } from "../reflex/studio";
 import { intervalMs, type Bar } from "../reflex/bars";
-import { resolveMarketThread } from "../reflex/lanes";
-import { isSimulated, kindOf } from "../threads/manifest";
+import { marketThread } from "../reflex/lanes";
+import { impliedRoomList, isSimulated, kindOf } from "../threads/manifest";
 import { onPaper } from "../threads/paper";
 import { append, joinJournal, journalWatcher, rateEntry, readMissionJournal } from "../trading/journal";
 import { getMission, homeOrbOf, listMissions, orbsOf, type Mission } from "../trading/positions";
@@ -26,14 +26,17 @@ import { declineRelease, listReleases, trustRelease, type Release } from "../thr
 import { OrbPolicy, Refused, SectorPolicy, TradespacePolicy } from "../trading/door";
 import * as tradespacePolicy from "../tradespace/policy";
 import { KillRefused, LEVELS, standingKills } from "../trading/kills";
-import { missionHeartbeat, missionsOfSector, realizedFromFills } from "../trading/mission-list";
+import { missionFigures, missionHeartbeat, missionLastPrices, missionsOfSector, realizedFromFills } from "../trading/mission-list";
 import { revokeRelease, waitingOn } from "../trading/revoking";
 import { KillScope, readJournal } from "../trading/journal";
 import { composerCheck, composerOrderSchema, thresholdCompiles } from "../composer/wasm";
+import { bindOrbs } from "../composer/orb-ref";
 import { installedSurface } from "../composer/surface";
 import type { Trading } from "../trading/trading";
-import { SecretRefused, type Secrets } from "../sandbox/secrets";
-import { byHash, loadRelease } from "../threads/releases";
+import { SecretRefused, createSystemSecrets, keychainKey, type Secrets } from "../sandbox/secrets";
+import { createTreasuryService, type TreasuryService } from "../wallet/treasury-service";
+import { parseGasReserveWei } from "../trading/chain-limits";
+import { byHash, loadRelease, releaseDocs } from "../threads/releases";
 import { serveReleasePanel } from "../threads/ui";
 import type { MissionScouts } from "../agents/scout";
 import { answerUserQuestion, setCheckin, stopCheckin } from "../composer/checkins";
@@ -44,18 +47,20 @@ import * as sectorThreads from "../tradespace/sector-threads";
 import { ExpectationTable } from "../trading/expectations";
 import { AssetList } from "../modes/assets";
 import { TradeJson } from "../modes";
+import { venueTotalsOf } from "../reflex/reconcile";
 
 export type Status = { state: HostState; port: number | null; bootId: number | null; previous: string };
 
 const json = (body: unknown, status = 200) => Response.json(body, { status });
 
-const BarTupleSchema = z.tuple([z.number(), z.number(), z.number(), z.number(), z.number(), z.number()]);
+// volume is null when the venue reports no trade sizes (room.bar).
+const BarTupleSchema = z.tuple([z.number(), z.number(), z.number(), z.number(), z.number(), z.number().nullable()]);
 const BarBodySchema = z.object({
   open: z.number(),
   high: z.number(),
   low: z.number(),
   close: z.number(),
-  volume: z.number(),
+  volume: z.number().nullable(),
 });
 const SpecBarItemSchema = z.object({
   time: z.number(),
@@ -72,8 +77,8 @@ const FlatBarItemSchema = z.object({
   l: z.number().optional(),
   close: z.number().optional(),
   c: z.number().optional(),
-  volume: z.number().optional(),
-  v: z.number().optional(),
+  volume: z.number().nullable().optional(),
+  v: z.number().nullable().optional(),
 });
 
 export function normalizeMarketBars(raw: unknown): Bar[] {
@@ -151,7 +156,7 @@ export async function handleMarketBars(input: {
   if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) {
     return json({ error: "from and to must be finite timestamps with to > from" }, 400);
   }
-  const resolved = resolveMarketThread(db, requestedThread, orbId);
+  const resolved = marketThread(db, requestedThread);
   if (!resolved) return json({ error: `no installed thread called ${requestedThread}`, intervals: [] }, 400);
   const intervals = resolved.manifest.capabilities.market_data?.intervals ?? [];
   if (!intervals.includes(interval)) {
@@ -193,15 +198,82 @@ const commandId = z.string().min(8).max(200);
 const PutSecret = z.strictObject({ thread: z.string().min(1), value: z.string() });
 const CreateSector = z.strictObject({ command_id: commandId, name: text, mode: z.enum(["paper", "live"]) });
 const UpdateSector = z.strictObject({ name: text.optional() });
+const CreateOrbWallet = z.strictObject({
+  treasury_account_id: z.string().min(1),
+  gas_reserve: z.string().optional(),
+  provisioning_id: z.string().min(1).optional(),
+});
 const CreateOrb = z.strictObject({
   command_id: commandId,
   sector_id: z.number().int().positive(),
   name: text,
   context: z.string().max(20_000).optional(),
   network: text,
-  extensions: z.array(text).max(20).optional(),
   starting: z.array(MoneyWire).min(1).max(50).optional(),
   costs: z.strictObject({ fee_bps: z.number().int().min(0).max(10_000).optional(), slippage_bps: z.number().int().min(0).max(10_000).optional(), delay_ms: z.number().int().min(0).max(5_000).optional(), volume_share_bps: z.number().int().min(1).max(10_000).optional(), fee_in: z.enum(["received", "quote"]).optional() }).optional(),
+  wallet: CreateOrbWallet.optional(),
+});
+const TestTreasuryWallet = z.strictObject({ engine: z.string().min(1), config: z.record(z.string(), z.unknown()) });
+const CreateTreasuryWallet = z.strictObject({ name: text, engine: z.string().min(1), config: z.record(z.string(), z.unknown()) });
+const ExportTreasuryWallet = z.strictObject({
+  accountId: z.string().min(1),
+  browserPublicKeySpki: z.string().min(1).optional(),
+  passphrase: z.string().min(1).optional(),
+});
+const UpdateTreasuryChain = z.strictObject({
+  nodes: z.array(z.string().min(1)).min(1),
+  native: z.string().min(1).optional(),
+  explorer: z.string().optional(),
+  name: z.string().min(1).optional(),
+});
+const AddAllowlistEntry = z.strictObject({
+  chain: z.string().min(1),
+  address: z.string().min(1),
+  label: z.string().max(120).default(""),
+});
+const PositiveOrbId = z.union([
+  z.number().int().positive(),
+  z.string().regex(/^[1-9]\d*$/).transform((s) => Number(s)),
+]);
+const AmountUnits = z.enum(["base", "human"]).optional();
+const TreasuryFundOrSweep = z.strictObject({
+  orbId: PositiveOrbId,
+  asset: z.string().min(1),
+  amount: z.string().min(1),
+  amountUnits: AmountUnits,
+  decimals: z.number().int().min(0).max(36).optional(),
+  chain: z.string().min(1),
+  tokenAddress: z.string().min(1).optional(),
+  transferId: z.string().min(1).optional(),
+});
+const TreasurySweepAll = z.strictObject({
+  toAddress: z.string().min(1),
+  chain: z.string().min(1),
+  asset: z.string().min(1).optional(),
+  decimals: z.number().int().min(0).max(36).optional(),
+  tokenAddress: z.string().min(1).optional(),
+});
+const TreasuryWithdraw = z.strictObject({
+  orbId: PositiveOrbId.optional(),
+  toAddress: z.string().min(1),
+  asset: z.string().min(1),
+  amount: z.string().min(1),
+  amountUnits: AmountUnits,
+  decimals: z.number().int().min(0).max(36).optional(),
+  chain: z.string().min(1),
+  tokenAddress: z.string().min(1).optional(),
+  transferId: z.string().min(1).optional(),
+});
+const TreasuryOrbToOrb = z.strictObject({
+  fromOrbId: PositiveOrbId,
+  toOrbId: PositiveOrbId,
+  asset: z.string().min(1),
+  amount: z.string().min(1),
+  amountUnits: AmountUnits,
+  decimals: z.number().int().min(0).max(36).optional(),
+  chain: z.string().min(1),
+  tokenAddress: z.string().min(1).optional(),
+  transferId: z.string().min(1).optional(),
 });
 const Deposit = z.strictObject({ command_id: commandId, money: z.array(MoneyWire).min(1).max(50) });
 const OutsideCare = z.strictObject({ assets: AssetList });
@@ -216,7 +288,6 @@ const Drill = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("rate_limit"), retry_after_ms: z.number().int().positive().max(300_000) }),
 ]);
 const UpdateOrb = z.strictObject({ name: text.optional(), context: z.string().max(20_000).optional() });
-const Attach = z.strictObject({ thread: text });
 const Qty = z.strictObject({ amount: z.string().regex(/^[1-9]\d*$/), asset: AssetId, decimals: z.number().int().min(0).max(36) });
 // The range rule lives at the door (trading.close refuses a part above 1);
 // the route only checks that a part was sent. A part above 1 reaches the
@@ -315,6 +386,8 @@ export type Api = {
   deposit: (orbId: number, id: string, money: unknown[]) => Promise<unknown>;
   /** Called after a new orb commits. A crash in between is covered by boot recovery. */
   onOrbCreated: (orbId: number) => Promise<void>;
+  /** Optional injected treasury service (defaults to host-managed instance). */
+  treasury?: () => TreasuryService;
 };
 
 function testView(db: Database, id: number) {
@@ -325,7 +398,8 @@ function testView(db: Database, id: number) {
 
 // The shell: what GET /threads and the trust buttons answer, line by line from one release.
 // The added slices (9.2d) are the manifest rows the install screen shows: listens/calls
-// and contributes' panels/journal_types (docs/reference/threads/trust.mdx, Step "Trust").
+// and contributes' panels/journal_types (docs/reference/threads/trust.mdx, Step "Trust"),
+// plus manifest.ui's slots (docs/reference/threads/panels.mdx, "Slots") — a different thing from contributes.panels.
 export const publicRelease = (r: Release) => ({
   hash: r.hash,
   name: r.name,
@@ -338,15 +412,36 @@ export const publicRelease = (r: Release) => ({
   hosts: r.manifest.hosts,
   permissions: r.manifest.permissions,
   account: r.manifest.account ?? null,
+  // How it is listed (manifest: display only, grants nothing).
+  author: r.manifest.author,
+  display_name: r.manifest.display_name ?? null,
+  description: r.manifest.description ?? null,
+  categories: r.manifest.categories ?? [],
+  repository: r.manifest.repository ?? null,
+  license: r.manifest.license ?? null,
   capabilities: r.manifest.capabilities,
   custody: r.manifest.network?.custody ?? null,
+  sign: r.manifest.capabilities.sign
+    ? {
+        chains: r.manifest.capabilities.sign.chains,
+        contracts: r.manifest.capabilities.sign.contracts ?? [],
+      }
+    : undefined,
+  // What it serves, for the thread page's "What it can do": the rooms it publishes and its own tools.
+  publishes: [...impliedRoomList(r.manifest).map((x) => x.pattern), ...Object.keys(r.manifest.rooms ?? {})],
+  tools: Object.entries(r.manifest.tools ?? {}).map(([name, t]) => ({
+    name,
+    description: typeof (t.input as { description?: unknown })?.description === "string" ? (t.input as { description: string }).description : null,
+    pure: t.pure === true,
+  })),
   listens: r.manifest.listens?.map((l) => l.room) ?? [],
   calls: r.manifest.calls ?? [],
   panels: Object.keys(r.manifest.contributes?.panels ?? {}),
+  ui: Object.keys(r.manifest.ui ?? {}),
   journal_types: Object.keys(r.manifest.contributes?.journal_types ?? {}),
 });
 
-const sectorThreadView = (t: sectorThreads.SectorThread) => ({ name: t.name, kind: t.kind, installed: t.installed, installed_at: t.installed_at, release: publicRelease(t.release), used_by: t.used_by });
+const sectorThreadView = (t: sectorThreads.SectorThread, icon: string | null = null) => ({ name: t.name, kind: t.kind, installed: t.installed, installed_at: t.installed_at, release: { ...publicRelease(t.release), icon }, used_by: t.used_by });
 
 function authorized(req: Request, token: string): boolean {
   const given = Buffer.from(req.headers.get("authorization") ?? "");
@@ -409,6 +504,33 @@ export function serve(api: Api) {
     body: <T>(schema: z.ZodType<T>) => Promise<T>;
     num: (s: string | undefined) => number;
     issueState: () => { state?: "open" | "resolved" };
+  };
+
+  // A release's icon as a data URL, or null: no studio (no stored files), no icon, or files that can't be read.
+  const iconOf = (hash: string): string | null => {
+    const dataDir = api.studio()?.dataDir;
+    if (!dataDir) return null;
+    try {
+      return releaseDocs(dataDir, hash).icon;
+    } catch {
+      return null;
+    }
+  };
+
+  // Lazy default TreasuryService so host boot works without changing composition/host.ts,
+  // while unit tests can still inject a custom service via api.treasury.
+  let defaultTreasury: TreasuryService | null = null;
+  const treasury = (): TreasuryService => {
+    if (api.treasury) return api.treasury();
+    if (!defaultTreasury) {
+      const dataDir = api.studio()?.dataDir ?? process.env.AGENTIX_DATA_DIR ?? process.cwd();
+      const systemSecrets = createSystemSecrets({
+        db: api.db,
+        masterKey: () => keychainKey(dataDir),
+      });
+      defaultTreasury = createTreasuryService({ db: api.db, systemSecrets });
+    }
+    return defaultTreasury;
   };
 
   // Every route, by method and path. Bun matches them; each is guarded the same way by `guarded`.
@@ -476,7 +598,15 @@ export function serve(api: Api) {
     "POST /templates/check": async ({ db, body }) => {
         // The studio's save check (9.2e): the file against the installed surface, the composer's answer verbatim.
         const asked = await body(z.object({ file: z.string() }));
-        return json(composerCheck(asked.file, installedSurface(db).surface));
+        // Checked as it runs: orb ids bound to their orbs' threads (composer/orb-ref.ts). An id with no orb is the refusal.
+        let bound: string;
+        try {
+          bound = bindOrbs(db, asked.file).file;
+        } catch (error) {
+          if (error instanceof Refusal) return json({ passed: false, refusals: [{ code: "orb.unknown", reason: error.message, pointer: "/uses", block: null }] });
+          throw error;
+        }
+        return json(composerCheck(bound, installedSurface(db).surface));
     },
     "GET /composer/order-schema": async ({ db, req }) => {
         const q = new URL(req.url).searchParams;
@@ -722,7 +852,9 @@ export function serve(api: Api) {
                 closeInfo = { realized: parsed.realized ?? realizedFromFills(db, m.sector_id, m.id) ?? [], closed_by: parsed.by ?? null };
             }
         }
-        return json({ ...view, ...hb, ...closeInfo });
+        const figures = await missionFigures(db, m, api.valuation());
+        const last_price = await missionLastPrices(db, m, view.assets, api.valuation());
+        return json({ ...view, ...hb, ...closeInfo, figures, last_price });
     },
     "POST /missions/:id/close": async ({ trading, body, num, at }) => {
         return json(trading().view(await trading().close(num(at), undefined, undefined, { part: (await body(CloseMission)).part })));
@@ -748,6 +880,17 @@ export function serve(api: Api) {
     },
     "POST /adjustments/:id/reject": async ({ db, body, num, at }) => {
         return json(rejectAdjustment(db, num(at), (await body(Reject)).note));
+    },
+    "POST /actions/:id/approve": async ({ at }) => {
+        const trading = api.trading();
+        if (!trading) throw new Refusal(503, "trading is not running");
+        return json(await trading.approveAction(at));
+    },
+    "POST /actions/:id/decline": async ({ body, at }) => {
+        const trading = api.trading();
+        if (!trading) throw new Refusal(503, "trading is not running");
+        const parsed = await body(z.object({ reason: z.string().optional() })).catch(() => ({ reason: undefined }));
+        return json(trading.declineAction(at, parsed.reason));
     },
     "POST /missions/:id/chat": async ({ body, num, at }) => {
         return json({ seq: api.managers().chat(num(at), (await body(Chat)).text) }, 202);
@@ -925,7 +1068,15 @@ export function serve(api: Api) {
         return json(orbs.setPolicy(db, orb, policy));
     },
     "GET /threads": async ({ db }) => {
-        return json(listReleases(db).map((r) => ({ ...publicRelease(r), ...(r.state === "revoking" ? { waiting: waitingOn(db, r.hash) } : {}) })));
+        return json(listReleases(db).map((r) => ({ ...publicRelease(r), icon: iconOf(r.hash), ...(r.state === "revoking" ? { waiting: waitingOn(db, r.hash) } : {}) })));
+    },
+    // What a release shows and never runs: its README, CHANGELOG and icon, from its hash-checked files.
+    "GET /threads/:id/docs": async ({ db, requireStudio, at }) => {
+        const rel = byHash(db, at);
+        if (!rel) throw new Refusal(404, `no release ${at}`);
+        return Response.json(releaseDocs(requireStudio().dataDir, rel.hash), {
+          headers: { "Cache-Control": "private, max-age=31536000, immutable" },
+        });
     },
     "GET /sandboxes": async (_) => {
         return json(api.sandboxes());
@@ -948,6 +1099,11 @@ export function serve(api: Api) {
     "GET /orbs/:id/secrets": async ({ db, num, at }) => {
       const orb = orbs.getOrb(db, num(at));
       return json(orb.threads.map((t) => ({ thread: t.name, secrets: api.secrets().list({ thread: t.name, orb_id: orb.id }) })));
+    },
+    "GET /orbs/:id/account": async ({ db, num, at }) => {
+        // The account's own totals as the venue last stated them (statement rule 5, reconciliation rule 8), or null.
+        const orb = orbs.getOrb(db, num(at));
+        return json(venueTotalsOf(db, orb.id));
     },
     "GET /orbs/:id/balances": async ({ db, num, at }) => {
         // It can start a worker, so like any other work it waits for the door.
@@ -994,7 +1150,7 @@ export function serve(api: Api) {
     },
     // Which threads a sector installed (host-issues-threads M4; context/workers/tasks/host-issues-threads-m4.md).
     "GET /sectors/:id/threads": async ({ db, num, at }) => {
-        return json(sectorThreads.listSectorThreads(db, num(at)).map(sectorThreadView));
+        return json(sectorThreads.listSectorThreads(db, num(at)).map((t) => sectorThreadView(t, iconOf(t.release.hash))));
     },
     "POST /sectors/:id/threads/:sub/install": async ({ db, num, at, sub }) => {
         return json(sectorThreadView(sectorThreads.installSectorThread(db, num(at), sub)));
@@ -1005,12 +1161,159 @@ export function serve(api: Api) {
     "GET /sectors/:id/orbs": async ({ db, num, at }) => {
         return json(orbs.listOrbs(db, sectors.getSector(db, num(at)).id));
     },
+    "GET /wallet/engines": async () => {
+        return json({ engines: treasury().listEngines() });
+    },
+    "GET /treasury/wallets": async () => {
+        return json({ wallets: treasury().listWallets() });
+    },
+    "POST /treasury/wallets/test": async ({ body }) => {
+        const input = await body(TestTreasuryWallet);
+        return json(await treasury().testWalletConnection(input));
+    },
+    "POST /treasury/wallets": async ({ body }) => {
+        const input = await body(CreateTreasuryWallet);
+        const wallet = await treasury().createWallet(input);
+        return json({ wallet }, 201);
+    },
+    "GET /treasury/wallets/:id": async ({ at }) => {
+        return json({ wallet: treasury().getWallet(decodeURIComponent(at)) });
+    },
+    "POST /treasury/wallets/:id/health": async ({ at }) => {
+        return json(await treasury().checkWalletHealth(decodeURIComponent(at)));
+    },
+    "POST /treasury/wallets/:id/export": async ({ at, body }) => {
+        const input = await body(ExportTreasuryWallet);
+        return json(await treasury().exportWalletKey(decodeURIComponent(at), input));
+    },
+    "GET /treasury/wallets/:id/allowlist": async ({ at }) => {
+        const entries = treasury().listAllowlist(decodeURIComponent(at));
+        return json({ entries, allowlist: entries });
+    },
+    "POST /treasury/wallets/:id/allowlist": async ({ at, body }) => {
+        const input = await body(AddAllowlistEntry);
+        const entry = treasury().addAllowlist(decodeURIComponent(at), input);
+        return json({ entry }, 201);
+    },
+    "DELETE /treasury/wallets/:id/allowlist/:chain/:address": async ({ at, req }) => {
+        const parts = new URL(req.url).pathname.split("/").filter(Boolean);
+        const address = decodeURIComponent(parts[parts.length - 1] ?? "");
+        const chain = decodeURIComponent(parts[parts.length - 2] ?? "");
+        const res = treasury().removeAllowlist(decodeURIComponent(at), chain, address);
+        return json({ ok: res.removed, removed: res.removed });
+    },
+    "POST /treasury/wallets/:id/fund": async ({ at, body }) => {
+        const input = await body(TreasuryFundOrSweep);
+        const result = await treasury().fundOrb({
+          treasuryAccountId: decodeURIComponent(at),
+          ...input,
+          chain: input.chain as `eip155:${string}`,
+          tokenAddress: input.tokenAddress as `0x${string}` | undefined,
+        });
+        return json({ ...result, transfer: result }, 201);
+    },
+    "POST /treasury/wallets/:id/sweep": async ({ at, body }) => {
+        const input = await body(TreasuryFundOrSweep);
+        const result = await treasury().sweepOrb({
+          treasuryAccountId: decodeURIComponent(at),
+          ...input,
+          chain: input.chain as `eip155:${string}`,
+          tokenAddress: input.tokenAddress as `0x${string}` | undefined,
+        });
+        return json({ ...result, transfer: result }, 201);
+    },
+    "POST /treasury/wallets/:id/sweep-all": async ({ at, body }) => {
+        const input = await body(TreasurySweepAll);
+        const result = await treasury().sweepAllToAddress({
+          treasuryAccountId: decodeURIComponent(at),
+          ...input,
+          chain: input.chain as `eip155:${string}`,
+          tokenAddress: input.tokenAddress as `0x${string}` | undefined,
+        });
+        return json(result, 201);
+    },
+    "POST /treasury/wallets/:id/withdraw": async ({ at, body }) => {
+        const input = await body(TreasuryWithdraw);
+        const result = await treasury().withdraw({
+          treasuryAccountId: decodeURIComponent(at),
+          ...input,
+          chain: input.chain as `eip155:${string}`,
+          tokenAddress: input.tokenAddress as `0x${string}` | undefined,
+        });
+        return json({ ...result, transfer: result }, 201);
+    },
+    "POST /treasury/transfers/orb-to-orb": async ({ body }) => {
+        const input = await body(TreasuryOrbToOrb);
+        const result = await treasury().transferBetweenOrbs({
+          ...input,
+          chain: input.chain as `eip155:${string}`,
+          tokenAddress: input.tokenAddress as `0x${string}` | undefined,
+        });
+        return json({ ...result, transfer: result }, 201);
+    },
+    "GET /treasury/chains": async () => {
+        return json({ chains: treasury().listChains() });
+    },
+    "PUT /treasury/chains/:id": async ({ at, body }) => {
+        const input = await body(UpdateTreasuryChain);
+        return json({ chain: treasury().updateChain(decodeURIComponent(at), input) });
+    },
+    "POST /treasury/chains/:id/health": async ({ at }) => {
+        return json(await treasury().checkChainHealth(decodeURIComponent(at)));
+    },
     "POST /orbs": async ({ db, body }) => {
-        const { orb, created } = orbs.createOrb(db, await body(CreateOrb));
+        const asked = await body(CreateOrb);
+        const { wallet: walletReq, ...orbInput } = asked;
+        let provisioningId: string | null = null;
+        let provisionedAccount: { id: string; address: string; gas_reserve: string | null } | null = null;
+        if (walletReq) {
+          const sector = sectors.getSector(db, asked.sector_id);
+          if (sector.mode !== "live") {
+            throw new Refusal(400, "paper orbs cannot be provisioned with a wallet");
+          }
+          const release = listReleases(db).find((r) => r.name === asked.network && r.state === "installed");
+          const custody = release?.manifest.network?.custody ?? null;
+          if (custody === "wallet") {
+            const signChains = release?.manifest.capabilities.sign?.chains ?? [];
+            const t = treasury();
+            t.validateEngineCoversChains(walletReq.treasury_account_id, signChains);
+            const family = signChains[0]?.startsWith("solana:") ? "solana" : "eip155";
+            provisioningId = walletReq.provisioning_id ?? asked.command_id;
+            const normalizedGasReserve =
+              walletReq.gas_reserve !== undefined
+                ? parseGasReserveWei(walletReq.gas_reserve, family === "solana" ? 9 : 18).toString()
+                : undefined;
+            provisionedAccount = await t.provisionOrbWallet({
+              treasuryAccountId: walletReq.treasury_account_id,
+              orbId: null,
+              family,
+              gasReserve: normalizedGasReserve,
+              provisioningId,
+              label: asked.name,
+            });
+          }
+        }
+        const { orb, created } = orbs.createOrb(db, orbInput);
+        if (provisioningId) {
+          const bound = treasury().bindProvisionedAccount(provisioningId, orb.id);
+          if (bound) provisionedAccount = bound;
+        }
         // The orb is committed. A failure here must not report that it wasn't: the next boot,
         // or asking to connect, picks it up (10 F04).
         if (orb.state === "created") await api.onOrbCreated(orb.id).catch((e) => console.error(`[orbs] ${e.message}`));
-        return json(orb, created ? 201 : 200);
+        const payload = provisionedAccount
+          ? {
+              ...orb,
+              address: provisionedAccount.address,
+              wallet_account_id: provisionedAccount.id,
+              wallet: {
+                id: provisionedAccount.id,
+                address: provisionedAccount.address,
+                gas_reserve: provisionedAccount.gas_reserve ?? "0",
+              },
+            }
+          : orb;
+        return json(payload, created ? 201 : 200);
     },
     "GET /orbs/:id": async ({ db, num, at }) => {
         return json(orbs.getOrb(db, num(at)));
@@ -1034,16 +1337,12 @@ export function serve(api: Api) {
         const { command_id, money } = await body(Deposit);
         return json(await api.deposit(orb.id, command_id, money));
     },
-    "POST /orbs/:id/threads": async ({ db, body, num, at }) => {
-        return json(orbs.attachExtension(db, num(at), (await body(Attach)).thread));
-    },
-    "DELETE /orbs/:id/threads/:sub": async ({ db, num, at, sub }) => {
-        const orb = orbs.detachExtension(db, num(at), num(sub));
-        await api.stopSandboxes(orb.id, orb.threads.find((t) => t.id === num(sub))!.name);
-        return json(orb);
-    },
     "POST /threads/:id/trust": async ({ db, at }) => {
-        return json(publicRelease(trustRelease(db, at)));
+        const trusted = trustRelease(db, at);
+        // Orbs whose thread moved to this release start again on the new code.
+        const moved = rows(z.object({ orb_id: z.number() }), db.query("SELECT orb_id FROM threads WHERE release_hash = ? AND state = 'attached'").all(trusted.hash));
+        for (const { orb_id } of moved) await api.stopSandboxes(orb_id, trusted.name);
+        return json(publicRelease(trusted));
     },
     "POST /threads/:id/decline": async ({ db, at }) => {
         return json(publicRelease(declineRelease(db, at)));

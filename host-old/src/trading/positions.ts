@@ -42,6 +42,7 @@ export const ActionRow = z.object({
   expect: z.string().nullable(),
   ask_block: z.string().nullable(),
   resting_at: z.number().nullable(),
+  limits: z.string().nullable().optional(),
   created_at: z.number(),
 });
 export type Action = z.infer<typeof ActionRow>;

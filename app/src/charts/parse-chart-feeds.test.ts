@@ -37,16 +37,7 @@ const PAPER_NET: ThreadRelease = makeRelease({
   hash: "sha256:paper-net",
   name: "paper-net",
   kind: "network",
-  group: "paper",
-  network: { id: "paper", custody: "simulated" },
-  capabilities: { simulated: true },
-});
-
-const PAPER_DEX: ThreadRelease = makeRelease({
-  hash: "sha256:paper-dex",
-  name: "paper-dex",
-  group: "paper",
-  requires: { network: "paper@1" },
+  network: { id: "paper", custody: "thread" },
   capabilities: {
     simulated: true,
     market_data: { intervals: ["1m", "5m", "15m", "1h", "4h"] },
@@ -62,7 +53,7 @@ const BINANCE_TESTNET: ThreadRelease = makeRelease({
   },
 });
 
-const THREADS: ThreadRelease[] = [PAPER_NET, PAPER_DEX, BINANCE_TESTNET];
+const THREADS: ThreadRelease[] = [PAPER_NET, BINANCE_TESTNET];
 
 const PAPER_ORB: Orb = {
   id: 7,
@@ -77,9 +68,9 @@ const PAPER_ORB: Orb = {
   threads: [
     {
       id: 1,
-      name: "paper-dex",
-      release_hash: "sha256:paper-dex",
-      role: "extension",
+      name: "paper-net",
+      release_hash: "sha256:paper-net",
+      role: "network",
       state: "attached",
     },
   ],
@@ -100,7 +91,7 @@ const BINANCE_ORB: Orb = {
       id: 2,
       name: "binance-testnet",
       release_hash: "sha256:binance-testnet",
-      role: "extension",
+      role: "network",
       state: "attached",
     },
   ],
@@ -228,17 +219,16 @@ function makeDeployment(overrides: Partial<HostDeployment> = {}): HostDeployment
 
 describe("parse-chart-feeds helpers", () => {
   it("reads intervals, formats pairs, and picks backtest intervals", () => {
-    expect(readMarketDataIntervals(PAPER_DEX)).toEqual(["1m", "5m", "15m", "1h", "4h"]);
-    expect(readMarketDataIntervals(PAPER_NET)).toEqual([]);
+    expect(readMarketDataIntervals(PAPER_NET)).toEqual(["1m", "5m", "15m", "1h", "4h"]);
     expect(formatAssetsLabel(["paper:sol", "paper:usdc"])).toBe("SOL/USDC");
     expect(pickBacktestInterval("15m", "5m", ["5m", "15m", "1h"])).toBe("15m");
     expect(pickBacktestInterval("3m", "5m", ["5m", "15m", "1h"])).toBe("5m");
     expect(pickBacktestInterval("3m", "2m", ["5m", "15m"])).toBe("5m");
   });
 
-  it("projects network capability to installed market-data thread", () => {
+  it("an orb handle's bars come from its network thread", () => {
     const resolved = resolveMarketDataThread("paper-net", THREADS, [PAPER_ORB]);
-    expect(resolved.thread).toBe("paper-dex");
+    expect(resolved.thread).toBe("paper-net");
     expect(resolved.simulated).toBe(true);
     expect(resolved.intervals).toEqual(["1m", "5m", "15m", "1h", "4h"]);
   });
@@ -253,7 +243,7 @@ describe("parseStrategyChartFeeds", () => {
     expect(feed!.useKey).toBe("main");
     expect(feed!.useKind).toBe("orb");
     expect(feed!.requestedThread).toBe("paper-net");
-    expect(feed!.resolvedThread).toBe("paper-dex");
+    expect(feed!.resolvedThread).toBe("paper-net");
     expect(feed!.interval).toBe("5m");
     expect(feed!.assets).toEqual(["paper:sol", "paper:usdc"]);
     expect(feed!.pairLabel).toBe("SOL/USDC");
@@ -268,7 +258,7 @@ describe("parseStrategyChartFeeds", () => {
     expect(feeds).toHaveLength(2);
     expect(feeds.map((f) => f.interval)).toEqual(["5m", "1h"]);
     expect(feeds.map((f) => f.label)).toEqual(["SOL/USDC · 5m", "SOL/USDC · 1h"]);
-    expect(feeds.every((f) => f.resolvedThread === "paper-dex")).toBe(true);
+    expect(feeds.every((f) => f.resolvedThread === "paper-net")).toBe(true);
     expect(feeds.every((f) => f.sublabel === undefined)).toBe(true);
   });
 
@@ -286,11 +276,11 @@ describe("parseStrategyChartFeeds", () => {
     const [execFeed, refFeed] = feeds;
     expect(execFeed!.roomKey).toBe("exec_5m");
     expect(execFeed!.useKind).toBe("orb");
-    expect(execFeed!.resolvedThread).toBe("paper-dex");
+    expect(execFeed!.resolvedThread).toBe("paper-net");
     expect(execFeed!.orbId).toBe(7);
     expect(execFeed!.assets).toEqual(["paper:eth", "paper:usdc"]);
     expect(execFeed!.label).toBe("ETH/USDC · 5m");
-    expect(execFeed!.sublabel).toBe("paper-dex");
+    expect(execFeed!.sublabel).toBe("paper-net");
 
     expect(refFeed!.roomKey).toBe("ref_btc_1h");
     expect(refFeed!.useKind).toBe("thread");
@@ -318,7 +308,7 @@ describe("parseStrategyChartFeeds", () => {
     });
     expect(feeds).toHaveLength(1);
     expect(feeds[0]!.synthetic).toBe(true);
-    expect(feeds[0]!.resolvedThread).toBe("paper-dex");
+    expect(feeds[0]!.resolvedThread).toBe("paper-net");
     expect(feeds[0]!.orbId).toBe(7);
   });
 });
@@ -342,7 +332,7 @@ describe("parseMissionChartFeeds", () => {
     expect(feeds).toHaveLength(2);
     expect(feeds.map((f) => f.label)).toEqual(["ETH/USDC · 5m", "ETH/USDC · 1h"]);
     expect(feeds.every((f) => f.orbId === 7)).toBe(true);
-    expect(feeds.every((f) => f.resolvedThread === "paper-dex")).toBe(true);
+    expect(feeds.every((f) => f.resolvedThread === "paper-net")).toBe(true);
     expect(feeds.every((f) => f.synthetic === false)).toBe(true);
   });
 
@@ -406,7 +396,7 @@ describe("parseMissionChartFeeds", () => {
     expect(feeds).toHaveLength(2);
     expect(feeds.map((f) => f.pairLabel)).toEqual(["SOL/USDC", "ETH/USDC"]);
     expect(feeds.map((f) => f.label)).toEqual(["SOL/USDC · 5m", "ETH/USDC · 5m"]);
-    expect(feeds.every((f) => f.resolvedThread === "paper-dex")).toBe(true);
+    expect(feeds.every((f) => f.resolvedThread === "paper-net")).toBe(true);
     expect(feeds.every((f) => f.orbId === 7)).toBe(true);
     expect(feeds.every((f) => f.synthetic === true)).toBe(true);
   });
@@ -421,7 +411,7 @@ describe("parseMissionChartFeeds", () => {
 
     expect(feeds).toHaveLength(1);
     expect(feeds[0]!.assets).toEqual(["paper:sol", "paper:usdc"]);
-    expect(feeds[0]!.resolvedThread).toBe("paper-dex");
+    expect(feeds[0]!.resolvedThread).toBe("paper-net");
     expect(feeds[0]!.label).toBe("SOL/USDC · 5m");
   });
 });
@@ -452,7 +442,7 @@ describe("marketBarsQueryFn HTML guard", () => {
 
     await expect(
       marketBarsQueryFn({
-        thread: "paper-dex",
+        thread: "paper-net",
         assets: ["paper:sol", "paper:usdc"],
         interval: "5m",
         from: 1_700_000_000_000,

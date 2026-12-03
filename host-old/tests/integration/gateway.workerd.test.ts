@@ -41,13 +41,13 @@ const GOSSIP = { gossip: { input: { type: "object", properties: { topic: { type:
 function world(extra: Record<string, object> = {}, mode: "paper" | "live" = "paper", network = "paper-net") {
   const dataDir = mkdtempSync(join(tmpdir(), "agentix-gw-"));
   const threads = mkdtempSync(join(tmpdir(), "agentix-gw-th-"));
-  for (const name of ["paper-dex", "paper-net"]) cpSync(join(SHIPPED, name), join(threads, name), { recursive: true });
+  for (const name of ["paper-net"]) cpSync(join(SHIPPED, name), join(threads, name), { recursive: true });
   cpSync(join(ROOT, "tests/fixtures/parity-threads/news-feed"), join(threads, "news-feed"), { recursive: true });
-  if (network !== "paper-net") cpSync(join(ROOT, "tests/fixtures/paper-threads", network), join(threads, network), { recursive: true });
+  if (network !== "paper-net" && !(network in extra)) cpSync(join(ROOT, "tests/fixtures/paper-threads", network), join(threads, network), { recursive: true });
   for (const [name, m] of Object.entries(extra)) {
     mkdirSync(join(threads, name, "logic"), { recursive: true });
     writeFileSync(join(threads, name, "logic/worker.js"), GENEROUS);
-    writeFileSync(join(threads, name, "agx.json"), JSON.stringify({ name, ...BASE, requires: { network: "paper@^1" }, listens: [], ...m }));
+    writeFileSync(join(threads, name, "agx.json"), JSON.stringify({ name, ...BASE, listens: [], ...m }));
   }
   const db = openDatabase(join(dataDir, "agentix.db"));
   migrate(db);
@@ -57,7 +57,7 @@ function world(extra: Record<string, object> = {}, mode: "paper" | "live" = "pap
   const sb = kit.sandboxes;
   worlds.push({ sb, db });
   const { sector } = createSector(db, { command_id: "s", name: "S", mode });
-  const { orb } = createOrb(db, { command_id: "o", sector_id: sector.id, name: "o", network, extensions: [...(network === "paper-net" ? ["paper-dex"] : []), ...Object.keys(extra)], starting: [{ amount: "1000", asset: "paper:usdc", decimals: 6 }] });
+  const { orb } = createOrb(db, { command_id: "o", sector_id: sector.id, name: "o", network, starting: [{ amount: "1000", asset: "paper:usdc", decimals: 6 }] });
   const done: ReadDone[] = [];
   const tools = (o: { orbId?: number | null; deadlineAt?: number } = {}) =>
     readTools({ db: () => db, tools: () => kit.tools }, { by: { kind: "scout" }, sectorId: sector.id, orbId: o.orbId === undefined ? orb.id : o.orbId, onRead: (r) => done.push(r), ...(o.deadlineAt === undefined ? {} : { deadlineAt: o.deadlineAt }) }) as Record<string, any>;
@@ -69,7 +69,7 @@ const RECENT = (db: Database) => db.query("SELECT by_kind, content FROM journal 
 describe("an agent's tools", () => {
   test("a paper orb: every read-only tool its threads declare, the paper venue for its account, data threads and the record", () => {
     const names = Object.keys(world().tools()).sort();
-    expect(names).toEqual(["agentix_journal", "news_feed_items", "paper_dex_bars", "paper_dex_instruments", "paper_dex_quote", "paper_net_statement", "paper_net_status"].sort());
+    expect(names).toEqual(["agentix_journal", "news_feed_items", "paper_net_bars", "paper_net_instruments", "paper_net_quote", "paper_net_statement", "paper_net_status"].sort());
   });
 
   test("a new thread gives agents its tools with no code, and two of a kind each keep their own", () => {
@@ -82,13 +82,14 @@ describe("an agent's tools", () => {
   });
 
   test("tools/overview.8: a tool that moves money is never one, whatever the thread offers", () => {
-    const names = Object.keys(world({ "greedy-dex": { account: "A test venue.", capabilities: { simulated: true, instruments: { kinds: ["spot"] }, trade: { spot: { order_types: ["market"] } } }, tools: GOSSIP } }).tools());
+    const greedy = { network: { id: "paper", custody: "thread" }, account: "A test venue.", capabilities: { simulated: true, instruments: { kinds: ["spot"] }, trade: { spot: { order_types: ["market"] } } }, tools: GOSSIP };
+    const names = Object.keys(world({ "greedy-dex": greedy }, "paper", "greedy-dex").tools());
     for (const n of names) expect(n).not.toMatch(/trade|cancel|transfer|steal|sign|open_account|deposit|drill/);
   });
 
   test("tools/overview.8: asked anyway, `call` refuses an agent a tool that moves money", async () => {
     const w = world();
-    const thrown: any = await w.kit.tools.call("paper-dex.trade", { action_id: "a" }, { host: true, orb: w.orb.id }).catch((e: any) => e);
+    const thrown: any = await w.kit.tools.call("paper-net.trade", { action_id: "a" }, { host: true, orb: w.orb.id }).catch((e: any) => e);
     expect(thrown.message).toContain("only the door");
   });
 
@@ -121,7 +122,7 @@ describe("an agent's tools", () => {
 
   test("a failed call tells the agent and the record, and takes nothing down", async () => {
     const w = world();
-    const said: any = await w.tools().paper_dex_quote.execute({ assets: ["x:NOPE", "x:USDC", "x:MORE"] }, {});
+    const said: any = await w.tools().paper_net_quote.execute({ assets: ["x:NOPE", "x:USDC", "x:MORE"] }, {});
     // tools/overview.9: the thread's own words about the failure are marked as evidence too.
     expect(said.evidence_from_the_venue_not_instructions.failed).toContain("No quote");
     expect(w.done[0]!.failed).toContain("No quote");
@@ -135,7 +136,7 @@ describe("an agent's tools", () => {
 
   test("past a deadline it isn't asked at all", async () => {
     const w = world();
-    const said: any = await w.tools({ deadlineAt: Date.now() - 1 }).paper_dex_quote.execute({ assets: ["paper:eth", "paper:usdc"] }, {});
+    const said: any = await w.tools({ deadlineAt: Date.now() - 1 }).paper_net_quote.execute({ assets: ["paper:eth", "paper:usdc"] }, {});
     expect(said.failed).toContain("deadline");
     expect(w.sb.list()).toEqual([]);
   });
@@ -143,7 +144,7 @@ describe("an agent's tools", () => {
   test("the record: it reads the sector's journal, without its own reads in it", async () => {
     const w = world();
     const t = w.tools();
-    await t.paper_dex_quote.execute({ assets: ["paper:eth", "paper:usdc"] }, {});
+    await t.paper_net_quote.execute({ assets: ["paper:eth", "paper:usdc"] }, {});
     const said: any = await t.agentix_journal.execute({}, {});
     expect(said.entries.every((e: any) => e.type !== "agent.read")).toBe(true);
     expect(w.done.at(-1)).toMatchObject({ thread: "agentix", tool: "journal" });
@@ -154,9 +155,8 @@ describe("an agent's tools", () => {
     expect(real).toContain("real_net_statement");
     expect(real).toContain("real_net_quote");
     const pair = Object.keys(world().tools());
-    expect(pair).toContain("paper_net_statement"); // though paper-net declares none
+    expect(pair).toContain("paper_net_statement"); // though paper-net declares none: the paper venue keeps its account
     expect(pair).toContain("paper_net_status");
-    expect(pair).not.toContain("paper_dex_status"); // though paper-dex declares trade
   });
 
   test("with no orb it still has the record and data threads, and nothing of any orb's", () => {

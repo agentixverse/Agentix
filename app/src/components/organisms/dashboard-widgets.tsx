@@ -2,7 +2,7 @@ import * as React from "react";
 import { Link } from "@tanstack/react-router";
 import { Activity, BarChart3, Coins, Percent, ShieldAlert, TrendingDown, TrendingUp, Wallet } from "lucide-react";
 
-import { useFigures } from "@/api/hooks/use-figures";
+import { figureUsd, useFigures } from "@/api/hooks/use-figures";
 import { useOrbs, useSectorMissions } from "@/api/hooks/use-orbs";
 import { Badge } from "@/components/atoms/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/atoms/card";
@@ -11,7 +11,7 @@ import { missionStateLabel } from "@/utils/mission-state";
 import type { MissionState } from "@/api/types";
 import type { WidgetProps } from "@/types/dashboard";
 
-function formatUsd(amount: number): string {
+export function formatUsd(amount: number): string {
   return new Intl.NumberFormat("en-US", {
     style: "currency",
     currency: "USD",
@@ -20,14 +20,6 @@ function formatUsd(amount: number): string {
   }).format(amount);
 }
 
-function parseMoneyUsd(raw: unknown): number | null {
-  if (!raw || typeof raw !== "object") return null;
-  const m = raw as { amount?: unknown; decimals?: unknown };
-  const n = Number(m.amount);
-  if (!Number.isFinite(n)) return null;
-  const d = typeof m.decimals === "number" ? m.decimals : 8;
-  return n / 10 ** d;
-}
 
 function MetricShell({
   title,
@@ -80,7 +72,7 @@ export function PortfolioValueWidget({ sectorId }: WidgetProps) {
   const orbs = useOrbs(sectorId ?? undefined);
   const orbList = orbs.status === "ready" ? orbs.data : [];
   const connectedCount = orbList.filter((o) => o.state === "connected").length;
-  const deployed = figures.status === "ready" ? parseMoneyUsd((figures.data as Record<string, unknown>)?.deployed) : null;
+  const deployed = figures.status === "ready" ? figureUsd(figures.data, "deployed") : null;
 
   return (
     <MetricShell
@@ -315,7 +307,7 @@ export function PerPairCardWidget({ sectorId }: WidgetProps) {
 
 export function OpenRiskCardWidget({ sectorId }: WidgetProps) {
   const figures = useFigures(sectorId);
-  const risk = figures.status === "ready" ? parseMoneyUsd((figures.data as Record<string, unknown>)?.at_risk) : null;
+  const risk = figures.status === "ready" ? figureUsd(figures.data, "at_risk") : null;
 
   return (
     <MetricShell
@@ -341,7 +333,7 @@ export function OpenRiskCardWidget({ sectorId }: WidgetProps) {
 
 export function DeployedCapitalWidget({ sectorId }: WidgetProps) {
   const figures = useFigures(sectorId);
-  const deployed = figures.status === "ready" ? parseMoneyUsd((figures.data as Record<string, unknown>)?.deployed) : null;
+  const deployed = figures.status === "ready" ? figureUsd(figures.data, "deployed") : null;
 
   return (
     <MetricShell

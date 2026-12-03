@@ -16,7 +16,7 @@ Each item is defined on [the mode spec](/reference/modes/mode-spec).
 | **Its list** | `[from, to]`: what is swapped out of and into. The pool is named in the assets, or chosen by the thread's rules |
 | **You hold** | the coin swapped into |
 | **Worst case** | what was paid, plus gas, even when a swap reverts |
-| **A thread declares** | `trade: { pool: { order_types: ["market"] } }`, with `pool` in `instruments.kinds` and `sign`. Its network has `custody: "wallet"` |
+| **A thread declares** | `trade: { pool: { order_types: ["market"] } }`, with `pool` in `instruments.kinds` and `sign`. It is a network thread with `custody: "wallet"`: the chain's account, with the swap code inside it |
 | **A thread serves** | `sized_quotes`. A pool has no order book, so it serves no `depth` |
 | **A USD limit measures** | quantity × price at that size |
 | **Money in the books** | one coin out, the other in, and gas in the chain's coin |
@@ -26,12 +26,12 @@ Each item is defined on [the mode spec](/reference/modes/mode-spec).
 ### An example thread
 
 {/* schema: manifest.json */}
-```json A DEX on Ethereum
-{ "name": "uniswap", "version": "1.0.0", "author": "agentix", "requires": { "network": "ethereum@^1" },
+```json An Ethereum account that swaps on Uniswap
+{ "name": "ethereum", "version": "1.0.0", "author": "agentix", "network": { "id": "ethereum", "custody": "wallet" },
   "hosts": ["https://eth.llamarpc.com"], "permissions": ["wallet", "store"],
-  "account": "Swaps tokens on Uniswap, each swap signed by your wallet.",
+  "account": "Reads your address's balances, and swaps tokens on Uniswap, each swap signed by your wallet.",
   "capabilities": { "market_data": { "quotes": true, "sized_quotes": true }, "instruments": { "kinds": ["pool"] },
-    "trade": { "pool": { "order_types": ["market"] } }, "sign": { "chains": ["eip155:1"], "standards": ["eip1559"] } } }
+    "trade": { "pool": { "order_types": ["market"] } }, "statement": {}, "sign": { "chains": ["eip155:1"], "standards": ["eip1559"] } } }
 ```
 
 ## Rules

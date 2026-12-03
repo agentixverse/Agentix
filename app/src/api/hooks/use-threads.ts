@@ -102,3 +102,21 @@ function invalidateThread(client: QueryClient, hash: string) {
   void client.invalidateQueries({ queryKey: ["thread-registry", hash] });
   void client.invalidateQueries({ queryKey: ["thread-registry"] });
 }
+
+/** What a release shows and never runs: its README, CHANGELOG and icon (`GET /threads/:id/docs`). */
+export type ThreadDocs = { readme: string | null; changelog: string | null; icon: string | null };
+
+export async function threadDocsRequest(hash: string): Promise<ThreadDocs> {
+  const { data } = await api.get<ThreadDocs>(`/threads/${hash}/docs`);
+  return data;
+}
+
+/** A release's docs. They never change under its hash, so they are read once. */
+export function useThreadDocs(hash: string | undefined) {
+  return useQuery({
+    queryKey: ["thread-docs", hash],
+    queryFn: () => threadDocsRequest(hash!),
+    enabled: !!hash,
+    staleTime: Infinity,
+  });
+}

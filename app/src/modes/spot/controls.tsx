@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { KILL_LEVELS } from "@/controls/kills";
 import { ChevronDown, OctagonX, SlidersHorizontal, Square } from "lucide-react";
 
 import { Button } from "@/components/atoms/button";
@@ -18,7 +19,7 @@ export function SpotControls({
 }: ModeControlsProps) {
   const [part, setPart] = useState("100");
   const [triggerPrice, setTriggerPrice] = useState("");
-  const [killWhy, setKillWhy] = useState("stop new entries — you pressed it");
+  const [killWhy, setKillWhy] = useState("drained by you");
   const [expandedControl, setExpandedControl] = useState<"close" | "stop" | "kill" | null>(null);
 
   const restingStop = trade.actions?.find((a) => a.state === "resting");
@@ -123,7 +124,7 @@ export function SpotControls({
         )}
       </div>
 
-      {/* Stop new entries expandable row */}
+      {/* Drain (no new entries, exits run) expandable row */}
       <div>
         <button
           type="button"
@@ -133,7 +134,7 @@ export function SpotControls({
         >
           <span className="flex items-center gap-2">
             <OctagonX className="size-3.5 shrink-0" />
-            <span>Stop new entries</span>
+            <span>{KILL_LEVELS.reduce.label}</span>
           </span>
           <ChevronDown
             className={cn(

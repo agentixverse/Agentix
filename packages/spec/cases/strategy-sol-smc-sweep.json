@@ -11,7 +11,6 @@
       "uses": {
         "main": { "orb": "binance-testnet" },
         "indicators": { "thread": "indicators" },
-        "scout": { "thread": "scout", "in_test": "skip" },
         "tg": { "thread": "telegram", "in_test": "skip" }
       },
       "inputs": {
@@ -48,7 +47,7 @@
             "id": "scout_check",
             "kind": "call",
             "title": "Scout confirmation & sizing",
-            "tool": "scout.ask",
+            "tool": "sys.scout.ask",
             "try": true,
             "deadline": "60s",
             "input": {
@@ -100,7 +99,7 @@
                   {
                     "id": "warn_slippage",
                     "kind": "call",
-                    "tool": "scout.notify",
+                    "tool": "sys.scout.notify",
                     "try": true,
                     "input": { "text": { "cel": "'High entry slippage: ' + string(entry.slippage)" } }
                   }
@@ -161,7 +160,7 @@
                         "id": "target_or_timeout",
                         "kind": "wait",
                         "title": "Target or 4h timeout",
-                        "if": "bars.body[0].close >= target || (now - entry.at) >= max_hold_ms"
+                        "if": "bars.body[0].close >= target || (sys.now - entry.at) >= max_hold_ms"
                       },
                       {
                         "id": "shock_exit",
@@ -233,7 +232,7 @@
       "agentix": 1,
       "name": "legacy-v1",
       "uses": { "main": { "orb": "paper-net" } },
-      "tree": { "id": "root", "kind": "wait", "if": "now > 0" }
+      "tree": { "id": "root", "kind": "wait", "if": "sys.now > 0" }
     }
   },
   {
@@ -246,7 +245,7 @@
       "name": "bad-connections",
       "connections": {},
       "uses": { "main": { "orb": "paper-net" } },
-      "tree": { "id": "root", "kind": "wait", "if": "now > 0" }
+      "tree": { "id": "root", "kind": "wait", "if": "sys.now > 0" }
     }
   },
   {
@@ -274,15 +273,15 @@
     }
   },
   {
-    "name": "refuses reserved uses name now",
+    "name": "refuses reserved uses name sys",
     "proves": ["composer/uses-inputs-rooms.1"],
     "fits": false,
     "refused_by": "schema",
     "strategy": {
       "agentix": 2,
-      "name": "bad-uses-now",
-      "uses": { "now": { "thread": "indicators" } },
-      "tree": { "id": "root", "kind": "wait", "if": "now > 0" }
+      "name": "bad-uses-sys",
+      "uses": { "sys": { "thread": "indicators" } },
+      "tree": { "id": "root", "kind": "wait", "if": "sys.now > 0" }
     }
   },
   {
@@ -294,7 +293,7 @@
       "agentix": 2,
       "name": "bad-extensions",
       "uses": { "main": { "orb": "paper-net", "extensions": ["paper-dex"] } },
-      "tree": { "id": "root", "kind": "wait", "if": "now > 0" }
+      "tree": { "id": "root", "kind": "wait", "if": "sys.now > 0" }
     }
   }
 ]

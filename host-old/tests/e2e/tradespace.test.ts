@@ -84,7 +84,6 @@ const orbBody = (sector_id: number, command_id = "orb-cmd-0001") => ({
   name: "Main",
   context: "My own notes about this account",
   network: "paper-net", starting: [{ amount: "100000000000", asset: "paper:usdc", decimals: 6 }],
-  extensions: ["paper-dex"],
 });
 
 describe("thread releases", () => {
@@ -94,10 +93,10 @@ describe("thread releases", () => {
     expect(body.map((t: any) => [t.name, t.state, t.kind, t.trusted_by])).toEqual([
       ["binance-testnet", "installed", "network", "bundled"],
       ["indicators", "installed", "data", "bundled"],
-      ["paper-dex", "installed", "extension", "bundled"],
       ["paper-net", "installed", "network", "bundled"],
+      ["truemarkets-uat", "installed", "network", "bundled"],
     ]);
-    const dex = body.find((t: any) => t.name === "paper-dex");
+    const dex = body.find((t: any) => t.name === "paper-net");
     expect(dex.hash).toMatch(/^[0-9a-f]{64}$/);
     expect(dex.scan.flags).toEqual([]);
     expect(dex.scan.not_checked.length).toBeGreaterThan(0);
@@ -135,22 +134,22 @@ describe("thread releases", () => {
     await a.kill();
     const path = join(threads, "paper-net/agx.json");
     const m = JSON.parse(readFileSync(path, "utf8"));
-    writeFileSync(path, JSON.stringify({ ...m, version: "1.1.0", hosts: ["https://api.example.com"] }));
+    writeFileSync(path, JSON.stringify({ ...m, version: "2.1.0", hosts: ["https://api.example.com"] }));
     const b = await start(dir, { AGENTIX_THREADS_DIR: threads });
     const rows = (await b.call("GET", "/threads")).body.filter((t: any) => t.name === "paper-net");
-    expect(rows.map((r: any) => [r.version, r.state])).toEqual([["1.0.0", "installed"], ["1.1.0", "scanned"]]);
+    expect(rows.map((r: any) => [r.version, r.state])).toEqual([["2.0.0", "installed"], ["2.1.0", "scanned"]]);
   });
 
   test("code the scan flags isn't trusted, and a broken manifest doesn't stop the host", async () => {
     const threads = tempDir();
     cpSync(THREADS, threads, { recursive: true });
-    writeFileSync(join(threads, "paper-dex/logic/worker.js"), "eval('1'); fetch('https://evil.example.com')");
+    writeFileSync(join(threads, "paper-net/logic/worker.js"), "eval('1'); fetch('https://evil.example.com')");
     const m = JSON.parse(readFileSync(join(threads, "paper-net/agx.json"), "utf8"));
     cpSync(join(threads, "paper-net"), join(threads, "broken"), { recursive: true });
     writeFileSync(join(threads, "broken/agx.json"), JSON.stringify({ ...m, name: "broken", surprise: true }));
     const h = await start(tempDir(), { AGENTIX_THREADS_DIR: threads });
     const rows = (await h.call("GET", "/threads")).body;
-    const dex = rows.find((t: any) => t.name === "paper-dex");
+    const dex = rows.find((t: any) => t.name === "paper-net");
     expect(dex.state).toBe("scanned");
     expect(dex.scan.flags).toEqual(["logic/worker.js: eval", "logic/worker.js: undeclared address https://evil.example.com"]);
     expect(rows.some((t: any) => t.name === "broken")).toBe(false);
@@ -168,7 +167,7 @@ describe("thread releases", () => {
 });
 
 describe("creating a paper orb", () => {
-  test("one orb, its network thread and its extension, in one step", async () => {
+  test("one orb and its one thread, its network thread, in one step", async () => {
     const h = await start(tempDir());
     const sector = (await paperSector(h)).body;
     const { status, body: orb } = await h.call("POST", "/orbs", orbBody(sector.id));
@@ -177,7 +176,6 @@ describe("creating a paper orb", () => {
     expect(orb.network).toBe("paper");
     expect(orb.threads.map((t: any) => [t.name, t.role, t.state])).toEqual([
       ["paper-net", "network", "attached"],
-      ["paper-dex", "extension", "attached"],
     ]);
     expect(Object.keys(orb)).not.toContain("command_id");
   });
@@ -190,7 +188,7 @@ describe("creating a paper orb", () => {
     const b = (await h.call("POST", "/orbs", orbBody(sector.id))).body;
     expect(b.id).toBe(a.id);
     expect(count(dir, "SELECT COUNT(*) AS n FROM orbs")).toBe(1);
-    expect(count(dir, "SELECT COUNT(*) AS n FROM threads")).toBe(2);
+    expect(count(dir, "SELECT COUNT(*) AS n FROM threads")).toBe(1);
   });
 
   test("twenty retries at once still make one orb", async () => {
@@ -227,10 +225,9 @@ describe("creating a paper orb", () => {
     const h = await start(dir);
     const sector = (await paperSector(h)).body;
     const cases: [any, number][] = [
-      [{ ...orbBody(sector.id), network: "paper-dex" }, 400], // an extension can't make an orb
+      [{ ...orbBody(sector.id), network: "indicators" }, 400], // a data thread can't make an orb
       [{ ...orbBody(sector.id), network: "nope" }, 400],
-      [{ ...orbBody(sector.id), extensions: ["paper-net"] }, 400], // a network isn't an extension
-      [{ ...orbBody(sector.id), extensions: ["nope"] }, 400],
+      [{ ...orbBody(sector.id), extensions: ["paper-net"] }, 400], // an orb has one thread: there are no extensions
       [{ ...orbBody(sector.id), sector_id: 999 }, 404],
     ];
     for (const [body, status] of cases) expect((await h.call("POST", "/orbs", body)).status).toBe(status);
@@ -278,26 +275,14 @@ describe("what can't change", () => {
     db.close();
   });
 
-  test("attaching and detaching never touch your context (10 F04)", async () => {
-    const h = await start(tempDir());
-    const s = (await paperSector(h)).body;
-    const orb = (await h.call("POST", "/orbs", { ...orbBody(s.id), extensions: [] })).body;
-    const after = (await h.call("POST", `/orbs/${orb.id}/threads`, { thread: "paper-dex" })).body;
-    expect(after.context).toBe("My own notes about this account");
-    const dex = after.threads.find((t: any) => t.name === "paper-dex");
-    const detached = (await h.call("DELETE", `/orbs/${orb.id}/threads/${dex.id}`)).body;
-    expect(detached.context).toBe("My own notes about this account");
-    expect(detached.threads.find((t: any) => t.id === dex.id).state).toBe("detached");
-  });
-
-  test("a network thread can't be detached, and attaching twice is one attachment", async () => {
+  test("an orb has no thread routes: there is nothing to attach or detach", async () => {
     const h = await start(tempDir());
     const s = (await paperSector(h)).body;
     const orb = (await h.call("POST", "/orbs", orbBody(s.id))).body;
     const net = orb.threads.find((t: any) => t.role === "network");
-    expect((await h.call("DELETE", `/orbs/${orb.id}/threads/${net.id}`)).status).toBe(409);
-    const again = (await h.call("POST", `/orbs/${orb.id}/threads`, { thread: "paper-dex" })).body;
-    expect(again.threads.length).toBe(2);
+    expect((await h.call("POST", `/orbs/${orb.id}/threads`, { thread: "paper-net" })).status).toBe(404);
+    expect((await h.call("DELETE", `/orbs/${orb.id}/threads/${net.id}`)).status).toBe(404);
+    expect((await h.call("GET", `/orbs/${orb.id}`)).body.threads.length).toBe(1);
   });
 
   test("nothing can be deleted, and a sector with orbs can't be archived (10 F05)", async () => {

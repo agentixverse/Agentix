@@ -40,7 +40,7 @@ describe("paper-kit.js statement backoff timed from clock tick (F8)", () => {
       erroredAt.length = 0;
       let statementCall = true;
       const env = {
-        PAPER: { speaks: true, thread: "paper-dex" },
+        PAPER: { speaks: true, thread: "paper-net" },
         account: {
           read: async () => ({
             data: {

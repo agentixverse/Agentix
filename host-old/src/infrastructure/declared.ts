@@ -130,7 +130,7 @@ export async function deliverTool(d: Database | null, sb: Pick<Sandboxes, "tool"
   if (attached) {
     return sb.tool({ release_hash: attached.release_hash, thread: t.thread, orb_id: orb, sector_id: attached.sector_id }, t.name, input, Math.max(1, deadline - Date.now()));
   }
-  const data = installedThreads(d).find((x) => x.manifest.name === t.thread && (orb === 0 || (!x.manifest.network && !x.manifest.requires)));
+  const data = installedThreads(d).find((x) => x.manifest.name === t.thread && (orb === 0 || !x.manifest.network));
   if (!data) throw new Error(`${t.thread} isn't on orb ${orb}`);
   return sb.tool({ release_hash: data.hash, thread: t.thread, orb_id: 0, sector_id: 0 }, t.name, input, Math.max(1, deadline - Date.now()));
 }

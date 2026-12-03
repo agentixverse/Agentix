@@ -63,6 +63,9 @@
     <ResponseField name="fees" type={"boolean"}>
       It gives the account's fee rates. Left out: `false`.
     </ResponseField>
+    <ResponseField name="totals" type={"boolean"}>
+      The statement carries `account`: the account's own totals as the venue says them. Left out: `false`, and Agentix shows its own valuation, labelled as its own.
+    </ResponseField>
   </Expandable>
 </ResponseField>
 <ResponseField name="transfer" type={"object"}>
@@ -81,6 +84,9 @@
     </ResponseField>
     <ResponseField name="standards" type={"(\"eip1559\" | \"eip712\" | \"eip191\" | \"solana\")[]"} required>
       At least one of `eip1559`, `eip712`, `eip191`, `solana`.
+    </ResponseField>
+    <ResponseField name="contracts" type={"string[]"}>
+      Contracts the thread may call or approve, in [CAIP-10](https://chainagnostic.org/CAIPs/caip-10) form such as `eip155:177:0x...`. Each entry's chain prefix must be listed in `sign.chains`.
     </ResponseField>
   </Expandable>
 </ResponseField>

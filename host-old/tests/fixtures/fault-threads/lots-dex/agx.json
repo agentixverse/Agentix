@@ -2,12 +2,15 @@
   "name": "lots-dex",
   "version": "1.0.0",
   "author": "test",
-  "requires": {
-    "network": "paper@^1"
+  "network": {
+    "id": "paper",
+    "custody": "thread"
   },
   "account": "Simulated: places long market orders on one list of assets.",
   "hosts": [],
-  "permissions": [],
+  "permissions": [
+    "journal:fills"
+  ],
   "capabilities": {
     "simulated": true,
     "instruments": {
@@ -21,7 +24,8 @@
           "market"
         ]
       }
-    }
+    },
+    "statement": {}
   },
   "listens": [
     {

@@ -1,0 +1,89 @@
+[
+  {
+    "name": "a message to sign with no admitted action is refused",
+    "proves": ["threads/bindings/wallet.1"],
+    "scenario": "no_action",
+    "expect": "refuses",
+    "code": "no_action"
+  },
+  {
+    "name": "an action not in sent state is refused",
+    "proves": ["threads/bindings/wallet.1"],
+    "scenario": "action_not_sent",
+    "expect": "refuses",
+    "code": "action_not_sent"
+  },
+  {
+    "name": "two concurrent sends on the same account and chain serialize nonces without racing",
+    "proves": ["threads/bindings/wallet.2"],
+    "scenario": "concurrent_nonce_serialization",
+    "expect": "serial_nonces"
+  },
+  {
+    "name": "under freeze kill switch, nothing signs",
+    "proves": ["threads/bindings/wallet.3"],
+    "scenario": "kill_freeze",
+    "expect": "refuses",
+    "code": "kill_freeze"
+  },
+  {
+    "name": "under reduce kill switch, a risk-reducing close above size limit signs",
+    "proves": ["threads/bindings/wallet.3"],
+    "scenario": "kill_reduce_close",
+    "expect": "signs"
+  },
+  {
+    "name": "under reduce kill switch, a risk-increasing swap is refused",
+    "proves": ["threads/bindings/wallet.3"],
+    "scenario": "kill_reduce_open",
+    "expect": "refuses",
+    "code": "kill_reduce"
+  },
+  {
+    "name": "a crash between engine submit and outcome persistence recovers to one transaction without re-signing",
+    "proves": ["threads/bindings/wallet.4"],
+    "scenario": "crash_restart_single_tx",
+    "expect": "single_tx"
+  },
+  {
+    "name": "a swap whose simulation returns less than min_out is refused",
+    "proves": ["threads/bindings/wallet.5"],
+    "scenario": "swap_below_min_out",
+    "expect": "refuses",
+    "code": "inflow_below_min_out"
+  },
+  {
+    "name": "a standalone approve without its swap is refused",
+    "proves": ["threads/bindings/wallet.5"],
+    "scenario": "standalone_approve",
+    "expect": "refuses",
+    "code": "standalone_approve"
+  },
+  {
+    "name": "a call to a contract outside sign.contracts is refused",
+    "proves": ["threads/bindings/wallet.5"],
+    "scenario": "outside_sign_contracts",
+    "expect": "refuses",
+    "code": "contract_not_allowed"
+  },
+  {
+    "name": "a token whose approve returns false fails the batch at assertAllowanceZero",
+    "proves": ["threads/bindings/wallet.5"],
+    "scenario": "approve_returns_false_reverts",
+    "expect": "refuses",
+    "code": "simulation_failed"
+  },
+  {
+    "name": "a sell into the native coin that meets min_out passes",
+    "proves": ["threads/bindings/wallet.5"],
+    "scenario": "native_coin_sell_passes",
+    "expect": "signs"
+  },
+  {
+    "name": "a request from a paper sector is refused",
+    "proves": ["threads/bindings/wallet.1"],
+    "scenario": "paper_sector",
+    "expect": "refuses",
+    "code": "paper_or_test"
+  }
+]

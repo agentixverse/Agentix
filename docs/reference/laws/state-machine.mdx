@@ -398,14 +398,13 @@ A sector installs a trusted thread by name (`sector_threads`), following whateve
 
 ### Attachment
 
-A thread on an orb, pinned to a release. The pin only moves to a newer release, and never to one that changes the network. A network thread can't detach: it is fixed for the orb's life.
+The orb's one thread, its network thread, pinned to a release. The pin moves when a newer release of that thread installs, on its own or once you trust it, and never to one that changes the network: the orb's sandboxes then start again on the new code. It can't detach: it is fixed for the orb's life, and goes when the orb is archived.
 
 ```mermaid
 stateDiagram-v2
   %% machine: attachment
-  [*] --> attached: its required network made this orb
-  attached --> detached: no open mission or action in flight uses it
-  detached --> [*]
+  [*] --> attached: the network thread makes the orb
+  attached --> [*]: the orb is archived
 ```
 
 ### Orb

@@ -1,10 +1,8 @@
 {
   "agentix": 2,
   "name": "studio-stop-above",
-  "directions": "Buy at once with a stop far above the price, which is refused; sell on the next close.",
-  "explore": {
-    "every": "1m"
-  },
+  "directions": "Buy at once with a stop far above the price, which is refused. The stop doesn't handle the refusal, so the mission is aborted and flattened.",
+  "explore": "once",
   "uses": {
     "main": {
       "orb": "fault-dex"

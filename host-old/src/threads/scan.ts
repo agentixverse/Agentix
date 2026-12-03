@@ -1,12 +1,18 @@
 import type { Manifest } from "./manifest";
 
-export type ScanReport = { flags: string[]; checked: string[]; not_checked: string[] };
+export type ScanReport = { flags: string[]; checked: string[]; not_checked: string[]; skipped?: string[] };
 
 // Says what it looked at and what it didn't: a scan that claims more than it did is how a
 // "scanned" badge starts lying. The checks listed under not_checked come with the store.
+// What a release shows and never runs: its README, CHANGELOG and icon (release.mdx, "Fields"). The app renders
+// the markdown without scripts or remote images, and shows the icon as an image, which can't run or fetch anything,
+// so a link in a README or the SVG namespace in an icon is not an address the thread reaches.
+export const SHOWN_ONLY = /\.(md|svg|png)$/i;
+
 export function scan(manifest: Manifest, files: Record<string, string>): ScanReport {
   const flags: string[] = [];
   for (const [path, text] of Object.entries(files)) {
+    if (SHOWN_ONLY.test(path)) continue;
     if (/\beval\s*\(/.test(text)) flags.push(`${path}: eval`);
     if (/\bnew\s+Function\s*\(/.test(text)) flags.push(`${path}: new Function`);
     if (/\bimport\s*\(/.test(text)) flags.push(`${path}: dynamic import`);
@@ -20,6 +26,8 @@ export function scan(manifest: Manifest, files: Record<string, string>): ScanRep
   return {
     flags: [...new Set(flags)],
     checked: ["eval", "new Function", "dynamic import", "addresses in the code against the manifest", "what each declared address means for you"],
+    // Not code, so not scanned: shown only, as text without scripts and as an image (SHOWN_ONLY).
+    ...(Object.keys(files).some((p) => SHOWN_ONLY.test(p)) ? { skipped: Object.keys(files).filter((p) => SHOWN_ONLY.test(p)) } : {}),
     not_checked: ["dependencies against known-bad lists", "obfuscated code", "remote scripts in the UI", "addresses a thread builds while it runs: nothing stops one reaching any public address"],
   };
 }

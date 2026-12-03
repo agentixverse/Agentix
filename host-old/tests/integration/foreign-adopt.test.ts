@@ -44,9 +44,7 @@ function setupAdoptWorld() {
     command_id: "o1",
     sector_id: sector.id,
     name: "orb",
-    network: "paper-net",
-    extensions: ["fault-dex"],
-    starting: [USDC(10_000)],
+    network: "fault-dex",
   });
   db.query("UPDATE orbs SET state = 'connected' WHERE id = ?").run(orb.id);
 

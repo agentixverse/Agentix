@@ -27,8 +27,10 @@ export const RELEASE_REVOKED = ["revoking", "revoked"] as const satisfies readon
 /** It has your trust, or is still losing it, so revoking means something. */
 export const RELEASE_REVOCABLE = ["installed", "superseded", "revoking"] as const satisfies readonly ReleaseState[];
 
+// An orb's one thread, its network thread, is fixed for the orb's life: it never detaches (0046). `detached` stays
+// a state only because rows from before extensions were removed may hold it.
 export const attachmentMachine = machine("attachment", {
-  attached: ["detached"],
+  attached: [],
   detached: [],
 });
 
@@ -158,3 +160,19 @@ export const STORED = [
 ];
 
 export const RELEASE_UI_BLOCKED = ["revoking", "revoked", "declined"] as const;
+export const RELEASE_TRUSTED = ["trusted", "installed"] as const;
+
+export const walletSendMachine = machine("wallet_send", {
+  reserved: ["signing", "failed", "superseded"],
+  signing: ["submitted", "failed", "superseded"],
+  submitted: ["confirmed", "reverted", "failed"],
+  confirmed: [],
+  reverted: [],
+  failed: ["superseded"],
+  superseded: [],
+});
+export type WalletSendState = (typeof walletSendMachine.states)[number];
+export const WALLET_SEND_PENDING: readonly WalletSendState[] = ["signing", "submitted"];
+export const WALLET_SEND_INACTIVE: readonly WalletSendState[] = ["failed", "superseded"];
+// Settled: nothing more happens to it (packages/wallet `isSettledSendState` is the same set, kept exhaustive there).
+export const WALLET_SEND_SETTLED: readonly WalletSendState[] = ["confirmed", "reverted", "failed"];

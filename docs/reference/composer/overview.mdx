@@ -31,8 +31,8 @@ These rules hold across every part of the Composer. Each primitive's detailed se
     - Condition expressions always use the key `"if"` (on `wait`, `if`, and `watch`).
     - Formula-only slots (`if`, `let.values`, `set.values`, `state`) are always bare CEL strings; `{ "cel": "..." }` appears exclusively inside `call.input` JSON payloads.
     - `"on"` appears exclusively on `watch`.
-11. **Guaranteed `wait` liveness.** `check()` refuses any `wait` node whose `"if"` expression references zero rooms, zero live `OrderHandle` bindings, zero mutable `state` keys, and no `now` clock.
-12. **Fail-fast by default, `try: true` by opt-in.** A `call` without `"try": true` aborts the mission cleanly on unhandled failure or timeout and types its `as` binding as unwrapped `T`. With `"try": true`, it never aborts and binds `TryResult<T>` (`{ ok, value, error }`).
+11. **Guaranteed `wait` liveness.** `check()` refuses any `wait` node whose `"if"` expression references zero rooms, zero live `OrderHandle` bindings, zero mutable `state` keys, and no `sys.now` clock.
+12. **Fail-fast by default, `try: true` by opt-in.** A `call` without `"try": true` aborts the mission on unhandled failure or timeout, flattening it if it holds money ([missions](/reference/composer/missions) rule 6), and types its `as` binding as unwrapped `T`. With `"try": true`, it never aborts and binds `TryResult<T>` (`{ ok, value, error }`).
 
 ## Trades, Commits, and Protection
 
@@ -46,7 +46,7 @@ These rules hold across every part of the Composer. Each primitive's detailed se
 ## Determinism and Replay
 
 19. **Two-phase deterministic cycles.** Phase 1 gathers all pure CEL tool calls via a content-addressed Cap'n Web DAG with zero state mutation; Phase 2 steps the tree synchronously once, commits mission state, and emits outbox/Door requests.
-20. **Deterministic clock (`now`).** `now` is the single built-in cycle timestamp (UTC epoch ms), replayed identically in Studio backtests.
+20. **Deterministic clock (`sys.now`).** `sys.now` is the single built-in cycle timestamp (UTC epoch ms), replayed identically in Studio backtests.
 21. **Backtests obey Fork Mode.** Studio backtests accept only `capabilities.simulated: true` threads or real threads declaring `capabilities.fork: true`. Non-money capabilities with `"in_test": "skip"` return `{ ok: false, value: null, error: { kind: "skipped_in_test", message: "skipped in test" } }` under `"try": true`.
 
 ## See Also

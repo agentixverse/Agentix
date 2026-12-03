@@ -54,7 +54,7 @@ let n = 0;
 const cmd = () => `cmd-71p2-${Date.now()}-${n++}`;
 const QTY = (amount = "10") => ({ amount, asset: "paper:eth", decimals: 0 });
 
-export async function tradingWorld(opts: { extensions?: string[]; env?: Record<string, string>; dir?: string } = {}): Promise<TradingWorld> {
+export async function tradingWorld(opts: { network?: string; env?: Record<string, string>; dir?: string } = {}): Promise<TradingWorld> {
   const dir = opts.dir ?? mkdtempSync(join(tmpdir(), "agx-71p2-"));
   const threads = threadsBundle(["shipped", "fault-threads", "parity-threads", "quote-threads"]);
 
@@ -111,9 +111,8 @@ export async function tradingWorld(opts: { extensions?: string[]; env?: Record<s
     command_id: cmd(),
     sector_id: sector.id,
     name: "Main",
-    network: (opts.extensions ?? ["fault-dex"]).includes("paper-dex") ? "paper-net" : "fault-net",
-    extensions: opts.extensions ?? ["fault-dex"],
-    ...((opts.extensions ?? ["fault-dex"]).includes("paper-dex") ? { starting: [{ amount: "100000000000", asset: "paper:usdc", decimals: 6 }] } : {}),
+    network: opts.network ?? "fault-dex",
+    ...(opts.network === "paper-net" ? { starting: [{ amount: "100000000000", asset: "paper:usdc", decimals: 6 }] } : {}),
   }).orb;
   await connectHandler(() => db, realThreads(sb))({ orb_id: orb.id });
   rooms.watch("orders.{thread}.{orb}.report", { name: "the door" }, (msg) => {
@@ -146,7 +145,6 @@ export async function tradingWorld(opts: { extensions?: string[]; env?: Record<s
       if (method === "GET" && seg[0] === "sectors" && seg.length === 2) return ok(sectorsMod.getSector(db, num(1)));
       if (method === "POST" && seg[0] === "orbs" && seg.length === 1) { installEverything(db, (body as any).sector_id); const r = createOrb(db, body as any); await connectHandler(() => db, realThreads(sb))({ orb_id: r.orb.id }); rooms.watch("orders.{thread}.{orb}.report", { name: "the door" }, (msg) => { const orbId = Number(msg.room.split(".")[2]); if ("body" in msg) for (const report of [...msg.body].reverse()) trading.reported(orbId, report); }); await sb.listening(r.orb.id); return ok(r.orb, r.created ? 201 : 200); }
       if (method === "POST" && seg[0] === "orbs" && seg[2] === "archive") return ok(orbsMod.archiveOrb(db, num(1)));
-      if (method === "DELETE" && seg[0] === "orbs" && seg[2] === "threads") return ok(orbsMod.detachExtension(db, num(1), num(3)));
     } catch (error) {
       if (error instanceof Refused || typeof (error as any)?.status === "number") return refused(error);
       throw error;

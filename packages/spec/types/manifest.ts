@@ -17,25 +17,52 @@ export interface Manifest {
    */
   author: string;
   /**
-   * The name of the group it installs with. Threads that share it are installed together.
+   * Its name as people read it, such as `Paper Network`. Shown in the threads list and on its page; `name` stays its id. Display only: it grants nothing.
    */
-  group?: string;
+  display_name?: string;
+  /**
+   * One line under its name in the threads list: what it is for. Display only. What it does with an account is `account`.
+   */
+  description?: string;
+  /**
+   * A square image in the release, such as `icon.svg`: SVG, or PNG at least 128 pixels. Part of the release's hash, like the README.
+   */
+  icon?: string;
+  /**
+   * Where it is listed in the threads screen. Display only.
+   *
+   * @minItems 1
+   * @maxItems 3
+   */
+  categories?:
+    | ["exchange" | "broker" | "chain" | "paper" | "market-data" | "indicators" | "news" | "research"]
+    | [
+        "exchange" | "broker" | "chain" | "paper" | "market-data" | "indicators" | "news" | "research",
+        "exchange" | "broker" | "chain" | "paper" | "market-data" | "indicators" | "news" | "research"
+      ]
+    | [
+        "exchange" | "broker" | "chain" | "paper" | "market-data" | "indicators" | "news" | "research",
+        "exchange" | "broker" | "chain" | "paper" | "market-data" | "indicators" | "news" | "research",
+        "exchange" | "broker" | "chain" | "paper" | "market-data" | "indicators" | "news" | "research"
+      ];
+  /**
+   * Where its source lives, an https link. Shown on its page; never fetched.
+   */
+  repository?: string;
+  /**
+   * Its license, as an SPDX id such as `MIT`.
+   */
+  license?: string;
   /**
    * Whether this thread works offline without network access. Left out: false.
    */
   offline?: boolean;
   /**
-   * Makes this a network thread, which makes orbs. `custody: "thread"` means it holds the venue's credentials itself; `"wallet"` means it signs with [the wallet](/reference/threads/bindings/wallet).
+   * Makes this a network thread, which makes orbs and owns everything they can do. `custody: "thread"` means it holds the venue's credentials itself; `"wallet"` means it signs with [the wallet](/reference/threads/bindings/wallet). Without it, it is a data thread.
    */
   network?: {
     id: string;
     custody: "thread" | "wallet";
-  };
-  /**
-   * Makes this an extension, which goes only on orbs that network made. With neither `network` nor `requires`, it is a data thread.
-   */
-  requires?: {
-    network: string;
   };
   /**
    * The one declaration. It drives the install screen, the door's checks, the agents' tools and the app's buttons. See [capabilities](/reference/threads/capabilities/overview). Left out, it declares nothing.
@@ -174,6 +201,10 @@ export interface Manifest {
        * It gives the account's fee rates. Left out: `false`.
        */
       fees?: boolean;
+      /**
+       * The statement carries `account`: the account's own totals as the venue says them. Left out: `false`, and Agentix shows its own valuation, labelled as its own.
+       */
+      totals?: boolean;
     };
     /**
      * It moves money out, only through the door.
@@ -231,7 +262,7 @@ export interface Manifest {
   /**
    * Which modules it gets, each one a binding. See [bindings](/reference/threads/bindings/overview).
    */
-  permissions: ("storage::isolated" | "storage::network" | "store" | "secrets" | "journal:fills" | "wallet")[];
+  permissions: ("storage::isolated" | "store" | "secrets" | "journal:fills" | "wallet")[];
   /**
    * [Rooms](/reference/threads/rooms/overview) of its own: each one's `body` schema, the shape of one item in its list, and the `history` tool that serves its past. The rooms a capability implies need no entry.
    */

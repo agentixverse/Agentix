@@ -15,13 +15,11 @@ import { admit } from "../../src/threads/releases";
 
 const THREADS = join(import.meta.dir, "../../../threads");
 const PAPER_NET = Manifest.parse(JSON.parse(readFileSync(join(THREADS, "paper-net/agx.json"), "utf8")));
-const PAPER_DEX = Manifest.parse(JSON.parse(readFileSync(join(THREADS, "paper-dex/agx.json"), "utf8")));
 
 function makeDb() {
   const db = new Database(":memory:");
   migrate(db);
   admit(db, PAPER_NET, {}, sha256("paper-net"), () => {});
-  admit(db, PAPER_DEX, {}, sha256("paper-dex"), () => {});
   return db;
 }
 
@@ -46,7 +44,7 @@ describe("Master review 1 fixes (10.1e + 10.1d)", () => {
       agentix: 2,
       name: "IfOco",
       explore: { every: "1m" },
-      uses: { main: { orb: "paper-dex" } },
+      uses: { main: { orb: "paper-net" } },
       inputs: {
         pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["paper:eth", "paper:usdc"] },
       },
@@ -88,7 +86,7 @@ describe("Master review 1 fixes (10.1e + 10.1d)", () => {
     const file = JSON.stringify({
       agentix: 2,
       name: "competing",
-      uses: { main: { orb: "paper-dex" } },
+      uses: { main: { orb: "paper-net" } },
       tree: {
         id: "root",
         kind: "if",
@@ -165,7 +163,7 @@ describe("Master review 1 fixes (10.1e + 10.1d)", () => {
       directions: "Test a quiet history_days > 0 topic.",
       explore: { every: "1h" },
       uses: {
-        main: { orb: "paper-dex" },
+        main: { orb: "paper-net" },
         quiet: { thread: "quiet-news" },
       },
       inputs: {
@@ -229,8 +227,8 @@ describe("Master review 1 fixes (10.1e + 10.1d)", () => {
         },
       },
       {
-        thread: "paper-dex",
-        release_hash: sha256("paper-dex"),
+        thread: "paper-net",
+        release_hash: sha256("paper-net"),
         trade: { spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty: { amount: "1000000000000000000", asset: "paper:eth", decimals: 18 }, type: "market" } },
         interval: "1h",
         from: T0,

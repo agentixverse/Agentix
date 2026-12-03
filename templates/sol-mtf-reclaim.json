@@ -8,7 +8,6 @@
   "uses": {
     "main": { "orb": "binance-testnet" },
     "indicators": { "thread": "indicators" },
-    "scout": { "thread": "scout", "in_test": "skip" },
     "tg": { "thread": "telegram", "in_test": "skip" }
   },
   "inputs": {
@@ -91,7 +90,7 @@
         "id": "scout_check",
         "kind": "call",
         "title": "Scout confirmation & sizing",
-        "tool": "scout.ask",
+        "tool": "sys.scout.ask",
         "try": true,
         "deadline": "60s",
         "input": {
@@ -199,7 +198,7 @@
                     "id": "target_or_timeout",
                     "kind": "wait",
                     "title": "3.0R target or 24h timeout",
-                    "if": "bars.body[0].close >= target || (now - entry.at) >= max_hold_ms"
+                    "if": "bars.body[0].close >= target || (sys.now - entry.at) >= max_hold_ms"
                   },
                   {
                     "id": "shock_exit",

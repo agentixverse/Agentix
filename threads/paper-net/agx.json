@@ -1,18 +1,54 @@
 {
   "name": "paper-net",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "author": "agentix",
-  "group": "paper",
+  "display_name": "Paper Network",
+  "description": "A practice account with made-up prices. Trade spot without real money.",
+  "icon": "icon.svg",
+  "categories": [
+    "paper"
+  ],
+  "license": "MIT",
   "offline": true,
   "network": {
     "id": "paper",
     "custody": "thread"
   },
   "hosts": [],
-  "permissions": [],
+  "permissions": [
+    "store"
+  ],
   "capabilities": {
-    "simulated": true
+    "simulated": true,
+    "market_data": {
+      "intervals": [
+        "1m",
+        "5m",
+        "15m",
+        "1h",
+        "4h",
+        "1d",
+        "1w"
+      ],
+      "history_days": 3650,
+      "quotes": true
+    },
+    "instruments": {
+      "kinds": [
+        "spot"
+      ]
+    },
+    "trade": {
+      "spot": {
+        "order_types": [
+          "market",
+          "limit",
+          "stop_loss"
+        ]
+      }
+    }
   },
+  "account": "Makes a paper account with made-up prices. Orders on it are simulated, and no money is real.",
   "ui": {
     "connect": {
       "html": "ui/connect.html",
@@ -21,11 +57,47 @@
     "card": {
       "html": "ui/card.html",
       "title": "Paper Network"
+    },
+    "orb": {
+      "html": "ui/orb.html",
+      "title": "Paper Network"
     }
   },
   "listens": [
     {
       "room": "clock.1s",
+      "last": 1
+    },
+    {
+      "room": "clock.5s",
+      "last": 1
+    },
+    {
+      "room": "clock.1m",
+      "last": 1
+    },
+    {
+      "room": "clock.5m",
+      "last": 1
+    },
+    {
+      "room": "clock.15m",
+      "last": 1
+    },
+    {
+      "room": "clock.1h",
+      "last": 1
+    },
+    {
+      "room": "clock.4h",
+      "last": 1
+    },
+    {
+      "room": "clock.1d",
+      "last": 1
+    },
+    {
+      "room": "clock.1w",
       "last": 1
     }
   ]

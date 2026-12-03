@@ -1,0 +1,25 @@
+{
+  "name": "@agentix/wallet",
+  "private": true,
+  "type": "module",
+  "description": "Treasury wallets, pluggable signing engines (Openfort, local, ZeroDev), chain simulation health, and the signing pipeline.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "bun test",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@openfort/openfort-node": "^0.14.1",
+    "@zerodev/ecdsa-validator": "^5.4.9",
+    "@zerodev/sdk": "^5.5.12",
+    "permissionless": "^0.5.2",
+    "viem": "^2.45.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "typescript": "^6.0.2"
+  }
+}

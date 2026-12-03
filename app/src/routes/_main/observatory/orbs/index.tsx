@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { PAGE_CONTAINER, PageHeader } from "@/components/molecules/page-header";
 import { useState } from "react";
 import { Plus } from "lucide-react";
@@ -40,10 +40,13 @@ function OrbsPage() {
   const trades = tradesState.status === "ready" ? tradesState.data : [];
   const kills = killsState.status === "ready" ? killsState.data : [];
 
-  const handleCreateOrb = (data: CreateOrbDto & { extensions?: string[] }) => {
+  const navigate = useNavigate();
+  const handleCreateOrb = (data: CreateOrbDto) => {
     createOrb(data, {
-      onSuccess: () => {
+      onSuccess: ({ orb }) => {
         setIsCreateModalOpen(false);
+        // Creating an orb opens it: its thread's pane asks for whatever it needs to connect.
+        void navigate({ to: "/observatory/orbs/$orbId", params: { orbId: String(orb.id) } });
       },
     });
   };

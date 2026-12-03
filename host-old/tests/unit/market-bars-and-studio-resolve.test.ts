@@ -5,13 +5,12 @@ import { join } from "node:path";
 import { z } from "zod";
 import { migrate } from "../../src/infrastructure/database";
 import { handleMarketBars } from "../../src/api/server";
-import { meetsRooms, resolveMarketThread } from "../../src/reflex/lanes";
+import { marketThread, meetsRooms, resolveRoomPattern } from "../../src/reflex/lanes";
 import { createTest, prepareBatch, readSetup } from "../../src/reflex/studio";
 import { replayBatch } from "../../src/reflex/replay";
 
 const THREADS_DIR = join(import.meta.dir, "../../../threads");
 const PAPER_NET = readFileSync(join(THREADS_DIR, "paper-net/agx.json"), "utf8");
-const PAPER_DEX = readFileSync(join(THREADS_DIR, "paper-dex/agx.json"), "utf8");
 const BINANCE_TESTNET = readFileSync(join(THREADS_DIR, "binance-testnet/agx.json"), "utf8");
 
 function makeDb() {
@@ -21,10 +20,6 @@ function makeDb() {
   db.run(
     "INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('h-paper-net', 'paper-net', '1.0.0', ?, 'installed', ?)",
     [PAPER_NET, now],
-  );
-  db.run(
-    "INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('h-paper-dex', 'paper-dex', '1.0.0', ?, 'installed', ?)",
-    [PAPER_DEX, now],
   );
   db.run(
     "INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('h-binance', 'binance-testnet', '1.0.0', ?, 'installed', ?)",
@@ -42,17 +37,13 @@ function makeDb() {
     "INSERT INTO threads (orb_id, name, role, release_hash, state, created_at) VALUES (1, 'paper-net', 'network', 'h-paper-net', 'attached', ?)",
     [now],
   );
-  db.run(
-    "INSERT INTO threads (orb_id, name, role, release_hash, state, created_at) VALUES (1, 'paper-dex', 'extension', 'h-paper-dex', 'attached', ?)",
-    [now],
-  );
   return { db, now };
 }
 
 const SIMPLE_PAPER_STRATEGY = JSON.stringify({
   agentix: 2,
   name: "paper-net-resolve",
-  directions: "Test paper-net -> paper-dex resolution in Studio.",
+  directions: "Test paper-net resolution in Studio.",
   explore: "once",
   uses: {
     main: { orb: "paper-net" },
@@ -110,15 +101,15 @@ const SIMPLE_PAPER_STRATEGY = JSON.stringify({
   },
 });
 
-describe("Studio network->extension resolution, non-orb market_data rooms, and GET /market/bars", () => {
-  test("1. createTest + prepareBatch + replayBatch resolves paper-net -> paper-dex and fills cleanly", async () => {
+describe("Studio resolution, non-orb market_data rooms, and GET /market/bars", () => {
+  test("1. createTest + prepareBatch + replayBatch runs on paper-net and fills cleanly", async () => {
     const { db, now } = makeDb();
     db.run(
       "INSERT INTO template_versions (id, template_id, hash, file, created_at) VALUES (1, 1, 'v-paper', ?, ?)",
       [SIMPLE_PAPER_STRATEGY, now],
     );
 
-    expect(resolveMarketThread(db, "paper-net", 1)?.manifest.name).toBe("paper-dex");
+    expect(marketThread(db, "paper-net")?.manifest.name).toBe("paper-net");
 
     const m5 = 300_000;
     const to = Math.floor((now - m5) / m5) * m5;
@@ -144,7 +135,7 @@ describe("Studio network->extension resolution, non-orb market_data rooms, and G
 
     const row = z.object({ setup: z.string() }).parse(db.query("SELECT setup FROM tests WHERE id = ?").get(made.id));
     const setup = readSetup(row.setup);
-    expect(setup.release_hash).toBe("h-paper-dex");
+    expect(setup.release_hash).toBe("h-paper-net");
 
     const askedThreads: string[] = [];
     const fakeSandboxes = {
@@ -188,7 +179,7 @@ describe("Studio network->extension resolution, non-orb market_data rooms, and G
     };
 
     const batch = await prepareBatch(db, fakeSandboxes, setup, undefined, 1);
-    expect(askedThreads).toContain("paper-dex.bars");
+    expect(askedThreads).toContain("paper-net.bars");
     expect(batch.bars.length).toBeGreaterThanOrEqual(3);
     expect(batch.unsupplied).toEqual([]);
 
@@ -231,7 +222,7 @@ describe("Studio network->extension resolution, non-orb market_data rooms, and G
     expect(err).toContain("binance-testnet");
   });
 
-  test("3. GET /market/bars resolves paper-net -> paper-dex, normalizes bars, and returns 400 with intervals on unsupported interval", async () => {
+  test("3. GET /market/bars reads paper-net, normalizes bars, and returns 400 with intervals on unsupported interval", async () => {
     const { db } = makeDb();
     const calls: Array<{ name: string; args: unknown; scope?: { host?: boolean; orb?: number } }> = [];
     const tools = {
@@ -264,7 +255,7 @@ describe("Studio network->extension resolution, non-orb market_data rooms, and G
       })
       .parse(await okRes.json());
 
-    expect(body.thread).toBe("paper-dex");
+    expect(body.thread).toBe("paper-net");
     expect(body.requested_thread).toBe("paper-net");
     expect(body.interval).toBe("5m");
     expect(body.assets).toEqual(["paper:sol", "paper:usdc"]);
@@ -274,7 +265,7 @@ describe("Studio network->extension resolution, non-orb market_data rooms, and G
       [1_795_800_000_000, 142.1, 143.0, 141.8, 142.6, 1234.5],
       [1_795_800_300_000, 143, 144, 142, 143.5, 222],
     ]);
-    expect(calls[0]?.name).toBe("paper-dex.bars");
+    expect(calls[0]?.name).toBe("paper-net.bars");
 
     const badRes = await handleMarketBars({
       db,
@@ -285,5 +276,28 @@ describe("Studio network->extension resolution, non-orb market_data rooms, and G
     const badBody = z.object({ error: z.string(), intervals: z.array(z.string()) }).parse(await badRes.json());
     expect(badBody.error).toContain("2m");
     expect(badBody.intervals).toContain("5m");
+  });
+});
+
+describe("orb room resolution (W1-S4f)", () => {
+  test("bars on a paper trade resolve to the orb's network thread", () => {
+    const { db } = makeDb();
+    expect(resolveRoomPattern("market.{assets}.bar.1m", "main", { main: { orb: "paper-net" } })).toBe("market.paper-net.{assets}.bar.1m");
+  });
+
+  test("neighbour: a network thread that serves bars resolves to itself", () => {
+    const { db } = makeDb();
+    expect(resolveRoomPattern("market.{assets}.bar.5m", "main", { main: { orb: "binance-testnet" } })).toBe("market.binance-testnet.{assets}.bar.5m");
+  });
+
+  test("neighbour: a market room with no market_data anywhere is refused at check, by name", () => {
+    const db = new Database(":memory:", { strict: true });
+    migrate(db);
+    const now = Date.now();
+    db.run("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('h-paper-net', 'paper-net', '1.0.0', ?, 'installed', ?)", [JSON.stringify({ ...JSON.parse(PAPER_NET), capabilities: { simulated: true } }), now]); // a network that serves no prices
+    db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'cmd-s1', 'Paper', 'paper', 'active', ?)", [now]);
+    db.run("INSERT INTO orbs (id, sector_id, command_id, name, network, state, created_at) VALUES (1, 1, 'cmd-o1', 'Paper Desk', 'paper-net', 'connected', ?)", [now]);
+    db.run("INSERT INTO threads (orb_id, name, role, release_hash, state, created_at) VALUES (1, 'paper-net', 'network', 'h-paper-net', 'attached', ?)", [now]);
+    expect(meetsRooms(db, SIMPLE_PAPER_STRATEGY, [1])).toBe("bars needs 5m bars, and nothing here offers it");
   });
 });

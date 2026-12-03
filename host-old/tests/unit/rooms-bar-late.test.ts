@@ -10,8 +10,8 @@ describe("rooms bar_late_seconds auditing", () => {
       log: () => {},
       declared: () => [
         {
-          thread: "paper-dex",
-          pattern: "market.paper-dex.{assets}.bar.{interval}",
+          thread: "paper-net",
+          pattern: "market.paper-net.{assets}.bar.{interval}",
           check: () => null,
         },
       ],
@@ -20,8 +20,8 @@ describe("rooms bar_late_seconds auditing", () => {
       },
     });
 
-    const pub = { thread: "paper-dex", orb: 1, source: "paper-dex" };
-    const room = "market.paper-dex.paper:sol+paper:usdc.bar.1h";
+    const pub = { thread: "paper-net", orb: 1, source: "paper-net" };
+    const room = "market.paper-net.paper:sol+paper:usdc.bar.1h";
     const hour = 3_600_000;
     const mkBar = (t: number) => ({ time: t, open: 100, high: 101, low: 99, close: 100.5, volume: 10 });
 

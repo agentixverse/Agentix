@@ -16,11 +16,11 @@ const figs = {
     window_days: 30,
     as_of: 1800000000000,
   },
-  win_rate: { wins: 7, losses: 3, breakeven: 1, decided: 10, rate: 0.7, window_days: 90, as_of: 1800000000000, view: { usd: { amount: "5000000000000", asset: "fiat:usd", decimals: 8 }, source: "paper-dex" } },
+  win_rate: { wins: 7, losses: 3, breakeven: 1, decided: 10, rate: 0.7, window_days: 90, as_of: 1800000000000, view: { usd: { amount: "5000000000000", asset: "fiat:usd", decimals: 8 }, source: "paper-net" } },
   deepest_loss: { windows: [{ window_days: 7 }, { window_days: 30 }], why: "no value history is recorded, so a fall from a peak can't be worked out", window_days: 30, as_of: 1800000000000 },
   results_per_coin: { coins: {}, why: "no per-asset result is recorded in the books", window_days: 90, as_of: 1800000000000 },
   at_risk: { why: "no resting-stop prices are in the books, so at-risk can't be worked out", as_of: 1800000000000 },
-  deployed: { view: { usd: { amount: "99000000000", asset: "fiat:usd", decimals: 8 }, source: "paper-dex" }, window_days: 0, as_of: 1800000000000 },
+  deployed: { view: { usd: { amount: "99000000000", asset: "fiat:usd", decimals: 8 }, source: "paper-net" }, window_days: 0, as_of: 1800000000000 },
 } as never;
 
 describe("figureCards", () => {
@@ -60,6 +60,6 @@ describe("figureCards", () => {
     expect(card.why).toContain("no per-asset result");
     const deployed = figureCards(figs).find((c) => c.key === "deployed")!;
     expect(deployed.value).toContain("990.00 fiat:usd");
-    expect(deployed.source).toBe("paper-dex");
+    expect(deployed.source).toBe("paper-net");
   });
 });

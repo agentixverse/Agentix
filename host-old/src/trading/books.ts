@@ -18,6 +18,8 @@ export const accounts = {
   fees: "fees",
   /** What you moved in or out. */
   external: "external",
+  /** What moved between your own orbs (source: moved). */
+  transfer: "transfer",
   /** What the platform did on its own: a liquidation, funding, interest. */
   platform: "platform",
   /** Any difference nobody has explained yet. */
@@ -67,6 +69,12 @@ export function fillLegs(f: { missionId: number; opens: boolean; qty: MoneyWire;
     if (s.total !== 0n) legs.push({ account: accounts.trading(asset), money: { amount: String(-s.total), asset, decimals: s.decimals } });
   }
   return legs;
+}
+
+/** The journal seq an entry was posted under on an orb, or `null` when it never was (one entry posts once). */
+export function postedSeq(db: Database, entry: string, orbId: number): number | null {
+  const row = db.query<{ seq: number }, [string, number]>("SELECT seq FROM postings WHERE entry = ? AND orb_id = ? LIMIT 1").get(entry, orbId);
+  return row ? row.seq : null;
 }
 
 const Posting = z.object({ asset: z.string(), decimals: z.number(), amount: z.string() });

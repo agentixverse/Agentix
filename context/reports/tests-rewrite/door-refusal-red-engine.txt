@@ -1,0 +1,28 @@
+bun test v1.4.3 (c6da4a4d3)
+
+tests/unit/engine.test.ts:
+ 98 | 
+ 99 | describe("a new exploration", () => {
+100 |   // proves: composer/missions.9: a standing kill over the lane starts no new exploration
+101 |   test("starts under no kill, and not under a standing reduce or freeze", () => {
+102 |     expect(decideExploration(orb())).toBeNull();
+103 |     expect(decideExploration(orb({ kills: { level: "reduce", why: ["you pressed it"] } }))).toEqual({ step: "kill", reason: "no new risk under reduce: you pressed it" });
+                                                                                                  ^
+error: expect(received).toEqual(expected)
+
+- {
+-   "reason": "no new risk under reduce: you pressed it",
+-   "step": "kill",
+- }
++ null
+
+- Expected  - 4
++ Received  + 1
+
+      at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/unit/engine.test.ts:103:93)
+(fail) a new exploration > starts under no kill, and not under a standing reduce or freeze [3.36ms]
+
+ 7 pass
+ 1 fail
+ 50 expect() calls
+Ran 8 tests across 1 file. [555.00ms]

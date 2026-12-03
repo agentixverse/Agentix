@@ -1,5 +1,15 @@
 import { thread, Says } from "agentix:thread";
 import { venue, sameAssets } from "./venue.js";
+// What its orb holds: what the orb's fills moved, from a starting 100,000 paper USDC. It keeps its own
+// account, so the paper venue stays out (a simulated network with a statement is a venue of its own).
+async function statement(_i, env) {
+  const held = new Map([["paper:usdc", { amount: 100000000000n, decimals: 6 }]]);
+  for (const m of await env.fills.moved()) {
+    const was = held.get(m.asset) ?? { amount: 0n, decimals: m.decimals };
+    held.set(m.asset, { amount: was.amount + BigInt(m.amount), decimals: m.decimals });
+  }
+  return { address: "0xfault", simulated: true, next: "", as_of: Date.now(), balances: [...held].map(([asset, v]) => ({ amount: String(v.amount), asset, decimals: v.decimals })) };
+}
 // A venue with real-looking rules: a lot step, a minimum, and long market orders only. It fills
 // whatever reaches it and keeps what it saw, so a test can read what the door really sent.
 const seen = [];
@@ -8,6 +18,7 @@ const INSTRUMENTS = [
   { assets: ["x:FUT", "x:USDC"], display: "FUT/USDC", kind: "perp", base: "paper:fut", quote: "paper:usdc", quote_decimals: 6, settle: "paper:usdc", price_asset: "paper:usdc", qty_asset: "paper:fut", qty_decimals: 18, contract_size: "1", contract_asset: "paper:fut", lot_step: "1", min_qty: "1", tick_size: "1"},
 ];
 export default thread(venue({
+  statement,
   tools: { seen: () => ({ seen }) },
   serves: {
     instruments: () => INSTRUMENTS,

@@ -20,7 +20,7 @@ describe("kills", () => {
   // A fresh sector with a live mission, then the kill under test.
   async function under(state: string) {
     const sector = await sectorOn(h);
-    const o = (await h.call("POST", "/orbs", { command_id: fresh(), sector_id: sector.id, name: "M", network: "fault-net", extensions: ["fault-dex"] })).body;
+    const o = (await h.call("POST", "/orbs", { command_id: fresh(), sector_id: sector.id, name: "M", network: "fault-dex" })).body;
     await until(async () => (await h.call("GET", `/orbs/${o.id}`)).body.state === "connected", `orb ${o.id} to connect`);
     const m = (await startTrade(h, o, { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } })).body;
     await until(async () => (await h.call("GET", `/missions/${m.id}`)).body.state === "live", `mission ${m.id} to be live`);

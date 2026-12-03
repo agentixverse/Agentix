@@ -2,8 +2,9 @@
   "name": "quote-dex",
   "version": "1.0.0",
   "author": "test",
-  "requires": {
-    "network": "paper@^1"
+  "network": {
+    "id": "paper",
+    "custody": "thread"
   },
   "hosts": [],
   "permissions": [],

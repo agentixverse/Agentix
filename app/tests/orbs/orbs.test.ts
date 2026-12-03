@@ -116,17 +116,4 @@ describe('orb hooks (9.2d)', () => {
       { method: 'POST', url: '/sectors/7/kill', body: { scope: { kind: 'orb', id: 3 }, level: 'flatten', why: 'archive this orb' } },
     ])
   })
-
-  test('attach POSTs the registry name; detach DELETEs the attachment id', async () => {
-    const calls: Call[] = []
-    fakeFetch({ 'POST /orbs/3/threads': { body: {} }, 'DELETE /orbs/3/threads/5': { body: {} } }, calls)
-    const { attachThreadRequest, detachThreadRequest } = await import('@/api/hooks/use-orbs')
-    await attachThreadRequest(3, 'dex')
-    await detachThreadRequest(3, 5)
-    restore()
-    expect(calls).toEqual([
-      { method: 'POST', url: '/orbs/3/threads', body: { thread: 'dex' } },
-      { method: 'DELETE', url: '/orbs/3/threads/5', body: null },
-    ])
-  })
 })

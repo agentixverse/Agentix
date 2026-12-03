@@ -5,7 +5,7 @@ description: "How composer.wasm executes agentix: 2 strategies in two determinis
 
 Every deployment runs one instance of `composer.wasm` inside workerd. Inside that instance, every mission maintains isolated node states, lexical `let`/`as` bindings, and combinator `state` accumulators.
 
-Every incoming event — a room arrival, a clock tick (`now`), a Door reply, a live `OrderHandle` update from `orders.<thread>.{orb}.report`, or an `effect` tool reply — executes in **two strictly separated, deterministic phases**.
+Every incoming event — a room arrival, a clock tick (`sys.now`), a Door reply, a live `OrderHandle` update from `orders.<thread>.{orb}.report`, or an `effect` tool reply — executes in **two strictly separated, deterministic phases**.
 
 ## Phase 1 — Cap'n Web Pure Gather Plan
 
@@ -31,7 +31,7 @@ With all pure results populated in the cycle memo table, Composer steps the acti
 1. **Evaluate and advance active nodes** (`line`, `if`, `all`, `race`, `watch`, `wait`, `let`, `set`, `call`).
 2. **Commit mission state atomically** to SQLite (node cursor positions, lexical `let`/`as` bindings, `state` accumulators, and pending call ids).
 3. **Emit outbox requests:**
-   - `effect` calls (`scout.ask`, `scout.notify`, `tg.send`, `tg.ask`) → journaled before dispatch to the target thread.
+   - `effect` calls (`sys.scout.ask`, `sys.scout.notify`, `tg.send`, `tg.ask`) → journaled before dispatch to the target thread.
    - `money` calls (`<orb>.trade`, `<orb>.amend`, `<orb>.cancel`, `<orb>.close`, `<orb>.transfer`) → routed exclusively through the **Door**.
 
 Because Phase 1 performs zero state mutation and Phase 2 commits atomically before dispatching the outbox, a crash or restart never leaves half-applied mission state.
@@ -62,7 +62,7 @@ When a `call` invokes `<orb>.trade`, the Door creates a **logical order handle**
 
 Studio backtests run the exact same `composer.wasm` binary over historical room feeds:
 
-- `now` advances deterministically from replayed bar timestamps.
+- `sys.now` advances deterministically from replayed bar timestamps.
 - Pure tool outputs from Phase 1 are deterministic and cached per canonical input.
 - Capabilities with `"in_test": "skip"` resolve immediately to `{ ok: false, value: null, error: { kind: "skipped_in_test", message: "skipped in test" } }` under `"try": true`.
 - Rooms with `"in_test": "block"` (such as live-only quote streams) emit no messages during replay.

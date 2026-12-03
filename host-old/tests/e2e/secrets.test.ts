@@ -13,6 +13,7 @@ import { createSecrets, keychainKey, MAX_NAME_CHARS, MAX_TOTAL_BYTES, MAX_VALUE_
 import { Manifest } from "../../src/threads/manifest";
 import { discoverReleases, installedRelease } from "../../src/threads/releases";
 import { createOrb } from "../../src/tradespace/orbs";
+import { installSectorThread } from "../../src/tradespace/sector-threads";
 import { createSector } from "../../src/tradespace/sectors";
 import { installEverythingOver } from "../fixtures/install";
 
@@ -165,8 +166,6 @@ export default thread({ tools: {
       if (op === "get") return { value: await env.secrets.get(name) };
       if (op === "delete") { await env.secrets.delete(name); return "ok"; }
       if (op === "list") return (await env.secrets.list()).map((s) => s.name);
-      if (op === "net-read") return (await env.network_storage.read()).data;
-      if (op === "net-write") { const { version } = await env.network_storage.read(); return { wrote: await env.network_storage.write({ said: value }, version) }; }
     } catch (e) { return { failed: e.message }; }
     return null;
   },
@@ -182,10 +181,9 @@ function world(mode: "paper" | "live" = "paper") {
     writeFileSync(join(threads, name, "agx.json"), JSON.stringify({ name, version: "1.0.0", author: "t", hosts: [], capabilities: { simulated: true }, listens: [], tools: TOOLS, ...m }));
   };
   const NET = { network: { id: "paper", custody: "thread" } };
-  const EXT = { requires: { network: "paper@^1" } };
-  write("keeper-net", { ...NET, permissions: ["secrets", "storage::network"] });
-  write("keeper-ext", { ...EXT, permissions: ["secrets", "storage::network"] });
-  write("plain-ext", { ...EXT, permissions: [] });
+  write("keeper-net", { ...NET, permissions: ["secrets"] });
+  write("other-net", { ...NET, permissions: ["secrets"] });
+  write("plain-net", { ...NET, permissions: [] });
   const db = openDatabase(join(dataDir, "agentix.db"));
   migrate(db);
   discoverReleases(db, threads, dataDir, () => {});
@@ -193,7 +191,8 @@ function world(mode: "paper" | "live" = "paper") {
   const sb = sandboxesWithKit({ dataDir, db: () => db, log: () => {}, secrets: createSecrets({ db: () => db, masterKey: async () => KEY }) }).sandboxes;
   worlds.push({ sb, db });
   const { sector } = createSector(db, { command_id: "sector-1", name: "S", mode });
-  const orb = (name: string) => createOrb(db, { command_id: `orb-cmd-${name}`, sector_id: sector.id, name, network: "keeper-net", extensions: ["keeper-ext", "plain-ext"], starting: [{ amount: "1", asset: "paper:usdc", decimals: 6 }] }).orb.id;
+  for (const name of ["keeper-net", "other-net", "plain-net"]) installSectorThread(db, sector.id, name);
+  const orb = (name: string, network = "keeper-net") => createOrb(db, { command_id: `orb-cmd-${name}`, sector_id: sector.id, name, network, starting: [{ amount: "1", asset: "paper:usdc", decimals: 6 }] }).orb.id;
   const ask = (thread: string, orbId: number, args: Record<string, string>) => sb.ask({ thread, orb_id: orbId, sector_id: sector.id, release_hash: installedRelease(db, thread)!.hash }, "do", args) as Promise<any>;
   return { sb, db, orb, ask };
 }
@@ -209,19 +208,18 @@ describe("a thread's binding, in a real sandbox", () => {
     expect(await w.ask("keeper-net", o, { op: "get", name: "api_key" })).toEqual({ value: null });
   });
 
-  test("two threads on an orb, and one thread on two orbs, each see only their own", async () => {
+  test("one thread on two orbs, and two threads, each see only their own", async () => {
     const w = world();
-    const [a, b] = [w.orb("a"), w.orb("b")];
+    const [a, b, c] = [w.orb("a"), w.orb("b"), w.orb("c", "other-net")];
     await w.ask("keeper-net", a, { op: "put", name: "k", value: MARKER });
-    expect(await w.ask("keeper-ext", a, { op: "get", name: "k" })).toEqual({ value: null });
     expect(await w.ask("keeper-net", b, { op: "get", name: "k" })).toEqual({ value: null });
+    expect(await w.ask("other-net", c, { op: "get", name: "k" })).toEqual({ value: null });
   });
 
   test("no permission, no binding", async () => {
     const w = world();
-    const o = w.orb("a");
-    expect(await w.ask("plain-ext", o, { op: "keys" })).not.toContain("secrets");
-    expect(await w.ask("keeper-net", o, { op: "keys" })).toContain("secrets");
+    expect(await w.ask("plain-net", w.orb("p", "plain-net"), { op: "keys" })).not.toContain("secrets");
+    expect(await w.ask("keeper-net", w.orb("a"), { op: "keys" })).toContain("secrets");
   });
 
   test("a refusal reaches the thread in words", async () => {
@@ -231,33 +229,12 @@ describe("a thread's binding, in a real sandbox", () => {
   });
 });
 
-describe("storage::network", () => {
-  test("the network writes, and an extension that asked reads; nobody else", async () => {
-    const w = world();
-    const o = w.orb("a");
-    expect(await w.ask("keeper-net", o, { op: "net-write", value: "gas is 3" })).toEqual({ wrote: true });
-    expect(await w.ask("keeper-net", o, { op: "net-read" })).toEqual({ said: "gas is 3" });
-    expect(await w.ask("keeper-ext", o, { op: "net-read" })).toEqual({ said: "gas is 3" });
-    expect((await w.ask("keeper-ext", o, { op: "net-write", value: "lies" })).failed).toContain("403");
-    expect(await w.ask("keeper-ext", o, { op: "net-read" })).toEqual({ said: "gas is 3" });
-    expect(await w.ask("plain-ext", o, { op: "keys" })).not.toContain("network_storage");
-  });
-
-  test("it's one orb's, and empty until written", async () => {
-    const w = world();
-    const [a, b] = [w.orb("a"), w.orb("b")];
-    expect(await w.ask("keeper-ext", a, { op: "net-read" })).toEqual({});
-    await w.ask("keeper-net", a, { op: "net-write", value: "here" });
-    expect(await w.ask("keeper-ext", a, { op: "net-read" })).toEqual({ said: "here" });
-    expect(await w.ask("keeper-ext", b, { op: "net-read" })).toEqual({});
-  });
-});
-
 describe("the names", () => {
   test("storage is storage::isolated, and the old word is refused", () => {
-    const m = (permissions: string[]) => Manifest.safeParse({ name: "t", version: "1.0.0", author: "t", hosts: [], permissions, requires: { network: "n@^1" } }).success;
+    const m = (permissions: string[]) => Manifest.safeParse({ name: "t", version: "1.0.0", author: "t", hosts: [], permissions }).success;
     expect(m(["storage::isolated"])).toBe(true);
-    expect(m(["storage::network"])).toBe(true);
+    // An orb has one thread, so there is no network storage for another thread to read.
+    expect(m(["storage::network"])).toBe(false);
     expect(m(["storage"])).toBe(false);
   });
 });
@@ -332,7 +309,7 @@ describe("storing one from outside", () => {
   }, 30_000);
 
   test.each([
-    ["a thread not on this orb", { thread: "paper-dex", value: "v" }],
+    ["a thread not on this orb", { thread: "paper-net", value: "v" }],
     ["a thread on it with no permission", { thread: "paper-net", value: "v" }],
   ])("%s is refused", async (_n, body) => {
     const h = await host();

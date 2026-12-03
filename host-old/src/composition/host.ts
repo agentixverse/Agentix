@@ -10,8 +10,11 @@ import { loadToken } from "../infrastructure/token";
 import { createQueue, type HostQueue, type JobHandler } from "../infrastructure/queue";
 import { Money, move, onBrokenRule, row, rows, singleFlight } from "@agentix/kernel";
 import { DEPLOYMENT_UNAPPROVED, TEST_CANCELLABLE, hostMachine, type HostState } from "../lifecycle/machines";
-import { createSecrets } from "../sandbox/secrets";
+import { createSecrets, createSystemSecrets, keychainKey } from "../sandbox/secrets";
 import { createSandboxes, type Sandboxes } from "../sandbox/sandboxes";
+import { createInvocationRegistry } from "../sandbox/wallet-provider";
+import { createTreasuryService } from "../wallet/treasury-service";
+import { createHostSignHandler } from "../wallet/sign-handler";
 import { realThreads } from "../sandbox/caller";
 import { discoverReleases } from "../threads/releases";
 import { evaluateThreshold } from "../composer/wasm";
@@ -50,7 +53,7 @@ import { createTools, type Tools } from "../infrastructure/tools";
 import { declaredRooms, declaredTool, deliverTool } from "../infrastructure/declared";
 import { ThreadError } from "@agentix/spec";
 import { onPaper } from "../threads/paper";
-import { journalRooms, journalWatcher, relayJournal } from "../trading/journal";
+import { append as appendJournal, journalRooms, journalWatcher, relayJournal } from "../trading/journal";
 import { readBars } from "../reflex/bars";
 import { createTrading, type Trading } from "../trading/trading";
 import { measureBarLate } from "../trading/expectations";
@@ -231,7 +234,51 @@ export function createHost(config: Config, deps: Deps = {}) {
     const rm = createRooms({ declared: () => [...declaredRooms(db), ...journalRooms()], log, onWanted: (thread) => sandboxes?.roomsChanged(thread), onBarLate: (room, intervalMs_, barClose, sent) => { if (db) measureBarLate(db, { room, intervalMs: intervalMs_, barClose, sent }); } });
     rooms = rm;
     if (config.devMode) log("dev-mode", { says: "threads with hosts can reach this machine and its network" });
-    const sb = createSandboxes({ ...(deps.masterKey ? { secrets: createSecrets({ db: () => db, masterKey: deps.masterKey }) } : {}), devMode: config.devMode, dataDir: config.dataDir, db: () => db, log, idleMs: deps.blockIdleMs, gates, kit: { rooms: rm, tools: () => tools, declared: () => declaredRooms(db) }, onHealth: (s, bad) => trading?.healthChanged(s, bad), onThreadSaid: (s, kind, standing) => trading?.threadSaid(s, kind, standing) });
+    const walletInvocations = createInvocationRegistry();
+    const treasurySvc = createTreasuryService({
+      db: () => db,
+      systemSecrets: createSystemSecrets({
+        db: () => db,
+        masterKey: deps.masterKey ?? (() => keychainKey(config.dataDir)),
+      }),
+    });
+    const hostSign = createHostSignHandler({
+      db: () => db,
+      getEngineForTreasury: treasurySvc.getEngineForTreasury,
+      invocations: walletInvocations,
+      onJournal: (entry) => {
+        if (!db) return;
+        const act = db
+          .query<{ sector_id: number; mission_id: number | null }, [string]>(
+            "SELECT sector_id, mission_id FROM actions WHERE id = ?",
+          )
+          .get(entry.actionId);
+        if (!act) return;
+        try {
+          appendJournal(db, {
+            sector_id: act.sector_id,
+            mission_id: act.mission_id,
+            type: "wallet.signed",
+            by: { kind: "door" },
+            content: {
+              action_id: entry.actionId,
+              account_id: entry.accountId,
+              chain: entry.chain,
+              ...(entry.txHash ? { tx_hash: entry.txHash } : {}),
+              ...(entry.blockNumber !== undefined ? { block_number: entry.blockNumber.toString() } : {}),
+              status: entry.status,
+              fee_wei: entry.feeWei.toString(),
+              l1_fee_wei: entry.l1FeeWei.toString(),
+              ...(entry.sponsor ? { sponsor: entry.sponsor } : {}),
+            },
+          });
+        } catch (err) {
+          log("wallet.signed.journal_error", { actionId: entry.actionId, error: String(err) });
+        }
+      },
+    });
+    const walletProvider = hostSign.buildWalletProvider();
+    const sb = createSandboxes({ ...(deps.masterKey ? { secrets: createSecrets({ db: () => db, masterKey: deps.masterKey }) } : {}), devMode: config.devMode, dataDir: config.dataDir, db: () => db, log, idleMs: deps.blockIdleMs, gates, kit: { rooms: rm, tools: () => tools, declared: () => declaredRooms(db) }, walletProvider, invocations: walletInvocations, onHealth: (s, bad) => trading?.healthChanged(s, bad), onThreadSaid: (s, kind, standing) => trading?.threadSaid(s, kind, standing) });
     sandboxes = sb;
     tools = createTools({ tool: (name, orb) => declaredTool(db, name, orb), deliver: (t, orb, input, deadline) => deliverTool(db, sb, t, orb, input, deadline), gates, log });
     const reading = deps.callTimeoutMs === undefined ? {} : { timeoutMs: deps.callTimeoutMs };
@@ -254,6 +301,7 @@ export function createHost(config: Config, deps: Deps = {}) {
     const r = createThresholds({ db: () => db, trading: t, evaluate, log });
     thresholdRunner = r;
     await sb.reapOrphans(); // workers left by a host that died
+    await hostSign.recoverPendingSends(); // recover any in-flight wallet_sends without re-signing
 
     const row = d
       .query("INSERT INTO boots (state, pid, started_at) VALUES ('recovering', ?, ?) RETURNING id")
@@ -279,6 +327,7 @@ export function createHost(config: Config, deps: Deps = {}) {
       port: config.port,
       token,
       secrets: () => sb.secrets,
+      treasury: () => treasurySvc,
       status,
       db: () => db,
       parts: () =>
@@ -685,7 +734,7 @@ export function createHost(config: Config, deps: Deps = {}) {
         : undefined;
     const mode = getSector(d, dep.sector_id).mode;
     let total = 0n;
-    let source = "paper-dex";
+    let source = "paper-net";
     const priced: string[] = [];
     const unpriced: { asset: string; why: string }[] = [];
     for (const asset of new Set([...Object.keys(withScout.report.realized), ...Object.keys(withoutScout.report.realized)])) {

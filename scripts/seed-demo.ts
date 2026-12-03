@@ -3,10 +3,10 @@
  * Standalone dev demo seeder (`bun run seed:demo`).
  *
  * Talks strictly to a running Agentix host's public HTTP API (never touches SQLite directly):
- *   1. Trusts bundled threads (`paper-net`, `paper-dex`, `indicators`, `binance-testnet`)
- *   2. Sets `paper-dex` as the price source
- *   3. Creates a "Paper Trading" sector + "Paper Desk" orb (10,000 USDC + 1,000 USD)
- *   4. Loads `templates/sol-pullback.json`, creates a template, deploys it, and approves it
+ *   1. Trusts bundled threads (`paper-net`, `indicators`, `binance-testnet`)
+ *   2. Sets `paper-net` as the price source
+ *   3. Creates a "Paper Trading" sector with its threads installed, and an empty "True Markets Desk" sector
+ *   4. Loads `templates/sol-pullback.json` (on True Markets) as a template. Creates no orb and no deployment.
  *
  * Idempotent: safe to re-run against an already-seeded host.
  */
@@ -17,7 +17,7 @@ const REPO_ROOT = resolve(import.meta.dir, "..");
 const HOST_URL = (process.env.AGENTIX_HOST_URL ?? "http://127.0.0.1:4848").replace(/\/+$/, "");
 const DATA_DIR = process.env.AGENTIX_DATA_DIR ? resolve(process.env.AGENTIX_DATA_DIR) : resolve(REPO_ROOT, ".data");
 const TEMPLATE_PATH = resolve(REPO_ROOT, "templates/sol-pullback.json");
-const BUNDLED_THREADS = ["paper-net", "paper-dex", "indicators", "binance-testnet"] as const;
+const BUNDLED_THREADS = ["paper-net", "indicators", "binance-testnet"] as const;
 
 function readToken(): string {
   if (process.env.AGENTIX_API_TOKEN) return process.env.AGENTIX_API_TOKEN.trim();
@@ -79,12 +79,12 @@ async function main() {
   }
   console.log(`Threads: ${trustedCount} newly trusted`);
 
-  // 3. Set price source to paper-dex if installed
+  // 3. Set price source to paper-net if installed
   const refreshedThreads = await api<{ name: string; state: string }[]>(token, "GET", "/threads");
   const installedNames = new Set(refreshedThreads.filter((t) => t.state === "installed").map((t) => t.name));
-  if (installedNames.has("paper-dex")) {
-    await api(token, "PUT", "/price_source", { thread: "paper-dex" });
-    console.log("Price source: paper-dex");
+  if (installedNames.has("paper-net")) {
+    await api(token, "PUT", "/price_source", { thread: "paper-net" });
+    console.log("Price source: paper-net");
   }
 
   // 4. Create or reuse "Paper Trading" sector
@@ -101,41 +101,31 @@ async function main() {
   });
   console.log(`Sector created: #${sector.id} (${sector.name})`);
 
-  // 5. Create "Paper Desk" orb (POST /orbs automatically runs onOrbCreated + initializes starting balances)
-  const extensions = ["paper-dex"].filter((n) => installedNames.has(n));
-  const orb = await api<{ id: number; name: string; state: string }>(token, "POST", "/orbs", {
-    command_id: "demo:orb:paper-main",
-    sector_id: sector.id,
-    name: "Paper Desk",
-    network: "paper-net",
-    ...(extensions.length ? { extensions } : {}),
-    starting: [
-      { asset: "paper:usdc", amount: "10000000000", decimals: 6 },
-      { asset: "fiat:usd", amount: "100000000000", decimals: 8 },
-    ],
-  });
-  console.log(`Orb created: #${orb.id} (${orb.name}, state=${orb.state})`);
+  // Threads are installed per sector (docs/concepts/sector.mdx): install what this sector's orb and strategy use.
+  const sectorThreads = ["paper-net", "indicators"].filter((n) => installedNames.has(n));
+  for (const name of sectorThreads) {
+    await api(token, "POST", `/sectors/${sector.id}/threads/${name}/install`);
+  }
+  console.log(`Sector threads installed: ${sectorThreads.join(", ")}`);
 
-  // 6. Load strategy JSON from templates/sol-pullback.json and deploy via real API
+  // The True Markets demo sector starts empty: the demo installs truemarkets-uat on screen (context/design/demo-storyboard.md).
+  const tm = await api<{ id: number; name: string }>(token, "POST", "/sectors", {
+    command_id: "demo:sector:truemarkets",
+    name: "True Markets Desk",
+    mode: "paper",
+  });
+  console.log(`Sector created: #${tm.id} (${tm.name})`);
+
+  // 5. Load the strategy (templates/sol-pullback.json, on True Markets) as a template. No orb and no deployment:
+  //    the demo creates the True Markets orb and deploys on screen.
   const file = readFileSync(TEMPLATE_PATH, "utf8");
   const template = await api<{ id: number; version_id: number; name: string }>(token, "POST", "/templates", {
     command_id: "demo:template:sol-pullback",
-    name: "SOL Pullback Starter",
+    name: "ETH Pullback (True Markets)",
     file,
   });
   console.log(`Template created: #${template.id} (version #${template.version_id})`);
 
-  const deployment = await api<{ id: number; values_hash: string; state: string }>(token, "POST", "/deployments", {
-    command_id: "demo:deployment:sol-pullback",
-    version_id: template.version_id,
-    orb_id: orb.id,
-    interval: "1m",
-    values: { max_hold_ms: 1_800_000 },
-  });
-  await api(token, "POST", `/deployments/${deployment.id}/approve`, {
-    values_hash: deployment.values_hash,
-  });
-  console.log(`Deployment #${deployment.id} approved and live.`);
 }
 
 main().catch((err) => {

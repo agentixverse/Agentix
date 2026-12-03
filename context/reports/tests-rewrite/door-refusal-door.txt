@@ -1,0 +1,62 @@
+bun test v1.4.3 (c6da4a4d3)
+
+tests/e2e/door.test.ts:
+236 |     expect(closed.state).toBe("closed");
+237 |     expect(closed.position).toBe("0");
+238 |     expect(venue(dir, orb.id).positions[JSON.stringify(["x:ok-ok", "x:USDC"])]).toBe("0");
+239 |     // Reconciliation hears each fill and writes on its own account, so it isn't counted.
+240 |     const types = (await h.call("GET", `/sectors/${sector.id}/journal`)).body.map((e: any) => e.type).filter((t: string) => !t.startsWith("reconcile"));
+241 |     expect(types).toEqual(["mission.started", "fill", "mission.live", "mission.closing", "fill", "mission.closed"]);
+                        ^
+error: expect(received).toEqual(expected)
+
+@@ -3,2 +3,3 @@
+    "fill",
++   "expectation.missed",
+    "mission.live",
+
+- Expected  - 0
++ Received  + 1
+
+      at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/door.test.ts:241:19)
+(fail) a round trip > open, then close: fills in the journal, closed, venue flat [2273.78ms]
+856 |     const t0 = Date.now();
+857 |     fresh.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-sx', 'Desk', 'paper', 'active', ?)", [t0]);
+858 |     fresh.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-ox', 'paper-net', 'Main', 'connected', ?)", [t0]);
+859 |     fresh.run("INSERT INTO thread_registry (id, hash, name, version, manifest, state, found_at) VALUES (1, 'h', 'fault-dex', '1.0.0', '{}', 'installed', ?)", [t0]);
+860 |     fresh.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, 'h', 'fault-dex', 'extension', 'attached', ?)", [t0]);
+861 |     fresh.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, 'user', 'live', 'c-mx', 'x', ?)", [t0]);
+                ^
+SQLiteError: table missions has no column named orb_id
+      at run (bun:sqlite:324:14)
+      at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/door.test.ts:861:11)
+(fail) what's committed on an orb > two in-flight spend buys commit their spend in the quote, never the base [40.17ms]
+874 |     const t0 = Date.now();
+875 |     fresh.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-sp', 'Desk', 'paper', 'active', ?)", [t0]);
+876 |     fresh.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-op', 'paper-net', 'Main', 'connected', ?)", [t0]);
+877 |     fresh.run("INSERT INTO thread_registry (id, hash, name, version, manifest, state, found_at) VALUES (1, 'h', 'fault-dex', '1.0.0', '{}', 'installed', ?)", [t0]);
+878 |     fresh.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, 'h', 'fault-dex', 'extension', 'attached', ?)", [t0]);
+879 |     fresh.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, 'user', 'live', 'c-mp', 'x', ?)", [t0]);
+                ^
+SQLiteError: table missions has no column named orb_id
+      at run (bun:sqlite:324:14)
+      at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/door.test.ts:879:11)
+(fail) what's committed on an orb > a partially filled spend commits its held base and the spend that hasn't filled yet (9.4c review) [29.95ms]
+70 |   });
+71 |   rmSync(run, { recursive: true, force: true }); // gigabytes, by the end of a full run
+72 |   const problems: string[] = [];
+73 |   if (workers.length) problems.push(`workerd outlived its test and was killed:\n${workers.map(({ pid, command }) => `pid ${pid}: ${command}`).join("\n")}`);
+74 |   if (sockets.length) problems.push(`socket folders outlived their host:\n${socketDetails.join("\n")}`);
+75 |   if (problems.length) throw new Error(problems.join("\n"));
+                                                               ^
+error: socket folders outlived their host:
+agx-c-b23b8be85d: composer socket directory
+agx-c-ce662371bf: composer socket directory
+agx-c-069332b8a9: composer socket directory
+      at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/fixtures/tmp.ts:75:59)
+(fail) (unnamed) [120.69ms]
+
+ 76 pass
+ 4 fail
+ 186 expect() calls
+Ran 80 tests across 1 file. [188.72s]

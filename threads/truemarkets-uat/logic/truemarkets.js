@@ -84,12 +84,21 @@ export function createTokenManager({ host = DEFAULT_HOST, fetchImpl = fetch, now
     const access = body?.access_token ?? body?.data?.access_token;
     if (!access) throw new Error("True Markets auth response missing access_token");
     const refresh = body?.refresh_token ?? body?.data?.refresh_token ?? null;
-    const expiresInSec = Number(body?.expires_in ?? body?.data?.expires_in ?? 300);
+    // POST /v1/auth/api-key/token answers `expires_in` as the expiry time ("2026-09-28T18:11:27Z"),
+    // not a number of seconds (docs.truemarkets.co/developer-resources/authentication). Seconds are still accepted.
+    const raw = body?.expires_in ?? body?.data?.expires_in;
+    const asSeconds = Number(raw);
+    const asDate = typeof raw === "string" ? Date.parse(raw) : NaN;
+    const expiresAt = Number.isFinite(asSeconds) && raw !== null && raw !== undefined && raw !== ""
+      ? nowMs() + Math.max(10, asSeconds) * 1000
+      : Number.isFinite(asDate)
+        ? asDate
+        : nowMs() + 300 * 1000;
     cached = {
       key_id: keyId,
       access_token: access,
       refresh_token: refresh,
-      expires_at: nowMs() + Math.max(10, expiresInSec) * 1000,
+      expires_at: expiresAt,
     };
     return cached.access_token;
   }
@@ -163,7 +172,8 @@ export function whyFrom(status, retryAfterSec = 0, body = null) {
 }
 
 // ── assets, units & instruments ──────────────────────
-export const assetOf = (symbol) => `x:${String(symbol).toUpperCase()}`;
+// An asset is named for the ledger that holds it: this True Markets account (assets.mdx).
+export const assetOf = (symbol) => `truemarkets:${String(symbol).toUpperCase()}`;
 export const coinOf = (asset) => {
   const s = String(asset ?? "");
   return s.includes(":") ? s.split(":")[1].toUpperCase() : s.toUpperCase();
@@ -195,7 +205,7 @@ export function decimalFromMoney(money) {
 
 /**
  * Convert `GET /v1/gateway/assets` response (`{ data: [...] }` or `[...]`)
- * into Agentix spot instruments paired against `x:USDC`.
+ * into Agentix spot instruments paired against `truemarkets:USDC`.
  */
 export function instrumentsFromAssets(payload) {
   const list = Array.isArray(payload) ? payload : Array.isArray(payload?.data) ? payload.data : [];
@@ -208,15 +218,28 @@ export function instrumentsFromAssets(payload) {
     const sym = String(a.symbol).toUpperCase();
     if (sym === "USDC" || seen.has(sym)) continue;
     seen.add(sym);
+    // The spec's instrument (tool.instruments.output): every field the door fits orders to. True Markets
+    // publishes no lot size or price tick (its /v1/gateway/assets gives `decimals` only), so the lot is one
+    // unit of the token's own precision, capped at our 8 decimals, and prices tick in cents of USDC.
+    const qtyDecimals = Math.min(Number(a.decimals ?? DECIMALS), DECIMALS);
+    const lot = qtyDecimals === 0 ? "1" : `0.${"0".repeat(qtyDecimals - 1)}1`;
+    const base = assetOf(sym);
     out.push({
+      assets: [base, "truemarkets:USDC"],
+      display: `${sym}/USDC`,
       kind: "spot",
-      assets: [assetOf(sym), "x:USDC"],
-      meta: {
-        asset_id: a.id,
-        chain: a.chain,
-        decimals: a.decimals ?? DECIMALS,
-        name: a.name ?? sym,
-      },
+      base,
+      quote: "truemarkets:USDC",
+      quote_decimals: DECIMALS,
+      settle: "truemarkets:USDC",
+      price_asset: "truemarkets:USDC",
+      qty_asset: base,
+      qty_decimals: qtyDecimals,
+      contract_size: "1",
+      contract_asset: base,
+      lot_step: lot,
+      min_qty: lot,
+      tick_size: "0.01",
     });
   }
   return out;
@@ -243,7 +266,8 @@ export function candlesToBars(payload, stepMs, from, to, now = Date.now()) {
     const h = Number(c.high);
     const l = Number(c.low);
     const cl = Number(c.close);
-    const v = Number(c.volume ?? 0);
+    // True Markets omits `volume` when its source reports no trade sizes: that is unknown, not zero (room.bar).
+    const v = c.volume === undefined || c.volume === null || c.volume === "" ? null : Number(c.volume);
     if (!Number.isFinite(o) || !Number.isFinite(cl)) continue;
     const cur = buckets.get(bucket);
     if (!cur) {
@@ -253,7 +277,7 @@ export function candlesToBars(payload, stepMs, from, to, now = Date.now()) {
       if (tMs >= cur.lastT) { cur.close = cl; cur.lastT = tMs; }
       if (h > cur.high) cur.high = h;
       if (l < cur.low) cur.low = l;
-      cur.volume += v;
+      cur.volume = cur.volume === null || v === null ? null : cur.volume + v;
     }
   }
   return [...buckets.values()]
@@ -279,15 +303,28 @@ export function quoteFromCandles(payload, now = Date.now()) {
 }
 
 // ── balances -> statement ────────────────────────────
+/** A USD figure True Markets gives (a decimal string or number), as the spec's money, or null when absent. */
+function usdOf(v) {
+  if (v === null || v === undefined || v === "") return null;
+  const n = Number(v);
+  if (!Number.isFinite(n)) return null;
+  return { amount: String(units(String(v), DECIMALS)), asset: "fiat:usd", decimals: DECIMALS };
+}
+
+/**
+ * The spec's statement (tool.statement.output) from `GET /v1/gateway/portfolio` (or the plain balances list).
+ * The account's own totals come from True Markets, never summed here (reconciliation rule 8, statement rule 5):
+ * `total_usd` is the account's equity and `cash_usd` its cash, as True Markets values them.
+ */
 export function statementFromBalances(payload, openOrders = [], now = Date.now()) {
-  const list = Array.isArray(payload) ? payload : Array.isArray(payload?.data) ? payload.data : Array.isArray(payload?.balances) ? payload.balances : [];
+  const list = Array.isArray(payload) ? payload : Array.isArray(payload?.data) ? payload.data : Array.isArray(payload?.balances) ? payload.balances : Array.isArray(payload?.data?.balances) ? payload.data.balances : [];
   const balances = [];
   for (const b of list) {
     const sym = b.symbol ?? b.asset;
     if (!sym) continue;
     const decimals = Number(b.decimals ?? DECIMALS);
     const rawAmount = b.total ?? b.amount ?? b.available ?? b.free ?? "0";
-    const scaled = units(rawAmount, decimals);
+    const scaled = units(String(rawAmount), decimals);
     if (scaled === 0n) continue;
     balances.push({
       asset: assetOf(sym),
@@ -295,12 +332,20 @@ export function statementFromBalances(payload, openOrders = [], now = Date.now()
       decimals,
     });
   }
+  const totals = payload?.data && !Array.isArray(payload.data) ? payload.data : payload;
+  const account = {};
+  const equity = usdOf(totals?.total_usd);
+  const cash = usdOf(totals?.cash_usd);
+  if (equity) account.equity_usd = equity;
+  if (cash) account.cash_usd = cash;
   return {
     as_of: now,
     balances,
+    ...(Object.keys(account).length ? { account } : {}),
     positions: [],
     open_orders: openOrders.map((o) => ({
-      action_id: o.client_order_id ?? o.id,
+      client_id: String(o.client_order_id ?? o.order_id ?? o.id),
+      action_id: o.client_order_id ?? o.order_id ?? o.id,
       state: "resting",
     })),
     simulated: true,

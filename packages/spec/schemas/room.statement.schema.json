@@ -48,6 +48,138 @@
           },
           "description": "What the account holds."
         },
+        "account": {
+          "description": "The account's own totals, as the venue says them (reconciliation rule 8). Agentix shows these and never works them out itself. Each one is given only when the venue gives it.",
+          "type": "object",
+          "properties": {
+            "equity_usd": {
+              "description": "What the whole account is worth, as the venue values it.",
+              "type": "object",
+              "properties": {
+                "amount": {
+                  "type": "string",
+                  "pattern": "^-?\\d+$"
+                },
+                "asset": {
+                  "type": "string",
+                  "const": "fiat:usd"
+                },
+                "decimals": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 36
+                }
+              },
+              "required": [
+                "amount",
+                "asset",
+                "decimals"
+              ],
+              "additionalProperties": false
+            },
+            "cash_usd": {
+              "description": "Cash and stablecoins, as the venue values them.",
+              "type": "object",
+              "properties": {
+                "amount": {
+                  "type": "string",
+                  "pattern": "^-?\\d+$"
+                },
+                "asset": {
+                  "type": "string",
+                  "const": "fiat:usd"
+                },
+                "decimals": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 36
+                }
+              },
+              "required": [
+                "amount",
+                "asset",
+                "decimals"
+              ],
+              "additionalProperties": false
+            },
+            "margin_used_usd": {
+              "description": "Margin committed to open positions.",
+              "type": "object",
+              "properties": {
+                "amount": {
+                  "type": "string",
+                  "pattern": "^-?\\d+$"
+                },
+                "asset": {
+                  "type": "string",
+                  "const": "fiat:usd"
+                },
+                "decimals": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 36
+                }
+              },
+              "required": [
+                "amount",
+                "asset",
+                "decimals"
+              ],
+              "additionalProperties": false
+            },
+            "margin_free_usd": {
+              "description": "Margin still free to use.",
+              "type": "object",
+              "properties": {
+                "amount": {
+                  "type": "string",
+                  "pattern": "^-?\\d+$"
+                },
+                "asset": {
+                  "type": "string",
+                  "const": "fiat:usd"
+                },
+                "decimals": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 36
+                }
+              },
+              "required": [
+                "amount",
+                "asset",
+                "decimals"
+              ],
+              "additionalProperties": false
+            },
+            "buying_power_usd": {
+              "description": "What the venue says the account can buy now.",
+              "type": "object",
+              "properties": {
+                "amount": {
+                  "type": "string",
+                  "pattern": "^-?\\d+$"
+                },
+                "asset": {
+                  "type": "string",
+                  "const": "fiat:usd"
+                },
+                "decimals": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 36
+                }
+              },
+              "required": [
+                "amount",
+                "asset",
+                "decimals"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
         "positions": {
           "description": "Its positions, if the platform has them.",
           "type": "array",

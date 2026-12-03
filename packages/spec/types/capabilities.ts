@@ -134,6 +134,10 @@ export interface Capabilities {
      * It gives the account's fee rates. Left out: `false`.
      */
     fees?: boolean;
+    /**
+     * The statement carries `account`: the account's own totals as the venue says them. Left out: `false`, and Agentix shows its own valuation, labelled as its own.
+     */
+    totals?: boolean;
   };
   /**
    * It moves money out, only through the door.
@@ -162,6 +166,10 @@ export interface Capabilities {
      * @minItems 1
      */
     standards: ["eip1559" | "eip712" | "eip191" | "solana", ...("eip1559" | "eip712" | "eip191" | "solana")[]];
+    /**
+     * Contracts the thread may call or approve, in [CAIP-10](https://chainagnostic.org/CAIPs/caip-10) form such as `eip155:177:0x...`. Each entry's chain prefix must be listed in `sign.chains`.
+     */
+    contracts?: string[];
   };
   /**
    * The secrets it needs from the user.

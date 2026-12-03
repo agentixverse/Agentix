@@ -20,18 +20,25 @@ A network thread is whatever connects an orb to the outside: a Binance, cTrader 
     Binance, cTrader, MT5. The orb is narrowed to that one venue. The network thread itself trades, holds balances and serves the venue's bars.
   </Card>
   <Card title="A chain" icon="link">
-    Ethereum, Solana. The orb can do anything possible on that network; extension threads add what it does there.
+    Ethereum, Solana. The network thread is the account on that chain, and what it does there (swaps, lending) is code inside it.
   </Card>
 </CardGroup>
 
 - Every orb has **exactly one network thread, fixed for life.**
 - It holds the orb's custody: its own credentials (a Binance API key, a cTrader login) or Agentix's key store for on-chain wallets.
 - It gives a statement of balances, positions and orders, which [reconciliation](/reference/laws/reconciliation) checks Agentix's record against.
-- **The host calls it for the statement, the balances and signing.** The door calls any thread that trades, a network or an extension, and only to trade. A thread installed in a sector does nothing until an orb or a deployment in that sector uses it; a sector only sees the threads installed in it. A network thread is what makes an [orb](/concepts/orb), one of the lanes a [strategy](/concepts/strategies#lanes) runs on.
+- **It is the orb's only thread.** It serves everything the orb can do: its prices, its orders, its statement. The host calls it for the statement, the balances and signing, and the door calls it to trade. A thread installed in a sector does nothing until an orb or a deployment in that sector uses it; a sector only sees the threads installed in it. A network thread is what makes an [orb](/concepts/orb), one of the lanes a [strategy](/concepts/strategies#lanes) runs on.
 
-## Extension threads
+## One thread per orb
 
-Extensions add to what an orb can do, inside its network's scope: Uniswap or Aave on Ethereum, futures on Binance, paper-dex on paper-net. Each one declares the network it requires and only goes on orbs that network made.
+There are two kinds of thread, network and data. **No thread adds to another thread's orb.** Whatever an orb can do is in its network thread:
+
+- **Several venues or modes on one account are one thread.** Binance spot and futures share one login and one statement, so they are one `binance` thread that declares both modes. A swap on Uniswap and a loan on Aave from one Ethereum address are code inside one Ethereum thread.
+- **A thread shares code at build time, not at run time.** An author reuses a library, as the fork-kit is reused, and ships one release you trust once.
+- **A ledger of its own is an orb of its own.** Hyperliquid keeps its own balances, so it is its own network thread and its own orb, even when the same key signs for it.
+- **Combining threads is a strategy's job.** A strategy reads one thread's rooms and trades through another orb, in [the composer](/concepts/composer); threads never reach into each other.
+
+Why: an extension would need the network's secrets to trade, or the network's statement to cover what the extension holds. Either is an agreement between two pieces of code you trusted separately, about your money. One thread per orb has no such agreement to keep.
 
 ## Data threads
 
@@ -43,16 +50,15 @@ A paper sector uses the real thread, with its real prices and rules. Only execut
 
 A thread can also declare `simulated: true`, for made-up prices that work offline, or for a testnet, demo account or chain fork that answers its own orders. [Simulated threads](/reference/threads/paper-venue#simulated-threads) has both.
 
-## Groups
+## Installing
 
-Each thread is installed into a sector by its name, one at a time: a network thread, then each extension that needs it (`binance` and then `binance-futures`; Ethereum, then Uniswap and Aave). New sectors start with no threads installed: even bundled threads are installed per sector by the user.
+Each thread is installed into a sector by its name, one at a time. New sectors start with no threads installed: even bundled threads are installed per sector by the user.
 
 ## Rules
 
-1. One network thread per orb, fixed for life.
-2. An extension only goes on orbs its required network made.
-3. A thread reaches another only through the host, by [rooms and tools](/reference/threads/rooms/overview) its manifest names. Money moves only through the door.
-4. A thread reports its own P&L inside each fill. The host also works it out from fills and flags any mismatch; the thread's number is the one shown.
+1. One network thread per orb, fixed for life. It is the orb's only thread.
+2. A thread reaches another only through the host, by [rooms and tools](/reference/threads/rooms/overview) its manifest names. Money moves only through the door.
+3. A thread reports its own P&L inside each fill. The host also works it out from fills and flags any mismatch; the thread's number is the one shown.
 
 ## A thread from your side
 

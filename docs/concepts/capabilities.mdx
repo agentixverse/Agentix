@@ -21,7 +21,6 @@ The rules are on [capabilities](/reference/threads/capabilities/overview#rules).
 - **A thread that holds the account needs a login** (rule 11), because it holds your venue account.
 - **A room or tool of its own can't take a capability's name** (rule 12), because a capability has its own rules and its own line at install.
 - **Money capabilities need `account`** (rule 13), so you are told in plain words what the thread does with your account.
-- **An extension must match its network** (rules 14 and 15), because a paper extension on a live orb would report fills that never happened, and without a wallet network there is no wallet for the orb.
 
 ## Why a manifest is refused
 
@@ -40,7 +39,7 @@ The cases are on [capabilities](/reference/threads/capabilities/overview#refused
 
 - **`capabilities` is a closed list,** because a key nobody reads is a promise nobody keeps.
 - **`simulated` sits alone** because it describes the whole thread, and a paper network with no market data still needs it.
-- **The statement is the network thread's** because an orb has one account, however many extensions trade on it. That is why an extension such as `uniswap` can trade without a statement of its own.
+- **The statement is the network thread's** because an orb has one account, and one thread that holds it.
 - **Shorting needs two yeses, from two different places.** The thread declares a mode that *can* short, under `trade`. Your policy says whether you *allow* it, long-only by default, like a fund's mandate. The door needs both.
 - **An update that asks for more waits for you,** like a browser extension asking for new permissions. The test: could this do something to your money or your account that the old release couldn't? Anything taken away doesn't wait, since a mission that relied on it is told, and what it asks for may no longer match.
 - **A deploy matches what a strategy's connections ask for against these same fields.** So a strategy with a stop order can only run where `trade.order_types` includes `stop_loss`.

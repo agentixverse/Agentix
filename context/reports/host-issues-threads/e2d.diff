@@ -1,0 +1,14 @@
+diff --git a/host-old/src/trading/engine.ts b/host-old/src/trading/engine.ts
+index fb4eace2..07413abb 100644
+--- a/host-old/src/trading/engine.ts
++++ b/host-old/src/trading/engine.ts
+@@ -230,7 +230,8 @@ export function decideClose(orb: { id: number; state: string }, m: MissionView,
+   if (m.kills.level === "flatten") partial = undefined;
+   if (partial !== undefined) {
+     if (m.state !== "live") return no(refused("mission", `mission ${m.id} is ${m.state}, so it can't reduce`));
+-    if (m.stop) return no(refused("mission", "a stop is resting; close the whole position or cancel it first"));
++    // The one limit on a part close is the locked quantity (door rules 13, 27, 29): `closable` is what is held less
++    // every sell in flight, a resting stop's lock included, so a sell over a resting stop rests only in what is left.
+     if (partial <= 0n || partial > m.closable) return no(refused("policy", `only ${m.closable} is left to close`));
+     return { closing: false, send: { close: partial } };
+   }

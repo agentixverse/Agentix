@@ -11,9 +11,12 @@ import { z } from "zod";
 import { isOneOf, Money, type MoneyWire, row, rows } from "@agentix/kernel";
 import { MISSION_HOLDING, MISSION_OPEN } from "../lifecycle/machines";
 import { killsOver, levelOf, missionTarget } from "./kills";
-import { orbsOf } from "./positions";
+import { orbsOf, tradesOf } from "./positions";
+import { fillsOf } from "./journal";
+import { decMid } from "./dec-mid";
 import { NoValue, type Valuation } from "./valuation";
 import { getSector } from "../tradespace/sectors";
+import { DECIMAL, places, scaled } from "../threads/market";
 
 export type MissionWaitingOn = {
   id: string;
@@ -57,6 +60,14 @@ export type MissionListRow = {
   pair?: string | null;
 };
 
+/** What GET /missions/:id's `figures` carries (H-S1): host-priced USD sums and the entry price. */
+export type MissionFigures = {
+  avg_entry: string | null;
+  unrealized_usd: MoneyWire | null;
+  realized_usd: MoneyWire | null;
+  fees_usd: MoneyWire | null;
+};
+
 const INTERVAL_MS: Record<string, number> = {
   "1m": 60_000,
   "5m": 5 * 60_000,
@@ -98,6 +109,25 @@ function firstActiveBlock(tree: unknown): { id: string; title: string; rule: str
     if (!list) continue;
     for (const child of list) {
       const found = firstActiveBlock(child);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+function findNodeById(tree: unknown, id: string | null): { id: string; title: string; rule: string | null } | null {
+  if (id === null) return null;
+  const parsed = HeartbeatNode.safeParse(tree);
+  if (!parsed.success) return null;
+  const n = parsed.data;
+  if (n.id === id) {
+    const rule = typeof n.if === "string" ? n.if : typeof n.tool === "string" ? n.tool : null;
+    return { id: n.id ?? id, title: n.title ?? n.id ?? "Entry", rule };
+  }
+  for (const list of [n.children, n.then, n.else]) {
+    if (!list) continue;
+    for (const child of list) {
+      const found = findNodeById(child, id);
       if (found) return found;
     }
   }
@@ -206,6 +236,26 @@ export function missionHeartbeat(
           } else if (isOneOf(MISSION_HOLDING, mission.state)) {
             waiting_on = { id: "manage", title: "Active position", status: "Managing", rule: null };
           }
+          // Live node (H-S3a): the latest journaled `block.moved` into `listening` names the node
+          // the composer is holding; join its title and `if` from the file. No such entry yet
+          // (an old mission) keeps the static answer above.
+          const moved = rows(
+            z.object({ content: z.string() }),
+            db.query("SELECT content FROM journal WHERE mission_id = ? AND type = 'block.moved' ORDER BY seq DESC").all(mission.id),
+          );
+          for (const r of moved) {
+            let content: { block?: unknown; id?: unknown; to?: unknown };
+            try {
+              content = JSON.parse(r.content) as { block?: unknown; id?: unknown; to?: unknown };
+            } catch {
+              continue;
+            }
+            if (content.to !== "listening") continue;
+            const nodeId = typeof content.id === "string" ? content.id : typeof content.block === "string" ? content.block : null;
+            const node = findNodeById(doc.tree, nodeId);
+            if (node && waiting_on) waiting_on = { id: node.id, title: node.title, status: waiting_on.status, rule: node.rule };
+            break;
+          }
         } catch {
           // ignore malformed strategy file
         }
@@ -275,6 +325,122 @@ export function realizedFromFills(db: Database, sectorId: number, missionId: num
   return out;
 }
 
+/** A closed mission's realized legs: the close entry's, else derived from its fills. */
+function closedRealized(db: Database, sectorId: number, missionId: number): { realized: MoneyWire[] | null; by: string | null } {
+  const closedRows = rows(
+    z.object({ content: z.string() }),
+    db.query("SELECT content FROM journal WHERE sector_id = ? AND mission_id = ? AND type = 'mission.closed' ORDER BY seq DESC LIMIT 1").all(sectorId, missionId),
+  );
+  const content = closedRows[0] ? (JSON.parse(closedRows[0].content) as { realized?: MoneyWire[] | null; by?: string }) : null;
+  return { realized: content?.realized ?? realizedFromFills(db, sectorId, missionId), by: content?.by ?? null };
+}
+
+/** USD total of money legs, as the list prices them: no price leaves the total null, never 0. */
+async function usdTotal(wires: MoneyWire[], valuation: Valuation, mode: "paper" | "live" | "sector", sectorId: number): Promise<MoneyWire | null> {
+  try {
+    let total = 0n;
+    for (const wire of wires) {
+      const v = await valuation.value(Money.from(wire), { mode, sectorId });
+      total += v.usd.amount;
+    }
+    return { amount: String(total), asset: "fiat:usd", decimals: 8 };
+  } catch (error) {
+    if (!(error instanceof NoValue)) throw error;
+    return null;
+  }
+}
+
+/** A mission's fees from its fills: the `fee` legs, summed per asset like the realized legs above. */
+function feesFromFills(db: Database, sectorId: number, missionId: number): MoneyWire[] | null {
+  const fills = rows(
+    z.object({ content: z.string() }),
+    db.query("SELECT content FROM journal WHERE sector_id = ? AND mission_id = ? AND type = 'fill' ORDER BY seq ASC").all(sectorId, missionId),
+  );
+  if (fills.length === 0) return null;
+  const byFee = new Map<string, { asset: string; decimals: number; amount: bigint }>();
+  for (const row of fills) {
+    let fee: MoneyWire | null | undefined;
+    try {
+      fee = (JSON.parse(row.content) as { fee?: MoneyWire | null }).fee;
+    } catch {
+      continue;
+    }
+    if (fee && typeof fee.amount === "string" && typeof fee.asset === "string") {
+      const key = `${fee.asset}:${fee.decimals}`;
+      const prev = byFee.get(key) ?? { asset: fee.asset, decimals: fee.decimals, amount: 0n };
+      prev.amount += BigInt(fee.amount);
+      byFee.set(key, prev);
+    }
+  }
+  const out: MoneyWire[] = [];
+  for (const entry of byFee.values()) {
+    if (entry.amount !== 0n) out.push({ asset: entry.asset, decimals: entry.decimals, amount: String(entry.amount) });
+  }
+  return out;
+}
+
+/** The average entry price over the mission's entry fills, weighted by fill size. BigInt throughout, so the string never carries float noise. */
+function avgEntryOf(db: Database, missionId: number): string | null {
+  const fills = tradesOf(db, missionId).flatMap((a) => fillsOf(db, a.id)).filter((f) => BigInt(f.qty.amount) > 0n && DECIMAL.test(f.price));
+  if (!fills.length) return null;
+  const moneyPlaces = Math.max(...fills.map((f) => places(f.price)));
+  const qtyPlaces = Math.max(...fills.map((f) => f.qty.decimals));
+  let totalQty = 0n;
+  let totalNotional = 0n;
+  for (const f of fills) {
+    const qty = BigInt(f.qty.amount) * 10n ** BigInt(qtyPlaces - f.qty.decimals);
+    totalQty += qty;
+    totalNotional += qty * scaled(f.price, moneyPlaces);
+  }
+  if (totalQty <= 0n) return null;
+  const avg = totalNotional / totalQty;
+  if (moneyPlaces === 0) return String(avg);
+  const text = avg.toString().padStart(moneyPlaces + 1, "0");
+  return `${text.slice(0, -moneyPlaces)}.${text.slice(-moneyPlaces)}`;
+}
+
+/** One mission's figures for GET /missions/:id (H-S1), from the list rows' own reads. */
+export async function missionFigures(db: Database, mission: { id: number; sector_id: number; state: string }, valuation: Valuation | null): Promise<MissionFigures> {
+  const sector = getSector(db, mission.sector_id);
+  const mode = (sector.mode === "paper" ? "sector" : "live") as "sector" | "live";
+  let realized: MoneyWire[] | null = null;
+  if (mission.state === "closed") realized = closedRealized(db, mission.sector_id, mission.id).realized;
+  const realized_usd = realized !== null && realized.length > 1 && valuation ? await usdTotal(realized, valuation, mode, mission.sector_id) : null;
+  let unrealized_usd: MoneyWire | null = null;
+  if (isOneOf(MISSION_HOLDING, mission.state) && valuation) {
+    const netMoved = realizedFromFills(db, mission.sector_id, mission.id);
+    if (netMoved && netMoved.length > 0) unrealized_usd = await usdTotal(netMoved, valuation, mode, mission.sector_id);
+  }
+  let fees_usd: MoneyWire | null = null;
+  if (valuation) {
+    const fees = feesFromFills(db, mission.sector_id, mission.id);
+    if (fees && fees.length > 0) fees_usd = await usdTotal(fees, valuation, mode, mission.sector_id);
+  }
+  return { avg_entry: avgEntryOf(db, mission.id), unrealized_usd, realized_usd, fees_usd };
+}
+
+/** The last quote price per asset for GET /missions/:id (H-S2b): the midpoint of the same quote valuation uses, null where there is no quote. */
+export async function missionLastPrices(db: Database, mission: { sector_id: number }, assets: readonly unknown[], valuation: Valuation | null): Promise<Record<string, string | null>> {
+  const sector = getSector(db, mission.sector_id);
+  const mode = (sector.mode === "paper" ? "sector" : "live") as "sector" | "live";
+  const out: Record<string, string | null> = {};
+  for (const asset of assets) {
+    if (typeof asset !== "string") continue;
+    if (!valuation) {
+      out[asset] = null;
+      continue;
+    }
+    try {
+      const { quote } = await valuation.quoteOf(asset, { mode, sectorId: mission.sector_id });
+      out[asset] = quote.bid !== null && quote.ask !== null ? decMid(quote.bid, quote.ask) : null;
+    } catch (error) {
+      if (!(error instanceof NoValue)) throw error;
+      out[asset] = null;
+    }
+  }
+  return out;
+}
+
 export async function missionsOfSector(db: Database, sectorId: number, valuation: Valuation | null) {
   const sector = getSector(db, sectorId);
   const missionRows = rows(
@@ -297,44 +463,16 @@ export async function missionsOfSector(db: Database, sectorId: number, valuation
       let realized: MoneyWire[] | null = null;
       let by: string | null = null;
       if (m.state === "closed") {
-        const closedRows = rows(
-          z.object({ content: z.string() }),
-          db.query("SELECT content FROM journal WHERE sector_id = ? AND mission_id = ? AND type = 'mission.closed' ORDER BY seq DESC LIMIT 1").all(sectorId, m.id),
-        );
-        const content = closedRows[0] ? (JSON.parse(closedRows[0].content) as { realized?: MoneyWire[] | null; by?: string }) : null;
-        realized = content?.realized ?? realizedFromFills(db, sectorId, m.id);
-        by = content?.by ?? null;
+        const closed = closedRealized(db, sectorId, m.id);
+        realized = closed.realized;
+        by = closed.by;
       }
-      let realized_usd: MoneyWire | null = null;
-      if (realized !== null && realized.length > 1 && valuation) {
-        try {
-          let total = 0n;
-          for (const wire of realized) {
-            const v = await valuation.value(Money.from(wire), { mode: sector.mode === "paper" ? "sector" : "live", sectorId });
-            total += v.usd.amount;
-          }
-          realized_usd = { amount: String(total), asset: "fiat:usd", decimals: 8 };
-        } catch (error) {
-          if (!(error instanceof NoValue)) throw error;
-          realized_usd = null;
-        }
-      }
+      const mode = (sector.mode === "paper" ? "sector" : "live") as "sector" | "live";
+      const realized_usd = realized !== null && realized.length > 1 && valuation ? await usdTotal(realized, valuation, mode, sectorId) : null;
       let unrealized_usd: MoneyWire | null = null;
       if (isOneOf(MISSION_HOLDING, m.state) && valuation) {
         const netMoved = realizedFromFills(db, sectorId, m.id);
-        if (netMoved && netMoved.length > 0) {
-          try {
-            let total = 0n;
-            for (const wire of netMoved) {
-              const v = await valuation.value(Money.from(wire), { mode: sector.mode === "paper" ? "sector" : "live", sectorId });
-              total += v.usd.amount;
-            }
-            unrealized_usd = { amount: String(total), asset: "fiat:usd", decimals: 8 };
-          } catch (error) {
-            if (!(error instanceof NoValue)) throw error;
-            unrealized_usd = null;
-          }
-        }
+        if (netMoved && netMoved.length > 0) unrealized_usd = await usdTotal(netMoved, valuation, mode, sectorId);
       }
       const over = killsOver(db, missionTarget(db, m));
       const frozen = over.find((k) => k.level === "freeze");

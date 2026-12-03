@@ -1,6 +1,6 @@
 ---
 title: "wait"
-description: "Pauses until a CEL boolean condition becomes true, waking automatically on referenced rooms, live order handles, state, or the now clock."
+description: "Pauses until a CEL boolean condition becomes true, waking automatically on referenced rooms, live order handles, state, or the `sys.now` clock."
 ---
 
 A `wait` leaf pauses execution until its `"if"` CEL expression evaluates to `true`. It does not declare an `"on"` trigger — Composer derives its wakeup subscriptions statically from everything `"if"` reads.
@@ -29,14 +29,14 @@ A `wait` leaf pauses execution until its `"if"` CEL expression evaluates to `tru
 }
 ```
 
-### Waiting on price target or `now` clock timeout
+### Waiting on price target or `sys.now` clock timeout
 
 ```json
 {
   "id": "target_or_timeout",
   "kind": "wait",
   "title": "Target or 4h timeout",
-  "if": "bars.body[0].close >= target || (now - entry.at) >= max_hold_ms"
+  "if": "bars.body[0].close >= target || (sys.now - entry.at) >= max_hold_ms"
 }
 ```
 
@@ -57,8 +57,8 @@ A `wait` leaf pauses execution until its `"if"` CEL expression evaluates to `tru
    - Any referenced room in `rooms` publishes a new message.
    - Any referenced live [`OrderHandle`](/reference/composer/tool-outputs) updates from `orders.<thread>.{orb}.report` or `<orb>.amend`.
    - Any referenced `state.<name>` key is mutated by a concurrent sibling's [`set`](/reference/composer/blocks/set).
-   - The deterministic runtime clock `now` advances (when `"if"` references `now`).
-2. **Static liveness check:** `check()` refuses any `wait` whose `"if"` references zero rooms, zero live order handles, zero mutable `state` keys, and no `now` clock (`wait.no_wakeup`). A condition over only static constants or immutable `inputs`/`let` variables can never change after first evaluation and would wait forever.
+   - The deterministic runtime clock `sys.now` advances (when `"if"` references `sys.now`).
+2. **Static liveness check:** `check()` refuses any `wait` whose `"if"` references zero rooms, zero live order handles, zero mutable `state` keys, and no `sys.now` clock (`wait.no_wakeup`). A condition over only static constants or immutable `inputs`/`let` variables can never change after first evaluation and would wait forever.
 3. **Boolean result:** `"if"` must type-check as `bool`. Pure thread tools (`pure: true`) are allowed inside `"if"`; `effect` and `money` tools are refused at `check()`.
 4. **Immediate pass:** If `"if"` is already `true` when the `wait` is entered, it completes immediately in the same cycle and execution advances to the next node.
 5. **No `"on"` field:** `"on"` is valid only on [`watch`](/reference/composer/groups/watch).

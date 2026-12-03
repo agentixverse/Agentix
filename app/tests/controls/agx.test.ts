@@ -6,7 +6,7 @@ import { rowLine, summaryLine, type Report } from "../../src/controls/agx";
 
 // A recorded report, as `agx test --json` prints it (test.ts Report).
 const REPORT: Report = {
-  thread: "paper-dex",
+  thread: "paper-net",
   passed: false,
   checks: [
     { name: "manifest", status: "pass", detail: "" },

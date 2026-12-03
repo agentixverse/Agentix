@@ -31,6 +31,17 @@ const SCHEMAS = {
     z.strictObject({ thread: z.string(), tool: z.string(), input: z.unknown().optional(), hash: z.string().optional(), bytes: z.number().int().optional(), failed: z.string().optional() }), // 6.7b (reads.ts)
     z.strictObject({ tool: z.string(), input: z.unknown(), answer: z.unknown() }), // composer channel.rs / journal.agent-read.schema.json
   ]),
+  "wallet.signed": z.strictObject({
+    action_id: z.string(),
+    account_id: z.string(),
+    chain: z.string(),
+    tx_hash: z.string().optional(),
+    block_number: z.string().optional(),
+    status: z.string(),
+    fee_wei: z.string(),
+    l1_fee_wei: z.string(),
+    sponsor: z.string().optional(),
+  }),
   // Retired: no new entry of these is written after the step named, and old ones stay readable.
   signal: z.strictObject({
     // The bar's close, which a fill is measured against.

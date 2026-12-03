@@ -23,6 +23,7 @@ import JournalBlockAsked from "/snippets/schema/journal.block-asked.mdx";
 import JournalBlockCantSay from "/snippets/schema/journal.block-cant-say.mdx";
 import JournalBlockFailed from "/snippets/schema/journal.block-failed.mdx";
 import JournalBlockNotified from "/snippets/schema/journal.block-notified.mdx";
+import JournalBlockMoved from "/snippets/schema/journal.block-moved.mdx";
 import JournalOrderModified from "/snippets/schema/journal.order-modified.mdx";
 import JournalBlockUnknown from "/snippets/schema/journal.block-unknown.mdx";
 import JournalBlocked from "/snippets/schema/journal.blocked.mdx";
@@ -106,8 +107,9 @@ The room's name and the envelope's fields, in this room:
 | About | Types | Written by |
 |---|---|---|
 | The mission's life | `mission.started`, `mission.live`, `mission.closing`, `mission.closed`, `checkin.due` | the host |
-| What the composer told the scout | `block.notified`, `block.asked`, `block.failed` | the composer |
+| What the composer told the scout | `block.notified`, `block.asked`, `block.failed`, `block.moved` | the composer |
 | What the composer read, and what it couldn't do | `tool.answered`, `block.cant_say`, `connection.missed`, `block.unknown` | the composer |
+| What the strategy noted ([System](/reference/composer/system)) | `note` | the composer, for the strategy |
 | What the scout did | `scout.said`, `scout.answered`, `scout.failed`, `agent.read` | the agent harness, for the scout |
 | What the user said | `chat`, `user.feedback`, `user.answered` | the user |
 | The door | `blocked`, `refused`, `entry.levels`, `action.written_off` | the door |
@@ -152,6 +154,7 @@ A thread's own types, from `contributes.journal_types` in its manifest, are publ
 | `block.notified` | the block's number and title, its `directions`, and the values it read |
 | `block.asked` | the same, plus the deadline, and `to`: `scout` or `user` |
 | `block.failed` | the block, its optional title and directions, the values it read, the error that reached the top, and `to`: `scout` or `user` when the scout is down. A holding with no stop resting is one, with `error.kind` `no_stop` ([the composer](/reference/composer/overview#rules), rule 12) |
+| `block.moved` | The composer records each time a block starts listening or passes; other state changes are not journaled. content `{ block, id, from, to }` |
 | `scout.said` | its `kind`, which is `analysis`, `confidence`, `reflection` or `reply` (a reply answers the user), the text, and a confidence from 0 to 1 when the scout gives one |
 | `scout.answered` | the tool it called, its input, each block it changed, and each that refused it with the reason |
 | `agent.read` | a read the scout made: the tool, its input, and the answer it got, cut at 64 KB |

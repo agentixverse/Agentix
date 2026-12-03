@@ -2,12 +2,14 @@
   "name": "fault-dex",
   "version": "1.0.0",
   "author": "test",
-  "requires": {
-    "network": "paper@^1"
+  "network": {
+    "id": "paper",
+    "custody": "thread"
   },
   "hosts": [],
   "permissions": [
-    "storage::isolated"
+    "storage::isolated",
+    "journal:fills"
   ],
   "account": "Simulated: places and cancels paper orders. No real money.",
   "capabilities": {
@@ -37,7 +39,8 @@
           "stop_loss"
         ]
       }
-    }
+    },
+    "statement": {}
   },
   "listens": [
     {

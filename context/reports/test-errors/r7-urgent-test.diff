@@ -1,0 +1,28 @@
+diff --git a/host-old/tests/integration/door-stops.workerd.test.ts b/host-old/tests/integration/door-stops.workerd.test.ts
+index 90ce544..6a7e77f 100644
+--- a/host-old/tests/integration/door-stops.workerd.test.ts
++++ b/host-old/tests/integration/door-stops.workerd.test.ts
+@@ -61,6 +61,23 @@ describe("moving a resting stop", () => {
+     expect(moved.position).toBe("10");
+   }, 60_000);
+ 
++  test("// proves: threads/errors gate table (a close, a cancel, a stop: never waits, with every read on the way) — moving a stop reads the instrument urgently, for the cancel's owed stop too", async () => {
++    const { w, m } = await live();
++    await stop(w, m.id, "0");
++    const asked: (boolean | undefined)[] = [];
++    const instrument = w.sb.instrument;
++    w.sb.instrument = (scope, assets, o) => { asked.push(o?.urgent); return instrument(scope, assets, o); };
++    try {
++      const moved = (await stop(w, m.id, "0.5")).body;
++      expect(restingStops(moved)).toHaveLength(1);
++    } finally {
++      w.sb.instrument = instrument;
++    }
++    // armStop's read and the owed stop's read after the cancel (door rule 29): each one urgent, so a shut gate holds none.
++    expect(asked.length).toBeGreaterThanOrEqual(2);
++    expect(asked.every((u) => u === true)).toBe(true);
++  }, 60_000);
++
+   test("// proves: laws/door.27 — if the cancel fails, the owed stop is cleared and never placed", async () => {
+     const { w, m } = await live();
+     await stop(w, m.id, "0");

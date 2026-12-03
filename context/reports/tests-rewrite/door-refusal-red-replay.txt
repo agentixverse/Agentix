@@ -1,0 +1,23 @@
+bun test v1.4.3 (c6da4a4d3)
+
+tests/unit/testnet-96a.test.ts:
+587 |     const missionId = w.newMission("m-replay");
+588 |     const ask = { id: "ask-3", to: "door" };
+589 |     const trade = { spot: { assets: PAIR, side: "buy", type: "market", qty: QTY } };
+590 |     expect(await w.trading.enter(missionId, w.orb.id, trade, { kind: "composer" } as never, ask).then(() => null, (e) => e)).toBeInstanceOf(Refused);
+591 |     w.db.query("UPDATE sectors SET policy = '{}' WHERE id = ?").run(w.sector.id);
+592 |     expect(await w.trading.enter(missionId, w.orb.id, trade, { kind: "composer" } as never, ask).then(() => null, (e) => e)).toBeInstanceOf(Refused);
+                                                                                                                                   ^
+error: expect(received).toBeInstanceOf(expected)
+
+Expected constructor: [class Refused extends Error]
+Received value: null
+
+      at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/unit/testnet-96a.test.ts:592:126)
+(fail) a door refusal of an entry is on the record > the same refused ask, replayed after the cap lifts, is refused again from the record and journaled once [125.09ms]
+
+ 0 pass
+ 17 filtered out
+ 1 fail
+ 2 expect() calls
+Ran 1 test across 1 file. [376.00ms]

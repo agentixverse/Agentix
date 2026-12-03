@@ -24,6 +24,7 @@ import { workerdConfig } from "./config";
 import { connectKit, type KitHost, type KitLink } from "./kit";
 import type { Delivered } from "../infrastructure/tools";
 import { declaredLength, readCapped } from "./capped";
+import { createInvocationRegistry, type InvocationRegistry, type WalletProvider } from "./wallet-provider";
 
 export class ThreadUnavailable extends Error {}
 
@@ -47,17 +48,16 @@ export type SandboxMode = "fork" | "live";
  * Resolves sandbox runtime mode and host-side capability gates for a thread.
  * Security guard: a real thread running in a paper sector runs in `fork` mode and NEVER receives live secrets.
  */
-export function resolveSandboxRuntime(manifest: Manifest, sectorMode: string | null, opts: { isNetworkThread: boolean; onPaperOrb: boolean }) {
+export function resolveSandboxRuntime(manifest: Manifest, sectorMode: string | null, opts: { onPaperOrb: boolean }) {
   const fork = sectorMode === "paper" && !isSimulated(manifest);
   const mode: SandboxMode = fork ? "fork" : "live";
   const can = {
     storage: manifest.permissions.includes("storage::isolated"),
     secrets: !fork && manifest.permissions.includes("secrets"),
-    networkStorage: manifest.permissions.includes("storage::network"),
-    writesNetwork: opts.isNetworkThread && manifest.permissions.includes("storage::network"),
     fills: manifest.permissions.includes("journal:fills"),
     account: opts.onPaperOrb,
     store: manifest.permissions.includes("store"),
+    wallet: !fork && manifest.permissions.includes("wallet") && manifest.network?.custody === "wallet",
   };
   return { mode, fork, can };
 }
@@ -68,7 +68,6 @@ export const Statement = SpecStatement;
 export type Statement = z.infer<typeof Statement>;
 
 const PAPER_ACCOUNT = "paper";
-const NETWORK_STORAGE = "network";
 const SecretCall = z.object({ op: z.enum(["get", "put", "delete", "list"]), name: z.string().optional(), value: z.string().optional() });
 // The most one write to a thread's storage holds, in bytes of its UTF-8 body (decision 43). A write over it is refused
 // with 413 before the rest of it is read (capped.ts).
@@ -192,9 +191,14 @@ export function createSandboxes(deps: {
   gates?: Gates;
   /** The router and `call`, which every thread is reached through (build plan 6.2b). Without them no thread can start. */
   kit?: Omit<KitHost, "log">;
+  /** EIP-1193 / EIP-5792 JSON-RPC handler for `env.wallet` (build plan 12.3e). */
+  walletProvider?: WalletProvider;
+  /** Active door-call invocation registry for `env.wallet` (build plan 12.3e). */
+  invocations?: InvocationRegistry;
 }) {
   const { dataDir, log } = deps;
   const secrets = deps.secrets ?? createSecrets({ db: deps.db, masterKey: () => keychainKey(dataDir) });
+  const invocations = deps.invocations ?? createInvocationRegistry();
   const root = join(dataDir, "sandboxes");
   const live = new Map<string, Live>();
   // Every workerd this host started and hasn't seen exit, including one still starting: a stop must reach all of them.
@@ -254,7 +258,7 @@ export function createSandboxes(deps: {
 
   // The only way out of a sandbox. It is bound to one thread on one orb when the sandbox starts,
   // and requests carry no ids, so there is nothing to forge (07 F01).
-  function hostSide(path: string, scope: Scope, can: { storage: boolean; secrets: boolean; networkStorage: boolean; writesNetwork: boolean; fills: boolean; account: boolean; store: boolean }) {
+  function hostSide(path: string, scope: Scope, can: { storage: boolean; secrets: boolean; fills: boolean; account: boolean; store: boolean; wallet: boolean }) {
     const db = () => {
       const d = deps.db();
       if (!d) throw new Error("the database is closed");
@@ -292,12 +296,30 @@ export function createSandboxes(deps: {
             throw error;
           }
         }
-        // A thread's own, the orb's network storage, or the account a paper orb's threads share.
+        if (pathname === "/wallet" && can.wallet && req.method === "POST") {
+          if (!deps.walletProvider) {
+            return Response.json({ error: { code: 4100, message: "Wallet provider is not configured on this host" } }, { status: 403 });
+          }
+          const body = (await req.json().catch(() => null)) as { method?: string; params?: unknown } | null;
+          if (!body || typeof body.method !== "string") {
+            return Response.json({ error: { code: -32600, message: "Invalid JSON-RPC request" } }, { status: 400 });
+          }
+          const invocationId = req.headers.get("x-agentix-invocation");
+          const res = await deps.walletProvider.handle(
+            { orb_id: scope.orb_id, release_hash: scope.release_hash, thread: scope.thread },
+            { method: body.method, params: body.params },
+            invocationId,
+          );
+          if ("error" in res) {
+            const status = res.error.code === 4100 ? 403 : res.error.code === 4200 ? 400 : 400;
+            return Response.json(res, { status });
+          }
+          return Response.json(res);
+        }
+        // A thread's own storage, or a paper orb's account.
         const account = pathname === "/account" && can.account;
-        const network = pathname === "/network-storage" && can.networkStorage;
-        if (network && req.method !== "GET" && !can.writesNetwork) return new Response("only the network thread writes this", { status: 403 });
-        if (!account && !network && (pathname !== "/storage" || !can.storage)) return new Response("not found", { status: 404 });
-        const owner = account ? PAPER_ACCOUNT : network ? NETWORK_STORAGE : scope.thread;
+        if (!account && (pathname !== "/storage" || !can.storage)) return new Response("not found", { status: 404 });
+        const owner = account ? PAPER_ACCOUNT : scope.thread;
         const stored = () =>
           db()
             .query("SELECT data, version FROM thread_storage WHERE thread = ? AND orb_id = ?")
@@ -376,8 +398,8 @@ export function createSandboxes(deps: {
     const sectorMode = scope.sector_id !== 0 && d ? (row(z.object({ mode: z.string() }), d.query("SELECT mode FROM sectors WHERE id = ?").get(scope.sector_id))?.mode ?? null) : null;
     const onPaperOrb = scope.orb_id !== 0 && !!deps.db() && onPaper(deps.db()!, scope.orb_id);
     const isNetworkThread = row(z.object({ role: z.string() }), deps.db()?.query("SELECT role FROM threads WHERE orb_id = ? AND name = ?").get(scope.orb_id, scope.thread) ?? null)?.role === "network";
-    const { mode, can } = resolveSandboxRuntime(manifest, sectorMode, { isNetworkThread, onPaperOrb });
-    const bindings: BindingName[] = [...(can.storage ? (["storage"] as const) : []), ...(can.secrets ? (["secrets"] as const) : []), ...(can.networkStorage ? (["network_storage"] as const) : []), ...(can.fills ? (["fills"] as const) : []), ...(can.account ? (["account"] as const) : []), ...(can.store ? (["store"] as const) : [])];
+    const { mode, can } = resolveSandboxRuntime(manifest, sectorMode, { onPaperOrb });
+    const bindings: BindingName[] = [...(can.storage ? (["storage"] as const) : []), ...(can.secrets ? (["secrets"] as const) : []), ...(can.fills ? (["fills"] as const) : []), ...(can.account ? (["account"] as const) : []), ...(can.store ? (["store"] as const) : []), ...(can.wallet ? (["wallet"] as const) : [])];
     mkdirSync(join(dir, "ext"), { recursive: true });
     for (const b of bindings) writeFileSync(join(dir, "ext", `${b}.js`), BINDINGS[b]);
     const kit = await threadKit();
@@ -545,7 +567,7 @@ export function createSandboxes(deps: {
    * The one way into any worker, so the gate, health and an archived orb are kept here. An answer is
    * parsed, never trusted, and timeouts count against health.
    */
-  async function call(scope: Scope, name: string, input: unknown, timeoutMs = CALL_TIMEOUT_MS, o: { urgent?: boolean; ungated?: boolean } = {}): Promise<unknown> {
+  async function call(scope: Scope, name: string, input: unknown, timeoutMs = CALL_TIMEOUT_MS, o: { urgent?: boolean; ungated?: boolean; invocation?: { action_id: string } } = {}): Promise<unknown> {
     // Orb 0 is no orb: pure code, which has nothing to archive (RC9).
     if (scope.orb_id !== 0) {
       const orb = row(z.object({ state: z.string() }), deps.db()?.query("SELECT state FROM orbs WHERE id = ?").get(scope.orb_id) ?? null);
@@ -561,12 +583,22 @@ export function createSandboxes(deps: {
     if (!s.kit) throw new ThreadUnavailable(`${scope.thread} has no kit link`);
     s.calls++;
     s.usedAt = Date.now();
+    let invocationId: string | undefined;
+    const actionId =
+      o.invocation?.action_id ??
+      ((name === "trade" || name === "transfer") && input && typeof input === "object" && typeof (input as { action_id?: unknown }).action_id === "string"
+        ? (input as { action_id: string }).action_id
+        : undefined);
+    if (actionId) {
+      invocationId = invocations.register(scope.orb_id, actionId, scope.release_hash, timeoutMs + 5_000);
+    }
     let answer: Delivered;
     try {
-      answer = await s.kit.call(name, input, timeoutMs);
+      answer = await s.kit.call(name, input, timeoutMs, invocationId ? { invocation_id: invocationId } : undefined);
     } catch (error) {
       throw new ThreadUnavailable(`${scope.thread}: ${error instanceof Error ? error.message : String(error)}`);
     } finally {
+      if (invocationId) invocations.delete(scope.orb_id, invocationId);
       s.calls--;
       s.usedAt = Date.now();
     }
@@ -623,8 +655,8 @@ export function createSandboxes(deps: {
     instrument,
     secrets,
     /** A tool of a thread, for the host's own callers: the door's tools, and a paper orb's setup. */
-    call(scope: Scope, name: string, input: unknown, timeoutMs?: number) {
-      return call(scope, name, input, timeoutMs);
+    call(scope: Scope, name: string, input: unknown, timeoutMs?: number, o?: { urgent?: boolean; ungated?: boolean; invocation?: { action_id: string } }) {
+      return call(scope, name, input, timeoutMs, o);
     },
     /**
      * One tool, for `call` (infrastructure/tools.ts), which checks it and keeps the gate itself: the

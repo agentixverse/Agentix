@@ -8,8 +8,8 @@ import type { ZodOf } from "./typed";
 
 export const NARRATIVE_TYPES = [
   "mission.started", "mission.live", "mission.closing", "mission.closed", "block.cant_say",
-  "connection.missed", "block.unknown", "block.notified", "block.asked", "block.failed", "order.modified", "scout.said",
-  "scout.answered", "agent.read", "tool.answered", "user.feedback",
+  "connection.missed", "block.unknown", "block.notified", "block.asked", "block.failed", "block.moved", "order.modified", "scout.said",
+  "scout.answered", "agent.read", "tool.answered", "user.feedback", "note",
 ] as const;
 
 export const WRITTEN_TYPES = [

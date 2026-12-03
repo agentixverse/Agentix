@@ -1,0 +1,198 @@
+bun test v1.4.3 (c6da4a4d3)
+
+tests/e2e/paper.test.ts:
+131 |     const fill = (await w.journal()).find((e) => e.type === "fill");
+132 |     expect(fill.content.simulated).toBe(true);
+133 |     expect(Number(fill.content.price)).toBeGreaterThan(3001); // the ask, plus slippage
+134 |     expect(fill.content.basis).toMatchObject({ source: "quote", bid: "3000", ask: "3001" });
+135 |     expect(w.stored().reached).toBeUndefined();
+136 |     expect((await w.call("GET", `/orbs/${w.orb.id}/balances`)).body.simulated).toBe(true);
+                                                                                     ^
+error: expect(received).toBe(expected)
+
+Expected: true
+Received: undefined
+
+      at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/paper.test.ts:136:80)
+(fail) the walls > an order on a real thread never reaches it, and is filled from the thread's prices [1444.00ms]
+143 |     const m = (await w.start({})).body;
+144 |     await w.settled(m.id, "closed").catch(() => {});
+145 |     const actions = (await w.call("GET", `/missions/${m.id}`)).body;
+146 |     expect(actions.state).not.toBe("live");
+147 |     const bal = (await w.call("GET", `/orbs/${w.orb.id}/balances`)).body.balances;
+148 |     expect(bal).toEqual([USDC(100)]);
+                      ^
+error: expect(received).toEqual(expected)
+
+- [
+-   {
+-     "amount": "100000000",
+-     "asset": "erc20:usdc",
+-     "decimals": 6,
+-   },
+- ]
++ undefined
+
+- Expected  - 7
++ Received  + 1
+
+      at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/paper.test.ts:148:17)
+(fail) its account > an order you can't pay for is rejected, and nothing moves [12015.39ms]
+150 | 
+151 |   test("a fee in the coin bought: the position is what you hold, and the close leaves it flat", async () => {
+152 |     const w = await world();
+153 |     const m = (await w.start({})).body;
+154 |     await w.settled(m.id, "live");
+155 |     const held = (await w.call("GET", `/orbs/${w.orb.id}/balances`)).body.balances.find((b: any) => b.asset === "erc20:eth");
+                                                                                ^
+TypeError: undefined is not an object (evaluating '(await w.call("GET", `/orbs/${w.orb.id}/balances`)).body.balances.find')
+      at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/paper.test.ts:155:75)
+(fail) its account > a fee in the coin bought: the position is what you hold, and the close leaves it flat [1000.49ms]
+163 |   }, 30_000);
+164 | 
+165 |   test("a short is refused, and so is a perp, each saying why", async () => {
+166 |     const w = await world();
+167 |     const short = await w.start({ side: "sell" });
+168 |     expect(short.status).toBe(409);
+                               ^
+error: expect(received).toBe(expected)
+
+Expected: 409
+Received: 400
+
+      at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/paper.test.ts:168:26)
+(fail) its account > a short is refused, and so is a perp, each saying why [71.39ms]
+176 |     const w = await world();
+177 |     const money = [USDC(5)];
+178 |     expect((await w.call("POST", `/orbs/${w.orb.id}/deposit`, { command_id: "dep-1-aaaa", money })).status).toBe(200);
+179 |     expect((await w.call("POST", `/orbs/${w.orb.id}/deposit`, { command_id: "dep-1-aaaa", money })).status).toBe(200);
+180 |     const bal = (await w.call("GET", `/orbs/${w.orb.id}/balances`)).body.balances;
+181 |     expect(bal).toEqual([USDC(10_005)]);
+                      ^
+error: expect(received).toEqual(expected)
+
+- [
+-   {
+-     "amount": "10005000000",
+-     "asset": "erc20:usdc",
+-     "decimals": 6,
+-   },
+- ]
++ undefined
+
+- Expected  - 7
++ Received  + 1
+
+      at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/paper.test.ts:181:17)
+(fail) its account > a deposit arrives once, however many times it is sent [96.47ms]
+223 |     const w = await world();
+224 |     await armed(w);
+225 |     await Bun.sleep(400);
+226 |     expect((await w.journal()).filter((e) => e.type === "fill").length).toBe(1);
+227 |     const stored = JSON.parse((w.db.query("SELECT data FROM thread_storage WHERE thread = 'paper' AND orb_id = ?").get(w.orb.id) as { data: string }).data);
+228 |     expect(Object.values(stored.holds)).toEqual([{ asset: "erc20:eth", amount: "999000" }]);
+                                              ^
+error: expect(received).toEqual(expected)
+
+@@ -2,3 +2,3 @@
+    {
+-     "amount": "999000",
++     "amount": "999000000000000000",
+      "asset": "erc20:eth",
+
+- Expected  - 1
++ Received  + 1
+
+      at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/paper.test.ts:228:41)
+(fail) waking and replaying > a stop rests while nothing moves, and its coins are held [1393.37ms]
+207 |   const end = Date.now() + timeoutMs;
+208 |   while (Date.now() < end) {
+209 |     if (await check()) return;
+210 |     await new Promise((r) => setTimeout(r, intervalMs));
+211 |   }
+212 |   throw new Error(`never: ${what}`);
+                  ^
+error: never: the drilled orb's gate shut
+      at waitUntil (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/fixtures/wait.ts:212:13)
+      at async until (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/paper.test.ts:36:9)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/paper.test.ts:310:11)
+(fail) an orb's one account > a venue saying wait to one paper orb doesn't hold up another on the same thread [10213.94ms]
+328 |   test("money with no explanation: suspense, no new risk, and it clears when you accept it", async () => {
+329 |     const w = await world(fast);
+330 |     await live(w);
+331 |     expect((await drill(w, { kind: "change_balance", money: { amount: "-5000000", asset: "erc20:usdc", decimals: 6 } })).status).toBe(200);
+332 |     await until(async () => (await kills(w)).includes("unexplained_money"), "the kill");
+333 |     expect((await w.start({ assets: ["paper:eth", "paper:usdc"] })).status).toBe(409);
+                                                                                  ^
+error: expect(received).toBe(expected)
+
+Expected: 409
+Received: 500
+
+      at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/paper.test.ts:333:77)
+(fail) the statement and drills > money with no explanation: suspense, no new risk, and it clears when you accept it [18971.90ms]
+207 |   const end = Date.now() + timeoutMs;
+208 |   while (Date.now() < end) {
+209 |     if (await check()) return;
+210 |     await new Promise((r) => setTimeout(r, intervalMs));
+211 |   }
+212 |   throw new Error(`never: ${what}`);
+                  ^
+error: never: unverified
+      at waitUntil (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/fixtures/wait.ts:212:13)
+      at async until (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/paper.test.ts:36:9)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/paper.test.ts:454:11)
+(fail) the statement and drills > no statement: unverified, no new risk, only closes you start; a statement lifts it [11022.63ms]
+473 |     const w = await world({ env: { SWEEP_MS: "60000" } }); // nobody asks about it yet
+474 |     await drill(w, { kind: "lose_reply" });
+475 |     const m = (await w.start({})).body;
+476 |     await until(async () => (w.db.query("SELECT state FROM actions WHERE mission_id = ?").get(m.id) as { state: string }).state === "unknown", "unknown");
+477 |     expect((await w.journal()).filter((e) => e.type === "fill").length).toBe(0);
+478 |     expect((await w.call("GET", `/orbs/${w.orb.id}/balances`)).body.balances.find((b: any) => b.asset === "erc20:eth").amount).toBe("999000");
+                                                                          ^
+TypeError: undefined is not an object (evaluating '(await w.call("GET", `/orbs/${w.orb.id}/balances`)).body.balances.find')
+      at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/paper.test.ts:478:69)
+(fail) the statement and drills > a lost reply leaves the action unknown, and the money moved at the venue [3521.72ms]
+502 |     const m = (await w.start({ assets: ["x:LOT", "x:USDC"] })).body;
+503 |     await w.settled(m.id, "live");
+504 |     await w.call("POST", `/missions/${m.id}/close`, { part: 1 });
+505 |     await w.settled(m.id, "closed");
+506 |     expect((await w.journal()).some((e) => e.type === "position.dust")).toBe(true);
+507 |     const eth = (await w.call("GET", `/orbs/${w.orb.id}/balances`)).body.balances.find((b: any) => b.asset === "erc20:eth");
+                                                                               ^
+TypeError: undefined is not an object (evaluating '(await w.call("GET", `/orbs/${w.orb.id}/balances`)).body.balances.find')
+      at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/paper.test.ts:507:74)
+(fail) the statement and drills > what's too small to sell stays in the account, on the record, and the trade ends [1086.60ms]
+541 |   }, 30_000);
+542 | 
+543 |   test("a spend in the wrong quote coin is refused, naming the coin", async () => {
+544 |     const w = await world();
+545 |     const r = await w.start({ qty: undefined, quote_qty: { amount: "1000000000", asset: "erc20:pepe", decimals: 6 } });
+546 |     expect(r.status).toBe(409);
+                           ^
+error: expect(received).toBe(expected)
+
+Expected: 409
+Received: 201
+
+      at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/paper.test.ts:546:22)
+(fail) market buys by a set amount of the quote coin (9.4c) > a spend in the wrong quote coin is refused, naming the coin [1002.02ms]
+548 |   }, 30_000);
+549 | 
+550 |   test("a spend in the wrong decimals for the quote coin is refused, naming the decimals (9.4c R1)", async () => {
+551 |     const w = await world();
+552 |     const r = await w.start({ qty: undefined, quote_qty: { amount: "1000000000", asset: "erc20:usdc", decimals: 2 } });
+553 |     expect(r.status).toBe(409);
+                           ^
+error: expect(received).toBe(expected)
+
+Expected: 409
+Received: 201
+
+      at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/paper.test.ts:553:22)
+(fail) market buys by a set amount of the quote coin (9.4c) > a spend in the wrong decimals for the quote coin is refused, naming the decimals (9.4c R1) [4060.89ms]
+
+ 31 pass
+ 13 fail
+ 113 expect() calls
+Ran 44 tests across 1 file. [149.07s]

@@ -3,7 +3,7 @@ title: "Deployments"
 description: "A checked agentix: 2 template version bound to one sector, with approved inputs, orb bindings, and version hash."
 ---
 
-A **deployment** binds one version of an `agentix: 2` strategy template to a single sector (`paper` or `live`), pairing every `orb` capability in `uses` with a concrete orb in that sector and resolving every `deploy` input in `inputs`.
+A **deployment** binds one version of an `agentix: 2` strategy template to a single sector (`paper` or `live`), running every `orb` capability in `uses` on the orb its id names, which must be in that sector and resolving every `deploy` input in `inputs`.
 
 ## Fields
 
@@ -11,7 +11,7 @@ A **deployment** binds one version of an `agentix: 2` strategy template to a sin
 |---|---|
 | `version_id` | The template version this deployment runs (identified by the exact hash of its `agentix: 2` strategy file). |
 | `sector_id` | The sector (`paper` or `live`) the deployment belongs to. |
-| `uses` / orb bindings | Maps each `{ "orb": "<network>" }` handle in `uses` to a concrete orb in `sector_id`. |
+| `uses` / orb bindings | Each `{ "orb": <orb id> }` handle in `uses` is a lane on that orb. A deploy request naming another orb is refused; the deployment's sector is the orb's. |
 | `inputs` | Resolved values for every input declared in `inputs`, validated against each input's JSON Schema. |
 | `values_hash` | Canonical hash of the strategy file, resolved `inputs`, and capability bindings that you reviewed and approved. |
 | `explore` | The strategy file's `explore` cadence (`{ "every": "<duration>" }` or `"once"`), or a deployment-level override. |
@@ -24,8 +24,9 @@ A **deployment** binds one version of an `agentix: 2` strategy template to a sin
 2. **Input resolution and schema enforcement.** Every `fixed` input uses the template's `default`. Every `deploy` input uses the value supplied in the deployment request or falls back to its `default`; any missing required input or value failing its JSON Schema is refused by name.
 3. **Approval binds `values_hash`.** Approving a deployment sends `values_hash` back to the Host and is refused if it does not match the exact file, inputs, and orb bindings shown to you.
 4. **Pause and wind-down run exits only.** While a deployment is `paused` or `winding_down`, no new explorations start and new entry `call`s hold, while active exit paths (`race`, `wait`, `watch`, `cancel`, `close`) continue to run.
-5. **Upgrades apply to new missions only.** Approving a newer template version updates future missions; every running mission finishes under the exact version hash it started with.
-6. **Scout tool surface is pinned at approval.** The Scout's read and channel tools are derived strictly from the deployment's approved `uses` (with all `money` tools excluded).
+5. **A program that can't start opens nothing.** A deployment whose program can't start opens no exploration; the reason is shown to the owner.
+6. **Upgrades apply to new missions only.** Approving a newer template version updates future missions; every running mission finishes under the exact version hash it started with.
+7. **Scout tool surface is pinned at approval.** The Scout's read and channel tools are derived strictly from the deployment's approved `uses` (with all `money` tools excluded).
 
 ## See Also
 

@@ -16,7 +16,7 @@ describe("M1 Tier 3 TestHost & SectorStream probe", () => {
   }, 30_000);
 
   test("boots on ephemeral port, opens SSE stream, receives journal event, and stops cleanly", async () => {
-    const { sector } = await h.freshSector({ network: "fault-net", extensions: ["fault-dex"] });
+    const { sector } = await h.freshSector({ network: "fault-dex" });
     const stream = await h.stream(sector.id);
     try {
       const entry = await stream.waitFor((e) => e.type === "reconcile.baseline", 10_000, "reconcile.baseline");

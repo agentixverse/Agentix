@@ -104,13 +104,13 @@ async function world(env: Record<string, string> = WITH_MODEL, network = "ledger
     name: "S",
     mode: "paper",
     network,
-    ...(network === "ledger-net" ? { extensions: ["fault-dex"] } : { extensions: [], starting: [{ amount: "100000000000", asset: "paper:usdc", decimals: 6 }] }),
+    ...(network === "ledger-net" ? {} : { starting: [{ amount: "100000000000", asset: "paper:usdc", decimals: 6 }] }),
   });
   const journal = async () => (await h.call("GET", `/sectors/${sector.id}/journal`)).body as any[];
   await until(async () => (await journal()).some((e) => e.type === "reconcile.baseline"), "a baseline");
   const db = new Database(join(dir, "agentix.db"));
   db.exec("PRAGMA busy_timeout = 5000");
-  const venue = (data: object) => db.query("INSERT INTO thread_storage (thread, orb_id, data, updated_at, version) VALUES ('ledger-net', ?, ?, 1, 1) ON CONFLICT (thread, orb_id) DO UPDATE SET data = excluded.data, version = version + 1").run(orb.id, JSON.stringify(data));
+  const venue = (data: object) => db.query("INSERT INTO thread_storage (thread, orb_id, data, updated_at, version) VALUES ('ledger-net', ?, ?, 1, 1) ON CONFLICT (thread, orb_id) DO UPDATE SET data = json_patch(json_remove(thread_storage.data, '$.drift', '$.other', '$.lines', '$.positions', '$.as_of'), excluded.data), version = version + 1").run(orb.id, JSON.stringify(data));
   const openNow = async () => (await h.call("GET", `/sectors/${sector.id}/issues?state=open`)).body as any[];
   const issue = async (id: number) => (await h.call("GET", `/issues/${id}`)).body;
   const opened = async (kind: string) => {
@@ -189,7 +189,7 @@ describe("9.6b the officer reviews a real difference", () => {
     // Sector B with its own orb on a different thread, so its tools are name-distinct.
     const sectorB = (await w.call("POST", "/sectors", { command_id: cmd(), name: "B", mode: "paper" })).body;
     await installEverythingOver(w.call, sectorB.id);
-    const orbB = (await w.call("POST", "/orbs", { command_id: cmd(), sector_id: sectorB.id, name: "Other", network: "parity-net", extensions: [], starting: [{ amount: "100000000000", asset: "paper:usdc", decimals: 6 }] })).body;
+    const orbB = (await w.call("POST", "/orbs", { command_id: cmd(), sector_id: sectorB.id, name: "Other", network: "parity-net", starting: [{ amount: "100000000000", asset: "paper:usdc", decimals: 6 }] })).body;
     await until(async () => (await w.call("GET", `/orbs/${orbB.id}`)).body.state === "connected", "B connected");
     await until(async () => ((await w.call("GET", `/sectors/${sectorB.id}/journal`)).body as any[]).some((e) => e.type === "reconcile.baseline"), "B baseline");
     w.venue(depositCase);

@@ -128,19 +128,17 @@ const SECOND = (): string =>
 function installSurface(db: Database) {
   const binance = Manifest.parse({
     name: "binance", version: "1.0.0", author: "t", hosts: [], permissions: [], account: "T.",
-    requires: { network: "paper@^1" },
+    network: { id: "paper", custody: "thread" },
     rooms: { "market.binance.{assets}.bar.1h": { body: { type: "object", properties: { close: { type: "number" } }, required: ["close"] } } },
-    capabilities: { trade: { spot: { order_types: ["market", "stop_loss"] } }, instruments: { kinds: ["spot"] } },
+    capabilities: { simulated: true, statement: {}, trade: { spot: { order_types: ["market", "stop_loss"] } }, instruments: { kinds: ["spot"] } },
   });
   const news = Manifest.parse({
     name: "cryptonews", version: "1.0.0", author: "t", hosts: [], permissions: [], account: "T.",
-    requires: { network: "paper@^1" },
     rooms: { "data.cryptonews.news-sol": { body: { type: "object", properties: { score: { type: "number" } }, required: ["score"] } } },
     capabilities: {},
   });
   const indicators = Manifest.parse({
     name: "indicators", version: "1.0.0", author: "t", hosts: [], permissions: [], account: "T.",
-    requires: { network: "paper@^1" },
     tools: {
       sma: { input: { type: "object", properties: { values: { type: "array", items: { type: "number" } }, period: { type: "number" } }, required: ["values", "period"] }, output: { type: "number" }, pure: true },
       atr: { input: { type: "object", properties: { bars: { type: "array", items: { type: "object" } }, period: { type: "number" } }, required: ["bars", "period"] }, output: { type: "number" }, pure: true },

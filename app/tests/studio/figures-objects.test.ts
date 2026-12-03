@@ -18,8 +18,8 @@ const figs = {
   win_rate: { wins: 7, losses: 3, breakeven: 1, decided: 10, rate: 0.7, window_days: 90 },
   deepest_loss: { windows: [{ window_days: 7 }, { window_days: 30 }], why: "no value history is recorded, so a fall from a peak can't be worked out", window_days: 30 },
   results_per_coin: { coins: {}, why: "no per-asset result is recorded in the books", window_days: 90 },
-  at_risk: { view: { usd: { amount: "9900000", asset: "fiat:usd", decimals: 6 }, source: "paper-dex" }, why: "no resting-stop prices are in the books, so at-risk can't be worked out" },
-  deployed: { view: { usd: { amount: "9900000", asset: "fiat:usd", decimals: 6 }, source: "paper-dex" }, window_days: 0 },
+  at_risk: { view: { usd: { amount: "9900000", asset: "fiat:usd", decimals: 6 }, source: "paper-net" }, why: "no resting-stop prices are in the books, so at-risk can't be worked out" },
+  deployed: { view: { usd: { amount: "9900000", asset: "fiat:usd", decimals: 6 }, source: "paper-net" }, window_days: 0 },
 } as never;
 
 describe("figureCards objects", () => {

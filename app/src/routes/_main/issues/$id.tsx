@@ -349,6 +349,65 @@ function IssueDetailPage() {
         </div>
       )}
 
+      {/* Approve or decline a chain action waiting for human approval ("needs you"). */}
+      {open && issue.kind === "needs_you" && (() => {
+        const actionId = issue.key?.startsWith("needs_you:")
+          ? issue.key.slice("needs_you:".length)
+          : issue.summary.match(/^Action\s+(\S+)\s+needs your approval/)?.[1] ?? null;
+        if (!actionId) return null;
+        return (
+          <div className="px-4 pt-3" data-testid="needs-you-approval">
+            <Card className="border-amber-500/30 bg-amber-500/5">
+              <CardContent className="flex flex-wrap items-center gap-2 py-3">
+                <Button
+                  size="sm"
+                  disabled={busy}
+                  data-testid="approve-action-button"
+                  onClick={sent(
+                    `Approve ${actionId}`,
+                    async () => {
+                      const res = await api.post(`/actions/${encodeURIComponent(actionId)}/approve`);
+                      void queryClient.invalidateQueries({ queryKey: ["issues"] });
+                      void queryClient.invalidateQueries({ queryKey: ["issues", issueId] });
+                      return res.data;
+                    },
+                    () => `Action ${actionId} approved and sent.`,
+                  )}
+                >
+                  Approve
+                </Button>
+                <Input
+                  value={rejectNote}
+                  onChange={(e) => setRejectNote(e.target.value)}
+                  placeholder="Decline reason (optional)"
+                  className="h-8 max-w-xs text-xs"
+                />
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  disabled={busy}
+                  data-testid="decline-action-button"
+                  onClick={sent(
+                    `Decline ${actionId}`,
+                    async () => {
+                      const res = await api.post(`/actions/${encodeURIComponent(actionId)}/decline`, {
+                        reason: rejectNote.trim() || undefined,
+                      });
+                      void queryClient.invalidateQueries({ queryKey: ["issues"] });
+                      void queryClient.invalidateQueries({ queryKey: ["issues", issueId] });
+                      return res.data;
+                    },
+                    () => `Action ${actionId} declined.`,
+                  )}
+                >
+                  Decline
+                </Button>
+              </CardContent>
+            </Card>
+          </div>
+        );
+      })()}
+
       {/* Lift kill for a compliance finding. */}
       {open && issue.kind === "finding" && issue.kill_id && (
         <div className="px-4 pt-3">

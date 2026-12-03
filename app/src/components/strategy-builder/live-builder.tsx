@@ -1,35 +1,40 @@
 import * as React from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useQueryClient } from "@tanstack/react-query";
-import { MotionConfig } from "framer-motion";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
+import { intervalToMs as intervalMs, marketBarsQueryFn } from "@/api/hooks/use-market-bars";
+import { MotionConfig, motion } from "framer-motion";
+import { ErrorState } from "@/components/molecules/data-surface";
+import { Tabs, TabsList, TabsTrigger } from "@/components/atoms/tabs";
+import { Button } from "@/components/atoms/button";
+import { BottomPanel, BottomPanelSplit } from "@/components/molecules/bottom-panel";
+import { PanePageView } from "./pane-pages";
+import { RightPane } from "@/components/molecules/right-pane";
+import { PaneToggles } from "@/components/molecules/header";
+import type { RangeCheck } from "./test-panel";
 import { toast } from "sonner";
 import {
   AlertTriangle,
-  Braces,
   Check,
-  ChevronDown,
-  ChevronUp,
   Code2,
+  CopyPlus,
   ExternalLink,
   GitCompare,
   MoreHorizontal,
-  OctagonX,
-  Pause,
-  Play,
   PowerOff,
-  Rocket,
-  Save,
   ShieldAlert,
   SlidersHorizontal,
   Square,
-  TrendingUp,
   UploadCloud,
+  Loader2,
+  Pause,
+  Play,
+  Rocket,
 } from "lucide-react";
 
 import { getApiErrorMessage } from "@/api/client";
 import { useDeployments, type HostDeployment } from "@/api/hooks/use-deployments";
 import { useSectorIssues } from "@/api/hooks/use-issues";
-import { useOrbs, useSectorKills } from "@/api/hooks/use-orbs";
+import { useOrbs } from "@/api/hooks/use-orbs";
 import { useSectors } from "@/api/hooks/use-sectors";
 import {
   checkTemplate,
@@ -51,7 +56,6 @@ import { useMissions } from "@/api/hooks/use-trades";
 import { useSectorStore } from "@/stores/sector-store";
 import { useStrategyPanelsStore } from "@/stores/strategy-panels-store";
 import { cn } from "@/utils";
-import { filterRelevantKills } from "@/utils/kill-scope";
 
 import {
   buildTradePayload,
@@ -60,6 +64,9 @@ import {
 } from "./api-extra";
 import { LiveChart, type LiveChartMeta } from "./live-chart";
 import { LiveDetailsPanel } from "./live-details";
+import { TestPanel } from "./test-panel";
+import { LivePanel } from "./live-panel";
+import { orbsForStrategy } from "./orb-fit";
 import { LiveFlow } from "./live-flow";
 import { LiveOverlays, type LiveModalKind } from "./live-overlays";
 import {
@@ -72,6 +79,8 @@ import {
   createStarterStrategy,
   parseStrategyDoc,
   primaryBarInterval,
+  bindDocOrbs,
+  orbIdsOfDoc,
   primaryOrbCapability,
   updateNodeInDoc,
   walkStrategyTree,
@@ -164,6 +173,40 @@ function formatPairLabel(doc: StrategyDoc): string {
   return "ETH/USDC";
 }
 
+/**
+ * Where saving lives: beside the strategy's name, and only when there is something to say: "Unsaved · Save"
+ * (also Cmd/Ctrl+S) after an edit, "Saving…" while it writes. A version is only written when asked.
+ */
+function SaveState({
+  saving,
+  dirty,
+  message,
+  onSave,
+}: {
+  saving: boolean;
+  dirty: boolean;
+  message: string | null;
+  onSave: () => void;
+}) {
+  if (saving) return <span className="shrink-0 text-[11px] text-muted-foreground">· Saving…</span>;
+  if (dirty) {
+    return (
+      <button
+        type="button"
+        onClick={onSave}
+        title="Save strategy (Cmd/Ctrl+S)"
+        data-testid="save-strategy"
+        className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded px-1 text-[11px] font-medium text-primary transition-colors hover:bg-primary/10"
+      >
+        <span className="size-1.5 rounded-full bg-amber-500" /> Unsaved · Save
+        <kbd className="font-sans text-[10px] text-primary/70">⌘S</kbd>
+      </button>
+    );
+  }
+  // Saved is the normal state, so it says nothing; only a fresh outcome ("Saved v3", an error) shows briefly.
+  return message ? <span className="shrink-0 text-[11px] text-muted-foreground">· {message}</span> : null;
+}
+
 export function LiveStrategyBuilder({
   templateKey,
   isNew = false,
@@ -176,6 +219,12 @@ export function LiveStrategyBuilder({
   const navigate = useNavigate();
   const qc = useQueryClient();
   const mode: BuilderMode = nav.search.mode ?? "build";
+  // The right panel fades in when what it shows changes (mode, block, source, mission), never on page load.
+  const panelKey = `${mode}:${nav.search.block ?? ""}:${nav.search.source ?? ""}:${nav.search.mission ?? ""}`;
+  const panelMounted = React.useRef(false);
+  React.useEffect(() => {
+    panelMounted.current = true;
+  }, []);
   const { activeSectorId } = useSectorStore();
   const sectorsState = useSectors();
   const sectors = sectorsState.status === "ready" ? sectorsState.data : [];
@@ -185,7 +234,6 @@ export function LiveStrategyBuilder({
   const deploymentsState = useDeployments(sectorId);
   const orbsState = useOrbs(sectorId);
   const threadsState = useThreads();
-  const killsState = useSectorKills(sectorId);
   const issuesState = useSectorIssues(sectorId);
   const allMissionsState = useMissions();
 
@@ -193,7 +241,6 @@ export function LiveStrategyBuilder({
   const deployments = deploymentsState.status === "ready" ? deploymentsState.data : [];
   const orbs = orbsState.status === "ready" ? orbsState.data : [];
   const threads = threadsState.status === "ready" ? threadsState.data : [];
-  const kills = killsState.status === "ready" ? killsState.data : [];
   const issues = issuesState.status === "ready" ? issuesState.data : [];
   const matchedTemplate = React.useMemo(() => {
     if (isNew || !templateKey) return null;
@@ -225,7 +272,9 @@ export function LiveStrategyBuilder({
     return [...filtered].sort((a, b) => b.id - a.id);
   }, [allMissionsState, activeDeployment]);
 
-  const [doc, setDoc] = React.useState<StrategyDoc>(() => createStarterStrategy("new-spot-strategy"));
+  const [doc, setDoc] = React.useState<StrategyDoc>(
+    () => (matchedTemplate ? parseStrategyDoc(matchedTemplate.file) : null) ?? createStarterStrategy("new-spot-strategy"),
+  );
   const [hydratedKey, setHydratedKey] = React.useState<string | null>(null);
   const [savedVersionId, setSavedVersionId] = React.useState<number | undefined>(undefined);
   const [selectedOrbId, setSelectedOrbId] = React.useState<number | undefined>(undefined);
@@ -234,6 +283,8 @@ export function LiveStrategyBuilder({
   const [saving, setSaving] = React.useState(false);
   const [launchingTest, setLaunchingTest] = React.useState(false);
   const [statusMsg, setStatusMsg] = React.useState<string | null>(null);
+  // The strategy as last saved, to tell "unsaved changes" from "saved" (null: never saved, as on /new).
+  const [savedJson, setSavedJson] = React.useState<string | null>(null);
   const [modal, setModal] = React.useState<LiveModalKind>(null);
   const [testView, setTestView] = React.useState<TestView | null>(null);
   const [testError, setTestError] = React.useState<string | null>(null);
@@ -256,7 +307,9 @@ export function LiveStrategyBuilder({
   // Sync default bottom drawer visibility when switching modes (Build: collapsed for 100% flow; Test/Live: open)
   React.useEffect(() => {
     setBottomOpen(mode !== "build");
-  }, [mode, setBottomOpen]);
+    // Test's settings, run button and results live in the right panel, so it opens on entering Test.
+    if (mode === "test") setInspectorOpen(true);
+  }, [mode, setBottomOpen, setInspectorOpen]);
 
   // Auto-open right inspector if the user clicks a node, source, or mission while it is collapsed
   React.useEffect(() => {
@@ -297,7 +350,10 @@ export function LiveStrategyBuilder({
       setHydratedKey(key);
     } else if (matchedTemplate) {
       const parsed = parseStrategyDoc(matchedTemplate.file);
-      if (parsed) setDoc(parsed);
+      if (parsed) {
+        setDoc(parsed);
+        setSavedJson(JSON.stringify(parsed));
+      }
       setSavedVersionId(matchedTemplate.template_id);
       setHydratedKey(key);
     }
@@ -310,18 +366,12 @@ export function LiveStrategyBuilder({
       if (selectedOrbId !== activeDeployment.orb_id) setSelectedOrbId(activeDeployment.orb_id);
       return;
     }
-    const trade = primaryOrbCapability(doc);
-    const orbMatchesThread = (o: (typeof orbs)[number], thread: string | undefined) =>
-      Boolean(
-        thread &&
-          (o.network === thread ||
-            (thread.endsWith("-net") && o.network === thread.slice(0, -4)) ||
-            o.threads?.some((t) => t.name === thread && t.state !== "detached")),
-      );
+    // Only an orb on the strategy's own network can carry it (orb-fit.ts); never fall back to an unrelated orb.
+    const fitting = orbsForStrategy(orbs, doc);
     const current = orbs.find((o) => o.id === selectedOrbId);
-    if (current && (!trade || orbMatchesThread(current, trade.thread))) return;
-    const matching = orbs.find((o) => orbMatchesThread(o, trade?.thread)) ?? orbs[0];
-    if (matching && matching.id !== selectedOrbId) setSelectedOrbId(matching.id);
+    if (current && fitting.includes(current)) return;
+    const next = fitting[0]?.id;
+    if (next !== selectedOrbId) setSelectedOrbId(next);
   }, [activeDeployment, doc, orbs, selectedOrbId]);
 
   // Debounced live `POST /templates/check` on every edit
@@ -424,6 +474,15 @@ export function LiveStrategyBuilder({
     };
   }, [mode, savedVersionId, activeDeployment?.version_id, testView]);
 
+  // This strategy's own rows: its deployment's and its missions'. The sector journal also carries the host's
+  // bookkeeping (reconcile.baseline, reconcile.day_closed, …) and other strategies' rows, which aren't its activity.
+  const strategyJournal = React.useMemo(() => {
+    const ids = new Set(missions.map((m) => m.id));
+    return journal.filter(
+      (r) => (activeDeployment && r.deployment_id === activeDeployment.id) || (r.mission_id !== null && ids.has(r.mission_id)),
+    );
+  }, [journal, missions, activeDeployment]);
+
   // Load durable journal entries
   React.useEffect(() => {
     if (!sectorId) return;
@@ -445,7 +504,6 @@ export function LiveStrategyBuilder({
     void qc.invalidateQueries({ queryKey: ["templates"] });
     void qc.invalidateQueries({ queryKey: ["trades"] });
     void qc.invalidateQueries({ queryKey: ["orbs"] });
-    void qc.invalidateQueries({ queryKey: ["sector-kills"] });
     void qc.invalidateQueries({ queryKey: ["issues"] });
     if (sectorId) {
       void journalPage(sectorId, 0).then(setJournal).catch(() => {});
@@ -458,6 +516,7 @@ export function LiveStrategyBuilder({
     try {
       const saved = await createTemplateRequest({ name: doc.name, file: doc });
       setSavedVersionId(saved.version_id);
+      setSavedJson(JSON.stringify(doc));
       setStatusMsg(`Saved v${saved.version_id}`);
       toast.success(`Saved ${doc.name} (v${saved.version_id})`);
       window.setTimeout(() => setStatusMsg(null), 2600);
@@ -478,6 +537,25 @@ export function LiveStrategyBuilder({
     }
   };
 
+  // ⋯ → Duplicate: the strategy as it stands, saved as a new strategy with a free name, then opened.
+  const [duplicating, setDuplicating] = React.useState(false);
+  const handleDuplicate = async () => {
+    setDuplicating(true);
+    setStatusMsg(null);
+    try {
+      const taken = new Set(templates.map((t) => t.name));
+      let name = `${doc.name}-copy`;
+      for (let n = 2; taken.has(name); n++) name = `${doc.name}-copy-${n}`;
+      const saved = await createTemplateRequest({ name, file: { ...doc, name } });
+      await qc.invalidateQueries({ queryKey: ["templates"] });
+      void navigate({ to: "/observatory/strategies/$id", params: { id: String(saved.id) }, search: { mode: "build" } });
+    } catch (err) {
+      setStatusMsg(getApiErrorMessage(err, "Couldn't duplicate this strategy."));
+    } finally {
+      setDuplicating(false);
+    }
+  };
+
   const handleSaveRef = React.useRef(handleSave);
   handleSaveRef.current = handleSave;
 
@@ -493,21 +571,90 @@ export function LiveStrategyBuilder({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  // The strategy as it runs: each orb id read as its orb's network thread (bindDocOrbs, as the host binds it).
+  const runDoc = React.useMemo(() => bindDocOrbs(doc, orbs), [doc, orbs]);
   const marketFeeds = React.useMemo(
-    () => parseStrategyChartFeeds(doc, threads, orbs, { fallbackOrbId: selectedOrbId }),
-    [doc, threads, orbs, selectedOrbId],
+    () =>
+      parseStrategyChartFeeds(runDoc, threads, orbs, {
+        fallbackOrbId: selectedOrbId,
+        // Each feed is on the orb its handle names (`"main": { "orb": 1 }`), so it carries that orb's name.
+        lanes: Object.fromEntries(Object.entries(orbIdsOfDoc(doc)).map(([k, id]) => [k, { orb_id: id }])),
+      }),
+    [runDoc, doc, threads, orbs, selectedOrbId],
   );
   const activeFeed: ChartFeed | undefined = React.useMemo(
     () => marketFeeds.find((f) => f.id === selectedRoomKey) ?? marketFeeds[0],
     [marketFeeds, selectedRoomKey],
   );
-  const primaryCap = React.useMemo(() => primaryOrbCapability(doc), [doc]);
+  const primaryCap = React.useMemo(() => primaryOrbCapability(runDoc), [runDoc]);
   const primaryInterval = React.useMemo(() => primaryBarInterval(doc), [doc]);
   const effectiveSupportedIntervals = React.useMemo(() => {
     if (chartMeta?.supportedIntervals.length) return chartMeta.supportedIntervals;
     return activeFeed?.supportedIntervals ?? [];
   }, [chartMeta?.supportedIntervals, activeFeed?.supportedIntervals]);
   const activeTimeframe = chartTimeframe ?? activeFeed?.interval ?? primaryInterval;
+
+  // Where a backtest reads its bars: the same thread, interval and pair for the run and the check before it.
+  const backtestTarget = React.useMemo(() => {
+    const tradeConn = primaryOrbCapability(runDoc);
+    const fallbackTradeThread =
+      threads.find(
+        (t) => t.state === "installed" && Boolean((t.capabilities as Record<string, unknown> | undefined)?.trade),
+      )?.name ?? "";
+    const thread =
+      (tradeConn?.thread ? resolveMarketDataThread(tradeConn.thread, threads, orbs).thread : "") ||
+      activeFeed?.resolvedThread ||
+      fallbackTradeThread;
+    const interval = pickBacktestInterval(activeTimeframe, activeFeed?.interval ?? primaryInterval, effectiveSupportedIntervals);
+    return { tradeConn, thread, interval, assets: activeFeed?.assets ?? null };
+  }, [runDoc, threads, orbs, activeFeed, activeTimeframe, primaryInterval, effectiveSupportedIntervals]);
+
+  // The check before a run: for each period, does the venue answer, and does its history reach that far back?
+  // One small read of the first bars of each period (a handful of bars), cached for a minute.
+  const probeNow = React.useMemo(() => Math.floor(Date.now() / 60_000) * 60_000, [testRangeDays, backtestTarget]);
+  const probes = useQueries({
+    queries: TEST_RANGE_OPTIONS.map((r) => {
+      const step = intervalMs(backtestTarget.interval);
+      const from = probeNow - r.days * 86_400_000;
+      return {
+        queryKey: ["backtest-probe", backtestTarget.thread, backtestTarget.assets, backtestTarget.interval, r.days, probeNow],
+        enabled: mode === "test" && Boolean(backtestTarget.thread && backtestTarget.assets),
+        staleTime: 60_000,
+        retry: false,
+        queryFn: () =>
+          marketBarsQueryFn({
+            thread: backtestTarget.thread,
+            assets: backtestTarget.assets!,
+            interval: backtestTarget.interval,
+            from,
+            to: from + step * 30,
+          }),
+      };
+    }),
+  });
+  const rangeChecks = React.useMemo<Record<number, RangeCheck>>(() => {
+    const out: Record<number, RangeCheck> = {};
+    TEST_RANGE_OPTIONS.forEach((r, i) => {
+      const q = probes[i];
+      const bars = Math.floor((r.days * 86_400_000) / intervalMs(backtestTarget.interval));
+      if (!q || (q.fetchStatus === "idle" && q.status === "pending")) out[r.days] = { state: "unknown", bars };
+      else if (q.status === "pending") out[r.days] = { state: "checking", bars };
+      else if (q.status === "error") out[r.days] = { state: "error", bars, reason: getApiErrorMessage(q.error, "The venue didn't answer") };
+      else if ((q.data?.bars.length ?? 0) === 0) out[r.days] = { state: "empty", bars };
+      else out[r.days] = { state: "ok", bars };
+    });
+    return out;
+  }, [probes, backtestTarget.interval]);
+  const recheckRanges = () => probes.forEach((q) => void q.refetch());
+  const runBlocked = rangeChecks[testRangeDays]?.state === "error" || rangeChecks[testRangeDays]?.state === "empty";
+
+  // The Scout's recorded answers this strategy's deployment left in the journal (what "replay recorded" uses).
+  const recordedScout = React.useMemo(() => {
+    if (!activeDeployment) return null;
+    const ids = new Set(missions.map((m) => m.id));
+    const since = Date.now() - testRangeDays * 86_400_000;
+    return journal.filter((r) => r.type === "scout.answered" && r.mission_id !== null && ids.has(r.mission_id) && r.at >= since).length;
+  }, [activeDeployment, missions, journal, testRangeDays]);
 
   const handleRunTest = async () => {
     setLaunchingTest(true);
@@ -520,26 +667,9 @@ export function LiveStrategyBuilder({
         setSavedVersionId(saved.version_id);
         refreshLive();
       }
-      const tradeConn = primaryOrbCapability(doc);
+      const { tradeConn, thread: resolvedTradeThread, interval: resolvedInterval } = backtestTarget;
       const to = Date.now();
       const from = to - testRangeDays * 24 * 3_600_000;
-      const fallbackTradeThread =
-        threads.find(
-          (t) =>
-            t.state === "installed" &&
-            Boolean((t.capabilities as Record<string, unknown> | undefined)?.trade),
-        )?.name ?? "";
-      const resolvedTradeThread =
-        (tradeConn?.thread
-          ? resolveMarketDataThread(tradeConn.thread, threads, orbs).thread
-          : "") ||
-        activeFeed?.resolvedThread ||
-        fallbackTradeThread;
-      const resolvedInterval = pickBacktestInterval(
-        activeTimeframe,
-        activeFeed?.interval ?? primaryInterval,
-        effectiveSupportedIntervals,
-      );
       const started = await launchTest({
         command_id: `tst:${crypto.randomUUID()}`,
         version_id: versionId,
@@ -633,19 +763,6 @@ export function LiveStrategyBuilder({
     [activeFeed?.pairLabel, doc],
   );
 
-  const relevantKills = React.useMemo(() => {
-    const strategyTradeThreads = Object.values(doc.uses)
-      .map((u) => ("orb" in u ? u.orb : null))
-      .filter((t): t is string => Boolean(t));
-    const orbIds = activeDeployment?.orb_id ? [activeDeployment.orb_id] : undefined;
-    return filterRelevantKills(kills, {
-      sectorId,
-      deploymentId: activeDeployment?.id,
-      orbIds,
-      strategyTradeThreads,
-      orbs,
-    });
-  }, [kills, doc.uses, activeDeployment, orbs, sectorId]);
 
   const activeMissionsCount = React.useMemo(
     () => missions.filter((m) => m.state !== "closed").length,
@@ -724,102 +841,25 @@ export function LiveStrategyBuilder({
   const testRunning = launchingTest || testView?.state === "running" || testView?.state === "queued";
   const resolvedThreadLabel =
     chartMeta?.resolvedThread || activeFeed?.resolvedThread || primaryCap?.thread || "";
-  const tickerMeta = [pairLabel, activeTimeframe, resolvedThreadLabel].filter(Boolean).join(" · ");
+  const docJson = React.useMemo(() => JSON.stringify(doc), [doc]);
+  const dirty = isNew || savedJson === null || savedJson !== docJson;
 
   // Mode-specific controls injected into `<VelaChartGroup />`'s top-left overlay (pair + timeframe live inside VelaChartGroup)
+  // Test settings, the run and its results live in the Test panel (test-panel.tsx); the chart's toolbar keeps only
+  // the timeframe, plus a running dot so a run is visible while the panel is closed.
   const chartOverlay =
     mode === "test" ? (
-      <>
-        <span className="h-3 w-px bg-border/70" />
-        <div className="inline-flex items-center rounded bg-muted/70 p-0.5 font-mono text-[10px]">
-          {TEST_RANGE_OPTIONS.map((r) => (
-            <button
-              key={r.days}
-              type="button"
-              onClick={() => setTestRangeDays(r.days)}
-              className={cn(
-                "cursor-pointer rounded px-1.5 py-0.5 font-medium transition-colors",
-                testRangeDays === r.days
-                  ? "bg-card text-foreground shadow-2xs"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {r.label}
-            </button>
-          ))}
-        </div>
-        <span className="h-3 w-px bg-border/70" />
-        {testRunning ? (
+      testRunning ? (
+        <>
+          <span className="h-3 w-px bg-border/70" />
           <span className="inline-flex items-center gap-1.5 font-mono font-medium text-primary">
             <span className="size-1.5 rounded-full bg-primary motion-safe:animate-pulse" />
-            {testView ? `Simulating #${testView.id} (${testView.state})…` : "Starting backtest…"}
+            {testView ? `Test #${testView.id} running` : "Starting test"}
           </span>
-        ) : testView?.state === "failed" ? (
-          <span className="font-mono font-medium text-destructive">
-            Failed: {testView.reason || "Backtest error"}
-          </span>
-        ) : (
-          <>
-            <span
-              className={cn(
-                "font-mono font-semibold tabular-nums",
-                testKpis.netPnlPositive === true
-                  ? "text-emerald-500"
-                  : testKpis.netPnlPositive === false
-                    ? "text-destructive"
-                    : "text-muted-foreground",
-              )}
-            >
-              {testKpis.netPnl}
-            </span>
-            {testKpis.hasRun ? (
-              <>
-                <span className="font-mono text-muted-foreground tabular-nums">
-                  WR <b className="font-medium text-foreground">{testKpis.winRate}</b>
-                </span>
-                <span className="font-mono text-muted-foreground tabular-nums">
-                  Fills <b className="font-medium text-foreground">{testKpis.fills}</b>
-                </span>
-                <span className="font-mono text-muted-foreground tabular-nums">
-                  DD <b className="font-medium text-foreground">{testKpis.maxDd}</b>
-                </span>
-                {replayedBarsCount !== null ? (
-                  <span className="font-mono text-muted-foreground tabular-nums">
-                    {replayedBarsCount} bars
-                  </span>
-                ) : null}
-              </>
-            ) : null}
-          </>
-        )}
-        <span className="h-3 w-px bg-border/70" />
-        <div className="inline-flex items-center rounded bg-muted/70 p-0.5 text-[10px]">
-          <button
-            type="button"
-            onClick={() => setScoutPass(true)}
-            data-testid="scout-mode-pass"
-            className={cn(
-              "cursor-pointer rounded px-1.5 py-0.5 font-medium transition-colors",
-              scoutPass ? "bg-card text-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            Scout: Pass
-          </button>
-          <button
-            type="button"
-            onClick={() => setScoutPass(false)}
-            data-testid="scout-mode-recorded"
-            className={cn(
-              "cursor-pointer rounded px-1.5 py-0.5 font-medium transition-colors",
-              !scoutPass ? "bg-card text-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            Recorded
-          </button>
-        </div>
-        {testError ? <span className="font-mono text-[10.5px] text-destructive">{testError}</span> : null}
-      </>
+        </>
+      ) : null
     ) : mode === "live" ? (
+      // The deployment's details and controls are in the Live panel (live-panel.tsx); the chart shows only its state.
       <>
         <span className="h-3 w-px bg-border/70" />
         <span className="inline-flex items-center gap-1.5 font-mono text-foreground">
@@ -835,21 +875,39 @@ export function LiveStrategyBuilder({
           />
           {activeDeployment ? activeDeployment.state : "Not deployed"}
         </span>
-        <span className="font-mono text-muted-foreground tabular-nums">
-          <b className="font-medium text-foreground">{activeMissionsCount}</b> active · {missions.length} total
-        </span>
-        {selectedOrb ? (
-          <Link
-            to="/observatory/orbs/$orbId"
-            params={{ orbId: String(selectedOrb.id) }}
-            className="inline-flex items-center gap-1 font-mono text-muted-foreground transition-colors hover:text-foreground"
-          >
-            {selectedOrb.name}
-            <ExternalLink className="size-3" />
-          </Link>
-        ) : null}
       </>
     ) : null;
+
+  // An existing strategy's page shows that strategy or says why it can't: while the host answers, a loading
+  // state; if it can't be reached, the failure; if the id matches nothing, "no such strategy". It never
+  // falls back to a starter (a made-up strategy on a made-up venue would look real and could be saved).
+  if (!isNew) {
+    const gate = sectorsState.status !== "ready" ? sectorsState : templatesState;
+    if (gate.status === "loading") {
+      return (
+        <div className="grid h-[calc(100svh-2.75rem)] place-items-center" data-testid="strategy-loading">
+          <Loader2 className="size-5 animate-spin text-muted-foreground" />
+        </div>
+      );
+    }
+    if (gate.status === "error") {
+      return (
+        <div className="grid h-[calc(100svh-2.75rem)] place-items-center px-4">
+          <ErrorState message="Could not load this strategy." detail={gate.detail} onRetry={gate.retry} />
+        </div>
+      );
+    }
+    if (!matchedTemplate) {
+      return (
+        <div className="grid h-[calc(100svh-2.75rem)] place-items-center px-4" data-testid="strategy-not-found">
+          <ErrorState
+            message={`There's no strategy "${templateKey ?? ""}" here.`}
+            detail="The link may be wrong, the strategy may have been deleted, or it belongs to another sector."
+          />
+        </div>
+      );
+    }
+  }
 
   return (
     <MotionConfig reducedMotion="user">
@@ -862,38 +920,16 @@ export function LiveStrategyBuilder({
           {/* Primary Center Canvas */}
           <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
             {mode === "build" ? (
-              <>
-                {/* BUILD MODE: 100% Unobstructed React Flow Canvas */}
-                <div className="relative min-h-0 flex-1 overflow-hidden bg-background">
-                  <LiveFlow
-                    doc={doc}
-                    onChangeDoc={setDoc}
-                    mode={mode}
-                    nav={nav}
-                    check={check}
-                    missions={missions}
-                    testView={testView}
-                  />
-                </div>
-
-                {/* Collapsible Bottom Market Chart Drawer (Collapsed by default in Build) */}
-                <div className="shrink-0 border-t border-border/70 bg-card/40">
-                  <button
-                    type="button"
-                    onClick={toggleBottom}
-                    className="flex h-8 w-full cursor-pointer items-center justify-between px-3 text-[11px] text-muted-foreground transition-colors hover:bg-muted/30 hover:text-foreground"
-                  >
-                    <span className="inline-flex items-center gap-2 font-mono">
-                      <TrendingUp className="size-3.5" />
-                      <span>
-                        Market chart · {pairLabel} · {activeTimeframe}
-                        {resolvedThreadLabel ? ` · ${resolvedThreadLabel}` : ""}
-                      </span>
-                    </span>
-                    {bottomOpen ? <ChevronDown className="size-3.5" /> : <ChevronUp className="size-3.5" />}
-                  </button>
-                  {bottomOpen ? (
-                    <div className="h-[260px] border-t border-border/60">
+              <BottomPanelSplit
+                  id="strategy-build"
+                  open={bottomOpen}
+                  panel={
+                <BottomPanel
+                  open={bottomOpen}
+                  label="Market chart"
+                  testId="strategy-bottom-panel"
+                >
+                    <div className="h-full">
                       <LiveChart
                         doc={doc}
                         feeds={marketFeeds}
@@ -916,93 +952,50 @@ export function LiveStrategyBuilder({
                         onStopLevelDrag={handleStopLevelDrag}
                       />
                     </div>
-                  ) : null}
-                </div>
-              </>
-            ) : (
-              <>
-                {/* TEST & LIVE MODES: Full-Bleed TradingView Candlestick Chart */}
-                <div className="relative min-h-0 flex-1 overflow-hidden">
-                  <LiveChart
+                </BottomPanel>
+                  }
+                >
+                {/* BUILD MODE: 100% Unobstructed React Flow Canvas */}
+                <div className="relative min-h-0 flex-1 overflow-hidden bg-background">
+                  <LiveFlow
                     doc={doc}
-                    feeds={marketFeeds}
+                    onChangeDoc={setDoc}
                     mode={mode}
-                    testView={testView}
-                    activeFeedId={activeFeed?.id}
-                    onActiveFeedChange={(id) => {
-                      setSelectedRoomKey(id);
-                      setChartTimeframe(null);
-                      setChartMeta(null);
-                    }}
-                    timeframeOverride={chartTimeframe ?? undefined}
-                    onSelectTimeframe={setChartTimeframe}
-                    backtestInterval={lastBacktestInterval ?? undefined}
-                    running={
-                      mode === "test" && testRunning
-                        ? { roomKey: activeFeed?.roomKey, interval: lastBacktestInterval ?? activeTimeframe }
-                        : null
-                    }
-                    orbId={selectedOrb?.id}
+                    nav={nav}
+                    check={check}
                     missions={missions}
-                    overlay={chartOverlay}
-                    onMetaChange={setChartMeta}
-                    onStopLevelDrag={handleStopLevelDrag}
+                    testView={testView}
                   />
                 </div>
-
-                {/* TradingView Strategy Tester Bottom Drawer */}
-                <div className="shrink-0 border-t border-border/70 bg-card/40">
-                  <div className="flex h-8 items-center justify-between px-3">
-                    <div className="flex h-full items-center gap-4" role="tablist" aria-label="Bottom panel">
-                      {(
-                        [
-                          { id: "flow", label: "Flow" },
-                          {
-                            id: "ledger",
-                            label:
-                              mode === "test"
-                                ? `Fills (${testFills.length})`
-                                : `Missions (${missions.length})`,
-                          },
-                          { id: "journal", label: `Journal (${journal.length})` },
-                        ] as const
-                      ).map((t) => {
-                        const active = bottomOpen && drawerTab === t.id;
-                        return (
-                          <button
-                            key={t.id}
-                            type="button"
-                            role="tab"
-                            aria-selected={active}
-                            onClick={() => {
-                              setDrawerTab(t.id);
-                              setBottomOpen(true);
-                            }}
-                            className={cn(
-                              "relative -mb-px flex h-full cursor-pointer items-center text-[11.5px] transition-colors",
-                              active
-                                ? "font-semibold text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-primary"
-                                : "font-medium text-muted-foreground hover:text-foreground",
-                            )}
-                          >
+              </BottomPanelSplit>
+            ) : (
+              <BottomPanelSplit
+                  id="strategy-run"
+                  open={bottomOpen}
+                  panel={
+                <BottomPanel
+                  open={bottomOpen}
+                  label="Bottom panel"
+                  testId="strategy-bottom-panel"
+                  header={
+                    <Tabs value={drawerTab} onValueChange={(v) => setDrawerTab(v as DrawerTab)} className="h-full">
+                      <TabsList variant="line" className="h-full" aria-label="Bottom panel">
+                        {(
+                          [
+                            { id: "flow", label: "Flow" },
+                            { id: "ledger", label: mode === "test" ? `Fills (${testFills.length})` : `Missions (${missions.length})` },
+                            { id: "journal", label: `Journal (${strategyJournal.length})` },
+                          ] as const
+                        ).map((t) => (
+                          <TabsTrigger key={t.id} value={t.id} className="text-xs">
                             {t.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={toggleBottom}
-                      aria-label={bottomOpen ? "Collapse bottom drawer" : "Expand bottom drawer"}
-                      className="grid size-6 place-items-center rounded text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
-                    >
-                      {bottomOpen ? <ChevronDown className="size-3.5" /> : <ChevronUp className="size-3.5" />}
-                    </button>
-                  </div>
-
-                  {bottomOpen ? (
-                    <div className="h-[228px] overflow-hidden border-t border-border/60 bg-background">
+                          </TabsTrigger>
+                        ))}
+                      </TabsList>
+                    </Tabs>
+                  }
+                >
+                    <div className="h-full overflow-hidden bg-background">
                       {drawerTab === "flow" ? (
                         <LiveFlow
                           doc={doc}
@@ -1022,17 +1015,9 @@ export function LiveStrategyBuilder({
                                   ? `Running backtest #${testView.id} (${testView.state}) across ${testRangeDays}d of ${lastBacktestInterval ?? activeTimeframe} bars…`
                                   : `Starting backtest across ${testRangeDays}d of ${activeTimeframe} bars…`}
                               </div>
-                            ) : testView?.state === "failed" ? (
-                              <div className="flex h-full flex-col items-center justify-center gap-1 px-6 text-center text-xs">
-                                <span className="font-semibold text-destructive">Backtest #{testView.id} failed</span>
-                                <span className="max-w-xl font-mono text-[11px] text-muted-foreground">
-                                  {testView.reason || "No error reason returned by host."}
-                                </span>
-                              </div>
-                            ) : testError ? (
-                              <div className="flex h-full flex-col items-center justify-center gap-1 px-6 text-center text-xs">
-                                <span className="font-semibold text-destructive">Could not launch backtest</span>
-                                <span className="max-w-xl font-mono text-[11px] text-muted-foreground">{testError}</span>
+                            ) : testView?.state === "failed" || testError ? (
+                              <div className="flex h-full items-center justify-center px-6 text-center text-xs text-muted-foreground">
+                                No fills. The Test panel says why this run didn't finish.
                               </div>
                             ) : testFills.length === 0 ? (
                               <div className="flex h-full flex-col items-center justify-center gap-1.5 px-6 text-center text-xs text-muted-foreground">
@@ -1042,14 +1027,14 @@ export function LiveStrategyBuilder({
                                     : "Click Run Backtest to replay historical venue bars and plot entries, stops, and P&L on the chart."}
                                 </span>
                                 {testRefusals.length > 0 ? (
-                                  <span className="font-mono text-[11px] text-amber-500">
+                                  <span className="text-xs text-amber-500">
                                     {testRefusals.length} order refusal(s): {testRefusals[0]?.reason}
                                   </span>
                                 ) : null}
                               </div>
                             ) : (
                               <table className="w-full text-left font-mono text-[11.5px] tabular-nums">
-                                <thead className="sticky top-0 border-b border-border/60 bg-card/90 text-[10px] text-muted-foreground uppercase">
+                                <thead className="sticky top-0 border-b border-border/60 bg-card/90 text-xs font-medium text-muted-foreground">
                                   <tr>
                                     <th className="px-4 py-2 font-medium">#</th>
                                     <th className="px-4 py-2 font-medium">Time</th>
@@ -1144,13 +1129,13 @@ export function LiveStrategyBuilder({
                         )
                       ) : (
                         <div className="h-full overflow-y-auto px-4 py-2.5">
-                          {journal.length === 0 ? (
+                          {strategyJournal.length === 0 ? (
                             <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
                               No durable journal entries recorded yet.
                             </div>
                           ) : (
                             <div className="divide-y divide-border/50 font-mono text-[11px]">
-                              {journal
+                              {strategyJournal
                                 .slice(-40)
                                 .reverse()
                                 .map((row) => (
@@ -1169,22 +1154,50 @@ export function LiveStrategyBuilder({
                         </div>
                       )}
                     </div>
-                  ) : null}
+                </BottomPanel>
+                  }
+                >
+                {/* TEST & LIVE MODES: Full-Bleed TradingView Candlestick Chart */}
+                <div className="relative min-h-0 flex-1 overflow-hidden">
+                  <LiveChart
+                    doc={doc}
+                    feeds={marketFeeds}
+                    mode={mode}
+                    testView={testView}
+                    activeFeedId={activeFeed?.id}
+                    onActiveFeedChange={(id) => {
+                      setSelectedRoomKey(id);
+                      setChartTimeframe(null);
+                      setChartMeta(null);
+                    }}
+                    timeframeOverride={chartTimeframe ?? undefined}
+                    onSelectTimeframe={setChartTimeframe}
+                    backtestInterval={lastBacktestInterval ?? undefined}
+                    running={
+                      mode === "test" && testRunning
+                        ? { roomKey: activeFeed?.roomKey, interval: lastBacktestInterval ?? activeTimeframe }
+                        : null
+                    }
+                    orbId={selectedOrb?.id}
+                    missions={missions}
+                    overlay={chartOverlay}
+                    onMetaChange={setChartMeta}
+                    onStopLevelDrag={handleStopLevelDrag}
+                  />
                 </div>
-              </>
+              </BottomPanelSplit>
             )}
           </main>
 
           {/* Flat Docked Right Inspector Rail */}
           {inspectorOpen ? (
-            <aside className="flex w-[320px] shrink-0 flex-col overflow-hidden border-l border-border/70 bg-card/40">
-              {/* Compact Sticky Strategy Header (folded from removed top workspace bar) */}
-              <div
-                className="sticky top-0 z-20 shrink-0 space-y-2 border-b border-border/70 bg-card/90 px-3 py-2.5 backdrop-blur-md"
-                data-testid="strategy-inspector-header"
-              >
-                {/* Row 1: Name + deployment/kill pills + overflow menu */}
-                <div className="flex items-center gap-1.5">
+            <RightPane
+              label="Strategy"
+              testId="strategy-right-pane"
+              className="[&_[data-slot=button]]:font-sans [&_[data-slot=button]]:font-medium"
+              toggles={<PaneToggles />}
+              title={
+                <>
                   <div className="min-w-0 flex-1">
                     {mode === "build" ? (
                       <input
@@ -1198,20 +1211,9 @@ export function LiveStrategyBuilder({
                         {doc.name}
                       </h1>
                     )}
-                    <div className="mt-0.5 flex items-center gap-1.5">
-                      <span className="truncate font-mono text-[10.5px] text-muted-foreground/80">
-                        {tickerMeta}
-                      </span>
-                      {statusMsg ? (
-                        <span className="shrink-0 font-mono text-[10.5px] text-primary">
-                          · {statusMsg}
-                        </span>
-                      ) : null}
-                    </div>
                   </div>
-
                   {activeDeployment ? (
-                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-muted/70 px-1.5 py-0.5 font-mono text-[9.5px] font-medium text-foreground">
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-muted/70 px-2 py-0.5 text-[11px] font-medium text-foreground">
                       <span
                         className={cn(
                           "size-1.5 rounded-full",
@@ -1226,16 +1228,6 @@ export function LiveStrategyBuilder({
                     </span>
                   ) : null}
 
-                  {relevantKills.length > 0 ? (
-                    <button
-                      type="button"
-                      onClick={() => setModal("kill")}
-                      className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full bg-destructive/15 px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-destructive transition-colors hover:bg-destructive/20"
-                    >
-                      <OctagonX className="size-3" />
-                      {relevantKills.length}
-                    </button>
-                  ) : null}
 
                   {/* Overflow Menu (`⋯`) */}
                   <div className="relative shrink-0" ref={menuRef}>
@@ -1256,26 +1248,44 @@ export function LiveStrategyBuilder({
                       <div className="absolute top-full right-0 z-50 mt-1.5 w-56 overflow-hidden rounded-xl bg-popover p-1 text-xs text-popover-foreground ring-1 ring-inset ring-border shadow-xl">
                         <button
                           type="button"
+                          disabled={duplicating || isNew}
                           onClick={() => {
-                            setModal("json");
+                            void handleDuplicate();
                             setMenuOpen(false);
                           }}
-                          className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-muted/70"
+                          className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-muted/70 disabled:cursor-default disabled:opacity-50"
+                          data-testid="duplicate-strategy"
                         >
-                          <Braces className="size-3.5 text-muted-foreground" />
-                          Inspect JSON
+                          <CopyPlus className="size-3.5 text-muted-foreground" />
+                          {duplicating ? "Duplicating…" : "Duplicate"}
                         </button>
                         <button
                           type="button"
                           onClick={() => {
-                            nav.go({ dev: nav.search.dev ? undefined : true });
+                            nav.go({ page: nav.search.page === "dev" ? undefined : "dev" });
                             setMenuOpen(false);
                           }}
                           className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-muted/70"
                         >
                           <Code2 className="size-3.5 text-muted-foreground" />
-                          <span>Dev mode</span>
-                          {nav.search.dev ? <Check className="ml-auto size-3.5 text-primary" /> : null}
+                          <span>Developer view</span>
+                          {nav.search.page === "dev" ? <Check className="ml-auto size-3.5 text-primary" /> : null}
+                        </button>
+                        <div className="my-1 h-px bg-border/60" />
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setModal("fidelity");
+                            setMenuOpen(false);
+                          }}
+                          className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-muted/70"
+                        >
+                          <AlertTriangle className="size-3.5 text-muted-foreground" />
+                          <span>Fidelity gaps</span>
+                          <span className="ml-auto font-mono text-[10.5px] text-muted-foreground tabular-nums">
+                            {fidelityCount}
+                          </span>
                         </button>
                         <button
                           type="button"
@@ -1297,21 +1307,7 @@ export function LiveStrategyBuilder({
                         <button
                           type="button"
                           onClick={() => {
-                            setModal("fidelity");
-                            setMenuOpen(false);
-                          }}
-                          className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-muted/70"
-                        >
-                          <AlertTriangle className="size-3.5 text-muted-foreground" />
-                          <span>Fidelity gaps</span>
-                          <span className="ml-auto font-mono text-[10.5px] text-muted-foreground tabular-nums">
-                            {fidelityCount}
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setModal("sweep");
+                            nav.go({ page: "sweep" });
                             setMenuOpen(false);
                           }}
                           className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-muted/70"
@@ -1322,7 +1318,7 @@ export function LiveStrategyBuilder({
                         <button
                           type="button"
                           onClick={() => {
-                            setModal("compare");
+                            nav.go({ page: "compare" });
                             setMenuOpen(false);
                           }}
                           className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-muted/70"
@@ -1376,164 +1372,179 @@ export function LiveStrategyBuilder({
                           </button>
                         ) : null}
 
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setModal("kill");
-                            setMenuOpen(false);
-                          }}
-                          className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-destructive hover:bg-destructive/10"
-                        >
-                          <OctagonX className="size-3.5" />
-                          Kill switch{kills.length ? ` (${kills.length})` : ""}
-                        </button>
                       </div>
                     ) : null}
                   </div>
-                </div>
+                                </>
+              }
+            >
+              {nav.search.page ? (
+                <PanePageView
+                  page={nav.search.page}
+                  nav={nav}
+                  doc={doc}
+                  onChangeDoc={setDoc}
+                  testView={testView}
+                  deployment={activeDeployment}
+                  sectorId={sectorId}
+                  templateId={matchedTemplate?.template_id}
+                />
+              ) : (
+              <>
+              {/* The panel mirrors the left sidebar: the same surface, one 16px gutter, buttons in the body font. */}
+              <div
+                className="shrink-0 space-y-2.5 border-b border-sidebar-border px-4 pt-2.5 pb-3"
+                data-testid="strategy-inspector-header"
+              >
+                {/* Only what needs you: the check's issues and unsaved edits. A clean, saved strategy shows nothing here. */}
+                {(!checking && check && !check.passed) || dirty || saving || statusMsg ? (
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      {!checking && check && !check.passed ? (
+                        <button
+                          type="button"
+                          onClick={() => setModal("checks")}
+                          className="-mx-1 inline-flex h-5 shrink-0 cursor-pointer items-center gap-1 rounded bg-destructive/12 px-1 text-[11px] font-medium text-destructive transition-colors hover:bg-destructive/18"
+                          title="See what the composer check refused"
+                        >
+                          <AlertTriangle className="size-3" />
+                          <span className="tabular-nums">
+                            {refusals.length} {refusals.length === 1 ? "issue" : "issues"}
+                          </span>
+                        </button>
+                      ) : null}
+                      <SaveState saving={saving} dirty={dirty} message={statusMsg} onSave={handleSave} />
+                    </div>
+                ) : null}
 
-                {/* Row 2: Build / Test / Live Mode Switcher */}
-                <div
-                  className="grid h-7 grid-cols-3 items-center rounded-lg bg-muted/60 p-0.5 ring-1 ring-inset ring-border/60"
-                  role="tablist"
-                  aria-label="Studio mode"
-                >
-                  {(["build", "test", "live"] as BuilderMode[]).map((m) => {
-                    const active = mode === m;
-                    return (
-                      <button
-                        key={m}
-                        type="button"
-                        role="tab"
-                        aria-selected={active}
-                        onClick={() => nav.go({ mode: m, mission: undefined })}
-                        className={cn(
-                          "flex h-6 cursor-pointer items-center justify-center gap-1.5 rounded-md text-[11.5px] font-medium capitalize transition-colors",
-                          active
-                            ? "bg-card text-foreground shadow-2xs ring-1 ring-inset ring-border/70"
-                            : "text-muted-foreground hover:text-foreground",
-                        )}
-                      >
+                {/* Row 2: the mode tabs (the shadcn Tabs atom, as on History) */}
+                <Tabs value={mode} onValueChange={(v) => nav.go({ mode: v as BuilderMode, mission: undefined })}>
+                  <TabsList className="h-8 w-full" aria-label="Studio mode">
+                    {(["build", "test", "live"] as BuilderMode[]).map((m) => (
+                      <TabsTrigger key={m} value={m} className="text-xs capitalize">
                         {m === "live" && activeDeployment?.state === "deployed" ? (
                           <span className="size-1.5 rounded-full bg-emerald-500" />
                         ) : null}
                         {m}
-                      </button>
-                    );
-                  })}
-                </div>
+                      </TabsTrigger>
+                    ))}
+                  </TabsList>
+                </Tabs>
+              </div>
 
-                {/* Row 3: Ready + Save + Primary CTA */}
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setModal("checks")}
-                    className={cn(
-                      "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2 text-[11px] font-medium transition-colors",
-                      checking
-                        ? "text-muted-foreground hover:bg-muted/60"
-                        : check?.passed
-                          ? "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
-                          : "bg-destructive/12 text-destructive hover:bg-destructive/18",
-                    )}
-                    title="Inspect composer validation checks"
-                  >
-                    {checking ? (
-                      <span>Checking…</span>
-                    ) : check?.passed ? (
-                      <>
-                        <span className="size-1.5 rounded-full bg-emerald-500" />
-                        <span>Ready</span>
-                      </>
-                    ) : (
-                      <>
-                        <AlertTriangle className="size-3" />
-                        <span className="tabular-nums">
-                          {refusals.length} {refusals.length === 1 ? "issue" : "issues"}
-                        </span>
-                      </>
-                    )}
-                  </button>
+              <motion.div
+                key={panelKey}
+                initial={panelMounted.current ? { opacity: 0, transform: "translateY(4px)" } : false}
+                animate={{ opacity: 1, transform: "translateY(0px)" }}
+                transition={{ duration: 0.14, ease: [0.23, 1, 0.32, 1] }}
+                className="min-h-0 flex-1 overflow-hidden"
+              >
+                {mode === "live" && !nav.search.block && !nav.search.source && nav.search.mission == null ? (
+                  <LivePanel
+                    deployment={activeDeployment}
+                    orb={orbs.find((o) => o.id === activeDeployment?.orb_id) ?? null}
+                    missions={missions}
+                    onPauseToggle={handlePauseToggle}
+                    onOpenModal={(m) => setModal(m)}
+                    onOpenPage={(page) => nav.go({ page })}
+                    onSelectMission={(id) => nav.go({ mission: id, block: undefined, source: undefined })}
+                  />
+                ) : mode === "test" && !nav.search.block && !nav.search.source && nav.search.mission == null ? (
+                  <TestPanel
+                    testView={testView}
+                    running={testRunning}
+                    launching={launchingTest}
+                    launchError={testError}
+                    rangeDays={testRangeDays}
+                    rangeOptions={TEST_RANGE_OPTIONS}
+                    onRangeDays={setTestRangeDays}
+                    scoutPass={scoutPass}
+                    onScoutPass={setScoutPass}
+                    kpis={testKpis}
+                    barsReplayed={replayedBarsCount}
+                    fidelityGaps={Array.isArray(report?.fidelity_gaps) ? (report.fidelity_gaps as string[]) : []}
+                    versionId={savedVersionId ?? activeDeployment?.version_id}
+                    venue={resolvedThreadLabel}
+                    pair={activeFeed?.pairLabel ?? null}
+                    rangeChecks={rangeChecks}
+                    onRecheck={recheckRanges}
+                    recordedScout={recordedScout}
+                    interval={lastBacktestInterval ?? activeTimeframe}
+                    onRun={handleRunTest}
+                    onCancel={handleCancelTest}
+                    onDeploy={() => setModal("deploy")}
+                    deployed={Boolean(activeDeployment)}
+                    onOpenModal={(m) => setModal(m)}
+                    onOpenPage={(page) => nav.go({ page })}
+                    netOf={(t) => {
+                      const graded = parseBacktestFills(t.report).filter((f) => f.pnl !== null);
+                      return graded.length ? graded.reduce((sum, f) => sum + (f.pnl ?? 0), 0) : null;
+                    }}
+                    onPickTest={(t) => {
+                      void readTest(t.id).then(setTestView).catch(() => setTestView(t));
+                    }}
+                  />
+                ) : (
+                  <LiveDetailsPanel
+                    doc={doc}
+                    onChangeDoc={setDoc}
+                    mode={mode}
+                    nav={nav}
+                    check={check}
+                    sectorId={sectorId}
+                    templateId={matchedTemplate?.template_id}
+                    deployment={activeDeployment}
+                    orbs={orbs}
+                    selectedOrbId={selectedOrbId}
+                    onSelectOrb={setSelectedOrbId}
+                    threads={threads}
+                    missions={missions}
+                    journal={strategyJournal}
+                    onRefreshLive={refreshLive}
+                    onDeploy={() => setModal("deploy")}
+                  />
+                )}
+              </motion.div>
+              </>
+              )}
 
-                  <button
-                    type="button"
-                    disabled={saving}
-                    onClick={handleSave}
-                    title="Save strategy (Cmd/Ctrl+S)"
-                    className="ml-auto inline-flex h-7 cursor-pointer items-center gap-1 rounded-md px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground active:scale-[0.97] disabled:opacity-40"
-                  >
-                    <Save className="size-3.5" />
-                    <span>{saving ? "Saving…" : "Save"}</span>
-                  </button>
-
+              {/* The mode's main action, always in the same place: the bottom of the panel. */}
+              {mode !== "build" && !nav.search.page && !nav.search.block && !nav.search.source && nav.search.mission == null ? (
+                <div className="flex shrink-0 gap-2 border-t border-sidebar-border px-4 py-3" data-testid="panel-actions">
                   {mode === "test" ? (
-                    testView && (testView.state === "running" || testView.state === "queued") ? (
-                      <button
-                        type="button"
-                        onClick={handleCancelTest}
-                        className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg bg-destructive px-2.5 text-xs font-medium text-destructive-foreground transition-[opacity,transform] hover:opacity-92 active:scale-[0.97]"
-                      >
-                        <Square className="size-3" />
-                        Cancel #{testView.id}
-                      </button>
+                    testRunning ? (
+                      <Button variant="outline" className="flex-1" onClick={handleCancelTest} disabled={!testView}>
+                        <Square className="size-3.5" />
+                        {testView ? `Cancel test #${testView.id}` : "Starting…"}
+                      </Button>
                     ) : (
-                      <button
-                        type="button"
-                        disabled={launchingTest}
+                      <Button
+                        className="flex-1"
+                        variant={runBlocked ? "outline" : "default"}
                         onClick={handleRunTest}
-                        className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg bg-primary px-2.5 text-xs font-medium text-primary-foreground shadow-xs transition-[opacity,transform] hover:opacity-92 active:scale-[0.97] disabled:opacity-50"
+                        disabled={launchingTest || runBlocked}
+                        data-testid="run-backtest"
                       >
-                        <Play className="size-3" />
-                        {launchingTest ? "Starting…" : "Run Backtest"}
-                      </button>
+                        {launchingTest ? <Loader2 className="size-3.5 animate-spin" /> : <Play className="size-3.5" />}
+                        {launchingTest ? "Starting…" : "Run backtest"}
+                      </Button>
                     )
-                  ) : mode === "live" && activeDeployment ? (
-                    <button
-                      type="button"
-                      onClick={handlePauseToggle}
-                      className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg bg-primary px-2.5 text-xs font-medium text-primary-foreground shadow-xs transition-[opacity,transform] hover:opacity-92 active:scale-[0.97]"
-                    >
-                      {activeDeployment.state === "paused" ? (
-                        <Play className="size-3" />
-                      ) : (
-                        <Pause className="size-3" />
-                      )}
-                      {activeDeployment.state === "paused" ? "Resume" : "Pause"}
-                    </button>
+                  ) : activeDeployment && (activeDeployment.state === "deployed" || activeDeployment.state === "paused") ? (
+                    <>
+                      <Button variant={mode === "live" ? "default" : "outline"} className="flex-1" onClick={handlePauseToggle}>
+                        {activeDeployment.state === "paused" ? <Play className="size-3.5" /> : <Pause className="size-3.5" />}
+                        {activeDeployment.state === "paused" ? "Resume" : "Pause"}
+                      </Button>
+                    </>
                   ) : (
-                    <button
-                      type="button"
-                      onClick={() => setModal("deploy")}
-                      data-testid="launch-freestyle-button"
-                      className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg bg-primary px-2.5 text-xs font-medium text-primary-foreground shadow-xs transition-[opacity,transform] hover:opacity-92 active:scale-[0.97]"
-                    >
-                      <Rocket className="size-3" />
-                      Deploy
-                    </button>
+                    <>
+                      <Button className="flex-1" onClick={() => setModal("deploy")} data-testid="launch-freestyle-button">
+                        <Rocket className="size-3.5" /> Deploy
+                      </Button>
+                    </>
                   )}
                 </div>
-              </div>
-
-              <div className="min-h-0 flex-1 overflow-hidden">
-                <LiveDetailsPanel
-                  doc={doc}
-                  onChangeDoc={setDoc}
-                  mode={mode}
-                  nav={nav}
-                  check={check}
-                  sectorId={sectorId}
-                  templateId={matchedTemplate?.template_id}
-                  deployment={activeDeployment}
-                  orbs={orbs}
-                  selectedOrbId={selectedOrbId}
-                  onSelectOrb={setSelectedOrbId}
-                  threads={threads}
-                  missions={missions}
-                  journal={journal}
-                  onRefreshLive={refreshLive}
-                />
-              </div>
-            </aside>
+              ) : null}
+            </RightPane>
           ) : null}
         </div>
 
@@ -1549,7 +1560,6 @@ export function LiveStrategyBuilder({
           deployment={activeDeployment}
           orbs={orbs}
           selectedOrbId={selectedOrbId}
-          kills={kills}
           issues={issues}
           onRefreshLive={refreshLive}
           onDeployed={(d) => {

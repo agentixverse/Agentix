@@ -1,0 +1,289 @@
+{
+  "agentix": 1,
+  "name": "sol-pullback",
+  // Prose for the scout (the AI agent). It reads this whenever a block asks it something.
+  "directions": "Buy SOL dips inside an uptrend. Smaller when volatile. Out on stop, target, stall or bad news.",
+  // How often a new mission (one attempt at one trade) may start.
+  "explore": { "every": "1h" },
+
+  "connections": {
+    // ── ROOM: live data a thread broadcasts. Here, hourly bars from the binance thread ──
+    "bars": {
+      "room": "market.binance.{assets}.bar.1h", // {assets} is filled from the list below
+      "assets": [["binance:SOL", "binance:USDT"]], // a list of lists: one for one coin, 50 for 50 coins
+      "last": 100, // the newest 100 bars; bars.body[0] is the newest
+      "wake": "each", // every new bar wakes the strategy
+    },
+
+    // ── FUNCTION: calling a tool on a data thread. Here, the indicators thread (TA-Lib) ──
+    // Each is computed fresh on every new bar, BEFORE any block runs, so all blocks see the same answer.
+    // "input" is CEL that builds the tool's arguments from other connections.
+    "ema50": {
+      "function": "indicators.ema", // thread "indicators", tool "ema"
+      "when": "bars", // recompute when `bars` gets a new item
+      "deadline": "2s", // later than this, any block reading it "can't say" for this bar
+      "input": "{'real': bars.body.map(b, b.close), 'time_period': 50}",
+    },
+    "rsi14": {
+      "function": "indicators.rsi",
+      "when": "bars",
+      "deadline": "2s",
+      "input": "{'real': bars.body.map(b, b.close), 'time_period': 14}",
+    },
+    "atr14": {
+      "function": "indicators.atr",
+      "when": "bars",
+      "deadline": "2s",
+      "input": "{'high': bars.body.map(b, b.high), 'low': bars.body.map(b, b.low), 'close': bars.body.map(b, b.close), 'time_period': 14}",
+    },
+
+    // ── ROOM from a data thread: news sentiment, data.<thread>.<topic> ──
+    "news": {
+      "room": "data.cryptonews.news-sol",
+      "last": 5,
+      "wake": "each",
+      "in_test": "pass", // a backtest has no news history: blocks reading this just pass
+    },
+
+    // ── VALUES: three kinds, by who sets them ──
+    "risk_atr": {
+      // "written": fixed in the file; changing it makes a new version
+      "value": { "type": "number" },
+      "set_by": "written",
+      "is": 2.0,
+    },
+    "size": {
+      // "scout": the AI picks it at run time, inside these bounds; each pick journaled
+      "value": { "type": "number", "minimum": 0.5, "maximum": 5 },
+      "set_by": "scout",
+    },
+    "max_hold_ms": {
+      // "open": you fill it in before deploying
+      "value": { "type": "number", "exclusiveMinimum": 0 },
+      "set_by": "open",
+    },
+    "instruments": {
+      // the venue's price tick, for the snap modifier below
+      "value": { "type": "object" },
+      "set_by": "written",
+      "is": { "tick": 0.01, "scale": 100.0 },
+    },
+
+    // ── TRADE: where orders go ──
+    "venue": {
+      "trade": "binance",
+      "mode": "spot",
+      "assets": ["binance:SOL", "binance:USDT"],
+      "modifiers": {
+        // Your own CEL, run on every order on its way out. `data` is the order.
+        // This snaps a stop's price up onto the venue's tick. Agentix never snaps for you.
+        "out": [
+          "data.type == 'stop_loss' ? {'side': data.side, 'type': data.type, 'qty': data.qty, 'trigger_price': double(int(double(int(data.trigger_price / instruments.tick + 0.999999999)) * instruments.tick * instruments.scale + 0.5)) / instruments.scale} : data",
+        ],
+      },
+    },
+  },
+
+  // ── THE TREE: groups (line / if / all) holding blocks (logic / listen / order) ──
+  "tree": {
+    "id": "sp_1",
+    "type": "line",
+    "title": "sol pullback", // line: children run in order
+    "children": [
+      // 1.1 LOGIC: a CEL formula; true passes, and the next block in the line starts listening.
+      {
+        "id": "sp_2",
+        "type": "logic",
+        "title": "uptrend",
+        "pass": "bars.body[0].close > ema50.body[0]",
+      },
+
+      // 1.2 LOGIC with a STORE: when it passes, `keep` saves values that later blocks can read.
+      {
+        "id": "sp_3",
+        "type": "logic",
+        "title": "pullback",
+        "pass": "rsi14.body[0] < 35.0", // decimals written as 35.0, never 35 (cel rule 9)
+        "keep": {
+          "low": "bars.body[0].low",
+          "atr": "atr14.body[0]",
+          "at": "bars.body[0].time",
+        },
+      },
+
+      // 1.3 LOGIC that ASKS THE SCOUT: no formula; the AI fills `size` within its bounds.
+      {
+        "id": "sp_4",
+        "type": "logic",
+        "title": "pick size",
+        "asks_scout": "size",
+        "directions": "Pick a size. Smaller if recent news is mixed.",
+        "ask": { "deadline": "20s", "catch": "up" },
+      }, // no answer in 20s: this group fails upward
+
+      // 1.4 IF: branches with guards, read top to bottom; the last, with no guard, is the else.
+      {
+        "id": "sp_5",
+        "type": "if",
+        "children": [
+          {
+            "id": "sp_6",
+            "title": "calm",
+            "guard": "$('#pullback')[0].store.atr / bars.body[0].close < 0.03", // reads ANOTHER block's store
+            "children": [
+              {
+                "id": "sp_7",
+                "type": "order",
+                "title": "buy full",
+                "tags": ["buys"],
+                "via": "venue",
+                "bound": "once",
+                "fields": {
+                  "side": "buy",
+                  "type": "market",
+                  "qty": { "cel": "size" },
+                },
+                "ask": { "deadline": "30s", "catch": { "retry": 3 } },
+                "no_return": true,
+              },
+            ],
+          }, // once filled, every block before it is locked
+          {
+            "id": "sp_8",
+            "title": "volatile",
+            "children": [
+              {
+                "id": "sp_9",
+                "type": "order",
+                "title": "buy half",
+                "tags": ["buys"],
+                "via": "venue",
+                "bound": "once",
+                "fields": {
+                  "side": "buy",
+                  "type": "market",
+                  "qty": { "cel": "size / 2.0" },
+                },
+                "ask": { "deadline": "30s", "catch": { "retry": 3 } },
+                "no_return": true,
+              },
+            ],
+          },
+        ],
+      },
+
+      // 1.5 ALL: every child listens at the same time. The four exits race; the first one out wins.
+      {
+        "id": "sp_10",
+        "type": "all",
+        "title": "manage",
+        "children": [
+          // 1.5·1 a STOP resting at the venue. "held" = sell exactly what this trade holds.
+          {
+            "id": "sp_11",
+            "type": "order",
+            "title": "stop",
+            "tags": ["exits"],
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "sell",
+              "type": "stop_loss",
+              "qty": "held",
+              "trigger_price": {
+                "cel": "$('#pullback')[0].store.low - risk_atr * $('#pullback')[0].store.atr",
+              },
+            },
+            "ask": { "deadline": "30s", "catch": { "retry": 3 } },
+            "on_pass": [[".exits", "active", false]],
+          }, // TARGETING: switch off every block tagged "exits"
+
+          // 1.5·2 a TARGET as logic, then a market sell (a line inside the all)
+          {
+            "id": "sp_12",
+            "type": "line",
+            "children": [
+              {
+                "id": "sp_13",
+                "type": "logic",
+                "title": "target hit",
+                "pass": "bars.body[0].close >= $('#pullback')[0].store.low + 3.0 * risk_atr * $('#pullback')[0].store.atr",
+              },
+              {
+                "id": "sp_14",
+                "type": "order",
+                "title": "take profit",
+                "tags": ["exits"],
+                "via": "venue",
+                "bound": "once",
+                "fields": { "side": "sell", "type": "market", "qty": "held" }, // the door cancels the resting stop first
+                "ask": { "deadline": "30s", "catch": { "retry": 3 } },
+                "on_pass": [[".exits", "active", false]],
+              },
+            ],
+          },
+
+          // 1.5·3 a TIME EXIT: held too long without hitting stop or target
+          {
+            "id": "sp_15",
+            "type": "line",
+            "children": [
+              {
+                "id": "sp_16",
+                "type": "logic",
+                "title": "stalled",
+                "pass": "bars.body[0].time - $('#pullback')[0].store.at >= max_hold_ms",
+              },
+              {
+                "id": "sp_17",
+                "type": "order",
+                "title": "time exit",
+                "tags": ["exits"],
+                "via": "venue",
+                "bound": "once",
+                "fields": { "side": "sell", "type": "market", "qty": "held" },
+                "ask": { "deadline": "30s", "catch": { "retry": 3 } },
+                "on_pass": [[".exits", "active", false]],
+              },
+            ],
+          },
+
+          // 1.5·4 LISTEN: reacts to the news room, tells the scout, then asks YOU before selling
+          {
+            "id": "sp_18",
+            "type": "line",
+            "children": [
+              {
+                "id": "sp_19",
+                "type": "listen",
+                "title": "bad news",
+                "on": "news",
+                "notify": true,
+                "pass": "news.body[0].score < -0.5",
+                "directions": "Tell me what the news was.",
+              },
+              {
+                "id": "sp_20",
+                "type": "logic",
+                "title": "confirm exit",
+                "asks_user": "go", // a go/no-go for you
+                "ask": { "deadline": "15m", "catch": "end_group" },
+              },
+              {
+                "id": "sp_21",
+                "type": "order",
+                "title": "news exit",
+                "tags": ["exits"],
+                "via": "venue",
+                "bound": "once",
+                "fields": { "side": "sell", "type": "market", "qty": "held" },
+                "ask": { "deadline": "30s", "catch": { "retry": 3 } },
+                "on_pass": [[".exits", "active", false]],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+}

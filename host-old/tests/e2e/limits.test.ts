@@ -68,7 +68,7 @@ describe("engine caps (pure)", () => {
     sectorId: 1,
     state: "connected",
     sectorActive: true,
-    traders: 1,
+    trades: true,
     openMissions: 0,
     rules: { orb: {}, sector: {} },
     kills: NO_KILLS,
@@ -141,7 +141,7 @@ describe("host caps and state moves", () => {
     const s = (await h.call("POST", "/sectors", { command_id: cmd(), name: "S", mode: "paper" })).body;
     await installEverythingOver(h.call, s.id);
     await h.call("PUT", `/sectors/${s.id}/policy`, { max_trades_per_day: 1 });
-    const o = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: s.id, name: "O", network: "fault-net", extensions: ["fault-dex"] })).body;
+    const o = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: s.id, name: "O", network: "fault-dex" })).body;
     for (let i = 0; i < 200 && (await h.call("GET", `/orbs/${o.id}`)).body.state !== "connected"; i++) await Bun.sleep(25);
 
     const m1 = await startTrade(h, o, { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: { amount: "10", asset: "paper:eth", decimals: 0 } } });
@@ -149,7 +149,7 @@ describe("host caps and state moves", () => {
 
     // A second deployment can't run on an orb whose deployment is live, so the second deploy
     // takes its own orb in the same sector.
-    const o2 = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: s.id, name: "O2", network: "fault-net", extensions: ["fault-dex"] })).body;
+    const o2 = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: s.id, name: "O2", network: "fault-dex" })).body;
     for (let i = 0; i < 200 && (await h.call("GET", `/orbs/${o2.id}`)).body.state !== "connected"; i++) await Bun.sleep(25);
 
     // Actually deploy on o2: the second deployment's exploration must be declined at decide time
@@ -187,7 +187,7 @@ describe("host caps and state moves", () => {
     const s = (await h.call("POST", "/sectors", { command_id: cmd(), name: "S", mode: "paper" })).body;
     await installEverythingOver(h.call, s.id);
     await h.call("PUT", `/sectors/${s.id}/policy`, { max_open_missions: 1 });
-    const o = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: s.id, name: "O", network: "fault-net", extensions: ["fault-dex"] })).body;
+    const o = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: s.id, name: "O", network: "fault-dex" })).body;
     for (let i = 0; i < 200 && (await h.call("GET", `/orbs/${o.id}`)).body.state !== "connected"; i++) await Bun.sleep(25);
 
     const m1 = await startTrade(h, o, { spot: { assets: ["x:lost_request-ok", "x:USDC"], side: "buy", qty: { amount: "10", asset: "paper:eth", decimals: 0 } } });
@@ -203,14 +203,14 @@ describe("host caps and state moves", () => {
     await installEverythingOver(h.call, s.id);
     const set = (await h.call("PUT", "/tradespace/policy", { max_at_risk_usd: { asset: "fiat:usd", amount: "1" } })).body;
     expect((await h.call("GET", "/tradespace/policy")).body).toMatchObject(set);
-    const o = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: s.id, name: "O", network: "paper-net", extensions: ["paper-dex"], starting: [{ amount: "100000000000", asset: "paper:usdc", decimals: 6 }] })).body;
+    const o = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: s.id, name: "O", network: "paper-net", starting: [{ amount: "100000000000", asset: "paper:usdc", decimals: 6 }] })).body;
     for (let i = 0; i < 200 && (await h.call("GET", `/orbs/${o.id}`)).body.state !== "connected"; i++) await Bun.sleep(25);
     const m = await startTrade(h, o, { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: { amount: "10", asset: "paper:eth", decimals: 0 } } });
     expect(m.status).toBe(201);
   }, 30_000);
   test("an open spot position reduces free() once (never twice) and a floor just under the holdings refuses the second entry", async () => {
     const { tradingWorld } = await import("../fixtures/trading-world");
-    const w = await tradingWorld({ extensions: ["paper-dex"] });
+    const w = await tradingWorld({ network: "paper-net" });
     const orb = w.orb as { id: number };
     const trade = { spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty: { amount: "10", asset: "paper:eth", decimals: 0 } } };
     const m1 = await w.startTrade(trade as any, undefined, orb.id);
@@ -260,7 +260,7 @@ describe("host caps and state moves", () => {
     const h = await boot();
     const s = (await h.call("POST", "/sectors", { command_id: cmd(), name: "S", mode: "paper" })).body;
     await installEverythingOver(h.call, s.id);
-    const o = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: s.id, name: "O", network: "fault-net", extensions: ["fault-dex"] })).body;
+    const o = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: s.id, name: "O", network: "fault-dex" })).body;
     for (let i = 0; i < 200 && (await h.call("GET", `/orbs/${o.id}`)).body.state !== "connected"; i++) await Bun.sleep(25);
     const m = await startTrade(h, o, { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: { amount: "10", asset: "paper:eth", decimals: 0 } } });
     expect(m.status).toBe(201);
@@ -287,7 +287,7 @@ describe("host caps and state moves", () => {
     await installEverythingOver(h.call, s.id);
     const sectorPolicy = { max_open_missions: 2, dust_usd: "50000000", modes: ["spot"] };
     await h.call("PUT", `/sectors/${s.id}/policy`, sectorPolicy);
-    const o = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: s.id, name: "O", network: "fault-net", extensions: ["fault-dex"] })).body;
+    const o = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: s.id, name: "O", network: "fault-dex" })).body;
     const orbPolicy = { max_per_trade: { asset: "fiat:usd", amount: "500000000" }, assets: [["x:ok-ok", "x:USDC"]] };
     await h.call("PUT", `/orbs/${o.id}/policy`, orbPolicy);
     expect((await h.call("GET", `/sectors/${s.id}`)).body.policy).toEqual(sectorPolicy);
@@ -299,12 +299,12 @@ describe("host caps and state moves", () => {
     const { createOrb, connected } = await import("../../src/tradespace/orbs");
     const { setPriceSource } = await import("../../src/trading/valuation");
     const { setTradespacePolicy } = await import("../../src/tradespace/policy");
-    const w = await tradingWorld({ extensions: ["paper-dex"] });
+    const w = await tradingWorld({ network: "paper-net" });
     setPriceSource(w.db, "parity-net");
     const sA = createSector(w.db, { command_id: "live-a", name: "A", mode: "live" }).sector;
     const sB = createSector(w.db, { command_id: "live-b", name: "B", mode: "live" }).sector;
-    const orbA = createOrb(w.db, { command_id: "orb-a", sector_id: sA.id, name: "OA", network: "parity-net", extensions: [] }).orb; connected(w.db, orbA.id, null);
-    const orbB = createOrb(w.db, { command_id: "orb-b", sector_id: sB.id, name: "OB", network: "parity-net", extensions: [] }).orb; connected(w.db, orbB.id, null);
+    const orbA = createOrb(w.db, { command_id: "orb-a", sector_id: sA.id, name: "OA", network: "parity-net" }).orb; connected(w.db, orbA.id, null);
+    const orbB = createOrb(w.db, { command_id: "orb-b", sector_id: sB.id, name: "OB", network: "parity-net" }).orb; connected(w.db, orbB.id, null);
     setTradespacePolicy(w.db, { max_at_risk_usd: { asset: "fiat:usd", amount: "1" } });
     const trade = { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: { amount: "1", asset: "paper:eth", decimals: 0 } } };
     const tA = await w.startTrade(trade as any, undefined, orbA.id);
@@ -324,12 +324,12 @@ describe("host caps and state moves", () => {
     const { setTradespacePolicy } = await import("../../src/tradespace/policy");
     const { append } = await import("../../src/trading/journal");
     const { accounts, post } = await import("../../src/trading/books");
-    const w = await tradingWorld({ extensions: ["paper-dex"] });
+    const w = await tradingWorld({ network: "paper-net" });
     setPriceSource(w.db, "parity-net");
     const sA = createSector(w.db, { command_id: "live-a", name: "A", mode: "live" }).sector;
     const sB = createSector(w.db, { command_id: "live-b", name: "B", mode: "live" }).sector;
-    const orbA = createOrb(w.db, { command_id: "orb-a", sector_id: sA.id, name: "OA", network: "parity-net", extensions: [] }).orb; connected(w.db, orbA.id, null);
-    const orbB = createOrb(w.db, { command_id: "orb-b", sector_id: sB.id, name: "OB", network: "parity-net", extensions: [] }).orb; connected(w.db, orbB.id, null);
+    const orbA = createOrb(w.db, { command_id: "orb-a", sector_id: sA.id, name: "OA", network: "parity-net" }).orb; connected(w.db, orbA.id, null);
+    const orbB = createOrb(w.db, { command_id: "orb-b", sector_id: sB.id, name: "OB", network: "parity-net" }).orb; connected(w.db, orbB.id, null);
     // One filled buy in each live sector, so fills = 2 across the tradespace.
     for (const [sid, oid, mid] of [[sA.id, orbA.id, 1], [sB.id, orbB.id, 2]] as const) {
       w.db.run("INSERT INTO missions (id, sector_id, started_by, state, command_id, command_hash, created_at) VALUES (?, ?, 'user', 'live', ?, 'h', ?)", [mid, sid, `m${mid}`, Date.now()]);
@@ -362,12 +362,12 @@ test("a tradespace threshold_flatten breach via the reflex closes missions in bo
     const { append } = await import("../../src/trading/journal");
     const { accounts, post } = await import("../../src/trading/books");
     const { actionsOf } = await import("../../src/trading/positions");
-    const w = await tradingWorld({ extensions: ["paper-dex"] });
+    const w = await tradingWorld({ network: "paper-net" });
     setPriceSource(w.db, "parity-net");
     const sA = createSector(w.db, { command_id: "live-a", name: "A", mode: "live" }).sector;
     const sB = createSector(w.db, { command_id: "live-b", name: "B", mode: "live" }).sector;
-    const orbA = createOrb(w.db, { command_id: "orb-a", sector_id: sA.id, name: "OA", network: "parity-net", extensions: [] }).orb; connected(w.db, orbA.id, null);
-    const orbB = createOrb(w.db, { command_id: "orb-b", sector_id: sB.id, name: "OB", network: "parity-net", extensions: [] }).orb; connected(w.db, orbB.id, null);
+    const orbA = createOrb(w.db, { command_id: "orb-a", sector_id: sA.id, name: "OA", network: "parity-net" }).orb; connected(w.db, orbA.id, null);
+    const orbB = createOrb(w.db, { command_id: "orb-b", sector_id: sB.id, name: "OB", network: "parity-net" }).orb; connected(w.db, orbB.id, null);
     // An open mission with a filled buy in each live sector; a paper mission, too.
     for (const [sid, oid, mid, pair] of [[sA.id, orbA.id, 1, ["x:OPEN", "x:USDC"]], [sB.id, orbB.id, 2, ["x:OPEN", "x:USDC"]], [w.sector.id, w.orb.id, 3, ["paper:eth", "paper:usdc"]]] as const) {
       w.db.run("INSERT INTO missions (id, sector_id, started_by, state, command_id, command_hash, created_at) VALUES (?, ?, 'user', 'live', ?, 'h', ?)", [mid, sid, `m${mid}`, Date.now()]);
@@ -414,12 +414,12 @@ test("a tradespace threshold_flatten breach via the reflex closes missions in bo
     const { setTradespacePolicy } = await import("../../src/tradespace/policy");
     const { append } = await import("../../src/trading/journal");
     const { accounts, post } = await import("../../src/trading/books");
-    const w = await tradingWorld({ extensions: ["paper-dex"] });
+    const w = await tradingWorld({ network: "paper-net" });
     setPriceSource(w.db, "parity-net");
     const sA = createSector(w.db, { command_id: "live-a", name: "A", mode: "live" }).sector;
     const sB = createSector(w.db, { command_id: "live-b", name: "B", mode: "live" }).sector;
-    const orbA = createOrb(w.db, { command_id: "orb-a", sector_id: sA.id, name: "OA", network: "parity-net", extensions: [] }).orb; connected(w.db, orbA.id, null);
-    const orbB = createOrb(w.db, { command_id: "orb-b", sector_id: sB.id, name: "OB", network: "parity-net", extensions: [] }).orb; connected(w.db, orbB.id, null);
+    const orbA = createOrb(w.db, { command_id: "orb-a", sector_id: sA.id, name: "OA", network: "parity-net" }).orb; connected(w.db, orbA.id, null);
+    const orbB = createOrb(w.db, { command_id: "orb-b", sector_id: sB.id, name: "OB", network: "parity-net" }).orb; connected(w.db, orbB.id, null);
     // A real live position in A: an open mission, a filled buy (journal + books), whose risk is a
     // little under 400 USD on parity-net's quote (250 USD per coin + the entry's buffer).
     w.db.run("INSERT INTO missions (id, sector_id, started_by, state, command_id, command_hash, created_at) VALUES (1, ?, 'user', 'live', 'm1', 'h', ?)", [sA.id, Date.now()]);
@@ -450,10 +450,10 @@ test("a tradespace threshold_flatten breach via the reflex closes missions in bo
     const { createOrb, connected } = await import("../../src/tradespace/orbs");
     const { setPriceSource } = await import("../../src/trading/valuation");
     const { post, accounts } = await import("../../src/trading/books");
-    const w = await tradingWorld({ extensions: ["paper-dex"] });
+    const w = await tradingWorld({ network: "paper-net" });
     setPriceSource(w.db, "quote-dex");
     const sA = createSector(w.db, { command_id: "live-a", name: "A", mode: "live" }).sector;
-    const orbA = createOrb(w.db, { command_id: "orb-a", sector_id: sA.id, name: "OA", network: "parity-net", extensions: [] }).orb;
+    const orbA = createOrb(w.db, { command_id: "orb-a", sector_id: sA.id, name: "OA", network: "parity-net" }).orb;
     connected(w.db, orbA.id, null);
     w.db.query("UPDATE sectors SET policy = ? WHERE id = ?").run(JSON.stringify({ reserve_floor_usd: { asset: "fiat:usd", amount: "1" } }), sA.id);
     // The sector holds a coin the price source quotes with no bids or asks.
@@ -470,12 +470,12 @@ test("a tradespace threshold_flatten breach via the reflex closes missions in bo
     const { createOrb, connected } = await import("../../src/tradespace/orbs");
     const { setPriceSource } = await import("../../src/trading/valuation");
     const { setTradespacePolicy } = await import("../../src/tradespace/policy");
-    const w = await tradingWorld({ extensions: ["paper-dex"] });
+    const w = await tradingWorld({ network: "paper-net" });
     setPriceSource(w.db, "parity-net");
     const sA = createSector(w.db, { command_id: "live-a", name: "A", mode: "live" }).sector;
     const sB = createSector(w.db, { command_id: "live-b", name: "B", mode: "live" }).sector;
-    const orbA = createOrb(w.db, { command_id: "orb-a", sector_id: sA.id, name: "OA", network: "parity-net", extensions: [] }).orb; connected(w.db, orbA.id, null);
-    const orbB = createOrb(w.db, { command_id: "orb-b", sector_id: sB.id, name: "OB", network: "parity-net", extensions: [] }).orb; connected(w.db, orbB.id, null);
+    const orbA = createOrb(w.db, { command_id: "orb-a", sector_id: sA.id, name: "OA", network: "parity-net" }).orb; connected(w.db, orbA.id, null);
+    const orbB = createOrb(w.db, { command_id: "orb-b", sector_id: sB.id, name: "OB", network: "parity-net" }).orb; connected(w.db, orbB.id, null);
     // A live mission sits only in B: the tradespace has one open mission, sector A has none.
     w.db.run("INSERT INTO missions (id, sector_id, started_by, state, command_id, command_hash, created_at) VALUES (1, ?, 'user', 'live', 'm1', 'h', ?)", [sB.id, Date.now()]);
     w.db.query("UPDATE sectors SET policy = ? WHERE id = ?").run(JSON.stringify({ thresholds: [{ id: "s1", code: "open_missions > 1", effect: "reduce" }] }), sA.id);
@@ -498,12 +498,12 @@ test("a tradespace threshold_flatten breach via the reflex closes missions in bo
     const { createThresholds } = await import("../../src/reflex/reflex");
     const { evaluateThreshold } = await import("../../src/composer/wasm");
     const { standingKills } = await import("../../src/trading/kills");
-    const w = await tradingWorld({ extensions: ["paper-dex"] });
+    const w = await tradingWorld({ network: "paper-net" });
     setPriceSource(w.db, "parity-net");
     const sA = createSector(w.db, { command_id: "live-a", name: "A", mode: "live" }).sector;
     const sB = createSector(w.db, { command_id: "live-b", name: "B", mode: "live" }).sector;
-    const orbA = createOrb(w.db, { command_id: "orb-a", sector_id: sA.id, name: "OA", network: "parity-net", extensions: [] }).orb; connected(w.db, orbA.id, null);
-    const orbB = createOrb(w.db, { command_id: "orb-b", sector_id: sB.id, name: "OB", network: "parity-net", extensions: [] }).orb; connected(w.db, orbB.id, null);
+    const orbA = createOrb(w.db, { command_id: "orb-a", sector_id: sA.id, name: "OA", network: "parity-net" }).orb; connected(w.db, orbA.id, null);
+    const orbB = createOrb(w.db, { command_id: "orb-b", sector_id: sB.id, name: "OB", network: "parity-net" }).orb; connected(w.db, orbB.id, null);
     // Six open missions in A: the tradespace's open-missions count is 6 > 5.
     for (let i = 1; i <= 6; i++) w.db.run("INSERT INTO missions (id, sector_id, started_by, state, command_id, command_hash, created_at) VALUES (?, ?, 'user', 'live', ?, 'h', ?)", [i, sA.id, `m${i}`, Date.now()]);
     setTradespacePolicy(w.db, { thresholds: [{ id: "t1", code: "open_missions > 5", effect: "reduce" }] });

@@ -1,5 +1,6 @@
 import {
   Archive,
+  BookOpen,
   CircleMinus,
   History,
   LayoutDashboard,
@@ -69,6 +70,7 @@ import type { RgbTuple } from "@/utils/space-scroll";
 import MissionList, { missionsQuery } from "./missions-in-sidebar";
 import PinnedIssues from "./pinned-issues";
 
+const EXTERNAL_DOCS_URL = "https://github.com/agentixverse/Agentix/tree/main/docs";
 
 const EASE_OUT_EXPO = [0.16, 1, 0.3, 1] as const;
 const EASE_OUT_EXPO_CSS = "cubic-bezier(0.16, 1, 0.3, 1)";
@@ -90,12 +92,18 @@ const navData: { platform: NavItem[] } = {
         { title: "Agents", url: "/observatory/agents" },
         { title: "Policy", url: "/observatory/policy" },
         { title: "Kills", url: "/observatory/kills" },
+        { title: "Treasury", url: "/observatory/treasury" },
       ],
     },
     {
       title: "History",
       url: "/history",
       icon: History,
+    },
+    {
+      title: "Documentation",
+      url: EXTERNAL_DOCS_URL,
+      icon: BookOpen,
     },
   ],
 };

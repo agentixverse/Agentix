@@ -2640,6 +2640,10 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           "fees": {
             "description": "It gives the account's fee rates. Left out: `false`.",
             "type": "boolean"
+          },
+          "totals": {
+            "description": "The statement carries `account`: the account's own totals as the venue says them. Left out: `false`, and Agentix shows its own valuation, labelled as its own.",
+            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -2689,6 +2693,14 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
               ]
             },
             "description": "At least one of `eip1559`, `eip712`, `eip191`, `solana`."
+          },
+          "contracts": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^(eip155|solana):[^:]+:[^:]+$"
+            },
+            "description": "Contracts the thread may call or approve, in [CAIP-10](https://chainagnostic.org/CAIPs/caip-10) form such as `eip155:177:0x...`. Each entry's chain prefix must be listed in `sign.chains`."
           }
         },
         "required": [
@@ -10031,6 +10043,167 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
     "additionalProperties": false,
     "title": "block.failed"
   },
+  "journal.block-moved": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.block-moved.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "block.moved"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "block": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The block's number, such as `1.3a`."
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The block's stable id."
+          },
+          "from": {
+            "type": "string",
+            "enum": [
+              "idle",
+              "listening",
+              "waiting",
+              "passed",
+              "spent",
+              "locked",
+              "failed"
+            ],
+            "description": "The node's state before this change."
+          },
+          "to": {
+            "type": "string",
+            "enum": [
+              "idle",
+              "listening",
+              "waiting",
+              "passed",
+              "spent",
+              "locked",
+              "failed"
+            ],
+            "description": "The node's state after this change."
+          }
+        },
+        "required": [
+          "block",
+          "from",
+          "to"
+        ],
+        "additionalProperties": false,
+        "title": "block.moved"
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "block.moved"
+  },
   "journal.block-notified": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$id": "journal.block-notified.schema.json",
@@ -14121,6 +14294,154 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
     "additionalProperties": false,
     "title": "mission.started"
   },
+  "journal.note": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.note.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "note"
+      },
+      "content": {
+        "type": "object",
+        "description": "A note a strategy wrote with `sys.journal.note`: plain words, and the values it wants kept beside them.",
+        "properties": {
+          "block": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The number of the block that wrote it, such as `1.3a`."
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "That block's stable id."
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000,
+            "description": "What it says."
+          },
+          "fields": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {},
+            "description": "Values kept with it, such as a price or a level."
+          }
+        },
+        "required": [
+          "block",
+          "text"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "note"
+  },
   "journal.order-modified": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$id": "journal.order-modified.schema.json",
@@ -17766,16 +18087,59 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
         "type": "string",
         "description": "Its author."
       },
-      "group": {
-        "description": "The name of the group it installs with. Threads that share it are installed together.",
-        "type": "string"
+      "display_name": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 40,
+        "description": "Its name as people read it, such as `Paper Network`. Shown in the threads list and on its page; `name` stays its id. Display only: it grants nothing."
+      },
+      "description": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 100,
+        "description": "One line under its name in the threads list: what it is for. Display only. What it does with an account is `account`."
+      },
+      "icon": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9._/-]+\\.(svg|png)$",
+        "description": "A square image in the release, such as `icon.svg`: SVG, or PNG at least 128 pixels. Part of the release's hash, like the README."
+      },
+      "categories": {
+        "type": "array",
+        "uniqueItems": true,
+        "minItems": 1,
+        "maxItems": 3,
+        "items": {
+          "enum": [
+            "exchange",
+            "broker",
+            "chain",
+            "paper",
+            "market-data",
+            "indicators",
+            "news",
+            "research"
+          ]
+        },
+        "description": "Where it is listed in the threads screen. Display only."
+      },
+      "repository": {
+        "type": "string",
+        "format": "uri",
+        "pattern": "^https://",
+        "description": "Where its source lives, an https link. Shown on its page; never fetched."
+      },
+      "license": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Its license, as an SPDX id such as `MIT`."
       },
       "offline": {
         "description": "Whether this thread works offline without network access. Left out: false.",
         "type": "boolean"
       },
       "network": {
-        "description": "Makes this a network thread, which makes orbs. `custody: \"thread\"` means it holds the venue's credentials itself; `\"wallet\"` means it signs with [the wallet](/reference/threads/bindings/wallet).",
+        "description": "Makes this a network thread, which makes orbs and owns everything they can do. `custody: \"thread\"` means it holds the venue's credentials itself; `\"wallet\"` means it signs with [the wallet](/reference/threads/bindings/wallet). Without it, it is a data thread.",
         "type": "object",
         "properties": {
           "id": {
@@ -17793,20 +18157,6 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
         "required": [
           "id",
           "custody"
-        ],
-        "additionalProperties": false
-      },
-      "requires": {
-        "description": "Makes this an extension, which goes only on orbs that network made. With neither `network` nor `requires`, it is a data thread.",
-        "type": "object",
-        "properties": {
-          "network": {
-            "type": "string",
-            "pattern": "^[a-z0-9-]+@.+$"
-          }
-        },
-        "required": [
-          "network"
         ],
         "additionalProperties": false
       },
@@ -17978,6 +18328,10 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
               "fees": {
                 "description": "It gives the account's fee rates. Left out: `false`.",
                 "type": "boolean"
+              },
+              "totals": {
+                "description": "The statement carries `account`: the account's own totals as the venue says them. Left out: `false`, and Agentix shows its own valuation, labelled as its own.",
+                "type": "boolean"
               }
             },
             "additionalProperties": false
@@ -18105,7 +18459,6 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           "type": "string",
           "enum": [
             "storage::isolated",
-            "storage::network",
             "store",
             "secrets",
             "journal:fills",
@@ -18491,6 +18844,85 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
     "additionalProperties": false,
     "title": "A money view"
   },
+  "panel.theme": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "panel.theme.schema.json",
+    "title": "panel.theme",
+    "description": "What the app sends a thread panel over its channel when the panel is ready and whenever the theme changes (reference/threads/panels, Theme).",
+    "type": "object",
+    "properties": {
+      "type": {
+        "type": "string",
+        "const": "theme"
+      },
+      "theme": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "light",
+              "dark"
+            ],
+            "description": "What the app shows now. On System, what the system resolved to."
+          },
+          "preference": {
+            "type": "string",
+            "enum": [
+              "light",
+              "dark",
+              "system"
+            ],
+            "description": "What you chose."
+          },
+          "tokens": {
+            "type": "object",
+            "propertyNames": {
+              "enum": [
+                "background",
+                "foreground",
+                "card",
+                "card-foreground",
+                "muted",
+                "muted-foreground",
+                "accent",
+                "accent-foreground",
+                "primary",
+                "primary-foreground",
+                "destructive",
+                "border",
+                "ring",
+                "chart-1",
+                "chart-2",
+                "chart-3",
+                "chart-4",
+                "chart-5",
+                "radius",
+                "font-sans",
+                "font-mono"
+              ]
+            },
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "description": "The app's colours and type, by name. Each becomes --agx-<name> on the panel's <html>."
+          }
+        },
+        "required": [
+          "mode",
+          "preference",
+          "tokens"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "type",
+      "theme"
+    ],
+    "additionalProperties": false
+  },
   "policy": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$id": "policy",
@@ -18811,8 +19243,11 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
             "description": "The last price."
           },
           "volume": {
-            "type": "number",
-            "description": "The volume traded."
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "The volume traded. `null` when the venue reports no trade sizes; a test then doesn't cap fills by volume, and says so."
           },
           "simulated": {
             "type": "boolean",
@@ -20321,6 +20756,165 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
         ],
         "additionalProperties": false,
         "title": "block.failed"
+      },
+      {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "sector_id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "mission_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The mission it belongs to, or null."
+          },
+          "deployment_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The deployment it is about while fitting, or null."
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Its order in its sector."
+          },
+          "at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "visible_at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "by": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "thread",
+                  "composer",
+                  "scout",
+                  "compliance",
+                  "door",
+                  "policy",
+                  "user",
+                  "host"
+                ]
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "additionalProperties": false,
+            "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+          },
+          "cause": {
+            "description": "The id of what led to it, or null.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "const": "block.moved"
+          },
+          "content": {
+            "type": "object",
+            "properties": {
+              "block": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The block's number, such as `1.3a`."
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The block's stable id."
+              },
+              "from": {
+                "type": "string",
+                "enum": [
+                  "idle",
+                  "listening",
+                  "waiting",
+                  "passed",
+                  "spent",
+                  "locked",
+                  "failed"
+                ],
+                "description": "The node's state before this change."
+              },
+              "to": {
+                "type": "string",
+                "enum": [
+                  "idle",
+                  "listening",
+                  "waiting",
+                  "passed",
+                  "spent",
+                  "locked",
+                  "failed"
+                ],
+                "description": "The node's state after this change."
+              }
+            },
+            "required": [
+              "block",
+              "from",
+              "to"
+            ],
+            "additionalProperties": false,
+            "title": "block.moved"
+          }
+        },
+        "required": [
+          "id",
+          "sector_id",
+          "mission_id",
+          "deployment_id",
+          "seq",
+          "at",
+          "visible_at",
+          "by",
+          "cause",
+          "type",
+          "content"
+        ],
+        "additionalProperties": false,
+        "title": "block.moved"
       },
       {
         "type": "object",
@@ -24182,6 +24776,152 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
         ],
         "additionalProperties": false,
         "title": "mission.started"
+      },
+      {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "sector_id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "mission_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The mission it belongs to, or null."
+          },
+          "deployment_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The deployment it is about while fitting, or null."
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Its order in its sector."
+          },
+          "at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "visible_at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "by": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "thread",
+                  "composer",
+                  "scout",
+                  "compliance",
+                  "door",
+                  "policy",
+                  "user",
+                  "host"
+                ]
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "additionalProperties": false,
+            "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+          },
+          "cause": {
+            "description": "The id of what led to it, or null.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "const": "note"
+          },
+          "content": {
+            "type": "object",
+            "description": "A note a strategy wrote with `sys.journal.note`: plain words, and the values it wants kept beside them.",
+            "properties": {
+              "block": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The number of the block that wrote it, such as `1.3a`."
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "That block's stable id."
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000,
+                "description": "What it says."
+              },
+              "fields": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {},
+                "description": "Values kept with it, such as a price or a level."
+              }
+            },
+            "required": [
+              "block",
+              "text"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "sector_id",
+          "mission_id",
+          "deployment_id",
+          "seq",
+          "at",
+          "visible_at",
+          "by",
+          "cause",
+          "type",
+          "content"
+        ],
+        "additionalProperties": false,
+        "title": "note"
       },
       {
         "type": "object",
@@ -28188,6 +28928,138 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
             },
             "description": "What the account holds."
           },
+          "account": {
+            "description": "The account's own totals, as the venue says them (reconciliation rule 8). Agentix shows these and never works them out itself. Each one is given only when the venue gives it.",
+            "type": "object",
+            "properties": {
+              "equity_usd": {
+                "description": "What the whole account is worth, as the venue values it.",
+                "type": "object",
+                "properties": {
+                  "amount": {
+                    "type": "string",
+                    "pattern": "^-?\\d+$"
+                  },
+                  "asset": {
+                    "type": "string",
+                    "const": "fiat:usd"
+                  },
+                  "decimals": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 36
+                  }
+                },
+                "required": [
+                  "amount",
+                  "asset",
+                  "decimals"
+                ],
+                "additionalProperties": false
+              },
+              "cash_usd": {
+                "description": "Cash and stablecoins, as the venue values them.",
+                "type": "object",
+                "properties": {
+                  "amount": {
+                    "type": "string",
+                    "pattern": "^-?\\d+$"
+                  },
+                  "asset": {
+                    "type": "string",
+                    "const": "fiat:usd"
+                  },
+                  "decimals": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 36
+                  }
+                },
+                "required": [
+                  "amount",
+                  "asset",
+                  "decimals"
+                ],
+                "additionalProperties": false
+              },
+              "margin_used_usd": {
+                "description": "Margin committed to open positions.",
+                "type": "object",
+                "properties": {
+                  "amount": {
+                    "type": "string",
+                    "pattern": "^-?\\d+$"
+                  },
+                  "asset": {
+                    "type": "string",
+                    "const": "fiat:usd"
+                  },
+                  "decimals": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 36
+                  }
+                },
+                "required": [
+                  "amount",
+                  "asset",
+                  "decimals"
+                ],
+                "additionalProperties": false
+              },
+              "margin_free_usd": {
+                "description": "Margin still free to use.",
+                "type": "object",
+                "properties": {
+                  "amount": {
+                    "type": "string",
+                    "pattern": "^-?\\d+$"
+                  },
+                  "asset": {
+                    "type": "string",
+                    "const": "fiat:usd"
+                  },
+                  "decimals": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 36
+                  }
+                },
+                "required": [
+                  "amount",
+                  "asset",
+                  "decimals"
+                ],
+                "additionalProperties": false
+              },
+              "buying_power_usd": {
+                "description": "What the venue says the account can buy now.",
+                "type": "object",
+                "properties": {
+                  "amount": {
+                    "type": "string",
+                    "pattern": "^-?\\d+$"
+                  },
+                  "asset": {
+                    "type": "string",
+                    "const": "fiat:usd"
+                  },
+                  "decimals": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 36
+                  }
+                },
+                "required": [
+                  "amount",
+                  "asset",
+                  "decimals"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
           "positions": {
             "description": "Its positions, if the platform has them.",
             "type": "array",
@@ -29554,9 +30426,17 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
             "type": "object",
             "properties": {
               "orb": {
-                "type": "string",
-                "minLength": 1,
-                "description": "Network thread id or name of the trading orb."
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                ],
+                "description": "The id of the orb this strategy trades through, as you write it. The host binds it to that orb's network thread before anything runs, so what the composer reads is that thread's name."
               },
               "in_test": {
                 "type": "string",
@@ -30088,7 +30968,8 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
               },
               "tool": {
                 "type": "string",
-                "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$"
+                "pattern": "^([a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*|sys\\.[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*)$",
+                "description": "`<handle>.<tool>` on a `uses` handle, or `sys.<role>.<tool>` on the system (`sys.scout.ask`, `sys.journal.note`)."
               },
               "input": {
                 "type": "object",
@@ -30172,7 +31053,10 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           "pattern": "^[a-z][a-z0-9_]*$",
           "not": {
             "enum": [
-              "now",
+              "sys",
+              "scout",
+              "user",
+              "journal",
               "state",
               "inputs"
             ]
@@ -30344,8 +31228,11 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
             "description": "The last price."
           },
           "volume": {
-            "type": "number",
-            "description": "The volume traded."
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "The volume traded. `null` when the venue reports no trade sizes; a test then doesn't cap fills by volume, and says so."
           }
         },
         "required": [
@@ -31606,6 +32493,138 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
               "title": "An amount"
             },
             "description": "What the account holds."
+          },
+          "account": {
+            "description": "The account's own totals, as the venue says them (reconciliation rule 8). Agentix shows these and never works them out itself. Each one is given only when the venue gives it.",
+            "type": "object",
+            "properties": {
+              "equity_usd": {
+                "description": "What the whole account is worth, as the venue values it.",
+                "type": "object",
+                "properties": {
+                  "amount": {
+                    "type": "string",
+                    "pattern": "^-?\\d+$"
+                  },
+                  "asset": {
+                    "type": "string",
+                    "const": "fiat:usd"
+                  },
+                  "decimals": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 36
+                  }
+                },
+                "required": [
+                  "amount",
+                  "asset",
+                  "decimals"
+                ],
+                "additionalProperties": false
+              },
+              "cash_usd": {
+                "description": "Cash and stablecoins, as the venue values them.",
+                "type": "object",
+                "properties": {
+                  "amount": {
+                    "type": "string",
+                    "pattern": "^-?\\d+$"
+                  },
+                  "asset": {
+                    "type": "string",
+                    "const": "fiat:usd"
+                  },
+                  "decimals": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 36
+                  }
+                },
+                "required": [
+                  "amount",
+                  "asset",
+                  "decimals"
+                ],
+                "additionalProperties": false
+              },
+              "margin_used_usd": {
+                "description": "Margin committed to open positions.",
+                "type": "object",
+                "properties": {
+                  "amount": {
+                    "type": "string",
+                    "pattern": "^-?\\d+$"
+                  },
+                  "asset": {
+                    "type": "string",
+                    "const": "fiat:usd"
+                  },
+                  "decimals": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 36
+                  }
+                },
+                "required": [
+                  "amount",
+                  "asset",
+                  "decimals"
+                ],
+                "additionalProperties": false
+              },
+              "margin_free_usd": {
+                "description": "Margin still free to use.",
+                "type": "object",
+                "properties": {
+                  "amount": {
+                    "type": "string",
+                    "pattern": "^-?\\d+$"
+                  },
+                  "asset": {
+                    "type": "string",
+                    "const": "fiat:usd"
+                  },
+                  "decimals": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 36
+                  }
+                },
+                "required": [
+                  "amount",
+                  "asset",
+                  "decimals"
+                ],
+                "additionalProperties": false
+              },
+              "buying_power_usd": {
+                "description": "What the venue says the account can buy now.",
+                "type": "object",
+                "properties": {
+                  "amount": {
+                    "type": "string",
+                    "pattern": "^-?\\d+$"
+                  },
+                  "asset": {
+                    "type": "string",
+                    "const": "fiat:usd"
+                  },
+                  "decimals": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 36
+                  }
+                },
+                "required": [
+                  "amount",
+                  "asset",
+                  "decimals"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
           },
           "positions": {
             "description": "Its positions, if the platform has them.",

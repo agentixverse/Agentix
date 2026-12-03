@@ -88,7 +88,7 @@ export function createMoneyViews(deps: {
     let total = 0n;
     let asOf = o.at;
     let closed = false;
-    const source = o.mode === "paper" ? "paper-dex" : (priceSource(deps.db) ?? "paper-dex");
+    const source = o.mode === "paper" ? "paper-net" : (priceSource(deps.db) ?? "paper-net");
     const priced: string[] = [];
     const unpriced: { asset: string; why: string }[] = [];
     const quotes = await resolvePrices(list.map((h) => h.asset), { at: o.at, sectorId: o.sectorId, orbId: o.orbId });
@@ -153,7 +153,7 @@ export function createMoneyViews(deps: {
     let total = 0n;
     const unpriced: { asset: string; why: string }[] = [];
     if (!wires) return { usd: total, unpriced };
-    const source = o.mode === "paper" ? "paper-dex" : (priceSource(deps.db) ?? "paper-dex");
+    const source = o.mode === "paper" ? "paper-net" : (priceSource(deps.db) ?? "paper-net");
     for (const w of wires) {
       const raw = BigInt(w.amount);
       if (raw === 0n) continue;
@@ -183,10 +183,6 @@ export function createMoneyViews(deps: {
     return { usd: total, unpriced };
   }
 
-  async function figureCommon(sectorId: number, windowDays: number, at: number) {
-    const view = await viewFromHoldings(holdings(deps.db, { sectorId }), { at, sectorId, mode: sectorMode(sectorId) });
-    return { view, as_of: view.as_of, window_days: windowDays };
-  }
 
   return {
     async sectorValue(sectorId: number, at = now()) {
@@ -207,7 +203,7 @@ export function createMoneyViews(deps: {
     async orbBalances(orbId: number, at = now()) {
       const orb = getOrb(deps.db, orbId);
       const list = holdings(deps.db, { sectorId: orb.sector_id, orbId });
-      const fallbackSource = sectorMode(orb.sector_id) === "paper" ? "paper-dex" : (priceSource(deps.db) ?? "paper-dex");
+      const fallbackSource = sectorMode(orb.sector_id) === "paper" ? "paper-net" : (priceSource(deps.db) ?? "paper-net");
       const quotes = await resolvePrices(list.map((h) => h.asset), { at, sectorId: orb.sector_id, orbId });
       const out: {
         asset: string;
@@ -249,7 +245,7 @@ export function createMoneyViews(deps: {
     async fillValue(fill: { qty: MoneyWire; price: string; at: number }, o: { sectorId: number; orbId?: number }) {
       try {
         const p = String(fill.price);
-        const value = valueInUsd(Money.of(fill.qty.amount, fill.qty.asset, fill.qty.decimals), { bid: p, ask: p, as_of: fill.at, closed: false }, { at: fill.at, maxAgeMs: 60_000, source: sectorMode(o.sectorId) === "paper" ? "paper-dex" : (priceSource(deps.db) ?? "paper-dex") });
+        const value = valueInUsd(Money.of(fill.qty.amount, fill.qty.asset, fill.qty.decimals), { bid: p, ask: p, as_of: fill.at, closed: false }, { at: fill.at, maxAgeMs: 60_000, source: sectorMode(o.sectorId) === "paper" ? "paper-net" : (priceSource(deps.db) ?? "paper-net") });
         return { view: { usd: value.usd.toWire(), as_of: value.as_of, source: value.source, coverage: { priced: [fill.qty.asset], unpriced: [] } }, price: fill.price, at: fill.at };
       } catch (error) {
         if (!(error instanceof NoValue)) throw error;
@@ -269,10 +265,13 @@ export function createMoneyViews(deps: {
       const losses = closedAll.filter((m) => m.realizedUsd < 0n).length;
       const breakeven = closedAll.filter((m) => m.realizedUsd === 0n).length;
       const decided = wins + losses;
-      const common = async (windowDays: number) => figureCommon(sectorId, windowDays, at);
+      // The figures share one priced view: the windows differ only in what they filter, not in the prices,
+      // so price the sector holdings once per request and reuse (no cache, nothing across requests).
+      const view = await viewFromHoldings(holdings(deps.db, { sectorId }), { at, sectorId, mode });
+      const common = (windowDays: number) => ({ view, as_of: view.as_of, window_days: windowDays });
 
-      const inflation = async (windowDays: number) => {
-        const c = await common(windowDays);
+      const inflation = (windowDays: number) => {
+        const c = common(windowDays);
         const inflation_pct = (INFLATION.annual_pct * windowDays) / 365;
         const inWindow = closedAll.filter((m) => m.closed_at >= at - windowDays * DAY_MS);
         const realized = inWindow.reduce((n, m) => n + m.realizedUsd, 0n);
@@ -292,9 +291,9 @@ export function createMoneyViews(deps: {
       };
 
       return {
-        against_inflation: { windows: [await inflation(30), await inflation(90)], annual_pct: INFLATION.annual_pct, source: INFLATION.source, proration: INFLATION.proration, as_of: at, window_days: 30 },
+        against_inflation: { windows: [inflation(30), inflation(90)], annual_pct: INFLATION.annual_pct, source: INFLATION.source, proration: INFLATION.proration, as_of: at, window_days: 30 },
         win_rate: {
-          ...(await common(90)),
+          ...common(90),
           wins,
           losses,
           breakeven,
@@ -304,15 +303,15 @@ export function createMoneyViews(deps: {
           window_days: 90,
           as_of: at,
         },
-        deepest_loss: { windows: [await common(7), await common(30)], why: "no value history is recorded, so a fall from a peak can't be worked out", as_of: at, window_days: 30 },
+        deepest_loss: { windows: [common(7), common(30)], why: "no value history is recorded, so a fall from a peak can't be worked out", as_of: at, window_days: 30 },
         results_per_coin: {
           coins: {},
           as_of: at,
           window_days: 90,
           why: "no per-asset result is recorded in the books",
         },
-        at_risk: { ...(await common(0)), why: "no resting-stop prices are in the books, so at-risk can't be worked out" },
-        deployed: await common(0),
+        at_risk: { ...common(0), why: "no resting-stop prices are in the books, so at-risk can't be worked out" },
+        deployed: common(0),
       };
     },
   };

@@ -22,8 +22,8 @@ const REVOKING = {
   state: "revoking",
   waiting: [{ orb_id: 3, message: "1 open mission(s) depend on this" }],
 };
-const INSTALLED = { hash: "hash-paper", name: "paper-dex", version: "0.9.0", state: "installed" };
-const SUPERSEDED = { hash: "hash-old", name: "paper-dex", version: "0.8.0", state: "superseded" };
+const INSTALLED = { hash: "hash-paper", name: "paper-net", version: "0.9.0", state: "installed" };
+const SUPERSEDED = { hash: "hash-old", name: "paper-net", version: "0.8.0", state: "superseded" };
 
 describe("threads screen functions", () => {
   test("installed and superseded releases can be revoked (state-machine.mdx:386-387); others can't", () => {

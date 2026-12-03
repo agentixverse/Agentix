@@ -17,19 +17,17 @@ import { installEverything } from "../fixtures/install";
 
 const THREADS = join(import.meta.dir, "../../../threads");
 const PAPER_NET = Manifest.parse(JSON.parse(readFileSync(join(THREADS, "paper-net/agx.json"), "utf8")));
-const PAPER_DEX = Manifest.parse(JSON.parse(readFileSync(join(THREADS, "paper-dex/agx.json"), "utf8")));
 
 describe("admitClose with 'held' and omitted tradeId (F6)", () => {
   test("picks the newer holding trade when the older trade of the same coin is sold out", () => {
     const db = new Database(":memory:");
     migrate(db);
     admit(db, PAPER_NET, {}, sha256("paper-net"), () => {});
-    admit(db, PAPER_DEX, {}, sha256("paper-dex"), () => {});
     const { sector } = createSector(db, { command_id: "s1", name: "S", mode: "paper" });
     installEverything(db, sector.id);
-    const { orb } = createOrb(db, { command_id: "o1", sector_id: sector.id, name: "O", network: "paper-net", extensions: ["paper-dex"], starting: [{ amount: "100000000", asset: "paper:usdc", decimals: 6 }] });
+    const { orb } = createOrb(db, { command_id: "o1", sector_id: sector.id, name: "O", network: "paper-net", starting: [{ amount: "100000000", asset: "paper:usdc", decimals: 6 }] });
     db.query("UPDATE orbs SET state = 'connected' WHERE id = ?").run(orb.id);
-    const dexThreadId = (db.query("SELECT id FROM threads WHERE orb_id = ? AND name = 'paper-dex'").get(orb.id) as { id: number }).id;
+    const dexThreadId = (db.query("SELECT id FROM threads WHERE orb_id = ? AND name = 'paper-net'").get(orb.id) as { id: number }).id;
 
     const pair = ["paper:eth", "paper:usdc"];
     const buyJson = (amount: string) => JSON.stringify({ spot: { assets: pair, side: "buy", type: "market", qty: { amount, asset: "paper:eth", decimals: 0 } } });

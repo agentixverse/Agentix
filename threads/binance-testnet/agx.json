@@ -2,7 +2,13 @@
   "name": "binance-testnet",
   "version": "1.0.0",
   "author": "agentix",
-  "group": "binance",
+  "display_name": "Binance Testnet",
+  "description": "Binance Spot on its testnet: real order book, fake money.",
+  "icon": "icon.svg",
+  "categories": [
+    "exchange"
+  ],
+  "license": "MIT",
   "offline": false,
   "network": {
     "id": "binance-testnet",
@@ -81,6 +87,10 @@
     },
     "card": {
       "html": "ui/card.html",
+      "title": "Binance Testnet"
+    },
+    "orb": {
+      "html": "ui/orb.html",
       "title": "Binance Testnet"
     }
   },

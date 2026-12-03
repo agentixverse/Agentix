@@ -1,0 +1,32 @@
+bun test v1.4.3 (c6da4a4d3)
+
+tests/unit/testnet-96a.test.ts:
+575 |     const missionId = w.newMission("m-second");
+576 |     await w.trading.enter(missionId, w.orb.id, { spot: { assets: PAIR, side: "buy", type: "market", qty: QTY } });
+577 |     const thrown = await w.trading.enter(missionId, w.orb.id, { spot: { assets: PAIR, side: "buy", type: "market", qty: QTY } }, { kind: "composer" } as never, { id: "ask-2", to: "door" }).then(() => null, (e) => e);
+578 |     expect(thrown).toBeInstanceOf(Refused);
+579 |     const refused = w.db.query("SELECT mission_id, cause, content FROM journal WHERE type = 'refused'").all() as { mission_id: number; cause: string; content: string }[];
+580 |     expect(refused.map((r) => [r.mission_id, r.cause, JSON.parse(r.content).step])).toEqual([[missionId, "ask-2", "policy"]]);
+                                                                                          ^
+error: expect(received).toEqual(expected)
+
+- [
+-   [
+-     1,
+-     "ask-2",
+-     "policy",
+-   ],
+- ]
++ []
+
+- Expected  - 7
++ Received  + 1
+
+      at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/unit/testnet-96a.test.ts:580:85)
+(fail) a door refusal of an entry is on the record > a second entry past max_trades_per_run is refused inside the transaction, and the refusal is committed [140.91ms]
+
+ 0 pass
+ 16 filtered out
+ 1 fail
+ 2 expect() calls
+Ran 1 test across 1 file. [341.00ms]

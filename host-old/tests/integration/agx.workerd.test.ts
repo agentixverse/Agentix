@@ -75,8 +75,8 @@ describe("what passes", () => {
     }
   }, 60_000);
 
-  test("what it ships: paper-dex with the paper entry, and paper-net", async () => {
-    const dex = await testThread(join(SHIPPED, "paper-dex"), { ...FAST, paper: true, orders: true });
+  test("what it ships: paper-net with the paper entry, and paper-net", async () => {
+    const dex = await testThread(join(SHIPPED, "paper-net"), { ...FAST, paper: true, orders: true });
     expect(dex.checks.filter((c) => c.status === "fail")).toEqual([]);
     expect(dex.checks.some((c) => c.name === "paper")).toBe(true);
     expect((await testThread(join(SHIPPED, "paper-net"), FAST)).passed).toBe(true);

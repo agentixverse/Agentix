@@ -17,9 +17,9 @@ The app shows missions the way a chat app shows chats: a list down the side, and
 | Issue | something that needs your decision, raised by [reconciliation](/reference/laws/reconciliation). It is pinned at the top of the sidebar, and opens as a conversation with the compliance officer, the agent that looks into it |
 | Agents screen | the compliance officer's model budget ([agents](/concepts/agents)), its past issues and reviews, and the daily closes |
 | Node side pane | opened by clicking a node in the studio or a mission: its `id`, `tags`, fields, lexical bindings, `state`, `directions`, and recent trace lines ([agent channel](/reference/composer/agent-channel)) |
-| Orb page | the orb's state and why, what it holds, its threads with their versions and trust, every kill over it, and what it can't do yet and why |
+| Orb page | the orb's state and why, what it holds, its threads with their versions and trust, every kill over it, and what it can't do yet and why. Its name is changed in Settings: strategies point at the orb by its id, so a rename changes nothing they do. Its right pane opens empty, on a list of what it can show: each of its threads by its own [panel](/reference/threads/panels), network first, a thread with no panel shown but not openable, and Connect while the orb waits for credentials. A number key opens a row, and a back arrow returns to the list |
 | Install screen | everything [the trust step](/reference/threads/trust) lists, line by line from the manifest and the scan |
-| Studio | a strategy drawn as its tree, each block's state, its side pane, and its tests |
+| Studio | a strategy drawn as its tree, each block's state, its side pane, and its tests. The side pane runs the whole height of the window, like the sidebar; its pages (Chat with the agent, Tool surface, Compare scout, Parameter sweep, Developer view) open over it with a back arrow and are part of the address. The Tool surface lists the [system](/reference/composer/system) first, then the orbs and threads in `uses`. The chart names its source by orb, not by the venue's thread. ⋯ Duplicate saves a copy under a free name. The kill switch lives on its own screen, not in the studio |
 
 ### Mission status signs
 
@@ -44,7 +44,7 @@ The app shows missions the way a chat app shows chats: a list down the side, and
    |---|---|
    | Close all or part | `POST /missions/:id/close` with `part` from 0 to 1, through the door as you |
    | Tighten the stop | `POST /missions/:id/stop` with `trigger_price`. A resting stop moves only towards the price ([the door](/reference/laws/door), rules 27 and 28) |
-   | Stop new entries for this mission | a `reduce` kill on this mission, raised by you ([the kill switch](/reference/laws/kill-switch)) |
+   | Drain this mission | a `reduce` kill on this mission, raised by you ([the kill switch](/reference/laws/kill-switch)): no new entries, its exits still run |
    | Ask the scout to look now | a `chat` entry reading "Look now", which wakes the scout as any chat does. Hidden when no model is set |
 8. **A closed mission says what closed it,** from `mission.closed`'s `by`: a block, the scout, you, a kill, or an order resting at the venue.
 9. **The history page lists every mission across sectors,** filtered by state and date. Each opens its journal. It reads `GET /missions`, with `state`, `from` and `to`, paged by mission id.
@@ -52,6 +52,18 @@ The app shows missions the way a chat app shows chats: a list down the side, and
 11. **A frozen mission's row carries a mark,** so you see why it stopped moving.
 12. **An open issue shows how long it has been open.** After 1 hour it is marked overdue, and after 24 hours the mark also shows on the sector switcher of every sector.
 13. **A block's question to you is pinned at the top of its mission's screen** until you answer or its deadline passes.
+14. **Kill levels have one name on every screen:** **Drain** for `reduce` (no new entries, exits run), **Freeze** for `freeze` (hold everything as-is) and **Liquidate** for `flatten` (sell all positions flat). A standing kill shows what it has done: Draining, Frozen or Liquidating. The level names in the API stay `reduce`, `freeze` and `flatten` ([the kill switch](/reference/laws/kill-switch)).
+15. **Side and bottom panes resize.** A handle sits between a page and its right pane, and between a page and its bottom panel. Drag it to resize; this browser remembers the size. A right pane opens at its own width (320 or 380 pixels), at least 260 and at most 60% of the window. A bottom panel opens 280 pixels high, at least 120 and at most 85% of its page.
+16. **The Threads screen reads like an editor's extensions view.** A fixed rail on the left lists every thread: those waiting for your decision, those installed in this sector, and those available. Each row shows its icon, name and one line, with a dot when it is installed or waits for you. The catalog, at the top of the rail, groups threads by category, and installs one with one press. A thread's page has its icon, name, author, version and actions (Install or Uninstall in this sector; Trust or Decline a waiting release; Revoke trust), and four tabs:
+
+    | Tab | Shows | Written by |
+    |---|---|---|
+    | Details | its README, or one Agentix writes from the manifest, marked as such | its author |
+    | What it can do | its account sentence, capabilities, the rooms it publishes, its tools, what it listens to and calls, its addresses, keys and permissions | Agentix, from the manifest the door enforces |
+    | Releases | the scan, what a revoking release waits on, and every release of its name by hash | Agentix |
+    | Changelog | its CHANGELOG, when it ships one | its author |
+
+    Beside the tabs, an Information column: its id, version, release hash, state, author, type, category, license, repository, whether it is installed here, and what uses it ([release](/reference/threads/release)).
 
 ## Example
 

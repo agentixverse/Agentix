@@ -101,6 +101,44 @@ export function call(tool, input) {
   });
 }
 
+const INVOCATION = Symbol("agentix.wallet.invocation");
+
+/**
+ * Returns a standard EIP-1193 provider (`{ request({ method, params }), on, removeListener }`)
+ * backed by `env.wallet`. When called inside a door tool invocation, the invocation header is
+ * attached automatically so user code never passes `action_id` to the wallet (build plan 12.3e).
+ */
+export function evm(wallet) {
+  if (!wallet || typeof wallet.request !== "function") {
+    throw new TypeError("evm(env.wallet) requires a wallet binding with request({ method, params })");
+  }
+  const invocationId = wallet[INVOCATION];
+  return {
+    request(args) {
+      return invocationId ? wallet.request(args, invocationId) : wallet.request(args);
+    },
+    on() {},
+    removeListener() {},
+  };
+}
+
+function bindCallEnv(env, invocationId) {
+  if (!invocationId || !env || !env.wallet) return env;
+  const baseWallet = env.wallet;
+  const boundWallet = {
+    [INVOCATION]: invocationId,
+    request(args, explicitId) {
+      return baseWallet.request(args, explicitId ?? invocationId);
+    },
+  };
+  return new Proxy(env, {
+    get(target, prop, receiver) {
+      if (prop === "wallet") return boundWallet;
+      return Reflect.get(target, prop, receiver);
+    },
+  });
+}
+
 /**
  * The default export: what the thread serves and its handlers (kit/thread). `tools` are its own, `serves`
  * what its capabilities owe; a call names either. The returned worker keeps the definition, so the paper
@@ -140,7 +178,8 @@ export function thread(definition) {
       const handler = handlers[message.tool];
       try {
         if (!handler) throw new Says(`this thread has no tool ${message.tool}`, { kind: "refused" });
-        send({ t: "answer", id: message.id, output: await handler(message.input, env) });
+        const callEnv = bindCallEnv(env, message.invocation_id);
+        send({ t: "answer", id: message.id, output: await handler(message.input, callEnv) });
       } catch (error) {
         send({ t: "answer", id: message.id, error: said(error) });
       }

@@ -25,9 +25,11 @@
           "type": "object",
           "properties": {
             "orb": {
-              "type": "string",
-              "minLength": 1,
-              "description": "Network thread id or name of the trading orb."
+              "anyOf": [
+                { "type": "integer", "minimum": 1 },
+                { "type": "string", "minLength": 1 }
+              ],
+              "description": "The id of the orb this strategy trades through, as you write it. The host binds it to that orb's network thread before anything runs, so what the composer reads is that thread's name."
             },
             "in_test": {
               "type": "string",
@@ -559,7 +561,8 @@
             },
             "tool": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$"
+              "pattern": "^([a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*|sys\\.[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*)$",
+              "description": "`<handle>.<tool>` on a `uses` handle, or `sys.<role>.<tool>` on the system (`sys.scout.ask`, `sys.journal.note`)."
             },
             "input": {
               "type": "object",
@@ -643,7 +646,10 @@
         "pattern": "^[a-z][a-z0-9_]*$",
         "not": {
           "enum": [
-            "now",
+            "sys",
+            "scout",
+            "user",
+            "journal",
             "state",
             "inputs"
           ]

@@ -143,16 +143,21 @@ pub fn tool_calls(e: &SpannedExpr, uses_scopes: &BTreeSet<String>) -> Vec<(Strin
 
 /// Extract all `state.<key>` member accesses.
 pub fn state_reads(e: &SpannedExpr) -> BTreeSet<String> {
-    fn walk(e: &SpannedExpr, out: &mut BTreeSet<String>) {
+    member_reads(e, "state")
+}
+
+/// The fields read off one root name: `sys.now` and `sys.mission` give `{"now", "mission"}` for `"sys"`.
+pub fn member_reads(e: &SpannedExpr, root: &str) -> BTreeSet<String> {
+    fn walk(e: &SpannedExpr, root: &str, out: &mut BTreeSet<String>) {
         if let Expr::Member { expr, field, .. } | Expr::MemberTestOnly { expr, field } = &e.node {
-            if matches!(&expr.node, Expr::Ident(n) if n == "state") {
+            if matches!(&expr.node, Expr::Ident(n) if n == root) {
                 out.insert(field.clone());
             }
         }
-        kids(e).into_iter().for_each(|k| walk(k, out));
+        kids(e).into_iter().for_each(|k| walk(k, root, out));
     }
     let mut out = BTreeSet::new();
-    walk(e, &mut out);
+    walk(e, root, &mut out);
     out
 }
 

@@ -8,7 +8,7 @@
  */
 import { describe, expect, test } from 'bun:test'
 
-import { describeInstall, revokeBlocked, trustBlocked, waitingLine } from '@/threads/install'
+import { capabilityChips, describeInstall, revokeBlocked, trustBlocked, waitingLine } from '@/threads/install'
 
 const release = (over: Record<string, unknown> = {}) => ({
   hash: 'abc',
@@ -99,5 +99,39 @@ describe('install lines (9.2d)', () => {
   test('an update older than the installed release cannot be trusted', () => {
     const r = release({ state: 'scanned', installedNewer: true })
     expect(waitingLine(r)).toContain('waits')
+  })
+})
+
+describe('capability chips', () => {
+  test('each capability renders its compact chip label', () => {
+    const caps = {
+      simulated: true,
+      market_data: { quotes: true },
+      instruments: { kinds: ['spot'] },
+      trade: { spot: { order_types: ['market', 'limit'] } },
+      statement: true,
+      credentials: { kinds: ['api_key'] },
+    }
+    // chips[i] is the compact form of the i-th install line.
+    expect(capabilityChips(caps)).toEqual(['Simulated', 'Prices', 'Spot', 'Market · Limit', 'Reads balances', 'Stores keys'])
+  })
+
+  test('a long order-type list is capped and counted', () => {
+    const caps = {
+      trade: {
+        spot: {
+          order_types: ['market', 'limit', 'stop_loss', 'stop_loss_limit', 'take_profit', 'take_profit_limit', 'oco'],
+        },
+      },
+    }
+    expect(capabilityChips(caps)).toEqual(['Market · Limit · Stop Loss +4'])
+  })
+
+  test('data topics ride along', () => {
+    expect(capabilityChips({ data: { topics: ['klines', 'funding'] } })).toEqual(['Data: klines, funding'])
+  })
+
+  test('no capabilities, no chips', () => {
+    expect(capabilityChips({})).toEqual([])
   })
 })

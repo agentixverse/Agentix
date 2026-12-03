@@ -3,8 +3,8 @@ import {
   Background,
   BackgroundVariant,
   Controls,
-  Handle,
   MarkerType,
+  Handle,
   Position,
   ReactFlow,
   type Edge,
@@ -26,7 +26,9 @@ import {
   ShieldAlert,
   ShoppingCart,
   SlidersHorizontal,
+  NotebookPen,
   Sparkles,
+  UserRound,
   Wrench,
   XCircle,
 } from "lucide-react";
@@ -34,6 +36,15 @@ import {
 import type { CheckAnswer } from "@/api/hooks/use-templates";
 import type { TestView } from "@/api/hooks/use-tests";
 import type { MissionRow } from "@/api/hooks/use-trades";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/atoms/dropdown-menu";
 import { cn } from "@/utils";
 
 import {
@@ -53,8 +64,9 @@ import {
 
 const CARD_W = 240;
 const CARD_H = 136;
-const GAP_X = 34;
-const GAP_Y = 24;
+// Room for a wire and its arrowhead between cards: about 30px of line before the 11px head.
+const GAP_X = 56;
+const GAP_Y = 44;
 
 type CardNodeData = {
   parsed: ParsedNode;
@@ -87,7 +99,9 @@ function iconFor(n: StrategyNode) {
     }
     if (tool.endsWith(".amend")) return SlidersHorizontal;
     if (tool.endsWith(".cancel") || tool.endsWith(".close")) return XCircle;
-    if (tool.startsWith("scout.")) return Sparkles;
+    if (tool.startsWith("sys.scout.")) return Sparkles;
+    if (tool.startsWith("sys.journal.")) return NotebookPen;
+    if (tool.startsWith("sys.user.")) return UserRound;
     if (tool.endsWith(".send") || tool.endsWith(".ask") || tool.endsWith(".notify")) return MessageSquare;
     return Wrench;
   }
@@ -171,7 +185,7 @@ function CardNode({ data }: NodeProps<Node<CardNodeData>>) {
         <span className="truncate text-[12.5px] font-semibold tracking-[-0.01em] text-foreground">
           {n.title || parsed.id}
         </span>
-        <span className="ml-auto shrink-0 font-mono text-[9.5px] tracking-[0.1em] text-muted-foreground/70 uppercase">
+        <span className="ml-auto shrink-0 text-xs font-medium text-muted-foreground">
           {n.kind}
         </span>
         {hasError ? (
@@ -249,7 +263,7 @@ function CardNode({ data }: NodeProps<Node<CardNodeData>>) {
               ))}
             </div>
           ) : (
-            <span className="font-mono text-[10px]">waiting for signal</span>
+            <span className="text-[11px]">Waiting for its signal</span>
           )
         ) : mode === "test" ? (
           <span className="font-mono text-[10px] tabular-nums">
@@ -277,6 +291,27 @@ function CardNode({ data }: NodeProps<Node<CardNodeData>>) {
   );
 }
 
+/**
+ * A group's tint follows its kind, in the same colours as its label dot, so nested groups read apart at a glance:
+ * race amber (first wins), watch emerald (reacts), all sky (together), if and its branches the accent, line neutral.
+ */
+function frameTone(kind: string | undefined, branch?: string): string {
+  if (branch === "THEN") return "border-primary/30 bg-primary/[0.03] hover:border-primary/45";
+  if (branch === "ELSE") return "border-border/70 bg-muted/15 dark:bg-white/[0.015]";
+  switch (kind) {
+    case "race":
+      return "border-amber-500/35 bg-amber-500/[0.04] hover:border-amber-500/55";
+    case "watch":
+      return "border-emerald-500/35 bg-emerald-500/[0.04] hover:border-emerald-500/55";
+    case "all":
+      return "border-sky-500/35 bg-sky-500/[0.04] hover:border-sky-500/55";
+    case "if":
+      return "border-primary/25 bg-transparent hover:border-primary/45";
+    default:
+      return "border-border/80 bg-muted/25 hover:border-foreground/25 dark:bg-white/[0.02]";
+  }
+}
+
 function FrameNode({ data }: NodeProps<Node<FrameNodeData>>) {
   const { parsed, branchLabel, title, number, dev, w, h, selected } = data;
   const n = parsed?.node;
@@ -301,33 +336,36 @@ function FrameNode({ data }: NodeProps<Node<FrameNodeData>>) {
     ? "bg-emerald-500"
     : isRace
       ? "bg-amber-500"
-      : isIf || isBranch
-        ? "bg-primary/70"
-        : "bg-muted-foreground/50";
+      : isAll
+        ? "bg-sky-500"
+        : isIf || isBranch
+          ? "bg-primary/70"
+          : "bg-muted-foreground/50";
 
   return (
     <div
       data-testid={`live-frame-${parsed?.id ?? branchLabel?.toLowerCase() ?? "group"}`}
       style={{ width: w, height: h }}
       className={cn(
-        "relative rounded-2xl border transition-colors duration-150",
-        isBranch
-          ? "border-border/70 bg-muted/15 dark:bg-white/[0.015]"
-          : "cursor-pointer border-border/80 bg-muted/25 dark:bg-white/[0.02]",
-        selected && "border-primary/75 bg-primary/[0.025]",
+        "relative rounded-2xl border transition-[border-color,background-color,box-shadow] duration-150",
+        isBranch ? "border-dashed" : "cursor-pointer",
+        frameTone(n?.kind, isBranch ? branchLabel : undefined),
+        selected && "ring-2 ring-primary/70 ring-offset-0",
       )}
     >
       <Handle type="target" position={Position.Left} className="!opacity-0" />
-      <Handle id="top" type="target" position={Position.Top} className="!opacity-0" />
+      {/* In a column, the card above and below sit at the frame's left edge, so the wires meet the frame there:
+          straight down into its label, straight down out of its bottom. */}
+      <Handle id="top" type="target" position={Position.Top} className="!opacity-0" style={{ left: CARD_W / 2, top: -12 }} />
       <Handle type="source" position={Position.Right} className="!opacity-0" />
-      <Handle id="bottom" type="source" position={Position.Bottom} className="!opacity-0" />
+      <Handle id="bottom" type="source" position={Position.Bottom} className="!opacity-0" style={{ left: CARD_W / 2 }} />
 
       <div className="absolute -top-3 left-3.5 flex max-w-[calc(100%-28px)] items-center gap-1.5 rounded-lg bg-card px-2.5 py-0.5 text-[11px] font-medium ring-1 ring-inset ring-border shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
         <span className={cn("size-1.5 shrink-0 rounded-full", dotClass)} />
         {number ? (
           <span className="font-mono text-[10px] text-muted-foreground tabular-nums">{number}</span>
         ) : null}
-        <span className="font-mono text-[10px] font-semibold tracking-[0.1em] text-foreground/85 uppercase">
+        <span className="text-xs font-medium text-muted-foreground">
           {badgeText}
         </span>
         {title ? <span className="truncate font-semibold text-foreground">{title}</span> : null}
@@ -349,15 +387,15 @@ function FrameNode({ data }: NodeProps<Node<FrameNodeData>>) {
       </div>
 
       {isRace ? (
-        <div className="absolute top-2.5 right-3.5 font-mono text-[9.5px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
+        <div className="absolute top-2.5 right-3.5 text-xs font-medium text-muted-foreground">
           race · first wins
         </div>
       ) : isAll ? (
-        <div className="absolute top-2.5 right-3.5 font-mono text-[9.5px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
+        <div className="absolute top-2.5 right-3.5 text-xs font-medium text-muted-foreground">
           parallel all
         </div>
       ) : isWatch ? (
-        <div className="absolute top-2.5 right-3.5 font-mono text-[9.5px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
+        <div className="absolute top-2.5 right-3.5 text-xs font-medium text-muted-foreground">
           reactive watch
         </div>
       ) : null}
@@ -366,6 +404,15 @@ function FrameNode({ data }: NodeProps<Node<FrameNodeData>>) {
 }
 
 const nodeTypes = { card: CardNode, frame: FrameNode };
+
+const GRID_GAP_X = 26;
+const GRID_GAP_Y = 30;
+
+/** Columns for a race/all group: one line under 4 children, else the squarest grid (4→2×2, 5–9→3 wide, 10–16→4 wide). */
+export function gridColumns(count: number): number {
+  if (count < 4) return Math.max(1, count);
+  return Math.ceil(Math.sqrt(count));
+}
 
 /** Auto-layout any `agentix: 2` StrategyDoc tree into ReactFlow nodes & edges. */
 function layoutStrategyTree(
@@ -397,6 +444,10 @@ function layoutStrategyTree(
 
   const nodes: Node[] = [];
   const edges: Edge[] = [];
+  // A frame is pushed after everything inside it, so each new frame goes one layer lower: an outer frame always
+  // sits under its inner ones, and cards (z 1) sit above every frame, so a card inside a group stays clickable.
+  let frameZ = 0;
+  const nextFrameZ = () => --frameZ;
   const edgeStroke = "var(--muted-foreground)";
   const arrow = { type: MarkerType.ArrowClosed, width: 11, height: 11, color: edgeStroke };
   const edgeStyle = { stroke: edgeStroke, strokeOpacity: 0.48, strokeWidth: 1.5 };
@@ -458,16 +509,37 @@ function layoutStrategyTree(
     const padBottom = 18;
 
     if (node.kind === "all" || node.kind === "race") {
+      // Children run side by side: under 4 in one line, from 4 up in the squarest grid (2×2, 3×3, …).
+      // Each child is laid out at the origin first, then its nodes shift into their cell, so cells fit
+      // the widest child of their column and the tallest of their row.
       const kids = node.children ?? [];
-      let cx = x + padX;
-      let maxH = CARD_H;
-      for (const kid of kids) {
-        const box = placeSubtree(kid, cx, y + padTop);
-        cx += box.w + 26;
-        maxH = Math.max(maxH, box.h);
-      }
-      const totalW = Math.max(CARD_W + padX * 2, cx - x - 26 + padX);
-      const totalH = padTop + maxH + padBottom;
+      const cols = gridColumns(kids.length);
+      const boxes = kids.map((kid) => {
+        const from = nodes.length;
+        const box = placeSubtree(kid, 0, 0);
+        return { ...box, from, to: nodes.length };
+      });
+      const colW = Array.from({ length: cols }, (_, c) =>
+        Math.max(CARD_W, ...boxes.filter((_, i) => i % cols === c).map((b) => b.w)),
+      );
+      const rows = Math.max(1, Math.ceil(boxes.length / cols));
+      const rowH = Array.from({ length: rows }, (_, r) =>
+        Math.max(CARD_H, ...boxes.filter((_, i) => Math.floor(i / cols) === r).map((b) => b.h)),
+      );
+      boxes.forEach((b, i) => {
+        const c = i % cols;
+        const r = Math.floor(i / cols);
+        const dx = x + padX + colW.slice(0, c).reduce((a, w) => a + w + GRID_GAP_X, 0);
+        const dy = y + padTop + rowH.slice(0, r).reduce((a, h) => a + h + GRID_GAP_Y, 0);
+        for (let k = b.from; k < b.to; k++) {
+          const p = nodes[k]!.position;
+          nodes[k]!.position = { x: p.x + dx, y: p.y + dy };
+        }
+      });
+      const gridW = colW.reduce((a, w) => a + w, 0) + GRID_GAP_X * (cols - 1);
+      const gridH = rowH.reduce((a, h) => a + h, 0) + GRID_GAP_Y * (rows - 1);
+      const totalW = Math.max(CARD_W + padX * 2, gridW + padX * 2);
+      const totalH = padTop + gridH + padBottom;
       const frameId = `frame-${parsed.id}`;
       nodes.push({
         id: frameId,
@@ -482,7 +554,7 @@ function layoutStrategyTree(
           h: totalH,
           selected: selectedBlock === parsed.id,
         },
-        zIndex: -1,
+        zIndex: nextFrameZ(),
         selectable: false,
       });
       return { w: totalW, h: totalH, entryId: frameId, exitId: frameId };
@@ -507,7 +579,7 @@ function layoutStrategyTree(
           h: totalH,
           selected: selectedBlock === parsed.id,
         },
-        zIndex: -1,
+        zIndex: nextFrameZ(),
         selectable: false,
       });
       return { w: totalW, h: totalH, entryId: frameId, exitId: frameId };
@@ -543,7 +615,7 @@ function layoutStrategyTree(
             h: branchH,
             selected: false,
           },
-          zIndex: 0,
+          zIndex: nextFrameZ(),
           selectable: false,
         });
         maxW = Math.max(maxW, branchW);
@@ -566,7 +638,7 @@ function layoutStrategyTree(
           h: totalH,
           selected: selectedBlock === parsed.id,
         },
-        zIndex: -1,
+        zIndex: nextFrameZ(),
         selectable: false,
       });
       return { w: totalW, h: totalH, entryId: frameId, exitId: frameId };
@@ -593,7 +665,7 @@ function layoutStrategyTree(
             h: totalH,
             selected: selectedBlock === parsed.id,
           },
-          zIndex: -2,
+          zIndex: nextFrameZ(),
           selectable: false,
         });
         return { w: totalW, h: totalH, entryId: frameId, exitId: frameId };
@@ -617,6 +689,7 @@ function layoutStrategyTree(
       id: parsed.id,
       type: "card",
       position: { x, y },
+      zIndex: 1,
       data: {
         parsed,
         mode,
@@ -648,7 +721,7 @@ function layoutStrategyTree(
         (child.kind === "line" && (child.children ?? []).length > 2);
       const dropToRow2 = isWide && i >= 2;
       const bx = dropToRow2 ? 0 : cursorX;
-      const by = dropToRow2 ? row1MaxH + 56 : 24;
+      const by = dropToRow2 ? row1MaxH + 72 : 24;
       const box = placeSubtree(child, bx, by);
       if (prevTopId) {
         edges.push({
@@ -657,8 +730,8 @@ function layoutStrategyTree(
           sourceHandle: dropToRow2 ? "bottom" : undefined,
           target: box.entryId,
           targetHandle: dropToRow2 ? "top" : undefined,
-          markerEnd: arrow,
           type: dropToRow2 ? "smoothstep" : "default",
+          markerEnd: arrow,
           style: edgeStyle,
           animated: liveAnim,
         });
@@ -678,14 +751,27 @@ function layoutStrategyTree(
   return { nodes, edges };
 }
 
-const ADDABLE_STEPS: Array<{ kind: NodeKind; label: string; hint: string }> = [
-  { kind: "wait", label: "Wait", hint: "Hold until condition" },
-  { kind: "let", label: "Let", hint: "Bind pure values" },
-  { kind: "call", label: "Call", hint: "Order, Scout, or tool" },
-  { kind: "set", label: "Set", hint: "Mutate scope state" },
-  { kind: "if", label: "If branch", hint: "Then / else fork" },
-  { kind: "race", label: "Race", hint: "First child wins" },
-  { kind: "watch", label: "Watch", hint: "React on room event" },
+/** The add-step menu: the four steps, then every control-flow block, in the composer's own order (types.ts NodeKind). */
+const ADDABLE_GROUPS: Array<{ label: string; items: Array<{ kind: NodeKind; label: string; hint: string }> }> = [
+  {
+    label: "Steps",
+    items: [
+      { kind: "wait", label: "Wait", hint: "Hold until a condition" },
+      { kind: "let", label: "Let", hint: "Name a value" },
+      { kind: "set", label: "Set", hint: "Change state" },
+      { kind: "call", label: "Call", hint: "Order, Scout or tool" },
+    ],
+  },
+  {
+    label: "Control flow",
+    items: [
+      { kind: "line", label: "Sequence", hint: "One after another" },
+      { kind: "if", label: "If", hint: "Then or else" },
+      { kind: "all", label: "All", hint: "Together, wait for all" },
+      { kind: "race", label: "Race", hint: "First one wins" },
+      { kind: "watch", label: "Watch", hint: "On each room event" },
+    ],
+  },
 ];
 
 export function LiveFlow({
@@ -707,26 +793,8 @@ export function LiveFlow({
 }) {
   const wrap = React.useRef<HTMLDivElement>(null);
   const rf = React.useRef<ReactFlowInstance | null>(null);
-  const [addOpen, setAddOpen] = React.useState(false);
-  const addRef = React.useRef<HTMLDivElement>(null);
 
-  React.useEffect(() => {
-    if (!addOpen) return;
-    const onDown = (e: MouseEvent) => {
-      if (addRef.current && !addRef.current.contains(e.target as HTMLElement)) setAddOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setAddOpen(false);
-    };
-    window.addEventListener("mousedown", onDown);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("mousedown", onDown);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [addOpen]);
-
-  const dev = Boolean(nav.search.dev);
+  const dev = nav.search.page === "dev";
   const { nodes, edges } = React.useMemo(
     () => layoutStrategyTree(doc, mode, dev, nav.search.block, check, missions, testView),
     [doc, mode, dev, nav.search.block, check, missions, testView],
@@ -757,38 +825,38 @@ export function LiveFlow({
     const nextNode = createBlankNode(kind, doc);
     const nextDoc = appendNodeToDoc(doc, nav.search.block, nextNode);
     onChangeDoc(nextDoc);
-    setAddOpen(false);
     nav.go({ block: nextNode.id, source: undefined, mission: undefined, tab: "details" });
   };
 
   return (
     <div ref={wrap} className="relative size-full">
       {mode === "build" && onChangeDoc ? (
-        <div ref={addRef} className="absolute top-3 left-3 z-10">
-          <button
-            type="button"
-            onClick={() => setAddOpen((o) => !o)}
-            data-testid="add-step-button"
-            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-card/90 px-2.5 text-xs font-medium text-foreground shadow-sm backdrop-blur-sm ring-1 ring-inset ring-border transition-colors hover:bg-muted/80 active:scale-[0.97]"
-          >
-            <Plus className="size-3.5 text-primary" />
-            Add step
-          </button>
-          {addOpen ? (
-            <div className="mt-1.5 w-52 overflow-hidden rounded-xl bg-popover p-1 text-xs text-popover-foreground shadow-xl ring-1 ring-inset ring-border">
-              {ADDABLE_STEPS.map((item) => (
-                <button
-                  key={item.kind}
-                  type="button"
-                  onClick={() => handleAddStep(item.kind)}
-                  className="flex w-full cursor-pointer items-center justify-between rounded-lg px-2.5 py-1.5 text-left transition-colors hover:bg-muted/70"
-                >
-                  <span className="font-medium text-foreground">{item.label}</span>
-                  <span className="font-mono text-[10px] text-muted-foreground">{item.hint}</span>
-                </button>
+        <div className="absolute top-3 left-3 z-10">
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              data-testid="add-step-button"
+              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-card/90 px-2.5 text-xs font-medium text-foreground shadow-sm ring-1 ring-inset ring-border backdrop-blur-sm transition-[background-color,scale] hover:bg-muted/80 active:scale-[0.96]"
+            >
+              <Plus className="size-3.5 text-primary" />
+              Add step
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="w-60">
+              {ADDABLE_GROUPS.map((g, gi) => (
+                <React.Fragment key={g.label}>
+                  {gi > 0 ? <DropdownMenuSeparator /> : null}
+                  <DropdownMenuGroup>
+                    <DropdownMenuLabel className="text-[11px] font-normal text-muted-foreground">{g.label}</DropdownMenuLabel>
+                    {g.items.map((item) => (
+                      <DropdownMenuItem key={item.kind} onSelect={() => handleAddStep(item.kind)} className="text-xs">
+                        <span className="font-medium text-foreground">{item.label}</span>
+                        <span className="ml-auto text-[11px] text-muted-foreground">{item.hint}</span>
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuGroup>
+                </React.Fragment>
               ))}
-            </div>
-          ) : null}
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       ) : null}
 

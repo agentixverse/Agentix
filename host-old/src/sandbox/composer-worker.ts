@@ -93,6 +93,21 @@ function call3(ex, fn, a, b, c) {
   }
 }
 
+function call4(ex, fn, a, b, c, d) {
+  const [pa, la] = writeStr(ex, a);
+  const [pb, lb] = writeStr(ex, b);
+  const [pc, lc] = writeStr(ex, c);
+  const [pd, ld] = writeStr(ex, d);
+  try {
+    return readPacked(ex, ex[fn](pa, la, pb, lb, pc, lc, pd, ld));
+  } finally {
+    ex.composer_free(pa, la);
+    ex.composer_free(pb, lb);
+    ex.composer_free(pc, lc);
+    ex.composer_free(pd, ld);
+  }
+}
+
 const json = (body, status = 200) =>
   new Response(typeof body === "string" ? body : JSON.stringify(body), {
     status,
@@ -110,7 +125,9 @@ export default {
         return json(call2(ex, "composer_check", file, surface));
       }
       if (url.pathname === "/load") {
-        const { file, saved, surface } = await req.json();
+        const { file, saved, surface, context } = await req.json();
+        // The run context (its sys values) when the host gives one (composer/system.ts).
+        if (typeof context === "string") return json(call4(ex, "composer_load_with_context", file, saved, surface ?? "", context));
         return json(call3(ex, "composer_load", file, saved, surface ?? ""));
       }
       if (url.pathname === "/load-version") {

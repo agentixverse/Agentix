@@ -14,11 +14,65 @@
   "account": "Keeps a simulated account. No real money.",
   "capabilities": {
     "simulated": true,
+    "market_data": {
+      "intervals": [
+        "1m",
+        "5m",
+        "15m",
+        "1h",
+        "4h",
+        "1d",
+        "1w"
+      ],
+      "history_days": 3650,
+      "quotes": true
+    },
+    "instruments": {
+      "kinds": [
+        "spot"
+      ]
+    },
+    "trade": {
+      "spot": {
+        "order_types": [
+          "market",
+          "stop_loss"
+        ]
+      }
+    },
     "statement": {}
   },
   "listens": [
     {
       "room": "clock.1s",
+      "last": 1
+    },
+    {
+      "room": "clock.1m",
+      "last": 1
+    },
+    {
+      "room": "clock.5m",
+      "last": 1
+    },
+    {
+      "room": "clock.15m",
+      "last": 1
+    },
+    {
+      "room": "clock.1h",
+      "last": 1
+    },
+    {
+      "room": "clock.4h",
+      "last": 1
+    },
+    {
+      "room": "clock.1d",
+      "last": 1
+    },
+    {
+      "room": "clock.1w",
       "last": 1
     }
   ]

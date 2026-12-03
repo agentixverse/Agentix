@@ -1,0 +1,32 @@
+bun test v1.4.3 (c6da4a4d3)
+
+tests/e2e/limits.test.ts:
+160 |       if (stop.fields?.qty?.cel === "qty") stop.fields.qty.cel = "10";
+161 |       if (stop.fields?.trigger_price?.cel === "trigger") stop.fields.trigger_price.cel = "0.01";
+162 |     }
+163 |     const dresp = await h.call("POST", "/deployments", { command_id: cmd(), version_id: tpl.version_id, orb_id: o2.id, trade: { spot: { assets: ["x:ok-ok-2", "x:USDC"], side: "buy", qty: { amount: "10", asset: "paper:eth", decimals: 0 } } }, interval: "1s", file: JSON.stringify(file), explore: "once" });
+164 |     const dep = dresp.body;
+165 |     expect(dep.id).toBeDefined();
+                         ^
+error: expect(received).toBeDefined()
+
+Received: undefined
+
+      at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/limits.test.ts:165:20)
+(fail) host caps and state moves > a trade past max_trades_per_day refuses at explore time (build plan 6.9 Q6) [5597.38ms]
+70 |   });
+71 |   rmSync(run, { recursive: true, force: true }); // gigabytes, by the end of a full run
+72 |   const problems: string[] = [];
+73 |   if (workers.length) problems.push(`workerd outlived its test and was killed:\n${workers.map(({ pid, command }) => `pid ${pid}: ${command}`).join("\n")}`);
+74 |   if (sockets.length) problems.push(`socket folders outlived their host:\n${socketDetails.join("\n")}`);
+75 |   if (problems.length) throw new Error(problems.join("\n"));
+                                                               ^
+error: socket folders outlived their host:
+agx-c-0cf6093de6: composer socket directory
+      at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/fixtures/tmp.ts:75:59)
+(fail) (unnamed) [57.08ms]
+
+ 23 pass
+ 2 fail
+ 73 expect() calls
+Ran 25 tests across 1 file. [49.03s]

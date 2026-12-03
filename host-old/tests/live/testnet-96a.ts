@@ -87,7 +87,7 @@ const tickSize = async (symbol: string): Promise<string> => {
 const FIXTURE = join(import.meta.dir, "../fixtures/host.ts");
 const dir = mkdtempSync(join(tmpdir(), "agx-live-"));
 const threads = mkdtempSync(join(tmpdir(), "agx-live-th-"));
-for (const t of ["binance-testnet", "paper-dex", "paper-net"]) cpSync(join(import.meta.dir, "../../../threads", t), join(threads, t), { recursive: true });
+for (const t of ["binance-testnet", "paper-net"]) cpSync(join(import.meta.dir, "../../../threads", t), join(threads, t), { recursive: true });
 
 type HostHandle = {
   proc: ReturnType<typeof Bun.spawn>;

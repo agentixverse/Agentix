@@ -40,7 +40,7 @@ function world(o: { devMode?: boolean; offline?: boolean; hosts?: string[]; trus
   const threads = mkdtempSync(join(tmpdir(), "agentix-out-th-"));
   mkdirSync(join(threads, "out-ext/logic"), { recursive: true });
   writeFileSync(join(threads, "out-ext/logic/worker.js"), CALLER);
-  writeFileSync(join(threads, "out-ext/agx.json"), JSON.stringify({ name: "out-ext", version: "1.0.0", author: "t", hosts: o.hosts ?? [], permissions: [], capabilities: { simulated: true }, requires: { network: "paper@^1" }, listens: [], tools: { go: { input: { type: "object" }, output: { type: "object" }, pure: false } } }));
+  writeFileSync(join(threads, "out-ext/agx.json"), JSON.stringify({ name: "out-ext", version: "1.0.0", author: "t", hosts: o.hosts ?? [], permissions: [], capabilities: { simulated: true }, listens: [], tools: { go: { input: { type: "object" }, output: { type: "object" }, pure: false } } }));
   const db = openDatabase(join(dataDir, "agentix.db"));
   migrate(db);
   discoverReleases(db, threads, dataDir, () => {});
@@ -117,7 +117,7 @@ describe("what a thread reaches", () => {
 });
 
 describe("what you see at install", () => {
-  const report = (hosts: string[], code = "", capabilities: object = {}) => scan(Manifest.parse({ name: "t", version: "1.0.0", author: "t", permissions: capabilities && "credentials" in capabilities ? ["secrets"] : [], hosts, ...("credentials" in capabilities ? { network: { id: "n", custody: "thread" }, account: "A test." } : { requires: { network: "n@^1" } }), capabilities: { simulated: true, ...("credentials" in capabilities ? { statement: {} } : {}), ...capabilities } }), { "logic/worker.js": code }).flags;
+  const report = (hosts: string[], code = "", capabilities: object = {}) => scan(Manifest.parse({ name: "t", version: "1.0.0", author: "t", permissions: capabilities && "credentials" in capabilities ? ["secrets"] : [], hosts, ...("credentials" in capabilities ? { network: { id: "n", custody: "thread" }, account: "A test." } : {}), capabilities: { simulated: true, ...("credentials" in capabilities ? { statement: {} } : {}), ...capabilities } }), { "logic/worker.js": code }).flags;
 
   test.each([
     ["https to a name", "https://api.example.com", []],
@@ -151,6 +151,6 @@ describe("what you see at install", () => {
   });
 
   test("the report says what it can't see", () => {
-    expect(scan(Manifest.parse({ name: "t", version: "1.0.0", author: "t", permissions: [], hosts: [], requires: { network: "n@^1" } }), {}).not_checked.join(" ")).toContain("nothing stops one reaching any public address");
+    expect(scan(Manifest.parse({ name: "t", version: "1.0.0", author: "t", permissions: [], hosts: [] }), {}).not_checked.join(" ")).toContain("nothing stops one reaching any public address");
   });
 });

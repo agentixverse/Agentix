@@ -19,7 +19,7 @@ describe("mission", () => {
   const QTY = { amount: "10", asset: "paper:eth", decimals: 0 };
 
   async function freshOrb() {
-    const o = (await h.call("POST", "/orbs", { command_id: fresh(), sector_id: sector.id, name: "M", network: "fault-net", extensions: ["fault-dex"] })).body;
+    const o = (await h.call("POST", "/orbs", { command_id: fresh(), sector_id: sector.id, name: "M", network: "fault-dex" })).body;
     await until(async () => (await h.call("GET", `/orbs/${o.id}`)).body.state === "connected", `orb ${o.id} to connect`);
     return o;
   }
@@ -96,11 +96,6 @@ describe("mission", () => {
       const newer = { spot: { assets: m.body.trade.spot.assets, side: "buy", qty: { ...QTY, amount: String(BigInt(QTY.amount) + 1n) } } };
       const r = await startTrade(h, m.orb, newer, m.body.command_id);
       return r.status >= 400 ? 409 : r.status;
-    },
-    "detach its thread": async (s) => {
-      const m = await missionIn(s);
-      const dex = m.orb.threads.find((t: any) => t.name === "fault-dex");
-      return (await h.call("DELETE", `/orbs/${m.orb.id}/threads/${dex.id}`)).status;
     },
     "archive its orb": async (s) => {
       // The exploring cell is an exploration that holds nothing (state-machine.mdx: "an exploration holds nothing";

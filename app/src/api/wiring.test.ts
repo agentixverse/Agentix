@@ -11,7 +11,7 @@ describe("app-to-host payload wiring", () => {
       sectorId: 1,
       name: "Paper Desk",
       network: "paper-net",
-      dex_registry_id: "paper-dex",
+      extensions: ["paper-dex"],
       command_id: "orb:test-1234",
       extra_field: "should-not-pass",
     } as never);
@@ -21,17 +21,16 @@ describe("app-to-host payload wiring", () => {
       sector_id: 1,
       name: "Paper Desk",
       network: "paper-net",
-      extensions: ["paper-dex"],
     });
     expect("sectorId" in body).toBe(false);
-    expect("dex_registry_id" in body).toBe(false);
+    expect("extensions" in body).toBe(false);
     expect("extra_field" in body).toBe(false);
   });
 
   test("flattenOrbSecrets maps host GET /orbs/:id/secrets groups into { thread, name }[]", () => {
     const flattened = flattenOrbSecrets([
       { thread: "binance-testnet", secrets: ["API_KEY", "API_SECRET"] },
-      { thread: "paper-dex", secrets: [] },
+      { thread: "paper-net", secrets: [] },
     ]);
     expect(flattened).toEqual([
       { thread: "binance-testnet", name: "API_KEY" },

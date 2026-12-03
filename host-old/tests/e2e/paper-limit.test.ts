@@ -128,7 +128,7 @@ async function until(check: () => Promise<boolean>, what: string, ms = 15_000) {
 
 const cmd = () => uniqueCmd("plim");
 
-async function world(o: { network?: string; extensions?: string[]; env?: Record<string, string>; costs?: object; starting?: object[] } = {}) {
+async function world(o: { network?: string; env?: Record<string, string>; costs?: object; starting?: object[] } = {}) {
   shared ??= await startTestHost({ bundles: ["shipped", "paper-threads"] });
   const h = shared;
   const dir = h.dir;
@@ -137,7 +137,6 @@ async function world(o: { network?: string; extensions?: string[]; env?: Record<
     name: "S",
     mode: "paper",
     network: o.network ?? "real-net",
-    extensions: o.extensions ?? [],
     starting: o.starting ?? [USDC(10_000)],
     ...(o.costs ? { costs: o.costs } : {}),
   });

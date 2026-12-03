@@ -1,4 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { BottomPanelSplit } from "@/components/molecules/bottom-panel";
+import { KILL_LEVELS, killLevelLabel, killLevelState } from "@/controls/kills";
 import { AnimatePresence } from "framer-motion";
 import {
   Activity,
@@ -11,6 +13,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Layers,
   CircleMinus,
   Clock,
   FileText,
@@ -18,9 +21,9 @@ import {
   ShieldAlert,
   ShieldCheck,
 } from "lucide-react";
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { useParams } from "@/hooks/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import api, { getApiErrorMessage } from "@/api/client";
@@ -60,7 +63,13 @@ import { MissionLiveCard } from "@/components/molecules/mission-live-card";
 import { StrategyAttribution } from "@/components/molecules/strategy-attribution";
 import { MissionChartDrawer } from "@/components/organisms/mission-chart-drawer";
 import { MissionInspector } from "@/components/organisms/mission-inspector";
-import { MissionPaneDrawer } from "@/components/organisms/mission-pane-drawer";
+import { buildPaneSurfaces } from "@/components/organisms/mission-pane-drawer";
+import { SurfacePanel, type Surface } from "@/components/organisms/surface-panel";
+import { ThreadSurface } from "@/components/molecules/thread-panel";
+import { useDeployments } from "@/api/hooks/use-deployments";
+import { useThreadRegistry } from "@/api/hooks/use-thread-registry";
+import type { Orb } from "@/types/orb";
+import { useMissionSurfacesStore } from "@/stores/mission-surfaces-store";
 import { useRedirectOnForeignSector } from "@/hooks/use-sector-scope";
 import { detectTradeMode } from "@/modes/registry";
 import { useMissionPanelsStore } from "@/stores/mission-panels-store";
@@ -154,12 +163,80 @@ function MissionDetailPage() {
   const {
     chartOpen,
     inspectorOpen,
-    paneDrawerOpen,
-    activePaneId,
     setChartOpen,
-    setPaneDrawerOpen,
-    setActivePaneId,
   } = useMissionPanelsStore();
+  const {
+    open: surfacesOpen,
+    active: activeSurface,
+    setOpen: setSurfacesOpen,
+    openSurface,
+    back: backSurface,
+  } = useMissionSurfacesStore();
+  // The panel opens by itself on a live mission, unless it was closed this
+  // session (the latch resets per mission).
+  const surfacesClosedRef = useRef(false);
+  const surfacesOpenRef = useRef(surfacesOpen);
+  useEffect(() => {
+    surfacesOpenRef.current = surfacesOpen;
+  }, [surfacesOpen]);
+  useEffect(() => {
+    surfacesClosedRef.current = false;
+  }, [tradeId]);
+  useEffect(() => {
+    if (isLive && !surfacesClosedRef.current && !surfacesOpenRef.current) {
+      openSurface("live-strategy");
+    }
+  }, [isLive, openSurface]);
+  const closeSurfaces = () => {
+    surfacesClosedRef.current = true;
+    setSurfacesOpen(false);
+  };
+
+  // The deployment this mission belongs to, from the sector deployments list
+  // (resolved as the live-strategy pane resolves it); missions don't name theirs.
+  const deploymentsQuery = useDeployments(trade?.sector_id ?? 0);
+  const deployments = deploymentsQuery.status === "ready" ? deploymentsQuery.data : [];
+  const missionDeployment = useMemo(() => {
+    if (trade?.deployment_id != null) {
+      return deployments.find((d) => d.id === trade.deployment_id) ?? null;
+    }
+    if (trade?.folder_name) {
+      return deployments.find((d) => d.file === trade.folder_name) ?? null;
+    }
+    return deployments[0] ?? null;
+  }, [deployments, trade]);
+
+  // Its orbs: the ones it acted on, plus the deployment's lane orb.
+  const missionOrbIds: number[] = [
+    ...(trade?.orb_ids ?? []),
+    ...(trade?.orb_id != null ? [trade.orb_id] : []),
+    ...(missionDeployment?.orb_id != null ? [missionDeployment.orb_id] : []),
+  ].filter((id, i, arr) => arr.indexOf(id) === i);
+  const orbQueries = useQueries({
+    queries: missionOrbIds.map((id) => ({
+      queryKey: ["orb", id],
+      queryFn: async () => (await api.get<Orb>(`/orbs/${id}`)).data,
+      enabled: !!id,
+    })),
+  });
+
+  // Data threads named in the deployment file's `uses` (thread names).
+  const usesNames = useMemo(() => {
+    const file = missionDeployment?.file;
+    if (!file) return [];
+    try {
+      const doc = JSON.parse(file) as { uses?: Record<string, { orb?: string; thread?: string }> };
+      const names = new Set<string>();
+      for (const u of Object.values(doc.uses ?? {})) {
+        if (u.orb) names.add(u.orb);
+        if (u.thread) names.add(u.thread);
+      }
+      return [...names];
+    } catch {
+      return [];
+    }
+  }, [missionDeployment?.file]);
+  const registry = useThreadRegistry();
   // "Look now" wakes the scout as any chat does — hidden when no model is set
   // (app/screens.7); /ready's `agents` part is the model's status.
   const ready = useQuery({
@@ -370,6 +447,50 @@ function MissionDetailPage() {
   })();
 
   const allEntries = journalEntries ?? [];
+
+  // Surfaces: everything `MissionPaneDrawer` hosted (titles included), plus one
+  // per thread the mission uses — its orbs' attached threads, then data
+  // threads named in the deployment file's `uses` — deduped by thread name.
+  const paneContext: PaneContext = {
+    sectorId: trade.sector_id,
+    missionId: String(trade.id),
+    orbIds: missionOrbIds.map(String),
+    mode: detectTradeMode(trade, allEntries),
+    readOnly: !isLive,
+  };
+  const paneSurfaces = buildPaneSurfaces({
+    trade,
+    journalEntries: allEntries,
+    context: paneContext,
+    threadPanes: [],
+  });
+  const releases = registry.data ?? [];
+  const orbThreads = orbQueries.flatMap((q) =>
+    q.data ? (q.data.threads ?? []).filter((t) => t.state === "attached") : [],
+  );
+  const missionThreads: { id?: number; name: string; hash: string; ui?: string[] }[] = orbThreads.map((t) => ({
+    id: t.id,
+    name: t.name,
+    hash: t.release_hash,
+    ui: releases.find((r) => r.hash === t.release_hash)?.ui,
+  }));
+  const seenThreadNames = new Set(missionThreads.map((t) => t.name));
+  for (const name of usesNames) {
+    if (seenThreadNames.has(name)) continue;
+    const release =
+      releases.find((r) => r.name === name && r.state === "installed") ??
+      releases.find((r) => r.name === name);
+    if (!release) continue;
+    seenThreadNames.add(name);
+    missionThreads.push({ name, hash: release.hash, ui: release.ui });
+  }
+  const threadSurfaces: Surface[] = missionThreads.map((t) => ({
+    id: t.id ? `thread-${t.id}` : `thread-${t.name}`,
+    title: t.name,
+    icon: Layers,
+    render: () => <ThreadSurface key={t.name} hash={t.hash} data={{ ...paneContext }} ui={t.ui} />,
+  }));
+  const surfaces: Surface[] = [...paneSurfaces, ...threadSurfaces];
   const isInternalTelemetry = (e: JournalEntry) => {
     if (e.type === "agent.read") return true;
     if (e.type === "scout.answered") {
@@ -398,6 +519,20 @@ function MissionDetailPage() {
         </div>
       )}
 
+      {/* The mission stream (with its right pane) over the chart drawer, split by a resize handle. */}
+      <BottomPanelSplit
+        id="mission"
+        open={chartOpen}
+        panel={
+          <MissionChartDrawer
+            trade={trade}
+            journalEntries={allEntries}
+            isConcluded={!isLive}
+            stopLoss={stopLoss}
+            takeProfit={takeProfit}
+          />
+        }
+      >
       {/* Main horizontal split: scrollable mission stream + optional dockable right pane drawer */}
       <div className="flex flex-1 min-h-0 overflow-hidden">
         {/* Single full-width scroll surface — content glides under the glassy top Header */}
@@ -525,7 +660,7 @@ function MissionDetailPage() {
                             </p>
                             {[
                               { label: "Run analysis now", prompt: "Look now" },
-                              { label: "Halt new entries", prompt: "Halt new entries" },
+                              { label: "Drain: no new entries, exits run", prompt: "Drain: no new entries, let exits run" },
                               { label: "Tighten stop loss to 1.5%", prompt: "Tighten stop loss to 1.5%" },
                               { label: "Force close position", prompt: "Force close position" },
                               { label: "Resume normal scouting", prompt: "Resume normal scouting" },
@@ -737,7 +872,7 @@ function MissionDetailPage() {
                     { sectorId: trade.sector_id, missionId: tradeId, why },
                     {
                       onSuccess: () => setActionError(null),
-                      onError: (err) => reportMutationError(err, "Could not stop new entries."),
+                      onError: (err) => reportMutationError(err, "Could not drain this mission."),
                     },
                   )
                 }
@@ -747,48 +882,17 @@ function MissionDetailPage() {
         </div>
       </div>
 
-        {/* True dockable right side panel (`PanelRight`) */}
-        {paneDrawerOpen && (
-          <MissionPaneDrawer
-            trade={trade}
-            journalEntries={allEntries}
-            context={(() => {
-              const ext = trade as TradeDetail & { orb_id?: number | null; orb_ids?: number[] };
-              const orbIds: string[] = [];
-              if (typeof ext.orb_id === "number") orbIds.push(String(ext.orb_id));
-              if (Array.isArray(ext.orb_ids)) {
-                for (const id of ext.orb_ids) {
-                  const s = String(id);
-                  if (!orbIds.includes(s)) orbIds.push(s);
-                }
-              }
-              const ctx: PaneContext = {
-                sectorId: trade.sector_id,
-                missionId: String(trade.id),
-                orbIds,
-                mode: detectTradeMode(trade, allEntries),
-                readOnly: !isLive,
-              };
-              return ctx;
-            })()}
-            activePaneId={activePaneId}
-            onSelectPane={setActivePaneId}
-            onClose={() => setPaneDrawerOpen(false)}
-          />
-        )}
-      </div>
-
-      {/* Bottom Vela Chart Drawer (fixed at bottom, edge-to-edge) */}
-      {chartOpen && (
-        <MissionChartDrawer
-          trade={trade}
-          journalEntries={allEntries}
-          isConcluded={!isLive}
-          stopLoss={stopLoss}
-          takeProfit={takeProfit}
-          onClose={() => setChartOpen(false)}
+        {/* Dockable right side panel (`PanelRight`) as surfaces */}
+        <SurfacePanel
+          surfaces={surfaces}
+          open={surfacesOpen}
+          active={activeSurface}
+          onOpen={openSurface}
+          onBack={backSurface}
+          onClose={closeSurfaces}
         />
-      )}
+      </div>
+      </BottomPanelSplit>
     </div>
   );
 }
@@ -1042,7 +1146,10 @@ function SystemAlertDetails({ content }: { content: Record<string, unknown> }) {
     content.alert_type === "invariant_violation" ||
     content.alert_type === "warning";
 
+  // A kill entry names its level: the card says it in the app's words (Drain / Freeze / Liquidate).
+  const killLevel = typeof content.level === "string" && KILL_LEVELS[content.level] ? content.level : null;
   const isHalt =
+    killLevel !== null ||
     message.includes("(halt)") ||
     content.severity === "high" ||
     content.requires_action === true;
@@ -1067,7 +1174,7 @@ function SystemAlertDetails({ content }: { content: Record<string, unknown> }) {
               )}
             />
             <span className="text-xs font-semibold">
-              {isHalt ? "Trade Door Veto — Mission Auto-Paused" : "Trade Door Veto — Execution Intercepted"}
+              {killLevel ? `${killLevelState(killLevel)} by a kill` : isHalt ? "Trade Door Veto — Mission Auto-Paused" : "Trade Door Veto — Execution Intercepted"}
             </span>
           </div>
           <Badge
@@ -1079,7 +1186,7 @@ function SystemAlertDetails({ content }: { content: Record<string, unknown> }) {
                 : "bg-amber-500/20 text-amber-700 dark:text-amber-300 border-amber-500/40"
             )}
           >
-            {isHalt ? "HALT ENFORCED" : "DOOR VETO"}
+            {killLevel ? killLevelLabel(killLevel) : isHalt ? "HALT ENFORCED" : "DOOR VETO"}
           </Badge>
         </div>
         <p className="text-xs leading-relaxed opacity-90">

@@ -21,7 +21,7 @@ export type KitHost = {
 
 export type KitLink = {
   /** A call to one of its tools: its output, or what it said in the one error shape. */
-  call(tool: string, input: unknown, timeoutMs: number): Promise<Delivered>;
+  call(tool: string, input: unknown, timeoutMs: number, opts?: { invocation_id?: string }): Promise<Delivered>;
   /** Tells it which of its rooms have listeners now, each with its `last` (kit/thread rule 1). */
   sayRooms(): void;
   close(): void;
@@ -155,7 +155,7 @@ export async function connectKit(o: { socket: string; thread: string; orb: numbe
   }
 
   const link: KitLink = {
-    call(tool, input, timeoutMs) {
+    call(tool, input, timeoutMs, opts) {
       const id = nextId++;
       return new Promise<Delivered>((resolve) => {
         const timer = setTimeout(() => {
@@ -166,7 +166,7 @@ export async function connectKit(o: { socket: string; thread: string; orb: numbe
           clearTimeout(timer);
           resolve(d);
         });
-        send({ t: "call", id, tool, input });
+        send({ t: "call", id, tool, input, ...(opts?.invocation_id ? { invocation_id: opts.invocation_id } : {}) });
       });
     },
     sayRooms() {

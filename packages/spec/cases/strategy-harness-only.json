@@ -39,7 +39,7 @@
             "kind": "race",
             "children": [
               { "id": "hard_stop", "kind": "wait", "if": "bars.body[0].close <= stop" },
-              { "id": "target_or_timeout", "kind": "wait", "if": "bars.body[0].close >= target || (now - entry.at) >= max_hold_ms" }
+              { "id": "target_or_timeout", "kind": "wait", "if": "bars.body[0].close >= target || (sys.now - entry.at) >= max_hold_ms" }
             ]
           },
           {

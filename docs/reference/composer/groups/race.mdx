@@ -23,7 +23,7 @@ A `race` combinator runs all of its `children` concurrently. The **first child t
       "id": "target_or_timeout",
       "kind": "wait",
       "title": "Target or 4h timeout",
-      "if": "bars.body[0].close >= target || (now - entry.at) >= max_hold_ms"
+      "if": "bars.body[0].close >= target || (sys.now - entry.at) >= max_hold_ms"
     },
     {
       "id": "shock_exit",

@@ -24,10 +24,7 @@ function world() {
   db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
   db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
   db.run("INSERT INTO thread_registry (id, hash, name, version, manifest, state, found_at) VALUES (1, 'h', 'fault-dex', '1.0.0', ?, 'installed', ?)", [JSON.stringify(FAULT_DEX), now]);
-  db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, 'h', 'fault-dex', 'extension', 'attached', ?)", [now]);
-  const net = { ...FAULT_DEX, name: "paper-net", capabilities: {} };
-  db.run("INSERT INTO thread_registry (id, hash, name, version, manifest, state, found_at) VALUES (2, 'h-net', 'paper-net', '1.0.0', ?, 'installed', ?)", [JSON.stringify(net), now]);
-  db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (2, 1, 'h-net', 'paper-net', 'network', 'attached', ?)", [now]);
+  db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, 'h', 'fault-dex', 'network', 'attached', ?)", [now]);
   return db;
 }
 

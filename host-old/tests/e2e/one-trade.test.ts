@@ -18,7 +18,6 @@ import { beginExploration, tickExplorations } from "../../src/composer/schedule"
 import { finishWindDown } from "../../src/reflex/winding";
 import { composerCheck } from "../../src/composer/wasm";
 import { installedSurface } from "../../src/composer/surface";
-import { attachExtension } from "../../src/tradespace/orbs";
 import { admit, installedRelease } from "../../src/threads/releases";
 import { Manifest } from "../../src/threads/manifest";
 import { sha256 } from "@agentix/kernel";
@@ -62,9 +61,9 @@ const releaseManifest = (version: string, rooms: boolean) =>
     hosts: [],
     permissions: [],
     account: "Test.",
-    requires: { network: "paper@^1" },
+    network: { id: "paper", custody: "thread" },
     ...(rooms ? { rooms: { [ROOM]: { body: { type: "object", properties: { x: { type: "number" } } } } } } : {}),
-    capabilities: { trade: { spot: { order_types: ["market", "stop_loss"] } }, instruments: { kinds: ["spot"] } },
+    capabilities: { simulated: true, statement: {}, trade: { spot: { order_types: ["market", "stop_loss"] } }, instruments: { kinds: ["spot"] } },
   });
 
 function memWorld(): Database {
@@ -86,7 +85,7 @@ function memWorld(): Database {
 function fileWorld(): Database {
   const db = memWorld();
   admit(db, releaseManifest("1.0.0", true), {}, sha256("test-1.0.0"), () => {});
-  db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, ?, 'test', 'extension', 'attached', ?)", [
+  db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, ?, 'test', 'network', 'attached', ?)", [
     sha256("test-1.0.0"),
     Date.now(),
   ]);
@@ -216,12 +215,11 @@ describe("agentix.deploy, in memory", () => {
   test("it deploys a strategy file with open values, no legacy trade/interval, and answers a replay", async () => {
     const { deployTools } = await import("../../src/agents/reads");
     const db = fileWorld();
-    const manifest = Manifest.parse(JSON.parse(readFileSync(join(REPO, "threads/paper-dex/agx.json"), "utf8")));
-    admit(db, manifest, {}, sha256("paper-dex-1.0.0"), () => {});
-    const netManifest = Manifest.parse(JSON.parse(readFileSync(join(REPO, "threads/paper-net/agx.json"), "utf8")));
-    admit(db, netManifest, {}, sha256("paper-net-1.0.0"), () => {});
+    const manifest = Manifest.parse(JSON.parse(readFileSync(join(REPO, "threads/paper-net/agx.json"), "utf8")));
+    admit(db, manifest, {}, sha256("paper-net-1.0.0"), () => {});
+    // The orb's one thread becomes paper-net, in place of the world's test thread.
+    db.run("DELETE FROM threads WHERE orb_id = 1");
     db.run("INSERT INTO threads (orb_id, release_hash, name, role, state, created_at) VALUES (1, ?, 'paper-net', 'network', 'attached', ?)", [sha256("paper-net-1.0.0"), Date.now()]);
-    attachExtension(db, 1, "paper-dex");
     const tools = deployTools({ db: () => db, tools: () => null } as never, { by: { kind: "scout" }, sectorId: 1, orbId: 1 });
     const file = readFileSync(join(REPO, "templates/one-trade.json"), "utf8");
     const payload = { command_id: "one-trade-file-1", template_version: 1, orb_id: 1, file, values: { qty: 1, trigger: 100 }, explore: "once" } as const;
@@ -243,13 +241,12 @@ describe("agentix.deploy, in memory", () => {
 describe("templates/one-trade.json", () => {
   const paperSurface = () => {
     const db = fileWorld();
-    const manifest = Manifest.parse(JSON.parse(readFileSync(join(REPO, "threads/paper-dex/agx.json"), "utf8")));
-    admit(db, manifest, {}, sha256("paper-dex-1.0.0"), () => {});
-    const netManifest = Manifest.parse(JSON.parse(readFileSync(join(REPO, "threads/paper-net/agx.json"), "utf8")));
-    admit(db, netManifest, {}, sha256("paper-net-1.0.0"), () => {});
+    const manifest = Manifest.parse(JSON.parse(readFileSync(join(REPO, "threads/paper-net/agx.json"), "utf8")));
+    admit(db, manifest, {}, sha256("paper-net-1.0.0"), () => {});
+    // The orb's one thread becomes paper-net, in place of the world's test thread.
+    db.run("DELETE FROM threads WHERE orb_id = 1");
     db.run("INSERT INTO threads (orb_id, release_hash, name, role, state, created_at) VALUES (1, ?, 'paper-net', 'network', 'attached', ?)", [sha256("paper-net-1.0.0"), Date.now()]);
-    attachExtension(db, 1, "paper-dex");
-    expect(installedRelease(db, "paper-dex")!).toBeDefined();
+    expect(installedRelease(db, "paper-net")!).toBeDefined();
     return installedSurface(db).surface;
   };
 
@@ -373,7 +370,7 @@ async function world() {
   sharedHost ??= await startTestHost({ bundles: ["shipped", "fault-threads"] });
   const h = sharedHost;
   const dir = h.dir;
-  const { sector, orb } = await h.freshSector({ name: "Desk", mode: "paper", network: "fault-net", extensions: ["fault-dex"] });
+  const { sector, orb } = await h.freshSector({ name: "Desk", mode: "paper", network: "fault-dex" });
   // A template is its file (10.1e): the strategy these tests deploy, on the pair each names.
   const template = async (assets: string[] = ["x:ok-ok", "x:USDC"]) => saveTemplate(h, strategyFor(assets)).then((r) => r.body);
   const strategyFor = (assets: string[]) => ({

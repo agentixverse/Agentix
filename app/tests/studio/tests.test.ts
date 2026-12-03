@@ -33,7 +33,7 @@ function testInput(versionId: number) {
 
 describe("v2 strategy test runs", () => {
   test("a saved strategy runs to a report and the sector journal is readable", async () => {
-    const { sector, orb } = await host.freshSector({ mode: "paper", network: "parity-net", extensions: [] });
+    const { sector, orb } = await host.freshSector({ mode: "paper", network: "parity-net" });
     const saved = await saveTemplate(host, strategy("parity-flip"));
     expect(saved.status).toBe(201);
 

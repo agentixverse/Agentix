@@ -12,6 +12,7 @@ import { MODES } from "../modes";
 import { DEPLOYMENT_HELD, MISSION_OPEN } from "../lifecycle/machines";
 import { deploymentProgram, deploymentVersions, fileHash, readVersionSaves, writeSave as persistSave, writeVersionSave } from "./store";
 import { CheckAnswer, composerCheck } from "./wasm";
+import { deploymentSystem } from "./system";
 import { boundedToolRecord, resolveThreadTool, TOOL_ASK_CAUSE, toolReplyEvent, type RecordedToolReply } from "./recorded-tool";
 import { GatherPlan, runGatherPlan, runPureTool, type PureInvokeFn, type UsesMap } from "../reflex/pure-tools";
 
@@ -26,6 +27,7 @@ const ToolCall = z.object({ connection: z.string(), tool: z.string(), input: z.u
 const DoorAsk = z.object({ id: z.string(), mission: z.number(), block: z.string(), block_id: z.string().optional(), to: z.string(), body: z.unknown() });
 const AgentAsk = z.object({ id: z.string(), mission: z.number(), block: z.string(), to: z.string(), body: z.looseObject({ type: z.custom<keyof typeof NARRATIVE>((t) => typeof t === "string" && Object.hasOwn(NARRATIVE, t)).optional(), content: z.record(z.string(), z.unknown()).optional() }) });
 const ToolAnswer = z.object({ output: z.unknown(), pure: z.boolean().optional() });
+const TraceLine = z.object({ mission: z.number(), block: z.string(), id: z.string().optional(), from: z.string(), to: z.string() });
 const DoorReport = z.looseObject({
   status: z.enum(["refused", "sent", "unknown", "resting", "done", "failed"]).optional(),
   filled: z.string().optional(),
@@ -428,6 +430,8 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
           // Rechecked here, after the hop: a pause or a kill may have closed the mission on the way (D6).
           append(deps.db, {
             sector_id: deps.sectorId,
+            // A strategy's note (`sys.journal.note`) is its deployment's, so its pages find it.
+            ...(type === "note" ? { deployment_id: deps.deploymentId } : {}),
             mission_id: isClosed ? null : ask.mission,
             type,
             by: COMPOSER,
@@ -451,7 +455,10 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
   const usesByHash = new Map<string, UsesMap>();
   for (const [i, v] of versionsOrSingle.entries()) {
     usesByHash.set(v.hash, parseUsesOf(v.file));
-    const loaded = i === 0 ? await handle.load(v.file, preparedSaves[i]!, v.surface) : await handle.loadVersion(v.file, preparedSaves[i]!, v.surface);
+    // The first load carries the run's `sys` values (composer/system.ts); later versions share the program's context.
+    const loaded = i === 0
+      ? await handle.load(v.file, preparedSaves[i]!, v.surface, JSON.stringify({ sys: deploymentSystem(deps.db, deps.deploymentId, v.hash) }))
+      : await handle.loadVersion(v.file, preparedSaves[i]!, v.surface);
     if (loaded.refused && loaded.refused.length > 0) {
       throw new Error(`composer load refused deployment ${deps.deploymentId}: ${loaded.refused.join("; ")}`);
     }
@@ -600,11 +607,30 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
       if (ans.answer === "commit") {
         // Destructure the narrowed fields first: the guard closures below would otherwise capture `ans`
         // and widen it back to the full union.
-        const { save, version, outbox } = ans;
+        const { save, version, outbox, trace } = ans;
         const uses = usesFor(version);
         // 1. Write the commit through `agentix:storage` first (runtime rule 7), under its version (F1).
         const wrote = await guard(() => handle.callBinding("storage", { save: JSON.stringify(save), version }));
         if (wrote === undefined) return;
+        // Journal this cycle's block state changes the pane reads (H-S3a), filtered to transitions into
+        // `listening` or `passed` — those are the ones that move the current node; other changes are not journaled.
+        for (const raw of trace.lines) {
+          const line = TraceLine.parse(raw);
+          if (line.to !== "listening" && line.to !== "passed") continue;
+          append(deps.db, { sector_id: deps.sectorId, mission_id: line.mission, type: "block.moved", by: COMPOSER, cause: trace.event, content: { block: line.block, ...(line.id === undefined ? {} : { id: line.id }), from: line.from, to: line.to } });
+        }
+        // A block that failed with no `try` aborts its mission (composer/missions rule 6). Nothing manages what it holds
+        // any more, so the mission is flattened: its resting orders cancelled and its position closed, the same in a test.
+        for (const raw of trace.lines) {
+          const line = TraceLine.parse(raw);
+          if (line.to !== "failed") continue;
+          // An exploration holds nothing: its abort ends it as before. Only a mission holding money is flattened.
+          const held = (deps.db.query("SELECT state FROM missions WHERE id = ?").get(line.mission) as { state: string } | null)?.state;
+          if (held !== "live" && held !== "closing") continue;
+          const note = trace.notes.find((n) => n.startsWith(`${line.block}:`));
+          raiseKill(deps.db, deps.sectorId, { reason: "mission_aborted", scope: { kind: "mission", id: line.mission }, level: "flatten", why: `block ${line.block} failed and the strategy doesn't handle it${note ? `: ${note.slice(line.block.length + 1).trim()}` : ""}` }, HOST);
+          syncIssues(deps.db, deps.sectorId);
+        }
         // Test hook: allows simulating a crash between Commit and Send.
         deps.beforeSend?.(ans);
         // 2. Send outbox asks (idempotent by ask.id).
@@ -615,7 +641,7 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
           const isMoneyAsk = v2Body.success
             ? v2Body.data.money === true || isOrbScope(ask.to, uses)
             : isDoorTo(ask.to);
-          const isAgentAsk = !isMoneyAsk && (isHostHandle(ask.to) || (v2Body.success && v2Body.data.tool.startsWith("scout.")));
+          const isAgentAsk = !isMoneyAsk && (isHostHandle(ask.to) || (v2Body.success && v2Body.data.tool.startsWith("sys.")));
           // A pause or a kill may have closed the mission since the commit (D6). Its ask is not sent: it goes on
           // the sector's record, and the rest of the outbox, other missions' exits among them, still goes. A door
           // ask that already made an action is a replay: the door answers it from the record (runtime rule 8).

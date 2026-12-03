@@ -111,7 +111,7 @@ All money calls (`<orb>.trade`, `<orb>.amend`, `<orb>.cancel`, `<orb>.close`) ro
 
 ## Channel and Agent Outputs
 
-### `<channel>.send` and `scout.notify` → `ChannelSendResult`
+### `<channel>.send` and `sys.scout.notify` → `ChannelSendResult`
 
 ```jsonc
 {
@@ -143,7 +143,7 @@ With `output_schema`:
 }
 ```
 
-### `scout.ask` → `ScoutAskResult`
+### `sys.scout.ask` → `ScoutAskResult`
 
 - **Input:** `{ "prompt": string, "output_schema": <JSON Schema> }`
 - **Output:** Validated by the Host directly against `input.output_schema` before replying. Composer `check()` types the `as` binding (or `as.value` under `"try": true`) directly from `input.output_schema`.
@@ -160,7 +160,7 @@ Every room declared in `rooms` is exposed in CEL with the fixed 3-field envelope
 {
   "body":  [/* newest-first array matching the room's item schema */],
   "as_of": 1764370000000,                  // integer — epoch ms of body[0]
-  "age":   1200                            // integer — now - as_of in ms
+  "age":   1200                            // integer — sys.now - as_of in ms
 }
 ```
 

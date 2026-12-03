@@ -40,7 +40,8 @@ const NET = { network: { id: "n", custody: "thread" } };
 const ACCOUNT = { account: "Says what it does." };
 const INSTR = { instruments: { kinds: ["spot"] } };
 const TRADE = { spot: { order_types: ["market"] } };
-const EXT = { requires: { network: "n@^1" }, ...ACCOUNT };
+// A paper network that trades: simulated, so it needs no statement of its own (the paper venue keeps its account).
+const EXT = { ...NET, ...ACCOUNT };
 
 describe("the page's valid threads", () => {
   const block = section("Valid threads").split("```js\n")[1]!.split("```")[0]!;
@@ -66,20 +67,20 @@ describe("the page's refused threads", () => {
     '`hosts: ["https://api.example.com/v3"]`': { hosts: ["https://api.example.com/v3"] },
     '`hosts: ["ftp://api.example.com"]`': { hosts: ["ftp://api.example.com"] },
     "`capabilities: { margin: { … } }`": { capabilities: { margin: {} } },
-    '`trade: { spot: { order_types: ["market", "iceberg"] } }`': { ...EXT, capabilities: { ...INSTR, trade: { spot: { order_types: ["market", "iceberg"] } } } },
-    '`trade: { spot: { order_types: ["limit"] } }`': { ...EXT, capabilities: { ...INSTR, trade: { spot: { order_types: ["limit"] } } } },
-    "`trade: { swing: { … } }`": { ...EXT, capabilities: { ...INSTR, trade: { swing: { order_types: ["market"] } } } },
-    '`trade: { "perp::isolated": { … } }`': { ...EXT, capabilities: { instruments: { kinds: ["perp"] }, trade: { "perp::isolated": { order_types: ["market"] } } } },
-    '`trade: { spot: { sides: ["long", "short"], … } }`': { ...EXT, capabilities: { ...INSTR, trade: { spot: { order_types: ["market"], sides: ["long", "short"] } } } },
-    "`trade` with no `instruments`": { ...EXT, capabilities: { trade: TRADE } },
-    "`trade` on a thread with neither `network` nor `requires`": { ...ACCOUNT, capabilities: { ...INSTR, trade: TRADE } },
+    '`trade: { spot: { order_types: ["market", "iceberg"] } }`': { ...EXT, capabilities: { simulated: true, ...INSTR, trade: { spot: { order_types: ["market", "iceberg"] } } } },
+    '`trade: { spot: { order_types: ["limit"] } }`': { ...EXT, capabilities: { simulated: true, ...INSTR, trade: { spot: { order_types: ["limit"] } } } },
+    "`trade: { swing: { … } }`": { ...EXT, capabilities: { simulated: true, ...INSTR, trade: { swing: { order_types: ["market"] } } } },
+    '`trade: { "perp::isolated": { … } }`': { ...EXT, capabilities: { simulated: true, instruments: { kinds: ["perp"] }, trade: { "perp::isolated": { order_types: ["market"] } } } },
+    '`trade: { spot: { sides: ["long", "short"], … } }`': { ...EXT, capabilities: { simulated: true, ...INSTR, trade: { spot: { order_types: ["market"], sides: ["long", "short"] } } } },
+    "`trade` with no `instruments`": { ...EXT, capabilities: { simulated: true, trade: TRADE } },
+    "`trade` on a thread with no `network`": { ...ACCOUNT, capabilities: { ...INSTR, trade: TRADE } },
     "`network` with no `statement`, and not `simulated`": { ...NET, ...ACCOUNT, capabilities: {} },
     '`custody: "thread"` with `sign`': { ...NET, ...ACCOUNT, permissions: ["wallet"], capabilities: { simulated: false, statement: {}, sign: { chains: ["eip155:1"], standards: ["eip712"] } } },
     '`custody: "wallet"` with no `sign`': { network: { id: "n", custody: "wallet" }, ...ACCOUNT, capabilities: { statement: {} } },
     "`simulated: true` with `transfer`": { ...EXT, capabilities: { simulated: true, transfer: { assets: ["erc20:0xa"] } } },
-    '`transfer: { assets: ["*"] }`': { ...EXT, capabilities: { transfer: { assets: ["*"] } } },
+    '`transfer: { assets: ["*"] }`': { ...NET, ...ACCOUNT, permissions: ["secrets"], capabilities: { statement: {}, credentials: { kinds: ["api_key"] }, transfer: { assets: ["*"] } } },
     "`credentials` with no `secrets` permission": { capabilities: { credentials: { kinds: ["api_key"] } } },
-    "`trade` with no `account`": { requires: { network: "n@^1" }, capabilities: { ...INSTR, trade: TRADE } },
+    "`trade` with no `account`": { ...NET, capabilities: { simulated: true, ...INSTR, trade: TRADE } },
     '`intervals: ["1M"]`': { capabilities: { market_data: { intervals: ["1M"], history_days: 1 } } },
   };
 
@@ -96,9 +97,9 @@ describe("what must go together", () => {
     expect(r.success ? "ok" : r.error.issues.map((i) => i.message)).toBe("ok");
   };
   test("a data thread with nothing declared is fine: it can just add blocks", () => yes({}));
-  test("a mode needs its kind declared", () => no({ ...EXT, capabilities: { instruments: { kinds: ["perp"] }, trade: TRADE } }));
-  test("trade needs a mode", () => no({ ...EXT, capabilities: { ...INSTR, trade: {} } }));
-  test("brackets need stop", () => no({ ...EXT, capabilities: { ...INSTR, trade: { spot: { order_types: ["market"], brackets: true } } } }));
+  test("a mode needs its kind declared", () => no({ ...EXT, capabilities: { simulated: true, instruments: { kinds: ["perp"] }, trade: TRADE } }));
+  test("trade needs a mode", () => no({ ...EXT, capabilities: { simulated: true, ...INSTR, trade: {} } }));
+  test("brackets need stop", () => no({ ...EXT, capabilities: { simulated: true, ...INSTR, trade: { spot: { order_types: ["market"], brackets: true } } } }));
   test("a sized quote is a quote; a pool needs sizes; a pool alone has no book", () => {
     no({ capabilities: { market_data: { intervals: ["1m"], history_days: 1, sized_quotes: true } } });
     no({ capabilities: { market_data: { quotes: true }, instruments: { kinds: ["pool"] } } });
@@ -119,7 +120,7 @@ describe("what must go together", () => {
     yes({ ...NET, capabilities: { simulated: true } });
     no({ ...NET, capabilities: {} });
     no({ ...NET, ...ACCOUNT, capabilities: { statement: {} } });
-    no({ ...EXT, capabilities: { simulated: true, statement: {} } });
+    no({ ...ACCOUNT, capabilities: { statement: {} } });
   });
   test("a data thread can't sign", () => {
     yes({ capabilities: { data: { topics: [{ name: "a", history_days: 0, body: { type: "object", properties: { score: { type: "number" } } } }] } } });
@@ -132,19 +133,19 @@ describe("what must go together", () => {
 
 describe("what counts as asking for more", () => {
   const dex = (trade: object = {}, more: object = {}) => {
-    const m = Manifest.parse({ ...base, ...EXT, capabilities: { ...INSTR, trade: { spot: { ...TRADE.spot, ...trade } }, ...more } });
+    const m = Manifest.parse({ ...base, ...EXT, capabilities: { simulated: true, ...INSTR, trade: { spot: { ...TRADE.spot, ...trade } }, ...more } });
     return m;
   };
   const data = (more: object) => Manifest.parse({ ...base, capabilities: more });
   const CASES: Record<string, [Manifest, Manifest, boolean][]> = {
     "A new `trade`, `transfer`, `sign` or `credentials`": [
-      [Manifest.parse({ ...base, ...EXT }), dex(), false],
+      [Manifest.parse({ ...base, ...EXT, capabilities: { simulated: true } }), dex(), false],
       [dex(), dex({}, { transfer: { assets: ["erc20:0xa"] } }), false],
       [dex(), Manifest.parse({ ...base, ...EXT, permissions: ["secrets"], capabilities: { ...INSTR, trade: TRADE, credentials: { kinds: ["api_key"] } } }), false],
     ],
     "A new order type, kind, transfer asset, chain, signing standard or credential kind": [
       [dex(), dex({ order_types: ["market", "stop_loss"] }), false],
-      [dex(), Manifest.parse({ ...base, ...EXT, capabilities: { instruments: { kinds: ["spot", "pool"] }, trade: TRADE } }), false],
+      [dex(), Manifest.parse({ ...base, ...EXT, capabilities: { simulated: true, instruments: { kinds: ["spot", "pool"] }, trade: TRADE } }), false],
     ],
     "A new mode, or `brackets` turning on": [
       [dex(), { ...dex(), capabilities: { ...dex().capabilities, trade: { ...dex().capabilities.trade, other: { order_types: ["market"] } } } }, false],
@@ -214,7 +215,6 @@ describe("through the door, with real workerd", () => {
         writeFileSync(join(threads, name, "logic/worker.js"), "export default { fetch() { return new Response(\"x\"); } };");
         writeFileSync(join(threads, name, "agx.json"), JSON.stringify({ name, version: "1.0.0", author: "t", hosts: [], account: "A test thread.", ...m }));
       };
-      write("live-net", { network: { id: "paper", custody: "thread" }, ...SAYS_STATEMENT, permissions: ["secrets"], capabilities: { statement: {}, credentials: { kinds: ["api_key"] } } });
       // lots-dex as it ships here trades market orders only (deployments.test refuses a lane on it for that). An
       // entry can only deploy with a stop that rests (composer/overview.12), so this copy also rests a stop_loss.
       cpSync(join(threads, "lots-dex"), join(threads, "lots-stops-dex"), { recursive: true });
@@ -227,10 +227,9 @@ describe("through the door, with real workerd", () => {
         // Only a stop it rests can be cancelled; any other target stays not_found (tools/cancel rule 2).
         .replace('cancel: (a) => ({', "cancel: (a) => (resting.has(a.target) && cancelled.add(a.target), {")
         .replace('status: ({ action_id }) => ({ action_id, state: "not_found" }),', 'status: ({ action_id }) => (cancelled.has(action_id) ? { action_id, state: "cancelled", at: Date.now(), simulated: true } : resting.has(action_id) ? { action_id, state: "resting", at: Date.now(), simulated: true } : { action_id, state: "not_found" }),'));
-      write("live-signer", { requires: { network: "paper@^1" }, permissions: ["wallet"], capabilities: { sign: { chains: ["eip155:1"], standards: ["eip712"] } } });
       shared = await startTestHost({ threadsDir: threads });
     }
-    const { sector, orb } = await shared.freshSector({ name: "S", mode: "paper", network: "fault-net", extensions: ["lots-stops-dex"] });
+    const { sector, orb } = await shared.freshSector({ name: "S", mode: "paper", network: "lots-stops-dex" });
     const call = shared.call;
     const start = (spot: { assets?: readonly string[]; side?: string; qty?: { amount: string; asset: string; decimals: number } }) =>
       startTrade({ call }, orb, { spot: { assets: ["x:ETH", "x:USDC"], side: "buy", qty: { amount: "1", asset: "paper:eth", decimals: 2 }, ...spot } });
@@ -269,7 +268,7 @@ describe("through the door, with real workerd", () => {
     await refusedAtAsk(await start({ assets: ["x:FUT", "x:USDC"], qty: { amount: "100", asset: "paper:fut", decimals: 2 } }), "doesn't declare perp");
     await refusedAtAsk(await start({ assets: ["x:NOPE", "x:USDC"], qty: QTY("100") }), "has no x:NOPE / x:USDC");
     // A stop on the plain lots-dex, which declares market orders only: its lane is refused at deploy (order rule 1).
-    const market = await shared!.freshSector({ name: "M", mode: "paper", network: "fault-net", extensions: ["lots-dex"] });
+    const market = await shared!.freshSector({ name: "M", mode: "paper", network: "lots-dex" });
     const stop = await startTrade({ call }, market.orb, { spot: { assets: ["x:ETH", "x:USDC"], side: "buy", qty: QTY("100") } });
     expect(stop.status).toBe(400);
     expect(stop.body.error).toContain("`lots-dex` doesn't declare `stop_loss` orders for `spot`");
@@ -280,19 +279,6 @@ describe("through the door, with real workerd", () => {
     const held = await start({ qty: QTY("100") });
     const closed = await call("POST", `/missions/${held.body.id}/close`, { part: 1 });
     expect(closed.status).toBe(200);
-  }, 30_000);
-
-  test("at attach: a paper extension can't go on a live network, and a signer needs a wallet", async () => {
-    const { call } = await world();
-    const live = (await call("POST", "/sectors", { command_id: "s-2-aaaa", name: "L", mode: "live" })).body;
-    await installEverythingOver(call, live.id);
-    const orb = (body: object) => call("POST", "/orbs", { command_id: `o-${Math.random()}-a`, sector_id: live.id, name: "L", network: "live-net", ...body });
-    const paper = await orb({ extensions: ["lots-dex"] });
-    expect(paper.status).toBe(400);
-    expect(paper.body.error).toContain("simulated");
-    const signer = await orb({ extensions: ["live-signer"] });
-    expect(signer.status).toBe(400);
-    expect(signer.body.error).toContain("no wallet");
   }, 30_000);
 });
 

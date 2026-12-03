@@ -17,13 +17,11 @@ import { installEverything } from "../fixtures/install";
 
 const THREADS = join(import.meta.dir, "../../../threads");
 const PAPER_NET = Manifest.parse(JSON.parse(readFileSync(join(THREADS, "paper-net/agx.json"), "utf8")));
-const PAPER_DEX = Manifest.parse(JSON.parse(readFileSync(join(THREADS, "paper-dex/agx.json"), "utf8")));
 
 function setupPaperWorld() {
   const db = new Database(":memory:");
   migrate(db);
   admit(db, PAPER_NET, {}, sha256("paper-net"), () => {});
-  admit(db, PAPER_DEX, {}, sha256("paper-dex"), () => {});
   const { sector } = createSector(db, { command_id: "s1", name: "S", mode: "paper" });
   installEverything(db, sector.id);
   const { orb } = createOrb(db, {
@@ -31,7 +29,6 @@ function setupPaperWorld() {
     sector_id: sector.id,
     name: "O",
     network: "paper-net",
-    extensions: ["paper-dex"],
     starting: [{ amount: "100000000", asset: "paper:usdc", decimals: 6 }],
   });
   db.query("UPDATE orbs SET state = 'connected' WHERE id = ?").run(orb.id);
@@ -76,7 +73,7 @@ describe("F19 (D5): mode shape rules run before thread declarations and paper si
       name: "valid-spot",
       directions: "valid-spot",
       explore: "once",
-      uses: { main: { orb: "paper-dex" } },
+      uses: { main: { orb: "paper-net" } },
       inputs: {
         pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["paper:eth", "paper:usdc"] },
       },
@@ -115,7 +112,7 @@ describe("F19 (D5): mode shape rules run before thread declarations and paper si
       name: "bad-oco",
       directions: "bad-oco",
       explore: "once",
-      uses: { main: { orb: "paper-dex" } },
+      uses: { main: { orb: "paper-net" } },
       inputs: {
         pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["paper:eth", "paper:usdc"] },
       },

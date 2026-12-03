@@ -13,7 +13,7 @@ import Fields from "/snippets/schema/capabilities/statement.mdx";
 
 {/* schema: capabilities.json */}
 ```json A full statement
-{ "statement": { "lines": true, "positions": true, "fees": true } }
+{ "statement": { "lines": true, "positions": true, "fees": true, "totals": true } }
 ```
 
 ## Fields
@@ -25,15 +25,16 @@ Made from `capabilities.schema.json`.
 ## Rules
 
 1. A network thread declares `statement`, unless it is `simulated`.
-2. An extension and a data thread don't declare it.
+2. A data thread doesn't declare it.
 3. `statement` needs `account`.
+4. `totals: true` says the statement carries `account`, the account's own totals as the venue says them ([statement](/reference/threads/tools/statement) rule 5).
 
 ## Refused when
 
 | The manifest says | Refused |
 |---|---|
 | `network` with no `statement`, and not `simulated` | rule 1 |
-| `statement` on an extension or a data thread | rule 2 |
+| `statement` on a data thread | rule 2 |
 
 ## What the user sees at install
 

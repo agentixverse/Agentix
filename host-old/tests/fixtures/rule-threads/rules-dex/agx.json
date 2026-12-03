@@ -2,8 +2,9 @@
   "name": "rules-dex",
   "version": "1.0.0",
   "author": "test",
-  "requires": {
-    "network": "paper@^1"
+  "network": {
+    "id": "paper",
+    "custody": "thread"
   },
   "account": "Simulated: a venue whose pairs are closed, expired or have a minimum.",
   "hosts": [],

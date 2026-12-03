@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import solSmcSweep from "../../../../templates/sol-smc-sweep.json";
 import solMtfReclaim from "../../../../templates/sol-mtf-reclaim.json";
-import solPullback from "../../../../templates/sol-pullback.json";
+import solPullback from "../../../../templates/sol-pullback-paper.json";
 import oneTrade from "../../../../templates/one-trade.json";
 import { ApiError } from "@/api/client";
 import {
@@ -30,7 +30,7 @@ import {
 
 describe("strategy-builder host API payload builders", () => {
   test("buildTradePayload wraps trade under a single mode key matching host TradeJson", () => {
-    const spot = buildTradePayload({ mode: "spot", thread: "paper-dex", assets: ["paper:eth", "paper:usdc"] });
+    const spot = buildTradePayload({ mode: "spot", thread: "paper-net", assets: ["paper:eth", "paper:usdc"] });
     expect(Object.keys(spot)).toEqual(["spot"]);
     expect(spot.spot).toEqual({
       assets: ["paper:eth", "paper:usdc"],
@@ -39,7 +39,7 @@ describe("strategy-builder host API payload builders", () => {
       qty: { asset: "paper:eth", decimals: 18, amount: "100000000000000000" },
     });
 
-    const normalizedPaper = buildTradePayload({ mode: "spot", thread: "paper-dex", assets: ["x:ETH", "x:USDC"] });
+    const normalizedPaper = buildTradePayload({ mode: "spot", thread: "paper-net", assets: ["x:ETH", "x:USDC"] });
     expect(normalizedPaper.spot?.assets).toEqual(["paper:eth", "paper:usdc"]);
 
     const binance = buildTradePayload({ mode: "spot", thread: "binance-testnet", assets: ["binance:SOL", "binance:USDT"] });
@@ -222,15 +222,7 @@ describe("strategy-builder market-data thread resolution & multi-room feed extra
   const paperNet = makeRelease({
     name: "paper-net",
     kind: "network",
-    group: "paper",
     network: { id: "paper", custody: "thread" },
-    capabilities: { simulated: true },
-  });
-  const paperDex = makeRelease({
-    name: "paper-dex",
-    kind: "extension",
-    group: "paper",
-    requires: { network: "paper@^1" },
     capabilities: {
       simulated: true,
       market_data: { intervals: ["1m", "5m", "15m", "1h", "4h", "1d", "1w"] },
@@ -245,54 +237,26 @@ describe("strategy-builder market-data thread resolution & multi-room feed extra
     },
   });
 
-  test("resolveMarketDataThread projects network threads via requires.network, orb attachments, and direct capabilities", () => {
-    // 1. Direct market-data thread
-    const direct = resolveMarketDataThread("binance-testnet", [paperNet, paperDex, binanceTestnet]);
+  test("resolveMarketDataThread answers the thread a handle names, installed or not", () => {
+    // An orb's network thread serves its bars itself; there is nothing to project onto.
+    const direct = resolveMarketDataThread("binance-testnet", [paperNet, binanceTestnet]);
     expect(direct.thread).toBe("binance-testnet");
     expect(direct.intervals).toEqual(["1m", "5m", "15m", "1h", "4h", "1d"]);
     expect(direct.simulated).toBe(false);
 
-    // 2. Projection via `requires.network` (paper-net -> paper-dex)
-    const projected = resolveMarketDataThread("paper-net", [paperNet, paperDex, binanceTestnet]);
-    expect(projected.thread).toBe("paper-dex");
-    expect(projected.intervals).toContain("5m");
-    expect(projected.simulated).toBe(true);
+    const paper = resolveMarketDataThread("paper-net", [paperNet, binanceTestnet]);
+    expect(paper.thread).toBe("paper-net");
+    expect(paper.intervals).toContain("5m");
+    expect(paper.simulated).toBe(true);
 
-    // 3. Projection via orb attached extensions when `requires`/`network` are omitted from GET /threads
-    const minimalNet = makeRelease({ name: "custom-net", kind: "network", capabilities: { simulated: true } });
-    const minimalExt = makeRelease({
-      name: "acme-venue",
-      kind: "extension",
-      capabilities: { market_data: { intervals: ["5m", "15m", "1h"] } },
-    });
-    const orb: Orb = {
-      id: 9,
-      sector_id: 1,
-      command_id: "cmd-9",
-      name: "Custom Orb",
-      context: null,
-      network: "custom-net",
-      address: null,
-      last_error: null,
-      state: "connected",
-      threads: [
-        { id: 1, name: "custom-net", release_hash: minimalNet.hash, role: "network", state: "attached" },
-        { id: 2, name: "acme-venue", release_hash: minimalExt.hash, role: "extension", state: "attached" },
-      ],
-    };
-    const byOrb = resolveMarketDataThread("custom-net", [minimalNet, minimalExt], [orb]);
-    expect(byOrb.thread).toBe("acme-venue");
-    expect(byOrb.intervals).toEqual(["5m", "15m", "1h"]);
-
-    // 4. Ignores revoked/uninstalled releases
-    const revokedDex = makeRelease({ ...paperDex, state: "revoked" });
-    const unresolved = resolveMarketDataThread("paper-net", [paperNet, revokedDex]);
+    // A revoked or uninstalled release answers the name it was given, with no intervals.
+    const unresolved = resolveMarketDataThread("paper-net", [makeRelease({ ...paperNet, state: "revoked" })]);
     expect(unresolved.thread).toBe("paper-net");
     expect(unresolved.intervals).toEqual([]);
   });
 
   test("parseStrategyChartFeeds handles multi-timeframe rooms, multi-orb/thread feeds, and zero-room fallback", () => {
-    const threads = [paperNet, paperDex, binanceTestnet];
+    const threads = [paperNet, binanceTestnet];
 
     // Multi-timeframe strategy (`sol-mtf-reclaim.json` declares `bars` 15m + `bars_1h` 1h)
     const mtfFeeds = parseStrategyChartFeeds(parseStrategyDoc(solMtfReclaim), threads);
@@ -315,13 +279,13 @@ describe("strategy-builder market-data thread resolution & multi-room feed extra
       synthetic: false,
     });
 
-    // Paper pullback resolves paper-net -> paper-dex
+    // Paper pullback reads paper-net
     const pbFeeds = parseStrategyChartFeeds(parseStrategyDoc(solPullback), threads);
     expect(pbFeeds).toHaveLength(1);
     expect(pbFeeds[0]).toMatchObject({
       roomKey: "bars",
       requestedThread: "paper-net",
-      resolvedThread: "paper-dex",
+      resolvedThread: "paper-net",
       interval: "1m",
       assets: ["paper:sol", "paper:usdc"],
       pairLabel: "SOL/USDC",
@@ -352,7 +316,7 @@ describe("strategy-builder market-data thread resolution & multi-room feed extra
     expect(multiFeeds[0]).toMatchObject({
       roomKey: "exec_bars",
       useKind: "orb",
-      resolvedThread: "paper-dex",
+      resolvedThread: "paper-net",
       pairLabel: "SOL/USDC",
       interval: "5m",
     });
@@ -386,8 +350,8 @@ describe("strategy-builder market-data thread resolution & multi-room feed extra
     expect(bars.map((b) => b.time)).toEqual([1700000000000, 1700000300000]);
     expect(bars[0]).toEqual({ time: 1700000000000, open: 100, high: 103, low: 99, close: 102, volume: 20 });
 
-    const err = new ApiError(400, "paper-dex serves no 2m bars", {
-      error: "paper-dex serves no 2m bars",
+    const err = new ApiError(400, "paper-net serves no 2m bars", {
+      error: "paper-net serves no 2m bars",
       intervals: ["1m", "5m", "15m"],
     });
     expect(extractSupportedIntervalsFromError(err)).toEqual(["1m", "5m", "15m"]);

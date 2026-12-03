@@ -19,6 +19,18 @@ import { byHash } from "../threads/releases";
 import { onPaper } from "../threads/paper";
 import { isSimulated } from "../threads/manifest";
 import { OrbPolicy, Refused, SectorPolicy, activeStop, admitBranchClose, admitClose, admitEntry, admitStop, admitStopMove, checkStart, committedByMission, journalRefusal, refusalOfAsk, stopTriggerOf, tradespacePolicy, tradespaceFacts, type Placed, sectorFacts, threadFor } from "./door";
+import {
+  type ChainSwapLimits,
+  NATIVE_ASSET_ADDRESS,
+  applyGasReserve,
+  evaluateChainAdmission,
+  orbGasReserveOf,
+  orbWalletAccountOf,
+  readActionLimits,
+  resolveChainAssetAddress,
+  resolveOrbChain,
+} from "./chain-limits";
+import { openChainIssue, resolveIssueByKey } from "../reflex/adjustments";
 import { accounts } from "./books";
 import { holdings } from "./figures";
 import { requireEntriesOpen } from "../reflex/winding";
@@ -592,13 +604,133 @@ export function createTrading(deps: {
     }
   }
 
+  /** Reads an asset's recorded decimals from the books (`postings`), preferring the given orb (decision 55). */
+  function decimalsFromBooks(d: Database, asset: string, orbId: number): number | null {
+    try {
+      const DecRow = z.object({ decimals: z.number() });
+      const onOrb = row(DecRow, d.query("SELECT decimals FROM postings WHERE asset = ? AND orb_id = ? ORDER BY id DESC LIMIT 1").get(asset, orbId));
+      if (onOrb) return onOrb.decimals;
+      const anyOrb = row(DecRow, d.query("SELECT decimals FROM postings WHERE asset = ? ORDER BY id DESC LIMIT 1").get(asset));
+      return anyOrb ? anyOrb.decimals : null;
+    } catch {
+      return null;
+    }
+  }
+
   // ── sending ────────────────────────────────────────────────────────────────
   // `sent` is written first, so a crash can never hide something that already left. After that,
   // only a report can say what happened: no reply is `unknown`, never `failed`.
-  async function send(actionId: string) {
+  async function send(actionId: string, opts?: { skipNeedsYou?: boolean }) {
     const d = db();
     const a = getAction(d, actionId)!;
     if (a.state !== "requested") return;
+    // 12.3j: For chain orbs, compute & persist swap limits and evaluate admission-time "needs you" BEFORE `sent`.
+    if (a.kind === "trade" && a.trade !== null) {
+      const walletAcct = orbWalletAccountOf(d, a.orb_id);
+      if (walletAcct) {
+        const read = tradeOf(a);
+        const moves = read.mode.moves(read.ticket);
+        const entryAction = isEntry(a);
+        const isBaseQtyBuy = entryAction && moves.kind !== "spend";
+        const baseAsset = baseOf(moves).asset;
+        const quoteAsset = typeof read.ticket.assets[1] === "string" ? read.ticket.assets[1] : baseAsset;
+        const inAsset = entryAction ? quoteAsset : baseAsset;
+        const outAsset = entryAction ? baseAsset : quoteAsset;
+        const inMoney = moves.kind === "spend" ? moves.spend : baseOf(moves);
+        let inDecimals: number | null = isBaseQtyBuy ? null : inMoney.decimals;
+        const inAmount = isBaseQtyBuy
+          ? 0n
+          : moves.kind === "spend"
+            ? BigInt(moves.spend.amount)
+            : baseAmountOf(moves);
+        const outAmount = isBaseQtyBuy ? baseAmountOf(moves) : undefined;
+        let outDecimals: number | null = outAsset === baseAsset ? baseOf(moves).decimals : null;
+        try {
+          const inst = await instrumentOf(a.orb_id, a.thread_id, read.ticket.assets, read.mode.name, { urgent: !entryAction });
+          if (inst.qty_asset === inAsset) inDecimals = inst.qty_decimals;
+          else if (inst.quote === inAsset) inDecimals = inst.quote_decimals;
+          if (inst.qty_asset === outAsset) outDecimals = inst.qty_decimals;
+          else if (inst.quote === outAsset) outDecimals = inst.quote_decimals;
+          else outDecimals = entryAction ? inst.qty_decimals : inst.quote_decimals;
+        } catch {
+          // Never guess decimals from the other leg; check the books (decision 55).
+          if (inDecimals === null) inDecimals = decimalsFromBooks(d, inAsset, a.orb_id);
+          if (outDecimals === null) outDecimals = decimalsFromBooks(d, outAsset, a.orb_id);
+        }
+        if (inDecimals === null) {
+          move(d, actionMachine, "actions", a.id, "requested", "failed", {
+            reason: `unknown_decimals:${inAsset} (instrument unavailable and asset not in books)`,
+          });
+          return;
+        }
+        if (outDecimals === null) {
+          move(d, actionMachine, "actions", a.id, "requested", "failed", {
+            reason: `unknown_decimals:${outAsset} (instrument unavailable and asset not in books)`,
+          });
+          return;
+        }
+        const sectorRow = row(z.object({ policy: z.string() }), d.query("SELECT policy FROM sectors WHERE id = ?").get(a.sector_id));
+        const sectorPolicy = sectorRow ? SectorPolicy.parse(JSON.parse(sectorRow.policy)) : null;
+        const autoApproveUsd = sectorPolicy?.auto_approve_usd !== undefined ? BigInt(sectorPolicy.auto_approve_usd) : null;
+        const mode = madeUpMoney(d, a.orb_id) ? "paper" : "live";
+        const orbChain = resolveOrbChain(d, a.orb_id);
+        const admission = await evaluateChainAdmission({
+          kind: entryAction ? "entry" : "close",
+          chain: orbChain,
+          account: walletAcct.address,
+          recipient: walletAcct.address,
+          inAsset,
+          inDecimals,
+          inAmount,
+          outAsset,
+          outDecimals,
+          sizing: isBaseQtyBuy ? "base_qty" : "spend",
+          outAmount,
+          autoApproveUsd,
+          getLiveQuote: async (asset) => {
+            try {
+              return await deps.valuation.quoteOf(asset, { mode, orbId: a.orb_id });
+            } catch {
+              return null;
+            }
+          },
+          getLastKnownQuote: (asset, maxAgeMs, nowMs) => deps.valuation.lastKnownPriceOf(asset, { orbId: a.orb_id, maxAgeMs, now: nowMs }),
+        });
+        if (admission.limits) persistActionLimits(d, a.id, admission.limits);
+        if (admission.needsYou && !opts?.skipNeedsYou) {
+          const reasonCode = admission.reason ?? "approval_required";
+          const usdText = admission.usdSize !== null ? `$${(Number(admission.usdSize) / 1e8).toFixed(2)}` : "unpriced";
+          const summary = `Action ${a.id} needs your approval (${reasonCode}, size: ${usdText})`;
+          d.transaction(() => {
+            d.query("UPDATE actions SET reason = ? WHERE id = ?").run(`needs_you:${reasonCode}`, a.id);
+            openChainIssue(d, {
+              sectorId: a.sector_id,
+              orbId: a.orb_id,
+              missionId: a.mission_id,
+              key: `needs_you:${a.id}`,
+              kind: "needs_you",
+              summary,
+            });
+          }).immediate();
+          return;
+        }
+        if (admission.blocked) {
+          d.transaction(() => {
+            move(d, actionMachine, "actions", a.id, "requested", "failed");
+            d.query("UPDATE actions SET reason = ? WHERE id = ?").run(admission.issueReason, a.id);
+            openChainIssue(d, {
+              sectorId: a.sector_id,
+              orbId: a.orb_id,
+              missionId: a.mission_id,
+              key: `unpriced_close:${a.id}`,
+              kind: "unpriced_close",
+              summary: admission.issueReason,
+            });
+          }).immediate();
+          return;
+        }
+      }
+    }
     move(d, actionMachine, "actions", a.id, "requested", "sent");
     try {
       const result = await deps.sandboxes.call(scopeFor(a), a.kind, toThread(a), callTimeout);
@@ -800,7 +932,12 @@ export function createTrading(deps: {
 
   // The trade goes as its mode's JSON, keyed by the mode, the way the thread declared it.
   // What the thread is sent is the tool's input (tools/trade, tools/cancel): the door's own `trade_id` stays in its record.
-  const toThread = (a: Action) => (a.kind === "cancel" ? { action_id: a.id, target: a.target_id } : { action_id: a.id, ...a.trade });
+  // For a chain orb's trade, include the door's stored swap limits so the thread never falls back to min_out = "0".
+  const toThread = (a: Action) => {
+    if (a.kind === "cancel") return { action_id: a.id, target: a.target_id };
+    const limits = readActionLimits(db(), a.id);
+    return limits ? { action_id: a.id, ...a.trade, limits } : { action_id: a.id, ...a.trade };
+  };
 
   /** Asks about the same id. This is the only way out of `unknown`. A question a close, a cancel or a stop depends on
    * goes with it, past a shut gate (threads/errors.mdx, the gate: getting out never waits); any other waits. */
@@ -848,7 +985,10 @@ export function createTrading(deps: {
       }
     };
     const stated = await statementSays();
-    const most = stated !== null && stated < left ? stated : left;
+    const mostRaw = stated !== null && stated < left ? stated : left;
+    const isNative = resolveChainAssetAddress(coin.asset) === NATIVE_ASSET_ADDRESS;
+    const gasReserve = isNative ? orbGasReserveOf(d, selected.orb_id) : 0n;
+    const most = gasReserve > 0n ? applyGasReserve(mostRaw, gasReserve) : mostRaw;
     try {
       // The caller's read when it is this orb's and coin's (a composer exit, door-bridge), else an urgent one.
       const i = known && known.orbId === selected.orb_id && sameAssets(known.instrument.assets, assets) ? known.instrument : await instrumentOf(selected.orb_id, selected.thread_id, assets, undefined, { urgent: true });
@@ -1082,7 +1222,7 @@ export function createTrading(deps: {
   /** Revoked releases leave the orbs with nothing open, and those workers stop. */
   async function leaveRevoked(d: Database) {
     const { left, ended } = finishRevoking(d);
-    await Promise.all(left.map((l) => deps.sandboxes.stopFor(l.orbId, l.thread)));
+    await Promise.all(left.map((l) => deps.sandboxes.stopFor(l.orbId)));
     await Promise.all(ended.map((hash) => deps.sandboxes.stopRelease(hash)));
   }
 
@@ -1112,7 +1252,14 @@ export function createTrading(deps: {
     const sectors = d.query("SELECT id FROM sectors").all() as { id: number }[];
     // Standing orders: whatever a flatten covers keeps closing until it is lifted.
     for (const s of sectors) {
-      for (const k of standingKills(d, s.id)) if (k.level === "flatten") await exitScope(s.id, k.scope, HOST, true, k.id);
+      for (const k of standingKills(d, s.id)) {
+        // An aborted mission's flatten has done its work once the mission has closed.
+        if (k.reason === "mission_aborted" && k.scope.kind === "mission" && (d.query("SELECT state FROM missions WHERE id = ?").get(k.scope.id) as { state: string } | null)?.state === "closed") {
+          liftKill(d, s.id, k.id, "the aborted mission has closed", HOST, "conditionMet");
+          continue;
+        }
+        if (k.level === "flatten") await exitScope(s.id, k.scope, HOST, true, k.id);
+      }
     }
     if (!deps.db()) return;
     await leaveRevoked(d);
@@ -1158,6 +1305,8 @@ export function createTrading(deps: {
           }
         }
         for (const a of d.query("SELECT * FROM actions WHERE state = 'requested'").all() as Action[]) {
+          // Actions waiting for human approval (`needs_you:*`) stay `requested` across restarts.
+          if (a.reason?.startsWith("needs_you:")) continue;
           // `sent` is written before sending, so this one never left.
           move(d, actionMachine, "actions", a.id, "requested", "failed", { reason: "found at boot: it never left" });
         }
@@ -1640,6 +1789,37 @@ export function createTrading(deps: {
       }).immediate();
     },
 
+    /** Approve a `needs_you:*` action, skipping only the "needs you" decision and sending it. */
+    async approveAction(actionId: string) {
+      const d = db();
+      const a = getAction(d, actionId);
+      if (!a) throw new Refusal(404, `no action ${actionId}`);
+      if (a.state !== "requested" || !a.reason?.startsWith("needs_you:")) {
+        throw new Refusal(409, `action ${actionId} is not waiting for approval`);
+      }
+      d.transaction(() => {
+        resolveIssueByKey(d, `needs_you:${actionId}`);
+      }).immediate();
+      await send(actionId, { skipNeedsYou: true });
+      return getAction(d, actionId)!;
+    },
+
+    /** Decline a `needs_you:*` action, failing it with your reason and resolving its issue. */
+    declineAction(actionId: string, reason?: string) {
+      const d = db();
+      const a = getAction(d, actionId);
+      if (!a) throw new Refusal(404, `no action ${actionId}`);
+      if (a.state !== "requested" || !a.reason?.startsWith("needs_you:")) {
+        throw new Refusal(409, `action ${actionId} is not waiting for approval`);
+      }
+      const why = reason?.trim() ? `declined: ${reason.trim()}` : "declined by user";
+      d.transaction(() => {
+        move(d, actionMachine, "actions", a.id, "requested", "failed", { reason: why });
+        resolveIssueByKey(d, `needs_you:${actionId}`);
+      }).immediate();
+      return getAction(d, actionId)!;
+    },
+
     view(m: Mission) {
       const d = db();
       const opened = openingOf(d, m.id);
@@ -1656,5 +1836,14 @@ export function createTrading(deps: {
     },
   };
 }
+/** Safely persists serialized `ChainSwapLimits` onto `actions.limits` (owned by trading/actions). */
+export function persistActionLimits(db: Database, actionId: string, limits: ChainSwapLimits): void {
+  try {
+    db.query("UPDATE actions SET limits = ? WHERE id = ?").run(JSON.stringify(limits), actionId);
+  } catch {
+    // Column may not exist in older unit-test fixtures before migration runs.
+  }
+}
+
 export type Trading = ReturnType<typeof createTrading>;
 export { Refused };

@@ -1,33 +1,32 @@
 ---
 title: "The agent channel"
-description: "How an agentix: 2 strategy collaborates with the Scout via explicit uses, typed scout.ask calls, and automatic read-only tool exposure."
+description: "How an agentix: 2 strategy collaborates with the Scout via explicit uses, typed sys.scout.ask calls, and automatic read-only tool exposure."
 ---
 
-In `agentix: 2`, the **Scout** is a thread — not an ambient global. A strategy talks to the Scout only if it explicitly declares `"scout": { "thread": "scout" }` in `uses`, and invokes `scout.ask` or `scout.notify` through standard [`call`](/reference/composer/blocks/call) leaves.
+The **Scout** is the sector's agent: a role in the firm that the host runs, part of the [system](/reference/composer/system), not a thread. A strategy never declares it. It calls `sys.scout.ask` or `sys.scout.notify` through standard [`call`](/reference/composer/blocks/call) leaves, and `scout` can't be a `uses` handle (`uses.reserved`).
 
-## Declaring the Scout in `uses`
+## What a strategy declares beside it
 
 ```jsonc
 "uses": {
-  "main":       { "orb": "binance-testnet" },
+  "main":       { "orb": 1 },
   "indicators": { "thread": "indicators" },
-  "scout":      { "thread": "scout",    "in_test": "skip" },
   "tg":         { "thread": "telegram", "in_test": "skip" }
 }
 ```
 
-Setting `"in_test": "skip"` ensures Studio backtests never stall waiting on an LLM call; under `"try": true`, `scout.ask` resolves immediately to `skipped_in_test` so the strategy falls back cleanly to its deterministic default.
+In a backtest the Scout answers by the test's own setting (yes to every entry, or its recorded live answers), never by the file, so a test never waits on a model. Use `"try": true` so a refused or timed-out ask falls back to the strategy's deterministic default.
 
-## Structured Decisions with `scout.ask`
+## Structured Decisions with `sys.scout.ask`
 
-`scout.ask` is an `effect` tool that takes a prompt and a required **`output_schema`** (JSON Schema):
+`sys.scout.ask` is an `effect` tool that takes a prompt and a required **`output_schema`** (JSON Schema):
 
 ```jsonc
 {
   "id": "scout_check",
   "kind": "call",
   "title": "Scout confirmation & sizing",
-  "tool": "scout.ask",
+  "tool": "sys.scout.ask",
   "try": true,
   "deadline": "60s",
   "input": {
@@ -57,15 +56,15 @@ Setting `"in_test": "skip"` ensures Studio backtests never stall waiting on an L
 - **Static typing at `check()`:** Composer types the `as` binding (or `as.value` when `"try": true`) directly from `input.output_schema`, so downstream CEL expressions (`verdict.go`, `verdict.qty`) are statically verified at save time.
 - **Bounded wait (`deadline`):** If the Scout does not reply before `deadline`, the call fails with `{ kind: "timeout" }`. With `"try": true`, the strategy handles the timeout cleanly; without `"try": true`, the mission aborts cleanly.
 
-## One-Way Alerts with `scout.notify`
+## One-Way Alerts with `sys.scout.notify`
 
-Strategies can send non-blocking operational notes to the Scout (or to a messaging channel such as `tg.send`) using `scout.notify`:
+Strategies can send non-blocking operational notes to the Scout (or to a messaging channel such as `tg.send`) using `sys.scout.notify`:
 
 ```jsonc
 {
   "id": "warn_slippage",
   "kind": "call",
-  "tool": "scout.notify",
+  "tool": "sys.scout.notify",
   "try": true,
   "input": {
     "text": { "cel": "'High entry slippage: ' + string(entry.slippage)" }
@@ -73,7 +72,7 @@ Strategies can send non-blocking operational notes to the Scout (or to a messagi
 }
 ```
 
-`scout.notify` returns `ChannelSendResult` (`{ message_id, sent_at }`). Every call is journaled before dispatch and is a no-op during backtest replay when `"in_test": "skip"` is configured.
+`sys.scout.notify` returns `ChannelSendResult` (`{ message_id, sent_at }`). Every call is journaled before dispatch and is a no-op during backtest replay when `"in_test": "skip"` is configured.
 
 ## Scout Tool Exposure (Derived Automatically from `uses`)
 
@@ -81,7 +80,7 @@ The Host constructs the Scout's available tool surface strictly from the deploym
 
 | Capability Class in `uses` | Exposed to Scout? | Policy |
 |---|---|---|
-| **`rooms` & `pure: true` tools** (e.g. `bars`, `indicators.*`) | **Yes (read-only)** | Evidence-wrapped reads so the Scout can inspect market structure, indicators, and mission state before answering `scout.ask`. |
+| **`rooms` & `pure: true` tools** (e.g. `bars`, `indicators.*`) | **Yes (read-only)** | Evidence-wrapped reads so the Scout can inspect market structure, indicators, and mission state before answering `sys.scout.ask`. |
 | **Channel `effect` tools** (e.g. `tg.send`) | **Yes (guarded)** | Pinned credentials, rate-capped, journal-first, and no-op during replay. |
 | **`money` tools** (`trade`, `amend`, `cancel`, `close`, `transfer`) | **NEVER** | Strictly excluded from the Scout's tool surface. Only the strategy tree's Door-routed `call` leaves can move money. |
 

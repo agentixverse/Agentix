@@ -1,0 +1,194 @@
+bun test v1.4.3 (c6da4a4d3)
+
+tests/e2e/permutations.test.ts:
+188 |   for (const row of table("orb")) {
+189 |     for (const [state, want] of Object.entries(row.cells)) {
+190 |       if (want === "—") continue;
+191 |       test(`${row.label} · ${state}`, async () => {
+192 |         expect(ACTIONS[row.label]).toBeDefined();
+193 |         expect(await ACTIONS[row.label]!(state)).toBe(Number(want));
+                                                       ^
+error: expect(received).toBe(expected)
+
+Expected: 200
+Received: 503
+
+      at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:193:50)
+(fail) orb > read balances · created [1.49ms]
+389 |   for (const row of table("release")) {
+390 |     for (const [state, want] of Object.entries(row.cells)) {
+391 |       if (want === "—") continue;
+392 |       test(`${row.label} · ${state}`, async () => {
+393 |         expect(ACTIONS[row.label]).toBeDefined();
+394 |         expect(await ACTIONS[row.label]!(state)).toBe(Number(want));
+                                                       ^
+error: expect(received).toBe(expected)
+
+Expected: 200
+Received: 503
+
+      at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:394:50)
+(fail) release > run it on an orb already pinned to it · installed [515.61ms]
+389 |   for (const row of table("release")) {
+390 |     for (const [state, want] of Object.entries(row.cells)) {
+391 |       if (want === "—") continue;
+392 |       test(`${row.label} · ${state}`, async () => {
+393 |         expect(ACTIONS[row.label]).toBeDefined();
+394 |         expect(await ACTIONS[row.label]!(state)).toBe(Number(want));
+                                                       ^
+error: expect(received).toBe(expected)
+
+Expected: 200
+Received: 503
+
+      at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:394:50)
+(fail) release > run it on an orb already pinned to it · superseded [1133.59ms]
+44 |   const end = Date.now() + ms;
+45 |   while (Date.now() < end) {
+46 |     if (await check()) return;
+47 |     await Bun.sleep(20);
+48 |   }
+49 |   throw new Error(`timed out waiting for ${what}`);
+                 ^
+error: timed out waiting for mission 28 to be closing
+      at until (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:49:13)
+      at async missionIn (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:425:11)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:436:23)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:508:34)
+(fail) mission > a trade past max_trades_per_run · closing [27586.81ms]
+44 |   const end = Date.now() + ms;
+45 |   while (Date.now() < end) {
+46 |     if (await check()) return;
+47 |     await Bun.sleep(20);
+48 |   }
+49 |   throw new Error(`timed out waiting for ${what}`);
+                 ^
+error: timed out waiting for mission 29 to be closed
+      at until (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:49:13)
+      at async missionIn (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:425:11)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:436:23)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:508:34)
+(fail) mission > a trade past max_trades_per_run · closed [22311.38ms]
+44 |   const end = Date.now() + ms;
+45 |   while (Date.now() < end) {
+46 |     if (await check()) return;
+47 |     await Bun.sleep(20);
+48 |   }
+49 |   throw new Error(`timed out waiting for ${what}`);
+                 ^
+error: timed out waiting for mission 49 to be closed
+      at until (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:49:13)
+      at async missionIn (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:425:11)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:490:23)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:508:34)
+(fail) mission > detach its thread · closed [17026.43ms]
+503 |   }, SET_UP);
+504 |   for (const row of table("mission", LIVE_PAGE)) {
+505 |     for (const [state, want] of Object.entries(row.cells)) {
+506 |       test(`${row.label} · ${state}`, async () => {
+507 |         expect(ACTIONS[row.label]).toBeDefined();
+508 |         expect(await ACTIONS[row.label]!(state)).toBe(parseInt(want, 10));
+                                                       ^
+error: expect(received).toBe(expected)
+
+Expected: 200
+Received: 409
+
+      at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:508:50)
+(fail) mission > archive its orb · exploring [7611.68ms]
+killed 1 dangling process
+(fail) mission > archive its orb · closed [30265.53ms]
+  ^ this test timed out after 30000ms.
+
+# Unhandled error between tests
+-------------------------------
+91 |     }),
+92 |   ]);
+93 |   const token = () => readFileSync(join(dir, "api.token"), "utf8");
+94 |   const call = async (method: string, path: string, body?: unknown, auth = true) => {
+95 |     // A request that never answers fails here, by name, rather than as a test timeout with no reason.
+96 |     const res = await fetch(`http://127.0.0.1:${port}${path}`, {
+                           ^
+TypeError: ECONNREFUSED: Unable to connect. Is the computer able to access the url?
+  path: "http://127.0.0.1:64973/missions/53",
+ errno: 0,
+  code: "ECONNREFUSED"
+
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:96:23)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:425:38)
+      at async until (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:46:15)
+      at async missionIn (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:425:11)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:495:23)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:508:34)
+-------------------------------
+
+619 |         const got = await ACTIONS[row.label]!(h);
+620 |         // A draining host's stop is under way already. A second SIGTERM more than a second later means "leave
+621 |         // now" (wireShutdown exits 130), which cut the drain short, so wait for the exit instead.
+622 |         if (state !== "draining") h.proc.kill("SIGTERM");
+623 |         await h.proc.exited;
+624 |         expect(got).toBe(Number(want));
+                          ^
+error: expect(received).toBe(expected)
+
+Expected: 200
+Received: 503
+
+      at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/e2e/permutations.test.ts:624:21)
+(fail) host > read balances · open [1405.11ms]
+70 |   });
+71 |   rmSync(run, { recursive: true, force: true }); // gigabytes, by the end of a full run
+72 |   const problems: string[] = [];
+73 |   if (workers.length) problems.push(`workerd outlived its test and was killed:\n${workers.map(({ pid, command }) => `pid ${pid}: ${command}`).join("\n")}`);
+74 |   if (sockets.length) problems.push(`socket folders outlived their host:\n${socketDetails.join("\n")}`);
+75 |   if (problems.length) throw new Error(problems.join("\n"));
+                                                               ^
+error: workerd outlived its test and was killed:
+pid 74089: /Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/node_modules/workerd/bin/workerd serve /tmp/agx-67370-zYlehx/agentix-p-T2cIjT/sandboxes/composer-32-8afdff23/config.capnp
+pid 74225: /Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/node_modules/workerd/bin/workerd serve /tmp/agx-67370-zYlehx/agentix-p-T2cIjT/sandboxes/composer-33-da196991/config.capnp
+pid 74631: /Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/node_modules/workerd/bin/workerd serve /tmp/agx-67370-zYlehx/agentix-p-T2cIjT/sandboxes/composer-34-a3b25f3f/config.capnp
+pid 74742: /Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/node_modules/workerd/bin/workerd serve /tmp/agx-67370-zYlehx/agentix-p-T2cIjT/sandboxes/composer-35-26b7e979/config.capnp
+pid 75355: /Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/node_modules/workerd/bin/workerd serve /tmp/agx-67370-zYlehx/agentix-p-T2cIjT/sandboxes/composer-37-0a47eec4/config.capnp
+pid 75732: /Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/node_modules/workerd/bin/workerd serve /tmp/agx-67370-zYlehx/agentix-p-T2cIjT/sandboxes/composer-38-9ba51f6b/config.capnp
+pid 75868: /Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/node_modules/workerd/bin/workerd serve /tmp/agx-67370-zYlehx/agentix-p-T2cIjT/sandboxes/composer-39-e6bb3561/config.capnp
+pid 75980: /Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/node_modules/workerd/bin/workerd serve /tmp/agx-67370-zYlehx/agentix-p-T2cIjT/sandboxes/composer-40-c20d3770/config.capnp
+pid 76255: /Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/node_modules/workerd/bin/workerd serve /tmp/agx-67370-zYlehx/agentix-p-T2cIjT/sandboxes/composer-42-683633c3/config.capnp
+pid 76473: /Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/node_modules/workerd/bin/workerd serve /tmp/agx-67370-zYlehx/agentix-p-T2cIjT/sandboxes/composer-43-6975f252/config.capnp
+pid 76611: /Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/node_modules/workerd/bin/workerd serve /tmp/agx-67370-zYlehx/agentix-p-T2cIjT/sandboxes/composer-44-e389ebd1/config.capnp
+pid 76881: /Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/node_modules/workerd/bin/workerd serve /tmp/agx-67370-zYlehx/agentix-p-T2cIjT/sandboxes/composer-46-c7b5f0a9/config.capnp
+pid 77018: /Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/node_modules/workerd/bin/workerd serve /tmp/agx-67370-zYlehx/agentix-p-T2cIjT/sandboxes/composer-47-d1fe49cc/config.capnp
+pid 77272: /Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/node_modules/workerd/bin/workerd serve /tmp/agx-67370-zYlehx/agentix-p-T2cIjT/sandboxes/composer-48-be5e8843/config.capnp
+pid 77397: /Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/node_modules/workerd/bin/workerd serve /tmp/agx-67370-zYlehx/agentix-p-T2cIjT/sandboxes/composer-49-c0300a51/config.capnp
+pid 77891: /Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/node_modules/workerd/bin/workerd serve /tmp/agx-67370-zYlehx/agentix-p-T2cIjT/sandboxes/composer-50-95396aee/config.capnp
+pid 78001: /Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/node_modules/workerd/bin/workerd serve /tmp/agx-67370-zYlehx/agentix-p-T2cIjT/sandboxes/composer-51-a84cecd8/config.capnp
+pid 78150: /Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/node_modules/workerd/bin/workerd serve /tmp/agx-67370-zYlehx/agentix-p-T2cIjT/sandboxes/composer-52-e9c0379c/config.capnp
+pid 78426: /Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/node_modules/workerd/bin/workerd serve /tmp/agx-67370-zYlehx/agentix-p-T2cIjT/sandboxes/composer-53-49e08c09/config.capnp
+socket folders outlived their host:
+agx-c-27477ea924: composer socket directory
+agx-c-a3b25f3ff4: composer socket directory
+agx-c-8afdff238c: composer socket directory
+agx-c-9ba51f6bcf: composer socket directory
+agx-c-a84cecd849: composer socket directory
+agx-c-95396aeec1: composer socket directory
+agx-c-e6bb3561ba: composer socket directory
+agx-c-da19699191: composer socket directory
+agx-c-e389ebd1c4: composer socket directory
+agx-c-d1fe49cc0c: composer socket directory
+agx-c-683633c3ef: composer socket directory
+agx-c-e9c0379cb5: composer socket directory
+agx-c-6975f25247: composer socket directory
+agx-c-26b7e979fb: composer socket directory
+agx-c-be5e8843ac: composer socket directory
+agx-c-0a47eec419: composer socket directory
+agx-c-c20d3770bc: composer socket directory
+agx-c-c0300a514a: composer socket directory
+agx-c-49e08c0905: composer socket directory
+agx-c-c7b5f0a9f6: composer socket directory
+      at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/fixtures/tmp.ts:75:59)
+(fail) (unnamed) [1396.63ms]
+
+ 203 pass
+ 10 fail
+ 1 error
+ 411 expect() calls
+Ran 213 tests across 1 file. [667.02s]

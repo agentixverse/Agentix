@@ -24,9 +24,13 @@ export type BuilderSearch = {
   source?: string;
   mission?: number;
   tab?: BuilderTab;
-  dev?: boolean;
+  /** A page opened over the right pane (its back bar returns to the pane). `dev` also shows raw CEL on the cards. */
+  page?: PanePage;
   deployment?: number;
 };
+
+export const PANE_PAGES = ["chat", "tools", "compare", "sweep", "dev"] as const;
+export type PanePage = (typeof PANE_PAGES)[number];
 
 export type BuilderNav = {
   search: BuilderSearch;
@@ -38,7 +42,8 @@ export type LeafKind = "wait" | "let" | "set" | "call";
 export type NodeKind = CombinatorKind | LeafKind;
 
 export type StrategyUse =
-  | { orb: string; in_test?: "pass" | "block" | "skip" }
+  /** `orb` is the orb's id (strategy.schema.json); a string is the older form, a network thread. */
+  | { orb: number | string; in_test?: "pass" | "block" | "skip" }
   | { thread: string; in_test?: "pass" | "block" | "skip" };
 
 export type StrategyInput = {
@@ -410,9 +415,17 @@ export function describeNode(n: StrategyNode, dev = false): string {
             ? `Close ${Math.round(Number(frac) * 100)}% of position`
             : "Close entire position";
       }
+      // The system's tools (docs/reference/composer/system.mdx), read as what they do.
+      const SYSTEM_TOOLS: Record<string, string> = {
+        "sys.scout.ask": "Ask the Scout",
+        "sys.scout.notify": "Tell the Scout",
+        "sys.user.ask": "Ask you",
+        "sys.journal.note": "Write a journal note",
+      };
+      if (!dev && SYSTEM_TOOLS[tool]) return SYSTEM_TOOLS[tool]!;
       if (tool.endsWith(".ask")) {
         if (dev) return `${tool}${n.deadline ? ` (${n.deadline})` : ""}${n.try ? " · try" : ""}`;
-        return tool.startsWith("scout.") ? "Ask AI Scout for confirmation & sizing" : `Ask via ${tool}`;
+        return `Ask via ${tool}`;
       }
       if (tool.endsWith(".notify") || tool.endsWith(".send")) {
         return dev ? `${tool}${n.try ? " · try" : ""}` : `Send alert via ${tool}`;
@@ -464,14 +477,49 @@ export function nodeReferences(
   };
 }
 
-/** Resolve the primary orb capability (`uses.<key>.orb`) and asset pair (`inputs.pair`) for a strategy. */
+/** An orb as the app has it, enough to say which thread it runs through. */
+export type OrbLike = { id: number; network: string; threads?: { name: string; role?: string; state: string }[] };
+
+/** The thread an orb runs through: its attached network thread (the host's composer/orb-ref.ts, mirrored). */
+export function orbThreadOf(orb: OrbLike): string {
+  return orb.threads?.find((t) => t.role === "network" && t.state !== "detached")?.name ?? orb.network;
+}
+
+/** The handle → orb id bindings a strategy states (`"main": { "orb": 1 }`). */
+export function orbIdsOfDoc(doc: StrategyDoc): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [k, u] of Object.entries(doc.uses)) if ("orb" in u && typeof u.orb === "number") out[k] = u.orb;
+  return out;
+}
+
+/**
+ * The strategy with each orb id turned into its orb's network thread, for code that reads a handle as a thread
+ * (chart feeds, backtest targets, room resolving), as the host binds it before it runs. Ids it can't find stay.
+ */
+export function bindDocOrbs(doc: StrategyDoc, orbs: readonly OrbLike[]): StrategyDoc {
+  const ids = orbIdsOfDoc(doc);
+  if (Object.keys(ids).length === 0) return doc;
+  const uses = { ...doc.uses };
+  for (const [k, id] of Object.entries(ids)) {
+    const orb = orbs.find((o) => o.id === id);
+    if (orb) uses[k] = { ...uses[k], orb: orbThreadOf(orb) } as StrategyUse;
+  }
+  return { ...doc, uses };
+}
+
+/** Resolve the primary orb capability (`uses.<key>.orb`) and asset pair (`inputs.pair`) for a strategy. `thread`
+ *  is empty while the orb is named by an id the caller hasn't bound (bindDocOrbs); `orbId` is that id. */
 export function primaryOrbCapability(
   doc: StrategyDoc,
-): { key: string; thread: string; mode: string; assets: string[] } | null {
-  let orbEntry: [string, string] | null = null;
+): { key: string; thread: string; orbId?: number; mode: string; assets: string[] } | null {
+  let orbEntry: [string, string, number | undefined] | null = null;
   for (const [key, use] of Object.entries(doc.uses)) {
     if ("orb" in use && typeof use.orb === "string" && use.orb) {
-      orbEntry = [key, use.orb];
+      orbEntry = [key, use.orb, undefined];
+      break;
+    }
+    if ("orb" in use && typeof use.orb === "number") {
+      orbEntry = [key, "", use.orb];
       break;
     }
   }
@@ -487,7 +535,7 @@ export function primaryOrbCapability(
     if (Array.isArray(pairInput.default)) assets = pairInput.default.map(String);
   }
 
-  return { key: orbEntry[0], thread: orbEntry[1], mode, assets };
+  return { key: orbEntry[0], thread: orbEntry[1], ...(orbEntry[2] !== undefined ? { orbId: orbEntry[2] } : {}), mode, assets };
 }
 
 /** Pick the primary bar room interval in a strategy file (e.g. `1m`, `5m`, `15m`, `1h`). */

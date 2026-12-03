@@ -153,8 +153,10 @@ function checkCss(css: string): string {
       }
       if (node.type === "AttributeSelector") {
         const attrName = node.name?.name?.toLowerCase() ?? "";
-        if (attrName !== "data-state" || node.matcher !== "=") {
-          throw new Refusal(400, "panel CSS only allows exact [data-state=\"...\"] attribute selectors");
+        // data-state is the panel's own; data-theme is set by the bridge on <html> (panels.mdx, Theme) and can't be
+        // written by panel HTML (it isn't an allowed attribute), so selecting on it is safe.
+        if ((attrName !== "data-state" && attrName !== "data-theme") || node.matcher !== "=") {
+          throw new Refusal(400, "panel CSS only allows exact [data-state=\"...\"] and [data-theme=\"...\"] attribute selectors");
         }
       }
       if (node.type === "Declaration") {
@@ -298,11 +300,32 @@ function apply(data){
     if(iv)remAttr.call(iel,"hidden");else setAttr.call(iel,"hidden","");
   }
 }
+var TOKENS={"background":1,"foreground":1,"card":1,"card-foreground":1,"muted":1,"muted-foreground":1,"accent":1,"accent-foreground":1,"primary":1,"primary-foreground":1,"destructive":1,"border":1,"ring":1,"chart-1":1,"chart-2":1,"chart-3":1,"chart-4":1,"chart-5":1,"radius":1,"font-sans":1,"font-mono":1};
+var root=document.documentElement;
+var setProp=CSSStyleDeclaration.prototype.setProperty;
+function theme(t){
+  if(!t||typeof t!=="object")return;
+  var mode=t.mode==="light"?"light":"dark";
+  setAttr.call(root,"data-theme",mode);
+  var pref=t.preference==="light"||t.preference==="dark"||t.preference==="system"?t.preference:mode;
+  setAttr.call(root,"data-theme-preference",pref);
+  setProp.call(root.style,"color-scheme",mode);
+  var tk=t.tokens;
+  if(!tk||typeof tk!=="object")return;
+  for(var name in TOKENS){
+    if(!hasOwn(tk,name))continue;
+    var v=tk[name];
+    if(typeof v!=="string"||v.length>200||/url\\(|image|expression|[;{}<>\\\\]/i.test(v))continue;
+    setProp.call(root.style,"--agx-"+name,v);
+  }
+}
 window.addEventListener("message",function(e){
   if(port||e.source!==window.parent||!e.ports||!e.ports[0])return;
   port=e.ports[0];
   port.onmessage=function(m){
-    if(m.data&&m.data.type==="data")apply(m.data.data);
+    if(!m.data)return;
+    if(m.data.type==="data")apply(m.data.data);
+    else if(m.data.type==="theme")theme(m.data.theme);
   };
   port.postMessage({type:"ready"});
 });

@@ -7,7 +7,6 @@ import {
   GitBranch,
   Layers,
   RefreshCw,
-  X,
 } from "lucide-react";
 
 import { useDeployments } from "@/api/hooks/use-deployments";
@@ -18,7 +17,7 @@ import {
   type PaneContext,
   type PaneDescriptor,
 } from "@/types/widgets-and-panes";
-import { cn } from "@/utils";
+import type { Surface } from "@/components/organisms/surface-panel";
 
 /**
  * Built-in panes shipped by Agentix and hosted in the Mission dockable right panel (`PanelRight`).
@@ -123,7 +122,7 @@ class PaneErrorBoundary extends Component<PaneErrorBoundaryProps, PaneErrorBound
  * Built-in `live-strategy` ("Live Strategy View") pane.
  * Shows the active mission's strategy, deployment status, and live block trace inside `PanelRight`.
  */
-function LiveStrategyPane({
+export function LiveStrategyPane({
   trade,
   journalEntries,
   context,
@@ -296,7 +295,7 @@ function LiveStrategyPane({
  * Sandboxed thread pane host (`docs/reference/ui/widgets-and-panes.mdx` rules 3, 7, 9–12).
  * Tears down its bridge channel & subscriptions immediately on unmount or pane switch.
  */
-function ThreadPaneHost({
+export function ThreadPaneHost({
   pane,
   context,
 }: {
@@ -348,90 +347,33 @@ function ThreadPaneHost({
 }
 
 /**
- * True dockable right side panel (`PanelRight`) for the Mission screen.
- * Hosts Agentix's built-in `live-strategy` pane alongside any connected thread panes.
- * Spec: `docs/reference/ui/widgets-and-panes.mdx`.
+ * Everything `MissionPaneDrawer` hosted, as `SurfacePanel` surfaces. The pane
+ * list (mode filtering, built-ins first) is the drawer's old selection logic;
+ * each pane renders byte-identical inside its error boundary.
  */
-export function MissionPaneDrawer({
-  trade,
-  journalEntries,
-  context,
-  activePaneId,
-  onSelectPane,
-  onClose,
-  threadPanes = [],
-}: {
+export function buildPaneSurfaces(args: {
   trade: TradeDetail;
   journalEntries: JournalEntry[];
   context: PaneContext;
-  activePaneId: string;
-  onSelectPane: (paneId: string) => void;
-  onClose: () => void;
   threadPanes?: readonly PaneDescriptor[];
-}) {
-  const panes = useMemo<readonly PaneDescriptor[]>(() => {
-    const modeCompatibleThreadPanes = threadPanes.filter(
-      (p) => !p.modes || p.modes.length === 0 || (context.mode != null && p.modes.includes(context.mode)),
-    );
-    return [...BUILTIN_MISSION_PANES, ...modeCompatibleThreadPanes];
-  }, [threadPanes, context.mode]);
-
-  const activePane = panes.find((p) => p.id === activePaneId) ?? panes[0]!;
-
-  return (
-    <aside
-      className="flex h-full w-[380px] shrink-0 flex-col border-l border-border/80 bg-card/75 backdrop-blur-xl pt-11"
-      data-testid="mission-pane-drawer"
-    >
-      {/* Pane tab switcher + close button */}
-      <div className="flex h-9 shrink-0 items-center justify-between gap-1 border-b border-border/60 px-2">
-        <div className="flex items-center gap-1 min-w-0 overflow-x-auto slick-scrollbar">
-          {panes.map((pane) => {
-            const selected = pane.id === activePane.id;
-            return (
-              <button
-                key={pane.id}
-                type="button"
-                onClick={() => onSelectPane(pane.id)}
-                aria-selected={selected}
-                data-testid={`pane-tab-${pane.id}`}
-                className={cn(
-                  "rounded-md px-2 py-1 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer",
-                  selected
-                    ? "bg-accent text-foreground"
-                    : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
-                )}
-              >
-                {pane.title}
-              </button>
-            );
-          })}
-        </div>
-
-        <button
-          type="button"
-          onClick={onClose}
-          title="Close right pane drawer"
-          aria-label="Close right pane drawer"
-          data-testid="close-pane-drawer"
-          className="grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground cursor-pointer"
-        >
-          <X className="size-3.5" />
-        </button>
-      </div>
-
-      {/* Isolated pane body */}
-      <PaneErrorBoundary paneId={activePane.id} paneTitle={activePane.title}>
-        {activePane.source === "native" && activePane.builtinId === "live-strategy" ? (
-          <LiveStrategyPane
-            trade={trade}
-            journalEntries={journalEntries}
-            context={context}
-          />
+}): Surface[] {
+  const modeCompatibleThreadPanes = (args.threadPanes ?? []).filter(
+    (p) => !p.modes || p.modes.length === 0 || (args.context.mode != null && p.modes.includes(args.context.mode)),
+  );
+  const panes: readonly PaneDescriptor[] = [...BUILTIN_MISSION_PANES, ...modeCompatibleThreadPanes];
+  return panes.map((pane) => ({
+    id: pane.id,
+    title: pane.title,
+    icon: pane.source === "native" ? GitBranch : Layers,
+    render: () => (
+      <PaneErrorBoundary paneId={pane.id} paneTitle={pane.title}>
+        {pane.source === "native" && pane.builtinId === "live-strategy" ? (
+          <LiveStrategyPane trade={args.trade} journalEntries={args.journalEntries} context={args.context} />
         ) : (
-          <ThreadPaneHost pane={activePane} context={context} />
+          <ThreadPaneHost pane={pane} context={args.context} />
         )}
       </PaneErrorBoundary>
-    </aside>
-  );
+    ),
+  }));
 }
+

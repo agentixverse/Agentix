@@ -16,7 +16,7 @@ type BarBody = { open: number; high: number; low: number; close: number; volume:
 type BarItem = { time: number; visible_at?: number; body: BarBody };
 
 const loadWorker = async () => {
-  const mod = await import("../../../threads/paper-dex/logic/worker.js" as string);
+  const mod = await import("../../../threads/paper-net/logic/worker.js" as string);
   return mod.default as {
     serves: {
       bars: (
@@ -55,7 +55,7 @@ const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
 const MIN_MS = 60_000;
 
-describe("paper-dex coherent hierarchical OHLCV tape", () => {
+describe("paper-net coherent hierarchical OHLCV tape", () => {
   test("exact OHLCV rollup invariance from 1m -> 5m -> 15m -> 1h -> 4h -> 1d -> 1w", async () => {
     const worker = await loadWorker();
     const real = Date.now();

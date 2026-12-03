@@ -22,7 +22,7 @@ description: "A place of its own to trade in, paper or live, with its orbs, stra
 **The sector mode says whether the money is real, and nothing else changes.**
 
 - **A `paper` sector** never touches real money. It accepts:
-  - **Simulated threads** (`capabilities.simulated: true`), whether local and offline (such as `paper-net` + `paper-dex`) or external testnets (such as `binance-testnet`).
+  - **Simulated threads** (`capabilities.simulated: true`), whether local and offline (such as `paper-net`) or external testnets (such as `binance-testnet`).
   - **Fork-capable real threads** (`capabilities.fork: true`), which run inside an isolated fork context (`env.mode === "fork"`, isolated per-orb fork storage, zero live trading secrets injected).
   - Real threads that do **not** declare `capabilities.fork: true` are **live-only** and are refused cleanly in `paper` sectors (`"<thread> does not support fork mode"`).
 - **A `live` sector** sends real orders on real threads only. Threads declaring `capabilities.simulated: true` are refused.

@@ -26,9 +26,9 @@ Every static refusal at save (`check()`), every static protection warning, and e
 
 | Code | Severity | When | Fix |
 |---|---|---|---|
-| `uses.unknown_handle` | Refusal | A room `from`, `call.tool`, or CEL pure tool references a handle not declared in `uses`. | Declare the capability in `uses` as `{ "orb": "..." }` or `{ "thread": "..." }`. |
+| `uses.unknown_handle` | Refusal | A room `from`, `call.tool`, or CEL pure tool references a handle not declared in `uses`. | Declare the capability in `uses` as `{ "orb": <orb id> }` or `{ "thread": "..." }`. |
 | `uses.missing_thread` | Refusal | No installed thread matches the `orb` network or `thread` name declared in `uses`. | Install and trust the required thread. |
-| `uses.wrong_kind` | Refusal | A `money` tool (`trade`, `amend`, `cancel`, `close`, `transfer`) targets a `{ "thread": "..." }` handle instead of an `{ "orb": "..." }` handle. | Bind trading venues as `{ "orb": "<network>" }` in `uses`. |
+| `uses.wrong_kind` | Refusal | A `money` tool (`trade`, `amend`, `cancel`, `close`, `transfer`) targets a `{ "thread": "..." }` handle instead of an `{ "orb": "..." }` handle. | Bind trading venues as `{ "orb": <orb id> }` in `uses`. |
 | `uses.bad_in_test` | Refusal | `in_test` is set to an invalid policy value for that capability kind. | Use `"pass"`, `"block"`, or `"skip"` on `uses`, and `"pass"` or `"block"` on `rooms`. |
 | `inputs.unsatisfiable` | Refusal | An input's JSON Schema bounds allow no valid value. | Fix contradictory `minimum`/`maximum` or empty `enum`. |
 | `inputs.invalid_default` | Refusal | An input's `default` or deploy value violates its `schema`. | Provide a value matching the declared JSON Schema. |
@@ -43,10 +43,12 @@ Every static refusal at save (`check()`), every static protection warning, and e
 | Code | Severity | When | Fix |
 |---|---|---|---|
 | `let.cycle` | Refusal | Expressions in `let.values` form a circular dependency. | Break the cycle so each entry only references earlier entries. |
-| `let.shadow` | Refusal | A `let` or `call.as` binding shadows a `uses` handle, `inputs` key, `rooms` key, existing binding in scope, or reserved name (`state`, `now`). | Choose a distinct variable name. |
+| `uses.reserved` | Refusal | A `uses` handle is named `sys`, `scout`, `user` or `journal`: the [system](/reference/composer/system)'s, never declared. | Remove it; call `sys.scout.ask`, `sys.user.ask` or `sys.journal.note` directly. |
+| `call.missing_input` | Refusal | `sys.journal.note` has no `text`. | Give the note its `text`. |
+| `let.shadow` | Refusal | A `let` or `call.as` binding shadows a `uses` handle, `inputs` key, `rooms` key, existing binding in scope, or reserved name (`state`, `sys`). | Choose a distinct variable name. |
 | `state.undeclared` | Refusal | A `set` leaf mutates a key not declared in any enclosing combinator's `state`. | Declare the key with its initial CEL expression in an enclosing combinator's `state`. |
 | `state.type_mismatch` | Refusal | A `set` expression's type does not match the type inferred from its `state` initializer. | Return a value matching the declared state key's type. |
-| `wait.no_wakeup` | Refusal | `wait.if` references zero rooms, zero live `OrderHandle`s, zero mutable `state` keys, and no `now` clock (guaranteed infinite wait). | Reference at least one room, live order handle, mutable `state` key, or `now` in `wait.if`. |
+| `wait.no_wakeup` | Refusal | `wait.if` references zero rooms, zero live `OrderHandle`s, zero mutable `state` keys, and no `sys.now` clock (guaranteed infinite wait). | Reference at least one room, live order handle, mutable `state` key, or `sys.now` in `wait.if`. |
 
 ## Tools, `call`, and Cap'n Web pure pipelining
 
@@ -56,7 +58,7 @@ Every static refusal at save (`check()`), every static protection warning, and e
 | `tool.impure_in_cel` | Refusal | A CEL expression calls a tool with `pure !== true` (`effect` or `money`). | Move the invocation into a `call` leaf in `tree`. |
 | `tool.pure_in_call` | Refusal | A `call` leaf targets a `pure: true` compute tool. | Call `pure: true` tools directly inside CEL expressions (`let`, `wait.if`, `if.if`, `call.input`). |
 | `tool.input_mismatch` | Refusal | `call.input` (or a pure tool argument in CEL) does not conform to the tool's JSON Schema. | Match the tool's required fields and types. |
-| `tool.unsupported_order_type` | Refusal | `<orb>.trade` requests an order `type` not declared by the orb's network/extension threads. | Use an order type declared by the venue's `capabilities.trade`. |
+| `tool.unsupported_order_type` | Refusal | `<orb>.trade` requests an order `type` not declared by the orb's network thread. | Use an order type declared by the venue's `capabilities.trade`. |
 | `tool.bad_close_fraction` | Refusal | `<orb>.close` supplies an invalid `fraction` (`<= 0` or `> 1.0`) or non-numeric quantity. | Pass numeric `0 < fraction <= 1.0` or explicit numeric `qty`. |
 | `pure.wave_limit` | Runtime | Phase 1 pure gather exceeded the 4-wave or 256-call per-cycle budget. | Reduce dynamic branching between pure calls or batch via `.map()`. |
 | `call.timeout` | Runtime | A `call` exceeded its `deadline` (aborts mission unless `"try": true`). | Increase `deadline`, add `retries`, or enable `"try": true` to handle `{ ok: false }`. |

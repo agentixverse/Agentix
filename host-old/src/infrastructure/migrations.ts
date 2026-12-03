@@ -1184,4 +1184,133 @@ export const MIGRATIONS: Migration[] = [
       if (orphan.length) throw new Error(`attached threads not installed in their sector after 0045: ${JSON.stringify(orphan)}`);
     },
   },
+  {
+    // Network and data are the only kinds of thread (owner, 2026-11-30): an orb is made by one network thread, which
+    // owns all the orb can do, and threads are combined in a strategy, not on an orb. Each extension's actions move to
+    // its orb's network thread; its attachment, its sector installs and its stored releases go; and a price source
+    // that was an extension becomes the network thread that took it in (paper-dex into paper-net).
+    id: "0046-network-and-data-threads",
+    sql: `
+      UPDATE actions SET thread_id = (SELECT n.id FROM threads e JOIN threads n ON n.orb_id = e.orb_id AND n.role = 'network' WHERE e.id = actions.thread_id)
+        WHERE thread_id IN (SELECT id FROM threads WHERE role = 'extension');
+      UPDATE users SET price_source = 'paper-net' WHERE price_source = 'paper-dex';
+      UPDATE users SET price_source = NULL
+        WHERE price_source IN (SELECT name FROM thread_registry WHERE json_extract(manifest, '$.requires') IS NOT NULL);
+      DELETE FROM sector_threads WHERE name IN (SELECT name FROM thread_registry WHERE json_extract(manifest, '$.requires') IS NOT NULL);
+      DELETE FROM thread_store WHERE thread IN (SELECT name FROM thread_registry WHERE json_extract(manifest, '$.requires') IS NOT NULL);
+      DELETE FROM thread_storage WHERE thread IN (SELECT name FROM thread_registry WHERE json_extract(manifest, '$.requires') IS NOT NULL);
+      DELETE FROM secrets WHERE thread IN (SELECT name FROM thread_registry WHERE json_extract(manifest, '$.requires') IS NOT NULL);
+      DELETE FROM threads WHERE role = 'extension';
+      DELETE FROM thread_registry WHERE json_extract(manifest, '$.requires') IS NOT NULL;
+      CREATE TRIGGER threads_are_networks BEFORE INSERT ON threads
+      WHEN NEW.role != 'network'
+      BEGIN SELECT RAISE(ABORT, 'an orb has one thread, its network thread'); END;
+    `,
+    verify(db) {
+      const left = db.query("SELECT COUNT(*) AS n FROM threads WHERE role != 'network'").get() as { n: number };
+      if (left.n) throw new Error(`${left.n} extension attachment(s) remain after 0046`);
+      const orphan = db.query("SELECT COUNT(*) AS n FROM actions WHERE thread_id NOT IN (SELECT id FROM threads)").get() as { n: number };
+      if (orphan.n) throw new Error(`${orphan.n} action(s) point at a thread that is gone after 0046`);
+    },
+  },
+  {
+    // Treasury accounts, wallet accounts, chain list, allowlist, send intents, system_secrets,
+    // and actions.limits (12.3c/d/j/a).
+    id: "0047-treasury-and-wallets",
+    sql: `
+      CREATE TABLE system_secrets (
+        scope TEXT NOT NULL,
+        owner_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        value BLOB NOT NULL,
+        set_at INTEGER NOT NULL,
+        PRIMARY KEY (scope, owner_id, name)
+      ) STRICT;
+
+      CREATE TABLE treasury_accounts (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL DEFAULT 'wallet',
+        name TEXT NOT NULL,
+        engine TEXT NOT NULL,
+        config TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        archived_at INTEGER
+      ) STRICT;
+
+      CREATE TABLE wallet_accounts (
+        id TEXT PRIMARY KEY,
+        treasury_account_id TEXT NOT NULL REFERENCES treasury_accounts(id),
+        role TEXT NOT NULL CHECK (role IN ('treasury', 'orb')),
+        orb_id INTEGER REFERENCES orbs(id),
+        family TEXT NOT NULL,
+        engine_ref TEXT NOT NULL,
+        address TEXT NOT NULL,
+        account_type TEXT NOT NULL,
+        gas_reserve TEXT,
+        provisioning_id TEXT UNIQUE,
+        created_at INTEGER NOT NULL,
+        released_at INTEGER
+      ) STRICT;
+
+      CREATE INDEX wallet_accounts_orb_idx ON wallet_accounts(orb_id);
+      CREATE INDEX wallet_accounts_treasury_idx ON wallet_accounts(treasury_account_id);
+
+      CREATE TABLE chains (
+        caip2 TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        nodes TEXT NOT NULL,
+        native TEXT NOT NULL,
+        explorer TEXT NOT NULL,
+        check_contract TEXT,
+        delegate_contract TEXT,
+        checked_at INTEGER
+      ) STRICT;
+
+      INSERT INTO chains (caip2, name, nodes, native, explorer, check_contract, delegate_contract, checked_at)
+      VALUES
+        ('eip155:177', 'HashKey Chain', '["https://mainnet.hsk.xyz"]', 'HSK', 'https://hashkey.blockscout.com', NULL, NULL, NULL),
+        ('eip155:133', 'HashKey Chain Testnet', '["https://testnet.hsk.xyz"]', 'HSK', 'https://testnet-explorer.hsk.xyz', NULL, NULL, NULL);
+
+      CREATE TABLE wallet_allowlist (
+        treasury_account_id TEXT NOT NULL REFERENCES treasury_accounts(id),
+        chain TEXT NOT NULL,
+        address TEXT NOT NULL,
+        label TEXT NOT NULL,
+        added_at INTEGER NOT NULL,
+        PRIMARY KEY (treasury_account_id, chain, address)
+      ) STRICT;
+
+      CREATE TABLE wallet_sends (
+        id TEXT PRIMARY KEY,
+        action_id TEXT NOT NULL,
+        seq INTEGER NOT NULL,
+        wallet_account_id TEXT NOT NULL REFERENCES wallet_accounts(id),
+        chain TEXT NOT NULL,
+        intent_hash TEXT NOT NULL UNIQUE,
+        budget_asset TEXT,
+        budget_amount TEXT,
+        handle_kind TEXT,
+        handle_id TEXT,
+        signed_bytes TEXT,
+        tx_hash TEXT,
+        state TEXT NOT NULL,
+        fee_wei TEXT,
+        l1_fee_wei TEXT,
+        sponsor TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      ) STRICT;
+
+      CREATE INDEX wallet_sends_action_idx ON wallet_sends(action_id);
+      CREATE INDEX wallet_sends_state_idx ON wallet_sends(state);
+
+      ALTER TABLE actions ADD COLUMN limits TEXT;
+    `,
+    verify(db) {
+      const seeded = db.query("SELECT COUNT(*) AS n FROM chains WHERE caip2 IN ('eip155:177', 'eip155:133')").get() as { n: number };
+      if (seeded.n !== 2) throw new Error(`expected 2 seeded HSK chains after 0047, got ${seeded.n}`);
+      const cols = db.query("PRAGMA table_info(actions)").all() as { name: string }[];
+      if (!cols.some((c) => c.name === "limits")) throw new Error("actions.limits column missing after 0047");
+    },
+  },
 ];

@@ -84,7 +84,7 @@ A resting stop lives on the venue immediately after entry. An optional `watch` i
 
 ### 2. `venue_and_harness` (`survives_offline: true`)
 
-Combines a venue-resting stop with harness-managed exits (profit target, `now` timeout, quote shock) inside a [`race`](/reference/composer/groups/race), followed by an `if` cleanup that cancels the resting stop and closes the position whenever a harness branch wins.
+Combines a venue-resting stop with harness-managed exits (profit target, `sys.now` timeout, quote shock) inside a [`race`](/reference/composer/groups/race), followed by an `if` cleanup that cancels the resting stop and closes the position whenever a harness branch wins.
 
 ```json
 [
@@ -116,7 +116,7 @@ Combines a venue-resting stop with harness-managed exits (profit target, `now` t
       {
         "id": "target_or_timeout",
         "kind": "wait",
-        "if": "bars.body[0].close >= target || (now - entry.at) >= max_hold_ms"
+        "if": "bars.body[0].close >= target || (sys.now - entry.at) >= max_hold_ms"
       },
       {
         "id": "shock_exit",
@@ -190,7 +190,7 @@ Used on venues that do not support resting stop orders, or when a strategy inten
       {
         "id": "target_or_timeout",
         "kind": "wait",
-        "if": "bars.body[0].close >= target || (now - entry.at) >= max_hold_ms"
+        "if": "bars.body[0].close >= target || (sys.now - entry.at) >= max_hold_ms"
       }
     ]
   },

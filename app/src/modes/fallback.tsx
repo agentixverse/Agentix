@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { KILL_LEVELS } from "@/controls/kills";
 import { ArrowLeftRight, ChevronDown, OctagonX, TrendingUp } from "lucide-react";
 
 import { Button } from "@/components/atoms/button";
@@ -66,7 +67,7 @@ export function GenericModeControls({
   onKillEntries,
 }: ModeControlsProps) {
   const [open, setOpen] = useState(false);
-  const [killWhy, setKillWhy] = useState("stop new entries — you pressed it");
+  const [killWhy, setKillWhy] = useState("drained by you");
 
   return (
     <div>
@@ -78,7 +79,7 @@ export function GenericModeControls({
       >
         <span className="flex items-center gap-2">
           <OctagonX className="size-3.5 shrink-0" />
-          <span>Stop new entries</span>
+          <span>{KILL_LEVELS.reduce.label}</span>
         </span>
         <ChevronDown
           className={cn(

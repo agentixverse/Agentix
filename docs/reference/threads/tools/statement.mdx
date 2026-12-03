@@ -48,6 +48,7 @@ The input and the answer are made from their schemas, `tool.statement.input.json
 2. `lines` are optional. Without them, every difference comes to the user.
 3. `fees` is optional. A [test](/concepts/strategies#a-test) takes it as its default fee.
 4. Each line says what it moved, so a line needs nothing else to explain its money.
+5. `account` is optional: the account's own totals (`equity_usd`, `cash_usd`, `margin_used_usd`, `margin_free_usd`, `buying_power_usd`), as the venue says them. Agentix shows a total the venue gives and never sums one itself ([reconciliation](/reference/laws/reconciliation) rule 8). Without `account`, Agentix shows its own valuation, labelled as its own.
 
 ## Errors
 

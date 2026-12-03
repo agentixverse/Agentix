@@ -29,14 +29,13 @@ delete BINANCE_RAW.capabilities.simulated;
 const LIVE_NET = Manifest.parse({
   ...BINANCE_RAW,
   name: "live-net",
-  group: "paper",
   network: { id: "paper", custody: "thread" },
 });
 const OCO_DEX = Manifest.parse({
-  ...JSON.parse(readFileSync(join(THREADS, "paper-dex/agx.json"), "utf8")),
+  ...JSON.parse(readFileSync(join(THREADS, "paper-net/agx.json"), "utf8")),
   name: "oco-dex",
   capabilities: {
-    ...JSON.parse(readFileSync(join(THREADS, "paper-dex/agx.json"), "utf8")).capabilities,
+    ...JSON.parse(readFileSync(join(THREADS, "paper-net/agx.json"), "utf8")).capabilities,
     trade: {
       spot: {
         order_types: ["market", "limit", "stop_loss", "stop_loss_limit", "take_profit", "take_profit_limit", "oco"],
@@ -77,8 +76,7 @@ function setupDb(mode: "paper" | "live" = "paper") {
     command_id: "o1",
     sector_id: sector.id,
     name: "O",
-    network: mode === "live" ? "live-net" : "paper-net",
-    extensions: mode === "live" ? [] : ["oco-dex"],
+    network: mode === "live" ? "live-net" : "oco-dex",
     ...(mode === "paper" ? { starting: [{ amount: "1000000000", asset: "paper:usdc", decimals: 6 }] } : {}),
   });
   db.query("UPDATE orbs SET state = 'connected' WHERE id = ?").run(orb.id);

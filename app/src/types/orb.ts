@@ -12,7 +12,7 @@ export interface Orb {
   last_error: string | null;
   state: string;
   /** Its attached threads (fixed network thread plus extras), as the host serves it. */
-  threads?: { id: number; name: string; release_hash: string; role: "network" | "extension"; state: "attached" | "detached" }[];
+  threads?: { id: number; name: string; release_hash: string; role: "network"; state: "attached" | "detached" }[];
 }
 
 /**
@@ -45,6 +45,12 @@ export interface OrbThread {
   supported_networks: string[];
 }
 
+export interface CreateOrbWalletDto {
+  treasury_account_id: string;
+  gas_reserve?: string;
+  provisioning_id: string;
+}
+
 // What the NEW host takes to create an orb (server.ts CreateOrb): the pick of
 // a network-thread registry row is the `network` — the host names which
 // installed release it wants — and the old trading-pairs fields go nowhere.
@@ -54,4 +60,5 @@ export interface CreateOrbDto {
   name: string;
   network: string;
   context?: string;
+  wallet?: CreateOrbWalletDto;
 }

@@ -107,7 +107,7 @@ describe("strategy-metrics", () => {
       deriveProtectionPosture({
         id: "r",
         kind: "line",
-        children: [{ id: "w", kind: "wait", if: "now > 0" }],
+        children: [{ id: "w", kind: "wait", if: "sys.now > 0" }],
       }),
     ).toBe("none");
   });

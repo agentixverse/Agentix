@@ -43,7 +43,7 @@ function world() {
   // trigger's default only: its deployments fit qty, and the scout may still set the trigger.
   const version = (id: number, defaults: Record<string, number>) => {
     const file = oneTradeFile();
-    file.uses.main.orb = "paper-dex";
+    file.uses.main.orb = "paper-net";
     delete file.inputs.qty.default;
     delete file.inputs.trigger.default;
     for (const [name, value] of Object.entries(defaults)) file.inputs[name].default = value;
@@ -52,8 +52,8 @@ function world() {
   version(1, {});
   version(2, { qty: 5, trigger: 1 });
   version(3, { trigger: 1 });
-  // Admit paper-net and paper-dex so both one-trade.json (uses paper-net) and version 1..3 (uses paper-dex) check cleanly.
-  for (const name of ["paper-net", "paper-dex"]) {
+  // Admit paper-net and paper-net so both one-trade.json (uses paper-net) and version 1..3 (uses paper-net) check cleanly.
+  for (const name of ["paper-net"]) {
     admit(db, Manifest.parse({
       name,
       version: "1.0.0",
@@ -61,13 +61,12 @@ function world() {
       hosts: [],
       permissions: [],
       account: "Test.",
-      requires: { network: "paper@^1" },
-      capabilities: { trade: { spot: { order_types: ["market", "stop_loss"] } }, instruments: { kinds: ["spot"] } },
+      network: { id: "paper", custody: "thread" },
+      capabilities: { simulated: true, statement: {}, trade: { spot: { order_types: ["market", "stop_loss"] } }, instruments: { kinds: ["spot"] } },
     }), {}, sha256(`${name}-1.0.0`), () => {});
   }
-  // A lane names its orb's thread by name; attach both paper-net and paper-dex.
-  db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, ?, 'paper-dex', 'extension', 'attached', ?)", [sha256("paper-dex-1.0.0"), now]);
-  db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (2, 1, ?, 'paper-net', 'network', 'attached', ?)", [sha256("paper-net-1.0.0"), now]);
+  // A lane names its orb's thread by name; attach both paper-net and paper-net.
+  db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, ?, 'paper-net', 'network', 'attached', ?)", [sha256("paper-net-1.0.0"), now]);
   installEverything(db, 1);
   return db;
 }
@@ -387,7 +386,7 @@ describe("a strategy file with deploy inputs (F3)", () => {
     agentix: 2,
     name: "t",
     directions: "d",
-    uses: { main: { orb: "paper-dex" } },
+    uses: { main: { orb: "paper-net" } },
     inputs: {
       qty: { schema: { type: "number", exclusiveMinimum: 0 }, by: "deploy" },
       size: { schema: { type: "number", minimum: 50, maximum: 150 }, by: "deploy" },

@@ -3,9 +3,11 @@ import { useEffect } from "react";
 
 import { useAuth } from "@/api/hooks/use-auth";
 import { useSectorStream } from "@/api/hooks/use-sectors";
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup, useResizableLayout } from "@/components/atoms/resizable";
 import { SidebarInset } from "@/components/atoms/sidebar";
 import { FailureScreen } from "@/components/molecules/failure-screen";
 import Header from "@/components/molecules/header";
+import { RightPaneSlot, useRightPaneOpen, useRightPaneWidth } from "@/components/molecules/right-pane";
 import { AppSidebar } from "@/components/organisms/app-sidebar";
 import { useRouter } from "@/hooks/navigation";
 import { useSectorSpaceStore } from "@/stores/sector-space-store";
@@ -62,11 +64,48 @@ function MainShell({ children }: { children: React.ReactNode }) {
   return (
     <>
       <AppSidebar />
-      <SidebarInset className="relative">
-        <Header />
-        {children}
+      <SidebarInset className="relative h-svh flex-row">
+        <ShellSplit>{children}</ShellSplit>
       </SidebarInset>
     </>
+  );
+}
+
+/**
+ * The content column (header + page) and, beside it, the right pane's own full-height column, split by a resize
+ * handle (shadcn Resizable). The pane's column exists only while a page has a pane open; the width you drag it to
+ * is remembered.
+ */
+function ShellSplit({ children }: { children: React.ReactNode }) {
+  const paneOpen = useRightPaneOpen();
+  const paneWidth = useRightPaneWidth();
+  const layout = useResizableLayout("right-pane", paneOpen ? ["content", "right-pane"] : ["content"]);
+  return (
+    <ResizablePanelGroup
+      orientation="horizontal"
+      defaultLayout={layout.defaultLayout}
+      onLayoutChanged={layout.onLayoutChanged}
+    >
+      <ResizablePanel id="content" minSize={360} className="flex min-w-0 flex-col">
+        <Header />
+        {children}
+      </ResizablePanel>
+      {paneOpen ? (
+        <>
+          <ResizableHandle className="bg-sidebar-border" />
+          <ResizablePanel
+            id="right-pane"
+            defaultSize={paneWidth}
+            minSize={260}
+            maxSize="60%"
+            groupResizeBehavior="preserve-pixel-size"
+            className="flex"
+          >
+            <RightPaneSlot />
+          </ResizablePanel>
+        </>
+      ) : null}
+    </ResizablePanelGroup>
   );
 }
 

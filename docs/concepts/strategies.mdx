@@ -40,7 +40,7 @@ A strategy is written once, as a **template**: [one JSON file](/reference/compos
 
 ## Lanes
 
-**An [orb](/concepts/orb) is a lane: one account, where money sits.** A strategy's `trade` connection says which thread its orders go to, and deploying says which orb.
+**An [orb](/concepts/orb) is a lane: one account, where money sits.** A strategy names the orb it trades through by its id (`"main": { "orb": 1 }`, [uses](/reference/composer/uses-inputs-rooms)), so it is written for that account. The orb's network says which thread its orders go to, and a deployment runs on the orbs its file names and no other.
 
 - **Mode and coins come from the connection.** A strategy that trades spot on one venue and a perp on another has two `trade` connections, and each trading block names the one it goes through.
 - **A combination is a strategy, never a mode.** A basis trade is a `spot` connection and a `perp::isolated` connection in one strategy. An arbitrage is the same mode on two lanes.

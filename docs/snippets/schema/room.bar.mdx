@@ -15,8 +15,8 @@
 <ResponseField name="close" type={"number"} required>
   The last price.
 </ResponseField>
-<ResponseField name="volume" type={"number"} required>
-  The volume traded.
+<ResponseField name="volume" type={"number | null"} required>
+  The volume traded. `null` when the venue reports no trade sizes; a test then doesn't cap fills by volume, and says so.
 </ResponseField>
 <ResponseField name="simulated" type={"boolean"}>
   Marks made-up data.

@@ -19,8 +19,8 @@ call("binance.instruments", {})
 {/* schema: tool.instruments.output.json */}
 ```json One perpetual
 [{ "assets": ["ETH", "USDC"], "display": "ETH/USDC:USDC", "kind": "perp",
-   "base": "native:eth", "quote": "erc20:0xa0b8", "quote_decimals": 6, "settle": "erc20:0xa0b8", "price_asset": "erc20:0xa0b8",
-   "qty_asset": "contract:ETH/USDC:USDC", "qty_decimals": 3, "contract_size": "1", "contract_asset": "native:eth",
+   "base": "native:eip155:1", "quote": "erc20:eip155:1:0xa0b8", "quote_decimals": 6, "settle": "erc20:eip155:1:0xa0b8", "price_asset": "erc20:eip155:1:0xa0b8",
+   "qty_asset": "contract:ETH/USDC:USDC", "qty_decimals": 3, "contract_size": "1", "contract_asset": "native:eip155:1",
    "lot_step": "0.001", "min_qty": "0.001", "min_notional": "5", "tick_size": "0.01", "max_leverage": 50 }]
 ```
 

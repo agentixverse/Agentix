@@ -16,6 +16,7 @@ import {
   type VelaTimeLine,
 } from "@/components/strategy-builder/vela-chart";
 import { cn } from "@/utils";
+import { friendlyVenueError } from "@/utils/venue-errors";
 
 const CHART_TIMEFRAMES = ["1m", "5m", "15m", "1h", "4h", "1d"] as const;
 
@@ -60,13 +61,13 @@ export interface GroupedChartTab {
 /** Group feeds by thread + asset pair so multi-timeframe rooms for the same pair collapse into one tab. */
 export function groupChartFeedsByRoom(feeds: readonly ChartFeed[]): GroupedChartTab[] {
   const byKey = new Map<string, GroupedChartTab>();
-  const distinctThreads = new Set(
-    feeds.map((f) => f.resolvedThread || f.requestedThread).filter(Boolean),
-  );
+  // A feed's source is its orb when it has one (an account: two orbs on one venue stay apart), else its thread.
+  const sourceOf = (f: ChartFeed) => (f.orbId !== undefined ? `orb:${f.orbId}` : f.resolvedThread || f.requestedThread || "venue");
+  const distinctThreads = new Set(feeds.map(sourceOf));
   const showSublabel = distinctThreads.size > 1;
 
   for (const feed of feeds) {
-    const thread = feed.resolvedThread || feed.requestedThread || "venue";
+    const thread = sourceOf(feed);
     const base = feed.assets[0]?.toLowerCase() ?? "";
     const quote = feed.assets[1]?.toLowerCase() ?? "";
     const groupKey = `${thread}:${base}:${quote}`;
@@ -80,7 +81,7 @@ export function groupChartFeedsByRoom(feeds: readonly ChartFeed[]): GroupedChart
     byKey.set(groupKey, {
       id: `${thread}:${feed.assets[0] ?? ""}:${feed.assets[1] ?? ""}`,
       label: feed.pairLabel,
-      ...(showSublabel ? { sublabel: feed.sublabel ?? thread } : {}),
+      ...(showSublabel ? { sublabel: feed.sublabel ?? feed.orbName ?? (feed.resolvedThread || feed.requestedThread) } : {}),
       roomKeys: [feed.roomKey],
       intervals: [feed.interval],
       primaryFeed: feed,
@@ -340,14 +341,20 @@ export function VelaChartGroup({
   }, [activeFeedIdValue, resolvedThread, intervalsKey, simulated, useReplay]);
 
   const pairLabel = activeFeed?.pairLabel ?? "SOL/USDC";
-  const sourceLabel = useReplay ? `Backtest · ${activeInterval}` : `${resolvedThread} · ${activeInterval}`;
+  // Where the bars come from, as you know it: the orb (account) by name, else the thread. The venue thread is the title.
+  const sourceLabel = useReplay
+    ? `Backtest · ${activeInterval}`
+    : `${activeFeed?.orbName ?? resolvedThread} · ${activeInterval}`;
   const showLoading = !useReplay && marketBarsQuery.isPending && bars.length < 2;
   const showError = !useReplay && marketBarsQuery.isError && bars.length < 2;
   const showEmpty =
     !useReplay && !marketBarsQuery.isPending && !marketBarsQuery.isError && bars.length < 2;
-  const errorMessage = showError
+  const rawError = showError
     ? getApiErrorMessage(marketBarsQuery.error, `${resolvedThread} serves no ${activeInterval} bars`)
     : null;
+  const errorMessage = rawError ? friendlyVenueError(rawError, resolvedThread) : null;
+  // A venue that is down or slow is not an interval problem: offer a retry, not other intervals.
+  const venueTrouble = rawError !== null && errorMessage !== rawError && !/price history/.test(errorMessage ?? "");
 
   return (
     <div
@@ -493,7 +500,9 @@ export function VelaChartGroup({
                       : "bg-muted-foreground/70",
               )}
             />
-            <span className="text-foreground/90">{sourceLabel}</span>
+            <span className="text-foreground/90" title={activeFeed?.orbName ? `${activeFeed.orbName} #${activeFeed.orbId}, bars from ${resolvedThread}` : undefined}>
+              {sourceLabel}
+            </span>
             {simulated && !useReplay ? (
               <span className="text-[9.5px] text-muted-foreground/80">sim</span>
             ) : null}
@@ -531,11 +540,22 @@ export function VelaChartGroup({
               </div>
             ) : showError ? (
               <>
-                <div className="inline-flex items-center gap-1.5 font-mono text-xs font-medium text-destructive">
-                  <AlertCircle className="size-3.5 shrink-0" />
+                <div className="inline-flex max-w-md items-start gap-1.5 text-center text-xs font-medium text-destructive">
+                  <AlertCircle className="mt-0.5 size-3.5 shrink-0" />
                   <span>{errorMessage}</span>
                 </div>
-                {supportedIntervals.length > 0 ? (
+                {rawError && rawError !== errorMessage ? (
+                  <div className="max-w-md text-center font-mono text-[10.5px] text-muted-foreground">{rawError}</div>
+                ) : null}
+                {venueTrouble ? (
+                  <button
+                    type="button"
+                    onClick={() => void marketBarsQuery.refetch()}
+                    className="cursor-pointer rounded bg-muted px-2.5 py-1 text-[11px] font-medium text-foreground ring-1 ring-inset ring-border transition-colors hover:bg-muted/70"
+                  >
+                    Try again
+                  </button>
+                ) : supportedIntervals.length > 0 ? (
                   <div className="flex flex-wrap items-center justify-center gap-1.5 font-mono text-[11px] text-muted-foreground">
                     <span>Supported intervals:</span>
                     {supportedIntervals.map((iv) => (

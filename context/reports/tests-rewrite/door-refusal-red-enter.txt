@@ -1,0 +1,23 @@
+bun test v1.4.3 (c6da4a4d3)
+
+tests/unit/testnet-96a.test.ts:
+560 |     const missionId = w.newMission("m-refused");
+561 |     await expect(
+562 |       w.trading.enter(missionId, w.orb.id, { spot: { assets: PAIR, side: "buy", type: "market", qty: QTY } }, { kind: "composer" } as never, { id: "ask-1", to: "door" }),
+563 |     ).rejects.toThrow(Refused);
+564 |     const refused = w.db.query("SELECT mission_id, cause, content FROM journal WHERE type = 'refused'").all() as { mission_id: number; cause: string; content: string }[];
+565 |     expect(refused.length).toBe(1);
+                                 ^
+error: expect(received).toBe(expected)
+
+Expected: 1
+Received: 0
+
+      at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix-door-refusal/host-old/tests/unit/testnet-96a.test.ts:565:28)
+(fail) a door refusal of an entry is on the record > a refused enter journals refused on the mission, caused by its ask, and the mission stays exploring [240.20ms]
+
+ 0 pass
+ 15 filtered out
+ 1 fail
+ 2 expect() calls
+Ran 1 test across 1 file. [837.00ms]

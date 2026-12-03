@@ -48,7 +48,7 @@ async function until(check: () => Promise<boolean>, ms = 10_000, what = "") {
   await waitUntil(check, what || "condition", { timeoutMs: ms, intervalMs: 20 });
 }
 
-async function setup(env: Record<string, string> = {}, network = "fault-net", extensions = ["fault-dex"], isolate = false) {
+async function setup(env: Record<string, string> = {}, network = "fault-dex", isolate = false) {
   let th: TestHost;
   if (!isolate && Object.keys(env).length === 0) {
     shared ??= await startTestHost({ bundles: ["shipped", "fault-threads"] });
@@ -60,13 +60,13 @@ async function setup(env: Record<string, string> = {}, network = "fault-net", ex
     dedicated.push(th);
   }
   const h = wrap(th);
-  const { sector, orb } = await desk(h, network, extensions);
+  const { sector, orb } = await desk(h, network);
   return { dir: th.dir, threads: th.threadsDir, h, sector, orb };
 }
-async function desk(h: Host, network = "fault-net", extensions = ["fault-dex"]) {
+async function desk(h: Host, network = "fault-dex") {
   const sector = (await h.call("POST", "/sectors", { command_id: cmd(), name: "Desk", mode: "paper" })).body;
   await installEverythingOver(h.call, sector.id);
-  const orb = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Main", network, extensions })).body;
+  const orb = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Main", network })).body;
   await until(async () => (await h.call("GET", `/orbs/${orb.id}`)).body.state === "connected", 10_000, "connected");
   return { sector, orb };
 }
@@ -126,7 +126,7 @@ const kills = async (h: Host, sector: any) => (await h.call("GET", `/sectors/${s
 
 describe("a promise the host made survives a crash", () => {
   test("a flatten whose closes never went out still closes everything at the next boot", async () => {
-    const { h, dir, threads, sector, orb } = await setup({}, "fault-net", ["fault-dex"], true);
+    const { h, dir, threads, sector, orb } = await setup({}, "fault-dex", true);
     const m = (await start(h, orb, ["x:ok-ok", "x:USDC"])).body;
     expect(m.state).toBe("live");
     await h.kill();
@@ -137,7 +137,7 @@ describe("a promise the host made survives a crash", () => {
   }, 30_000);
 
   test("a flatten over a frozen orb waits, and goes ahead once the freeze lifts", async () => {
-    const { h, dir, threads, sector, orb } = await setup({}, "fault-net", ["fault-dex"], true);
+    const { h, dir, threads, sector, orb } = await setup({}, "fault-dex", true);
     const m = (await start(h, orb, ["x:ok-ok", "x:USDC"])).body;
     await h.kill();
     inject(dir, sector.id, "kill", { id: `unresolved_at_boot:orb-${orb.id}`, reason: "unresolved_at_boot", scope: { kind: "orb", id: orb.id }, level: "freeze", why: "its thread couldn't answer" });
@@ -172,7 +172,7 @@ describe("one bad unit reaches only its own scope", () => {
   }, 30_000);
 
   test("a report the journal can't hold leaves the action unknown, not stuck, and the host still boots", async () => {
-    const { h, dir, threads, orb } = await setup({}, "fault-net", ["fault-dex"], true);
+    const { h, dir, threads, orb } = await setup({}, "fault-dex", true);
     const r = await start(h, orb, ["x:bad_fee-ok", "x:USDC"]);
     expect(r.status).toBe(201);
     expect(r.body.actions[0].state).toBe("unknown");
@@ -217,14 +217,6 @@ describe("an archived orb runs nothing", () => {
 });
 
 describe("nothing is removed from under what depends on it", () => {
-  test("the thread a running deployment trades through can't be detached", async () => {
-    const { h, orb } = await setup();
-    const t = (await template(h, NEVER)).body;
-    await deploy(h, t.version_id, orb);
-    const dex = orb.threads.find((x: any) => x.name === "fault-dex");
-    expect((await h.call("DELETE", `/orbs/${orb.id}/threads/${dex.id}`)).status).toBe(409);
-  });
-
   test("a report of less filled than the record holds is a mismatch, not ignored", async () => {
     const { h, sector, orb } = await setup();
     const m = (await start(h, orb, ["x:shrink-ok", "x:USDC"])).body;
@@ -237,7 +229,7 @@ describe("nothing is removed from under what depends on it", () => {
 
 describe("every kill can end", () => {
   test("an unanswering kill from before a crash is gone at boot, since its worker is gone", async () => {
-    const { h, dir, threads, sector, orb } = await setup({}, "fault-net", ["fault-dex"], true);
+    const { h, dir, threads, sector, orb } = await setup({}, "fault-dex", true);
     await h.kill();
     inject(dir, sector.id, "kill", { id: `unanswering:orb-${orb.id}:fault-dex`, reason: "unanswering", scope: { kind: "orb", id: orb.id }, level: "reduce", why: "fault-dex isn't answering" });
     const b = await host(dir, threads);
@@ -246,7 +238,7 @@ describe("every kill can end", () => {
   }, 30_000);
 
   test("an unexplained balance can't be lifted by hand, only accepted", async () => {
-    const { h, dir, sector, orb } = await setup({}, "drift-net", ["fault-dex"]);
+    const { h, dir, sector, orb } = await setup({}, "drift-net");
     await until(async () => (await journal(h, sector)).some((e) => e.type === "reconcile.baseline"), 8000, "a baseline");
     const db = new Database(join(dir, "agentix.db"));
     db.exec("PRAGMA busy_timeout = 5000");
@@ -260,7 +252,7 @@ describe("every kill can end", () => {
 
 describe("a verdict reads one moment", () => {
   test("trades that start and finish during a slow balance read never look unexplained", async () => {
-    const { h, dir, sector, orb } = await setup({}, "drift-net", ["fault-dex"]);
+    const { h, dir, sector, orb } = await setup({}, "drift-net");
     await until(async () => (await journal(h, sector)).some((e) => e.type === "reconcile.baseline"), 8000, "a baseline");
     const db = new Database(join(dir, "agentix.db"));
     db.exec("PRAGMA busy_timeout = 5000");

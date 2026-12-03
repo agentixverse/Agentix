@@ -58,9 +58,9 @@ export interface Strategy {
 }
 export interface Orb {
   /**
-   * Network thread id or name of the trading orb.
+   * The id of the orb this strategy trades through, as you write it. The host binds it to that orb's network thread before anything runs, so what the composer reads is that thread's name.
    */
-  orb: string;
+  orb: number | string;
   /**
    * How this capability behaves in Studio backtests.
    */
@@ -227,6 +227,9 @@ export interface Call {
   kind: "call";
   title?: string;
   tags?: string[];
+  /**
+   * `<handle>.<tool>` on a `uses` handle, or `sys.<role>.<tool>` on the system (`sys.scout.ask`, `sys.journal.note`).
+   */
   tool: string;
   input: {
     [k: string]: unknown;

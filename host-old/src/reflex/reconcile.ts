@@ -32,8 +32,13 @@ export const UNSETTLED = ACTION_IN_FLIGHT.filter((s) => s !== "resting");
 export const newestOrbDisputeAsOf = (d: Database, orbId: number): number | null =>
   row(z.object({ as_of: z.number().nullable() }), d.query("SELECT MAX(json_extract(content, '$.as_of')) AS as_of FROM journal WHERE type = 'reconcile.disputed' AND json_extract(content, '$.orb_id') = ?").get(orbId))?.as_of ?? null;
 export const negate = (m: MoneyWire): MoneyWire => ({ ...m, amount: String(-BigInt(m.amount)) });
-/** What a platform did to you, unless you moved it yourself. */
-const counterAccount = (kind: string) => (/deposit|withdraw|transfer/i.test(kind) ? accounts.external : accounts.platform);
+/** What a platform did to you, unless you moved it yourself or between your orbs. */
+const counterAccount = (kind: string) =>
+  /transfer/i.test(kind)
+    ? accounts.transfer
+    : /deposit|withdraw/i.test(kind)
+      ? accounts.external
+      : accounts.platform;
 
 const Orb = z.object({ statement_next: z.string().nullable(), outside_care: z.string().nullable() });
 const orbFacts = (d: Database, orbId: number) => row(Orb, d.query("SELECT statement_next, outside_care FROM orbs WHERE id = ?").get(orbId))!;
@@ -330,6 +335,10 @@ export const fingerprintOf = (s: Statement): string =>
 // A fetched statement older than the evidence already seen is stale.
 export const newestDisputeAsOf = (d: Database, missionId: number, orbId: number, _homeOrb: number): number | null =>
   row(z.object({ as_of: z.number().nullable() }), d.query("SELECT MAX(json_extract(content, '$.as_of')) AS as_of FROM journal WHERE type = 'reconcile.disputed' AND mission_id = ? AND json_extract(content, '$.orb_id') = ?").get(missionId, orbId))?.as_of ?? null;
+/** The account's own totals from the venue's newest statement (statement rule 5), per orb: shown as the venue says
+ * them, never summed by Agentix (reconciliation rule 8). Only the latest is kept; the statement itself is the record. */
+const venueTotals = new WeakMap<Database, Map<number, { account: NonNullable<Statement["account"]>; as_of: number }>>();
+export const venueTotalsOf = (d: Database, orbId: number) => venueTotals.get(d)?.get(orbId) ?? null;
 const heardMap = (d: Database) => {
   const m = lastHeard.get(d) ?? new Map<number, number>();
   lastHeard.set(d, m);
@@ -355,6 +364,11 @@ export async function statementHeard(d: Database, sandboxes: Pick<Sandboxes, "st
   // A statement the record can't hold, such as one coin in two different decimals, is no statement: decided before
   // anything here counts it as heard, so an old one can't keep a silent orb verified.
   if (!holdable(statement)) return;
+  if (statement.account) {
+    const m = venueTotals.get(d) ?? new Map();
+    venueTotals.set(d, m);
+    m.set(orb.id, { account: statement.account, as_of: statement.as_of });
+  }
   // Read before our newest fill, or with something on its way, it isn't of one moment with the
   // record. The thread is alive, so this isn't silence, and the next one decides.
   const unsettled = rows(ActionRow, d.query(`SELECT * FROM actions WHERE orb_id = ? AND state IN ${sqlList(UNSETTLED)}`).all(orb.id));

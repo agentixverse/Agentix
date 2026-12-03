@@ -45,7 +45,7 @@ export interface ABar {
    */
   close: number;
   /**
-   * The volume traded.
+   * The volume traded. `null` when the venue reports no trade sizes; a test then doesn't cap fills by volume, and says so.
    */
-  volume: number;
+  volume: number | null;
 }

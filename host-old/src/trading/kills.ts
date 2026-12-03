@@ -50,6 +50,9 @@ export const REASONS = {
   keeps_lying: { raisedBy: ["host"], scopes: ["orb"], levels: ["reduce"], lifter: "condition" },
   /** A fill for an action already final: money may have moved, so you look. */
   fill_for_final: { raisedBy: ["host"], scopes: ["orb"], levels: ["reduce"], lifter: "you" },
+  /** A strategy hit a failure it didn't handle (a `call` without `try`): the mission is aborted, so nothing manages
+   *  what it holds any more. Its resting orders are cancelled and its position closed; it lifts when the mission closes. */
+  mission_aborted: { raisedBy: ["host"], scopes: ["mission"], levels: ["flatten"], lifter: "condition" },
   /** A close failed 3 times: no new risk on the mission until you look. */
   close_failed: { raisedBy: ["host"], scopes: ["mission"], levels: ["reduce"], lifter: "you" },
   /** You undeployed a strategy, or took your trust from what it reads: no new entries. It lifts when it stops. */

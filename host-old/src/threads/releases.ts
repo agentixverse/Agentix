@@ -5,7 +5,8 @@ import { canonicalHash, move, rows, sha256, sqlList } from "@agentix/kernel";
 import { Refusal } from "../tradespace/errors";
 import { checkReleaseUi } from "./ui";
 import { RELEASE_REVOKED, releaseMachine, type ReleaseState } from "../lifecycle/machines";
-import { Manifest, asksForNothingNew, parseStored, releasedRooms } from "./manifest";
+import { Manifest, asksForNothingNew, parseStored, releasedRooms, signContractSummary } from "./manifest";
+export { signContractSummary };
 import { scan, type ScanReport } from "./scan";
 import { z } from "zod";
 import { CheckAnswer, composerCheck } from "../composer/wasm";
@@ -101,9 +102,12 @@ export function trustRelease(db: Database, hash: string): Release {
     move(db, releaseMachine, "thread_registry", r.id, "scanned", "trusted", { trusted_by: "user" });
     if (current) move(db, releaseMachine, "thread_registry", current.id, "installed", "superseded");
     move(db, releaseMachine, "thread_registry", r.id, "trusted", "installed");
-    return byHash(db, hash)!;
+    const installed = byHash(db, hash)!;
+    followInstalled(db, installed);
+    return installed;
   }).immediate();
 }
+
 
 /** Final: you are never asked twice about the same hash. */
 export function declineRelease(db: Database, hash: string): Release {
@@ -189,6 +193,7 @@ export function discoverReleases(db: Database, threadsDir: string, dataDir: stri
       const manifest = Manifest.parse(written);
       const files = readFolder(dir);
       checkReleaseUi(manifest, files);
+      if (manifest.icon && !files[manifest.icon]) throw new Error(`icon names "${manifest.icon}", which isn't in the release`);
       const hash = hashRelease(written, files);
       storeRelease(dataDir, dir, hash);
       if (byHash(db, hash)) continue;
@@ -289,5 +294,54 @@ export function admit(
   move(db, releaseMachine, "thread_registry", id, "scanned", "trusted", { trusted_by: "bundled" });
   if (current) move(db, releaseMachine, "thread_registry", current.id, "installed", "superseded");
   move(db, releaseMachine, "thread_registry", id, "trusted", "installed");
-  log("thread-installed", { name: manifest.name, version: manifest.version, hash });
+  const moved = followInstalled(db, byHash(db, hash)!);
+  log("thread-installed", { name: manifest.name, version: manifest.version, hash, ...(moved.length ? { orbs: moved } : {}) });
+}
+
+/**
+ * An orb's thread follows its name's installed release (state machine, Attachment: the pin only moves to a newer
+ * release, and never to one that changes the network). Each attachment of this name on an orb still open moves to it,
+ * unless the release would make a different network than the one the orb was made on. Answers the orbs that moved,
+ * so their sandboxes can start again on the new code.
+ */
+export function followInstalled(db: Database, r: Release): number[] {
+  const network = r.manifest.network?.id;
+  if (!network) return [];
+  const pinned = rows(
+    z.object({ id: z.number(), orb_id: z.number() }),
+    db.query(
+      `SELECT t.id, t.orb_id FROM threads t JOIN orbs o ON o.id = t.orb_id
+       WHERE t.name = ? AND t.state = 'attached' AND t.release_hash != ? AND o.state != 'archived' AND o.network = ?`
+    ).all(r.name, r.hash, network)
+  );
+  for (const t of pinned) db.query("UPDATE threads SET release_hash = ? WHERE id = ?").run(r.hash, t.id);
+  return [...new Set(pinned.map((t) => t.orb_id))];
+}
+
+/** What a release shows about itself and never runs (release.mdx, "Fields"): its README, CHANGELOG and icon. */
+export type ReleaseDocs = { readme: string | null; changelog: string | null; icon: string | null };
+
+// A release's files never change under its hash, so what it shows is read once.
+const docsCache = new Map<string, ReleaseDocs>();
+const ICON_MAX = 256 * 1024;
+
+/** A release's README, CHANGELOG and icon (as a data URL), read from its stored, hash-checked files. */
+export function releaseDocs(dataDir: string, hash: string): ReleaseDocs {
+  const cached = docsCache.get(hash);
+  if (cached) return cached;
+  const { manifest, files } = loadRelease(dataDir, hash);
+  const at = (name: string) => Object.keys(files).find((p) => p.toLowerCase() === name.toLowerCase());
+  const md = (name: string) => {
+    const p = at(name);
+    return p ? text(files[p]!) : null;
+  };
+  const iconPath = manifest.icon && files[manifest.icon] ? manifest.icon : null;
+  const iconBytes = iconPath ? files[iconPath]! : null;
+  const icon =
+    iconPath && iconBytes && iconBytes.byteLength <= ICON_MAX
+      ? `data:${iconPath.endsWith(".svg") ? "image/svg+xml" : "image/png"};base64,${Buffer.from(iconBytes).toString("base64")}`
+      : null;
+  const docs = { readme: md("README.md"), changelog: md("CHANGELOG.md"), icon };
+  docsCache.set(hash, docs);
+  return docs;
 }

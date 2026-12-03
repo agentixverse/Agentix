@@ -50,7 +50,7 @@ When a step finishes, the history records how long it really took, and the guess
 |---|---|
 | Built | sectors, orbs, threads in sandboxes, the door (counting trades), the kill switch, reconciliation, the paper venue, and `spot`, which has traded on the Binance test network. The composer runs every live strategy in workerd (6.8b); old deployments are converted and the old live engine is gone (6.8c); mission journals, four mission states, the agent channel and one scout per mission whose memory is its journal (6.7a–6.7d); rooms as lists, the data plane, types, codes, stable ids and shells (6.7e–6.7j); TA-Lib indicators as a data thread (6.9b); a test is a replay through the composer, in a worker, and the Go CEL is gone (6.10a); each mode brings its own test part (6.10b); what the scout changed, as a test you ask for (8.2b); a resting exit sized `"qty": "held"`, worked out by the door at placing time (9.4d); replay rests `limit`, `stop_loss_limit`, and `take_profit_limit` sells with declared-type checks (9.4e); qualifying spot `oco` as an entry's stop and lost `oco` re-placed sized `"held"` (9.4f); tradespace policy screen and foreign-position adopt button (9.2f); old things destroyed — converter, old template/block/needs/defaults shapes, Q5 legacy data shims, and old app strategy screens gone (10.1e); known faults F0–F22 fixed including D1 part 1 replay speed, D2 `in_test`, D3 pure tools in replay, D4 take-profit gap/slippage, D5 refusal order, and D8 compare fidelity gap (10.1d faults) |
 | In progress (2026-11-24) | 9.4e, 9.4f, 9.2f, 9.6a, and 9.6b live fixes signed off by Master (`3b2ae64d`); decisions P, Q/24, and R/22 recorded in `docs/project/decisions.mdx`; builder mockup audit running (Worker 6 on `feat/builder-mockup`). The host tests are tiered (`unit/`, `integration/`, `e2e/`) and run in parallel with `bun tests/run.ts --jobs=3` in 16.1 min (down from 23.1 min at M0 and ~50 min old) |
-| Next | 10.1b/c/d (the move); 10.2 (optimise with numbers) |
+| Next | **Phase D, the True Markets demo (2026-11-29):** `context/workers/tasks/demo-tm.md` (steps W1-S1…S6, W2-S1…S5, W3-S1…S4, plus the owed list), the storyboard in `context/design/demo-storyboard.md`, and the right panel in `context/design/right-panel-surfaces.md`. After it: 10.1b/c/d (the move); 10.2 (optimise with numbers) |
 
 | Phase | Is | Steps | Size |
 |---|---|---|---|
@@ -158,7 +158,7 @@ The docs are already written on the answer shown, so no step waits for your answ
 | 22 | A long position can only sell at the bid. Should limits be checked against the ask, not the middle of the quote? | **Decided 2026-11-24:** the middle, with a 1% margin (confirmed by 9.6a live fills) | 9.6a, 9.6b |
 | 23 | Your price source must quote against US dollars itself. A thread that only knows ETH/USDC is refused, not chained through USDC/USD. Keep that? | yes | 8.1a |
 | 24 | Should a test network thread ship to everyone, or move to the store? | **Decided 2026-11-24:** it ships bundled to everyone | 9.6b |
-| 25 | May the scout move money between orbs, as the old app's notes said, or only you? | only you | 12.3a |
+| 25 | May the scout move money between orbs, as the old app's notes said, or only you? | only you | 12.3h |
 | 26 | The old app said a live strategy always has an agent. The new design lets a strategy with no question for the scout run with no model. Keep the new rule? | **Decided 2026-11-15: yes,** as written | 6.7b, 6.8b, 9.2a |
 | 27 | How many notes may one deployment send its scouts in a minute? A question to the scout is never counted or dropped | **Decided 2026-11-15 (you: no limit):** no budget. Every note is a journal entry; a note doesn't wake the scout, which knows notes exist and reads them when it wants. An ask and an error wake it, as before. Nothing is counted, merged or dropped | 6.7d |
 | 28 | A plain number given as an order's quantity: is it in the coin you buy, or in the money you spend? | **Decided 2026-11-15: yes,** for the spot order block: a plain number is in the coin you buy, and a market buy has its own field to spend a set amount. Each other mode's order block defines its own quantity fields, from what its thread takes | 6.8a |
@@ -188,6 +188,15 @@ The docs are already written on the answer shown, so no step waits for your answ
 | 53 | How is every value typed? | **Decided 2026-11-19 (you):** only sources declare a type: a room's item, a tool's input and answer, a value, an order. Everything else is traced from them. A value that passes through unchanged keeps its source's schema exactly; a value a formula builds gets the type of what it builds. The types are number, text, true or false, a list of one type, a record of named fields, an optional field, and a tagged choice (several records told apart by one field with a different fixed value in each). An optional field is read only after `has()`, a field one shape has only after its tag is checked, both inside the same formula (`&&`, `\|\|`, a ternary); a `filter` by the tag gives a list of that shape. `null` means optional. Refused: an untagged union, a mixed list, keys with no schema, a schema with no type. A schema's limits are checked on the values that arrive. A stored JSON value is checked against its type, never read back to make one. The tutorial stub is `docs/tutorials/shape-your-data.mdx` | 6.7g |
 | 54 | Should every refusal and error carry a stable code beside its words? | yes: `cel.parse` and `cel.type` for CEL's own errors, families such as `type.unguarded`, `type.untagged`, `type.mixed_list` and `stop.none` for ours, the same code at save and at run where the cause is the same, all listed on one reference page | 6.7h |
 | 55 | Where does a plain `qty`'s decimals come from, when the composer's number becomes the door's integer? | **Decided 2026-11-20 (the master):** from the instrument, which gains required `qty_decimals` and `quote_decimals`. The statement drops zero balances and paper seeds only the quote coin, so a first buy would have nothing to read. The lot step is a trading filter, not accounting decimals. The bridge converts with exact decimal-string math and refuses a value with more places. If the books already hold the asset at other decimals, it refuses before the door. `quote_qty` is refused at the bridge until `modes/spot.ts` takes it | 6.8b |
+| 56 | What is the Observatory's place for wallets, and later cards, called? | **the Treasury**, `/observatory/treasury`; what you make there is a wallet, and later a card. "Vault" stays retired (glossary). Reasons in `context/design/treasury.md`, "The name of the place" | 12.3c |
+| 57 | Who sends a signed transaction to the chain: the thread or the wallet? | the wallet signs and sends, so what lands is what was simulated, and an ERC-4337 user operation can be sent at all. `wallet.mdx`'s last step changes | 12.3a |
+| 58 | Where do a chain orb's keys live? | in the engine of the treasury wallet you pick: your keychain (`local`), a secure enclave (`remote-tee`, Openfort) or split keys (`remote-mpc`), shown as a badge. Every key is backed up, the treasury's and each orb's, sealed for your browser or under a passphrase. `wallet.mdx` "The keys" changes | 12.3a, 12.3c |
+| 59 | What kind of account is a chain orb's? | only one that runs a batch atomically, EIP-7702 or ERC-4337, so every swap's batch, closes included, carries `AgentixCheck`, an on-chain check that it received at least `min_out`. Plain accounts aren't offered for chain trading. The 7702 delegate on each chain is an audited one, chosen by 12.3c's spike | 12.3a |
+| 60 | May Agentix top up an orb's gas from the treasury by itself? | no: an orb keeps a gas reserve the door never trades, and running low raises an issue to you; a top-up is moving money, which only you do (decision 25) | 12.3d |
+| 61 | ZeroDev: one owner key per treasury wallet, or one per orb? | one per orb, so a lost key touches one orb | 12.3i |
+| 62 | Who decides that an action needs you: the door when it admits the action, or the wallet when it is asked to sign? | the door, at admission, before `sent`, using the policy's auto-approve. The wallet never waits for a person inside the door's 10-second call to a thread; mid-call it only matches or refuses | 12.3j |
+| 63 | Where do a chain swap's least-out and most-in come from? | the door works them out at admission from your price source, with 1% slippage unless you set another, as decision 22 uses 1%. Never from the thread or its quote | 12.3j |
+| 64 | A close's coin has no price right now. What least-out does it carry? | the door's last price for it within 15 minutes, at double the slippage. With none, the close is blocked and raised as an issue naming the coin, and a kill's `flatten` keeps retrying it, as when an exchange is down. A close never waits for size | 12.3j |
 
 ## The composer's shape
 
@@ -347,7 +356,7 @@ Gone after this step:
 **Finished shape.**
 - **#5 External docs URL & cleanup:** `EXTERNAL_DOCS_URL` in `app-sidebar.tsx` points to the final public docs URL and the dead internal `/documentation` route (`app/src/routes/_main/documentation.tsx`) is removed.
 - **#8 True freestyle mission / on-the-fly composer run:** Starting a mission directly (bare mission / freestyle composer run) opens a mission and lets you build & run a composer graph interactively inside it rather than only deploying a template draft.
-- **#9 Thread-backed historical Vela `DataProvider`:** Concluded and live mission charts fetch historical entry→close OHLCV bars and live quotes directly from the mission's venue/thread (`paper-dex`, etc.) instead of falling back to real Binance (`BinanceProvider`).
+- **#9 Thread-backed historical Vela `DataProvider`:** Concluded and live mission charts fetch historical entry→close OHLCV bars and live quotes directly from the mission's venue/thread (`paper-net`, etc.) instead of falling back to real Binance (`BinanceProvider`).
 - **#22 Remove `"live"` tab from the Strategy page:** Live strategy monitoring lives solely in the Mission `PanelRight` drawer (`mission-pane-drawer.tsx`), removing the duplicate `"live"` mode from `live-builder.tsx`.
 - **#26 Stop-loss vs. strategy-exit dilemma (first-class venue model):** Beyond `9.7f`'s `sp_11` guard and Compliance `venueSupportsStopLoss()`, distinguish **venue-native order stops** (attached SL/TP on entry or resting venue `stop_loss`, e.g. MT5 / CEX) from **strategy-computed exits** (indicator/price `logic` → `market` swap, e.g. Uniswap / DeFi) directly in the strategy builder & spec so strategies adapt cleanly to venue capabilities.
 - **2-orb live setup & #27 live sidebar PnL:** Create 2 orbs in `.data/agentix.db`, run a 2-orb strategy end-to-end, verify multi-orb order/entry-type categorization in `Positions` & `Accounts`, and observe tick-by-tick `unrealized_usd` + green/red `Map` updates in the sidebar on a live open position.
@@ -751,39 +760,478 @@ Gone after this step:
 
 **Done when.** The mode's row on `docs/modes/overview.mdx` says built, the test that holds that table and the registry to one list passes, and `git diff --stat` for the mode touches only what "Adding a mode" lists. Its thread passes `agx test`, and the test-network run is in the step's report. If it borrows, a statement test finds the `loan:` rows, and a loan never shows as profit.
 
-#### 12.3a The first chain thread: a wallet that signs only what the door admitted, and moves money only where you allowed
+#### 12.3c The treasury: wallets, their engines, and the chain list
 
-**What it is.** Trading on a blockchain: the wallet, signing, and moving money out to places you allowed, or between your own orbs.
+**What it is.** The Observatory's Treasury screen, where you create a wallet by naming it and picking its engine. Openfort and a local keychain engine come first, each a plugin that matches one engine contract with two ways to send. The chain list on the same screen holds each chain's nodes, checked for simulation. Built first, in the order 12.3c, 12.3d, 12.3f, 12.3j, 12.3a, 12.3e, 12.3g, 12.3h, 12.3i. The reasons are in `context/design/treasury.md`, holes H2, H10, H11, H19 and H21, and "The name of the place".
 
 **Size.** large
 
-**Read first.** `docs/reference/threads/bindings/wallet.mdx` · `docs/reference/modes/pool-liquidity/overview.mdx` (its order, signed by the first chain thread) · `docs/reference/threads/capabilities/sign.mdx` · `docs/reference/threads/capabilities/transfer.mdx` · `docs/reference/threads/tools/transfer.mdx` · `docs/reference/laws/door.mdx` rule 12 · `docs/reference/laws/reconciliation.mdx#where-the-money-came-from` · `docs/modes/on-chain.mdx`
+**Read first.** `context/design/treasury.md` · `docs/reference/threads/bindings/wallet.mdx` · `docs/reference/threads/bindings/secrets.mdx` · `docs/reference/app/screens.mdx`
 
 **Finished shape.**
 
 Exists after this step:
-- The wallet: keys in the operating system's keychain, signing only an action the door admitted, keeping each account's nonce, and journaling each signature. Source: `wallet.mdx` rules 1 to 5; `door.mdx` rule 12.
-- The list of allowed destinations, with its waiting period for a new address, and the size under which the wallet signs without asking you. Source: `wallet.mdx`, steps "The wallet checks the limits" (a new address waits 24 hours) and "The user approves" (a size you set; with none, every signature waits for you).
-- Moving money out through the door's `transfer`, only to an allowed destination. Source: `tools/transfer.mdx` rules 1 to 8.
-- A transfer between two of your orbs posted on both, against `transfer`, each side naming the transfer's id, so it is moved money and not a deposit or a withdrawal. Source: `reconciliation.mdx`, "Where the money came from".
+- **`packages/wallet` with the engine contract,** wired into `host-old/src/` (routes and migrations), the live host.
+  - A description of each engine: `id`, `name`, `kinds: ["wallet"]`, `families`, `chains`, `custody`, `account`, `export`, `config`, and for each chain `broadcast: "host" | "engine"`.
+  - The calls: `health`; `createAccount` with an idempotency key; `prepare(calls, check) → { id, payload }`, which returns the lookup id before anything leaves; `submit(payload)`; `status(id)`; `signMessage`; `signTypedData`; and `exportKey` when it is declared.
+  - With `broadcast: "host"` the host submits the signed bytes. With `broadcast: "engine"` the engine submits.
+
+  Source: treasury.md H10.
+- **`engines/openfort.ts`.** It uses `@openfort/openfort-node`:
+  - the low-level `createBackendWallet(body, { idempotencyKey })`, because the high-level `createAccount` drops the key;
+  - `signTransaction`, and `sign({ hash })` for a 7702 authorization;
+  - the low-level `exportPrivateKey`.
+
+  **`engines/local.ts`** holds a key sealed in the OS keychain. Source: treasury.md, "Facts checked", and H21.
+- **Engine secrets** are kept in the secrets store under the system scope. They never reach the browser, a thread or the journal. Source: `secrets.mdx`.
+- **Backup.** Openfort's export, through the low-level `exportPrivateKey`, is end-to-end encrypted to a key the browser makes, and the host only passes along the sealed copy. The local engine exports under a passphrase. No API response ever holds a plain key. Source: treasury.md H11.
+- **The chain list.** Each CAIP-2 chain, your nodes, and a health check that each answers `eth_simulateV1`. HSK Chain mainnet (`eip155:177`) and testnet (`eip155:133`) are filled in. Source: treasury.md H2.
+- **Tables:**
+  - `treasury_accounts(id, kind, name, engine, config, created_at, archived_at)`, where `kind` is `wallet` now and `card` later;
+  - `wallet_accounts(id, treasury_account_id, role, orb_id, family, engine_ref, address, account_type, gas_reserve, created_at, released_at)`, where `role` is `treasury` or `orb`;
+  - `chains(caip2, nodes, native, explorer, checked_at)`.
+
+  Creating a treasury wallet creates its own `role: treasury` account for each family it serves. Source: treasury.md H19.
+- **`/observatory/treasury` in the sidebar:**
+  - wallet cards showing engine, custody, export, health, total and chains;
+  - a create dialog drawn from the engine's `config`, with "Test connection";
+  - a wallet's page with its addresses and receive QR code, and Back up;
+  - the chain list.
+
+  Source: treasury.md, "The name of the place".
 
 Gone after this step:
-- "the wallet, transfers" in the "Still open" row on wei, the wallet, transfers and bridges.
-- The "Settled, not built" notes on `wallet.mdx`, `capabilities/sign.mdx`, `capabilities/transfer.mdx` and `tools/transfer.mdx`, which change to "built".
+- Nothing. It is new.
 
 **Spikes.**
-1. *Does a simulation of the payload (for example `eth_simulateV1` or a fork) give the balance changes the wallet must compare, on a public test network?* Simulate one USDC transfer on Sepolia. Decides: the simulator the wallet uses.
+1. *On HSK testnet (chain 133), which 7702 delegate does an Openfort account use, and can the host send everything?* Steps:
+   1. Create a backend account with the low-level call and a key.
+   2. Repeat that call with the same key, after dropping the first response. One address must come back.
+   3. Fund it with 0.01 HSK, and send 0 HSK to itself as an EIP-1559 transaction the host broadcasts.
+   4. Ask Openfort's API (`update`) for a delegate on chain 133. If it names none, or nothing is deployed there, deploy Calibur by its published deterministic deployment.
+   5. Sign the authorization with `sign({ hash })`, have the host send the type-4 transaction, and check the account's code points to that delegate.
+   6. Export the key with the low-level call, and open it in a browser.
+
+   Decides: Openfort's way to send on HSK Chain, the delegate in the chain list (decision 59), and whether a retried creation is safe. If any step fails, HSK Chain starts on the local engine only.
 
 **Do.**
 - [ ] The spike.
-- [ ] The wallet, its keychain, its nonce, its checks.
-- [ ] Allowed destinations, the waiting period, the size that needs you.
-- [ ] Moving money out through the door.
+- [ ] The engine contract, its description, and both ways to send.
+- [ ] `engines/openfort.ts` and `engines/local.ts`.
+- [ ] The chain list with its simulation health check.
+- [ ] The three tables, and the engine secrets under the system scope.
+- [ ] Backup, sealed for the browser or under a passphrase.
+- [ ] The Treasury screen.
+
+**Waits on you.** Decisions 56 and 58.
+
+**Done when.**
+- A test creates a wallet on each engine (Openfort's API mocked at its HTTP edge), reads back its health and its `role: treasury` address.
+- The create dialog's fields come only from the engine's `config`.
+- A node that doesn't answer `eth_simulateV1` shows unhealthy.
+- No engine secret and no plain key appears in any API response, which a test greps for.
+
+#### 12.3d An orb's wallet: made from a treasury wallet when the orb is created
+
+**What it is.** Creating an orb on a thread with `custody: "wallet"`:
+1. you pick a treasury wallet whose engine serves the thread's `sign.chains`;
+2. Agentix makes the orb's own account in it, once, even if the request is retried;
+3. a gas reserve is set;
+4. you're asked to back up the new key.
+
+Archiving keeps the account. Built after 12.3c. The reasons are in `context/design/treasury.md`, holes H5, H7 and H11.
+
+**Size.** medium
+
+**Read first.** `context/design/treasury.md` · `docs/reference/threads/capabilities/sign.mdx` · `docs/reference/glossary.mdx` (orb)
+
+**Finished shape.**
+
+Exists after this step:
+- **`POST /orbs` takes `wallet: { treasury_account_id, gas_reserve }`** and a provisioning id.
+  - The engine's `createAccount` is called with that id as its idempotency key, so a retry gets the same account back. For Openfort, 12.3c's spike step 2 proves the key is honoured.
+  - The account becomes a `wallet_accounts` row with `role: orb`, bound to the orb in the same transaction that writes the orb.
+  - One orb, one address, never shared.
+
+  Source: glossary, "orb"; treasury.md H5.
+- **The gas reserve** defaults to 1 HSK on HSK Chain, from the measured 0.06 to 0.12 HSK per swap. Source: treasury.md H7.
+- **The orb create dialog shows a treasury wallet picker** when the thread's custody is `wallet`, filtered by the engine's chains. It shows the address, its gas status, and the backup prompt. Paper orbs and `custody: "thread"` orbs skip it. `GET /threads` gains `sign.chains`.
+- **Archiving keeps the row and the balance.** The treasury wallet's page lists archived orbs, to be swept in 12.3h.
+
+Gone after this step:
+- Nothing. It is new.
+
+**Spikes.**
+- None. The engine calls are proven in 12.3c.
+
+**Do.**
+- [ ] `POST /orbs` with `wallet` and the provisioning id.
+- [ ] One account per orb, the same one on a retry.
+- [ ] The picker, filtered by chains, with the address, gas status and backup prompt.
+- [ ] The gas reserve stored, and shown on the orb.
+- [ ] Archived orbs kept, and listed on the treasury wallet's page.
+
+**Waits on you.** Decision 60.
+
+**Done when.**
+- A test creates two orbs from one treasury wallet and gets two addresses.
+- Repeating a creation with the same provisioning id after a failure injected before the orb is written ends with one orb and one account.
+- A paper orb is created with no wallet.
+
+#### 12.3f The manifest names the contracts a thread calls
+
+**What it is.** `sign.contracts` in the manifest: the contracts a thread may call or approve on each chain, in CAIP-10 form. They are shown at install like `hosts`. A release that changes them waits for your trust. The reason is in `context/design/treasury.md`, hole H4.
+
+**Size.** small
+
+**Read first.** `docs/reference/threads/capabilities/sign.mdx` · `docs/reference/threads/manifest.mdx` · `docs/reference/threads/trust.mdx`
+
+**Finished shape.**
+
+Exists after this step:
+- **`capabilities.schema.json`'s `sign` gains `contracts`,** a list of CAIP-10 addresses (`eip155:177:0x…`), each on a chain in `sign.chains`. `sign.mdx` gains the field, a rule and a "Refused when" row. Source: treasury.md H4.
+- **At install:** "Calls these contracts on *chain*", each with its explorer link.
+- **A release whose `sign.contracts` or `sign.chains` differ from the trusted one waits for your trust.** Source: `trust.mdx`.
+
+Gone after this step:
+- Nothing. It is new.
+
+**Spikes.**
+- None.
+
+**Do.**
+- [ ] The schema field, its check against `sign.chains`, and `bun run build` in `packages/spec`.
+- [ ] `sign.mdx`: the field, the rule, the refusal row.
+- [ ] The install line.
+- [ ] A changed list waits for trust.
+
+**Waits on you.** Nothing.
+
+**Done when.**
+- `bun test` in `packages/spec` refuses a `sign.contracts` entry on a chain not in `sign.chains`.
+- A host test shows a release that adds a contract waiting for trust.
+
+#### 12.3j The door sets a chain swap's limits, and decides when it needs you
+
+**What it is.** When it admits an action on a chain orb, the door writes the swap's limits, priced with your price source plus slippage: most in, least out, and expiry. At that same moment it decides whether the action needs you. The wallet then never waits for a person inside a call. Built after 12.3f. The reasons are in `context/design/treasury.md`, holes H6, H7, H13, H17, H18 and H20.
+
+**Size.** medium
+
+**Read first.** `context/design/treasury.md` · `docs/reference/laws/door.mdx` · `docs/reference/laws/policy.mdx` · `docs/reference/laws/valuation.mdx`
+
+**Finished shape.**
+
+Exists after this step:
+- **An action on a chain orb carries `limits: { chain, account, recipient, in_asset, max_in, out_asset, min_out, expiry }`,** written at admission.
+  - Priced with your price source (decision 23).
+  - With 1% slippage unless you set another (decision 63).
+  - The coin is named exactly: native HSK is `address(0)`, WHSK is its token address.
+  - The thread can't change them.
+
+  Source: treasury.md H17.
+- **"Needs you" decided at admission, before `sent`,** using the policy's auto-approve setting. An entry needs you when:
+  - its USD size is over your limit;
+  - a token in it has no price.
+
+  Source: treasury.md H13 and H18.
+- **A close never waits for size.** Its `min_out` comes from:
+  1. your price source;
+  2. if that can't price the coin now, the door's last price within 15 minutes, at double the slippage;
+  3. if there is none, the close is blocked and becomes an issue naming the coin and why, and a kill's `flatten` keeps retrying it.
+
+  Source: treasury.md H6; `door.mdx` rule 4; decision 64.
+- **The door's `"held"` leaves the orb's gas reserve out.** Source: treasury.md H7.
+
+Gone after this step:
+- Nothing. It is new.
+
+**Spikes.**
+- None.
+
+**Do.**
+- [ ] `limits` on chain actions, priced and written at admission.
+- [ ] The slippage setting, 1% by default.
+- [ ] "Needs you" at admission for an entry, never for a close.
+- [ ] A close's `min_out` from the price source, then the last price, then an issue.
+- [ ] The gas reserve left out of `"held"`.
+
+**Waits on you.** Decisions 62, 63 and 64.
+
+**Done when.**
+- A test admits a chain buy and reads `min_out` within 1% of the price source's quote.
+- A buy of a token with no price waits for you before `sent`.
+- A close of a token whose price stopped 5 minutes ago goes, at double the slippage.
+- A close with no price at all raises an issue.
+- A `"held"` sell of HSK leaves 1 HSK.
+
+#### 12.3a The first chain wallet: signing only what the door admitted, checked on-chain
+
+**What it is.** The wallet's signing pipeline.
+1. A request to sign is tied to the door's call for an admitted action.
+2. Its batch is wrapped in `AgentixCheck` and simulated as one call on a node you chose.
+3. What it adds and removes is compared with the action's limits.
+4. Its budget is reserved and its intent written before the engine is called.
+5. It is sent by the host or by the engine.
+6. It is journaled with its full fee.
+
+Built after 12.3j. The reasons are in `context/design/treasury.md`, holes H1 to H3, H6, H8 to H10, H12, H15 and H21.
+
+**Size.** large
+
+**Read first.** `docs/reference/threads/bindings/wallet.mdx` · `docs/reference/threads/capabilities/sign.mdx` · `docs/reference/laws/door.mdx` rules 4, 9 and 12 · `docs/reference/laws/kill-switch.mdx` · `docs/reference/laws/reconciliation.mdx` · `context/design/treasury.md`
+
+**Finished shape.**
+
+Exists after this step:
+- **One function, `sign(request)`, in `packages/wallet`.** In order, it checks:
+  1. the request comes from inside the door's call for this action, the action is `sent`, and it belongs to this orb and this trusted release;
+  2. the sector is live, not paper, and the request is not from a test;
+  3. the kill switch;
+  4. every call target and approval spender in the thread's calls is in `sign.contracts` (`AgentixCheck`, added by the host, is checked against the chain list instead);
+  5. an approval comes only inside a batch that also spends it, for the exact amount;
+  6. the simulation of the encoded batch as **one** call, on the chain list's node, with the account's 7702 delegation in the state override when needed;
+  7. what goes out is within `max_in` of `in_asset`, and what comes in is `out_asset`;
+  8. it then checks the kill switch, the action's state and the expiry once more, right before it signs.
+
+  Source: `wallet.mdx` rules 1 to 5; `door.mdx` rule 12; treasury.md H1 to H4 and H18.
+- **`AgentixCheck`.** A swap's batch is, in order:
+  1. `snapshot(out_asset)`;
+  2. the thread's calls;
+  3. `approve(spender, 0)` and `assertAllowanceZero(token, spender)` for each approval;
+  4. `assertMinDelta(out_asset, min_out)`.
+
+  The snapshot lasts one transaction (EIP-1153). It is keyed by account and token, with a separate "set" flag, and is cleared when read. `address(0)` means the native coin. Source: treasury.md H1 and H3; decision 59.
+- **Risk-reducing requests skip the size limit only.** That means closes, a kill's `flatten` sells and sweeps to your own treasury wallet. Source: treasury.md H6.
+- **Each send:**
+  1. One database transaction reserves the amount against the action's remaining budget and writes the intent, keyed by the hash of the action id, the chain and the calls.
+  2. Then `prepare`, whose lookup id (a transaction hash, or a user operation's hash) is stored before `submit`.
+  3. On restart, an intent with no outcome is asked about by that id.
+  4. There is one nonce queue per account and chain.
+
+  Source: `wallet.mdx` rules 2 and 4; treasury.md H9 and H10.
+- **`wallet.signed` journaled:** hash, block, status, and the fee `gasUsed × effectiveGasPrice + l1Fee`, or the user operation's `actualGasCost`. A reverted transaction's fee is journaled too. The sponsor is named. Source: treasury.md H8.
+- **`packages/spec/cases/wallet.json`, run by the wallet's tests.** Source: `wallet.mdx` "Cases".
+
+Gone after this step:
+- The "Settled, not built" notes on `wallet.mdx` and `capabilities/sign.mdx`, which change to "built".
+- In `wallet.mdx`:
+  - "stored encrypted in the operating system's keychain" becomes "in the engine you chose" (decision 58);
+  - "Sending it to the chain is the thread's job" becomes "the wallet sends it" (decision 57);
+  - "The user approves" moves to the door at admission (decision 62).
+
+**Spikes.**
+1. *On HSK testnet, does a delegated account run `[snapshot, swap, reset, assertAllowanceZero, assertMinDelta]` atomically, reverting when the swap returns less than the minimum?* Deploy `AgentixCheck`, delegate a test account to the delegate 12.3c's spike chose, then send one batch whose minimum it meets and one it misses. Measure the gas of the one that passes. Decides: whether decision 59 holds on HSK Chain, and the gas reserve's default.
+2. *Does HSK Chain's `eth_simulateV1` run that batch as one call when the account's code is set to its delegation in the state override?* Simulate both batches from spike 1 before sending them. Decides: whether the wallet can simulate a batch for an account not yet delegated.
+
+**Do.**
+- [ ] The two spikes.
+- [ ] `sign(request)` and its checks, in the order above.
+- [ ] `AgentixCheck` wrapped around swaps, with the allowance resets.
+- [ ] The budget, the intent and both ways to send, with restart recovery.
+- [ ] The nonce queue and the fee journal.
+- [ ] The risk-reducing exemption.
+- [ ] `cases/wallet.json` and its tests.
+
+**Waits on you.** Decisions 57, 58 and 59.
+
+**Done when.** The tests name `threads/bindings/wallet.1` to `.5` and run `cases/wallet.json` on a local Anvil chain:
+- a swap whose calldata minimum is 0 reverts on-chain when the price moves past `min_out`;
+- a token whose `approve` returns `false` instead of reverting fails the batch at `assertAllowanceZero`;
+- a sell into the native coin that meets `min_out` passes;
+- a standalone `approve` is refused;
+- a call to a contract outside `sign.contracts` is refused;
+- under `reduce`, a close above the size limit signs;
+- under `freeze`, nothing signs;
+- a crash injected after the engine accepts a send and before its outcome is stored, then a restart, gives one transaction;
+- a request from a paper sector is refused.
+
+#### 12.3e The wallet's contract for threads: a standard provider in the sandbox
+
+**What it is.** A thread gets `env.wallet`, an EIP-1193 provider answering the methods in MetaMask's published spec. Existing viem or ethers code then runs by swapping one line. The door's action travels with the call the door made, never as a parameter. Built after 12.3a. The reasons are in `context/design/treasury.md`, holes H2, H3 and H12, and "Facts checked".
+
+**Size.** large
+
+**Read first.** `context/design/treasury.md` · `docs/reference/threads/bindings/wallet.mdx` · `docs/reference/threads/bindings/overview.mdx` · `docs/reference/threads/kit/thread.mdx`
+
+**Finished shape.**
+
+Exists after this step:
+- **The `wallet` binding in the sandbox,** granted by the `wallet` permission. It is bound to the orb, the release's hash and the id of the door's call being handled. Source: `wallet.mdx`; treasury.md H12.
+- **Methods**, following `@metamask/api-specs` 0.15.0 and routed through `@metamask/json-rpc-engine` with `createWalletMiddleware`:
+
+  | Methods | Answer |
+  |---|---|
+  | `eth_chainId` | the chain id in hex |
+  | `eth_accounts`, `eth_requestAccounts` | the orb's address only |
+  | the 31 `eth_*` reads, `eth_subscribe` | the chain list's node |
+  | `eth_estimateGas` | the node, with the account's balance overridden on a sponsored account |
+  | `wallet_getCapabilities` | `atomic` |
+  | `wallet_sendCalls` | `sign(request)` from 12.3a; returns a batch id at once |
+  | `wallet_getCallsStatus` | status 100, 200, 400, 500 or 600, with each call's success and the receipts |
+  | `eth_sendTransaction` | `sign(request)` for a single call; returns the real transaction hash |
+  | a standalone `approve` | refused, with "send it with its swap in one `wallet_sendCalls`" |
+  | signing or sending outside the door's call | `4100` |
+| reads, and `wallet_getCallsStatus` for the orb's own batches, outside a call | answered, for a trusted release on its orb |
+  | `eth_signTypedData_v4` | only for decoded types |
+  | `eth_sign`, `eth_signTransaction`, `eth_decrypt`, `wallet_addEthereumChain` | `4200` |
+
+- **`evm(env.wallet)` in `agentix:thread`,** returning the provider for the call in hand. `docs/reference/threads/kit/thread.mdx` shows the one-line change for viem and for ethers, and the approve-and-swap batch.
+
+Gone after this step:
+- Nothing. It is new.
+
+**Spikes.**
+- None. The methods and their errors are in the published spec.
+
+**Do.**
+- [ ] The binding, bound to the orb, the release hash and the door's call.
+- [ ] The middleware with its hooks, and the three EIP-5792 methods added.
+- [ ] Reads to the chain list's node; the gas estimate with an override.
+- [ ] The refusals and their codes.
+- [ ] `evm()` in the kit, and the kit page.
+
+**Waits on you.** Nothing.
+
+**Done when.**
+- A viem script in a test thread, changed only by its account line and by sending approve and swap through one `wallet_sendCalls`, swaps on Anvil through `env.wallet`.
+- `eth_sign` returns `4200`.
+- A `wallet_sendCalls` made after the door's call ended returns `4100`, while an `eth_getBalance` at that time is answered.
+- A release that hasn't been trusted gets `4100`.
+
+#### 12.3g The first chain thread: `hsk-chain`, spot through HSKSwap
+
+**What it is.** A network thread for HSK Chain whose orb trades spot through HSKSwap, a Uniswap v3 fork, using the wallet. Its market data comes from the pool's swaps and price. `AgentixCheck` is deployed on HSK mainnet, and one small real trade is placed. Built after 12.3e. The reasons are in `context/design/treasury.md`, holes H1, H5, H8, H17 and H20.
+
+**Size.** large
+
+**Read first.** `context/design/treasury.md` · `docs/reference/threads/capabilities/sign.mdx` · `docs/reference/modes/spot/overview.mdx` · `threads/binance-testnet/`
+
+**Finished shape.**
+
+Exists after this step:
+- **`threads/hsk-chain`:**
+  - `custody: "wallet"`, `sign.chains: ["eip155:177"]`;
+  - `sign.contracts`: HSKSwap's SwapRouter `0x56d15cF00b5D853D6eE4CbB1463E6DAD2899fBf5`, its QuoterV2 `0x1095A23A4812185344D9abd5143191D8a3A7E36f`, WHSK and the listed tokens;
+  - pools from factory `0x972cA9D1662F5e029cD18327D29026532E84c742`;
+  - bars from Swap logs read through Blockscout;
+  - quotes from the pool's `slot0`, for display only;
+  - a statement read from the orb's balances.
+
+  It builds swaps with the action's `min_out` and `expiry` from the door, and sends approve and swap in one `wallet_sendCalls`:
+  - paying out native HSK: `multicall([exactInputSingle(recipient = router), unwrapWETH9(min_out, orb)])`;
+  - paying out WHSK or a token: `exactInputSingle(recipient = orb)`;
+  - paying in native HSK: the router wraps it from the transaction's value.
+
+  Source: treasury.md H20.
+- **Fees and wrapping.** The fee comes from the wallet's journal entry, `l1Fee` included. Wrapping HSK as WHSK is valued one to one. Source: treasury.md H8.
+- **`AgentixCheck`** is deployed and verified on HSK mainnet, its address in the chain list. Source: treasury.md H1.
+- **README, icon and panels,** as for the other threads.
+
+Gone after this step:
+- Nothing. It is new.
+
+**Spikes.**
+1. *Is SwapRouter `0x56d1…fBf5` the one HSKSwap's own app uses?* Read the router address from a swap made in the HSKSwap app, on the explorer. Decides: which router `sign.contracts` names.
+
+**Do.**
+- [ ] The spike.
+- [ ] Manifest, market data from the pool, quotes, statement.
+- [ ] Trades through `evm(env.wallet)`: one batch, with the door's `min_out` and `expiry`.
+- [ ] `AgentixCheck` deployed and verified on mainnet.
+- [ ] README, icon, panels.
+- [ ] Both directions, native HSK and WHSK, tested against the real router on a fork of mainnet.
+- [ ] One real trade of under 5 USDT on mainnet, its fill reconciled.
+
+**Waits on you.** Nothing.
+
+**Done when.**
+- `agx test` passes for `hsk-chain`.
+- The mainnet trade's journal shows the action, its limits, the hash, the fee with `l1Fee`, and a fill that reconciles with the orb's balances read from the node.
+
+#### 12.3h Moving money: funding an orb, sweeping it back, and sending out
+
+**What it is.** Money between your treasury wallet and its orbs, and out to addresses you allowed:
+- fund an orb;
+- sweep an orb back, including an archived one;
+- withdraw to an allowed address after its waiting period;
+- move money between two orbs.
+
+The host builds these transfers itself, only when you ask. Built after 12.3a. The reasons are in `context/design/treasury.md`, holes H11, H14 and H15.
+
+**Size.** large
+
+**Read first.** `docs/reference/threads/tools/transfer.mdx` · `docs/reference/threads/capabilities/transfer.mdx` · `docs/reference/threads/bindings/wallet.mdx` · `docs/reference/laws/reconciliation.mdx#where-the-money-came-from`
+
+**Finished shape.**
+
+Exists after this step:
+- **Fund and Sweep on the treasury wallet's page.**
+  - Funding is a deposit on the orb; a sweep is a withdrawal.
+  - Each is named by the transfer's id.
+  - Both are built by the host and checked against your allowed addresses, not a thread's `sign.contracts`, so a token no thread declared can still be swept.
+
+  Source: treasury.md H14; `reconciliation.mdx`, "Where the money came from".
+- **"Sweep everything to my address":** every orb of a treasury wallet, archived ones included, to one address you name. Source: treasury.md H11.
+- **The list of allowed addresses,** where a new address waits 24 hours, and the size under which the door admits a transfer without asking. Source: `wallet.mdx`, "The wallet checks the limits"; decision 62.
+- **A transfer between two of your wallet orbs, posted on both,** each side naming one id. Source: `reconciliation.mdx`, "Where the money came from".
+
+Gone after this step:
+- The "Settled, not built" notes on `capabilities/transfer.mdx` and `tools/transfer.mdx`, which change to "built".
+- "the wallet, transfers" in the "Still open" row on wei, the wallet and transfers.
+
+**Spikes.**
+- None.
+
+**Do.**
+- [ ] Fund and Sweep, as deposits and withdrawals named by the transfer's id.
+- [ ] Sweep everything to one address.
+- [ ] Allowed addresses with the 24-hour wait.
+- [ ] Moving money out through the door's `transfer`.
 - [ ] A transfer between your orbs, posted on both.
 
 **Waits on you.** Decision 25 (who may move money between orbs).
 
-**Done when.** The wallet page's cases run from `packages/spec/cases/wallet.json`. Tests name `threads/bindings/wallet.1` to `.5` and `threads/tools/transfer.1` to `.8`: a transfer to an address added an hour ago is refused for its waiting period; one above your size waits for you; a transfer between two paper orbs posts `transfer` on both, naming one id, and neither orb's contributed money changes.
+**Done when.** Tests name `threads/tools/transfer.1` to `.8`, on a local Anvil chain:
+- a transfer to an address added an hour ago is refused for its waiting period;
+- a transfer between two wallet orbs posts `transfer` on both, naming one id, and neither orb's contributed money changes;
+- a sweep of an archived orb lands in the treasury wallet;
+- a paper orb refuses `transfer` (rule 2).
+
+#### 12.3i ZeroDev as a second engine, with no change outside `engines/`
+
+**What it is.** ZeroDev's ERC-4337 Kernel accounts as an engine: an atomic batch, an optional paymaster, and a key per orb. It proves the engine contract's second way to send. The reasons are in `context/design/treasury.md`, holes H10 and H16.
+
+**Size.** medium
+
+**Read first.** `context/design/treasury.md` · `docs/reference/threads/bindings/wallet.mdx`
+
+**Finished shape.**
+
+Exists after this step:
+- **`packages/wallet/src/engines/zerodev.ts`** and one line in `engines/index.ts`:
+  - `custody: "local"`, with the owner key sealed in the keychain, one per orb (decision 61);
+  - `account: "smart-4337"`, `broadcast: "engine"`;
+  - `prepare` signs the user operation with the local owner key and returns its hash before `submit` sends it to the bundler; `status` turns it into a real transaction hash through `eth_getUserOperationReceipt`;
+  - `chains` are read from where its bundler answers.
+
+  Source: treasury.md H10 and H16.
+
+Gone after this step:
+- Nothing. It is new.
+
+**Spikes.**
+1. *Does ZeroDev run a bundler for HSK Chain, chain 177?* Ask its bundler endpoint for `eth_supportedEntryPoints` on chain 177. Decides: whether HSK Chain is in its `chains` now or later.
+
+**Do.**
+- [ ] The spike.
+- [ ] `engines/zerodev.ts` and the line that registers it.
+- [ ] The same viem script from 12.3e run through ZeroDev.
+
+**Waits on you.** Decision 61.
+
+**Done when.**
+- `git diff --stat` for the step touches only `packages/wallet/src/engines/` and its tests.
+- The 12.3e script swaps through both Openfort and ZeroDev on a test network.
 
 #### 12.3b Money in formulas, large enough for wei
 
@@ -947,7 +1395,7 @@ Gone after this step: rows 1 and 2 of "What we don't know yet" answered.
 
 #### 13.2 One panel shows live prices on an orb's page, with no logic
 
-**What it is.** The host checks a release's `ui/`, serves the panel under its policy, and the app shows `paper-dex`'s order book panel on the orb's page, listening to its room through the bridge.
+**What it is.** The host checks a release's `ui/`, serves the panel under its policy, and the app shows `paper-net`'s order book panel on the orb's page, listening to its room through the bridge.
 
 **Size.** large
 
@@ -960,7 +1408,7 @@ Exists after this step:
 - `ui` in the manifest as `{ panels: [{ id, slot, size, file, logic, rooms, tools }] }`, with `entry` gone. Source: `manifest.mdx`, the `ui` row; `thread-ui-plan.mdx`, "What has to change first".
 - `host/src/api/panels.ts` serving each panel under the policy of "The frame on the web", from the host name decision 21 picks, and one bridge route per ask, taking the attachment id and nothing else. Source: `panels.mdx` rules 4 and 6; `thread-ui-plan.mdx`, "What has to change first" ("one route per ask"). The routes are panels rule 10.
 - The app's frame for the `orb` slot on the orb's page (9.2d), with the one hashed script, passing theme tokens and the slot size, and `frame-src` set to the panel host. Source: `panels.mdx` rules 4 and 7.
-- `threads/paper-dex/ui/` with an order book panel and no logic.
+- `threads/paper-net/ui/` with an order book panel and no logic.
 - The permutation tables "Slot against orb state" and "Ask against state" as rows on `docs/reference/laws/permutations.mdx`, each with a test. Source: `thread-ui-plan.mdx`, "Permutations".
 
 Gone after this step: `host/src/api/panels.ts`'s `export {}` stub; "The panel choices in decision 21" in "Still open".
@@ -974,7 +1422,7 @@ Gone after this step: `host/src/api/panels.ts`'s `export {}` stub; "The panel ch
 - [ ] The manifest's `ui` shape.
 - [ ] Serving panels under the policy, and the bridge's `call` and `subscribe` routes.
 - [ ] The frame and the hashed script in the app.
-- [ ] The `paper-dex` order book panel.
+- [ ] The `paper-net` order book panel.
 - [ ] The two permutation tables, as tests.
 
 **Waits on you.** Decision 21 (J, a host name per panel; K, WebKit; and C to I).
@@ -1005,7 +1453,7 @@ Gone after this step: nothing.
 
 **Waits on you.** Nothing.
 
-**Done when.** A test puts a `paper-dex` card in each size beside a native card, and the `dashboard` row of "Slot against orb state" passes for all three orb states.
+**Done when.** A test puts a `paper-net` card in each size beside a native card, and the `dashboard` row of "Slot against orb state" passes for all three orb states.
 
 #### 13.4 Connect: a panel asks for a key, and you type it into the app's own field
 
@@ -1076,7 +1524,7 @@ Gone after this step: nothing.
 Exists after this step:
 - The web runtime for `logic.wasm`: one Worker per panel, importing only `agx.send`, with each limit from "Bad logic": 50 ms a message, 250 ms to load, 32 MB of memory declared, 2 MB in size, 256 KB a message, 60 asks a second, marked unwell when a limit breaks, and stopped after 3 crashes. Source: `thread-ui-plan.mdx`, "Bad logic"; the numbers are on `panels.mdx` already.
 - The release check refusing a module with another import or a start function. Source: `thread-ui-plan.mdx`, "Bad logic", first and third rows.
-- `paper-dex`'s panel showing order value as you type, through its logic.
+- `paper-net`'s panel showing order value as you type, through its logic.
 - The "Panel against interface" permutation rows for Chrome and Firefox. Source: `thread-ui-plan.mdx`, "Permutations".
 
 Gone after this step: "Are the starting limits sensible?" in "What we don't know yet", answered from what this step sees.
@@ -1155,6 +1603,9 @@ Kept so they aren't lost. None has a step yet.
 | What | From |
 |---|---|
 | Bridges and lending on a chain, after the first chain thread trades | 12.3a, before it was split |
+| Cards in the treasury, beside wallets: the `card` kind already in `treasury_accounts` | you, 2026-12-02 |
+| Two nodes that must agree before a large signature | `context/design/treasury.md`, H2 |
+| A local recovery key on an EIP-7702 account, to sign without a remote engine | `context/design/treasury.md`, H11 |
 | A strategy offers its own tools to the scout | you, 2026-11-10 |
 | Hooks before and after the scout's input | you, 2026-11-10 |
 | Take another project's CEL type checker if the Rust library's own doesn't arrive | you, 2026-11-10 |
@@ -1171,15 +1622,16 @@ What is built, how you reach it today, and which step finishes it. A row leaves 
 | Feature | How you reach it today | Still owes | Step |
 |---|---|---|---|
 | Sectors | `GET /sectors`, `POST /sectors`, `GET /sectors/:id`, `PATCH /sectors/:id`, `POST /sectors/:id/archive`, `GET /sectors/:id/orbs` | a screen | 9.1 |
-| Orbs | `POST /orbs`, `GET /orbs/:id`, `PATCH /orbs/:id`, `POST /orbs/:id/connect`, `POST /orbs/:id/archive`, `POST /orbs/:id/deposit` | a screen. Archiving an orb with trades open is refused today; the screen must list those trades and the strategies running there, and offer to close them, through the door's close or a `flatten` on the orb, before you archive. Archiving with no trades open still stops the strategies there, and the app asks first (decision 39) | 9.1, 9.2d |
-| Attaching extensions | `POST /orbs/:id/threads`, `DELETE /orbs/:id/threads/:sub` | nothing: the orb page's attach and detach | — |
+| Orbs | `POST /orbs`, `GET /orbs/:id`, `PATCH /orbs/:id`, `POST /orbs/:id/connect`, `POST /orbs/:id/archive`, `POST /orbs/:id/deposit`, `GET /orbs/:id/account` | a screen. Archiving an orb with trades open is refused today; the screen must list those trades and the strategies running there, and offer to close them, through the door's close or a `flatten` on the orb, before you archive. Archiving with no trades open still stops the strategies there, and the app asks first (decision 39) | 9.1, 9.2d |
+| Treasury wallets, chains & transfers | `GET /wallet/engines`, `GET /treasury/wallets`, `POST /treasury/wallets/test`, `POST /treasury/wallets`, `GET /treasury/wallets/:id`, `POST /treasury/wallets/:id/health`, `POST /treasury/wallets/:id/export`, `GET /treasury/wallets/:id/allowlist`, `POST /treasury/wallets/:id/allowlist`, `DELETE /treasury/wallets/:id/allowlist/:chain/:address`, `POST /treasury/wallets/:id/fund`, `POST /treasury/wallets/:id/sweep`, `POST /treasury/wallets/:id/sweep-all`, `POST /treasury/wallets/:id/withdraw`, `POST /treasury/transfers/orb-to-orb`, `GET /treasury/chains`, `PUT /treasury/chains/:id`, `POST /treasury/chains/:id/health` | — | 12.3d, 12.3h |
 | Threads installed per sector | `GET /sectors/:id/threads`, `POST /sectors/:id/threads/:sub/install`, `DELETE /sectors/:id/threads/:sub` | the sector's Threads screen (Worker 5, host-issues-threads M4) | host-issues-threads |
 | Trades, each its mode's own JSON | `POST /missions`, `GET /missions`, `GET /sectors/:id/missions`, `GET /missions/:id`, `GET /missions/:id/bars`, `POST /missions/:id/close`, `POST /missions/:id/stop`, `POST /missions/:id/chat`, `GET /missions/:id/chat`, `POST /missions/:id/checkins`, `DELETE /missions/:id/checkins`, `POST /missions/:id/answer` | a mission as one pass of a strategy, with one scout and its own journal at `GET /missions/:id/journal`. A screen, with a frozen mark. `POST /missions` goes | 6.7a, 6.7b, 7.1, 9.2a, 9.5 |
-| Issues and corrections | `GET /issues`, `GET /sectors/:id/issues`, `GET /issues/:id`, `POST /issues/:id/chat`, `POST /issues/:id/dismiss`, `POST /adjustments/:id/approve`, `POST /adjustments/:id/reject` | a screen, with reminders | 9.2c |
+| Issues and corrections | `GET /issues`, `GET /sectors/:id/issues`, `GET /issues/:id`, `POST /issues/:id/chat`, `POST /issues/:id/dismiss`, `POST /adjustments/:id/approve`, `POST /adjustments/:id/reject`, `POST /actions/:id/approve`, `POST /actions/:id/decline` | a screen, with reminders | 9.2c |
 | Settling money by hand | `POST /orbs/:id/accept_balances`, `POST /missions/:id/accept_position`, `POST /orbs/:id/outside_care`, `POST /actions/:id/write_off` | buttons on the issue's screen | 9.2c |
 | Kill switch | `GET /sectors/:id/kills`, `POST /sectors/:id/kill`, `POST /sectors/:id/lift` | nothing: the kill screen's press, standing list and lift | — |
 | Policy: limits, thresholds, dust, auto-approve | `PUT /sectors/:id/policy`, `PUT /orbs/:id/policy`, `GET /tradespace/policy`, `PUT /tradespace/policy`, tradespace policy screen (9.2f) | nothing | — |
 | Installing and trusting a release | `GET /threads`, `POST /threads/:id/trust`, `POST /threads/:id/decline`, `GET /threads/:id/ui/:sub` | the install view: account sentence, reads, `hosts`, scan flags, updates that wait | 9.2d |
+| A thread's page | `GET /threads/:id/docs` | README, CHANGELOG and icon read from the hash-checked files; the screen renders markdown without HTML or remote images. Still owes: images from the release's own files in a README | 9.2d |
 | Revoking a release | `POST /threads/:id/revoke` | A revoke of a real position on the testnet | 9.6a |
 | Secrets | `PUT /orbs/:id/secrets/:sub`, `GET /orbs/:id/secrets` | the app's own field, asked for by a `connect` panel; the route's `:sub` renamed `:name`, as `secrets.mdx` writes it | 13.4 |
 | Your price source | `GET /price_source`, `PUT /price_source` | nothing: the price-source screen, and the cleared-source sentence on revoke | — |
@@ -1196,7 +1648,7 @@ What is built, how you reach it today, and which step finishes it. A row leaves 
 | Outside assistants | nothing: the endpoint and `mcp.token` were removed by decision 46 (6.2d) | nothing | — |
 | Agents' reads | every read-only tool on the orb and of each data thread, through `call`, as evidence cut at 64 KB, recorded as `agent.read` with its tool and input in the sector's journal (6.2d) | in the mission's journal with the answer, `agentix.journal`, and a tool to listen to a room (6.7b). Showing them in the views | 6.7b, 8.1a |
 | `agx test` | `bun run agx test`, with `call` and `subscribe`: what answers, a room against its history, a `pure` tool twice (6.2d); orders through `call` as the door, and `fault-dex` on the kit (6.2e) | nothing: the report page draws a saved report | — |
-| A thread's data | rooms and `call` in the host (6.2a); each data topic typed by its `body` schema, an untyped one refused at install and every item checked at publish, and a released room's body fixed, a changed one refused at install by name (6.3b); `agentix:thread`, with the rooms and tools a capability implies (6.2b); `paper-net`, `paper-dex` and `binance-testnet` on the kit, its pushed bars held in a Durable Object, the host's readers on tools and its listeners on rooms, and a kit paper account speaking on the clock (6.2c); agents and `agx test` on the same two verbs, `sandboxes.read` and the MCP client gone (6.2d); every thread on the kit, test fixtures included, and the old subjects, the old kit, MCP, the address reads and the old manifest fields gone (6.2e) | nothing | — |
+| A thread's data | rooms and `call` in the host (6.2a); each data topic typed by its `body` schema, an untyped one refused at install and every item checked at publish, and a released room's body fixed, a changed one refused at install by name (6.3b); `agentix:thread`, with the rooms and tools a capability implies (6.2b); `paper-net`, `paper-net` and `binance-testnet` on the kit, its pushed bars held in a Durable Object, the host's readers on tools and its listeners on rooms, and a kit paper account speaking on the clock (6.2c); agents and `agx test` on the same two verbs, `sandboxes.read` and the MCP client gone (6.2d); every thread on the kit, test fixtures included, and the old subjects, the old kit, MCP, the address reads and the old manifest fields gone (6.2e) | nothing | — |
 | A thread's store | `store`, a binding of its own: a thread's keys in `thread_store`, one store per thread, 100 MB (6.2c) | read-only in a test (store rule 4), when a test becomes a replay (6.10a) | 6.10a |
 | Outbound network | `hosts` in the manifest | showing them at install | 9.2d |
 | Paper orbs | `mode: paper` | report what they can't tell you. Limit orders | 8.1a, 9.4b |
@@ -1222,6 +1674,6 @@ What is built, how you reach it today, and which step finishes it. A row leaves 
 | A paper report doesn't list its gaps; a fill's USD value; reserve floor and tradespace limits | views, and the same sums in the door | 8.1a, 8.1b |
 | Two owners, type casts, stored JavaScript blocks, the host stopping as a kill, the misnamed `reflex.ts` and "engine" | the move | 10.1d |
 | Suite time, a slow open on a large `exchangeInfo`, bars parsed twice, large reports, one WebSocket per sandbox | optimise, with numbers | 10.2 |
-| Wei in expressions, the wallet, transfers | a chain | 12.3a, 12.3b |
+| Wei in expressions, the wallet, transfers | a chain: the treasury and its engines (12.3c), an orb's wallet (12.3d), named contracts (12.3f), the door's limits and "needs you" (12.3j), the signing pipeline (12.3a), the provider in the sandbox (12.3e), `hsk-chain` (12.3g), moving money (12.3h), a second engine (12.3i); `context/design/treasury.md` | 12.3a, 12.3b, 12.3c, 12.3d, 12.3e, 12.3f, 12.3g, 12.3h, 12.3i, 12.3j |
 | The panel choices in decision 21 | yours, before 13.2 | 13.2 |
 | The sweep's timer | stays: the fallback for what has gone quiet | — |

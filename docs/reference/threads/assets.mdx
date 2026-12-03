@@ -14,6 +14,10 @@ What is traded is [a list of assets](/modes/assets), and each mode's spec says w
 
 An asset is named `type:address`, from the agentixverse standard. Amounts always carry their asset and decimals.
 
+**The type names the ledger that holds the balance, never where it was traded.** A venue's own account names its coins after itself (`binance:ETH`, `truemarkets:ETH`, `paper:usdc`); a chain names them by standard, then the chain. ETH bought on two venues that keep their own accounts is two assets; ETH swapped on two exchanges into one wallet is one.
+
+**A chain's coin is `type:chain:address`.** The chain is its [CAIP-2](https://chainagnostic.org/CAIPs/caip-2) id and the address is checksummed: `native:eip155:177` for HSK, `erc20:eip155:177:0xF1B50eD67A9e2CC94Ad3c477779E2d4cBfFf9029` for USDT on HashKey Chain. The type stays first, so the name keeps the `type:address` form. This is the only spelling: the books, the chain thread's statement and its rooms all use it, and a transfer given another chain's name, or the chain first (`eip155:177:erc20:0x…`), is refused.
+
 {/* schema: money.json */}
 ```json An amount, with its asset and decimals
 { "amount": "2000000000", "asset": "binance:SOL", "decimals": 9 }
@@ -42,7 +46,7 @@ Made from `assets.schema.json`:
 
 ### Asset names
 
-`native:eth`, `erc20:0xA0b8…`, `equity:GOOG`, `fiat:usd`, `contract:ETH/USDC:USDC`, `paper:usdc`.
+`native:eip155:177`, `erc20:eip155:1:0xA0b8…`, `equity:GOOG`, `fiat:usd`, `contract:ETH/USDC:USDC`, `paper:usdc`.
 
 ### A list, by mode
 

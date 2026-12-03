@@ -5,7 +5,7 @@ description: "The closed list of what a thread may declare, who may declare it, 
 
 import Capabilities from "/snippets/schema/capabilities.mdx";
 
-<Note>**Settled, partly built.** Built today, for `spot`, are `capabilities` and `account`, checked at install and at attach. A statement and orders have met one real venue, the Binance Spot testnet (build plan 3.4). [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Built today, for `spot`, are `capabilities` and `account`, checked at install. A statement and orders have met one real venue, the Binance Spot testnet (build plan 3.4). [How to read the spec](/reference/conventions).</Note>
 
 `capabilities` in [the manifest](/reference/threads/manifest) is a closed list. A name or a field not on these pages refuses the release. To say no, leave a capability out. Declaring one means the thread answers what the capability lists, and passes its tests.
 
@@ -20,7 +20,7 @@ import Capabilities from "/snippets/schema/capabilities.mdx";
   "instruments": { "kinds": ["spot", "perp"] },
   "trade": { "spot": { "order_types": ["market", "limit", "stop_loss"], "brackets": false } },
   "statement": { "lines": true, "positions": true, "fees": true },
-  "transfer": { "assets": ["erc20:0xa0b86991"] },
+  "transfer": { "assets": ["erc20:eip155:1:0xa0b86991"] },
   "sign": { "chains": ["eip155:1"], "standards": ["eip1559", "eip712"] },
   "credentials": { "kinds": ["api_key"] }
 }
@@ -50,19 +50,19 @@ Made from `capabilities.schema.json`. Each capability's own page says more.
 
 A thread's shape comes from [the manifest](/reference/threads/manifest#fields).
 
-| Capability | Network thread | Extension | Data thread |
-|---|---|---|---|
-| `market_data`, `data`, `credentials`, `simulated` | yes | yes | yes |
-| `instruments` | yes | yes | yes, with `market_data` |
-| `trade`, `transfer` | yes | yes | no: it has no orb |
-| `statement` | required, unless `simulated` | no | no |
-| `sign` | required with `custody: "wallet"`, refused otherwise | only on a network with `custody: "wallet"` | no |
+| Capability | Network thread | Data thread |
+|---|---|---|
+| `market_data`, `data`, `credentials`, `simulated` | yes | yes |
+| `instruments` | yes | yes, with `market_data` |
+| `trade`, `transfer` | yes | no: it has no orb |
+| `statement` | required, unless `simulated` | no |
+| `sign` | required with `custody: "wallet"`, refused otherwise | no |
 
-The statement is the network thread's. An extension such as `uniswap` can trade without a statement of its own.
+The statement is the network thread's: an orb has one account, and one thread that holds it ([one thread per orb](/concepts/threads#one-thread-per-orb)).
 
 ## Rules
 
-Each rule is checked at install from the manifest alone, except the two marked **at attach**, which need the network thread as well.
+Each rule is checked at install, from the manifest alone.
 
 1. `trade` needs `instruments`.
 2. `order_types` includes `market`.
@@ -77,8 +77,6 @@ Each rule is checked at install from the manifest alone, except the two marked *
 11. `custody: "thread"` on a network that isn't simulated needs `credentials`.
 12. A room or tool of its own can't take a name a capability owns.
 13. `statement`, `trade`, `transfer` or `sign` needs `account`.
-14. **When an extension is attached,** its `simulated` matches its network's.
-15. **When an extension is attached,** one declaring `sign` needs a network with `custody: "wallet"`.
 
 ## Example
 
@@ -134,7 +132,7 @@ Each rule is checked at install from the manifest alone, except the two marked *
 | `trade: { "perp::isolated": { … } }` | a mode with a spec, but not built |
 | `trade: { spot: { sides: ["long", "short"], … } }` | `spot` only opens long |
 | `trade` with no `instruments` | rule 1 |
-| `trade` on a thread with neither `network` nor `requires` | it has no orb |
+| `trade` on a thread with no `network` | it has no orb |
 | `network` with no `statement`, and not `simulated` | a network needs a statement |
 | `custody: "thread"` with `sign` | a thread that holds its own keys never asks the wallet |
 | `custody: "wallet"` with no `sign` | it could never act |
@@ -184,7 +182,6 @@ An update that asks for more [waits for the user](/reference/threads/trust). One
 | When | What | If it fails |
 |---|---|---|
 | At install, and on every update | everything on these pages that the manifest alone can show | the release is refused, with the rule it broke |
-| When an extension attaches | the two rules marked **at attach** | the attach is refused |
 | [`agx test`](/reference/threads/conformance) | that the thread does what it declared | its author is told |
 | Every call | the door checks the action against the declaration | the action is refused and journaled |
 

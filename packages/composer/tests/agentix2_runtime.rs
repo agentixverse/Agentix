@@ -162,7 +162,7 @@ fn in_test_skip_try_watch_amend_and_live_order_handle_race_cancel() {
         "name": "full-lifecycle",
         "uses": {
             "main": { "orb": "paper-net" },
-            "scout": { "thread": "scout", "in_test": "skip" }
+            "tg": { "thread": "telegram", "in_test": "skip" }
         },
         "inputs": {
             "pair": { "schema": { "type": "assets", "mode": "spot" }, "by": "fixed", "default": ["paper:sol", "paper:usdc"] }
@@ -176,17 +176,17 @@ fn in_test_skip_try_watch_amend_and_live_order_handle_race_cancel() {
             "state": { "high_water": "0.0" },
             "children": [
                 {
-                    "id": "ask_scout",
+                    "id": "tell_tg",
                     "kind": "call",
-                    "tool": "scout.ask",
+                    "tool": "tg.send",
                     "try": true,
-                    "input": { "prompt": "go?", "output_schema": { "type": "object", "properties": { "qty": { "type": "number" } }, "required": ["qty"] } },
+                    "input": { "text": "go?" },
                     "as": "scout_res"
                 },
                 {
                     "id": "pick_qty",
                     "kind": "let",
-                    "values": { "qty": "scout_res.ok ? scout_res.value.qty : 2.5" }
+                    "values": { "qty": "scout_res.ok ? 3.0 : 2.5" }
                 },
                 {
                     "id": "buy",
@@ -229,7 +229,7 @@ fn in_test_skip_try_watch_amend_and_live_order_handle_race_cancel() {
         }
     });
 
-    // Load in_test=true so scout.ask skips immediately under try: true and falls back to qty = 2.5!
+    // Load in_test=true so tg.send (in_test: skip) skips immediately under try: true and falls back to qty = 2.5!
     load_with_context(&strat.to_string(), "", &surface(), &json!({ "in_test": true }).to_string());
     take(&json!({ "kind": "connection", "id": "m1", "connection": "mission", "body": { "mission": 1 } }).to_string());
     let c1: Value = serde_json::from_str(&next()).unwrap();
@@ -306,4 +306,35 @@ fn threshold_works_for_policy_checks() {
     assert_eq!(ok["result"], json!(true));
     let nope: Value = serde_json::from_str(&threshold("drawdown_pct > 5.0", r#"{"drawdown_pct": 2.0}"#)).unwrap();
     assert_eq!(nope["result"], json!(false));
+}
+
+/// The system (docs/reference/composer/system.mdx): `sys.*` values from the run's context, the Scout reached as
+/// `sys.scout.ask` with no `uses` entry, and a journal note that writes and goes on.
+#[test]
+fn sys_values_scout_and_journal_note() {
+    let strat = json!({
+        "agentix": 2,
+        "name": "sys",
+        "uses": { "main": { "orb": "paper-net" } },
+        "tree": {
+            "id": "root",
+            "kind": "line",
+            "children": [
+                { "id": "facts", "kind": "let", "values": { "mode": "sys.mode", "mid": "sys.mission.id", "t": "sys.now" } },
+                { "id": "note", "kind": "call", "tool": "sys.journal.note", "input": { "text": "started", "fields": { "mode": { "cel": "mode" } } }, "as": "noted" },
+                { "id": "ask", "kind": "call", "tool": "sys.scout.ask", "try": true, "input": { "prompt": "go?", "output_schema": { "type": "object", "properties": { "go": { "type": "boolean" } }, "required": ["go"] } }, "as": "res" }
+            ]
+        }
+    });
+    load_with_context(&strat.to_string(), "", &surface(), &json!({ "sys": { "mode": "paper", "deployment": 7 } }).to_string());
+    take(&json!({ "kind": "connection", "id": "m1", "connection": "mission", "body": { "mission": 1 } }).to_string());
+    let c1: Value = serde_json::from_str(&next()).unwrap();
+    assert_eq!(c1["answer"], json!("commit"), "{c1}");
+    let outbox = c1["outbox"].as_array().unwrap();
+    assert_eq!(outbox.len(), 2, "the note and the ask go out in one cycle: {c1}");
+    assert_eq!(outbox[0]["to"], json!("journal"));
+    assert_eq!(outbox[0]["body"], json!({ "type": "note", "content": { "block": "note", "id": "note", "text": "started", "fields": { "mode": "paper" } } }));
+    assert_eq!(outbox[1]["to"], json!("scout"));
+    assert_eq!(outbox[1]["body"]["tool"], json!("sys.scout.ask"));
+    assert_eq!(outbox[1]["body"]["scope"], json!("scout"));
 }

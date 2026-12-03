@@ -2,7 +2,13 @@
   "name": "truemarkets-uat",
   "version": "1.0.0",
   "author": "agentix",
-  "group": "truemarkets",
+  "display_name": "True Markets UAT",
+  "description": "True Markets spot trading on its UAT environment, with simulated funds.",
+  "icon": "icon.svg",
+  "categories": [
+    "exchange"
+  ],
+  "license": "MIT",
   "offline": false,
   "network": {
     "id": "truemarkets-uat",
@@ -46,7 +52,8 @@
       }
     },
     "statement": {
-      "fees": true
+      "fees": true,
+      "totals": true
     },
     "credentials": {
       "kinds": [
@@ -70,6 +77,10 @@
     "card": {
       "html": "ui/card.html",
       "title": "True Markets UAT"
+    },
+    "orb": {
+      "html": "ui/orb.html",
+      "title": "True Markets"
     }
   },
   "listens": [

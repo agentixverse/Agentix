@@ -3,7 +3,7 @@ import type { SectorKill } from "@/api/hooks/use-orbs";
 import { filterRelevantKills } from "./kill-scope";
 
 const ORBS = [
-  { id: 1, network: "paper-net", threads: [{ name: "paper-dex", state: "attached" }] },
+  { id: 1, network: "paper-net", threads: [{ name: "paper-net", state: "attached" }] },
   { id: 2, network: "binance-testnet", threads: [] },
 ];
 
@@ -15,12 +15,12 @@ const KILLS: SectorKill[] = [
 ];
 
 describe("filterRelevantKills (kill scope isolation)", () => {
-  test("orb:2 (binance-testnet) kill does NOT leak onto Deployment #4 on orb:1 (paper-dex)", () => {
+  test("orb:2 (binance-testnet) kill does NOT leak onto Deployment #4 on orb:1 (paper-net)", () => {
     const out = filterRelevantKills(KILLS, {
       sectorId: 1,
       deploymentId: 4,
       orbIds: [1],
-      strategyTradeThreads: ["paper-dex"],
+      strategyTradeThreads: ["paper-net"],
       orbs: ORBS,
     });
     expect(out.map((k) => k.id)).toEqual(["manual:sector-1", "manual:strategy-4", "manual:tradespace"]);
@@ -49,7 +49,7 @@ describe("filterRelevantKills (kill scope isolation)", () => {
       sectorId: 1,
       deploymentId: null,
       orbIds: [],
-      strategyTradeThreads: ["paper-dex"],
+      strategyTradeThreads: ["paper-net"],
       orbs: ORBS,
     });
     expect(onPaperTemplate).toEqual([]);

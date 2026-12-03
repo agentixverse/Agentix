@@ -233,7 +233,7 @@ test("a stop armed mid-bar still fires inside that bar", async () => {
 // start resets `spent`. Two identical full rounds (with exits that leave lot dust) must therefore
 // realize identical P&L; with the leak, round 2's realized is higher by the dust leftover's cost.
 // v2: a mission is one pass of the tree (docs/reference/composer/missions.mdx), so the two rounds are two
-// explorations of one buy → stop → sell tree; the gate (`now`, cel.mdx:37) holds mission 2 until T0+200s.
+// explorations of one buy → stop → sell tree; the gate (`sys.now`, system.mdx) holds mission 2 until T0+200s.
 test("the second mission's realized does not include the first mission's dust cost", async () => {
   const file = JSON.stringify({
     agentix: 2, name: "r3", directions: "t", explore: { every: "1m" },
@@ -242,7 +242,7 @@ test("the second mission's realized does not include the first mission's dust co
     rooms: { bars: { from: "main", room: "market.{assets}.bar.1m", assets: ["pair"], last: 1, wake: "each" } },
     tree: {
       kind: "line", title: "t", id: "n_1", children: [
-        { kind: "wait", title: "gate", if: "now < 1700000060000 || now >= 1700000200000", id: "n_1_1" },
+        { kind: "wait", title: "gate", if: "sys.now < 1700000060000 || sys.now >= 1700000200000", id: "n_1_1" },
         {
           kind: "call", title: "b", tool: "main.trade",
           input: { spot: { assets: { cel: "pair" }, side: "buy", type: "market", qty: { cel: "1.0" } } },
@@ -398,26 +398,25 @@ describe("R3 hold fixes (manager 21 Nov)", () => {
     expect(report!.still_open).toBe(0);
   }, 60_000);
 
-  test("unmatched labels journal and scout asks apart", async () => {
-    // Keep the journal and Scout identities distinct even when a recorded Scout row shares the timestamp.
+  test("a test drops a strategy's journal note and lists its unanswered scout ask", async () => {
+    // A note (sys.journal.note) is part of the calculation, not the record: nothing waits on it and it isn't unmatched.
     const file = JSON.stringify({
       agentix: 2, name: "r3-scout", directions: "t", explore: "once",
-      uses: { main: { orb: "parity-net" }, journal: { thread: "journal" }, scout: { thread: "scout" } },
+      uses: { main: { orb: "parity-net" } },
       inputs: { pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["x:OPEN", "x:USDC"] } },
       rooms: { bars: { from: "main", room: "market.{assets}.bar.1m", assets: ["pair"], last: 1, wake: "each" } },
       tree: { kind: "line", id: "n_1", children: [
         { kind: "wait", if: "bars.body[0].close > 0.0", id: "n_1_1" },
-        { kind: "call", tool: "journal.ask_x", input: {}, try: true, id: "n_journal" },
-        { kind: "call", tool: "scout.notify", input: { text: "replay fixture" }, try: true, id: "n_scout" },
+        { kind: "call", tool: "sys.journal.note", input: { text: "replay fixture" }, id: "n_journal" },
+        { kind: "call", tool: "sys.scout.notify", input: { text: "replay fixture" }, try: true, id: "n_scout" },
       ] },
     });
     const batch = batchForFile(file, bars, {
       scoutAnswered: { sx: [{ cause: "sx", at: T0, seq: 1, tool: "fill", input: {}, mission: 99 }] },
     });
     const [report] = await replayBatch(batch);
-    expect(report!.unmatched.some((u) => u.connection === "journal")).toBe(true);
-    expect(report!.unmatched.some((u) => u.connection === "scout")).toBe(true);
-    expect(report!.unmatched.every((u) => u.connection !== "scout" || u.tool !== "journal.ask_x")).toBe(true);
+    expect(report!.unmatched.some((u) => u.connection === "journal")).toBe(false);
+    expect(report!.unmatched.some((u) => u.connection === "scout" && u.tool === "sys.scout.notify")).toBe(true);
   }, 60_000);
   test("an entry placed at T0+60s fills at T0+60s, like priced()", async () => {
     const file = JSON.stringify({
@@ -474,7 +473,7 @@ describe("R3 hold fixes (manager 21 Nov)", () => {
   test("a recorded effectful tool reply gates a buy in v2 replay", async () => {
     const file = JSON.stringify({
       agentix: 2, name: "r3-recorded-buy", directions: "t", explore: "once",
-      uses: { main: { orb: "parity-net" }, feed: { thread: "paper-dex", in_test: "pass" } },
+      uses: { main: { orb: "parity-net" }, feed: { thread: "paper-net", in_test: "pass" } },
       inputs: { pair: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: ["x:OPEN", "x:USDC"] } },
       rooms: { bars: { from: "main", room: "market.{assets}.bar.1m", assets: ["pair"], last: 1, wake: "each" } },
       tree: { kind: "line", id: "n_1", children: [
@@ -486,7 +485,7 @@ describe("R3 hold fixes (manager 21 Nov)", () => {
       ] },
     });
     const surface = JSON.stringify({
-      tools: { "paper-dex.sma": { input: { type: "object", properties: { values: { type: "array", items: { type: "number" } } }, required: ["values"] }, output: { type: "number" }, pure: false } },
+      tools: { "paper-net.sma": { input: { type: "object", properties: { values: { type: "array", items: { type: "number" } } }, required: ["values"] }, output: { type: "number" }, pure: false } },
       trading: { "parity-net": { spot: { order_types: ["market", "stop_loss"] } } },
     });
     const events = batchEvents({
@@ -496,7 +495,7 @@ describe("R3 hold fixes (manager 21 Nov)", () => {
     const replyAt = T0 + 60_000;
     const reply = (value: number) => ({
       cause: "v2:tool:ask:7:n_sma:1", mission_id: 7, at: replyAt, visible_at: replyAt, seq: 1,
-      content: JSON.stringify({ connection: "feed", tool: "paper-dex.sma", input: { values: [110] }, answer: { version: 2, status: "done", value } }),
+      content: JSON.stringify({ connection: "feed", tool: "paper-net.sma", input: { values: [110] }, answer: { version: 2, status: "done", value } }),
     });
     const batch = batchForFile(file, bars, { surface, events, recordedTools: [reply(42)] });
     const [report] = await replayBatch(batch);
@@ -527,7 +526,9 @@ describe("R3 hold fixes (manager 21 Nov, round 3)", () => {
     // v2 has no composer-side no_stop (codes.mdx); the door refuses the zero-quantity stop — the contract "never answered done" is kept.
     expect(zero!.refused).toHaveLength(1);
     expect(zero!.refused[0]!.step).toBe("policy");
-    expect(zero!.still_open).toBe(1);
+    // composer/missions rule 6: the refused stop has no `try`, so the mission, holding money, is flattened.
+    expect(zero!.kills.some((k) => k.id.startsWith("mission_aborted:") && k.level === "flatten")).toBe(true);
+    expect(zero!.still_open).toBe(0);
 
     const oversized = JSON.stringify({
       agentix: 2, name: "r3-q200", directions: "t", explore: "once",
@@ -542,7 +543,8 @@ describe("R3 hold fixes (manager 21 Nov, round 3)", () => {
     });
     const [big] = await replayBatch({ ...batchFor("105.0"), file: oversized, events: batchEvents({ file: oversized, interval: "1m", from: T0, to: T0 + 280_000, ms: 60_000, bars, others: {}, data: {}, thread: "parity-net", assets: ["x:OPEN", "x:USDC"], missions: [] }) } as never);
     expect(big!.refused.some((r) => r.reason === "only 99900000000000000000 is left to lock on this coin" && r.step === "policy")).toBe(true);
-    expect(big!.still_open).toBe(1);
+    expect(big!.kills.some((k) => k.id.startsWith("mission_aborted:") && k.level === "flatten")).toBe(true);
+    expect(big!.still_open).toBe(0);
   }, 60_000);
 
   test("the mission alias is resolved by the ask's mission", async () => {
@@ -644,7 +646,7 @@ describe("R3 hold fixes (manager 21 Nov, round 3) — scout ordering", () => {
     // V2 Composer consumes the connection events without emitting unmatched asks for an unknown mission.
     const file = JSON.stringify({
       agentix: 2, name: "r3-seq", directions: "t", explore: "once",
-      uses: { scout: { thread: "scout" } },
+      uses: { ind: { thread: "indicators" } },
       tree: { kind: "line", id: "n_1", children: [{ kind: "wait", if: "true", id: "n_1_1" }] },
     });
     const batch = batchForFile(file, bars, {
@@ -848,7 +850,9 @@ describe("fifth-round reds", () => {
     const [report] = await replayBatch(batch);
     expect(report!.refused.some((r) => r.step === "kind" && r.reason.includes("doesn't declare"))).toBe(true);
     expect(report!.fills.some((f) => f.basis === "stop")).toBe(false);
-    expect(report!.still_open).toBe(1);
+    // composer/missions rule 6: the refused call has no `try`, so the mission, holding money, is flattened.
+    expect(report!.kills.some((k) => k.id.startsWith("mission_aborted:") && k.level === "flatten")).toBe(true);
+    expect(report!.still_open).toBe(0);
   }, 60_000);
 
   test("a second stop is refused when the resting one already reserves the quantity", async () => {
@@ -868,7 +872,10 @@ describe("fifth-round reds", () => {
     const crossBars = [bar(T0, 110, 110, 110, 110), bar(T0 + 60_000, 110, 112, 100, 110), bar(T0 + 120_000, 108, 108, 105.5, 107), bar(T0 + 180_000, 110, 110, 110, 110)];
     const [report] = await replayBatch(batchForFile(file, crossBars));
     expect(report!.refused.some((r) => r.step === "policy" && r.reason === "only 299000000000000000 is left to lock on this coin")).toBe(true);
-    expect(report!.fills.filter((f) => f.basis === "stop")).toHaveLength(1);
+    // composer/missions rule 6: the refused call has no `try`, so the mission, holding money, is flattened.
+    expect(report!.kills.some((k) => k.id.startsWith("mission_aborted:") && k.level === "flatten")).toBe(true);
+    // Flattened before the first stop could fire: its resting order went with the mission.
+    expect(report!.fills.filter((f) => f.basis === "stop")).toHaveLength(0);
   }, 60_000);
 
   test("an attached trigger off the tick is refused at entry, not rounded", async () => {
@@ -1027,7 +1034,9 @@ describe("sixth-round reds", () => {
     const batch = { ...batchForFile(file, wideBars), events, instrument: { ...batchForFile(file, wideBars).instrument, qty_decimals: 6, lot_step: "0.000001", min_qty: "0.000001", tick_size: "0.01" }, trade: { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: q6, type: "market" } } } as never;
     const [report] = await replayBatch(batch);
     expect(report!.refused.some((r) => r.step === "instrument" && r.reason.includes("has more places"))).toBe(true);
-    expect(BigInt(report!.held_at_end)).toBe(999000n);
+    // composer/missions rule 6: the refused call has no `try`, so the mission, holding money, is flattened.
+    expect(report!.kills.some((k) => k.id.startsWith("mission_aborted:") && k.level === "flatten")).toBe(true);
+    expect(BigInt(report!.held_at_end)).toBe(0n);
   }, 60_000);
   test("a stop armed after the final bar closed never fires on it (late-visible final bar)", async () => {
     // The verdict's edge: the final bar closed at T0+120s but first became visible at T0+121s. The stop armed at T0+121s

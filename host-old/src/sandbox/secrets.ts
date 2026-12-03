@@ -106,3 +106,72 @@ export function createSecrets(deps: { db: () => Database | null; masterKey: () =
   };
 }
 export type Secrets = ReturnType<typeof createSecrets>;
+
+export type SystemSecretOwner = { scope: string; owner_id: string };
+
+const boundSystemTo = (o: SystemSecretOwner, name: string) => Buffer.from(JSON.stringify([o.scope, o.owner_id, name]));
+
+/**
+ * Encrypted system-level secret store (e.g. scope "sys:treasury").
+ * Physically separate from `secrets` (no orb_id FK) and never exposed over GET routes.
+ */
+export function createSystemSecrets(deps: { db: () => Database | null; masterKey: () => Promise<Buffer | null> }) {
+  let key: Promise<Buffer | null> | null = null;
+  const master = async () => {
+    key ??= deps.masterKey().catch(() => null);
+    const found = await key;
+    if (!found || found.length !== KEY_BYTES) throw new SecretRefused("secrets are unavailable: this machine has no keychain to hold their key");
+    return found;
+  };
+  const db = () => {
+    const d = deps.db();
+    if (!d) throw new SecretRefused("the database is closed");
+    return d;
+  };
+  const checkName = (name: string) => {
+    if (!name || name.length > MAX_NAME_CHARS) throw new SecretRefused(`a secret's name is 1 to ${MAX_NAME_CHARS} characters`);
+  };
+  const Sealed = z.object({ value: z.instanceof(Uint8Array) });
+
+  return {
+    async get(o: SystemSecretOwner, name: string): Promise<string | null> {
+      checkName(name);
+      const k = await master();
+      const row = Sealed.nullable().parse(
+        db().query("SELECT value FROM system_secrets WHERE scope = ? AND owner_id = ? AND name = ?").get(o.scope, o.owner_id, name)
+      );
+      if (!row) return null;
+      try {
+        const b = Buffer.from(row.value);
+        const d = createDecipheriv("aes-256-gcm", k, b.subarray(0, IV_BYTES));
+        d.setAuthTag(b.subarray(IV_BYTES, IV_BYTES + TAG_BYTES));
+        d.setAAD(boundSystemTo(o, name));
+        return Buffer.concat([d.update(b.subarray(IV_BYTES + TAG_BYTES)), d.final()]).toString();
+      } catch {
+        throw new SecretRefused(`the secret ${name} can't be decrypted: its key or its row has changed`);
+      }
+    },
+
+    async put(o: SystemSecretOwner, name: string, value: string) {
+      checkName(name);
+      const bytes = Buffer.byteLength(value);
+      if (bytes > MAX_VALUE_BYTES) throw new SecretRefused(`a secret's value is at most ${MAX_VALUE_BYTES} bytes, and this is ${bytes}`);
+      const k = await master();
+      const iv = randomBytes(IV_BYTES);
+      const c = createCipheriv("aes-256-gcm", k, iv);
+      c.setAAD(boundSystemTo(o, name));
+      const sealed = Buffer.concat([c.update(value), c.final()]);
+      const stored = Buffer.concat([iv, c.getAuthTag(), sealed]);
+      db().query(
+        `INSERT INTO system_secrets (scope, owner_id, name, value, set_at) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (scope, owner_id, name) DO UPDATE SET value = excluded.value, set_at = excluded.set_at`
+      ).run(o.scope, o.owner_id, name, stored, Date.now());
+    },
+
+    delete(o: SystemSecretOwner, name: string) {
+      checkName(name);
+      db().query("DELETE FROM system_secrets WHERE scope = ? AND owner_id = ? AND name = ?").run(o.scope, o.owner_id, name);
+    },
+  };
+}
+export type SystemSecrets = ReturnType<typeof createSystemSecrets>;

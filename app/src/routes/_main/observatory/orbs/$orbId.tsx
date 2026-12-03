@@ -1,25 +1,31 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { killLevelState } from "@/controls/kills";
 import * as React from "react";
-import { AlertTriangle, ArrowUpRight, Cable, GitCommitHorizontal, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowUpRight, Cable, GitCommitHorizontal, KeyRound, Network } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
 import { useParams } from "@/hooks/navigation";
 import Link from "@/components/atoms/link";
+import { Tabs, TabsList, TabsTrigger } from "@/components/atoms/tabs";
+import { RightPane } from "@/components/molecules/right-pane";
+import { PaneToggles } from "@/components/molecules/header";
 import { Button } from "@/components/atoms/button";
+import { useUpdateOrb } from "@/api/hooks/use-orbs";
 import {
   useOrb,
   useOrbBalances,
+  useOrbAccount,
+  usdNumber,
   useOrbSecrets,
   useSectorKills,
   useSectorMissions,
   connectOrbRequest,
-  attachThreadRequest,
-  detachThreadRequest,
   putOrbSecretRequest,
   type OrbStatement,
 } from "@/api/hooks/use-orbs";
-import { ThreadPanel } from "@/components/molecules/thread-panel";
+import { ThreadPanel, ThreadSurface } from "@/components/molecules/thread-panel";
+import { useOrbSurfacesStore } from "@/stores/orb-surfaces-store";
 import type { Orb } from "@/types/orb";
 import type { UseThreadsResult } from "@/api/hooks/use-thread-registry";
 import { ArchiveOrbDialog } from "@/components/organisms/archive-orb-dialog";
@@ -33,7 +39,6 @@ import { HoldingsCarousel } from "@/components/molecules/holdings-carousel";
 import { useThreadRegistry } from "@/api/hooks/use-thread-registry";
 import { declaredTrade, cantDoLines } from "@/orbs/gaps";
 import { capabilityLines } from "@/threads/install";
-import { detachable } from "@/orbs/threads";
 import { getApiErrorMessage } from "@/api/client";
 import { ErrorState } from "@/components/molecules/data-surface";
 import { useRedirectOnForeignSector } from "@/hooks/use-sector-scope";
@@ -129,6 +134,7 @@ function OrbDetailPage() {
   const isLoading = orbState.status === "loading";
 
   const balances = useOrbBalances(orb && orb.state !== "created" ? orb.id : undefined);
+  const venueTotals = useOrbAccount(orb && orb.state !== "created" ? orb.id : undefined);
   const kills = useSectorKills(orb ? orb.sector_id : undefined);
   const missions = useSectorMissions(orb ? orb.sector_id : undefined);
   const deployments = useDeployments(orb ? orb.sector_id : undefined);
@@ -136,9 +142,16 @@ function OrbDetailPage() {
   const queryClient = useQueryClient();
 
   const [activeTab, setActiveTab] = React.useState<OrbTab | null>(null);
-  const [manageAccountOpen, setManageAccountOpen] = React.useState(false);
+  const {
+    open: surfacesOpen,
+    setOpen: setSurfacesOpen,
+  } = useOrbSurfacesStore();
   const [archiveOpen, setArchiveOpen] = React.useState(false);
-  const [attachName, setAttachName] = React.useState("");
+  // What the right pane shows: nothing chosen yet (the picker), a thread's own UI, or the connect panel.
+  const [surface, setSurface] = React.useState<{ kind: "thread"; hash: string; name: string } | { kind: "connect" } | null>(null);
+  React.useEffect(() => {
+    if (surfacesOpen) setSurface(null);
+  }, [surfacesOpen]);
   const orbSecrets = useOrbSecrets(Number.isFinite(orbId) ? orbId : undefined);
   const [secretThread, setSecretThread] = React.useState("");
   const [secretName, setSecretName] = React.useState("");
@@ -148,10 +161,17 @@ function OrbDetailPage() {
 
   React.useEffect(() => {
     setActiveTab(null);
-    setManageAccountOpen(false);
+    setSurfacesOpen(false);
   }, [orbId]);
 
   useRedirectOnForeignSector(orb?.sector_id, "/observatory/orbs");
+
+  // An orb waiting for credentials opens its thread's panel, where the thread asks for them.
+  const orbWaiting = orb?.state === "created";
+  React.useEffect(() => {
+    if (orbWaiting) setSurfacesOpen(true);
+  }, [orbId, orbWaiting, setSurfacesOpen]);
+
 
   const tradesState = useTrades(orb ? orb.sector_id : null);
   const trades = tradesState.status === "ready" ? tradesState.data : [];
@@ -310,7 +330,9 @@ function OrbDetailPage() {
 
   const isThreadCustody = !orb.address && (netRelease?.custody === "thread" || declaredFields.length > 0);
 
-  const balanceUsd = balances.status === "ready" ? totalStatementUsd(balances.data) : null;
+  // The venue's own account value when it states one (statement rule 5); otherwise Agentix's valuation of the holdings.
+  const venueEquity = usdNumber(venueTotals.data?.account.equity_usd);
+  const balanceUsd = venueEquity ?? (balances.status === "ready" ? totalStatementUsd(balances.data) : null);
   const balanceText = balanceUsd !== null ? formatCompactUsd(balanceUsd, false) : "—";
   const balanceFull = balanceUsd !== null ? formatFullUsd(balanceUsd, false) : undefined;
 
@@ -348,18 +370,13 @@ function OrbDetailPage() {
       : [];
 
   const storedSecrets = orbSecrets.status === "ready" ? orbSecrets.data : [];
-  const hasConnectPanel = Boolean(netRelease?.hash && netRelease.panels?.includes("connect"));
+  const hasConnectPanel = Boolean(netRelease?.hash && (netRelease.ui ?? netRelease.panels)?.includes("connect"));
   const showConnectionSection = Boolean(
     orb.address ||
       hasConnectPanel ||
       declaredFields.length > 0 ||
       storedSecrets.length > 0 ||
       (isUnconnected && orb.last_error),
-  );
-  const attachableExtensions = registryList.filter(
-    (r) =>
-      r.kind === "extension" &&
-      !(orb.threads ?? []).some((a) => a.name === r.name && a.state === "attached"),
   );
   const declaredCapabilityLines = (orb.threads ?? []).flatMap((a) => {
     const release = registryList.find((r) => r.hash === a.release_hash);
@@ -376,6 +393,53 @@ function OrbDetailPage() {
         { id: "threads", label: "Threads" },
         { id: "settings", label: "Settings" },
       ];
+
+  // What the orb card already knows, posted to each thread surface's panel:
+  // name/state from the orb, the header's balance total (formatted as it
+  // shows), the latest statement time, and the number of holdings rows.
+  const threadPanelData: Record<string, unknown> = {
+    name: orb.name,
+    state: orb.state,
+    balance_usd: balances.status === "ready" ? balanceText : undefined,
+    as_of:
+      balances.status === "ready" && balances.data.as_of != null
+        ? new Date(balances.data.as_of).toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+            second: "2-digit",
+          })
+        : undefined,
+    holdings_count: balances.status === "ready" ? holdingRows.length : undefined,
+  };
+
+  // The right panel opens empty, on a list of what it can show (like an editor's "open a surface"): the orb's
+  // one thread, its network thread, by its own UI; and, while the orb waits for credentials, Connect.
+  const networkAttachment = (orb.threads ?? []).find((t) => t.state === "attached" && t.role === "network");
+  const surfaceChoices = (networkAttachment ? [networkAttachment] : []).map((t) => {
+    const ui = registryList.find((r) => r.hash === t.release_hash)?.ui;
+    return { hash: t.release_hash, name: t.name, ui, hasPanel: ui == null || ui.includes("orb") || ui.includes("card") };
+  });
+  const chosen = surface?.kind === "thread" ? surfaceChoices.find((c) => c.hash === surface.hash) : undefined;
+  const threadPane = !networkAttachment ? null : surface === null ? (
+    <SurfacePicker
+      connect={isUnconnected && hasConnectPanel}
+      choices={surfaceChoices}
+      onPick={(c) => setSurface(c === "connect" ? { kind: "connect" } : { kind: "thread", hash: c.hash, name: c.name })}
+    />
+  ) : surface.kind === "connect" ? (
+    <ThreadPanel
+      fill
+      hash={networkAttachment.release_hash}
+      panel="connect"
+      data={{ name: orb.name, state: orb.state }}
+      onAsk={() => {
+        setActiveTab("settings");
+        window.setTimeout(() => firstSecretInputRef.current?.focus(), 0);
+      }}
+    />
+  ) : (
+    <ThreadSurface key={surface.hash} fill hash={surface.hash} data={threadPanelData} ui={chosen?.ui} />
+  );
 
   return (
     <div className="flex min-h-0 flex-1">
@@ -401,7 +465,7 @@ function OrbDetailPage() {
             <div className="mt-5 flex flex-wrap items-end justify-between gap-6">
               <div>
                 <p className="font-mono text-[10px] font-semibold tracking-[0.12em] text-muted-foreground/80 uppercase">
-                  Balance
+                  Balance{venueEquity !== null ? ` · as ${networkThreadName} states it` : ""}
                 </p>
                 <div
                   title={balanceFull}
@@ -413,9 +477,9 @@ function OrbDetailPage() {
 
               <Button
                 size="sm"
-                variant={manageAccountOpen ? "secondary" : "outline"}
-                aria-expanded={manageAccountOpen}
-                onClick={() => setManageAccountOpen((open) => !open)}
+                variant={surfacesOpen ? "secondary" : "outline"}
+                aria-expanded={surfacesOpen}
+                onClick={() => setSurfacesOpen(true)}
               >
                 Manage Account
               </Button>
@@ -430,7 +494,7 @@ function OrbDetailPage() {
               <AlertTriangle className="size-4 shrink-0" />
               <span>
                 {orbKills.length === 1
-                  ? "Trading halted"
+                  ? killLevelState(orbKills[0]?.level)
                   : `${orbKills.length} standing kills`}
               </span>
             </div>
@@ -445,28 +509,16 @@ function OrbDetailPage() {
         ) : null}
 
         {/* Attached Tab Bar — matches OrbCard's recessed footer surface */}
-        <nav
-          aria-label="Orb sections"
-          className="flex items-center gap-6 border-t border-border/60 bg-muted/35 px-6 dark:bg-black/20"
-        >
-          {tabs.map((tab) => {
-            const active = resolvedTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveTab(tab.id)}
-                className={cn(
-                  "relative -mb-px cursor-pointer py-2.5 text-[13px] transition-colors",
-                  active
-                    ? "font-semibold text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-primary"
-                    : "font-medium text-muted-foreground/80 hover:text-foreground",
-                )}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
+        <div className="flex items-center border-t border-border/60 bg-muted/35 px-6 dark:bg-black/20">
+          <Tabs value={resolvedTab} onValueChange={(v) => setActiveTab(v as OrbTab)}>
+            <TabsList variant="line" className="h-10 gap-6" aria-label="Orb sections">
+              {tabs.map((tab) => (
+                <TabsTrigger key={tab.id} value={tab.id} className="text-[13px]">
+                  {tab.label}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
 
           {!isUnconnected && orbMetrics.totalTrades > 0 ? (
             <Link
@@ -477,7 +529,7 @@ function OrbDetailPage() {
               <ArrowUpRight className="size-3.5" />
             </Link>
           ) : null}
-        </nav>
+        </div>
       </header>
 
       {/* TAB 1: ACCOUNT */}
@@ -660,62 +712,10 @@ function OrbDetailPage() {
                       {release?.trusted_by ? ` · trusted by ${release.trusted_by}` : ""}
                     </p>
                   </div>
-                  {detachable(a) ? (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="text-xs text-muted-foreground hover:text-foreground"
-                      onClick={() =>
-                        void detachThreadRequest(orb.id, a.id)
-                          .then(() => {
-                            toast.success(`Detached ${a.name}`);
-                            void queryClient.invalidateQueries({ queryKey: ["orb", orb.id] });
-                          })
-                          .catch((e) => toast.error(getApiErrorMessage(e, "Could not detach.")))
-                      }
-                    >
-                      Detach
-                    </Button>
-                  ) : null}
                 </li>
               );
             })}
           </ul>
-
-          {attachableExtensions.length > 0 ? (
-            <div className="mt-6 flex max-w-md gap-2">
-              <select
-                aria-label="Thread to attach"
-                value={attachName}
-                onChange={(e) => setAttachName(e.target.value)}
-                className="h-9 w-full rounded-lg border border-input bg-card px-3 text-sm"
-                data-testid="attach-select"
-              >
-                <option value="">Add extension…</option>
-                {attachableExtensions.map((r) => (
-                  <option key={r.hash} value={r.name}>
-                    {r.name} v{r.version}
-                  </option>
-                ))}
-              </select>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={!attachName}
-                onClick={() =>
-                  void attachThreadRequest(orb.id, attachName)
-                    .then(() => {
-                      toast.success(`Attached ${attachName}`);
-                      setAttachName("");
-                      void queryClient.invalidateQueries({ queryKey: ["orb", orb.id] });
-                    })
-                    .catch((e) => toast.error(getApiErrorMessage(e, "Could not attach.")))
-                }
-              >
-                Attach
-              </Button>
-            </div>
-          ) : null}
 
           <div className="mt-7 max-w-2xl space-y-3">
             {declaredCapabilityLines.length > 0 ? (
@@ -739,6 +739,7 @@ function OrbDetailPage() {
       {/* TAB 3: SETTINGS / CONNECT */}
       {resolvedTab === "settings" ? (
         <div className="flex flex-col gap-10 px-6 pt-1 pb-10">
+          {orb.state !== "archived" ? <OrbNameSection orbId={orb.id} name={orb.name} /> : null}
           {showConnectionSection ? (
             <section>
               <div className="max-w-md space-y-5">
@@ -758,14 +759,6 @@ function OrbDetailPage() {
 
                 {hasConnectPanel || declaredFields.length > 0 || storedSecrets.length > 0 ? (
                   <div className="space-y-4" data-testid="orb-secrets">
-                    {hasConnectPanel && netRelease?.hash ? (
-                      <ThreadPanel
-                        hash={netRelease.hash}
-                        panel="connect"
-                        data={{ name: orb.name, state: orb.state }}
-                        onAsk={() => firstSecretInputRef.current?.focus()}
-                      />
-                    ) : null}
 
                     {storedSecrets.length > 0 ? (
                       <div className="space-y-1">
@@ -799,7 +792,7 @@ function OrbDetailPage() {
                                 id={`secret-${fieldKey}`}
                                 type="password"
                                 autoComplete="new-password"
-                                placeholder={field.placeholder ?? field.label}
+                                placeholder={field.placeholder ? undefined : field.label}
                                 value={declaredSecrets[fieldKey] ?? ""}
                                 onChange={(e) =>
                                   setDeclaredSecrets((prev) => ({
@@ -809,6 +802,11 @@ function OrbDetailPage() {
                                 }
                                 className="h-10 w-full rounded-lg border border-input bg-card px-3 text-sm focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:outline-none"
                               />
+                              {field.placeholder ? (
+                                <p className="text-xs text-muted-foreground break-words whitespace-pre-wrap">
+                                  {field.placeholder}
+                                </p>
+                              ) : null}
                             </div>
                           );
                         })}
@@ -969,85 +967,35 @@ function OrbDetailPage() {
         </div>
       </div>
 
-      {/* Dockable right pane drawer (matches MissionPaneDrawer) */}
-      {manageAccountOpen ? (
-        <aside
-          aria-label="Manage Account"
-          data-testid="orb-manage-account-drawer"
-          className="sticky top-0 flex h-[calc(100svh-2.75rem)] w-[380px] shrink-0 flex-col border-l border-border/80 bg-card/75 backdrop-blur-xl"
-        >
-          <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-border/60 px-3">
-            <span className="text-xs font-medium text-foreground">Manage Account</span>
-            <button
-              type="button"
-              onClick={() => setManageAccountOpen(false)}
-              title="Close drawer"
-              aria-label="Close drawer"
-              className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-            >
-              <X className="size-3.5" />
-            </button>
-          </div>
-
-          <div className="flex flex-1 flex-col gap-6 overflow-y-auto p-4 text-xs">
-            <div className="space-y-2 rounded-xl border border-border/60 bg-background/50 p-3.5">
-              <div className="flex items-baseline justify-between gap-2">
-                <span className="font-medium text-foreground">{orb.name}</span>
-                <span className="font-mono text-[11px] text-muted-foreground">
-                  {networkThreadName}
-                </span>
-              </div>
-              <div className="font-outfit text-2xl font-normal tracking-[-0.02em] tabular-nums text-foreground">
-                {balanceText}
-              </div>
-              {orb.address ? (
-                <p className="break-all font-mono text-[11px] text-muted-foreground">
-                  {orb.address}
-                </p>
-              ) : null}
-            </div>
-
-            <div className="space-y-1.5">
-              <SectionLabel>Quick actions</SectionLabel>
-              <div className="mt-2 flex flex-col gap-1.5">
-                {showConnectionSection ? (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="justify-start text-xs"
-                    onClick={() => {
-                      setActiveTab("settings");
-                      setManageAccountOpen(false);
-                    }}
-                  >
-                    {isThreadCustody ? "Credentials & connection" : "Wallet & connection"}
-                  </Button>
-                ) : null}
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="justify-start text-xs"
-                  onClick={() => {
-                    setActiveTab("threads");
-                    setManageAccountOpen(false);
-                  }}
+      {/* Right panel: the network thread's own UI, top to bottom */}
+      {surfacesOpen && threadPane ? (
+        <RightPane
+          label="Manage account"
+          testId="orb-thread-panel"
+          width={380}
+          toggles={<PaneToggles />}
+          title={
+            surface === null ? (
+              <span className="truncate text-[13px] font-medium text-foreground">Manage account</span>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setSurface(null)}
+                  aria-label="Back to the list"
+                  className="relative -ml-1.5 grid size-7 shrink-0 cursor-pointer place-items-center rounded-md text-muted-foreground transition-[background-color,color,scale] after:absolute after:-inset-1.5 hover:bg-sidebar-accent/60 hover:text-foreground active:scale-[0.96]"
                 >
-                  Threads ({(orb.threads ?? []).length})
-                </Button>
-                {orb.state !== "archived" ? (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="justify-start text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
-                    onClick={() => setArchiveOpen(true)}
-                  >
-                    Archive orb
-                  </Button>
-                ) : null}
-              </div>
-            </div>
-          </div>
-        </aside>
+                  <ArrowLeft className="size-3.5" />
+                </button>
+                <span className="truncate text-[13px] font-medium text-foreground">
+                  {surface.kind === "connect" ? "Connect" : surface.name}
+                </span>
+              </>
+            )
+          }
+        >
+          {threadPane}
+        </RightPane>
       ) : null}
 
       <ArchiveOrbDialog
@@ -1088,5 +1036,114 @@ function PhaseGaps({
         ))}
       </ul>
     </details>
+  );
+}
+
+/** Settings → Name. Strategies name an orb by its id, so a rename changes only what you read, never what trades. */
+function OrbNameSection({ orbId, name }: { orbId: number; name: string }) {
+  const [draft, setDraft] = React.useState(name);
+  React.useEffect(() => setDraft(name), [name]);
+  const update = useUpdateOrb(orbId);
+  const next = draft.trim();
+  const changed = next.length > 0 && next !== name;
+  const save = () => {
+    if (changed) update.mutate({ name: next });
+  };
+  return (
+    <section className="max-w-md space-y-2" data-testid="orb-name-section">
+      <SectionLabel>Name</SectionLabel>
+      <form
+        className="flex items-center gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save();
+        }}
+      >
+        <input
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") setDraft(name);
+          }}
+          aria-label="Orb name"
+          maxLength={60}
+          className="h-8 min-w-0 flex-1 rounded-md border border-input bg-transparent px-2.5 text-sm text-foreground outline-none transition-[border-color,box-shadow] focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40"
+          data-testid="orb-name-input"
+        />
+        <Button type="submit" size="sm" variant="outline" disabled={!changed || update.isPending}>
+          {update.isPending ? "Saving…" : "Rename"}
+        </Button>
+      </form>
+      <p className="text-xs text-muted-foreground">
+        Strategies point at this orb by its id (#{orbId}), so renaming it changes nothing they do.
+      </p>
+    </section>
+  );
+}
+
+/** The orb pane's empty state: what it can show, one row each, with a number key for each (1–9). */
+function SurfacePicker({
+  connect,
+  choices,
+  onPick,
+}: {
+  connect: boolean;
+  choices: { hash: string; name: string; hasPanel: boolean }[];
+  onPick: (c: "connect" | { hash: string; name: string }) => void;
+}) {
+  const rows: { key: string; label: string; sub: string; icon: React.ElementType; enabled: boolean; pick: () => void }[] = [
+    ...(connect ? [{ key: "connect", label: "Connect", sub: "credentials", icon: KeyRound, enabled: true, pick: () => onPick("connect") }] : []),
+    ...choices.map((c) => ({
+      key: c.hash,
+      label: c.name,
+      sub: c.hasPanel ? "network" : "no panel",
+      icon: Network,
+      enabled: c.hasPanel,
+      pick: () => onPick({ hash: c.hash, name: c.name }),
+    })),
+  ];
+  React.useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+      const i = Number(e.key) - 1;
+      const row = Number.isInteger(i) && i >= 0 ? rows[i] : undefined;
+      if (row?.enabled) {
+        e.preventDefault();
+        row.pick();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+  return (
+    <div className="grid flex-1 place-items-center px-6" data-testid="orb-surface-picker">
+      <div className="w-full max-w-[280px]">
+        <p className="mb-3 text-center text-[13px] font-medium text-foreground">Open a surface</p>
+        <ul className="space-y-0.5">
+          {rows.map((r, i) => (
+            <li key={r.key}>
+              <button
+                type="button"
+                disabled={!r.enabled}
+                onClick={r.pick}
+                data-testid={`orb-surface-${r.label}`}
+                className="flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-left text-[13px] text-foreground transition-colors hover:bg-sidebar-accent/60 focus-visible:bg-sidebar-accent/60 focus-visible:outline-none disabled:cursor-default disabled:text-muted-foreground disabled:hover:bg-transparent"
+              >
+                <r.icon className="size-4 shrink-0 text-muted-foreground" />
+                <span className="truncate">{r.label}</span>
+                <span className="truncate text-xs text-muted-foreground">{r.sub}</span>
+                {i < 9 ? (
+                  <kbd className="ml-auto grid size-5 shrink-0 place-items-center rounded border border-sidebar-border font-sans text-[10px] text-muted-foreground">
+                    {i + 1}
+                  </kbd>
+                ) : null}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
   );
 }

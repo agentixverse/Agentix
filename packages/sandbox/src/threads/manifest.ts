@@ -1,5 +1,5 @@
 /**
- * agx.json as a schema: identity, network or requires, capabilities, account sentence, hosts, permissions, contributes, ui, backtest.
+ * agx.json as a schema: identity, network (or none, for a data thread), capabilities, account sentence, hosts, permissions, contributes, ui, backtest.
  *
  * Owns:    —
  * Offers:  Manifest, parseStored, kindOf, fitsNetwork, isSimulated, servesQuotes, asksForNothingNew
