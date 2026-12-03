@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { generateKeyPairSync } from "node:crypto";
 import { createPublicClient, http, parseTransaction, recoverTransactionAddress } from "viem";
+import { evm } from "../src/chain-types";
 import {
   localEnginePlugin,
   decryptLocalExportedKey,
@@ -32,13 +33,13 @@ describe("local engine", () => {
     const health = await session.health();
     expect(health.ok).toBe(true);
 
-    const acc1 = await session.createAccount({
-      family: "eip155",
+    const acc1 = await session.createAddress({
+      chainType: "eip155",
       label: "Treasury",
       idempotencyKey: "idem-local-1",
     });
-    const acc2 = await session.createAccount({
-      family: "eip155",
+    const acc2 = await session.createAddress({
+      chainType: "eip155",
       label: "Treasury",
       idempotencyKey: "idem-local-1",
     });
@@ -46,11 +47,11 @@ describe("local engine", () => {
     expect(acc1.engineRef).toBe(acc2.engineRef);
     expect(acc1.address.startsWith("0x")).toBe(true);
 
-    // Prepare EIP-1559 tx
-    const prepared = await session.prepare({
+    // Build + sign EIP-1559 tx
+    const unsigned = await evm.build({
       account: acc1,
-      chain: "eip155:31337",
-      calls: [
+      network: "eip155:31337",
+      payload: [
         {
           to: acc1.address,
           value: 0n,
@@ -58,19 +59,21 @@ describe("local engine", () => {
         },
       ],
       nonce: 0,
-      gasLimit: 21_000n,
-      maxFeePerGas: 1_000_000_000n,
-      maxPriorityFeePerGas: 1_000_000_000n,
+      fees: {
+        gasLimit: 21_000n,
+        maxFeePerGas: 1_000_000_000n,
+        maxPriorityFeePerGas: 1_000_000_000n,
+      },
     });
+    const signed = await session.sign!("eip155", unsigned);
 
-    expect(prepared.broadcast).toBe("host");
-    expect(prepared.signedBytes).toBeDefined();
-    expect(prepared.id).toBe(prepared.txHash!);
+    expect(signed.signedBytes).toBeDefined();
+    expect(signed.id).toBeDefined();
 
-    const parsed = parseTransaction(prepared.signedBytes! as `0x02${string}`);
+    const parsed = parseTransaction(signed.signedBytes as `0x02${string}`);
     expect(parsed.chainId).toBe(31337);
     const recovered = await recoverTransactionAddress({
-      serializedTransaction: prepared.signedBytes as `0x02${string}`,
+      serializedTransaction: signed.signedBytes as `0x02${string}`,
     });
     expect(recovered.toLowerCase()).toBe(acc1.address.toLowerCase());
 
@@ -103,9 +106,9 @@ describe("local engine", () => {
         }),
       });
       const sendHash = await client.sendRawTransaction({
-        serializedTransaction: prepared.signedBytes!,
+        serializedTransaction: signed.signedBytes,
       });
-      expect(sendHash.toLowerCase()).toBe(prepared.txHash!.toLowerCase());
+      expect(sendHash.toLowerCase()).toBe(signed.id.toLowerCase());
     } finally {
       anvil.kill();
     }
@@ -190,8 +193,8 @@ describe("openfort engine (HTTP-edge mocked)", () => {
       const health = await session.health();
       expect(health.ok).toBe(true);
 
-      const account = await session.createAccount({
-        family: "eip155",
+      const account = await session.createAddress({
+        chainType: "eip155",
         label: "Treasury",
         idempotencyKey: "idem-openfort-42",
       });
@@ -210,5 +213,61 @@ describe("openfort engine (HTTP-edge mocked)", () => {
     } finally {
       server.stop(true);
     }
+  });
+
+  test("evm.build() + local.sign() is byte-identical to prior prepare() for single, batch, and 7702-auth", async () => {
+    const PK = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
+    const ADDR = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266" as const;
+    const REF = `local_${ADDR.toLowerCase()}`;
+    const secrets = createMemorySecretStore();
+    await secrets.set(`wallet:local:key:${REF}`, PK);
+    const session = localEnginePlugin.connect({ config: {}, secrets });
+    const account = { engineRef: REF, address: ADDR, family: "eip155" as const, accountType: "eip7702" as const };
+
+    const single = await session.sign!(
+      "eip155",
+      await evm.build({
+        account,
+        network: "eip155:177",
+        payload: [{ to: "0x1111111111111111111111111111111111111111", data: "0x", value: 1000n }],
+        nonce: 7,
+      }),
+    );
+    expect(single.id).toBe("0x107106472e9b20977f003d326c28951c988075f41c71cfa312888fc71fd91850");
+    expect(single.signedBytes).toBe(
+      "0x02f86d81b107843b9aca00843b9aca008252089411111111111111111111111111111111111111118203e880c080a05fb34196c5aa6e12eb5c0428ff6fc8cbf25ab0d98417d4e4122b9665871fca0ea07aa43cbb39f9eb9c43e54cc146fb92f1c298f77ca3e00daa664c8567c17b3c5e",
+    );
+
+    const batch = await session.sign!(
+      "eip155",
+      await evm.build({
+        account,
+        network: "eip155:177",
+        payload: [
+          { to: "0x1111111111111111111111111111111111111111", data: "0xdeadbeef", value: 0n },
+          { to: "0x2222222222222222222222222222222222222222", data: "0x", value: 5n },
+        ],
+        nonce: 8,
+      }),
+    );
+    expect(batch.id).toBe("0x233a699184c289a9077825dc7471b55df435b7a811cee86ce5f36bed5a80d8db");
+    expect(batch.signedBytes).toBe(
+      "0x02f9027281b108843b9aca00843b9aca008307a12094f39fd6e51aad88f6f4ce6ab8827279cfffb9226680b90204e9ae5c530100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004000000000000000000000000000000000000000000000000000000000000001a000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000004000000000000000000000000000000000000000000000000000000000000000e00000000000000000000000001111111111111111111111111111111111111111000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000600000000000000000000000000000000000000000000000000000000000000004deadbeef000000000000000000000000000000000000000000000000000000000000000000000000000000002222222222222222222222222222222222222222000000000000000000000000000000000000000000000000000000000000000500000000000000000000000000000000000000000000000000000000000000600000000000000000000000000000000000000000000000000000000000000000c080a002463b2d23c72768557018d0893e7d92e955b47dfeafe44ec2b5ca43332ee83aa06b8fd0abd7dff02228ea2ea521310c4ee622880d919da462e4e28b3485b2c721",
+    );
+
+    const auth = await session.sign!(
+      "eip155",
+      await evm.build({
+        account,
+        network: "eip155:177",
+        payload: [{ to: "0x1111111111111111111111111111111111111111", data: "0xdeadbeef", value: 0n }],
+        nonce: 9,
+        authorization: [{ chainId: 177, address: "0x4444444444444444444444444444444444444444", nonce: 10 }],
+      }),
+    );
+    expect(auth.id).toBe("0xf30c7db8105d26e8a56c8f700e943a2bb4e7426d05842ca8778383fc4bde9edc");
+    expect(auth.signedBytes).toBe(
+      "0x04f9023181b109843b9aca00843b9aca008307a12094f39fd6e51aad88f6f4ce6ab8827279cfffb9226680b90164e9ae5c530100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000200000000000000000000000001111111111111111111111111111111111111111000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000600000000000000000000000000000000000000000000000000000000000000004deadbeef00000000000000000000000000000000000000000000000000000000c0f85df85b81b19444444444444444444444444444444444444444440a80a08bac29baf99b0545b7fc1a8cf325deddfccd7f553f071263f7ba2d11c5ee8935a0609b6cd4a88f4f26dfa3fb70cc020b2d9bbb687835b7d7fce72bcee8321efd3180a092d5571ef7f11b05390604befb4e5b246ef6353112b698f360cb2549174d0413a04784497ffaebb2e3e6ceb46e9b3920c34b890659b74c4ef6f10cf15a99ab19c7",
+    );
   });
 });

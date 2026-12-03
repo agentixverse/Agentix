@@ -242,9 +242,13 @@ export function createHost(config: Config, deps: Deps = {}) {
         masterKey: deps.masterKey ?? (() => keychainKey(config.dataDir)),
       }),
     });
+    // Boot-time retired addresses check (wallet-folders.md section 8): raises sector-less issue if any retired address holds balance.
+    void treasurySvc.checkRetiredAddressesBalances().catch((e) =>
+      log("retired-addresses-check-error", { message: e instanceof Error ? e.message : String(e) }),
+    );
     const hostSign = createHostSignHandler({
       db: () => db,
-      getEngineForTreasury: treasurySvc.getEngineForTreasury,
+      getEngineForConnection: treasurySvc.getEngineForConnection,
       invocations: walletInvocations,
       onJournal: (entry) => {
         if (!db) return;

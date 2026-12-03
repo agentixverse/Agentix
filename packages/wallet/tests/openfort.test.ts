@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { SecretStore } from "../src/engine";
+import { evm } from "../src/chain-types";
 import { openfortEnginePlugin } from "../src/engines/openfort";
 
 function makeMemorySecrets(): SecretStore {
@@ -124,23 +125,23 @@ describe("OpenfortEngineSession per-connection isolation (M1, P1)", () => {
         secrets: makeMemorySecrets(),
       });
 
-      // Start session A's prepare() with an authorizationList (triggers 2 openfortSign calls)
-      const preparePromise = sessionA.prepare({
-        chain: "eip155:177",
+      // Start session A's build() + sign() with an authorizationList (triggers 2 openfortSign calls)
+      const unsignedA = await evm.build({
+        network: "eip155:177",
         account: {
           engineRef: "acc-a",
           address: "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           family: "eip155",
           accountType: "eip7702",
         },
-        calls: [
+        payload: [
           {
             to: "0x3333333333333333333333333333333333333333",
             data: "0x",
             value: 1n,
           },
         ],
-        authorizationList: [
+        authorization: [
           {
             address: "0x4444444444444444444444444444444444444444",
             chainId: 177,
@@ -148,18 +149,19 @@ describe("OpenfortEngineSession per-connection isolation (M1, P1)", () => {
           },
         ],
       });
+      const preparePromise = sessionA.sign!("eip155", unsignedA);
 
       // Wait until session A's first sign is in flight, then run session B's createAccount()
       await waitForFirstSign;
-      const accountB = await sessionB.createAccount({
-        family: "eip155",
+      const accountB = await sessionB.createAddress({
+        chainType: "eip155",
         label: "session-b-account",
         idempotencyKey: "idem-b-1",
       });
-      const preparedA = await preparePromise;
+      const signedA = await preparePromise;
 
       expect(accountB.engineRef).toBe("acc-b");
-      expect(preparedA.txHash).toBeDefined();
+      expect(signedA.id).toBeDefined();
 
       const aRequests = captured.filter((r) => r.path === "/v2/accounts/backend/acc-a/sign");
       const bRequests = captured.filter((r) => r.path === "/v2/accounts/backend");

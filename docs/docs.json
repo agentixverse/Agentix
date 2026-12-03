@@ -338,6 +338,13 @@
             ]
           },
           {
+            "group": "Wallet",
+            "pages": [
+              "reference/wallet/chain-types",
+              "reference/wallet/engines"
+            ]
+          },
+          {
             "group": "The app",
             "pages": [
               "reference/app/screens"

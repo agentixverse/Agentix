@@ -1,0 +1,70 @@
+---
+title: "Chain types"
+description: "The ChainType plug point: what differs between kinds of chain, registered by CAIP-2 namespace."
+---
+
+<Note>**Built, for EVM (`eip155`),** in build plan 12.3k. Solana (`solana`) arrives in 12.3l. [How to read the spec](/reference/conventions).</Note>
+
+A **chain type** is everything that differs between kinds of chain (address format, asset naming, transaction building, simulation, on-chain guard, node RPC, and thread provider). One module per [CAIP-2](https://chainagnostic.org/CAIPs/caip-2) namespace lives in `packages/wallet/src/chain-types/` and registers in `chainTypeOf(network)` / `listChainTypes()`.
+
+Agentix's wallet calls (`createOrbAddress`, `addNetwork`, `transfer`, `recover`, `balances`, `depositAddress`, and the signing pipeline) call only this interface. They never import chain-specific code.
+
+## Interface (`ChainType`)
+
+Defined in `packages/wallet/src/chain-types/types.ts`:
+
+| Method | Input | Returns / Refuses |
+|---|---|---|
+| `namespace` | — | CAIP-2 namespace (`"eip155"` \| `"solana"`). |
+| `parseAddress(raw)` | `string` | Canonical address string. Throws on an invalid address. |
+| `formatAddress(addr)` | `string` | Canonical display form (EVM: EIP-55 checksummed). Throws on invalid address. |
+| `assetOf(name)` | `string` | `ChainAsset` (`{ network, kind: "native" }` or `{ network, kind: "token", address }`), or `null` if not this namespace. |
+| `assetName(asset)` | `ChainAsset` | House spelling (`native:<network>` or `erc20:<network>:<checksummed>`). Inverse of `assetOf`. |
+| `check({ payload, limits, allowedContracts })` | swap payload + limits + allowlist | `CheckResult`. Refuses (`WalletSignRefused`): `contract_not_allowed`, `spender_not_allowed`, `standalone_approve`, `approval_exceeds_max_in`. |
+| `guard({ payload, limits, checked, settings })` | checked payload + `GuardSettings` | Guarded payload (EVM: wraps with `AgentixCheck` snapshot, approve-0, `assertAllowanceZero`, `assertMinDelta`). |
+| `verify({ sim, limits, allowedContracts })` | simulation result + limits + allowlist | `void`. Refuses (`WalletSignRefused`): `unexpected_outflow`, `outflow_exceeds_max_in`, `unexpected_inflow`, `inflow_below_min_out`, `approval_event_unallowed`, `approval_event_exceeds_max_in`. |
+| `build({ node?, account, network, payload, nonce?, fees?, authorization? })` | payload + account + network + nonce/fees | Unsigned transaction object (`UnsignedEvmTx` for EVM). |
+| `buildTransfer({ asset, to, amount })` | `ChainAsset`, recipient, bigint base units | Transfer payload (`Call[]` for EVM: native transfer or ERC-20 `transfer(address,uint256)`). |
+| `simulate({ node, account, payload, guard? })` | node + account + payload | `SimulationResult` (EVM: `eth_simulateV1` with optional 7702 delegation override). |
+| `submit({ node, signedBytes })` | node + signed hex bytes | Transaction hash / handle string. |
+| `status({ node, handle })` | node + handle | `{ status: SendStatus, receipt: ChainReceipt \| null }`. |
+| `resend({ node, handle, signedBytes? })` | node + handle + optional signed bytes | Queries `status`; if unknown to the node and `signedBytes` are given, re-sends the exact stored bytes. |
+| `balanceOf({ node, asset, owner })` | node + asset + owner address | `bigint` base-unit balance. |
+| `decimalsOf({ node, asset, explicitDecimals? })` | node + asset + optional override | `number` decimals (native: 18 on EVM; token: `decimals()` RPC). |
+| `nextNonce({ node, account })` | node + account | Next pending transaction nonce (`eth_getTransactionCount(address, "pending")` on EVM). |
+| `estimateFee({ node })` | node | `FeeEstimate` (`{ maxFeePerGas, maxPriorityFeePerGas }`). |
+| `checkNetwork({ node, network, nativeCurrency?, explorerUrl? })` | node + CAIP-2 + metadata | `NetworkCheckResult` (`{ ok, chainId, supportsSimulateV1, latencyMs, detail }`). |
+| `provider({ network, deps })` | CAIP-2 network + host port | Chain-type wallet provider bound to one network (EVM: EIP-1193 / EIP-5792 provider). |
+
+## Registry
+
+`packages/wallet/src/chain-types/index.ts` maps CAIP-2 namespaces to modules:
+
+- `chainTypeOf("eip155:177")` extracts `"eip155"` and returns the `evm` module; throws for an unknown namespace.
+- `listChainTypes()` returns all registered modules.
+
+## Worked example: EVM (`eip155`)
+
+`packages/wallet/src/chain-types/evm/`:
+
+- **Addresses:** `parseAddress` and `formatAddress` validate 20-byte hex and return EIP-55 checksummed hex.
+- **Assets:** `native:eip155:<chainId>` and `erc20:eip155:<chainId>:<checksummed>`. The zero address resolves to `native`.
+- **Guard:** `AgentixCheck` wraps swap batches with `snapshot(outAsset)`, the thread's calls, `approve(spender, 0)` + `assertAllowanceZero(token, spender)` for every approval, and `assertMinDelta(outAsset, minOut)`.
+- **Fees:** `estimateFee` reads `eth_gasPrice` and returns `maxFeePerGas = gasPrice > 0n ? gasPrice * 2n : 2 gwei`, `maxPriorityFeePerGas = gasPrice > 0n ? gasPrice : 1 gwei`.
+- **Provider:** `evm.provider({ network, deps })` handles EIP-1193/EIP-5792 requests for a single network; `eth_chainId` answers that network's chain id.
+
+## Conformance
+
+Every registered module in `listChainTypes()` must pass `packages/wallet/tests/chain-type-conformance.test.ts`:
+
+1. `parseAddress` / `formatAddress` round-trip and reject malformed addresses.
+2. `assetOf` / `assetName` round-trip for native and token assets and return `null` for foreign namespaces.
+3. `check` refuses unallowed contracts, unallowed spenders, standalone approvals, and approvals above `maxIn`.
+4. `verify` refuses unexpected outflows, outflows above `maxIn`, unexpected inflows, inflows below `minOut`, and unallowed approval events.
+5. `buildTransfer` produces a valid payload for native and token transfers.
+
+## See also
+
+- [Engines](/reference/wallet/engines)
+- [The wallet](/reference/threads/bindings/wallet)
+- [Assets](/reference/threads/assets)

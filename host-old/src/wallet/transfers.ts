@@ -19,6 +19,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { MoneyWire } from "@agentix/kernel";
 import {
+  chainTypeOf,
   checksumAddress,
   computeIntentHash,
   settledStateOf,
@@ -39,7 +40,7 @@ export const ALLOWLIST_COOLING_OFF_MS = 86_400_000; // 24 hours
 const NATIVE_ZERO_ADDR = "0x0000000000000000000000000000000000000000";
 
 export interface AllowlistEntry {
-  treasuryAccountId: string;
+  sectorId: number;
   chain: string;
   address: string;
   label: string;
@@ -58,7 +59,7 @@ export interface AllowlistCheckResult {
 }
 
 type AllowlistRow = {
-  treasury_account_id: string;
+  sector_id: number;
   chain: string;
   address: string;
   label: string;
@@ -73,12 +74,12 @@ type OrbRow = {
   sector_mode: string;
 };
 
-type WalletAccountRow = {
+type OrbAddressRow = {
   id: string;
-  treasury_account_id: string;
-  role: string;
+  sector_id: number;
   orb_id: number | null;
-  family: string;
+  chain_type: string;
+  engine_connection_id: string;
   engine_ref: string;
   address: string;
   account_type: string;
@@ -99,7 +100,7 @@ function normalizeAddress(addr: string): Hex {
 function toAllowlistEntry(row: AllowlistRow, now: number): AllowlistEntry {
   const maturesAt = row.added_at + ALLOWLIST_COOLING_OFF_MS;
   return {
-    treasuryAccountId: row.treasury_account_id,
+    sectorId: row.sector_id,
     chain: row.chain,
     address: row.address,
     label: row.label,
@@ -112,20 +113,20 @@ function toAllowlistEntry(row: AllowlistRow, now: number): AllowlistEntry {
 
 export function listAllowlistAddresses(
   db: Database,
-  treasuryAccountId: string,
+  sectorId: number,
   now = Date.now(),
 ): AllowlistEntry[] {
   const rows = db
-    .query<AllowlistRow, [string]>(
-      "SELECT * FROM wallet_allowlist WHERE treasury_account_id = ? ORDER BY added_at DESC",
+    .query<AllowlistRow, [number]>(
+      "SELECT * FROM wallet_allowlist WHERE sector_id = ? ORDER BY added_at DESC",
     )
-    .all(treasuryAccountId);
+    .all(sectorId);
   return rows.map((r) => toAllowlistEntry(r, now));
 }
 
 export function addAllowlistAddress(
   db: Database,
-  treasuryAccountId: string,
+  sectorId: number,
   input: { chain: string; address: string; label: string; now?: number },
 ): AllowlistEntry {
   const normalized = normalizeAddress(input.address);
@@ -133,26 +134,26 @@ export function addAllowlistAddress(
   const now = input.now ?? Date.now();
 
   const existing = db
-    .query<AllowlistRow, [string, string, string]>(
-      "SELECT * FROM wallet_allowlist WHERE treasury_account_id = ? AND chain = ? AND address = ?",
+    .query<AllowlistRow, [number, string, string]>(
+      "SELECT * FROM wallet_allowlist WHERE sector_id = ? AND chain = ? AND address = ?",
     )
-    .get(treasuryAccountId, input.chain, normalized);
+    .get(sectorId, input.chain, normalized);
 
   if (existing) {
     db.query(
-      "UPDATE wallet_allowlist SET label = ? WHERE treasury_account_id = ? AND chain = ? AND address = ?",
-    ).run(label, treasuryAccountId, input.chain, normalized);
+      "UPDATE wallet_allowlist SET label = ? WHERE sector_id = ? AND chain = ? AND address = ?",
+    ).run(label, sectorId, input.chain, normalized);
     return toAllowlistEntry({ ...existing, label }, now);
   }
 
   db.query(
-    `INSERT INTO wallet_allowlist (treasury_account_id, chain, address, label, added_at)
+    `INSERT INTO wallet_allowlist (sector_id, chain, address, label, added_at)
      VALUES (?, ?, ?, ?, ?)`,
-  ).run(treasuryAccountId, input.chain, normalized, label, now);
+  ).run(sectorId, input.chain, normalized, label, now);
 
   return toAllowlistEntry(
     {
-      treasury_account_id: treasuryAccountId,
+      sector_id: sectorId,
       chain: input.chain,
       address: normalized,
       label,
@@ -164,32 +165,32 @@ export function addAllowlistAddress(
 
 export function removeAllowlistAddress(
   db: Database,
-  treasuryAccountId: string,
+  sectorId: number,
   chain: string,
   address: string,
 ): { removed: boolean } {
   const normalized = normalizeAddress(address);
   const res = db
     .query(
-      "DELETE FROM wallet_allowlist WHERE treasury_account_id = ? AND chain = ? AND address = ?",
+      "DELETE FROM wallet_allowlist WHERE sector_id = ? AND chain = ? AND address = ?",
     )
-    .run(treasuryAccountId, chain, normalized);
+    .run(sectorId, chain, normalized);
   return { removed: res.changes > 0 };
 }
 
 export function isAllowlistedAndMature(
   db: Database,
-  treasuryAccountId: string,
+  sectorId: number,
   chain: string,
   address: string,
   now = Date.now(),
 ): AllowlistCheckResult {
   const normalized = normalizeAddress(address);
   const row = db
-    .query<AllowlistRow, [string, string, string]>(
-      "SELECT * FROM wallet_allowlist WHERE treasury_account_id = ? AND chain = ? AND address = ?",
+    .query<AllowlistRow, [number, string, string]>(
+      "SELECT * FROM wallet_allowlist WHERE sector_id = ? AND chain = ? AND address = ?",
     )
-    .get(treasuryAccountId, chain, normalized);
+    .get(sectorId, chain, normalized);
 
   if (!row) {
     return {
@@ -401,8 +402,8 @@ function assertLiveOrb(orb: OrbRow): void {
   }
 }
 
-function toAccountRef(row: WalletAccountRow): AccountRef {
-  const family: Family = row.family === "solana" ? "solana" : "eip155";
+function toAccountRef(row: OrbAddressRow): AccountRef {
+  const family: Family = row.chain_type === "solana" ? "solana" : "eip155";
   const accountType: AccountRef["accountType"] =
     row.account_type === "smart-4337" || row.account_type === "eip7702"
       ? row.account_type
@@ -669,49 +670,52 @@ async function executeOnChainTransfer(input: {
     const maxFeePerGas = gasPrice > 0n ? gasPrice * 2n : 2_000_000_000n;
     const maxPriorityFeePerGas = gasPrice > 0n ? gasPrice : 1_000_000_000n;
 
-    let prepared;
-    try {
-      prepared = await input.engine.prepare({
-        account: input.from,
-        chain: input.chain,
-        calls: [call],
-        nonce,
-        gasLimit: isNative ? 21_000n : 120_000n,
-        maxFeePerGas,
-        maxPriorityFeePerGas,
-      });
-    } catch (err) {
-      store.releaseBudget?.(intent.id);
-      store.updateIntent(intent.id, { state: "failed" });
-      throw err;
-    }
-
-    // Persist lookup id + signedBytes BEFORE broadcast so a crash never sends twice.
-    store.updateIntent(intent.id, {
-      state: "signing",
-      handleKind: prepared.userOpHash ? "userOp" : "tx",
-      handleId: prepared.id,
-      signedBytes: prepared.signedBytes,
-      txHash: prepared.txHash,
-    });
-
-    if (prepared.broadcast === "host") {
-      if (!prepared.signedBytes) {
+    const broadcastMode = input.engine.descriptor.broadcastByChain(input.chain);
+    if (broadcastMode === "host") {
+      let signed;
+      try {
+        if (!input.engine.sign) {
+          throw new Error(`engine "${input.engine.descriptor.id}" does not implement sign()`);
+        }
+        const ct = chainTypeOf(input.chain);
+        const unsigned = await ct.build({
+          account: input.from,
+          network: input.chain,
+          payload: [call],
+          nonce,
+          fees: {
+            gasLimit: isNative ? 21_000n : 120_000n,
+            maxFeePerGas,
+            maxPriorityFeePerGas,
+          },
+        });
+        signed = await input.engine.sign(input.from.family, unsigned);
+      } catch (err) {
+        store.releaseBudget?.(intent.id);
         store.updateIntent(intent.id, { state: "failed" });
-        throw ended("failed", "engine returned broadcast=host without signedBytes");
+        throw err;
       }
+
+      // Persist lookup id + signedBytes BEFORE broadcast so a crash never sends twice.
+      store.updateIntent(intent.id, {
+        state: "signing",
+        handleKind: "tx",
+        handleId: signed.id,
+        signedBytes: signed.signedBytes,
+        txHash: signed.id,
+      });
+
       let txHash: Hex;
       try {
-        txHash = await rpcCall<Hex>(input.rpcUrl, "eth_sendRawTransaction", [prepared.signedBytes], fetchImpl);
+        txHash = await rpcCall<Hex>(input.rpcUrl, "eth_sendRawTransaction", [signed.signedBytes], fetchImpl);
       } catch (err) {
         // The node may have it anyway (a timeout), or have refused it for good: ask once.
-        if (!prepared.txHash) throw err;
-        const after = await fetchTxStatusOrResend(input.rpcUrl, prepared.txHash, prepared.signedBytes, fetchImpl);
+        const after = await fetchTxStatusOrResend(input.rpcUrl, signed.id, signed.signedBytes, fetchImpl);
         if (after.status.state === "failed") {
           store.updateIntent(intent.id, { state: "failed" });
           throw ended("failed", `on-chain transfer can't be sent (${after.status.detail ?? String(err)})`);
         }
-        txHash = prepared.txHash;
+        txHash = signed.id;
       }
       store.updateIntent(intent.id, { state: "submitted", txHash });
 
@@ -731,18 +735,41 @@ async function executeOnChainTransfer(input: {
       return { txHash, gasUsed, feeWei, l1FeeWei };
     }
 
-    const submitted = await input.engine.submit(prepared);
-    store.updateIntent(intent.id, { state: "submitted", handleId: submitted.id });
+    let sent;
+    try {
+      if (!input.engine.send) {
+        throw new Error(`engine "${input.engine.descriptor.id}" does not implement send()`);
+      }
+      sent = await input.engine.send({
+        chainType: input.from.family,
+        network: input.chain,
+        account: input.from,
+        payload: [call],
+        onPrepared: ({ id }) => {
+          store.updateIntent(intent.id, {
+            state: "signing",
+            handleKind: "userOp",
+            handleId: id,
+          });
+        },
+      });
+    } catch (err) {
+      store.releaseBudget?.(intent.id);
+      store.updateIntent(intent.id, { state: "failed" });
+      throw err;
+    }
+
+    store.updateIntent(intent.id, { state: "submitted", handleKind: "userOp", handleId: sent.id });
 
     // Poll until confirmed/reverted/failed; NEVER post to books on pending or unknown!
     const status = await waitForEngineConfirmation(
       input.engine,
-      submitted.id,
+      sent.id,
       input.chain,
       timeoutMs,
       pollIntervalMs,
     );
-    const txHash = toHex(status.txHash ?? prepared.txHash ?? submitted.id);
+    const txHash = toHex(status.txHash ?? sent.id);
     const gasUsed = status.gasUsed ?? 0n;
     const l1FeeWei = status.l1Fee ?? 0n;
     const feeWei = gasUsed * (status.effectiveGasPrice ?? 0n) + l1FeeWei;
@@ -777,7 +804,7 @@ export interface TransferResult {
 
 export interface TransferServiceDeps {
   db: () => Database | null;
-  getEngineForTreasury: (treasuryAccountId: string) => Promise<EngineSession>;
+  getEngineForConnection: (engineConnectionId: string) => Promise<EngineSession>;
   fetchImpl?: typeof fetch;
 }
 
@@ -788,396 +815,60 @@ export function createTreasuryTransferService(deps: TransferServiceDeps) {
     return d;
   };
 
-  const getTreasuryWalletAccount = (
-    db: Database,
-    treasuryAccountId: string,
-    family: Family = "eip155",
-  ): WalletAccountRow => {
-    const row = db
-      .query<WalletAccountRow, [string, string]>(
-        "SELECT * FROM wallet_accounts WHERE treasury_account_id = ? AND role = 'treasury' AND family = ? LIMIT 1",
-      )
-      .get(treasuryAccountId, family);
-    if (!row) {
-      throw new Refusal(
-        404,
-        `treasury wallet "${treasuryAccountId}" has no ${family} account`,
-      );
-    }
-    return row;
-  };
-
-  const getOrbWalletAccount = (
+  const getOrbAddress = (
     db: Database,
     orbId: number,
-    treasuryAccountId?: string,
-  ): WalletAccountRow => {
-    const row = treasuryAccountId
-      ? db
-          .query<WalletAccountRow, [number, string]>(
-            "SELECT * FROM wallet_accounts WHERE orb_id = ? AND treasury_account_id = ? AND role = 'orb' LIMIT 1",
-          )
-          .get(orbId, treasuryAccountId)
-      : db
-          .query<WalletAccountRow, [number]>(
-            "SELECT * FROM wallet_accounts WHERE orb_id = ? AND role = 'orb' LIMIT 1",
-          )
-          .get(orbId);
+    chain: Caip2,
+  ): OrbAddressRow => {
+    const chainType = chain.split(":")[0] ?? "eip155";
+    const row = db
+      .query<OrbAddressRow, [number, string]>(
+        "SELECT * FROM orb_addresses WHERE orb_id = ? AND chain_type = ? AND released_at IS NULL",
+      )
+      .get(orbId, chainType);
     if (!row) {
-      throw new Refusal(404, `orb ${orbId} has no wallet account`);
+      throw new Refusal(404, `orb ${orbId} has no ${chainType} address`);
     }
     return row;
   };
 
   return {
-    listAllowlist(treasuryAccountId: string, now?: number): AllowlistEntry[] {
-      return listAllowlistAddresses(requireDb(), treasuryAccountId, now);
+    listAllowlist(sectorId: number, now?: number): AllowlistEntry[] {
+      return listAllowlistAddresses(requireDb(), sectorId, now);
     },
 
     addAllowlist(
-      treasuryAccountId: string,
+      sectorId: number,
       input: { chain: string; address: string; label: string; now?: number },
     ): AllowlistEntry {
-      return addAllowlistAddress(requireDb(), treasuryAccountId, input);
+      return addAllowlistAddress(requireDb(), sectorId, input);
     },
 
     removeAllowlist(
-      treasuryAccountId: string,
+      sectorId: number,
       chain: string,
       address: string,
     ): { removed: boolean } {
-      return removeAllowlistAddress(requireDb(), treasuryAccountId, chain, address);
+      return removeAllowlistAddress(requireDb(), sectorId, chain, address);
     },
 
     isAllowlistedAndMature(
-      treasuryAccountId: string,
+      sectorId: number,
       chain: string,
       address: string,
       now?: number,
     ): AllowlistCheckResult {
-      return isAllowlistedAndMature(requireDb(), treasuryAccountId, chain, address, now);
+      return isAllowlistedAndMature(requireDb(), sectorId, chain, address, now);
     },
 
     /**
-     * Fund an orb from its treasury wallet (treasury -> orb).
-     * Recorded as a deposit (`external`) named `transfer:<id>` on the orb; treasury keeps no books (H14).
-     */
-    async fundOrb(input: {
-      treasuryAccountId: string;
-      orbId: number;
-      asset: string;
-      amount: string;
-      amountUnits?: "base" | "human";
-      decimals?: number;
-      chain: Caip2;
-      tokenAddress?: Hex;
-      transferId?: string;
-      receiptTimeoutMs?: number;
-      pollIntervalMs?: number;
-      now?: number;
-    }): Promise<TransferResult> {
-      const db = requireDb();
-      const orb = getOrbRow(db, input.orbId);
-      assertLiveOrb(orb);
-
-      const treasuryAcc = getTreasuryWalletAccount(db, input.treasuryAccountId);
-      const orbAcc = getOrbWalletAccount(db, input.orbId, input.treasuryAccountId);
-      const engine = await deps.getEngineForTreasury(input.treasuryAccountId);
-      const rpcUrl = getChainRpcUrl(db, input.chain);
-      const { token: tokenAddress, id: assetId } = resolveChainAsset(input.chain, input.asset, input.tokenAddress);
-      const decimals = await resolveTokenDecimals(
-        rpcUrl,
-        tokenAddress,
-        input.decimals,
-        deps.fetchImpl,
-      );
-      const amountBigInt = parseTransferAmount(input.amount, decimals, input.amountUnits);
-
-      const transferId = input.transferId ?? randomUUID();
-      const { txHash, feeWei, l1FeeWei } = await executeOnChainTransfer({
-        db,
-        walletAccountId: treasuryAcc.id,
-        transferId,
-        engine,
-        from: toAccountRef(treasuryAcc),
-        to: toHex(orbAcc.address),
-        chain: input.chain,
-        amount: amountBigInt,
-        tokenAddress,
-        rpcUrl,
-        receiptTimeoutMs: input.receiptTimeoutMs,
-        pollIntervalMs: input.pollIntervalMs,
-        fetchImpl: deps.fetchImpl,
-      });
-
-      postTransferEntry(db, {
-        sectorId: orb.sector_id,
-        orbId: orb.id,
-        transferId,
-        kind: "deposit",
-        money: { amount: amountBigInt.toString(), asset: assetId, decimals },
-        counterAccount: accounts.external,
-        at: input.now ?? Date.now(),
-      });
-
-      return {
-        transferId,
-        txHash,
-        chain: input.chain,
-        asset: input.asset,
-        amount: amountBigInt.toString(),
-        decimals,
-        fromAddress: treasuryAcc.address,
-        toAddress: orbAcc.address,
-        feeWei: feeWei.toString(),
-        l1FeeWei: l1FeeWei.toString(),
-      };
-    },
-
-    /**
-     * Sweep an orb back to its treasury wallet (orb -> treasury).
-     * Works for ARCHIVED orbs too (H11/H14) and for ANY token (never gated by sign.contracts).
-     */
-    async sweepOrb(input: {
-      treasuryAccountId: string;
-      orbId: number;
-      asset: string;
-      amount: string;
-      amountUnits?: "base" | "human";
-      decimals?: number;
-      chain: Caip2;
-      tokenAddress?: Hex;
-      transferId?: string;
-      receiptTimeoutMs?: number;
-      pollIntervalMs?: number;
-      now?: number;
-    }): Promise<TransferResult> {
-      const db = requireDb();
-      const orb = getOrbRow(db, input.orbId);
-      assertLiveOrb(orb);
-
-      const treasuryAcc = getTreasuryWalletAccount(db, input.treasuryAccountId);
-      const orbAcc = getOrbWalletAccount(db, input.orbId, input.treasuryAccountId);
-      const engine = await deps.getEngineForTreasury(input.treasuryAccountId);
-      const rpcUrl = getChainRpcUrl(db, input.chain);
-      const { token: tokenAddress, id: assetId } = resolveChainAsset(input.chain, input.asset, input.tokenAddress);
-      const decimals = await resolveTokenDecimals(
-        rpcUrl,
-        tokenAddress,
-        input.decimals,
-        deps.fetchImpl,
-      );
-      const amountBigInt = parseTransferAmount(input.amount, decimals, input.amountUnits);
-
-      const transferId = input.transferId ?? randomUUID();
-      const { txHash, feeWei, l1FeeWei } = await executeOnChainTransfer({
-        db,
-        walletAccountId: orbAcc.id,
-        transferId,
-        engine,
-        from: toAccountRef(orbAcc),
-        to: toHex(treasuryAcc.address),
-        chain: input.chain,
-        amount: amountBigInt,
-        tokenAddress,
-        rpcUrl,
-        receiptTimeoutMs: input.receiptTimeoutMs,
-        pollIntervalMs: input.pollIntervalMs,
-        onRevertedFee: (fee) =>
-          postRevertedFeeEntry(db, {
-            sectorId: orb.sector_id,
-            orbId: orb.id,
-            transferId,
-            chain: input.chain,
-            feeWei: fee,
-            at: input.now ?? Date.now(),
-          }),
-        fetchImpl: deps.fetchImpl,
-      });
-
-      postTransferEntry(db, {
-        sectorId: orb.sector_id,
-        orbId: orb.id,
-        transferId,
-        kind: "withdrawal",
-        money: { amount: (-amountBigInt).toString(), asset: assetId, decimals },
-        counterAccount: accounts.external,
-        fee: feeMoney(input.chain, feeWei),
-        at: input.now ?? Date.now(),
-      });
-
-      return {
-        transferId,
-        txHash,
-        chain: input.chain,
-        asset: input.asset,
-        amount: amountBigInt.toString(),
-        decimals,
-        fromAddress: orbAcc.address,
-        toAddress: treasuryAcc.address,
-        feeWei: feeWei.toString(),
-        l1FeeWei: l1FeeWei.toString(),
-      };
-    },
-
-    /**
-     * Sweep every orb of a treasury wallet (archived included) to one allowlisted mature address (H11).
-     */
-    async sweepAllToAddress(input: {
-      treasuryAccountId: string;
-      toAddress: string;
-      chain: Caip2;
-      asset?: string;
-      decimals?: number;
-      tokenAddress?: Hex;
-      receiptTimeoutMs?: number;
-      pollIntervalMs?: number;
-      now?: number;
-    }): Promise<{
-      swept: TransferResult[];
-      transferIds: string[];
-      results: Array<{ orbId: number; txHash?: string; error?: string }>;
-    }> {
-      const db = requireDb();
-      const now = input.now ?? Date.now();
-      const check = isAllowlistedAndMature(
-        db,
-        input.treasuryAccountId,
-        input.chain,
-        input.toAddress,
-        now,
-      );
-      if (!check.ok) {
-        throw new Refusal(400, check.reason ?? "destination address not allowlisted or mature");
-      }
-
-      const orbAccounts = db
-        .query<WalletAccountRow, [string]>(
-          "SELECT * FROM wallet_accounts WHERE treasury_account_id = ? AND role = 'orb' AND orb_id IS NOT NULL",
-        )
-        .all(input.treasuryAccountId);
-
-      const engine = await deps.getEngineForTreasury(input.treasuryAccountId);
-      const rpcUrl = getChainRpcUrl(db, input.chain);
-      const fetchImpl = deps.fetchImpl ?? globalThis.fetch;
-      const { token: tokenAddress, id: assetId } = resolveChainAsset(input.chain, input.asset, input.tokenAddress);
-      const decimals = await resolveTokenDecimals(
-        rpcUrl,
-        tokenAddress,
-        input.decimals,
-        fetchImpl,
-      );
-      const swept: TransferResult[] = [];
-      const transferIds: string[] = [];
-      const results: Array<{ orbId: number; txHash?: string; error?: string }> = [];
-      const destHex = normalizeAddress(input.toAddress);
-
-      for (const orbAcc of orbAccounts) {
-        const orb = getOrbRow(db, orbAcc.orb_id!);
-        if (orb.sector_mode !== "live") continue;
-
-        try {
-          let balance = 0n;
-          if (tokenAddress && tokenAddress.toLowerCase() !== NATIVE_ZERO_ADDR) {
-            const balHex = await rpcCall<string>(
-              rpcUrl,
-              "eth_call",
-              [
-                {
-                  to: tokenAddress,
-                  data: encodeErc20BalanceOf(toHex(orbAcc.address)),
-                },
-                "latest",
-              ],
-              fetchImpl,
-            );
-            balance = BigInt(balHex && balHex !== "0x" ? balHex : "0x0");
-          } else {
-            const balHex = await rpcCall<string>(
-              rpcUrl,
-              "eth_getBalance",
-              [orbAcc.address, "latest"],
-              fetchImpl,
-            );
-            const rawBal = BigInt(balHex);
-            const gasPriceHex = await rpcCall<string>(rpcUrl, "eth_gasPrice", [], fetchImpl);
-            const gasReserve = (BigInt(gasPriceHex) * 2n || 2_000_000_000n) * 21_000n;
-            balance = rawBal > gasReserve ? rawBal - gasReserve : 0n;
-          }
-
-          if (balance <= 0n) continue;
-
-          const transferId = randomUUID();
-          const asset = assetId;
-
-          const { txHash, feeWei, l1FeeWei } = await executeOnChainTransfer({
-            db,
-            walletAccountId: orbAcc.id,
-            transferId,
-            engine,
-            from: toAccountRef(orbAcc),
-            to: destHex,
-            chain: input.chain,
-            amount: balance,
-            tokenAddress,
-            rpcUrl,
-            receiptTimeoutMs: input.receiptTimeoutMs,
-            pollIntervalMs: input.pollIntervalMs,
-            onRevertedFee: (fee) =>
-              postRevertedFeeEntry(db, {
-                sectorId: orb.sector_id,
-                orbId: orb.id,
-                transferId,
-                chain: input.chain,
-                feeWei: fee,
-                at: now,
-              }),
-            fetchImpl,
-          });
-
-          postTransferEntry(db, {
-            sectorId: orb.sector_id,
-            orbId: orb.id,
-            transferId,
-            kind: "withdrawal",
-            money: { amount: (-balance).toString(), asset, decimals },
-            counterAccount: accounts.external,
-            fee: feeMoney(input.chain, feeWei),
-            at: now,
-          });
-
-          swept.push({
-            transferId,
-            txHash,
-            chain: input.chain,
-            asset,
-            amount: balance.toString(),
-            decimals,
-            fromAddress: orbAcc.address,
-            toAddress: destHex,
-            feeWei: feeWei.toString(),
-            l1FeeWei: l1FeeWei.toString(),
-          });
-          transferIds.push(transferId);
-          results.push({ orbId: orb.id, txHash });
-        } catch (err) {
-          results.push({
-            orbId: orb.id,
-            error: err instanceof Error ? err.message : String(err),
-          });
-        }
-      }
-
-      return { swept, transferIds, results };
-    },
-
-    /**
-     * Withdraw from a treasury wallet (or specific orb) to an allowlisted mature external address.
-     * Refuses if destination is not in allowlist or added < 24h ago.
+     * Withdraw from an orb's address to an allowlisted mature external address in the orb's sector.
+     * Works for archived orbs and archived sectors too (P16).
+     * Refuses if destination is not in the sector's allowlist or added < 24h ago.
      */
     async withdraw(input: {
-      treasuryAccountId: string;
-      orbId?: number;
+      sectorId: number;
+      orbId: number;
       toAddress: string;
       asset: string;
       amount: string;
@@ -1192,9 +883,15 @@ export function createTreasuryTransferService(deps: TransferServiceDeps) {
     }): Promise<TransferResult> {
       const db = requireDb();
       const now = input.now ?? Date.now();
+      const orb = getOrbRow(db, input.orbId);
+      if (orb.sector_id !== input.sectorId) {
+        throw new Refusal(404, `orb ${input.orbId} not found in sector ${input.sectorId}`);
+      }
+      assertLiveOrb(orb);
+
       const check = isAllowlistedAndMature(
         db,
-        input.treasuryAccountId,
+        input.sectorId,
         input.chain,
         input.toAddress,
         now,
@@ -1203,17 +900,8 @@ export function createTreasuryTransferService(deps: TransferServiceDeps) {
         throw new Refusal(400, check.reason ?? "destination address not allowlisted or mature");
       }
 
-      let fromAcc: WalletAccountRow;
-      let orb: OrbRow | null = null;
-      if (input.orbId !== undefined) {
-        orb = getOrbRow(db, input.orbId);
-        assertLiveOrb(orb);
-        fromAcc = getOrbWalletAccount(db, input.orbId, input.treasuryAccountId);
-      } else {
-        fromAcc = getTreasuryWalletAccount(db, input.treasuryAccountId);
-      }
-
-      const engine = await deps.getEngineForTreasury(input.treasuryAccountId);
+      const fromAcc = getOrbAddress(db, input.orbId, input.chain);
+      const engine = await deps.getEngineForConnection(fromAcc.engine_connection_id);
       const rpcUrl = getChainRpcUrl(db, input.chain);
       const { token: tokenAddress, id: assetId } = resolveChainAsset(input.chain, input.asset, input.tokenAddress);
       const decimals = await resolveTokenDecimals(
@@ -1239,32 +927,28 @@ export function createTreasuryTransferService(deps: TransferServiceDeps) {
         rpcUrl,
         receiptTimeoutMs: input.receiptTimeoutMs,
         pollIntervalMs: input.pollIntervalMs,
-        onRevertedFee: orb
-          ? (fee) =>
-              postRevertedFeeEntry(db, {
-                sectorId: orb.sector_id,
-                orbId: orb.id,
-                transferId,
-                chain: input.chain,
-                feeWei: fee,
-                at: now,
-              })
-          : undefined,
+        onRevertedFee: (fee) =>
+          postRevertedFeeEntry(db, {
+            sectorId: orb.sector_id,
+            orbId: orb.id,
+            transferId,
+            chain: input.chain,
+            feeWei: fee,
+            at: now,
+          }),
         fetchImpl: deps.fetchImpl,
       });
 
-      if (orb) {
-        postTransferEntry(db, {
-          sectorId: orb.sector_id,
-          orbId: orb.id,
-          transferId,
-          kind: "withdrawal",
-          money: { amount: (-amountBigInt).toString(), asset: assetId, decimals },
-          counterAccount: accounts.external,
-          fee: feeMoney(input.chain, feeWei),
-          at: now,
-        });
-      }
+      postTransferEntry(db, {
+        sectorId: orb.sector_id,
+        orbId: orb.id,
+        transferId,
+        kind: "withdrawal",
+        money: { amount: (-amountBigInt).toString(), asset: assetId, decimals },
+        counterAccount: accounts.external,
+        fee: feeMoney(input.chain, feeWei),
+        at: now,
+      });
 
       return {
         transferId,
@@ -1281,12 +965,13 @@ export function createTreasuryTransferService(deps: TransferServiceDeps) {
     },
 
     /**
-     * Move money between two live wallet orbs.
-     * Refuses if either orb is paper (`tools/transfer.mdx` rule 2).
+     * Move money between two live wallet orbs in the same sector (P7).
+     * Refuses if either orb is paper (`tools/transfer.mdx` rule 2) or in another sector.
      * Posts `transfer` on BOTH orbs with one shared `transfer:<id>` so neither orb's
      * contributed/withdrawn (`external`) money changes (`reconciliation.mdx` Rule 7).
      */
     async transferBetweenOrbs(input: {
+      sectorId?: number;
       fromOrbId: number;
       toOrbId: number;
       asset: string;
@@ -1306,15 +991,18 @@ export function createTreasuryTransferService(deps: TransferServiceDeps) {
       }
       const fromOrb = getOrbRow(db, input.fromOrbId);
       const toOrb = getOrbRow(db, input.toOrbId);
+      if (input.sectorId !== undefined && (fromOrb.sector_id !== input.sectorId || toOrb.sector_id !== input.sectorId)) {
+        throw new Refusal(404, `orb not found in sector ${input.sectorId}`);
+      }
       assertLiveOrb(fromOrb);
       assertLiveOrb(toOrb);
       if (fromOrb.sector_id !== toOrb.sector_id) {
         throw new Refusal(400, "orb-to-orb transfer must stay within one sector");
       }
 
-      const fromAcc = getOrbWalletAccount(db, input.fromOrbId);
-      const toAcc = getOrbWalletAccount(db, input.toOrbId);
-      const engine = await deps.getEngineForTreasury(fromAcc.treasury_account_id);
+      const fromAcc = getOrbAddress(db, input.fromOrbId, input.chain);
+      const toAcc = getOrbAddress(db, input.toOrbId, input.chain);
+      const engine = await deps.getEngineForConnection(fromAcc.engine_connection_id);
       const rpcUrl = getChainRpcUrl(db, input.chain);
       const { token: tokenAddress, id: assetId } = resolveChainAsset(input.chain, input.asset, input.tokenAddress);
       const decimals = await resolveTokenDecimals(
@@ -1352,8 +1040,6 @@ export function createTreasuryTransferService(deps: TransferServiceDeps) {
         fetchImpl: deps.fetchImpl,
       });
 
-      // Post balanced `transfer` entries on BOTH orbs with the SAME transferId.
-      // Neither orb touches `accounts.external` (contributed/withdrawn stays untouched!).
       postTransferEntry(db, {
         sectorId: fromOrb.sector_id,
         orbId: fromOrb.id,

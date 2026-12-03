@@ -13,11 +13,11 @@ import {
   type TransactionSerializableEIP7702,
 } from "viem";
 import { hashAuthorization } from "viem/utils";
-import { buildAtomicSelfCall } from "../chain-types/evm/calibur";
 import {
-  parseEip155ChainId,
   type AccountRef,
-  type CreateAccountRequest,
+  type Caip2,
+  type Covers,
+  type CreateAddressRequest,
   type EngineConnectContext,
   type EngineDescriptor,
   type EngineHealth,
@@ -25,10 +25,11 @@ import {
   type EngineSession,
   type ExportedKey,
   type ExportKeyRequest,
+  type Family,
   type Hex,
-  type PreparedSend,
-  type PrepareRequest,
   type SendStatus,
+  type SignedTx,
+  type UnsignedEvmTx,
 } from "../engine";
 
 export const DEFAULT_OPENFORT_BASE_URL = "https://api.openfort.io";
@@ -37,10 +38,8 @@ export const OPENFORT_ENGINE_DESCRIPTOR: EngineDescriptor = {
   id: "openfort",
   name: "Openfort Backend Wallets",
   kinds: ["wallet"],
-  families: ["eip155"],
-  chains: "any",
+  chainTypes: { eip155: { accounts: ["eip7702"] } },
   custody: "remote-tee",
-  account: "eip7702",
   export: "browser-sealed",
   config: [
     {
@@ -144,9 +143,30 @@ class OpenfortEngineSession implements EngineSession {
     }
   }
 
-  async createAccount(req: CreateAccountRequest): Promise<AccountRef> {
-    if (!this.descriptor.families.includes(req.family)) {
-      throw new Error(`Openfort engine does not support family "${req.family}"`);
+  /**
+   * `@openfort/openfort-node@0.14.1` has no endpoint listing signing chains (`listChains` at
+   * `dist/index.d.ts:10498` is for fiat funding only). Openfort signs raw secp256k1 digests
+   * and the host broadcasts, so coverage is answered from the engine's declared chainTypes.
+   */
+  async covers(chainType: Family, network: Caip2): Promise<Covers> {
+    if (!this.descriptor.chainTypes[chainType]) {
+      return {
+        ok: false,
+        reason: `openfort does not hold chain type "${chainType}" for ${network} (not asked of Openfort API)`,
+      };
+    }
+    if (!/^eip155:\d+$/.test(network)) {
+      return {
+        ok: false,
+        reason: `openfort cannot cover non-EVM network ${network} (not asked of Openfort API)`,
+      };
+    }
+    return { ok: true };
+  }
+
+  async createAddress(req: CreateAddressRequest): Promise<AccountRef> {
+    if (!this.descriptor.chainTypes[req.chainType]) {
+      throw new Error(`Openfort engine does not support family "${req.chainType}"`);
     }
     // Use low-level createBackendWallet so X-Idempotency-Key is actually sent!
     const created = await this.call(() =>
@@ -159,40 +179,27 @@ class OpenfortEngineSession implements EngineSession {
     return {
       engineRef: created.id,
       address: created.address as Hex,
-      family: req.family,
+      family: req.chainType,
       accountType: "eip7702",
     };
   }
 
-  async prepare(req: PrepareRequest): Promise<PreparedSend> {
-    if (req.calls.length === 0) {
-      throw new Error("prepare requires at least one call");
+  async sign(chainType: Family, unsigned: UnsignedEvmTx): Promise<SignedTx> {
+    if (!this.descriptor.chainTypes[chainType]) {
+      throw new Error(`Openfort engine does not support family "${chainType}"`);
     }
-    const chainId = parseEip155ChainId(req.chain);
-
-    const hasAuth = Boolean(req.authorizationList && req.authorizationList.length > 0);
-    const isBatch = req.calls.length > 1 || hasAuth;
-    const outerCall = isBatch
-      ? buildAtomicSelfCall(req.account.address, req.calls)
-      : req.calls[0]!;
-
-    const defaultGas = isBatch ? 500_000n : outerCall.data && outerCall.data !== "0x" ? 150_000n : 21_000n;
-    const gas = req.gasLimit ?? defaultGas;
-    const maxFeePerGas = req.maxFeePerGas ?? 1_000_000_000n;
-    const maxPriorityFeePerGas = req.maxPriorityFeePerGas ?? 1_000_000_000n;
-    const nonce = req.nonce ?? 0;
 
     let signedBytes: Hex;
-    if (hasAuth) {
+    if (unsigned.type === "eip7702" && unsigned.authorizationList && unsigned.authorizationList.length > 0) {
       const signedAuthList: SignedAuthorization[] = [];
-      for (const auth of req.authorizationList!) {
+      for (const auth of unsigned.authorizationList) {
         const authHash = hashAuthorization({
           contractAddress: auth.address,
           chainId: auth.chainId,
           nonce: auth.nonce,
         });
         const authSig = await this.call(() =>
-          openfortSign(req.account.engineRef, {
+          openfortSign(unsigned.account.engineRef, {
             data: authHash,
           }),
         );
@@ -209,20 +216,20 @@ class OpenfortEngineSession implements EngineSession {
 
       const tx: TransactionSerializableEIP7702 = {
         type: "eip7702",
-        chainId,
-        to: outerCall.to,
-        data: outerCall.data ?? "0x",
-        value: outerCall.value ?? 0n,
-        nonce,
-        gas,
-        maxFeePerGas,
-        maxPriorityFeePerGas,
+        chainId: unsigned.chainId,
+        to: unsigned.to,
+        data: unsigned.data,
+        value: unsigned.value,
+        nonce: unsigned.nonce,
+        gas: unsigned.gas,
+        maxFeePerGas: unsigned.maxFeePerGas,
+        maxPriorityFeePerGas: unsigned.maxPriorityFeePerGas,
         authorizationList: signedAuthList,
       };
       const unsignedSerialized = serializeTransaction(tx);
       const txHashToSign = keccak256(unsignedSerialized);
       const sigResp = await this.call(() =>
-        openfortSign(req.account.engineRef, {
+        openfortSign(unsigned.account.engineRef, {
           data: txHashToSign,
         }),
       );
@@ -231,19 +238,19 @@ class OpenfortEngineSession implements EngineSession {
     } else {
       const tx: TransactionSerializableEIP1559 = {
         type: "eip1559",
-        chainId,
-        to: outerCall.to,
-        data: outerCall.data ?? "0x",
-        value: outerCall.value ?? 0n,
-        nonce,
-        gas,
-        maxFeePerGas,
-        maxPriorityFeePerGas,
+        chainId: unsigned.chainId,
+        to: unsigned.to,
+        data: unsigned.data,
+        value: unsigned.value,
+        nonce: unsigned.nonce,
+        gas: unsigned.gas,
+        maxFeePerGas: unsigned.maxFeePerGas,
+        maxPriorityFeePerGas: unsigned.maxPriorityFeePerGas,
       };
       const unsignedSerialized = serializeTransaction(tx);
       const txHashToSign = keccak256(unsignedSerialized);
       const sigResp = await this.call(() =>
-        openfortSign(req.account.engineRef, {
+        openfortSign(unsigned.account.engineRef, {
           data: txHashToSign,
         }),
       );
@@ -251,18 +258,7 @@ class OpenfortEngineSession implements EngineSession {
       signedBytes = serializeTransaction(tx, { r, s, yParity });
     }
 
-    const txHash = keccak256(signedBytes);
-    return {
-      id: txHash,
-      broadcast: "host",
-      payload: { signedBytes },
-      signedBytes,
-      txHash,
-    };
-  }
-
-  async submit(prepared: PreparedSend): Promise<{ id: string }> {
-    return { id: prepared.id };
+    return { signedBytes, id: keccak256(signedBytes) };
   }
 
   async status(id: string): Promise<SendStatus> {

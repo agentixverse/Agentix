@@ -583,67 +583,104 @@ export function createSigningPipeline(deps: PipelineDeps) {
           })
         : undefined;
 
-      let prepared;
-      try {
-        prepared = await deps.engine.prepare({
-          account: req.account,
-          chain: req.chain,
-          calls: wrappedCalls,
-          nonce,
-          maxFeePerGas: gasParams?.maxFeePerGas,
-          maxPriorityFeePerGas: gasParams?.maxPriorityFeePerGas,
-          gasLimit: gasParams?.gasLimit,
-          authorizationList,
-          sponsor: req.sponsor,
-        });
-      } catch (err) {
-        deps.store.releaseBudget?.(intent.id);
-        deps.store.updateIntent(intent.id, { state: "failed" });
-        throw err;
-      }
-
-      const handleKind: "tx" | "userOp" = prepared.userOpHash ? "userOp" : "tx";
-
-      // Persist lookup id + signedBytes BEFORE submit (wallet.4).
-      deps.store.updateIntent(intent.id, {
-        state: "signing",
-        handleKind,
-        handleId: prepared.id,
-        signedBytes: prepared.signedBytes,
-        txHash: prepared.txHash,
-      });
-      const afterPrepareIntent: WalletSendIntent = {
-        ...intent,
-        state: "signing",
-        handleKind,
-        handleId: prepared.id,
-        signedBytes: prepared.signedBytes,
-        txHash: prepared.txHash,
-      };
-      deps.onAfterPrepare?.(afterPrepareIntent);
-
+      const broadcastMode = deps.engine.descriptor.broadcastByChain(req.chain);
+      let handleKind: "tx" | "userOp" = broadcastMode === "engine" ? "userOp" : "tx";
       let submittedId: string;
-      let submittedTxHash: Hex | undefined = prepared.txHash;
-      if (prepared.broadcast === "host" && prepared.signedBytes && deps.broadcastRawTransaction) {
+      let submittedTxHash: Hex | undefined;
+      let afterPrepareIntent: WalletSendIntent = intent;
+
+      if (broadcastMode === "host") {
+        let signed;
         try {
-          submittedTxHash = await deps.broadcastRawTransaction(prepared.signedBytes, req.chain);
-        } catch (err) {
-          // The node may have it anyway (a timeout), or have refused it for good (funds, nonce). Ask once:
-          // known or mined means it went; refused means this send failed and its budget frees.
-          const lookup = prepared.txHash;
-          const after = lookup && deps.getTxStatus
-            ? await deps.getTxStatus(lookup, req.chain, { signedBytes: prepared.signedBytes, from: req.account.address })
-            : undefined;
-          if (!after || after.state === "failed") {
-            deps.store.updateIntent(intent.id, { state: "failed" });
-            throw err;
+          if (!deps.engine.sign) {
+            throw new WalletSignRefused("engine_missing_sign", `engine "${deps.engine.descriptor.id}" does not implement sign()`);
           }
-          submittedTxHash = lookup;
+          const unsigned = await ct.build({
+            account: req.account,
+            network: req.chain,
+            payload: wrappedCalls,
+            nonce,
+            fees: gasParams,
+            authorization: authorizationList,
+          });
+          signed = await deps.engine.sign(req.account.family, unsigned);
+        } catch (err) {
+          deps.store.releaseBudget?.(intent.id);
+          deps.store.updateIntent(intent.id, { state: "failed" });
+          throw err;
         }
-        submittedId = submittedTxHash ?? prepared.id;
+
+        // Persist lookup id + signedBytes BEFORE submit (wallet.4).
+        deps.store.updateIntent(intent.id, {
+          state: "signing",
+          handleKind: "tx",
+          handleId: signed.id,
+          signedBytes: signed.signedBytes,
+          txHash: signed.id,
+        });
+        afterPrepareIntent = {
+          ...intent,
+          state: "signing",
+          handleKind: "tx",
+          handleId: signed.id,
+          signedBytes: signed.signedBytes,
+          txHash: signed.id,
+        };
+        deps.onAfterPrepare?.(afterPrepareIntent);
+
+        submittedTxHash = signed.id;
+        if (deps.broadcastRawTransaction) {
+          try {
+            submittedTxHash = await deps.broadcastRawTransaction(signed.signedBytes, req.chain);
+          } catch (err) {
+            const lookup = signed.id;
+            const after = deps.getTxStatus
+              ? await deps.getTxStatus(lookup, req.chain, { signedBytes: signed.signedBytes, from: req.account.address })
+              : undefined;
+            if (!after || after.state === "failed") {
+              deps.store.updateIntent(intent.id, { state: "failed" });
+              throw err;
+            }
+            submittedTxHash = lookup;
+          }
+        }
+        submittedId = submittedTxHash ?? signed.id;
       } else {
-        const submitted = await deps.engine.submit(prepared);
-        submittedId = submitted.id;
+        let sent;
+        try {
+          if (!deps.engine.send) {
+            throw new WalletSignRefused("engine_missing_send", `engine "${deps.engine.descriptor.id}" does not implement send()`);
+          }
+          sent = await deps.engine.send({
+            chainType: req.account.family,
+            network: req.chain,
+            account: req.account,
+            payload: wrappedCalls,
+            sponsor: req.sponsor,
+            onPrepared: ({ id }) => {
+              handleKind = "userOp";
+              deps.store.updateIntent(intent.id, {
+                state: "signing",
+                handleKind: "userOp",
+                handleId: id,
+              });
+              afterPrepareIntent = {
+                ...intent,
+                state: "signing",
+                handleKind: "userOp",
+                handleId: id,
+              };
+              deps.onAfterPrepare?.(afterPrepareIntent);
+            },
+          });
+        } catch (err) {
+          if (afterPrepareIntent.state !== "signing") {
+            deps.store.releaseBudget?.(intent.id);
+            deps.store.updateIntent(intent.id, { state: "failed" });
+          }
+          throw err;
+        }
+        submittedId = sent.id;
       }
 
       deps.store.updateIntent(intent.id, {
@@ -664,7 +701,7 @@ export function createSigningPipeline(deps: PipelineDeps) {
         handleKind,
         req.chain,
         submittedTxHash,
-        prepared.broadcast,
+        broadcastMode,
       );
       await finalizeAndJournal(afterSubmitIntent, status, req.sponsor);
 

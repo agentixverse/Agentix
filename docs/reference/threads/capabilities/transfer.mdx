@@ -41,7 +41,9 @@ Made from `capabilities.schema.json`.
 
 ## What the door enforces
 
-The door sends only to destinations the user has allowed, and checks each transfer against the USD limits.
+The door sends only to destinations the user has allowed, and checks each transfer against the USD limits. For wallet orbs, money leaves only by **Withdraw** to an address on the sector's allowlist after its 24-hour waiting period (decision 67), or by **orb-to-orb** inside the same sector. Gas paid by the orb is posted as a fee leg in the same books entry; a reverted transfer posts the burned gas once.
+
+<Note>**Changed in 12.3k:** Fund, Sweep, and Sweep-All are gone. There is no funding pot or root address; each orb receives money directly at its own deposit address on each network.</Note>
 
 ## Rooms and tools it owes
 

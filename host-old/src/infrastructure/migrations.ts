@@ -1313,4 +1313,244 @@ export const MIGRATIONS: Migration[] = [
       if (!cols.some((c) => c.name === "limits")) throw new Error("actions.limits column missing after 0047");
     },
   },
+  {
+    // 12.3k: Wallets in folders — engine_connections per sector, orb_addresses (one per chain_type),
+    // address_networks (gas_reserve per network), sector-scoped wallet_allowlist, wallet_sends.address_id,
+    // retired_addresses for old treasury-role accounts; drops treasury_accounts & wallet_accounts.
+    id: "0048-wallet-folders",
+    requires(db) {
+      const paperOrbs = db
+        .query<{ id: string; orb_id: number; sector_id: number }, []>(
+          `SELECT wa.id, wa.orb_id, o.sector_id
+           FROM wallet_accounts wa
+           JOIN orbs o ON o.id = wa.orb_id
+           JOIN sectors s ON s.id = o.sector_id
+           WHERE wa.role = 'orb' AND s.mode != 'live'`,
+        )
+        .all();
+      if (paperOrbs.length > 0) {
+        const desc = paperOrbs
+          .map((r) => `wallet_account=${r.id} orb=${r.orb_id} sector=${r.sector_id}`)
+          .join(", ");
+        throw new Error(`0048-wallet-folders refused: paper-sector orb has wallet row(s): ${desc}`);
+      }
+      const unused = db
+        .query<{ id: string; name: string; engine: string }, []>(
+          `SELECT ta.id, ta.name, ta.engine
+           FROM treasury_accounts ta
+           WHERE NOT EXISTS (
+             SELECT 1 FROM wallet_accounts wa WHERE wa.treasury_account_id = ta.id AND wa.role = 'orb' AND wa.orb_id IS NOT NULL
+           )`,
+        )
+        .all();
+      for (const u of unused) {
+        console.warn(
+          `[migration 0048-wallet-folders] dropping unused treasury_account "${u.id}" (${u.name}, engine=${u.engine}) with no orbs`,
+        );
+      }
+    },
+    sql: `
+      CREATE TABLE engine_connections (
+        id TEXT PRIMARY KEY,
+        sector_id INTEGER NOT NULL REFERENCES sectors(id),
+        name TEXT NOT NULL,
+        engine TEXT NOT NULL,
+        config TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        archived_at INTEGER
+      ) STRICT;
+      CREATE INDEX engine_connections_sector_idx ON engine_connections(sector_id);
+
+      INSERT INTO engine_connections (id, sector_id, name, engine, config, created_at, archived_at)
+      SELECT DISTINCT
+        ta.id || ':s' || o.sector_id,
+        o.sector_id,
+        ta.name,
+        ta.engine,
+        ta.config,
+        ta.created_at,
+        ta.archived_at
+      FROM treasury_accounts ta
+      JOIN wallet_accounts wa ON wa.treasury_account_id = ta.id AND wa.role = 'orb' AND wa.orb_id IS NOT NULL
+      JOIN orbs o ON o.id = wa.orb_id;
+
+      INSERT OR IGNORE INTO system_secrets (scope, owner_id, name, value, set_at)
+      SELECT ss.scope, ec.id, ss.name, ss.value, ss.set_at
+      FROM system_secrets ss
+      JOIN engine_connections ec ON ec.id = ss.owner_id || ':s' || ec.sector_id
+      WHERE ss.scope = 'sys:treasury';
+
+      CREATE TABLE orb_addresses (
+        id TEXT PRIMARY KEY,
+        sector_id INTEGER NOT NULL REFERENCES sectors(id),
+        orb_id INTEGER REFERENCES orbs(id),
+        chain_type TEXT NOT NULL,
+        engine_connection_id TEXT NOT NULL REFERENCES engine_connections(id),
+        engine_ref TEXT NOT NULL,
+        address TEXT NOT NULL,
+        account_type TEXT NOT NULL,
+        provisioning_id TEXT UNIQUE,
+        created_at INTEGER NOT NULL,
+        released_at INTEGER
+      ) STRICT;
+      CREATE UNIQUE INDEX orb_addresses_live_unique
+        ON orb_addresses(orb_id, chain_type)
+        WHERE orb_id IS NOT NULL AND released_at IS NULL;
+      CREATE INDEX orb_addresses_sector_idx ON orb_addresses(sector_id);
+
+      INSERT INTO orb_addresses (
+        id, sector_id, orb_id, chain_type, engine_connection_id,
+        engine_ref, address, account_type, provisioning_id, created_at, released_at
+      )
+      SELECT
+        wa.id,
+        o.sector_id,
+        wa.orb_id,
+        wa.family,
+        wa.treasury_account_id || ':s' || o.sector_id,
+        wa.engine_ref,
+        wa.address,
+        wa.account_type,
+        wa.provisioning_id,
+        wa.created_at,
+        wa.released_at
+      FROM wallet_accounts wa
+      JOIN orbs o ON o.id = wa.orb_id
+      WHERE wa.role = 'orb';
+
+      CREATE TABLE address_networks (
+        address_id TEXT NOT NULL REFERENCES orb_addresses(id),
+        network TEXT NOT NULL REFERENCES chains(caip2),
+        gas_reserve TEXT,
+        added_by TEXT NOT NULL CHECK (added_by IN ('agentix', 'owner', 'thread')),
+        added_at INTEGER NOT NULL,
+        PRIMARY KEY (address_id, network)
+      ) STRICT;
+
+      INSERT OR IGNORE INTO address_networks (address_id, network, gas_reserve, added_by, added_at)
+      SELECT
+        oa.id,
+        COALESCE(
+          (
+            SELECT json_extract(tr.manifest, '$.capabilities.sign.chains[0]')
+            FROM threads t
+            JOIN thread_registry tr ON tr.hash = t.release_hash
+            WHERE t.orb_id = oa.orb_id AND t.role = 'network' AND t.state = 'attached'
+              AND json_extract(tr.manifest, '$.capabilities.sign.chains[0]') IN (SELECT caip2 FROM chains)
+            LIMIT 1
+          ),
+          (SELECT caip2 FROM chains WHERE caip2 LIKE oa.chain_type || ':%' ORDER BY caip2 LIMIT 1)
+        ),
+        wa.gas_reserve,
+        'agentix',
+        oa.created_at
+      FROM orb_addresses oa
+      JOIN wallet_accounts wa ON wa.id = oa.id
+      WHERE COALESCE(
+        (
+          SELECT json_extract(tr.manifest, '$.capabilities.sign.chains[0]')
+          FROM threads t
+          JOIN thread_registry tr ON tr.hash = t.release_hash
+          WHERE t.orb_id = oa.orb_id AND t.role = 'network' AND t.state = 'attached'
+            AND json_extract(tr.manifest, '$.capabilities.sign.chains[0]') IN (SELECT caip2 FROM chains)
+          LIMIT 1
+        ),
+        (SELECT caip2 FROM chains WHERE caip2 LIKE oa.chain_type || ':%' ORDER BY caip2 LIMIT 1)
+      ) IS NOT NULL;
+
+      CREATE TABLE retired_addresses (
+        id TEXT PRIMARY KEY,
+        address TEXT NOT NULL,
+        chain_type TEXT NOT NULL,
+        engine_connection_id TEXT REFERENCES engine_connections(id),
+        engine_ref TEXT NOT NULL,
+        retired_at INTEGER NOT NULL
+      ) STRICT;
+
+      INSERT INTO retired_addresses (id, address, chain_type, engine_connection_id, engine_ref, retired_at)
+      SELECT
+        wa.id,
+        wa.address,
+        wa.family,
+        (SELECT ec.id FROM engine_connections ec WHERE ec.id LIKE wa.treasury_account_id || ':s%' ORDER BY ec.id LIMIT 1),
+        wa.engine_ref,
+        wa.created_at
+      FROM wallet_accounts wa
+      WHERE wa.role = 'treasury';
+
+      ALTER TABLE wallet_allowlist RENAME TO wallet_allowlist_old;
+      CREATE TABLE wallet_allowlist (
+        sector_id INTEGER NOT NULL REFERENCES sectors(id),
+        chain TEXT NOT NULL,
+        address TEXT NOT NULL,
+        label TEXT NOT NULL,
+        added_at INTEGER NOT NULL,
+        PRIMARY KEY (sector_id, chain, address)
+      ) STRICT;
+
+      INSERT OR IGNORE INTO wallet_allowlist (sector_id, chain, address, label, added_at)
+      SELECT DISTINCT ec.sector_id, wl.chain, wl.address, wl.label, wl.added_at
+      FROM wallet_allowlist_old wl
+      JOIN engine_connections ec ON ec.id = wl.treasury_account_id || ':s' || ec.sector_id;
+
+      DROP TABLE wallet_allowlist_old;
+
+      ALTER TABLE wallet_sends RENAME TO wallet_sends_old;
+      CREATE TABLE wallet_sends (
+        id TEXT PRIMARY KEY,
+        action_id TEXT NOT NULL,
+        seq INTEGER NOT NULL,
+        address_id TEXT NOT NULL REFERENCES orb_addresses(id),
+        chain TEXT NOT NULL,
+        intent_hash TEXT NOT NULL UNIQUE,
+        budget_asset TEXT,
+        budget_amount TEXT,
+        handle_kind TEXT,
+        handle_id TEXT,
+        signed_bytes TEXT,
+        tx_hash TEXT,
+        state TEXT NOT NULL,
+        fee_wei TEXT,
+        l1_fee_wei TEXT,
+        sponsor TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      ) STRICT;
+
+      INSERT INTO wallet_sends (
+        id, action_id, seq, address_id, chain, intent_hash,
+        budget_asset, budget_amount, handle_kind, handle_id,
+        signed_bytes, tx_hash, state, fee_wei, l1_fee_wei,
+        sponsor, created_at, updated_at
+      )
+      SELECT
+        ws.id, ws.action_id, ws.seq, ws.wallet_account_id, ws.chain, ws.intent_hash,
+        ws.budget_asset, ws.budget_amount, ws.handle_kind, ws.handle_id,
+        ws.signed_bytes, ws.tx_hash, ws.state, ws.fee_wei, ws.l1_fee_wei,
+        ws.sponsor, ws.created_at, ws.updated_at
+      FROM wallet_sends_old ws
+      WHERE ws.wallet_account_id IN (SELECT id FROM orb_addresses);
+
+      DROP TABLE wallet_sends_old;
+      CREATE INDEX wallet_sends_action_idx ON wallet_sends(action_id);
+      CREATE INDEX wallet_sends_state_idx ON wallet_sends(state);
+
+      DROP TABLE wallet_accounts;
+      DROP TABLE treasury_accounts;
+    `,
+    verify(db) {
+      hasColumns(db, "engine_connections", ["id", "sector_id", "name", "engine", "config", "created_at"]);
+      hasColumns(db, "orb_addresses", ["id", "sector_id", "orb_id", "chain_type", "engine_connection_id", "address"]);
+      hasColumns(db, "address_networks", ["address_id", "network", "gas_reserve", "added_by", "added_at"]);
+      hasColumns(db, "retired_addresses", ["id", "address", "chain_type", "engine_ref", "retired_at"]);
+      hasColumns(db, "wallet_allowlist", ["sector_id", "chain", "address", "label", "added_at"]);
+      hasColumns(db, "wallet_sends", ["id", "action_id", "address_id", "chain", "intent_hash", "state"]);
+      const paperOrbs = db
+        .query<{ n: number }, []>(
+          `SELECT COUNT(*) AS n FROM orb_addresses oa JOIN sectors s ON s.id = oa.sector_id WHERE s.mode != 'live'`,
+        )
+        .get()!;
+      if (paperOrbs.n > 0) throw new Error(`0048 verify failed: ${paperOrbs.n} orb_addresses in non-live sector`);
+    },
+  },
 ];

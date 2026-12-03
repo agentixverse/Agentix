@@ -119,7 +119,7 @@ type WalletSendRow = {
   id: string;
   action_id: string;
   seq: number;
-  wallet_account_id: string;
+  address_id: string;
   chain: string;
   intent_hash: string;
   budget_asset: string | null;
@@ -139,7 +139,7 @@ function rowToIntent(r: WalletSendRow): WalletSendIntent {
     id: r.id,
     actionId: r.action_id,
     seq: r.seq,
-    accountId: r.wallet_account_id,
+    accountId: r.address_id,
     chain: toCaip2(r.chain),
     intentHash: r.intent_hash,
     budgetAsset: toOptHex(r.budget_asset),
@@ -258,7 +258,7 @@ export function createSqlitePipelineStore(
 
         d.query(
           `INSERT INTO wallet_sends (
-             id, action_id, seq, wallet_account_id, chain, intent_hash,
+             id, action_id, seq, address_id, chain, intent_hash,
              budget_asset, budget_amount, state, created_at, updated_at
            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'reserved', ?, ?)`,
         ).run(
@@ -706,7 +706,7 @@ const TypedDataSchema = z.object({
 
 export interface HostSignHandlerDeps {
   db: () => Database | null;
-  getEngineForTreasury: (treasuryAccountId: string) => Promise<EngineSession>;
+  getEngineForConnection: (engineConnectionId: string) => Promise<EngineSession>;
   invocations: InvocationRegistry;
   fetchImpl?: typeof fetch;
   /** Optional override for simulation (defaults to `simulateBatchWithEthSimulateV1`). */
@@ -767,32 +767,33 @@ export function createHostSignHandler(deps: HostSignHandlerDeps) {
         : ctx.chainId;
     const chain: Caip2 = `eip155:${Number.isFinite(reqChainId) ? reqChainId : ctx.chainId}`;
 
+    const chainType = chain.split(":")[0] ?? "eip155";
     const waRow = db
       .query<
         {
           id: string;
-          treasury_account_id: string;
-          family: string;
+          engine_connection_id: string;
+          chain_type: string;
           engine_ref: string;
           address: string;
           account_type: string;
         },
-        [number]
+        [number, string]
       >(
-        "SELECT id, treasury_account_id, family, engine_ref, address, account_type FROM wallet_accounts WHERE orb_id = ? AND role = 'orb' AND released_at IS NULL LIMIT 1",
+        "SELECT id, engine_connection_id, chain_type, engine_ref, address, account_type FROM orb_addresses WHERE orb_id = ? AND chain_type = ? AND released_at IS NULL",
       )
-      .get(ctx.orbId);
+      .get(ctx.orbId, chainType);
     if (!waRow) {
-      throw new WalletSignRefused("no_wallet_account", `orb ${ctx.orbId} has no bound wallet account`);
+      throw new WalletSignRefused("no_wallet_account", `orb ${ctx.orbId} has no bound ${chainType} address`);
     }
 
     const account: AccountRef = {
       engineRef: waRow.engine_ref,
       address: toHex(waRow.address),
-      family: toFamily(waRow.family),
+      family: toFamily(waRow.chain_type),
       accountType: toAccountType(waRow.account_type),
     };
-    const engine = await deps.getEngineForTreasury(waRow.treasury_account_id);
+    const engine = await deps.getEngineForConnection(waRow.engine_connection_id);
 
     if (request.kind === "personal_sign") {
       if (!engine.signMessage) {
@@ -1050,13 +1051,13 @@ export function createHostSignHandler(deps: HostSignHandlerDeps) {
     for (const intent of pending) {
       if (!intent.handleId) continue;
       const wa = db
-        .query<{ treasury_account_id: string }, [string]>(
-          "SELECT treasury_account_id FROM wallet_accounts WHERE id = ?",
+        .query<{ engine_connection_id: string }, [string]>(
+          "SELECT engine_connection_id FROM orb_addresses WHERE id = ?",
         )
         .get(intent.accountId);
       if (!wa) continue;
       try {
-        const engine = await deps.getEngineForTreasury(wa.treasury_account_id);
+        const engine = await deps.getEngineForConnection(wa.engine_connection_id);
         const chainInfo = getChainInfo(db, intent.chain);
         let status: SendStatus;
         if (
@@ -1096,13 +1097,14 @@ export function createHostSignHandler(deps: HostSignHandlerDeps) {
       getAccount(orbId) {
         const db = deps.db();
         if (!db) return null;
-        const wa = db
-          .query<{ address: string }, [number]>(
-            "SELECT address FROM wallet_accounts WHERE orb_id = ? AND role = 'orb' AND released_at IS NULL LIMIT 1",
-          )
-          .get(orbId);
-        if (!wa) return null;
         const chain = resolveOrbChain(db, orbId);
+        const chainType = chain.split(":")[0] ?? "eip155";
+        const wa = db
+          .query<{ address: string }, [number, string]>(
+            "SELECT address FROM orb_addresses WHERE orb_id = ? AND chain_type = ? AND released_at IS NULL",
+          )
+          .get(orbId, chainType);
+        if (!wa) return null;
         const chainId = Number.parseInt(chain.replace(/^eip155:/, ""), 10) || 177;
         return { address: wa.address, chainId };
       },
@@ -1120,11 +1122,11 @@ export function createHostSignHandler(deps: HostSignHandlerDeps) {
         const db = deps.db();
         if (!db) return null;
         const ws = db
-          .query<WalletSendRow & { treasury_account_id: string }, [number, string, string, string]>(
-            `SELECT ws.*, wa.treasury_account_id
+          .query<WalletSendRow & { engine_connection_id: string }, [number, string, string, string]>(
+            `SELECT ws.*, oa.engine_connection_id
              FROM wallet_sends ws
-             JOIN wallet_accounts wa ON wa.id = ws.wallet_account_id
-             WHERE wa.orb_id = ? AND (ws.handle_id = ? OR ws.tx_hash = ? OR ws.id = ?)
+             JOIN orb_addresses oa ON oa.id = ws.address_id
+             WHERE oa.orb_id = ? AND (ws.handle_id = ? OR ws.tx_hash = ? OR ws.id = ?)
              ORDER BY ws.created_at DESC
              LIMIT 1`,
           )
@@ -1150,7 +1152,7 @@ export function createHostSignHandler(deps: HostSignHandlerDeps) {
           }
         } else if (intent.handleId) {
           try {
-            const engine = await deps.getEngineForTreasury(ws.treasury_account_id);
+            const engine = await deps.getEngineForConnection(ws.engine_connection_id);
             status = await engine.status(intent.handleId, intent.chain);
             if (status.txHash && chainInfo?.rpcUrl) {
               try {

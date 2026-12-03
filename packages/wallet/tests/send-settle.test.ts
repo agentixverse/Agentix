@@ -36,10 +36,8 @@ const engine: EngineSession = {
     id: "host-broadcast",
     name: "Host broadcast",
     kinds: ["wallet"],
-    families: ["eip155"],
-    chains: "any",
+    chainTypes: { eip155: { accounts: ["eoa"] } },
     custody: "local",
-    account: "eoa",
     export: "none",
     config: [],
     broadcastByChain: () => "host",
@@ -48,14 +46,14 @@ const engine: EngineSession = {
   async health() {
     return { ok: true, detail: "", latencyMs: 0 };
   },
-  async createAccount() {
+  async covers() {
+    return { ok: true as const };
+  },
+  async createAddress() {
     return ACCOUNT;
   },
-  async prepare() {
-    return { id: TX, broadcast: "host", payload: {}, signedBytes: "0xf00d", txHash: TX };
-  },
-  async submit(p) {
-    return { id: p.id };
+  async sign() {
+    return { id: TX, signedBytes: "0xf00d" as const };
   },
   async status(id) {
     return { id, state: "unknown" };

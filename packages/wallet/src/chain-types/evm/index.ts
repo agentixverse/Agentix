@@ -1,10 +1,23 @@
 import { getAddress } from "viem";
-import type { Caip2, Call, Hex } from "../../engine";
+import type { Caip2, Call, Hex, UnsignedEvmTx } from "../../engine";
 import {
   encodeAssertAllowanceZeroCall,
   encodeAssertMinDeltaCall,
   encodeSnapshotCall,
 } from "./check-contract";
+import {
+  buildEvmTransfer,
+  buildEvmTx,
+  checkEvmNetwork,
+  evmBalanceOf,
+  evmDecimalsOf,
+  evmEstimateFee,
+  evmNextNonce,
+  fetchEvmTxStatus,
+  fetchEvmTxStatusOrResend,
+  simulateEvmBatch,
+  submitEvmRawTransaction,
+} from "./node";
 import {
   WalletSignRefused,
   type ChainAsset,
@@ -15,8 +28,13 @@ import {
   type SwapLimits,
 } from "../types";
 
+import { createEvmProvider, type EvmProviderDeps, type EvmWalletProvider } from "./provider";
+
 export * from "./check-contract";
 export * from "./calibur";
+export * from "./network";
+export * from "./node";
+export * from "./provider";
 
 const ERC20_APPROVE_SELECTOR = "0x095ea7b3";
 const EVM_ADDR_RE = /^0x[0-9a-fA-F]{40}$/;
@@ -103,7 +121,14 @@ export function evmAssetName(asset: ChainAsset): string {
   return `erc20:${asset.network}:${checksummed}`;
 }
 
-export const evm: ChainType<Call[], SimulationResult, DecodedApprove[]> = {
+export const evm: ChainType<
+  Call[],
+  SimulationResult,
+  DecodedApprove[],
+  UnsignedEvmTx,
+  EvmProviderDeps,
+  EvmWalletProvider
+> = {
   namespace: "eip155",
   parseAddress: parseEvmAddress,
   formatAddress: formatEvmAddress,
@@ -242,5 +267,53 @@ export const evm: ChainType<Call[], SimulationResult, DecodedApprove[]> = {
         }
       }
     }
+  },
+
+  build(input) {
+    return buildEvmTx(input);
+  },
+
+  buildTransfer({ asset, to, amount }) {
+    return buildEvmTransfer({ asset, to: parseEvmAddress(to), amount });
+  },
+
+  simulate({ node, account, payload, guard }) {
+    return simulateEvmBatch({ node, account, payload, guard });
+  },
+
+  submit({ node, signedBytes }) {
+    return submitEvmRawTransaction({ node, signedBytes });
+  },
+
+  status({ node, handle }) {
+    return fetchEvmTxStatus({ node, handle });
+  },
+
+  resend({ node, handle, signedBytes }) {
+    return fetchEvmTxStatusOrResend({ node, handle, signedBytes });
+  },
+
+  balanceOf({ node, asset, owner }) {
+    return evmBalanceOf({ node, asset, owner: parseEvmAddress(owner) });
+  },
+
+  decimalsOf({ node, asset, explicitDecimals }) {
+    return evmDecimalsOf({ node, asset, explicitDecimals });
+  },
+
+  nextNonce({ node, account }) {
+    return evmNextNonce({ node, account });
+  },
+
+  estimateFee({ node }) {
+    return evmEstimateFee({ node });
+  },
+
+  checkNetwork(input) {
+    return checkEvmNetwork(input);
+  },
+
+  provider(input: { network: Caip2; deps: EvmProviderDeps }): EvmWalletProvider {
+    return createEvmProvider(input);
   },
 };

@@ -23,6 +23,15 @@ describe("ChainType conformance", () => {
       expect(typeof ct.check).toBe("function");
       expect(typeof ct.guard).toBe("function");
       expect(typeof ct.verify).toBe("function");
+      expect(typeof ct.build).toBe("function");
+      expect(typeof ct.buildTransfer).toBe("function");
+      expect(typeof ct.simulate).toBe("function");
+      expect(typeof ct.submit).toBe("function");
+      expect(typeof ct.status).toBe("function");
+      expect(typeof ct.resend).toBe("function");
+      expect(typeof ct.balanceOf).toBe("function");
+      expect(typeof ct.decimalsOf).toBe("function");
+      expect(typeof ct.checkNetwork).toBe("function");
 
       const samples = SAMPLE_ASSETS[ct.namespace] ?? [];
       expect(samples.length).toBeGreaterThan(0);

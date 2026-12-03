@@ -1,0 +1,52 @@
+---
+title: "Engines"
+description: "The EnginePlugin / EngineSession plug point: where keys live, what an engine declares, and how it signs."
+---
+
+<Note>**Built** in build plan 12.3a and 12.3k. [How to read the spec](/reference/conventions).</Note>
+
+An **engine** is where keys live (`local`, `openfort`, `zerodev`, or any future plugin). An engine never builds a transaction: the [chain type](/reference/wallet/chain-types) builds the unsigned payload, and the engine signs it (or, for self-sending engines such as ERC-4337, builds, signs, and submits through its bundler).
+
+Engine connections are configured **per sector** and hold no root address or balance.
+
+## Interface (`EnginePlugin` and `EngineSession`)
+
+Defined in `packages/wallet/src/engine.ts`:
+
+### Descriptor (`EngineDescriptor`)
+
+- `id`, `name`, `kinds` (`"wallet"` \| `"card"`), `custody` (`"local"` \| `"remote-tee"` \| `"remote-mpc"`), `export` (`"browser-sealed"` \| `"passphrase"` \| `"none"`), `config` (`ConfigField[]`).
+- `chainTypes: Partial<Record<Family, { accounts: AccountType[] }>>` — declares every chain type and account type (`"eoa"` \| `"smart-4337"` \| `"eip7702"`) the engine can hold.
+- `broadcastByChain(chain: Caip2): "host" | "engine"` — whether Agentix broadcasts the signed bytes to the network's node (`"host"`) or the engine submits itself (`"engine"`).
+- `capabilities: { atomicBatch, gasSponsorship, sessionKeys, signMessage, signTypedData }`.
+
+### Session methods (`EngineSession`)
+
+| Method | Behaviour |
+|---|---|
+| `health()` | Returns `{ ok, detail, latencyMs }`. |
+| `covers(chainType, network)` | Asked at run time before creating an address or adding a network. **Never throws:** returns `{ ok: true }` or `{ ok: false, reason }` naming the engine and network. ZeroDev probes its bundler for the network; Openfort and Local answer from what they declare. |
+| `createAddress({ chainType, label, idempotencyKey, chain? })` | Creates or returns the address for `idempotencyKey` (`provisioningId`). Returns `AccountRef`. |
+| `sign?(chainType, unsigned)` | Required when `broadcastByChain` returns `"host"`. Signs the unsigned transaction built by the chain type and returns `{ signedBytes, id }`. |
+| `send?({ chainType, network, account, payload, sponsor?, onPrepared? })` | Required when `broadcastByChain` returns `"engine"` (e.g. ERC-4337). Calls `onPrepared({ id, userOpHash? })` before broadcasting so the host persists the lookup id before any network call. |
+| `status(id, chain)` | Returns `SendStatus` (`"pending"` \| `"confirmed"` \| `"reverted"` \| `"failed"` \| `"unknown"`, plus `txHash`, `gasUsed`, `effectiveGasPrice`, `l1Fee`). |
+| `signMessage?`, `signTypedData?`, `exportKey?` | Optional; must be implemented if declared in `capabilities` / `export`. |
+
+## Rules
+
+1. **No state shared between connections (P1).** `plugin.connect(ctx)` returns an isolated session with its own client and credentials. Two connections in two sectors signing concurrently must never cross-sign.
+2. **Everything declared is implemented.** If `capabilities.signMessage` is `true`, `signMessage` must exist and work; if `export !== "none"`, `exportKey` must exist and return sealed ciphertext (never plaintext).
+3. **`covers` never throws.** An unsupported chain type, missing bundler, or unreachable endpoint returns `{ ok: false, reason }` so `createOrbAddress` and `addNetwork` refuse cleanly before creating any address.
+4. **Broadcast mode matches methods.** `"host"` engines implement `sign`; `"engine"` engines implement `send` with `onPrepared`.
+
+## Conformance
+
+Every engine plugin must pass:
+
+- `packages/wallet/tests/engine-conformance.test.ts`: checks descriptor fields, `health`, `createAddress` idempotency, `sign`/`send` matching `broadcastByChain`, declared `signMessage`/`signTypedData`/`exportKey`, and concurrent isolated connections (P1).
+- `packages/wallet/tests/engine-covers.test.ts`: checks `covers(chainType, network)` never throws and returns `{ ok: false, reason }` for unsupported chain types or missing bundlers.
+
+## See also
+
+- [Chain types](/reference/wallet/chain-types)
+- [The wallet](/reference/threads/bindings/wallet)

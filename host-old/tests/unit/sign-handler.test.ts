@@ -20,7 +20,6 @@ import {
   type Call,
   type EngineSession,
   type Hex,
-  type PreparedSend,
   settleSend,
 } from "@agentix/wallet";
 import { openDatabase, migrate } from "../../src/infrastructure/database";
@@ -95,15 +94,19 @@ function setupFixture(opts?: { checkContract?: Hex | null }) {
   ).run(sector.id, now);
   const orbId = Number((db.query("SELECT last_insert_rowid() AS id").get() as { id: number }).id);
 
-  // Insert treasury_accounts + wallet_accounts
+  // Insert engine_connections + orb_addresses + address_networks
   db.query(
-    `INSERT INTO treasury_accounts (id, kind, name, engine, config, created_at)
-     VALUES ('ta_1', 'wallet', 'Main', 'local', '{}', ?)`,
-  ).run(now);
+    `INSERT INTO engine_connections (id, sector_id, name, engine, config, created_at)
+     VALUES ('ec_1', ?, 'Main', 'local', '{}', ?)`,
+  ).run(sector.id, now);
   db.query(
-    `INSERT INTO wallet_accounts (id, treasury_account_id, role, orb_id, family, engine_ref, address, account_type, created_at)
-     VALUES ('wa_1', 'ta_1', 'orb', ?, 'eip155', 'stub_ref_1', ?, 'eip7702', ?)`,
-  ).run(orbId, ORB_ADDRESS, now);
+    `INSERT INTO orb_addresses (id, sector_id, orb_id, chain_type, engine_connection_id, engine_ref, address, account_type, created_at)
+     VALUES ('oa_1', ?, ?, 'eip155', 'ec_1', 'stub_ref_1', ?, 'eip7702', ?)`,
+  ).run(sector.id, orbId, ORB_ADDRESS, now);
+  db.query(
+    `INSERT INTO address_networks (address_id, network, gas_reserve, added_by, added_at)
+     VALUES ('oa_1', ?, NULL, 'agentix', ?)`,
+  ).run(CHAIN, now);
 
   // Set check_contract on chain eip155:177
   const checkAddr = opts?.checkContract === undefined ? CHECK_CONTRACT : opts.checkContract;
@@ -144,10 +147,8 @@ function makeStubEngine(capturedCalls: Call[][]): EngineSession {
       id: "stub",
       name: "Stub",
       kinds: ["wallet"],
-      families: ["eip155"],
-      chains: "any",
+      chainTypes: { eip155: { accounts: ["eip7702"] } },
       custody: "local",
-      account: "eip7702",
       export: "none",
       config: [],
       broadcastByChain: () => "engine",
@@ -162,15 +163,16 @@ function makeStubEngine(capturedCalls: Call[][]): EngineSession {
     async health() {
       return { ok: true, detail: "ok", latencyMs: 1 };
     },
-    async createAccount() {
+    async covers() {
+      return { ok: true };
+    },
+    async createAddress() {
       return { engineRef: "stub_ref_1", address: ORB_ADDRESS, family: "eip155", accountType: "eip7702" };
     },
-    async prepare(req): Promise<PreparedSend> {
-      capturedCalls.push(req.calls);
-      return { id: txHash, broadcast: "engine", payload: req, txHash };
-    },
-    async submit(prepared) {
-      return { id: prepared.id };
+    async send(req) {
+      capturedCalls.push(req.payload);
+      req.onPrepared?.({ id: txHash });
+      return { id: txHash };
     },
     async status(id) {
       return {
@@ -195,7 +197,7 @@ describe("M2: Host Sign Handler & Wallet Provider Wiring", () => {
 
       const hostSign = createHostSignHandler({
         db: () => db,
-        getEngineForTreasury: async () => stubEngine,
+        getEngineForConnection: async () => stubEngine,
         invocations,
         fetchImpl: (async () =>
           Response.json({ jsonrpc: "2.0", id: 1, result: "0x0" })) as unknown as typeof fetch,
@@ -268,7 +270,7 @@ describe("M2: Host Sign Handler & Wallet Provider Wiring", () => {
 
       const hostSign = createHostSignHandler({
         db: () => db,
-        getEngineForTreasury: async () => stubEngine,
+        getEngineForConnection: async () => stubEngine,
         invocations,
         fetchImpl: (async () =>
           Response.json({ jsonrpc: "2.0", id: 1, result: "0x0" })) as unknown as typeof fetch,
@@ -313,16 +315,16 @@ describe("M2: Host Sign Handler & Wallet Provider Wiring", () => {
       const now = Date.now();
       db.query(
         `INSERT INTO wallet_sends (
-           id, action_id, seq, wallet_account_id, chain, intent_hash,
+           id, action_id, seq, address_id, chain, intent_hash,
            handle_kind, handle_id, state, created_at, updated_at
-         ) VALUES ('ws_pending_1', ?, 1, 'wa_1', ?, 'intent-hash-1', 'tx', '0x1234', 'submitted', ?, ?)`,
+         ) VALUES ('ws_pending_1', ?, 1, 'oa_1', ?, 'intent-hash-1', 'tx', '0x1234', 'submitted', ?, ?)`,
       ).run(actionId, CHAIN, now, now);
 
       const capturedCalls: Call[][] = [];
       const stubEngine = makeStubEngine(capturedCalls);
       const hostSign = createHostSignHandler({
         db: () => db,
-        getEngineForTreasury: async () => stubEngine,
+        getEngineForConnection: async () => stubEngine,
         invocations: createInvocationRegistry(),
       });
 
@@ -347,18 +349,18 @@ describe("M2: Host Sign Handler & Wallet Provider Wiring", () => {
       const baseStub = makeStubEngine(capturedCalls);
       const flakyStub: EngineSession = {
         ...baseStub,
-        async prepare(req) {
+        async send(req) {
           if (failFirst) {
             failFirst = false;
             throw new Error("TRANSIENT_ENGINE_FAIL");
           }
-          return baseStub.prepare(req);
+          return baseStub.send!(req);
         },
       };
       const invocations = createInvocationRegistry();
       const hostSign = createHostSignHandler({
         db: () => db,
-        getEngineForTreasury: async () => flakyStub,
+        getEngineForConnection: async () => flakyStub,
         invocations,
         fetchImpl: (async () =>
           Response.json({ jsonrpc: "2.0", id: 1, result: "0x0" })) as unknown as typeof fetch,
@@ -418,15 +420,15 @@ describe("M2: Host Sign Handler & Wallet Provider Wiring", () => {
       const now = Date.now();
       db.query(
         `INSERT INTO wallet_sends (
-           id, action_id, seq, wallet_account_id, chain, intent_hash,
+           id, action_id, seq, address_id, chain, intent_hash,
            budget_asset, budget_amount, handle_id, state, created_at, updated_at
-         ) VALUES ('ws_orphan_reserved', ?, 1, 'wa_1', ?, 'intent-orphan-1', ?, '1000000', NULL, 'reserved', ?, ?)`,
+         ) VALUES ('ws_orphan_reserved', ?, 1, 'oa_1', ?, 'intent-orphan-1', ?, '1000000', NULL, 'reserved', ?, ?)`,
       ).run(actionId, CHAIN, TOKEN_IN, now, now);
 
       const capturedCalls: Call[][] = [];
       const hostSign = createHostSignHandler({
         db: () => db,
-        getEngineForTreasury: async () => makeStubEngine(capturedCalls),
+        getEngineForConnection: async () => makeStubEngine(capturedCalls),
         invocations: createInvocationRegistry(),
       });
 
@@ -447,7 +449,7 @@ describe("M2: Host Sign Handler & Wallet Provider Wiring", () => {
     try {
       const journaled: unknown[] = [];
       const store = createSqlitePipelineStore(() => db, (e) => journaled.push(e));
-      const { intent } = store.reserveAndPersistIntent({ actionId, accountId: "wa_1", chain: CHAIN, intentHash: "late-pending" });
+      const { intent } = store.reserveAndPersistIntent({ actionId, accountId: "oa_1", chain: CHAIN, intentHash: "late-pending" });
       const tx = `0x${"cd".repeat(32)}` as Hex;
       store.updateIntent(intent.id, { state: "signing", txHash: tx });
       const seen = { ...intent, state: "signing" as const, txHash: tx };

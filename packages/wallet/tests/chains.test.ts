@@ -4,7 +4,7 @@ import {
   HSK_MAINNET,
   HSK_TESTNET,
   checkChainNodeHealth,
-} from "../src/chains";
+} from "../src/chain-types/evm/network";
 
 describe("chains", () => {
   test("default chains include HSK Mainnet (eip155:177) and HSK Testnet (eip155:133)", () => {

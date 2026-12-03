@@ -105,17 +105,24 @@ const INVOCATION = Symbol("agentix.wallet.invocation");
 
 /**
  * Returns a standard EIP-1193 provider (`{ request({ method, params }), on, removeListener }`)
- * backed by `env.wallet`. When called inside a door tool invocation, the invocation header is
- * attached automatically so user code never passes `action_id` to the wallet (build plan 12.3e).
+ * backed by `env.wallet` for a single CAIP-2 EVM network (`eip155:<chainId>`).
+ * Each request is sent in CAIP-27's shape `{ scope: network, request: { method, params } }`.
+ * When called inside a door tool invocation, the invocation header is attached automatically.
  */
-export function evm(wallet) {
+export function evm(wallet, network) {
   if (!wallet || typeof wallet.request !== "function") {
-    throw new TypeError("evm(env.wallet) requires a wallet binding with request({ method, params })");
+    throw new TypeError("evm(env.wallet, network) requires a wallet binding with request({ scope, request })");
+  }
+  if (typeof network !== "string" || !/^eip155:\d+$/.test(network)) {
+    throw new TypeError(
+      `evm(env.wallet, network) requires a CAIP-2 EVM network (e.g. "eip155:177"), got ${JSON.stringify(network)}`,
+    );
   }
   const invocationId = wallet[INVOCATION];
   return {
     request(args) {
-      return invocationId ? wallet.request(args, invocationId) : wallet.request(args);
+      const scoped = { scope: network, request: args };
+      return invocationId ? wallet.request(scoped, invocationId) : wallet.request(scoped);
     },
     on() {},
     removeListener() {},

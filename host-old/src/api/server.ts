@@ -199,7 +199,7 @@ const PutSecret = z.strictObject({ thread: z.string().min(1), value: z.string() 
 const CreateSector = z.strictObject({ command_id: commandId, name: text, mode: z.enum(["paper", "live"]) });
 const UpdateSector = z.strictObject({ name: text.optional() });
 const CreateOrbWallet = z.strictObject({
-  treasury_account_id: z.string().min(1),
+  engine_connection_id: z.string().min(1),
   gas_reserve: z.string().optional(),
   provisioning_id: z.string().min(1).optional(),
 });
@@ -213,10 +213,10 @@ const CreateOrb = z.strictObject({
   costs: z.strictObject({ fee_bps: z.number().int().min(0).max(10_000).optional(), slippage_bps: z.number().int().min(0).max(10_000).optional(), delay_ms: z.number().int().min(0).max(5_000).optional(), volume_share_bps: z.number().int().min(1).max(10_000).optional(), fee_in: z.enum(["received", "quote"]).optional() }).optional(),
   wallet: CreateOrbWallet.optional(),
 });
-const TestTreasuryWallet = z.strictObject({ engine: z.string().min(1), config: z.record(z.string(), z.unknown()) });
-const CreateTreasuryWallet = z.strictObject({ name: text, engine: z.string().min(1), config: z.record(z.string(), z.unknown()) });
-const ExportTreasuryWallet = z.strictObject({
-  accountId: z.string().min(1),
+const TestEngineConnection = z.strictObject({ engine: z.string().min(1), config: z.record(z.string(), z.unknown()) });
+const CreateEngineConnection = z.strictObject({ name: text, engine: z.string().min(1), config: z.record(z.string(), z.unknown()) });
+const ExportAddressKey = z.strictObject({
+  addressId: z.string().min(1),
   browserPublicKeySpki: z.string().min(1).optional(),
   passphrase: z.string().min(1).optional(),
 });
@@ -236,25 +236,8 @@ const PositiveOrbId = z.union([
   z.string().regex(/^[1-9]\d*$/).transform((s) => Number(s)),
 ]);
 const AmountUnits = z.enum(["base", "human"]).optional();
-const TreasuryFundOrSweep = z.strictObject({
-  orbId: PositiveOrbId,
-  asset: z.string().min(1),
-  amount: z.string().min(1),
-  amountUnits: AmountUnits,
-  decimals: z.number().int().min(0).max(36).optional(),
-  chain: z.string().min(1),
-  tokenAddress: z.string().min(1).optional(),
-  transferId: z.string().min(1).optional(),
-});
-const TreasurySweepAll = z.strictObject({
-  toAddress: z.string().min(1),
-  chain: z.string().min(1),
-  asset: z.string().min(1).optional(),
-  decimals: z.number().int().min(0).max(36).optional(),
-  tokenAddress: z.string().min(1).optional(),
-});
 const TreasuryWithdraw = z.strictObject({
-  orbId: PositiveOrbId.optional(),
+  orbId: PositiveOrbId,
   toAddress: z.string().min(1),
   asset: z.string().min(1),
   amount: z.string().min(1),
@@ -1164,86 +1147,74 @@ export function serve(api: Api) {
     "GET /wallet/engines": async () => {
         return json({ engines: treasury().listEngines() });
     },
-    "GET /treasury/wallets": async () => {
-        return json({ wallets: treasury().listWallets() });
+    "GET /sectors/:id/treasury/engines": async ({ num, at }) => {
+        return json({ engines: treasury().listEngineConnections(num(at)) });
     },
-    "POST /treasury/wallets/test": async ({ body }) => {
-        const input = await body(TestTreasuryWallet);
-        return json(await treasury().testWalletConnection(input));
+    "POST /sectors/:id/treasury/engines/test": async ({ db, num, at, body }) => {
+        sectors.getSector(db, num(at));
+        const input = await body(TestEngineConnection);
+        return json(await treasury().testEngineConnection(input));
     },
-    "POST /treasury/wallets": async ({ body }) => {
-        const input = await body(CreateTreasuryWallet);
-        const wallet = await treasury().createWallet(input);
-        return json({ wallet }, 201);
+    "POST /sectors/:id/treasury/engines": async ({ num, at, body }) => {
+        const input = await body(CreateEngineConnection);
+        const connection = await treasury().createEngineConnection(num(at), input);
+        return json({ connection }, 201);
     },
-    "GET /treasury/wallets/:id": async ({ at }) => {
-        return json({ wallet: treasury().getWallet(decodeURIComponent(at)) });
+    "GET /sectors/:id/treasury/engines/:sub": async ({ num, at, sub }) => {
+        return json({ connection: treasury().getEngineConnection(num(at), decodeURIComponent(sub)) });
     },
-    "POST /treasury/wallets/:id/health": async ({ at }) => {
-        return json(await treasury().checkWalletHealth(decodeURIComponent(at)));
+    "POST /sectors/:id/treasury/engines/:sub/health": async ({ num, at, sub }) => {
+        return json(await treasury().checkEngineConnectionHealth(num(at), decodeURIComponent(sub)));
     },
-    "POST /treasury/wallets/:id/export": async ({ at, body }) => {
-        const input = await body(ExportTreasuryWallet);
-        return json(await treasury().exportWalletKey(decodeURIComponent(at), input));
+    "GET /sectors/:id/treasury/folders": async ({ num, at }) => {
+        return json(treasury().listFolders(num(at)));
     },
-    "GET /treasury/wallets/:id/allowlist": async ({ at }) => {
-        const entries = treasury().listAllowlist(decodeURIComponent(at));
+    "POST /sectors/:id/treasury/export": async ({ num, at, body }) => {
+        const input = await body(ExportAddressKey);
+        return json(await treasury().exportKey(num(at), input));
+    },
+    "GET /sectors/:id/treasury/allowlist": async ({ db, num, at }) => {
+        const sectorId = sectors.getSector(db, num(at)).id;
+        const entries = treasury().listAllowlist(sectorId);
         return json({ entries, allowlist: entries });
     },
-    "POST /treasury/wallets/:id/allowlist": async ({ at, body }) => {
+    "POST /sectors/:id/treasury/allowlist": async ({ db, num, at, body }) => {
+        const sectorId = sectors.getSector(db, num(at)).id;
         const input = await body(AddAllowlistEntry);
-        const entry = treasury().addAllowlist(decodeURIComponent(at), input);
+        const entry = treasury().addAllowlist(sectorId, input);
         return json({ entry }, 201);
     },
-    "DELETE /treasury/wallets/:id/allowlist/:chain/:address": async ({ at, req }) => {
+    "DELETE /sectors/:id/treasury/allowlist/:chain/:address": async ({ db, num, at, req }) => {
+        const sectorId = sectors.getSector(db, num(at)).id;
         const parts = new URL(req.url).pathname.split("/").filter(Boolean);
         const address = decodeURIComponent(parts[parts.length - 1] ?? "");
         const chain = decodeURIComponent(parts[parts.length - 2] ?? "");
-        const res = treasury().removeAllowlist(decodeURIComponent(at), chain, address);
+        const res = treasury().removeAllowlist(sectorId, chain, address);
         return json({ ok: res.removed, removed: res.removed });
     },
-    "POST /treasury/wallets/:id/fund": async ({ at, body }) => {
-        const input = await body(TreasuryFundOrSweep);
-        const result = await treasury().fundOrb({
-          treasuryAccountId: decodeURIComponent(at),
-          ...input,
-          chain: input.chain as `eip155:${string}`,
-          tokenAddress: input.tokenAddress as `0x${string}` | undefined,
-        });
-        return json({ ...result, transfer: result }, 201);
-    },
-    "POST /treasury/wallets/:id/sweep": async ({ at, body }) => {
-        const input = await body(TreasuryFundOrSweep);
-        const result = await treasury().sweepOrb({
-          treasuryAccountId: decodeURIComponent(at),
-          ...input,
-          chain: input.chain as `eip155:${string}`,
-          tokenAddress: input.tokenAddress as `0x${string}` | undefined,
-        });
-        return json({ ...result, transfer: result }, 201);
-    },
-    "POST /treasury/wallets/:id/sweep-all": async ({ at, body }) => {
-        const input = await body(TreasurySweepAll);
-        const result = await treasury().sweepAllToAddress({
-          treasuryAccountId: decodeURIComponent(at),
-          ...input,
-          chain: input.chain as `eip155:${string}`,
-          tokenAddress: input.tokenAddress as `0x${string}` | undefined,
-        });
-        return json(result, 201);
-    },
-    "POST /treasury/wallets/:id/withdraw": async ({ at, body }) => {
+    "POST /sectors/:id/treasury/withdraw": async ({ db, num, at, body }) => {
+        const sectorId = sectors.getSector(db, num(at)).id;
         const input = await body(TreasuryWithdraw);
+        const orb = orbs.getOrb(db, input.orbId);
+        if (orb.sector_id !== sectorId) {
+          throw new Refusal(404, `orb ${input.orbId} not found in sector ${sectorId}`);
+        }
         const result = await treasury().withdraw({
-          treasuryAccountId: decodeURIComponent(at),
+          sectorId,
           ...input,
           chain: input.chain as `eip155:${string}`,
           tokenAddress: input.tokenAddress as `0x${string}` | undefined,
         });
         return json({ ...result, transfer: result }, 201);
     },
-    "POST /treasury/transfers/orb-to-orb": async ({ body }) => {
+    "POST /sectors/:id/treasury/orb-to-orb": async ({ db, num, at, body }) => {
+        const sectorId = sectors.getSector(db, num(at)).id;
         const input = await body(TreasuryOrbToOrb);
+        const fromOrb = orbs.getOrb(db, input.fromOrbId);
+        const toOrb = orbs.getOrb(db, input.toOrbId);
+        if (fromOrb.sector_id !== sectorId || toOrb.sector_id !== sectorId) {
+          throw new Refusal(404, `orb not found in sector ${sectorId}`);
+        }
         const result = await treasury().transferBetweenOrbs({
           ...input,
           chain: input.chain as `eip155:${string}`,
@@ -1267,7 +1238,8 @@ export function serve(api: Api) {
         // Run all orb creation checks BEFORE asking an engine to make an address (Bug 5 / P8).
         const checked = orbs.checkCreateOrb(db, orbInput);
         let provisioningId: string | null = null;
-        let provisionedAccount: { id: string; address: string; gas_reserve: string | null } | null = null;
+        let provisionedAccount: { id: string; address: string } | null = null;
+        let provisionedGasReserve: string | null = null;
         if (walletReq && !checked.existing) {
           const sector = sectors.getSector(db, asked.sector_id);
           if (sector.mode !== "live") {
@@ -1278,17 +1250,20 @@ export function serve(api: Api) {
           if (custody === "wallet") {
             const signChains = release?.manifest.capabilities.sign?.chains ?? [];
             const t = treasury();
-            t.validateEngineCoversChains(walletReq.treasury_account_id, signChains);
+            await t.validateEngineCoversChains(asked.sector_id, walletReq.engine_connection_id, signChains);
             const family = signChains[0]?.startsWith("solana:") ? "solana" : "eip155";
             provisioningId = walletReq.provisioning_id ?? asked.command_id;
             const normalizedGasReserve =
               walletReq.gas_reserve !== undefined
                 ? parseGasReserveWei(walletReq.gas_reserve, family === "solana" ? 9 : 18).toString()
                 : undefined;
-            provisionedAccount = await t.provisionOrbWallet({
-              treasuryAccountId: walletReq.treasury_account_id,
+            provisionedGasReserve = normalizedGasReserve ?? null;
+            provisionedAccount = await t.provisionOrbAddress({
+              sectorId: asked.sector_id,
+              engineConnectionId: walletReq.engine_connection_id,
               orbId: null,
-              family,
+              chainType: family,
+              network: signChains[0] as `eip155:${string}` | `solana:${string}` | undefined,
               gasReserve: normalizedGasReserve,
               provisioningId,
               label: asked.name,
@@ -1324,7 +1299,7 @@ export function serve(api: Api) {
               wallet: {
                 id: provisionedAccount.id,
                 address: provisionedAccount.address,
-                gas_reserve: provisionedAccount.gas_reserve ?? "0",
+                gas_reserve: provisionedGasReserve ?? "0",
               },
             }
           : orb;

@@ -11,10 +11,8 @@ function makeStubPlugin(id: string): EnginePlugin {
     id,
     name: `Engine ${id}`,
     kinds: ["wallet"],
-    families: ["eip155"],
-    chains: "any",
+    chainTypes: { eip155: { accounts: ["eoa"] } },
     custody: "local",
-    account: "eoa",
     export: "passphrase",
     config: [
       {

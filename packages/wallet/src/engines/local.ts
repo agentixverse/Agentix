@@ -1,11 +1,11 @@
 import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from "node:crypto";
 import { keccak256 } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
-import { buildAtomicSelfCall } from "../chain-types/evm/calibur";
 import {
-  parseEip155ChainId,
   type AccountRef,
-  type CreateAccountRequest,
+  type Caip2,
+  type Covers,
+  type CreateAddressRequest,
   type EngineConnectContext,
   type EngineDescriptor,
   type EngineHealth,
@@ -13,12 +13,13 @@ import {
   type EngineSession,
   type ExportedKey,
   type ExportKeyRequest,
+  type Family,
   type Hex,
-  type PreparedSend,
-  type PrepareRequest,
   type SendStatus,
+  type SignedTx,
   type SignMessageRequest,
   type SignTypedDataRequest,
+  type UnsignedEvmTx,
 } from "../engine";
 
 const KEY_PREFIX = "wallet:local:key:";
@@ -28,10 +29,8 @@ export const LOCAL_ENGINE_DESCRIPTOR: EngineDescriptor = {
   id: "local",
   name: "Local Keychain",
   kinds: ["wallet"],
-  families: ["eip155"],
-  chains: "any",
+  chainTypes: { eip155: { accounts: ["eip7702"] } },
   custody: "local",
-  account: "eip7702",
   export: "passphrase",
   config: [],
   broadcastByChain: () => "host",
@@ -116,9 +115,19 @@ class LocalEngineSession implements EngineSession {
     }
   }
 
-  async createAccount(req: CreateAccountRequest): Promise<AccountRef> {
-    if (req.family !== "eip155") {
-      throw new Error(`Local engine only supports eip155, got ${req.family}`);
+  async covers(chainType: Family, network: Caip2): Promise<Covers> {
+    if (!this.descriptor.chainTypes[chainType]) {
+      return { ok: false, reason: `local does not hold chain type "${chainType}" for ${network}` };
+    }
+    if (!/^eip155:\d+$/.test(network)) {
+      return { ok: false, reason: `local cannot cover non-EVM network ${network}` };
+    }
+    return { ok: true };
+  }
+
+  async createAddress(req: CreateAddressRequest): Promise<AccountRef> {
+    if (!this.descriptor.chainTypes[req.chainType]) {
+      throw new Error(`Local engine only supports eip155, got ${req.chainType}`);
     }
     const idemKey = `${IDEM_PREFIX}${req.idempotencyKey}`;
     const existingRef = await this.ctx.secrets.get(idemKey);
@@ -157,29 +166,16 @@ class LocalEngineSession implements EngineSession {
     return { pk: pk as Hex, account: privateKeyToAccount(pk as Hex) };
   }
 
-  async prepare(req: PrepareRequest): Promise<PreparedSend> {
-    if (req.calls.length === 0) {
-      throw new Error("prepare requires at least one call");
+  async sign(chainType: Family, unsigned: UnsignedEvmTx): Promise<SignedTx> {
+    if (!this.descriptor.chainTypes[chainType]) {
+      throw new Error(`Local engine only supports eip155, got ${chainType}`);
     }
-    const chainId = parseEip155ChainId(req.chain);
-    const { account } = await this.getAccount(req.account.engineRef);
-
-    const hasAuth = Boolean(req.authorizationList && req.authorizationList.length > 0);
-    const isBatch = req.calls.length > 1 || hasAuth;
-    const outerCall = isBatch
-      ? buildAtomicSelfCall(account.address, req.calls)
-      : req.calls[0]!;
-
-    const defaultGas = isBatch ? 500_000n : outerCall.data && outerCall.data !== "0x" ? 150_000n : 21_000n;
-    const gas = req.gasLimit ?? defaultGas;
-    const maxFeePerGas = req.maxFeePerGas ?? 1_000_000_000n;
-    const maxPriorityFeePerGas = req.maxPriorityFeePerGas ?? 1_000_000_000n;
-    const nonce = req.nonce ?? 0;
+    const { account } = await this.getAccount(unsigned.account.engineRef);
 
     let signedBytes: Hex;
-    if (hasAuth) {
+    if (unsigned.type === "eip7702" && unsigned.authorizationList && unsigned.authorizationList.length > 0) {
       const signedAuthList = [];
-      for (const auth of req.authorizationList!) {
+      for (const auth of unsigned.authorizationList) {
         const signed = await account.signAuthorization({
           contractAddress: auth.address,
           chainId: auth.chainId,
@@ -188,44 +184,32 @@ class LocalEngineSession implements EngineSession {
         signedAuthList.push(signed);
       }
       signedBytes = await account.signTransaction({
-        chainId,
-        to: outerCall.to,
-        data: outerCall.data ?? "0x",
-        value: outerCall.value ?? 0n,
-        nonce,
-        gas,
-        maxFeePerGas,
-        maxPriorityFeePerGas,
+        chainId: unsigned.chainId,
+        to: unsigned.to,
+        data: unsigned.data,
+        value: unsigned.value,
+        nonce: unsigned.nonce,
+        gas: unsigned.gas,
+        maxFeePerGas: unsigned.maxFeePerGas,
+        maxPriorityFeePerGas: unsigned.maxPriorityFeePerGas,
         authorizationList: signedAuthList,
         type: "eip7702",
       });
     } else {
       signedBytes = await account.signTransaction({
-        chainId,
-        to: outerCall.to,
-        data: outerCall.data ?? "0x",
-        value: outerCall.value ?? 0n,
-        nonce,
-        gas,
-        maxFeePerGas,
-        maxPriorityFeePerGas,
+        chainId: unsigned.chainId,
+        to: unsigned.to,
+        data: unsigned.data,
+        value: unsigned.value,
+        nonce: unsigned.nonce,
+        gas: unsigned.gas,
+        maxFeePerGas: unsigned.maxFeePerGas,
+        maxPriorityFeePerGas: unsigned.maxPriorityFeePerGas,
         type: "eip1559",
       });
     }
 
-    const txHash = keccak256(signedBytes);
-    return {
-      id: txHash,
-      broadcast: "host",
-      payload: { signedBytes },
-      signedBytes,
-      txHash,
-    };
-  }
-
-  async submit(prepared: PreparedSend): Promise<{ id: string }> {
-    // Host broadcasts for broadcast === "host"; submit is a no-op returning the txHash.
-    return { id: prepared.id };
+    return { signedBytes, id: keccak256(signedBytes) };
   }
 
   async status(id: string): Promise<SendStatus> {

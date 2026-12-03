@@ -3,7 +3,7 @@
  * Owns: chains
  * Today: host-old/src/wallet/treasury-service.ts
  */
-import type { Caip2, Hex } from "./engine";
+import type { Caip2, Hex } from "../../engine";
 
 export interface NativeCurrency {
   name: string;

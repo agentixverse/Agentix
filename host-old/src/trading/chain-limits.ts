@@ -437,12 +437,19 @@ export function resolveOrbChain(db: Database, orbId: number): string {
   return "eip155:177";
 }
 
-/** Safely reads an orb's active wallet account row, returning null if none or if `wallet_accounts` table isn't present. */
+/** Safely reads an orb's active address row for its chain type (unique index guarantees <= 1 row). */
 export function orbWalletAccountOf(db: Database, orbId: number): OrbWalletAccount | null {
   try {
+    const network = resolveOrbChain(db, orbId);
+    const chainType = network.split(":")[0] ?? "eip155";
     const r = db
-      .query("SELECT address, family, gas_reserve FROM wallet_accounts WHERE orb_id = ? AND role = 'orb' AND released_at IS NULL LIMIT 1")
-      .get(orbId);
+      .query(
+        `SELECT oa.address, oa.chain_type AS family, an.gas_reserve
+         FROM orb_addresses oa
+         LEFT JOIN address_networks an ON an.address_id = oa.id AND an.network = ?
+         WHERE oa.orb_id = ? AND oa.chain_type = ? AND oa.released_at IS NULL`,
+      )
+      .get(network, orbId, chainType);
     const parsed = OrbWalletAccountSchema.safeParse(r);
     return parsed.success ? parsed.data : null;
   } catch {

@@ -102,7 +102,7 @@ afterAll(() => {
 });
 
 describe("12.3h Treasury Transfers & 24h Allowlist on Anvil", () => {
-  test("1) 24h allowlist waiting period, 2) orb-to-orb transfer posts `transfer` on both without changing external, 3) archived orb sweeps to treasury, 4) paper orb refuses transfer", async () => {
+  test("1) 24h allowlist waiting period, 2) orb-to-orb transfer posts `transfer` on both without changing external, 3) archived orb withdraws to allowlist, 4) paper orb refuses transfer", async () => {
     const masterKey = randomBytes(32);
     const systemSecrets = createSystemSecrets({
       db: () => db,
@@ -120,48 +120,52 @@ describe("12.3h Treasury Transfers & 24h Allowlist on Anvil", () => {
       name: "Anvil Local",
     });
 
-    // Create local-engine treasury wallet
-    const wallet = await treasury.createWallet({
+    // Seed sectors & orbs
+    const { liveSectorId, orbA, orbB, archivedOrb, paperOrb } = seedSectorAndOrbs(db);
+
+    // Create local-engine connection in liveSectorId
+    const conn = await treasury.createEngineConnection(liveSectorId, {
       name: "Main Treasury",
       engine: "local",
       config: {},
     });
-    const treasuryAddr = wallet.addresses[0]!.address;
 
-    // Seed sectors & orbs
-    const { orbA, orbB, archivedOrb, paperOrb } = seedSectorAndOrbs(db);
-
-    // Provision orb wallet accounts for orbA, orbB, archivedOrb
-    const provA = await treasury.provisionOrbWallet({
-      treasuryAccountId: wallet.id,
+    // Provision orb addresses for orbA, orbB, archivedOrb
+    const provA = await treasury.provisionOrbAddress({
+      sectorId: liveSectorId,
+      engineConnectionId: conn.id,
       orbId: null,
       label: "orb-a",
-      family: "eip155",
+      chainType: "eip155",
+      network: ANVIL_CHAIN,
       provisioningId: "prov-orb-a",
     });
     treasury.bindProvisionedAccount("prov-orb-a", orbA);
 
-    const provB = await treasury.provisionOrbWallet({
-      treasuryAccountId: wallet.id,
+    const provB = await treasury.provisionOrbAddress({
+      sectorId: liveSectorId,
+      engineConnectionId: conn.id,
       orbId: null,
       label: "orb-b",
-      family: "eip155",
+      chainType: "eip155",
+      network: ANVIL_CHAIN,
       provisioningId: "prov-orb-b",
     });
     treasury.bindProvisionedAccount("prov-orb-b", orbB);
 
-    const provArchived = await treasury.provisionOrbWallet({
-      treasuryAccountId: wallet.id,
+    const provArchived = await treasury.provisionOrbAddress({
+      sectorId: liveSectorId,
+      engineConnectionId: conn.id,
       orbId: null,
       label: "orb-archived",
-      family: "eip155",
+      chainType: "eip155",
+      network: ANVIL_CHAIN,
       provisioningId: "prov-orb-archived",
     });
     treasury.bindProvisionedAccount("prov-orb-archived", archivedOrb);
 
-    // Give treasury and orbs ETH on Anvil
+    // Give orbs ETH on Anvil
     const TEN_ETH = "0x8ac7230489e80000";
-    await rpc("anvil_setBalance", [treasuryAddr, TEN_ETH]);
     await rpc("anvil_setBalance", [provA.address, TEN_ETH]);
     await rpc("anvil_setBalance", [provArchived.address, TEN_ETH]);
 
@@ -171,7 +175,7 @@ describe("12.3h Treasury Transfers & 24h Allowlist on Anvil", () => {
     const oneHourLater = t0 + 3_600_000;
     const after24h = t0 + ALLOWLIST_COOLING_OFF_MS + 1000;
 
-    treasury.addAllowlist(wallet.id, {
+    treasury.addAllowlist(liveSectorId, {
       chain: ANVIL_CHAIN,
       address: destAddr,
       label: "Cold Ledger",
@@ -181,7 +185,8 @@ describe("12.3h Treasury Transfers & 24h Allowlist on Anvil", () => {
     // Added 1 hour ago -> refused for 24h waiting period
     await expect(
       treasury.withdraw({
-        treasuryAccountId: wallet.id,
+        sectorId: liveSectorId,
+        orbId: orbA,
         toAddress: destAddr,
         asset: "native:eip155:31337",
         amount: "100000000000000000", // 0.1 ETH
@@ -192,7 +197,8 @@ describe("12.3h Treasury Transfers & 24h Allowlist on Anvil", () => {
 
     // Once 24h+ have elapsed -> succeeds on Anvil!
     const wdRes = await treasury.withdraw({
-      treasuryAccountId: wallet.id,
+      sectorId: liveSectorId,
+      orbId: orbA,
       toAddress: destAddr,
       asset: "native:eip155:31337",
       amount: "100000000000000000", // 0.1 ETH
@@ -233,21 +239,23 @@ describe("12.3h Treasury Transfers & 24h Allowlist on Anvil", () => {
       { orb_id: orbB, entry: "transfer:o2o-shared-1" },
     ]);
 
-    // --- 3. Sweep of an ARCHIVED orb lands in treasury wallet ---
-    const treasuryBalBefore = BigInt(await rpc<string>("eth_getBalance", [treasuryAddr, "latest"]));
-    const sweepRes = await treasury.sweepOrb({
-      treasuryAccountId: wallet.id,
+    // --- 3. Withdraw from an ARCHIVED orb lands at allowlisted address (P16) ---
+    const destBalBefore = BigInt(await rpc<string>("eth_getBalance", [destAddr, "latest"]));
+    const archWd = await treasury.withdraw({
+      sectorId: liveSectorId,
       orbId: archivedOrb,
+      toAddress: destAddr,
       asset: "native:eip155:31337",
       amount: "500000000000000000", // 0.5 ETH
       chain: ANVIL_CHAIN,
+      now: after24h,
     });
-    expect(sweepRes.txHash).toMatch(/^0x[0-9a-fA-F]{64}$/);
-    const treasuryBalAfter = BigInt(await rpc<string>("eth_getBalance", [treasuryAddr, "latest"]));
-    expect(treasuryBalAfter - treasuryBalBefore).toBe(500_000_000_000_000_000n);
+    expect(archWd.txHash).toMatch(/^0x[0-9a-fA-F]{64}$/);
+    const destBalAfter = BigInt(await rpc<string>("eth_getBalance", [destAddr, "latest"]));
+    expect(destBalAfter - destBalBefore).toBe(500_000_000_000_000_000n);
 
     // Verify encodeErc20BalanceOf helper produces valid 4-byte selector + 32-byte address
-    expect(encodeErc20BalanceOf(treasuryAddr as `0x${string}`)).toMatch(/^0x70a08231[0-9a-f]{64}$/);
+    expect(encodeErc20BalanceOf(provA.address as `0x${string}`)).toMatch(/^0x70a08231[0-9a-f]{64}$/);
 
     // --- 4. Paper orb refuses transfer (proves: threads/tools/transfer.2) ---
     await expect(
@@ -259,38 +267,28 @@ describe("12.3h Treasury Transfers & 24h Allowlist on Anvil", () => {
         chain: ANVIL_CHAIN,
       }),
     ).rejects.toThrow(/paper orb.*refuses transfer/i);
-
-    await expect(
-      treasury.fundOrb({
-        treasuryAccountId: wallet.id,
-        orbId: paperOrb,
-        asset: "native:eip155:31337",
-        amount: "100000000000000000",
-        chain: ANVIL_CHAIN,
-      }),
-    ).rejects.toThrow(/paper orb.*refuses transfer/i);
   });
 
   test("5) broadcast=engine polls until confirmed and NEVER posts to books on pending/unknown timeout", async () => {
     const now = Date.now();
     const pollSector = createSector(db, { name: "poll-sec", mode: "live", command_id: "cmd-sec-poll" });
+    const pollSecId = pollSector.sector.id;
     db.query(
       `INSERT INTO orbs (sector_id, command_id, command_hash, name, network, state, created_at)
        VALUES (?, 'cmd-orb-poll', 'hash-orb-poll', 'orb-poll', 'local', 'connected', ?)`,
-    ).run(pollSector.sector.id, now);
+    ).run(pollSecId, now);
     const orbA = Number((db.query("SELECT last_insert_rowid() AS id").get() as { id: number }).id);
     db.query(
-      `INSERT INTO treasury_accounts (id, kind, name, engine, config, created_at)
-       VALUES ('tw_eng_poll', 'wallet', 'Engine Poll Test', 'zerodev', '{}', ?)`,
-    ).run(now);
+      `INSERT INTO engine_connections (id, sector_id, name, engine, config, created_at)
+       VALUES ('ec_eng_poll', ?, 'Engine Poll Test', 'zerodev', '{}', ?)`,
+    ).run(pollSecId, now);
     db.query(
-      `INSERT INTO wallet_accounts (id, treasury_account_id, role, orb_id, family, engine_ref, address, account_type, created_at)
-       VALUES ('wa_eng_t', 'tw_eng_poll', 'treasury', NULL, 'eip155', 'ref_t', '0x1111111111111111111111111111111111111111', 'smart-4337', ?)`,
-    ).run(now);
-    db.query(
-      `INSERT INTO wallet_accounts (id, treasury_account_id, role, orb_id, family, engine_ref, address, account_type, created_at)
-       VALUES ('wa_eng_o', 'tw_eng_poll', 'orb', ?, 'eip155', 'ref_o', '0x2222222222222222222222222222222222222222', 'smart-4337', ?)`,
-    ).run(orbA, now);
+      `INSERT INTO orb_addresses (id, sector_id, orb_id, chain_type, engine_connection_id, engine_ref, address, account_type, created_at)
+       VALUES ('oa_eng_o', ?, ?, 'eip155', 'ec_eng_poll', 'ref_o', '0x2222222222222222222222222222222222222222', 'smart-4337', ?)`,
+    ).run(pollSecId, orbA, now);
+
+    const destAddr = "0x7777777777777777777777777777777777777777";
+    const t0 = now - ALLOWLIST_COOLING_OFF_MS - 10_000;
 
     const makeMockEngine = (states: Array<"pending" | "unknown" | "confirmed" | "reverted">): EngineSession => {
       let calls = 0;
@@ -300,26 +298,25 @@ describe("12.3h Treasury Transfers & 24h Allowlist on Anvil", () => {
           id: "mock-4337",
           name: "Mock 4337",
           kinds: ["wallet"],
-          families: ["eip155"],
-          chains: "any",
+          chainTypes: { eip155: { accounts: ["smart-4337"] } },
           custody: "local",
-          account: "smart-4337",
           export: "none",
           config: [],
           broadcastByChain: () => "engine",
           capabilities: { atomicBatch: true, gasSponsorship: true, sessionKeys: false, signMessage: false, signTypedData: false },
         },
         async health() { return { ok: true, detail: "ok", latencyMs: 1 }; },
-        async createAccount() {
+        async covers() { return { ok: true }; },
+        async createAddress() {
           return { engineRef: "ref", address: "0x1111111111111111111111111111111111111111", family: "eip155", accountType: "smart-4337" };
         },
-        async prepare() {
-          return { id: hash, broadcast: "engine", payload: {}, userOpHash: hash, txHash: hash };
+        async send(req) {
+          req.onPrepared?.({ id: hash });
+          return { id: hash, userOpHash: hash };
         },
-        async submit(p) { return { id: p.id }; },
         async status(id) {
           const st = states[Math.min(calls++, states.length - 1)]!;
-          return { id, state: st, txHash: hash, gasUsed: 50_000n, effectiveGasPrice: 1_000_000_000n };
+          return { id, state: st, txHash: hash, gasUsed: 0n, effectiveGasPrice: 0n };
         },
       };
     };
@@ -330,19 +327,22 @@ describe("12.3h Treasury Transfers & 24h Allowlist on Anvil", () => {
     // 5a. Stuck in `pending`/`unknown`: MUST throw timeout and NOT post to books!
     const stuckSvc = createTreasuryTransferService({
       db: () => db,
-      getEngineForTreasury: async () => makeMockEngine(["pending", "unknown"]),
+      getEngineForConnection: async () => makeMockEngine(["pending", "unknown"]),
       fetchImpl: fakeFetch,
     });
+    stuckSvc.addAllowlist(pollSecId, { chain: ANVIL_CHAIN, address: destAddr, label: "Poll Cold", now: t0 });
     const balBefore = balanceOf(db, accounts.asset("native:eip155:31337"), "native:eip155:31337", orbA);
     await expect(
-      stuckSvc.fundOrb({
-        treasuryAccountId: "tw_eng_poll",
+      stuckSvc.withdraw({
+        sectorId: pollSecId,
         orbId: orbA,
+        toAddress: destAddr,
         asset: "native:eip155:31337",
         amount: "100000000000000000",
         chain: ANVIL_CHAIN,
         receiptTimeoutMs: 40,
         pollIntervalMs: 10,
+        now,
       }),
     ).rejects.toThrow(/timed out/i);
     expect(balanceOf(db, accounts.asset("native:eip155:31337"), "native:eip155:31337", orbA)).toBe(balBefore);
@@ -350,34 +350,36 @@ describe("12.3h Treasury Transfers & 24h Allowlist on Anvil", () => {
     // 5b. Transitions pending -> pending -> confirmed: polls until confirmed and posts once!
     const okSvc = createTreasuryTransferService({
       db: () => db,
-      getEngineForTreasury: async () => makeMockEngine(["pending", "pending", "confirmed"]),
+      getEngineForConnection: async () => makeMockEngine(["pending", "pending", "confirmed"]),
       fetchImpl: fakeFetch,
     });
-    const ok = await okSvc.fundOrb({
-      treasuryAccountId: "tw_eng_poll",
+    const ok = await okSvc.withdraw({
+      sectorId: pollSecId,
       orbId: orbA,
+      toAddress: destAddr,
       asset: "native:eip155:31337",
       amount: "100000000000000000",
       chain: ANVIL_CHAIN,
       receiptTimeoutMs: 500,
       pollIntervalMs: 5,
+      now,
     });
     expect(ok.amount).toBe("100000000000000000");
     expect(balanceOf(db, accounts.asset("native:eip155:31337"), "native:eip155:31337", orbA)).toBe(
-      balBefore + 100_000_000_000_000_000n,
+      balBefore - 100_000_000_000_000_000n,
     );
 
     // 5c. A retry with the same transferId finds the confirmed send and posts nothing more.
     const retrySvc = createTreasuryTransferService({
       db: () => db,
-      getEngineForTreasury: async () => makeMockEngine(["confirmed", "confirmed", "confirmed"]),
+      getEngineForConnection: async () => makeMockEngine(["confirmed", "confirmed", "confirmed"]),
       fetchImpl: fakeFetch,
     });
-    const once = { treasuryAccountId: "tw_eng_poll", orbId: orbA, asset: "native:eip155:31337", amount: "100000000000000000", chain: ANVIL_CHAIN, transferId: "retry-once", receiptTimeoutMs: 500, pollIntervalMs: 5 };
-    await retrySvc.fundOrb(once);
-    await retrySvc.fundOrb(once);
+    const once = { sectorId: pollSecId, orbId: orbA, toAddress: destAddr, asset: "native:eip155:31337", amount: "100000000000000000", chain: ANVIL_CHAIN, transferId: "retry-once", receiptTimeoutMs: 500, pollIntervalMs: 5, now };
+    await retrySvc.withdraw(once);
+    await retrySvc.withdraw(once);
     expect(balanceOf(db, accounts.asset("native:eip155:31337"), "native:eip155:31337", orbA)).toBe(
-      balBefore + 200_000_000_000_000_000n,
+      balBefore - 200_000_000_000_000_000n,
     );
 
     // 5d. A reverted transfer says it ended (`settled`), so the app starts a new transfer on retry;
@@ -392,16 +394,16 @@ describe("12.3h Treasury Transfers & 24h Allowlist on Anvil", () => {
     };
     const revertSvc = createTreasuryTransferService({
       db: () => db,
-      getEngineForTreasury: async () => makeMockEngine(["reverted"]),
+      getEngineForConnection: async () => makeMockEngine(["reverted"]),
       fetchImpl: fakeFetch,
     });
-    const reverted = await refusalOf(revertSvc.fundOrb({ ...once, transferId: "reverts", receiptTimeoutMs: 200 }));
+    const reverted = await refusalOf(revertSvc.withdraw({ ...once, transferId: "reverts", receiptTimeoutMs: 200 }));
     expect(reverted.status).toBe(503);
     expect(reverted.details?.settled).toBe("reverted");
-    const timedOut = await refusalOf(stuckSvc.fundOrb({ ...once, transferId: "times-out", receiptTimeoutMs: 40, pollIntervalMs: 10 }));
+    const timedOut = await refusalOf(stuckSvc.withdraw({ ...once, transferId: "times-out", receiptTimeoutMs: 40, pollIntervalMs: 10 }));
     expect(timedOut.details?.settled).toBeUndefined();
     expect(balanceOf(db, accounts.asset("native:eip155:31337"), "native:eip155:31337", orbA)).toBe(
-      balBefore + 200_000_000_000_000_000n,
+      balBefore - 200_000_000_000_000_000n,
     );
   });
 
@@ -419,93 +421,89 @@ describe("12.3h Treasury Transfers & 24h Allowlist on Anvil", () => {
     expect(() => resolveChainAsset("eip155:177", "native:eip155:1")).toThrow(/not one this chain can name/);
   });
 
-  test("M1 (Bug 1): orb-paid transfers post gas as a fee leg in the same entry; fund posts no fee; retry posts once", async () => {
+  test("M1 (Bug 1): orb-paid withdraw posts gas as a fee leg in the same entry; retry posts once", async () => {
     const masterKey = randomBytes(32);
     const systemSecrets = createSystemSecrets({ db: () => db, masterKey: async () => masterKey });
     const treasury = createTreasuryService({ db: () => db, systemSecrets });
     treasury.updateChain(ANVIL_CHAIN, { nodes: [ANVIL_RPC], native: "ETH", name: "Anvil Local" });
-    const wallet = await treasury.createWallet({ name: "Gas Fee Treasury", engine: "local", config: {} });
-    const treasuryAddr = wallet.addresses[0]!.address;
 
     const now = Date.now();
     const { sector } = createSector(db, { name: "gas-sec", mode: "live", command_id: "cmd-sec-gas" });
+    const conn = await treasury.createEngineConnection(sector.id, { name: "Gas Fee Treasury", engine: "local", config: {} });
     db.query(
       `INSERT INTO orbs (sector_id, command_id, command_hash, name, network, state, created_at)
        VALUES (?, 'cmd-orb-gas', 'hash-orb-gas', 'orb-gas', 'local', 'connected', ?)`,
     ).run(sector.id, now);
     const orbId = Number((db.query("SELECT last_insert_rowid() AS id").get() as { id: number }).id);
 
-    const prov = await treasury.provisionOrbWallet({
-      treasuryAccountId: wallet.id,
+    const prov = await treasury.provisionOrbAddress({
+      sectorId: sector.id,
+      engineConnectionId: conn.id,
       orbId: null,
       label: "orb-gas",
-      family: "eip155",
+      chainType: "eip155",
+      network: ANVIL_CHAIN,
       provisioningId: "prov-orb-gas",
     });
     treasury.bindProvisionedAccount("prov-orb-gas", orbId);
 
     const TEN_ETH = "0x8ac7230489e80000";
-    await rpc("anvil_setBalance", [treasuryAddr, TEN_ETH]);
     await rpc("anvil_setBalance", [prov.address, TEN_ETH]);
+
+    const destAddr = "0x6666666666666666666666666666666666666666";
+    const t0 = now - ALLOWLIST_COOLING_OFF_MS - 10_000;
+    treasury.addAllowlist(sector.id, { chain: ANVIL_CHAIN, address: destAddr, label: "Gas Cold", now: t0 });
 
     const nativeAsset = "native:eip155:31337";
 
-    // 1) Fund (treasury -> orb): treasury pays gas, so orb gets NO fee leg
-    const fundRes = await treasury.fundOrb({
-      treasuryAccountId: wallet.id,
-      orbId,
-      asset: nativeAsset,
-      amount: "100000000000000000", // 0.1 ETH
-      chain: ANVIL_CHAIN,
-      transferId: "gas-fund-1",
-    });
-    expect(BigInt(fundRes.feeWei ?? "0")).toBeGreaterThan(0n);
-    expect(balanceOf(db, accounts.fees, nativeAsset, orbId)).toBe(0n);
-    expect(balanceOf(db, accounts.asset(nativeAsset), nativeAsset, orbId)).toBe(100_000_000_000_000_000n);
-
-    // 2) Sweep (orb -> treasury): orb pays gas -> fee leg posted in the SAME entry,
-    //    so books asset balance drops by exact (amount + feeWei) matching on-chain balance drop!
+    // Withdraw (orb -> allowlist): orb pays gas -> fee leg posted in the SAME entry,
+    // so books asset balance drops by exact (amount + feeWei) matching on-chain balance drop!
     const chainBalBefore = BigInt(await rpc<string>("eth_getBalance", [prov.address, "latest"]));
     const booksBalBefore = balanceOf(db, accounts.asset(nativeAsset), nativeAsset, orbId);
-    const sweepRes = await treasury.sweepOrb({
-      treasuryAccountId: wallet.id,
+    const wdRes = await treasury.withdraw({
+      sectorId: sector.id,
       orbId,
+      toAddress: destAddr,
       asset: nativeAsset,
       amount: "50000000000000000", // 0.05 ETH
       chain: ANVIL_CHAIN,
-      transferId: "gas-sweep-1",
+      transferId: "gas-wd-1",
+      now,
     });
-    const sweepFee = BigInt(sweepRes.feeWei ?? "0");
-    expect(sweepFee).toBeGreaterThan(0n);
+    const wdFee = BigInt(wdRes.feeWei ?? "0");
+    expect(wdFee).toBeGreaterThan(0n);
 
     const chainBalAfter = BigInt(await rpc<string>("eth_getBalance", [prov.address, "latest"]));
     const booksBalAfter = balanceOf(db, accounts.asset(nativeAsset), nativeAsset, orbId);
     // On-chain drop === books drop === amount + feeWei (zero gap -> zero suspense!)
-    expect(chainBalBefore - chainBalAfter).toBe(50_000_000_000_000_000n + sweepFee);
-    expect(booksBalBefore - booksBalAfter).toBe(50_000_000_000_000_000n + sweepFee);
-    expect(balanceOf(db, accounts.fees, nativeAsset, orbId)).toBe(sweepFee);
+    expect(chainBalBefore - chainBalAfter).toBe(50_000_000_000_000_000n + wdFee);
+    expect(booksBalBefore - booksBalAfter).toBe(50_000_000_000_000_000n + wdFee);
+    expect(balanceOf(db, accounts.fees, nativeAsset, orbId)).toBe(wdFee);
 
-    // 3) Retry with the same transferId posts NO second fee
-    await treasury.sweepOrb({
-      treasuryAccountId: wallet.id,
+    // Retry with the same transferId posts NO second fee
+    await treasury.withdraw({
+      sectorId: sector.id,
       orbId,
+      toAddress: destAddr,
       asset: nativeAsset,
       amount: "50000000000000000",
       chain: ANVIL_CHAIN,
-      transferId: "gas-sweep-1",
+      transferId: "gas-wd-1",
+      now,
     });
-    expect(balanceOf(db, accounts.fees, nativeAsset, orbId)).toBe(sweepFee);
+    expect(balanceOf(db, accounts.fees, nativeAsset, orbId)).toBe(wdFee);
   });
 
   test("M2 (Bug 4): orb-to-orb transfer across two live sectors is refused before any engine/chain call", async () => {
     const masterKey = randomBytes(32);
     const systemSecrets = createSystemSecrets({ db: () => db, masterKey: async () => masterKey });
     const treasury = createTreasuryService({ db: () => db, systemSecrets });
-    const wallet = await treasury.createWallet({ name: "Cross Sector Treasury", engine: "local", config: {} });
 
     const now = Date.now();
     const sec1 = createSector(db, { name: "xsec-1", mode: "live", command_id: "cmd-xsec-1" }).sector;
     const sec2 = createSector(db, { name: "xsec-2", mode: "live", command_id: "cmd-xsec-2" }).sector;
+    const conn1 = await treasury.createEngineConnection(sec1.id, { name: "Cross Sector 1", engine: "local", config: {} });
+    const conn2 = await treasury.createEngineConnection(sec2.id, { name: "Cross Sector 2", engine: "local", config: {} });
 
     db.query(
       `INSERT INTO orbs (sector_id, command_id, command_hash, name, network, state, created_at)
@@ -519,19 +517,23 @@ describe("12.3h Treasury Transfers & 24h Allowlist on Anvil", () => {
     ).run(sec2.id, now);
     const orb2 = Number((db.query("SELECT last_insert_rowid() AS id").get() as { id: number }).id);
 
-    const p1 = await treasury.provisionOrbWallet({
-      treasuryAccountId: wallet.id,
+    const p1 = await treasury.provisionOrbAddress({
+      sectorId: sec1.id,
+      engineConnectionId: conn1.id,
       orbId: null,
       label: "xorb-1",
-      family: "eip155",
+      chainType: "eip155",
+      network: ANVIL_CHAIN,
       provisioningId: "prov-xorb-1",
     });
     treasury.bindProvisionedAccount("prov-xorb-1", orb1);
-    const p2 = await treasury.provisionOrbWallet({
-      treasuryAccountId: wallet.id,
+    const p2 = await treasury.provisionOrbAddress({
+      sectorId: sec2.id,
+      engineConnectionId: conn2.id,
       orbId: null,
       label: "xorb-2",
-      family: "eip155",
+      chainType: "eip155",
+      network: ANVIL_CHAIN,
       provisioningId: "prov-xorb-2",
     });
     treasury.bindProvisionedAccount("prov-xorb-2", orb2);
@@ -563,13 +565,13 @@ describe("12.3h Treasury Transfers & 24h Allowlist on Anvil", () => {
     const orbId = Number((db.query("SELECT last_insert_rowid() AS id").get() as { id: number }).id);
 
     db.query(
-      `INSERT INTO treasury_accounts (id, kind, name, engine, config, created_at)
-       VALUES ('tw_rev', 'wallet', 'Rev Test', 'zerodev', '{}', ?)`,
-    ).run(now);
+      `INSERT INTO engine_connections (id, sector_id, name, engine, config, created_at)
+       VALUES ('ec_rev', ?, 'Rev Test', 'zerodev', '{}', ?)`,
+    ).run(sector.id, now);
     db.query(
-      `INSERT INTO wallet_accounts (id, treasury_account_id, role, orb_id, family, engine_ref, address, account_type, created_at)
-       VALUES ('wa_rev_o', 'tw_rev', 'orb', ?, 'eip155', 'ref_rev', '0x3333333333333333333333333333333333333333', 'smart-4337', ?)`,
-    ).run(orbId, now);
+      `INSERT INTO orb_addresses (id, sector_id, orb_id, chain_type, engine_connection_id, engine_ref, address, account_type, created_at)
+       VALUES ('oa_rev_o', ?, ?, 'eip155', 'ec_rev', 'ref_rev', '0x3333333333333333333333333333333333333333', 'smart-4337', ?)`,
+    ).run(sector.id, orbId, now);
 
     const destAddr = "0x8888888888888888888888888888888888888888";
     const t0 = now - ALLOWLIST_COOLING_OFF_MS - 10_000;
@@ -592,19 +594,20 @@ describe("12.3h Treasury Transfers & 24h Allowlist on Anvil", () => {
           id: "mock-rev",
           name: "Mock Rev",
           kinds: ["wallet"],
-          families: ["eip155"],
-          chains: "any",
+          chainTypes: { eip155: { accounts: ["smart-4337"] } },
           custody: "local",
-          account: "smart-4337",
           export: "none",
           config: [],
           broadcastByChain: () => "engine",
           capabilities: { atomicBatch: true, gasSponsorship: false, sessionKeys: false, signMessage: false, signTypedData: false },
         },
         async health() { return { ok: true, detail: "ok", latencyMs: 1 }; },
-        async createAccount() { throw new Error("unused"); },
-        async prepare(req) { return { id: hash, broadcast: "engine", payload: req, txHash: hash }; },
-        async submit(p) { return { id: p.id }; },
+        async covers() { return { ok: true }; },
+        async createAddress() { throw new Error("unused"); },
+        async send(req) {
+          req.onPrepared?.({ id: hash });
+          return { id: hash, userOpHash: hash };
+        },
         async status(id) {
           return { id, state: finalState, txHash: hash, gasUsed, effectiveGasPrice, l1Fee };
         },
@@ -613,17 +616,17 @@ describe("12.3h Treasury Transfers & 24h Allowlist on Anvil", () => {
 
     const revSvc = createTreasuryTransferService({
       db: () => db,
-      getEngineForTreasury: async () => makeEngine("reverted"),
+      getEngineForConnection: async () => makeEngine("reverted"),
       fetchImpl: fakeFetch,
     });
-    revSvc.addAllowlist("tw_rev", { chain: ANVIL_CHAIN, address: destAddr, label: "Cold", now: t0 });
+    revSvc.addAllowlist(sector.id, { chain: ANVIL_CHAIN, address: destAddr, label: "Cold", now: t0 });
 
     const nativeAsset = "native:eip155:31337";
 
     // 1) Reverted orb withdraw throws 503 settled=reverted AND posts fee-only entry
     await expect(
       revSvc.withdraw({
-        treasuryAccountId: "tw_rev",
+        sectorId: sector.id,
         orbId,
         toAddress: destAddr,
         asset: nativeAsset,
@@ -642,7 +645,7 @@ describe("12.3h Treasury Transfers & 24h Allowlist on Anvil", () => {
     // 2) Retry with same transferId posts NO second fee
     await expect(
       revSvc.withdraw({
-        treasuryAccountId: "tw_rev",
+        sectorId: sector.id,
         orbId,
         toAddress: destAddr,
         asset: nativeAsset,
@@ -659,12 +662,12 @@ describe("12.3h Treasury Transfers & 24h Allowlist on Anvil", () => {
     // 3) Failed (never mined) send posts NO fee
     const failSvc = createTreasuryTransferService({
       db: () => db,
-      getEngineForTreasury: async () => makeEngine("failed"),
+      getEngineForConnection: async () => makeEngine("failed"),
       fetchImpl: fakeFetch,
     });
     await expect(
       failSvc.withdraw({
-        treasuryAccountId: "tw_rev",
+        sectorId: sector.id,
         orbId,
         toAddress: destAddr,
         asset: nativeAsset,
@@ -722,24 +725,31 @@ describe("12.3h Treasury Transfers & 24h Allowlist on Anvil", () => {
     }) as unknown as typeof fetch;
 
     const treasury = createTreasuryService({ db: () => db, systemSecrets, fetchImpl: fakeFetch });
-    const wallet = await treasury.createWallet({ name: "Retry Rev Treasury", engine: "local", config: {} });
-    const prov = await treasury.provisionOrbWallet({
-      treasuryAccountId: wallet.id,
+    const conn = await treasury.createEngineConnection(sector.id, { name: "Retry Rev Treasury", engine: "local", config: {} });
+    const prov = await treasury.provisionOrbAddress({
+      sectorId: sector.id,
+      engineConnectionId: conn.id,
       orbId: null,
       label: "orb-rrev",
-      family: "eip155",
+      chainType: "eip155",
+      network: ANVIL_CHAIN,
       provisioningId: "prov-orb-rrev",
     });
     treasury.bindProvisionedAccount("prov-orb-rrev", orbId);
     expect(prov.address).toMatch(/^0x/);
 
+    const destAddr = "0x5555555555555555555555555555555555555555";
+    const t0 = now - ALLOWLIST_COOLING_OFF_MS - 10_000;
+    treasury.addAllowlist(sector.id, { chain: ANVIL_CHAIN, address: destAddr, label: "Retry Cold", now: t0 });
+
     const nativeAsset = "native:eip155:31337";
 
     // First call times out before receipt arrives
     await expect(
-      treasury.sweepOrb({
-        treasuryAccountId: wallet.id,
+      treasury.withdraw({
+        sectorId: sector.id,
         orbId,
+        toAddress: destAddr,
         asset: nativeAsset,
         amount: "10000000000000000",
         chain: ANVIL_CHAIN,
@@ -754,9 +764,10 @@ describe("12.3h Treasury Transfers & 24h Allowlist on Anvil", () => {
     // Retry with same transferId: receipt now shows reverted -> fee is computed, stored, and posted!
     returnReceipt = true;
     await expect(
-      treasury.sweepOrb({
-        treasuryAccountId: wallet.id,
+      treasury.withdraw({
+        sectorId: sector.id,
         orbId,
+        toAddress: destAddr,
         asset: nativeAsset,
         amount: "10000000000000000",
         chain: ANVIL_CHAIN,

@@ -1,7 +1,7 @@
 export * from "./engine";
-export * from "./chains";
 export * from "./engines";
 export * from "./chain-types";
 export * from "./pipeline";
+export * from "./wallet";
 // The EIP-55 checksummed form of an address, for hosts that name tokens the way chain threads do.
 export { getAddress as checksumAddress } from "viem";

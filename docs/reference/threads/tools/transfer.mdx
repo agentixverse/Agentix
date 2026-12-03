@@ -41,12 +41,16 @@ The input and the answer are made from their schemas, `tool.transfer.input.json`
 
 1. Only the door calls it.
 2. A paper orb refuses it.
-3. The door checks the destination against those the user has allowed, and the amount against the USD limits.
+3. The door checks the destination against those the user has allowed (for wallet Withdraw, the sector's allowlist after its 24-hour waiting period), and the amount against the USD limits.
 4. The door turns `to` into the destination's address before the thread is called. The thread never chooses where money goes.
 5. Asking again with the same `action_id` never acts twice.
 6. Once the thread answers "not found", that id is used up for good.
 7. A `pending` transfer is asked about with [`status`](/reference/threads/tools/status) until it is `done` or `rejected`.
 8. A thread that never declared the asset is never sent the transfer.
+9. Orb-to-orb transfers stay within one sector; cross-sector orb-to-orb transfers are refused.
+10. Gas paid by an orb is posted as a fee leg in the same books entry; a reverted transfer posts the burned gas once.
+
+<Note>**Changed in 12.3k:** Fund, Sweep, and Sweep-All are gone. Orbs receive money directly at their own deposit addresses and move money out only by Withdraw or orb-to-orb within the sector.</Note>
 
 ## Example
 

@@ -7,7 +7,7 @@ import Fields from "/snippets/schema/capabilities/sign.mdx";
 
 <Note>**Built, for EVM chains,** in build plan 12.3a and 12.3f. [How to read the spec](/reference/conventions).</Note>
 
-`sign` declares the chains and signing standards a thread asks [the wallet](/reference/threads/bindings/wallet) for. A network thread with `custody: "wallet"` declares it. A data thread may not.
+`sign` declares the networks (`sign.chains`, as CAIP-2 ids) and signing standards a thread asks [the wallet](/reference/threads/bindings/wallet) for. A release may sign only on networks listed in `sign.chains` and approved for its orb; any other network is refused with `4100`. A network thread with `custody: "wallet"` declares it. A data thread may not.
 
 ## Schema
 

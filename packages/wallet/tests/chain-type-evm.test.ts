@@ -231,4 +231,223 @@ describe("chain-types/evm", () => {
 
     expect(chainTypeOf("eip155:177")).toBe(evm);
   });
+
+  test("buildTransfer builds native and ERC-20 transfer calls", () => {
+    const nativeCalls = evm.buildTransfer({
+      asset: { network: "eip155:177", kind: "native" },
+      to: ROUTER,
+      amount: 1_000_000n,
+    });
+    expect(nativeCalls).toEqual([{ to: ROUTER, data: "0x", value: 1_000_000n }]);
+
+    const erc20Calls = evm.buildTransfer({
+      asset: { network: "eip155:177", kind: "token", address: TOKEN_IN },
+      to: ROUTER,
+      amount: 250n,
+    });
+    expect(erc20Calls).toHaveLength(1);
+    expect(erc20Calls[0]!.to).toBe(TOKEN_IN);
+    expect(erc20Calls[0]!.value).toBe(0n);
+    expect(erc20Calls[0]!.data?.startsWith("0xa9059cbb")).toBe(true);
+  });
+
+  test("balanceOf, decimalsOf, and submit talk to the node via one JSON-RPC helper", async () => {
+    const server = Bun.serve({
+      port: 0,
+      async fetch(req) {
+        const body = (await req.json()) as { id?: number; method?: string; params?: unknown[] };
+        if (body.method === "eth_getBalance") {
+          return Response.json({ jsonrpc: "2.0", id: body.id ?? 1, result: "0xde0b6b3a7640000" }); // 1e18
+        }
+        if (body.method === "eth_call") {
+          const [callObj] = (body.params ?? []) as [{ data?: string; to?: string }];
+          if (callObj?.data?.startsWith("0x70a08231")) {
+            return Response.json({ jsonrpc: "2.0", id: body.id ?? 1, result: "0x" + (500_000n).toString(16).padStart(64, "0") });
+          }
+          if (callObj?.data === "0x313ce567") {
+            if (callObj.to?.toLowerCase() === EVIL.toLowerCase()) {
+              return Response.json({ jsonrpc: "2.0", id: body.id ?? 1, error: { code: -32000, message: "revert" } });
+            }
+            return Response.json({ jsonrpc: "2.0", id: body.id ?? 1, result: "0x" + (6).toString(16).padStart(64, "0") });
+          }
+        }
+        if (body.method === "eth_sendRawTransaction") {
+          return Response.json({ jsonrpc: "2.0", id: body.id ?? 1, result: "0x" + "ab".repeat(32) });
+        }
+        return Response.json({ jsonrpc: "2.0", id: body.id ?? 1, result: null });
+      },
+    });
+    const node = { url: `http://127.0.0.1:${server.port}` };
+    try {
+      expect(await evm.balanceOf({ node, asset: { network: "eip155:177", kind: "native" }, owner: ROUTER })).toBe(10n ** 18n);
+      expect(await evm.balanceOf({ node, asset: { network: "eip155:177", kind: "token", address: TOKEN_IN }, owner: ROUTER })).toBe(500_000n);
+
+      expect(await evm.decimalsOf({ node, asset: { network: "eip155:177", kind: "native" } })).toBe(18);
+      expect(await evm.decimalsOf({ node, asset: { network: "eip155:177", kind: "token", address: TOKEN_IN } })).toBe(6);
+      expect(await evm.decimalsOf({ node, asset: { network: "eip155:177", kind: "token", address: EVIL }, explicitDecimals: 8 })).toBe(8);
+      await expect(evm.decimalsOf({ node, asset: { network: "eip155:177", kind: "token", address: EVIL } })).rejects.toThrow(/could not read ERC-20 decimals/);
+
+      const txHash = await evm.submit({ node, signedBytes: "0x02f8" });
+      expect(txHash).toBe("0x" + "ab".repeat(32));
+    } finally {
+      server.stop(true);
+    }
+  });
+
+  test("status & resend match host sign-handler semantics (pending, confirmed+l1Fee, resend, node refusal)", async () => {
+    const TX_OK = ("0x" + "11".repeat(32)) as Hex;
+    const TX_RESEND = ("0x" + "22".repeat(32)) as Hex;
+    const TX_REFUSED = ("0x" + "33".repeat(32)) as Hex;
+    let resentCount = 0;
+
+    const server = Bun.serve({
+      port: 0,
+      async fetch(req) {
+        const body = (await req.json()) as { id?: number; method?: string; params?: unknown[] };
+        if (body.method === "eth_getTransactionReceipt") {
+          const [hash] = (body.params ?? []) as [string];
+          if (hash === TX_OK) {
+            return Response.json({
+              jsonrpc: "2.0",
+              id: body.id ?? 1,
+              result: {
+                status: "0x1",
+                transactionHash: TX_OK,
+                blockHash: "0x" + "aa".repeat(32),
+                blockNumber: "0x10",
+                gasUsed: "0x5208",
+                effectiveGasPrice: "0x3b9aca00",
+                l1Fee: "0x64",
+                logs: [],
+              },
+            });
+          }
+          return Response.json({ jsonrpc: "2.0", id: body.id ?? 1, result: null });
+        }
+        if (body.method === "eth_getTransactionByHash") {
+          return Response.json({ jsonrpc: "2.0", id: body.id ?? 1, result: null });
+        }
+        if (body.method === "eth_sendRawTransaction") {
+          const [bytes] = (body.params ?? []) as [string];
+          if (bytes === "0xbad") {
+            return Response.json({ jsonrpc: "2.0", id: body.id ?? 1, error: { code: -32000, message: "nonce too low" } });
+          }
+          resentCount++;
+          return Response.json({ jsonrpc: "2.0", id: body.id ?? 1, result: TX_RESEND });
+        }
+        return Response.json({ jsonrpc: "2.0", id: body.id ?? 1, result: null });
+      },
+    });
+    const node = { url: `http://127.0.0.1:${server.port}` };
+    try {
+      const okRes = await evm.status({ node, handle: TX_OK });
+      expect(okRes.status.state).toBe("confirmed");
+      expect(okRes.status.gasUsed).toBe(21_000n);
+      expect(okRes.status.effectiveGasPrice).toBe(1_000_000_000n);
+      expect(okRes.status.l1Fee).toBe(100n);
+      expect(okRes.receipt?.status).toBe("0x1");
+
+      const resendRes = await evm.resend({ node, handle: TX_RESEND, signedBytes: "0xgood" });
+      expect(resendRes.status.state).toBe("pending");
+      expect(resentCount).toBe(1);
+
+      const refusedRes = await evm.resend({ node, handle: TX_REFUSED, signedBytes: "0xbad" });
+      expect(refusedRes.status.state).toBe("failed");
+      expect(refusedRes.status.detail).toContain("the node refused it:");
+    } finally {
+      server.stop(true);
+    }
+  });
+
+  test("simulate decodes eth_simulateV1 Transfer/Approval logs and applies 7702 stateOverrides; checkNetwork validates chainId & EIP-3085", async () => {
+    const ACCOUNT_ADDR: Hex = "0x5555555555555555555555555555555555555555";
+    const TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
+    let sawOverride = false;
+
+    const server = Bun.serve({
+      port: 0,
+      async fetch(req) {
+        const body = (await req.json()) as { id?: number; method?: string; params?: any[] };
+        if (body.method === "eth_getCode") {
+          return Response.json({ jsonrpc: "2.0", id: body.id ?? 1, result: "0x" });
+        }
+        if (body.method === "eth_chainId") {
+          return Response.json({ jsonrpc: "2.0", id: body.id ?? 1, result: "0xb1" }); // 177
+        }
+        if (body.method === "eth_simulateV1") {
+          const bsc = body.params?.[0]?.blockStateCalls?.[0];
+          if (bsc?.stateOverrides?.[ACCOUNT_ADDR]?.code) sawOverride = true;
+          return Response.json({
+            jsonrpc: "2.0",
+            id: body.id ?? 1,
+            result: [
+              {
+                calls: [
+                  {
+                    status: "0x1",
+                    logs: [
+                      {
+                        address: TOKEN_IN,
+                        topics: [
+                          TRANSFER_TOPIC,
+                          "0x" + ACCOUNT_ADDR.slice(2).padStart(64, "0"),
+                          "0x" + ROUTER.slice(2).padStart(64, "0"),
+                        ],
+                        data: "0x" + (1_000n).toString(16).padStart(64, "0"),
+                      },
+                      {
+                        address: TOKEN_OUT,
+                        topics: [
+                          TRANSFER_TOPIC,
+                          "0x" + ROUTER.slice(2).padStart(64, "0"),
+                          "0x" + ACCOUNT_ADDR.slice(2).padStart(64, "0"),
+                        ],
+                        data: "0x" + (500n).toString(16).padStart(64, "0"),
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          });
+        }
+        return Response.json({ jsonrpc: "2.0", id: body.id ?? 1, result: null });
+      },
+    });
+    const node = { url: `http://127.0.0.1:${server.port}` };
+    try {
+      const sim = await evm.simulate({
+        node,
+        account: { engineRef: "ref-1", address: ACCOUNT_ADDR, family: "eip155", accountType: "eip7702" },
+        payload: [{ to: ROUTER, data: "0xdeadbeef", value: 0n }],
+        guard: { delegateContract: CHECK },
+      });
+      expect(sawOverride).toBe(true);
+      expect(sim.ok).toBe(true);
+      expect(sim.outflows[TOKEN_IN.toLowerCase()]).toBe(1_000n);
+      expect(sim.inflows[TOKEN_OUT.toLowerCase()]).toBe(500n);
+
+      // checkNetwork: matching chainId -> ok
+      const netOk = await evm.checkNetwork({
+        node,
+        network: "eip155:177",
+        nativeCurrency: { name: "HSK", symbol: "HSK", decimals: 18 },
+        explorerUrl: "https://hashkey.blockscout.com",
+      });
+      expect(netOk.ok).toBe(true);
+      expect(netOk.chainId).toBe(177);
+
+      // checkNetwork: mismatched chainId -> ok: false
+      const netMismatch = await evm.checkNetwork({ node, network: "eip155:1" });
+      expect(netMismatch.ok).toBe(false);
+      expect(netMismatch.detail).toContain("chainId mismatch");
+
+      // checkNetwork: invalid explorerUrl -> ok: false
+      const netBadUrl = await evm.checkNetwork({ node, network: "eip155:177", explorerUrl: "not-a-url" });
+      expect(netBadUrl.ok).toBe(false);
+      expect(netBadUrl.detail).toContain("invalid explorerUrl");
+    } finally {
+      server.stop(true);
+    }
+  });
 });

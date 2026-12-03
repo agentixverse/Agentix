@@ -1,6 +1,6 @@
 /**
  * Wallet Engine Contract (`packages/wallet/src/engine.ts`).
- * Owns: treasury_accounts, wallet_accounts, system_secrets, wallet_allowlist
+ * Owns: engine_connections, orb_addresses, address_networks, retired_addresses, system_secrets, wallet_allowlist
  * Today: host-old/src/wallet/treasury-service.ts, host-old/src/sandbox/secrets.ts, host-old/src/wallet/transfers.ts
  */
 export type Family = "eip155" | "solana";
@@ -50,14 +50,17 @@ export interface EngineCapabilities {
   signTypedData: boolean;
 }
 
+export interface ChainTypeSupport {
+  accounts: AccountType[];
+}
+
 export interface EngineDescriptor {
   id: string;
   name: string;
   kinds: EngineKind[];
-  families: Family[];
-  chains: Caip2[] | "any";
+  /** What it can hold, per chain type. Replaces `families`, `account`, and `chains`. */
+  chainTypes: Partial<Record<Family, ChainTypeSupport>>;
   custody: CustodyModel;
-  account: AccountType;
   export: ExportMode;
   config: ConfigField[];
   broadcastByChain: (chain: Caip2) => BroadcastMode;
@@ -69,6 +72,8 @@ export interface EngineDescriptorJson
   defaultBroadcast: BroadcastMode;
 }
 
+export type Covers = { ok: true } | { ok: false; reason: string };
+
 export interface AccountRef {
   engineRef: string;
   address: Hex;
@@ -76,8 +81,8 @@ export interface AccountRef {
   accountType: AccountType;
 }
 
-export interface CreateAccountRequest {
-  family: Family;
+export interface CreateAddressRequest {
+  chainType: Family;
   label: string;
   idempotencyKey: string;
   chain?: Caip2;
@@ -89,26 +94,33 @@ export interface Eip7702Authorization {
   nonce: number;
 }
 
-export interface PrepareRequest {
+export interface UnsignedEvmTx {
   account: AccountRef;
-  chain: Caip2;
-  calls: Call[];
-  nonce?: number;
-  maxFeePerGas?: bigint;
-  maxPriorityFeePerGas?: bigint;
-  gasLimit?: bigint;
+  type: "eip1559" | "eip7702";
+  chainId: number;
+  to: Hex;
+  data: Hex;
+  value: bigint;
+  nonce: number;
+  gas: bigint;
+  maxFeePerGas: bigint;
+  maxPriorityFeePerGas: bigint;
   authorizationList?: Eip7702Authorization[];
-  sponsor?: string;
 }
 
-export interface PreparedSend {
-  /** Deterministic lookup id (txHash or userOpHash) available before broadcast. */
-  id: string;
-  broadcast: BroadcastMode;
-  payload: unknown;
-  signedBytes?: Hex;
-  txHash?: Hex;
-  userOpHash?: Hex;
+export interface SignedTx {
+  signedBytes: Hex;
+  id: Hex;
+}
+
+export interface EngineSendRequest {
+  chainType: Family;
+  network: Caip2;
+  account: AccountRef;
+  payload: Call[];
+  sponsor?: string;
+  /** Called after the engine builds/signs the UserOp and computes its deterministic id, before broadcast. */
+  onPrepared?: (prepared: { id: string; userOpHash?: Hex }) => void;
 }
 
 export type SendStatusState =
@@ -182,9 +194,12 @@ export interface EngineConnectContext {
 export interface EngineSession {
   readonly descriptor: EngineDescriptor;
   health(): Promise<EngineHealth>;
-  createAccount(req: CreateAccountRequest): Promise<AccountRef>;
-  prepare(req: PrepareRequest): Promise<PreparedSend>;
-  submit(prepared: PreparedSend): Promise<{ id: string }>;
+  covers(chainType: Family, network: Caip2): Promise<Covers>;
+  createAddress(req: CreateAddressRequest): Promise<AccountRef>;
+  /** Key-holding engines (broadcast === "host"): sign an unsigned tx built by the chain type. */
+  sign?(chainType: Family, unsigned: UnsignedEvmTx): Promise<SignedTx>;
+  /** Self-sending engines (broadcast === "engine", e.g. ERC-4337): build, sign, and submit. */
+  send?(req: EngineSendRequest): Promise<{ id: string; userOpHash?: Hex }>;
   status(id: string, chain: Caip2): Promise<SendStatus>;
   signMessage?(req: SignMessageRequest): Promise<Hex>;
   signTypedData?(req: SignTypedDataRequest): Promise<Hex>;

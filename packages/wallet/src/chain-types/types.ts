@@ -1,4 +1,4 @@
-import type { Caip2, Family, Hex } from "../engine";
+import type { AccountRef, Caip2, Eip7702Authorization, Family, Hex, SendStatus } from "../engine";
 
 export class WalletSignRefused extends Error {
   readonly code: string;
@@ -48,8 +48,57 @@ export interface GuardSettings {
   checkContract?: Hex;
 }
 
+export interface ChainNode {
+  url: string;
+  fetch?: typeof globalThis.fetch;
+  timeoutMs?: number;
+}
+
+export interface ChainReceipt {
+  logs: unknown[];
+  status: Hex;
+  blockHash: string;
+  blockNumber: string;
+  gasUsed: string;
+  effectiveGasPrice?: string;
+  l1Fee?: string;
+  transactionHash: Hex;
+}
+
+export interface ChainStatusResult {
+  status: SendStatus;
+  receipt: ChainReceipt | null;
+}
+
+export interface NetworkCheckInput {
+  node: ChainNode;
+  network: Caip2;
+  nativeCurrency?: { name: string; symbol: string; decimals: number };
+  explorerUrl?: string;
+}
+
+export interface NetworkCheckResult {
+  ok: boolean;
+  chainId: number | null;
+  supportsSimulateV1: boolean;
+  latencyMs: number;
+  detail: string;
+}
+
+export interface FeeEstimate {
+  maxFeePerGas: bigint;
+  maxPriorityFeePerGas: bigint;
+}
+
 /** What differs between kinds of chain (wallet-folders.md section 2). One module per CAIP-2 namespace. */
-export interface ChainType<Payload = unknown, Sim = unknown, Meta = unknown> {
+export interface ChainType<
+  Payload = unknown,
+  Sim = unknown,
+  Meta = unknown,
+  Unsigned = unknown,
+  ProviderDeps = unknown,
+  Provider = unknown,
+> {
   readonly namespace: Family;
   /** Throws on a bad address; EVM accepts hex in any case and returns normalized hex. */
   parseAddress(raw: string): string;
@@ -78,4 +127,41 @@ export interface ChainType<Payload = unknown, Sim = unknown, Meta = unknown> {
     limits: SwapLimits;
     allowedContracts: readonly string[];
   }): void;
+  /** Builds an unsigned transaction from a payload, nonce, fees, and optional authorizations. */
+  build(input: {
+    node?: ChainNode;
+    account: AccountRef;
+    network: Caip2;
+    payload: Payload;
+    nonce?: number;
+    fees?: { gasLimit?: bigint; maxFeePerGas?: bigint; maxPriorityFeePerGas?: bigint };
+    authorization?: Eip7702Authorization[];
+  }): Promise<Unsigned>;
+  /** Builds a native or token transfer payload. */
+  buildTransfer(input: { asset: ChainAsset; to: string; amount: bigint }): Payload;
+  /** Simulates a payload against the network's node. */
+  simulate(input: {
+    node: ChainNode;
+    account: AccountRef;
+    payload: Payload;
+    guard?: { delegateContract?: Hex };
+  }): Promise<Sim>;
+  /** Submits signed raw transaction bytes to the network's node and returns its handle/hash. */
+  submit(input: { node: ChainNode; signedBytes: string }): Promise<string>;
+  /** Queries the current status and receipt of a submitted transaction handle. */
+  status(input: { node: ChainNode; handle: string }): Promise<ChainStatusResult>;
+  /** Queries status; if unknown to the node and signedBytes are given, resends the same bytes. */
+  resend(input: { node: ChainNode; handle: string; signedBytes?: string }): Promise<ChainStatusResult>;
+  /** Reads the native or token balance of `owner` on the network's node. */
+  balanceOf(input: { node: ChainNode; asset: ChainAsset; owner: string }): Promise<bigint>;
+  /** Reads the decimals of a native coin or token on the network's node. */
+  decimalsOf(input: { node: ChainNode; asset: ChainAsset; explicitDecimals?: number }): Promise<number>;
+  /** Fetches the next pending nonce for `account` from the network's node. */
+  nextNonce(input: { node: ChainNode; account: AccountRef }): Promise<number>;
+  /** Estimates EIP-1559 fee parameters from the network's node. */
+  estimateFee(input: { node: ChainNode }): Promise<FeeEstimate>;
+  /** Checks node health, chain id match, simulation support, and EIP-3085 fields. */
+  checkNetwork(input: NetworkCheckInput): Promise<NetworkCheckResult>;
+  /** Returns a chain-type wallet provider bound to a single network. */
+  provider?(input: { network: Caip2; deps: ProviderDeps }): Provider;
 }

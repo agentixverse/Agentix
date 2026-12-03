@@ -184,21 +184,19 @@ describe.skipIf(!ANVIL)("Real Unmocked EIP-7702 + AgentixCheck + 6-dec Token + R
       ANVIL_CHAIN,
     );
 
-    const wallet = await treasury.createWallet({
-      name: "E2E Treasury",
-      engine: "local",
-      config: {},
-    });
-    const treasuryAddr = wallet.addresses[0]!.address as Hex;
-    expect(wallet.addresses[0]!.id).toMatch(/^wa_/);
-
-    // Create live sector, orb, and trusted thread release declaring eip155:31337 + contracts
+    // Create live sector, engine connection, orb, and trusted thread release declaring eip155:31337 + contracts
     const now = Date.now();
     const { sector } = createSector(db, {
       command_id: "cmd-sec-e2e",
       name: "live-e2e",
       mode: "live",
     });
+    const conn = await treasury.createEngineConnection(sector.id, {
+      name: "E2E Treasury",
+      engine: "local",
+      config: {},
+    });
+    expect(conn.id).toMatch(/^ec_/);
     db.query(
       `INSERT INTO orbs (sector_id, command_id, command_hash, name, network, state, created_at)
        VALUES (?, 'cmd-orb-e2e', 'hash-orb-e2e', 'e2e-orb', 'hsk-e2e', 'connected', ?)`,
@@ -233,47 +231,33 @@ describe.skipIf(!ANVIL)("Real Unmocked EIP-7702 + AgentixCheck + 6-dec Token + R
     ).run(orbId, releaseHash, now);
     const threadId = Number((db.query<{ id: number }, []>("SELECT last_insert_rowid() AS id").get())!.id);
 
-    const orbWallet = await treasury.provisionOrbWallet({
-      treasuryAccountId: wallet.id,
+    const orbWallet = await treasury.provisionOrbAddress({
+      sectorId: sector.id,
+      engineConnectionId: conn.id,
       orbId: null,
-      family: "eip155",
+      chainType: "eip155",
+      network: ANVIL_CHAIN,
       provisioningId: "prov-e2e-1",
       label: "e2e-orb",
     });
     treasury.bindProvisionedAccount("prov-e2e-1", orbId);
     const orbAddr = orbWallet.address as Hex;
 
-    // Fund treasury & orb with native gas ETH, and mint 1000 USDT (6 decimals) to treasury
-    await rpc("anvil_setBalance", [treasuryAddr, "0x8ac7230489e80000"]); // 10 ETH
+    // Fund orb with native gas ETH, and mint 50.5 USDT (6 decimals) directly to orb (no treasury root address)
     await rpc("anvil_setBalance", [orbAddr, "0x8ac7230489e80000"]); // 10 ETH
     await waitForReceipt(
       await rpc<Hex>("eth_sendTransaction", [
-        { from: DEPLOYER, to: usdt, data: encodeMint(treasuryAddr, 1000n * 10n ** 6n) },
+        { from: DEPLOYER, to: usdt, data: encodeMint(orbAddr, 50_500_000n) },
       ]),
     );
-
-    // 3. Fund orb with "50.5" USDT using ONLY asset = usdt address (no decimals, no tokenAddress!)
-    const funded = await treasury.fundOrb({
-      treasuryAccountId: wallet.id,
-      orbId,
-      asset: usdt,
-      amount: "50.5",
-      amountUnits: "human",
-      chain: ANVIL_CHAIN,
-    });
-    expect(funded.decimals).toBe(6);
-    expect(funded.amount).toBe("50500000");
     expect(await callUint(usdt, encodeBalanceOf(orbAddr))).toBe(50_500_000n);
-    // Booked under the name the chain thread uses (transfers.ts resolveChainAsset).
-    const usdtId = `erc20:${ANVIL_CHAIN}:${checksumAddress(usdt)}`;
-    expect(balanceOf(db, accounts.asset(usdtId), usdtId, orbId)).toBe(50_500_000n);
 
     // 4. Create REAL HostSignHandler with ZERO mocked simulator and ZERO mocked engine
     const invocations = createInvocationRegistry();
     const journaled: WalletSignedJournalEntry[] = [];
     const hostSign = createHostSignHandler({
       db: () => db,
-      getEngineForTreasury: treasury.getEngineForTreasury,
+      getEngineForConnection: treasury.getEngineForConnection,
       invocations,
       onJournal: (entry) => journaled.push(entry),
     });
@@ -548,7 +532,7 @@ describe.skipIf(!ANVIL)("Real Unmocked EIP-7702 + AgentixCheck + 6-dec Token + R
       const recoveredJournal: WalletSignedJournalEntry[] = [];
       const freshSignHandler = createHostSignHandler({
         db: () => db,
-        getEngineForTreasury: treasury.getEngineForTreasury,
+        getEngineForConnection: treasury.getEngineForConnection,
         invocations: createInvocationRegistry(),
         onJournal: (entry) => recoveredJournal.push(entry),
       });

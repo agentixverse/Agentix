@@ -41,7 +41,7 @@ describe("12.3i ZeroDev ERC-4337 Kernel engine plugin", () => {
     expect(zd).toBeDefined();
     expect(zd!.name).toBe("ZeroDev (Kernel 4337)");
     expect(zd!.custody).toBe("local");
-    expect(zd!.account).toBe("smart-4337");
+    expect(zd!.chainTypes).toEqual({ eip155: { accounts: ["smart-4337"] } });
     expect(zd!.export).toBe("passphrase");
     expect(zd!.defaultBroadcast).toBe("engine");
     expect(zd!.capabilities).toEqual({
@@ -256,8 +256,8 @@ describe("12.3i ZeroDev ERC-4337 Kernel engine plugin", () => {
         secrets,
       });
 
-      const account = await session.createAccount({
-        family: "eip155",
+      const account = await session.createAddress({
+        chainType: "eip155",
         label: "orb-zerodev-1",
         idempotencyKey: "orb-zerodev-idem-1",
         chain: "eip155:84532",
@@ -266,8 +266,8 @@ describe("12.3i ZeroDev ERC-4337 Kernel engine plugin", () => {
       expect(account.address).toMatch(/^0x[0-9a-fA-F]{40}$/);
 
       // Idempotency check
-      const sameAccount = await session.createAccount({
-        family: "eip155",
+      const sameAccount = await session.createAddress({
+        chainType: "eip155",
         label: "orb-zerodev-1",
         idempotencyKey: "orb-zerodev-idem-1",
         chain: "eip155:84532",

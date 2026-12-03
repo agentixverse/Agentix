@@ -94,21 +94,21 @@ describe("12.3c/d Host Treasury, Migration 0047 & Orb Wallet Provisioning", () =
       registry.register(localEnginePlugin);
       registry.register(openfortEnginePlugin);
 
+      const { sector } = createSector(db, { command_id: "sec-engines-0001", name: "Live", mode: "live" });
       const treasury = createTreasuryService({ db: () => db, systemSecrets, registry });
       try {
-      // Create local wallet
-      const localWallet = await treasury.createWallet({
+      // Create local engine connection
+      const localConn = await treasury.createEngineConnection(sector.id, {
         name: "Local Treasury",
         engine: "local",
         config: { passphrase: LOCAL_PASSPHRASE },
       });
-      expect(localWallet.engine).toBe("local");
-      expect(localWallet.health.ok).toBe(true);
-      expect(localWallet.addresses.length).toBe(1);
-      expect(localWallet.addresses[0]!.address).toMatch(/^0x[0-9a-fA-F]{40}$/);
+      expect(localConn.engine).toBe("local");
+      expect(localConn.health.ok).toBe(true);
+      expect(localConn.sectorId).toBe(sector.id);
 
-      // Create openfort wallet
-      const openfortWallet = await treasury.createWallet({
+      // Create openfort engine connection
+      const openfortConn = await treasury.createEngineConnection(sector.id, {
         name: "Openfort Treasury",
         engine: "openfort",
         config: {
@@ -117,20 +117,17 @@ describe("12.3c/d Host Treasury, Migration 0047 & Orb Wallet Provisioning", () =
           baseUrl: `http://127.0.0.1:${mockServer.port}`,
         },
       });
-      expect(openfortWallet.engine).toBe("openfort");
-      expect(openfortWallet.health.ok).toBe(true);
-      // EVM only: Openfort no longer claims Solana until 12.3l proves it signs Solana (wallet-folders.md section 5, bug 2).
-      expect(openfortWallet.addresses.length).toBe(1);
-      expect(openfortWallet.addresses[0]!.family).toBe("eip155");
-      expect(openfortWallet.addresses[0]!.address).toMatch(/^0x[0-9a-fA-F]{40}$/);
+      expect(openfortConn.engine).toBe("openfort");
+      expect(openfortConn.health.ok).toBe(true);
+      expect(Object.keys(openfortConn.chainTypes)).toEqual(["eip155"]);
 
-      // Verify zero secret leaks across all serialized API responses and treasury_accounts.config
+      // Verify zero secret leaks across all serialized API responses and engine_connections.config
       const serialized = JSON.stringify({
         engines: treasury.listEngines(),
-        wallets: treasury.listWallets(),
-        localDetail: treasury.getWallet(localWallet.id),
-        openfortDetail: treasury.getWallet(openfortWallet.id),
-        dbRows: db.query("SELECT * FROM treasury_accounts").all(),
+        connections: treasury.listEngineConnections(sector.id),
+        localDetail: treasury.getEngineConnection(sector.id, localConn.id),
+        openfortDetail: treasury.getEngineConnection(sector.id, openfortConn.id),
+        dbRows: db.query("SELECT * FROM engine_connections").all(),
       });
       expect(serialized).not.toContain(OPENFORT_SECRET);
       expect(serialized).not.toContain(OPENFORT_WALLET_SECRET);
@@ -139,10 +136,14 @@ describe("12.3c/d Host Treasury, Migration 0047 & Orb Wallet Provisioning", () =
 
       // Verify secrets are stored encrypted in system_secrets
       const storedKey = await systemSecrets.get(
-        { scope: "sys:treasury", owner_id: openfortWallet.id },
+        { scope: "sys:treasury", owner_id: openfortConn.id },
         "apiSecretKey"
       );
       expect(storedKey).toBe(OPENFORT_SECRET);
+
+      // P14: asking another sector for this engine connection returns 404
+      const { sector: otherSector } = createSector(db, { command_id: "sec-other-0001", name: "Other", mode: "live" });
+      expect(() => treasury.getEngineConnection(otherSector.id, localConn.id)).toThrow(/not found/i);
       } finally {
         mockServer.stop(true);
       }
@@ -151,17 +152,17 @@ describe("12.3c/d Host Treasury, Migration 0047 & Orb Wallet Provisioning", () =
     }
   });
 
-  test("3. create 2 wallet orbs from 1 treasury wallet -> 2 distinct addresses; archive preserves wallet_accounts", async () => {
+  test("3. create 2 wallet orbs from 1 engine connection -> 2 distinct addresses; archive preserves orb_addresses; P16 archived sector folders readable; P17 second live EVM address refused", async () => {
     const { db, systemSecrets } = setupDb();
     try {
       const treasury = createTreasuryService({ db: () => db, systemSecrets });
-      const wallet = await treasury.createWallet({
+      const { sector } = createSector(db, { command_id: "sec-live-0001", name: "Live", mode: "live" });
+      const conn = await treasury.createEngineConnection(sector.id, {
         name: "Main Local",
         engine: "local",
         config: {},
       });
 
-      const { sector } = createSector(db, { command_id: "sec-live-0001", name: "Live", mode: "live" });
       installSectorThread(db, sector.id, "hsk-chain");
       const { orb: orb1 } = createOrb(db, {
         command_id: "orb-live-0001",
@@ -176,17 +177,21 @@ describe("12.3c/d Host Treasury, Migration 0047 & Orb Wallet Provisioning", () =
         network: "hsk-chain",
       });
 
-      const acct1 = await treasury.provisionOrbWallet({
-        treasuryAccountId: wallet.id,
+      const acct1 = await treasury.provisionOrbAddress({
+        sectorId: sector.id,
+        engineConnectionId: conn.id,
         orbId: orb1.id,
-        family: "eip155",
+        chainType: "eip155",
+        network: "eip155:177",
         gasReserve: "1000000000000000000",
         provisioningId: "prov-orb-1",
       });
-      const acct2 = await treasury.provisionOrbWallet({
-        treasuryAccountId: wallet.id,
+      const acct2 = await treasury.provisionOrbAddress({
+        sectorId: sector.id,
+        engineConnectionId: conn.id,
         orbId: orb2.id,
-        family: "eip155",
+        chainType: "eip155",
+        network: "eip155:177",
         gasReserve: "1000000000000000000",
         provisioningId: "prov-orb-2",
       });
@@ -195,44 +200,68 @@ describe("12.3c/d Host Treasury, Migration 0047 & Orb Wallet Provisioning", () =
       expect(acct1.orb_id).toBe(orb1.id);
       expect(acct2.orb_id).toBe(orb2.id);
 
-      // Archiving an orb leaves its wallet_accounts row intact
+      // P17: a second live EVM address for the same orb is refused by the unique index
+      await expect(
+        treasury.provisionOrbAddress({
+          sectorId: sector.id,
+          engineConnectionId: conn.id,
+          orbId: orb1.id,
+          chainType: "eip155",
+          network: "eip155:177",
+          provisioningId: "prov-orb-1-dup",
+        }),
+      ).rejects.toThrow(/UNIQUE/i);
+
+      // Archiving an orb leaves its orb_addresses row intact
       archiveOrb(db, orb1.id);
       const stillThere = db
-        .query("SELECT * FROM wallet_accounts WHERE id = ?")
+        .query("SELECT * FROM orb_addresses WHERE id = ?")
         .get(acct1.id) as { id: string; orb_id: number } | null;
       expect(stillThere).not.toBeNull();
       expect(stillThere!.orb_id).toBe(orb1.id);
+
+      // P16: archived sector folders remain readable
+      archiveOrb(db, orb2.id);
+      archiveSector(db, sector.id);
+      const folders = treasury.listFolders(sector.id);
+      expect(folders.orbs.length).toBe(2);
+      expect(folders.orbs[0]!.addresses[0]!.networks[0]!.network).toBe("eip155:177");
+      expect(folders.orbs[0]!.addresses[0]!.networks[0]!.gasReserve).toBe("1000000000000000000");
     } finally {
       db.close();
     }
   });
 
-  test("4. crash injected between engine.createAccount and orb DB insert -> retry with same provisioning_id gives 1 orb + 1 bound account", async () => {
+  test("4. crash injected between engine.createAddress and orb DB insert -> retry with same provisioning_id gives 1 orb + 1 bound account", async () => {
     const { db, systemSecrets } = setupDb();
     try {
       const treasury = createTreasuryService({ db: () => db, systemSecrets });
-      const wallet = await treasury.createWallet({
+      const { sector } = createSector(db, { command_id: "sec-crash-0001", name: "Live", mode: "live" });
+      const conn = await treasury.createEngineConnection(sector.id, {
         name: "Crash Test Local",
         engine: "local",
         config: {},
       });
-      const { sector } = createSector(db, { command_id: "sec-crash-0001", name: "Live", mode: "live" });
       installSectorThread(db, sector.id, "hsk-chain");
 
-      // Step 1: Engine creates account with orb_id = null, then simulated crash before orb insert
-      const firstAcct = await treasury.provisionOrbWallet({
-        treasuryAccountId: wallet.id,
+      // Step 1: Engine creates address with orb_id = null, then simulated crash before orb insert
+      const firstAcct = await treasury.provisionOrbAddress({
+        sectorId: sector.id,
+        engineConnectionId: conn.id,
         orbId: null,
-        family: "eip155",
+        chainType: "eip155",
+        network: "eip155:177",
         provisioningId: "prov-crash-retry-1",
       });
       expect(firstAcct.orb_id).toBeNull();
 
       // Step 2: Retry with the same provisioning_id + create orb + bind
-      const retriedAcct = await treasury.provisionOrbWallet({
-        treasuryAccountId: wallet.id,
+      const retriedAcct = await treasury.provisionOrbAddress({
+        sectorId: sector.id,
+        engineConnectionId: conn.id,
         orbId: null,
-        family: "eip155",
+        chainType: "eip155",
+        network: "eip155:177",
         provisioningId: "prov-crash-retry-1",
       });
       expect(retriedAcct.id).toBe(firstAcct.id);
@@ -248,10 +277,8 @@ describe("12.3c/d Host Treasury, Migration 0047 & Orb Wallet Provisioning", () =
       expect(bound?.id).toBe(firstAcct.id);
       expect(bound?.orb_id).toBe(orb.id);
 
-      // Verify zero orphans: exactly 1 orb account exists
-      const orbAccounts = db
-        .query("SELECT * FROM wallet_accounts WHERE role = 'orb'")
-        .all();
+      // Verify zero orphans: exactly 1 orb address exists
+      const orbAccounts = db.query("SELECT * FROM orb_addresses").all();
       expect(orbAccounts.length).toBe(1);
     } finally {
       db.close();
@@ -270,7 +297,7 @@ describe("12.3c/d Host Treasury, Migration 0047 & Orb Wallet Provisioning", () =
         network: "paper-net",
       });
       const accounts = db
-        .query("SELECT * FROM wallet_accounts WHERE orb_id = ?")
+        .query("SELECT * FROM orb_addresses WHERE orb_id = ?")
         .all(orb.id);
       expect(accounts.length).toBe(0);
     } finally {
@@ -310,12 +337,12 @@ describe("12.3c/d Host Treasury, Migration 0047 & Orb Wallet Provisioning", () =
     }
   });
 
-  test("7. M3 (Bug 5): checkCreateOrb refuses archived sector before engine.createAccount; releaseUnboundProvisionedAccount cleans up unbound rows", async () => {
+  test("7. M3 (Bug 5): checkCreateOrb refuses archived sector before engine.createAddress; releaseUnboundProvisionedAccount cleans up unbound rows", async () => {
     const { db } = setupDb();
     try {
       const masterKey = randomBytes(32);
       const systemSecrets = createSystemSecrets({ db: () => db, masterKey: async () => masterKey });
-      let createAccountCalls = 0;
+      let createAddressCalls = 0;
       const countingLocal = {
         descriptor: localEnginePlugin.descriptor,
         connect(ctx: Parameters<typeof localEnginePlugin.connect>[0]) {
@@ -323,26 +350,24 @@ describe("12.3c/d Host Treasury, Migration 0047 & Orb Wallet Provisioning", () =
           return {
             descriptor: inner.descriptor,
             health: () => inner.health(),
-            prepare: (req: Parameters<typeof inner.prepare>[0]) => inner.prepare(req),
-            submit: (p: Parameters<typeof inner.submit>[0]) => inner.submit(p),
+            covers: (ct: Parameters<typeof inner.covers>[0], net: Parameters<typeof inner.covers>[1]) => inner.covers(ct, net),
+            sign: inner.sign ? (ct: Parameters<NonNullable<typeof inner.sign>>[0], u: Parameters<NonNullable<typeof inner.sign>>[1]) => inner.sign!(ct, u) : undefined,
             status: (id: string, chain: Parameters<typeof inner.status>[1]) => inner.status(id, chain),
-            async createAccount(req: Parameters<typeof inner.createAccount>[0]) {
-              createAccountCalls++;
-              return inner.createAccount(req);
+            async createAddress(req: Parameters<typeof inner.createAddress>[0]) {
+              createAddressCalls++;
+              return inner.createAddress(req);
             },
           };
         },
       };
       const registry = new EngineRegistry().register(countingLocal);
       const treasury = createTreasuryService({ db: () => db, systemSecrets, registry });
-      const wallet = await treasury.createWallet({ name: "M3 Treasury", engine: "local", config: {} });
-      const callsAfterWallet = createAccountCalls;
 
       const { sector } = createSector(db, { command_id: "cmd-m3-sec", name: "M3 Archived", mode: "live" });
       installSectorThread(db, sector.id, "hsk-chain");
       archiveSector(db, sector.id);
 
-      // (a) Archived sector is refused by checkCreateOrb BEFORE provisioning -> 0 engine calls, 0 orb wallet rows
+      // (a) Archived sector is refused by checkCreateOrb BEFORE provisioning -> 0 engine calls, 0 orb_addresses rows
       expect(() =>
         checkCreateOrb(db, {
           command_id: "cmd-m3-orb-archived",
@@ -351,34 +376,39 @@ describe("12.3c/d Host Treasury, Migration 0047 & Orb Wallet Provisioning", () =
           network: "hsk-chain",
         }),
       ).toThrow(/archived/i);
-      expect(createAccountCalls).toBe(callsAfterWallet);
+      expect(createAddressCalls).toBe(0);
       const unboundBefore = db
-        .query("SELECT COUNT(*) AS n FROM wallet_accounts WHERE role = 'orb'")
+        .query("SELECT COUNT(*) AS n FROM orb_addresses")
         .get() as { n: number };
       expect(unboundBefore.n).toBe(0);
 
       // (b) If provisioning succeeded and a later step failed, releaseUnboundProvisionedAccount removes
       //     the unbound row (orb_id IS NULL) so retry with same provisioning_id succeeds cleanly.
       const { sector: liveSec } = createSector(db, { command_id: "cmd-m3-live", name: "M3 Live", mode: "live" });
+      const conn = await treasury.createEngineConnection(liveSec.id, { name: "M3 Treasury", engine: "local", config: {} });
       installSectorThread(db, liveSec.id, "hsk-chain");
-      const prov1 = await treasury.provisionOrbWallet({
-        treasuryAccountId: wallet.id,
+      const prov1 = await treasury.provisionOrbAddress({
+        sectorId: liveSec.id,
+        engineConnectionId: conn.id,
         orbId: null,
-        family: "eip155",
+        chainType: "eip155",
+        network: "eip155:177",
         provisioningId: "cmd-m3-retry",
         label: "Retry Orb",
       });
       treasury.releaseUnboundProvisionedAccount("cmd-m3-retry");
       const afterRelease = db
-        .query("SELECT COUNT(*) AS n FROM wallet_accounts WHERE provisioning_id = 'cmd-m3-retry'")
+        .query("SELECT COUNT(*) AS n FROM orb_addresses WHERE provisioning_id = 'cmd-m3-retry'")
         .get() as { n: number };
       expect(afterRelease.n).toBe(0);
 
       // Retry with same provisioning_id gives back the same address from the engine's idempotency key
-      const prov2 = await treasury.provisionOrbWallet({
-        treasuryAccountId: wallet.id,
+      const prov2 = await treasury.provisionOrbAddress({
+        sectorId: liveSec.id,
+        engineConnectionId: conn.id,
         orbId: null,
-        family: "eip155",
+        chainType: "eip155",
+        network: "eip155:177",
         provisioningId: "cmd-m3-retry",
         label: "Retry Orb",
       });

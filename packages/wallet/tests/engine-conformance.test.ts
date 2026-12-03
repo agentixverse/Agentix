@@ -132,35 +132,45 @@ async function connectHarness(engineId: string): Promise<Harness> {
 
 describe("Engine conformance (every registered engine implements what it declares)", () => {
   for (const plugin of defaultEngineRegistry.list()) {
-    const { id, families, capabilities } = plugin.descriptor;
+    const { id, chainTypes, capabilities } = plugin.descriptor;
+    const supportedFamilies = ALL_FAMILIES.filter((f) => Boolean(chainTypes[f]));
 
-    test(`${id}: createAccount succeeds for declared families and refuses undeclared families`, async () => {
+    test(`${id}: createAddress succeeds for declared chainTypes, refuses undeclared ones, and covers() never throws`, async () => {
       const { session, cleanup } = await connectHarness(id);
       try {
-        for (const family of families) {
-          const acc = await session.createAccount({
-            family,
-            label: `conformance-${id}-${family}`,
-            idempotencyKey: `conformance-${id}-${family}`,
+        expect(supportedFamilies.length).toBeGreaterThan(0);
+
+        for (const chainType of supportedFamilies) {
+          const acc = await session.createAddress({
+            chainType,
+            label: `conformance-${id}-${chainType}`,
+            idempotencyKey: `conformance-${id}-${chainType}`,
           });
-          expect(acc.family).toBe(family);
+          expect(acc.family).toBe(chainType);
           expect(acc.engineRef).toBeTruthy();
           expect(acc.address).toBeTruthy();
+
+          const cov = await session.covers(chainType, "eip155:84532");
+          expect(typeof cov.ok).toBe("boolean");
+          if (!cov.ok) expect(typeof cov.reason).toBe("string");
         }
 
-        const undeclared = ALL_FAMILIES.filter((f) => !families.includes(f));
-        for (const family of undeclared) {
+        const undeclared = ALL_FAMILIES.filter((f) => !chainTypes[f]);
+        for (const chainType of undeclared) {
           let err: unknown = null;
           try {
-            await session.createAccount({
-              family,
-              label: `conformance-${id}-bad-${family}`,
-              idempotencyKey: `conformance-${id}-bad-${family}`,
+            await session.createAddress({
+              chainType,
+              label: `conformance-${id}-bad-${chainType}`,
+              idempotencyKey: `conformance-${id}-bad-${chainType}`,
             });
           } catch (e) {
             err = e;
           }
           expect(err).not.toBeNull();
+
+          const cov = await session.covers(chainType, "solana:mainnet");
+          expect(cov.ok).toBe(false);
         }
       } finally {
         cleanup();
@@ -170,8 +180,8 @@ describe("Engine conformance (every registered engine implements what it declare
     test(`${id}: every capability set true in descriptor is implemented on session`, async () => {
       const { session, cleanup } = await connectHarness(id);
       try {
-        const acc = await session.createAccount({
-          family: families[0]!,
+        const acc = await session.createAddress({
+          chainType: supportedFamilies[0]!,
           label: `conformance-cap-${id}`,
           idempotencyKey: `conformance-cap-${id}`,
         });
@@ -198,7 +208,12 @@ describe("Engine conformance (every registered engine implements what it declare
         }
 
         if (capabilities.atomicBatch) {
-          expect(typeof session.prepare).toBe("function");
+          const mode = plugin.descriptor.broadcastByChain("eip155:177");
+          if (mode === "host") {
+            expect(typeof session.sign).toBe("function");
+          } else {
+            expect(typeof session.send).toBe("function");
+          }
         }
       } finally {
         cleanup();

@@ -17,17 +17,18 @@ import {
   parseEip155ChainId,
   type AccountRef,
   type Caip2,
-  type CreateAccountRequest,
+  type Covers,
+  type CreateAddressRequest,
   type EngineConnectContext,
   type EngineDescriptor,
   type EngineHealth,
   type EnginePlugin,
+  type EngineSendRequest,
   type EngineSession,
   type ExportedKey,
   type ExportKeyRequest,
+  type Family,
   type Hex,
-  type PreparedSend,
-  type PrepareRequest,
   type SendStatus,
   type SignMessageRequest,
   type SignTypedDataRequest,
@@ -45,10 +46,8 @@ export const ZERODEV_ENGINE_DESCRIPTOR: EngineDescriptor = {
   id: "zerodev",
   name: "ZeroDev (Kernel 4337)",
   kinds: ["wallet"],
-  families: ["eip155"],
-  chains: "any",
+  chainTypes: { eip155: { accounts: ["smart-4337"] } },
   custody: "local",
-  account: "smart-4337",
   export: "passphrase",
   config: [
     {
@@ -186,11 +185,58 @@ class ZeroDevEngineSession implements EngineSession {
   readonly descriptor = ZERODEV_ENGINE_DESCRIPTOR;
   private readonly entryPoint = constants.getEntryPoint("0.7");
   private readonly kernelVersion = constants.KERNEL_V3_1;
+  private readonly coversCache = new Map<string, Covers>();
 
   constructor(private readonly ctx: EngineConnectContext) {}
 
   private get fetchFn(): typeof globalThis.fetch {
     return this.ctx.fetch ?? globalThis.fetch;
+  }
+
+  async covers(chainType: Family, network: Caip2): Promise<Covers> {
+    if (!this.descriptor.chainTypes[chainType]) {
+      return { ok: false, reason: `zerodev does not hold chain type "${chainType}" for ${network}` };
+    }
+    if (!/^eip155:\d+$/.test(network)) {
+      return { ok: false, reason: `zerodev cannot cover non-EVM network ${network}` };
+    }
+    const cacheKey = `${chainType}:${network}`;
+    const cached = this.coversCache.get(cacheKey);
+    if (cached) return cached;
+
+    let result: Covers;
+    try {
+      const expectedChainId = parseEip155ChainId(network);
+      const bundlerUrl = resolveBundlerUrl(this.ctx.config, network);
+      const [chainIdHex, eps] = await Promise.all([
+        jsonRpcCall<string>(this.fetchFn, bundlerUrl, "eth_chainId", []),
+        jsonRpcCall<string[]>(this.fetchFn, bundlerUrl, "eth_supportedEntryPoints", []),
+      ]);
+      const actualChainId = typeof chainIdHex === "string" ? Number.parseInt(chainIdHex, 16) : Number.NaN;
+      if (actualChainId !== expectedChainId) {
+        result = {
+          ok: false,
+          reason: `zerodev bundler for ${network} answered chainId ${actualChainId}, expected ${expectedChainId}`,
+        };
+      } else {
+        const hasV07 =
+          Array.isArray(eps) &&
+          eps.some((ep) => ep.toLowerCase() === ENTRY_POINT_V07_ADDRESS.toLowerCase());
+        result = hasV07
+          ? { ok: true }
+          : {
+              ok: false,
+              reason: `zerodev bundler for ${network} does not support EntryPoint v0.7 (${ENTRY_POINT_V07_ADDRESS})`,
+            };
+      }
+    } catch (err) {
+      // Not cached: a bundler that is down now may be back on the next ask (P13).
+      const detail = err instanceof Error ? err.message : String(err);
+      return { ok: false, reason: `zerodev bundler unreachable for ${network}: ${detail}` };
+    }
+
+    this.coversCache.set(cacheKey, result);
+    return result;
   }
 
   async health(): Promise<EngineHealth> {
@@ -270,9 +316,9 @@ class ZeroDevEngineSession implements EngineSession {
     return { account, publicClient, viemChain };
   }
 
-  async createAccount(req: CreateAccountRequest): Promise<AccountRef> {
-    if (req.family !== "eip155") {
-      throw new Error(`ZeroDev engine only supports eip155, got ${req.family}`);
+  async createAddress(req: CreateAddressRequest): Promise<AccountRef> {
+    if (!this.descriptor.chainTypes[req.chainType]) {
+      throw new Error(`ZeroDev engine only supports eip155, got ${req.chainType}`);
     }
     const chain: Caip2 =
       req.chain ?? parseConfiguredChains(this.ctx.config.chains)[0] ?? "eip155:84532";
@@ -315,16 +361,16 @@ class ZeroDevEngineSession implements EngineSession {
     };
   }
 
-  async prepare(req: PrepareRequest): Promise<PreparedSend> {
-    if (req.calls.length === 0) {
-      throw new Error("prepare requires at least one call");
+  async send(req: EngineSendRequest): Promise<{ id: string; userOpHash?: Hex }> {
+    if (req.payload.length === 0) {
+      throw new Error("send requires at least one call");
     }
-    const chainId = parseEip155ChainId(req.chain);
-    const bundlerUrl = resolveBundlerUrl(this.ctx.config, req.chain);
+    const chainId = parseEip155ChainId(req.network);
+    const bundlerUrl = resolveBundlerUrl(this.ctx.config, req.network);
     const ownerPk = await this.getOwnerKey(req.account.engineRef);
     const { account, publicClient, viemChain } = await this.buildKernelAccount(
       ownerPk,
-      req.chain,
+      req.network,
     );
 
     const sponsorEnabled =
@@ -335,7 +381,7 @@ class ZeroDevEngineSession implements EngineSession {
           getPaymasterData: async (userOperation: Parameters<ReturnType<typeof createZeroDevPaymasterClient>["sponsorUserOperation"]>[0]["userOperation"]) => {
             const pm = createZeroDevPaymasterClient({
               chain: viemChain,
-              transport: http(resolvePaymasterUrl(this.ctx.config, req.chain), {
+              transport: http(resolvePaymasterUrl(this.ctx.config, req.network), {
                 fetchFn: this.fetchFn,
               }),
             });
@@ -354,7 +400,7 @@ class ZeroDevEngineSession implements EngineSession {
 
     const unsigned = (await kernelClient.prepareUserOperation({
       account,
-      calls: req.calls.map((c) => ({
+      calls: req.payload.map((c) => ({
         to: c.to,
         data: c.data ?? "0x",
         value: c.value ?? 0n,
@@ -378,39 +424,22 @@ class ZeroDevEngineSession implements EngineSession {
       userOperation: signedUserOp,
     });
 
-    const payload: ZeroDevPreparedPayload = {
-      signedUserOp,
-      chain: req.chain,
-      entryPoint: this.entryPoint.address,
-    };
+    // Notify caller BEFORE submitting so the deterministic userOpHash is persisted first (wallet.4).
+    req.onPrepared?.({ id: userOpHash, userOpHash });
 
-    return {
-      id: userOpHash,
-      broadcast: "engine",
-      userOpHash,
-      payload,
-    };
-  }
-
-  async submit(prepared: PreparedSend): Promise<{ id: string }> {
-    const payload = prepared.payload as ZeroDevPreparedPayload | undefined;
-    if (!payload?.signedUserOp || !payload.chain) {
-      throw new Error("ZeroDev submit requires a prepared payload with signedUserOp and chain");
-    }
-    const bundlerUrl = resolveBundlerUrl(this.ctx.config, payload.chain);
-    const rpcUserOp = formatUserOperationRequest(payload.signedUserOp);
+    const rpcUserOp = formatUserOperationRequest(signedUserOp);
     const hash = await jsonRpcCall<Hex>(
       this.fetchFn,
       bundlerUrl,
       "eth_sendUserOperation",
-      [rpcUserOp, payload.entryPoint ?? this.entryPoint.address],
+      [rpcUserOp, this.entryPoint.address],
     );
-    if (hash.toLowerCase() !== prepared.id.toLowerCase()) {
+    if (hash.toLowerCase() !== userOpHash.toLowerCase()) {
       throw new Error(
-        `Bundler returned userOpHash ${hash} which does not match prepared hash ${prepared.id}`,
+        `Bundler returned userOpHash ${hash} which does not match prepared hash ${userOpHash}`,
       );
     }
-    return { id: hash };
+    return { id: hash, userOpHash: hash };
   }
 
   async status(id: string, chain: Caip2): Promise<SendStatus> {

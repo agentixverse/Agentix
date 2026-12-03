@@ -18,7 +18,6 @@ import {
   type Call,
   type EngineSession,
   type Hex,
-  type PreparedSend,
 } from "@agentix/wallet";
 import { openDatabase, migrate } from "../../src/infrastructure/database";
 import { MIGRATIONS } from "../../src/infrastructure/migrations";
@@ -158,13 +157,17 @@ describe("M4: Real Workerd Sandbox -> /wallet -> sign() End-to-End", () => {
     const threadId = Number((db.query<{ id: number }, []>("SELECT last_insert_rowid() AS id").get())!.id);
 
     db.query(
-      `INSERT INTO treasury_accounts (id, kind, name, engine, config, created_at)
-       VALUES ('ta_wsb', 'wallet', 'Main', 'local', '{}', ?)`,
-    ).run(now);
+      `INSERT INTO engine_connections (id, sector_id, name, engine, config, created_at)
+       VALUES ('ec_wsb', ?, 'Main', 'local', '{}', ?)`,
+    ).run(sector.id, now);
     db.query(
-      `INSERT INTO wallet_accounts (id, treasury_account_id, role, orb_id, family, engine_ref, address, account_type, created_at)
-       VALUES ('wa_wsb', 'ta_wsb', 'orb', ?, 'eip155', 'stub_wsb', ?, 'eip7702', ?)`,
-    ).run(orbId, ORB_ADDRESS, now);
+      `INSERT INTO orb_addresses (id, sector_id, orb_id, chain_type, engine_connection_id, engine_ref, address, account_type, created_at)
+       VALUES ('oa_wsb', ?, ?, 'eip155', 'ec_wsb', 'stub_wsb', ?, 'eip7702', ?)`,
+    ).run(sector.id, orbId, ORB_ADDRESS, now);
+    db.query(
+      `INSERT INTO address_networks (address_id, network, gas_reserve, added_by, added_at)
+       VALUES ('oa_wsb', ?, NULL, 'agentix', ?)`,
+    ).run(CHAIN, now);
     db.query("UPDATE chains SET check_contract = ? WHERE caip2 = ?").run(CHECK_CONTRACT, CHAIN);
 
     const actionId = "act-wsb-1";
@@ -190,10 +193,8 @@ describe("M4: Real Workerd Sandbox -> /wallet -> sign() End-to-End", () => {
         id: "stub",
         name: "Stub",
         kinds: ["wallet"],
-        families: ["eip155"],
-        chains: "any",
+        chainTypes: { eip155: { accounts: ["eip7702"] } },
         custody: "local",
-        account: "eip7702",
         export: "none",
         config: [],
         broadcastByChain: () => "engine",
@@ -208,15 +209,16 @@ describe("M4: Real Workerd Sandbox -> /wallet -> sign() End-to-End", () => {
       async health() {
         return { ok: true, detail: "ok", latencyMs: 1 };
       },
-      async createAccount() {
+      async covers() {
+        return { ok: true };
+      },
+      async createAddress() {
         return { engineRef: "stub_wsb", address: ORB_ADDRESS, family: "eip155", accountType: "eip7702" };
       },
-      async prepare(req): Promise<PreparedSend> {
-        capturedCalls.push(req.calls);
-        return { id: txHash, broadcast: "engine", payload: req, txHash };
-      },
-      async submit(prepared) {
-        return { id: prepared.id };
+      async send(req) {
+        capturedCalls.push(req.payload);
+        req.onPrepared?.({ id: txHash });
+        return { id: txHash };
       },
       async status(id) {
         return {
@@ -233,7 +235,7 @@ describe("M4: Real Workerd Sandbox -> /wallet -> sign() End-to-End", () => {
     const invocations = createInvocationRegistry();
     const hostSign = createHostSignHandler({
       db: () => db,
-      getEngineForTreasury: async () => stubEngine,
+      getEngineForConnection: async () => stubEngine,
       invocations,
       fetchImpl: (async () =>
         Response.json({ jsonrpc: "2.0", id: 1, result: "0x0" })) as unknown as typeof fetch,

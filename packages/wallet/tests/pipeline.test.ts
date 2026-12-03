@@ -16,7 +16,6 @@ import {
   type EngineSession,
   type Hex,
   type KillLevel,
-  type PreparedSend,
   type SendStatus,
   NATIVE_TOKEN,
   WalletSignRefused,
@@ -77,10 +76,8 @@ function makeAnvilBackedEngine(opts?: {
       id: "anvil-test",
       name: "Anvil Test",
       kinds: ["wallet"],
-      families: ["eip155"],
-      chains: "any",
+      chainTypes: { eip155: { accounts: ["eip7702"] } },
       custody: "local",
-      account: "eip7702",
       export: "none",
       config: [],
       broadcastByChain: () => "host",
@@ -96,22 +93,16 @@ function makeAnvilBackedEngine(opts?: {
       await rpc("eth_chainId");
       return { ok: true, detail: "anvil ok", latencyMs: 1 };
     },
-    async createAccount() {
+    async covers() {
+      return { ok: true as const };
+    },
+    async createAddress() {
       return ACCOUNT;
     },
-    async prepare(req): Promise<PreparedSend> {
-      if (req.nonce !== undefined) noncesSeen.push(req.nonce);
-      opts?.onPrepare?.(req.nonce);
+    async sign(_ct, unsigned) {
+      noncesSeen.push(unsigned.nonce);
+      opts?.onPrepare?.(unsigned.nonce);
       const id = `0x${(submits + 1).toString(16).padStart(64, "0")}` as Hex;
-      return {
-        id,
-        broadcast: "host",
-        payload: req,
-        signedBytes: "0xdeadbeef",
-        txHash: id,
-      };
-    },
-    async submit(prepared) {
       if (opts?.delaySubmitMs) {
         await Bun.sleep(opts.delaySubmitMs);
       }
@@ -134,8 +125,8 @@ function makeAnvilBackedEngine(opts?: {
       if (!receipt) throw new Error(`No receipt for ${liveHash}`);
       const gasUsed = BigInt(receipt.gasUsed);
       const effectiveGasPrice = BigInt(receipt.effectiveGasPrice);
-      txs.set(prepared.id, {
-        id: prepared.id,
+      txs.set(id, {
+        id,
         state: receipt.status === "0x1" ? "confirmed" : "reverted",
         txHash: liveHash,
         blockNumber: BigInt(receipt.blockNumber),
@@ -143,7 +134,7 @@ function makeAnvilBackedEngine(opts?: {
         effectiveGasPrice,
         l1Fee: 0n,
       });
-      return { id: prepared.id };
+      return { id, signedBytes: "0xdeadbeef" as Hex };
     },
     async status(id) {
       return (
@@ -572,12 +563,12 @@ describe("12.3a Signing Pipeline & packages/spec/cases/wallet.json (Anvil)", () 
     const { engine: baseEngine } = makeAnvilBackedEngine();
     const flakyEngine: EngineSession = {
       ...baseEngine,
-      async prepare(req) {
+      async sign(ct, unsigned) {
         if (shouldFail) {
           shouldFail = false;
           throw new Error("TRANSIENT_PREPARE_ERROR");
         }
-        return baseEngine.prepare(req);
+        return baseEngine.sign!(ct, unsigned);
       },
     };
     const action: ActionContext = {

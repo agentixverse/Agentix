@@ -3,26 +3,36 @@ title: "The wallet"
 description: "Agentix's key store, and how a thread that holds no keys gets a signature."
 ---
 
-<Note>**Built, for EVM chains,** in build plan 12.3a and 12.3e. Its proof on a real chain comes with the first chain thread, 12.3g. Trades on paper need no signature. [How to read the spec](/reference/conventions).</Note>
+<Note>**Built, for EVM chains,** in build plan 12.3a, 12.3e, and 12.3k. Trades on paper need no signature. [How to read the spec](/reference/conventions).</Note>
 
-A network thread with `custody: "wallet"` never holds a key. The keys live in **the wallet**, behind the engine of the treasury wallet the orb was made from. The thread builds the calls. The wallet decides whether to sign them, signs, and sends them to the chain. EVM chains work this way today. A thread with `custody: "thread"`, like an exchange that uses an API key, never touches the wallet.
+A network thread with `custody: "wallet"` never holds a key. The keys live in **the wallet**, organized in five levels:
+
+1. **The Treasury:** one top-level folder per live sector. A paper sector has none.
+2. **An orb's folder:** one folder per orb whose network thread uses the wallet.
+3. **One address per chain type** in the orb's folder, each held by the engine you picked for it.
+4. **Networks under each address:** on EVM the address is the same across networks; only the chain id, node, and per-network gas reserve change.
+5. **Adding a network:** the orb's thread can propose a network (EIP-3085) for you to approve, or you can add one yourself.
+
+There is no funding pot and no root address. Money arrives at an orb's own deposit address on a network and leaves by Withdraw to an allowlisted address or orb-to-orb inside the same sector.
+
+The thread builds the calls. The wallet decides whether to sign them, signs, and sends them to the network. A thread with `custody: "thread"`, like an exchange that uses an API key, never touches the wallet.
 
 ## Fields
 
 ### The keys
 
-- Held by the engine of the treasury wallet you pick: your keychain (`local`, and the owner keys of ZeroDev's accounts), or Openfort's secure enclave (`remote-tee`), shown as a badge.
+- Held by the engine connection you pick for that sector and chain type: your keychain (`local`, and the owner keys of ZeroDev's accounts), or Openfort's secure enclave (`remote-tee`), shown as a badge.
 - Never given to a thread, a panel, an agent or the journal. Exporting one is something only the user does, sealed for their browser or under a passphrase.
-- One account per orb, made from the treasury wallet when the orb is created. A paper orb has none.
+- One live address per chain type per orb, created when the orb is created. A paper orb has none.
 
 ### A signature, step by step
 
 <Steps>
   <Step title="The door lets an action through">A trade or a transfer passes the user's rules and becomes `sent`. For a swap, the door sets its limits as it admits it, from the user's price source: `min_out`, or `max_in` when a buy is sized in the coin bought, at 1% slippage unless the user set another, and an expiry. Whether the action needs the user is decided here too, before `sent`, from the policy's auto-approve. The wallet never waits for a person.</Step>
-  <Step title="The thread builds the calls">During the door's call to it, the thread sends its calls through `env.wallet`, a standard EIP-1193 provider: `wallet_sendCalls` (EIP-5792), with the approve and the swap in one batch. A send outside the door's call gets `4100`; `eth_sign` and `eth_signTransaction` get `4200`. Reads such as `eth_call` are answered at any time.</Step>
+  <Step title="The thread builds the calls">During the door's call to it, the thread sends its calls through `env.wallet.request({ scope, request })` (CAIP-27's shape, where `scope` is the CAIP-2 network such as `"eip155:177"`), or wraps it with `evm(env.wallet, network)` from `agentix:thread` for a plain EIP-1193 provider. Swaps use `wallet_sendCalls` (EIP-5792), with the approve and the swap in one batch. A request for a network not approved for the orb gets `4100` — **for reads as well as sends**. A send outside the door's call gets `4100`; `eth_sign`, `eth_signTransaction`, and `eth_decrypt` get `4200`. `wallet_addEthereumChain` raises an issue for the owner to approve (decision 66). Reads such as `eth_call` on an approved network are answered at any time.</Step>
   <Step title="The wallet checks it is that action">The action exists, it is `sent`, and it belongs to this orb and to the trusted release of the thread asking. Every call goes to a contract named in the manifest's `sign.contracts`. An approve sent without its swap is refused.</Step>
-  <Step title="The wallet wraps and simulates the batch">It wraps the calls with `AgentixCheck`: a snapshot of the coin bought, the thread's calls, each approval set back to 0 and checked, and a check that the coin bought rose by at least `min_out`. The whole batch is **simulated** as one call. What leaves must stay within `max_in` of the coin paid, what arrives must be the coin bought, and less than `min_out` is refused. On the chain, the same check reverts the whole batch if the price moved past `min_out`.</Step>
-  <Step title="Sign, send and record">The wallet signs, and stores the signed bytes and the hash before anything is sent. It sends them itself: to the chain's node, or for an ERC-4337 account through its engine's bundler. Once the send settles, it journals `wallet.signed` with the hash, the fee and `l1Fee`.</Step>
+  <Step title="The wallet wraps and simulates the batch">It wraps the calls with `AgentixCheck`: a snapshot of the coin bought, the thread's calls, each approval set back to 0 and checked, and a check that the coin bought rose by at least `min_out`. The whole batch is **simulated** as one call. What leaves must stay within `max_in` of the coin paid, what arrives must be the coin bought, and less than `min_out` is refused. On the chain, the on-chain guard holds `min_out` and reverts the whole batch if the price moved past `min_out`, whatever the node answered in simulation.</Step>
+  <Step title="Sign, send and record">The chain type builds the transaction, the engine signs it, and the wallet stores the signed bytes and the hash before anything is sent. Host-broadcast engines send to the network's node; engine-broadcast engines (such as ERC-4337) send through their bundler. Once the send settles, it journals `wallet.signed` with the hash, the fee and `l1Fee`.</Step>
 </Steps>
 
 ## Rules
