@@ -12,6 +12,10 @@ export function transferEnded(err: unknown): boolean {
   return settled === "reverted" || settled === "failed";
 }
 
+export type Family = "eip155" | "solana";
+
+export type AccountType = "eoa" | "smart-4337" | "eip7702";
+
 export type ConfigFieldKind = "text" | "secret" | "url" | "select" | "chains";
 
 export interface ConfigField {
@@ -24,14 +28,16 @@ export interface ConfigField {
   placeholder?: string;
 }
 
+export interface ChainTypeSupport {
+  accounts: AccountType[];
+}
+
 export interface EngineDescriptorJson {
   id: string;
   name: string;
   kinds: ("wallet" | "card")[];
-  families: ("eip155" | "solana")[];
-  chains: string[] | "any";
+  chainTypes: Partial<Record<Family, ChainTypeSupport>>;
   custody: "local" | "remote-tee" | "remote-mpc";
-  account: "eoa" | "smart-4337" | "eip7702";
   export: "browser-sealed" | "passphrase" | "none";
   defaultBroadcast: "host" | "engine";
   config: ConfigField[];
@@ -44,51 +50,74 @@ export interface EngineDescriptorJson {
   };
 }
 
-export interface WalletHealth {
+export interface EngineConnectionHealth {
   ok: boolean;
   detail: string;
   checkedAt?: string;
 }
 
-export interface WalletAddress {
-  id?: string;
-  family: "eip155" | "solana";
-  address: string;
-}
-
-export interface TreasuryWalletSummary {
+export interface EngineConnectionSummary {
   id: string;
-  kind: "wallet" | "card";
+  sectorId: number;
   name: string;
   engine: string;
   custody: "local" | "remote-tee" | "remote-mpc";
   export: "browser-sealed" | "passphrase" | "none";
-  health: WalletHealth;
-  totalUsd: number | null;
-  chains: string[];
-  addresses: WalletAddress[];
-  orbCount: number;
+  chainTypes: Partial<Record<Family, ChainTypeSupport>>;
+  health: EngineConnectionHealth;
+  addressCount: number;
   createdAt: string;
 }
 
-export interface TreasuryOrbAccount {
-  id: string;
-  orbId: string;
-  orbName?: string;
-  sectorId?: string;
-  sectorName?: string;
-  family: "eip155" | "solana";
-  address: string;
-  accountType: string;
-  gasReserve: string;
-  balance?: string;
-  archived: boolean;
+export interface NetworkAssetBalance {
+  asset: string;
+  symbol?: string;
+  amount: string;
+  decimals?: number;
 }
 
-export interface TreasuryWalletDetail extends TreasuryWalletSummary {
-  orbs: TreasuryOrbAccount[];
-  limits?: Record<string, unknown>;
-  allowlist?: string[];
+export interface AddressNetworkEntry {
+  network: string;
+  gasReserve: string | null;
+  addedBy: "agentix" | "owner" | "thread";
+  addedAt: string;
+  nativeBalance?: string | null;
+  balances?: NetworkAssetBalance[];
+  depositQrPayload?: string;
+}
+
+export interface OrbAddressEntry {
+  id: string;
+  sectorId: number;
+  orbId: number | null;
+  chainType: Family;
+  engineConnectionId: string;
+  address: string;
+  accountType: string;
+  networks: AddressNetworkEntry[];
+  createdAt: string;
+}
+
+export interface OrbFolderEntry {
+  orbId: number;
+  orbName: string;
+  sectorId: number;
+  archived: boolean;
+  addresses: OrbAddressEntry[];
+}
+
+export interface RetiredAddressEntry {
+  id: string;
+  address: string;
+  chainType: Family;
+  engineConnectionId: string | null;
+  retiredAt: string;
+}
+
+export interface SectorFoldersResponse {
+  sectorId: number;
+  orbs: OrbFolderEntry[];
+  retiredAddresses: RetiredAddressEntry[];
 }
 
 export interface ChainEntry {
@@ -103,7 +132,7 @@ export interface ChainEntry {
   detail?: string;
 }
 
-export interface TestWalletConnectionResult {
+export interface TestEngineConnectionResult {
   ok: boolean;
   detail: string;
   latencyMs: number;
@@ -116,484 +145,337 @@ export interface CheckChainHealthResult {
   detail: string;
 }
 
-export interface ExportWalletKeyResult {
+export interface ExportAddressKeyResult {
   mode: "browser-sealed" | "passphrase";
-  sealedPayload: string;
+  ciphertext: string;
   algorithm: string;
+  kdf?: string;
+  salt?: string;
+  iv?: string;
+  tag?: string;
 }
 
 export interface AllowlistEntry {
+  id?: string;
+  sectorId?: number;
   chain: string;
   address: string;
   label: string;
   addedAt: number;
-  matureAt: number;
-  maturesAt?: number;
+  maturesAt: number;
   mature: boolean;
 }
 
-export interface TreasuryTransferResult {
+export interface TransferResult {
   transferId: string;
   txHash: string;
-}
-
-export interface SweepAllOrbResult {
-  orbId: number;
-  txHash?: string;
-  error?: string;
-}
-
-export interface SweepAllResult {
-  transferIds: string[];
-  results: SweepAllOrbResult[];
+  chain: string;
+  asset: string;
+  amount: string;
+  decimals: number;
+  fromAddress: string;
+  toAddress: string;
+  feeWei?: string;
+  l1FeeWei?: string;
 }
 
 export const treasuryKeys = {
-  engines: ["wallet", "engines"] as const,
-  wallets: ["treasury", "wallets"] as const,
-  wallet: (id: string) => ["treasury", "wallets", id] as const,
-  allowlist: (id: string) => ["treasury", "wallets", id, "allowlist"] as const,
+  enginesCatalog: ["wallet", "engines"] as const,
+  sectorEngines: (sectorId: number | string) => ["sectors", String(sectorId), "treasury", "engines"] as const,
+  sectorFolders: (sectorId: number | string) => ["sectors", String(sectorId), "treasury", "folders"] as const,
+  sectorAllowlist: (sectorId: number | string) => ["sectors", String(sectorId), "treasury", "allowlist"] as const,
   chains: ["treasury", "chains"] as const,
 };
 
+function sectorBase(sectorId: number | string): string {
+  return `/sectors/${encodeURIComponent(String(sectorId))}/treasury`;
+}
+
+/** Global catalog of available wallet engine plugins. */
 export function useWalletEngines() {
   return useQuery({
-    queryKey: treasuryKeys.engines,
-    queryFn: async () => {
+    queryKey: treasuryKeys.enginesCatalog,
+    queryFn: async (): Promise<EngineDescriptorJson[]> => {
       const res = (await client.request("/wallet/engines")) as { engines: EngineDescriptorJson[] };
-      return res.engines;
+      return res.engines ?? [];
     },
   });
 }
 
-export function useTreasuryWallets() {
+/** Installed engine connections for the active sector (P14). */
+export function useSectorEngineConnections(sectorId: number | string | null | undefined) {
   return useQuery({
-    queryKey: treasuryKeys.wallets,
-    queryFn: async () => {
-      const res = (await client.request("/treasury/wallets")) as { wallets: TreasuryWalletSummary[] };
-      return res.wallets;
-    },
-  });
-}
-
-export function useTreasuryWallet(walletId: string) {
-  return useQuery({
-    queryKey: treasuryKeys.wallet(walletId),
-    queryFn: async () => {
-      const res = (await client.request(`/treasury/wallets/${encodeURIComponent(walletId)}`)) as {
-        wallet: TreasuryWalletDetail;
+    queryKey: treasuryKeys.sectorEngines(sectorId ?? ""),
+    enabled: Boolean(sectorId),
+    queryFn: async (): Promise<EngineConnectionSummary[]> => {
+      const res = (await client.request(`${sectorBase(sectorId!)}/engines`)) as {
+        engines: EngineConnectionSummary[];
       };
-      return res.wallet;
-    },
-    enabled: Boolean(walletId),
-  });
-}
-
-export function useTestTreasuryWallet() {
-  return useMutation({
-    mutationFn: async (input: { engine: string; config: Record<string, unknown> }) => {
-      return (await client.request("/treasury/wallets/test", {
-        method: "POST",
-        body: input,
-      })) as TestWalletConnectionResult;
+      return res.engines ?? [];
     },
   });
 }
 
-export function useCreateTreasuryWallet() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (input: { name: string; engine: string; config: Record<string, unknown> }) => {
-      const res = (await client.request("/treasury/wallets", {
-        method: "POST",
-        body: input,
-      })) as { wallet: TreasuryWalletDetail };
-      return res.wallet;
-    },
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: treasuryKeys.wallets });
+/** Orb folders (orb -> address -> networks) + retired addresses for the active sector (P14, P16). */
+export function useSectorTreasuryFolders(sectorId: number | string | null | undefined) {
+  return useQuery({
+    queryKey: treasuryKeys.sectorFolders(sectorId ?? ""),
+    enabled: Boolean(sectorId),
+    queryFn: async (): Promise<SectorFoldersResponse> => {
+      return (await client.request(`${sectorBase(sectorId!)}/folders`)) as SectorFoldersResponse;
     },
   });
 }
 
-export function useCheckWalletHealth(walletId: string) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async () => {
-      return (await client.request(`/treasury/wallets/${encodeURIComponent(walletId)}/health`, {
-        method: "POST",
-      })) as TestWalletConnectionResult;
-    },
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: treasuryKeys.wallet(walletId) });
-      void queryClient.invalidateQueries({ queryKey: treasuryKeys.wallets });
-    },
-  });
-}
-
-export function useExportWalletKey(walletId: string) {
+export function useTestEngineConnection(sectorId: number | string) {
   return useMutation({
     mutationFn: async (input: {
-      accountId: string;
+      engine: string;
+      config: Record<string, string>;
+    }): Promise<TestEngineConnectionResult> => {
+      return (await client.request(`${sectorBase(sectorId)}/engines/test`, {
+        method: "POST",
+        body: JSON.stringify(input),
+      })) as TestEngineConnectionResult;
+    },
+  });
+}
+
+export function useCreateEngineConnection(sectorId: number | string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: {
+      name: string;
+      engine: string;
+      config: Record<string, string>;
+    }): Promise<EngineConnectionSummary> => {
+      const res = (await client.request(`${sectorBase(sectorId)}/engines`, {
+        method: "POST",
+        body: JSON.stringify(input),
+      })) as { connection: EngineConnectionSummary };
+      return res.connection;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: treasuryKeys.sectorEngines(sectorId) });
+    },
+  });
+}
+
+export function useCheckEngineHealth(sectorId: number | string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (connectionId: string): Promise<TestEngineConnectionResult> => {
+      return (await client.request(
+        `${sectorBase(sectorId)}/engines/${encodeURIComponent(connectionId)}/health`,
+        { method: "POST" },
+      )) as TestEngineConnectionResult;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: treasuryKeys.sectorEngines(sectorId) });
+    },
+  });
+}
+
+export function useExportAddressKey(sectorId: number | string) {
+  return useMutation({
+    mutationFn: async (input: {
+      addressId: string;
       browserPublicKeySpki?: string;
       passphrase?: string;
-    }) => {
-      return (await client.request(`/treasury/wallets/${encodeURIComponent(walletId)}/export`, {
+    }): Promise<ExportAddressKeyResult> => {
+      return (await client.request(`${sectorBase(sectorId)}/export`, {
         method: "POST",
-        body: input,
-      })) as ExportWalletKeyResult;
+        body: JSON.stringify(input),
+      })) as ExportAddressKeyResult;
     },
   });
 }
 
-function normalizeAllowlistEntry(raw: AllowlistEntry): AllowlistEntry {
-  const matureAt = raw.matureAt ?? raw.maturesAt ?? 0;
-  return { ...raw, matureAt, maturesAt: matureAt };
-}
-
-function normalizeTransferResult(
-  raw: TreasuryTransferResult | { transfer: TreasuryTransferResult }
-): TreasuryTransferResult {
-  if ("transfer" in raw && raw.transfer) return raw.transfer;
-  return raw as TreasuryTransferResult;
-}
-
-function buildTransferAssetBody(input: {
-  asset: string;
-  tokenAddress?: string;
-  decimals?: number;
-  amount: string;
-  amountUnits?: "base" | "human";
-  transferId?: string;
-}) {
-  const trimmedAsset = input.asset.trim();
-  const inferredToken =
-    input.tokenAddress ??
-    (/^0x[0-9a-fA-F]{40}$/.test(trimmedAsset) ? trimmedAsset : undefined);
-  return {
-    asset: trimmedAsset,
-    amount: input.amount.trim(),
-    amountUnits: input.amountUnits ?? ("human" as const),
-    ...(inferredToken ? { tokenAddress: inferredToken } : {}),
-    ...(input.decimals !== undefined ? { decimals: input.decimals } : {}),
-    ...(input.transferId ? { transferId: input.transferId } : {}),
-  };
-}
-
-export function useTreasuryAllowlist(walletId: string) {
+export function useSectorAllowlist(sectorId: number | string | null | undefined) {
   return useQuery({
-    queryKey: treasuryKeys.allowlist(walletId),
-    queryFn: async () => {
-      const res = (await client.request(
-        `/treasury/wallets/${encodeURIComponent(walletId)}/allowlist`
-      )) as { entries?: AllowlistEntry[]; allowlist?: AllowlistEntry[] };
-      return (res.entries ?? res.allowlist ?? []).map(normalizeAllowlistEntry);
+    queryKey: treasuryKeys.sectorAllowlist(sectorId ?? ""),
+    enabled: Boolean(sectorId),
+    queryFn: async (): Promise<AllowlistEntry[]> => {
+      const res = (await client.request(`${sectorBase(sectorId!)}/allowlist`)) as {
+        entries?: AllowlistEntry[];
+        allowlist?: AllowlistEntry[];
+      };
+      return res.entries ?? res.allowlist ?? [];
     },
-    enabled: Boolean(walletId),
   });
 }
 
-export function useAddAllowlistEntry(walletId: string) {
-  const queryClient = useQueryClient();
+export function useAddAllowlistEntry(sectorId: number | string) {
+  const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (input: { chain: string; address: string; label: string }) => {
-      const res = (await client.request(
-        `/treasury/wallets/${encodeURIComponent(walletId)}/allowlist`,
-        {
-          method: "POST",
-          body: input,
-        }
-      )) as { entry: AllowlistEntry };
-      return normalizeAllowlistEntry(res.entry);
+    mutationFn: async (input: { chain: string; address: string; label: string }): Promise<AllowlistEntry> => {
+      const res = (await client.request(`${sectorBase(sectorId)}/allowlist`, {
+        method: "POST",
+        body: JSON.stringify(input),
+      })) as { entry: AllowlistEntry };
+      return res.entry;
     },
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: treasuryKeys.allowlist(walletId) });
-      void queryClient.invalidateQueries({ queryKey: treasuryKeys.wallet(walletId) });
+      qc.invalidateQueries({ queryKey: treasuryKeys.sectorAllowlist(sectorId) });
     },
   });
 }
 
-export function useRemoveAllowlistEntry(walletId: string) {
-  const queryClient = useQueryClient();
+export function useRemoveAllowlistEntry(sectorId: number | string) {
+  const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (input: { chain: string; address: string }) => {
+    mutationFn: async (input: { chain: string; address: string }): Promise<{ ok: boolean }> => {
       return (await client.request(
-        `/treasury/wallets/${encodeURIComponent(walletId)}/allowlist/${encodeURIComponent(input.chain)}/${encodeURIComponent(input.address)}`,
-        {
-          method: "DELETE",
-        }
-      )) as { ok: boolean; removed?: boolean };
+        `${sectorBase(sectorId)}/allowlist/${encodeURIComponent(input.chain)}/${encodeURIComponent(input.address)}`,
+        { method: "DELETE" },
+      )) as { ok: boolean };
     },
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: treasuryKeys.allowlist(walletId) });
-      void queryClient.invalidateQueries({ queryKey: treasuryKeys.wallet(walletId) });
+      qc.invalidateQueries({ queryKey: treasuryKeys.sectorAllowlist(sectorId) });
     },
   });
 }
 
-export function useFundOrb(walletId: string) {
-  const queryClient = useQueryClient();
+export function useWithdrawFromOrb(sectorId: number | string) {
+  const qc = useQueryClient();
   return useMutation({
     mutationFn: async (input: {
-      orbId: string | number;
-      chain: string;
-      asset: string;
-      amount: string;
-      tokenAddress?: string;
-      decimals?: number;
-      amountUnits?: "base" | "human";
-      transferId?: string;
-    }) => {
-      const res = (await client.request(`/treasury/wallets/${encodeURIComponent(walletId)}/fund`, {
-        method: "POST",
-        body: {
-          orbId: Number(input.orbId),
-          chain: input.chain,
-          ...buildTransferAssetBody(input),
-        },
-      })) as TreasuryTransferResult | { transfer: TreasuryTransferResult };
-      return normalizeTransferResult(res);
-    },
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: treasuryKeys.wallet(walletId) });
-      void queryClient.invalidateQueries({ queryKey: treasuryKeys.wallets });
-    },
-  });
-}
-
-export function useSweepOrb(walletId: string) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (input: {
-      orbId: string | number;
-      chain: string;
-      asset: string;
-      amount: string;
-      tokenAddress?: string;
-      decimals?: number;
-      amountUnits?: "base" | "human";
-      transferId?: string;
-    }) => {
-      const res = (await client.request(`/treasury/wallets/${encodeURIComponent(walletId)}/sweep`, {
-        method: "POST",
-        body: {
-          orbId: Number(input.orbId),
-          chain: input.chain,
-          ...buildTransferAssetBody(input),
-        },
-      })) as TreasuryTransferResult | { transfer: TreasuryTransferResult };
-      return normalizeTransferResult(res);
-    },
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: treasuryKeys.wallet(walletId) });
-      void queryClient.invalidateQueries({ queryKey: treasuryKeys.wallets });
-    },
-  });
-}
-
-export function useSweepAllOrbs(walletId: string) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (input: {
+      orbId: number;
       toAddress: string;
-      chain: string;
-      asset?: string;
-      tokenAddress?: string;
-      decimals?: number;
-    }) => {
-      const trimmedAsset = input.asset?.trim();
-      const inferredToken =
-        input.tokenAddress ??
-        (trimmedAsset && /^0x[0-9a-fA-F]{40}$/.test(trimmedAsset) ? trimmedAsset : undefined);
-      return (await client.request(`/treasury/wallets/${encodeURIComponent(walletId)}/sweep-all`, {
-        method: "POST",
-        body: {
-          toAddress: input.toAddress,
-          chain: input.chain,
-          ...(trimmedAsset ? { asset: trimmedAsset } : {}),
-          ...(inferredToken ? { tokenAddress: inferredToken } : {}),
-          ...(input.decimals !== undefined ? { decimals: input.decimals } : {}),
-        },
-      })) as SweepAllResult;
-    },
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: treasuryKeys.wallet(walletId) });
-      void queryClient.invalidateQueries({ queryKey: treasuryKeys.wallets });
-    },
-  });
-}
-
-export function useWithdrawTreasury(walletId: string) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (input: {
-      orbId?: string | number;
-      toAddress: string;
-      chain: string;
       asset: string;
       amount: string;
-      tokenAddress?: string;
-      decimals?: number;
       amountUnits?: "base" | "human";
+      decimals?: number;
+      chain: string;
+      tokenAddress?: string;
       transferId?: string;
-    }) => {
-      const res = (await client.request(`/treasury/wallets/${encodeURIComponent(walletId)}/withdraw`, {
+    }): Promise<TransferResult> => {
+      const res = (await client.request(`${sectorBase(sectorId)}/withdraw`, {
         method: "POST",
-        body: {
-          ...(input.orbId !== undefined && String(input.orbId).trim() !== ""
-            ? { orbId: Number(input.orbId) }
-            : {}),
-          toAddress: input.toAddress,
-          chain: input.chain,
-          ...buildTransferAssetBody(input),
-        },
-      })) as TreasuryTransferResult | { transfer: TreasuryTransferResult };
-      return normalizeTransferResult(res);
+        body: JSON.stringify(input),
+      })) as { transfer?: TransferResult } & TransferResult;
+      return res.transfer ?? res;
     },
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: treasuryKeys.wallet(walletId) });
-      void queryClient.invalidateQueries({ queryKey: treasuryKeys.wallets });
+      qc.invalidateQueries({ queryKey: treasuryKeys.sectorFolders(sectorId) });
     },
   });
 }
 
-export function useTransferOrbToOrb(walletId?: string) {
-  const queryClient = useQueryClient();
+export function useOrbToOrbTransfer(sectorId: number | string) {
+  const qc = useQueryClient();
   return useMutation({
     mutationFn: async (input: {
-      fromOrbId: string | number;
-      toOrbId: string | number;
-      chain: string;
+      fromOrbId: number;
+      toOrbId: number;
       asset: string;
       amount: string;
-      tokenAddress?: string;
-      decimals?: number;
       amountUnits?: "base" | "human";
+      decimals?: number;
+      chain: string;
+      tokenAddress?: string;
       transferId?: string;
-    }) => {
-      const res = (await client.request("/treasury/transfers/orb-to-orb", {
+    }): Promise<TransferResult> => {
+      const res = (await client.request(`${sectorBase(sectorId)}/orb-to-orb`, {
         method: "POST",
-        body: {
-          fromOrbId: Number(input.fromOrbId),
-          toOrbId: Number(input.toOrbId),
-          chain: input.chain,
-          ...buildTransferAssetBody(input),
-        },
-      })) as TreasuryTransferResult | { transfer: TreasuryTransferResult };
-      return normalizeTransferResult(res);
+        body: JSON.stringify(input),
+      })) as { transfer?: TransferResult } & TransferResult;
+      return res.transfer ?? res;
     },
     onSuccess: () => {
-      if (walletId) {
-        void queryClient.invalidateQueries({ queryKey: treasuryKeys.wallet(walletId) });
-      }
-      void queryClient.invalidateQueries({ queryKey: treasuryKeys.wallets });
+      qc.invalidateQueries({ queryKey: treasuryKeys.sectorFolders(sectorId) });
     },
   });
 }
 
+/** Global chain catalog. */
 export function useTreasuryChains() {
   return useQuery({
     queryKey: treasuryKeys.chains,
-    queryFn: async () => {
+    queryFn: async (): Promise<ChainEntry[]> => {
       const res = (await client.request("/treasury/chains")) as { chains: ChainEntry[] };
-      return res.chains;
+      return res.chains ?? [];
     },
   });
 }
 
-export function useUpdateTreasuryChain() {
-  const queryClient = useQueryClient();
+export function useSaveTreasuryChain() {
+  const qc = useQueryClient();
   return useMutation({
     mutationFn: async (input: {
       caip2: string;
+      name: string;
       nodes: string[];
-      native?: string;
-      explorer?: string;
-    }) => {
-      const { caip2, ...body } = input;
-      const res = (await client.request(`/treasury/chains/${encodeURIComponent(caip2)}`, {
+      native: string;
+      explorer: string;
+    }): Promise<ChainEntry> => {
+      const res = (await client.request(`/treasury/chains/${encodeURIComponent(input.caip2)}`, {
         method: "PUT",
-        body,
+        body: JSON.stringify(input),
       })) as { chain: ChainEntry };
       return res.chain;
     },
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: treasuryKeys.chains });
+      qc.invalidateQueries({ queryKey: treasuryKeys.chains });
     },
   });
 }
 
 export function useCheckChainHealth() {
-  const queryClient = useQueryClient();
+  const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (caip2: string) => {
+    mutationFn: async (caip2: string): Promise<CheckChainHealthResult> => {
       return (await client.request(`/treasury/chains/${encodeURIComponent(caip2)}/health`, {
         method: "POST",
       })) as CheckChainHealthResult;
     },
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: treasuryKeys.chains });
+      qc.invalidateQueries({ queryKey: treasuryKeys.chains });
     },
   });
 }
 
-/** Generate an ephemeral in-browser 4096-bit RSA-OAEP-SHA256 keypair for browser-sealed key export (H11 / Openfort TEE). */
-export async function generateBrowserSealKeypair(): Promise<{
+/**
+ * Generates an RSA-OAEP-256 key pair in the browser (WebCrypto) for `browser-sealed` export.
+ */
+export async function generateBrowserExportKeyPair(): Promise<{
   publicKeySpkiBase64: string;
   privateKey: CryptoKey;
 }> {
   const keyPair = await crypto.subtle.generateKey(
     {
       name: "RSA-OAEP",
-      modulusLength: 4096,
+      modulusLength: 2048,
       publicExponent: new Uint8Array([1, 0, 1]),
       hash: "SHA-256",
     },
-    true,
-    ["encrypt", "decrypt"]
+    false,
+    ["encrypt", "decrypt"],
   );
   const spki = await crypto.subtle.exportKey("spki", keyPair.publicKey);
   const bytes = new Uint8Array(spki);
   let binary = "";
-  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]!);
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]!);
+  }
   return {
     publicKeySpkiBase64: btoa(binary),
     privateKey: keyPair.privateKey,
   };
 }
 
-function bytesToHex(bytes: Uint8Array): string {
-  let out = "0x";
-  for (let i = 0; i < bytes.length; i++) {
-    out += bytes[i]!.toString(16).padStart(2, "0");
-  }
-  return out;
-}
-
-function isPrintableAscii(bytes: Uint8Array): boolean {
-  for (let i = 0; i < bytes.length; i++) {
-    const b = bytes[i]!;
-    const ok = (b >= 0x20 && b <= 0x7e) || b === 0x0a || b === 0x0d || b === 0x09;
-    if (!ok) return false;
-  }
-  return true;
-}
-
 /**
- * Decrypt a base64-encoded RSA-OAEP-SHA256 sealed payload locally in the browser.
- * Openfort TEE encrypts raw 32-byte (EVM) / 64-byte (SVM) private key bytes, so raw binary keys
- * are formatted as `0x<hex>` rather than decoded as UTF-8.
+ * Decrypts a `browser-sealed` ciphertext in the browser using the ephemeral private key.
  */
-export async function decryptBrowserSealedPayload(
-  sealedPayloadBase64: string,
-  privateKey: CryptoKey
+export async function decryptBrowserSealedKey(
+  ciphertextBase64: string,
+  privateKey: CryptoKey,
 ): Promise<string> {
-  const binary = atob(sealedPayloadBase64);
+  const binary = atob(ciphertextBase64);
   const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-  const decrypted = new Uint8Array(await crypto.subtle.decrypt({ name: "RSA-OAEP" }, privateKey, bytes));
-  if (decrypted.length === 32 || !isPrintableAscii(decrypted)) {
-    return bytesToHex(decrypted);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
   }
-  return new TextDecoder().decode(decrypted);
+  const plainBuf = await crypto.subtle.decrypt({ name: "RSA-OAEP" }, privateKey, bytes);
+  return new TextDecoder().decode(plainBuf);
 }

@@ -13,6 +13,7 @@ import {
   Shield,
   ShieldAlert,
   Telescope,
+  Wallet,
   TrendingDown,
   TrendingUp,
 } from "lucide-react";
@@ -83,6 +84,11 @@ const navData: { platform: NavItem[] } = {
       icon: LayoutDashboard,
     },
     {
+      title: "Treasury",
+      url: "/treasury",
+      icon: Wallet,
+    },
+    {
       title: "Observatory",
       icon: Telescope,
       items: [
@@ -92,7 +98,6 @@ const navData: { platform: NavItem[] } = {
         { title: "Agents", url: "/observatory/agents" },
         { title: "Policy", url: "/observatory/policy" },
         { title: "Kills", url: "/observatory/kills" },
-        { title: "Treasury", url: "/observatory/treasury" },
       ],
     },
     {

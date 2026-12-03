@@ -26,7 +26,11 @@ import {
   useThreadRegistry,
   type ThreadRelease,
 } from "@/api/hooks/use-thread-registry";
-import { useTreasuryWallets, type TreasuryWalletSummary } from "@/api/hooks/use-treasury";
+import {
+  useSectorEngineConnections,
+  type EngineConnectionSummary,
+  type Family,
+} from "@/api/hooks/use-treasury";
 import { getApiErrorDetail } from "@/api/client";
 import { ErrorState } from "@/components/molecules/data-surface";
 import { isNetworkAllowedInSector } from "@/orbs/orb-metrics";
@@ -52,16 +56,29 @@ export function threadNeedsTreasuryWallet(
   return custody === "wallet";
 }
 
-export function filterWalletsForChains(
-  wallets: readonly TreasuryWalletSummary[],
+export function requiredChainTypesOf(chains: readonly string[]): Family[] {
+  const out = new Set<Family>();
+  for (const c of chains) {
+    const ns = c.split(":")[0];
+    if (ns === "eip155" || ns === "solana") out.add(ns);
+  }
+  return [...out];
+}
+
+export function filterConnectionsForChainType(
+  connections: readonly EngineConnectionSummary[],
+  chainType: Family,
+): EngineConnectionSummary[] {
+  return connections.filter((c) => Boolean(c.chainTypes?.[chainType]?.accounts?.length));
+}
+
+export function filterConnectionsForChains(
+  connections: readonly EngineConnectionSummary[],
   requiredChains: readonly string[],
-): TreasuryWalletSummary[] {
-  return wallets.filter((w) => {
-    if (w.kind !== "wallet") return false;
-    if (requiredChains.length === 0) return true;
-    const supported = new Set(w.chains ?? []);
-    return requiredChains.every((c) => supported.has(c));
-  });
+): EngineConnectionSummary[] {
+  const types = requiredChainTypesOf(requiredChains);
+  if (types.length === 0) return [...connections];
+  return connections.filter((c) => types.every((t) => Boolean(c.chainTypes?.[t]?.accounts?.length)));
 }
 
 export function defaultGasReserveForChains(chains: readonly string[]): string {
@@ -118,8 +135,9 @@ function OrbCreateModal({
 }: OrbCreateModalProps) {
   const [name, setName] = useState("");
   const [networkThreadRegistryId, setNetworkThreadRegistryId] = useState<string>("");
-  const [treasuryAccountId, setTreasuryAccountId] = useState<string>("");
+  const [engineConnectionId, setEngineConnectionId] = useState<string>("");
   const [gasReserve, setGasReserve] = useState<string>("");
+  const [walletError, setWalletError] = useState<string | null>(null);
   const [createdWallet, setCreatedWallet] = useState<CreatedWalletConfirmation | null>(null);
   const provisioningIdRef = useRef<string>(crypto.randomUUID());
 
@@ -142,20 +160,22 @@ function OrbCreateModal({
   const selectedThread = eligibleThreads.find((t) => t.name === networkThreadRegistryId);
   const needsWallet = threadNeedsTreasuryWallet(selectedThread, sectorMode);
   const requiredChains = threadSignChains(selectedThread);
-  const treasuryWalletsQuery = useTreasuryWallets();
-  const matchingWallets = needsWallet
-    ? filterWalletsForChains(treasuryWalletsQuery.data ?? [], requiredChains)
+  const requiredTypes = requiredChainTypesOf(requiredChains);
+  const engineConnectionsQuery = useSectorEngineConnections(sectorId);
+  const matchingConnections = needsWallet
+    ? filterConnectionsForChains(engineConnectionsQuery.data ?? [], requiredChains)
     : [];
 
   useEffect(() => {
+    setWalletError(null);
     if (!needsWallet) {
-      setTreasuryAccountId("");
+      setEngineConnectionId("");
       setGasReserve("");
       return;
     }
     setGasReserve((prev) => (prev === "" ? defaultGasReserveForChains(requiredChains) : prev));
-    if (treasuryAccountId && !matchingWallets.some((w) => w.id === treasuryAccountId)) {
-      setTreasuryAccountId("");
+    if (engineConnectionId && !matchingConnections.some((w) => w.id === engineConnectionId)) {
+      setEngineConnectionId("");
     }
   }, [needsWallet, networkThreadRegistryId]);
 
@@ -177,8 +197,9 @@ function OrbCreateModal({
   const resetForm = () => {
     setName("");
     setNetworkThreadRegistryId("");
-    setTreasuryAccountId("");
+    setEngineConnectionId("");
     setGasReserve("");
+    setWalletError(null);
     setCreatedWallet(null);
     provisioningIdRef.current = crypto.randomUUID();
   };
@@ -191,6 +212,7 @@ function OrbCreateModal({
   };
 
   const handleSubmit = async () => {
+    setWalletError(null);
     const trimmedName = name.trim();
     const data: CreateOrbDto = {
       sectorId,
@@ -200,7 +222,7 @@ function OrbCreateModal({
       ...(needsWallet
         ? {
             wallet: {
-              treasury_account_id: treasuryAccountId,
+              engine_connection_id: engineConnectionId,
               ...(gasReserve.trim() ? { gas_reserve: gasReserve.trim() } : {}),
               provisioning_id: provisioningIdRef.current,
             },
@@ -208,22 +230,27 @@ function OrbCreateModal({
         : {}),
     };
 
-    const result = await onSubmit(data);
-    const createdOrb = result && typeof result === "object" && "orb" in result ? result.orb : undefined;
+    try {
+      const result = await onSubmit(data);
+      const createdOrb = result && typeof result === "object" && "orb" in result ? result.orb : undefined;
 
-    if (needsWallet && createdOrb?.address) {
-      setCreatedWallet({
-        orbName: createdOrb.name || trimmedName,
-        address: createdOrb.address,
-        gasReserve: gasReserve.trim() || defaultGasReserveForChains(requiredChains) || "0",
-        treasuryWalletId: treasuryAccountId,
-      });
-      provisioningIdRef.current = crypto.randomUUID();
-      return;
+      if (needsWallet && createdOrb?.address) {
+        setCreatedWallet({
+          orbName: createdOrb.name || trimmedName,
+          address: createdOrb.address,
+          gasReserve: gasReserve.trim() || defaultGasReserveForChains(requiredChains) || "0",
+          treasuryWalletId: engineConnectionId,
+        });
+        provisioningIdRef.current = crypto.randomUUID();
+        return;
+      }
+
+      // Reset form
+      resetForm();
+    } catch (err) {
+      // P2: surface engine covers() refusal reason directly on the picker.
+      setWalletError(err instanceof Error ? err.message : String(err));
     }
-
-    // Reset form
-    resetForm();
   };
 
   const isValid =
@@ -231,7 +258,7 @@ function OrbCreateModal({
     sectorConnected &&
     name.trim() !== "" &&
     Boolean(selectedThread) &&
-    (!needsWallet || treasuryAccountId !== "");
+    (!needsWallet || engineConnectionId !== "");
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -281,7 +308,7 @@ function OrbCreateModal({
               </Button>
               <Button asChild>
                 <a
-                  href={`/observatory/treasury/${encodeURIComponent(createdWallet.treasuryWalletId)}`}
+                  href="/treasury"
                   data-testid="orb-create-backup-link"
                 >
                   <KeyRound className="mr-2 size-4" />
@@ -399,37 +426,38 @@ function OrbCreateModal({
                 )}
               </div>
 
-              {/* 12.3d: Treasury wallet picker & gas reserve (only for live sector + custody === "wallet") */}
+              {/* 12.3k: Engine connection picker per chain type & gas reserve (only for live sector + custody === "wallet") */}
               {needsWallet ? (
                 <div className="space-y-4 rounded-xl border bg-muted/20 p-4" data-testid="orb-create-treasury-picker">
                   <div className="space-y-2">
-                    <Label htmlFor="treasury-wallet" className="flex items-center gap-1.5">
+                    <Label htmlFor="engine-connection" className="flex items-center gap-1.5">
                       <Wallet className="size-3.5" />
-                      Treasury Wallet
+                      Wallet Engine ({requiredTypes.join(", ") || "eip155"})
                     </Label>
-                    {treasuryWalletsQuery.isLoading ? (
+                    {engineConnectionsQuery.isLoading ? (
                       <div className="flex items-center gap-2 text-xs text-muted-foreground">
                         <Loader2 className="size-3.5 animate-spin" />
-                        Loading treasury wallets...
+                        Loading engine connections...
                       </div>
-                    ) : matchingWallets.length > 0 ? (
+                    ) : matchingConnections.length > 0 ? (
                       <Select
-                        value={treasuryAccountId}
+                        value={engineConnectionId}
                         onValueChange={(val) => {
-                          setTreasuryAccountId(val);
+                          setEngineConnectionId(val);
+                          setWalletError(null);
                           provisioningIdRef.current = crypto.randomUUID();
                         }}
                       >
-                        <SelectTrigger id="treasury-wallet">
-                          <SelectValue placeholder="Select a treasury wallet" />
+                        <SelectTrigger id="engine-connection">
+                          <SelectValue placeholder="Select an engine connection" />
                         </SelectTrigger>
                         <SelectContent>
-                          {matchingWallets.map((w) => (
-                            <SelectItem key={w.id} value={w.id}>
+                          {matchingConnections.map((c) => (
+                            <SelectItem key={c.id} value={c.id}>
                               <div className="flex flex-col">
-                                <span className="font-medium">{w.name}</span>
+                                <span className="font-medium">{c.name}</span>
                                 <span className="text-xs text-muted-foreground">
-                                  {w.engine} · {w.chains.join(", ")}
+                                  {c.engine} · {Object.keys(c.chainTypes ?? {}).join(", ")}
                                 </span>
                               </div>
                             </SelectItem>
@@ -439,17 +467,25 @@ function OrbCreateModal({
                     ) : (
                       <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-300 space-y-1.5">
                         <p>
-                          No treasury wallet covers{" "}
-                          <span className="font-mono">{requiredChains.join(", ") || "this chain"}</span>.
+                          No engine connection in this sector holds{" "}
+                          <span className="font-mono">{requiredTypes.join(", ") || "this chain type"}</span>.
                         </p>
                         <a
-                          href="/observatory/treasury"
+                          href="/treasury"
                           className="inline-flex items-center font-medium underline underline-offset-2"
                         >
-                          Configure a treasury wallet in Observatory → Treasury
+                          Configure an engine connection in Treasury
                         </a>
                       </div>
                     )}
+                    {walletError ? (
+                      <div
+                        data-testid="orb-create-wallet-error"
+                        className="rounded-lg border border-destructive/30 bg-destructive/10 p-2.5 text-xs text-destructive"
+                      >
+                        {walletError}
+                      </div>
+                    ) : null}
                   </div>
 
                   <div className="space-y-2">

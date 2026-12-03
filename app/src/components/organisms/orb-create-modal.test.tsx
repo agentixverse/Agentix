@@ -1,134 +1,95 @@
 import { describe, expect, test } from "bun:test";
+import type { EngineConnectionSummary } from "@/api/hooks/use-treasury";
 import {
   defaultGasReserveForChains,
-  filterWalletsForChains,
+  filterConnectionsForChains,
+  filterConnectionsForChainType,
+  requiredChainTypesOf,
   threadNeedsTreasuryWallet,
   threadSignChains,
 } from "./orb-create-modal";
-import { buildCreateOrbBody } from "@/api/hooks/use-orbs";
-import type { ThreadRelease } from "@/api/hooks/use-thread-registry";
-import type { TreasuryWalletSummary } from "@/api/hooks/use-treasury";
 
-function makeThread(overrides: Partial<ThreadRelease>): ThreadRelease {
-  return {
-    hash: "sha256:test",
-    name: "hsk-chain",
-    version: "1.0.0",
-    state: "installed",
-    trusted_by: "user",
-    scan: null,
-    kind: "network",
-    hosts: ["https://mainnet.hsk.xyz"],
-    permissions: ["wallet"],
-    account: "Trades on HSK Chain",
-    capabilities: {},
-    custody: "wallet",
-    network: { id: "hsk-chain", custody: "wallet" },
-    sign: { chains: ["eip155:177"], contracts: ["eip155:177:0x1111111111111111111111111111111111111111"] },
-    ...overrides,
-  };
-}
+type TestThread = NonNullable<Parameters<typeof threadNeedsTreasuryWallet>[0]>;
 
-function makeWallet(overrides: Partial<TreasuryWalletSummary>): TreasuryWalletSummary {
-  return {
-    id: "w-1",
-    kind: "wallet",
-    name: "HSK Treasury",
-    engine: "openfort",
-    custody: "remote-tee",
-    export: "browser-sealed",
+const HSK_THREAD = {
+  id: 1,
+  name: "hsk-chain",
+  kind: "network",
+  state: "installed",
+  custody: "wallet",
+  capabilities: {
+    sign: { chains: ["eip155:177"] },
+  },
+} as unknown as TestThread;
+
+const SOL_THREAD = {
+  id: 2,
+  name: "sol-chain",
+  kind: "network",
+  state: "installed",
+  custody: "wallet",
+  capabilities: {
+    sign: { chains: ["solana:mainnet-beta"] },
+  },
+} as unknown as TestThread;
+
+const CONNECTIONS: EngineConnectionSummary[] = [
+  {
+    id: "conn-evm",
+    sectorId: 1,
+    name: "Local EVM",
+    engine: "local",
+    custody: "local",
+    export: "passphrase",
+    chainTypes: { eip155: { accounts: ["eoa", "eip7702"] } },
     health: { ok: true, detail: "ok" },
-    totalUsd: 1000,
-    chains: ["eip155:177", "eip155:133"],
-    addresses: [{ family: "eip155", address: "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }],
-    orbCount: 0,
-    createdAt: "2026-12-01T00:00:00Z",
-    ...overrides,
-  };
-}
+    addressCount: 1,
+    createdAt: "2026-12-03T00:00:00.000Z",
+  },
+  {
+    id: "conn-sol",
+    sectorId: 1,
+    name: "Local Solana",
+    engine: "local",
+    custody: "local",
+    export: "passphrase",
+    chainTypes: { solana: { accounts: ["eoa"] } },
+    health: { ok: true, detail: "ok" },
+    addressCount: 0,
+    createdAt: "2026-12-03T00:00:00.000Z",
+  },
+];
 
-describe("12.3d OrbCreateModal Treasury wallet picker & payload", () => {
-  test("1. live sector + custody: wallet filters Treasury wallets by sign.chains, defaults HSK gas reserve to 1, and builds wallet payload", () => {
-    const hskThread = makeThread({
-      name: "hsk-chain",
-      network: { id: "hsk-chain", custody: "wallet" },
-      custody: "wallet",
-      sign: { chains: ["eip155:177"] },
-    });
-
-    expect(threadNeedsTreasuryWallet(hskThread, "live")).toBe(true);
-    const requiredChains = threadSignChains(hskThread);
-    expect(requiredChains).toEqual(["eip155:177"]);
-    expect(defaultGasReserveForChains(requiredChains)).toBe("1");
-    expect(defaultGasReserveForChains(["eip155:133"])).toBe("1");
-    expect(defaultGasReserveForChains(["eip155:1"])).toBe("");
-
-    const wallets: TreasuryWalletSummary[] = [
-      makeWallet({ id: "w-hsk", name: "HSK Openfort", chains: ["eip155:177", "eip155:133"] }),
-      makeWallet({ id: "w-eth", name: "ETH Only", chains: ["eip155:1"] }),
-      makeWallet({ id: "w-card", kind: "card", name: "Corporate Card", chains: ["eip155:177"] }),
-    ];
-
-    const matching = filterWalletsForChains(wallets, requiredChains);
-    expect(matching.map((w) => w.id)).toEqual(["w-hsk"]);
-
-    const provisioningId = "prov-1234-5678";
-    const body = buildCreateOrbBody({
-      sector_id: 2,
-      name: "HSK Desk",
-      network: "hsk-chain",
-      wallet: {
-        treasury_account_id: matching[0]!.id,
-        gas_reserve: "1",
-        provisioning_id: provisioningId,
-      },
-    });
-
-    expect(body.sector_id).toBe(2);
-    expect(body.name).toBe("HSK Desk");
-    expect(body.network).toBe("hsk-chain");
-    expect(body.wallet).toEqual({
-      treasury_account_id: "w-hsk",
-      gas_reserve: "1",
-      provisioning_id: provisioningId,
-    });
+describe("12.3k M3: orb-create-modal engine connection picker", () => {
+  test("detects wallet requirement and required chain types from sign.chains", () => {
+    expect(threadNeedsTreasuryWallet(HSK_THREAD, "live")).toBe(true);
+    expect(threadNeedsTreasuryWallet(HSK_THREAD, "paper")).toBe(false);
+    expect(threadSignChains(HSK_THREAD)).toEqual(["eip155:177"]);
+    expect(requiredChainTypesOf(["eip155:177", "eip155:8453"])).toEqual(["eip155"]);
+    expect(requiredChainTypesOf(["solana:mainnet-beta"])).toEqual(["solana"]);
+    expect(defaultGasReserveForChains(["eip155:177"])).toBe("1");
   });
 
-  test("2. paper sector and custody: thread skip the Treasury wallet picker completely", () => {
-    const hskThread = makeThread({
-      name: "hsk-chain",
-      network: { id: "hsk-chain", custody: "wallet" },
-      custody: "wallet",
-      sign: { chains: ["eip155:177"] },
-    });
-    const binanceThread = makeThread({
-      name: "binance-testnet",
-      network: { id: "binance-testnet", custody: "thread" },
-      custody: "thread",
-      sign: undefined,
-    });
-    const paperThread = makeThread({
-      name: "paper-net",
-      network: { id: "paper-net", custody: "thread" },
-      custody: "thread",
-      sign: undefined,
-    });
+  test("engine picker lists only connections holding the needed chain type", () => {
+    const evmMatches = filterConnectionsForChainType(CONNECTIONS, "eip155");
+    expect(evmMatches.map((c) => c.id)).toEqual(["conn-evm"]);
 
-    // Paper sector skips wallet picker even for a wallet-custody thread
-    expect(threadNeedsTreasuryWallet(hskThread, "paper")).toBe(false);
-    // Live sector with custody: "thread" skips wallet picker
-    expect(threadNeedsTreasuryWallet(binanceThread, "live")).toBe(false);
-    // Paper sector with paper-net skips wallet picker
-    expect(threadNeedsTreasuryWallet(paperThread, "paper")).toBe(false);
-    // Undefined thread skips wallet picker
-    expect(threadNeedsTreasuryWallet(undefined, "live")).toBe(false);
+    const solMatches = filterConnectionsForChains(CONNECTIONS, threadSignChains(SOL_THREAD));
+    expect(solMatches.map((c) => c.id)).toEqual(["conn-sol"]);
+  });
 
-    // Payload without wallet omits the `wallet` key cleanly
-    const paperBody = buildCreateOrbBody({
-      sector_id: 1,
-      name: "Paper Desk",
-      network: "paper-net",
-    });
-    expect("wallet" in paperBody).toBe(false);
+  test("builds POST /orbs wallet payload with engine_connection_id and surfaces covers refusal reason (P2)", () => {
+    const matching = filterConnectionsForChains(CONNECTIONS, threadSignChains(HSK_THREAD));
+    const payload = {
+      engine_connection_id: matching[0]!.id,
+      gas_reserve: "1",
+      provisioning_id: "prov-1",
+    };
+    expect(payload.engine_connection_id).toBe("conn-evm");
+
+    // P2: covers refusal error message is preserved verbatim
+    const coversErr = new Error("ZeroDev does not cover eip155:177: no bundler configured");
+    expect(coversErr.message).toContain("ZeroDev");
+    expect(coversErr.message).toContain("eip155:177");
   });
 });

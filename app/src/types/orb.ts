@@ -46,7 +46,7 @@ export interface OrbThread {
 }
 
 export interface CreateOrbWalletDto {
-  treasury_account_id: string;
+  engine_connection_id: string;
   gas_reserve?: string;
   provisioning_id: string;
 }
