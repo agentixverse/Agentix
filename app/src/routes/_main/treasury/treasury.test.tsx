@@ -171,4 +171,69 @@ describe("12.3k M3: sector Treasury page & hooks", () => {
     expect(() => buildApproveActionBody(unpriced, "0")).toThrow();
     expect(buildApproveActionBody(null, "")).toEqual({});
   });
+
+  test("12.3l M2: orb folder holding both EVM and Solana addresses renders each with its own networks and QR from depositQrPayload", () => {
+    const evmAddr = "0x1111111111111111111111111111111111111111";
+    const solAddr = "4Nd1mBQtrMJVYVfKf2PJy9NZUZdTAsp7D4xWLs4gDB4T";
+    const evmQr = `ethereum:${evmAddr}@177`;
+    const solQr = `solana:${solAddr}`;
+
+    const multiChainOrb: OrbFolderEntry = {
+      orbId: 12,
+      orbName: "multi-chain-orb",
+      sectorId: 1,
+      archived: false,
+      addresses: [
+        {
+          id: "addr-evm",
+          sectorId: 1,
+          orbId: 12,
+          chainType: "eip155",
+          engineConnectionId: "conn-local",
+          address: evmAddr,
+          accountType: "eoa",
+          networks: [
+            {
+              network: "eip155:177",
+              gasReserve: "1000000000000000000",
+              addedBy: "agentix",
+              addedAt: "2026-12-03T00:00:00.000Z",
+              depositQrPayload: evmQr,
+            },
+          ],
+          createdAt: "2026-12-03T00:00:00.000Z",
+        },
+        {
+          id: "addr-sol",
+          sectorId: 1,
+          orbId: 12,
+          chainType: "solana",
+          engineConnectionId: "conn-local",
+          address: solAddr,
+          accountType: "keypair",
+          networks: [
+            {
+              network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+              gasReserve: "50000000",
+              addedBy: "agentix",
+              addedAt: "2026-12-03T00:00:00.000Z",
+              depositQrPayload: solQr,
+            },
+          ],
+          createdAt: "2026-12-03T00:00:00.000Z",
+        },
+      ],
+    };
+
+    expect(multiChainOrb.addresses.map((a) => a.chainType)).toEqual(["eip155", "solana"]);
+    expect(multiChainOrb.addresses[0]!.networks[0]!.network).toBe("eip155:177");
+    expect(multiChainOrb.addresses[1]!.networks[0]!.network).toBe("solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp");
+
+    for (const expected of [evmQr, solQr]) {
+      const html = renderToStaticMarkup(<DepositQrCode payload={expected} />);
+      expect(html).toContain("<svg");
+      const decoded = decodeRenderedQrSvg(html);
+      expect(decoded).toBe(expected);
+    }
+  });
 });

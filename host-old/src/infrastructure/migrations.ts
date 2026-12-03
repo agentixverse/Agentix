@@ -1553,4 +1553,44 @@ export const MIGRATIONS: Migration[] = [
       if (paperOrbs.n > 0) throw new Error(`0048 verify failed: ${paperOrbs.n} orb_addresses in non-live sector`);
     },
   },
+  {
+    id: "0049-solana-networks",
+    // Seeds Solana mainnet-beta and devnet in `chains`, reusing `check_contract` as the
+    // on-chain guard program (Lighthouse `L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95`, decision 69),
+    // and adds `native_decimals` so the host reads native coin decimals from the network row.
+    sql: `
+      ALTER TABLE chains ADD COLUMN native_decimals INTEGER NOT NULL DEFAULT 18;
+
+      INSERT OR IGNORE INTO chains (caip2, name, nodes, native, native_decimals, explorer, check_contract)
+      VALUES
+        (
+          'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp',
+          'Solana Mainnet',
+          '["https://api.mainnet-beta.solana.com"]',
+          'SOL',
+          9,
+          'https://solscan.io',
+          'L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95'
+        ),
+        (
+          'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1',
+          'Solana Devnet',
+          '["https://api.devnet.solana.com"]',
+          'SOL',
+          9,
+          'https://solscan.io/?cluster=devnet',
+          'L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95'
+        );
+    `,
+    verify(db) {
+      const row = db
+        .query<{ caip2: string; native_decimals: number; check_contract: string | null }, []>(
+          "SELECT caip2, native_decimals, check_contract FROM chains WHERE caip2 = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp'",
+        )
+        .get();
+      if (!row || row.native_decimals !== 9 || row.check_contract !== "L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95") {
+        throw new Error("0049-solana-networks: Solana mainnet-beta row with Lighthouse guard and 9 decimals missing");
+      }
+    },
+  },
 ];

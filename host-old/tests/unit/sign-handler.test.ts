@@ -188,6 +188,37 @@ function makeStubEngine(capturedCalls: Call[][]): EngineSession {
   };
 }
 
+const TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
+function padAddr(addr: string): string {
+  return `0x${addr.replace(/^0x/i, "").toLowerCase().padStart(64, "0")}`;
+}
+function padUint(n: bigint): string {
+  return `0x${n.toString(16).padStart(64, "0")}`;
+}
+const mockSwapRpcFetch = (async (_url: unknown, init?: RequestInit) => {
+  const body = JSON.parse(String(init?.body ?? "{}")) as { method?: string };
+  if (body.method === "eth_simulateV1") {
+    return Response.json({
+      jsonrpc: "2.0",
+      id: 1,
+      result: [
+        {
+          calls: [
+            {
+              status: "0x1",
+              logs: [
+                { address: TOKEN_IN, topics: [TRANSFER_TOPIC, padAddr(ORB_ADDRESS), padAddr(ROUTER)], data: padUint(1_000_000n) },
+                { address: TOKEN_OUT, topics: [TRANSFER_TOPIC, padAddr(ROUTER), padAddr(ORB_ADDRESS)], data: padUint(950_000n) },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+  }
+  return Response.json({ jsonrpc: "2.0", id: 1, result: "0x0" });
+}) as unknown as typeof fetch;
+
 describe("M2: Host Sign Handler & Wallet Provider Wiring", () => {
   test("env.wallet wallet_sendCalls reaches sign(), applies stored limits, wraps AgentixCheck, and persists in wallet_sends", async () => {
     const { db, orbId, actionId } = setupFixture();
@@ -200,13 +231,7 @@ describe("M2: Host Sign Handler & Wallet Provider Wiring", () => {
         db: () => db,
         getEngineForConnection: async () => stubEngine,
         invocations,
-        fetchImpl: (async () =>
-          Response.json({ jsonrpc: "2.0", id: 1, result: "0x0" })) as unknown as typeof fetch,
-        simulate: async () => ({
-          ok: true,
-          outflows: { [TOKEN_IN]: 1_000_000n },
-          inflows: { [TOKEN_OUT]: 950_000n },
-        }),
+        fetchImpl: mockSwapRpcFetch,
       });
       const rawProvider = hostSign.buildWalletProvider();
     const provider = { handle: (sc: { orb_id: number; release_hash: string; thread: string }, req: { method: string; params?: unknown }, inv: string | null) => rawProvider.handle(sc, { scope: CHAIN, request: req }, inv) };
@@ -274,13 +299,7 @@ describe("M2: Host Sign Handler & Wallet Provider Wiring", () => {
         db: () => db,
         getEngineForConnection: async () => stubEngine,
         invocations,
-        fetchImpl: (async () =>
-          Response.json({ jsonrpc: "2.0", id: 1, result: "0x0" })) as unknown as typeof fetch,
-        simulate: async () => ({
-          ok: true,
-          outflows: { [TOKEN_IN]: 1_000_000n },
-          inflows: { [TOKEN_OUT]: 950_000n },
-        }),
+        fetchImpl: mockSwapRpcFetch,
       });
       const rawProvider = hostSign.buildWalletProvider();
     const provider = { handle: (sc: { orb_id: number; release_hash: string; thread: string }, req: { method: string; params?: unknown }, inv: string | null) => rawProvider.handle(sc, { scope: CHAIN, request: req }, inv) };
@@ -365,13 +384,7 @@ describe("M2: Host Sign Handler & Wallet Provider Wiring", () => {
         db: () => db,
         getEngineForConnection: async () => flakyStub,
         invocations,
-        fetchImpl: (async () =>
-          Response.json({ jsonrpc: "2.0", id: 1, result: "0x0" })) as unknown as typeof fetch,
-        simulate: async () => ({
-          ok: true,
-          outflows: { [TOKEN_IN]: 1_000_000n },
-          inflows: { [TOKEN_OUT]: 950_000n },
-        }),
+        fetchImpl: mockSwapRpcFetch,
       });
       const rawProvider = hostSign.buildWalletProvider();
     const provider = { handle: (sc: { orb_id: number; release_hash: string; thread: string }, req: { method: string; params?: unknown }, inv: string | null) => rawProvider.handle(sc, { scope: CHAIN, request: req }, inv) };

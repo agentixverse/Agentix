@@ -92,4 +92,58 @@ describe("12.3k M3: orb-create-modal engine connection picker", () => {
     expect(coversErr.message).toContain("ZeroDev");
     expect(coversErr.message).toContain("eip155:177");
   });
+
+  test("12.3l M2: orb picker offers local engine (keypair) for a thread needing solana and excludes EVM-only engines", () => {
+    const mixedConnections: EngineConnectionSummary[] = [
+      {
+        id: "conn-local-both",
+        sectorId: 1,
+        name: "Local",
+        engine: "local",
+        custody: "local",
+        export: "passphrase",
+        chainTypes: {
+          eip155: { accounts: ["eoa", "eip7702"] },
+          solana: { accounts: ["keypair"] },
+        },
+        health: { ok: true, detail: "ok" },
+        addressCount: 0,
+        createdAt: "2026-12-03T00:00:00.000Z",
+      },
+      {
+        id: "conn-openfort",
+        sectorId: 1,
+        name: "Openfort",
+        engine: "openfort",
+        custody: "remote-tee",
+        export: "browser-sealed",
+        chainTypes: { eip155: { accounts: ["eoa", "eip7702"] } },
+        health: { ok: true, detail: "ok" },
+        addressCount: 0,
+        createdAt: "2026-12-03T00:00:00.000Z",
+      },
+      {
+        id: "conn-zerodev",
+        sectorId: 1,
+        name: "ZeroDev",
+        engine: "zerodev",
+        custody: "local",
+        export: "passphrase",
+        chainTypes: { eip155: { accounts: ["smart-4337"] } },
+        health: { ok: true, detail: "ok" },
+        addressCount: 0,
+        createdAt: "2026-12-03T00:00:00.000Z",
+      },
+    ];
+    const solanaMainnetThread = {
+      ...SOL_THREAD,
+      sign: { chains: ["solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"] },
+    };
+    const matches = filterConnectionsForChains(
+      mixedConnections,
+      threadSignChains(solanaMainnetThread),
+    );
+    expect(matches.map((c) => c.engine)).toEqual(["local"]);
+    expect(matches[0]!.chainTypes.solana?.accounts).toEqual(["keypair"]);
+  });
 });

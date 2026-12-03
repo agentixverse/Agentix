@@ -8,6 +8,7 @@ import { type HostState, RELEASE_UI_BLOCKED, TEST_CANCELLABLE } from "../lifecyc
 import { ThreadUnavailable } from "../sandbox/sandboxes";
 import { issueMachine, missionMachine } from "../lifecycle/machines";
 import { canonicalHash, stateSchema } from "@agentix/kernel";
+import { chainTypeOf } from "@agentix/wallet";
 import { approveAdjustment, closeReview, issuesList, rejectAdjustment } from "../reflex/adjustments";
 import type { Officer } from "../agents/compliance";
 import type { Sandboxes } from "../sandbox/sandboxes";
@@ -199,7 +200,8 @@ const PutSecret = z.strictObject({ thread: z.string().min(1), value: z.string() 
 const CreateSector = z.strictObject({ command_id: commandId, name: text, mode: z.enum(["paper", "live"]) });
 const UpdateSector = z.strictObject({ name: text.optional() });
 const CreateOrbWallet = z.strictObject({
-  engine_connection_id: z.string().min(1),
+  engine_connection_id: z.string().min(1).optional(),
+  engine_connections: z.record(z.string(), z.string().min(1)).optional(),
   gas_reserve: z.string().optional(),
   provisioning_id: z.string().min(1).optional(),
 });
@@ -1254,7 +1256,7 @@ export function serve(api: Api) {
         const { wallet: walletReq, ...orbInput } = asked;
         // Run all orb creation checks BEFORE asking an engine to make an address (Bug 5 / P8).
         const checked = orbs.checkCreateOrb(db, orbInput);
-        let provisioningId: string | null = null;
+        const provisioningIds: string[] = [];
         let provisionedAccount: { id: string; address: string } | null = null;
         let provisionedGasReserve: string | null = null;
         if (walletReq && !checked.existing) {
@@ -1267,39 +1269,66 @@ export function serve(api: Api) {
           if (custody === "wallet") {
             const signChains = release?.manifest.capabilities.sign?.chains ?? [];
             const t = treasury();
-            await t.validateEngineCoversChains(asked.sector_id, walletReq.engine_connection_id, signChains);
-            const family = signChains[0]?.startsWith("solana:") ? "solana" : "eip155";
-            provisioningId = walletReq.provisioning_id ?? asked.command_id;
-            const normalizedGasReserve =
-              walletReq.gas_reserve !== undefined
-                ? parseGasReserveWei(walletReq.gas_reserve, family === "solana" ? 9 : 18).toString()
-                : undefined;
-            provisionedGasReserve = normalizedGasReserve ?? null;
-            provisionedAccount = await t.provisionOrbAddress({
-              sectorId: asked.sector_id,
-              engineConnectionId: walletReq.engine_connection_id,
-              orbId: null,
-              chainType: family,
-              network: signChains[0] as `eip155:${string}` | `solana:${string}` | undefined,
-              gasReserve: normalizedGasReserve,
-              provisioningId,
-              label: asked.name,
-            });
+            // Group required networks by chain type (12.3l M1: one address per chain type).
+            const chainsByType = new Map<"eip155" | "solana", string[]>();
+            const isCaip2 = (s: string): s is `${"eip155" | "solana"}:${string}` => /^(eip155|solana):.+/.test(s);
+            for (const c of signChains) {
+              const ct = isCaip2(c) ? chainTypeOf(c).namespace : "eip155";
+              const list = chainsByType.get(ct) ?? [];
+              list.push(c);
+              chainsByType.set(ct, list);
+            }
+            if (chainsByType.size === 0) chainsByType.set("eip155", []);
+
+            // Validate engine coverage for every required chain type BEFORE provisioning any address (P2).
+            const plan: Array<{ chainType: "eip155" | "solana"; connId: string; chains: string[] }> = [];
+            for (const [chainType, chains] of chainsByType) {
+              const connId = walletReq.engine_connections?.[chainType] ?? walletReq.engine_connection_id;
+              if (!connId) {
+                throw new Refusal(400, `missing engine connection for chain type "${chainType}"`);
+              }
+              await t.validateEngineCoversChains(asked.sector_id, connId, chains);
+              plan.push({ chainType, connId, chains });
+            }
+
+            const baseProvId = walletReq.provisioning_id ?? asked.command_id;
+            for (const item of plan) {
+              const provId = plan.length === 1 ? baseProvId : `${baseProvId}:${item.chainType}`;
+              const normalizedGasReserve =
+                walletReq.gas_reserve !== undefined
+                  ? parseGasReserveWei(walletReq.gas_reserve, item.chainType === "solana" ? 9 : 18).toString()
+                  : undefined;
+              if (provisionedGasReserve === null) provisionedGasReserve = normalizedGasReserve ?? null;
+              const acct = await t.provisionOrbAddress({
+                sectorId: asked.sector_id,
+                engineConnectionId: item.connId,
+                orbId: null,
+                chainType: item.chainType,
+                network: item.chains[0] as `eip155:${string}` | `solana:${string}` | undefined,
+                gasReserve: normalizedGasReserve,
+                provisioningId: provId,
+                label: asked.name,
+              });
+              provisioningIds.push(provId);
+              if (!provisionedAccount) provisionedAccount = acct;
+            }
           }
         }
         let orbResult: { orb: ReturnType<typeof orbs.createOrb>["orb"]; created: boolean };
         try {
           orbResult = orbs.createOrb(db, orbInput);
         } catch (err) {
-          if (provisioningId) {
-            treasury().releaseUnboundProvisionedAccount(provisioningId);
+          for (const pid of provisioningIds) {
+            treasury().releaseUnboundProvisionedAccount(pid);
           }
           throw err;
         }
         const { orb, created } = orbResult;
-        if (provisioningId) {
-          const bound = treasury().bindProvisionedAccount(provisioningId, orb.id);
-          if (bound) provisionedAccount = bound;
+        if (provisioningIds.length > 0) {
+          for (const pid of provisioningIds) {
+            const bound = treasury().bindProvisionedAccount(pid, orb.id);
+            if (bound && !provisionedAccount) provisionedAccount = bound;
+          }
         } else if (walletReq && checked.existing) {
           const existingProvId = walletReq.provisioning_id ?? asked.command_id;
           const bound = treasury().bindProvisionedAccount(existingProvId, orb.id);

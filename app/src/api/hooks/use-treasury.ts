@@ -14,7 +14,7 @@ export function transferEnded(err: unknown): boolean {
 
 export type Family = "eip155" | "solana";
 
-export type AccountType = "eoa" | "smart-4337" | "eip7702";
+export type AccountType = "eoa" | "smart-4337" | "eip7702" | "keypair";
 
 export type ConfigFieldKind = "text" | "secret" | "url" | "select" | "chains";
 
@@ -125,6 +125,7 @@ export interface ChainEntry {
   name: string;
   nodes: string[];
   native: string;
+  native_decimals?: number;
   decimals?: number;
   explorer: string;
   checkedAt?: string;

@@ -1,4 +1,13 @@
-import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from "node:crypto";
+import {
+  createCipheriv,
+  createDecipheriv,
+  createPrivateKey,
+  generateKeyPairSync,
+  randomBytes,
+  scryptSync,
+  sign as cryptoSign,
+} from "node:crypto";
+import { getAddressDecoder } from "@solana/kit";
 import { keccak256 } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import {
@@ -29,7 +38,10 @@ export const LOCAL_ENGINE_DESCRIPTOR: EngineDescriptor = {
   id: "local",
   name: "Local Keychain",
   kinds: ["wallet"],
-  chainTypes: { eip155: { accounts: ["eip7702"] } },
+  chainTypes: {
+    eip155: { accounts: ["eip7702"] },
+    solana: { accounts: ["keypair"] },
+  },
   custody: "local",
   export: "passphrase",
   config: [],
@@ -119,18 +131,52 @@ class LocalEngineSession implements EngineSession {
     if (!this.descriptor.chainTypes[chainType]) {
       return { ok: false, reason: `local does not hold chain type "${chainType}" for ${network}` };
     }
-    if (!/^eip155:\d+$/.test(network)) {
+    if (chainType === "eip155" && !/^eip155:\d+$/.test(network)) {
       return { ok: false, reason: `local cannot cover non-EVM network ${network}` };
+    }
+    if (chainType === "solana" && !/^solana:[1-9A-HJ-NP-Za-km-z]{16,44}$/.test(network)) {
+      return { ok: false, reason: `local cannot cover invalid Solana network ${network}` };
     }
     return { ok: true };
   }
 
   async createAddress(req: CreateAddressRequest): Promise<AccountRef> {
     if (!this.descriptor.chainTypes[req.chainType]) {
-      throw new Error(`Local engine only supports eip155, got ${req.chainType}`);
+      throw new Error(`Local engine does not support chainType ${req.chainType}`);
     }
     const idemKey = `${IDEM_PREFIX}${req.idempotencyKey}`;
     const existingRef = await this.ctx.secrets.get(idemKey);
+    if (req.chainType === "solana") {
+      const solAddrDecoder = getAddressDecoder();
+      if (existingRef) {
+        const existingPkHex = await this.ctx.secrets.get(`${KEY_PREFIX}${existingRef}`);
+        if (existingPkHex) {
+          const raw = Buffer.from(existingPkHex.replace(/^0x/i, ""), "hex");
+          const pubkey = raw.subarray(32, 64);
+          return {
+            engineRef: existingRef,
+            address: solAddrDecoder.decode(pubkey) as Hex,
+            family: "solana",
+            accountType: "keypair",
+          };
+        }
+      }
+      const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+      const pkcs8 = privateKey.export({ type: "pkcs8", format: "der" });
+      const spki = publicKey.export({ type: "spki", format: "der" });
+      const seed32 = pkcs8.subarray(pkcs8.length - 32);
+      const pub32 = spki.subarray(spki.length - 32);
+      const keypair64Hex = `0x${Buffer.concat([seed32, pub32]).toString("hex")}`;
+      const engineRef = `local_sol_${randomBytes(12).toString("hex")}`;
+      await this.ctx.secrets.set(`${KEY_PREFIX}${engineRef}`, keypair64Hex);
+      await this.ctx.secrets.set(idemKey, engineRef);
+      return {
+        engineRef,
+        address: solAddrDecoder.decode(pub32) as Hex,
+        family: "solana",
+        accountType: "keypair",
+      };
+    }
     if (existingRef) {
       const existingPk = await this.ctx.secrets.get(`${KEY_PREFIX}${existingRef}`);
       if (existingPk) {
@@ -168,7 +214,34 @@ class LocalEngineSession implements EngineSession {
 
   async sign(chainType: Family, unsigned: UnsignedEvmTx): Promise<SignedTx> {
     if (!this.descriptor.chainTypes[chainType]) {
-      throw new Error(`Local engine only supports eip155, got ${chainType}`);
+      throw new Error(`Local engine does not support signing for ${chainType}`);
+    }
+    if (chainType === "solana") {
+      const rawHex = await this.ctx.secrets.get(`${KEY_PREFIX}${unsigned.account.engineRef}`);
+      if (!rawHex) throw new Error(`Local key not found for ${unsigned.account.engineRef}`);
+      const raw = Buffer.from(rawHex.replace(/^0x/i, ""), "hex");
+      const seed32 = raw.subarray(0, 32);
+      const pkcs8Header = Buffer.from("302e020100300506032b657004220420", "hex");
+      const privKey = createPrivateKey({
+        key: Buffer.concat([pkcs8Header, seed32]),
+        format: "der",
+        type: "pkcs8",
+      });
+      const msgBytes =
+        "messageBytes" in unsigned && unsigned.messageBytes instanceof Uint8Array
+          ? unsigned.messageBytes
+          : Buffer.from(
+              typeof unsigned.data === "string" ? unsigned.data.replace(/^0x/i, "") : "",
+              "hex",
+            );
+      const sig = cryptoSign(null, msgBytes, privKey);
+      const wire =
+        "messageBytes" in unsigned && unsigned.messageBytes instanceof Uint8Array
+          ? Buffer.concat([Buffer.from([1]), sig, Buffer.from(msgBytes)])
+          : sig;
+      const signedBytes: Hex = `0x${wire.toString("hex")}`;
+      const id: Hex = `0x${sig.toString("hex")}`;
+      return { signedBytes, id };
     }
     const { account } = await this.getAccount(unsigned.account.engineRef);
 
@@ -216,7 +289,7 @@ class LocalEngineSession implements EngineSession {
     return {
       id,
       state: "unknown",
-      txHash: id as Hex,
+      txHash: id.startsWith("0x") ? `0x${id.slice(2)}` : undefined,
       detail: "status for host-broadcast transactions is queried from the chain node",
     };
   }
@@ -242,8 +315,11 @@ class LocalEngineSession implements EngineSession {
     if (!req.passphrase) {
       throw new Error("Local engine exportKey requires a passphrase");
     }
-    const { pk } = await this.getAccount(req.account.engineRef);
-    return encryptLocalPrivateKey(pk, req.passphrase);
+    const pk = await this.ctx.secrets.get(`${KEY_PREFIX}${req.account.engineRef}`);
+    if (!pk) {
+      throw new Error(`Local key not found for ${req.account.engineRef}`);
+    }
+    return encryptLocalPrivateKey(pk as Hex, req.passphrase);
   }
 }
 

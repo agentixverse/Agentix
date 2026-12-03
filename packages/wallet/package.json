@@ -12,8 +12,11 @@
   },
   "dependencies": {
     "@openfort/openfort-node": "0.14.1",
+    "@orca-so/whirlpools": "8.0.0",
+    "@solana/kit": "8.0.0",
     "@zerodev/ecdsa-validator": "^5.4.9",
     "@zerodev/sdk": "^5.5.12",
+    "lighthouse-sdk": "3.0.0",
     "permissionless": "^0.5.2",
     "viem": "^2.45.0",
     "zod": "^4.6.7"

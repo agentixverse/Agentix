@@ -84,6 +84,39 @@ export default thread({
 });
 ```
 
+### Signing with `solana(env.wallet, network)`
+
+For a Solana thread, wrap `env.wallet` with `solana(env.wallet, network)` from `agentix:thread`. It returns a `@solana/kit`-compatible `TransactionSendingSigner` bound to one CAIP-2 Solana network (`solana:<genesis>`), sending Wallet Standard `solana:signAndSendTransaction` inside CAIP-27 `{ scope, request }`. `network` is required: passing a non-Solana network throws a `TypeError`.
+
+```ts
+import { thread, solana } from "agentix:thread";
+import { address, createNoopSigner, createSolanaRpc } from "@solana/kit";
+import { setDefaultFunder, setNativeMintWrappingStrategy, swapInstructions } from "@orca-so/whirlpools";
+
+const SOLANA_MAINNET = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
+
+export default thread({
+  serves: {
+    async trade(called, env) {
+      const signer = solana(env.wallet, SOLANA_MAINNET, called.orb_address);
+      const rpc = createSolanaRpc(env.rpc_url);
+      setDefaultFunder(createNoopSigner(address(signer.address)));
+      setNativeMintWrappingStrategy("ata");
+
+      const { instructions } = await swapInstructions(
+        rpc,
+        { inputAmount: BigInt(called.amount), mint: address("So11111111111111111111111111111111111111112") },
+        address("Czfq3xZZDmsdGdUyrNLtRhGc47cXcZtLG4crryfu44zE"),
+        { slippageToleranceBps: 100 },
+      );
+
+      const [signature] = await signer.signAndSendTransactions([{ instructions }]);
+      return { action_id: called.action_id, state: "pending", signature };
+    },
+  },
+});
+```
+
 ## See also
 
 - [The kit](/reference/threads/kit/overview)

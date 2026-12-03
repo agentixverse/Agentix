@@ -504,10 +504,22 @@ export function parseGasReserveWei(raw: string | null | undefined, decimals = 18
 }
 
 /** Returns the orb's configured native gas reserve for `network` in whole units (0n if not a chain orb or unset). */
-export function orbGasReserveOf(db: Database, orbId: number, networkOrDecimals?: string | number, decimals = 18): bigint {
+export function orbGasReserveOf(db: Database, orbId: number, networkOrDecimals?: string | number, decimals?: number): bigint {
   const network = typeof networkOrDecimals === "string" ? networkOrDecimals : undefined;
-  const dec = typeof networkOrDecimals === "number" ? networkOrDecimals : decimals;
   const acct = orbWalletAccountOf(db, orbId, network);
+  let netDecimals = 18;
+  const targetNet = network ?? resolveOrbChain(db, orbId);
+  try {
+    const row = db
+      .query<{ native_decimals: number }, [string]>(
+        "SELECT native_decimals FROM chains WHERE caip2 = ?",
+      )
+      .get(targetNet);
+    if (row && typeof row.native_decimals === "number") netDecimals = row.native_decimals;
+  } catch {
+    // Column may not exist in older synthetic fixtures.
+  }
+  const dec = typeof networkOrDecimals === "number" ? networkOrDecimals : (decimals ?? netDecimals);
   return parseGasReserveWei(acct?.gas_reserve, dec);
 }
 

@@ -10,6 +10,7 @@
 import type { Database } from "bun:sqlite";
 import { randomUUID } from "node:crypto";
 import {
+  type AccountType,
   type Caip2,
   type EngineDescriptor,
   type EngineDescriptorJson,
@@ -202,9 +203,12 @@ function splitConfig(
   return { publicConfig, secretConfig };
 }
 
+function isCaip2(s: string): s is Caip2 {
+  return /^(eip155|solana):.+/.test(s);
+}
+
 function chainTypeOfCaip2(chain: string): Family {
-  if (chain.startsWith("solana:")) return "solana";
-  return "eip155";
+  return isCaip2(chain) ? chainTypeOf(chain).namespace : "eip155";
 }
 
 export interface RetiredBalanceFinding {
@@ -689,14 +693,19 @@ export function createTreasuryService(deps: TreasuryServiceDeps) {
       let engineRef: string;
       let address: string;
       let chainType: Family;
-      let accountType: "eoa" | "smart-4337" | "eip7702" = "eoa";
+      let accountType: AccountType = "eoa";
 
       if (orbAddr) {
         engineConnectionId = orbAddr.engine_connection_id;
         engineRef = orbAddr.engine_ref;
         address = orbAddr.address;
         chainType = orbAddr.chain_type as Family;
-        accountType = orbAddr.account_type as "eoa" | "smart-4337" | "eip7702";
+        accountType =
+          orbAddr.account_type === "smart-4337" ||
+          orbAddr.account_type === "eip7702" ||
+          orbAddr.account_type === "keypair"
+            ? orbAddr.account_type
+            : "eoa";
       } else {
         // Also support retired_addresses scoped to this sector's engine connections
         const retired = d

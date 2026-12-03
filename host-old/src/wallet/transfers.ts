@@ -325,7 +325,7 @@ export function createTreasuryTransferService(deps: TransferServiceDeps) {
       pollIntervalMs?: number;
       now?: number;
     }): Promise<TransferResult> {
-      const chainType = input.chain.startsWith("solana:") ? "solana" : "eip155";
+      const chainType = chainTypeOf(input.chain).namespace;
       const fromAddr = store.findLiveOrbAddress(input.orbId, chainType);
       if (!fromAddr) throw new Refusal(404, `orb ${input.orbId} has no ${chainType} address`);
       const { asset, amount, decimals } = await parseAmountAndAsset(input);
@@ -384,7 +384,7 @@ export function createTreasuryTransferService(deps: TransferServiceDeps) {
       if (fromOrb.sectorId !== toOrb.sectorId) {
         throw new Refusal(400, "orb-to-orb transfer requires both orbs in the same sector");
       }
-      const chainType = input.chain.startsWith("solana:") ? "solana" : "eip155";
+      const chainType = chainTypeOf(input.chain).namespace;
       const fromAddr = store.findLiveOrbAddress(input.fromOrbId, chainType);
       if (!fromAddr) throw new Refusal(404, `orb ${input.fromOrbId} has no ${chainType} address`);
       const toAddr = store.findLiveOrbAddress(input.toOrbId, chainType);

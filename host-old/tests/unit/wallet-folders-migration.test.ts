@@ -20,7 +20,10 @@ import { join } from "node:path";
 import { openDatabase, migrate } from "../../src/infrastructure/database";
 import { MIGRATIONS } from "../../src/infrastructure/migrations";
 
-const MIGRATIONS_THROUGH_0047 = MIGRATIONS.filter((m) => m.id !== "0048-wallet-folders");
+const AT_0048 = MIGRATIONS.findIndex((m) => m.id === "0048-wallet-folders");
+const MIGRATIONS_THROUGH_0047 = MIGRATIONS.slice(0, AT_0048);
+// Exactly 0048 on top of 0047: later migrations (0049 Solana rows, …) are not this test's subject.
+const MIGRATIONS_THROUGH_0048 = MIGRATIONS.slice(0, AT_0048 + 1);
 const tempDirs: string[] = [];
 
 afterEach(() => {
@@ -99,7 +102,7 @@ describe("0048-wallet-folders migration", () => {
       ).run(now, now);
 
       // Run 0048!
-      const ran = migrate(db, MIGRATIONS);
+      const ran = migrate(db, MIGRATIONS_THROUGH_0048);
       expect(ran).toEqual(["0048-wallet-folders"]);
 
       // 2 engine_connections (one per sector)
@@ -178,7 +181,7 @@ describe("0048-wallet-folders migration", () => {
          VALUES ('wa_p', 'ta_p', 'orb', ?, 'eip155', 'ref_p', '0x5555555555555555555555555555555555555555', 'eoa', ?)`,
       ).run(op, now);
 
-      expect(() => migrate(db, MIGRATIONS)).toThrow(/paper-sector orb has wallet row/i);
+      expect(() => migrate(db, MIGRATIONS_THROUGH_0048)).toThrow(/paper-sector orb has wallet row/i);
     } finally {
       db.close();
     }

@@ -7,6 +7,14 @@ const SAMPLE_ASSETS: Record<string, ChainAsset[]> = {
     { network: "eip155:177", kind: "native" },
     { network: "eip155:177", kind: "token", address: "0xF1B50eD67A9e2CC94Ad3c477779E2d4cBfFf9029" },
   ],
+  solana: [
+    { network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", kind: "native" },
+    {
+      network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+      kind: "token",
+      address: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+    },
+  ],
 };
 
 describe("ChainType conformance", () => {

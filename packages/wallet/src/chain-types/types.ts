@@ -10,8 +10,8 @@ export class WalletSignRefused extends Error {
 }
 
 export interface SwapLimits {
-  inAsset: Hex;
-  outAsset: Hex;
+  inAsset: string;
+  outAsset: string;
   maxIn: bigint;
   minOut: bigint;
   expiry?: number;
@@ -45,7 +45,7 @@ export interface CheckResult<Payload = unknown, Meta = unknown> {
 }
 
 export interface GuardSettings {
-  checkContract?: Hex;
+  checkContract?: string;
 }
 
 export interface ChainNode {

@@ -7,6 +7,7 @@
 import type { Database } from "bun:sqlite";
 import { randomUUID } from "node:crypto";
 import {
+  chainTypeOf,
   DEFAULT_CHAINS,
   isSettledSendState,
   type AccountType,
@@ -290,7 +291,7 @@ export function createSqliteWalletStore(
         const nodes = JSON.parse(row.nodes) as string[];
         const rpcUrl = nodes[0];
         if (!rpcUrl) return null;
-        const chainType: Family = network.startsWith("solana:") ? "solana" : "eip155";
+        const chainType: Family = chainTypeOf(network).namespace;
         return {
           network,
           chainType,

@@ -39,6 +39,14 @@ Defined in `packages/wallet/src/engine.ts`:
 3. **`covers` never throws.** An unsupported chain type, missing bundler, or unreachable endpoint returns `{ ok: false, reason }` so `createOrbAddress` and `addNetwork` refuse cleanly before creating any address.
 4. **Broadcast mode matches methods.** `"host"` engines implement `sign`; `"engine"` engines implement `send` with `onPrepared`.
 
+## Built-in engines
+
+| Engine | Chain types & account types | Broadcast | Notes |
+|---|---|---|---|
+| `local` | `eip155` (`eoa`, `eip7702`), `solana` (`keypair`) | `host` | Holds secp256k1 keys for EVM and ed25519 keys for Solana in the host keychain. |
+| `openfort` | `eip155` (`eoa`, `eip7702`) | `host` | Does not declare `solana`: Openfort's backend signing API used by Agentix is EVM-only and does not expose Solana transaction signing. |
+| `zerodev` | `eip155` (`smart-4337`) | `engine` | Does not declare `solana`: ERC-4337 Kernel smart accounts are EVM-only. |
+
 ## Conformance
 
 Every engine plugin must pass:

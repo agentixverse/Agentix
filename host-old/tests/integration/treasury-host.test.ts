@@ -332,7 +332,12 @@ describe("12.3c/d Host Treasury, Migration 0047 & Orb Wallet Provisioning", () =
       });
       expect(res.status).toBe(200);
       const body = (await res.json()) as { chains: { caip2: string }[] };
-      expect(body.chains.map((c) => c.caip2)).toEqual(["eip155:133", "eip155:177"]);
+      expect(body.chains.map((c) => c.caip2)).toEqual([
+        "eip155:133",
+        "eip155:177",
+        "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+        "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+      ]);
     } finally {
       await host.stop();
     }

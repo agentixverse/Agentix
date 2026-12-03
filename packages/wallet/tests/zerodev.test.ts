@@ -294,15 +294,44 @@ describe("12.3i ZeroDev ERC-4337 Kernel engine plugin", () => {
         },
       };
 
+      const TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
+      const OTHER = "0x0000000000000000000000009999999999999999999999999999999999999999";
+      const padAddr = (addr: string) => `0x${addr.replace(/^0x/i, "").toLowerCase().padStart(64, "0")}`;
+      const padAmt = (n: bigint) => `0x${n.toString(16).padStart(64, "0")}`;
+
       const pipeline = createSigningPipeline({
         getAction: (id) => (id === action.actionId ? action : null),
         getKillLevel: () => "none",
         engine: session,
         store,
-        simulate: async () => ({
-          ok: true,
-          outflows: { [TOKEN_IN]: 1_000_000n },
-          inflows: { [TOKEN_OUT]: 950_000n },
+        node: () => ({
+          url: `http://127.0.0.1:${server.port}`,
+          fetch: (async (url: string | URL | Request, init?: RequestInit) => {
+            const body = JSON.parse(String(init?.body ?? "{}")) as { id: number; method: string };
+            if (body.method === "eth_simulateV1") {
+              return new Response(
+                JSON.stringify({
+                  jsonrpc: "2.0",
+                  id: body.id,
+                  result: [
+                    {
+                      calls: [
+                        {
+                          status: "0x1",
+                          logs: [
+                            { address: TOKEN_IN, topics: [TRANSFER_TOPIC, padAddr(account.address), OTHER], data: padAmt(1_000_000n) },
+                            { address: TOKEN_OUT, topics: [TRANSFER_TOPIC, OTHER, padAddr(account.address)], data: padAmt(950_000n) },
+                          ],
+                        },
+                      ],
+                    },
+                  ],
+                }),
+                { headers: { "content-type": "application/json" } },
+              );
+            }
+            return fetch(url, init);
+          }) as typeof fetch,
         }),
         onAfterPrepare: (intent) => {
           handleIdPersistedBeforeSubmit = intent.handleId;

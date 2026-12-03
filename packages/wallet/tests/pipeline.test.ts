@@ -13,10 +13,12 @@ import {
   type ActionContext,
   type Caip2,
   type Call,
+  type ChainNode,
   type EngineSession,
   type Hex,
   type KillLevel,
   type SendStatus,
+  type SimulationResult,
   NATIVE_TOKEN,
   WalletSignRefused,
   createInMemoryPipelineStore,
@@ -48,6 +50,105 @@ interface WalletSpecCase {
 
 const CASES_PATH = join(import.meta.dir, "../../spec/cases/wallet.json");
 const CASES = JSON.parse(readFileSync(CASES_PATH, "utf8")) as WalletSpecCase[];
+
+const TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
+const APPROVAL_TOPIC = "0x8c5be1e5ebec7d5bd14f71427d1e84f3dd0314c0f7b2291e5b200ac8c7c3b925";
+const APPROVAL_FOR_ALL_TOPIC = "0x17307eab39ab6107e8899845ad3d59bd9653f200f220920489ca2b5937696c31";
+const NATIVE_TRACE_ADDR = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+const COUNTERPARTY = "0x0000000000000000000000009999999999999999999999999999999999999999";
+
+function padAddr(addr: string): string {
+  return `0x${addr.replace(/^0x/i, "").toLowerCase().padStart(64, "0")}`;
+}
+function padAmount(n: bigint): string {
+  return `0x${n.toString(16).padStart(64, "0")}`;
+}
+
+function makeStubEvmNode(opts: {
+  sim: () => SimulationResult;
+  nextNonce?: () => number;
+}): ChainNode {
+  let txSeq = 0;
+  const receipts = new Map<string, Record<string, unknown>>();
+  const stubFetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body ?? "{}")) as {
+      id: number;
+      method: string;
+      params?: unknown[];
+    };
+    const reply = (result: unknown) =>
+      new Response(JSON.stringify({ jsonrpc: "2.0", id: body.id, result }), {
+        headers: { "content-type": "application/json" },
+      });
+    switch (body.method) {
+      case "eth_simulateV1": {
+        const sim = opts.sim();
+        if (!sim.ok) {
+          return reply([
+            { calls: [{ status: "0x0", error: { message: sim.revertReason ?? "reverted" } }] },
+          ]);
+        }
+        const logs: Array<{ address: string; topics: string[]; data: string }> = [];
+        const acctTopic = padAddr(ACCOUNT.address);
+        for (const [asset, amt] of Object.entries(sim.outflows)) {
+          if (amt <= 0n) continue;
+          const logAddr = asset.toLowerCase() === NATIVE_TOKEN ? NATIVE_TRACE_ADDR : asset;
+          logs.push({ address: logAddr, topics: [TRANSFER_TOPIC, acctTopic, COUNTERPARTY], data: padAmount(amt) });
+        }
+        for (const [asset, amt] of Object.entries(sim.inflows)) {
+          if (amt <= 0n) continue;
+          const logAddr = asset.toLowerCase() === NATIVE_TOKEN ? NATIVE_TRACE_ADDR : asset;
+          logs.push({ address: logAddr, topics: [TRANSFER_TOPIC, COUNTERPARTY, acctTopic], data: padAmount(amt) });
+        }
+        for (const a of sim.approvals ?? []) {
+          if (a.kind === "ApprovalForAll") {
+            logs.push({
+              address: a.token,
+              topics: [APPROVAL_FOR_ALL_TOPIC, acctTopic, padAddr(a.spender)],
+              data: padAmount(1n),
+            });
+          } else {
+            logs.push({
+              address: a.token,
+              topics: [APPROVAL_TOPIC, acctTopic, padAddr(a.spender)],
+              data: padAmount(a.amount),
+            });
+          }
+        }
+        return reply([{ calls: [{ status: "0x1", logs }] }]);
+      }
+      case "eth_getTransactionCount": {
+        const n = opts.nextNonce ? opts.nextNonce() : 0;
+        return reply(`0x${n.toString(16)}`);
+      }
+      case "eth_getBlockByNumber":
+        return reply({ baseFeePerGas: "0x3b9aca00" });
+      case "eth_maxPriorityFeePerGas":
+        return reply("0x3b9aca00");
+      case "eth_sendRawTransaction": {
+        txSeq += 1;
+        const hash = `0x${txSeq.toString(16).padStart(64, "0")}`;
+        receipts.set(hash.toLowerCase(), {
+          transactionHash: hash,
+          blockHash: `0x${"11".repeat(32)}`,
+          blockNumber: "0x1",
+          status: "0x1",
+          gasUsed: "0x5208",
+          effectiveGasPrice: "0x3b9aca00",
+          logs: [],
+        });
+        return reply(hash);
+      }
+      case "eth_getTransactionReceipt": {
+        const hash = String(body.params?.[0] ?? "").toLowerCase();
+        return reply(receipts.get(hash) ?? null);
+      }
+      default:
+        return reply(null);
+    }
+  }) as typeof fetch;
+  return { url: "http://stub.local", fetch: stubFetch };
+}
 
 let anvilProc: Subprocess | null = null;
 let anvilUrl = "";
@@ -285,13 +386,13 @@ describe("12.3a Signing Pipeline & packages/spec/cases/wallet.json (Anvil)", () 
         delaySubmitMs: c.scenario === "concurrent_nonce_serialization" ? 30 : 0,
       });
 
+      const stubNode = makeStubEvmNode({ sim: () => simResult, nextNonce: () => nextNonce++ });
       const pipeline = createSigningPipeline({
         getAction: () => action,
         getKillLevel: () => killLevel,
         engine,
         store,
-        simulate: async () => simResult,
-        getNextNonce: async () => nextNonce++,
+        node: () => stubNode,
         onAfterSubmit: crashOnSubmit
           ? () => {
               throw new Error("INJECTED_CRASH_AFTER_SUBMIT");
@@ -401,7 +502,7 @@ describe("12.3a Signing Pipeline & packages/spec/cases/wallet.json (Anvil)", () 
       getKillLevel: () => "none",
       engine,
       store,
-      simulate: async () => ({ ok: true, outflows: {}, inflows: {} }),
+      node: () => makeStubEvmNode({ sim: () => ({ ok: true, outflows: {}, inflows: {} }) }),
     });
 
     try {
@@ -444,11 +545,14 @@ describe("12.3a Signing Pipeline & packages/spec/cases/wallet.json (Anvil)", () 
       getKillLevel: () => "none",
       engine,
       store,
-      simulate: async () => ({
-        ok: true,
-        outflows: { [TOKEN_IN]: 100n },
-        inflows: { [TOKEN_OUT]: 95n },
-      }),
+      node: () =>
+        makeStubEvmNode({
+          sim: () => ({
+            ok: true,
+            outflows: { [TOKEN_IN]: 100n },
+            inflows: { [TOKEN_OUT]: 95n },
+          }),
+        }),
     });
 
     try {
@@ -495,11 +599,14 @@ describe("12.3a Signing Pipeline & packages/spec/cases/wallet.json (Anvil)", () 
       getKillLevel: () => "reduce",
       engine,
       store,
-      simulate: async () => ({
-        ok: true,
-        outflows: { [TOKEN_IN]: 150n },
-        inflows: { [TOKEN_OUT]: 95n },
-      }),
+      node: () =>
+        makeStubEvmNode({
+          sim: () => ({
+            ok: true,
+            outflows: { [TOKEN_IN]: 150n },
+            inflows: { [TOKEN_OUT]: 95n },
+          }),
+        }),
     });
     try {
       await pipelineOver.sign({
@@ -518,16 +625,19 @@ describe("12.3a Signing Pipeline & packages/spec/cases/wallet.json (Anvil)", () 
     }
 
     // Second distinct call on the same risk-reducing action exceeds action budget
+    const stubNodeOk = makeStubEvmNode({
+      sim: () => ({
+        ok: true,
+        outflows: { [TOKEN_IN]: 100n },
+        inflows: { [TOKEN_OUT]: 95n },
+      }),
+    });
     const pipelineOk = createSigningPipeline({
       getAction: () => action,
       getKillLevel: () => "reduce",
       engine,
       store,
-      simulate: async () => ({
-        ok: true,
-        outflows: { [TOKEN_IN]: 100n },
-        inflows: { [TOKEN_OUT]: 95n },
-      }),
+      node: () => stubNodeOk,
     });
     const first = await pipelineOk.sign({
       actionId: action.actionId,
@@ -586,16 +696,19 @@ describe("12.3a Signing Pipeline & packages/spec/cases/wallet.json (Anvil)", () 
         minOut: 90n,
       },
     };
+    const stubNode = makeStubEvmNode({
+      sim: () => ({
+        ok: true,
+        outflows: { [TOKEN_IN]: 100n },
+        inflows: { [TOKEN_OUT]: 95n },
+      }),
+    });
     const pipeline = createSigningPipeline({
       getAction: () => action,
       getKillLevel: () => "none",
       engine: flakyEngine,
       store,
-      simulate: async () => ({
-        ok: true,
-        outflows: { [TOKEN_IN]: 100n },
-        inflows: { [TOKEN_OUT]: 95n },
-      }),
+      node: () => stubNode,
     });
 
     await expect(
@@ -663,11 +776,14 @@ describe("12.3a Signing Pipeline & packages/spec/cases/wallet.json (Anvil)", () 
       getKillLevel: () => killLevel,
       engine,
       store,
-      simulate: async () => ({
-        ok: true,
-        outflows: { [TOKEN_IN]: 100n },
-        inflows: { [TOKEN_OUT]: 95n },
-      }),
+      node: () =>
+        makeStubEvmNode({
+          sim: () => ({
+            ok: true,
+            outflows: { [TOKEN_IN]: 100n },
+            inflows: { [TOKEN_OUT]: 95n },
+          }),
+        }),
     });
 
     const [r1, r2] = await Promise.allSettled([
@@ -704,6 +820,14 @@ describe("12.3a Signing Pipeline & packages/spec/cases/wallet.json (Anvil)", () 
     const { engine: baseEngine } = makeAnvilBackedEngine();
     const failedOpEngine: EngineSession = {
       ...baseEngine,
+      descriptor: {
+        ...baseEngine.descriptor,
+        broadcastByChain: () => "engine",
+      },
+      async send() {
+        const id: Hex = "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        return { id, userOpHash: id };
+      },
       async status(id) {
         return {
           id,
@@ -731,11 +855,14 @@ describe("12.3a Signing Pipeline & packages/spec/cases/wallet.json (Anvil)", () 
       getKillLevel: () => "none",
       engine: failedOpEngine,
       store,
-      simulate: async () => ({
-        ok: true,
-        outflows: { [TOKEN_IN]: 100n },
-        inflows: { [TOKEN_OUT]: 95n },
-      }),
+      node: () =>
+        makeStubEvmNode({
+          sim: () => ({
+            ok: true,
+            outflows: { [TOKEN_IN]: 100n },
+            inflows: { [TOKEN_OUT]: 95n },
+          }),
+        }),
     });
 
     const res = await pipeline.sign({

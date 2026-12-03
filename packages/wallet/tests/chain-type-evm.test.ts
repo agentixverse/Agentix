@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { Call, Hex } from "../src/engine";
+import type { AccountRef, Call, Hex } from "../src/engine";
 import {
   chainTypeOf,
   encodeAssertAllowanceZeroCall,
@@ -449,5 +449,57 @@ describe("chain-types/evm", () => {
     } finally {
       server.stop(true);
     }
+  });
+
+  test("build() skips EIP-7702 authorizationList when eth_getCode already matches 0xef0100 || delegate", async () => {
+    const DELEGATE: Hex = "0x5555555555555555555555555555555555555555";
+    const ACCT: AccountRef = {
+      engineRef: "e-7702",
+      address: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+      family: "eip155",
+      accountType: "eip7702",
+    };
+    let delegated = false;
+    const node = {
+      url: "http://stub.local",
+      fetch: (async (_url: string | URL | Request, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body ?? "{}")) as { id: number; method: string };
+        const result =
+          body.method === "eth_getCode"
+            ? delegated
+              ? `0xef0100${DELEGATE.slice(2)}`
+              : "0x"
+            : null;
+        return new Response(JSON.stringify({ jsonrpc: "2.0", id: body.id, result }), {
+          headers: { "content-type": "application/json" },
+        });
+      }) as typeof fetch,
+    };
+
+    // First send (undelegated): attaches authorizationList (eip7702)
+    const first = await evm.build({
+      node,
+      account: ACCT,
+      network: "eip155:31337",
+      payload: [{ to: ROUTER, data: "0x12345678", value: 0n }],
+      nonce: 4,
+      authorization: [{ chainId: 31337, address: DELEGATE, nonce: 5 }],
+    });
+    expect(first.type).toBe("eip7702");
+    expect(first.authorizationList).toHaveLength(1);
+
+    // Second send (already delegated): omits authorizationList (eip1559), using only 1 nonce
+    delegated = true;
+    const second = await evm.build({
+      node,
+      account: ACCT,
+      network: "eip155:31337",
+      payload: [{ to: ROUTER, data: "0x12345678", value: 0n }],
+      nonce: 6,
+      authorization: [{ chainId: 31337, address: DELEGATE, nonce: 7 }],
+    });
+    expect(second.type).toBe("eip1559");
+    expect(second.authorizationList).toBeUndefined();
+    expect(second.nonce).toBe(6);
   });
 });

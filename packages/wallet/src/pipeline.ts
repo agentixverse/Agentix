@@ -38,6 +38,7 @@ import {
   decodeErc20Approve,
   encodeErc20Approve,
   WalletSignRefused,
+  type ChainNode,
   type SimulationApprovalEvent,
   type SimulationResult,
   type SwapLimits,
@@ -77,7 +78,7 @@ export interface WalletSendIntent {
   accountId: string;
   chain: Caip2;
   intentHash: string;
-  budgetAsset?: Hex;
+  budgetAsset?: string;
   budgetAmount?: bigint;
   handleKind?: "tx" | "userOp";
   handleId?: string;
@@ -111,7 +112,7 @@ export interface PipelineStore {
     accountId: string;
     chain: Caip2;
     intentHash: string;
-    budgetAsset?: Hex;
+    budgetAsset?: string;
     budgetAmount?: bigint;
     maxActionBudget?: bigint;
   }): { intent: WalletSendIntent; created: boolean };
@@ -137,9 +138,9 @@ export interface SignRequest {
   account: AccountRef;
   accountId: string;
   chain: Caip2;
-  calls: Call[];
-  allowedContracts: readonly Hex[];
-  checkContract?: Hex;
+  calls: Call[] | readonly unknown[];
+  allowedContracts: readonly string[];
+  checkContract?: string;
   delegateContract?: Hex;
   sponsor?: string;
   nowMs?: number;
@@ -150,37 +151,10 @@ export interface PipelineDeps {
   getKillLevel: (orbId: number) => KillLevel;
   engine: EngineSession;
   store: PipelineStore;
-  simulate: (input: {
-    account: AccountRef;
-    chain: Caip2;
-    calls: Call[];
-    delegateContract?: Hex;
-  }) => Promise<SimulationResult>;
+  /** Chain-type-agnostic node resolver: the pipeline delegates simulate/nonce/fee/submit/status/resend to `chainTypeOf(chain)`. */
+  node: (chain: Caip2) => ChainNode | null;
   /** Shared per-(account, chain) serial nonce queue (defaults to a local queue if omitted). */
   nonceQueue?: SerialNonceQueue;
-  getNextNonce?: (account: AccountRef, chain: Caip2) => Promise<number>;
-  /** Check whether an EIP-7702 account already has delegation code pointing to `delegateContract`. */
-  isDelegated?: (account: AccountRef, chain: Caip2, delegateContract: Hex) => Promise<boolean>;
-  /** Fetch live gas limit and EIP-1559 fee parameters from the chain RPC before signing. */
-  getGasParams?: (input: {
-    account: AccountRef;
-    chain: Caip2;
-    calls: Call[];
-    delegateContract?: Hex;
-    authorizationList?: Eip7702Authorization[];
-  }) => Promise<{
-    gasLimit?: bigint;
-    maxFeePerGas?: bigint;
-    maxPriorityFeePerGas?: bigint;
-  }>;
-  /** Broadcast signed raw transaction bytes when `prepared.broadcast === "host"`. */
-  broadcastRawTransaction?: (signedBytes: Hex, chain: Caip2) => Promise<Hex>;
-  /**
-   * Query on-chain receipt status for host-broadcast transactions (`handleKind === "tx"`). Given the stored
-   * signed bytes, a tx the node doesn't know is sent again (the same bytes, so it can't double-spend), and one
-   * whose nonce was used by another tx comes back `failed`.
-   */
-  getTxStatus?: (txHash: Hex, chain: Caip2, resend?: { signedBytes?: Hex; from: Hex }) => Promise<SendStatus>;
   /** Optional test hook to simulate a crash right after prepare() or submit(). */
   onAfterPrepare?: (intent: WalletSendIntent) => void;
   onAfterSubmit?: (intent: WalletSendIntent) => void;
@@ -196,16 +170,23 @@ export interface SignOutcome {
   deduplicated: boolean;
 }
 
-export function computeIntentHash(actionId: string, chain: Caip2, calls: readonly Call[]): string {
-  const canonical = JSON.stringify({
-    actionId,
-    chain,
-    calls: calls.map((c) => ({
-      to: c.to.toLowerCase(),
-      data: (c.data ?? "0x").toLowerCase(),
-      value: (c.value ?? 0n).toString(),
-    })),
-  });
+export function computeIntentHash(actionId: string, chain: Caip2, calls: readonly unknown[]): string {
+  const canonical = JSON.stringify(
+    {
+      actionId,
+      chain,
+      calls: calls.map((c) =>
+        typeof c === "object" && c !== null && "to" in c && typeof c.to === "string"
+          ? {
+              to: c.to.toLowerCase(),
+              data: "data" in c && typeof c.data === "string" ? c.data.toLowerCase() : "0x",
+              value: "value" in c && typeof c.value === "bigint" ? c.value.toString() : "0",
+            }
+          : c,
+      ),
+    },
+    (_k, v) => (typeof v === "bigint" ? v.toString() : v instanceof Uint8Array ? Buffer.from(v).toString("hex") : v),
+  );
   return createHash("sha256").update(canonical).digest("hex");
 }
 
@@ -413,10 +394,14 @@ export function createSigningPipeline(deps: PipelineDeps) {
       (broadcast === undefined &&
         handleKind !== "userOp" &&
         deps.engine.descriptor.broadcastByChain(chain) === "host");
-    if (useHostRpc && deps.getTxStatus) {
-      const lookup = txHash ?? (handleId.startsWith("0x") ? (handleId as Hex) : undefined);
-      if (lookup) {
-        return deps.getTxStatus(lookup, chain, resend);
+    if (useHostRpc) {
+      const node = deps.node(chain);
+      if (node) {
+        const ct = chainTypeOf(chain);
+        const res = resend?.signedBytes
+          ? await ct.resend({ node, handle: handleId, signedBytes: resend.signedBytes })
+          : await ct.status({ node, handle: handleId });
+        return res.status;
       }
     }
     return deps.engine.status(handleId, chain);
@@ -487,11 +472,15 @@ export function createSigningPipeline(deps: PipelineDeps) {
     });
 
     // Simulate as ONE call on the chain list's node (with 7702 delegation stateOverride when needed).
-    const sim = await deps.simulate({
+    const chainNode = deps.node(req.chain);
+    if (!chainNode) {
+      throw new WalletSignRefused("no_node", `no node configured for ${req.chain}`);
+    }
+    const sim = await ct.simulate({
+      node: chainNode,
       account: req.account,
-      chain: req.chain,
-      calls: wrappedCalls,
-      delegateContract: req.delegateContract,
+      payload: wrappedCalls,
+      guard: req.delegateContract ? { delegateContract: req.delegateContract } : undefined,
     });
     if (!sim.ok) {
       throw new WalletSignRefused(
@@ -553,36 +542,6 @@ export function createSigningPipeline(deps: PipelineDeps) {
         };
       }
 
-      const nonce = deps.getNextNonce ? await deps.getNextNonce(req.account, req.chain) : undefined;
-
-      // Build EIP-7702 self-delegation authorization when needed (auth.nonce = tx.nonce + 1 per EIP-7702).
-      let authorizationList: Eip7702Authorization[] | undefined;
-      if (req.account.accountType === "eip7702" && req.delegateContract) {
-        const chainIdNum = parseEip155ChainId(req.chain);
-        const alreadyDelegated = deps.isDelegated
-          ? await deps.isDelegated(req.account, req.chain, req.delegateContract)
-          : false;
-        if (!alreadyDelegated && chainIdNum !== null) {
-          authorizationList = [
-            {
-              chainId: chainIdNum,
-              address: req.delegateContract,
-              nonce: (nonce ?? 0) + 1,
-            },
-          ];
-        }
-      }
-
-      const gasParams = deps.getGasParams
-        ? await deps.getGasParams({
-            account: req.account,
-            chain: req.chain,
-            calls: wrappedCalls,
-            delegateContract: req.delegateContract,
-            authorizationList,
-          })
-        : undefined;
-
       const broadcastMode = deps.engine.descriptor.broadcastByChain(req.chain);
       let handleKind: "tx" | "userOp" = broadcastMode === "engine" ? "userOp" : "tx";
       let submittedId: string;
@@ -595,7 +554,23 @@ export function createSigningPipeline(deps: PipelineDeps) {
           if (!deps.engine.sign) {
             throw new WalletSignRefused("engine_missing_sign", `engine "${deps.engine.descriptor.id}" does not implement sign()`);
           }
+          const nonce = await ct.nextNonce({ node: chainNode, account: req.account });
+          let authorizationList: Eip7702Authorization[] | undefined;
+          if (req.account.accountType === "eip7702" && req.delegateContract) {
+            const chainIdNum = parseEip155ChainId(req.chain);
+            if (chainIdNum !== null) {
+              authorizationList = [
+                {
+                  chainId: chainIdNum,
+                  address: req.delegateContract,
+                  nonce: (typeof nonce === "number" ? nonce : 0) + 1,
+                },
+              ];
+            }
+          }
+          const gasParams = await ct.estimateFee({ node: chainNode });
           const unsigned = await ct.build({
+            node: chainNode,
             account: req.account,
             network: req.chain,
             payload: wrappedCalls,
@@ -629,22 +604,27 @@ export function createSigningPipeline(deps: PipelineDeps) {
         deps.onAfterPrepare?.(afterPrepareIntent);
 
         submittedTxHash = signed.id;
-        if (deps.broadcastRawTransaction) {
-          try {
-            submittedTxHash = await deps.broadcastRawTransaction(signed.signedBytes, req.chain);
-          } catch (err) {
-            const lookup = signed.id;
-            const after = deps.getTxStatus
-              ? await deps.getTxStatus(lookup, req.chain, { signedBytes: signed.signedBytes, from: req.account.address })
-              : undefined;
-            if (!after || after.state === "failed") {
-              deps.store.updateIntent(intent.id, { state: "failed" });
-              throw err;
-            }
-            submittedTxHash = lookup;
+        try {
+          const submittedHandle = await ct.submit({ node: chainNode, signedBytes: signed.signedBytes });
+          submittedId = submittedHandle;
+          if (submittedHandle.startsWith("0x")) {
+            submittedTxHash = `0x${submittedHandle.slice(2)}`;
           }
+        } catch (err) {
+          // The node may have it anyway (a timeout), or have refused it for good (funds, nonce). Ask once:
+          // known or mined means it went; refused means this send failed and its budget frees.
+          const after = await ct.resend({
+            node: chainNode,
+            handle: signed.id,
+            signedBytes: signed.signedBytes,
+          });
+          if (after.status.state === "failed") {
+            deps.store.updateIntent(intent.id, { state: "failed" });
+            throw err;
+          }
+          submittedId = signed.id;
+          submittedTxHash = signed.id;
         }
-        submittedId = submittedTxHash ?? signed.id;
       } else {
         let sent;
         try {
@@ -725,7 +705,14 @@ export function createSigningPipeline(deps: PipelineDeps) {
     const recovered: WalletSendIntent[] = [];
     for (const intent of pending) {
       if (!intent.handleId) continue;
-      const status = await queryStatus(intent.handleId, intent.handleKind, intent.chain, intent.txHash);
+      const status = await queryStatus(
+        intent.handleId,
+        intent.handleKind,
+        intent.chain,
+        intent.txHash,
+        undefined,
+        intent.signedBytes ? { signedBytes: intent.signedBytes, from: "0x" } : undefined,
+      );
       const state = settleSend(deps.store, intent, status, intent.sponsor);
       recovered.push({ ...intent, txHash: status.txHash ?? intent.txHash, state });
     }

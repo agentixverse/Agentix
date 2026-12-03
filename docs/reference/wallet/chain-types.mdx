@@ -3,7 +3,7 @@ title: "Chain types"
 description: "The ChainType plug point: what differs between kinds of chain, registered by CAIP-2 namespace."
 ---
 
-<Note>**Built, for EVM (`eip155`),** in build plan 12.3k. Solana (`solana`) arrives in 12.3l. [How to read the spec](/reference/conventions).</Note>
+<Note>**Built, for EVM (`eip155`) and Solana (`solana`),** in build plan 12.3k and 12.3l. [How to read the spec](/reference/conventions).</Note>
 
 A **chain type** is everything that differs between kinds of chain (address format, asset naming, transaction building, simulation, on-chain guard, node RPC, and thread provider). One module per [CAIP-2](https://chainagnostic.org/CAIPs/caip-2) namespace lives in `packages/wallet/src/chain-types/` and registers in `chainTypeOf(network)` / `listChainTypes()`.
 
@@ -52,6 +52,19 @@ Defined in `packages/wallet/src/chain-types/types.ts`:
 - **Guard:** `AgentixCheck` wraps swap batches with `snapshot(outAsset)`, the thread's calls, `approve(spender, 0)` + `assertAllowanceZero(token, spender)` for every approval, and `assertMinDelta(outAsset, minOut)`.
 - **Fees:** `estimateFee` reads `eth_gasPrice` and returns `maxFeePerGas = gasPrice > 0n ? gasPrice * 2n : 2 gwei`, `maxPriorityFeePerGas = gasPrice > 0n ? gasPrice : 1 gwei`.
 - **Provider:** `evm.provider({ network, deps })` handles EIP-1193/EIP-5792 requests for a single network; `eth_chainId` answers that network's chain id.
+
+## Worked example: Solana (`solana`)
+
+`packages/wallet/src/chain-types/solana/`:
+
+- **Addresses:** `parseAddress` and `formatAddress` validate 32-byte base58 public keys and never re-case them.
+- **Assets:** `native:solana:<genesis>` (SOL, 9 decimals) and `spl:solana:<genesis>:<mint>`.
+- **Guard:** `guard` appends a **Lighthouse** assertion instruction (`AssertTokenAccount` on the orb's output ATA, or `AssertAccountInfo` for native SOL) so `min_out` is held on chain whatever the node answers in simulation. Transactions referencing address lookup tables are refused (`alt_not_supported`).
+- **What differs from EVM:**
+  - `nextNonce` fetches a recent blockhash (`getLatestBlockhash`) rather than a sequential integer nonce.
+  - `verify` allows bounded SOL rent outflow for newly created Associated Token Accounts (`SOLANA_ATA_RENT_ALLOWANCE`) while refusing any other unexpected outflow or drain beyond `max_in`.
+  - `resend` only succeeds while the signed transaction's blockhash is still valid; once the blockhash expires (`Blockhash not found`), `resend` marks the send `failed` so its budget frees.
+- **Provider:** `solana.provider({ network, deps })` handles `solana:signAndSendTransaction` and refuses `solana:signMessage` (`4200`).
 
 ## Conformance
 

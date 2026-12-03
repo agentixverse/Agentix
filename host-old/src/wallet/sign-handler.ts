@@ -19,16 +19,13 @@ import {
   RpcNodeError,
   SerialNonceQueue,
   WalletSignRefused,
-  buildAtomicSelfCall,
   chainTypeOf,
   createSigningPipeline,
-  eip7702DelegationCode,
   evmJsonRpc,
   fetchEvmTxStatus,
   fetchEvmTxStatusOrResend,
   settleSend,
   settledStateOf,
-  simulateEvmBatch,
   type AccountRef,
   type ActionContext,
   type Caip2,
@@ -41,7 +38,6 @@ import {
   type KillLevel,
   type PipelineStore,
   type SendStatus,
-  type SimulationResult,
   type WalletBatchReceipt,
   type WalletCallsStatus,
   type WalletRpcResult,
@@ -349,15 +345,6 @@ function toBatchReceipt(
   };
 }
 
-async function jsonRpc(
-  rpcUrl: string,
-  method: string,
-  params: unknown[],
-  fetchImpl: typeof fetch = globalThis.fetch,
-): Promise<unknown> {
-  return evmJsonRpc({ url: rpcUrl, fetch: fetchImpl }, method, params);
-}
-
 export async function fetchTxStatus(
   rpcUrl: string,
   txHash: Hex,
@@ -379,21 +366,6 @@ export async function fetchTxStatusOrResend(
     signedBytes,
   });
   return { status: res.status, receipt: toBatchReceipt(res.receipt, txHash) };
-}
-
-export async function simulateBatchWithEthSimulateV1(input: {
-  rpcUrl: string;
-  account: AccountRef;
-  calls: Call[];
-  delegateContract?: Hex;
-  fetchImpl?: typeof fetch;
-}): Promise<SimulationResult> {
-  return simulateEvmBatch({
-    node: { url: input.rpcUrl, fetch: input.fetchImpl },
-    account: input.account,
-    payload: input.calls,
-    ...(input.delegateContract ? { guard: { delegateContract: input.delegateContract } } : {}),
-  });
 }
 
 const ManifestSignMeta = z.object({
@@ -453,14 +425,6 @@ export interface HostSignHandlerDeps {
   getEngineForConnection: (engineConnectionId: string) => Promise<EngineSession>;
   invocations: InvocationRegistry;
   fetchImpl?: typeof fetch;
-  /** Optional override for simulation (defaults to `simulateBatchWithEthSimulateV1`). */
-  simulate?: (input: {
-    rpcUrl: string;
-    account: AccountRef;
-    chain: Caip2;
-    calls: Call[];
-    delegateContract?: Hex;
-  }) => Promise<SimulationResult>;
   onJournal?: (entry: WalletSignedJournalEntry) => void;
 }
 
@@ -625,115 +589,10 @@ export function createHostSignHandler(deps: HostSignHandlerDeps) {
       engine,
       store,
       nonceQueue: sharedAccountNonceQueue,
-      simulate: async ({ account: simAcc, chain: simChain, calls: simCalls, delegateContract }) => {
-        if (deps.simulate) {
-          return deps.simulate({
-            rpcUrl,
-            account: simAcc,
-            chain: simChain,
-            calls: simCalls,
-            delegateContract,
-          });
-        }
-        return simulateBatchWithEthSimulateV1({
-          rpcUrl,
-          account: simAcc,
-          calls: simCalls,
-          delegateContract,
-          fetchImpl: deps.fetchImpl,
-        });
+      node: (c) => {
+        const info = getChainInfo(db, c);
+        return info?.rpcUrl ? { url: info.rpcUrl, fetch: deps.fetchImpl } : null;
       },
-      getNextNonce: async (acc) => {
-        if (!rpcUrl) return 0;
-        const hex = await jsonRpc(
-          rpcUrl,
-          "eth_getTransactionCount",
-          [acc.address, "pending"],
-          deps.fetchImpl,
-        );
-        return typeof hex === "string" ? Number.parseInt(hex, 16) : 0;
-      },
-      isDelegated: async (acc, _simChain, delegateContract) => {
-        if (!rpcUrl) return false;
-        try {
-          const code = await jsonRpc(rpcUrl, "eth_getCode", [acc.address, "latest"], deps.fetchImpl);
-          return typeof code === "string" && code.toLowerCase() === eip7702DelegationCode(delegateContract);
-        } catch {
-          return false;
-        }
-      },
-      getGasParams: async ({ account: gasAcc, calls: gasCalls, delegateContract, authorizationList }) => {
-        if (!rpcUrl) return {};
-        let gasPrice = 1_000_000_000n;
-        let maxPriorityFeePerGas = 1_000_000_000n;
-        try {
-          const gp = await jsonRpc(rpcUrl, "eth_gasPrice", [], deps.fetchImpl);
-          const parsed = typeof gp === "string" ? parseHexBigInt(gp) : undefined;
-          if (parsed && parsed > 0n) gasPrice = parsed;
-        } catch {
-          // keep default
-        }
-        try {
-          const tip = await jsonRpc(rpcUrl, "eth_maxPriorityFeePerGas", [], deps.fetchImpl);
-          const parsed = typeof tip === "string" ? parseHexBigInt(tip) : undefined;
-          if (parsed && parsed > 0n) maxPriorityFeePerGas = parsed;
-        } catch {
-          // keep default
-        }
-        const maxFeePerGas =
-          gasPrice * 2n > maxPriorityFeePerGas * 2n ? gasPrice * 2n : maxPriorityFeePerGas * 2n;
-
-        const hasAuth = Boolean(authorizationList && authorizationList.length > 0);
-        const outer =
-          gasCalls.length > 1 || hasAuth
-            ? buildAtomicSelfCall(gasAcc.address, gasCalls)
-            : gasCalls[0]!;
-        let gasLimit = gasCalls.length > 1 || hasAuth ? 750_000n : 200_000n;
-        try {
-          const estParams: unknown[] = [
-            {
-              from: gasAcc.address,
-              to: outer.to,
-              data: outer.data ?? "0x",
-              value: outer.value ? `0x${outer.value.toString(16)}` : "0x0",
-            },
-            "latest",
-          ];
-          if (hasAuth && delegateContract) {
-            estParams.push({
-              [gasAcc.address]: { code: eip7702DelegationCode(delegateContract) },
-            });
-          }
-          const estHex = await jsonRpc(rpcUrl, "eth_estimateGas", estParams, deps.fetchImpl);
-          const est = typeof estHex === "string" ? parseHexBigInt(estHex) : undefined;
-          if (est && est > 0n) {
-            gasLimit = (est * 130n) / 100n + (hasAuth ? 60_000n : 20_000n);
-          }
-        } catch {
-          // keep safe fallback
-        }
-        return { gasLimit, maxFeePerGas, maxPriorityFeePerGas };
-      },
-      broadcastRawTransaction: rpcUrl
-        ? async (signedBytes) => {
-            const hash = await jsonRpc(
-              rpcUrl,
-              "eth_sendRawTransaction",
-              [signedBytes],
-              deps.fetchImpl,
-            );
-            if (typeof hash !== "string" || !hash.startsWith("0x")) {
-              throw new Error(`eth_sendRawTransaction returned invalid txHash: ${String(hash)}`);
-            }
-            return toHex(hash);
-          }
-        : undefined,
-      getTxStatus: rpcUrl
-        ? async (txHash, _chain, resend) => {
-            const { status } = await fetchTxStatusOrResend(rpcUrl, txHash, resend?.signedBytes, deps.fetchImpl);
-            return status;
-          }
-        : undefined,
     });
 
     const outcome = await pipeline.sign({
@@ -905,7 +764,7 @@ export function createHostSignHandler(deps: HostSignHandlerDeps) {
         if (!info?.rpcUrl) {
           throw new Error(`no RPC node configured for chain eip155:${chainId}`);
         }
-        return jsonRpc(info.rpcUrl, method, params, deps.fetchImpl);
+        return evmJsonRpc({ url: info.rpcUrl, fetch: deps.fetchImpl }, method, params);
       },
       signHandler,
       async getCallsStatus(orbId, batchId): Promise<WalletCallsStatus | null> {
@@ -1067,9 +926,85 @@ export function createHostSignHandler(deps: HostSignHandlerDeps) {
           if (!makeProvider) {
             return { error: { code: 4100, message: `No wallet provider for network "${targetNetwork}"` } };
           }
+          const chainType = targetNetwork.split(":")[0] ?? "eip155";
+          const getAccountForNetwork = (orbId: number) => {
+            const d = deps.db();
+            if (!d) return null;
+            const wa = d
+              .query<{ address: string }, [number, string]>(
+                "SELECT address FROM orb_addresses WHERE orb_id = ? AND chain_type = ? AND released_at IS NULL",
+              )
+              .get(orbId, chainType);
+            if (!wa) return null;
+            const chainId =
+              chainType === "eip155"
+                ? Number.parseInt(targetNetwork.replace(/^eip155:/, ""), 10) || 177
+                : 0;
+            return { address: wa.address, chainId };
+          };
+          const scopedDeps = targetNetwork.startsWith("solana:")
+            ? {
+                isTrustedRelease: providerDeps.isTrustedRelease,
+                getAccount: (orbId: number) => {
+                  const acc = getAccountForNetwork(orbId);
+                  return acc ? { address: acc.address } : null;
+                },
+                signAndSend: async (
+                  ctx: { orbId: number; releaseHash: string; network: Caip2; from: string },
+                  txBase64: string,
+                  invId: string | null,
+                ) => {
+                  if (!invId) {
+                    throw new Error("Signing is only allowed inside an active door call");
+                  }
+                  const entry = deps.invocations.get(ctx.orbId, invId);
+                  if (!entry || entry.release_hash !== ctx.releaseHash) {
+                    throw new Error("Signing invocation is missing, expired, or does not match release");
+                  }
+                  const d = requireDb();
+                  const oa = d
+                    .query<{ engine_connection_id: string; engine_ref: string; address: string; account_type: string }, [number]>(
+                      "SELECT engine_connection_id, engine_ref, address, account_type FROM orb_addresses WHERE orb_id = ? AND chain_type = 'solana' AND released_at IS NULL",
+                    )
+                    .get(ctx.orbId);
+                  if (!oa) throw new Error(`orb ${ctx.orbId} has no bound solana address`);
+                  const engine = await deps.getEngineForConnection(oa.engine_connection_id);
+                  if (!engine.sign) throw new Error("engine does not support sign()");
+                  const solAccount = Object.assign(
+                    {
+                      engineRef: oa.engine_ref,
+                      address: "0x" as const,
+                      family: "solana" as const,
+                      accountType: toAccountType(oa.account_type),
+                    },
+                    { address: oa.address },
+                  );
+                  const solUnsigned = Object.assign(
+                    {
+                      type: "eip1559" as const,
+                      chainId: 0,
+                      account: solAccount,
+                      to: "0x" as const,
+                      data: "0x" as const,
+                      value: 0n,
+                      nonce: 0,
+                      gas: 0n,
+                      maxFeePerGas: 0n,
+                      maxPriorityFeePerGas: 0n,
+                    },
+                    { network: ctx.network, txBase64 },
+                  );
+                  const signed = await engine.sign("solana", solUnsigned);
+                  return { signature: signed.id };
+                },
+              }
+            : {
+                ...providerDeps,
+                getAccount: getAccountForNetwork,
+              };
           provider = makeProvider({
             network: targetNetwork,
-            deps: providerDeps,
+            deps: scopedDeps,
           }) as {
             handle(
               scope: { orb_id: number; release_hash: string; thread: string },

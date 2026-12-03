@@ -184,13 +184,14 @@ export const evm: ChainType<
     checked: CheckResult<Call[], DecodedApprove[]>;
     settings: GuardSettings;
   }): Call[] {
-    const checkContract = settings.checkContract;
+    const checkContract = settings.checkContract ? parseEvmAddress(settings.checkContract) : undefined;
+    const outAsset = parseEvmAddress(limits.outAsset);
     const approvals = checked.meta ?? [];
     const wrappedCalls: Call[] = [];
     if (checkContract) {
       wrappedCalls.push({
         to: checkContract,
-        data: encodeSnapshotCall(limits.outAsset),
+        data: encodeSnapshotCall(outAsset),
         value: 0n,
       });
     }
@@ -210,7 +211,7 @@ export const evm: ChainType<
       }
       wrappedCalls.push({
         to: checkContract,
-        data: encodeAssertMinDeltaCall(limits.outAsset, limits.minOut),
+        data: encodeAssertMinDeltaCall(outAsset, limits.minOut),
         value: 0n,
       });
     }

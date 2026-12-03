@@ -60,21 +60,66 @@ const engine: EngineSession = {
   },
 };
 
-function pipelineWith(broadcast: () => Promise<Hex>, status: SendStatus) {
+const TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
+const OTHER = "0x0000000000000000000000009999999999999999999999999999999999999999";
+function padAddr(addr: string): string {
+  return `0x${addr.replace(/^0x/i, "").toLowerCase().padStart(64, "0")}`;
+}
+function padAmount(n: bigint): string {
+  return `0x${n.toString(16).padStart(64, "0")}`;
+}
+
+function pipelineWith(
+  onSend: (callIndex: number, rawTx: string) => Response | Promise<Response>,
+) {
   const store = createInMemoryPipelineStore();
-  const asked: { signedBytes?: Hex }[] = [];
+  const asked: { signedBytes?: string }[] = [];
+  let sendCalls = 0;
+  const stubFetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body ?? "{}")) as { id: number; method: string; params?: unknown[] };
+    const reply = (result: unknown) =>
+      new Response(JSON.stringify({ jsonrpc: "2.0", id: body.id, result }), {
+        headers: { "content-type": "application/json" },
+      });
+    switch (body.method) {
+      case "eth_simulateV1":
+        return reply([
+          {
+            calls: [
+              {
+                status: "0x1",
+                logs: [
+                  { address: TOKEN_IN, topics: [TRANSFER_TOPIC, padAddr(ACCOUNT.address), OTHER], data: padAmount(1000n) },
+                  { address: TOKEN_OUT, topics: [TRANSFER_TOPIC, OTHER, padAddr(ACCOUNT.address)], data: padAmount(600n) },
+                ],
+              },
+            ],
+          },
+        ]);
+      case "eth_getTransactionCount":
+        return reply("0x0");
+      case "eth_getBlockByNumber":
+        return reply({ baseFeePerGas: "0x3b9aca00" });
+      case "eth_maxPriorityFeePerGas":
+        return reply("0x3b9aca00");
+      case "eth_getTransactionReceipt":
+        return reply(null);
+      case "eth_sendRawTransaction": {
+        sendCalls += 1;
+        const rawTx = String(body.params?.[0] ?? "");
+        if (sendCalls >= 2) asked.push({ signedBytes: rawTx });
+        return onSend(sendCalls, rawTx);
+      }
+      default:
+        return reply(null);
+    }
+  }) as typeof fetch;
   const pipeline = createSigningPipeline({
     getAction: () => action,
     getKillLevel: () => "none",
     engine,
     store,
-    simulate: async () => ({ ok: true, outflows: { [TOKEN_IN]: 1000n }, inflows: { [TOKEN_OUT]: 600n } }),
-    getNextNonce: async () => 0,
-    broadcastRawTransaction: broadcast,
-    getTxStatus: async (_hash, _chain, resend) => {
-      asked.push({ signedBytes: resend?.signedBytes });
-      return status;
-    },
+    node: () => ({ url: "http://stub.local", fetch: stubFetch }),
   });
   const sign = () =>
     pipeline.sign({
@@ -94,11 +139,11 @@ function pipelineWith(broadcast: () => Promise<Hex>, status: SendStatus) {
 
 describe("a send that fails to go out", () => {
   test("refused for good: the send is failed, so its budget frees and a retry signs again", async () => {
-    const { store, sign, asked } = pipelineWith(
-      async () => {
-        throw new Error("RPC eth_sendRawTransaction error: insufficient funds");
-      },
-      { id: TX, state: "failed", txHash: TX, detail: "the node refused it" },
+    const { store, sign, asked } = pipelineWith(() =>
+      new Response(
+        JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: -32000, message: "insufficient funds" } }),
+        { headers: { "content-type": "application/json" } },
+      ),
     );
     await expect(sign()).rejects.toThrow("insufficient funds");
     expect(asked[0]?.signedBytes).toBe("0xf00d");
@@ -107,12 +152,13 @@ describe("a send that fails to go out", () => {
   });
 
   test("the node has it anyway (a timeout on the send): it is in flight, under its own hash", async () => {
-    const { store, sign } = pipelineWith(
-      async () => {
-        throw new Error("fetch failed");
-      },
-      { id: TX, state: "pending", txHash: TX },
-    );
+    const { store, sign } = pipelineWith((callIndex) => {
+      if (callIndex === 1) throw new Error("fetch failed");
+      return new Response(
+        JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: -32000, message: "already known" } }),
+        { headers: { "content-type": "application/json" } },
+      );
+    });
     const out = await sign();
     expect(out.handleId).toBe(TX);
     expect(out.status.state).toBe("pending");

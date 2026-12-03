@@ -576,6 +576,7 @@ function AllowlistSection({
   const [chain, setChain] = useState("eip155:177");
   const [address, setAddress] = useState("");
   const [label, setLabel] = useState("");
+  const [err, setErr] = useState<string | null>(null);
   const addMut = useAddAllowlistEntry(sectorId);
   const rmMut = useRemoveAllowlistEntry(sectorId);
 
@@ -590,23 +591,29 @@ function AllowlistSection({
         </CardHeader>
         <CardContent className="space-y-3">
           <div className="grid gap-2 sm:grid-cols-3">
-            <Input value={chain} onChange={(e) => setChain(e.target.value)} placeholder="eip155:177" />
-            <Input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="0x..." />
+            <Input value={chain} onChange={(e) => setChain(e.target.value)} placeholder="eip155:177 or solana:5eykt4..." />
+            <Input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="0x... or base58 address" />
             <div className="flex gap-2">
               <Input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Label" />
               <Button
                 size="sm"
-                disabled={!address.trim() || addMut.isPending}
+                disabled={!address.trim() || !chain.trim() || addMut.isPending}
                 onClick={async () => {
-                  await addMut.mutateAsync({ chain, address: address.trim(), label: label.trim() || "External" });
-                  setAddress("");
-                  setLabel("");
+                  setErr(null);
+                  try {
+                    await addMut.mutateAsync({ chain: chain.trim(), address: address.trim(), label: label.trim() || "External" });
+                    setAddress("");
+                    setLabel("");
+                  } catch (e) {
+                    setErr(e instanceof Error ? e.message : String(e));
+                  }
                 }}
               >
                 Add
               </Button>
             </div>
           </div>
+          {err && <p className="text-xs text-destructive">{err}</p>}
 
           {entries.length === 0 ? (
             <p className="text-xs text-muted-foreground">No allowlisted withdrawal addresses in this sector.</p>
@@ -693,11 +700,11 @@ function WithdrawDialog({
         <div className="space-y-3">
           <div>
             <Label>Destination (allowlisted & mature)</Label>
-            <Input value={toAddress} onChange={(e) => setToAddress(e.target.value)} placeholder="0x..." />
+            <Input value={toAddress} onChange={(e) => setToAddress(e.target.value)} placeholder="0x... or base58 address" />
           </div>
           <div>
             <Label>Asset</Label>
-            <Input value={asset} onChange={(e) => setAsset(e.target.value)} placeholder="native or 0x..." />
+            <Input value={asset} onChange={(e) => setAsset(e.target.value)} placeholder="native or token address / mint" />
           </div>
           <div>
             <Label>Amount</Label>
@@ -770,7 +777,7 @@ function OrbToOrbDialog({
           </div>
           <div>
             <Label>Asset</Label>
-            <Input value={asset} onChange={(e) => setAsset(e.target.value)} placeholder="native or 0x..." />
+            <Input value={asset} onChange={(e) => setAsset(e.target.value)} placeholder="native or token address / mint" />
           </div>
           <div>
             <Label>Amount</Label>
@@ -956,10 +963,14 @@ export function AddNetworkDialog({
   const addNetMut = useAddAddressNetwork(sectorId);
 
   const selectedChain = available.find((c) => c.caip2 === network);
-  const decimals = selectedChain?.decimals ?? 18;
+  const decimals = selectedChain?.native_decimals ?? selectedChain?.decimals;
 
   const submit = async () => {
     setErr(null);
+    if (decimals === undefined) {
+      setErr("decimals unknown");
+      return;
+    }
     try {
       const gasReserve = wholeUnitsToBaseUnits(gasReserveWhole, decimals);
       await addNetMut.mutateAsync({
@@ -1007,7 +1018,11 @@ export function AddNetworkDialog({
                   value={gasReserveWhole}
                   onChange={(e) => setGasReserveWhole(e.target.value)}
                   placeholder="1"
+                  disabled={decimals === undefined}
                 />
+                {decimals === undefined && (
+                  <p className="mt-1 text-xs text-muted-foreground">decimals unknown</p>
+                )}
               </div>
             </>
           )}
@@ -1020,7 +1035,7 @@ export function AddNetworkDialog({
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>Cancel</Button>
           <Button
-            disabled={!network || !gasReserveWhole.trim() || addNetMut.isPending}
+            disabled={!network || decimals === undefined || !gasReserveWhole.trim() || addNetMut.isPending}
             onClick={submit}
           >
             Add Network

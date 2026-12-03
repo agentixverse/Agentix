@@ -1,12 +1,15 @@
 import type { Caip2 } from "../engine";
 import { evm } from "./evm";
+import { solana } from "./solana";
 import type { ChainType } from "./types";
 
 export * from "./types";
 export * from "./evm";
+export * from "./solana";
 
 const REGISTRY = new Map<string, ChainType<any, any, any, any>>([
   [evm.namespace, evm],
+  [solana.namespace, solana],
 ]);
 
 /** Returns the ChainType module for a CAIP-2 chain id's namespace, or throws a clear error. */

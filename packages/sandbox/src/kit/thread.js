@@ -129,6 +129,47 @@ export function evm(wallet, network) {
   };
 }
 
+/**
+ * Returns a `@solana/kit` `TransactionSendingSigner` (`{ address, signAndSendTransactions }`)
+ * backed by `env.wallet` for a single CAIP-2 Solana network (`solana:<genesis>`).
+ * Sends Wallet Standard `solana:signAndSendTransaction` in CAIP-27's `{ scope, request }` shape.
+ */
+export function solana(wallet, network, signerAddress = "") {
+  if (!wallet || typeof wallet.request !== "function") {
+    throw new TypeError("solana(env.wallet, network) requires a wallet binding with request({ scope, request })");
+  }
+  if (typeof network !== "string" || !/^solana:[1-9A-HJ-NP-Za-km-z]{16,44}$/.test(network)) {
+    throw new TypeError(
+      `solana(env.wallet, network) requires a CAIP-2 Solana network (e.g. "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"), got ${JSON.stringify(network)}`,
+    );
+  }
+  const invocationId = wallet[INVOCATION];
+  return {
+    address: signerAddress,
+    async signAndSendTransactions(transactions, config) {
+      const results = [];
+      for (const tx of transactions) {
+        const txBase64 =
+          typeof tx === "string"
+            ? tx
+            : tx?.messageBytes instanceof Uint8Array
+              ? Buffer.from(tx.messageBytes).toString("base64")
+              : Buffer.from(JSON.stringify(tx)).toString("base64");
+        const scoped = {
+          scope: network,
+          request: {
+            method: "solana:signAndSendTransaction",
+            params: [{ transaction: txBase64, ...(config ? { options: config } : {}) }],
+          },
+        };
+        const res = await (invocationId ? wallet.request(scoped, invocationId) : wallet.request(scoped));
+        results.push(res?.signature ?? res);
+      }
+      return results;
+    },
+  };
+}
+
 function bindCallEnv(env, invocationId) {
   if (!invocationId || !env || !env.wallet) return env;
   const baseWallet = env.wallet;

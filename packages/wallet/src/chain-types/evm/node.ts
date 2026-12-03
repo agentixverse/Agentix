@@ -115,6 +115,7 @@ export function encodeErc20BalanceOf(owner: Hex): Hex {
  * Single shared copy formerly duplicated in `local.ts` and `openfort.ts`.
  */
 export async function buildEvmTx(input: {
+  node?: ChainNode;
   account: AccountRef;
   network: Caip2;
   payload: Call[];
@@ -126,8 +127,24 @@ export async function buildEvmTx(input: {
     throw new Error("build requires at least one call");
   }
   const chainId = parseEip155ChainId(input.network);
-  const hasAuth = Boolean(input.authorization && input.authorization.length > 0);
-  const isBatch = input.payload.length > 1 || hasAuth;
+  let effectiveAuth =
+    input.authorization && input.authorization.length > 0 ? input.authorization : undefined;
+  if (effectiveAuth && input.node) {
+    try {
+      const code = await evmJsonRpc(input.node, "eth_getCode", [input.account.address, "latest"]);
+      if (
+        typeof code === "string" &&
+        code.toLowerCase() === eip7702DelegationCode(effectiveAuth[0]!.address).toLowerCase()
+      ) {
+        effectiveAuth = undefined;
+      }
+    } catch {
+      // If eth_getCode is unsupported by a stub node, keep the authorization.
+    }
+  }
+  const hasAuth = Boolean(effectiveAuth && effectiveAuth.length > 0);
+  const isBatch =
+    input.payload.length > 1 || Boolean(input.authorization && input.authorization.length > 0);
   const outerCall = isBatch
     ? buildAtomicSelfCall(input.account.address, input.payload)
     : input.payload[0]!;
@@ -153,7 +170,7 @@ export async function buildEvmTx(input: {
     gas,
     maxFeePerGas,
     maxPriorityFeePerGas,
-    ...(hasAuth ? { authorizationList: input.authorization } : {}),
+    ...(hasAuth ? { authorizationList: effectiveAuth } : {}),
   };
 }
 
@@ -586,13 +603,44 @@ export async function evmNextNonce(input: {
 
 export async function evmEstimateFee(input: {
   node: ChainNode;
-}): Promise<{ maxFeePerGas: bigint; maxPriorityFeePerGas: bigint }> {
+  tx?: { from: Hex; to: Hex; data?: Hex; value?: bigint };
+  hasAuthorization?: boolean;
+}): Promise<{ gasLimit?: bigint; maxFeePerGas: bigint; maxPriorityFeePerGas: bigint }> {
   const gasPriceHex = await evmJsonRpc(input.node, "eth_gasPrice", []);
-  if (typeof gasPriceHex !== "string") {
-    throw new Error(`eth_gasPrice returned non-string: ${String(gasPriceHex)}`);
+  const gasPrice = typeof gasPriceHex === "string" ? BigInt(gasPriceHex) : 0n;
+  let tip = 1_000_000_000n;
+  try {
+    const tipHex = await evmJsonRpc(input.node, "eth_maxPriorityFeePerGas", []);
+    if (typeof tipHex === "string") {
+      const parsed = BigInt(tipHex);
+      if (parsed > 0n) tip = parsed;
+    }
+  } catch {
+    if (gasPrice > 0n) tip = gasPrice;
   }
-  const gasPrice = BigInt(gasPriceHex);
-  const maxFeePerGas = gasPrice > 0n ? gasPrice * 2n : 2_000_000_000n;
-  const maxPriorityFeePerGas = gasPrice > 0n ? gasPrice : 1_000_000_000n;
-  return { maxFeePerGas, maxPriorityFeePerGas };
+  const base = gasPrice > tip ? gasPrice : tip;
+  const maxFeePerGas = base > 0n ? base * 2n : 2_000_000_000n;
+  const maxPriorityFeePerGas = tip;
+
+  let gasLimit: bigint | undefined;
+  if (input.tx) {
+    try {
+      const estHex = await evmJsonRpc(input.node, "eth_estimateGas", [
+        {
+          from: input.tx.from,
+          to: input.tx.to,
+          data: input.tx.data ?? "0x",
+          value: input.tx.value ? `0x${input.tx.value.toString(16)}` : "0x0",
+        },
+      ]);
+      if (typeof estHex === "string") {
+        const est = BigInt(estHex);
+        const margin = input.hasAuthorization ? 60_000n : 20_000n;
+        gasLimit = (est * 13n) / 10n + margin;
+      }
+    } catch {
+      // Caller falls back to its default gas limit if estimateGas fails
+    }
+  }
+  return { gasLimit, maxFeePerGas, maxPriorityFeePerGas };
 }

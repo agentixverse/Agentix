@@ -38,7 +38,7 @@ export type EngineKind = "wallet" | "card";
 
 export type CustodyModel = "local" | "remote-tee" | "remote-mpc";
 
-export type AccountType = "eoa" | "smart-4337" | "eip7702";
+export type AccountType = "eoa" | "smart-4337" | "eip7702" | "keypair";
 
 export type ExportMode = "browser-sealed" | "passphrase" | "none";
 
