@@ -4,12 +4,18 @@ import jsQR from "jsqr";
 import {
   transferEnded,
   treasuryKeys,
+  wholeUnitsToBaseUnits,
   type AddressNetworkEntry,
   type EngineDescriptorJson,
   type OrbFolderEntry,
 } from "@/api/hooks/use-treasury";
 import { ApiError } from "@/api/client";
 import { DepositQrCode, formatChainTypes, isLowOnGas } from "./index";
+import {
+  buildApproveActionBody,
+  parseNetworkProposal,
+  parseUnpricedAction,
+} from "../issues/$id";
 
 /** Rasterizes the SVG <rect> modules rendered by DepositQrCode into an RGBA bitmap for jsQR. */
 function decodeRenderedQrSvg(svg: string): string | null {
@@ -120,5 +126,49 @@ describe("12.3k M3: sector Treasury page & hooks", () => {
     expect(transferEnded(failed)).toBe(true);
     expect(transferEnded(timeout)).toBe(false);
     expect(transferEnded(new Error("network"))).toBe(false);
+  });
+
+  test("12.3k-networks-front M3: wholeUnitsToBaseUnits converts with API decimals and refuses empty/zero", () => {
+    expect(wholeUnitsToBaseUnits("1.5", 18)).toBe("1500000000000000000");
+    expect(wholeUnitsToBaseUnits("25.5", 6)).toBe("25500000");
+    expect(() => wholeUnitsToBaseUnits("", 6)).toThrow("Amount is required");
+    expect(() => wholeUnitsToBaseUnits("0", 6)).toThrow("greater than zero");
+    expect(() => wholeUnitsToBaseUnits("0.0000001", 6)).toThrow("Too many decimal places");
+  });
+
+  test("12.3k-networks-front M3: network_proposed issue parses proposal fields and builds POST body with issueId", () => {
+    const proposal = parseNetworkProposal(
+      JSON.stringify({
+        orbId: 7,
+        addressId: "addr-7",
+        network: "eip155:8453",
+        chainName: "Base",
+        rpcUrls: ["https://mainnet.base.org"],
+        nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+        blockExplorerUrls: ["https://basescan.org"],
+      }),
+    );
+    expect(proposal).not.toBeNull();
+    expect(proposal!.network).toBe("eip155:8453");
+    expect(proposal!.rpcUrls).toEqual(["https://mainnet.base.org"]);
+    expect(proposal!.blockExplorerUrls).toEqual(["https://basescan.org"]);
+    const gasReserve = wholeUnitsToBaseUnits("0.05", proposal!.nativeCurrency.decimals);
+    expect(gasReserve).toBe("50000000000000000");
+  });
+
+  test("12.3k-networks-front M3: decision 68 unpriced_token requires positive min_out converted with out_decimals", () => {
+    const unpriced = parseUnpricedAction(
+      JSON.stringify({
+        reason: "unpriced_token",
+        out_asset: "erc20:eip155:177:0xF1B50eD67A9e2CC94Ad3c477779E2d4cBfFf9029",
+        out_symbol: "USDT",
+        out_decimals: 6,
+      }),
+    );
+    expect(unpriced).not.toBeNull();
+    expect(buildApproveActionBody(unpriced, "10.25")).toEqual({ min_out: "10250000" });
+    expect(() => buildApproveActionBody(unpriced, "")).toThrow();
+    expect(() => buildApproveActionBody(unpriced, "0")).toThrow();
+    expect(buildApproveActionBody(null, "")).toEqual({});
   });
 });

@@ -21,6 +21,7 @@ import {
   decryptBrowserSealedKey,
   generateBrowserExportKeyPair,
   transferEnded,
+  useAddAddressNetwork,
   useAddAllowlistEntry,
   useCheckEngineHealth,
   useCreateEngineConnection,
@@ -34,7 +35,9 @@ import {
   useTreasuryChains,
   useWalletEngines,
   useWithdrawFromOrb,
+  wholeUnitsToBaseUnits,
   type AddressNetworkEntry,
+  type ChainEntry,
   type EngineConnectionSummary,
   type EngineDescriptorJson,
   type OrbAddressEntry,
@@ -122,6 +125,7 @@ export function SectorTreasuryPage() {
   const [withdrawModal, setWithdrawModal] = useState<{ orb: OrbFolderEntry; network: string } | null>(null);
   const [o2oModal, setO2oModal] = useState<{ fromOrb: OrbFolderEntry; network: string } | null>(null);
   const [exportModal, setExportModal] = useState<{ addressId: string; address: string; mode: "browser-sealed" | "passphrase" | "none" } | null>(null);
+  const [addNetworkModal, setAddNetworkModal] = useState<OrbAddressEntry | null>(null);
   const [addEngineOpen, setAddEngineOpen] = useState(false);
 
   const handleCopy = (key: string, text: string) => {
@@ -199,6 +203,7 @@ export function SectorTreasuryPage() {
                     mode: conn?.export ?? "passphrase",
                   });
                 }}
+                onAddNetwork={(addr) => setAddNetworkModal(addr)}
               />
             ))
           )}
@@ -335,6 +340,15 @@ export function SectorTreasuryPage() {
           onClose={() => setAddEngineOpen(false)}
         />
       ) : null}
+
+      {addNetworkModal ? (
+        <AddNetworkDialog
+          sectorId={sectorId}
+          address={addNetworkModal}
+          chains={chainsQuery.data ?? []}
+          onClose={() => setAddNetworkModal(null)}
+        />
+      ) : null}
     </div>
   );
 }
@@ -348,6 +362,7 @@ function OrbFolderCard({
   onWithdraw,
   onOrbToOrb,
   onExport,
+  onAddNetwork,
 }: {
   orb: OrbFolderEntry;
   connectionById: Map<string, EngineConnectionSummary>;
@@ -357,6 +372,7 @@ function OrbFolderCard({
   onWithdraw: (network: string) => void;
   onOrbToOrb: (network: string) => void;
   onExport: (addr: OrbAddressEntry) => void;
+  onAddNetwork: (addr: OrbAddressEntry) => void;
 }) {
   return (
     <Card data-testid={`orb-folder-${orb.orbId}`} data-archived={orb.archived ? "true" : "false"}>
@@ -393,10 +409,16 @@ function OrbFolderCard({
                     </Button>
                   </div>
                   {!orb.archived ? (
-                    <Button size="sm" variant="ghost" onClick={() => onExport(addr)}>
-                      <KeyRound className="mr-1.5 size-3.5" />
-                      Export
-                    </Button>
+                    <div className="flex items-center gap-1">
+                      <Button size="sm" variant="outline" onClick={() => onAddNetwork(addr)}>
+                        <Plus className="mr-1 size-3.5" />
+                        Add network
+                      </Button>
+                      <Button size="sm" variant="ghost" onClick={() => onExport(addr)}>
+                        <KeyRound className="mr-1.5 size-3.5" />
+                        Export
+                      </Button>
+                    </div>
                   ) : null}
                 </div>
 
@@ -906,6 +928,102 @@ function AddEngineDialog({
             }}
           >
             Save
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function AddNetworkDialog({
+  sectorId,
+  address,
+  chains,
+  onClose,
+}: {
+  sectorId: number;
+  address: OrbAddressEntry;
+  chains: ChainEntry[];
+  onClose: () => void;
+}) {
+  const existing = new Set(address.networks.map((n) => n.network));
+  const available = chains.filter(
+    (c) => c.caip2.startsWith(`${address.chainType}:`) && !existing.has(c.caip2),
+  );
+  const [network, setNetwork] = useState(available[0]?.caip2 ?? "");
+  const [gasReserveWhole, setGasReserveWhole] = useState("1");
+  const [err, setErr] = useState<string | null>(null);
+  const addNetMut = useAddAddressNetwork(sectorId);
+
+  const selectedChain = available.find((c) => c.caip2 === network);
+  const decimals = selectedChain?.decimals ?? 18;
+
+  const submit = async () => {
+    setErr(null);
+    try {
+      const gasReserve = wholeUnitsToBaseUnits(gasReserveWhole, decimals);
+      await addNetMut.mutateAsync({
+        addressId: address.id,
+        network,
+        gasReserve,
+      });
+      onClose();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Add Network</DialogTitle>
+          <DialogDescription className="font-mono text-xs">{address.address}</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-3">
+          {available.length === 0 ? (
+            <p className="text-xs text-muted-foreground">
+              All configured {address.chainType} networks are already enabled on this address.
+            </p>
+          ) : (
+            <>
+              <div>
+                <Label>Network</Label>
+                <select
+                  className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                  value={network}
+                  onChange={(e) => setNetwork(e.target.value)}
+                >
+                  {available.map((c) => (
+                    <option key={c.caip2} value={c.caip2}>
+                      {c.name} ({c.caip2})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <Label>Gas Reserve ({selectedChain?.native ?? "native"})</Label>
+                <Input
+                  value={gasReserveWhole}
+                  onChange={(e) => setGasReserveWhole(e.target.value)}
+                  placeholder="1"
+                />
+              </div>
+            </>
+          )}
+          {err ? (
+            <p data-testid="add-network-error" className="text-xs text-destructive">
+              {err}
+            </p>
+          ) : null}
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>Cancel</Button>
+          <Button
+            disabled={!network || !gasReserveWhole.trim() || addNetMut.isPending}
+            onClick={submit}
+          >
+            Add Network
           </Button>
         </DialogFooter>
       </DialogContent>

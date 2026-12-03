@@ -125,6 +125,7 @@ export interface ChainEntry {
   name: string;
   nodes: string[];
   native: string;
+  decimals?: number;
   explorer: string;
   checkedAt?: string;
   healthy: boolean;
@@ -386,6 +387,60 @@ export function useOrbToOrbTransfer(sectorId: number | string) {
       qc.invalidateQueries({ queryKey: treasuryKeys.sectorFolders(sectorId) });
     },
   });
+}
+
+export function useAddAddressNetwork(sectorId: number | string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: {
+      addressId: string;
+      network: string;
+      gasReserve: string;
+      issueId?: number | string;
+    }): Promise<AddressNetworkEntry> => {
+      const res = (await client.request(
+        `${sectorBase(sectorId)}/addresses/${encodeURIComponent(input.addressId)}/networks`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            network: input.network,
+            gasReserve: input.gasReserve,
+            ...(input.issueId !== undefined ? { issueId: input.issueId } : {}),
+          }),
+        },
+      )) as { network?: AddressNetworkEntry } & AddressNetworkEntry;
+      return res.network ?? res;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: treasuryKeys.sectorFolders(sectorId) });
+    },
+  });
+}
+
+/**
+ * Converts a positive whole-unit decimal string (e.g. "1.5") into a base-unit integer string
+ * using the exact `decimals` provided by the API. Throws if empty, zero, negative, or invalid.
+ */
+export function wholeUnitsToBaseUnits(raw: string, decimals: number): string {
+  const trimmed = raw.trim();
+  if (!trimmed) throw new Error("Amount is required");
+  if (!Number.isInteger(decimals) || decimals < 0 || decimals > 36) {
+    throw new Error(`Invalid decimals: ${decimals}`);
+  }
+  if (!/^\d+(\.\d+)?$/.test(trimmed)) {
+    throw new Error(`Invalid decimal amount: "${raw}"`);
+  }
+  const [whole, frac = ""] = trimmed.split(".");
+  if (frac.length > decimals) {
+    throw new Error(`Too many decimal places (${frac.length} > ${decimals})`);
+  }
+  const scaled =
+    BigInt(whole!) * 10n ** BigInt(decimals) +
+    BigInt(frac.padEnd(decimals, "0") || "0");
+  if (scaled <= 0n) {
+    throw new Error("Amount must be greater than zero");
+  }
+  return scaled.toString();
 }
 
 /** Global chain catalog. */

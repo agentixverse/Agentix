@@ -22,7 +22,11 @@ const UNTRUSTED_SCOPE: WalletScopeContext = {
   thread: "hsk-chain",
 };
 
-function makeHarness(opts: { sponsored?: boolean; network?: Caip2 } = {}) {
+function makeHarness(opts: {
+  sponsored?: boolean;
+  network?: Caip2;
+  proposeNetwork?: (input: { orbId: number; network: Caip2 }) => Promise<"approved" | "proposed">;
+} = {}) {
   const network: Caip2 = opts.network ?? "eip155:177";
   const invocations = createInvocationRegistry();
   const rpcCalls: { chainId: number; method: string; params: unknown[] }[] = [];
@@ -52,6 +56,7 @@ function makeHarness(opts: { sponsored?: boolean; network?: Caip2 } = {}) {
         orbId === 7 ? { address: ORB_ADDRESS, sponsored: opts.sponsored ?? false } : null,
       invocations,
       allowedTypedDataTypes: new Set<string>(),
+      proposeNetwork: opts.proposeNetwork,
       rpcCall: async (chainId, method, params) => {
         rpcCalls.push({ chainId, method, params });
         if (method === "eth_getBalance") return "0xde0b6b3a7640000";
@@ -145,12 +150,12 @@ describe("12.3k M1: chain-types/evm/provider (ported from wallet-binding.test.ts
     expect(status.receipts[0]?.status).toBe("0x1");
   });
 
-  test("2. eth_sign, eth_signTransaction, eth_decrypt, wallet_addEthereumChain return 4200", async () => {
+  test("2. eth_sign, eth_signTransaction, eth_decrypt, wallet_switchEthereumChain return 4200", async () => {
     const { invocations, makeEnvWallet } = makeHarness();
     const invId = invocations.register(TRUSTED_SCOPE.orb_id, "act_refused_02", TRUSTED_SCOPE.release_hash);
     const eip1193 = makeEnvWallet(TRUSTED_SCOPE, invId);
 
-    for (const method of ["eth_sign", "eth_signTransaction", "eth_decrypt", "wallet_addEthereumChain"]) {
+    for (const method of ["eth_sign", "eth_signTransaction", "eth_decrypt", "wallet_switchEthereumChain"]) {
       let caught: (Error & { code?: number }) | null = null;
       try {
         await eip1193.request({ method, params: [] });
@@ -311,5 +316,55 @@ describe("12.3k M1: chain-types/evm/provider (ported from wallet-binding.test.ts
     const { makeEnvWallet } = makeHarness({ network: "eip155:8453" });
     const eip1193 = makeEnvWallet(TRUSTED_SCOPE, null);
     expect(await eip1193.request({ method: "eth_chainId" })).toBe("0x2105");
+  });
+
+  test("10. wallet_addEthereumChain: bad params -> -32602; approved -> null; proposed -> 4001", async () => {
+    let outcome: "approved" | "proposed" = "proposed";
+    const { makeEnvWallet } = makeHarness({
+      proposeNetwork: async () => outcome,
+    });
+    const eip1193 = makeEnvWallet(TRUSTED_SCOPE, null);
+
+    // Bad params (non-https rpcUrl) -> -32602
+    let badErr: (Error & { code?: number }) | null = null;
+    try {
+      await eip1193.request({
+        method: "wallet_addEthereumChain",
+        params: [
+          {
+            chainId: "0x2105",
+            chainName: "Base",
+            rpcUrls: ["http://insecure.example"],
+            nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+          },
+        ],
+      });
+    } catch (err) {
+      badErr = err as Error & { code?: number };
+    }
+    expect(badErr?.code).toBe(-32602);
+
+    const validParams = {
+      chainId: "0x2105",
+      chainName: "Base",
+      rpcUrls: ["https://mainnet.base.org"],
+      nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+      blockExplorerUrls: ["https://basescan.org"],
+    };
+
+    // Proposed -> 4001 with exact message
+    let propErr: (Error & { code?: number }) | null = null;
+    try {
+      await eip1193.request({ method: "wallet_addEthereumChain", params: [validParams] });
+    } catch (err) {
+      propErr = err as Error & { code?: number };
+    }
+    expect(propErr?.code).toBe(4001);
+    expect(propErr?.message).toBe("network eip155:8453 proposed; waiting for the owner's approval");
+
+    // Approved -> resolves null
+    outcome = "approved";
+    const res = await eip1193.request({ method: "wallet_addEthereumChain", params: [validParams] });
+    expect(res).toBeNull();
   });
 });

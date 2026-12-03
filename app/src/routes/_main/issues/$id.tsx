@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useParams } from "@/hooks/navigation";
+import { wholeUnitsToBaseUnits } from "@/api/hooks/use-treasury";
 import { adoptPreviewText } from "@/controls/adopt";
 import {
   acceptBalancesRequest,
@@ -38,6 +39,102 @@ import { issueTitle } from "@/utils/issue-format";
  * nothing (laws/reconciliation.4): Approve posts the adjustment through the
  * door's code path, and the four hand-settling buttons show what they change
  * before you press them (laws/reconciliation.mdx, "What each case becomes"). */
+export interface NetworkProposalPayload {
+  orbId: number;
+  addressId: string;
+  network: string;
+  chainName: string;
+  rpcUrls: string[];
+  nativeCurrency: { name: string; symbol: string; decimals: number };
+  blockExplorerUrls?: string[];
+}
+
+export interface UnpricedActionPayload {
+  reason: "unpriced_token";
+  out_asset: string;
+  out_symbol: string;
+  out_decimals: number;
+}
+
+function isObj(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+function parseIssueJsonPayload(detail: unknown): Record<string, unknown> | null {
+  if (isObj(detail)) return detail;
+  if (typeof detail === "string" && detail.trim().startsWith("{")) {
+    try {
+      const parsed: unknown = JSON.parse(detail);
+      if (isObj(parsed)) return parsed;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function readIssuePayload(issue: unknown): unknown {
+  if (!isObj(issue)) return undefined;
+  return issue.payload ?? issue.detail;
+}
+
+export function parseNetworkProposal(detail: unknown): NetworkProposalPayload | null {
+  const obj = parseIssueJsonPayload(detail);
+  if (!obj) return null;
+  if (
+    typeof obj.addressId !== "string" ||
+    typeof obj.network !== "string" ||
+    typeof obj.chainName !== "string" ||
+    !Array.isArray(obj.rpcUrls) ||
+    !isObj(obj.nativeCurrency)
+  ) {
+    return null;
+  }
+  const nc = obj.nativeCurrency;
+  if (typeof nc.symbol !== "string" || typeof nc.decimals !== "number") return null;
+  return {
+    orbId: Number(obj.orbId ?? 0),
+    addressId: obj.addressId,
+    network: obj.network,
+    chainName: obj.chainName,
+    rpcUrls: obj.rpcUrls.map(String),
+    nativeCurrency: {
+      name: String(nc.name ?? nc.symbol),
+      symbol: nc.symbol,
+      decimals: nc.decimals,
+    },
+    blockExplorerUrls: Array.isArray(obj.blockExplorerUrls)
+      ? obj.blockExplorerUrls.map(String)
+      : undefined,
+  };
+}
+
+export function parseUnpricedAction(detail: unknown): UnpricedActionPayload | null {
+  const obj = parseIssueJsonPayload(detail);
+  if (!obj || obj.reason !== "unpriced_token") return null;
+  if (
+    typeof obj.out_asset !== "string" ||
+    typeof obj.out_symbol !== "string" ||
+    typeof obj.out_decimals !== "number"
+  ) {
+    return null;
+  }
+  return {
+    reason: "unpriced_token",
+    out_asset: obj.out_asset,
+    out_symbol: obj.out_symbol,
+    out_decimals: obj.out_decimals,
+  };
+}
+
+export function buildApproveActionBody(
+  unpriced: UnpricedActionPayload | null,
+  minOutWhole: string,
+): { min_out?: string } {
+  if (!unpriced) return {};
+  return { min_out: wholeUnitsToBaseUnits(minOutWhole, unpriced.out_decimals) };
+}
+
 export const Route = createFileRoute("/_main/issues/$id")({
   component: IssueDetailPage,
 });
@@ -86,6 +183,8 @@ function IssueDetailPage() {
   const issue = state.status === "ready" ? state.data : null;
   const [text, setText] = useState("");
   const [rejectNote, setRejectNote] = useState("");
+  const [minOutWhole, setMinOutWhole] = useState("");
+  const [proposalGasReserve, setProposalGasReserve] = useState("1");
   const [writeOffNote, setWriteOffNote] = useState("");
   const [adoptAmount, setAdoptAmount] = useState("");
   const [busy, setBusy] = useState(false);
@@ -355,18 +454,40 @@ function IssueDetailPage() {
           ? issue.key.slice("needs_you:".length)
           : issue.summary.match(/^Action\s+(\S+)\s+needs your approval/)?.[1] ?? null;
         if (!actionId) return null;
+        const unpriced = parseUnpricedAction(readIssuePayload(issue));
+        let minOutValid = !unpriced;
+        if (unpriced) {
+          try {
+            wholeUnitsToBaseUnits(minOutWhole, unpriced.out_decimals);
+            minOutValid = true;
+          } catch {
+            minOutValid = false;
+          }
+        }
         return (
           <div className="px-4 pt-3" data-testid="needs-you-approval">
             <Card className="border-amber-500/30 bg-amber-500/5">
               <CardContent className="flex flex-wrap items-center gap-2 py-3">
+                {unpriced ? (
+                  <div className="flex items-center gap-2">
+                    <Input
+                      value={minOutWhole}
+                      onChange={(e) => setMinOutWhole(e.target.value)}
+                      placeholder={`Least ${unpriced.out_symbol} out (required)`}
+                      data-testid="unpriced-min-out-input"
+                      className="h-8 w-56 text-xs"
+                    />
+                  </div>
+                ) : null}
                 <Button
                   size="sm"
-                  disabled={busy}
+                  disabled={busy || !minOutValid}
                   data-testid="approve-action-button"
                   onClick={sent(
                     `Approve ${actionId}`,
                     async () => {
-                      const res = await api.post(`/actions/${encodeURIComponent(actionId)}/approve`);
+                      const body = buildApproveActionBody(unpriced, minOutWhole);
+                      const res = await api.post(`/actions/${encodeURIComponent(actionId)}/approve`, body);
                       void queryClient.invalidateQueries({ queryKey: ["issues"] });
                       void queryClient.invalidateQueries({ queryKey: ["issues", issueId] });
                       return res.data;
@@ -402,6 +523,62 @@ function IssueDetailPage() {
                 >
                   Decline
                 </Button>
+              </CardContent>
+            </Card>
+          </div>
+        );
+      })()}
+
+      {/* Approve or dismiss a thread's EIP-3085 network proposal (decision 66). */}
+      {open && issue.kind === "network_proposed" && (() => {
+        const proposal = parseNetworkProposal(readIssuePayload(issue));
+        if (!proposal || !issue.sector_id) return null;
+        return (
+          <div className="px-4 pt-3" data-testid="network-proposed-card">
+            <Card className="border-blue-500/30 bg-blue-500/5">
+              <CardContent className="space-y-2 py-3 text-xs">
+                <div className="font-medium">
+                  Proposed network: {proposal.chainName} ({proposal.network})
+                </div>
+                <div className="text-muted-foreground">Node: {proposal.rpcUrls.join(", ")}</div>
+                {proposal.blockExplorerUrls && proposal.blockExplorerUrls.length > 0 ? (
+                  <div className="text-muted-foreground">
+                    Explorer: {proposal.blockExplorerUrls.join(", ")}
+                  </div>
+                ) : null}
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <Input
+                    value={proposalGasReserve}
+                    onChange={(e) => setProposalGasReserve(e.target.value)}
+                    placeholder={`Gas reserve (${proposal.nativeCurrency.symbol})`}
+                    data-testid="network-proposal-gas-reserve"
+                    className="h-8 w-44 text-xs"
+                  />
+                  <Button
+                    size="sm"
+                    disabled={busy || !proposalGasReserve.trim()}
+                    data-testid="approve-network-proposal-button"
+                    onClick={sent(
+                      `Approve ${proposal.network}`,
+                      async () => {
+                        const gasReserve = wholeUnitsToBaseUnits(
+                          proposalGasReserve,
+                          proposal.nativeCurrency.decimals,
+                        );
+                        const res = await api.post(
+                          `/sectors/${encodeURIComponent(String(issue.sector_id))}/treasury/addresses/${encodeURIComponent(proposal.addressId)}/networks`,
+                          { network: proposal.network, gasReserve, issueId: issue.id },
+                        );
+                        void queryClient.invalidateQueries({ queryKey: ["issues"] });
+                        void queryClient.invalidateQueries({ queryKey: ["issues", issueId] });
+                        return res.data;
+                      },
+                      () => `Network ${proposal.network} approved.`,
+                    )}
+                  >
+                    Approve
+                  </Button>
+                </div>
               </CardContent>
             </Card>
           </div>

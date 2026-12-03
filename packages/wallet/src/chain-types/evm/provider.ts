@@ -70,6 +70,18 @@ export type WalletScopeContext = {
   thread: string;
 };
 
+export type AddEthereumChainParams = {
+  chainId: string;
+  chainName: string;
+  rpcUrls: string[];
+  nativeCurrency: {
+    name: string;
+    symbol: string;
+    decimals: number;
+  };
+  blockExplorerUrls?: string[];
+};
+
 export type EvmProviderDeps = {
   /** Returns whether this release_hash is trusted to access the orb's wallet. */
   isTrustedRelease: (scope: WalletScopeContext) => boolean;
@@ -83,6 +95,12 @@ export type EvmProviderDeps = {
   signHandler: (ctx: WalletSignContext, request: WalletSignRequest) => Promise<WalletSignResult>;
   /** Optional custom EIP-5792 batch status reader. */
   getCallsStatus?: (orbId: number, batchId: string) => Promise<WalletCallsStatus | null>;
+  /** Optional EIP-3085 network proposal handler (decision 66). */
+  proposeNetwork?: (input: {
+    orbId: number;
+    network: Caip2;
+    params: AddEthereumChainParams;
+  }) => Promise<"approved" | "proposed">;
   /** Allowlist of EIP-712 primaryTypes for eth_signTypedData_v4 (empty refuses all). */
   allowedTypedDataTypes: ReadonlySet<string>;
 };
@@ -91,7 +109,8 @@ export const REFUSED_METHODS = new Set([
   "eth_sign",
   "eth_signTransaction",
   "eth_decrypt",
-  "wallet_addEthereumChain",
+  // Refused because the CAIP-27 `scope` on each request already names the network.
+  "wallet_switchEthereumChain",
 ]);
 
 export const SIGNING_METHODS = new Set([
@@ -157,6 +176,101 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 
 function optStr(v: unknown): string | undefined {
   return typeof v === "string" ? v : undefined;
+}
+
+function parseAddEthereumChainParams(
+  raw: unknown,
+): { ok: true; network: Caip2; params: AddEthereumChainParams } | { ok: false; message: string } {
+  if (!isRecord(raw)) {
+    return { ok: false, message: "wallet_addEthereumChain requires a parameter object" };
+  }
+  const chainIdRaw = optStr(raw.chainId)?.trim();
+  if (!chainIdRaw) {
+    return { ok: false, message: "wallet_addEthereumChain requires chainId" };
+  }
+  const chainIdNum = /^0x[0-9a-fA-F]+$/.test(chainIdRaw)
+    ? Number.parseInt(chainIdRaw, 16)
+    : /^\d+$/.test(chainIdRaw)
+      ? Number.parseInt(chainIdRaw, 10)
+      : Number.NaN;
+  if (!Number.isSafeInteger(chainIdNum) || chainIdNum <= 0) {
+    return { ok: false, message: `wallet_addEthereumChain invalid chainId: ${chainIdRaw}` };
+  }
+
+  const chainName = optStr(raw.chainName)?.trim();
+  if (!chainName) {
+    return { ok: false, message: "wallet_addEthereumChain requires chainName" };
+  }
+
+  if (!Array.isArray(raw.rpcUrls) || raw.rpcUrls.length === 0) {
+    return { ok: false, message: "wallet_addEthereumChain requires non-empty rpcUrls" };
+  }
+  const rpcUrls: string[] = [];
+  for (const item of raw.rpcUrls) {
+    if (typeof item !== "string") {
+      return { ok: false, message: "wallet_addEthereumChain rpcUrls must be https URLs" };
+    }
+    try {
+      const parsed = new URL(item);
+      if (parsed.protocol !== "https:") {
+        return { ok: false, message: `wallet_addEthereumChain rpcUrl must use https: ${item}` };
+      }
+      rpcUrls.push(item);
+    } catch {
+      return { ok: false, message: `wallet_addEthereumChain invalid rpcUrl: ${item}` };
+    }
+  }
+
+  if (!isRecord(raw.nativeCurrency)) {
+    return { ok: false, message: "wallet_addEthereumChain requires nativeCurrency" };
+  }
+  const ncName = optStr(raw.nativeCurrency.name)?.trim();
+  const ncSymbol = optStr(raw.nativeCurrency.symbol)?.trim();
+  const ncDecimals = raw.nativeCurrency.decimals;
+  if (
+    !ncName ||
+    !ncSymbol ||
+    typeof ncDecimals !== "number" ||
+    !Number.isInteger(ncDecimals) ||
+    ncDecimals < 0 ||
+    ncDecimals > 36
+  ) {
+    return { ok: false, message: "wallet_addEthereumChain requires valid nativeCurrency (name, symbol, integer decimals)" };
+  }
+
+  let blockExplorerUrls: string[] | undefined;
+  if (raw.blockExplorerUrls !== undefined) {
+    if (!Array.isArray(raw.blockExplorerUrls)) {
+      return { ok: false, message: "wallet_addEthereumChain blockExplorerUrls must be an array" };
+    }
+    blockExplorerUrls = [];
+    for (const item of raw.blockExplorerUrls) {
+      if (typeof item !== "string") {
+        return { ok: false, message: "wallet_addEthereumChain blockExplorerUrls must be URLs" };
+      }
+      try {
+        const parsed = new URL(item);
+        if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+          return { ok: false, message: `wallet_addEthereumChain invalid explorer URL: ${item}` };
+        }
+        blockExplorerUrls.push(item);
+      } catch {
+        return { ok: false, message: `wallet_addEthereumChain invalid explorer URL: ${item}` };
+      }
+    }
+  }
+
+  return {
+    ok: true,
+    network: `eip155:${chainIdNum}`,
+    params: {
+      chainId: `0x${chainIdNum.toString(16)}`,
+      chainName,
+      rpcUrls,
+      nativeCurrency: { name: ncName, symbol: ncSymbol, decimals: ncDecimals },
+      ...(blockExplorerUrls ? { blockExplorerUrls } : {}),
+    },
+  };
 }
 
 function parseWalletCall(v: unknown): WalletCall | null {
@@ -242,6 +356,31 @@ export function createEvmProvider(input: {
             [chainHex]: {
               atomic: { status: "supported" },
             },
+          },
+        };
+      }
+
+      // 3b. EIP-3085 network proposal (decision 66).
+      if (method === "wallet_addEthereumChain") {
+        const parsed = parseAddEthereumChainParams(params[0]);
+        if (!parsed.ok) {
+          return { error: { code: -32602, message: parsed.message } };
+        }
+        if (!deps.proposeNetwork) {
+          return { error: { code: 4200, message: "Method wallet_addEthereumChain is not supported" } };
+        }
+        const outcome = await deps.proposeNetwork({
+          orbId: scope.orb_id,
+          network: parsed.network,
+          params: parsed.params,
+        });
+        if (outcome === "approved") {
+          return { result: null };
+        }
+        return {
+          error: {
+            code: 4001,
+            message: `network ${parsed.network} proposed; waiting for the owner's approval`,
           },
         };
       }
