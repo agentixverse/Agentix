@@ -57,10 +57,9 @@ describe("the strategy cases through the built module", () => {
       .filter((f) => (JSON.parse(readFileSync(join(CASES, f), "utf8")) as { strategy?: unknown }[]).every((c) => c.strategy !== undefined))
       .sort();
     expect(files).toEqual([
-      "strategy-breakout-fifty.json",
-      "strategy-news-exit.json",
-      "strategy-regime-switch.json",
-      "strategy-trend-trade.json",
+      "strategy-harness-only.json",
+      "strategy-sol-smc-sweep.json",
+      "strategy-venue-stop.json",
     ]);
     let n = 0;
     const wrong: string[] = [];
@@ -75,7 +74,7 @@ describe("the strategy cases through the built module", () => {
         }
       }
     }
-    expect(n).toBeGreaterThanOrEqual(33);
+    expect(n).toBeGreaterThanOrEqual(9);
     expect(wrong).toEqual([]);
   });
 });

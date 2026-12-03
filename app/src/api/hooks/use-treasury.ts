@@ -1,5 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { client } from "@/api/client";
+import { ApiError, client } from "@/api/client";
+
+/**
+ * Whether a transfer's failure is its last word: the server marks a send that reverted or was refused for good
+ * with `settled`. Only then does a retry start a new transfer; any other error (a timeout, no answer) keeps the
+ * same transferId, so a send that may still land is never sent twice.
+ */
+export function transferEnded(err: unknown): boolean {
+  if (!(err instanceof ApiError)) return false;
+  const settled = (err.body as { settled?: unknown } | null | undefined)?.settled;
+  return settled === "reverted" || settled === "failed";
+}
 
 export type ConfigFieldKind = "text" | "secret" | "url" | "select" | "chains";
 

@@ -317,3 +317,16 @@ describe("Treasury 12.3h transfers & 24h allowlist UI", () => {
     expect(opts.map((o) => o.accountId)).toEqual(["wa_treasury_1", "wa_orb_1"]);
   });
 });
+
+describe("Treasury transfer retries", () => {
+  test("only a transfer the server says ended starts a new transferId on retry", async () => {
+    const { transferEnded } = await import("@/api/hooks/use-treasury");
+    const { ApiError } = await import("@/api/client");
+    expect(transferEnded(new ApiError(503, "on-chain transfer reverted (0x…)", { error: "…", settled: "reverted" }))).toBe(true);
+    expect(transferEnded(new ApiError(503, "on-chain transfer can't be sent", { error: "…", settled: "failed" }))).toBe(true);
+    // A timeout or no answer may still land: keep the same transferId.
+    expect(transferEnded(new ApiError(503, "timed out waiting for transaction receipt", { error: "…" }))).toBe(false);
+    expect(transferEnded(new TypeError("Failed to fetch"))).toBe(false);
+    expect(transferEnded(new ApiError(503, "x", { settled: "confirmed" }))).toBe(false);
+  });
+});

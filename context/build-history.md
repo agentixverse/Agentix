@@ -1296,6 +1296,56 @@ Commits `b2fc9ef`, `ca62b53`, `f76e5d6` (Worker 5); `f9d46de` and the Master's r
 - **9.7f (Strategy canvas, stop/exit guard & multi-orb launch):** Added tldraw-style pan/zoom to `live-flow.tsx`; guarded `sol-pullback.json` `sp_11` (`above stop` → resting `stop_loss`, parallel `<= stop` → immediate `market` exit); gated `stop_resting_seconds` in `expectations.ts` via `venueSupportsStopLoss()`; added consecutive refusal collapsing (`app/src/journal/collapse.ts`) in the mission journal; added 1–2 orb freestyle launch in `live-builder.tsx`.
 - **Checks:** `@agentix/app check` 0 errors, `app` unit tests `33/0` (158 assertions), `host-old` `tsc --noEmit` 0 errors, `starter-strategy.test.ts` + `scout-block-tools.test.ts` `7/0`.
 
+### 12.3c · The treasury: wallets, their engines, and the chain list
+
+*Completed 2026-12-03; on `main` as `976a6923` and `d09a9774`, with a follow-up for retries after a revert. Workers 3 and 4 built it (report `context/reports/12.3c-wallet-pkg.md`), then review fixes by the Manager. 12.3g and 12.3i are built but still owe their proofs on a real chain, so they stay in the plan.*
+
+- **Built:** `packages/wallet`, with engines as plugins (`local`, Openfort, ZeroDev), and the chain list in `packages/wallet/src/chains.ts`, which checks a node's health through `eth_chainId` and `eth_simulateV1`. The Treasury screen at `/observatory/treasury` draws its create form only from an engine's `config`.
+- **Checks:** `packages/wallet` `40/0`; `host-old/tests/integration/treasury-host.test.ts` creates a wallet on each engine, with Openfort mocked at its HTTP edge, and greps every response for secrets.
+
+### 12.3d · An orb's wallet: made from a treasury wallet when the orb is created
+
+*Completed 2026-12-03; on `main` as `976a6923` and `d09a9774`, with a follow-up for retries after a revert. Workers 3 and 4 built it (report `context/reports/12.3cd-host-and-pipeline.md`), then review fixes by the Manager. 12.3g and 12.3i are built but still owe their proofs on a real chain, so they stay in the plan.*
+
+- **Built:** an orb on a chain gets its own wallet account from the treasury wallet you pick, and a paper orb gets none. A creation retried with the same provisioning id ends with one orb and one account.
+- **Checks:** `treasury-host.test.ts`: two orbs from one wallet get two addresses, and a crash and retry ends with one orb.
+
+### 12.3f · The manifest names the contracts a thread calls
+
+*Completed 2026-12-03; on `main` as `976a6923` and `d09a9774`, with a follow-up for retries after a revert. Workers 3 and 4 built it (report `context/reports/12.3f-treasury-ui.md`), then review fixes by the Manager. 12.3g and 12.3i are built but still owe their proofs on a real chain, so they stay in the plan.*
+
+- **Built:** `sign.contracts` in the manifest, a contract on a chain not in `sign.chains` refused by the schema, and a release that adds a contract waits for trust.
+- **Checks:** `packages/spec/tests/sign-contracts.test.ts` and `host-old/tests/unit/sign-contracts.test.ts`.
+
+### 12.3j · The door sets a chain swap's limits, and decides when it needs you
+
+*Completed 2026-12-03; on `main` as `976a6923` and `d09a9774`, with a follow-up for retries after a revert. Workers 3 and 4 built it (report `context/reports/12.3j-door-and-orb-ui.md`), then review fixes by the Manager. 12.3g and 12.3i are built but still owe their proofs on a real chain, so they stay in the plan.*
+
+- **Built:** `host-old/src/trading/chain-limits.ts`. The door works out a chain swap's `min_out`, or its `max_in` when the buy is sized in the coin bought, from your price source at 1% slippage. It keeps 1 HSK of gas that it never trades, closes a coin whose price is under 15 minutes old at double the slippage, raises an issue for a close with no price, and sends a buy of a token with no price to you before `sent`.
+- **Checks:** `host-old/tests/unit/chain-door-limits.test.ts` `9/0`.
+
+### 12.3a · The first chain wallet: signing only what the door admitted, checked on-chain
+
+*Completed 2026-12-03; on `main` as `976a6923` and `d09a9774`, with a follow-up for retries after a revert. Workers 3 and 4 built it (report `context/reports/12.3cd-host-and-pipeline.md`), then review fixes by the Manager. 12.3g and 12.3i are built but still owe their proofs on a real chain, so they stay in the plan.*
+
+- **Built:** the signing pipeline in `packages/wallet/src/pipeline.ts` and the host's `host-old/src/wallet/sign-handler.ts`. They sign only what the door admitted, every batch carries `AgentixCheck`, and a send's signed bytes are stored before it is broadcast. At boot, a send the node doesn't know is sent again from those bytes; one the node refuses for good is failed and frees its budget; a `reserved` send with no handle is freed. Settling a send is compare-and-set, so its fee is journaled once.
+- **Checks:** `packages/spec/cases/wallet.json` runs `threads/bindings/wallet.1` to `.5` on a local Anvil chain (`packages/wallet/tests/pipeline.test.ts`), with `sign-handler.test.ts` and the Anvil end-to-end test `wallet-e2e-anvil.test.ts`.
+
+### 12.3e · The wallet's contract for threads: a standard provider in the sandbox
+
+*Completed 2026-12-03; on `main` as `976a6923` and `d09a9774`, with a follow-up for retries after a revert. Workers 3 and 4 built it (report `context/reports/12.3eg-provider-and-hsk-thread.md`), then review fixes by the Manager. 12.3g and 12.3i are built but still owe their proofs on a real chain, so they stay in the plan.*
+
+- **Built:** `host-old/src/sandbox/wallet-provider.ts`. A thread reaches the wallet as a standard EIP-1193/5792 provider, `env.wallet`, which answers sends only during the door's call. `eth_sign` returns `4200`, and an untrusted release gets `4100`.
+- **Checks:** `wallet-binding.test.ts` and `wallet-sandbox.test.ts`.
+
+### 12.3h · Moving money: funding an orb, sweeping it back, and sending out
+
+*Completed 2026-12-03; on `main` as `976a6923` and `d09a9774`, with a follow-up for retries after a revert. Workers 3 and 4 built it (report `context/reports/12.3ih-zerodev-and-transfers.md`), then review fixes by the Manager. 12.3g and 12.3i are built but still owe their proofs on a real chain, so they stay in the plan.*
+
+- **Built:** `host-old/src/wallet/transfers.ts`: fund, sweep, withdraw and orb-to-orb, with a 24-hour wait on a new address, and a paper orb refusing `transfer`. Each transfer posts `transfer` once per orb, and a retry with the same `transferId` never sends twice. A transfer that reverted or failed says `settled`, so the app starts a new transfer on retry, and after a timeout it keeps the same id.
+- **One spelling for chain assets:** `native:<caip2>` and `erc20:<caip2>:<checksummed address>`, as the chain thread names them (`docs/reference/threads/assets.mdx`). Transfers refuse the flipped form and another chain's names.
+- **Checks:** `treasury-transfers.test.ts` (`threads/tools/transfer.1` to `.8`, on Anvil), and the app's treasury tests `8/0`.
+
 ## Panels
 
 The one panel step done so far; the rest is phase 13 of the plan.

@@ -325,15 +325,16 @@ describe("12.3g threads/hsk-chain", () => {
   });
 
   test("10. a slow Blockscout is reported inside one deadline, never waited out page after page", async () => {
-    // Each page answers in 40 ms and always offers another; 10 pages would take 400 ms, past a 100 ms deadline.
-    const slow = (_url: string, init: { signal?: AbortSignal }) =>
-      new Promise<Response>((resolve, reject) => {
-        const t = setTimeout(() => resolve(Response.json({ items: [{ block_timestamp: new Date().toISOString() }], next_page_params: { p: 1 } })), 40);
-        init.signal?.addEventListener("abort", () => { clearTimeout(t); reject(init.signal!.reason); });
-      });
-    const started = Date.now();
-    await expect(fetchBlockscoutSwapLogs({ stepMs: 60_000, maxPages: 10, fetchImpl: slow, deadlineMs: 100 })).rejects.toThrow(/within 100 ms/);
-    expect(Date.now() - started).toBeLessThan(300);
+    // Each page takes 40 ms on a fake clock and always offers another; 10 pages would take 400 ms, past a 100 ms deadline.
+    let clock = 0;
+    let pages = 0;
+    const slow = async () => {
+      clock += 40;
+      pages += 1;
+      return Response.json({ items: [{ block_timestamp: new Date().toISOString() }], next_page_params: { p: 1 } });
+    };
+    await expect(fetchBlockscoutSwapLogs({ stepMs: 60_000, maxPages: 10, fetchImpl: slow, deadlineMs: 100, now: () => clock })).rejects.toThrow(/within 100 ms/);
+    expect(pages).toBe(3);
 
     // A page that never answers is cut off at the deadline too.
     const hung = (_url: string, init: { signal?: AbortSignal }) =>

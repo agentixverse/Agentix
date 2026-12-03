@@ -479,6 +479,15 @@ type RpcTxReceipt = {
   transactionHash?: string;
 };
 
+/**
+ * A transfer that ended without moving the money. `settled` tells the caller that asking again with the same
+ * transferId only repeats this answer, so a retry needs a new transferId. A refusal without it (a timeout, a node
+ * that can't be reached) may still land, and a retry keeps the same transferId so it can't send twice.
+ */
+function ended(settled: "reverted" | "failed", message: string): Refusal {
+  return new Refusal(503, message, { settled });
+}
+
 async function waitForReceipt(
   rpcUrl: string,
   txHash: Hex,
@@ -571,12 +580,12 @@ async function executeOnChainTransfer(input: {
         const now = await fetchTxStatusOrResend(input.rpcUrl, existingHash, intent.signedBytes, fetchImpl);
         if (now.status.state === "failed") {
           store.updateIntent(intent.id, { state: "failed" });
-          throw new Refusal(503, `on-chain transfer can't be sent (${now.status.detail ?? existingHash})`);
+          throw ended("failed", `on-chain transfer can't be sent (${now.status.detail ?? existingHash})`);
         }
         const receipt = await waitForReceipt(input.rpcUrl, existingHash, timeoutMs, fetchImpl);
         if (receipt.status === "0x0") {
           store.updateIntent(intent.id, { state: "reverted", txHash: existingHash });
-          throw new Refusal(503, `on-chain transfer reverted (${existingHash})`);
+          throw ended("reverted", `on-chain transfer reverted (${existingHash})`);
         }
         const gasUsed = receipt.gasUsed ? BigInt(receipt.gasUsed) : 0n;
         const effectiveGasPrice = receipt.effectiveGasPrice ? BigInt(receipt.effectiveGasPrice) : 0n;
@@ -598,7 +607,7 @@ async function executeOnChainTransfer(input: {
       const feeWei = gasUsed * (status.effectiveGasPrice ?? 0n) + l1FeeWei;
       if (status.state !== "confirmed") {
         store.updateIntent(intent.id, { state: status.state === "reverted" ? "reverted" : "failed", txHash, feeWei, l1FeeWei });
-        throw new Refusal(503, `on-chain transfer ${status.state} (${txHash})`);
+        throw ended(status.state === "reverted" ? "reverted" : "failed", `on-chain transfer ${status.state} (${txHash})`);
       }
       store.updateIntent(intent.id, { state: "confirmed", txHash, feeWei, l1FeeWei });
       return { txHash, gasUsed, feeWei, l1FeeWei };
@@ -651,7 +660,7 @@ async function executeOnChainTransfer(input: {
     if (prepared.broadcast === "host") {
       if (!prepared.signedBytes) {
         store.updateIntent(intent.id, { state: "failed" });
-        throw new Refusal(503, "engine returned broadcast=host without signedBytes");
+        throw ended("failed", "engine returned broadcast=host without signedBytes");
       }
       let txHash: Hex;
       try {
@@ -662,7 +671,7 @@ async function executeOnChainTransfer(input: {
         const after = await fetchTxStatusOrResend(input.rpcUrl, prepared.txHash, prepared.signedBytes, fetchImpl);
         if (after.status.state === "failed") {
           store.updateIntent(intent.id, { state: "failed" });
-          throw new Refusal(503, `on-chain transfer can't be sent (${after.status.detail ?? String(err)})`);
+          throw ended("failed", `on-chain transfer can't be sent (${after.status.detail ?? String(err)})`);
         }
         txHash = prepared.txHash;
       }
@@ -676,7 +685,7 @@ async function executeOnChainTransfer(input: {
 
       if (receipt.status === "0x0") {
         store.updateIntent(intent.id, { state: "reverted", txHash, feeWei, l1FeeWei });
-        throw new Refusal(503, `on-chain transfer reverted (${txHash})`);
+        throw ended("reverted", `on-chain transfer reverted (${txHash})`);
       }
 
       store.updateIntent(intent.id, { state: "confirmed", txHash, feeWei, l1FeeWei });
@@ -706,7 +715,7 @@ async function executeOnChainTransfer(input: {
         feeWei,
         l1FeeWei,
       });
-      throw new Refusal(503, `on-chain transfer ${status.state} (${txHash})`);
+      throw ended(status.state === "reverted" ? "reverted" : "failed", `on-chain transfer ${status.state} (${txHash})`);
     }
     store.updateIntent(intent.id, { state: "confirmed", txHash, feeWei, l1FeeWei });
     return { txHash, gasUsed, feeWei, l1FeeWei };

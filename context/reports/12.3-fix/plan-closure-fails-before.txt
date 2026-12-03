@@ -1,0 +1,57 @@
+(fail) check 1: every word is defined, in the glossary or on its own page > reference/composer/cel
+(fail) check 1: every word is defined, in the glossary or on its own page > reference/composer/protection
+(fail) check 7: every not-built note names a step, and that step names the page > reference/modes/pool-liquidity/overview
+(fail) check 7: every not-built note names a step, and that step names the page > reference/threads/capabilities/transfer
+(fail) check 7: every not-built note names a step, and that step names the page > reference/threads/tools/transfer
+(fail) check 7: every not-built note names a step, and that step names the page > reference/ui/widgets-and-panes
+(fail) check 8: every internal link lands on a page, and every anchor on a heading > concepts/strategies
+(fail) check 8: every internal link lands on a page, and every anchor on a heading > concepts/threads
+(fail) check 8: every internal link lands on a page, and every anchor on a heading > modes/outright
+(fail) check 8: every internal link lands on a page, and every anchor on a heading > reference/laws/state-machine
+(fail) check 8: every internal link lands on a page, and every anchor on a heading > reference/modes/pool-liquidity/overview
+(fail) check 8: every internal link lands on a page, and every anchor on a heading > reference/modes/pool/overview
+(fail) check 8: every internal link lands on a page, and every anchor on a heading > reference/modes/spot/overview
+(fail) check 8: every internal link lands on a page, and every anchor on a heading > reference/threads/capabilities/simulated
+(fail) check 8: every internal link lands on a page, and every anchor on a heading > reference/threads/rooms/journal
+(fail) check 8: every internal link lands on a page, and every anchor on a heading > reference/threads/tools/overview
+(fail) every shape's snippet is imported by a page > block
+(fail) every shape's snippet is imported by a page > composer.amend-result
+(fail) every shape's snippet is imported by a page > composer.answer
+(fail) every shape's snippet is imported by a page > composer.answers
+(fail) every shape's snippet is imported by a page > composer.cancel-result
+(fail) every shape's snippet is imported by a page > composer.channel-result
+(fail) every shape's snippet is imported by a page > composer.check
+(fail) every shape's snippet is imported by a page > composer.close-result
+(fail) every shape's snippet is imported by a page > composer.commit
+(fail) every shape's snippet is imported by a page > composer.door-answer
+(fail) every shape's snippet is imported by a page > composer.event
+(fail) every shape's snippet is imported by a page > composer.gather-plan
+(fail) every shape's snippet is imported by a page > composer.order
+(fail) every shape's snippet is imported by a page > composer.order-handle
+(fail) every shape's snippet is imported by a page > composer.refusal
+(fail) every shape's snippet is imported by a page > composer.rooms
+(fail) every shape's snippet is imported by a page > composer.threshold
+(fail) every shape's snippet is imported by a page > composer.trace
+(fail) every shape's snippet is imported by a page > composer.try-result
+(fail) every shape's snippet is imported by a page > connection
+(fail) every shape's snippet is imported by a page > deployment.request
+(fail) every shape's snippet is imported by a page > expectation.range
+(fail) every shape's snippet is imported by a page > group
+(fail) every shape's snippet is imported by a page > journal.note
+(fail) every shape's snippet is imported by a page > panel.theme
+(fail) every shape's snippet is imported by a page > room.funding
+(fail) every shape's snippet is imported by a page > room.mark
+(fail) every shape's snippet is imported by a page > scout.fill.input
+(fail) every shape's snippet is imported by a page > scout.fill.output
+(fail) every shape's snippet is imported by a page > scout.read.input
+(fail) every shape's snippet is imported by a page > scout.read.output
+(fail) every shape's snippet is imported by a page > scout.select.input
+(fail) every shape's snippet is imported by a page > scout.select.output
+(fail) every shape's snippet is imported by a page > scout.set.input
+(fail) every shape's snippet is imported by a page > scout.set.output
+(fail) every shape's snippet is imported by a page > strategy
+(fail) every step has its eight parts > 9.7g
+(fail) how long things take > the size table counts the steps of phases 6 to 11 as they are
+(fail) pointers > every docs page the plan cites exists
+(fail) pointers > every step the plan names exists
+(fail) rules the plan cites exist > each `page.N` names a rule its page has

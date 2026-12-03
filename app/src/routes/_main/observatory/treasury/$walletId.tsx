@@ -41,6 +41,7 @@ import {
   useTreasuryAllowlist,
   useTreasuryWallet,
   useWithdrawTreasury,
+  transferEnded,
 } from "@/api/hooks/use-treasury";
 import { custodyLabel, exportLabel } from "./index";
 import { encodeQrMatrix } from "@/utils/qr";
@@ -763,6 +764,7 @@ function OrbTransferDialog({
       attemptRef.current = null;
       setResult(res);
     } catch (err) {
+      if (transferEnded(err)) attemptRef.current = null;
       setLocalError(err instanceof Error ? err.message : `Failed to ${mode} orb`);
     }
   };
@@ -1062,6 +1064,7 @@ function WithdrawDialog({
       attemptRef.current = null;
       setResult(res);
     } catch (err) {
+      if (transferEnded(err)) attemptRef.current = null;
       setLocalError(err instanceof Error ? err.message : "Failed to withdraw");
     }
   };

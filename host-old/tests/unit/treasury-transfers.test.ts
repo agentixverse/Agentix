@@ -379,6 +379,30 @@ describe("12.3h Treasury Transfers & 24h Allowlist on Anvil", () => {
     expect(balanceOf(db, accounts.asset("native:eip155:31337"), "native:eip155:31337", orbA)).toBe(
       balBefore + 200_000_000_000_000_000n,
     );
+
+    // 5d. A reverted transfer says it ended (`settled`), so the app starts a new transfer on retry;
+    // a timeout says nothing of the kind, so the app keeps the transferId and can't send twice.
+    const refusalOf = async (p: Promise<unknown>) => {
+      try {
+        await p;
+      } catch (e) {
+        return e as { status?: number; details?: { settled?: string } };
+      }
+      throw new Error("expected a refusal");
+    };
+    const revertSvc = createTreasuryTransferService({
+      db: () => db,
+      getEngineForTreasury: async () => makeMockEngine(["reverted"]),
+      fetchImpl: fakeFetch,
+    });
+    const reverted = await refusalOf(revertSvc.fundOrb({ ...once, transferId: "reverts", receiptTimeoutMs: 200 }));
+    expect(reverted.status).toBe(503);
+    expect(reverted.details?.settled).toBe("reverted");
+    const timedOut = await refusalOf(stuckSvc.fundOrb({ ...once, transferId: "times-out", receiptTimeoutMs: 40, pollIntervalMs: 10 }));
+    expect(timedOut.details?.settled).toBeUndefined();
+    expect(balanceOf(db, accounts.asset("native:eip155:31337"), "native:eip155:31337", orbA)).toBe(
+      balBefore + 200_000_000_000_000_000n,
+    );
   });
 
   test("an asset is booked under the chain thread's name, and a name it can't place is refused", () => {

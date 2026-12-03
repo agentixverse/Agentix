@@ -33,7 +33,7 @@ fn all_four_templates_pass_check_with_expected_protection() {
     for (file, want_posture, want_updates_on) in [
         ("sol-smc-sweep.json", "venue_and_harness", Some("bars")),
         ("sol-mtf-reclaim.json", "venue_and_harness", Some("bars")),
-        ("sol-pullback.json", "venue_and_harness", Some("bars")),
+        ("sol-pullback-paper.json", "venue_and_harness", Some("bars")),
         ("one-trade.json", "venue", None),
     ] {
         let raw = read_template(file);
