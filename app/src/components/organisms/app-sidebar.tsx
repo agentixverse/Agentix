@@ -13,7 +13,6 @@ import {
   Shield,
   ShieldAlert,
   Telescope,
-  Wallet,
   TrendingDown,
   TrendingUp,
 } from "lucide-react";
@@ -27,6 +26,7 @@ import api, { getApiErrorMessage } from "@/api/client";
 import { useOpenIssues } from "@/api/hooks/use-issues";
 import { useCreateSector, useSectors } from "@/api/hooks/use-sectors";
 import { Button } from "@/components/atoms/button";
+import { Skeleton } from "@/components/atoms/skeleton";
 import {
   Dialog,
   DialogContent,
@@ -84,20 +84,15 @@ const navData: { platform: NavItem[] } = {
       icon: LayoutDashboard,
     },
     {
-      title: "Treasury",
-      url: "/treasury",
-      icon: Wallet,
-    },
-    {
       title: "Observatory",
       icon: Telescope,
       items: [
         { title: "Orbs", url: "/observatory/orbs" },
         { title: "Strategies", url: "/observatory/strategies" },
         { title: "Threads", url: "/observatory/threads" },
+        { title: "Treasury", url: "/observatory/treasury" },
         { title: "Agents", url: "/observatory/agents" },
-        { title: "Policy", url: "/observatory/policy" },
-        { title: "Kills", url: "/observatory/kills" },
+        { title: "Guardrails", url: "/observatory/guardrails" },
       ],
     },
     {
@@ -618,12 +613,17 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                   className={cn("size-4 shrink-0", shownTint.pillText)}
                   strokeWidth={1.75}
                 />
-                <span className="truncate text-sm font-medium text-foreground group-data-[collapsible=icon]:hidden">
-                  {shownSector?.name ??
-                    (sectorsState.status === "loading"
-                      ? "Loading…"
-                      : "No Sector")}
-                </span>
+                {shownSector ? (
+                  <span className="truncate text-sm font-medium text-foreground group-data-[collapsible=icon]:hidden">
+                    {shownSector.name}
+                  </span>
+                ) : sectorsState.status === "loading" ? (
+                  <Skeleton className="h-4 w-24 group-data-[collapsible=icon]:hidden" />
+                ) : (
+                  <span className="truncate text-sm font-medium text-foreground group-data-[collapsible=icon]:hidden">
+                    No Sector
+                  </span>
+                )}
                 {shownSector && (
                   <ModeBadge
                     mode={shownMode}
@@ -666,7 +666,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                     <DropdownMenuSeparator />
                     <DropdownMenuItem
                       onClick={() =>
-                        void navigate({ to: "/observatory/policy" })
+                        void navigate({ to: "/observatory/guardrails", search: { tab: "policy" } })
                       }
                       className="gap-2"
                     >
@@ -675,7 +675,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                     </DropdownMenuItem>
                     <DropdownMenuItem
                       onClick={() =>
-                        void navigate({ to: "/observatory/kills" })
+                        void navigate({ to: "/observatory/guardrails", search: { tab: "kills" } })
                       }
                       className="gap-2"
                     >

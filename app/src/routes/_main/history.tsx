@@ -6,6 +6,7 @@ import { useOrb, useOrbs } from "@/api/hooks/use-orbs";
 import { useSectors } from "@/api/hooks/use-sectors";
 import { useMissions } from "@/api/hooks/use-trades";
 import { DataSurface } from "@/components/molecules/data-surface";
+import { PAGE_CONTAINER, PageHeader } from "@/components/molecules/page-header";
 import { missionsQuery, type MissionRow as SidebarMissionRow } from "@/components/organisms/missions-in-sidebar";
 import type { MissionState } from "@/api/types";
 import { Badge } from "@/components/atoms/badge";
@@ -215,10 +216,11 @@ function HistoryPage() {
   };
 
   return (
-    <div className="flex flex-1 flex-col gap-5 p-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold tracking-tight">History</h1>
-      </div>
+    <div className={PAGE_CONTAINER}>
+      <PageHeader
+        title="History"
+        subtitle="Past missions and issues across your sectors."
+      />
 
       <Tabs value={activeTab} onValueChange={handleTabChange} className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
