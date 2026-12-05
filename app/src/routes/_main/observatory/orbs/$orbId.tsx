@@ -150,8 +150,9 @@ function OrbDetailPage() {
   const [archiveOpen, setArchiveOpen] = React.useState(false);
   // What the right pane shows: nothing chosen yet (the picker), a thread's own UI, or the connect panel.
   const [surface, setSurface] = React.useState<{ kind: "thread"; hash: string; name: string } | { kind: "connect" } | null>(null);
+  // Reset chosen surface when the pane closes so re-opening via the side-panel toggle starts on the picker.
   React.useEffect(() => {
-    if (surfacesOpen) setSurface(null);
+    if (!surfacesOpen) setSurface(null);
   }, [surfacesOpen]);
   const orbInstanceId = orb?.instance_id ?? null;
   const orbSecrets = useInstanceSecrets(orbInstanceId);
@@ -478,9 +479,18 @@ function OrbDetailPage() {
 
               <Button
                 size="sm"
-                variant={surfacesOpen ? "secondary" : "outline"}
-                aria-expanded={surfacesOpen}
-                onClick={() => setSurfacesOpen(true)}
+                variant={surfacesOpen && surface?.kind === "thread" ? "secondary" : "outline"}
+                aria-expanded={surfacesOpen && surface?.kind === "thread"}
+                onClick={() => {
+                  if (networkAttachment) {
+                    setSurface({
+                      kind: "thread",
+                      hash: networkAttachment.release_hash,
+                      name: networkAttachment.name,
+                    });
+                  }
+                  setSurfacesOpen(true);
+                }}
               >
                 Manage Account
               </Button>
@@ -963,14 +973,11 @@ function OrbDetailPage() {
       {/* Right panel: the network thread's own UI, top to bottom */}
       {surfacesOpen && threadPane ? (
         <RightPane
-          label="Manage account"
+          label="Orb surfaces"
           testId="orb-thread-panel"
-          width={380}
           toggles={<PaneToggles />}
           title={
-            surface === null ? (
-              <span className="truncate text-[13px] font-medium text-foreground">Manage account</span>
-            ) : (
+            surface === null ? null : (
               <>
                 <button
                   type="button"
