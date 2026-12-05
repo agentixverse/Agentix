@@ -18,7 +18,7 @@ describe("migrate", () => {
       "0019-secrets",
       "0020-revoking",
       "0021-assets",
-      "0022-trade", "0023-no-bus-log", "0024-thread-store", "0025-spot-order-words", "0026-journal-mission", "0027-mission-exploring", "0028-drop-managers", "0029-door-counts-trades", "0030-deployment-file", "0031-action-ask", "0032-ask-sell", "0033-drop-briefs-and-scout-on", "0034-template-file", "0035-mission-checkins", "0036-deployment-explore", "0037-fitting", "0038-deployment-lanes", "0039-drop-legacy-orb-columns", "0040-tradespace-policy", "0041-action-ask-stop", "0042-order-expectations", "0043-old-template-shape", "0044-q5-drop-legacy-data", "0045-sector-threads", "0046-network-and-data-threads", "0047-treasury-and-wallets", "0048-wallet-folders", "0049-solana-networks"]);
+      "0022-trade", "0023-no-bus-log", "0024-thread-store", "0025-spot-order-words", "0026-journal-mission", "0027-mission-exploring", "0028-drop-managers", "0029-door-counts-trades", "0030-deployment-file", "0031-action-ask", "0032-ask-sell", "0033-drop-briefs-and-scout-on", "0034-template-file", "0035-mission-checkins", "0036-deployment-explore", "0037-fitting", "0038-deployment-lanes", "0039-drop-legacy-orb-columns", "0040-tradespace-policy", "0041-action-ask-stop", "0042-order-expectations", "0043-old-template-shape", "0044-q5-drop-legacy-data", "0045-sector-threads", "0046-network-and-data-threads", "0047-treasury-and-wallets", "0048-wallet-folders", "0049-solana-networks", "0050-hsk-orders-and-request-id"]);
     expect(tables(db)).toContain("boots");
     expect(() => assertChecksMatch(db)).not.toThrow();
   });
@@ -397,8 +397,78 @@ describe("0044 q5 drop legacy data", () => {
     db.run("INSERT INTO templates (id, command_id, command_hash, name, created_at) VALUES (1, 'c-t', 'h', 't', 1)");
     db.run("INSERT INTO template_versions (id, template_id, hash, file, created_at) VALUES (1, 1, 'v-hash', '{\"tree\":{}}', 1)");
     db.run("INSERT INTO deployments (id, sector_id, version_id, state, command_id, command_hash, save, created_at) VALUES (1, 1, 1, 'deployed', 'c-d', 'h', '{\"version\":1,\"missions\":{}}', 1)");
-    expect(migrate(db)).toEqual(["0044-q5-drop-legacy-data", "0045-sector-threads", "0046-network-and-data-threads", "0047-treasury-and-wallets", "0048-wallet-folders", "0049-solana-networks"]);
+    expect(migrate(db)).toEqual(["0044-q5-drop-legacy-data", "0045-sector-threads", "0046-network-and-data-threads", "0047-treasury-and-wallets", "0048-wallet-folders", "0049-solana-networks", "0050-hsk-orders-and-request-id"]);
     const saved = (db.query("SELECT save FROM deployments WHERE id = 1").get() as { save: string }).save;
     expect(JSON.parse(saved)).toEqual({ "v-hash": '{"version":1,"missions":{}}' });
+  });
+});
+
+describe("0050 hsk orders and request_id", () => {
+  test("splits shared hsk-chain:orders:v1 into per-orb thread_storage, drops orphans, deletes old key, and adds wallet_sends.request_id", () => {
+    const db = fresh();
+    db.run("PRAGMA foreign_keys = ON");
+    const before = MIGRATIONS.slice(0, MIGRATIONS.findIndex((m) => m.id === "0050-hsk-orders-and-request-id"));
+    migrate(db, before);
+
+    db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'S', 'live', 'active', 1)");
+    db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (10, 1, 'c-oa', 'hsk-chain', 'Orb A', 'connected', 1)");
+    db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (20, 1, 'c-ob', 'hsk-chain', 'Orb B', 'connected', 1)");
+    db.run("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('h', 'hsk-chain', '1', '{}', 'installed', 1)");
+    db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (10, 10, 'h', 'hsk-chain', 'network', 'attached', 1)");
+    db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (20, 20, 'h', 'hsk-chain', 'network', 'attached', 1)");
+    db.run("INSERT INTO missions (id, sector_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 'user', 'live', 'c-m1', 'h', 1)");
+
+    const addAction = (id: string, orbId: number, threadId: number) =>
+      db.run(
+        "INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES (?, 1, ?, 1, ?, 'trade', '{}', ?, 'done', 'host', 1)",
+        [id, orbId, threadId, `t-${id}`],
+      );
+    addAction("act-a-1", 10, 10);
+    addAction("act-a-burned", 10, 10);
+    addAction("act-b-1", 20, 20);
+
+    // Pre-existing thread_storage on Orb A should be preserved & version incremented
+    db.run(
+      "INSERT INTO thread_storage (thread, orb_id, data, updated_at, version) VALUES ('hsk-chain', 10, ?, 1, 3)",
+      [JSON.stringify({ extra: "keep-me" })],
+    );
+
+    const legacy = JSON.stringify({
+      orders: {
+        "act-a-1": { batch_id: "0xaaa", state: "filled" },
+        "act-b-1": { batch_id: "0xbbb", state: "resting" },
+        "act-orphan": { batch_id: "0xdead", state: "resting" },
+      },
+      burned: {
+        "act-a-burned": true,
+        "act-orphan-burned": true,
+      },
+    });
+    db.run(
+      "INSERT INTO thread_store (thread, key, value, size, updated_at) VALUES ('hsk-chain', 'hsk-chain:orders:v1', ?, ?, 1)",
+      [legacy, legacy.length],
+    );
+
+    expect(migrate(db)).toEqual(["0050-hsk-orders-and-request-id"]);
+
+    const rowA = db.query("SELECT data, version FROM thread_storage WHERE thread = 'hsk-chain' AND orb_id = 10").get() as { data: string; version: number };
+    expect(rowA.version).toBe(4);
+    expect(JSON.parse(rowA.data)).toEqual({
+      extra: "keep-me",
+      orders: { "act-a-1": { batch_id: "0xaaa", state: "filled" } },
+      burned: { "act-a-burned": true },
+    });
+
+    const rowB = db.query("SELECT data, version FROM thread_storage WHERE thread = 'hsk-chain' AND orb_id = 20").get() as { data: string; version: number };
+    expect(rowB.version).toBe(1);
+    expect(JSON.parse(rowB.data)).toEqual({
+      orders: { "act-b-1": { batch_id: "0xbbb", state: "resting" } },
+      burned: {},
+    });
+
+    expect(db.query("SELECT 1 FROM thread_store WHERE thread = 'hsk-chain' AND key = 'hsk-chain:orders:v1'").get()).toBeNull();
+    const cols = (db.query("SELECT name FROM pragma_table_info('wallet_sends')").all() as { name: string }[]).map((c) => c.name);
+    expect(cols).toContain("request_id");
+    expect(db.query("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'wallet_sends_request_id_idx'").get()).toBeTruthy();
   });
 });

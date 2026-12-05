@@ -50,7 +50,7 @@ When a step finishes, the history records how long it really took, and the guess
 |---|---|
 | Built | sectors, orbs, threads in sandboxes, the door (counting trades), the kill switch, reconciliation, the paper venue, and `spot`, which has traded on the Binance test network. The composer runs every live strategy in workerd (6.8b); old deployments are converted and the old live engine is gone (6.8c); mission journals, four mission states, the agent channel and one scout per mission whose memory is its journal (6.7a–6.7d); rooms as lists, the data plane, types, codes, stable ids and shells (6.7e–6.7j); TA-Lib indicators as a data thread (6.9b); a test is a replay through the composer, in a worker, and the Go CEL is gone (6.10a); each mode brings its own test part (6.10b); what the scout changed, as a test you ask for (8.2b); a resting exit sized `"qty": "held"`, worked out by the door at placing time (9.4d); replay rests `limit`, `stop_loss_limit`, and `take_profit_limit` sells with declared-type checks (9.4e); qualifying spot `oco` as an entry's stop and lost `oco` re-placed sized `"held"` (9.4f); tradespace policy screen and foreign-position adopt button (9.2f); old things destroyed — converter, old template/block/needs/defaults shapes, Q5 legacy data shims, and old app strategy screens gone (10.1e); known faults F0–F22 fixed including D1 part 1 replay speed, D2 `in_test`, D3 pure tools in replay, D4 take-profit gap/slippage, D5 refusal order, and D8 compare fidelity gap (10.1d faults); chain wallets: the treasury and its engines (local, Openfort, ZeroDev), an orb's wallet, named contracts, the door's chain-swap limits, the signing pipeline with `AgentixCheck`, the provider in the sandbox, moving money, and the first chain thread `hsk-chain` on HSKSwap (12.3a, 12.3c to 12.3j; their proofs on a real chain are still owed) |
 | In progress (2026-12-03) | 12.3k (wallets in folders) and 12.3l (Solana as a second chain type) are built and on `main`; see the build history. What 12.3 still owes on a real chain stays in 12.3g and 12.3i, which wait on your keys and funds. 12.3b, wei in formulas, is not built |
-| Next | **Phase D, the True Markets demo (2026-11-29):** `context/workers/tasks/demo-tm.md` (steps W1-S1…S6, W2-S1…S5, W3-S1…S4, plus the owed list), the storyboard in `context/design/demo-storyboard.md`, and the right panel in `context/design/right-panel-surfaces.md`. After it: 10.1b/c/d (the move); 10.2 (optimise with numbers) |
+| Next | **12.6, one address per thread (2026-12-05):** every orb and every data thread in a sector gets one instance id, and every call, room, secret and private storage reaches it by that id. "Installed" stays the sector's list of threads. Agreed by Opus, Neon and Astra on 2026-12-05; approved by the owner (decision 71 decided). Lands as 12.6a to 12.6e before `threads/reactive`, which needs the same data thread in two sectors. Then **Phase D, the True Markets demo (2026-11-29):** `context/workers/tasks/demo-tm.md` (steps W1-S1…S6, W2-S1…S5, W3-S1…S4, plus the owed list), the storyboard in `context/design/demo-storyboard.md`, and the right panel in `context/design/right-panel-surfaces.md`. After it: 10.1b/c/d (the move); 10.2 (optimise with numbers) |
 
 | Phase | Is | Steps | Size |
 |---|---|---|---|
@@ -60,7 +60,7 @@ When a step finishes, the history records how long it really took, and the guess
 | 9 | [The app, and the first small real trade](#9-the-app-and-the-first-small-real-trade) | 9.1 to 9.7g | very large |
 | 10 | [Move the code to its final home](#10-move-the-code-to-its-final-home) | 10.1a to 10.2 | large |
 | 11 | [Proof](#11-proof) | 11.1a to 11.3 | large |
-| 12 | [Built when something needs them](#12-built-when-something-needs-them) | 12.1, 12.3b, the live proofs 12.3g and 12.3i owe, 12.4a to 12.5 (12.2 was removed by decision 49; 12.3a and 12.3c to 12.3j are built) | large or medium |
+| 12 | [Built when something needs them](#12-built-when-something-needs-them) | 12.1, 12.3b, the live proofs 12.3g and 12.3i owe, 12.6, 12.4a to 12.5 (12.2 was removed by decision 49; 12.3a and 12.3c to 12.3j are built) | large or medium |
 | 13 | [Panels, last by your choice](#13-panels-last-by-your-choice) | 13.1 to 13.7 | large |
 | 14 | [Parity with Pine Script, after the native app](#14-parity-with-pine-script-after-the-native-app) | a step per row, written when the phase starts | large |
 
@@ -203,6 +203,8 @@ The docs are already written on the answer shown, so no step waits for your answ
 | 68 | You approve a buy of a token that has no price. What least-out does it carry? | **Decided 2026-12-03 (Master, same go-ahead):** you type the least you'll accept when you approve; without it the approval is refused. Today the approval sends it with no limits and the wallet refuses it | 12.3k |
 | 69 | What guards a Solana swap on chain, as `AgentixCheck` does on EVM? | **Decided 2026-12-03 (Master, on the owner's go-ahead; evidence in `context/design/solana-spikes.md`):** Lighthouse (`L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95`), immutable on mainnet-beta (no upgrade authority), open source with a verifiable build and used by Solana wallets as their assertion guard; no audit report was found, so that is written as a known gap. The host appends `AssertTokenAccount(orb's out-asset account, amount >= before + min_out)` to the thread's transaction, `before` read in the same simulation. A deposit landing between the read and the swap can only make the check easier by the deposited amount, which is the depositor's own money, so it can't be used to take the orb's. Never only the venue's slippage setting | 12.3l |
 | 70 | Which Solana venue first? | **Decided 2026-12-03 (Master, on the owner's go-ahead):** Orca Whirlpools (`whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc`): an SDK on `@solana/kit` with no hosted API, a pool that clones onto the local validator, and token flows `simulateTransaction` shows. Jupiter needs its hosted quote API; Raydium CLMM next if wanted | 12.3l |
+| 71 | Does a template name an orb by its id, or name what kind of orb it needs and let the deployment pick the orb? | **Decided 2026-12-05 (you, go-ahead for 12.6 loop; Opus, Neon and Astra agreed): the deployment picks.** This reverses your 2026-11-30 ruling that `uses.<k>.orb` is an orb id. A template writes `"main": { "orb": "hsk-chain" }`, meaning "an orb whose network thread is `hsk-chain`". Deploying it, you pick the orb for each such handle (`main` → orb 12, `hedge` → orb 29), and you approve that choice with the rest. The account is still named exactly, by the deployment, which is where your 11-30 concern is met. Why: templates belong to the tradespace and run unchanged in a test, a paper sector and a live sector (`docs/concepts/strategies.mdx`), but orb 12 lives in one sector. And the id is the root of today's bug: `bindOrbs` turns it back into a thread name before anything runs, so every road but the door has to guess the orb | 12.6 |
+| 72 | Four strategies call one thread at once, and its handlers overlap at each `await`. Who keeps its writes apart? | **Decided 2026-12-05 (Master, after Neon and Astra): versioned writes, not a queue.** A worker-wide queue would hold an urgent `cancel` or a kill's `flatten` behind a slow clock poll, and a clock handler's reading, which `docs/concepts/rooms-and-tools.mdx` says runs after it answers, would fall outside the queue anyway. So: private state (`env.storage`) is written only through the kit's `record()`, a versioned write whose change can refuse, and an order is recorded as `"sending"` in that same step before the wallet or venue is called; the public store (`env.store`) gets a version per key, and the one candle helper merges and retries. `thread.js` stays concurrent. A thread whose tool replaces a snapshot the caller read earlier takes the version it read and refuses a stale one: the thread's own API, as `If-Match` is a website's | 12.6 |
 
 ## The composer's shape
 
@@ -668,7 +670,7 @@ Gone after this step: Nothing. The executable model in `context/state-model/` st
 
 Exists after this step:
 - A decision row in the plan's decisions table and a row in `docs/project/decisions.mdx`, saying yes or no, the numbers it rests on, and what would change it. Spec: `docs/project/decisions.mdx` (a new lettered row).
-- If yes: step 12.6 in phase 12, which moves the host's waiting edges to Effect, one unit per commit, with its finished shape, and its row in the phase table. If no: the kernel's `Clock`, `singleFlight` and `once`, plus one `withDeadline(ms, signal, work)` helper, are named as the host's way to wait, in `packages/README.md`.
+- If yes: step 12.7 in phase 12, which moves the host's waiting edges to Effect, one unit per commit, with its finished shape, and its row in the phase table. If no: the kernel's `Clock`, `singleFlight` and `once`, plus one `withDeadline(ms, signal, work)` helper, are named as the host's way to wait, in `packages/README.md`.
 
 Gone after this step: Nothing in the product. A throwaway branch for the trial is deleted.
 
@@ -695,7 +697,7 @@ Effect answers those four kinds directly: its `Clock` and `TestClock`, its fibre
 **Done when.**
 - The plan's decisions table has the row, with the four counts and the trial's numbers or "the trial didn't run, because …".
 - `docs/project/decisions.mdx` has the new lettered row.
-- If yes: step 12.6 exists in this file with all eight parts. If no: `bun test packages/kernel` passes with `withDeadline`'s tests, and `packages/README.md` names the four pieces.
+- If yes: step 12.7 exists in this file with all eight parts. If no: `bun test packages/kernel` passes with `withDeadline`'s tests, and `packages/README.md` names the four pieces.
 
 ---
 
@@ -883,6 +885,213 @@ Gone after this step:
 **Waits on you.** Nothing.
 
 **Done when.** A case file runs a formula that adds `1000000000000000000` wei to itself and compares it exactly, with no `money_too_large`.
+
+#### 12.6 One address per thread: instances and bindings
+
+**What it is.** Every running copy of a thread in a sector gets one id, its **instance**, and every road into a thread reaches it by that id, there and back: a strategy's reads, gathers, effects and room subscriptions; the door; the scout; secrets, private storage and the worker itself. Today a deployment turns the orb you chose back into a thread name, so every road but the door guesses which orb was meant. Each road guesses differently, and a data thread's credentials, storage and rooms have no clean owner. Agreed by Opus, Neon and Astra on 2026-12-05, after the owner's "one id, a clean connections API" (Master thread, runs 509–538).
+
+**Why now.** `threads/reactive` is a data thread that two sectors run with different settings (testnet and mainnet), and the Reactive demo needs that. Today their rooms would overwrite each other, their workers wouldn't start from a subscription, and their secrets would need a second set of tables (the uncommitted `0050-sector-thread-bindings`). Separately:
+- a strategy with two orbs on the same venue reads the first orb's balance for both;
+- `hsk-chain` keeps every orb's orders in one unversioned `env.store` key, which can lose a real order;
+- the candle helper can lose bars when two workers write the same chunk.
+
+**Size.** very large, so it lands as five sub-steps, 12.6a to 12.6e, each with its own tests and commit.
+
+**Read first.**
+- `context/design/instances-and-bindings.md` (the combined design spec, rejected alternatives, failure matrix, and full sign-off checklist from Master runs 509–540).
+- The Master thread, runs 509–540, for the design and the Neon, Astra and Opus reviews.
+- `docs/concepts/strategies.mdx`, `docs/concepts/threads.mdx` ("Combining threads is a strategy's job"), `docs/concepts/rooms-and-tools.mdx` (a thread answers a clock message at once and reads afterwards), `docs/reference/composer/uses-inputs-rooms.mdx`, `docs/reference/threads/rooms/overview.mdx`, `docs/reference/threads/bindings/overview.mdx`, `docs/reference/threads/kit/call.mdx`.
+- The code where identity or concurrency breaks today:
+  - `host-old/src/composer/orb-ref.ts:45` (`bindOrbs`);
+  - `composer/manager.ts:84` and `:125` (the first lane);
+  - `reflex/pure-tools.ts:150` (`resolveThreadFromUses`);
+  - `infrastructure/declared.ts:124` (`deliverTool`);
+  - `infrastructure/rooms.ts:28` (`Publisher`, `Who`);
+  - `packages/composer/src/cycle.rs:174`, `:302`, `shapes.rs:30`, `host-old/src/composer/runtime.ts:773` (a room's message is kept under one name, so two names for one room overwrite each other);
+  - `tradespace/sector-threads.ts:85` and `tradespace/orbs.ts:106` (a thread is installed in a sector before any orb exists);
+  - `sandbox/secrets.ts:43` (each secret's encryption is bound to `[thread, orb_id, name]`);
+  - `sandbox/sandboxes.ts:127` (`storeRoute`), `:589` (worker identity), `:717` (`roomsChanged`);
+  - `sandbox/kit.ts:70` (`paperRoom` checks the `{orb}` room pattern);
+  - `packages/spec/schemas/journal.secret-stored.schema.json:97` (`orb_id` required);
+  - `composer/door-bridge.ts:298` (the one road that works);
+  - `trading/valuation.ts:152`, `reflex/studio.ts:569`, `agents/reads.ts:106` (the `orb 0, sector 0` callers);
+  - `threads/hsk-chain/logic/worker.js:29`–`:62`, `:224`–`:325`, `:417` (the shared order book, the order recorded only after it is sent, the statement read inside the clock handler);
+  - `threads/binance-testnet/logic/market.js:61`–`:75` (a 500-bar chunk read, merged and written back with no version);
+  - `packages/wallet/src/chain-types/evm/provider.ts:318`, `:520` and `host-old/src/wallet/sign-handler.ts:250`, `:770` (the batch id is made at send time; the durable send record and its lookup).
+
+**The model, in six lines.**
+1. **"Installed" stays the sector's list of threads.** `sector_threads(sector_id, name, state, installed_at)` is unchanged. You install `binance-testnet` in a sector with no orbs, then make orbs on it (`orbs.ts:106`).
+2. **An instance is one running copy of a thread in a sector, with a stable address even while its worker sleeps:** `instances(id, sector_id, thread, release_hash, state)`. Each orb owns one instance of its network thread (`orbs.instance_id`). Installing a data thread in a sector makes its instance. There is one per sector today; the id leaves room for a second, separately configured feed later. Two Binance accounts are two instances. Four strategies on one configured feed share one.
+3. **The instance's id is its address; the release is what it runs now.** Upgrading changes `instances.release_hash` and nothing else: bindings, secrets and storage stay.
+4. **A template names the kind; a deployment picks the instance** (decision 71). `deployment_bindings(deployment_id, handle, instance_id, stopped_at)` records the exact choices you approve. An `orb` handle binds to the orb you chose and a `thread` handle to the sector's instance of that thread. The approval shows and hashes them.
+5. **Every road resolves `(deployment, handle)` → instance through one function, and room messages carry the strategy's room key back.** Calls, gathers, effects, rooms and the door all go through `targetOf`. The composer gets each room's own key, so two orbs on one venue never collide. The thread name still tells the composer which tools and rooms exist (the model); the instance tells the host who answers (the socket).
+6. **Money keeps the orb id.** Actions, trades, positions, fills, the journal's money entries and the wallet's tables stay keyed by `orb_id`, since they're about the account. Only what belongs to a running thread moves to `instance_id`. `actions.thread_id` is the one money column that pointed at `threads(id)`; it re-points to `instances(id)`, with the old ids kept (`missions.thread_id` was dropped in `0039`).
+
+**Finished shape.**
+
+Exists after this step:
+- **Tables and the migration:**
+  - `sector_threads`, unchanged;
+  - `instances(id, sector_id, thread, release_hash, state)` and `orbs.instance_id`;
+  - `deployment_bindings` (replaces `deployment_lanes`; an orb handle's row keeps `stopped_at`, so a lane still stops alone);
+  - `instance_secrets(instance_id, name, value, legacy_aad, …)` and `instance_storage(instance_id, data, version, …)`;
+  - `thread_store` gains a `version` per key (below).
+  - One migration fills them from today's rows:
+    - each attached network thread row becomes its orb's instance, keeping `threads.id` as `instances.id`, so `actions.thread_id` needs no remapping. Data-thread instances are numbered after the highest kept id;
+    - each data thread installed in a sector gets an instance on the current installed release;
+    - `actions` is rebuilt under `PRAGMA defer_foreign_keys = ON` so `thread_id` references `instances(id)`, keeping `action_final_stays`, `actions_by_mission` and `actions_by_state`. Every host query reading `FROM threads` reads `instances` instead (`door.ts`, `trading.ts`, `reconcile.ts`, `expectations.ts`, `chain-limits.ts`, `revoking.ts`, `kills.ts`, `valuation.ts`, `tradespace/orbs.ts`, `threads/releases.ts`);
+    - `secrets` rows move to `instance_secrets` with their old binding (`[thread, orb_id, name]`) in `legacy_aad`. A SQL migration can't reach the keychain's master key, so the host re-encrypts them under `["instance", instance_id, name]` once the keychain unlocks at startup, then clears `legacy_aad`. A `get` that comes first re-encrypts that row on the spot;
+    - `thread_storage` rows move to `instance_storage`;
+    - lanes become orb bindings, and each deployment's `thread` handles bind to its sector's instance;
+    - a template version whose file names an orb by id is rewritten to that orb's network thread and its hash computed again. A running deployment keeps running and isn't offered a false upgrade.
+- **Spec schemas (`@agentix/spec`):** `journal.secret-stored.schema.json` carries `instance_id`, with `orb_id` optional, so a data thread's secret is journaled without `orb_id: 0`. Room schemas drop the `{orb}` hole.
+- **One resolver** in the host, beside the door's lane lookup, which becomes its first user: `targetOf(deployment, handle) → instance`. It refuses a handle with no binding, a stopped lane, or an instance in another sector, each by handle.
+- **Who can be asked.** A target is an instance, or a release's **public worker**: one per release, with no secrets and no private storage, which reads and writes only the shared public store.
+  - Studio and the price source use the public worker.
+  - Studio fetches any missing public data while it prepares a test, through the public worker's `bars` tool. The replay itself then runs against those fixed inputs, read-only, with no venue calls (Astra).
+  - A tool that needs a secret refuses on the public worker with "this needs an instance", never by reading sector 0's.
+- **Callers:**
+  - The tool router's `Caller` is `door`, `host` or `agent`, each with a target. A thread is never a caller.
+  - `deliverTool` hands a call to the instance's worker in one branch.
+  - The scout reads a data thread through its sector's instance, and an orb's thread through the orb's instance.
+- **Rooms, there and back through the composer:**
+  - The router keeps the newest message per `(publishing instance, room)`, so two sectors' `data.reactive.events` never meet.
+  - In `packages/composer`:
+    - `load` and `load_version` return `{ key, from, room, last }` per declared room, where `key` is the room's key in `strategy.rooms`.
+    - `DataEvent` (`shapes.rs:30`) takes an optional `key`, which `apply_event` (`cycle.rs:302`) uses when present.
+    - `room_aliases` (`cycle.rs:174`) becomes `BTreeMap<String, Vec<String>>`, so a replay event naming a concrete room updates every key that maps to it.
+  - In `host-old/src/composer/runtime.ts:773`, the host:
+    - resolves `from` through `targetOf`;
+    - subscribes once per `(instance_id, room)`, never per bare room string;
+    - hands each message to every strategy key bound to that pair.
+
+    That covers both two orbs publishing `statement.{thread}` and one feed under two keys.
+  - A thread listens only to the host's `clock.*` rooms.
+  - The `{orb}` hole in room patterns goes, since the instance is the scope.
+    - The host's statement and order-report watches learn the orb from the publishing instance.
+    - `paperRoom` (`sandbox/kit.ts:70`) and `HOST_ROOMS` (`infrastructure/declared.ts`) move to the names without `{orb}`, so a paper orb still keeps the real thread's statements out of its paper rooms.
+- **Workers:**
+  - One live worker per instance, keyed by `instance_id`. A release change stops the old worker after its calls in progress finish (up to their deadline) and only then starts the new one.
+  - `onWanted(instance, rooms)` **starts** a cold worker when the first listener joins. Today it only tells workers already running.
+  - Demand is the room listeners plus the calls in progress, plus an orb's own `listens` and open orders, as `listening(orb)` does today. There's no new reference count.
+  - Workers stay concurrent; there is no queue in `thread.js` (decision 72). A clock handler answers at once and does its reading afterwards (`rooms-and-tools.mdx`), and that later work runs outside any queue anyway. So the guarantee lives in versioned writes, below.
+- **Stores, each with one rule:**
+  - `env.secrets` and `env.storage` belong to the instance. `env.storage` is written only through the kit's `record()`, a versioned write that retries on a clash.
+  - **`env.store` stays a plain store the thread shapes as it likes,** shared by every instance of that thread, for public data only. The host never learns what a candle is (your rule: no market-data record in the platform). What changes:
+    - each key gets a version, and a write names the version it read: `put(key, value, version)` refuses a stale one, as `env.storage.write` does;
+    - the three copies of the candle helper (`threads/{paper-net,binance-testnet,truemarkets-uat}/logic/market.js`) become one kit helper. It puts the source in its keys (venue or chain, interval, assets, contract), so testnet and mainnet never mix, and it merges and retries on a clash, so no bar is lost;
+    - the store is read-only during a replay (6.10a), as today.
+- **The `hsk-chain` order book (12.6a, lands first).**
+  - **The bug.** `hsk-chain` keeps every order it sent, and every action id it answered "cancelled before sending", in one `env.store` key, `hsk-chain:orders:v1` (`worker.js:29`, `:47`–`:62`). It has four faults:
+    1. **The store is per thread, not per orb,** so every HSK orb in every sector shares one order book. Orb B's `status` can find orb A's order and ask B's wallet about A's batch.
+    2. **Each write puts back the whole book it read earlier,** with no version. Two trades each add an order, and the second write erases the first.
+    3. **The order is recorded only after it is sent** (`worker.js:224`–`:289`). `trade` checks the cancel mark, awaits `wallet_sendCalls`, and only then records the order. A `cancel` in between answers "cancelled" for an order that is going out. A crash after the wallet accepts the batch leaves no record.
+    4. **An erased or unrecorded order is real money.** Its swap is on chain, but `status` answers `not_found`, and the door reads that as never placed.
+  - **The fix:**
+    - The order book lives in `env.storage`, which is per orb today and per instance after 12.6b. `hsk-chain` already holds `storage::isolated`.
+    - The versioned retry loop that `binance-testnet` and `truemarkets-uat` each copy (`binance-testnet/logic/worker.js:208`) moves into the kit as `record(env.storage, change, empty)` and `recorded(env.storage, empty)`. All three threads use it. Its `change` can refuse, so a check and a write happen in one versioned step, which closes the same check-then-record gap in the other two threads.
+    - **One stable request id per send.** `trade` derives it from the action (the action id and its attempt). One action can have several sends, so the id names the exact one (Astra). The wallet's existing send record stays the single source of truth:
+      - the thread passes the id as the `id` field of `wallet_sendCalls`, which EIP-5792 lets the caller set;
+      - the provider uses it instead of making one (`provider.ts:520`);
+      - the host stores it on the `wallet_sends` row as `request_id`. A second send with the same id returns the existing send and submits nothing;
+      - `getCallsStatus` (`sign-handler.ts:770`) also finds a row by `request_id`, which works after a restart. The in-memory map (`provider.ts:318`) is no longer what recovery relies on.
+    - `trade`, in one versioned step, refuses if the action is marked cancelled, and otherwise records `orders[id] = { state: "sending", request_id }`. Only then does it call `wallet_sendCalls`. Afterwards it records the reply the same way.
+    - `cancel(target)`, in one versioned step: if the order is recorded, it doesn't mark it cancelled and answers the order's state; only an unrecorded order is marked cancelled.
+    - `status` for a `"sending"` order asks the wallet by its `request_id`. It answers what the wallet knows, and `not_found` only if the wallet never got the send.
+    - The clock handler answers at once and reads the statement afterwards, as `rooms-and-tools.mdx` says (`worker.js:417` awaits it inline today).
+    - `readOrders` and `saveOrders` go.
+  - **Existing data.** A migration splits the `hsk-chain:orders:v1` row by action id (`actions.id` is the text primary key). Each order and each cancel mark goes to the storage of the orb whose action it was; an id with no action is logged and dropped. Then the row is deleted.
+  - **Why it lands before the rest.** It needs neither instances nor decision 71.
+- **Routes and app:**
+  - `GET/PUT/DELETE /instances/:id/secrets[/:name]` serves orbs and data threads alike. It refuses a write or delete when the instance isn't active, its sector is archived, or its orb is archived. The sector's threads list returns each instance's id.
+  - Both the uncommitted data-thread credentials form and the existing orb credential screens move to `/instances/:id/secrets`: `app/src/api/hooks/use-orbs.ts:386`–`:401`, `app/src/routes/_main/observatory/orbs/$orbId.tsx:155` and `:372`, and `app/src/api/wiring.test.ts:30`. The form edits the instance's current release, never a historical one being viewed.
+  - The deploy screen asks for an orb per `orb` handle, from the sector's orbs whose network thread matches. The strategy builder stops writing orb ids into the file.
+- **Docs:**
+  - `uses-inputs-rooms.mdx`: an orb handle names a network thread, and the deployment picks the orb.
+  - `strategies.mdx`: bindings at deploy.
+  - The rooms overview: scoped by instance, no `{orb}` hole, threads listen to `clock.*` only.
+  - Bindings and secrets: by instance.
+  - `store`: public data only, versioned writes, the thread's own format.
+  - The sector and orb concept pages: installed threads and their instances.
+  - The glossary: "instance".
+
+Gone after this step:
+- `composer/orb-ref.ts` whole (`bindOrbs`, `boundFile`, `withOrbIds`, `orbIdsOfFile`, `orbNetworkThread`), and the app's `bindDocOrbs` and `orbIdsOfDoc`.
+- `resolveThreadFromUses`; the first-lane query in `manager.ts` and its copy at `reflex/commands.ts:932`.
+- Every `orb_id: 0` and `sector_id: 0` sentinel, in valuation, studio, reads, declared and sandboxes.
+- Tables `threads`, `deployment_lanes`, `secrets`, `thread_storage`. (`sector_threads` and `thread_store` stay.)
+- The three copies of the candle helper in `threads/*/logic/market.js`.
+- The uncommitted `0050-sector-thread-bindings` migration, its two tables, and the `/sectors/:id/threads/:sub/secrets` routes. They're never committed.
+- `Caller`'s thread form and its `calls` check, the manifest's `calls`, the kit's `call()` export and `docs/reference/threads/kit/call.mdx`.
+- `/orbs/:id/secrets`, replaced by the instance route.
+
+**Spikes.**
+1. *How many saved template versions name an orb by id?* Count them in a copy of a dev database. Decides: whether the rehash needs a step of its own.
+2. *Does the startup re-encryption read and reseal every row of `secrets` in a copy of a dev database?* Run it against a copy with the real keychain. Decides: whether a missing or rotated keychain entry needs handling.
+3. *Does each engine (local, Openfort, ZeroDev) accept a caller-supplied batch id, or must the host map it to the engine's own handle?* Read each engine's `sendCalls` path. Decides: whether `request_id` is passed through or stored beside the engine's handle.
+
+**Sub-steps.** Each is its own commit, with its tests run one file at a time and logged under `context/reports/12.6<x>-*.log`. The full suite runs once, at the end of 12.6e.
+- [x] **12.6a, the `hsk-chain` order book.** Worker 4: the kit's `record()`, `hsk-chain`, `binance-testnet`, `truemarkets-uat`, the provider's caller-supplied id. Worker 3: `wallet_sends.request_id`, `getCallsStatus` by it, and the migration that splits the old row. Ships now; doesn't wait on decision 71.
+- [ ] **12.6b, the data, the resolver and secrets.** Worker 3:
+  - the migration (instances, bindings, instance secrets with the startup re-encryption, instance storage, the `actions` rebuild);
+  - instances written where orbs are made and threads installed;
+  - `followInstalled` moving `instances.release_hash`;
+  - `targetOf`, used by the manager, gather, effects, the door and the scout;
+  - `deliverTool` in one branch and `Caller` without threads;
+  - the public worker for Studio and valuation;
+  - `/instances/:id/secrets` with its refusals;
+  - the journal schema;
+  - dropping the uncommitted 0050 work.
+- [ ] **12.6c, rooms, the composer and workers.** Worker 4: `packages/composer` (`{ key, from, room, last }`, `DataEvent.key`, `room_aliases` as a list). Worker 3: rooms keyed by `(instance_id, room)`, the runtime subscribing once per pair and handing out by key, `{orb}` gone with `paperRoom`, `HOST_ROOMS` and the room schemas, workers keyed by instance, the cold start from `onWanted`, and stopping the old worker before the new one on an upgrade.
+- [ ] **12.6d, the store and the kit helper.** Worker 3: `thread_store.version` and the versioned put in `storeRoute`. Worker 4: the one candle helper in the kit, the three `market.js` copies deleted, `call()` gone, every thread's `agx test`.
+- [ ] **12.6e, the app and docs.** Worker 4: the deploy screen's orb picks, the builder writing no orb ids, every credential screen on `/instances/:id/secrets`, and the docs listed above.
+
+**Waits on you.** Nothing — decision 71 approved 2026-12-05.
+
+**Done when.** Each of these is a test that fails on today's code and passes after:
+- **12.6a, the order book, on a stub wallet:**
+  - two trades sent together on one orb, then `status` for each, find both orders. Today the first answers `not_found`.
+  - the wallet accepts a swap, the worker is stopped before it saves the reply, and the host restarts. `status` recovers that same send, and the wallet saw exactly one submission (Astra).
+  - a `cancel` that wins before the send: the wallet sees zero sends, and `trade` refuses.
+  - a `trade` that wins: `cancel` never answers "cancelled".
+  - orb B's `status` for orb A's action answers `not_found`.
+  - the migration puts each order of a saved shared book into its own orb's storage.
+- **12.6b:**
+  - **Two orbs, one venue (calls and effects):** one sector, two `hsk-chain` orbs, one strategy with `main` → A and `hedge` → B on their own stub nodes. `main.statement` and `hedge.statement` return each orb's own balance; an effect on `hedge` reaches B's worker; the door admits `hedge`'s trade against B.
+  - **Installed with no orbs:** installing a network thread in a sector with no orbs succeeds, shows in `GET /sectors/:id/threads`, survives a restart, and lets you make the first and second orbs on it.
+  - **One thread, two sectors:** the same data thread in two sectors with different secrets. Each worker reads only its own secret and storage.
+  - **Secrets:**
+    - an orb secret sealed under the old binding decrypts after the migration and is resealed in `instance_secrets`;
+    - a data thread's secret writes a valid `journal.secret-stored` entry without `orb_id: 0`;
+    - `PUT` and `DELETE /instances/:id/secrets/:name` refuse an archived sector, an archived orb, or an instance no longer installed.
+  - **Refusals, each in its own words:**
+    - a deploy without an orb for an `orb` handle;
+    - an orb from another sector, or with the wrong network thread;
+    - a public-worker call to a tool that needs a secret.
+  - **Upgrade:** a new release keeps the instance id, bindings, secrets and storage.
+- **12.6c:**
+  - **Two orbs, one venue (rooms):** with the strategy above subscribing to `acct_main` (`from: "main"`, `statement.{thread}`) and `acct_hedge` (`from: "hedge"`), each key receives its own orb's statement without overwriting the other. One feed bound under two keys delivers to both.
+  - **Two sectors:** a room published in one sector never reaches a listener in the other.
+  - **Cold start and sharing:**
+    - after a host restart, a deployment subscribing to a data thread's room starts its worker;
+    - four deployments on that instance share one worker;
+    - stopping one leaves it running for the other three;
+    - stopping the last lets it idle out as today.
+  - **Upgrade:** the old worker has stopped before the new one answers.
+  - **The money path isn't held up:** holding a slow `clock.5s` read open on a worker doesn't delay a `trade` or `cancel` on the same worker.
+- **12.6d:**
+  - two workers writing bars with different times into the same chunk keep every bar;
+  - a stale `put` is refused;
+  - testnet and mainnet bars of the same pair never share a key;
+  - a replay can't write the store.
+- **12.6e:** the deploy screen offers only matching orbs from the sector; the builder's saved file names no orb id; the orb credential screen and the data-thread form both save through `/instances/:id/secrets`.
+- **At the end:**
+  - **The grep:** `host-old/src` has no `bindOrbs`, `resolveThreadFromUses`, `deployment_lanes`, `thread_storage`, `orb_id: 0`, `sector_id: 0` or `calls:` left, and the manifest schema has no `calls`.
+  - **The full suite**, once;
+  - `agx test` for every thread in `threads/`;
+  - `rules.test.ts`;
+  - `bunx tsc --noEmit` for the host, the app and each package;
+  - `cargo test` in `packages/composer`.
 
 #### 12.4a A `together` group: positions on two orbs that open and close as one
 
@@ -1256,7 +1465,7 @@ What is built, how you reach it today, and which step finishes it. A row leaves 
 | Installing and trusting a release | `GET /threads`, `POST /threads/:id/trust`, `POST /threads/:id/decline`, `GET /threads/:id/ui/:sub` | the install view: account sentence, reads, `hosts`, scan flags, updates that wait | 9.2d |
 | A thread's page | `GET /threads/:id/docs` | README, CHANGELOG and icon read from the hash-checked files; the screen renders markdown without HTML or remote images. Still owes: images from the release's own files in a README | 9.2d |
 | Revoking a release | `POST /threads/:id/revoke` | A revoke of a real position on the testnet | 9.6a |
-| Secrets | `PUT /orbs/:id/secrets/:sub`, `GET /orbs/:id/secrets` | the app's own field, asked for by a `connect` panel; the route's `:sub` renamed `:name`, as `secrets.mdx` writes it | 13.4 |
+| Secrets | `PUT /orbs/:id/secrets/:sub`, `GET /orbs/:id/secrets` | replaced by `/instances/:id/secrets` for both orbs and data threads (12.6b); the app's own field asked for by a `connect` panel (13.4); `:sub` renamed `:name`, as `secrets.mdx` writes it | 12.6, 13.4 |
 | Your price source | `GET /price_source`, `PUT /price_source` | nothing: the price-source screen, and the cleared-source sentence on revoke | — |
 | Values and balances | `POST /sectors/:id/value`, `GET /sectors/:id/value`, `GET /orbs/:id/value`, `GET /orbs/:id/balances`, `GET /sectors/:id/figures` | nothing: the views in USD with `as_of` and coverage (8.1a) and the same sums at the door (8.1b) are built, and the dashboard's six figures draw them (9.2b) | — |
 | The journal | `GET /sectors/:id/journal`, `GET /sectors/:id/stream`, `GET /missions/:id/journal`, `POST /journal/:id/feedback` | the mission on every entry, the story entries, a room per mission, and the journal as the scout's only memory. Truthful views over it | 6.7a, 6.7b, 8.1a |
@@ -1272,7 +1481,7 @@ What is built, how you reach it today, and which step finishes it. A row leaves 
 | Agents' reads | every read-only tool on the orb and of each data thread, through `call`, as evidence cut at 64 KB, recorded as `agent.read` with its tool and input in the sector's journal (6.2d) | in the mission's journal with the answer, `agentix.journal`, and a tool to listen to a room (6.7b). Showing them in the views | 6.7b, 8.1a |
 | `agx test` | `bun run agx test`, with `call` and `subscribe`: what answers, a room against its history, a `pure` tool twice (6.2d); orders through `call` as the door, and `fault-dex` on the kit (6.2e) | nothing: the report page draws a saved report | — |
 | A thread's data | rooms and `call` in the host (6.2a); each data topic typed by its `body` schema, an untyped one refused at install and every item checked at publish, and a released room's body fixed, a changed one refused at install by name (6.3b); `agentix:thread`, with the rooms and tools a capability implies (6.2b); `paper-net`, `paper-net` and `binance-testnet` on the kit, its pushed bars held in a Durable Object, the host's readers on tools and its listeners on rooms, and a kit paper account speaking on the clock (6.2c); agents and `agx test` on the same two verbs, `sandboxes.read` and the MCP client gone (6.2d); every thread on the kit, test fixtures included, and the old subjects, the old kit, MCP, the address reads and the old manifest fields gone (6.2e) | nothing | — |
-| A thread's store | `store`, a binding of its own: a thread's keys in `thread_store`, one store per thread, 100 MB (6.2c) | read-only in a test (store rule 4), when a test becomes a replay (6.10a) | 6.10a |
+| A thread's store | `store`, a binding of its own: a thread's keys in `thread_store`, one store per thread, 100 MB (6.2c) | public data only, in the thread's own format; a version per key and one kit helper for candles (12.6d); read-only in a test (6.10a) | 6.10a, 12.6 |
 | Outbound network | `hosts` in the manifest | showing them at install | 9.2d |
 | Paper orbs | `mode: paper` | report what they can't tell you. Limit orders | 8.1a, 9.4b |
 | Portfolio modes | `modes/`, and `trade` in a manifest. `spot` is built, and 16 others are specs; a trade per coin on a connection, a spot list of two checked through `each` (6.3) | A mode's test part: the test engine and the paper venue still simulate spot's fields, and `agx test`'s order checks speak spot. Showing a thread's modes at install (9.2d). Each mode as trading needs it, with its reads per kind (`marks`, `funding`, `sized_quotes`), `trade` gaining `mode` when a kind has two, its order types checked, and a kill's `flatten` for a mode that can't close at once, such as `stake` (12.1) | 6.10b, 9.2d, 12.1 |
@@ -1287,7 +1496,8 @@ What is built, how you reach it today, and which step finishes it. A row leaves 
 | 64 KB reply cap is a guess | nothing but the `instruments` tool has hit it, and it says it was cut | 10.2 |
 | A thread that can read a key can send it anywhere | accepted, by your call: trust what you install | 12.5 |
 | Dev mode with real keys | no rule, by your call | — |
-| Threads calling threads | opens, declared: a thread lists the rooms it `listens` to and the tools it `calls`, checked by the host, and a `calls` naming a money tool is refused (built in 6.2b); shown at install | 9.2d |
+| Threads calling threads | goes: no thread declares `calls`, and combining threads is a strategy's job (`docs/concepts/threads.mdx`). A thread listens only to the host's `clock.*` rooms, which is all any thread listens to today | 12.6 |
+| A close priced from another orb's quote | the last-price cache copies one orb's quote into an asset-wide entry the door can fall back on (Astra, 2026-12-04, `trading/valuation.ts`); not about identity, so not in 12.6 | — |
 | A stop firing, 30 real fills, the officer's real review, a lost reply, a reset | a longer live run | 9.6a and 9.6b |
 | A bare `start_mission` | not built: a trade you ask for is a deployment you approve | 7.1 |
 | Expectations | ranges on every order, drifts and misses in the journal, and comparing with the scout as a test | 8.2a and 8.2b |

@@ -6,7 +6,7 @@
  * stream open in its Durable Object, and publishes each bar room when a bar closes, keeping every bar in
  * its store and serving `bars` from it. Its quotes, statement and order reports go out on `clock.5s`.
  */
-import { thread, publish, publishError, Says } from "agentix:thread";
+import { thread, publish, publishError, Says, record, recorded } from "agentix:thread";
 import { assetsOfWord, barItem, barList, keep, keptBars } from "./market.js";
 import { assetOf, barsFrom, changedTradeSymbols, clockTickAt, coinOf, createClockBackoff, instrumentOf, orderRequest, reportFrom, reportFromOco, statementFrom, symbolOf, units, whyFrom } from "./binance.js";
 
@@ -205,16 +205,7 @@ async function bars({ assets, interval, from, to }, env) {
 }
 
 // ── its own record: which orders it placed, and ids it answered as not found ──
-async function record(env, change) {
-  for (let tries = 0; tries < 20; tries++) {
-    const { data, version } = await env.storage.read();
-    const next = change({ orders: {}, burned: {}, reported: {}, ...data });
-    if (await env.storage.write(next, version)) return next;
-    await new Promise((r) => setTimeout(r, Math.random() * 20 * (tries + 1)));
-  }
-  throw new Says("its own record is too busy", { kind: "venue_down" });
-}
-const recorded = async (env) => ({ orders: {}, burned: {}, reported: {}, ...(await env.storage.read()).data });
+const EMPTY_RECORD = { orders: {}, burned: {}, reported: {} };
 
 async function reportOf(env, actionId, placed) {
   if (placed.oco) {
@@ -239,18 +230,18 @@ async function reportOf(env, actionId, placed) {
 }
 
 async function status({ action_id: id }, env) {
-  const r = await recorded(env);
+  const r = await recorded(env.storage, EMPTY_RECORD);
   const placed = r.orders[id];
   if (!placed) {
     // "Not found" is final: the id can never act now, at the venue or here.
-    await record(env, (x) => ({ ...x, burned: { ...x.burned, [id]: true } }));
+    await record(env.storage, (x) => ({ ...x, burned: { ...x.burned, [id]: true } }), EMPTY_RECORD);
     return { action_id: id, state: "not_found" };
   }
   try {
     return await reportOf(env, id, placed);
   } catch (e) {
     if (e.code !== -2013) throw e;
-    await record(env, (x) => ({ ...x, burned: { ...x.burned, [id]: true } }));
+    await record(env.storage, (x) => ({ ...x, burned: { ...x.burned, [id]: true } }), EMPTY_RECORD);
     return { action_id: id, state: "not_found" };
   }
 }
@@ -260,7 +251,7 @@ let firstStatementAt = null;
 const recentTradeSymbols = new Set();
 
 async function statement(env, now) {
-  const r = await recorded(env);
+  const r = await recorded(env.storage, EMPTY_RECORD);
   const waiting = [...new Set(Object.values(r.orders).filter((o) => o.resting && !o.done).map((o) => o.symbol))];
   const [account, info, open] = await Promise.all([
     signed(env, "GET", "/api/v3/account"),
@@ -290,16 +281,22 @@ async function trade(called, env) {
   const { spot, ...envelope } = called;
   if (!spot) throw new Says(`this thread trades spot, and this trade names ${Object.keys(envelope).filter((k) => k !== "action_id").join(", ") || "no mode"}`, { kind: "refused" });
   const a = { ...envelope, ...spot };
-  const r = await recorded(env);
-  if (r.burned[a.action_id]) return refused(a, "this id was already answered as not found");
   const symbol = symbolOf(a.assets);
   const s = await symbolInfo(symbol);
   if (!s) return refused(a, `no ${a.assets.join(" / ")}`);
   // The spot order as the spec gives it (tools/trade).
   const req = orderRequest(a, symbol);
   const placed = { symbol, qty: qtso(a), resting: a.type !== "market", ...(a.type === "oco" ? { oco: true } : {}) };
-  // Written first: if the reply is lost, it is still asked about by this id, never sent twice.
-  await record(env, (x) => ({ ...x, orders: { ...x.orders, [a.action_id]: placed } }));
+  // Atomically check burned and claim before sending: if the reply is lost, it is still asked about by this id, never sent twice.
+  const claimed = await record(
+    env.storage,
+    (x) => {
+      if (x.burned[a.action_id]) return { skip: true, value: { burned: true } };
+      return { next: { ...x, orders: { ...x.orders, [a.action_id]: placed } }, value: { burned: false } };
+    },
+    EMPTY_RECORD,
+  );
+  if (claimed.burned) return refused(a, "this id was already answered as not found");
   try {
     await signed(env, req.method, req.path, req.params);
   } catch (e) {
@@ -310,19 +307,23 @@ async function trade(called, env) {
     // goes unknown (rule 3), asked about later by this id.
     if (e instanceof Says && e.kind === "venue_down") throw new Error(`the order's outcome is unknown: ${e.message}`);
     if (e instanceof Says && e.kind !== "refused") throw e;
-    await record(env, (x) => {
-      const { [a.action_id]: _, ...orders } = x.orders;
-      return { ...x, orders, burned: { ...x.burned, [a.action_id]: true } };
-    });
+    await record(
+      env.storage,
+      (x) => {
+        const { [a.action_id]: _, ...orders } = x.orders;
+        return { ...x, orders, burned: { ...x.burned, [a.action_id]: true } };
+      },
+      EMPTY_RECORD,
+    );
     return refused(a, e.message);
   }
   return reportOf(env, a.action_id, placed);
 }
 
 async function cancel(a, env) {
-  const r = await recorded(env);
+  const r = await recorded(env.storage, EMPTY_RECORD);
   const placed = r.orders[a.target];
-  if (!placed) await record(env, (x) => ({ ...x, burned: { ...x.burned, [a.target]: true } }));
+  if (!placed) await record(env.storage, (x) => ({ ...x, burned: { ...x.burned, [a.target]: true } }), EMPTY_RECORD);
   else {
     try {
       if (placed.oco) await signed(env, "DELETE", "/api/v3/orderList", { symbol: placed.symbol, listClientOrderId: a.target });
@@ -340,14 +341,14 @@ const RECENT_REPORTS = 50;
 let recentReports = [];
 
 async function sayReports(env) {
-  const r = await recorded(env);
+  const r = await recorded(env.storage, EMPTY_RECORD);
   const reports = [];
   for (const [id, placed] of Object.entries(r.orders)) {
     if (placed.done) continue;
     const report = await reportOf(env, id, placed).catch(() => null);
     if (!report || report.state === "resting") continue;
     reports.push(report);
-    await record(env, (x) => ({ ...x, orders: { ...x.orders, [id]: { ...x.orders[id], done: true } } }));
+    await record(env.storage, (x) => ({ ...x, orders: { ...x.orders, [id]: { ...x.orders[id], done: true } } }), EMPTY_RECORD);
   }
   if (!reports.length) return;
   // The room's list is the recent reports, newest first: a new one goes at index 0, so a slow listener that

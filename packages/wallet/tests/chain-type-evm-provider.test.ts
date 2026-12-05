@@ -30,7 +30,7 @@ function makeHarness(opts: {
   const network: Caip2 = opts.network ?? "eip155:177";
   const invocations = createInvocationRegistry();
   const rpcCalls: { chainId: number; method: string; params: unknown[] }[] = [];
-  const signCalls: { actionId: string; kind: string; callsCount?: number; chainId: number }[] = [];
+  const signCalls: { actionId: string; kind: string; callsCount?: number; chainId: number; requestId?: string }[] = [];
 
   let receiptToReturn: {
     logs: unknown[];
@@ -70,10 +70,11 @@ function makeHarness(opts: {
           kind: req.kind,
           callsCount: req.kind === "send_calls" ? req.calls.length : undefined,
           chainId: ctx.chainId,
+          requestId: req.kind === "send_calls" ? req.requestId : undefined,
         });
         if (req.kind === "send_calls") {
           return {
-            batchId: "0xbatch0001",
+            batchId: req.requestId ?? "0xbatch0001",
             txHash: "0x" + "ab".repeat(32),
           };
         }
@@ -366,5 +367,58 @@ describe("12.3k M1: chain-types/evm/provider (ported from wallet-binding.test.ts
     outcome = "approved";
     const res = await eip1193.request({ method: "wallet_addEthereumChain", params: [validParams] });
     expect(res).toBeNull();
+  });
+
+  test("11. wallet_sendCalls caller-supplied id is validated, forwarded as requestId, returned as { id }, and accepted by wallet_getCallsStatus", async () => {
+    const { invocations, makeEnvWallet, signCalls } = makeHarness();
+    const inv = invocations.register(TRUSTED_SCOPE.orb_id, "act_reqid", TRUSTED_SCOPE.release_hash);
+    const eip1193 = makeEnvWallet(TRUSTED_SCOPE, inv);
+
+    const requestId = "agx:act_reqid:1";
+    const sent = (await eip1193.request({
+      method: "wallet_sendCalls",
+      params: [
+        {
+          version: "2.0.0",
+          id: requestId,
+          chainId: "0xb1",
+          from: ORB_ADDRESS,
+          calls: [{ to: "0x1111111111111111111111111111111111111111", data: "0x1234" }],
+        },
+      ],
+    })) as { id: string };
+
+    expect(sent).toEqual({ id: requestId });
+    expect(signCalls).toHaveLength(1);
+    expect(signCalls[0]?.requestId).toBe(requestId);
+
+    const status = (await eip1193.request({
+      method: "wallet_getCallsStatus",
+      params: [requestId],
+    })) as { id: string; status: number };
+    expect(status.id).toBe(requestId);
+    expect(status.status).toBe(200);
+
+    // Invalid id values -> -32602
+    for (const badId of ["", 123, "x".repeat(257)]) {
+      let err: (Error & { code?: number }) | null = null;
+      try {
+        await eip1193.request({
+          method: "wallet_sendCalls",
+          params: [
+            {
+              version: "2.0.0",
+              id: badId,
+              chainId: "0xb1",
+              from: ORB_ADDRESS,
+              calls: [{ to: "0x1111111111111111111111111111111111111111", data: "0x1234" }],
+            },
+          ],
+        });
+      } catch (e) {
+        err = e as Error & { code?: number };
+      }
+      expect(err?.code).toBe(-32602);
+    }
   });
 });

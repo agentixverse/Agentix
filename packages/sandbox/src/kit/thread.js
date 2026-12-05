@@ -292,3 +292,46 @@ export class KitObject {
     return accept(this.env);
   }
 }
+
+function withEmpty(empty, data) {
+  const base = {};
+  if (empty && typeof empty === "object") {
+    for (const [k, v] of Object.entries(empty)) {
+      base[k] = v && typeof v === "object" && !Array.isArray(v) ? { ...v } : v;
+    }
+  }
+  return { ...base, ...(data ?? {}) };
+}
+
+/**
+ * Read a thread's isolated storage record merged with `empty` defaults.
+ */
+export async function recorded(storage, empty = {}) {
+  const { data } = await storage.read();
+  return withEmpty(empty, data);
+}
+
+/**
+ * Conditional compare-and-swap update on a thread's isolated storage.
+ * - If `change(cur)` throws, the error propagates immediately with no write.
+ * - If `change(cur)` returns `{ skip: true, value }`, aborts without writing and returns `value`.
+ * - If `change(cur)` returns `{ next, value? }`, writes `next` and returns `value` (or `next`).
+ * - Otherwise writes the returned object and returns it.
+ */
+export async function record(storage, change, empty = {}) {
+  for (let tries = 0; tries < 20; tries++) {
+    const { data, version } = await storage.read();
+    const cur = withEmpty(empty, data);
+    const res = change(cur);
+    if (res && typeof res === "object" && res.skip === true) {
+      return res.value;
+    }
+    const hasNext = res && typeof res === "object" && "next" in res;
+    const next = hasNext ? res.next : res;
+    if (await storage.write(next, version)) {
+      return hasNext && "value" in res ? res.value : next;
+    }
+    await new Promise((r) => setTimeout(r, Math.random() * 20 * (tries + 1)));
+  }
+  throw new Says("its own record is too busy", { kind: "venue_down" });
+}

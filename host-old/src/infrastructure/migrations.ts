@@ -1593,4 +1593,125 @@ export const MIGRATIONS: Migration[] = [
       }
     },
   },
+  {
+    id: "0050-hsk-orders-and-request-id",
+    // Step 12.6a: add nullable unique wallet_sends.request_id for EIP-5792 dedup & restart recovery,
+    // and split any legacy shared thread_store('hsk-chain', 'hsk-chain:orders:v1') row into per-orb
+    // thread_storage('hsk-chain', orb_id) keyed via actions.id -> actions.orb_id.
+    sql: `
+      ALTER TABLE wallet_sends ADD COLUMN request_id TEXT;
+      CREATE UNIQUE INDEX wallet_sends_request_id_idx ON wallet_sends (request_id) WHERE request_id IS NOT NULL;
+    `,
+    verify(db) {
+      const legacy = db
+        .query<{ value: string }, []>(
+          "SELECT value FROM thread_store WHERE thread = 'hsk-chain' AND key = 'hsk-chain:orders:v1'",
+        )
+        .get();
+
+      if (legacy) {
+        let parsed: { orders?: Record<string, unknown>; burned?: Record<string, unknown> } = {};
+        try {
+          const raw = JSON.parse(legacy.value);
+          if (raw && typeof raw === "object") parsed = raw;
+        } catch (err) {
+          console.warn(
+            `[migration 0050-hsk-orders-and-request-id] malformed hsk-chain:orders:v1 JSON, dropping: ${String(err)}`,
+          );
+        }
+
+        const byOrb = new Map<number, { orders: Record<string, unknown>; burned: Record<string, unknown> }>();
+        const bucket = (orbId: number) => {
+          let b = byOrb.get(orbId);
+          if (!b) {
+            b = { orders: {}, burned: {} };
+            byOrb.set(orbId, b);
+          }
+          return b;
+        };
+        const findOrb = db.query<{ orb_id: number }, [string]>("SELECT orb_id FROM actions WHERE id = ?");
+
+        if (parsed.orders && typeof parsed.orders === "object") {
+          for (const [actionId, order] of Object.entries(parsed.orders)) {
+            const act = findOrb.get(actionId);
+            if (!act) {
+              console.warn(
+                `[migration 0050-hsk-orders-and-request-id] dropping orphan hsk-chain order "${actionId}" (no matching actions row)`,
+              );
+              continue;
+            }
+            bucket(act.orb_id).orders[actionId] = order;
+          }
+        }
+
+        if (parsed.burned && typeof parsed.burned === "object") {
+          for (const [actionId, mark] of Object.entries(parsed.burned)) {
+            const act = findOrb.get(actionId);
+            if (!act) {
+              console.warn(
+                `[migration 0050-hsk-orders-and-request-id] dropping orphan hsk-chain burned mark "${actionId}" (no matching actions row)`,
+              );
+              continue;
+            }
+            bucket(act.orb_id).burned[actionId] = mark;
+          }
+        }
+
+        const now = Date.now();
+        const readStorage = db.query<{ data: string; version: number }, [number]>(
+          "SELECT data, version FROM thread_storage WHERE thread = 'hsk-chain' AND orb_id = ?",
+        );
+        const upsertStorage = db.query(
+          `INSERT INTO thread_storage (thread, orb_id, data, updated_at, version)
+           VALUES ('hsk-chain', ?, ?, ?, 1)
+           ON CONFLICT (thread, orb_id) DO UPDATE SET
+             data = excluded.data,
+             updated_at = excluded.updated_at,
+             version = thread_storage.version + 1`,
+        );
+
+        for (const [orbId, { orders, burned }] of byOrb) {
+          const existing = readStorage.get(orbId);
+          let merged: Record<string, unknown> = {};
+          if (existing) {
+            try {
+              const cur = JSON.parse(existing.data);
+              if (cur && typeof cur === "object") merged = cur;
+            } catch {
+              merged = {};
+            }
+          }
+          const existingOrders =
+            merged.orders && typeof merged.orders === "object" ? Object.fromEntries(Object.entries(merged.orders)) : {};
+          const existingBurned =
+            merged.burned && typeof merged.burned === "object" ? Object.fromEntries(Object.entries(merged.burned)) : {};
+          merged.orders = { ...existingOrders, ...orders };
+          merged.burned = { ...existingBurned, ...burned };
+          upsertStorage.run(orbId, JSON.stringify(merged), now);
+        }
+
+        db.run("DELETE FROM thread_store WHERE thread = 'hsk-chain' AND key = 'hsk-chain:orders:v1'");
+      }
+
+      hasColumns(db, "wallet_sends", ["request_id"]);
+      const idx = db
+        .query<{ name: string }, []>(
+          "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'wallet_sends_request_id_idx'",
+        )
+        .get();
+      if (!idx) throw new Error("0050-hsk-orders-and-request-id: wallet_sends_request_id_idx is missing");
+
+      const remaining = db
+        .query<{ key: string }, []>(
+          "SELECT key FROM thread_store WHERE thread = 'hsk-chain' AND key = 'hsk-chain:orders:v1'",
+        )
+        .get();
+      if (remaining) throw new Error("0050-hsk-orders-and-request-id: hsk-chain:orders:v1 still in thread_store");
+
+      const fkErrors = db.query("PRAGMA foreign_key_check").all();
+      if (fkErrors.length > 0) {
+        throw new Error(`0050-hsk-orders-and-request-id: foreign_key_check failed: ${JSON.stringify(fkErrors)}`);
+      }
+    },
+  },
 ];

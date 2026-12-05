@@ -8,6 +8,8 @@ let built: Promise<{ modules: Record<string, string>; paper: Record<string, stri
 const source = (file: string) => readFileSync(new URL(file, import.meta.url), "utf8");
 const core = () => source("./paper-core.js").replace('from "./fill.js"', 'from "./paper-fill.js"');
 
+export const THREAD_KIT_URL = new URL("../../../../packages/sandbox/src/kit/thread.js", import.meta.url).href;
+
 export function threadKit() {
   built ??= Promise.resolve({
     modules: { thread: source("../../../../packages/sandbox/src/kit/thread.js") },

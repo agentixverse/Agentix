@@ -2,7 +2,7 @@
  * HSK Chain spot trading thread (HashKey Chain mainnet, eip155:177) via HSKSwap.
  * Built against `agentix:thread` with `evm(env.wallet)` (build plan 12.3g).
  */
-import { thread, publish, publishError, Says, evm } from "agentix:thread";
+import { thread, publish, publishError, Says, evm, record, recorded } from "agentix:thread";
 import {
   ASSET_HSK,
   ASSET_USDT,
@@ -26,7 +26,8 @@ import {
   parseTradeLimits,
 } from "./hskswap.js";
 
-const ORDER_STORE_KEY = "hsk-chain:orders:v1";
+const emptyOrders = () => ({ orders: {}, burned: {} });
+const inFlight = new Set();
 
 function encodeBalanceOf(address) {
   return BALANCE_OF_SELECTOR + address.toLowerCase().replace(/^0x/, "").padStart(64, "0");
@@ -44,21 +45,12 @@ function assetMetaForAddress(addr) {
   return { assetId: `erc20:eip155:177:${addr}`, tokenAddr: addr, decimals: 18 };
 }
 
-async function readOrders(env) {
-  if (!env?.store) return { orders: {}, burned: {} };
-  const raw = await env.store.get(ORDER_STORE_KEY);
-  if (!raw) return { orders: {}, burned: {} };
-  try {
-    const parsed = JSON.parse(raw);
-    return { orders: parsed.orders ?? {}, burned: parsed.burned ?? {} };
-  } catch {
-    return { orders: {}, burned: {} };
-  }
-}
-
-async function saveOrders(env, state) {
-  if (!env?.store) return;
-  await env.store.put(ORDER_STORE_KEY, JSON.stringify(state));
+function isUnknownBatchError(e) {
+  return (
+    e?.code === 5730 ||
+    e?.cause?.code === 5730 ||
+    /5730|Unknown batch id/i.test(String(e?.message ?? ""))
+  );
 }
 
 function instruments() {
@@ -220,18 +212,10 @@ async function trade(called, env) {
   if (!called?.spot) {
     throw new Says("hsk-chain only supports spot trades", { kind: "refused" });
   }
-  const actionId = called.action_id;
-  const state = await readOrders(env);
-  if (state.burned[actionId]) {
-    throw new Says(`action ${actionId} was cancelled before sending`, { kind: "refused" });
-  }
-  if (state.orders[actionId]) {
-    return state.orders[actionId].report;
-  }
   if (!env?.wallet) {
     throw new Says("HSK wallet binding is not available", { kind: "unauthorized" });
   }
-
+  const actionId = called.action_id;
   const provider = evm(env.wallet, CHAIN_CAIP2);
   const accounts = await provider.request({ method: "eth_accounts", params: [] });
   const orbAddress = Array.isArray(accounts) ? accounts[0] : null;
@@ -261,16 +245,13 @@ async function trade(called, env) {
     exact,
   });
 
-  const sent = await provider.request({
-    method: "wallet_sendCalls",
-    params: [{ version: "2.0.0", chainId: CHAIN_HEX, from: orbAddress, calls }],
-  });
-  const batchId = typeof sent === "string" ? sent : sent?.id;
-
   const inMeta = assetMetaForAddress(inTokenAddr);
   const outMeta = assetMetaForAddress(outTokenAddr);
+  const requestId = `agx:${actionId}:1`;
   const rec = {
-    batch_id: batchId,
+    state: "sending",
+    request_id: requestId,
+    batch_id: null,
     orbAddress,
     side,
     assets,
@@ -284,9 +265,51 @@ async function trade(called, env) {
     minOut: minOut.toString(),
     report: null,
   };
-  // The batch is out: keep its record before anything else can fail, so `status` can always find it.
-  state.orders[actionId] = rec;
-  await saveOrders(env, state);
+
+  // Atomically check burned/existing and claim before calling wallet_sendCalls.
+  const claimed = await record(
+    env.storage,
+    (cur) => {
+      if (cur.burned[actionId]) {
+        throw new Says(`action ${actionId} was cancelled before sending`, { kind: "refused" });
+      }
+      if (cur.orders[actionId]) {
+        return { skip: true, value: { existing: cur.orders[actionId] } };
+      }
+      return {
+        next: { ...cur, orders: { ...cur.orders, [actionId]: rec } },
+        value: { existing: null },
+      };
+    },
+    emptyOrders(),
+  );
+
+  if (claimed.existing) {
+    if (claimed.existing.report) return claimed.existing.report;
+    return status({ action_id: actionId }, env);
+  }
+
+  let batchId;
+  inFlight.add(actionId);
+  try {
+    const sent = await provider.request({
+      method: "wallet_sendCalls",
+      params: [{ version: "2.0.0", id: requestId, chainId: CHAIN_HEX, from: orbAddress, calls }],
+    });
+    batchId = (typeof sent === "string" ? sent : sent?.id) ?? requestId;
+  } finally {
+    inFlight.delete(actionId);
+  }
+
+  // Persist batch_id via CAS, updating only this action's entry.
+  await record(
+    env.storage,
+    (cur) => {
+      const prev = cur.orders[actionId] ?? rec;
+      return { ...cur, orders: { ...cur.orders, [actionId]: { ...prev, batch_id: batchId } } };
+    },
+    emptyOrders(),
+  );
 
   let statusRes = { status: 100, receipts: [] };
   if (batchId) {
@@ -303,47 +326,102 @@ async function trade(called, env) {
 
   let report;
   try {
-    report = buildTradeReportFromStatus(actionId, rec, statusRes);
+    report = buildTradeReportFromStatus(actionId, { ...rec, batch_id: batchId }, statusRes);
   } catch {
     // Settled but its receipt can't be read yet: still resting, and `status` asks again.
     report = { action_id: actionId, state: "resting", side: rec.side, assets: rec.assets, simulated: false, at: Date.now() };
   }
-  rec.report = report;
-  await saveOrders(env, state);
+
+  await record(
+    env.storage,
+    (cur) => {
+      const prev = cur.orders[actionId] ?? { ...rec, batch_id: batchId };
+      return { ...cur, orders: { ...cur.orders, [actionId]: { ...prev, batch_id: batchId, report } } };
+    },
+    emptyOrders(),
+  );
   return report;
 }
 
 async function cancel(called, env) {
   const target = called?.target ?? called?.action_id;
-  const state = await readOrders(env);
-  if (!state.orders[target]) {
-    state.burned[target] = true;
-    await saveOrders(env, state);
-    return { action_id: called?.action_id ?? target, state: "cancelled", simulated: false, at: Date.now() };
+  const existing = await record(
+    env.storage,
+    (cur) => {
+      if (cur.orders[target]) {
+        return { skip: true, value: cur.orders[target] };
+      }
+      return {
+        next: { ...cur, burned: { ...cur.burned, [target]: true } },
+        value: null,
+      };
+    },
+    emptyOrders(),
+  );
+  if (existing) {
+    return existing.report ?? { action_id: called?.action_id ?? target, state: "resting", simulated: false, at: Date.now() };
   }
-  return state.orders[target].report ?? { action_id: called?.action_id ?? target, state: "resting", simulated: false, at: Date.now() };
+  return { action_id: called?.action_id ?? target, state: "cancelled", simulated: false, at: Date.now() };
 }
 
 async function status({ action_id }, env) {
-  const state = await readOrders(env);
-  const rec = state.orders[action_id];
+  let rec = (await recorded(env.storage, emptyOrders())).orders[action_id];
   if (!rec) {
-    return { action_id, state: "not_found", simulated: false, at: Date.now() };
+    rec = await record(
+      env.storage,
+      (cur) => {
+        if (cur.orders[action_id]) {
+          return { skip: true, value: cur.orders[action_id] };
+        }
+        return {
+          next: { ...cur, burned: { ...cur.burned, [action_id]: true } },
+          value: null,
+        };
+      },
+      emptyOrders(),
+    );
+    if (!rec) {
+      return { action_id, state: "not_found", simulated: false, at: Date.now() };
+    }
+  }
+  if (inFlight.has(action_id)) {
+    return { action_id, state: "resting", side: rec.side, assets: rec.assets, simulated: false, at: Date.now() };
   }
   if (!env?.wallet) {
     throw new Says("HSK wallet binding is not available", { kind: "unauthorized" });
   }
   const provider = evm(env.wallet, CHAIN_CAIP2);
+  const lookupId = rec.batch_id ?? rec.request_id;
   try {
     const res = await provider.request({
       method: "wallet_getCallsStatus",
-      params: [rec.batch_id],
+      params: [lookupId],
     });
     const report = buildTradeReportFromStatus(action_id, rec, res);
-    rec.report = report;
-    await saveOrders(env, state);
+    await record(
+      env.storage,
+      (cur) => {
+        const prev = cur.orders[action_id] ?? rec;
+        return {
+          ...cur,
+          orders: { ...cur.orders, [action_id]: { ...prev, batch_id: prev.batch_id ?? lookupId, report } },
+        };
+      },
+      emptyOrders(),
+    );
     return report;
   } catch (e) {
+    if (isUnknownBatchError(e) && !inFlight.has(action_id)) {
+      await record(
+        env.storage,
+        (cur) => {
+          const { [action_id]: _, ...orders } = cur.orders;
+          return { ...cur, orders, burned: { ...cur.burned, [action_id]: true } };
+        },
+        emptyOrders(),
+      );
+      return { action_id, state: "not_found", simulated: false, at: Date.now() };
+    }
     throw new Says(`HSK can't be reached: ${e instanceof Error ? e.message : String(e)}`, { kind: "venue_down" });
   }
 }
@@ -396,26 +474,12 @@ export function resetBarRoomState() {
   joinedBarRooms.clear();
 }
 
-export { statement, trade, status, bars };
+let clockBusy = false;
 
-export default thread({
-  serves: {
-    instruments: () => instruments(),
-    quote: (input, env) => quote(input ?? {}, env),
-    quotes: (input, env) => quotes(input ?? {}, env),
-    bars: (input, env) => bars(input ?? {}, env),
-    statement: (input, env) => statement(input, env),
-    trade: (input, env) => trade(input, env),
-    cancel: (input, env) => cancel(input, env),
-    status: (input, env) => status(input ?? {}, env),
-  },
-  onRooms(rooms) {
-    watchedRooms = Array.isArray(rooms) ? rooms : [];
-  },
-  // On each 5s clock: the orb's statement (when wallet is bound); a quote to each joined quote room;
-  // and in each joined bar room, closed bars newest-first without dropping late-indexed swaps.
-  async on(room, _body, env) {
-    if (room !== "clock.5s") return;
+async function runClockTick(env) {
+  if (clockBusy) return;
+  clockBusy = true;
+  try {
     if (env?.wallet) {
       try {
         const st = await statement({}, env);
@@ -444,5 +508,33 @@ export default thread({
         if (e instanceof Says && e.kind) publishError(name, e);
       }
     }
+  } finally {
+    clockBusy = false;
+  }
+}
+
+export { statement, trade, cancel, status, bars };
+
+export default thread({
+  serves: {
+    instruments: () => instruments(),
+    quote: (input, env) => quote(input ?? {}, env),
+    quotes: (input, env) => quotes(input ?? {}, env),
+    bars: (input, env) => bars(input ?? {}, env),
+    statement: (input, env) => statement(input, env),
+    trade: (input, env) => trade(input, env),
+    cancel: (input, env) => cancel(input, env),
+    status: (input, env) => status(input ?? {}, env),
+  },
+  onRooms(rooms) {
+    watchedRooms = Array.isArray(rooms) ? rooms : [];
+  },
+  // On each 5s clock: answer immediately and run statement/quote/bar polling asynchronously
+  // so slow RPC polls never block concurrent trade/cancel calls.
+  on(room, _body, env) {
+    if (room !== "clock.5s") return;
+    void runClockTick(env).catch((e) => {
+      console.error(`hsk-chain clock.5s failed: ${e instanceof Error ? e.message : String(e)}`);
+    });
   },
 });

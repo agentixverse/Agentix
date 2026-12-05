@@ -78,6 +78,7 @@ export interface WalletSendIntent {
   accountId: string;
   chain: Caip2;
   intentHash: string;
+  requestId?: string;
   budgetAsset?: string;
   budgetAmount?: bigint;
   handleKind?: "tx" | "userOp";
@@ -112,6 +113,7 @@ export interface PipelineStore {
     accountId: string;
     chain: Caip2;
     intentHash: string;
+    requestId?: string;
     budgetAsset?: string;
     budgetAmount?: bigint;
     maxActionBudget?: bigint;
@@ -140,6 +142,7 @@ export interface SignRequest {
   chain: Caip2;
   calls: Call[] | readonly unknown[];
   allowedContracts: readonly string[];
+  requestId?: string;
   checkContract?: string;
   delegateContract?: Hex;
   sponsor?: string;
@@ -224,6 +227,7 @@ export function createInMemoryPipelineStore(): PipelineStore & {
 } {
   const intents = new Map<string, WalletSendIntent>();
   const byHash = new Map<string, string>();
+  const byRequestId = new Map<string, string>();
   const budgetUsed = new Map<string, bigint>();
   const journal: WalletSignedJournalEntry[] = [];
   let seqCounter = 0;
@@ -232,9 +236,41 @@ export function createInMemoryPipelineStore(): PipelineStore & {
     intents,
     journal,
     reserveAndPersistIntent(input) {
+      const clearFailed = (existing: WalletSendIntent) => {
+        const suffix = `:failed:${existing.id}`;
+        if (existing.requestId && byRequestId.get(existing.requestId) === existing.id) {
+          byRequestId.delete(existing.requestId);
+        }
+        if (byHash.get(existing.intentHash) === existing.id) {
+          byHash.delete(existing.intentHash);
+        }
+        intents.set(existing.id, {
+          ...existing,
+          intentHash: `${existing.intentHash}${suffix}`,
+          ...(existing.requestId ? { requestId: `${existing.requestId}${suffix}` } : {}),
+        });
+      };
+
+      if (input.requestId) {
+        const existingByReqId = byRequestId.get(input.requestId);
+        if (existingByReqId) {
+          const existing = intents.get(existingByReqId)!;
+          if (existing.state === "failed" && !existing.handleId) {
+            clearFailed(existing);
+          } else {
+            return { intent: existing, created: false };
+          }
+        }
+      }
+
       const existingId = byHash.get(input.intentHash);
       if (existingId) {
-        return { intent: intents.get(existingId)!, created: false };
+        const existing = intents.get(existingId)!;
+        if (existing.state === "failed" && !existing.handleId) {
+          clearFailed(existing);
+        } else {
+          return { intent: existing, created: false };
+        }
       }
       if (input.budgetAmount !== undefined && input.maxActionBudget !== undefined) {
         const key = `${input.actionId}:${input.budgetAsset ?? NATIVE_TOKEN}`;
@@ -255,12 +291,16 @@ export function createInMemoryPipelineStore(): PipelineStore & {
         accountId: input.accountId,
         chain: input.chain,
         intentHash: input.intentHash,
+        ...(input.requestId ? { requestId: input.requestId } : {}),
         budgetAsset: input.budgetAsset,
         budgetAmount: input.budgetAmount,
         state: "reserved",
       };
       intents.set(intent.id, intent);
       byHash.set(input.intentHash, intent.id);
+      if (input.requestId) {
+        byRequestId.set(input.requestId, intent.id);
+      }
       return { intent, created: true };
     },
     updateIntent(id, patch) {
@@ -519,6 +559,7 @@ export function createSigningPipeline(deps: PipelineDeps) {
         accountId: req.accountId,
         chain: req.chain,
         intentHash,
+        ...(req.requestId ? { requestId: req.requestId } : {}),
         budgetAsset: action.limits?.inAsset,
         budgetAmount: action.limits?.maxIn,
         maxActionBudget: action.limits?.maxIn,

@@ -52,7 +52,7 @@ export type WalletSignContext = {
 };
 
 export type WalletSignRequest =
-  | { kind: "send_calls"; calls: WalletCall[]; chainId?: string; from?: string; capabilities?: Record<string, unknown> }
+  | { kind: "send_calls"; calls: WalletCall[]; chainId?: string; from?: string; capabilities?: Record<string, unknown>; requestId?: string }
   | { kind: "send_transaction"; call: WalletCall; from?: string }
   | { kind: "sign_typed_data"; address: string; typedData: Record<string, unknown> }
   | { kind: "personal_sign"; address: string; message: string };
@@ -501,6 +501,13 @@ export function createEvmProvider(input: {
 
         if (method === "wallet_sendCalls") {
           const req = isRecord(params[0]) ? params[0] : null;
+          let requestId: string | undefined;
+          if (req?.id !== undefined) {
+            if (typeof req.id !== "string" || req.id.length === 0 || req.id.length > 256) {
+              return { error: { code: -32602, message: "wallet_sendCalls id must be a non-empty string (<= 256 chars)" } };
+            }
+            requestId = req.id;
+          }
           const rawCalls = Array.isArray(req?.calls) ? req.calls : [];
           const calls = rawCalls.map(parseWalletCall).filter((c): c is WalletCall => c !== null);
           if (calls.length === 0) {
@@ -516,17 +523,20 @@ export function createEvmProvider(input: {
               chainId: optStr(req?.chainId),
               from: optStr(req?.from) ?? account.address,
               capabilities: isRecord(req?.capabilities) ? req.capabilities : undefined,
+              ...(requestId ? { requestId } : {}),
             });
-            const batchId = signed.batchId ?? `0x${randomUUID().replaceAll("-", "")}`;
+            const batchId = requestId ?? signed.batchId ?? `0x${randomUUID().replaceAll("-", "")}`;
             const batchKey = `${scope.orb_id}:${batchId}`;
-            const status: WalletCallsStatus = signed.status ?? {
-              version: "2.0.0",
-              id: batchId,
-              chainId: chainHex,
-              atomic: true,
-              status: 100,
-              receipts: [],
-            };
+            const status: WalletCallsStatus = signed.status
+              ? { ...signed.status, id: batchId }
+              : {
+                  version: "2.0.0",
+                  id: batchId,
+                  chainId: chainHex,
+                  atomic: true,
+                  status: 100,
+                  receipts: [],
+                };
             batchStatuses.set(batchKey, status);
             if (signed.txHash) {
               batchTxHashes.set(batchKey, signed.txHash);

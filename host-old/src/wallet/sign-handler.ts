@@ -122,6 +122,7 @@ type WalletSendRow = {
   address_id: string;
   chain: string;
   intent_hash: string;
+  request_id: string | null;
   budget_asset: string | null;
   budget_amount: string | null;
   handle_kind: string | null;
@@ -142,6 +143,7 @@ function rowToIntent(r: WalletSendRow): WalletSendIntent {
     accountId: r.address_id,
     chain: toCaip2(r.chain),
     intentHash: r.intent_hash,
+    requestId: r.request_id ?? undefined,
     budgetAsset: toOptHex(r.budget_asset),
     budgetAmount: r.budget_amount !== null ? BigInt(r.budget_amount) : undefined,
     handleKind: toHandleKind(r.handle_kind),
@@ -207,6 +209,10 @@ export function createSqlitePipelineStore(
       sets.push("sponsor = ?");
       params.push(patch.sponsor);
     }
+    if (patch.requestId !== undefined) {
+      sets.push("request_id = ?");
+      params.push(patch.requestId);
+    }
     params.push(id);
     return d.query(`UPDATE wallet_sends SET ${sets.join(", ")} WHERE id = ?${guard}`).run(...params).changes;
   }
@@ -215,6 +221,15 @@ export function createSqlitePipelineStore(
     reserveAndPersistIntent(input) {
       const d = requireDb();
       return d.transaction(() => {
+        const existingByReqId = input.requestId
+          ? d
+              .query<WalletSendRow, [string]>("SELECT * FROM wallet_sends WHERE request_id = ?")
+              .get(input.requestId)
+          : null;
+        if (existingByReqId && !(existingByReqId.state === "failed" && !existingByReqId.handle_id)) {
+          return { intent: rowToIntent(existingByReqId), created: false };
+        }
+
         const existing = d
           .query<WalletSendRow, [string]>("SELECT * FROM wallet_sends WHERE intent_hash = ?")
           .get(input.intentHash);
@@ -240,8 +255,25 @@ export function createSqlitePipelineStore(
         }
 
         // Preserve failed intent records (they may have paid gas) by marking them superseded
-        // and suffixing their intent_hash so the retry can insert a fresh row.
-        if (existing && existing.state === "failed") {
+        // and suffixing their unique keys so a clean retry can insert a fresh row.
+        if (existingByReqId && existingByReqId.state === "failed" && !existingByReqId.handle_id) {
+          const sameRow = existing?.id === existingByReqId.id;
+          d.query(
+            sameRow
+              ? "UPDATE wallet_sends SET state = 'superseded', request_id = ?, intent_hash = ?, updated_at = ? WHERE id = ?"
+              : "UPDATE wallet_sends SET state = 'superseded', request_id = ?, updated_at = ? WHERE id = ?",
+          ).run(
+            ...(sameRow
+              ? [
+                  `${existingByReqId.request_id}:failed:${existingByReqId.id}`,
+                  `${existingByReqId.intent_hash}:failed:${existingByReqId.id}`,
+                  Date.now(),
+                  existingByReqId.id,
+                ]
+              : [`${existingByReqId.request_id}:failed:${existingByReqId.id}`, Date.now(), existingByReqId.id]),
+          );
+        }
+        if (existing && existing.state === "failed" && existing.id !== existingByReqId?.id) {
           d.query(
             "UPDATE wallet_sends SET state = 'superseded', intent_hash = ?, updated_at = ? WHERE id = ?",
           ).run(`${existing.intent_hash}:failed:${existing.id}`, Date.now(), existing.id);
@@ -258,9 +290,9 @@ export function createSqlitePipelineStore(
 
         d.query(
           `INSERT INTO wallet_sends (
-             id, action_id, seq, address_id, chain, intent_hash,
+             id, action_id, seq, address_id, chain, intent_hash, request_id,
              budget_asset, budget_amount, state, created_at, updated_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'reserved', ?, ?)`,
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'reserved', ?, ?)`,
         ).run(
           id,
           input.actionId,
@@ -268,6 +300,7 @@ export function createSqlitePipelineStore(
           input.accountId,
           input.chain,
           input.intentHash,
+          input.requestId ?? null,
           input.budgetAsset ?? NATIVE_TOKEN,
           input.budgetAmount !== undefined ? input.budgetAmount.toString() : null,
           now,
@@ -595,6 +628,7 @@ export function createHostSignHandler(deps: HostSignHandlerDeps) {
       },
     });
 
+    const requestId = request.kind === "send_calls" ? request.requestId : undefined;
     const outcome = await pipeline.sign({
       actionId: ctx.actionId,
       account,
@@ -604,8 +638,10 @@ export function createHostSignHandler(deps: HostSignHandlerDeps) {
       allowedContracts,
       checkContract: chainInfo?.checkContract,
       delegateContract: chainInfo?.delegateContract,
+      ...(requestId ? { requestId } : {}),
     });
 
+    const batchId = requestId ?? outcome.handleId;
     const chainIdHex = `0x${(Number.isFinite(reqChainId) ? reqChainId : ctx.chainId).toString(16)}`;
     let callsStatus: WalletCallsStatus | undefined;
     const settledAs = settledStateOf(outcome.status.state);
@@ -622,7 +658,7 @@ export function createHostSignHandler(deps: HostSignHandlerDeps) {
       }
       callsStatus = {
         version: "2.0.0",
-        id: outcome.handleId,
+        id: batchId,
         chainId: chainIdHex,
         atomic: true,
         status: settledAs === "confirmed" ? 200 : 500,
@@ -631,7 +667,7 @@ export function createHostSignHandler(deps: HostSignHandlerDeps) {
     }
 
     return {
-      batchId: outcome.handleId,
+      batchId,
       txHash: outcome.txHash,
       ...(callsStatus ? { status: callsStatus } : {}),
     };
@@ -771,15 +807,15 @@ export function createHostSignHandler(deps: HostSignHandlerDeps) {
         const db = deps.db();
         if (!db) return null;
         const ws = db
-          .query<WalletSendRow & { engine_connection_id: string }, [number, string, string, string]>(
+          .query<WalletSendRow & { engine_connection_id: string }, [number, string, string, string, string]>(
             `SELECT ws.*, oa.engine_connection_id
              FROM wallet_sends ws
              JOIN orb_addresses oa ON oa.id = ws.address_id
-             WHERE oa.orb_id = ? AND (ws.handle_id = ? OR ws.tx_hash = ? OR ws.id = ?)
+             WHERE oa.orb_id = ? AND (ws.handle_id = ? OR ws.tx_hash = ? OR ws.id = ? OR ws.request_id = ?)
              ORDER BY ws.created_at DESC
              LIMIT 1`,
           )
-          .get(orbId, batchId, batchId, batchId);
+          .get(orbId, batchId, batchId, batchId, batchId);
         if (!ws) return null;
 
         const intent = rowToIntent(ws);

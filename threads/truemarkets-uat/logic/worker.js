@@ -2,7 +2,7 @@
  * True Markets UAT thread worker on `agentix:thread`.
  * Uses Own-Account API Key auth (EC P-256 / ES256) — never `TM-On-Behalf-Of`.
  */
-import { thread, publish, publishError, Says } from "agentix:thread";
+import { thread, publish, publishError, Says, record, recorded } from "agentix:thread";
 import { assetsOfWord, barItem, barList, keep, msOf } from "./market.js";
 import {
   DEFAULT_HOST,
@@ -233,16 +233,7 @@ async function bars({ assets, interval, from, to }, env) {
 }
 
 // ── isolated storage for order tracking ──────────────
-async function record(env, change) {
-  for (let tries = 0; tries < 20; tries++) {
-    const { data, version } = await env.storage.read();
-    const next = change({ orders: {}, burned: {}, ...data });
-    if (await env.storage.write(next, version)) return next;
-    await new Promise((r) => setTimeout(r, Math.random() * 20 * (tries + 1)));
-  }
-  throw new Says("its own record is too busy", { kind: "venue_down" });
-}
-const recorded = async (env) => ({ orders: {}, burned: {}, ...(await env.storage.read()).data });
+const EMPTY_RECORD = { orders: {}, burned: {} };
 
 // ── account & trading ────────────────────────────────
 async function statement(env, now) {
@@ -267,17 +258,17 @@ async function reportOf(env, actionId, placed) {
 }
 
 async function status({ action_id: id }, env) {
-  const r = await recorded(env);
+  const r = await recorded(env.storage, EMPTY_RECORD);
   const placed = r.orders[id];
   if (!placed) {
-    await record(env, (x) => ({ ...x, burned: { ...x.burned, [id]: true } }));
+    await record(env.storage, (x) => ({ ...x, burned: { ...x.burned, [id]: true } }), EMPTY_RECORD);
     return { action_id: id, state: "not_found" };
   }
   try {
     return await reportOf(env, id, placed);
   } catch (e) {
     if (e.status === 404) {
-      await record(env, (x) => ({ ...x, burned: { ...x.burned, [id]: true } }));
+      await record(env.storage, (x) => ({ ...x, burned: { ...x.burned, [id]: true } }), EMPTY_RECORD);
       return { action_id: id, state: "not_found" };
     }
     throw e;
@@ -303,12 +294,17 @@ async function trade(called, env) {
     );
   }
   const a = { ...envelope, ...spot };
-  const r = await recorded(env);
-  if (r.burned[a.action_id]) return refused(a, "this id was already answered as not found");
-
   const payload = orderPayloadFrom(a);
   const placed = { qty: qtso(a), resting: a.type !== "market", order_id: null };
-  await record(env, (x) => ({ ...x, orders: { ...x.orders, [a.action_id]: placed } }));
+  const claimed = await record(
+    env.storage,
+    (x) => {
+      if (x.burned[a.action_id]) return { skip: true, value: { burned: true } };
+      return { next: { ...x, orders: { ...x.orders, [a.action_id]: placed } }, value: { burned: false } };
+    },
+    EMPTY_RECORD,
+  );
+  if (claimed.burned) return refused(a, "this id was already answered as not found");
 
   let created;
   try {
@@ -318,10 +314,14 @@ async function trade(called, env) {
     // connection or a 5xx can't promise that, so it is thrown plain and the action stays unknown (rule 3).
     if (e instanceof Says && e.kind === "venue_down") throw new Error(e.message);
     if (e instanceof Says && e.kind !== "refused") throw e;
-    await record(env, (x) => {
-      const { [a.action_id]: _, ...orders } = x.orders;
-      return { ...x, orders, burned: { ...x.burned, [a.action_id]: true } };
-    });
+    await record(
+      env.storage,
+      (x) => {
+        const { [a.action_id]: _, ...orders } = x.orders;
+        return { ...x, orders, burned: { ...x.burned, [a.action_id]: true } };
+      },
+      EMPTY_RECORD,
+    );
     return refused(a, e.message);
   }
 
@@ -329,7 +329,7 @@ async function trade(called, env) {
   const orderId = order?.id ?? order?.order_id ?? null;
   if (orderId) {
     placed.order_id = String(orderId);
-    await record(env, (x) => ({ ...x, orders: { ...x.orders, [a.action_id]: placed } }));
+    await record(env.storage, (x) => ({ ...x, orders: { ...x.orders, [a.action_id]: placed } }), EMPTY_RECORD);
   }
 
   // Handle 2-step execution if True Markets returns unsigned payloads to sign & execute.
@@ -354,10 +354,10 @@ async function trade(called, env) {
 }
 
 async function cancel(a, env) {
-  const r = await recorded(env);
+  const r = await recorded(env.storage, EMPTY_RECORD);
   const placed = r.orders[a.target];
   if (!placed) {
-    await record(env, (x) => ({ ...x, burned: { ...x.burned, [a.target]: true } }));
+    await record(env.storage, (x) => ({ ...x, burned: { ...x.burned, [a.target]: true } }), EMPTY_RECORD);
   } else if (placed.order_id) {
     try {
       await authed(env, "DELETE", `/v1/gateway/orders/${encodeURIComponent(placed.order_id)}`);
@@ -386,14 +386,14 @@ async function sayStatement(env, tickAt) {
 }
 
 async function sayReports(env) {
-  const r = await recorded(env);
+  const r = await recorded(env.storage, EMPTY_RECORD);
   const reports = [];
   for (const [id, placed] of Object.entries(r.orders)) {
     if (placed.done) continue;
     const report = await reportOf(env, id, placed).catch(() => null);
     if (!report || report.state === "resting") continue;
     reports.push(report);
-    await record(env, (x) => ({ ...x, orders: { ...x.orders, [id]: { ...x.orders[id], done: true } } }));
+    await record(env.storage, (x) => ({ ...x, orders: { ...x.orders, [id]: { ...x.orders[id], done: true } } }), EMPTY_RECORD);
   }
   if (!reports.length) return;
   recentReports = [...reports.reverse(), ...recentReports].slice(0, RECENT_REPORTS);
