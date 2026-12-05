@@ -161,6 +161,16 @@ export async function createTemplateRequest(input: {
   return data;
 }
 
+/** `DELETE /templates/:id` — soft-delete a strategy template (refused while a deployment is active). */
+export async function deleteTemplateRequest(
+  templateId: number,
+): Promise<{ id: number; deleted: boolean; deleted_at: number }> {
+  const { data } = await api.delete<{ id: number; deleted: boolean; deleted_at: number }>(
+    `/templates/${templateId}`,
+  );
+  return data;
+}
+
 /** `POST /templates/:id/copy` — copy a group between template versions/paths. */
 export async function copyGroupRequest(
   templateId: number,

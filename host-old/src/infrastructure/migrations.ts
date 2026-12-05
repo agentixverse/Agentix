@@ -2196,4 +2196,14 @@ export const MIGRATIONS: Migration[] = [
       }
     },
   },
+  {
+    // Soft-delete templates while keeping template_versions & historical deployments/missions intact.
+    id: "0055-template-deleted-at",
+    sql: `
+      ALTER TABLE templates ADD COLUMN deleted_at INTEGER;
+    `,
+    verify(db) {
+      hasColumns(db, "templates", ["deleted_at"]);
+    },
+  },
 ];

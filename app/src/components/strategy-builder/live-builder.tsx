@@ -18,13 +18,13 @@ import {
   Check,
   Code2,
   CopyPlus,
-  ExternalLink,
   GitCompare,
   MoreHorizontal,
   PowerOff,
   ShieldAlert,
   SlidersHorizontal,
   Square,
+  Trash2,
   UploadCloud,
   Loader2,
   Pause,
@@ -1347,22 +1347,23 @@ export function LiveStrategyBuilder({
                           Compare scout
                         </button>
 
-                        {selectedOrb ? (
+                        {!isNew && matchedTemplate ? (
                           <>
                             <div className="my-1 h-px bg-border/60" />
-                            <Link
-                              to="/observatory/orbs/$orbId"
-                              params={{ orbId: String(selectedOrb.id) }}
-                              onClick={() => setMenuOpen(false)}
-                              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-muted/70"
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setModal("delete");
+                                setMenuOpen(false);
+                              }}
+                              data-testid="delete-strategy"
+                              className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-destructive hover:bg-destructive/10"
                             >
-                              <ExternalLink className="size-3.5 text-muted-foreground" />
-                              Open orb ({selectedOrb.name})
-                            </Link>
+                              <Trash2 className="size-3.5" />
+                              Delete strategy
+                            </button>
                           </>
                         ) : null}
-
-                        <div className="my-1 h-px bg-border/60" />
 
                         {activeDeployment?.upgrade ? (
                           <button
@@ -1576,6 +1577,7 @@ export function LiveStrategyBuilder({
           check={check}
           testView={testView}
           sectorId={sectorId}
+          templateId={matchedTemplate?.template_id}
           versionId={savedVersionId ?? activeDeployment?.version_id}
           deployment={activeDeployment}
           orbs={orbs}
@@ -1585,6 +1587,11 @@ export function LiveStrategyBuilder({
           onDeployed={(d) => {
             refreshLive();
             nav.go({ mode: "live", deployment: d.id });
+          }}
+          onDeleted={() => {
+            void qc.invalidateQueries({ queryKey: ["templates"] });
+            toast.success(`Deleted ${doc.name}`);
+            void navigate({ to: "/observatory/strategies" });
           }}
         />
       </div>

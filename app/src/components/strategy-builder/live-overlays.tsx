@@ -8,6 +8,7 @@ import {
   ExternalLink,
   Rocket,
   ShieldAlert,
+  Trash2,
   UploadCloud,
   X,
 } from "lucide-react";
@@ -29,7 +30,7 @@ import {
   issueDismissRequest,
   type IssueRow,
 } from "@/api/hooks/use-issues";
-import { createTemplateRequest, type CheckAnswer } from "@/api/hooks/use-templates";
+import { createTemplateRequest, deleteTemplateRequest, type CheckAnswer } from "@/api/hooks/use-templates";
 import { describeProtectionPosture } from "@/strategies/strategy-metrics";
 import type { TestView } from "@/api/hooks/use-tests";
 import type { Orb } from "@/types/orb";
@@ -40,7 +41,7 @@ import { cn } from "@/utils";
 import { buildTradePayload } from "./api-extra";
 import { orbHandlesOfDoc, primaryBarInterval, primaryOrbCapability, walkStrategyTree, type BuilderNav, type StrategyDoc } from "./types";
 
-export type LiveModalKind = null | "checks" | "fidelity" | "deploy" | "upgrade" | "undeploy" | "issues";
+export type LiveModalKind = null | "checks" | "fidelity" | "deploy" | "upgrade" | "undeploy" | "delete" | "issues";
 
 const MODAL_EASE = [0.23, 1, 0.32, 1] as const;
 
@@ -104,6 +105,7 @@ export function LiveOverlays({
   check,
   testView,
   sectorId,
+  templateId,
   versionId,
   deployment,
   orbs,
@@ -111,6 +113,7 @@ export function LiveOverlays({
   issues,
   onRefreshLive,
   onDeployed,
+  onDeleted,
 }: {
   modal: LiveModalKind;
   onClose: () => void;
@@ -119,6 +122,7 @@ export function LiveOverlays({
   check: CheckAnswer | null;
   testView: TestView | null;
   sectorId?: number;
+  templateId?: number;
   versionId?: number;
   deployment: HostDeployment | null;
   orbs: Orb[];
@@ -126,6 +130,7 @@ export function LiveOverlays({
   issues: IssueRow[];
   onRefreshLive: () => void;
   onDeployed: (d: HostDeployment) => void;
+  onDeleted?: () => void;
 }) {
   return (
     <>
@@ -144,6 +149,14 @@ export function LiveOverlays({
       />
       <UpgradeModal open={modal === "upgrade"} onClose={onClose} deployment={deployment} onRefreshLive={onRefreshLive} />
       <UndeployModal open={modal === "undeploy"} onClose={onClose} deployment={deployment} onRefreshLive={onRefreshLive} />
+      <DeleteStrategyModal
+        open={modal === "delete"}
+        onClose={onClose}
+        name={doc.name}
+        templateId={templateId}
+        deployment={deployment}
+        onDeleted={onDeleted}
+      />
       <IssuesModal open={modal === "issues"} onClose={onClose} issues={issues} onRefreshLive={onRefreshLive} />
     </>
   );
@@ -912,6 +925,96 @@ function UndeployModal({ open, onClose, deployment, onRefreshLive }: { open: boo
             </div>
           </>
         )}
+      </div>
+    </ModalShell>
+  );
+}
+
+function DeleteStrategyModal({
+  open,
+  onClose,
+  name,
+  templateId,
+  deployment,
+  onDeleted,
+}: {
+  open: boolean;
+  onClose: () => void;
+  name: string;
+  templateId?: number;
+  deployment: HostDeployment | null;
+  onDeleted?: () => void;
+}) {
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (!open) setError(null);
+  }, [open]);
+
+  const confirm = async () => {
+    if (!templateId) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await deleteTemplateRequest(templateId);
+      onClose();
+      onDeleted?.();
+    } catch (err) {
+      setError(getApiErrorMessage(err, "Could not delete strategy"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <ModalShell open={open} onClose={onClose} widthClass="w-[460px] max-w-[calc(100vw-2rem)]">
+      <div className="flex items-center gap-2 border-b border-border/60 px-5 py-3.5">
+        <Trash2 className="size-4 text-destructive" />
+        <span className="font-outfit text-sm font-semibold">Delete strategy</span>
+        <button
+          type="button"
+          onClick={onClose}
+          className="relative ml-auto rounded-md p-1 text-muted-foreground transition-colors after:absolute after:-inset-2 after:content-[''] hover:bg-muted hover:text-foreground"
+          aria-label="close"
+        >
+          <X className="size-4" />
+        </button>
+      </div>
+      <div className="space-y-4 p-5 text-[13px]">
+        <p className="text-muted-foreground">
+          Remove <span className="font-medium text-foreground">{name}</span> from your strategies list. Past mission
+          history stays readable.
+        </p>
+        {deployment ? (
+          <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-[12px] text-amber-700 dark:text-amber-300">
+            Deployment #{deployment.id} ({deployment.state}) is still active. Undeploy it before deleting this
+            strategy.
+          </div>
+        ) : null}
+        {error ? (
+          <div className="rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-[12px] text-destructive">
+            {error}
+          </div>
+        ) : null}
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-xl border border-border/80 bg-card px-3.5 py-2 text-xs font-medium transition-[background-color,transform] duration-150 hover:bg-muted/60 active:scale-[0.97]"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={busy || !templateId || Boolean(deployment)}
+            onClick={() => void confirm()}
+            data-testid="confirm-delete-strategy"
+            className="rounded-xl bg-destructive px-4 py-2 text-xs font-semibold text-destructive-foreground transition-[opacity,transform] duration-150 hover:opacity-92 active:scale-[0.97] disabled:opacity-40"
+          >
+            {busy ? "Deleting…" : "Delete strategy"}
+          </button>
+        </div>
       </div>
     </ModalShell>
   );

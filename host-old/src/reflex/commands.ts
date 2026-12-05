@@ -1049,11 +1049,16 @@ export function listTemplateFiles(db: Database, opts: { sectorId?: number } = {}
   const templateOf = new Map(
     (db.query("SELECT id, template_id FROM template_versions").all() as { id: number; template_id: number }[]).map((v) => [v.id, v.template_id]),
   );
+  const deletedTemplates = new Set(
+    db.query<{ id: number }, []>("SELECT id FROM templates WHERE deleted_at IS NOT NULL").all().map((t) => t.id),
+  );
   const byHash = new Map<
     string,
     { file: unknown; name: string; sectors: Set<number>; created_at: number; orb_id: number; template_id: number; pairs: { via: string; assets: string[]; mode: string }[] }
   >();
   for (const r of rows) {
+    const tid = templateOf.get(r.version_id) ?? 0;
+    if (tid && deletedTemplates.has(tid)) continue;
     let file: unknown;
     try {
       file = JSON.parse(r.file);
@@ -1084,6 +1089,7 @@ export function listTemplateFiles(db: Database, opts: { sectorId?: number } = {}
            JOIN template_versions tv ON tv.id = (
              SELECT id FROM template_versions WHERE template_id = t.id AND file IS NOT NULL AND file <> '' ORDER BY id DESC LIMIT 1
            )
+           WHERE t.deleted_at IS NULL
            ORDER BY t.id`,
         )
         .all(),
@@ -1463,6 +1469,39 @@ export function createTemplateFile(db: Database, c: { command_id: string; name: 
     const version = saveStrategyVersionNow(db, t.id, c.file);
     return { created: true, template: { id: t.id, version_id: version.id, hash: version.hash }, state: templateState(db, t.id) };
   }).immediate();
+}
+
+/**
+ * Soft-deletes a strategy template so it disappears from the catalog while historical deployments,
+ * tests, and missions keep their version references intact. Refuses while any non-stopped deployment
+ * still runs on a version of this template.
+ */
+export function deleteTemplateFile(db: Database, templateId: number) {
+  const existing = row(
+    z.object({ id: z.number(), name: z.string(), deleted_at: z.number().nullable() }),
+    db.query("SELECT id, name, deleted_at FROM templates WHERE id = ?").get(templateId),
+  );
+  if (!existing) throw new Refusal(404, `no template ${templateId}`);
+  if (existing.deleted_at !== null) {
+    return { id: existing.id, deleted: true, deleted_at: existing.deleted_at };
+  }
+  const active = row(
+    z.object({ id: z.number(), state: z.string() }),
+    db
+      .query(
+        `SELECT d.id, d.state FROM deployments d
+         JOIN template_versions tv ON tv.id = d.version_id
+         WHERE tv.template_id = ? AND d.state != 'stopped'
+         ORDER BY d.id LIMIT 1`,
+      )
+      .get(templateId),
+  );
+  if (active) {
+    throw new Refusal(409, `undeploy deployment #${active.id} (${active.state}) before deleting this strategy`);
+  }
+  const deletedAt = Date.now();
+  db.query("UPDATE templates SET deleted_at = ? WHERE id = ?").run(deletedAt, templateId);
+  return { id: existing.id, deleted: true, deleted_at: deletedAt };
 }
 
 /** A template version's strategy file, or null for a version from before templates were files. */

@@ -16,7 +16,7 @@ import type { Sandboxes } from "../sandbox/sandboxes";
 import { AssetId, isOneOf, Money, MoneyWire, row, rows, stopIfBroken } from "@agentix/kernel";
 import { NoValue, priceSource, setPriceSource, type Valuation } from "../trading/valuation";
 import { createMoneyViews, type Price } from "../trading/figures";
-import { approveDeployment, approveProposal, approveUpgrade, copyGroup, createDeployment, createFromAsk, createTemplateFile, fileOfVersion, openValuesOfFile, declineDeployment, deploymentChat, deploymentView, existingDeployment, holdUpgrade, listDeployments, listTemplateFiles, readDeployment, pauseDeployment, rejectProposal, resumeDeployment, saveGroupAsTemplate, templateChat, undeployDeployment } from "../reflex/commands";
+import { approveDeployment, approveProposal, approveUpgrade, copyGroup, createDeployment, createFromAsk, createTemplateFile, deleteTemplateFile, fileOfVersion, openValuesOfFile, declineDeployment, deploymentChat, deploymentView, existingDeployment, holdUpgrade, listDeployments, listTemplateFiles, readDeployment, pauseDeployment, rejectProposal, resumeDeployment, saveGroupAsTemplate, templateChat, undeployDeployment } from "../reflex/commands";
 import { COSTS, createTest, type CostSettings, moveTest, sweepCombinations } from "../reflex/studio";
 import { intervalMs, type Bar } from "../reflex/bars";
 import { marketThread } from "../reflex/lanes";
@@ -540,6 +540,9 @@ export function serve(api: Api) {
         const asked = await body(CreateTemplateFile);
         const r = createTemplateFile(db, asked);
         return json({ ...r.template, state: r.state }, r.created ? 201 : 200);
+    },
+    "DELETE /templates/:id": async ({ db, num, at }) => {
+        return json(deleteTemplateFile(db, num(at)));
     },
     "GET /templates": async ({ db, req, trading }) => {
         // The studio's list (build plan 9.2e): one entry per distinct strategy file across deployments,
