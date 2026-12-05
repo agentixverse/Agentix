@@ -89,7 +89,7 @@ export async function testThread(folder: string, o: TestOptions = {}): Promise<T
     const log = (event: string, detail?: Record<string, unknown>) => {
       if (event === "kit-publish-refused") refused.push(`${String(detail?.room)}: ${String(detail?.reason)}`);
     };
-    const { sandboxes: sb, rooms, tools } = sandboxesWithKit({ dataDir, db: () => db, log, secrets, offline });
+    const { sandboxes: sb, rooms, tools } = sandboxesWithKit({ dataDir, db: () => db, log, secrets, offline, storeReadOnly: offline });
     worlds.push({ sb, close: () => db.close() });
     const needsPaperSector = o.paper || simulated;
     const { sector } = createSector(db, { command_id: "agx-sector", name: "agx", mode: needsPaperSector ? "paper" : "live" });

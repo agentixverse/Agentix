@@ -6,8 +6,7 @@
  * stream open in its Durable Object, and publishes each bar room when a bar closes, keeping every bar in
  * its store and serving `bars` from it. Its quotes, statement and order reports go out on `clock.5s`.
  */
-import { thread, publish, publishError, Says, record, recorded } from "agentix:thread";
-import { assetsOfWord, barItem, barList, keep, keptBars } from "./market.js";
+import { thread, publish, publishError, Says, record, recorded, assetsOfWord, barItem, barList, keep, keptBars } from "agentix:thread";
 import { assetOf, barsFrom, changedTradeSymbols, clockTickAt, coinOf, createClockBackoff, instrumentOf, orderRequest, reportFrom, reportFromOco, statementFrom, symbolOf, units, whyFrom } from "./binance.js";
 
 const HOST = "https://testnet.binance.vision";
@@ -201,7 +200,7 @@ async function venueBars(assets, interval, from, to) {
 
 async function bars({ assets, interval, from, to }, env) {
   if (!UNITS[interval?.slice(-1)] || !(from < to)) throw new Says("interval, from and to are required", { kind: "refused" });
-  return keptBars(env.store, { assets, interval, from, to }, (lo, hi) => venueBars(assets, interval, lo, hi));
+  return keptBars(env.store, { source: "binance-testnet", assets, interval, from, to }, (lo, hi) => venueBars(assets, interval, lo, hi));
 }
 
 // ── its own record: which orders it placed, and ids it answered as not found ──
@@ -408,7 +407,7 @@ async function heardKline(env, message) {
     if (r.interval !== k.i || symbolOf(assets) !== k.s) continue;
     const step = stepOf(k.i);
     const item = barItem(k.t, step, { open: Number(k.o), high: Number(k.h), low: Number(k.l), close: Number(k.c), volume: Number(k.v) });
-    await keep(env.store, { assets, interval: k.i }, [item]);
+    await keep(env.store, { source: "binance-testnet", assets, interval: k.i }, [item]);
     const list = await bars({ assets, interval: k.i, from: k.t - (r.last - 1) * step, to: k.t + step }, env);
     publish(r.name, ...barList(list, r.last));
   }

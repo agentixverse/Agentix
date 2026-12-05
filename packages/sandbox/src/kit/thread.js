@@ -8,16 +8,14 @@
  *   host → thread   `rooms`   which of its rooms have listeners, each with its `last`  → onRooms(rooms, env)
  *                   `list`    a room's list, newest first (or an error), with its times → on(room, body, env, error, at)
  *                   `call`    a call to one of its tools, with an `id`                 → answered with `answer`
- *                   `answer`  the answer to a call of its own, by `id`
  *   thread → host   `publish` a list, newest first (or an error), in one of its rooms, with its times
- *                   `call`    a call of its own, to a tool in `calls`, with an `id`
  *                   `answer`  the answer to the host's call, by `id`
  *                   `subscribe` a raised `last` on a room in `listens`
  *
  * The thread never sees the socket. Everything it does happens while it handles a message from the host,
  * so every send is on the same connection.
  *
- * Build plan 6.2b. Spec: kit/overview, kit/thread, kit/publish, kit/subscribe, kit/call, kit/says.
+ * Build plan 6.2b. Spec: kit/overview, kit/thread, kit/publish, kit/subscribe, kit/says.
  */
 
 /** Thrown to say why a thread can't answer, in one of its four kinds (kit/says). */
@@ -34,8 +32,6 @@ const KINDS = new Set(["rate_limited", "unauthorized", "venue_down", "refused"])
 let socket = null;
 // What a thread in front may stop: on a paper orb the paper venue speaks for money, not the thread behind it.
 let guard = null;
-let nextId = 1;
-const waiting = new Map();
 
 // A message past one frame goes as parts, `{ t: "part", id, i, of, s }`, and is joined at the other end.
 const PART_CHARS = 512 * 1024;
@@ -90,15 +86,6 @@ export function publishError(room, error) {
 export function subscribe(room, { last } = {}) {
   if (!Number.isSafeInteger(last) || last < 1) throw new TypeError("last must be a whole number from 1");
   send({ t: "subscribe", room, last });
-}
-
-/** Asks a tool named in `calls`, and gives its answer; a failure is thrown as `Says` with its kind (kit/call). */
-export function call(tool, input) {
-  const id = nextId++;
-  return new Promise((resolve, reject) => {
-    waiting.set(id, { resolve, reject });
-    send({ t: "call", id, tool, input });
-  });
 }
 
 const INVOCATION = Symbol("agentix.wallet.invocation");
@@ -231,12 +218,6 @@ export function thread(definition) {
       } catch (error) {
         send({ t: "answer", id: message.id, error: said(error) });
       }
-    } else if (message.t === "answer") {
-      const w = waiting.get(message.id);
-      if (!w) return;
-      waiting.delete(message.id);
-      if (message.error) w.reject(new Says(message.error.message, message.error));
-      else w.resolve(message.output);
     }
   }
 
@@ -274,8 +255,6 @@ function accept(env) {
   });
   server.addEventListener("close", () => {
     if (socket === server) socket = null;
-    for (const w of waiting.values()) w.reject(new Says("the host went away", { kind: "venue_down" }));
-    waiting.clear();
   });
   return new Response(null, { status: 101, webSocket: client });
 }
@@ -334,4 +313,141 @@ export async function record(storage, change, empty = {}) {
     await new Promise((r) => setTimeout(r, Math.random() * 20 * (tries + 1)));
   }
   throw new Says("its own record is too busy", { kind: "venue_down" });
+}
+
+// ── Shared market / candle helper on versioned `env.store` ───────────────────
+
+const BAR_UNITS = { s: 1_000, m: 60_000, h: 3_600_000, d: 86_400_000, w: 604_800_000 };
+const BAR_CHUNK = 500;
+
+/** Duration of a bar interval (e.g. "1m", "1h", "1d") in milliseconds. */
+export const msOf = (interval) => Number(interval.slice(0, -1)) * BAR_UNITS[interval.slice(-1)];
+
+/** The asset list a room name's one word stands for: parts joined by `-`, each with `%`, `-`, `.` and `*` escaped. */
+export function assetsOfWord(word) {
+  return word.split("-").map((part) => (part.includes("+") ? part.split("+").map(decodeURIComponent) : decodeURIComponent(part)));
+}
+
+/** A bar as an item of its room: its time is its open time, and it is known when it closes. */
+export const barItem = (t, ms, body) => ({ time: t, visible_at: t + ms, body });
+
+function chunkKey(source, interval, assets, start) {
+  if (typeof source !== "string" || !source.trim()) {
+    throw new TypeError("source must be a non-empty string");
+  }
+  return `bars/${encodeURIComponent(source)}/${interval}/${JSON.stringify(assets)}/${start}`;
+}
+
+async function mergeChunk(store, key, incomingItems) {
+  for (let tries = 0; tries < 20; tries++) {
+    const { value, version } = await store.read(key);
+    const existing = JSON.parse(value ?? "[]");
+    const byTime = new Map(existing.map((i) => [i.time, i]));
+    let changed = false;
+    for (const i of incomingItems) {
+      if (!byTime.has(i.time)) {
+        byTime.set(i.time, i);
+        changed = true;
+      }
+    }
+    const merged = [...byTime.values()].sort((a, b) => a.time - b.time);
+    if (!changed) return merged;
+    const ok = await store.put(key, JSON.stringify(merged), version);
+    if (ok) return merged;
+    await new Promise((r) => setTimeout(r, Math.random() * 20 * (tries + 1)));
+  }
+  throw new Says("bar store is too busy", { kind: "venue_down" });
+}
+
+/**
+ * Closed bars in [from, to), oldest first, from the versioned store, with any gap filled by
+ * `fetchVenue(from, to)` (which answers items), and kept unless `keepFetched` is false.
+ * Without a store, straight from the venue.
+ */
+export async function keptBars(store, { source, assets, interval, from, to }, fetchVenue, { keepFetched = true, now = Date.now() } = {}) {
+  const ms = msOf(interval);
+  const end = Math.min(to, Math.floor(now / ms) * ms); // only closed bars
+  if (end <= from) return [];
+  if (!store) return (await fetchVenue(from, end)).filter((i) => i.time >= from && i.time < end);
+  const span = BAR_CHUNK * ms;
+  const out = [];
+  for (let start = Math.floor(from / span) * span; start < end; start += span) {
+    const key = chunkKey(source, interval, assets, start);
+    const { value } = await store.read(key);
+    const kept = JSON.parse(value ?? "[]");
+    const lo = Math.max(from, start);
+    const hi = Math.min(end, start + span);
+    const have = new Set(kept.map((i) => i.time));
+    let missing = false;
+    for (let t = Math.ceil(lo / ms) * ms; t < hi; t += ms) if (!have.has(t)) missing = true;
+    let items = kept;
+    if (missing) {
+      const fetched = await fetchVenue(lo, hi);
+      if (fetched.length && keepFetched) {
+        items = await mergeChunk(store, key, fetched);
+      } else {
+        const byTime = new Map(kept.map((i) => [i.time, i]));
+        for (const i of fetched) if (!byTime.has(i.time)) byTime.set(i.time, i);
+        items = [...byTime.values()].sort((a, b) => a.time - b.time);
+      }
+    }
+    for (const i of items) if (i.time >= lo && i.time < hi) out.push(i);
+  }
+  return out;
+}
+
+/** Keeps bars just published in the versioned store, so `bars` serves what the room said (bar rule 4). */
+export async function keep(store, { source, assets, interval }, items) {
+  if (!store || !items.length) return;
+  const span = BAR_CHUNK * msOf(interval);
+  const byChunk = new Map();
+  for (const i of items) {
+    const start = Math.floor(i.time / span) * span;
+    byChunk.set(start, [...(byChunk.get(start) ?? []), i]);
+  }
+  for (const [start, adding] of byChunk) {
+    const key = chunkKey(source, interval, assets, start);
+    await mergeChunk(store, key, adding);
+  }
+}
+
+/**
+ * A bar room's message from the store's bars, oldest first: the newest `last`, newest first, each with its
+ * open time, and the envelope's times from the newest (bar rules 1 and 3). `publish(room, ...barList(...))`.
+ */
+export function barList(items, last) {
+  const newest = items.slice(-last).reverse();
+  const top = newest[0];
+  return [newest.map((i) => ({ time: i.time, ...i.body })), top ? { time: top.time, ...(top.visible_at !== undefined ? { visible_at: top.visible_at } : {}) } : { time: Date.now() }];
+}
+
+/**
+ * The thread's side of its market rooms. `rooms` is what `onRooms` last said. On a clock message, each
+ * bar room of that interval publishes its recent closed bars, and on `quoteClock` each quote room its
+ * newest quote. A room nobody joined isn't published (kit/thread rule 1).
+ */
+export function marketRooms({ name, bars, quote, quoteClock }) {
+  let rooms = [];
+  return {
+    onRooms(next) {
+      rooms = next;
+    },
+    async on(room, ticks, env, publish) {
+      if (!room.startsWith("clock.")) return;
+      const interval = room.slice("clock.".length);
+      const tick = ticks[0]?.time ?? Date.now();
+      for (const r of rooms) {
+        if (!r.name.startsWith(`market.${name}.`)) continue;
+        const assets = assetsOfWord(r.assets);
+        if (r.name.endsWith(`.bar.${interval}`)) {
+          const ms = msOf(interval);
+          const list = await bars({ assets, interval, from: tick - r.last * ms, to: tick }, env);
+          if (list.length) publish(r.name, ...barList(list, r.last));
+        } else if (r.name.endsWith(".quote") && interval === quoteClock) {
+          const q = await quote({ assets }, env);
+          publish(r.name, [q], { time: q.as_of });
+        }
+      }
+    },
+  };
 }

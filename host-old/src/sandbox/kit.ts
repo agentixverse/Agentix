@@ -27,7 +27,7 @@ export type KitLink = {
   close(): void;
 };
 
-type Out = { t: "publish"; room: string; body?: unknown[]; time?: number; visible_at?: number; error?: { kind: string; message: string; retry_after_ms?: number } } | { t: "call"; id: number; tool: string; input: unknown } | { t: "answer"; id: number; output?: unknown; error?: unknown } | { t: "subscribe"; room: string; last: number };
+type Out = { t: "publish"; room: string; body?: unknown[]; time?: number; visible_at?: number; error?: { kind: string; message: string; retry_after_ms?: number } } | { t: "answer"; id: number; output?: unknown; error?: unknown } | { t: "subscribe"; room: string; last: number };
 
 /** The most of a message in one frame; past it, it goes in parts. */
 const PART_CHARS = 512 * 1024;
@@ -103,8 +103,6 @@ export async function connectKit(o: { socket: string; thread: string; orb: numbe
         if (!(error instanceof RoomRefused)) throw error;
         host.log("kit-publish-refused", { thread, orb, room: m.room, reason: error.message });
       }
-    } else if (m.t === "call") {
-      send({ t: "answer", id: m.id, error: { kind: "refused", message: "threads cannot call other threads" } });
     } else if (m.t === "answer") {
       const done = waiting.get(m.id);
       if (!done) return;

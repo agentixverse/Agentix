@@ -357,14 +357,14 @@ Before declaring Step 12.6 complete, verify **every single box** below.
   - [x] Slow `clock.5s` read does not delay concurrent `trade` or `cancel`.
 
 ### Sub-Step 12.6d — Versioned `env.store` & Shared Kit Candle Helper
-- [ ] `thread_store.version` + `storeRoute` + `bindings.ts` implement versioned `read(key) → { value, version }` / `put(key, value, version) → boolean` (`412` → `false`).
-- [ ] One kit candle helper replaces the 3 copies of `market.js` (`paper-net`, `binance-testnet`, `truemarkets-uat`), puts source in keys, and retries merges on conflict.
-- [ ] `call()` removed from kit; `calls` removed from manifest schema; `docs/reference/threads/kit/call.mdx` deleted.
-- [ ] Proof tests pass and logged under `context/reports/12.6d-*.log`:
-  - [ ] Two concurrent workers writing bars with different times into the same chunk preserve every bar.
-  - [ ] Stale `put` is refused.
-  - [ ] Testnet and mainnet bars of the same pair never share a key.
-  - [ ] Studio prep fetches via public worker; replay cannot write `env.store`.
+- [x] `thread_store.version` + `storeRoute` + `bindings.ts` implement versioned `read(key) → { value, version }` / `put(key, value, version) → boolean` (`412` → `false`).
+- [x] One kit candle helper replaces the 3 copies of `market.js` (`paper-net`, `binance-testnet`, `truemarkets-uat`), puts source in keys, and retries merges on conflict.
+- [x] `call()` removed from kit; `calls` removed from manifest schema; `docs/reference/threads/kit/call.mdx` deleted.
+- [x] Proof tests pass and logged under `context/reports/12.6d-*.log`:
+  - [x] Two concurrent workers writing bars with different times into the same chunk preserve every bar.
+  - [x] Stale `put` is refused.
+  - [x] Testnet and mainnet bars of the same pair never share a key.
+  - [x] Studio prep fetches via public worker; replay cannot write `env.store`.
 
 ### Sub-Step 12.6e — App & Docs
 - [ ] Deploy screen offers only matching orbs from the sector; approval shows and hashes chosen bindings.

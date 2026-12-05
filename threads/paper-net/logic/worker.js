@@ -1,5 +1,4 @@
-import { thread, publish, Says } from "agentix:thread";
-import { barItem, keep, keptBars, marketRooms } from "./market.js";
+import { thread, publish, Says, barItem, keep, keptBars, marketRooms } from "agentix:thread";
 /**
  * Paper Network: one paper account with made-up prices, for working offline and for tests. The thread serves
  * the prices; on its orbs the kit's paper venue, in this same sandbox, keeps the account and fills orders over
@@ -432,14 +431,14 @@ function tape(assets, interval, from, to) {
 async function bars({ assets, interval, from, to }, env) {
   if (!(to > from)) throw new Says("from and to are required, in epoch ms, with to after from", { kind: "refused" });
   // The tape is the venue here: what it fills in isn't worth keeping, only what was published is.
-  return keptBars(env.store, { assets, interval, from, to }, async (lo, hi) => tape(assets, interval, lo, hi), { keepFetched: false });
+  return keptBars(env.store, { source: "paper-net", assets, interval, from, to }, async (lo, hi) => tape(assets, interval, lo, hi), { keepFetched: false });
 }
 
 const market = marketRooms({
   name: "paper-net",
   bars: async (want, env) => {
     const items = await bars(want, env);
-    await keep(env.store, want, items);
+    await keep(env.store, { source: "paper-net", ...want }, items);
     return items;
   },
   quote: async ({ assets }) => quoteOf(assets),

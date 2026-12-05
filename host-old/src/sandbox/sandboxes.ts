@@ -141,7 +141,14 @@ function workerdBinary(): string | null {
 export const STORE_QUOTA_BYTES = 100 * 1024 * 1024;
 
 /** The store's routes, for one thread: one store per thread, whatever orb its sandbox is for. */
-export async function storeRoute(d: Database, thread: string, req: Request, quota = STORE_QUOTA_BYTES): Promise<Response> {
+export async function storeRoute(
+  d: Database,
+  thread: string,
+  req: Request,
+  opts?: { quota?: number; readOnly?: boolean } | number,
+): Promise<Response> {
+  const quota = typeof opts === "number" ? opts : (opts?.quota ?? STORE_QUOTA_BYTES);
+  const readOnly = typeof opts === "object" && opts?.readOnly === true;
   const url = new URL(req.url);
   if (url.pathname === "/store/keys") {
     const prefix = url.searchParams.get("prefix") ?? "";
@@ -151,25 +158,40 @@ export async function storeRoute(d: Database, thread: string, req: Request, quot
   const key = url.searchParams.get("key");
   if (!key) return new Response("a store key is required", { status: 400 });
   if (req.method === "GET") {
-    const found = row(z.object({ value: z.string() }), d.query("SELECT value FROM thread_store WHERE thread = ? AND key = ?").get(thread, key));
-    return found ? new Response(found.value) : new Response(null, { status: 404 });
+    const found = row(z.object({ value: z.string(), version: z.number() }), d.query("SELECT value, version FROM thread_store WHERE thread = ? AND key = ?").get(thread, key));
+    return found
+      ? new Response(found.value, { headers: { etag: String(found.version) } })
+      : new Response("not found", { status: 404, headers: { etag: "0" } });
   }
   if (req.method === "DELETE") {
+    if (readOnly) return new Response("store is read-only in a test", { status: 403 });
     d.query("DELETE FROM thread_store WHERE thread = ? AND key = ?").run(thread, key);
     return new Response(null, { status: 204 });
   }
   if (req.method === "PUT") {
+    if (readOnly) return new Response("store is read-only in a test", { status: 403 });
     // Counted as it arrives: a value over the quota is refused with nothing read past it (capped.ts). The quota is bytes.
     const value = await readCapped(req.body, declaredLength(req.headers), quota);
     if (value === null) return new Response(storeFull(thread, quota), { status: 507 });
     const size = Buffer.byteLength(value) + Buffer.byteLength(key);
-    const wrote = d.transaction(() => {
+    const expected = req.headers.get("if-match");
+    const result = d.transaction((): { status: 200; version: number } | { status: 412 } | { status: 507 } => {
+      const existing = row(z.object({ version: z.number(), size: z.number() }), d.query("SELECT version, size FROM thread_store WHERE thread = ? AND key = ?").get(thread, key));
+      const currentVersion = existing ? String(existing.version) : "0";
+      if (expected !== null && expected !== currentVersion) return { status: 412 };
       const used = row(z.object({ n: z.number() }), d.query("SELECT COALESCE(SUM(size), 0) AS n FROM thread_store WHERE thread = ? AND key != ?").get(thread, key))?.n ?? 0;
-      if (used + size > quota) return false;
-      d.query("INSERT INTO thread_store (thread, key, value, size, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (thread, key) DO UPDATE SET value = excluded.value, size = excluded.size, updated_at = excluded.updated_at").run(thread, key, value, size, Date.now());
-      return true;
+      if (used + size > quota) return { status: 507 };
+      if (existing) {
+        const nextVersion = existing.version + 1;
+        d.query("UPDATE thread_store SET value = ?, size = ?, updated_at = ?, version = version + 1 WHERE thread = ? AND key = ?").run(value, size, Date.now(), thread, key);
+        return { status: 200, version: nextVersion };
+      }
+      d.query("INSERT INTO thread_store (thread, key, value, size, updated_at, version) VALUES (?, ?, ?, ?, ?, 1)").run(thread, key, value, size, Date.now());
+      return { status: 200, version: 1 };
     })();
-    return wrote ? new Response(null, { status: 204 }) : new Response(storeFull(thread, quota), { status: 507 });
+    if (result.status === 412) return new Response("someone else wrote first", { status: 412 });
+    if (result.status === 507) return new Response(storeFull(thread, quota), { status: 507 });
+    return new Response(null, { status: 200, headers: { etag: String(result.version) } });
   }
   return new Response("method not allowed", { status: 405 });
 }
@@ -209,6 +231,8 @@ export function createSandboxes(deps: {
   devMode?: boolean;
   /** No thread reaches anything, whatever it declares: how `agx test` sees what a thread does with its venue down. */
   offline?: boolean;
+  /** When true, `env.store` refuses PUT and DELETE with 403 (read-only in test/replay mode). */
+  storeReadOnly?: boolean;
   /** Where a thread's secrets are kept. By default, encrypted under a key in the OS keychain. */
   secrets?: Secrets;
   /** The longest a rate limit is a wait: past it, nobody can check the orb. */
@@ -298,7 +322,7 @@ export function createSandboxes(deps: {
       unix: path,
       async fetch(req) {
         const { pathname } = new URL(req.url);
-        if ((pathname === "/store" || pathname === "/store/keys") && can.store) return storeRoute(db(), scope.thread, req);
+        if ((pathname === "/store" || pathname === "/store/keys") && can.store) return storeRoute(db(), scope.thread, req, { readOnly: deps.storeReadOnly });
         if (pathname === "/fills" && can.fills && req.method === "GET") {
           if (scope.kind === "public" || scope.orb_id === null) return Response.json([]);
           // Read-only, and only this orb's: what its trades moved, and nothing else.

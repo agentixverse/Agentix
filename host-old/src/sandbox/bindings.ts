@@ -30,6 +30,13 @@ export default (env) => new Storage(env.host);`,
   #host;
   constructor(host) { this.#host = host; }
   #url(key) { return "http://host/store?key=" + encodeURIComponent(key); }
+  /** The text kept under a key with its version, or { value: null, version: "0" } when absent. */
+  async read(key) {
+    const r = await this.#host.fetch(this.#url(key));
+    if (r.status === 404) return { value: null, version: "0" };
+    if (!r.ok) throw new Error("store read failed: " + r.status);
+    return { value: await r.text(), version: r.headers.get("etag") ?? "1" };
+  }
   /** The text kept under a key, or null. */
   async get(key) {
     const r = await this.#host.fetch(this.#url(key));
@@ -37,14 +44,17 @@ export default (env) => new Storage(env.host);`,
     if (!r.ok) throw new Error("store read failed: " + r.status);
     return r.text();
   }
-  /** Keeps text under a key. Throws when the thread's store would pass its limit. */
-  async put(key, value) {
-    const r = await this.#host.fetch(this.#url(key), { method: "PUT", body: String(value) });
+  /** Keeps text under a key. When version is given, returns false on 412 conflict. Throws when the thread's store would pass its limit or is read-only. */
+  async put(key, value, version) {
+    const headers = version !== undefined ? { "if-match": String(version) } : undefined;
+    const r = await this.#host.fetch(this.#url(key), { method: "PUT", headers, body: String(value) });
+    if (r.status === 412) return false;
     if (!r.ok) throw new Error((await r.text()) || "store write failed: " + r.status);
+    return true;
   }
   async delete(key) {
     const r = await this.#host.fetch(this.#url(key), { method: "DELETE" });
-    if (!r.ok) throw new Error("store delete failed: " + r.status);
+    if (!r.ok) throw new Error((await r.text()) || "store delete failed: " + r.status);
   }
   /** The keys that start with a prefix, in order. */
   async list(prefix = "") {

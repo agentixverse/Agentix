@@ -2,8 +2,7 @@
  * True Markets UAT thread worker on `agentix:thread`.
  * Uses Own-Account API Key auth (EC P-256 / ES256) — never `TM-On-Behalf-Of`.
  */
-import { thread, publish, publishError, Says, record, recorded } from "agentix:thread";
-import { assetsOfWord, barItem, barList, keep, msOf } from "./market.js";
+import { thread, publish, publishError, Says, record, recorded, assetsOfWord, barItem, barList, keep, msOf } from "agentix:thread";
 import {
   DEFAULT_HOST,
   candlesToBars,
@@ -228,7 +227,7 @@ async function bars({ assets, interval, from, to }, env) {
   // ~20 sequential calls, past the 10 s answer limit, and the venue has minutes with no candle, so the store
   // can't be the judge of what's missing.
   const items = (await venueBars(assets, interval, from, to)).filter((i) => i.time >= from && i.time < to);
-  await keep(env.store, { assets, interval }, items);
+  await keep(env.store, { source: "truemarkets-uat", assets, interval }, items);
   return items;
 }
 

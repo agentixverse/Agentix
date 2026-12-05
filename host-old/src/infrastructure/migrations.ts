@@ -2000,4 +2000,17 @@ export const MIGRATIONS: Migration[] = [
       }
     },
   },
+  {
+    id: "0052-versioned-store",
+    sql: `
+      ALTER TABLE thread_store ADD COLUMN version INTEGER NOT NULL DEFAULT 1;
+    `,
+    verify(db) {
+      hasColumns(db, "thread_store", ["thread", "key", "value", "size", "updated_at", "version"]);
+      const fkErrors = db.query("PRAGMA foreign_key_check").all();
+      if (fkErrors.length > 0) {
+        throw new Error(`0052-versioned-store: foreign_key_check failed: ${JSON.stringify(fkErrors)}`);
+      }
+    },
+  },
 ];
