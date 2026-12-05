@@ -100,11 +100,22 @@ export const Manifest = Shape.superRefine((m, ctx) => {
 });
 
 /** A release already stored. One stored before network and data became the only kinds (2026-11-30) may still say
- *  `group` or `requires`; they no longer mean anything, so they are dropped rather than refused. */
+ *  `group` or `requires`, or a retired category (`paper`, dropped 2026-12-05); they are normalized on read rather
+ *  than crashing boot, while new releases are still checked strictly by `Manifest`. */
 export const parseStored = (raw: unknown): Manifest => {
-  if (raw && typeof raw === "object" && ("group" in raw || "requires" in raw || "calls" in raw)) {
-    const { group: _g, requires: _r, calls: _c, ...rest } = raw as Record<string, unknown>;
-    return Shape.parse(rest);
+  if (raw && typeof raw === "object") {
+    const record = raw as Record<string, unknown>;
+    const hasLegacyKey = "group" in record || "requires" in record || "calls" in record;
+    const rawCategories = Array.isArray(record.categories) ? record.categories : null;
+    const hasLegacyPaperCategory = rawCategories?.includes("paper") ?? false;
+    if (hasLegacyKey || hasLegacyPaperCategory) {
+      const { group: _g, requires: _r, calls: _c, ...rest } = record;
+      if (hasLegacyPaperCategory && rawCategories) {
+        const mapped = [...new Set(rawCategories.map((c) => (c === "paper" ? "exchange" : c)))];
+        rest.categories = mapped;
+      }
+      return Shape.parse(rest);
+    }
   }
   return Shape.parse(raw);
 };

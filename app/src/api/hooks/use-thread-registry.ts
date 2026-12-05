@@ -89,6 +89,8 @@ export function useSectorThreads(sectorId: number | null | undefined): UseQueryR
       return data;
     },
     enabled: sectorId !== null && sectorId !== undefined,
+    staleTime: 5 * 60 * 1000,
+    refetchOnWindowFocus: false,
     retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 2,
   });
 }

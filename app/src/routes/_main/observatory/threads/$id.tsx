@@ -18,8 +18,10 @@ import {
 import { useDeclineThread, useRevokeThread, useThread, useThreadDocs, useThreads, useTrustThread } from "@/api/hooks/use-threads";
 import { Button } from "@/components/atoms/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/atoms/dropdown-menu";
+import { Skeleton } from "@/components/atoms/skeleton";
 import { InstanceConsumersPanel } from "@/components/strategy-builder/wiring-inspector";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/atoms/tabs";
+import { PAGE_CONTAINER } from "@/components/molecules/page-header";
 import { ThreadIcon } from "@/components/threads/thread-icon";
 import { ThreadMarkdown } from "@/components/threads/thread-markdown";
 import { useParams } from "@/hooks/navigation";
@@ -47,7 +49,35 @@ function ThreadPage() {
   const registry = useThreads();
   const docs = useThreadDocs(hash);
 
-  if (thread.status === "loading") return <p className="p-8 text-sm text-muted-foreground">Loading thread…</p>;
+  if (thread.status === "loading") {
+    return (
+      <div className={PAGE_CONTAINER} data-testid="thread-detail-skeleton">
+        <div className="flex items-start justify-between gap-4">
+          <div className="flex items-center gap-4">
+            <Skeleton className="size-14 shrink-0 rounded-2xl" />
+            <div className="space-y-2">
+              <Skeleton className="h-6 w-44" />
+              <Skeleton className="h-4 w-72" />
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <Skeleton className="h-9 w-24 rounded-lg" />
+            <Skeleton className="size-9 rounded-lg" />
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <Skeleton className="h-8 w-20 rounded-md" />
+          <Skeleton className="h-8 w-28 rounded-md" />
+          <Skeleton className="h-8 w-20 rounded-md" />
+        </div>
+        <div className="space-y-3 pt-2">
+          <Skeleton className="h-4 w-full max-w-xl" />
+          <Skeleton className="h-4 w-full max-w-lg" />
+          <Skeleton className="h-4 w-full max-w-md" />
+        </div>
+      </div>
+    );
+  }
   if (thread.status === "error") {
     return (
       <div className="space-y-3 p-8">
@@ -91,12 +121,12 @@ function ThreadView({
   React.useEffect(() => setTab("details"), [release.hash]);
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-8 py-10" data-testid="install-screen" data-thread-id={release.hash}>
+    <div className={PAGE_CONTAINER} data-testid="install-screen" data-thread-id={release.hash}>
       <Header release={release} history={history} />
 
       <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_260px]">
         <Tabs value={tab} onValueChange={setTab} className="min-w-0">
-          <TabsList variant="line" className="h-9 gap-6 border-b border-border/60" aria-label="Thread">
+          <TabsList className="w-fit" aria-label="Thread">
             <TabsTrigger value="details">Details</TabsTrigger>
             <TabsTrigger value="can-do">What it can do</TabsTrigger>
             {showCredentials ? <TabsTrigger value="credentials">Credentials</TabsTrigger> : null}
@@ -106,7 +136,12 @@ function ThreadView({
 
           <TabsContent value="details" className="pt-4">
             {docsLoading ? (
-              <p className="text-sm text-muted-foreground">Loading…</p>
+              <div className="space-y-3" data-testid="thread-docs-skeleton">
+                <Skeleton className="h-4 w-40" />
+                <Skeleton className="h-4 w-full max-w-xl" />
+                <Skeleton className="h-4 w-full max-w-lg" />
+                <Skeleton className="h-4 w-full max-w-md" />
+              </div>
             ) : readme ? (
               <>
                 <Voice author={release.author ?? "its author"} />
@@ -119,15 +154,15 @@ function ThreadView({
               </>
             )}
           </TabsContent>
-          <TabsContent value="can-do" className="pt-6">
+          <TabsContent value="can-do" className="pt-4">
             <CanDo release={release} />
           </TabsContent>
           {showCredentials ? (
-            <TabsContent value="credentials" className="pt-6">
+            <TabsContent value="credentials" className="pt-4">
               <DataThreadCredentials release={release} />
             </TabsContent>
           ) : null}
-          <TabsContent value="releases" className="pt-6">
+          <TabsContent value="releases" className="pt-4">
             <Releases release={release} history={history} />
           </TabsContent>
           {changelog ? (
@@ -621,7 +656,15 @@ function DataThreadCredentials({ release }: { release: PublicRelease }) {
     <div className="max-w-lg space-y-6" data-testid="data-thread-credentials">
       <InstanceConsumersPanel instanceId={instanceId} />
       {secretsQuery.isLoading ? (
-        <p className="text-sm text-muted-foreground">Loading credentials…</p>
+        <div className="space-y-3" data-testid="thread-credentials-skeleton">
+          <Skeleton className="h-3.5 w-32" />
+          <div className="space-y-2 rounded-lg border border-border/60 p-3">
+            <Skeleton className="h-4 w-36" />
+            <Skeleton className="h-9 w-full rounded-md" />
+            <Skeleton className="h-4 w-28" />
+            <Skeleton className="h-9 w-full rounded-md" />
+          </div>
+        </div>
       ) : secretsQuery.isError ? (
         <p className="text-sm text-destructive">
           {getApiErrorMessage(secretsQuery.error, "Could not load stored credentials.")}

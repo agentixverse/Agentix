@@ -41,8 +41,9 @@ describe("how the Threads screen lists a release", () => {
   });
 
   test("search matches its id, name, line or category", () => {
-    const r = release({ display_name: "Paper Network", categories: ["paper"] });
+    const r = release({ display_name: "Paper Network", categories: ["exchange"] });
     expect(matches(r, "network")).toBe(true);
+    expect(matches(r, "EXCHANGE")).toBe(true);
     expect(matches(r, "PAPER")).toBe(true);
     expect(matches(r, "binance")).toBe(false);
   });

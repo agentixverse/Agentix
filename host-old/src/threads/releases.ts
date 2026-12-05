@@ -91,6 +91,17 @@ function requireScanned(db: Database, hash: string): Release {
   return r;
 }
 
+function retireStaleScanned(db: Database, name: string, keepHash: string, version: string) {
+  const stale = db
+    .query("SELECT id, version FROM thread_registry WHERE name = ? AND state = 'scanned' AND hash != ?")
+    .all(name, keepHash) as { id: number; version: string }[];
+  for (const row of stale) {
+    if (Bun.semver.order(row.version, version) <= 0) {
+      move(db, releaseMachine, "thread_registry", row.id, "scanned", "declined");
+    }
+  }
+}
+
 /** You decide. The scan informs that; it doesn't replace it. */
 export function trustRelease(db: Database, hash: string): Release {
   return db.transaction(() => {
@@ -102,6 +113,7 @@ export function trustRelease(db: Database, hash: string): Release {
     move(db, releaseMachine, "thread_registry", r.id, "scanned", "trusted", { trusted_by: "user" });
     if (current) move(db, releaseMachine, "thread_registry", current.id, "installed", "superseded");
     move(db, releaseMachine, "thread_registry", r.id, "trusted", "installed");
+    retireStaleScanned(db, r.name, r.hash, r.version);
     const installed = byHash(db, hash)!;
     followInstalled(db, installed);
     return installed;
@@ -270,6 +282,7 @@ export function admit(
   const current = installedRelease(db, manifest.name);
   const older = current !== null && Bun.semver.order(manifest.version, current.version) < 0;
   if (report.flags.length || older || everRevoked(db, manifest.name) || (current && !asksForNothingNew(manifest, current.manifest))) {
+    if (!older) retireStaleScanned(db, manifest.name, hash, manifest.version);
     log("thread-waiting", { name: manifest.name, version: manifest.version, flags: report.flags });
     return;
   }
@@ -282,6 +295,7 @@ export function admit(
     for (const d of stored) {
       const answer = CheckAnswer.parse(composerCheck(d.file, next.surface));
       if (answer.passed !== true) {
+        retireStaleScanned(db, manifest.name, hash, manifest.version);
         log("thread-waiting", {
           name: manifest.name,
           version: manifest.version,
@@ -294,6 +308,7 @@ export function admit(
   move(db, releaseMachine, "thread_registry", id, "scanned", "trusted", { trusted_by: "bundled" });
   if (current) move(db, releaseMachine, "thread_registry", current.id, "installed", "superseded");
   move(db, releaseMachine, "thread_registry", id, "trusted", "installed");
+  retireStaleScanned(db, manifest.name, hash, manifest.version);
   const moved = followInstalled(db, byHash(db, hash)!);
   log("thread-installed", { name: manifest.name, version: manifest.version, hash, ...(moved.length ? { orbs: moved } : {}) });
 }

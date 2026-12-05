@@ -5,7 +5,7 @@
   "display_name": "HSK Chain",
   "description": "Spot HSK/USDT on HSK mainnet via HSKSwap.",
   "icon": "icon.svg",
-  "categories": ["exchange"],
+  "categories": ["chain"],
   "license": "MIT",
   "offline": false,
   "network": { "id": "hsk-chain", "custody": "wallet" },

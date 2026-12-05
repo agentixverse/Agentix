@@ -2,14 +2,13 @@
 // README Agentix writes for a thread that ships none. Pure, so the screen and its tests share one source.
 // Spec: docs/reference/app/screens.mdx ("Threads") and docs/reference/threads/release.mdx ("Fields").
 
-import { capabilityLines, keyHolder, type PublicRelease } from "./install";
+import { capabilityLines, keyHolder, versionOlder, type PublicRelease } from "./install";
 
 /** The categories a manifest may list (manifest.schema.json `categories`), in the order the screen shows them. */
 export const CATEGORY_LABELS: Record<string, string> = {
   exchange: "Exchanges",
   broker: "Brokers",
   chain: "Chains",
-  paper: "Paper",
   "market-data": "Market data",
   indicators: "Indicators",
   news: "News",
@@ -75,3 +74,33 @@ export function generatedReadme(r: PublicRelease): string {
 
 /** A short form of a release hash, as the screen shows it. */
 export const shortHash = (hash: string) => hash.slice(0, 12);
+
+/**
+ * The releases that wait for you: one `scanned` row per thread `name` — the highest semver, breaking
+ * ties by highest `id` (or later array index when `id` is absent). A thread with several scanned rows
+ * (rebuilt before trust) shows once, for its latest version.
+ */
+export function latestWaitingReleases<T extends { name: string; version: string; id?: number; hash: string; state: string }>(
+  releases: readonly T[],
+): T[] {
+  const best = new Map<string, { item: T; index: number }>();
+  releases.forEach((item, index) => {
+    if (item.state !== "scanned") return;
+    const prev = best.get(item.name);
+    if (!prev) {
+      best.set(item.name, { item, index });
+      return;
+    }
+    if (versionOlder(prev.item.version, item.version)) {
+      best.set(item.name, { item, index });
+    } else if (!versionOlder(item.version, prev.item.version)) {
+      // Same version: highest `id` wins, or the later row when `id` is absent.
+      const wins =
+        prev.item.id !== undefined && item.id !== undefined
+          ? item.id > prev.item.id
+          : index > prev.index;
+      if (wins) best.set(item.name, { item, index });
+    }
+  });
+  return [...best.values()].map(({ item }) => item);
+}

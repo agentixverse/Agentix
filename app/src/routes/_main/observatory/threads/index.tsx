@@ -1,14 +1,17 @@
 import * as React from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { Check, Loader2, Plus, ShieldAlert } from "lucide-react";
+import { Check, ChevronDown, Loader2, Plus, ShieldAlert } from "lucide-react";
 
 import { getApiErrorDetail } from "@/api/client";
 import { useInstallSectorThread, useSectorThreads, type SectorThreadRow } from "@/api/hooks/use-thread-registry";
 import { useThreads } from "@/api/hooks/use-threads";
+import { Skeleton } from "@/components/atoms/skeleton";
+import { Tabs, TabsList, TabsTrigger } from "@/components/atoms/tabs";
 import { ErrorState } from "@/components/molecules/data-surface";
+import { PAGE_CONTAINER, PageHeader } from "@/components/molecules/page-header";
 import { ThreadIcon } from "@/components/threads/thread-icon";
 import { useSectorStore } from "@/stores/sector-store";
-import { displayName, groupByCategory, oneLine } from "@/threads/catalog";
+import { displayName, groupByCategory, latestWaitingReleases, oneLine } from "@/threads/catalog";
 import { cn } from "@/utils";
 
 export const Route = createFileRoute("/_main/observatory/threads/")({
@@ -27,39 +30,30 @@ function ThreadsCatalog() {
   const rowsQuery = useSectorThreads(sectorId);
   const registry = useThreads();
   const [filter, setFilter] = React.useState<Filter>("all");
+  // Category toggles: all open by default.
+  const [collapsed, setCollapsed] = React.useState<Record<string, boolean>>({});
   const rows = rowsQuery.data ?? [];
-  const waiting = registry.status === "ready" ? registry.data.filter((r) => r.state === "scanned") : [];
+  const waiting = registry.status === "ready" ? latestWaitingReleases(registry.data) : [];
   const shown = rows.filter((r) => (filter === "all" ? true : filter === "installed" ? r.installed : !r.installed));
   const counts = { all: rows.length, installed: rows.filter((r) => r.installed).length, available: rows.filter((r) => !r.installed).length };
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-8 px-8 py-10" data-testid="threads-page">
-      <header className="flex flex-col gap-4">
-        <div className="space-y-1">
-          <h1 className="font-outfit text-3xl font-semibold tracking-tight text-balance">Threads</h1>
-          <p className="max-w-2xl text-sm text-muted-foreground text-pretty">
-            Networks to trade on and data to trade with. Install what this sector needs; a thread runs in its own sandbox and reaches
-            only what it declares.
-          </p>
-        </div>
-        <div className="flex items-center gap-1" role="tablist" aria-label="Show">
-          {(["all", "installed", "available"] as const).map((f) => (
-            <button
-              key={f}
-              type="button"
-              role="tab"
-              aria-selected={filter === f}
-              onClick={() => setFilter(f)}
-              className={cn(
-                "h-8 cursor-pointer rounded-full px-3.5 text-[13px] font-medium capitalize transition-[background-color,color,scale] active:scale-[0.96]",
-                filter === f ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {f} <span className="ml-0.5 text-muted-foreground tabular-nums">{counts[f]}</span>
-            </button>
+    <div className={PAGE_CONTAINER} data-testid="threads-page">
+      <PageHeader
+        title="Threads"
+        subtitle="Networks to trade on and data to trade with. Install what this sector needs; a thread runs in its own sandbox and reaches only what it declares."
+      />
+
+      <Tabs value={filter} onValueChange={(v) => setFilter(v as Filter)}>
+        <TabsList className="w-fit">
+          {(Object.keys(counts) as Filter[]).map((f) => (
+            <TabsTrigger key={f} value={f} className="capitalize">
+              {f}
+              <span className="font-mono text-[11px] text-muted-foreground tabular-nums">{counts[f]}</span>
+            </TabsTrigger>
           ))}
-        </div>
-      </header>
+        </TabsList>
+      </Tabs>
 
       {waiting.length > 0 ? (
         <div className="flex flex-col gap-2" data-testid="threads-waiting">
@@ -84,7 +78,31 @@ function ThreadsCatalog() {
       {sectorId === null ? (
         <p className="text-sm text-muted-foreground">Choose a sector first.</p>
       ) : rowsQuery.isLoading ? (
-        <p className="text-sm text-muted-foreground">Loading threads…</p>
+        <div className="space-y-6" data-testid="threads-catalog-skeleton">
+          {Array.from({ length: 2 }).map((_, catIdx) => (
+            <section key={catIdx} className="flex flex-col gap-3">
+              <div className="flex items-center gap-2">
+                <Skeleton className="size-4 rounded-sm" />
+                <Skeleton className="h-4 w-28" />
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {Array.from({ length: 4 }).map((__, rowIdx) => (
+                  <div
+                    key={rowIdx}
+                    className="flex items-center gap-3.5 rounded-2xl border border-border/60 bg-card/50 p-3.5"
+                  >
+                    <Skeleton className="size-11 shrink-0 rounded-xl" />
+                    <div className="min-w-0 flex-1 space-y-2">
+                      <Skeleton className="h-4 w-28" />
+                      <Skeleton className="h-3.5 w-44" />
+                    </div>
+                    <Skeleton className="size-7 shrink-0 rounded-full" />
+                  </div>
+                ))}
+              </div>
+            </section>
+          ))}
+        </div>
       ) : rowsQuery.isError ? (
         <div data-testid="sector-threads-error">
           <ErrorState
@@ -98,16 +116,32 @@ function ThreadsCatalog() {
           {filter === "installed" ? "Nothing installed in this sector yet." : filter === "available" ? "Every thread is installed here." : "No threads yet. Threads come from the local threads/ folder."}
         </p>
       ) : (
-        groupByCategory(shown).map((group) => (
-          <section key={group.label} className="flex flex-col gap-2" data-testid="thread-category">
-            <h2 className="font-outfit text-lg font-semibold tracking-tight">{group.label}</h2>
-            <ul className="grid gap-x-10 gap-y-1 md:grid-cols-2" data-testid="thread-list">
-              {group.rows.map((row) => (
-                <CatalogRow key={row.name} row={row} sectorId={sectorId} />
-              ))}
-            </ul>
-          </section>
-        ))
+        groupByCategory(shown).map((group) => {
+          const open = !collapsed[group.label];
+          return (
+            <section key={group.label} className="flex flex-col gap-2" data-testid="thread-category">
+              <h2 className="flex w-full">
+                <button
+                  type="button"
+                  aria-expanded={open}
+                  onClick={() => setCollapsed((prev) => ({ ...prev, [group.label]: !prev[group.label] }))}
+                  className="flex w-full items-center gap-2 text-left"
+                >
+                  <ChevronDown className={cn("size-4 shrink-0 text-muted-foreground transition-transform", !open && "-rotate-90")} />
+                  <span className="font-outfit text-lg font-semibold tracking-tight">{group.label}</span>
+                  <span className="ml-auto text-xs text-muted-foreground tabular-nums">{group.rows.length}</span>
+                </button>
+              </h2>
+              {open ? (
+                <ul className="grid gap-x-10 gap-y-1 md:grid-cols-2" data-testid="thread-list">
+                  {group.rows.map((row) => (
+                    <CatalogRow key={row.name} row={row} sectorId={sectorId} />
+                  ))}
+                </ul>
+              ) : null}
+            </section>
+          );
+        })
       )}
     </div>
   );

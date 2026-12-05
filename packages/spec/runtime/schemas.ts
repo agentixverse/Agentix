@@ -18297,7 +18297,6 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
             "exchange",
             "broker",
             "chain",
-            "paper",
             "market-data",
             "indicators",
             "news",

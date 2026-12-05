@@ -1,12 +1,13 @@
 import * as React from "react";
 import { createFileRoute, Link, Outlet, useParams } from "@tanstack/react-router";
-import { LayoutGrid, Search } from "lucide-react";
+import { ChevronDown, Search } from "lucide-react";
 
 import { useSectorThreads, type SectorThreadRow } from "@/api/hooks/use-thread-registry";
 import { useThreads } from "@/api/hooks/use-threads";
+import { Skeleton } from "@/components/atoms/skeleton";
 import { ThreadIcon } from "@/components/threads/thread-icon";
 import { useSectorStore } from "@/stores/sector-store";
-import { displayName, matches, oneLine } from "@/threads/catalog";
+import { displayName, latestWaitingReleases, matches, oneLine } from "@/threads/catalog";
 import type { PublicRelease } from "@/threads/install";
 import { cn } from "@/utils";
 
@@ -30,29 +31,36 @@ function ThreadsLayout() {
   );
 }
 
-type RailItem = { key: string; release: PublicRelease; dot: "installed" | "waiting" | null; to: string };
+type RailItem = { key: string; release: PublicRelease; waiting: boolean; to: string };
 
 function ThreadsRail() {
   const sectorId = useSectorStore((s) => s.activeSectorId);
-  const rows = useSectorThreads(sectorId).data ?? [];
+  const rowsQuery = useSectorThreads(sectorId);
+  const rows = rowsQuery.data ?? [];
   const registry = useThreads();
   const all = registry.status === "ready" ? registry.data : [];
   const params = useParams({ strict: false }) as { id?: string };
   const selectedName = params.id ? all.find((r) => r.hash === params.id)?.name ?? null : null;
   const [query, setQuery] = React.useState("");
+  // Section toggles: all open by default, so a section that arrives later (Needs you) opens too.
+  const [collapsed, setCollapsed] = React.useState<Record<string, boolean>>({});
+  const isOpen = (title: string) => !collapsed[title];
 
-  // Releases that wait for you: a scanned release you haven't decided on.
-  const waiting: RailItem[] = all
-    .filter((r) => r.state === "scanned")
-    .map((r) => ({ key: `w-${r.hash}`, release: r as PublicRelease, dot: "waiting", to: r.hash }));
+  // Releases that wait for you: one scanned row per thread (its latest version).
+  const waiting: RailItem[] = latestWaitingReleases(all).map((r) => ({
+    key: `w-${r.hash}`,
+    release: r as PublicRelease,
+    waiting: true,
+    to: r.hash,
+  }));
   // The page shows a waiting release: only its "Needs you" row is selected. Otherwise the row of its name is.
   const showingWaiting = waiting.some((w) => w.to === params.id);
   const isSelected = (i: RailItem) =>
-    !!params.id && (i.dot === "waiting" ? i.to === params.id : !showingWaiting && i.release.name === selectedName);
+    !!params.id && (i.waiting ? i.to === params.id : !showingWaiting && i.release.name === selectedName);
   const item = (row: SectorThreadRow): RailItem => ({
     key: row.name,
     release: row.release,
-    dot: row.installed ? "installed" : null,
+    waiting: false,
     to: row.release.hash,
   });
   const installed = rows.filter((r) => r.installed).map(item);
@@ -78,14 +86,6 @@ function ThreadsRail() {
       data-testid="threads-rail"
     >
       <div className="flex flex-col gap-3 px-3 pt-4 pb-3">
-        <Link
-          to="/observatory/threads"
-          activeOptions={{ exact: true }}
-          className="group flex items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] font-medium text-muted-foreground transition-colors hover:text-foreground data-[status=active]:bg-accent data-[status=active]:text-foreground"
-        >
-          <LayoutGrid className="size-4" />
-          Browse threads
-        </Link>
         <label className="relative block">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
           <input
@@ -101,22 +101,48 @@ function ThreadsRail() {
       <nav className="min-h-0 flex-1 overflow-y-auto px-2 pb-4 slick-scrollbar">
         {sectorId === null ? (
           <p className="px-3 py-2 text-xs text-muted-foreground">Choose a sector first.</p>
+        ) : rowsQuery.isLoading ? (
+          <div className="space-y-3 px-2 py-1" data-testid="threads-rail-skeleton">
+            <Skeleton className="h-3 w-20" />
+            <div className="flex flex-col gap-1.5">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <div key={i} className="flex items-center gap-2.5 rounded-lg px-1 py-1.5">
+                  <Skeleton className="size-9 shrink-0 rounded-lg" />
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <Skeleton className="h-3.5 w-24" />
+                    <Skeleton className="h-3 w-36" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
         ) : sections.length === 0 ? (
           <p className="px-3 py-2 text-xs text-muted-foreground">{query ? "No thread matches." : "No threads yet."}</p>
         ) : (
-          sections.map((section) => (
-            <section key={section.title} className="mt-3 first:mt-0">
-              <h2 className="flex items-center justify-between px-3 pb-1.5 text-[11px] font-medium tracking-wider text-muted-foreground/80 uppercase">
-                {section.title}
-                <span className="tabular-nums">{section.items.length}</span>
-              </h2>
-              <ul className="flex flex-col gap-0.5">
-                {section.items.map((i) => (
-                  <RailRow key={i.key} item={i} selected={isSelected(i)} />
-                ))}
-              </ul>
-            </section>
-          ))
+          sections.map((section) => {
+            const open = isOpen(section.title);
+            return (
+              <section key={section.title} className="mt-3 first:mt-0">
+                <button
+                  type="button"
+                  aria-expanded={open}
+                  onClick={() => setCollapsed((prev) => ({ ...prev, [section.title]: !prev[section.title] }))}
+                  className="flex w-full items-center gap-1.5 px-3 pb-1.5 text-[11px] font-medium tracking-wider text-muted-foreground/80 uppercase"
+                >
+                  <ChevronDown className={cn("size-3.5 shrink-0 transition-transform", !open && "-rotate-90")} />
+                  {section.title}
+                  <span className="ml-auto tabular-nums">{section.items.length}</span>
+                </button>
+                {open ? (
+                  <ul className="flex flex-col gap-0.5">
+                    {section.items.map((i) => (
+                      <RailRow key={i.key} item={i} selected={isSelected(i)} />
+                    ))}
+                  </ul>
+                ) : null}
+              </section>
+            );
+          })
         )}
       </nav>
     </aside>
@@ -150,16 +176,6 @@ function RailRow({ item, selected }: { item: RailItem; selected: boolean }) {
           </span>
           <span className="block truncate text-xs text-muted-foreground">{oneLine(item.release)}</span>
         </span>
-        {item.dot ? (
-          <span
-            aria-label={item.dot === "installed" ? "Installed here" : "Waits for your decision"}
-            title={item.dot === "installed" ? "Installed here" : "Waits for your decision"}
-            className={cn(
-              "size-2 shrink-0 rounded-full",
-              item.dot === "installed" ? "bg-emerald-500" : "bg-amber-500 shadow-[0_0_0_3px_color-mix(in_oklab,var(--color-amber-500)_25%,transparent)]",
-            )}
-          />
-        ) : null}
       </Link>
     </li>
   );

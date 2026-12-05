@@ -6,7 +6,7 @@
   "description": "A practice account with made-up prices. Trade spot without real money.",
   "icon": "icon.svg",
   "categories": [
-    "paper"
+    "exchange"
   ],
   "license": "MIT",
   "offline": true,

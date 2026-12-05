@@ -35,15 +35,15 @@ export interface Manifest {
    * @maxItems 3
    */
   categories?:
-    | ["exchange" | "broker" | "chain" | "paper" | "market-data" | "indicators" | "news" | "research"]
+    | ["exchange" | "broker" | "chain" | "market-data" | "indicators" | "news" | "research"]
     | [
-        "exchange" | "broker" | "chain" | "paper" | "market-data" | "indicators" | "news" | "research",
-        "exchange" | "broker" | "chain" | "paper" | "market-data" | "indicators" | "news" | "research"
+        "exchange" | "broker" | "chain" | "market-data" | "indicators" | "news" | "research",
+        "exchange" | "broker" | "chain" | "market-data" | "indicators" | "news" | "research"
       ]
     | [
-        "exchange" | "broker" | "chain" | "paper" | "market-data" | "indicators" | "news" | "research",
-        "exchange" | "broker" | "chain" | "paper" | "market-data" | "indicators" | "news" | "research",
-        "exchange" | "broker" | "chain" | "paper" | "market-data" | "indicators" | "news" | "research"
+        "exchange" | "broker" | "chain" | "market-data" | "indicators" | "news" | "research",
+        "exchange" | "broker" | "chain" | "market-data" | "indicators" | "news" | "research",
+        "exchange" | "broker" | "chain" | "market-data" | "indicators" | "news" | "research"
       ];
   /**
    * Where its source lives, an https link. Shown on its page; never fetched.
