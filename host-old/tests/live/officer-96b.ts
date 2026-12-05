@@ -93,7 +93,7 @@ try {
   const sector = (await call("POST", "/sectors", { command_id: cmd(), name: "9.6b", mode: "paper" })).body;
   const orb = (await call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Binance", network: "binance-testnet" })).body;
   say("orb", orb.id, orb.state ?? orb.error);
-  for (const [name, value] of Object.entries(keys)) say("store", name, (await call("PUT", `/orbs/${orb.id}/secrets/${name}`, { thread: "binance-testnet", value })).status);
+  for (const [name, value] of Object.entries(keys)) say("store", name, (await call("PUT", `/instances/${orb.instance_id}/secrets/${name}`, { value })).status);
   const conn = await call("POST", `/orbs/${orb.id}/connect`, {});
   say("connect:", conn.status, JSON.stringify(conn.body));
   await until("connected", async () => (await call("GET", `/orbs/${orb.id}`)).body.state === "connected", 90_000);

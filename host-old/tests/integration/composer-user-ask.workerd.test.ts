@@ -31,9 +31,9 @@ function testDb(strategy: unknown) {
   migrate(db);
   db.exec("PRAGMA foreign_keys = OFF");
   db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'Desk', 'paper', 'active', '{}', 's1', 'h', 1)").run();
-  db.query("INSERT INTO orbs (id, sector_id, name, network, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'Main', 'paper-net', 'connected', '{}', 'o1', 'h', 1)").run();
   db.query("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('h', 'paper-net', '1.0.0', ?, 'installed', 1)").run(MANIFEST);
-  db.query("INSERT INTO threads (id, orb_id, name, release_hash, role, state, created_at) VALUES (1, 1, 'paper-net', 'h', 'network', 'attached', 1)").run();
+  db.query("INSERT INTO instances (id, sector_id, thread, release_hash, state, created_at) VALUES (1, 1, 'paper-net', 'h', 'attached', 1)").run();
+  db.query("INSERT INTO orbs (id, sector_id, instance_id, name, network, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 1, 'Main', 'paper-net', 'connected', '{}', 'o1', 'h', 1)").run();
   db.query("INSERT INTO deployments (id, sector_id, version_id, trade, interval, state, sources, command_id, command_hash, created_at, file, save, surface, surface_hash) VALUES (1, 1, 1, '{}', '1m', 'deployed', '{}', 'd1', 'h', 1, ?, NULL, '{}', 'sh1')").run(JSON.stringify(strategy));
   return db;
 }

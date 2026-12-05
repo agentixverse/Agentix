@@ -12,6 +12,7 @@ import { adoptPosition, statementHeard } from "../../src/reflex/reconcile";
 import { Manifest } from "../../src/threads/manifest";
 import { admit } from "../../src/threads/releases";
 import { createOrb } from "../../src/tradespace/orbs";
+import { installSectorThread } from "../../src/tradespace/sector-threads";
 import { createSector } from "../../src/tradespace/sectors";
 import { accounts, balanceOf } from "../../src/trading/books";
 import { readMissionJournal } from "../../src/trading/journal";
@@ -40,6 +41,7 @@ function setupAdoptWorld() {
   admit(db, Manifest.parse(JSON.parse(NET_MANIFEST)), {}, sha256(NET_MANIFEST), () => {});
   admit(db, Manifest.parse(JSON.parse(DEX_MANIFEST)), {}, sha256(DEX_MANIFEST), () => {});
   const { sector } = createSector(db, { command_id: "s1", name: "paper", mode: "paper" });
+  installSectorThread(db, sector.id, "fault-dex");
   const { orb } = createOrb(db, {
     command_id: "o1",
     sector_id: sector.id,

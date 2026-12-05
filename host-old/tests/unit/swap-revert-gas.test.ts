@@ -52,9 +52,10 @@ describe("M5: bookRevertedSend / postGasBurned for reverted swaps", () => {
       const orbId = Number((db.query("SELECT last_insert_rowid() AS id").get() as { id: number }).id);
       db.query(
         `INSERT INTO instances (sector_id, release_hash, thread, state, created_at)
-         VALUES (?, 'sha256:srg', 'hsk-chain', 'network', 'attached', ?)`,
-      ).run(orbId, now);
+         VALUES (?, 'sha256:srg', 'hsk-chain', 'attached', ?)`,
+      ).run(sector.id, now);
       const threadId = Number((db.query("SELECT last_insert_rowid() AS id").get() as { id: number }).id);
+      db.query("UPDATE orbs SET instance_id = ? WHERE id = ?").run(threadId, orbId);
 
       const actionId = "act-srg-1";
       db.query(

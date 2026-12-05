@@ -92,7 +92,7 @@ describe("Undeployed template visibility & unconnected orb login_refused isolati
     }
   });
 
-  test("missionsOfSector strictly attributes Orb #1 and Orb #2 missions via actions and deployment_lanes", async () => {
+  test("missionsOfSector strictly attributes Orb #1 and Orb #2 missions via actions and deployment_bindings", async () => {
     const { db, cleanup } = freshDb();
     try {
       const { sector } = sectors.createSector(db, { command_id: "iso:m:sec", name: "Paper", mode: "paper" });
@@ -133,12 +133,12 @@ describe("Undeployed template visibility & unconnected orb login_refused isolati
         "INSERT INTO deployment_bindings (deployment_id, handle, instance_id) VALUES (20, 'main', ?)",
       ).run(orb2.instance_id!);
 
-      // Mission 101 on orb1 (exploring, attributed via deployment_lanes)
+      // Mission 101 on orb1 (exploring, attributed via deployment_bindings)
       db.query(
         "INSERT INTO missions (id, sector_id, deployment_id, version_id, started_by, state, command_id, command_hash, created_at) VALUES (101, ?, 10, ?, 'composer', 'exploring', 'm:101', 'hm101', 1100)",
       ).run(sector.id, template.version_id);
 
-      // Mission 102 on orb2 (exploring, attributed via deployment_lanes)
+      // Mission 102 on orb2 (exploring, attributed via deployment_bindings)
       db.query(
         "INSERT INTO missions (id, sector_id, deployment_id, version_id, started_by, state, command_id, command_hash, created_at) VALUES (102, ?, 20, ?, 'composer', 'exploring', 'm:102', 'hm102', 2200)",
       ).run(sector.id, template.version_id);

@@ -333,7 +333,7 @@ describe("host caps and state moves", () => {
     // One filled buy in each live sector, so fills = 2 across the tradespace.
     for (const [sid, oid, mid] of [[sA.id, orbA.id, 1], [sB.id, orbB.id, 2]] as const) {
       w.db.run("INSERT INTO missions (id, sector_id, started_by, state, command_id, command_hash, created_at) VALUES (?, ?, 'user', 'live', ?, 'h', ?)", [mid, sid, `m${mid}`, Date.now()]);
-      const tid = (w.db.query("SELECT id FROM threads WHERE orb_id = ? AND role = 'network'").get(oid) as { id: number }).id;
+      const tid = (w.db.query("SELECT instance_id AS id FROM orbs WHERE id = ?").get(oid) as { id: number }).id;
       w.db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES (?, ?, ?, ?, ?, 'trade', ?, ?, 'done', 'user', ?)", [`a${mid}`, sid, oid, mid, tid, JSON.stringify({ spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: { amount: "1", asset: "paper:eth", decimals: 0 }, type: "market" } }), `a${mid}`, Date.now()]);
       const qty = { amount: "1", asset: "paper:eth", decimals: 0 };
       const seq = append(w.db, { sector_id: sid, mission_id: mid, type: "fill", by: { kind: "door" }, cause: `a${mid}`, content: { action_id: `a${mid}`, mission_id: mid, assets: ["x:OPEN", "x:USDC"], trade: { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty, type: "market" } }, qty, price: "100", simulated: true } });
@@ -371,7 +371,7 @@ test("a tradespace threshold_flatten breach via the reflex closes missions in bo
     // An open mission with a filled buy in each live sector; a paper mission, too.
     for (const [sid, oid, mid, pair] of [[sA.id, orbA.id, 1, ["x:OPEN", "x:USDC"]], [sB.id, orbB.id, 2, ["x:OPEN", "x:USDC"]], [w.sector.id, w.orb.id, 3, ["paper:eth", "paper:usdc"]]] as const) {
       w.db.run("INSERT INTO missions (id, sector_id, started_by, state, command_id, command_hash, created_at) VALUES (?, ?, 'user', 'live', ?, 'h', ?)", [mid, sid, `m${mid}`, Date.now()]);
-      const tid = (w.db.query("SELECT id FROM threads WHERE orb_id = ? AND role = 'network'").get(oid) as { id: number }).id;
+      const tid = (w.db.query("SELECT instance_id AS id FROM orbs WHERE id = ?").get(oid) as { id: number }).id;
       w.db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES (?, ?, ?, ?, ?, 'trade', ?, ?, 'done', 'user', ?)", [`a${mid}`, sid, oid, mid, tid, JSON.stringify({ spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: { amount: "1", asset: "paper:eth", decimals: 0 }, type: "market" } }), `a${mid}`, Date.now()]);
       const qty = { amount: "1", asset: "paper:eth", decimals: 0 };
       const seq = append(w.db, { sector_id: sid, mission_id: mid, type: "fill", by: { kind: "door" }, cause: `a${mid}`, content: { action_id: `a${mid}`, mission_id: mid, assets: [...pair], trade: { spot: { assets: [...pair], side: "buy", qty, type: "market" } }, qty, price: "100", simulated: true } });
@@ -423,7 +423,7 @@ test("a tradespace threshold_flatten breach via the reflex closes missions in bo
     // A real live position in A: an open mission, a filled buy (journal + books), whose risk is a
     // little under 400 USD on parity-net's quote (250 USD per coin + the entry's buffer).
     w.db.run("INSERT INTO missions (id, sector_id, started_by, state, command_id, command_hash, created_at) VALUES (1, ?, 'user', 'live', 'm1', 'h', ?)", [sA.id, Date.now()]);
-    const tidA = (w.db.query("SELECT id FROM threads WHERE orb_id = ? AND role = 'network'").get(orbA.id) as { id: number }).id;
+    const tidA = (w.db.query("SELECT instance_id AS id FROM orbs WHERE id = ?").get(orbA.id) as { id: number }).id;
     w.db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a1', ?, ?, 1, ?, 'trade', ?, 'a1', 'done', 'user', ?)", [sA.id, orbA.id, tidA, JSON.stringify({ spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty: { amount: "1", asset: "paper:eth", decimals: 0 }, type: "market" } }), Date.now()]);
     const qty = { amount: "1", asset: "paper:eth", decimals: 0 };
     const seq = append(w.db, { sector_id: sA.id, mission_id: 1, type: "fill", by: { kind: "door" }, cause: "a1", content: { action_id: "a1", mission_id: 1, assets: ["x:OPEN", "x:USDC"], trade: { spot: { assets: ["x:OPEN", "x:USDC"], side: "buy", qty, type: "market" } }, qty, price: "100", simulated: true } });

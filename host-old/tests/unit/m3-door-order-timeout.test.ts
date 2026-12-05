@@ -6,12 +6,15 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sha256 } from "@agentix/kernel";
+import { THREAD_KIT_URL } from "../../src/threads/kit/build";
+
+const realKit = await import(THREAD_KIT_URL);
 
 class MockSays extends Error {
   kind: string | undefined;
   constructor(message: string, opts?: { kind?: string }) { super(message); this.kind = opts?.kind; }
 }
-mock.module("agentix:thread", () => ({ thread: (cfg: unknown) => cfg, publish: () => {}, publishError: () => {}, Says: MockSays }));
+mock.module("agentix:thread", () => ({ ...realKit, thread: (cfg: unknown) => cfg, publish: () => {}, publishError: () => {}, Says: MockSays }));
 
 import { instrumentOf, reportFrom, statementFrom } from "../../../threads/binance-testnet/logic/binance.js";
 import { migrate } from "../../src/infrastructure/database";

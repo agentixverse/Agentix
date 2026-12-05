@@ -102,7 +102,7 @@ async function world(env: Record<string, string> = WITH_MODEL, network = "ledger
   await until(async () => (await journal()).some((e) => e.type === "reconcile.baseline"), "a baseline");
   const db = new Database(join(dir, "agentix.db"));
   db.exec("PRAGMA busy_timeout = 5000");
-  const venue = (data: object) => db.query("INSERT INTO thread_storage (thread, orb_id, data, updated_at, version) VALUES ('ledger-net', ?, ?, 1, 1) ON CONFLICT (thread, orb_id) DO UPDATE SET data = json_patch(json_remove(thread_storage.data, '$.drift', '$.other', '$.lines', '$.positions', '$.as_of'), excluded.data), version = version + 1").run(orb.id, JSON.stringify(data));
+  const venue = (data: object) => db.query("INSERT INTO instance_storage (instance_id, kind, data, updated_at, version) VALUES (?, 'thread', ?, 1, 1) ON CONFLICT (instance_id, kind) DO UPDATE SET data = json_patch(json_remove(instance_storage.data, '$.drift', '$.other', '$.lines', '$.positions', '$.as_of'), excluded.data), version = version + 1").run(orb.instance_id, JSON.stringify(data));
   const openNow = async () => (await h.call("GET", `/sectors/${sector.id}/issues?state=open`)).body as any[];
   const issue = async (id: number) => (await h.call("GET", `/issues/${id}`)).body;
   const opened = async (kind: string) => {
@@ -499,7 +499,7 @@ describe("nothing calls the officer", () => {
     const i = await w.opened("unexplained_money");
     await w.said(i.id);
     const bus = (await w.call("GET", "/bus")).body;
-    expect(Object.entries(bus.room_counts as Record<string, number>).some(([k, v]) => k.startsWith("statement.") && k.endsWith(`.${w.orb.id}`) && v > 0)).toBe(true);
+    expect(Object.entries(bus.room_counts as Record<string, number>).some(([k, v]) => k.startsWith("statement.") && v > 0)).toBe(true);
     expect(bus.rooms.map((s: any) => s.name)).toContain("the compliance officer");
   }, 40_000);
 

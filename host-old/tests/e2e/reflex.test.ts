@@ -327,7 +327,7 @@ describe("reconciliation", () => {
     const { h, orb, sector, dir } = await setup({}, "drift-net");
     await until(async () => (await journal(h, sector)).some((e) => e.type === "reconcile.baseline"), 8000, "a baseline");
     const db = new Database(join(dir, "agentix.db"));
-    db.query("INSERT INTO thread_storage (thread, orb_id, data, updated_at, version) VALUES ('drift-net', ?, '{\"drift\":\"-500\"}', 1, 1)").run(orb.id);
+    db.query("INSERT INTO instance_storage (instance_id, kind, data, updated_at, version) VALUES (?, 'thread', '{\"drift\":\"-500\"}', 1, 1)").run(orb.instance_id);
     db.close();
     await until(async () => (await h.call("GET", `/sectors/${sector.id}/kills`)).body.some((x: any) => x.reason === "unexplained_money"), 8000, "the kill");
     expect((await journal(h, sector)).find((e) => e.type === "reconcile.unexplained").content.asset).toBe("paper:usdc");

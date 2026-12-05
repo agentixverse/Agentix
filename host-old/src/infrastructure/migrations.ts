@@ -1728,7 +1728,7 @@ export const MIGRATIONS: Migration[] = [
         id           INTEGER PRIMARY KEY AUTOINCREMENT,
         sector_id    INTEGER NOT NULL REFERENCES sectors (id),
         thread       TEXT NOT NULL,
-        release_hash TEXT NOT NULL,
+        release_hash TEXT NOT NULL REFERENCES thread_registry (hash),
         state        TEXT NOT NULL CHECK (state IN ('attached', 'detached')),
         created_at   INTEGER NOT NULL
       ) STRICT;
@@ -1755,10 +1755,11 @@ export const MIGRATIONS: Migration[] = [
 
       CREATE TABLE instance_storage (
         instance_id INTEGER NOT NULL REFERENCES instances (id),
+        kind        TEXT NOT NULL DEFAULT 'thread' CHECK (kind IN ('thread', 'paper')),
         data        TEXT NOT NULL,
         version     INTEGER NOT NULL DEFAULT 1,
         updated_at  INTEGER NOT NULL,
-        PRIMARY KEY (instance_id)
+        PRIMARY KEY (instance_id, kind)
       ) STRICT;
 
       -- 1. Migrate every row of threads into instances, preserving exact threads.id as instances.id.
@@ -1774,25 +1775,31 @@ export const MIGRATIONS: Migration[] = [
         ORDER BY t.id DESC LIMIT 1
       );
 
-      -- 2. Create instances for every installed data thread in sector_threads.
+      -- 2. Create instances for every installed data thread in sector_threads (never for network threads).
       INSERT INTO instances (sector_id, thread, release_hash, state, created_at)
       SELECT
         st.sector_id,
         st.name,
         COALESCE(
           (SELECT tr.hash FROM thread_registry tr WHERE tr.name = st.name AND tr.state = 'installed' ORDER BY tr.id DESC LIMIT 1),
-          (SELECT tr.hash FROM thread_registry tr WHERE tr.name = st.name ORDER BY tr.id DESC LIMIT 1),
-          ''
+          (SELECT tr.hash FROM thread_registry tr WHERE tr.name = st.name ORDER BY tr.id DESC LIMIT 1)
         ),
         'attached',
         st.installed_at
       FROM sector_threads st
       WHERE st.state = 'installed'
-        AND COALESCE(
-          (SELECT json_extract(tr.manifest, '$.kind') FROM thread_registry tr WHERE tr.name = st.name AND tr.state = 'installed' ORDER BY tr.id DESC LIMIT 1),
-          (SELECT json_extract(tr.manifest, '$.kind') FROM thread_registry tr WHERE tr.name = st.name ORDER BY tr.id DESC LIMIT 1),
-          'data'
-        ) != 'network';
+        AND EXISTS (SELECT 1 FROM thread_registry tr WHERE tr.name = st.name)
+        AND (
+          SELECT json_extract(tr.manifest, '$.network')
+          FROM thread_registry tr
+          WHERE tr.name = st.name
+          ORDER BY CASE WHEN tr.state = 'installed' THEN 0 ELSE 1 END, tr.id DESC
+          LIMIT 1
+        ) IS NULL
+        AND NOT EXISTS (
+          SELECT 1 FROM threads t JOIN orbs o ON o.id = t.orb_id
+          WHERE o.sector_id = st.sector_id AND t.name = st.name AND t.role = 'network'
+        );
 
       -- 3. Rebuild actions so actions.thread_id references instances(id).
       CREATE TEMP TABLE actions_was_0051 AS SELECT * FROM actions;
@@ -1859,13 +1866,14 @@ export const MIGRATIONS: Migration[] = [
         (SELECT t.id FROM threads t WHERE t.orb_id = s.orb_id AND t.name = s.thread ORDER BY t.id DESC LIMIT 1)
       ) IS NOT NULL;
 
-      -- 5. Copy thread_storage -> instance_storage (skipping orphan orb_id = 0 rows).
-      INSERT OR IGNORE INTO instance_storage (instance_id, data, version, updated_at)
+      -- 5. Copy thread_storage -> instance_storage (skipping orphan orb_id = 0 rows; preserving paper vs thread namespace).
+      INSERT OR IGNORE INTO instance_storage (instance_id, kind, data, version, updated_at)
       SELECT
         COALESCE(
           o.instance_id,
           (SELECT t.id FROM threads t WHERE t.orb_id = ts.orb_id AND t.name = ts.thread ORDER BY t.id DESC LIMIT 1)
         ),
+        CASE WHEN ts.thread = 'paper' THEN 'paper' ELSE 'thread' END,
         ts.data,
         ts.version,
         ts.updated_at
@@ -1977,7 +1985,7 @@ export const MIGRATIONS: Migration[] = [
       hasColumns(db, "orbs", ["instance_id"]);
       hasColumns(db, "deployment_bindings", ["deployment_id", "handle", "instance_id", "stopped_at"]);
       hasColumns(db, "instance_secrets", ["instance_id", "name", "value", "size", "legacy_aad", "updated_at"]);
-      hasColumns(db, "instance_storage", ["instance_id", "data", "version", "updated_at"]);
+      hasColumns(db, "instance_storage", ["instance_id", "kind", "data", "version", "updated_at"]);
       hasColumns(db, "actions", ["id", "thread_id", "ask_id", "limits"]);
 
       for (const dropped of ["threads", "deployment_lanes", "secrets", "thread_storage"]) {

@@ -13,6 +13,7 @@ import type { Sandboxes } from "../../src/sandbox/sandboxes";
 import { Manifest } from "../../src/threads/manifest";
 import { discoverReleases, installedRelease, listReleases, trustRelease } from "../../src/threads/releases";
 import { createOrb } from "../../src/tradespace/orbs";
+import { installSectorThread } from "../../src/tradespace/sector-threads";
 import { createSector } from "../../src/tradespace/sectors";
 
 const ROOT = join(import.meta.dir, "../..");
@@ -57,6 +58,7 @@ function world(extra: Record<string, object> = {}, mode: "paper" | "live" = "pap
   const sb = kit.sandboxes;
   worlds.push({ sb, db });
   const { sector } = createSector(db, { command_id: "s", name: "S", mode });
+  for (const r of listReleases(db)) if (r.state === "installed") installSectorThread(db, sector.id, r.name);
   const { orb } = createOrb(db, { command_id: "o", sector_id: sector.id, name: "o", network, starting: [{ amount: "1000", asset: "paper:usdc", decimals: 6 }] });
   const done: ReadDone[] = [];
   const tools = (o: { orbId?: number | null; deadlineAt?: number } = {}) =>
@@ -69,7 +71,7 @@ const RECENT = (db: Database) => db.query("SELECT by_kind, content FROM journal 
 describe("an agent's tools", () => {
   test("a paper orb: every read-only tool its threads declare, the paper venue for its account, data threads and the record", () => {
     const names = Object.keys(world().tools()).sort();
-    expect(names).toEqual(["agentix_journal", "news_feed_items", "paper_net_bars", "paper_net_instruments", "paper_net_quote", "paper_net_statement", "paper_net_status"].sort());
+    expect(names).toEqual(["agentix_journal", "news_feed_items", "paper_net_bars", "paper_net_instruments", "paper_net_quote", "paper_net_quotes", "paper_net_statement", "paper_net_status"].sort());
   });
 
   test("a new thread gives agents its tools with no code, and two of a kind each keep their own", () => {

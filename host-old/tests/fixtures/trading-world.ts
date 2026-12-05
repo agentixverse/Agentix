@@ -115,9 +115,9 @@ export async function tradingWorld(opts: { network?: string; env?: Record<string
     ...(opts.network === "paper-net" ? { starting: [{ amount: "100000000000", asset: "paper:usdc", decimals: 6 }] } : {}),
   }).orb;
   await connectHandler(() => db, realThreads(sb))({ orb_id: orb.id });
-  rooms.watch("orders.{thread}.{orb}.report", { name: "the door" }, (msg) => {
-    const orbId = Number(msg.room.split(".")[2]);
-    if ("body" in msg) for (const report of [...msg.body].reverse()) trading.reported(orbId, report);
+  rooms.watch("orders.{thread}.report", { name: "the door" }, (msg, instanceId) => {
+    const orbRow = instanceId != null ? (db.query("SELECT id FROM orbs WHERE instance_id = ?").get(instanceId) as { id: number } | null) : null;
+    if (orbRow && "body" in msg) for (const report of [...msg.body].reverse()) trading.reported(orbRow.id, report);
   });
   await sb.listening(orb.id);
 
@@ -143,7 +143,7 @@ export async function tradingWorld(opts: { network?: string; env?: Record<string
       if (method === "PUT" && seg[0] === "orbs" && seg[2] === "policy") return ok(orbsMod.setPolicy(db, orbsMod.getOrb(db, num(1)), body));
       if (method === "PUT" && seg[0] === "sectors" && seg[2] === "policy") return ok(sectorsMod.setPolicy(db, num(1), body));
       if (method === "GET" && seg[0] === "sectors" && seg.length === 2) return ok(sectorsMod.getSector(db, num(1)));
-      if (method === "POST" && seg[0] === "orbs" && seg.length === 1) { installEverything(db, (body as any).sector_id); const r = createOrb(db, body as any); await connectHandler(() => db, realThreads(sb))({ orb_id: r.orb.id }); rooms.watch("orders.{thread}.{orb}.report", { name: "the door" }, (msg) => { const orbId = Number(msg.room.split(".")[2]); if ("body" in msg) for (const report of [...msg.body].reverse()) trading.reported(orbId, report); }); await sb.listening(r.orb.id); return ok(r.orb, r.created ? 201 : 200); }
+      if (method === "POST" && seg[0] === "orbs" && seg.length === 1) { installEverything(db, (body as any).sector_id); const r = createOrb(db, body as any); await connectHandler(() => db, realThreads(sb))({ orb_id: r.orb.id }); await sb.listening(r.orb.id); return ok(r.orb, r.created ? 201 : 200); }
       if (method === "POST" && seg[0] === "orbs" && seg[2] === "archive") return ok(orbsMod.archiveOrb(db, num(1)));
     } catch (error) {
       if (error instanceof Refused || typeof (error as any)?.status === "number") return refused(error);

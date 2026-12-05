@@ -41,7 +41,7 @@ import { fittedOf, installedThreads, readDeployment, readVersion } from "../refl
 import { z } from "zod";
 import { createValuation, NoValue, USD } from "../trading/valuation";
 import { createBus, type Bus } from "../infrastructure/bus";
-import { clockFor, startClockRooms } from "../infrastructure/clock";
+import { clockFor, clockMs, startClockRooms } from "../infrastructure/clock";
 import { createGates } from "../infrastructure/gate";
 import { createRooms, RoomRefused, unseenRoomBars, type RoomError, type RoomMessage, type Rooms } from "../infrastructure/rooms";
 import { assetsSubject } from "../modes/assets";
@@ -483,7 +483,9 @@ export function createHost(config: Config, deps: Deps = {}) {
     });
     void composer?.tick();
     // The host's own rechecks hear a clock room (clock rule 4).
-    rm.subscribe(clockFor(recheckMs), { last: 1, who: "host", name: "recheck" }, () => {
+    const recheckRoom = clockFor(recheckMs);
+    const recheckTickMs = clockMs(recheckRoom.slice(6)) ?? Math.max(recheckMs, 1000);
+    rm.subscribe(recheckRoom, { last: 1, who: "host", name: "recheck" }, () => {
       if (!db) return;
       r.checkThresholds();
       void composer?.tick();
@@ -491,7 +493,7 @@ export function createHost(config: Config, deps: Deps = {}) {
       expireUserAnswers(db);
       managers?.tick();
       fitting?.tick();
-      noticeClockGap(d, recheckMs);
+      noticeClockGap(d, recheckTickMs);
       for (const orb of rows(OrbIds, d.query("SELECT id, sector_id FROM orbs WHERE state = 'connected'").all())) {
         noticeSilence(d, sb, orb, deps.statementSilentMs ?? STATEMENT_SILENT_MS);
         void sb.listening(orb.id);

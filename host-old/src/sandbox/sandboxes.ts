@@ -379,14 +379,15 @@ export function createSandboxes(deps: {
           }
           return Response.json(res);
         }
-        // A thread's own storage, or a paper orb's account.
+        // A thread's own storage (`thread`), or a paper orb's account (`paper`) — isolated so a thread can never read or overwrite its paper venue account.
         const account = pathname === "/account" && can.account;
         if (!account && (pathname !== "/storage" || !can.storage)) return new Response("not found", { status: 404 });
         if (scope.kind === "public") return new Response("this needs an instance", { status: 403 });
+        const kind = account ? "paper" : "thread";
         const stored = () =>
           db()
-            .query("SELECT data, version FROM instance_storage WHERE instance_id = ?")
-            .get(scope.instance_id) as { data: string; version: number } | null;
+            .query("SELECT data, version FROM instance_storage WHERE instance_id = ? AND kind = ?")
+            .get(scope.instance_id, kind) as { data: string; version: number } | null;
         if (req.method === "GET") {
           const row = stored();
           return new Response(row?.data ?? "{}", {
@@ -411,10 +412,10 @@ export function createSandboxes(deps: {
             if (version !== expected) return null;
             db()
               .query(
-                `INSERT INTO instance_storage (instance_id, data, updated_at, version) VALUES (?, ?, ?, ?)
-                 ON CONFLICT (instance_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at, version = excluded.version`
+                `INSERT INTO instance_storage (instance_id, kind, data, updated_at, version) VALUES (?, ?, ?, ?, ?)
+                 ON CONFLICT (instance_id, kind) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at, version = excluded.version`
               )
-              .run(scope.instance_id, text, Date.now(), version + 1);
+              .run(scope.instance_id, kind, text, Date.now(), version + 1);
             return version + 1;
           }).immediate();
           if (next === null) return new Response("someone else wrote first", { status: 412 });

@@ -15,7 +15,7 @@ import { CallFailed, CallRefused, type Tools } from "../infrastructure/tools";
 import { createDeployment, installedThreads, proposeTemplateChange, readDeployment, readVersion, saveStrategyVersionNow } from "../reflex/commands";
 import { deploymentByCommand, orbSector, versionTemplate } from "../composer/store";
 import type { Manifest } from "../threads/manifest";
-import { isSimulated, MONEY_TOOLS } from "../threads/manifest";
+import { isSimulated, kindOf, MONEY_TOOLS } from "../threads/manifest";
 import { onPaper } from "../threads/paper";
 import { byHash } from "../threads/releases";
 import { installedNamesIn, sectorDataInstanceId } from "../tradespace/sector-threads";
@@ -113,7 +113,7 @@ export function sources(d: Database, who: Reader): Source[] {
   const live = rows(z.object({ mode: z.string() }), d.query("SELECT mode FROM sectors WHERE id = ?").all(who.sectorId))[0]?.mode === "live";
   for (const r of installedThreads(d)) {
     const m: Manifest = r.manifest;
-    if (attached.has(m.name) || !installed.has(m.name) || !m.capabilities.data || (live && isSimulated(m))) continue;
+    if (attached.has(m.name) || !installed.has(m.name) || kindOf(m) !== "data" || (live && isSimulated(m))) continue;
     const instId = sectorDataInstanceId(d, who.sectorId, m.name);
     if (instId === null) continue;
     out.push({ thread: m.name, instanceId: instId, sectorId: who.sectorId, releaseHash: r.hash, orb: null, tools: readOnlyTools(m) });
@@ -137,9 +137,17 @@ function canReadRoom(who: Reader, room: string): boolean {
     if (room === `journal.${who.sectorId}`) return true;
     return who.missionId !== undefined && room === `journal.${who.sectorId}.${who.missionId}`;
   }
-  if (room.startsWith("statement.")) return who.orbId !== null && room.split(".")[2] === String(who.orbId);
-  if (room.startsWith("orders.")) return who.orbId !== null && room.split(".")[2] === String(who.orbId) && room.endsWith(".report");
+  if (room.startsWith("statement.")) return who.orbId !== null && room.split(".").length === 2;
+  if (room.startsWith("orders.")) return who.orbId !== null && room.split(".").length === 3 && room.endsWith(".report");
   return true;
+}
+
+function roomInstanceId(d: Database, who: Reader, room: string): number | null | undefined {
+  if (room.startsWith("journal.") || room.startsWith("clock.")) return null;
+  const thread = room.split(".")[1];
+  if (!thread) return undefined;
+  const match = sources(d, who).find((s) => s.thread === thread);
+  return match ? match.instanceId : undefined;
 }
 
 /**
@@ -273,7 +281,11 @@ export function readTools(deps: Deps, who: Reader): ToolSet {
         if (!canReadRoom(who, room)) return { refused: `room ${room} is outside this agent's scope` };
         const rm = deps.rooms?.();
         if (!rm) return { failed: "the bus isn't ready" };
-        const msg = rm.newest(room);
+        const now = deps.db();
+        if (!now) return { failed: "the database is closed" };
+        const instId = roomInstanceId(now, who, room);
+        if (instId === undefined) return { refused: `room ${room} is outside this agent's scope` };
+        const msg = rm.newest(room, instId);
         if (!msg) return evidence({ items: [] });
         const items = "body" in msg ? msg.body.slice(0, last) : { error: msg.error };
         const text = JSON.stringify(items);

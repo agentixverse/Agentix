@@ -69,12 +69,12 @@ async function world(o: { network?: string; env?: Record<string, string>; costs?
   });
   const db = new Database(join(dir, "agentix.db"));
   db.exec("PRAGMA busy_timeout = 5000");
-  const stored = () => JSON.parse((db.query("SELECT data FROM thread_storage WHERE thread = 'real-net' AND orb_id = ?").get(orb.id) as { data: string } | null)?.data ?? "{}");
+  const stored = () => JSON.parse((db.query("SELECT data FROM instance_storage WHERE instance_id = ? AND kind = 'thread'").get(orb.instance_id) as { data: string } | null)?.data ?? "{}");
   const writePrices = (data: object) =>
     db.query(
-      `INSERT INTO thread_storage (thread, orb_id, data, updated_at, version) VALUES ('real-net', ?, ?, 1, 1)
-       ON CONFLICT (thread, orb_id) DO UPDATE SET data = excluded.data, version = version + 1`
-    ).run(orb.id, JSON.stringify(data));
+      `INSERT INTO instance_storage (instance_id, kind, data, updated_at, version) VALUES (?, 'thread', ?, 1, 1)
+       ON CONFLICT (instance_id, kind) DO UPDATE SET data = excluded.data, version = version + 1`
+    ).run(orb.instance_id, JSON.stringify(data));
   // A trade is spot's JSON: what a test names goes into it, over a buy of one ETH.
   const start = (spot: object = {}) => startTrade(h, orb, { spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty: ETH(1), ...spot } });
   const mission = async (id: number) => (await h.call("GET", `/missions/${id}`)).body;
@@ -194,7 +194,7 @@ describe("its account", () => {
     // it from the statement (valuation.mdx rule 5), posted it once against the outside world.
     await until(async () => JSON.stringify(await w.money()) === JSON.stringify([USDC(10_005)]), "the deposit on the books");
     await Bun.sleep(2500); // clock-11.1a: two more statements (clock.1s) go by, so a second posting would have landed
-    const account = JSON.parse((w.db.query("SELECT data FROM thread_storage WHERE thread = 'paper' AND orb_id = ?").get(w.orb.id) as { data: string }).data);
+    const account = JSON.parse((w.db.query("SELECT data FROM instance_storage WHERE instance_id = ? AND kind = 'paper'").get(w.orb.instance_id) as { data: string }).data);
     const fives = (account.lines as any[]).filter((l) => l.kind === "deposit" && l.moved.some((m: any) => m.asset === "erc20:usdc" && m.amount === "5000000"));
     expect(fives).toHaveLength(1);
     const posted = w.db.query("SELECT amount FROM postings WHERE orb_id = ? AND account = 'external' AND asset = 'erc20:usdc' AND ABS(CAST(amount AS INTEGER)) = 5000000").all(w.orb.id);
@@ -237,7 +237,7 @@ describe("waking and replaying", () => {
     w.writePrices({ bars: [[t, 3000, 3010, 2400, 3005, 100]] });
     await until(async () => (await w.journal()).filter((e) => e.type === "fill").length >= 2, "the stop's fill", 8000);
     void m;
-    expect((await w.call("GET", "/bus")).body.room_counts[`orders.real-net.${w.orb.id}.report`]).toBeGreaterThan(0);
+    expect((await w.call("GET", "/bus")).body.room_counts["orders.real-net.report"]).toBeGreaterThan(0);
   }, 30_000);
 
   test("a stop rests while nothing moves, and its coins are held", async () => {
@@ -245,7 +245,7 @@ describe("waking and replaying", () => {
     await armed(w);
     await Bun.sleep(400);
     expect((await w.journal()).filter((e) => e.type === "fill").length).toBe(1);
-    const stored = JSON.parse((w.db.query("SELECT data FROM thread_storage WHERE thread = 'paper' AND orb_id = ?").get(w.orb.id) as { data: string }).data);
+    const stored = JSON.parse((w.db.query("SELECT data FROM instance_storage WHERE instance_id = ? AND kind = 'paper'").get(w.orb.instance_id) as { data: string }).data);
     expect(Object.values(stored.holds)).toEqual([{ asset: "erc20:eth", amount: "999000000000000000" }]); // in the instrument's 18 decimals
   }, 30_000);
 
@@ -274,7 +274,7 @@ describe("making a paper orb", () => {
     const orb = (await w.call("GET", `/orbs/${w.orb.id}`)).body;
     expect(orb.state).toBe("created");
     expect(orb.last_error).toContain("login");
-    expect(w.db.query("SELECT 1 FROM thread_storage WHERE thread = 'paper' AND orb_id = ?").get(w.orb.id)).toBeNull();
+    expect(w.db.query("SELECT 1 FROM instance_storage WHERE instance_id = ? AND kind = 'paper'").get(w.orb.instance_id)).toBeNull();
   }, 30_000);
 
   test("it defaults starting money when omitted, can't be the venue itself, and the venue isn't listed", async () => {
@@ -305,7 +305,7 @@ describe("what a real thread says about money on paper", () => {
     const record = JSON.stringify(await w.journal());
     expect(record).not.toContain("999999");
     expect(record).not.toContain("act_real");
-    expect((await bus())[`orders.loud-net.${w.orb.id}.report`] ?? 0).toBe(0);
+    expect((await bus())["orders.loud-net.report"] ?? 0).toBe(0);
     expect(JSON.stringify((await w.call("GET", `/sectors/${w.sector.id}/kills`)).body)).toBe("[]");
   }, 30_000);
 });
@@ -315,9 +315,9 @@ describe("an orb's one account", () => {
     const w = await world({ network: "paper-net", starting: [{ amount: "1000000", asset: "paper:usdc", decimals: 6 }] });
     // On the kit since build plan 6.2c: the network's entry says the statement on each clock.1s message.
     const rooms = async () => (await w.call("GET", "/bus")).body.room_counts as Record<string, number>;
-    await until(async () => ((await rooms())[`statement.paper-net.${w.orb.id}`] ?? 0) >= 3, "a few statements", 20_000);
+    await until(async () => ((await rooms())["statement.paper-net"] ?? 0) >= 3, "a few statements", 20_000);
     const said = await rooms();
-    expect(said[`statement.paper-net.${w.orb.id}`]!).toBeLessThanOrEqual(said["clock.1s"]!);
+    expect(said["statement.paper-net"]!).toBeLessThanOrEqual(said["clock.1s"]!);
   }, 30_000);
 
   test("a venue saying wait to one paper orb doesn't hold up another on the same thread", async () => {
@@ -516,7 +516,7 @@ describe("the statement and drills", () => {
     await until(async () => (w.db.query("SELECT state FROM actions WHERE mission_id = ?").get(m.id) as { state: string } | null)?.state === "unknown", "unknown", 15_000);
     expect((await w.journal()).filter((e) => e.type === "fill").length).toBe(0);
     // The money moved at the venue: the paper account holds it, while the books, with no fill, don't yet (valuation rule 5).
-    const account = JSON.parse((w.db.query("SELECT data FROM thread_storage WHERE thread = 'paper' AND orb_id = ?").get(w.orb.id) as { data: string }).data);
+    const account = JSON.parse((w.db.query("SELECT data FROM instance_storage WHERE instance_id = ? AND kind = 'paper'").get(w.orb.instance_id) as { data: string }).data);
     expect(account.balances["erc20:eth"]?.amount).toBe("999000000000000000"); // the instrument's 18 decimals
     expect((await w.money()).find((b) => b.asset === "erc20:eth")).toBeUndefined();
   }, 30_000);
@@ -562,10 +562,9 @@ describe("the statement and drills", () => {
 
 test("history bar items contain no id", async () => {
   // proves: threads/tools/bars.7
-  for (const name of ["paper-net", "binance-testnet"]) {
-    const { barItem } = await import(`../../../threads/${name}/logic/market.js`);
-    expect(barItem(1000, 1000, { open: 1, high: 1, low: 1, close: 1, volume: 1 })).toEqual({ time: 1000, visible_at: 2000, body: { open: 1, high: 1, low: 1, close: 1, volume: 1 } });
-  }
+  const { THREAD_KIT_URL } = await import("../../src/threads/kit/build");
+  const { barItem } = await import(THREAD_KIT_URL);
+  expect(barItem(1000, 1000, { open: 1, high: 1, low: 1, close: 1, volume: 1 })).toEqual({ time: 1000, visible_at: 2000, body: { open: 1, high: 1, low: 1, close: 1, volume: 1 } });
 });
 describe("market buys by a set amount of the quote coin (9.4c)", () => {
   test("a spend buy fills under its spend, and the books equal the fill", async () => {

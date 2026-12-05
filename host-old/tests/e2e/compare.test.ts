@@ -25,7 +25,9 @@ const breakStatement = (dir: string) => {
   const fs = require("node:fs") as typeof import("node:fs");
   const mf = join(dir, "fault-dex", "agx.json");
   const manifest = JSON.parse(fs.readFileSync(mf, "utf8")) as { permissions: string[] };
-  if (!manifest.permissions.includes("storage::isolated")) fs.writeFileSync(mf, JSON.stringify({ ...manifest, permissions: [...manifest.permissions, "storage::isolated"] }, null, 2));
+  if (!manifest.permissions.includes("storage::isolated")) manifest.permissions.push("storage::isolated");
+  if (!manifest.permissions.includes("store")) manifest.permissions.push("store");
+  fs.writeFileSync(mf, JSON.stringify(manifest, null, 2));
   const f = join(dir, "fault-dex", "logic", "worker.js");
   const source = fs.readFileSync(f, "utf8");
   const start = source.indexOf("async function statement");
@@ -51,7 +53,7 @@ const breakInstrument = (dir: string) => {
   const needle = "    instruments: () => INSTRUMENTS,";
   if (!source.includes(needle)) throw new Error("fault-dex instrument shape changed");
   const broken = `    instruments: async (_i, env) => {
-      const { data } = await env.storage.read();
+      const data = env.storage ? (await env.storage.read()).data : JSON.parse((await env.store?.get("fault")) ?? "{}");
       if (data.fail?.instrument) throw new Says("venue down", data.fail.instrument);
       return INSTRUMENTS;
     },`;
@@ -67,7 +69,7 @@ const breakQuote = (dir: string) => {
   const needle = 'quote: () => ({ bid: "1", ask: "1", as_of: Date.now(), simulated: true }),';
   if (!source.includes(needle)) throw new Error("fault-dex quote shape changed");
   const broken = `quote: async (_i, env) => {
-  const { data } = await env.storage.read();
+  const data = env.storage ? (await env.storage.read()).data : JSON.parse((await env.store?.get("fault")) ?? "{}");
   const fail = data.fail?.quote;
   if (fail) throw new Says(fail.kind === "unauthorized" ? "401: this venue's data needs a login" : "venue down", fail);
   return { bid: "1", ask: "1", as_of: Date.now(), simulated: true };
@@ -297,7 +299,7 @@ describe("8.2b: the scout's gates, as a test you ask for", () => {
   test("a lane that was stopped within the window refuses the comparison, naming the lane and its orb", async () => {
     const { h, dir, sector, orb, deployment_id } = await deployedWithOneNo();
     const db = openDb(dir);
-    db.query("UPDATE deployment_lanes SET stopped_at = ? WHERE deployment_id = ? ORDER BY connection LIMIT 1").run(T0 + 120_000, deployment_id);
+    db.query("UPDATE deployment_bindings SET stopped_at = ? WHERE deployment_id = ? ORDER BY handle LIMIT 1").run(T0 + 120_000, deployment_id);
     db.close();
     const r = await h.call("POST", `/deployments/${deployment_id}/compare`, { from: T0, to: T0 + 300_000 });
     expect(r.status).toBe(400);
@@ -351,7 +353,7 @@ describe("8.2b: the scout's gates, as a test you ask for", () => {
     // statements of its own resting stops, so any statement ask must be the comparison's.
     const { h, dir, sector, orb, deployment_id } = await deployedWithOneNo();
     const db = openDb(dir);
-    db.query("INSERT INTO thread_storage (thread, orb_id, data, updated_at, version) VALUES ('fault-dex', ?, ?, 1, 1) ON CONFLICT (thread, orb_id) DO UPDATE SET data = json_patch(thread_storage.data, excluded.data)").run(orb.id, JSON.stringify({ fail: { statement: { kind: "unauthorized" } } }));
+    db.query("INSERT INTO instance_storage (instance_id, kind, data, updated_at, version) VALUES (?, 'thread', ?, 1, 1) ON CONFLICT (instance_id, kind) DO UPDATE SET data = json_patch(instance_storage.data, excluded.data)").run(orb.instance_id, JSON.stringify({ fail: { statement: { kind: "unauthorized" } } }));
     db.close();
     const journalBefore = await h.call("GET", `/sectors/${sector.id}/journal?limit=5000`);
     const windowBefore = journalBefore.body.filter((e: any) => e.at >= T0 && e.at <= T0 + 300_000);
@@ -417,7 +419,9 @@ describe("8.2b: the scout's gates, as a test you ask for", () => {
     const db = openDb(dir);
     db.exec("PRAGMA busy_timeout = 5000"); // the host is writing too
     db.exec("PRAGMA foreign_keys = OFF");
-    db.query("INSERT INTO thread_storage (thread, orb_id, data, updated_at, version) VALUES ('fault-dex', 0, ?, 1, 1) ON CONFLICT (thread, orb_id) DO UPDATE SET data = excluded.data").run(JSON.stringify({ fail: { quote: { kind: "venue_down" } } }));
+    const quoteFault = JSON.stringify({ fail: { quote: { kind: "venue_down" } } });
+    db.query("INSERT INTO thread_store (thread, key, value, size, updated_at, version) VALUES ('fault-dex', 'fault', ?, ?, 1, 1) ON CONFLICT (thread, key) DO UPDATE SET value = excluded.value, size = excluded.size, version = version + 1").run(quoteFault, quoteFault.length);
+    db.query("INSERT INTO instance_storage (instance_id, kind, data, updated_at, version) VALUES (?, 'thread', ?, 1, 1) ON CONFLICT (instance_id, kind) DO UPDATE SET data = excluded.data").run(orb.instance_id, quoteFault);
     db.close();
         const r = await h.call("POST", `/deployments/${deployment_id}/compare`, { from: T0, to: T0 + 300_000 });
     expect(r.status).toBe(200);
@@ -468,7 +472,9 @@ describe("8.2b: the scout's gates, as a test you ask for", () => {
     expect(first.body.difference_usd).not.toBeNull();
     const db = openDb(dir);
     db.exec("PRAGMA foreign_keys = OFF");
-    db.query("INSERT INTO thread_storage (thread, orb_id, data, updated_at, version) VALUES ('fault-dex', 0, ?, 1, 1) ON CONFLICT (thread, orb_id) DO UPDATE SET data = excluded.data").run(JSON.stringify({ fail: { instrument: { kind: "venue_down" } } }));
+    const instFault = JSON.stringify({ fail: { instrument: { kind: "venue_down" } } });
+    db.query("INSERT INTO thread_store (thread, key, value, size, updated_at, version) VALUES ('fault-dex', 'fault', ?, ?, 1, 1) ON CONFLICT (thread, key) DO UPDATE SET value = excluded.value, size = excluded.size, version = version + 1").run(instFault, instFault.length);
+    db.query("INSERT INTO instance_storage (instance_id, kind, data, updated_at, version) VALUES (?, 'thread', ?, 1, 1) ON CONFLICT (instance_id, kind) DO UPDATE SET data = excluded.data").run(orb.instance_id, instFault);
     db.close();
     const second = await h.call("POST", `/deployments/${deployment_id}/compare`, { from: T0, to: T0 + 300_000 });
     expect(second.status).toBe(400);

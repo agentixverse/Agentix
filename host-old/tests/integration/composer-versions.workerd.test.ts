@@ -64,18 +64,18 @@ function world(): Database {
   migrate(db);
   const now = Date.now();
   db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
-  db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o1', 'paper-net', 'Main', 'connected', ?)", [now]);
+  admit(db, releaseManifest(), {}, sha256("test-1.0.0"), () => {});
+  installedRelease(db, "test");
+  db.run("INSERT INTO instances (id, sector_id, thread, release_hash, state, created_at) VALUES (1, 1, 'test', ?, 'attached', ?)", [sha256("test-1.0.0"), now]);
+  db.run("INSERT INTO orbs (id, sector_id, instance_id, command_id, network, name, state, created_at) VALUES (1, 1, 1, 'c-o1', 'paper-net', 'Main', 'connected', ?)", [now]);
   db.run("INSERT INTO templates (id, command_id, command_hash, name, created_at) VALUES (1, 'c-t', 'h', 'T', ?)", [now]);
   db.run("INSERT INTO template_versions (id, template_id, hash, created_at) VALUES (1, 1, 'v', ?)", [now]);
   db.run(
     "INSERT INTO deployments (id, sector_id, version_id, trade, interval, state, command_id, command_hash, created_at) VALUES (1, 1, 1, ?, '1m', 'deployed', 'c-d', 'h', ?)",
     [JSON.stringify({ spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty: { amount: "5", asset: "paper:eth", decimals: 0 }, type: "market" } }), now]
   );
-  // 0039: the lane names the orb now.
-  db.run("INSERT INTO deployment_lanes (deployment_id, connection, orb_id, stopped_at) VALUES (1, 'venue', 1, NULL)");
-  admit(db, releaseManifest(), {}, sha256("test-1.0.0"), () => {});
-  installedRelease(db, "test");
-  db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, ?, 'test', 'network', 'attached', ?)", [sha256("test-1.0.0"), now]);
+  // 0051: the binding names the instance now.
+  db.run("INSERT INTO deployment_bindings (deployment_id, handle, instance_id, stopped_at) VALUES (1, 'venue', 1, NULL)");
   const { surface, surface_hash } = installedSurface(db);
   const v = saveStrategyVersion(db, 1, strategyFile("base"));
   storeProgram(db, 1, v.file, surface, surface_hash);
@@ -199,8 +199,10 @@ describe("R2 F3: fitted open values are materialized into the runnable file", ()
     installedRelease(db, "paper-net");
     // A lane is met by an orb whose attached thread trades it (concepts/strategies.mdx, every connection is met):
     // here that is paper-net, in place of the world's own test thread.
-    db.run("DELETE FROM threads WHERE id = 1");
-    db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (2, 1, ?, 'paper-net', 'network', 'attached', ?)", [sha256("paper-net-1.0.0"), Date.now()]);
+    db.run("INSERT INTO instances (id, sector_id, thread, release_hash, state, created_at) VALUES (2, 1, 'paper-net', ?, 'attached', ?)", [sha256("paper-net-1.0.0"), Date.now()]);
+    db.run("UPDATE orbs SET instance_id = 2 WHERE id = 1");
+    db.run("UPDATE deployment_bindings SET instance_id = 2 WHERE instance_id = 1");
+    db.run("DELETE FROM instances WHERE id = 1");
     const file = readFileSync(join(REPO, "templates/one-trade.json"), "utf8");
     const saved = saveStrategyVersion(db, 1, file);
     const made = createDeployment(db, { command_id: "c-one-trade-r2", version_id: saved.id, orb_id: 1, file, values: { qty: 3, trigger: 99 } } as never, null, { modelReady: false });

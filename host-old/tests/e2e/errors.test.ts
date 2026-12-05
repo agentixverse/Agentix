@@ -37,11 +37,12 @@ async function world(network: string, env: Record<string, string> = {}, body: ob
   // A test sets how its thread fails; what the thread itself keeps (what it was asked and when, the stops it rests and
   // the ones it cancelled) stays, so setting a failure never erases the evidence.
   const storage = (data: object, thread = network) => {
-    const kept = JSON.parse((db.query("SELECT data FROM thread_storage WHERE thread = ? AND orb_id = ?").get(thread, orb.id) as { data: string } | null)?.data ?? "{}");
-    db.query(`INSERT INTO thread_storage (thread, orb_id, data, updated_at, version) VALUES (?, ?, ?, 1, 1)
-      ON CONFLICT (thread, orb_id) DO UPDATE SET data = excluded.data, version = version + 1`).run(thread, orb.id, JSON.stringify({ seen: kept.seen, seenAt: kept.seenAt, resting: kept.resting, cancelled: kept.cancelled, ...data }));
+    const kind = thread === "paper" ? "paper" : "thread";
+    const kept = JSON.parse((db.query("SELECT data FROM instance_storage WHERE instance_id = ? AND kind = ?").get(orb.instance_id, kind) as { data: string } | null)?.data ?? "{}");
+    db.query(`INSERT INTO instance_storage (instance_id, kind, data, updated_at, version) VALUES (?, ?, ?, 1, 1)
+      ON CONFLICT (instance_id, kind) DO UPDATE SET data = excluded.data, version = version + 1`).run(orb.instance_id, kind, JSON.stringify({ seen: kept.seen, seenAt: kept.seenAt, resting: kept.resting, cancelled: kept.cancelled, ...data }));
   };
-  const seen = (): string[] => JSON.parse((db.query("SELECT data FROM thread_storage WHERE thread = ? AND orb_id = ?").get(network, orb.id) as { data: string } | null)?.data ?? "{}").seen ?? [];
+  const seen = (): string[] => JSON.parse((db.query("SELECT data FROM instance_storage WHERE instance_id = ? AND kind = 'thread'").get(orb.instance_id) as { data: string } | null)?.data ?? "{}").seen ?? [];
   const kills = async () => ((await h.call("GET", `/sectors/${sector.id}/kills`)).body as any[]).map((k) => k.reason);
   const journal = async () => (await h.call("GET", `/sectors/${sector.id}/journal`)).body as any[];
   const start = (assets = ["x:ETH", "x:USDC"]) => startTrade(h, orb, { spot: { assets, side: "buy", qty: ETH } });
@@ -50,7 +51,7 @@ async function world(network: string, env: Record<string, string> = {}, body: ob
   // journal, and the mission keeps exploring: no fill, still looking (composer/missions.1 and .9).
   const refusedOf = async (id: number) => (await journal()).filter((e) => e.type === "refused" && e.mission_id === id).map((e) => String(e.content?.reason ?? ""));
   // When the thread was asked what, by its own clock (kinds-net keeps it).
-  const seenAt = (): [string, number][] => JSON.parse((db.query("SELECT data FROM thread_storage WHERE thread = ? AND orb_id = ?").get(network, orb.id) as { data: string } | null)?.data ?? "{}").seenAt ?? [];
+  const seenAt = (): [string, number][] => JSON.parse((db.query("SELECT data FROM instance_storage WHERE instance_id = ? AND kind = 'thread'").get(orb.instance_id) as { data: string } | null)?.data ?? "{}").seenAt ?? [];
   // The door's refusal of a mission's entry while the gate is shut, with the time left it names (threads/errors.mdx).
   const gateRefusal = async (id: number) => {
     const e = (await journal()).find((x) => x.type === "refused" && x.mission_id === id && /rate limited for another \d+ ms/.test(String(x.content?.reason ?? "")));
@@ -113,7 +114,7 @@ describe("a rate limit is a wait", () => {
     const gate = await w.gateRefusal(shut.body.id);
     expect(gate!.left).toBeGreaterThan(0);
     expect(gate!.left).toBeLessThanOrEqual(1500);
-    const read = () => (JSON.parse((w.db.query("SELECT data FROM thread_storage WHERE thread = 'kinds-net' AND orb_id = ?").get(w.orb.id) as { data: string }).data).seen ?? []).length;
+    const read = () => (JSON.parse((w.db.query("SELECT data FROM instance_storage WHERE instance_id = ? AND kind = 'thread'").get(w.orb.instance_id) as { data: string }).data).seen ?? []).length;
     const before = read();
     await Bun.sleep(400);
     expect(read()).toBe(before);

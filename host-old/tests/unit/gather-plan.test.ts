@@ -34,7 +34,8 @@ describe("Cap'n Web Phase 1 pure-gather plan runner (runGatherPlan)", () => {
     };
 
     const res = await runGatherPlan(plan, invoke, { ind: { thread: "indicators" } });
-    expect(calls.map((c) => `${c.thread}.${c.tool}`)).toEqual(["indicators.rsi", "indicators.ema"]);
+    // After 12.6b, runGatherPlan passes the strategy handle ("ind") to invoke so targetOf(deployment, handle) resolves it.
+    expect(calls.map((c) => `${c.thread}.${c.tool}`)).toEqual(["ind.rsi", "ind.ema"]);
     expect(res.p0).toEqual([42.5, 41.0, 39.5]);
     expect(res.p1).toEqual([41]);
   });

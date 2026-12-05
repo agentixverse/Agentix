@@ -431,7 +431,7 @@ let watchedRooms = [];
 // so late-indexed swaps are published once they appear instead of being permanently dropped!).
 const lastPublishedBarTime = new Map();
 const joinedBarRooms = new Set();
-const STATEMENT_ROOM = "statement.hsk-chain.{orb}";
+const STATEMENT_ROOM = "statement.hsk-chain";
 
 /**
  * Pure bar-room publisher step (exported for deterministic unit testing).

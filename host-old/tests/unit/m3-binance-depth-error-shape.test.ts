@@ -1,4 +1,7 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
+import { THREAD_KIT_URL } from "../../src/threads/kit/build";
+
+const realKit = await import(THREAD_KIT_URL);
 
 class MockSays extends Error {
   kind: string | undefined;
@@ -11,6 +14,7 @@ class MockSays extends Error {
 }
 
 mock.module("agentix:thread", () => ({
+  ...realKit,
   thread: (cfg: unknown) => cfg,
   publish: () => {},
   publishError: () => {},

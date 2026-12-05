@@ -188,7 +188,7 @@ Ships **first** (does not depend on instances or Decision 71).
   - `orbs.instance_id INTEGER REFERENCES instances(id)`
   - `deployment_bindings(deployment_id INTEGER NOT NULL REFERENCES deployments(id), handle TEXT NOT NULL, instance_id INTEGER NOT NULL REFERENCES instances(id), stopped_at INTEGER, PRIMARY KEY (deployment_id, handle))`
   - `instance_secrets(instance_id INTEGER NOT NULL REFERENCES instances(id), name TEXT NOT NULL, value BLOB NOT NULL, size INTEGER NOT NULL, legacy_aad TEXT, updated_at INTEGER NOT NULL, PRIMARY KEY (instance_id, name))`
-  - `instance_storage(instance_id INTEGER NOT NULL REFERENCES instances(id), data TEXT NOT NULL, version INTEGER NOT NULL, updated_at INTEGER NOT NULL)`
+  - `instance_storage(instance_id INTEGER NOT NULL REFERENCES instances(id), kind TEXT NOT NULL DEFAULT 'thread' CHECK (kind IN ('thread', 'paper')), data TEXT NOT NULL, version INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (instance_id, kind))` (separates thread private storage from a paper orb's host-owned `/account` ledger)
 - **Rebuilt:**
   - `actions` rebuilt under `PRAGMA defer_foreign_keys = ON` so `actions.thread_id INTEGER NOT NULL REFERENCES instances(id)`, preserving `action_final_stays` trigger and `actions_by_mission` / `actions_by_state` indexes.
   - Attached network rows from `threads` keep their exact `threads.id` as `instances.id` so `actions.thread_id` requires zero ID remapping. Data-thread instances number above `MAX(threads.id)`.
@@ -373,9 +373,9 @@ Before declaring Step 12.6 complete, verify **every single box** below.
 - [x] All docs updated (`uses-inputs-rooms`, `strategies`, `rooms/overview`, `bindings/overview`, `secrets`, `store`, `concepts/sector`, `concepts/orb`, glossary).
 
 ### Final Gate (Run After 12.6e)
-- [ ] **Grep check:** `host-old/src` has zero remaining `bindOrbs`, `resolveThreadFromUses`, `deployment_lanes`, `thread_storage`, `orb_id: 0`, `sector_id: 0`, or `calls:`; manifest schema has no `calls`.
-- [ ] Full host & app test suites pass (run once at end).
-- [ ] `agx test` passes for every thread in `threads/`.
-- [ ] `host-old/tests/unit/rules.test.ts` passes.
-- [ ] `bunx tsc --noEmit` passes for host, app, and every package.
-- [ ] `cargo test` passes in `packages/composer`.
+- [x] **Grep check:** `host-old/src` has zero remaining `bindOrbs`, `resolveThreadFromUses`, `deployment_lanes`, `thread_storage`, `orb_id: 0`, `sector_id: 0`, or `calls:`; manifest schema has no `calls`.
+- [x] Full host & app test suites pass (run once at end).
+- [x] `agx test` passes for every thread in `threads/`.
+- [x] `host-old/tests/unit/rules.test.ts` passes.
+- [x] `bunx tsc --noEmit` passes for host, app, and every package.
+- [x] `cargo test` passes in `packages/composer`.

@@ -92,6 +92,7 @@ describe("thread releases", () => {
     const { body } = await h.call("GET", "/threads");
     expect(body.map((t: any) => [t.name, t.state, t.kind, t.trusted_by])).toEqual([
       ["binance-testnet", "installed", "network", "bundled"],
+      ["hsk-chain", "installed", "network", "bundled"],
       ["indicators", "installed", "data", "bundled"],
       ["paper-net", "installed", "network", "bundled"],
       ["truemarkets-uat", "installed", "network", "bundled"],
@@ -188,7 +189,7 @@ describe("creating a paper orb", () => {
     const b = (await h.call("POST", "/orbs", orbBody(sector.id))).body;
     expect(b.id).toBe(a.id);
     expect(count(dir, "SELECT COUNT(*) AS n FROM orbs")).toBe(1);
-    expect(count(dir, "SELECT COUNT(*) AS n FROM threads")).toBe(1);
+    expect(count(dir, "SELECT COUNT(*) AS n FROM instances WHERE thread = 'paper-net'")).toBe(1);
   });
 
   test("twenty retries at once still make one orb", async () => {
@@ -232,7 +233,7 @@ describe("creating a paper orb", () => {
     ];
     for (const [body, status] of cases) expect((await h.call("POST", "/orbs", body)).status).toBe(status);
     expect(count(dir, "SELECT COUNT(*) AS n FROM orbs")).toBe(0);
-    expect(count(dir, "SELECT COUNT(*) AS n FROM threads")).toBe(0);
+    expect(count(dir, "SELECT COUNT(*) AS n FROM instances WHERE thread = 'paper-net'")).toBe(0);
   });
 
   test("a paper thread can't go in a live sector", async () => {
@@ -265,13 +266,13 @@ describe("what can't change", () => {
     const orb = (await h.call("POST", "/orbs", orbBody(a.id))).body;
     await h.kill();
     const db = new Database(join(dir, "agentix.db"));
+    db.run("PRAGMA foreign_keys = ON");
     expect(() => db.run(`UPDATE orbs SET sector_id = ${b.id} WHERE id = ${orb.id}`)).toThrow("fixed for life");
     expect(() => db.run(`UPDATE orbs SET network = 'x' WHERE id = ${orb.id}`)).toThrow("fixed for life");
     expect(() => db.run(`UPDATE sectors SET mode = 'live' WHERE id = ${a.id}`)).toThrow("fixed");
-    expect(() => db.run(`UPDATE threads SET state = 'detached' WHERE role = 'network'`)).toThrow("fixed");
     expect(() => db.run(`UPDATE orbs SET state = 'paused' WHERE id = ${orb.id}`)).toThrow();
-    expect(() => db.run(`INSERT INTO threads (orb_id, release_hash, name, role, state, created_at)
-      SELECT ${orb.id}, hash, 'second', 'network', 'attached', 1 FROM thread_registry LIMIT 1`)).toThrow();
+    expect(() => db.run(`INSERT INTO instances (sector_id, thread, release_hash, state, created_at)
+      VALUES (${a.id}, 'second', 'missing-hash', 'attached', 1)`)).toThrow();
     db.close();
   });
 

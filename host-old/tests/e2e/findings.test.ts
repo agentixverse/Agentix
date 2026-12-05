@@ -242,7 +242,7 @@ describe("every kill can end", () => {
     await until(async () => (await journal(h, sector)).some((e) => e.type === "reconcile.baseline"), 8000, "a baseline");
     const db = new Database(join(dir, "agentix.db"));
     db.exec("PRAGMA busy_timeout = 5000");
-    db.query("INSERT INTO thread_storage (thread, orb_id, data, updated_at, version) VALUES ('drift-net', ?, '{\"drift\":\"-500\"}', 1, 1)").run(orb.id);
+    db.query("INSERT INTO instance_storage (instance_id, kind, data, updated_at, version) VALUES (?, 'thread', '{\"drift\":\"-500\"}', 1, 1)").run(orb.instance_id);
     db.close();
     await until(async () => (await kills(h, sector)).some((x) => x.reason === "unexplained_money"), 8000, "the kill");
     const lift = await h.call("POST", `/sectors/${sector.id}/lift`, { id: `unexplained_money:orb-${orb.id}` });
@@ -258,7 +258,7 @@ describe("a verdict reads one moment", () => {
     db.exec("PRAGMA busy_timeout = 5000");
     // Reads take a second and follow each other closely, so almost every trade lands inside one.
     // Only entries: an entry and its close in the same read would cancel out and hide it.
-    db.query("INSERT INTO thread_storage (thread, orb_id, data, updated_at, version) VALUES ('drift-net', ?, '{\"delay\":1000}', 1, 1)").run(orb.id);
+    db.query("INSERT INTO instance_storage (instance_id, kind, data, updated_at, version) VALUES (?, 'thread', '{\"delay\":1000}', 1, 1)").run(orb.instance_id);
     db.close();
     for (let i = 0; i < 3; i++) {
       expect((await start(h, orb, [`x:ok-ok${i}`, "x:USDC"])).status).toBe(201);

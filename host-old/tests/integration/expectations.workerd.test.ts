@@ -33,10 +33,10 @@ function makeDb(): { db: Database; sector_id: number; orb_id: number; mission_id
   db.query("INSERT INTO sectors (user_id, command_id, name, mode, state, policy, command_hash, created_at) VALUES (?, ?, 's', 'paper', 'active', '{}', 'hash', ?)").run(user, `s-${now}`, now);
   const sector_id = (db.query("SELECT id FROM sectors").get() as { id: number }).id;
   db.query("INSERT INTO thread_registry (hash, name, version, manifest, scan, state, found_at) VALUES (?, 'fault-dex', '1', ?, NULL, 'installed', ?)").run(`h-${now}`, readFileSync(join(import.meta.dir, "../fixtures/fault-threads/fault-dex/agx.json"), "utf8"), now);
-  db.query("INSERT INTO orbs (sector_id, command_id, network, name, state, context, policy, command_hash, created_at) VALUES (?, ?, 'paper', 'o', 'connected', '', '{}', 'hash', ?)").run(sector_id, `o-${now}`, now);
-  const orb_id = (db.query("SELECT id FROM orbs").get() as { id: number }).id;
   const hash = (db.query("SELECT hash FROM thread_registry").get() as { hash: string }).hash;
-  db.query("INSERT INTO threads (orb_id, release_hash, name, role, state, created_at) VALUES (?, ?, 'fault-dex', 'network', 'attached', ?)").run(orb_id, hash, now);
+  const instance_id = Number(db.query("INSERT INTO instances (sector_id, thread, release_hash, state, created_at) VALUES (?, 'fault-dex', ?, 'attached', ?)").run(sector_id, hash, now).lastInsertRowid);
+  db.query("INSERT INTO orbs (sector_id, instance_id, command_id, network, name, state, context, policy, command_hash, created_at) VALUES (?, ?, ?, 'paper', 'o', 'connected', '', '{}', 'hash', ?)").run(sector_id, instance_id, `o-${now}`, now);
+  const orb_id = (db.query("SELECT id FROM orbs").get() as { id: number }).id;
   db.query("INSERT INTO missions (sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (?, NULL, 'composer', 'exploring', ?, 'hash', ?)").run(sector_id, `m-${now}`, now);
   const mission_id = (db.query("SELECT id FROM missions").get() as { id: number }).id;
   return { db, sector_id, orb_id, mission_id };

@@ -288,10 +288,10 @@ async function host(env: Record<string, string> = {}) {
 describe("storing one from outside", () => {
   test("REST stores it; nothing reads it back; only its name is on the record", async () => {
     const h = await host();
-    const put = await h.call("PUT", `/orbs/${h.orb.id}/secrets/api_key`, { thread: "real-net", value: MARKER });
+    const put = await h.call("PUT", `/instances/${h.orb.instance_id}/secrets/api_key`, { value: MARKER });
     expect(put.status).toBe(200);
     expect(put.text).not.toContain(MARKER);
-    const listed = await h.call("GET", `/orbs/${h.orb.id}/secrets`);
+    const listed = await h.call("GET", `/instances/${h.orb.instance_id}/secrets`);
     expect(listed.text).toContain("api_key");
     expect(listed.text).not.toContain(MARKER);
     const journal = await h.call("GET", `/sectors/${h.sector.id}/journal`);
@@ -313,17 +313,14 @@ describe("storing one from outside", () => {
     expect((await h.call("POST", "/mcp", {})).status).toBe(404);
   }, 30_000);
 
-  test.each([
-    ["a thread not on this orb", { thread: "paper-net", value: "v" }],
-    ["a thread on it with no permission", { thread: "paper-net", value: "v" }],
-  ])("%s is refused", async (_n, body) => {
+  test("a non-existent instance is refused", async () => {
     const h = await host();
-    expect((await h.call("PUT", `/orbs/${h.orb.id}/secrets/k`, body)).status).toBe(400);
+    expect((await h.call("PUT", `/instances/99999/secrets/k`, { value: "v" })).status).toBe(404);
   }, 30_000);
 
   test("a value past the limit is refused in words, without repeating it", async () => {
     const h = await host();
-    const r = await h.call("PUT", `/orbs/${h.orb.id}/secrets/k`, { thread: "real-net", value: MARKER + "v".repeat(MAX_VALUE_BYTES) });
+    const r = await h.call("PUT", `/instances/${h.orb.instance_id}/secrets/k`, { value: MARKER + "v".repeat(MAX_VALUE_BYTES) });
     expect(r.status).toBe(400);
     expect(r.text).toContain("at most");
     expect(r.text).not.toContain(MARKER);
@@ -331,7 +328,7 @@ describe("storing one from outside", () => {
 
   test("no keychain: storing is refused, and the rest of the host runs", async () => {
     const h = await host({ MASTER_KEY: "none" });
-    const r = await h.call("PUT", `/orbs/${h.orb.id}/secrets/k`, { thread: "real-net", value: "v" });
+    const r = await h.call("PUT", `/instances/${h.orb.instance_id}/secrets/k`, { value: "v" });
     expect(r.status).toBe(400);
     expect(r.text).toContain("no keychain");
     expect((await h.call("GET", "/ready")).status).toBe(200);
@@ -339,11 +336,11 @@ describe("storing one from outside", () => {
 
   test("archiving an orb keeps them", async () => {
     const h = await host();
-    await h.call("PUT", `/orbs/${h.orb.id}/secrets/k`, { thread: "real-net", value: MARKER });
+    await h.call("PUT", `/instances/${h.orb.instance_id}/secrets/k`, { value: MARKER });
     expect((await h.call("POST", `/orbs/${h.orb.id}/archive`, {})).status).toBeLessThan(300);
     const db = new Database(join(h.dir, "agentix.db"), { readonly: true });
-    expect((db.query("SELECT COUNT(*) AS n FROM secrets").get() as { n: number }).n).toBe(1);
+    expect((db.query("SELECT COUNT(*) AS n FROM instance_secrets").get() as { n: number }).n).toBe(1);
     db.close();
-    expect((await h.call("GET", `/orbs/${h.orb.id}/secrets`)).text).toContain("\"k\"");
+    expect((await h.call("GET", `/instances/${h.orb.instance_id}/secrets`)).text).toContain("\"k\"");
   }, 30_000);
 });

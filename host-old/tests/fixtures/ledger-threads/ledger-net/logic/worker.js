@@ -158,7 +158,7 @@ async function trade(called, env) {
     return { reply: report };
   });
   const outcome = await decide;
-  if (outcome.push) publish("orders.ledger-net.{orb}.report", [outcome.push], { time: outcome.push.at });
+  if (outcome.push) publish("orders.ledger-net.report", [outcome.push], { time: outcome.push.at });
   if (outcome.hang) await hang();
   if (outcome.slow) {
     // It keeps going after the caller gave up. This is the message that arrives late.

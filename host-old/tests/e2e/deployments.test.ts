@@ -323,7 +323,9 @@ describe("the ten faults of 2026-11-07 (build plan 6.8c)", () => {
     db.run("INSERT INTO templates (id, command_id, command_hash, name, created_at) VALUES (1, 't', 'h', 'T', 1)");
     db.run("INSERT INTO template_versions (id, template_id, hash, created_at) VALUES (1, 1, 'v', 1)");
     db.run("INSERT INTO deployments (id, sector_id, version_id, command_id, command_hash, trade, interval, state, created_at) VALUES (1, 1, 1, 'd1', 'h', ?, '1s', 'deployed', 1)", [JSON.stringify({ spot: { assets: ["x:A", "x:B"], side: "buy", qty: { amount: "1", asset: "x:A", decimals: 0 }, type: "market" } })]);
-    db.run("INSERT INTO deployment_lanes (deployment_id, connection, orb_id, stopped_at) VALUES (1, 'trade', 1, 1)");
+    db.run("INSERT INTO instances (id, sector_id, thread, release_hash, state, created_at) VALUES (1, 1, 'n', 'h', 'attached', 1)");
+    db.run("UPDATE orbs SET instance_id = 1 WHERE id = 1");
+    db.run("INSERT INTO deployment_bindings (deployment_id, handle, instance_id, stopped_at) VALUES (1, 'trade', 1, 1)");
     stopDeployments(db, 1);
     expect((db.query("SELECT state FROM deployments WHERE id = 1").get() as { state: string }).state).toBe("stopped");
     // Like undeploying with nothing open: the kill is on the record, and lifted as it stops.
@@ -479,7 +481,7 @@ describe("6.9 M4: a deployment belongs to its sector", () => {
       db.exec("PRAGMA busy_timeout = 5000");
       try { db.run(what, [arg as never, d.body.id as never]); } finally { db.close(); }
     };
-    move("UPDATE deployment_lanes SET orb_id = ? WHERE deployment_id = ? AND connection = 'main'", orb2.id);
+    move("UPDATE deployment_bindings SET instance_id = ? WHERE deployment_id = ? AND handle = 'main'", orb2.instance_id);
     const afterMove = (await w.call("GET", `/deployments/${d.body.id}`)).body;
     expect(afterMove.values_hash).not.toBe(shown);
     expect((await w.call("POST", `/deployments/${d.body.id}/approve`, { values_hash: shown })).status).toBe(409);
@@ -584,8 +586,10 @@ describe("archiving one lane (6.9): an orb that goes stops only its own lane", (
     db.run("INSERT INTO template_versions (id, template_id, hash, created_at) VALUES (1, 1, 'v', 1)");
     const trade = JSON.stringify({ spot: { assets: ["x:A", "x:B"], side: "buy", qty: { amount: "1", asset: "x:A", decimals: 0 }, type: "market" } });
     db.run("INSERT INTO deployments (id, sector_id, version_id, command_id, command_hash, trade, interval, state, created_at) VALUES (1, 1, 1, 'd1', 'h', ?, '1s', 'deployed', 1)", [trade]);
-    db.run("INSERT INTO deployment_lanes (deployment_id, connection, orb_id) VALUES (1, 'venuea', 1)");
-    db.run("INSERT INTO deployment_lanes (deployment_id, connection, orb_id) VALUES (1, 'venueb', 2)");
+    db.run("INSERT INTO instances (id, sector_id, thread, release_hash, state, created_at) VALUES (1, 1, 'n', 'h', 'attached', 1), (2, 1, 'n', 'h', 'attached', 1)");
+    db.run("UPDATE orbs SET instance_id = id WHERE id IN (1, 2)");
+    db.run("INSERT INTO deployment_bindings (deployment_id, handle, instance_id) VALUES (1, 'venuea', 1)");
+    db.run("INSERT INTO deployment_bindings (deployment_id, handle, instance_id) VALUES (1, 'venueb', 2)");
     return db;
   };
   const stateOf = (db: Database, id: number) => (db.query("SELECT state FROM deployments WHERE id = ?").get(id) as { state: string }).state;

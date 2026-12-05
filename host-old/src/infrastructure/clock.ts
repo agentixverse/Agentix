@@ -49,7 +49,7 @@ export function startClockRooms(deps: {
       kept.splice(0, Math.max(0, kept.length - last));
       // A list, newest first: index 0 is this boundary (clock rule 8).
       deps.rooms.publish(
-        { thread: "host", orb: 0, source: "host" },
+        { thread: "host", instanceId: null, source: "host" },
         room,
         kept.map((t) => ({ interval: room.slice(6), time: t })).reverse(),
         { time: boundary },

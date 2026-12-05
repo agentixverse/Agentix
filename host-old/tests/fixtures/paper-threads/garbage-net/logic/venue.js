@@ -119,8 +119,8 @@ export function venue({ serves = {}, tools = {}, statement, data = {}, more, quo
           if (data[topic]) jobs.push(say(r.name, async () => data[topic](Date.now(), env)));
         }
       }
-      if (statement && interval === "1s" && asks("statement.{thread}.{orb}")) {
-        jobs.push(say("statement.{thread}.{orb}", async () => {
+      if (statement && interval === "1s" && asks("statement.{thread}")) {
+        jobs.push(say("statement.{thread}", async () => {
           const s = await statement({}, env);
           return [{ time: s.as_of, body: s }];
         }, { routine: true, at: tick }));

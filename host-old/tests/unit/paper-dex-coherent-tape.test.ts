@@ -1,6 +1,10 @@
 import { describe, expect, mock, setSystemTime, test } from "bun:test";
+import { THREAD_KIT_URL } from "../../src/threads/kit/build";
+
+const realKit = await import(THREAD_KIT_URL);
 
 mock.module("agentix:thread", () => ({
+  ...realKit,
   thread: (cfg: unknown) => cfg,
   publish: () => {},
   Says: class Says extends Error {

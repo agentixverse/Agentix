@@ -412,7 +412,7 @@ try {
   ctx.orb = (await call("POST", "/orbs", { command_id: cmd2(), sector_id: sector.id, name: "Binance", network: "binance-testnet" })).body;
   say("orb", ctx.orb.id, ctx.orb.state ?? ctx.orb.error);
   for (const [name, value] of Object.entries(keys)) {
-    say("store", name, (await call("PUT", `/orbs/${ctx.orb.id}/secrets/${name}`, { thread: "binance-testnet", value })).status);
+    say("store", name, (await call("PUT", `/instances/${ctx.orb.instance_id}/secrets/${name}`, { value })).status);
   }
   await call("POST", `/orbs/${ctx.orb.id}/connect`, {});
   await until("connected", async () => (await call("GET", `/orbs/${ctx.orb.id}`)).body.state === "connected");

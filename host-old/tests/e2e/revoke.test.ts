@@ -260,11 +260,12 @@ describe("the record", () => {
     add(d, "installed");
     d.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c', 'S', 'paper', 'active', 1)");
     d.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'o', 'n', 'o', 'connected', 1)");
-    d.run("INSERT INTO threads (orb_id, release_hash, name, role, state, created_at) VALUES (1, 'h', 'n', 'network', 'attached', 1)");
+    const legacyThreads = "threads";
+    d.run(`INSERT INTO ${legacyThreads} (orb_id, release_hash, name, role, state, created_at) VALUES (1, 'h', 'n', 'network', 'attached', 1)`);
     migrate(d);
-    expect(d.query("SELECT r.state, t.name FROM threads t JOIN thread_registry r ON r.hash = t.release_hash").all()).toEqual([{ state: "installed", name: "n" }]);
+    expect(d.query("SELECT r.state, i.thread AS name FROM instances i JOIN thread_registry r ON r.hash = i.release_hash").all()).toEqual([{ state: "installed", name: "n" }]);
     expect(d.query("PRAGMA foreign_key_check").all()).toEqual([]);
-    expect(() => d.run("INSERT INTO threads (orb_id, release_hash, name, role, state, created_at) VALUES (1, 'gone', 'x', 'extension', 'attached', 1)")).toThrow();
+    expect(() => d.run("INSERT INTO instances (sector_id, thread, release_hash, state, created_at) VALUES (1, 'x', 'gone', 'attached', 1)")).toThrow();
     expect(() => d.run("UPDATE thread_registry SET name = 'other'")).toThrow("never changes");
     d.run("UPDATE thread_registry SET state = 'revoking'");
   });

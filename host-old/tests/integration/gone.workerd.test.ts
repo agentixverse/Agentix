@@ -12,6 +12,7 @@ import { startProgram, type RunningProgram } from "../../src/composer/runtime";
 import { Manifest } from "../../src/threads/manifest";
 import { admit, trustRelease } from "../../src/threads/releases";
 import { createOrb } from "../../src/tradespace/orbs";
+import { installSectorThread } from "../../src/tradespace/sector-threads";
 import { createSector } from "../../src/tradespace/sectors";
 import { actionsOf, getMission, tradeOf } from "../../src/trading/positions";
 import { createTrading } from "../../src/trading/trading";
@@ -123,16 +124,17 @@ async function setupWorld() {
   admit(db, parsed, {}, hash, () => {});
   const { sector } = createSector(db, { command_id: "s1", name: "paper", mode: "paper" });
   const sectorId = sector.id;
+  installSectorThread(db, sectorId, "fault-dex");
   const { orb } = createOrb(db, { command_id: "o1", sector_id: sectorId, name: "orb", network: "fault-dex" });
   const orbId = orb.id;
   db.query("UPDATE orbs SET state = 'connected' WHERE id = ?").run(orbId);
-  const threadId = (db.query("SELECT id FROM threads WHERE orb_id = ? AND name = 'fault-dex' AND state = 'attached' LIMIT 1").get(orbId) as { id: number }).id;
+  const threadId = orb.instance_id!;
   const file = JSON.stringify(stopStrategy());
   const surf = JSON.stringify(surface());
   const tplId = Number(db.query("INSERT INTO templates (name, command_id, command_hash, created_at) VALUES ('stop-rearm', 't1', 'ht1', ?)").run(now).lastInsertRowid);
   const verId = Number(db.query("INSERT INTO template_versions (template_id, hash, file, created_at) VALUES (?, ?, ?, ?)").run(tplId, sha256(file), file, now).lastInsertRowid);
   const depId = Number(db.query("INSERT INTO deployments (sector_id, version_id, trade, interval, state, sources, file, surface, surface_hash, command_id, command_hash, created_at) VALUES (?, ?, '{}', '1h', 'deployed', '{}', ?, ?, ?, 'd1', 'hd1', ?)").run(sectorId, verId, file, surf, sha256(surf), now).lastInsertRowid);
-  db.query("INSERT INTO deployment_lanes (deployment_id, connection, orb_id) VALUES (?, 'venue', ?)").run(depId, orbId);
+  db.query("INSERT INTO deployment_bindings (deployment_id, handle, instance_id) VALUES (?, 'venue', ?)").run(depId, threadId);
 
   // In-memory fake venue sandbox: market buys fill immediately; stops rest until cancelled or dropped.
   const resting = new Map<string, { qty: { amount: string; asset: string; decimals: number }; trigger_price: string }>();

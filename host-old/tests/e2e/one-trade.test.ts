@@ -85,10 +85,12 @@ function memWorld(): Database {
 function fileWorld(): Database {
   const db = memWorld();
   admit(db, releaseManifest("1.0.0", true), {}, sha256("test-1.0.0"), () => {});
-  db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, ?, 'test', 'network', 'attached', ?)", [
+  db.run("INSERT OR IGNORE INTO sector_threads (sector_id, name, installed_at, state) VALUES (1, 'test', ?, 'installed')", [Date.now()]);
+  db.run("INSERT INTO instances (id, sector_id, thread, release_hash, state, created_at) VALUES (1, 1, 'test', ?, 'attached', ?)", [
     sha256("test-1.0.0"),
     Date.now(),
   ]);
+  db.run("UPDATE orbs SET instance_id = 1 WHERE id = 1");
   return db;
 }
 
@@ -218,8 +220,8 @@ describe("agentix.deploy, in memory", () => {
     const manifest = Manifest.parse(JSON.parse(readFileSync(join(REPO, "threads/paper-net/agx.json"), "utf8")));
     admit(db, manifest, {}, sha256("paper-net-1.0.0"), () => {});
     // The orb's one thread becomes paper-net, in place of the world's test thread.
-    db.run("DELETE FROM threads WHERE orb_id = 1");
-    db.run("INSERT INTO threads (orb_id, release_hash, name, role, state, created_at) VALUES (1, ?, 'paper-net', 'network', 'attached', ?)", [sha256("paper-net-1.0.0"), Date.now()]);
+    db.run("INSERT OR IGNORE INTO sector_threads (sector_id, name, installed_at, state) VALUES (1, 'paper-net', ?, 'installed')", [Date.now()]);
+    db.run("UPDATE instances SET thread = 'paper-net', release_hash = ? WHERE id = 1", [sha256("paper-net-1.0.0")]);
     const tools = deployTools({ db: () => db, tools: () => null } as never, { by: { kind: "scout" }, sectorId: 1, orbId: 1 });
     const file = readFileSync(join(REPO, "templates/one-trade.json"), "utf8");
     const payload = { command_id: "one-trade-file-1", template_version: 1, orb_id: 1, file, values: { qty: 1, trigger: 100 }, explore: "once" } as const;
@@ -244,8 +246,8 @@ describe("templates/one-trade.json", () => {
     const manifest = Manifest.parse(JSON.parse(readFileSync(join(REPO, "threads/paper-net/agx.json"), "utf8")));
     admit(db, manifest, {}, sha256("paper-net-1.0.0"), () => {});
     // The orb's one thread becomes paper-net, in place of the world's test thread.
-    db.run("DELETE FROM threads WHERE orb_id = 1");
-    db.run("INSERT INTO threads (orb_id, release_hash, name, role, state, created_at) VALUES (1, ?, 'paper-net', 'network', 'attached', ?)", [sha256("paper-net-1.0.0"), Date.now()]);
+    db.run("INSERT OR IGNORE INTO sector_threads (sector_id, name, installed_at, state) VALUES (1, 'paper-net', ?, 'installed')", [Date.now()]);
+    db.run("UPDATE instances SET thread = 'paper-net', release_hash = ? WHERE id = 1", [sha256("paper-net-1.0.0")]);
     expect(installedRelease(db, "paper-net")!).toBeDefined();
     return installedSurface(db).surface;
   };

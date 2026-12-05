@@ -148,16 +148,16 @@ describe("M4: Real Workerd Sandbox -> /wallet -> sign() End-to-End", () => {
 
     const now = Date.now();
     db.query(
-      `INSERT INTO orbs (sector_id, command_id, command_hash, name, network, state, created_at)
-       VALUES (?, 'cmd-orb-wsb', 'hash-orb-wsb', 'wsb-orb', 'wallet-fixture', 'connected', ?)`,
-    ).run(sector.id, now);
-    const orbId = Number((db.query<{ id: number }, []>("SELECT last_insert_rowid() AS id").get())!.id);
+      `INSERT INTO instances (sector_id, thread, release_hash, state, created_at)
+       VALUES (?, 'wallet-fixture', ?, 'attached', ?)`,
+    ).run(sector.id, rel!.hash, now);
+    const threadId = Number((db.query<{ id: number }, []>("SELECT last_insert_rowid() AS id").get())!.id);
 
     db.query(
-      `INSERT INTO threads (orb_id, release_hash, name, role, state, created_at)
-       VALUES (?, ?, 'wallet-fixture', 'network', 'attached', ?)`,
-    ).run(orbId, rel!.hash, now);
-    const threadId = Number((db.query<{ id: number }, []>("SELECT last_insert_rowid() AS id").get())!.id);
+      `INSERT INTO orbs (sector_id, instance_id, command_id, command_hash, name, network, state, created_at)
+       VALUES (?, ?, 'cmd-orb-wsb', 'hash-orb-wsb', 'wsb-orb', 'wallet-fixture', 'connected', ?)`,
+    ).run(sector.id, threadId, now);
+    const orbId = Number((db.query<{ id: number }, []>("SELECT last_insert_rowid() AS id").get())!.id);
 
     db.query(
       `INSERT INTO engine_connections (id, sector_id, name, engine, config, created_at)

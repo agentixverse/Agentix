@@ -356,7 +356,8 @@ describe("6.7b: the scout remembers through its journal", () => {
     db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'Desk', 'paper', 'active', '{}', 's1', 'h', 1)").run();
     db.query("INSERT INTO orbs (id, sector_id, name, network, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'Main', 'paper-net', 'connected', '{}', 'o1', 'h', 1)").run();
     db.query("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('h', 'paper-net', '1.0.0', ?, 'installed', 1)").run(MANIFEST);
-    db.query("INSERT INTO threads (id, orb_id, name, release_hash, role, state, created_at) VALUES (1, 1, 'paper-net', 'h', 'network', 'attached', 1)").run();
+    db.query("INSERT INTO instances (id, sector_id, thread, release_hash, state, created_at) VALUES (1, 1, 'paper-net', 'h', 'attached', 1)").run();
+    db.query("UPDATE orbs SET instance_id = 1 WHERE id = 1").run();
 
     // Strategy: buys 2 ETH, then a close block whose qty is filled by the scout (`fill` tool) to close half (1 ETH).
     const strat = {
@@ -381,7 +382,7 @@ describe("6.7b: the scout remembers through its journal", () => {
       },
     };
     db.query("INSERT INTO deployments (id, sector_id, version_id, trade, interval, state, sources, command_id, command_hash, created_at, file, save, surface, surface_hash) VALUES (1, 1, 1, '{}', '1m', 'deployed', '{}', 'd1', 'h', 1, ?, NULL, '{}', 'sh1')").run(JSON.stringify(strat));
-    db.query("INSERT INTO deployment_lanes (deployment_id, connection, orb_id, stopped_at) VALUES (1, 'venue', 1, NULL)").run();
+    db.query("INSERT INTO deployment_bindings (deployment_id, handle, instance_id, stopped_at) VALUES (1, 'venue', 1, NULL)").run();
 
     const sandboxes: any = {
       gateOf: () => null,
@@ -499,7 +500,8 @@ describe("6.7b: the scout remembers through its journal", () => {
     db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'Desk', 'paper', 'active', '{}', 's1', 'h', 1)").run();
     db.query("INSERT INTO orbs (id, sector_id, name, network, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'Main', 'paper-net', 'connected', '{}', 'o1', 'h', 1)").run();
     db.query("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('h', 'paper-net', '1.0.0', ?, 'installed', 1)").run(MANIFEST);
-    db.query("INSERT INTO threads (id, orb_id, name, release_hash, role, state, created_at) VALUES (1, 1, 'paper-net', 'h', 'network', 'attached', 1)").run();
+    db.query("INSERT INTO instances (id, sector_id, thread, release_hash, state, created_at) VALUES (1, 1, 'paper-net', 'h', 'attached', 1)").run();
+    db.query("UPDATE orbs SET instance_id = 1 WHERE id = 1").run();
 
     // Strategy: buys 2 ETH, then asks the scout for a go/no-go to close half (1 ETH).
     const strat = {
@@ -524,7 +526,7 @@ describe("6.7b: the scout remembers through its journal", () => {
       },
     };
     db.query("INSERT INTO deployments (id, sector_id, version_id, trade, interval, state, sources, command_id, command_hash, created_at, file, save, surface, surface_hash) VALUES (1, 1, 1, '{}', '1m', 'deployed', '{}', 'd1', 'h', 1, ?, NULL, '{}', 'sh1')").run(JSON.stringify(strat));
-    db.query("INSERT INTO deployment_lanes (deployment_id, connection, orb_id, stopped_at) VALUES (1, 'venue', 1, NULL)").run();
+    db.query("INSERT INTO deployment_bindings (deployment_id, handle, instance_id, stopped_at) VALUES (1, 'venue', 1, NULL)").run();
 
     const sandboxes: any = {
       gateOf: () => null,

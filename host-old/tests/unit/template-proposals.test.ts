@@ -217,7 +217,8 @@ describe("the upgrade offer", () => {
     db.exec("PRAGMA foreign_keys = OFF");
     const now = Date.now();
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', '{}', 's1', 'h', ?)", [now]);
-    db.run("INSERT INTO orbs (id, sector_id, name, network, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'Main', 'paper-net', 'connected', '{}', 'o1', 'h', ?)", [now]);
+    db.run("INSERT INTO instances (id, sector_id, thread, release_hash, state, created_at) VALUES (1, 1, 'paper-net', 'h', 'attached', ?)", [now]);
+    db.run("INSERT INTO orbs (id, sector_id, instance_id, name, network, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 1, 'Main', 'paper-net', 'connected', '{}', 'o1', 'h', ?)", [now]);
     db.run("INSERT INTO templates (id, command_id, command_hash, name, created_at) VALUES (1, 'c-t', 'h', 'T', ?)", [now]);
     const fileWith = (uses: Record<string, unknown>) => JSON.stringify({ agentix: 2, name: "t", uses: { venue: { orb: "test" }, ...uses }, tree: { id: "t_0", kind: "line", children: [] } });
     const oldFile = fileWith({});

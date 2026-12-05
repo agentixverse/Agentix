@@ -149,11 +149,12 @@ function testDb(strategy: unknown = simpleStrategy(), mode: "paper" | "live" = "
   db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'Desk', ?, 'active', '{}', 's1', 'h', 1)").run(mode);
   db.query("INSERT INTO orbs (id, sector_id, name, network, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'Main', 'paper-net', 'connected', '{}', 'o1', 'h', 1)").run();
   db.query("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('h', 'paper-net', '1.0.0', ?, 'installed', 1)").run(manifest);
-  db.query("INSERT INTO threads (id, orb_id, name, release_hash, role, state, created_at) VALUES (1, 1, 'paper-net', 'h', 'network', 'attached', 1)").run();
+  db.query("INSERT INTO instances (id, sector_id, thread, release_hash, state, created_at) VALUES (1, 1, 'paper-net', 'h', 'attached', 1)").run();
+  db.query("UPDATE orbs SET instance_id = 1 WHERE id = 1").run();
   db.query("INSERT INTO deployments (id, sector_id, version_id, trade, interval, state, sources, command_id, command_hash, created_at, file, save, surface, surface_hash) VALUES (1, 1, 1, '{}', '1m', 'deployed', '{}', 'd1', 'h', 1, ?, NULL, '{}', 'sh1')").run(
     JSON.stringify(strategy)
   );
-  db.query("INSERT INTO deployment_lanes (deployment_id, connection, orb_id, stopped_at) VALUES (1, 'venue', 1, NULL)").run();
+  db.query("INSERT INTO deployment_bindings (deployment_id, handle, instance_id, stopped_at) VALUES (1, 'venue', 1, NULL)").run();
   return db;
 }
 
@@ -165,7 +166,8 @@ function twoOrbDb() {
   db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'Desk', 'paper', 'active', '{}', 's1', 'h', 1)").run();
   db.query("INSERT INTO orbs (id, sector_id, name, network, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'A', 'paper-net', 'connected', '{}', 'o1', 'h', 1), (2, 1, 'B', 'paper-net', 'connected', '{}', 'o2', 'h', 1)").run();
   db.query("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('h', 'paper-net', '1.0.0', ?, 'installed', 1)").run(MANIFEST);
-  db.query("INSERT INTO threads (id, orb_id, name, release_hash, role, state, created_at) VALUES (1, 1, 'paper-net', 'h', 'network', 'attached', 1), (2, 2, 'paper-net', 'h', 'network', 'attached', 1)").run();
+  db.query("INSERT INTO instances (id, sector_id, thread, release_hash, state, created_at) VALUES (1, 1, 'paper-net', 'h', 'attached', 1), (2, 1, 'paper-net', 'h', 'attached', 1)").run();
+  db.query("UPDATE orbs SET instance_id = id WHERE id IN (1, 2)").run();
   const file = JSON.stringify({
     agentix: 2,
     name: "two",
@@ -181,7 +183,7 @@ function twoOrbDb() {
     tree: { id: "t_0", kind: "line", title: "top", children: [] },
   });
   db.query("INSERT INTO deployments (id, sector_id, version_id, trade, interval, state, sources, command_id, command_hash, created_at, file, save, surface, surface_hash) VALUES (1, 1, 1, '{}', '1m', 'deployed', '{}', 'd1', 'h', 1, ?, NULL, '{}', 'sh1')").run(file);
-  db.query("INSERT INTO deployment_lanes (deployment_id, connection, orb_id, stopped_at) VALUES (1, 'spot_a', 1, NULL), (1, 'spot_b', 2, NULL)").run();
+  db.query("INSERT INTO deployment_bindings (deployment_id, handle, instance_id, stopped_at) VALUES (1, 'spot_a', 1, NULL), (1, 'spot_b', 2, NULL)").run();
   return db;
 }
 
@@ -678,7 +680,9 @@ describe("D3/D6: how an exploration closes", () => {
     insertMission(db, 1, "exploring");
     await trading.kill(1, { kind: "orb", id: 2 }, "flatten", "another orb");
     expect(getMission(db, 1)!.state).toBe("exploring");
-    db.query("INSERT INTO deployment_lanes (deployment_id, connection, orb_id, stopped_at) VALUES (1, 'second', 2, NULL)").run();
+    db.query("INSERT INTO instances (id, sector_id, thread, release_hash, state, created_at) VALUES (2, 1, 'paper-net', 'h', 'attached', 1)").run();
+    db.query("UPDATE orbs SET instance_id = 2 WHERE id = 2").run();
+    db.query("INSERT INTO deployment_bindings (deployment_id, handle, instance_id, stopped_at) VALUES (1, 'second', 2, NULL)").run();
     await trading.kill(1, { kind: "orb", id: 1 }, "flatten", "one of two lanes");
     expect(getMission(db, 1)!.state).toBe("exploring");
   });
@@ -746,7 +750,7 @@ describe("D3/D6: how an exploration closes", () => {
     insertMission(db, 1, "exploring");
     inFlight(db, 1);
     db.query("UPDATE actions SET state = 'failed' WHERE id = 'a1'").run();
-    db.query("UPDATE deployment_lanes SET stopped_at = 1").run();
+    db.query("UPDATE deployment_bindings SET stopped_at = 1").run();
     await trading.kill(1, { kind: "orb", id: 1 }, "reduce", "its old orb");
     expect(getMission(db, 1)!.state).toBe("exploring");
     await trading.kill(1, { kind: "strategy", id: 1 }, "reduce", "its strategy");
@@ -1296,7 +1300,7 @@ describe("6.9 M5: each ask goes to its lane's orb", () => {
   test("an ask on a connection with no lane is refused by name, and nothing is sent", async () => {
     const db = twoOrbDb();
     insertMission(db, 1, "exploring");
-    db.run("DELETE FROM deployment_lanes WHERE deployment_id = 1 AND connection = 'spot_b'");
+    db.run("DELETE FROM deployment_bindings WHERE deployment_id = 1 AND handle = 'spot_b'");
     const answer = await door(db)(buy("ask-b", "spot_b"));
     expect(answer.status).toBe("refused");
     expect(answer.reason).toContain("spot_b");
@@ -1306,7 +1310,7 @@ describe("6.9 M5: each ask goes to its lane's orb", () => {
   test("an ask on a stopped lane is refused by name, and nothing is sent", async () => {
     const db = twoOrbDb();
     insertMission(db, 1, "exploring");
-    db.run("UPDATE deployment_lanes SET stopped_at = 2 WHERE deployment_id = 1 AND connection = 'spot_b'");
+    db.run("UPDATE deployment_bindings SET stopped_at = 2 WHERE deployment_id = 1 AND handle = 'spot_b'");
     const answer = await door(db)(buy("ask-b", "spot_b"));
     expect(answer.status).toBe("refused");
     expect(answer.reason).toContain("spot_b");
@@ -1340,7 +1344,7 @@ describe("6.9 M5: each ask goes to its lane's orb", () => {
 
   test("with every lane stopped, the schedule starts nothing", () => {
     const db = twoOrbDb();
-    db.run("UPDATE deployment_lanes SET stopped_at = 2 WHERE deployment_id = 1");
+    db.run("UPDATE deployment_bindings SET stopped_at = 2 WHERE deployment_id = 1");
     expect(tickExplorations(db, 1000)).toEqual([]);
   });
 });
@@ -1530,7 +1534,7 @@ describe("recorded door-call sequence", () => {
     const { surface, surface_hash } = surfaceOf([manifest]);
     const strategy = nativeStrategy("door-sequence");
     const db = testDb(strategy, "paper", MANIFEST);
-    db.query("UPDATE deployment_lanes SET connection = 'main' WHERE deployment_id = 1").run();
+    db.query("UPDATE deployment_bindings SET handle = 'main' WHERE deployment_id = 1").run();
     db.query("UPDATE deployments SET surface = ?, surface_hash = ? WHERE id = 1").run(surface, surface_hash);
     const trading = realTrading(db, { dataDir: dir, qtyDecimals: 0 });
     const bridge = createDoorBridge({ db, trading, deploymentId: 1 });

@@ -96,15 +96,25 @@ export async function testThread(folder: string, o: TestOptions = {}): Promise<T
     const networkName = m.name;
     const paperAccount = o.paper || (simulated && !c.statement);
     // The agx world installs what it runs, as a user would (host-issues-threads M4).
-    installSectorThread(db, sector.id, networkName);
-    const { orb } = createOrb(db, {
-      command_id: "agx-orb", sector_id: sector.id, name: "agx", network: networkName,
-      ...(paperAccount || (simulated && !installedRelease(db, networkName)?.manifest.capabilities.statement) ? { starting: [{ amount: "1000000000000", asset: "agx:usd", decimals: 6 }] } : {}),
-    });
-    const scope: Scope = { kind: "instance", instance_id: orb.instance_id!, thread: m.name, orb_id: orb.id, sector_id: sector.id, release_hash: installedRelease(db, m.name)!.hash };
-    const owner = { instance_id: orb.instance_id! };
+    const installed = installSectorThread(db, sector.id, networkName);
+    let instanceId: number;
+    let orbId: number | null = null;
+    let entry = false;
+    if (m.network) {
+      const { orb } = createOrb(db, {
+        command_id: "agx-orb", sector_id: sector.id, name: "agx", network: networkName,
+        ...(paperAccount || (simulated && !installedRelease(db, networkName)?.manifest.capabilities.statement) ? { starting: [{ amount: "1000000000000", asset: "agx:usd", decimals: 6 }] } : {}),
+      });
+      instanceId = orb.instance_id!;
+      orbId = orb.id;
+      entry = onPaper(db, orb.id);
+    } else {
+      instanceId = installed.instance_id!;
+    }
+    const scope: Scope = { kind: "instance", instance_id: instanceId, thread: m.name, orb_id: orbId, sector_id: sector.id, release_hash: installedRelease(db, m.name)!.hash };
+    const owner = { instance_id: instanceId };
     for (const [k, v] of Object.entries(o.secrets ?? {})) await secrets.put(owner, k, v);
-    return { sb, rooms, tools, scope, refused, flags: installedRelease(db, m.name)?.scan?.flags ?? [], entry: onPaper(db, orb.id) };
+    return { sb, rooms, tools, scope, refused, flags: installedRelease(db, m.name)?.scan?.flags ?? [], entry };
   };
 
   try {
@@ -330,7 +340,7 @@ async function broadcasts(rooms: Rooms, tools: Pick<Tools, "call">, scope: Scope
   const c = m.capabilities;
   const word = assets ? assetsSubject(assets) : "";
   const expect = new Map<string, string>();
-  const statementRoom = `statement.${m.name}.${scope.orb_id}`;
+  const statementRoom = `statement.${m.name}`;
   if (c.statement && !entry) expect.set("broadcasts its statement", statementRoom);
   if (assets && interval) expect.set("broadcasts bars", `market.${m.name}.${word}.bar.${interval}`);
   if (assets && c.market_data?.quotes) expect.set("broadcasts quotes", `market.${m.name}.${word}.quote`);
@@ -345,8 +355,8 @@ async function broadcasts(rooms: Rooms, tools: Pick<Tools, "call">, scope: Scope
   const offs: (() => void)[] = [];
   for (const room of [...expect.values(), ...topics]) {
     // An orb's statement is said whether anyone joined; a market or data room is published once somebody joins it.
-    if (room === statementRoom) offs.push(rooms.watch(room, { name: "agx" }, hear(room)));
-    else offs.push(rooms.subscribe(room, { last: BAR_ROOM_LAST, who: "host", name: "agx" }, hear(room)));
+    if (room === statementRoom) offs.push(rooms.watch(room, { name: "agx" }, (msg, inst) => { if (inst === scope.instance_id) hear(room)(msg); }));
+    else offs.push(rooms.subscribe(room, { instanceId: scope.instance_id, last: BAR_ROOM_LAST, who: "host", name: "agx" }, hear(room)));
   }
   // The clock rooms it listens to, and its bar interval's, as the host's clock would say them.
   const clocks = [...new Set([...(m.listens ?? []).map((r) => r.room).filter((r) => r.startsWith("clock.")), ...(interval ? [`clock.${interval}`] : [])])];
@@ -360,7 +370,7 @@ async function broadcasts(rooms: Rooms, tools: Pick<Tools, "call">, scope: Scope
     for (const room of clocks) {
       const step = intervalMs(room.slice("clock.".length));
       const t = Math.floor(Date.now() / step) * step;
-      rooms.publish({ thread: "host", orb: 0, source: "host" }, room, [{ interval: room.slice("clock.".length), time: t }], { time: t });
+      rooms.publish({ thread: "host", instanceId: null, source: "host" }, room, [{ interval: room.slice("clock.".length), time: t }], { time: t });
     }
     await Bun.sleep(250);
   }

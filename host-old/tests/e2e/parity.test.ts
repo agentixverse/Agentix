@@ -358,7 +358,7 @@ describe("costs", () => {
     const sector = (mode: string, id: number) => db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, command_id, command_hash, created_at) VALUES (?, 1, 'x', ?, 'active', '{}', ?, 'h', 1)").run(id, mode, `s${id}`);
     sector("live", 1);
     sector("paper", 2);
-    db.query("INSERT INTO threads (id, orb_id, name, release_hash, role, state, created_at) VALUES (1, 1, 'real', 'h', 'network', 'attached', 1)").run();
+    db.query("INSERT INTO instances (id, sector_id, thread, release_hash, state, created_at) VALUES (1, 1, 'real', 'h', 'attached', 1)").run();
     db.query("INSERT INTO deployments (id, sector_id, version_id, trade, interval, state, sources, command_id, command_hash, created_at) VALUES (1, 1, 1, ?, '1m', 'deployed', '{}', 'd', 'h', 1)").run(JSON.stringify({ spot: { assets: ["x:A", "x:B"], side: "buy", qty: { amount: "1", asset: "a", decimals: 0 }, type: "market" } }));
     let seq = 0;
     const entry = (i: number, sectorId: number, simulated: boolean, price: string) => {

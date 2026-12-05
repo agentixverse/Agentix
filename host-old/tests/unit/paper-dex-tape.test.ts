@@ -4,8 +4,12 @@
 // a year of 1m ending at the pinned clock must be served; a range of more than 500,000 1m
 // bars is still refused, in the same words.
 import { describe, expect, mock, setSystemTime, test } from "bun:test";
+import { THREAD_KIT_URL } from "../../src/threads/kit/build";
+
+const realKit = await import(THREAD_KIT_URL);
 
 mock.module("agentix:thread", () => ({
+  ...realKit,
   thread: (cfg: unknown) => cfg,
   publish: () => {},
   Says: class Says extends Error {
@@ -17,15 +21,20 @@ mock.module("agentix:thread", () => ({
   },
 }));
 
-// What the kit's store binding is (sandbox/bindings.ts): keys of JSON, get/put/delete/list.
+// What the kit's store binding is (sandbox/bindings.ts): keys of JSON, read/get/put/delete/list.
 const memoryStore = () => {
   const m = new Map<string, string>();
   return {
+    async read(key: string) {
+      const value = m.get(key);
+      return value === undefined ? { value: null, version: "0" } : { value, version: "1" };
+    },
     async get(key: string) {
       return m.get(key) ?? null;
     },
     async put(key: string, value: string) {
       m.set(key, value);
+      return true;
     },
     async delete(key: string) {
       m.delete(key);

@@ -226,10 +226,11 @@ describe.skipIf(!ANVIL)("Real Unmocked EIP-7702 + AgentixCheck + 6-dec Token + R
        VALUES (?, 'hsk-e2e', '1.0.0', ?, 'installed', 'bundled', ?)`,
     ).run(releaseHash, JSON.stringify(manifest), now);
     db.query(
-      `INSERT INTO threads (orb_id, release_hash, name, role, state, created_at)
-       VALUES (?, ?, 'hsk-e2e', 'network', 'attached', ?)`,
-    ).run(orbId, releaseHash, now);
+      `INSERT INTO instances (sector_id, thread, release_hash, state, created_at)
+       VALUES (?, 'hsk-e2e', ?, 'attached', ?)`,
+    ).run(sector.id, releaseHash, now);
     const threadId = Number((db.query<{ id: number }, []>("SELECT last_insert_rowid() AS id").get())!.id);
+    db.query("UPDATE orbs SET instance_id = ? WHERE id = ?").run(threadId, orbId);
 
     const orbWallet = await treasury.provisionOrbAddress({
       sectorId: sector.id,

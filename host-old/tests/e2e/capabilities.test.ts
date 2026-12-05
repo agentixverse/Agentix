@@ -295,7 +295,7 @@ describe("rooms, tools, listens and calls (build plan 6.2b)", () => {
   const BODY = { body: { type: "object" } };
 
   test("a thread written against the kit declares its rooms, tools, listens and calls", () => {
-    yes({ rooms: { "data.x.rain.{city}": { ...BODY, history: "rain_history" } }, tools: { rain_history: { input: { type: "object" }, output: { type: "array" }, pure: true } }, listens: [{ room: "clock.5m", last: 1 }], calls: ["indicators.sma"] });
+    yes({ rooms: { "data.x.rain.{city}": { ...BODY, history: "rain_history" } }, tools: { rain_history: { input: { type: "object" }, output: { type: "array" }, pure: true } }, listens: [{ room: "clock.5m", last: 1 }] });
     // Its capabilities imply its rooms, so it names no old subject.
     yes({ listens: [{ room: "clock.1m", last: 1 }], capabilities: { data: { topics: [{ name: "a", history_days: 0, body: { type: "object", properties: { score: { type: "number" } } } }] } } });
   });
@@ -306,9 +306,7 @@ describe("rooms, tools, listens and calls (build plan 6.2b)", () => {
     no({ rooms: { "data.x.y": { history: "y_history" } } }, /body/);
     no({ rooms: { "data.x.y": { ...BODY, max: 500 } } }, /max/);
     no({ tools: { trade: { input: {}, output: {} } } }, /a capability owns/);
-    no({ calls: ["binance.trade"] }, /only the door/);
-    no({ calls: ["binance.cancel", "x.transfer"] }, /only the door/);
-    no({ calls: ["sma"] }, /<thread>\.<tool>/);
+    no({ calls: ["binance.trade"] }, /calls|unrecognized/i);
   });
 });
 

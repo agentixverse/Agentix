@@ -11,7 +11,9 @@ import { migrate, openDatabase } from "../../src/infrastructure/database";
 import { createSandboxes, socketFolder, socketFolderPath, STORE_QUOTA_BYTES, storeRoute, ThreadUnavailable, type Sandboxes, type Scope } from "../../src/sandbox/sandboxes";
 import { byHash, discoverReleases, installedRelease, listReleases, trustRelease } from "../../src/threads/releases";
 import { Manifest } from "../../src/threads/manifest";
+import { THREAD_KIT_URL } from "../../src/threads/kit/build";
 import { createOrb } from "../../src/tradespace/orbs";
+import { installSectorThread } from "../../src/tradespace/sector-threads";
 import { createSector } from "../../src/tradespace/sectors";
 import { createBus, type Bus, type Message } from "../../src/infrastructure/bus";
 import { createRooms, type RoomMessage, type Rooms } from "../../src/infrastructure/rooms";
@@ -126,6 +128,7 @@ function createFreshWorld(extra?: (threads: string) => void, opts: { devMode?: b
   const tools = createTools({ tool: (name, orb) => declaredTool(db, name, orb), deliver: (t, orb, input, deadline) => deliverTool(db, sandboxes, t, orb, input, deadline), gates, log });
   sandboxes = createSandboxes({ dataDir, db: () => db, log, gates, ...(opts.devMode ? { devMode: true } : {}), kit: { rooms, tools: () => tools, declared: () => declaredRooms(db) } });
   const { sector } = createSector(db, { command_id: "sector-cmd-1", name: "S", mode: "paper" });
+  for (const r of listReleases(db)) if (r.state === "installed") installSectorThread(db, sector.id, r.name);
   const w: World = {
     dataDir,
     threads,
@@ -188,8 +191,9 @@ describe("scope is fixed when the sandbox starts (16 F01, 07 F01)", () => {
   test("two threads can't read each other's storage (threads never call threads)", async () => {
     const w = world();
     const a = w.orb("a");
+    const b = createOrb(w.db, { command_id: `orb-cmd-two-${++sharedOrbSeq}`, sector_id: 1, name: `two-${sharedOrbSeq}`, network: "probe-two" }).orb.id;
     await w.sandboxes.call(w.scope("probe-net", a), "probe_host", { path: "/storage", method: "PUT", body: '{"mine":1}' });
-    const other = (await w.sandboxes.call(w.scope("probe-two", a), "probe_host", { path: "/storage" })) as any;
+    const other = (await w.sandboxes.call(w.scope("probe-two", b), "probe_host", { path: "/storage" })) as any;
     expect(other.text).toBe("{}");
   });
 
@@ -208,14 +212,14 @@ describe("permissions bound what a thread can reach (16 F03)", () => {
     const scope: Scope = { kind: "instance", instance_id: orb.id, thread: "bare-net", orb_id: orb.id, sector_id: sector.id, release_hash: installedRelease(w.db, "bare-net")!.hash };
     const env = (await w.sandboxes.call(scope, "probe_env", {})) as any;
     // KIT is the thread's own Durable Object, where its kit socket lives (build plan 6.2c): no way out.
-    expect(env.keys).toEqual(["KIT", "SCOPE"]);
+    expect(env.keys.sort()).toEqual(["KIT", "SCOPE", "mode"]);
     expect(((await w.sandboxes.call(scope, "probe_host", { path: "/storage" })) as any).nobinding).toBe(true);
   });
 
   test("no signing or wallet binding exists for any thread", async () => {
     const w = world();
     const env = (await w.sandboxes.call(w.scope("probe-net", w.orb("a")), "probe_env", {})) as any;
-    expect(env.keys.sort()).toEqual(["KIT", "SCOPE", "storage"]);
+    expect(env.keys.sort()).toEqual(["KIT", "SCOPE", "mode", "storage"]);
   });
 
   test("fetch reaches nothing: not your machine, not your network, not the host's API", async () => {
@@ -424,7 +428,7 @@ describe("what threads say is checked", () => {
     await w.sandboxes.stop((await w.sandboxes.get(venue)));
     const replay = (await w.sandboxes.call(venue, trade.name, trade.arguments)) as any;
     expect(replay.price).toBe(first.price);
-    const stored = JSON.parse((w.db.query("SELECT data FROM thread_storage WHERE thread = 'paper' AND orb_id = ?").get(orb.id) as { data: string }).data);
+    const stored = JSON.parse((w.db.query("SELECT data FROM instance_storage WHERE instance_id = ? AND kind = 'paper'").get(orb.instance_id!) as { data: string }).data);
     expect(Object.keys(stored.actions).length).toBe(1);
     expect(BigInt(stored.balances["paper:eth"].amount)).toBeLessThan(BigInt(qty.amount)); // the fee came out of what it bought
   });
@@ -451,7 +455,7 @@ describe("the paper walls, below the door", () => {
       await w.sandboxes.call(thread, name, { action_id: `act_${name}`, target: "act_x", effect: "open", spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty: { amount: "1", asset: "erc20:eth", decimals: 18 } } }).catch(() => {});
     }
     for (const name of ["transfer", "sign", "anything"]) await expect(w.sandboxes.call(thread, name, {})).rejects.toThrow("has no tool");
-    expect(w.db.query("SELECT data FROM thread_storage WHERE thread = 'real-net' AND orb_id = ?").get(orb.id)).toBeNull();
+    expect(w.db.query("SELECT data FROM instance_storage WHERE instance_id = ? AND kind = 'thread'").get(orb.instance_id!)).toBeNull();
     expect(((await w.sandboxes.ask(thread, "instruments", {})) as unknown[]).length).toBeGreaterThan(0);
   }, 30_000);
 
@@ -465,6 +469,7 @@ describe("the paper walls, below the door", () => {
   test("the same thread on a live orb does take tools", async () => {
     const w = paperWorld();
     const { sector } = createSector(w.db, { command_id: "sector-cmd-live", name: "L", mode: "live" });
+    installSectorThread(w.db, sector.id, "real-net");
     const { orb } = createOrb(w.db, { command_id: "orb-cmd-live", sector_id: sector.id, name: "r", network: "real-net" });
     const reply = (await w.sandboxes.call(w.scope2("real-net", orb.id, sector.id), "trade", { action_id: "act_live" })) as any;
     expect(reply.action_id).toBe("act_live");
@@ -477,7 +482,7 @@ describe("things at the same time", () => {
     await w.sandboxes.openPaperAccount(orb.id);
     return { orb, venue: w.scope("paper-net", orb.id) };
   };
-  const heldEth = (w: World, orbId: number) => JSON.parse((w.db.query("SELECT data FROM thread_storage WHERE thread = 'paper' AND orb_id = ?").get(orbId) as { data: string }).data);
+  const heldEth = (w: World, orbId: number) => JSON.parse((w.db.query("SELECT data FROM instance_storage WHERE instance_id = (SELECT instance_id FROM orbs WHERE id = ?) AND kind = 'paper'").get(orbId) as { data: string }).data);
 
   test("twenty trades at once on one sandbox: twenty in the book, none lost", async () => {
     const w = world((t) => cpSync(REPO_THREADS, t, { recursive: true }));
@@ -557,14 +562,13 @@ describe("things at the same time", () => {
 // ── Build plan 6.2b: a thread written only against `agentix:thread` ──
 
 const KIT_THREAD = `
-import { thread, publish, call, Says } from "agentix:thread";
+import { thread, publish, Says } from "agentix:thread";
 let wanted = [];
 const heard = [];
 export default thread({
   tools: {
     double: ({ n }) => ({ n: n * 2 }),
     heard: () => ({ rooms: wanted, heard }),
-    via: async ({ tool, input }) => ({ got: await call(tool, input) }),
     says: () => { throw new Says("the venue says wait", { kind: "rate_limited", retry_after_ms: 1000 }); },
     boom: () => { throw new Error("broken"); },
     bad: () => ({ n: "not a number" }),
@@ -582,11 +586,21 @@ const obj = { type: "object" };
 const num = { type: "object", required: ["n"], properties: { n: { type: "number" } } };
 const KIT_MANIFEST = {
   rooms: { "data.probe-kit.rain.{city}": { body: { type: "object", required: ["mm"], properties: { mm: { type: "number" } } } } },
-  tools: { double: { input: obj, output: num }, heard: { input: obj, output: obj }, via: { input: obj, output: obj }, says: { input: obj, output: obj }, boom: { input: obj, output: obj }, bad: { input: obj, output: num }, rain: { input: obj, output: num } },
+  tools: { double: { input: obj, output: num }, heard: { input: obj, output: obj }, says: { input: obj, output: obj }, boom: { input: obj, output: obj }, bad: { input: obj, output: num }, rain: { input: obj, output: num } },
   listens: [{ room: "clock.1s", last: 3 }],
-  calls: ["probe-kit.double"],
 };
-const HOST = { host: true as const, target: { kind: "public" as const, thread: "probe-kit", releaseHash: "" } };
+function instanceIdOf(w: World, thread: string): number {
+  const row = w.db.query<{ id: number }, [string]>("SELECT id FROM instances WHERE thread = ? ORDER BY id LIMIT 1").get(thread);
+  if (row) return row.id;
+  return installSectorThread(w.db, 1, thread).instance_id!;
+}
+function targetOf(w: World, thread: string, instanceId?: number) {
+  const releaseHash = installedRelease(w.db, thread)!.hash;
+  if (instanceId !== undefined) {
+    return { host: true as const, target: { kind: "instance" as const, instanceId, sectorId: 1, thread, releaseHash, orbId: null } };
+  }
+  return { host: true as const, target: { kind: "public" as const, thread, releaseHash } };
+}
 
 function kitWorld() {
   return world((threads) => writeThread(threads, "probe-kit", KIT_MANIFEST, KIT_THREAD));
@@ -601,13 +615,15 @@ describe("a thread on the kit", () => {
     // proves: threads/kit/overview.2, threads/kit/publish.3
     const w = kitWorld();
     const orb = w.orb("a");
+    const kitId = instanceIdOf(w, "probe-kit");
+    const kitHost = targetOf(w, "probe-kit", kitId);
     // The shipped kind: MCP, on the old kit.
     expect(((await w.sandboxes.call(w.scope("probe-net", orb), "probe_env", {})) as any).scope.orb_id).toBe(orb);
     // The kit kind, beside it.
-    expect(await w.tools.call("probe-kit.double", { n: 21 }, HOST)).toEqual({ n: 42 });
+    expect(await w.tools.call("probe-kit.double", { n: 21 }, kitHost)).toEqual({ n: 42 });
     const got: RoomMessage[] = [];
-    w.rooms.subscribe("data.probe-kit.rain.miami", { last: 5, who: "host" }, (m) => void got.push(m));
-    await w.tools.call("probe-kit.rain", { city: "miami", mm: 3 }, HOST);
+    w.rooms.subscribe("data.probe-kit.rain.miami", { last: 5, who: "host", instanceId: kitId }, (m) => void got.push(m));
+    await w.tools.call("probe-kit.rain", { city: "miami", mm: 3 }, kitHost);
     await settle(w);
     // proves: threads/rooms/overview.1
     expect(got.map((m) => ("body" in m ? m.body : m))).toEqual([[{ mm: 3 }]]);
@@ -618,9 +634,11 @@ describe("a thread on the kit", () => {
   test("a publish outside its rooms, or a body that doesn't fit, is refused by the host and delivered to nobody", async () => {
     // proves: threads/kit/publish.1, threads/kit/publish.2, threads/kit/overview.1
     const w = kitWorld();
+    const kitId = instanceIdOf(w, "probe-kit");
+    const kitHost = targetOf(w, "probe-kit", kitId);
     const got: RoomMessage[] = [];
-    w.rooms.subscribe("data.probe-kit.rain.miami", { last: 5, who: "host" }, (m) => void got.push(m));
-    await w.tools.call("probe-kit.rain", { city: "miami" }, HOST); // no mm: doesn't fit
+    w.rooms.subscribe("data.probe-kit.rain.miami", { last: 5, who: "host", instanceId: kitId }, (m) => void got.push(m));
+    await w.tools.call("probe-kit.rain", { city: "miami" }, kitHost); // no mm: doesn't fit
     await settle(w);
     expect(got).toEqual([]);
     expect(w.logs).toContainEqual(expect.objectContaining({ event: "kit-publish-refused", room: "data.probe-kit.rain.miami" }));
@@ -629,17 +647,19 @@ describe("a thread on the kit", () => {
   test("it hears which of its rooms have listeners with each `last`, and joins `listens` at start with its declared last", async () => {
     // proves: threads/kit/thread.1, threads/kit/thread.4, threads/kit/overview.4
     const w = kitWorld();
-    await w.tools.call("probe-kit.double", { n: 1 }, HOST); // it starts
-    w.rooms.subscribe("data.probe-kit.rain.miami", { last: 7, who: "host" }, () => {});
+    const kitId = instanceIdOf(w, "probe-kit");
+    const kitHost = targetOf(w, "probe-kit", kitId);
+    await w.tools.call("probe-kit.double", { n: 1 }, kitHost); // it starts
+    w.rooms.subscribe("data.probe-kit.rain.miami", { last: 7, who: "host", instanceId: kitId }, () => {});
     w.rooms.publish({ thread: "host", orb: 0, source: "host" }, "clock.1s", [{ interval: "1s", time: 1_700_000_000_000 }], { time: 1_700_000_000_000 });
     await settle(w);
     // proves: threads/kit/thread.3
     // Its read on the clock message takes 300 ms, and the next message doesn't wait for it.
     const t0 = performance.now();
-    expect(await w.tools.call("probe-kit.double", { n: 2 }, HOST)).toEqual({ n: 4 });
+    expect(await w.tools.call("probe-kit.double", { n: 2 }, kitHost)).toEqual({ n: 4 });
     expect(performance.now() - t0).toBeLessThan(200);
     await Bun.sleep(400);
-    const seen = (await w.tools.call("probe-kit.heard", {}, HOST)) as any;
+    const seen = (await w.tools.call("probe-kit.heard", {}, kitHost)) as any;
     expect(seen.rooms).toEqual([{ name: "data.probe-kit.rain.miami", last: 7, city: "miami" }]);
     expect(seen.heard).toEqual([{ room: "clock.1s", body: [{ interval: "1s", time: 1_700_000_000_000 }], time: 1_700_000_000_000 }]);
     expect(w.rooms.listeners()).toContainEqual(expect.objectContaining({ room: "clock.1s", last: 3 }));
@@ -648,11 +668,12 @@ describe("a thread on the kit", () => {
   test("Says is the one error shape; anything else counts as the thread failing", async () => {
     // proves: threads/kit/says.1, threads/kit/says.2, threads/kit/overview.4
     const w = kitWorld();
-    await expect(w.tools.call("probe-kit.boom", {}, HOST)).rejects.toMatchObject({ error: { kind: "invalid" } });
-    await expect(w.tools.call("probe-kit.bad", {}, HOST)).rejects.toMatchObject({ error: { kind: "invalid", message: expect.stringContaining("output") } });
-    await expect(w.tools.call("probe-kit.says", {}, HOST)).rejects.toMatchObject({ error: { kind: "rate_limited", message: "the venue says wait", retry_after_ms: 1000 } });
+    const kitHost = targetOf(w, "probe-kit");
+    await expect(w.tools.call("probe-kit.boom", {}, kitHost)).rejects.toMatchObject({ error: { kind: "invalid" } });
+    await expect(w.tools.call("probe-kit.bad", {}, kitHost)).rejects.toMatchObject({ error: { kind: "invalid", message: expect.stringContaining("output") } });
+    await expect(w.tools.call("probe-kit.says", {}, kitHost)).rejects.toMatchObject({ error: { kind: "rate_limited", message: "the venue says wait", retry_after_ms: 1000 } });
     // It said wait: the gate is shut, and a routine read is answered at once, without reaching it.
-    const after = w.tools.call("probe-kit.double", { n: 1 }, HOST);
+    const after = w.tools.call("probe-kit.double", { n: 1 }, kitHost);
     await expect(after).rejects.toBeInstanceOf(CallFailed);
     await expect(after).rejects.toMatchObject({ error: { kind: "rate_limited" } });
   });
@@ -660,16 +681,26 @@ describe("a thread on the kit", () => {
   test("a call to a tool the manifest doesn't declare never reaches the thread", async () => {
     // proves: threads/kit/overview.1, threads/kit/call.3
     const w = kitWorld();
+    const kitHost = targetOf(w, "probe-kit");
     // The thread's code has `secret`; its manifest doesn't, so it doesn't exist.
-    await expect(w.tools.call("probe-kit.secret", {}, HOST)).rejects.toBeInstanceOf(CallRefused);
+    await expect(w.tools.call("probe-kit.secret", {}, kitHost)).rejects.toBeInstanceOf(CallRefused);
   });
 
   test("it calls only what `calls` names, through the host", async () => {
     // proves: threads/kit/call.1, threads/rooms/overview.11, threads/manifest.2
-    const w = kitWorld();
-    expect(await w.tools.call("probe-kit.via", { tool: "probe-kit.double", input: { n: 4 } }, HOST)).toEqual({ got: { n: 8 } });
-    // `heard` isn't in its `calls`: refused, and the thread passes the refusal on in the same words.
-    await expect(w.tools.call("probe-kit.via", { tool: "probe-kit.heard", input: {} }, HOST)).rejects.toMatchObject({ error: { kind: "refused", message: expect.stringContaining("calls") } });
+    // 12.6d: threads never call other threads — manifest `calls` is rejected and `call` is removed from `agentix:thread`.
+    const withCalls = Manifest.safeParse({
+      name: "probe-kit",
+      version: "1.0.0",
+      author: "test",
+      hosts: [],
+      permissions: [],
+      capabilities: { simulated: true },
+      calls: ["probe-kit.double"],
+    });
+    expect(withCalls.success).toBe(false);
+    const kitMod = await import(THREAD_KIT_URL);
+    expect("call" in kitMod).toBe(false);
   });
 });
 
@@ -710,7 +741,7 @@ describe("a thread on the kit, on a paper orb", () => {
 describe("paper-net's bars, from its store", () => {
   const ETH = ["paper:eth", "paper:usdc"];
   const paperWorld = () => world((t) => cpSync(REPO_THREADS, t, { recursive: true }));
-  const bars = (w: World, input: object) => w.tools.call("paper-net.bars", input, HOST) as Promise<any>;
+  const bars = (w: World, input: object) => w.tools.call("paper-net.bars", input, targetOf(w, "paper-net")) as Promise<any>;
 
   test("from and to are required, from is in and to is out, by open time, and only closed bars", async () => {
     // proves: threads/tools/bars.1, threads/tools/bars.2, threads/tools/bars.6
@@ -739,14 +770,15 @@ describe("paper-net's bars, from its store", () => {
   test("it serves bars from its store, every bar it published kept there, and gaps filled from the venue", async () => {
     // proves: threads/tools/bars.4, threads/rooms/bar.4, threads/bindings/store.1
     const w = paperWorld();
-    await w.tools.call("paper-net.instruments", {}, HOST); // it starts
+    const { orb } = createOrb(w.db, { command_id: "orb-cmd-paper-bars-1", sector_id: 1, name: "p1", network: "paper-net", starting: [{ amount: "1000", asset: "paper:usdc", decimals: 6 }] });
+    await w.tools.call("paper-net.instruments", {}, targetOf(w, "paper-net", orb.instance_id!)); // it starts
     const room = "market.paper-net.paper:eth-paper:usdc.bar.1h";
-    w.rooms.subscribe(room, { last: 3, who: "host" }, () => {});
+    w.rooms.subscribe(room, { last: 3, who: "host", instanceId: orb.instance_id! }, () => {});
     await Bun.sleep(200);
     const tick = Math.floor(Date.now() / 3_600_000) * 3_600_000;
     w.rooms.publish({ thread: "host", orb: 0, source: "host" }, "clock.1h", [{ interval: "1h", time: tick }], { time: tick });
     await Bun.sleep(500);
-    const kept = w.db.query("SELECT key, value FROM thread_store WHERE thread = 'paper-net' AND key LIKE 'bars/1h/%'").all() as { key: string; value: string }[];
+    const kept = w.db.query("SELECT key, value FROM thread_store WHERE thread = 'paper-net' AND key LIKE 'bars/paper-net/1h/%'").all() as { key: string; value: string }[];
     expect(kept.length).toBeGreaterThan(0);
     // What it keeps is what it serves: change a kept bar, and the next answer is the kept one.
     const row = kept[0]!;
@@ -763,11 +795,12 @@ describe("paper-net's bars, from its store", () => {
   test("a bar room publishes on its clock, closed bars only, as long as its longest listener asked", async () => {
     // proves: threads/rooms/bar.1, threads/rooms/bar.2, threads/rooms/bar.3, threads/kit/thread.1
     const w = paperWorld();
-    await w.tools.call("paper-net.instruments", {}, HOST); // it starts
+    const { orb } = createOrb(w.db, { command_id: "orb-cmd-paper-bars-2", sector_id: 1, name: "p2", network: "paper-net", starting: [{ amount: "1000", asset: "paper:usdc", decimals: 6 }] });
+    await w.tools.call("paper-net.instruments", {}, targetOf(w, "paper-net", orb.instance_id!)); // it starts
     const room = "market.paper-net.paper:eth-paper:usdc.bar.1h";
     const got: RoomMessage[] = [];
-    w.rooms.subscribe(room, { last: 3, who: "host" }, (m) => void got.push(m));
-    w.rooms.subscribe(room, { last: 5, who: "host" }, () => {});
+    w.rooms.subscribe(room, { last: 3, who: "host", instanceId: orb.instance_id! }, (m) => void got.push(m));
+    w.rooms.subscribe(room, { last: 5, who: "host", instanceId: orb.instance_id! }, () => {});
     await Bun.sleep(200);
     const tick = Math.floor(Date.now() / 3_600_000) * 3_600_000;
     w.rooms.publish({ thread: "host", orb: 0, source: "host" }, "clock.1h", [{ interval: "1h", time: tick }], { time: tick });
@@ -790,7 +823,7 @@ describe("the store", () => {
   test("keys of the thread's own choosing, one store per thread", async () => {
     // proves: threads/bindings/store.1
     const w = world();
-    expect((await put(w.db, "a/1", "one")).status).toBe(204);
+    expect((await put(w.db, "a/1", "one")).status).toBe(200);
     expect(await (await storeRoute(w.db, "rain", new Request("http://host/store?key=a%2F1"))).text()).toBe("one");
     expect((await storeRoute(w.db, "other", new Request("http://host/store?key=a%2F1"))).status).toBe(404);
     expect(await (await storeRoute(w.db, "rain", new Request("http://host/store/keys?prefix=a/"))).json()).toEqual(["a/1"]);
@@ -799,12 +832,12 @@ describe("the store", () => {
   test("a write past the thread's limit fails, saying so, and the rest is kept", async () => {
     // proves: threads/bindings/store.2
     const w = world();
-    expect((await put(w.db, "a", "x".repeat(60), 100)).status).toBe(204);
+    expect((await put(w.db, "a", "x".repeat(60), 100)).status).toBe(200);
     const over = await put(w.db, "b", "x".repeat(60), 100);
     expect(over.status).toBe(507);
     expect(await over.text()).toContain("full");
     // Rewriting a key counts its new size, not both.
-    expect((await put(w.db, "a", "x".repeat(90), 100)).status).toBe(204);
+    expect((await put(w.db, "a", "x".repeat(90), 100)).status).toBe(200);
     expect(STORE_QUOTA_BYTES).toBe(100 * 1024 * 1024);
   });
 
@@ -862,8 +895,10 @@ export default thread({
     const got: string[] = [];
     // It reaches this machine, so it waits for your trust at install, as any such release does.
     for (const r of listReleases(w.db)) if (r.name === "push-feed" && r.state === "scanned") trustRelease(w.db, r.hash);
-    await w.sandboxes.get(w.scope("push-feed", 0) as any).catch(() => {});
-    w.rooms.subscribe("data.push-feed.ticks", { last: 1, who: "host" }, (m) => void ("body" in m && got.push((m.body[0] as { v: string }).v)));
+    const installed = installSectorThread(w.db, 1, "push-feed");
+    const pushInstId = installed.instance_id!;
+    await w.sandboxes.get({ kind: "instance", instance_id: pushInstId, thread: "push-feed", orb_id: null, sector_id: 1, release_hash: installedRelease(w.db, "push-feed")!.hash }).catch(() => {});
+    w.rooms.subscribe("data.push-feed.ticks", { last: 1, who: "host", instanceId: pushInstId }, (m) => void ("body" in m && got.push((m.body[0] as { v: string }).v)));
     await Bun.sleep(1500);
     await w.rooms.drain();
     // Nothing from the host after it was told its room had a listener: each push reached the room.

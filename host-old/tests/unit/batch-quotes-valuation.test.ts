@@ -11,6 +11,9 @@ import { impliedTools } from "../../src/infrastructure/declared";
 import { admit } from "../../src/threads/releases";
 import { sha256 } from "@agentix/kernel";
 import type { Sandboxes } from "../../src/sandbox/sandboxes";
+import { THREAD_KIT_URL } from "../../src/threads/kit/build";
+
+const realKit = await import(THREAD_KIT_URL);
 
 const NOW = 1_800_000_000_000;
 const THREADS_DIR = join(import.meta.dir, "../../../threads");
@@ -177,6 +180,7 @@ describe("batch quotes valuation", () => {
 
   test("real threads/paper-net/logic/worker.js serves.quotes returns valid quotes + per-item errors in one call", async () => {
     mock.module("agentix:thread", () => ({
+      ...realKit,
       thread: (cfg: unknown) => cfg,
       publish: () => {},
       publishError: () => {},
@@ -263,6 +267,7 @@ describe("batch quotes valuation", () => {
 
     try {
       mock.module("agentix:thread", () => ({
+        ...realKit,
         thread: (def: unknown) => def,
         publish: () => {},
         publishError: () => {},

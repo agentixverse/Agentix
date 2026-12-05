@@ -9,6 +9,7 @@ import { migrate } from "../../src/infrastructure/database";
 import { Manifest } from "../../src/threads/manifest";
 import { admit } from "../../src/threads/releases";
 import { createOrb } from "../../src/tradespace/orbs";
+import { installSectorThread } from "../../src/tradespace/sector-threads";
 import { createSector } from "../../src/tradespace/sectors";
 import { Refused } from "../../src/trading/door";
 import { actionsOf, getMission, tradeOf } from "../../src/trading/positions";
@@ -35,6 +36,7 @@ function setup(opts: { orderTypes: string[]; brackets?: boolean }) {
   admit(db, Manifest.parse(binance), {}, sha256(binanceRaw), () => {});
   // Paper sector with binance-testnet (declares statement -> onPaper is false, uses venue's own order_types).
   const { sector } = createSector(db, { command_id: "s1", name: "sim", mode: "paper" });
+  installSectorThread(db, sector.id, "binance-testnet");
   const { orb } = createOrb(db, { command_id: "o1", sector_id: sector.id, name: "orb", network: "binance-testnet" });
   db.query("UPDATE orbs SET state = 'connected' WHERE id = ?").run(orb.id);
 

@@ -144,10 +144,10 @@ async function world(o: { network?: string; env?: Record<string, string>; costs?
   db.exec("PRAGMA busy_timeout = 5000");
   const writePrices = (data: object) =>
     db.query(
-      `INSERT INTO thread_storage (thread, orb_id, data, updated_at, version) VALUES ('real-net', ?, ?, 1, 1)
-       ON CONFLICT (thread, orb_id) DO UPDATE SET data = excluded.data, version = version + 1`
-    ).run(orb.id, JSON.stringify(data));
-  const stored = () => JSON.parse((db.query("SELECT data FROM thread_storage WHERE thread = 'paper' AND orb_id = ?").get(orb.id) as { data: string } | null)?.data ?? "{}");
+      `INSERT INTO instance_storage (instance_id, kind, data, updated_at, version) VALUES (?, 'thread', ?, 1, 1)
+       ON CONFLICT (instance_id, kind) DO UPDATE SET data = excluded.data, version = version + 1`
+    ).run(orb.instance_id, JSON.stringify(data));
+  const stored = () => JSON.parse((db.query("SELECT data FROM instance_storage WHERE instance_id = ? AND kind = 'paper'").get(orb.instance_id) as { data: string } | null)?.data ?? "{}");
   const start = (spot: object = {}) => startTrade(h, orb, { spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty: ETH(1), ...spot } });
   const mission = async (id: number) => (await h.call("GET", `/missions/${id}`)).body;
   const settled = (id: number, state: string) => until(async () => (await mission(id)).state === state, `mission ${state}`);

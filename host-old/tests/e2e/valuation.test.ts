@@ -137,7 +137,8 @@ describe("your price source", () => {
     add("other-dex", ["quote"], true);
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c', 'S', 'paper', 'active', 1)");
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'o', 'n', 'o', 'connected', 1)");
-    db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, (SELECT hash FROM thread_registry WHERE name = 'other-dex'), 'other-dex', 'network', 'attached', 1)");
+    db.run("INSERT INTO instances (id, sector_id, thread, release_hash, state, created_at) VALUES (1, 1, 'other-dex', (SELECT hash FROM thread_registry WHERE name = 'other-dex'), 'attached', 1)");
+    db.run("UPDATE orbs SET instance_id = 1 WHERE id = 1");
     replies["other-dex"] = at("2", Date.now());
     expect((await v.value(USDC(1n), { mode: "paper", orbId: 1 })).source).toBe("other-dex");
     expect(asked.map((a) => a.thread)).toEqual(["other-dex"]);

@@ -24,6 +24,7 @@ import { startProgram, type RunningProgram } from "../../src/composer/runtime";
 import { createDoorBridge } from "../../src/composer/door-bridge";
 import { createTrading } from "../../src/trading/trading";
 import { createOrb } from "../../src/tradespace/orbs";
+import { installSectorThread } from "../../src/tradespace/sector-threads";
 import { createSector } from "../../src/tradespace/sectors";
 import { positionOf } from "../../src/trading/positions";
 import { createValuation } from "../../src/trading/valuation";
@@ -97,6 +98,8 @@ describe("6.9b: indicators thread and fill price on the door's answer", () => {
   test("indicators thread runs in workerd: newest first, batch jobs, and error on too few bars", async () => {
     const { db, tools } = setupWorld();
     const { sector } = createSector(db, { command_id: "c-sec", name: "Desk", mode: "paper" });
+    installSectorThread(db, sector.id, "paper-net");
+    installSectorThread(db, sector.id, "indicators");
     const { orb } = createOrb(db, {
       command_id: "c-orb",
       sector_id: sector.id,
@@ -136,6 +139,8 @@ describe("6.9b: indicators thread and fill price on the door's answer", () => {
   test("strategy reading sma(20), macd, and door fill price passes check and runs on a paper orb", async () => {
     const { dir, db, sb, tools } = setupWorld();
     const { sector } = createSector(db, { command_id: "c-sec", name: "Desk", mode: "paper" });
+    installSectorThread(db, sector.id, "paper-net");
+    installSectorThread(db, sector.id, "indicators");
     const { orb } = createOrb(db, {
       command_id: "c-orb",
       sector_id: sector.id,
@@ -215,7 +220,7 @@ describe("6.9b: indicators thread and fill price on the door's answer", () => {
     db.query(
       "INSERT INTO deployments (id, sector_id, version_id, trade, interval, state, command_id, command_hash, file, surface, surface_hash, created_at) VALUES (1, ?, 1, '{}', '1h', 'deployed', 'c-d', 'h', ?, ?, ?, 1)"
     ).run(sector.id, JSON.stringify(strategy), surface, surface_hash);
-    db.query("INSERT INTO deployment_lanes (deployment_id, connection, orb_id, stopped_at) VALUES (1, 'venue', ?, NULL)").run(orb.id);
+    db.query("INSERT INTO deployment_bindings (deployment_id, handle, instance_id, stopped_at) VALUES (1, 'venue', ?, NULL)").run(orb.instance_id!);
 
     const valuation = createValuation({
       db: () => db,
@@ -248,7 +253,7 @@ describe("6.9b: indicators thread and fill price on the door's answer", () => {
     });
     programs.push(prog);
 
-    const dexThread = db.query("SELECT id FROM threads WHERE orb_id = ? AND name = 'paper-net'").get(orb.id) as { id: number };
+    const dexThread = { id: orb.instance_id! };
     db.query(
       "INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, ?, 1, 'composer', 'exploring', 'm1', 'h', 1)"
     ).run(sector.id);

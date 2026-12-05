@@ -180,7 +180,8 @@ const budget = (waits: number, { boots = 0, callMs = 0 } = {}) => Math.ceil((23_
 /** The venue's own book, straight from the thread's storage. */
 function venue(dir: string, orbId: number, thread = "fault-dex") {
   const db = new Database(join(dir, "agentix.db"), { readonly: true });
-  const row = db.query("SELECT data FROM thread_storage WHERE thread = ? AND orb_id = ?").get(thread, orbId) as { data: string } | null;
+  const kind = thread === "paper" ? "paper" : "thread";
+  const row = db.query("SELECT s.data FROM instance_storage s JOIN orbs o ON o.instance_id = s.instance_id WHERE o.id = ? AND s.kind = ?").get(orbId, kind) as { data: string } | null;
   db.close();
   return row ? JSON.parse(row.data) : { executed: {}, positions: {} };
 }
@@ -720,7 +721,7 @@ describe("a thread that can't answer at boot", () => {
 
     // Its release's bytes are swapped for a hung worker, as if the venue connection had died.
     const db = new Database(join(dir, "agentix.db"));
-    const { release_hash } = db.query("SELECT release_hash FROM threads WHERE orb_id = ? AND name = 'fault-dex'").get(orb.id) as { release_hash: string };
+    const { release_hash } = db.query("SELECT i.release_hash FROM instances i JOIN orbs o ON o.instance_id = i.id WHERE o.id = ?").get(orb.id) as { release_hash: string };
     db.close();
     const stored = join(dir, "releases", release_hash, "logic/worker.js");
     const real = readFileSync(stored, "utf8");
@@ -834,7 +835,8 @@ describe("what's committed on an orb", () => {
   db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
   db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
   db.run("INSERT INTO thread_registry (id, hash, name, version, manifest, state, found_at) VALUES (1, 'h', 'fault-dex', '1.0.0', '{}', 'installed', ?)", [now]);
-  db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, 'h', 'fault-dex', 'network', 'attached', ?)", [now]);
+  db.run("INSERT INTO instances (id, sector_id, thread, release_hash, state, created_at) VALUES (1, 1, 'fault-dex', 'h', 'attached', ?)", [now]);
+  db.run("UPDATE orbs SET instance_id = 1 WHERE id = 1");
   const mission = (id: number, assets: readonly string[]) =>
     db.run("INSERT INTO missions (id, sector_id, started_by, state, command_id, command_hash, created_at) VALUES (?, 1, 'user', 'live', ?, 'x', ?)", [id, `c-m${id}`, now]);
   const entry = (id: string, missionId: number, amount: string, state: string, asset = "paper:eth") =>
@@ -875,7 +877,8 @@ describe("what's committed on an orb", () => {
     fresh.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-sx', 'Desk', 'paper', 'active', ?)", [t0]);
     fresh.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-ox', 'paper-net', 'Main', 'connected', ?)", [t0]);
     fresh.run("INSERT INTO thread_registry (id, hash, name, version, manifest, state, found_at) VALUES (1, 'h', 'fault-dex', '1.0.0', '{}', 'installed', ?)", [t0]);
-    fresh.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, 'h', 'fault-dex', 'network', 'attached', ?)", [t0]);
+    fresh.run("INSERT INTO instances (id, sector_id, thread, release_hash, state, created_at) VALUES (1, 1, 'fault-dex', 'h', 'attached', ?)", [t0]);
+    fresh.run("UPDATE orbs SET instance_id = 1 WHERE id = 1");
     fresh.run("INSERT INTO missions (id, sector_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 'user', 'live', 'c-mx', 'x', ?)", [t0]); // a mission's orb is on its trades (0039)
     for (const [id, state] of [["sp_a", "resting"], ["sp_b", "sent"]] as const)
       fresh.run(
@@ -893,7 +896,8 @@ describe("what's committed on an orb", () => {
     fresh.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-sp', 'Desk', 'paper', 'active', ?)", [t0]);
     fresh.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-op', 'paper-net', 'Main', 'connected', ?)", [t0]);
     fresh.run("INSERT INTO thread_registry (id, hash, name, version, manifest, state, found_at) VALUES (1, 'h', 'fault-dex', '1.0.0', '{}', 'installed', ?)", [t0]);
-    fresh.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, 'h', 'fault-dex', 'network', 'attached', ?)", [t0]);
+    fresh.run("INSERT INTO instances (id, sector_id, thread, release_hash, state, created_at) VALUES (1, 1, 'fault-dex', 'h', 'attached', ?)", [t0]);
+    fresh.run("UPDATE orbs SET instance_id = 1 WHERE id = 1");
     fresh.run("INSERT INTO missions (id, sector_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 'user', 'live', 'c-mp', 'x', ?)", [t0]); // a mission's orb is on its trades (0039)
     const trade = JSON.stringify({ spot: { assets: ["x:A", "x:B"], side: "buy", type: "market", quote_qty: { amount: "100", asset: "paper:usdc", decimals: 6 }, base: { asset: "paper:eth", decimals: 0 } } });
     fresh.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('sp_p', 1, 1, 1, 1, 'trade', ?, 'sp_p', 'resting', 'user', ?)", [trade, t0]);
@@ -930,7 +934,8 @@ describe("6.8a: the door counts trades", () => {
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', ?, 'active', ?)", [sectorMode, now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
     db.run("INSERT INTO thread_registry (id, hash, name, version, manifest, state, found_at) VALUES (1, 'h', 'fault-dex', '1.0.0', ?, 'installed', ?)", [JSON.stringify(manifest), now]);
-    db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, 'h', 'fault-dex', 'network', 'attached', ?)", [now]);
+    db.run("INSERT INTO instances (id, sector_id, thread, release_hash, state, created_at) VALUES (1, 1, 'fault-dex', 'h', 'attached', ?)", [now]);
+  db.run("UPDATE orbs SET instance_id = 1 WHERE id = 1");
     return db;
   }
   const now = Date.now();
@@ -1028,7 +1033,7 @@ describe("6.8a: the door counts trades", () => {
     listed.capabilities.trade.spot.order_types = ["market", "limit", "stop_loss", "stop_loss_limit", "take_profit", "take_profit_limit", "oco"];
     listed.capabilities.trade.spot.brackets = true;
     const live = world(listed, "live");
-    const threadId = (live.query("SELECT id FROM threads").get() as { id: number }).id;
+    const threadId = (live.query("SELECT id FROM instances").get() as { id: number }).id;
     expect(() => requireDeclared(live, threadId, { mode: "spot", type: "limit" })).not.toThrow();
     const paper = world(listed, "paper");
     expect(() => requireDeclared(paper, threadId, { mode: "spot", type: "limit" })).not.toThrow();
@@ -1044,7 +1049,7 @@ describe("6.8a: the door counts trades", () => {
     const listed = JSON.parse(JSON.stringify(FAULT_DEX));
     listed.capabilities.trade.spot.order_types = ["market", "limit", "stop_loss", "stop_loss_limit", "oco"];
     const paper = world(listed, "paper");
-    const threadId = (paper.query("SELECT id FROM threads").get() as { id: number }).id;
+    const threadId = (paper.query("SELECT id FROM instances").get() as { id: number }).id;
     for (const type of ["stop_loss_limit", "oco"] as const) {
       const refused = refusalOf(() => requireDeclared(paper, threadId, { mode: "spot", type }));
       expect([refused.step, refused.message]).toEqual(["kind", `paper doesn't simulate ${type} orders`]);
@@ -1052,7 +1057,7 @@ describe("6.8a: the door counts trades", () => {
     const marketOnly = JSON.parse(JSON.stringify(FAULT_DEX));
     marketOnly.capabilities.trade.spot.order_types = ["market"];
     const live = world(marketOnly, "live");
-    const liveThread = (live.query("SELECT id, name FROM threads").get() as { id: number; name: string });
+    const liveThread = (live.query("SELECT id, thread AS name FROM instances").get() as { id: number; name: string });
     const stop = refusalOf(() => requireDeclared(live, liveThread.id, { mode: "spot", type: "stop_loss" }));
     expect([stop.step, stop.message]).toEqual(["kind", `${liveThread.name} doesn't declare stop_loss orders`]);
     expect((live.query("SELECT COUNT(*) AS n FROM actions").get() as { n: number }).n).toBe(0);
@@ -1278,7 +1283,8 @@ describe("6.9 M3: door caps count per lane, sector counts both", () => {
     for (const [orb, rel] of [[1, "rel-a"], [2, "rel-b"]] as const) {
       db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (?, 1, ?, 'paper-net', 'Main', 'connected', ?)", [orb, `c-o${orb}`, now]);
       db.run("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES (?, ?, '1.0.0', ?, 'installed', ?)", [rel, `fault-dex-${orb}`, MANIFEST, now]);
-      db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (?, ?, ?, 'fault-dex', 'network', 'attached', ?)", [orb, orb, rel, now]);
+      db.run("INSERT INTO instances (id, sector_id, thread, release_hash, state, created_at) VALUES (?, 1, 'fault-dex', ?, 'attached', ?)", [orb, rel, now]);
+      db.run("UPDATE orbs SET instance_id = ? WHERE id = ?", [orb, orb]);
     }
     const missionOn = (id: number, orb: number, assets: readonly string[], held: string, _home: { missionOrb?: number; missionThread?: number } = {}) => {
       void _home;
