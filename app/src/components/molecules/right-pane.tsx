@@ -13,20 +13,20 @@ import { cn } from "@/utils";
  * (in its top bar) or closed (in the header). They never move.
  */
 
+/** Single global default opening width (px) for the right pane, before any user drag. */
+export const RIGHT_PANE_DEFAULT_WIDTH = 360;
+
 const useRightPaneStore = create<{
   slot: HTMLElement | null;
   mounted: number;
-  /** The open pane's opening width (px), before any drag. */
-  width: number;
   setSlot: (el: HTMLElement | null) => void;
-  mount: (width: number) => void;
+  mount: () => void;
   unmount: () => void;
 }>((set) => ({
   slot: null,
   mounted: 0,
-  width: 320,
   setSlot: (slot) => set({ slot }),
-  mount: (width) => set((s) => ({ mounted: s.mounted + 1, width })),
+  mount: () => set((s) => ({ mounted: s.mounted + 1 })),
   unmount: () => set((s) => ({ mounted: Math.max(0, s.mounted - 1) })),
 }));
 
@@ -35,21 +35,15 @@ export function useRightPaneOpen(): boolean {
   return useRightPaneStore((s) => s.mounted > 0);
 }
 
-/** The open pane's opening width (px): the shell's split opens the pane at it. */
-export function useRightPaneWidth(): number {
-  return useRightPaneStore((s) => s.width);
-}
-
 /** The shell's empty column the panes portal into. */
 export function RightPaneSlot() {
   const setSlot = useRightPaneStore((s) => s.setSlot);
-  return <div ref={setSlot} className="flex h-full w-full" data-testid="right-pane-slot" />;
+  return <div ref={setSlot} className="flex h-full w-full min-w-0 overflow-hidden" data-testid="right-pane-slot" />;
 }
 
 export function RightPane({
   title,
   toggles,
-  width = 320,
   className,
   children,
   testId,
@@ -59,7 +53,6 @@ export function RightPane({
   title?: React.ReactNode;
   /** The page's panel toggles, shown at the top bar's right end. */
   toggles?: React.ReactNode;
-  width?: number;
   className?: string;
   children: React.ReactNode;
   testId?: string;
@@ -69,9 +62,9 @@ export function RightPane({
   const mount = useRightPaneStore((s) => s.mount);
   const unmount = useRightPaneStore((s) => s.unmount);
   React.useEffect(() => {
-    mount(width);
+    mount();
     return unmount;
-  }, [mount, unmount, width]);
+  }, [mount, unmount]);
   if (!slot) return null;
   return createPortal(
     <aside
@@ -86,7 +79,7 @@ export function RightPane({
         <div className="flex min-w-0 flex-1 items-center gap-1.5">{title}</div>
         {toggles}
       </div>
-      <div className="flex min-h-0 flex-1 flex-col">{children}</div>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">{children}</div>
     </aside>,
     slot,
   );

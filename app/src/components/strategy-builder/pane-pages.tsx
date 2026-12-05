@@ -46,7 +46,7 @@ export function PanePageView({
   templateId?: number;
 }) {
   return (
-    <div className="flex min-h-0 flex-1 flex-col text-[13px]" data-testid={`pane-page-${page}`}>
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden text-[13px]" data-testid={`pane-page-${page}`}>
       <div className="flex h-10 shrink-0 items-center gap-1 border-b border-sidebar-border px-2">
         <button
           type="button"
@@ -58,7 +58,7 @@ export function PanePageView({
         </button>
         <span className="truncate text-[13px] font-medium text-foreground">{TITLES[page]}</span>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto">
         {page === "chat" ? (
           <div className="h-full px-4 py-3.5">
             <LiveChatTab sectorId={sectorId} templateId={templateId} deploymentId={deployment?.id} label={doc.name} />
@@ -268,7 +268,7 @@ function ComparePage({ deployment }: { deployment: HostDeployment | null }) {
     );
   }
   return (
-    <div className="flex h-full flex-col">
+    <div className="flex h-full min-w-0 flex-col overflow-hidden">
     <div className="flex flex-col gap-3 px-4 py-3">
       <p className="text-xs leading-relaxed text-pretty text-muted-foreground">
         Replays deployment #{deployment.id}'s last 7 days with the Scout's recorded answers, then with yes to every
@@ -298,7 +298,7 @@ function SweepPage({ testView }: { testView: TestView | null }) {
     );
   }
   return (
-    <div className="flex h-full flex-col">
+    <div className="flex h-full min-w-0 flex-col overflow-hidden">
       <p className="px-4 pt-3 text-xs text-muted-foreground">
         Top {Math.min(20, ranked.length)} of {ranked.length} runs
       </p>
@@ -315,7 +315,7 @@ function DevPage({ doc, nav }: { doc: StrategyDoc; nav: BuilderNav }) {
   const [scope, setScope] = React.useState<"block" | "strategy">(block ? "block" : "strategy");
   const showBlock = scope === "block" && block;
   return (
-    <div className="flex h-full flex-col">
+    <div className="flex h-full min-w-0 flex-col overflow-hidden">
       {block ? (
         <Tabs value={showBlock ? "block" : "strategy"} onValueChange={(v) => setScope(v as "block" | "strategy")} className="shrink-0 px-4">
           <TabsList variant="line" className="h-9" aria-label="JSON scope">

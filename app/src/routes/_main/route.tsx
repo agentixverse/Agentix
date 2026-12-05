@@ -8,7 +8,7 @@ import { SidebarInset } from "@/components/atoms/sidebar";
 import { Skeleton } from "@/components/atoms/skeleton";
 import { FailureScreen } from "@/components/molecules/failure-screen";
 import Header from "@/components/molecules/header";
-import { RightPaneSlot, useRightPaneOpen, useRightPaneWidth } from "@/components/molecules/right-pane";
+import { RIGHT_PANE_DEFAULT_WIDTH, RightPaneSlot, useRightPaneOpen } from "@/components/molecules/right-pane";
 import { AppSidebar } from "@/components/organisms/app-sidebar";
 import { useRouter } from "@/hooks/navigation";
 import { useSectorSpaceStore } from "@/stores/sector-space-store";
@@ -65,7 +65,7 @@ function MainShell({ children }: { children: React.ReactNode }) {
   return (
     <>
       <AppSidebar />
-      <SidebarInset className="relative h-svh flex-row">
+      <SidebarInset className="relative h-svh min-w-0 flex-row overflow-hidden">
         <ShellSplit>{children}</ShellSplit>
       </SidebarInset>
     </>
@@ -79,7 +79,6 @@ function MainShell({ children }: { children: React.ReactNode }) {
  */
 function ShellSplit({ children }: { children: React.ReactNode }) {
   const paneOpen = useRightPaneOpen();
-  const paneWidth = useRightPaneWidth();
   const layout = useResizableLayout("right-pane", paneOpen ? ["content", "right-pane"] : ["content"]);
   return (
     <ResizablePanelGroup
@@ -96,11 +95,11 @@ function ShellSplit({ children }: { children: React.ReactNode }) {
           <ResizableHandle className="bg-sidebar-border" />
           <ResizablePanel
             id="right-pane"
-            defaultSize={paneWidth}
+            defaultSize={RIGHT_PANE_DEFAULT_WIDTH}
             minSize={260}
             maxSize="60%"
             groupResizeBehavior="preserve-pixel-size"
-            className="flex"
+            className="flex min-w-0 overflow-hidden"
           >
             <RightPaneSlot />
           </ResizablePanel>

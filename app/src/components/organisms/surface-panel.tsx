@@ -35,7 +35,6 @@ export function SurfacePanel({ surfaces, open, active, onOpen, onBack }: Surface
     <RightPane
       label="Surfaces"
       testId="surface-panel"
-      width={380}
       toggles={<PaneToggles />}
       title={
         current ? (
