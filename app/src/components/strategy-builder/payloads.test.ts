@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { Strategy } from "../../../../packages/spec/index";
 import solSmcSweep from "../../../../templates/sol-smc-sweep.json";
 import solMtfReclaim from "../../../../templates/sol-mtf-reclaim.json";
 import solPullback from "../../../../templates/sol-pullback-paper.json";
@@ -17,7 +18,9 @@ import {
   resolveMarketDataThread,
 } from "@/charts/parse-chart-feeds";
 import {
+  createBlankStrategy,
   createStarterStrategy,
+  defaultPairForNetwork,
   describeNode,
   nodeReferences,
   parseStrategyDoc,
@@ -153,6 +156,62 @@ describe("agentix: 2 StrategyDoc parser, tree walker, immutable updates & starte
     expect(starter.name).toBe("my-binance-bot");
     expect(starter.uses.main).toEqual({ orb: "binance-testnet" });
     expect(starter.inputs?.pair?.default).toEqual(["binance:SOL", "binance:USDT"]);
+
+    const hskStarter = createStarterStrategy("HSK Pullback", {
+      id: 3,
+      name: "HSK Orb",
+      network: "hsk-chain",
+      sector_id: 1,
+      state: "connected",
+    } as never);
+    expect(hskStarter.uses.main).toEqual({ orb: "hsk-chain" });
+    expect(hskStarter.inputs?.pair?.default).toEqual([
+      "erc20:eip155:177:0xB210D2120d57b758EE163cFfb43e73728c471Cf1",
+      "erc20:eip155:177:0xF1B50eD67A9e2CC94Ad3c477779E2d4cBfFf9029",
+    ]);
+
+    const tmStarter = createStarterStrategy("TM Pullback", {
+      id: 4,
+      name: "TrueMarkets Orb",
+      network: "truemarkets-uat",
+      sector_id: 1,
+      state: "connected",
+    } as never);
+    expect(tmStarter.uses.main).toEqual({ orb: "truemarkets-uat" });
+    expect(tmStarter.inputs?.pair?.default).toEqual(["truemarkets:SOL", "truemarkets:USDC"]);
+  });
+
+  test("defaultPairForNetwork covers binance, hsk, truemarkets, and paper fallback", () => {
+    expect(defaultPairForNetwork("binance-testnet")).toEqual(["binance:SOL", "binance:USDT"]);
+    expect(defaultPairForNetwork("hsk-chain")).toEqual([
+      "erc20:eip155:177:0xB210D2120d57b758EE163cFfb43e73728c471Cf1",
+      "erc20:eip155:177:0xF1B50eD67A9e2CC94Ad3c477779E2d4cBfFf9029",
+    ]);
+    expect(defaultPairForNetwork("truemarkets-uat")).toEqual(["truemarkets:SOL", "truemarkets:USDC"]);
+    expect(defaultPairForNetwork("paper-net")).toEqual(["paper:sol", "paper:usdc"]);
+    expect(defaultPairForNetwork("custom-unknown")).toEqual(["paper:sol", "paper:usdc"]);
+  });
+
+  test("createBlankStrategy produces @agentix/spec-valid orb-backed and thread-only drafts", () => {
+    const orbBlank = createBlankStrategy({
+      name: "SOL Momentum!",
+      orb: { id: 1, name: "Binance", network: "binance-testnet", sector_id: 1, state: "connected" } as Orb,
+    });
+    expect(orbBlank.name).toBe("sol-momentum");
+    expect(orbBlank.uses).toEqual({ main: { orb: "binance-testnet" } });
+    expect(orbBlank.inputs?.pair?.default).toEqual(["binance:SOL", "binance:USDT"]);
+    expect(orbBlank.rooms?.bars?.room).toBe("market.{pair}.bar.15m");
+    expect(Strategy.safeParse(orbBlank).success).toBe(true);
+
+    const threadBlank = createBlankStrategy({
+      name: "Signal Draft",
+      thread: "indicators",
+    });
+    expect(threadBlank.name).toBe("signal-draft");
+    expect(threadBlank.uses).toEqual({ data: { thread: "indicators" } });
+    expect(threadBlank.inputs).toBeUndefined();
+    expect(threadBlank.rooms).toBeUndefined();
+    expect(Strategy.safeParse(threadBlank).success).toBe(true);
   });
 
   test("describeNode summarizes all 9 agentix: 2 primitives cleanly", () => {

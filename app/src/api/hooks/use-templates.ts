@@ -19,6 +19,7 @@ export interface TemplateFile {
   file: unknown;
   sectors: number[];
   created_at: number;
+  updated_at?: number;
   /** The templates.id the chat/copy routes address (host read field, 9.2e-proposals-ui). */
   template_id: number;
   instruments: { via: string; tick_size: string; lot_step: string; min_qty: string }[];

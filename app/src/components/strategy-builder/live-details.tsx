@@ -42,6 +42,7 @@ import type { JournalRow } from "@/api/hooks/use-tests";
 import { closeRequest, killRequest, stopRequest } from "@/api/hooks/use-trades";
 import type { Orb } from "@/types/orb";
 import type { ThreadRelease } from "@/api/hooks/use-thread-registry";
+import { describeProtectionPosture } from "@/strategies/strategy-metrics";
 import { cn } from "@/utils";
 
 import { deploymentChatRequest } from "./api-extra";
@@ -791,26 +792,25 @@ function LiveBlockPanel({
 
                     {orderSchema && !orderSchema.venue_supports_stops ? (
                       <p className="text-[11px] leading-snug text-amber-600 dark:text-amber-400">
-                        Venue does not declare resting stops — exits will be harness-managed.
+                        This venue does not support resting stop-losses — exits only run while Agentix is online.
                       </p>
                     ) : null}
 
                     {protectionForNode ? (
-                      <div className="flex items-center justify-between gap-2 rounded-lg border bg-background/70 px-2.5 py-1.5 text-[11px]">
-                        <span className="text-muted-foreground">Protection</span>
-                        <span
+                      <div className="space-y-1 rounded-lg border bg-background/70 px-2.5 py-2 text-[11px]">
+                        <div className="font-medium text-muted-foreground">Protection</div>
+                        <p
                           className={cn(
-                            "font-medium",
+                            "leading-snug",
                             protectionForNode.posture === "none"
                               ? "text-red-500"
                               : protectionForNode.survives_offline
-                                ? "text-emerald-500"
-                                : "text-amber-500",
+                                ? "text-emerald-600 dark:text-emerald-400"
+                                : "text-amber-600 dark:text-amber-400",
                           )}
                         >
-                          {protectionForNode.posture.replace(/_/g, " ")}
-                          {protectionForNode.survives_offline ? " · survives offline" : " · online required"}
-                        </span>
+                          {describeProtectionPosture(protectionForNode.posture)}
+                        </p>
                       </div>
                     ) : null}
 

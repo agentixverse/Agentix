@@ -1,16 +1,13 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useState } from "react";
 import { Plus } from "lucide-react";
 import { useDeployments } from "@/api/hooks/use-deployments";
 import { useOrbs, useSectorKills } from "@/api/hooks/use-orbs";
 import { useSectors } from "@/api/hooks/use-sectors";
 import { useTemplates } from "@/api/hooks/use-templates";
 import { useTrades } from "@/api/hooks/use-trades";
-import { Tabs, TabsList, TabsTrigger } from "@/components/atoms/tabs";
 import { DataSurface } from "@/components/molecules/data-surface";
-import { SectionLabel } from "@/components/organisms/orb-performance-card";
 import { StrategyList } from "@/components/organisms/strategy-list";
-import { buildStrategyCatalog } from "@/strategies/strategy-metrics";
+import { buildUnifiedStrategyList } from "@/strategies/strategy-metrics";
 import { useSectorStore } from "@/stores/sector-store";
 
 export const Route = createFileRoute("/_main/observatory/strategies/")({
@@ -18,7 +15,6 @@ export const Route = createFileRoute("/_main/observatory/strategies/")({
 });
 
 function StrategiesListPage() {
-  const [viewFilter, setViewFilter] = useState<"active" | "stopped">("active");
   const { activeSectorId } = useSectorStore();
   const sectorsState = useSectors();
   const sectors = sectorsState.status === "ready" ? sectorsState.data : undefined;
@@ -60,7 +56,7 @@ function StrategiesListPage() {
             Strategies
           </h1>
           <p className="text-sm text-muted-foreground text-pretty">
-            Automated trading strategies with venue-resting protection.
+            Automated strategies for this sector.
           </p>
         </div>
         <Link
@@ -71,74 +67,28 @@ function StrategiesListPage() {
         </Link>
       </header>
 
-      <DataSurface state={templatesState}>
+      <DataSurface
+        state={templatesState}
+        loading={<StrategyList items={[]} allOrbs={[]} kills={[]} existingNames={[]} isLoading />}
+      >
         {(templates) => {
-          const catalog = buildStrategyCatalog(templates, deployments, orbs, trades);
-          const activeCount = catalog.running.length + catalog.library.length;
-          const hasStopped = catalog.stopped.length > 0;
-          const activeTab = hasStopped && viewFilter === "stopped" ? "stopped" : "active";
+          const items = buildUnifiedStrategyList(
+            templates,
+            deployments,
+            orbs,
+            trades,
+            kills,
+          );
+          const existingNames = templates.map((t) => t.name);
 
           return (
-            <section className="space-y-6">
-              {/* Only render filter bar when historical stopped deployments exist */}
-              {hasStopped ? (
-                <Tabs
-                  value={activeTab}
-                  onValueChange={(next) => setViewFilter(next as "active" | "stopped")}
-                >
-                  <TabsList className="w-fit">
-                    <TabsTrigger value="active">
-                      Active
-                      <span className="font-mono text-[11px] text-muted-foreground">
-                        {activeCount}
-                      </span>
-                    </TabsTrigger>
-                    <TabsTrigger value="stopped">
-                      Stopped
-                      <span className="font-mono text-[11px] text-muted-foreground">
-                        {catalog.stopped.length}
-                      </span>
-                    </TabsTrigger>
-                  </TabsList>
-                </Tabs>
-              ) : null}
-
-              {activeTab === "stopped" ? (
-                <StrategyList
-                  items={catalog.stopped}
-                  allOrbs={orbs}
-                  kills={kills}
-                  showCreateAction={false}
-                  emptyTitle="No stopped deployments"
-                  emptyDescription="Stopped or archived strategy deployments will appear here."
-                />
-              ) : catalog.running.length > 0 && catalog.library.length > 0 ? (
-                <div className="space-y-8">
-                  <div className="space-y-3.5">
-                    <SectionLabel meta={String(catalog.running.length)}>Running</SectionLabel>
-                    <StrategyList
-                      items={catalog.running}
-                      allOrbs={orbs}
-                      kills={kills}
-                    />
-                  </div>
-                  <div className="space-y-3.5">
-                    <SectionLabel meta={String(catalog.library.length)}>Library</SectionLabel>
-                    <StrategyList
-                      items={catalog.library}
-                      allOrbs={orbs}
-                      kills={kills}
-                      startIndex={catalog.running.length}
-                    />
-                  </div>
-                </div>
-              ) : (
-                <StrategyList
-                  items={[...catalog.running, ...catalog.library]}
-                  allOrbs={orbs}
-                  kills={kills}
-                />
-              )}
+            <section>
+              <StrategyList
+                items={items}
+                allOrbs={orbs}
+                kills={kills}
+                existingNames={existingNames}
+              />
             </section>
           );
         }}

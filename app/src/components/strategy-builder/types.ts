@@ -525,27 +525,118 @@ export function primaryBarInterval(doc: StrategyDoc): string {
   return "1m";
 }
 
+/** Default `[base, quote]` asset pair for a given orb network name. */
+export function defaultPairForNetwork(network: string): [string, string] {
+  const n = network.toLowerCase();
+  if (n.startsWith("binance")) return ["binance:SOL", "binance:USDT"];
+  if (n.startsWith("hsk")) {
+    return [
+      "erc20:eip155:177:0xB210D2120d57b758EE163cFfb43e73728c471Cf1",
+      "erc20:eip155:177:0xF1B50eD67A9e2CC94Ad3c477779E2d4cBfFf9029",
+    ];
+  }
+  if (n.startsWith("truemarkets")) return ["truemarkets:SOL", "truemarkets:USDC"];
+  return ["paper:sol", "paper:usdc"];
+}
+
+function sanitizeStrategySlug(name: string, fallback: string): string {
+  return (
+    name
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, "-")
+      .replace(/-+/g, "-")
+      .replace(/^-|-$/g, "") || fallback
+  );
+}
+
+/** Create a schema-valid minimal `agentix: 2` blank strategy (orb-backed or thread-only). */
+export function createBlankStrategy(opts: {
+  name: string;
+  orb?: Orb | null;
+  thread?: string;
+  pair?: [string, string];
+  interval?: string;
+}): StrategyDoc {
+  const slug = sanitizeStrategySlug(opts.name, "new-strategy");
+  const title = opts.name.trim() || slug;
+
+  if (opts.orb) {
+    const pair = opts.pair ?? defaultPairForNetwork(opts.orb.network);
+    const interval = opts.interval ?? "15m";
+    return {
+      agentix: 2,
+      name: slug,
+      uses: {
+        main: { orb: opts.orb.network },
+      },
+      inputs: {
+        pair: {
+          schema: { type: "assets", mode: "spot" },
+          by: "fixed",
+          default: pair,
+        },
+      },
+      rooms: {
+        bars: {
+          from: "main",
+          room: `market.{pair}.bar.${interval}`,
+          last: 50,
+          wake: "each",
+        },
+      },
+      tree: {
+        id: "root",
+        kind: "line",
+        title,
+        children: [
+          {
+            id: "signal",
+            kind: "wait",
+            title: "Entry signal",
+            if: "bars.body.size() > 0",
+          },
+        ],
+      },
+    };
+  }
+
+  return {
+    agentix: 2,
+    name: slug,
+    uses: {
+      data: { thread: opts.thread ?? "indicators" },
+    },
+    tree: {
+      id: "root",
+      kind: "line",
+      title,
+      children: [
+        {
+          id: "start",
+          kind: "wait",
+          title: "Start",
+          if: "true",
+        },
+      ],
+    },
+  };
+}
+
 /** Create a schema-valid `agentix: 2` starter strategy from `templates/sol-pullback.json`, tailored to the selected orb/network. */
 export function createStarterStrategy(
   name = "sol-pullback",
   orb?: Orb,
   threads?: ThreadRelease[],
+  pairOverride?: [string, string],
 ): StrategyDoc {
   const installedNetworks = (threads ?? [])
     .filter((t) => t.kind === "network" && t.state === "installed")
     .map((t) => t.name);
   const orbNetwork = orb?.network || installedNetworks[0] || "paper-net";
-  const isBinance = orbNetwork.includes("binance");
-  const pair: [string, string] = isBinance
-    ? ["binance:SOL", "binance:USDT"]
-    : ["paper:sol", "paper:usdc"];
+  const pair: [string, string] = pairOverride ?? defaultPairForNetwork(orbNetwork);
 
   const cloned = structuredClone(solPullbackTemplate) as unknown as StrategyDoc;
-  cloned.name =
-    name
-      .toLowerCase()
-      .replace(/[^a-z0-9-]+/g, "-")
-      .replace(/^-|-$/g, "") || "sol-pullback";
+  cloned.name = sanitizeStrategySlug(name, "sol-pullback");
 
   cloned.uses = {
     ...cloned.uses,

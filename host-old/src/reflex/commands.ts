@@ -1028,6 +1028,7 @@ export interface TemplateFileEntry {
   file: unknown;
   sectors: number[];
   created_at: number;
+  updated_at: number;
   orb_id: number;
   template_id: number;
   pairs: { via: string; assets: string[]; mode: string }[];
@@ -1125,7 +1126,26 @@ export function listTemplateFiles(db: Database, opts: { sectorId?: number } = {}
       pairs,
     });
   }
-  const entries = [...byHash.entries()].map(([hash, e]) => ({ name: e.name, hash, file: e.file, sectors: [...e.sectors].sort((a, b) => a - b), created_at: e.created_at, orb_id: e.orb_id, template_id: e.template_id, pairs: e.pairs, state: e.template_id ? templateState(db, e.template_id) : "ready" as const }));
+  const latestVersionAt = new Map(
+    db
+      .query<{ template_id: number; updated_at: number }, []>(
+        "SELECT template_id, MAX(created_at) AS updated_at FROM template_versions GROUP BY template_id",
+      )
+      .all()
+      .map((v) => [v.template_id, v.updated_at]),
+  );
+  const entries = [...byHash.entries()].map(([hash, e]) => ({
+    name: e.name,
+    hash,
+    file: e.file,
+    sectors: [...e.sectors].sort((a, b) => a - b),
+    created_at: e.created_at,
+    updated_at: (e.template_id ? latestVersionAt.get(e.template_id) : undefined) ?? e.created_at,
+    orb_id: e.orb_id,
+    template_id: e.template_id,
+    pairs: e.pairs,
+    state: e.template_id ? templateState(db, e.template_id) : ("ready" as const),
+  }));
   entries.sort((a, b) => {
     const at = opts.sectorId !== undefined && a.sectors.includes(opts.sectorId) ? 0 : 1;
     const bt = opts.sectorId !== undefined && b.sectors.includes(opts.sectorId) ? 0 : 1;

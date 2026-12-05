@@ -1,4 +1,5 @@
 import type { HostDeployment } from "@/api/hooks/use-deployments";
+import type { SectorKill } from "@/api/hooks/use-orbs";
 import type { TemplateFile } from "@/api/hooks/use-templates";
 import type { MissionState } from "@/api/types";
 import {
@@ -11,6 +12,7 @@ import {
 } from "@/components/strategy-builder/types";
 import type { Orb } from "@/types/orb";
 import { formatAssetName } from "@/utils/format-asset";
+import { filterRelevantKills } from "@/utils/kill-scope";
 import { holdsPosition } from "@/utils/mission-state";
 
 export type ProtectionPosture = "venue_and_harness" | "venue" | "harness_only" | "none";
@@ -22,6 +24,10 @@ export interface StrategyTradeLike {
   strategy_name?: string | null;
   mission_state: MissionState;
   realized?: number | null;
+  closed_at?: string | number | null;
+  updated_at?: string | number | null;
+  created_at?: string | number | null;
+  opened_at?: string | number | null;
 }
 
 export interface StrategyTradeMetrics {
@@ -30,6 +36,7 @@ export interface StrategyTradeMetrics {
   gradedTrades: number;
   totalPnl: number | null;
   winRate: number | null;
+  lastTradeAt: number | null;
 }
 
 export interface StrategyDocSummary {
@@ -188,13 +195,25 @@ export function deriveProtectionPosture(tree: StrategyNode): ProtectionPosture {
 export function protectionLabelOf(posture: ProtectionPosture): string {
   switch (posture) {
     case "venue_and_harness":
-      return "Venue + Harness";
+      return "Exchange stop + Agentix exit";
     case "venue":
-      return "Venue Stop";
+      return "Exchange stop";
     case "harness_only":
-      return "Harness Only";
+      return "Agentix exit";
     case "none":
-      return "Unprotected";
+      return "No stop-loss";
+  }
+}
+
+export function describeProtectionPosture(posture: ProtectionPosture): string {
+  switch (posture) {
+    case "venue":
+    case "venue_and_harness":
+      return "Stop-losses sit on the exchange, so open positions stay protected even if Agentix goes offline.";
+    case "harness_only":
+      return "Exits only run while Agentix is online — if your machine goes offline, open positions won't close automatically.";
+    case "none":
+      return "This strategy opens positions without a stop-loss or exit rule.";
   }
 }
 
@@ -288,6 +307,21 @@ export function summarizeStrategyDoc(
   };
 }
 
+function parseTimestampMs(raw: string | number | null | undefined): number | null {
+  if (typeof raw === "number" && Number.isFinite(raw) && raw > 0) {
+    return raw < 1e11 ? raw * 1000 : raw;
+  }
+  if (typeof raw === "string" && raw.trim()) {
+    const asNum = Number(raw);
+    if (Number.isFinite(asNum) && asNum > 0) {
+      return asNum < 1e11 ? asNum * 1000 : asNum;
+    }
+    const parsed = Date.parse(raw);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+  return null;
+}
+
 /** Attribute sector trades to a specific strategy deployment (matching strategy_name and optional orbId). */
 export function computeStrategyMetrics(
   trades: readonly StrategyTradeLike[],
@@ -326,12 +360,25 @@ export function computeStrategyMetrics(
   const wins = graded.filter((m) => (m.realized as number) > 0).length;
   const winRate = graded.length > 0 ? (wins / graded.length) * 100 : null;
 
+  let lastTradeAt: number | null = null;
+  for (const m of matched) {
+    const ts =
+      parseTimestampMs(m.closed_at) ??
+      parseTimestampMs(m.updated_at) ??
+      parseTimestampMs(m.created_at) ??
+      parseTimestampMs(m.opened_at);
+    if (ts !== null && (lastTradeAt === null || ts > lastTradeAt)) {
+      lastTradeAt = ts;
+    }
+  }
+
   return {
     activeTrades,
     totalTrades,
     gradedTrades: graded.length,
     totalPnl,
     winRate,
+    lastTradeAt,
   };
 }
 
@@ -425,4 +472,94 @@ export function buildStrategyCatalog(
     }));
 
   return { running, library, stopped };
+}
+
+export type UnifiedStrategyItem = StrategyDeploymentItem | StrategyTemplateItem;
+
+function strategySortBucket(
+  item: UnifiedStrategyItem,
+  orbs: readonly Orb[],
+  kills: readonly SectorKill[],
+): number {
+  if (item.kind === "deployment") {
+    const state = item.deployment.state;
+    if (state === "stopped") return 3;
+    const relevantKills = filterRelevantKills(kills, {
+      orbIds: item.deployment.orb_id ? [item.deployment.orb_id] : [],
+      orbs: [...orbs],
+      sectorId: item.deployment.sector_id,
+    });
+    if (relevantKills.length > 0 || state === "awaiting_approval") return 0;
+    return 1;
+  }
+  return 2;
+}
+
+/**
+ * Build a single unified, deterministically ordered list of all strategies in the sector:
+ * 1. Halted or awaiting_approval
+ * 2. Live (deployed, fitting, winding_down) & paused
+ * 3. Not deployed (templates)
+ * 4. Stopped deployments
+ */
+export function buildUnifiedStrategyList(
+  templates: readonly TemplateFile[],
+  deployments: readonly HostDeployment[],
+  orbs: readonly Orb[],
+  trades: readonly StrategyTradeLike[],
+  kills: readonly SectorKill[] = [],
+): UnifiedStrategyItem[] {
+  const catalog = buildStrategyCatalog(templates, deployments, orbs, trades);
+  const all: UnifiedStrategyItem[] = [
+    ...catalog.running,
+    ...catalog.library,
+    ...catalog.stopped,
+  ];
+  return all
+    .map((item, idx) => ({ item, idx, bucket: strategySortBucket(item, orbs, kills) }))
+    .sort((a, b) => a.bucket - b.bucket || a.idx - b.idx)
+    .map((entry) => entry.item);
+}
+
+/** Generate a unique copy name (`<name>-copy`, `<name>-copy-2`, ...) against existing strategy names. */
+export function nextDuplicateName(
+  baseName: string,
+  existingNames: readonly string[],
+): string {
+  const cleanBase = baseName.trim() || "strategy";
+  const taken = new Set(existingNames.map((n) => n.trim().toLowerCase()));
+  const first = `${cleanBase}-copy`;
+  if (!taken.has(first.toLowerCase())) return first;
+  let counter = 2;
+  while (taken.has(`${cleanBase}-copy-${counter}`.toLowerCase())) {
+    counter += 1;
+  }
+  return `${cleanBase}-copy-${counter}`;
+}
+
+/** Clone an `agentix: 2` strategy JSON document with a new `name`. */
+export function cloneStrategyDocForDuplicate(
+  raw: unknown,
+  newName: string,
+): Record<string, unknown> {
+  let parsed: unknown = raw;
+  if (typeof raw === "string") {
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      parsed = null;
+    }
+  }
+  if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+    const cloned = JSON.parse(JSON.stringify(parsed)) as Record<string, unknown>;
+    cloned.name = newName;
+    if (cloned.agentix !== 2) cloned.agentix = 2;
+    return cloned;
+  }
+  return {
+    agentix: 2,
+    name: newName,
+    uses: {},
+    tree: { id: "root", kind: "line", children: [] },
+  };
 }

@@ -8,22 +8,22 @@ interface StrategyListProps {
   items: StrategyCardItem[];
   allOrbs?: Orb[];
   kills?: SectorKill[];
+  existingNames?: string[];
   isLoading?: boolean;
   emptyTitle?: string;
   emptyDescription?: string;
   showCreateAction?: boolean;
-  startIndex?: number;
 }
 
 function StrategyList({
   items,
   allOrbs,
   kills,
+  existingNames,
   isLoading,
   emptyTitle,
   emptyDescription,
   showCreateAction = true,
-  startIndex = 0,
 }: StrategyListProps) {
   if (isLoading) {
     return (
@@ -31,7 +31,7 @@ function StrategyList({
         {[1, 2, 3].map((i) => (
           <div
             key={i}
-            className="h-[212px] animate-pulse rounded-2xl bg-card/60 ring-1 ring-border/60"
+            className="h-[204px] animate-pulse rounded-2xl bg-card/60 ring-1 ring-border/60"
           />
         ))}
       </div>
@@ -46,7 +46,7 @@ function StrategyList({
         </h3>
         <p className="mt-1.5 max-w-sm text-sm text-muted-foreground text-pretty">
           {emptyDescription ??
-            "Build your first strategy, test it in Studio, and deploy it to an orb with venue-resting protection."}
+            "Create your first strategy, configure it in Studio, and deploy when ready."}
         </p>
         {showCreateAction ? (
           <Link
@@ -65,7 +65,7 @@ function StrategyList({
       className="grid gap-4 md:grid-cols-2 lg:grid-cols-3"
       data-testid="strategy-list"
     >
-      {items.map((item, idx) => (
+      {items.map((item) => (
         <StrategyCard
           key={
             item.kind === "deployment"
@@ -73,9 +73,9 @@ function StrategyList({
               : `tpl-${item.template.template_id}-${item.template.hash}`
           }
           item={item}
-          index={startIndex + idx}
           allOrbs={allOrbs}
           kills={kills}
+          existingNames={existingNames}
         />
       ))}
     </div>

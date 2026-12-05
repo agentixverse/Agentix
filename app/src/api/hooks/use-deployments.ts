@@ -51,6 +51,7 @@ export interface HostDeployment {
   upgrade?: { version: string; hash: string };
   /** The held upgrade's hash, once `POST .../upgrade` has run; the approve call sends it back. */
   pending_upgrade?: { version: string; hash: string; wiring?: WiringView; diff?: WiringDiff };
+  created_at?: number;
 }
 
 const get = <T>(path: string, params?: Record<string, unknown>) => api.get<T>(path, params ? { params } : undefined).then(({ data }) => data);

@@ -125,7 +125,7 @@ function fill(e: JournalEntry): DrawnEntry {
   const orderType = c.trade?.spot?.type ?? c.trade?.perp?.type ?? '';
   const isVenueStop = orderType === 'stop_loss' || orderType === 'stop_loss_limit' || orderType === 'oco';
   const isHarnessExit = !isVenueStop && (sideRaw.toLowerCase() === 'sell' || orderType === 'close');
-  const title = isVenueStop ? 'Venue stop filled' : isHarnessExit ? 'Harness exit filled' : 'Order filled';
+  const title = isVenueStop ? 'Venue stop filled' : isHarnessExit ? 'Strategy exit filled' : 'Order filled';
   return { title, who: who(e), body };
 }
 

@@ -30,6 +30,7 @@ import {
   type IssueRow,
 } from "@/api/hooks/use-issues";
 import { createTemplateRequest, type CheckAnswer } from "@/api/hooks/use-templates";
+import { describeProtectionPosture } from "@/strategies/strategy-metrics";
 import type { TestView } from "@/api/hooks/use-tests";
 import type { Orb } from "@/types/orb";
 import { orbFitsThread, orbsForStrategy } from "./orb-fit";
@@ -512,23 +513,18 @@ function DeployModal({
                         : "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-200",
                   )}
                 >
-                  <div className="flex items-center justify-between gap-2 font-semibold">
-                    <span>
-                      {isNone
-                        ? `Entry ${p.entry_block} (${p.via}): Unprotected`
-                        : isVenue
-                          ? `Entry ${p.entry_block} (${p.via}): Venue-held stop · survives offline`
-                          : `Entry ${p.entry_block} (${p.via}): Harness-managed exit only · Agentix must stay online`}
-                    </span>
-                    <span className="rounded px-1.5 py-0.5 font-mono text-[10px] uppercase bg-background/60">
-                      {p.posture.replace(/_/g, " ")}
-                    </span>
+                  <div className="font-semibold">
+                    Entry {p.entry_block}
+                    {p.via ? ` (${p.via})` : ""}
                   </div>
+                  <p className="mt-1 text-[11.5px] leading-snug opacity-90">
+                    {describeProtectionPosture(p.posture)}
+                  </p>
                   {p.venue_stop_block ? (
-                    <div className="mt-1 text-[11px] opacity-85">
-                      Venue stop block <code className="font-mono">{p.venue_stop_block}</code>
+                    <div className="mt-1 text-[11px] opacity-80">
+                      Exchange stop block <code className="font-mono">{p.venue_stop_block}</code>
                       {p.venue_stop_updates_on ? ` · trails on ${p.venue_stop_updates_on}` : ""}
-                      {p.harness_exit_blocks?.length ? ` · + ${p.harness_exit_blocks.length} harness exit(s)` : ""}
+                      {p.harness_exit_blocks?.length ? ` · + ${p.harness_exit_blocks.length} strategy exit(s)` : ""}
                     </div>
                   ) : null}
                 </div>

@@ -106,7 +106,7 @@ export function SpotOrderPanel({
         </div>
       )}
 
-      {/* Live Protection Posture Row (Venue-Held vs. Harness-Managed vs. Unprotected) */}
+      {/* Live Protection Posture Row (Exchange Stop vs. Agentix Exit vs. Unprotected) */}
       {(trade.mission_state === "live" || trade.mission_state === "closing") && (
         <div
           className="flex items-center justify-between gap-2"
@@ -126,7 +126,7 @@ export function SpotOrderPanel({
             </span>
           ) : (
             <span className="font-mono text-[11px] text-amber-400">
-              Harness-managed · Agentix online
+              Agentix exit · requires Agentix online
             </span>
           )}
         </div>

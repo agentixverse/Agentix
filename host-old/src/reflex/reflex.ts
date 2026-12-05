@@ -37,6 +37,7 @@ export const DeploymentRow = z.object({
   approved_wiring: z.string().nullable().optional(),
   approved_hash: z.string().nullable().optional(),
   upgrade_base_hash: z.string().nullable().optional(),
+  created_at: z.number().optional(),
 }).transform((d) => ({ ...d, assets: d.trade ? readTrade(d.trade).ticket.assets : null }));
 export type Deployment = z.infer<typeof DeploymentRow>;
 

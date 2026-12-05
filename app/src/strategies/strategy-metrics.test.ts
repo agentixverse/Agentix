@@ -4,9 +4,13 @@ import type { TemplateFile } from "@/api/hooks/use-templates";
 import type { Orb } from "@/types/orb";
 import {
   buildStrategyCatalog,
+  buildUnifiedStrategyList,
+  cloneStrategyDocForDuplicate,
   computeStrategyMetrics,
   deriveProtectionPosture,
+  describeProtectionPosture,
   formatStrategyName,
+  nextDuplicateName,
   summarizeStrategyDoc,
 } from "./strategy-metrics";
 
@@ -78,7 +82,7 @@ describe("strategy-metrics", () => {
     expect(s.intervalLabel).toBe("5m");
     expect(s.exploreLabel).toBe("Every 5m");
     expect(s.protectionPosture).toBe("venue_and_harness");
-    expect(s.protectionLabel).toBe("Venue + Harness");
+    expect(s.protectionLabel).toBe("Exchange stop + Agentix exit");
     expect(s.nodeCount).toBe(6);
     expect(s.roomCount).toBe(2);
     expect(s.inputCount).toBe(1);
@@ -217,5 +221,98 @@ describe("strategy-metrics", () => {
     expect(catalog.library[0]!.summary.displayName).toBe("SOL Pullback");
     expect(catalog.stopped).toHaveLength(1);
     expect(catalog.stopped[0]!.deployment.id).toBe(2);
+  });
+
+  test("computeStrategyMetrics computes lastTradeAt from closed_at / created_at", () => {
+    const t1 = Date.UTC(2026, 11, 1, 10, 0, 0);
+    const t2 = Date.UTC(2026, 11, 2, 12, 30, 0);
+    const metrics = computeStrategyMetrics(
+      [
+        { id: 1, orb_id: 10, strategy_name: "sol-smc-sweep", mission_state: "closed", realized: 12, closed_at: t1 },
+        { id: 2, orb_id: 10, strategy_name: "sol-smc-sweep", mission_state: "live", realized: null, created_at: new Date(t2).toISOString() },
+      ],
+      { strategyName: "sol-smc-sweep", orbId: 10 },
+    );
+    expect(metrics.lastTradeAt).toBe(t2);
+  });
+
+  test("describeProtectionPosture returns plain-English sentences without Harness jargon", () => {
+    const venue = describeProtectionPosture("venue");
+    const both = describeProtectionPosture("venue_and_harness");
+    const agentixOnly = describeProtectionPosture("harness_only");
+    const none = describeProtectionPosture("none");
+
+    expect(venue).toContain("Stop-losses sit on the exchange");
+    expect(both).toBe(venue);
+    expect(agentixOnly).toContain("Exits only run while Agentix is online");
+    expect(none).toContain("without a stop-loss or exit rule");
+    for (const s of [venue, both, agentixOnly, none]) {
+      expect(s.toLowerCase()).not.toContain("harness");
+    }
+  });
+
+  test("buildUnifiedStrategyList sorts Halted/Approval -> Live/Paused -> Not deployed -> Stopped", () => {
+    const templates: TemplateFile[] = [
+      {
+        template_id: 1,
+        name: "draft-one",
+        hash: "h1",
+        file: { ...SAMPLE_V2_STRATEGY, name: "draft-one" },
+        sectors: [1],
+        created_at: 1000,
+        instruments: [],
+      },
+      {
+        template_id: 2,
+        name: "live-one",
+        hash: "h2",
+        file: { ...SAMPLE_V2_STRATEGY, name: "live-one" },
+        sectors: [1],
+        created_at: 1000,
+        instruments: [],
+      },
+      {
+        template_id: 3,
+        name: "approval-one",
+        hash: "h3",
+        file: { ...SAMPLE_V2_STRATEGY, name: "approval-one" },
+        sectors: [1],
+        created_at: 1000,
+        instruments: [],
+      },
+    ];
+    const baseDep = {
+      sector_id: 1,
+      orb_id: 5,
+      version_id: 1,
+      trade: {},
+      interval: "5m",
+      last_bar: null,
+      sources: {},
+      fitted: null,
+      surface_hash: "s1",
+      assets: ["binance:SOL", "binance:USDT"],
+      values_hash: "v1",
+    };
+    const deployments: HostDeployment[] = [
+      { ...baseDep, id: 1, state: "stopped", file: JSON.stringify({ ...SAMPLE_V2_STRATEGY, name: "stopped-one" }) },
+      { ...baseDep, id: 2, template_id: 2, state: "deployed", file: JSON.stringify({ ...SAMPLE_V2_STRATEGY, name: "live-one" }) },
+      { ...baseDep, id: 3, template_id: 3, state: "awaiting_approval", file: JSON.stringify({ ...SAMPLE_V2_STRATEGY, name: "approval-one" }) },
+    ];
+    const unified = buildUnifiedStrategyList(templates, deployments, [], [], []);
+    expect(unified.map((u) => u.summary.rawName)).toEqual([
+      "approval-one",
+      "live-one",
+      "draft-one",
+      "stopped-one",
+    ]);
+  });
+
+  test("nextDuplicateName and cloneStrategyDocForDuplicate create unique v2 copies", () => {
+    expect(nextDuplicateName("sol-smc-sweep", ["sol-smc-sweep"])).toBe("sol-smc-sweep-copy");
+    expect(nextDuplicateName("sol-smc-sweep", ["sol-smc-sweep", "sol-smc-sweep-copy"])).toBe("sol-smc-sweep-copy-2");
+    const cloned = cloneStrategyDocForDuplicate(SAMPLE_V2_STRATEGY, "sol-smc-sweep-copy");
+    expect(cloned.agentix).toBe(2);
+    expect(cloned.name).toBe("sol-smc-sweep-copy");
   });
 });
