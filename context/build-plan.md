@@ -2,6 +2,8 @@
 
 **Everything left to build, in the order to build it.** One file. The design is in [the docs](../docs/concepts/how-it-fits.mdx). What is already built is in [the build history](build-history.md).
 
+**Greenfield until the owner declares the first stable version.** Development data is disposable. When a contract changes, replace the old shape and update its writers, readers, fixtures and seeds together. Carry one supported contract forward. The next wiring design applies this rule to approval and execution records. [Wiring inspector brief](design/wiring-inspector.md)
+
 ## How to read this plan
 
 Work is split into **phases**, and each phase into **steps**. A step is one piece of work that ends with something you can run.
