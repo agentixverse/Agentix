@@ -42,8 +42,8 @@ export type LeafKind = "wait" | "let" | "set" | "call";
 export type NodeKind = CombinatorKind | LeafKind;
 
 export type StrategyUse =
-  /** `orb` is the orb's id (strategy.schema.json); a string is the older form, a network thread. */
-  | { orb: number | string; in_test?: "pass" | "block" | "skip" }
+  /** `orb` names the network thread (e.g. `"paper-net"`, `"binance-testnet"`); an orb on that network is chosen at deploy. */
+  | { orb: string; in_test?: "pass" | "block" | "skip" }
   | { thread: string; in_test?: "pass" | "block" | "skip" };
 
 export type StrategyInput = {
@@ -485,45 +485,21 @@ export function orbThreadOf(orb: OrbLike): string {
   return orb.threads?.find((t) => t.role === "network" && t.state !== "detached")?.name ?? orb.network;
 }
 
-/** The handle → orb id bindings a strategy states (`"main": { "orb": 1 }`). */
-export function orbIdsOfDoc(doc: StrategyDoc): Record<string, number> {
-  const out: Record<string, number> = {};
-  for (const [k, u] of Object.entries(doc.uses)) if ("orb" in u && typeof u.orb === "number") out[k] = u.orb;
+/** Every orb handle a strategy declares (`uses.<handle>.orb`), in declaration order. */
+export function orbHandlesOfDoc(doc: StrategyDoc): Array<{ handle: string; network: string }> {
+  const out: Array<{ handle: string; network: string }> = [];
+  for (const [handle, u] of Object.entries(doc.uses)) {
+    if ("orb" in u && typeof u.orb === "string" && u.orb) out.push({ handle, network: u.orb });
+  }
   return out;
 }
 
-/**
- * The strategy with each orb id turned into its orb's network thread, for code that reads a handle as a thread
- * (chart feeds, backtest targets, room resolving), as the host binds it before it runs. Ids it can't find stay.
- */
-export function bindDocOrbs(doc: StrategyDoc, orbs: readonly OrbLike[]): StrategyDoc {
-  const ids = orbIdsOfDoc(doc);
-  if (Object.keys(ids).length === 0) return doc;
-  const uses = { ...doc.uses };
-  for (const [k, id] of Object.entries(ids)) {
-    const orb = orbs.find((o) => o.id === id);
-    if (orb) uses[k] = { ...uses[k], orb: orbThreadOf(orb) } as StrategyUse;
-  }
-  return { ...doc, uses };
-}
-
-/** Resolve the primary orb capability (`uses.<key>.orb`) and asset pair (`inputs.pair`) for a strategy. `thread`
- *  is empty while the orb is named by an id the caller hasn't bound (bindDocOrbs); `orbId` is that id. */
+/** Resolve the primary orb capability (`uses.<key>.orb`) and asset pair (`inputs.pair`) for a strategy. */
 export function primaryOrbCapability(
   doc: StrategyDoc,
-): { key: string; thread: string; orbId?: number; mode: string; assets: string[] } | null {
-  let orbEntry: [string, string, number | undefined] | null = null;
-  for (const [key, use] of Object.entries(doc.uses)) {
-    if ("orb" in use && typeof use.orb === "string" && use.orb) {
-      orbEntry = [key, use.orb, undefined];
-      break;
-    }
-    if ("orb" in use && typeof use.orb === "number") {
-      orbEntry = [key, "", use.orb];
-      break;
-    }
-  }
-  if (!orbEntry) return null;
+): { key: string; thread: string; mode: string; assets: string[] } | null {
+  const first = orbHandlesOfDoc(doc)[0];
+  if (!first) return null;
 
   let mode = "spot";
   let assets: string[] = [];
@@ -535,7 +511,7 @@ export function primaryOrbCapability(
     if (Array.isArray(pairInput.default)) assets = pairInput.default.map(String);
   }
 
-  return { key: orbEntry[0], thread: orbEntry[1], ...(orbEntry[2] !== undefined ? { orbId: orbEntry[2] } : {}), mode, assets };
+  return { key: first.handle, thread: first.network, mode, assets };
 }
 
 /** Pick the primary bar room interval in a strategy file (e.g. `1m`, `5m`, `15m`, `1h`). */

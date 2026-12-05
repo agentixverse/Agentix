@@ -29,7 +29,6 @@ const release = (over: Record<string, unknown> = {}) => ({
   },
   custody: 'thread',
   listens: ['clock.1m'],
-  calls: ['oracle.quote'],
   panels: ['positions'],
   journal_types: ['demo.entry'],
   ...over,
@@ -67,10 +66,9 @@ describe('install lines (9.2d)', () => {
     expect(scan.notChecked).toEqual(['obfuscated code'])
   })
 
-  test('rooms listened and tools called come from the manifest slices', () => {
-    const { rooms, calls } = describeInstall(release())
+  test('rooms listened come from the manifest slices', () => {
+    const { rooms } = describeInstall(release())
     expect(rooms).toEqual(['clock.1m'])
-    expect(calls).toEqual(['oracle.quote'])
   })
 
   test('panels and journal types come from contributes', () => {

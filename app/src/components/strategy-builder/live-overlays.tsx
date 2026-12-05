@@ -30,12 +30,12 @@ import {
 import { createTemplateRequest, type CheckAnswer } from "@/api/hooks/use-templates";
 import type { TestView } from "@/api/hooks/use-tests";
 import type { Orb } from "@/types/orb";
-import { orbsForStrategy } from "./orb-fit";
+import { orbFitsThread, orbsForStrategy } from "./orb-fit";
 import type { UndeployRefusal } from "@/types/deployment";
 import { cn } from "@/utils";
 
 import { buildTradePayload } from "./api-extra";
-import { bindDocOrbs, primaryBarInterval, primaryOrbCapability, walkStrategyTree, type BuilderNav, type StrategyDoc } from "./types";
+import { orbHandlesOfDoc, primaryBarInterval, primaryOrbCapability, walkStrategyTree, type BuilderNav, type StrategyDoc } from "./types";
 
 export type LiveModalKind = null | "checks" | "fidelity" | "deploy" | "upgrade" | "undeploy" | "issues";
 
@@ -288,14 +288,36 @@ function DeployModal({
   selectedOrbId?: number;
   onDeployed: (d: HostDeployment) => void;
 }) {
-  // Only orbs on the strategy's own network (orb-fit.ts): a deployment binds `uses.main.orb` to an orb on that network.
+  // Every `orb` handle in `doc.uses` binds to an orb in the current sector on that handle's network thread.
+  const orbHandles = React.useMemo(() => orbHandlesOfDoc(doc), [doc]);
+  const primaryHandle = orbHandles[0]?.handle ?? "main";
+  const fittingByHandle = React.useMemo(() => {
+    const map: Record<string, Orb[]> = {};
+    for (const { handle, network } of orbHandles) {
+      map[handle] = orbs.filter((o) => orbFitsThread(o, network));
+    }
+    return map;
+  }, [orbs, orbHandles]);
   const fitting = React.useMemo(() => orbsForStrategy(orbs, doc), [orbs, doc]);
-  // A strategy that names its orb by id deploys on that orb (orbsForStrategy returns only it); the trade payload
-  // reads the venue from the bound doc, as the host binds it.
-  const runDoc = React.useMemo(() => bindDocOrbs(doc, orbs), [doc, orbs]);
-  const namedOrb = primaryOrbCapability(doc)?.orbId;
-  const network = primaryOrbCapability(runDoc)?.thread || undefined;
-  const [orbId, setOrbId] = React.useState<number>(selectedOrbId ?? fitting[0]?.id ?? 0);
+  const missingHandles = React.useMemo(
+    () => orbHandles.filter((h) => (fittingByHandle[h.handle]?.length ?? 0) === 0),
+    [orbHandles, fittingByHandle],
+  );
+  const network = primaryOrbCapability(doc)?.thread || undefined;
+  const [laneOrbs, setLaneOrbs] = React.useState<Record<string, number>>(() => {
+    const initial: Record<string, number> = {};
+    for (const { handle } of orbHandles) {
+      const candidates = fittingByHandle[handle] ?? [];
+      if (handle === primaryHandle && selectedOrbId && candidates.some((o) => o.id === selectedOrbId)) {
+        initial[handle] = selectedOrbId;
+      } else {
+        initial[handle] = candidates[0]?.id ?? 0;
+      }
+    }
+    return initial;
+  });
+  const orbId = laneOrbs[primaryHandle] ?? 0;
+  const setOrbId = (next: number) => setLaneOrbs((prev) => ({ ...prev, [primaryHandle]: next }));
   const [secondaryOrbId, setSecondaryOrbId] = React.useState<number>(0);
   const [pending, setPending] = React.useState<HostDeployment | null>(null);
   const [busy, setBusy] = React.useState(false);
@@ -309,14 +331,33 @@ function DeployModal({
   }, [open]);
 
   React.useEffect(() => {
-    if (selectedOrbId && fitting.some((o) => o.id === selectedOrbId)) setOrbId(selectedOrbId);
-    else if (!fitting.some((o) => o.id === orbId)) setOrbId(fitting[0]?.id ?? 0);
-  }, [selectedOrbId, fitting, orbId]);
+    setLaneOrbs((prev) => {
+      const next: Record<string, number> = {};
+      let changed = false;
+      for (const { handle } of orbHandles) {
+        const candidates = fittingByHandle[handle] ?? [];
+        const current = prev[handle];
+        if (handle === primaryHandle && selectedOrbId && candidates.some((o) => o.id === selectedOrbId) && !current) {
+          next[handle] = selectedOrbId;
+        } else if (current && candidates.some((o) => o.id === current)) {
+          next[handle] = current;
+        } else {
+          next[handle] = candidates[0]?.id ?? 0;
+        }
+        if (next[handle] !== prev[handle]) changed = true;
+      }
+      if (Object.keys(prev).length !== Object.keys(next).length) changed = true;
+      return changed ? next : prev;
+    });
+  }, [selectedOrbId, orbHandles, fittingByHandle, primaryHandle]);
 
+  const allHandlesBound = orbHandles.length === 0
+    ? Boolean(orbId)
+    : orbHandles.every((h) => Boolean(laneOrbs[h.handle]));
   const orb = orbs.find((o) => o.id === orbId);
   const secondaryOrb = secondaryOrbId ? orbs.find((o) => o.id === secondaryOrbId) : undefined;
   const orbNotReady = orb && (orb.state !== "connected" || !!orb.last_error);
-  const secondaryOrbs = fitting.filter((o) => o.id !== orbId);
+  const secondaryOrbs = orbHandles.length <= 1 ? fitting.filter((o) => o.id !== orbId) : [];
 
   const ensureVersionId = async (): Promise<number> => {
     if (versionId) return versionId;
@@ -324,17 +365,28 @@ function DeployModal({
     return saved.version_id;
   };
 
+  const buildLanesPayload = (overridePrimary?: number): Record<string, number> | undefined => {
+    if (orbHandles.length === 0) return undefined;
+    const out: Record<string, number> = {};
+    for (const { handle } of orbHandles) {
+      const chosen = handle === primaryHandle && overridePrimary !== undefined ? overridePrimary : laneOrbs[handle];
+      if (chosen) out[handle] = chosen;
+    }
+    return out;
+  };
+
   const handleCreate = async () => {
-    if (!orbId) return;
+    if (!allHandlesBound) return;
     setBusy(true);
     setError(null);
     try {
       const resolvedVersionId = await ensureVersionId();
-      const trade = primaryOrbCapability(runDoc);
+      const trade = primaryOrbCapability(doc);
       const created = await createDeploymentRequest({
         command_id: `dep:${crypto.randomUUID()}`,
         version_id: resolvedVersionId,
-        orb_id: orbId,
+        orb_id: orbId || undefined,
+        lanes: buildLanesPayload(),
         interval: primaryBarInterval(doc),
         trade: trade ? buildTradePayload(trade) : undefined,
         file: JSON.stringify(doc),
@@ -348,19 +400,21 @@ function DeployModal({
   };
 
   const handleLaunchFreestyle = async () => {
-    if (!orbId) return;
+    if (!allHandlesBound) return;
     setBusy(true);
     setError(null);
     try {
       const resolvedVersionId = await ensureVersionId();
-      const trade = primaryOrbCapability(runDoc);
-      const targetOrbIds = secondaryOrbId && secondaryOrbId !== orbId ? [orbId, secondaryOrbId] : [orbId];
+      const trade = primaryOrbCapability(doc);
+      const targetOrbIds =
+        orbHandles.length <= 1 && secondaryOrbId && secondaryOrbId !== orbId ? [orbId, secondaryOrbId] : [orbId];
       let firstApproved: HostDeployment | null = null;
       for (const targetOrb of targetOrbIds) {
         const created = await createDeploymentRequest({
           command_id: `dep:${crypto.randomUUID()}`,
           version_id: resolvedVersionId,
-          orb_id: targetOrb,
+          orb_id: targetOrb || undefined,
+          lanes: buildLanesPayload(targetOrb),
           interval: primaryBarInterval(doc),
           trade: trade ? buildTradePayload(trade) : undefined,
           file: JSON.stringify(doc),
@@ -466,10 +520,13 @@ function DeployModal({
             ))}
           </div>
         ) : null}
-        {!pending && fitting.length === 0 ? (
+        {!pending && (missingHandles.length > 0 || fitting.length === 0) ? (
           <div className="rounded-xl border border-amber-500/30 bg-amber-500/[0.08] p-3 text-[12.5px] text-amber-700 dark:text-amber-300" data-testid="deploy-no-fitting-orb">
-            {namedOrb !== undefined ? (
-              <>This strategy trades through orb #{namedOrb}, which isn&apos;t in this sector. Pick an orb for it in its tool surface, or </>
+            {missingHandles.length > 0 ? (
+              <>
+                This strategy needs an orb on{" "}
+                <b>{missingHandles.map((h) => `${h.network} (${h.handle})`).join(", ")}</b>, and this sector has none yet.{" "}
+              </>
             ) : (
               <>This strategy trades on <b>{network ?? "its venue"}</b>, and this sector has no {network ?? ""} orb yet.{" "}</>
             )}
@@ -479,27 +536,58 @@ function DeployModal({
             , then deploy.
           </div>
         ) : null}
-        {!pending && fitting.length > 0 ? (
+        {!pending && missingHandles.length === 0 && fitting.length > 0 ? (
           <>
-            <label className="block space-y-1">
-              <span className="text-xs font-medium text-muted-foreground">Primary orb</span>
-              <select
-                value={orbId}
-                onChange={(e) => {
-                  const next = Number(e.target.value);
-                  setOrbId(next);
-                  if (secondaryOrbId === next) setSecondaryOrbId(0);
-                }}
-                className="w-full rounded-lg border bg-background px-2.5 py-2 text-[12.5px] font-medium outline-none"
-                data-testid="deploy-primary-orb-select"
-              >
-                {fitting.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.name} ({o.network} · {o.state})
-                  </option>
-                ))}
-              </select>
-            </label>
+            {orbHandles.length > 1 ? (
+              <div className="space-y-2.5" data-testid="deploy-handle-orb-picks">
+                {orbHandles.map(({ handle, network: handleNet }) => {
+                  const candidates = fittingByHandle[handle] ?? [];
+                  const chosen = laneOrbs[handle] ?? 0;
+                  return (
+                    <label key={handle} className="block space-y-1">
+                      <span className="text-xs font-medium text-muted-foreground">
+                        {handle} <span className="font-mono text-[11px] opacity-80">({handleNet})</span>
+                      </span>
+                      <select
+                        value={chosen}
+                        onChange={(e) => {
+                          const next = Number(e.target.value);
+                          setLaneOrbs((prev) => ({ ...prev, [handle]: next }));
+                        }}
+                        className="w-full rounded-lg border bg-background px-2.5 py-2 text-[12.5px] font-medium outline-none"
+                        data-testid={handle === primaryHandle ? "deploy-primary-orb-select" : `deploy-orb-select-${handle}`}
+                      >
+                        {candidates.map((o) => (
+                          <option key={o.id} value={o.id}>
+                            {o.name} ({o.network} · {o.state})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  );
+                })}
+              </div>
+            ) : (
+              <label className="block space-y-1">
+                <span className="text-xs font-medium text-muted-foreground">Primary orb</span>
+                <select
+                  value={orbId}
+                  onChange={(e) => {
+                    const next = Number(e.target.value);
+                    setOrbId(next);
+                    if (secondaryOrbId === next) setSecondaryOrbId(0);
+                  }}
+                  className="w-full rounded-lg border bg-background px-2.5 py-2 text-[12.5px] font-medium outline-none"
+                  data-testid="deploy-primary-orb-select"
+                >
+                  {fitting.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.name} ({o.network} · {o.state})
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             {secondaryOrbs.length > 0 ? (
               <label className="block space-y-1">
                 <span className="text-xs font-medium text-muted-foreground">Secondary orb (optional — multi-orb)</span>
@@ -543,7 +631,7 @@ function DeployModal({
               </button>
               <button
                 type="button"
-                disabled={busy || !orbId}
+                disabled={busy || !allHandlesBound}
                 onClick={handleCreate}
                 className="rounded-xl border border-border/80 bg-card px-3.5 py-2 text-xs font-medium transition-[background-color,transform] duration-150 hover:bg-muted/60 active:scale-[0.97] disabled:opacity-40"
               >
@@ -551,7 +639,7 @@ function DeployModal({
               </button>
               <button
                 type="button"
-                disabled={busy || !orbId}
+                disabled={busy || !allHandlesBound}
                 onClick={handleLaunchFreestyle}
                 className="rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-[0_1px_2px_rgba(0,0,0,0.08),0_6px_16px_-6px_oklch(0.64_0.17_36/0.45)] transition-[opacity,transform] duration-150 hover:opacity-92 active:scale-[0.97] disabled:opacity-40"
                 data-testid="deploy-launch-freestyle-submit"
@@ -566,6 +654,19 @@ function DeployModal({
               <div className="font-semibold">Deployment #{pending.id} awaiting approval</div>
               <div className="mt-1 font-mono text-[11px] text-muted-foreground break-all">values_hash: {pending.values_hash}</div>
               <div className="mt-1 text-[12px] text-muted-foreground">Interval: {pending.interval} · Orb #{pending.orb_id}</div>
+              {orbHandles.length > 0 ? (
+                <div className="mt-2 space-y-0.5 text-[11.5px] text-muted-foreground">
+                  {orbHandles.map(({ handle }) => {
+                    const boundId = laneOrbs[handle];
+                    const boundOrb = orbs.find((o) => o.id === boundId);
+                    return (
+                      <div key={handle} className="font-mono">
+                        {handle} → {boundOrb ? `${boundOrb.name} (#${boundOrb.id})` : `Orb #${boundId}`}
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : null}
             </div>
             {error ? <div className="rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-[12px] text-red-600 dark:text-red-300">{error}</div> : null}
             <div className="flex justify-end gap-2">

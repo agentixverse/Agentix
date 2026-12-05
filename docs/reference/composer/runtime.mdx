@@ -5,7 +5,7 @@ description: "How composer.wasm executes agentix: 2 strategies in two determinis
 
 Every deployment runs one instance of `composer.wasm` inside workerd. Inside that instance, every mission maintains isolated node states, lexical `let`/`as` bindings, and combinator `state` accumulators.
 
-Every incoming event — a room arrival, a clock tick (`sys.now`), a Door reply, a live `OrderHandle` update from `orders.<thread>.{orb}.report`, or an `effect` tool reply — executes in **two strictly separated, deterministic phases**.
+Every incoming event — a room arrival, a clock tick (`sys.now`), a Door reply, a live `OrderHandle` update from `orders.<thread>.report`, or an `effect` tool reply — executes in **two strictly separated, deterministic phases**.
 
 ## Phase 1 — Cap'n Web Pure Gather Plan
 
@@ -47,7 +47,7 @@ Because Phase 1 performs zero state mutation and Phase 2 commits atomically befo
 
 When a `call` invokes `<orb>.trade`, the Door creates a **logical order handle** (`ord_01J...`) and returns a live `OrderHandle`:
 
-- **Live updates:** Whenever `orders.<thread>.{orb}.report` arrives for that order, the Door updates the handle's `state`, `price`, `qty`, and `trigger_price` and delivers a wakeup to the mission, waking any `wait` reading `stop_ord.*`.
+- **Live updates:** Whenever `orders.<thread>.report` arrives for that order, the Door updates the handle's `state`, `price`, `qty`, and `trigger_price` and delivers a wakeup to the mission, waking any `wait` reading `stop_ord.*`.
 - **Atomic `<orb>.amend`:** If the venue supports native order amendment, the Door calls it directly. If the venue does not (such as Binance Spot), the Door performs an **atomic cancel-and-replace** while keeping the same logical `handle` stable and preserving offline stop protection.
 - **Serialized `<orb>.cancel`:** Cancelling a `handle` serializes behind any in-flight `amend` on that same handle and is idempotent if the order already filled or cancelled.
 - **Exact `<orb>.close`:** Given a numeric `fraction` (`0 < fraction <= 1.0`), the Door computes the exact sellable net base quantity from the mission's position (accounting for fee-in-base dust) and fits it to the venue's `instruments()` lot step before submission.

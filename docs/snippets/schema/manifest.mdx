@@ -157,10 +157,7 @@
   [Tools](/reference/threads/tools/overview) of its own: each one's `input` and `output` schema, and whether it is `pure`. They only read: a tool of its own can't move money.
 </ResponseField>
 <ResponseField name="listens" type={"object[]"}>
-  The rooms it listens to, from the host and other threads, shown at install like any permission. `&#123;orb&#125;` is filled in when its sandbox starts.
-</ResponseField>
-<ResponseField name="calls" type={"string[]"}>
-  The tools of other threads it calls, shown at install like any permission.
+  The rooms it listens to, from the host and other threads, shown at install like any permission.
 </ResponseField>
 <ResponseField name="contributes" type={"object"}>
   Panels, and journal entry types of its own. A thread never adds blocks to the composer: a strategy connects to a thread through [a connection](/reference/composer/connections).

@@ -216,7 +216,6 @@
                   "reference/threads/kit/thread",
                   "reference/threads/kit/publish",
                   "reference/threads/kit/subscribe",
-                  "reference/threads/kit/call",
                   "reference/threads/kit/says"
                 ]
               },

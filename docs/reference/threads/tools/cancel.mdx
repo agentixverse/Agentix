@@ -37,7 +37,7 @@ The input and the answer are made from their schemas, `tool.cancel.input.json` a
 3. The report is about the target. Its `action_id` is the target's, and its `state` is `cancelled`, `filled` if it filled first, or `not_found`.
 4. Asking again with the same `action_id` never acts twice.
 5. A cancel never buys or sells anything. A fill reported on the cancel's own id is not applied.
-6. Each new report is also an item in [`orders.<thread>.{orb}.report`](/reference/threads/rooms/orders-report).
+6. Each new report is also an item in [`orders.<thread>.report`](/reference/threads/rooms/orders-report).
 
 ## Example
 

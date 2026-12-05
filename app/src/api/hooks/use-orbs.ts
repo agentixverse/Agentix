@@ -349,54 +349,92 @@ export const useSectorMissions = (sectorId: number | undefined): QueryState<OrbM
   return toQueryState(query, "Could not load the sector's missions.");
 };
 
-/** Secret names held for an orb (GET /orbs/:id/secrets — values are never returned). */
-export interface OrbSecretEntry {
+/** Wire shape returned by `GET /instances/:id/secrets`. */
+export interface InstanceSecretsResponse {
+  instance_id: number;
   thread: string;
-  name: string;
-  set_at?: number;
+  secrets: string[];
 }
 
-/** Wire shape returned by `GET /orbs/:id/secrets` (`server.ts:657-660`). */
-export interface HostOrbSecretGroup {
-  thread: string;
-  secrets: Array<string | { name: string; set_at?: number }>;
+export function instanceSecretsKey(instanceId: number | null | undefined) {
+  return ["instance-secrets", instanceId] as const;
 }
 
-export function flattenOrbSecrets(groups: HostOrbSecretGroup[]): OrbSecretEntry[] {
-  return groups.flatMap((g) =>
-    (g.secrets ?? []).flatMap((item): OrbSecretEntry[] => {
-      if (typeof item === "string" && item.length > 0) {
-        return [{ thread: g.thread, name: item }];
-      }
-      if (item && typeof item === "object" && typeof item.name === "string" && item.name.length > 0) {
-        return [
-          {
-            thread: g.thread,
-            name: item.name,
-            ...(typeof item.set_at === "number" ? { set_at: item.set_at } : {}),
-          },
-        ];
-      }
-      return [];
-    }),
-  );
+export function instanceSecretsUrl(instanceId: number): string {
+  return `/instances/${instanceId}/secrets`;
 }
 
-export async function orbSecretsQueryFn(orbId: number): Promise<OrbSecretEntry[]> {
-  const { data } = await api.get<HostOrbSecretGroup[]>(`/orbs/${orbId}/secrets`);
-  return flattenOrbSecrets(Array.isArray(data) ? data : []);
+export function instanceSecretUrl(instanceId: number, name: string): string {
+  return `/instances/${instanceId}/secrets/${encodeURIComponent(name)}`;
 }
 
-export const useOrbSecrets = (orbId: number | undefined): QueryState<OrbSecretEntry[]> => {
-  const query = useQuery({
-    queryKey: ["orb-secrets", orbId],
-    queryFn: () => (orbId === undefined ? Promise.reject(new Error("orbId is required")) : orbSecretsQueryFn(orbId)),
-    enabled: orbId !== undefined,
+export async function instanceSecretsQueryFn(instanceId: number): Promise<InstanceSecretsResponse> {
+  const { data } = await api.get<InstanceSecretsResponse>(instanceSecretsUrl(instanceId));
+  return {
+    instance_id: data?.instance_id ?? instanceId,
+    thread: data?.thread ?? "",
+    secrets: Array.isArray(data?.secrets) ? data.secrets.filter((s): s is string => typeof s === "string" && s.length > 0) : [],
+  };
+}
+
+/** List stored secret names for a thread instance (values are never returned). */
+export function useInstanceSecrets(
+  instanceId: number | null | undefined,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: instanceSecretsKey(instanceId),
+    queryFn: () => instanceSecretsQueryFn(instanceId!),
+    enabled: enabled && instanceId !== null && instanceId !== undefined,
   });
-  return toQueryState(query, "Could not load this orb's secrets.");
-};
+}
 
-/** Store one secret for an orb's thread (PUT /orbs/:id/secrets/:name). */
-export function putOrbSecretRequest(orbId: number, name: string, thread: string, value: string): Promise<unknown> {
-  return api.put(`/orbs/${orbId}/secrets/${encodeURIComponent(name)}`, { thread, value }).then(({ data }) => data);
+/** Store or update one secret for a thread instance (`PUT /instances/:id/secrets/:name`). */
+export function putInstanceSecretRequest(
+  instanceId: number,
+  name: string,
+  value: string,
+): Promise<{ instance_id: number; thread: string; name: string }> {
+  return api
+    .put<{ instance_id: number; thread: string; name: string }>(
+      instanceSecretUrl(instanceId, name),
+      { value },
+    )
+    .then(({ data }) => data);
+}
+
+/** Delete one secret for a thread instance (`DELETE /instances/:id/secrets/:name`). */
+export function deleteInstanceSecretRequest(
+  instanceId: number,
+  name: string,
+): Promise<{ instance_id: number; thread: string; name: string; deleted: true }> {
+  return api
+    .delete<{ instance_id: number; thread: string; name: string; deleted: true }>(
+      instanceSecretUrl(instanceId, name),
+    )
+    .then(({ data }) => data);
+}
+
+/** Mutation hook to store or update a secret for a thread instance. */
+export function usePutInstanceSecret() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { instanceId: number; name: string; value: string }) =>
+      putInstanceSecretRequest(input.instanceId, input.name, input.value),
+    onSuccess: (_data, vars) => {
+      void queryClient.invalidateQueries({ queryKey: instanceSecretsKey(vars.instanceId) });
+    },
+  });
+}
+
+/** Mutation hook to delete a stored secret for a thread instance. */
+export function useDeleteInstanceSecret() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { instanceId: number; name: string }) =>
+      deleteInstanceSecretRequest(input.instanceId, input.name),
+    onSuccess: (_data, vars) => {
+      void queryClient.invalidateQueries({ queryKey: instanceSecretsKey(vars.instanceId) });
+    },
+  });
 }

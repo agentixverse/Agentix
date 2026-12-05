@@ -22,6 +22,7 @@ Agentix keeps its own words, and each one means one thing everywhere. A new word
 | **thread** | An installed program that connects a venue, a chain or a data source to Agentix, and acts on it | [Threads](/concepts/threads) |
 | **network thread** | The thread that makes an orb and holds its account | [Threads](/concepts/threads#network-threads-bridge-liquidity) |
 | **data thread** | A thread that only supplies data, such as news. It has no orb and moves no money | [Threads](/concepts/threads#data-threads) |
+| **instance** | A running copy of a thread in a sector with one stable address across sleep and upgrades; an orb owns one instance of its network thread, and an installed data thread has its own instance | [Sectors](/concepts/sector) |
 | **manifest** | A thread's `agx.json`: everything it declares about itself | [The manifest](/reference/threads/manifest) |
 | **capability** | One thing a thread declares it can do, such as `trade` or `statement` | [Capabilities](/reference/threads/capabilities/overview) |
 | **release** | One version of a thread, its files pinned together by one hash | [Releases](/reference/threads/release) |
@@ -45,7 +46,7 @@ Agentix keeps its own words, and each one means one thing everywhere. A new word
 | **fitting** | A deployment waiting while the scout proposes the values and lanes left open, before you approve | [Deployments](/reference/composer/deployments) |
 | **deployment** | A template version running in one sector, with its values approved by you | [Strategies](/concepts/strategies#deploying) |
 | **node** | One step in an `agentix: 2` strategy tree: one of 5 combinators (`line`, `if`, `all`, `race`, `watch`) or 4 leaves (`wait`, `let`, `set`, `call`) | [Leaves](/reference/composer/blocks/overview) |
-| **capability (`uses`)** | An explicit object-capability handle in `uses` (`{ "orb": <orb id> }` or `{ "thread": "<name>" }`) that scopes rooms and tool calls | [Uses, inputs, and rooms](/reference/composer/uses-inputs-rooms) |
+| **capability (`uses`)** | An explicit object-capability handle in `uses` (`{ "orb": "<network thread>" }` or `{ "thread": "<name>" }`) that scopes rooms and tool calls | [Uses, inputs, and rooms](/reference/composer/uses-inputs-rooms) |
 | **node `id` / `tags`** | Stable unique identifier and optional tags on every node in `tree`, paired with lexical `let`/`as` bindings | [Strategy file](/reference/composer/strategy-file) |
 | **composer** | The one WebAssembly program (`composer.wasm`) that runs every strategy's fractal tree. It uses no model | [The composer](/concepts/composer) |
 | **runtime** | The composer's two-phase cycle: Phase 1 Cap'n Web Pure Gather Plan, then Phase 2 synchronous step, commit, and outbox | [The runtime](/reference/composer/runtime) |

@@ -14,6 +14,7 @@ description: "One account where money sits, made by one network thread for its w
 - **The network thread holds the account.** It keeps its own login, such as a Binance API key, or uses Agentix's key store for a wallet on a chain.
 - **It is the orb's only thread.** Everything the orb can do, such as spot and futures on Binance, is declared by that one thread. See [one thread per orb](/concepts/threads#one-thread-per-orb).
 - **An orb can do what its threads declare, and nothing more.** A strategy with a stop order can run only on an orb whose thread declares stop orders.
+- **An orb owns one instance of its network thread:** one running copy with a stable address even while asleep. Upgrading the thread's release keeps the instance id, its bindings, its secrets and its storage.
 
 ## What the orb holds, and what a mission holds
 

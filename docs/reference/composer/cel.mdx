@@ -61,7 +61,7 @@ bars.body[0].low < indicators.min({'real': bars.body.map(b, b.low), 'time_period
 A `wait` leaf does not declare a separate trigger list. At `check()` time, Composer statically extracts every dependency referenced in `wait.if`:
 
 - Any `rooms` handle (`bars`, `quotes`) → wakes whenever that room delivers a new message (subject to its `wake` rule).
-- Any live `OrderHandle` binding (`stop_ord.state`) → wakes whenever the Door updates that handle from `orders.<thread>.{orb}.report` or `<orb>.amend`.
+- Any live `OrderHandle` binding (`stop_ord.state`) → wakes whenever the Door updates that handle from `orders.<thread>.report` or `<orb>.amend`.
 - Any `state.<name>` key → wakes when updated.
 - `sys.now` → wakes on the runtime clock.
 

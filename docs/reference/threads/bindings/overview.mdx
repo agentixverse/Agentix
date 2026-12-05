@@ -5,13 +5,13 @@ description: "What the host gives a thread. One binding per permission, each a m
 
 <Note>**Settled, partly built.** Built today are `storage`, `secrets`, `journal:fills` and the bus. A thread uses them as `env.storage`, `env.secrets` and `env.fills`, and the bus through [the kit](/reference/threads/kit/overview). `store` is built (build plan 6.2c), and the wallet is built (12.3a, 12.3e). [How to read the spec](/reference/conventions).</Note>
 
-Each permission in a thread's manifest is one binding: a module with its own spec, scoped to the thread's sector and orb when its sandbox starts. The thread gets only what `permissions` asks for. The host chooses the impl behind each one.
+Each permission in a thread's manifest is one binding: a module with its own spec, scoped to the thread's instance when its sandbox starts. The thread gets only what `permissions` asks for. The host chooses the impl behind each one.
 
 ## Fields
 
 | Permission | Page | Gives |
 |---|---|---|
-| `storage::isolated` | [storage](/reference/threads/bindings/storage) | private storage for this thread on this orb |
+| `storage::isolated` | [storage](/reference/threads/bindings/storage) | private storage for this instance |
 | `store` | [store](/reference/threads/bindings/store) | durable files of its own |
 | `secrets` | [secrets](/reference/threads/bindings/secrets) | a private, encrypted key-value store |
 | `journal:fills` | [fills](/reference/threads/bindings/fills) | what this orb's fills moved |
@@ -31,7 +31,7 @@ A permission is written `journal:fills` in the manifest, and its module is `agen
 | `agentix:storage` | private state: a thread's, or the composer's commit | the host's database | memory |
 | `agentix:store` | a thread's durable files | the host's files, with a quota | read-only |
 | `agentix:fills` | what this orb's fills moved, read only | the journal | the test's own fills |
-| `agentix:secrets` | a thread's logins and keys, private to it on one orb | encrypted by the host | none |
+| `agentix:secrets` | a thread's logins and keys, private to its instance (both orbs and data threads) | encrypted by the host | none |
 | `agentix:wallet` | signing, for a network thread whose custody is the wallet | the key store, only for an action the door admitted | none |
 
 ### What runs in a sandbox
@@ -44,7 +44,7 @@ A permission is written `journal:fills` in the manifest, and its module is `agen
 ## Rules
 
 1. Each `permission` is one of the bindings above. A thread that didn't ask for one doesn't have it.
-2. A binding is scoped when the sandbox starts. The sector, the orb and the rooms it may use are fixed inside the binding, and the thread can't change them. A data thread has no orb: its bindings are scoped to its sector, and its storage is one per sector.
+2. A binding is scoped to the thread's instance when the sandbox starts. The sector, the instance and the rooms it may use are fixed inside the binding, and the thread can't change them. Secrets and isolated storage belong to the instance, for both orbs and data threads.
 3. The host picks the impl when it starts a sandbox.
 4. WebAssembly can call only the functions it is handed. The composer reaches nothing but its bindings.
 5. Nothing a user or an agent writes runs as a program.

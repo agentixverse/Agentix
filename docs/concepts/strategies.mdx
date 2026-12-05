@@ -40,7 +40,7 @@ A strategy is written once, as a **template**: [one JSON file](/reference/compos
 
 ## Lanes
 
-**An [orb](/concepts/orb) is a lane: one account, where money sits.** A strategy names the orb it trades through by its id (`"main": { "orb": 1 }`, [uses](/reference/composer/uses-inputs-rooms)), so it is written for that account. The orb's network says which thread its orders go to, and a deployment runs on the orbs its file names and no other.
+**An [orb](/concepts/orb) is a lane: one account, where money sits.** A strategy names the network thread it trades through (`"main": { "orb": "hsk-chain" }`, [uses](/reference/composer/uses-inputs-rooms)), so the same file runs anywhere. At deploy time the deployment picks the concrete orb (instance) for each `orb` handle from the sector's matching orbs, and the orb's network says which thread its orders go to.
 
 - **Mode and coins come from the connection.** A strategy that trades spot on one venue and a perp on another has two `trade` connections, and each trading block names the one it goes through.
 - **A combination is a strategy, never a mode.** A basis trade is a `spot` connection and a `perp::isolated` connection in one strategy. An arbitrage is the same mode on two lanes.
@@ -181,6 +181,8 @@ Nothing runs beside live. This is how a trading desk measures its fills, against
 <Note>**Built** (build plans 2.4, 2.4b, 6.10a, 6.10b, 9.4b, 8.2a, 8.2b). A test replays the deployment's version through the composer, in its own worker, over the stored bars. When two resting orders could both fill inside one bar, it reads the smaller bars to see which came first. Expectations are measured on every order, and the scout's compare runs as described above. **Not built** are a strategy's own thresholds (phase 7) and [other portfolio modes](/modes/overview), as they're needed (12.1). The replay doesn't yet meet its speed target (10.1d). Slippage and delay measured from fills are built, and have nothing to read until a real venue connects.</Note>
 
 ## Deploying
+
+Templates are portable across tests, paper sectors and live sectors: nothing in the file names a concrete orb. Deployment-time bindings are chosen when you deploy: each `orb` handle is bound to a matching orb in the sector and each `thread` handle to the sector's instance of that data thread. They are shown and hashed in the approval, so what you approve is exactly what runs.
 
 <Steps>
   <Step title="Every connection is met">Each `trade` connection is matched to a lane: an orb whose threads declare its mode and order types. Each room and tool is matched to an installed thread that serves it. What nothing meets is refused, by name.</Step>

@@ -8,8 +8,8 @@
  * marketplace has no twin (the map, gaps), and the identity differs —
  * `GET /threads` answers the publicRelease row (server.ts:155): hash, name,
  * version, state, trusted_by, scan, kind, hosts, permissions, account,
- * capabilities, custody, listens, calls, panels, journal_types (the last
- * four arrived in 9.2d for the install screen; older rows read them absent).
+ * capabilities, custody, listens, panels, journal_types (the last
+ * three arrived in 9.2d for the install screen; older rows read them absent).
  *
  * This hook keeps its name and returns the releases as a flat list; the
  * screens read release fields. The grouped `Record<ThreadType, …>` shape and
@@ -40,7 +40,6 @@ export interface ThreadRelease extends Omit<PublicRelease, "waiting" | "scan" | 
   custody: string | null;
   sign?: { chains: string[]; contracts?: string[] };
   listens?: string[];
-  calls?: string[];
   panels?: string[];
   /** Slots the release declares (`manifest.ui` keys, server.ts `publicRelease`). */
   ui?: string[];
@@ -74,6 +73,7 @@ export interface SectorThreadRow {
   kind: string;
   installed: boolean;
   installed_at: number | null;
+  instance_id: number | null;
   release: PublicRelease;
   used_by: { orbs: number[]; deployments: number[] };
 }
@@ -117,4 +117,56 @@ export function useUninstallSectorThread(sectorId: number | null | undefined) {
     },
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: sectorThreadsKey(sectorId) }),
   });
+}
+
+export {
+  instanceSecretsKey,
+  instanceSecretsUrl,
+  instanceSecretUrl,
+  instanceSecretsQueryFn,
+  useInstanceSecrets,
+  putInstanceSecretRequest,
+  deleteInstanceSecretRequest,
+  usePutInstanceSecret,
+  useDeleteInstanceSecret,
+  type InstanceSecretsResponse,
+} from "./use-orbs";
+
+export interface CredentialFieldSpec {
+  name: string;
+  label: string;
+  placeholder?: string;
+}
+
+/** Extract declared `capabilities.credentials.fields` from a release manifest, if any. */
+export function getDataThreadCredentialFields(release: {
+  capabilities?: Record<string, unknown>;
+}): CredentialFieldSpec[] {
+  const creds = release.capabilities?.credentials as
+    | { fields?: Array<{ name?: unknown; label?: unknown; placeholder?: unknown }> }
+    | undefined;
+  if (!creds || !Array.isArray(creds.fields)) return [];
+  return creds.fields
+    .filter((f): f is { name: string; label: string; placeholder?: string } =>
+      typeof f?.name === "string" && f.name.length > 0 && typeof f?.label === "string",
+    )
+    .map((f) => ({
+      name: f.name,
+      label: f.label,
+      ...(typeof f.placeholder === "string" ? { placeholder: f.placeholder } : {}),
+    }));
+}
+
+/** True when a release is a data thread (not a network thread) that declares credentials or secrets permission. */
+export function isDataThreadWithCredentials(release: {
+  kind?: string;
+  network?: unknown;
+  capabilities?: Record<string, unknown>;
+  permissions?: string[];
+}): boolean {
+  const isNetwork = release.kind === "network" || Boolean(release.network);
+  if (isNetwork) return false;
+  const hasCredsCap = Boolean(release.capabilities?.credentials);
+  const hasSecretsPerm = Array.isArray(release.permissions) && release.permissions.includes("secrets");
+  return hasCredsCap || hasSecretsPerm;
 }

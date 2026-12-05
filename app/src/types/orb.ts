@@ -11,6 +11,8 @@ export interface Orb {
   address: string | null;
   last_error: string | null;
   state: string;
+  /** The host instance id backing this orb's network thread (used for `/instances/:id/secrets`). */
+  instance_id?: number | null;
   /** Its attached threads (fixed network thread plus extras), as the host serves it. */
   threads?: { id: number; name: string; release_hash: string; role: "network"; state: "attached" | "detached" }[];
 }

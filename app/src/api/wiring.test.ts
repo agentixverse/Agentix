@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { buildCreateOrbBody, flattenOrbSecrets } from "./hooks/use-orbs";
+import { buildCreateOrbBody, instanceSecretsQueryFn } from "./hooks/use-orbs";
 import { compareDeploymentRequest } from "./hooks/use-deployments";
 import { mapSectorAnalytics } from "./adapters/portfolio-analytics";
 import api from "./client";
@@ -27,15 +27,30 @@ describe("app-to-host payload wiring", () => {
     expect("extra_field" in body).toBe(false);
   });
 
-  test("flattenOrbSecrets maps host GET /orbs/:id/secrets groups into { thread, name }[]", () => {
-    const flattened = flattenOrbSecrets([
-      { thread: "binance-testnet", secrets: ["API_KEY", "API_SECRET"] },
-      { thread: "paper-net", secrets: [] },
-    ]);
-    expect(flattened).toEqual([
-      { thread: "binance-testnet", name: "API_KEY" },
-      { thread: "binance-testnet", name: "API_SECRET" },
-    ]);
+  test("instanceSecretsQueryFn reads GET /instances/:id/secrets { instance_id, thread, secrets }", async () => {
+    const origGet = api.get;
+    let capturedPath = "";
+    api.get = (async (path: string) => {
+      capturedPath = path;
+      return {
+        data: {
+          instance_id: 9,
+          thread: "binance-testnet",
+          secrets: ["API_KEY", "API_SECRET"],
+        },
+      };
+    }) as typeof api.get;
+    try {
+      const result = await instanceSecretsQueryFn(9);
+      expect(capturedPath).toBe("/instances/9/secrets");
+      expect(result).toEqual({
+        instance_id: 9,
+        thread: "binance-testnet",
+        secrets: ["API_KEY", "API_SECRET"],
+      });
+    } finally {
+      api.get = origGet;
+    }
   });
 
   test("compareDeploymentRequest sends strictly { from, to } matching host Compare schema", async () => {

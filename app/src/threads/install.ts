@@ -46,7 +46,6 @@ export type PublicRelease = {
   /** Its own tools, each with the description its input schema gives. */
   tools?: { name: string; description: string | null; pure: boolean }[];
   listens?: string[];
-  calls?: string[];
   panels?: string[];
   ui?: string[];
   journal_types?: string[];
@@ -177,7 +176,6 @@ export type InstallView = {
   keys: string;
   scan: { flagged: string[]; notChecked: string[] } | null;
   rooms: string[];
-  calls: string[];
   panels: string[];
   journalTypes: string[];
   waiting: { orb_id: number; message: string }[];
@@ -199,7 +197,6 @@ export function describeInstall(release: PublicRelease): InstallView {
       ? { flagged: scan.flags, notChecked: scan.not_checked }
       : null,
     rooms: release.listens ?? [],
-    calls: release.calls ?? [],
     panels: release.panels ?? [],
     journalTypes: release.journal_types ?? [],
     waiting: release.waiting ?? [],

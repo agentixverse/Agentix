@@ -80,11 +80,13 @@ export function useDeployments(sectorId: number | undefined): QueryState<HostDep
   return toQueryState(query, "Could not load this sector's deployments.");
 }
 
-/** `POST /deployments` — deploy a strategy file (trade, interval, values, file). */
+/** `POST /deployments` — deploy a strategy file (lanes, orb_id, trade, interval, values, file). */
 export function createDeploymentRequest(input: {
   command_id: string;
   version_id: number;
-  orb_id: number;
+  sector_id?: number;
+  orb_id?: number;
+  lanes?: Record<string, number>;
   trade?: unknown;
   interval?: string;
   values?: Record<string, number>;

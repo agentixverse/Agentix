@@ -274,7 +274,7 @@ export function summarizeStrategyDoc(
     doc,
     rawName: doc.name,
     displayName: formatStrategyName(doc.name),
-    venueThread: tradeCap?.thread || (tradeCap?.orbId !== undefined ? `orb #${tradeCap.orbId}` : null),
+    venueThread: tradeCap?.thread || null,
     mode: tradeCap?.mode ?? "spot",
     pairLabel: extractPairLabel(doc, opts?.assets),
     intervalLabel: extractIntervalLabel(doc, opts?.interval),

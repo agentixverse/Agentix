@@ -62,7 +62,7 @@ All money calls (`<orb>.trade`, `<orb>.amend`, `<orb>.cancel`, `<orb>.close`) ro
 }
 ```
 
-**Live-Handle Invariant:** An `OrderHandle` bound via `as` (such as `stop_ord`) is a **live Door reference**, not a frozen snapshot. Whenever `orders.<thread>.{orb}.report` updates that order — or `<orb>.amend` executes an atomic cancel+replace (such as on Binance Spot, which has no native amend endpoint) — the Door updates `stop_ord.state`, `stop_ord.price`, `stop_ord.qty`, and `stop_ord.trigger_price` automatically and wakes any `wait` reading `stop_ord.*`.
+**Live-Handle Invariant:** An `OrderHandle` bound via `as` (such as `stop_ord`) is a **live Door reference**, not a frozen snapshot. Whenever `orders.<thread>.report` updates that order — or `<orb>.amend` executes an atomic cancel+replace (such as on Binance Spot, which has no native amend endpoint) — the Door updates `stop_ord.state`, `stop_ord.price`, `stop_ord.qty`, and `stop_ord.trigger_price` automatically and wakes any `wait` reading `stop_ord.*`.
 
 ### `<orb>.amend` → `AmendResult`
 

@@ -79,8 +79,6 @@ import {
   createStarterStrategy,
   parseStrategyDoc,
   primaryBarInterval,
-  bindDocOrbs,
-  orbIdsOfDoc,
   primaryOrbCapability,
   updateNodeInDoc,
   walkStrategyTree,
@@ -571,22 +569,18 @@ export function LiveStrategyBuilder({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  // The strategy as it runs: each orb id read as its orb's network thread (bindDocOrbs, as the host binds it).
-  const runDoc = React.useMemo(() => bindDocOrbs(doc, orbs), [doc, orbs]);
   const marketFeeds = React.useMemo(
     () =>
-      parseStrategyChartFeeds(runDoc, threads, orbs, {
+      parseStrategyChartFeeds(doc, threads, orbs, {
         fallbackOrbId: selectedOrbId,
-        // Each feed is on the orb its handle names (`"main": { "orb": 1 }`), so it carries that orb's name.
-        lanes: Object.fromEntries(Object.entries(orbIdsOfDoc(doc)).map(([k, id]) => [k, { orb_id: id }])),
       }),
-    [runDoc, doc, threads, orbs, selectedOrbId],
+    [doc, threads, orbs, selectedOrbId],
   );
   const activeFeed: ChartFeed | undefined = React.useMemo(
     () => marketFeeds.find((f) => f.id === selectedRoomKey) ?? marketFeeds[0],
     [marketFeeds, selectedRoomKey],
   );
-  const primaryCap = React.useMemo(() => primaryOrbCapability(runDoc), [runDoc]);
+  const primaryCap = React.useMemo(() => primaryOrbCapability(doc), [doc]);
   const primaryInterval = React.useMemo(() => primaryBarInterval(doc), [doc]);
   const effectiveSupportedIntervals = React.useMemo(() => {
     if (chartMeta?.supportedIntervals.length) return chartMeta.supportedIntervals;
@@ -596,7 +590,7 @@ export function LiveStrategyBuilder({
 
   // Where a backtest reads its bars: the same thread, interval and pair for the run and the check before it.
   const backtestTarget = React.useMemo(() => {
-    const tradeConn = primaryOrbCapability(runDoc);
+    const tradeConn = primaryOrbCapability(doc);
     const fallbackTradeThread =
       threads.find(
         (t) => t.state === "installed" && Boolean((t.capabilities as Record<string, unknown> | undefined)?.trade),
@@ -607,7 +601,7 @@ export function LiveStrategyBuilder({
       fallbackTradeThread;
     const interval = pickBacktestInterval(activeTimeframe, activeFeed?.interval ?? primaryInterval, effectiveSupportedIntervals);
     return { tradeConn, thread, interval, assets: activeFeed?.assets ?? null };
-  }, [runDoc, threads, orbs, activeFeed, activeTimeframe, primaryInterval, effectiveSupportedIntervals]);
+  }, [doc, threads, orbs, activeFeed, activeTimeframe, primaryInterval, effectiveSupportedIntervals]);
 
   // The check before a run: for each period, does the venue answer, and does its history reach that far back?
   // One small read of the first bars of each period (a handful of bars), cached for a minute.

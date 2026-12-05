@@ -367,10 +367,10 @@ Before declaring Step 12.6 complete, verify **every single box** below.
   - [x] Studio prep fetches via public worker; replay cannot write `env.store`.
 
 ### Sub-Step 12.6e — App & Docs
-- [ ] Deploy screen offers only matching orbs from the sector; approval shows and hashes chosen bindings.
-- [ ] Strategy builder writes no orb IDs; `bindDocOrbs` and `orbIdsOfDoc` deleted.
-- [ ] Orb credential screens (`use-orbs.ts`, `orbs/$orbId.tsx`, `wiring.test.ts`) AND data-thread credentials form (`use-thread-registry.ts`, `threads/$id.tsx`, editing current release only) all use `/instances/:id/secrets`.
-- [ ] All docs updated (`uses-inputs-rooms`, `strategies`, `rooms/overview`, `bindings/overview`, `secrets`, `store`, `concepts/sector`, `concepts/orb`, glossary).
+- [x] Deploy screen offers only matching orbs from the sector; approval shows and hashes chosen bindings.
+- [x] Strategy builder writes no orb IDs; `bindDocOrbs` and `orbIdsOfDoc` deleted.
+- [x] Orb credential screens (`use-orbs.ts`, `orbs/$orbId.tsx`, `wiring.test.ts`) AND data-thread credentials form (`use-thread-registry.ts`, `threads/$id.tsx`, editing current release only) all use `/instances/:id/secrets`.
+- [x] All docs updated (`uses-inputs-rooms`, `strategies`, `rooms/overview`, `bindings/overview`, `secrets`, `store`, `concepts/sector`, `concepts/orb`, glossary).
 
 ### Final Gate (Run After 12.6e)
 - [ ] **Grep check:** `host-old/src` has zero remaining `bindOrbs`, `resolveThreadFromUses`, `deployment_lanes`, `thread_storage`, `orb_id: 0`, `sector_id: 0`, or `calls:`; manifest schema has no `calls`.

@@ -44,7 +44,7 @@ The input and the answer are made from their schemas, `tool.statement.input.json
 
 ## Rules
 
-1. The newest statement is also the message in [`statement.<thread>.{orb}`](/reference/threads/rooms/statement), with `as_of` as its envelope's `time`.
+1. The newest statement is also the message in [`statement.<thread>`](/reference/threads/rooms/statement), with `as_of` as its envelope's `time`.
 2. `lines` are optional. Without them, every difference comes to the user.
 3. `fees` is optional. A [test](/concepts/strategies#a-test) takes it as its default fee.
 4. Each line says what it moved, so a line needs nothing else to explain its money.

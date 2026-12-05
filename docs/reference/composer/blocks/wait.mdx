@@ -55,7 +55,7 @@ A `wait` leaf pauses execution until its `"if"` CEL expression evaluates to `tru
 
 1. **Implicit wakeup derivation:** Composer statically inspects `"if"` and wakes the `wait` whenever:
    - Any referenced room in `rooms` publishes a new message.
-   - Any referenced live [`OrderHandle`](/reference/composer/tool-outputs) updates from `orders.<thread>.{orb}.report` or `<orb>.amend`.
+   - Any referenced live [`OrderHandle`](/reference/composer/tool-outputs) updates from `orders.<thread>.report` or `<orb>.amend`.
    - Any referenced `state.<name>` key is mutated by a concurrent sibling's [`set`](/reference/composer/blocks/set).
    - The deterministic runtime clock `sys.now` advances (when `"if"` references `sys.now`).
 2. **Static liveness check:** `check()` refuses any `wait` whose `"if"` references zero rooms, zero live order handles, zero mutable `state` keys, and no `sys.now` clock (`wait.no_wakeup`). A condition over only static constants or immutable `inputs`/`let` variables can never change after first evaluation and would wait forever.

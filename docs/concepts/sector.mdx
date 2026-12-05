@@ -9,6 +9,7 @@ description: "A place of its own to trade in, paper or live, with its orbs, stra
 |---|---|
 | **Its mode** | `paper` or `live`, fixed for life. It is the single rule for whether money is real |
 | **[Orbs](/concepts/orb)** | its accounts: one per venue account or wallet |
+| **Instances** | one running copy of an installed thread: one per orb for network threads, one per configured feed for data threads |
 | **Deployments** | the [strategies](/concepts/strategies) running in it, each bound to one or more of its orbs |
 | **Missions** | one pass of a deployment each, with its own scout and its own journal |
 | **[Policy](/concepts/policy)** | its rules, over everything in it |
@@ -16,6 +17,8 @@ description: "A place of its own to trade in, paper or live, with its orbs, stra
 | **Kills and issues** | what is stopped in it, and what needs you |
 
 **Templates are not in a sector.** They belong to the tradespace, so every sector can use them. **Threads are trusted once for the tradespace (by release hash), and installed per sector (by thread name).** A new sector starts with no threads installed; installing a thread into a sector is idempotent and follows the tradespace's current installed release for that name. An orb or deployment in a sector can only use threads installed in that sector.
+
+**Installed threads are the sector's catalog of enabled threads** (`sector_threads`); a network thread can be installed with zero orbs. An **instance** (`instances`) is one running copy of a thread in the sector with one stable address even while asleep: one per orb for network threads, one per configured feed for data threads. Upgrading changes the release while keeping the instance id, its bindings, its secrets and its storage.
 
 ## Paper or live
 

@@ -17,9 +17,6 @@ export function orbFitsThread(o: Pick<Orb, "network"> & { threads?: { name: stri
 }
 
 export function orbsForStrategy<T extends Pick<Orb, "id" | "network"> & { threads?: { name: string; state: string }[] }>(orbs: readonly T[], doc: StrategyDoc): T[] {
-  // A strategy that names its orb by id runs on that orb and no other.
-  const id = primaryOrbCapability(doc)?.orbId;
-  if (id !== undefined) return orbs.filter((o) => o.id === id);
   const thread = primaryOrbCapability(doc)?.thread;
   return thread ? orbs.filter((o) => orbFitsThread(o, thread)) : [...orbs];
 }

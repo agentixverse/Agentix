@@ -14,12 +14,20 @@ description: "Durable files of a thread's own."
 { "name": "rain", "version": "1.0.0", "author": "agentix", "hosts": [], "permissions": ["store"] }
 ```
 
+Writes are per-key versioned, in the thread's own format (the platform defines no market-data record):
+
+```ts
+const { value, version } = await env.store.read(key);   // value is null on a miss, version "0"
+const ok = await env.store.put(key, value, version);    // false on a stale write
+```
+
 ## Rules
 
-1. The format is the thread's choice.
+1. The format is the thread's choice, and never a platform market-data record.
 2. A thread's files count against a limit of 100 MiB per thread: 104,857,600 bytes, counted as the bytes of each key and value. A write past it is refused with 507 before the rest of it is read, and the thread is told. A write that replaces a key counts the new size, not both.
-3. It never holds the record of money.
-4. In a test, it is read-only.
+3. It holds public data only: never private state, and never the record of money.
+4. Reads and writes are per-key versioned: `read(key)` returns `{ value, version }`, and `put(key, value, version)` refuses a stale write (returns `false`).
+5. In a test/replay it is read-only; the public worker may write during Studio prep before replay starts.
 
 ## See also
 

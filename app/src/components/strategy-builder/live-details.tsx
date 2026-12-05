@@ -366,16 +366,8 @@ function LiveBlockPanel({
   const isCloseCall = n?.kind === "call" && Boolean(n.tool?.endsWith(".close"));
   const toolHandle = n?.tool?.split(".")[0];
   const toolUse = toolHandle ? doc.uses[toolHandle] : undefined;
-  // The order schema is the venue's: an orb named by id asks its orb's network thread.
-  const orbName =
-    toolUse && "orb" in toolUse
-      ? typeof toolUse.orb === "number"
-        ? (() => {
-            const o = orbs.find((x) => x.id === toolUse.orb);
-            return o ? orbThreadOf(o) : undefined;
-          })()
-        : toolUse.orb
-      : undefined;
+  // The order schema is the venue's: an orb handle names its network thread directly.
+  const orbName = toolUse && "orb" in toolUse ? toolUse.orb : undefined;
   const spotInput = n ? extractSpotInput(n) : undefined;
   const orderTypeNow = isTradeCall && spotInput ? String(spotInput.type ?? "market") : undefined;
   const orderSchemaQuery = useOrderSchema(orbName, "spot", orderTypeNow);
@@ -1215,22 +1207,19 @@ function LiveSourcePanel({
     const inTest = use.in_test ?? "pass";
     const patchUse = (next: StrategyUse) => onChangeDoc({ ...doc, uses: { ...doc.uses, [key]: next } });
     const keepTest = (u: StrategyUse): StrategyUse => (use.in_test ? { ...u, in_test: use.in_test } : u);
-    // One choice for what the handle points at: an orb (by its id) or a thread. Its kind follows from that.
+    // One choice for what the handle points at: a network thread (bound to an orb at deploy) or a data/tool thread.
     const target = isOrb ? `orb:${use.orb}` : `thread:${use.thread}`;
     const pickTarget = (v: string) => {
-      if (v.startsWith("orb:")) patchUse(keepTest({ orb: Number(v.slice(4)) }));
+      if (v.startsWith("orb:")) patchUse(keepTest({ orb: v.slice(4) }));
       else patchUse(keepTest({ thread: v.slice(7) }));
     };
-    const pickedOrb = isOrb && typeof use.orb === "number" ? orbs.find((o) => o.id === use.orb) : undefined;
-    const targetLabel = isOrb
-      ? pickedOrb
-        ? `${pickedOrb.name} #${pickedOrb.id}`
-        : typeof use.orb === "number"
-          ? `Orb #${use.orb} (not in this sector)`
-          : `${use.orb}: pick its orb`
-      : use.thread;
-    // A thread handle is a data or tool thread; a network thread belongs to an orb, so it's picked as one.
-    const dataThreads = installedThreads.filter((t) => t.kind !== "network" && !(t.capabilities as Record<string, unknown> | undefined)?.trade);
+    const targetLabel = isOrb ? use.orb : use.thread;
+    const networkThreads = installedThreads.filter(
+      (t) => t.kind === "network" || Boolean((t.capabilities as Record<string, unknown> | undefined)?.trade),
+    );
+    const dataThreads = installedThreads.filter(
+      (t) => t.kind !== "network" && !(t.capabilities as Record<string, unknown> | undefined)?.trade,
+    );
     const TESTS = [
       { value: "pass", label: "Runs as usual" },
       { value: "skip", label: "Skipped" },
@@ -1259,14 +1248,13 @@ function LiveSourcePanel({
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start" className="w-60">
                 <DropdownMenuRadioGroup value={target} onValueChange={pickTarget}>
-                  <DropdownMenuLabel className="text-[11px] font-normal text-muted-foreground">Orbs</DropdownMenuLabel>
-                  {orbs.length === 0 ? (
-                    <DropdownMenuItem disabled className="text-xs">No orbs in this sector</DropdownMenuItem>
+                  <DropdownMenuLabel className="text-[11px] font-normal text-muted-foreground">Networks (orb at deploy)</DropdownMenuLabel>
+                  {networkThreads.length === 0 ? (
+                    <DropdownMenuItem disabled className="text-xs">No network threads installed</DropdownMenuItem>
                   ) : (
-                    orbs.map((o) => (
-                      <DropdownMenuRadioItem key={o.id} value={`orb:${o.id}`} className="text-xs">
-                        {o.name}
-                        <span className="ml-auto text-[11px] text-muted-foreground tabular-nums">#{o.id}</span>
+                    networkThreads.map((t) => (
+                      <DropdownMenuRadioItem key={t.hash} value={`orb:${t.name}`} className="text-xs">
+                        {t.name}
                       </DropdownMenuRadioItem>
                     ))
                   )}

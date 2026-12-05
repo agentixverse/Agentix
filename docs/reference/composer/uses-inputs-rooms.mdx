@@ -13,20 +13,20 @@ Exactly **two** capability kinds exist:
 
 | Kind | Syntax | Scope | What it carries |
 |---|---|---|---|
-| **Orb** | `{ "orb": <orb id>, "in_test"?: "pass" \| "block" \| "skip" }` | Authenticated account (`orb_id = N`) | The orb's credentials, private and public rooms (auto-resolving `{orb}`), and all tools of that orb's network thread, its only thread. |
-| **Thread** | `{ "thread": "<name>", "in_test"?: "pass" \| "block" \| "skip" }` | Global / stateless thread (`orb_id = 0`) | Pure compute threads (`indicators`), messaging channels (`telegram`), and global data threads (`news`). Non-trading credentials (such as a Telegram `bot_token`) live in thread/tradespace secrets, never as a trading orb. |
+| **Orb** | `{ "orb": "<network thread>", "in_test"?: "pass" \| "block" \| "skip" }` | Authenticated account | The orb's credentials, private and public rooms, and all tools of that orb's network thread, its only thread. |
+| **Thread** | `{ "thread": "<name>", "in_test"?: "pass" \| "block" \| "skip" }` | Global / stateless thread | Pure compute threads (`indicators`), messaging channels (`telegram`), and global data threads (`news`). Non-trading credentials (such as a Telegram `bot_token`) live in the thread's instance secrets, never as a trading orb. |
 
 ```jsonc
 "uses": {
-  "main":       { "orb": 1 },
+  "main":       { "orb": "hsk-chain" },
   "indicators": { "thread": "indicators" },
   "tg":         { "thread": "telegram", "in_test": "skip" }
 }
 ```
 
-### An orb is named by its id
+### An orb handle names a network thread
 
-A strategy is written for one account, so an `orb` handle names that orb by its id: `{ "orb": 1 }`. The orb's network thread comes from the orb, and so do its rooms and tools. When the strategy runs (a check, a backtest, a deployment), the Host binds each id to the orb's network thread; the template version keeps the id as written, and the deployment's lanes are those orbs. An id with no orb is refused by handle (`uses.main: there is no orb 9`). Files written before this rule name a network thread as a string, and still run.
+An `orb` handle names a network thread, never a numeric orb id: `{ "orb": "hsk-chain" }`. The template stays portable across tests, paper sectors and live sectors; the deployment picks the concrete orb (instance) for each handle at deploy time and you approve those picks. The orb's network thread comes from the picked orb, and so do its rooms and tools.
 
 ### `in_test` Policy on Capabilities
 
@@ -83,7 +83,7 @@ Room patterns are written **relative to their `from` capability** in `uses` — 
 }
 ```
 
-When `from` points to an `orb` capability (`main`), the Host resolves `market.{assets}.bar.5m` to `market.<thread>.{assets}.bar.5m`, where `<thread>` is the orb's network thread; if it doesn't declare `capabilities.market_data`, the deployment is refused at check, by name. The resolved `orb_id` is bound, supporting private/authenticated rooms identically to public ones.
+When `from` points to an `orb` capability (`main`), the Host resolves `market.{assets}.bar.5m` to `market.<thread>.{assets}.bar.5m`, where `<thread>` is the picked orb's network thread; if it doesn't declare `capabilities.market_data`, the deployment is refused at check, by name. Rooms are scoped by the publishing instance, so private/authenticated rooms work identically to public ones.
 
 ### Room Descriptor Fields
 

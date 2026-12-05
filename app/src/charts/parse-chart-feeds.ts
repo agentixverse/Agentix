@@ -241,8 +241,8 @@ export function parseStrategyChartFeeds(
     const use = doc.uses?.[room.from];
     if (!use) continue;
     const useKind: "orb" | "thread" = "orb" in use ? "orb" : "thread";
-    // An orb named by id reads through its orb's thread: callers pass the doc bound (bindDocOrbs) to say which.
-    const requestedThread = "orb" in use ? (typeof use.orb === "string" ? use.orb : "") : use.thread;
+    // An orb handle names its network thread directly (portable strategy doc).
+    const requestedThread = "orb" in use ? use.orb : use.thread;
     if (!requestedThread) continue;
 
     const laneOrbId = options?.lanes?.[room.from]?.orb_id;

@@ -5,7 +5,7 @@ description: "thread(definition) is the default export of a thread."
 
 <Note>**Settled, partly built.** Built in the old host (build plan 6.2b), beside the old kit that the shipped threads use until they are rewritten on this one. Decided 2026-11-14, corrected 2026-11-15, and not built yet: `on` takes the room's list, newest first, and each room is joined with the `last` its listeners named. Built in 6.7e. [How to read the spec](/reference/conventions).</Note>
 
-`thread(definition)` is the default export. It holds the thread's handlers, and nothing it declares: rooms, tools, `listens` and `calls` are declared once, in [the manifest](/reference/threads/manifest).
+`thread(definition)` is the default export. It holds the thread's handlers, and nothing it declares: rooms, tools and `listens` are declared once, in [the manifest](/reference/threads/manifest). Private state goes through `record()`; market history through `keptBars` / `keep` / `marketRooms`.
 
 ## Schema
 

@@ -2633,7 +2633,9 @@
   </ResponseField>
   <ResponseField name="content" type={"object"} required>
     <Expandable title="fields">
-      <ResponseField name="orb_id" type={"number"} required>
+      <ResponseField name="instance_id" type={"integer"} required>
+      </ResponseField>
+      <ResponseField name="orb_id" type={"integer | null"}>
       </ResponseField>
       <ResponseField name="thread" type={"string"} required>
       </ResponseField>

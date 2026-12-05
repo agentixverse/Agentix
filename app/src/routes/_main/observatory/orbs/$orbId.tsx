@@ -17,11 +17,12 @@ import {
   useOrbBalances,
   useOrbAccount,
   usdNumber,
-  useOrbSecrets,
+  useInstanceSecrets,
+  instanceSecretsKey,
   useSectorKills,
   useSectorMissions,
   connectOrbRequest,
-  putOrbSecretRequest,
+  putInstanceSecretRequest,
   type OrbStatement,
 } from "@/api/hooks/use-orbs";
 import { ThreadPanel, ThreadSurface } from "@/components/molecules/thread-panel";
@@ -152,8 +153,8 @@ function OrbDetailPage() {
   React.useEffect(() => {
     if (surfacesOpen) setSurface(null);
   }, [surfacesOpen]);
-  const orbSecrets = useOrbSecrets(Number.isFinite(orbId) ? orbId : undefined);
-  const [secretThread, setSecretThread] = React.useState("");
+  const orbInstanceId = orb?.instance_id ?? null;
+  const orbSecrets = useInstanceSecrets(orbInstanceId);
   const [secretName, setSecretName] = React.useState("");
   const [secretValue, setSecretValue] = React.useState("");
   const [declaredSecrets, setDeclaredSecrets] = React.useState<Record<string, string>>({});
@@ -369,7 +370,7 @@ function OrbDetailPage() {
         )
       : [];
 
-  const storedSecrets = orbSecrets.status === "ready" ? orbSecrets.data : [];
+  const storedSecrets = orbSecrets.data?.secrets ?? [];
   const hasConnectPanel = Boolean(netRelease?.hash && (netRelease.ui ?? netRelease.panels)?.includes("connect"));
   const showConnectionSection = Boolean(
     orb.address ||
@@ -766,10 +767,8 @@ function OrbDetailPage() {
                           Stored credentials ({storedSecrets.length})
                         </p>
                         <ul className="space-y-0.5 font-mono text-xs text-foreground">
-                          {storedSecrets.map((s) => (
-                            <li key={`${s.thread}:${s.name}`}>
-                              {s.thread} / {s.name}
-                            </li>
+                          {storedSecrets.map((name) => (
+                            <li key={name}>{name}</li>
                           ))}
                         </ul>
                       </div>
@@ -814,25 +813,26 @@ function OrbDetailPage() {
                           <Button
                             size="sm"
                             disabled={
+                              orbInstanceId === null ||
                               !declaredFields.some((f) =>
                                 Boolean(declaredSecrets[`${f.threadName}:${f.name}`]?.trim()),
                               )
                             }
                             className="active:scale-[0.96] transition-transform duration-150"
                             onClick={() => {
+                              if (orbInstanceId === null) return;
                               const entries = declaredFields
                                 .map(
                                   (f) =>
                                     [
-                                      f.threadName,
                                       f.name,
                                       declaredSecrets[`${f.threadName}:${f.name}`]?.trim() ?? "",
                                     ] as const,
                                 )
-                                .filter(([, , v]) => v.length > 0);
+                                .filter(([, v]) => v.length > 0);
                               void Promise.all(
-                                entries.map(([threadName, name, val]) =>
-                                  putOrbSecretRequest(orb.id, name, threadName, val),
+                                entries.map(([name, val]) =>
+                                  putInstanceSecretRequest(orbInstanceId, name, val),
                                 ),
                               )
                                 .then(() => connectOrbRequest(orb.id))
@@ -840,7 +840,7 @@ function OrbDetailPage() {
                                   toast.success("Credentials saved and connect requested");
                                   setDeclaredSecrets({});
                                   void queryClient.invalidateQueries({
-                                    queryKey: ["orb-secrets", orb.id],
+                                    queryKey: instanceSecretsKey(orbInstanceId),
                                   });
                                   void queryClient.invalidateQueries({ queryKey: ["orb", orb.id] });
                                 })
@@ -885,13 +885,6 @@ function OrbDetailPage() {
                       <input
                         ref={firstSecretInputRef}
                         autoComplete="off"
-                        placeholder="thread"
-                        value={secretThread}
-                        onChange={(e) => setSecretThread(e.target.value)}
-                        className="h-9 w-28 rounded-lg border border-input bg-background px-2.5 text-xs"
-                      />
-                      <input
-                        autoComplete="off"
                         placeholder="key name"
                         value={secretName}
                         onChange={(e) => setSecretName(e.target.value)}
@@ -908,12 +901,12 @@ function OrbDetailPage() {
                       <Button
                         size="sm"
                         variant="outline"
-                        disabled={!secretThread.trim() || !secretName.trim() || !secretValue}
+                        disabled={orbInstanceId === null || !secretName.trim() || !secretValue}
                         onClick={() => {
-                          void putOrbSecretRequest(
-                            orb.id,
+                          if (orbInstanceId === null) return;
+                          void putInstanceSecretRequest(
+                            orbInstanceId,
                             secretName.trim(),
-                            secretThread.trim(),
                             secretValue,
                           )
                             .then(() => {
@@ -921,7 +914,7 @@ function OrbDetailPage() {
                               setSecretName("");
                               setSecretValue("");
                               void queryClient.invalidateQueries({
-                                queryKey: ["orb-secrets", orb.id],
+                                queryKey: instanceSecretsKey(orbInstanceId),
                               });
                             })
                             .catch((e) =>

@@ -1,32 +1,42 @@
 import { describe, expect, test } from "bun:test";
 
-import { orbsForStrategy } from "./orb-fit";
-import { bindDocOrbs, orbIdsOfDoc, primaryOrbCapability, type StrategyDoc } from "./types";
+import { orbFitsThread, orbsForStrategy } from "./orb-fit";
+import { orbHandlesOfDoc, primaryOrbCapability, type StrategyDoc } from "./types";
 
-const doc = (orb: number | string): StrategyDoc => ({
+const doc = (uses: StrategyDoc["uses"]): StrategyDoc => ({
   agentix: 2,
   name: "x",
-  uses: { main: { orb }, ind: { thread: "indicators" } },
+  uses,
   tree: { id: "r", kind: "line", children: [] },
 });
+
 const orbs = [
-  { id: 1, network: "paper", threads: [{ name: "paper-net", role: "network", state: "attached" }, { name: "paper-dex", role: "extension", state: "attached" }] },
+  { id: 1, network: "paper", threads: [{ name: "paper-net", role: "network", state: "attached" }] },
   { id: 2, network: "truemarkets-uat" },
+  { id: 3, network: "paper", threads: [{ name: "paper-net", role: "network", state: "attached" }] },
 ];
 
-describe("a strategy names its orb by id", () => {
-  test("the ids it states", () => {
-    expect(orbIdsOfDoc(doc(1))).toEqual({ main: 1 });
-    expect(orbIdsOfDoc(doc("paper-net"))).toEqual({});
+describe("portable network-thread strategies & deploy-time orb matching", () => {
+  test("orbHandlesOfDoc enumerates every orb handle and ignores non-orb thread handles", () => {
+    const d = doc({
+      main: { orb: "paper-net" },
+      hedge: { orb: "truemarkets-uat" },
+      ind: { thread: "indicators" },
+    });
+    expect(orbHandlesOfDoc(d)).toEqual([
+      { handle: "main", network: "paper-net" },
+      { handle: "hedge", network: "truemarkets-uat" },
+    ]);
   });
-  test("bound, an id reads as its orb's network thread; the older string form is untouched", () => {
-    expect(bindDocOrbs(doc(1), orbs).uses.main).toEqual({ orb: "paper-net" });
-    expect(bindDocOrbs(doc(2), orbs).uses.main).toEqual({ orb: "truemarkets-uat" });
-    expect(bindDocOrbs(doc("paper-net"), orbs)).toEqual(doc("paper-net"));
-    expect(bindDocOrbs(doc(9), orbs).uses.main).toEqual({ orb: 9 });
+
+  test("primaryOrbCapability returns the first orb handle's network thread", () => {
+    const d = doc({ main: { orb: "truemarkets-uat" }, ind: { thread: "indicators" } });
+    expect(primaryOrbCapability(d)).toMatchObject({ key: "main", thread: "truemarkets-uat" });
   });
-  test("it deploys on that orb and no other", () => {
-    expect(primaryOrbCapability(doc(2))).toMatchObject({ key: "main", thread: "", orbId: 2 });
-    expect(orbsForStrategy(orbs, doc(2)).map((o) => o.id)).toEqual([2]);
+
+  test("deploy-time orb matching filters orbs to those whose network matches each handle", () => {
+    expect(orbsForStrategy(orbs, doc({ main: { orb: "paper-net" } })).map((o) => o.id)).toEqual([1, 3]);
+    expect(orbsForStrategy(orbs, doc({ main: { orb: "truemarkets-uat" } })).map((o) => o.id)).toEqual([2]);
+    expect(orbs.filter((o) => orbFitsThread(o, "binance-testnet"))).toEqual([]);
   });
 });

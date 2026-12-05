@@ -75,7 +75,7 @@ The composer, an agent, a panel and a thread use the same two.
 
 ### Room names
 
-Names have dots, read from left to right. In this table, `<thread>` and the like stand for a part of the name. In a thread's own room names, `{city}` and the like are parts a listener fills in when it joins. `{orb}` is the one part the host fills in, never the listener, and it makes a room private.
+Names have dots, read from left to right. In this table, `<thread>` and the like stand for a part of the name. In a thread's own room names, `{city}` and the like are parts a listener fills in when it joins. No orb part is filled in by the host: rooms are scoped by the publishing instance, so two sectors' data threads or two orbs on the same venue never collide.
 
 | Room | Published by |
 |---|---|
@@ -84,8 +84,8 @@ Names have dots, read from left to right. In this table, `<thread>` and the like
 | [`market.<thread>.<assets>.depth`](/reference/threads/rooms/depth) | the same thread |
 | `market.<thread>.<assets>.mark` | the same thread (when `capabilities.market_data.marks` is declared; schema `room.mark`) |
 | `market.<thread>.<assets>.funding` | the same thread (when `capabilities.market_data.funding` is declared; schema `room.funding`) |
-| [`orders.<thread>.{orb}.report`](/reference/threads/rooms/orders-report) | the trading thread, or the paper venue on a paper orb, a message per report |
-| [`statement.<thread>.{orb}`](/reference/threads/rooms/statement) | the network thread, or the paper venue on a paper orb |
+| [`orders.<thread>.report`](/reference/threads/rooms/orders-report) | the trading thread, or the paper venue on a paper orb, a message per report |
+| [`statement.<thread>`](/reference/threads/rooms/statement) | the network thread, or the paper venue on a paper orb |
 | [`data.<thread>.<topic>`](/reference/threads/rooms/data) | a data thread, such as `data.cryptonews.news-eth` |
 | [`journal.<sector>.<mission>`](/reference/threads/rooms/journal) | the host, after each entry of that mission is written |
 | [`journal.<sector>`](/reference/threads/rooms/journal) | the host, for entries that belong to no mission |
@@ -120,11 +120,12 @@ Each worker has one private Unix socket, which the kit owns. The host sends thre
 6. There are no item ids and no gaps. A listener away a long time sees the newest list, and reads what it missed from the room's `history` tool, if the room declares one (rules 4 and 10).
 7. A new listener is handed the room's newest message at once.
 8. A thread publishes only in rooms it declared, and every body is checked against the room's schema.
-9. A room with `{orb}` in its name is private. The host fills it in, and only that orb's listeners may join. A journal room is private to its sector in the same way.
-10. The host keeps the newest message per room and no history. The past is the thread's `history` tool.
+9. A private room (a statement or order report) is scoped by its publishing instance: only that instance's listeners may join. A journal room is private to its sector in the same way.
+10. The host keeps the newest message per (publishing instance, room) and no history. The past is the thread's `history` tool.
 11. A thread reaches another thread only through the host, with the same two verbs, and only the rooms and tools its manifest names.
 12. **A released room's body schema never changes.** A new shape is a new room name, such as `data.cryptonews.news-sol.v2`. An update of a thread that changes the `body` of a room it already released, in any release stored, is refused at install, naming the room. A topic stored before topics declared a body released no shape, so its first schema is free. Rooms are compared by shape, not text: a hole is a hole whatever its name, so `{assets}` and `{asset}` are one room. The rooms a thread's capabilities imply count, with the spec's bodies: an own room that can name one of them with another body is refused. Two patterns that can name one room, word by word equal or either a hole, are one room too: declaring them with different bodies, in one release or across a thread's releases, is refused, naming both.
 13. **Every room, topic and tool a thread declares has a JSON Schema,** so the composer knows the type of every name a strategy reads. A thread with an untyped one isn't installed, nor one whose schema is empty, `{}`, which takes anything: a room's or topic's body, or a tool's `input` or `output`. A release whose room has no schema, or an empty one, is refused at install, naming the room.
+14. A thread listens only to the host's `clock.*` rooms, never to other threads' rooms.
 
 ## Example
 
