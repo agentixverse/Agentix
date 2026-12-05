@@ -10,7 +10,7 @@ import { createSandboxes, type Sandboxes } from "./sandboxes";
  */
 export function sandboxesWithKit(deps: Omit<Parameters<typeof createSandboxes>[0], "kit" | "gates"> & { gates?: Gates }) {
   let sandboxes!: Sandboxes;
-  const rooms = createRooms({ declared: () => declaredRooms(deps.db()), log: deps.log, onWanted: (thread) => sandboxes.roomsChanged(thread) });
+  const rooms = createRooms({ declared: () => declaredRooms(deps.db()), log: deps.log, onWanted: (instanceId, wanted) => { if (instanceId !== null) sandboxes.roomsChanged(instanceId, wanted); } });
   const gates =
     deps.gates ??
     createGates({ log: deps.log, onPaper: () => false, ...(deps.gateMaxMs === undefined ? {} : { maxMs: deps.gateMaxMs }) });

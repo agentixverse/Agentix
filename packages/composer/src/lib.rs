@@ -153,7 +153,7 @@ fn rooms_json(program: &cycle::Program) -> String {
     let rooms: Vec<Value> = program
         .rooms()
         .into_iter()
-        .map(|(room, last)| json!({ "room": room, "last": last }))
+        .map(|r| json!({ "key": r.key, "from": r.from, "room": r.room, "last": r.last }))
         .collect();
     json!({ "rooms": rooms }).to_string()
 }

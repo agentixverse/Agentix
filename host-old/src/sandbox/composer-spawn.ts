@@ -68,7 +68,7 @@ export function parseComposerBindings(raw: readonly string[]): ComposerBindingNa
 export type ComposerHandlers = Record<ComposerBindingName, (payload: unknown) => Promise<unknown> | unknown>;
 
 // What the program answers, read as the composer's shapes (`packages/composer/src/shapes.rs`): `Answer`, and `load`'s rooms.
-export const ComposerRooms = z.object({ rooms: z.array(z.object({ room: z.string(), last: z.number() })), refused: z.array(z.string()).optional() });
+export const ComposerRooms = z.object({ rooms: z.array(z.object({ key: z.string().optional(), from: z.string().optional(), room: z.string(), last: z.number() })), refused: z.array(z.string()).optional() });
 export type ComposerRooms = z.infer<typeof ComposerRooms>;
 const Call = z.object({ connection: z.string(), tool: z.string(), input: z.unknown(), deadline_ms: z.number() });
 const Ask = z.object({ id: z.string(), mission: z.number(), block: z.string(), block_id: z.string().optional(), to: z.string(), body: z.unknown() });

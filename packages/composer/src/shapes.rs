@@ -31,6 +31,8 @@ pub struct DataEvent {
     pub id: String,
     pub room: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body: Option<Vec<Value>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub time: Option<i64>,

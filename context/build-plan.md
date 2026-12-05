@@ -1042,7 +1042,7 @@ Gone after this step:
   - `/instances/:id/secrets` with its refusals;
   - the journal schema;
   - dropping the uncommitted 0050 work.
-- [ ] **12.6c, rooms, the composer and workers.** Worker 4: `packages/composer` (`{ key, from, room, last }`, `DataEvent.key`, `room_aliases` as a list). Worker 3: rooms keyed by `(instance_id, room)`, the runtime subscribing once per pair and handing out by key, `{orb}` gone with `paperRoom`, `HOST_ROOMS` and the room schemas, workers keyed by instance, the cold start from `onWanted`, and stopping the old worker before the new one on an upgrade.
+- [x] **12.6c, rooms, the composer and workers.** Worker 4: `packages/composer` (`{ key, from, room, last }`, `DataEvent.key`, `room_aliases` as a list). Worker 3: rooms keyed by `(instance_id, room)`, the runtime subscribing once per pair and handing out by key, `{orb}` gone with `paperRoom`, `HOST_ROOMS` and the room schemas, workers keyed by instance, the cold start from `onWanted`, and stopping the old worker before the new one on an upgrade.
 - [ ] **12.6d, the store and the kit helper.** Worker 3: `thread_store.version` and the versioned put in `storeRoute`. Worker 4: the one candle helper in the kit, the three `market.js` copies deleted, `call()` gone, every thread's `agx test`.
 - [ ] **12.6e, the app and docs.** Worker 4: the deploy screen's orb picks, the builder writing no orb ids, every credential screen on `/instances/:id/secrets`, and the docs listed above.
 

@@ -97,8 +97,8 @@ export function createComposerManager(deps: {
             };
           },
           subscribeRoom: rm
-            ? (room, last, onMessage) =>
-                rm.subscribe(room, { last, who: "host", name: `composer:${dep.id}` }, (m) => {
+            ? (room, last, onMessage, opts) =>
+                rm.subscribe(room, { last, who: "host", instanceId: opts?.instanceId ?? null, name: `composer:${dep.id}` }, (m) => {
                   if ("body" in m) onMessage({ room: m.room, body: m.body, time: m.time, visible_at: m.visible_at });
                 })
             : undefined,

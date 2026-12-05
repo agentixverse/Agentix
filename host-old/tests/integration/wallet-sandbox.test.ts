@@ -270,7 +270,7 @@ describe("M4: Real Workerd Sandbox -> /wallet -> sign() End-to-End", () => {
     const walletProvider = hostSign.buildWalletProvider();
 
     let sb!: Sandboxes;
-    const rooms = createRooms({ declared: () => declaredRooms(db), log, onWanted: (t) => sb.roomsChanged(t) });
+    const rooms = createRooms({ declared: () => declaredRooms(db), log, onWanted: (id, w) => { if (id !== null) sb.roomsChanged(id, w); } });
     const gates = createGates({ onPaper: () => false, log });
     const tools = createTools({
       tool: (name, orb) => declaredTool(db, name, orb),

@@ -65,7 +65,7 @@ export async function tradingWorld(opts: { network?: string; env?: Record<string
   for (const r of listReleases(db)) if (r.state === "scanned") trustRelease(db, r.hash);
 
   let sbRef: Sandboxes | undefined;
-  const rooms = createRooms({ declared: () => [...declaredRooms(db), ...journalRooms()], log: () => {}, onWanted: (thread) => sbRef?.roomsChanged(thread) });
+  const rooms = createRooms({ declared: () => [...declaredRooms(db), ...journalRooms()], log: () => {}, onWanted: (id, w) => { if (id !== null) sbRef?.roomsChanged(id, w); } });
   const gates = createGates({ log: () => {}, onPaper: () => true });
   const sb: Sandboxes = createSandboxes({
     db: () => db,

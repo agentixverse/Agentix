@@ -109,7 +109,7 @@ describe("seeing it", () => {
 const z4 = (body: unknown) => (typeof body === "object" && body !== null && "close" in body ? null : "needs close");
 const DECLARED: Declared[] = [
   { thread: "binance", pattern: "market.binance.{assets}.bar.{interval}", check: z4 },
-  { thread: "binance", pattern: "orders.binance.{orb}.report", check: () => null },
+  { thread: "binance", pattern: "orders.binance.report", check: () => null },
   { thread: "noaa", pattern: "data.noaa.rainfall.{city}", check: () => null, history: "rainfall_history" },
   ...HOST_ROOMS,
 ];
@@ -121,10 +121,10 @@ const at = (time: number, visible_at?: number) => ({ time, ...(visible_at === un
 const body = (m: RoomMessage | null | undefined) => (m && "body" in m ? m.body : null);
 
 function roomsWorld(o: { now?: () => number } = {}) {
-  const wanted: { thread: string; wanted: { room: string; last: number }[] }[] = [];
+  const wanted: { instanceId: number | null; wanted: { room: string; last: number }[] }[] = [];
   const events: string[] = [];
   let t = 1;
-  const r = createRooms({ declared: () => DECLARED, log: (e) => void events.push(e), onWanted: (thread, w) => void wanted.push({ thread, wanted: w }), now: o.now ?? (() => t++) });
+  const r = createRooms({ declared: () => DECLARED, log: (e) => void events.push(e), onWanted: (instanceId, w) => void wanted.push({ instanceId, wanted: w }), now: o.now ?? (() => t++) });
   return { r, wanted, events };
 }
 
@@ -190,26 +190,31 @@ describe("rooms", () => {
     expect(body(r.newest("data.news.news-eth"))).toEqual([{ score: 0.4 }]);
   });
 
-  test("{orb} is filled in by the host, and only that orb's listeners may join", async () => {
+  test("rooms are scoped by instanceId, so two instances publishing the same room name never meet", async () => {
     // proves: threads/rooms/overview.9
     const { r } = roomsWorld();
-    const m = r.publish(BINANCE, "orders.binance.{orb}.report", [], at(1));
-    expect(m.room).toBe("orders.binance.7.report");
-    expect(() => r.publish(BINANCE, "orders.binance.8.report", [], at(1))).toThrow(/belongs to orb 8/);
-    expect(() => r.subscribe("orders.binance.7.report", { last: 1, who: { orb: 8 } }, () => {})).toThrow(/private to orb 7/);
-    expect(() => r.subscribe("orders.binance.7.report", { last: 1, who: { orb: 7 } }, () => {})).not.toThrow();
-    expect(() => r.subscribe("orders.binance.7.report", { last: 1, who: "host" }, () => {})).not.toThrow();
+    const got1: unknown[] = [];
+    const got2: unknown[] = [];
+    r.subscribe("orders.binance.report", { last: 1, who: "host", instanceId: 101 }, (m) => void got1.push(body(m)));
+    r.subscribe("orders.binance.report", { last: 1, who: "host", instanceId: 202 }, (m) => void got2.push(body(m)));
+    const m1 = r.publish({ ...BINANCE, instanceId: 101 }, "orders.binance.report", [{ id: "a" }], at(1));
+    const m2 = r.publish({ ...BINANCE, instanceId: 202 }, "orders.binance.report", [{ id: "b" }], at(2));
+    expect(m1.room).toBe("orders.binance.report");
+    expect(m2.room).toBe("orders.binance.report");
+    await r.drain();
+    expect(got1).toEqual([[{ id: "a" }]]);
+    expect(got2).toEqual([[{ id: "b" }]]);
   });
 
-  test("the room's thread is told its rooms with listeners, and the longest last each, with no cap", () => {
+  test("the room's instance is told its rooms with listeners, and the longest last each, with no cap", () => {
     // proves: threads/rooms/overview.5
     const { r, wanted } = roomsWorld();
-    const off = r.subscribe("data.noaa.rainfall.miami", { last: 50, who: "host" }, () => {});
-    r.subscribe("data.noaa.rainfall.miami", { last: 10, who: "host" }, () => {});
-    r.subscribe("data.noaa.rainfall.nyc", { last: 9000, who: "host" }, () => {});
-    expect(r.wanted("noaa")).toEqual([{ room: "data.noaa.rainfall.miami", last: 50 }, { room: "data.noaa.rainfall.nyc", last: 9000 }]);
+    const off = r.subscribe("data.noaa.rainfall.miami", { last: 50, who: "host", instanceId: 42 }, () => {});
+    r.subscribe("data.noaa.rainfall.miami", { last: 10, who: "host", instanceId: 42 }, () => {});
+    r.subscribe("data.noaa.rainfall.nyc", { last: 9000, who: "host", instanceId: 42 }, () => {});
+    expect(r.wanted(42)).toEqual([{ room: "data.noaa.rainfall.miami", last: 50 }, { room: "data.noaa.rainfall.nyc", last: 9000 }]);
     off();
-    expect(wanted.at(-1)).toEqual({ thread: "noaa", wanted: [{ room: "data.noaa.rainfall.miami", last: 10 }, { room: "data.noaa.rainfall.nyc", last: 9000 }] });
+    expect(wanted.at(-1)).toEqual({ instanceId: 42, wanted: [{ room: "data.noaa.rainfall.miami", last: 10 }, { room: "data.noaa.rainfall.nyc", last: 9000 }] });
     expect(() => r.subscribe("data.nobody.x", { last: 1, who: "host" }, () => {})).toThrow(/nobody declares/);
   });
 
@@ -459,15 +464,15 @@ describe("the host's money rooms on a paper orb", () => {
   test("an order report the paper venue publishes as the host is checked against the room's schema", () => {
     // proves: threads/rooms/overview.8
     const { r } = roomsWorld();
-    expect(() => r.publish({ thread: "host", orb: 7, source: "host" }, "orders.paper-net.{orb}.report", [{ rubbish: true }], at(1))).toThrow(/doesn't fit the room's schema/);
-    expect(r.newest("orders.paper-net.7.report")).toBeNull();
+    expect(() => r.publish({ thread: "host", instanceId: 7, orb: 7, source: "host" }, "orders.paper-net.report", [{ rubbish: true }], at(1))).toThrow(/doesn't fit the room's schema/);
+    expect(r.newest("orders.paper-net.report", 7)).toBeNull();
   });
 
   test("order-report room replays newest-first reports oldest-first", () => {
     // proves: threads/rooms/orders-report.1, threads/rooms/overview.3
     const { r } = roomsWorld();
     const applied: string[] = [];
-    r.watch("orders.{thread}.{orb}.report", { name: "the door" }, (msg) => {
+    r.watch("orders.{thread}.report", { name: "the door" }, (msg) => {
       if ("body" in msg) for (const report of [...msg.body].reverse()) applied.push((report as { action_id: string }).action_id);
     });
     const rep = (action_id: string, ms: number) => ({
@@ -475,7 +480,7 @@ describe("the host's money rooms on a paper orb", () => {
       state: "resting",
       at: ms,
     });
-    r.publish({ thread: "host", orb: 7, source: "host" }, "orders.paper-net.{orb}.report", [rep("act-2", 2000), rep("act-1", 1000)], at(2));
+    r.publish({ thread: "host", instanceId: 7, orb: 7, source: "host" }, "orders.paper-net.report", [rep("act-2", 2000), rep("act-1", 1000)], at(2));
     expect(applied).toEqual(["act-1", "act-2"]);
   });
 
@@ -505,8 +510,8 @@ describe("the host's money rooms on a paper orb", () => {
     const patterns = impliedRooms(perp).map((x) => x.pattern);
     expect(patterns).toContain("market.perp-dex.{assets}.mark");
     expect(patterns).toContain("market.perp-dex.{assets}.funding");
-    expect(patterns).toContain("orders.perp-dex.{orb}.report");
-    expect(patterns).toContain("statement.perp-dex.{orb}");
+    expect(patterns).toContain("orders.perp-dex.report");
+    expect(patterns).toContain("statement.perp-dex");
     expect(patterns).toContain("data.perp-dex.rainfall.{city}");
     expect(patterns).toContain("data.perp-dex.scores.v2");
   });

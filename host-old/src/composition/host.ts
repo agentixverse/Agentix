@@ -231,7 +231,7 @@ export function createHost(config: Config, deps: Deps = {}) {
     // The two verbs (build plan 6.2a): rooms, and calls checked on the way in and out, sharing the old calls' gate.
     const gates = createGates({ maxMs: deps.gateMaxMs, log, onPaper: (orbId) => !!db && onPaper(db, orbId) });
     // A thread on the kit hears which of its rooms have listeners whenever that changes (build plan 6.2b).
-    const rm = createRooms({ declared: () => [...declaredRooms(db), ...journalRooms()], log, onWanted: (thread) => sandboxes?.roomsChanged(thread), onBarLate: (room, intervalMs_, barClose, sent) => { if (db) measureBarLate(db, { room, intervalMs: intervalMs_, barClose, sent }); } });
+    const rm = createRooms({ declared: () => [...declaredRooms(db), ...journalRooms()], log, onWanted: (instanceId, wanted) => { if (instanceId !== null) sandboxes?.roomsChanged(instanceId, wanted); }, onBarLate: (room, intervalMs_, barClose, sent) => { if (db) measureBarLate(db, { room, intervalMs: intervalMs_, barClose, sent }); } });
     rooms = rm;
     if (config.devMode) log("dev-mode", { says: "threads with hosts can reach this machine and its network" });
     const walletInvocations = createInvocationRegistry();
@@ -460,22 +460,26 @@ export function createHost(config: Config, deps: Deps = {}) {
     heardJournal("issues", (t) => t === "kill" || t === "kill.lifted", (s) => syncIssues(d, s));
     heardJournal("the compliance officer", (t) => t === "issue.opened" || t === "issue.chat" || t === "adjustment.rejected", (s) => officer?.tick(s));
     const rm = rooms!;
-    const orbOf = (room: string) => row(OrbIds, d.query("SELECT id, sector_id FROM orbs WHERE id = ? AND state = 'connected'").get(Number(room.split(".")[2])));
+    const orbOfInstance = (instanceId: number | null) =>
+      instanceId === null
+        ? null
+        : row(OrbIds, d.query("SELECT id, sector_id FROM orbs WHERE instance_id = ? AND state = 'connected'").get(instanceId));
     // An orb's statement and its order reports are said whether or not anyone joined: the host watches
     // every one, from the moment it is said.
-    rm.watch("statement.{thread}.{orb}", { name: "reconciliation" }, async (msg) => {
+    rm.watch("statement.{thread}", { name: "reconciliation" }, async (msg, instanceId) => {
       const newest = "body" in msg ? msg.body[0] : undefined;
       if (newest === undefined && !("error" in msg)) return;
-      const o = orbOf(msg.room);
+      const o = orbOfInstance(instanceId);
       if (!o) return;
       await statementHeard(d, sb, o, "error" in msg ? { error: msg.error } : newest, (id) => trading?.askAbout(id) ?? Promise.resolve());
       if (valuation_) await clearDust(d, valuation_, o);
     });
-    rm.watch("orders.{thread}.{orb}.report", { name: "the door" }, (msg) => {
-      const orbId = Number(msg.room.split(".")[2]);
+    rm.watch("orders.{thread}.report", { name: "the door" }, (msg, instanceId) => {
+      const o = orbOfInstance(instanceId);
+      if (!o) return;
       // The recent reports, newest first: applied oldest first. A report applied already moves nothing,
       // since a fill is a running total and a final action stays final (trading's `apply`).
-      if ("body" in msg) for (const report of [...msg.body].reverse()) trading?.reported(orbId, report);
+      if ("body" in msg) for (const report of [...msg.body].reverse()) trading?.reported(o.id, report);
     });
     void composer?.tick();
     // The host's own rechecks hear a clock room (clock rule 4).

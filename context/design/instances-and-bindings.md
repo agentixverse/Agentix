@@ -345,16 +345,16 @@ Before declaring Step 12.6 complete, verify **every single box** below.
   - [x] Upgrade keeps `instance_id`, bindings, secrets, and storage.
 
 ### Sub-Step 12.6c — Rooms, Composer Round-Trip & Workers
-- [ ] `packages/composer`: `load`/`load_version` return `{ key, from, room, last }`; `DataEvent` accepts optional `key`; `room_aliases` is `BTreeMap<String, Vec<String>>`.
-- [ ] `host-old/src/composer/runtime.ts` subscribes once per `(instance_id, room)` and fans out messages by declared `key`.
-- [ ] Room router scopes messages by `(publishing_instance_id, room)`; `{orb}` removed from room patterns, `paperRoom` (`kit.ts:70`), `HOST_ROOMS`, and `@agentix/spec` room schemas.
-- [ ] Workers keyed by `instance_id`; `onWanted` cold-starts sleeping workers; upgrade drains old worker before starting new worker.
-- [ ] Proof tests pass and logged under `context/reports/12.6c-*.log`:
-  - [ ] Two orbs same venue (`acct_main`, `acct_hedge` on `statement.{thread}`) each receive their own orb's statements without collision; one feed bound under two keys delivers to both.
-  - [ ] Two sectors' rooms never cross.
-  - [ ] Cold start after restart, 4 deployments sharing 1 worker, stopping 1 keeps it running, stopping 4th lets it idle out.
-  - [ ] Old worker stops before new worker answers on upgrade.
-  - [ ] Slow `clock.5s` read does not delay concurrent `trade` or `cancel`.
+- [x] `packages/composer`: `load`/`load_version` return `{ key, from, room, last }`; `DataEvent` accepts optional `key`; `room_aliases` is `BTreeMap<String, Vec<String>>`.
+- [x] `host-old/src/composer/runtime.ts` subscribes once per `(instance_id, room)` and fans out messages by declared `key`.
+- [x] Room router scopes messages by `(publishing_instance_id, room)`; `{orb}` removed from room patterns, `paperRoom` (`kit.ts:70`), `HOST_ROOMS`, and `@agentix/spec` room schemas.
+- [x] Workers keyed by `instance_id`; `onWanted` cold-starts sleeping workers; upgrade drains old worker before starting new worker.
+- [x] Proof tests pass and logged under `context/reports/12.6c-*.log`:
+  - [x] Two orbs same venue (`acct_main`, `acct_hedge` on `statement.{thread}`) each receive their own orb's statements without collision; one feed bound under two keys delivers to both.
+  - [x] Two sectors' rooms never cross.
+  - [x] Cold start after restart, 4 deployments sharing 1 worker, stopping 1 keeps it running, stopping 4th lets it idle out.
+  - [x] Old worker stops before new worker answers on upgrade.
+  - [x] Slow `clock.5s` read does not delay concurrent `trade` or `cancel`.
 
 ### Sub-Step 12.6d — Versioned `env.store` & Shared Kit Candle Helper
 - [ ] `thread_store.version` + `storeRoute` + `bindings.ts` implement versioned `read(key) → { value, version }` / `put(key, value, version) → boolean` (`412` → `false`).

@@ -121,7 +121,7 @@ function createFreshWorld(extra?: (threads: string) => void, opts: { devMode?: b
   const bus = createBus({ log });
   // The router and `call`, as the host wires them (build plan 6.2a and 6.2b).
   let sandboxes!: Sandboxes;
-  const rooms = createRooms({ declared: () => declaredRooms(db), log, onWanted: (thread) => sandboxes.roomsChanged(thread) });
+  const rooms = createRooms({ declared: () => declaredRooms(db), log, onWanted: (id, w) => { if (id !== null) sandboxes.roomsChanged(id, w); } });
   const gates = createGates({ onPaper: () => false, log });
   const tools = createTools({ tool: (name, orb) => declaredTool(db, name, orb), deliver: (t, orb, input, deadline) => deliverTool(db, sandboxes, t, orb, input, deadline), gates, log });
   sandboxes = createSandboxes({ dataDir, db: () => db, log, gates, ...(opts.devMode ? { devMode: true } : {}), kit: { rooms, tools: () => tools, declared: () => declaredRooms(db) } });

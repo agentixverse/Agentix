@@ -261,15 +261,18 @@ export function createSandboxes(deps: {
   const shut = (s: Pick<Scope, "thread" | "orb_id">) => gates.shut(gateKey(s));
   const said = new Map<string, "unauthorized" | "venue_down">();
   const startingNow = new Map<string, Promise<Live>>();
+  const drainingNow = new Map<string, Promise<void>>();
   let stopped = false;
 
-  // A worker for no orb (a block, a test's reads) has no lifecycle of its own to end it, and the
-  // paper venue doesn't run between wakes, so they end when unused, or every block ever tested would keep a process until the host stopped.
+  // A worker for no orb (a data-thread instance with no wanted rooms, or a public worker) has no orb lifecycle
+  // of its own, so it ends when unused and no rooms are wanted.
   const idleMs = deps.idleMs ?? 60_000;
   const idleTimer = setInterval(() => {
     const now = Date.now();
     for (const s of live.values()) {
-      if (s.scope.orb_id === 0 && !s.hearing.length && s.state === "ready" && !s.calls && now - s.usedAt > idleMs) void stop(s);
+      const hasNoOrb = s.scope.kind === "public" || s.scope.orb_id === null || s.scope.orb_id === 0;
+      const hasWanted = s.scope.kind === "instance" && (deps.kit?.rooms.wanted(s.scope.instance_id).length ?? 0) > 0;
+      if (hasNoOrb && !hasWanted && !s.hearing.length && s.state === "ready" && !s.calls && now - s.usedAt > idleMs) void stop(s);
     }
   }, Math.max(50, Math.min(idleMs / 2, 10_000)));
   idleTimer.unref();
@@ -535,7 +538,7 @@ export function createSandboxes(deps: {
 
     {
       try {
-        s.kit = await connectKit({ socket, thread: scope.thread, orb: scope.orb_id ?? 0, source: `${scope.thread}@${manifest.version}`, manifest, host: { ...deps.kit!, log }, paper: onPaperOrb });
+        s.kit = await connectKit({ socket, thread: scope.thread, orb: scope.orb_id ?? 0, instanceId: scope.kind === "instance" ? scope.instance_id : null, source: `${scope.thread}@${manifest.version}`, manifest, host: { ...deps.kit!, log }, paper: onPaperOrb });
       } catch (error) {
         await stop(s);
         throw new ThreadUnavailable(`${scope.thread}: ${error instanceof Error ? error.message : String(error)}`);
@@ -599,14 +602,34 @@ export function createSandboxes(deps: {
     if (live.get(s.id) === s) live.delete(s.id);
   }
 
+  async function drainAndStop(s: Live) {
+    const deadline = Date.now() + CALL_TIMEOUT_MS;
+    while (s.calls > 0 && s.state !== "stopped" && Date.now() < deadline) {
+      await Bun.sleep(10);
+    }
+    await stop(s);
+  }
+
   async function get(scope: Scope): Promise<Live> {
     if (stopped) throw new ThreadUnavailable("the host is stopping");
-    // The identity includes the scope, so orb 2 can never be handed orb 1's worker (16 F01).
-    const id = canonicalHash({ release: scope.release_hash, thread: scope.thread, orb: scope.orb_id, sector: scope.sector_id });
+    // Key by instance_id (or public release_hash) so one instance never runs two releases at once (instances-and-bindings §3).
+    // Hyphen (not colon) so the worker id is safe inside `ws+unix://<socket>:/kit` URLs.
+    const id = scope.kind === "public" ? `public-${scope.release_hash}` : `instance-${scope.instance_id}`;
     const running = live.get(id);
-    if (running && !running.stopping) return running;
-    // A worker on its way out can't answer: wait for it to go, then start a fresh one.
-    if (running) await running.stopping;
+    if (running && !running.stopping && running.scope.release_hash === scope.release_hash) return running;
+    // On release upgrade: drain in-flight calls and stop the old worker completely before starting the new release.
+    if (running) {
+      if (running.scope.release_hash !== scope.release_hash && !running.stopping) {
+        let draining = drainingNow.get(id);
+        if (!draining) {
+          draining = drainAndStop(running).finally(() => drainingNow.delete(id));
+          drainingNow.set(id, draining);
+        }
+        await draining;
+      } else if (running.stopping) {
+        await running.stopping;
+      }
+    }
     if (stopped) throw new ThreadUnavailable("the host is stopping");
     // One in-flight start per identity: three callers at once get one worker (16 F02).
     let starting = startingNow.get(id);
@@ -729,9 +752,31 @@ export function createSandboxes(deps: {
         s.usedAt = Date.now();
       }
     },
-    /** A thread's rooms with listeners changed: each of its running sandboxes on the kit hears which, for its orb. */
-    roomsChanged(thread: string) {
-      for (const s of live.values()) if (s.scope.thread === thread && s.kit) s.kit.sayRooms();
+    /** An instance's rooms with listeners changed: notify its running worker, or cold-start it when wanted rooms are non-empty. */
+    roomsChanged(instanceId: number, wanted?: { room: string; last: number }[]) {
+      const s = live.get(`instance-${instanceId}`);
+      if (s && s.kit && !s.stopping) {
+        s.kit.sayRooms();
+        return;
+      }
+      const hasWanted = (wanted?.length ?? deps.kit?.rooms.wanted(instanceId).length ?? 0) > 0;
+      if (!hasWanted || stopped) return;
+      const d = deps.db();
+      if (!d) return;
+      const inst = row(
+        z.object({ id: z.number(), sector_id: z.number(), thread: z.string(), release_hash: z.string(), orb_id: z.number().nullable() }),
+        d
+          .query(
+            `SELECT i.id, i.sector_id, i.thread, i.release_hash, o.id AS orb_id
+             FROM instances i LEFT JOIN orbs o ON o.instance_id = i.id
+             WHERE i.id = ? AND (i.state = 'attached' OR i.state = 'installed')`,
+          )
+          .get(instanceId),
+      );
+      if (!inst) return;
+      void get({ kind: "instance", instance_id: inst.id, release_hash: inst.release_hash, thread: inst.thread, orb_id: inst.orb_id, sector_id: inst.sector_id }).catch((error) => {
+        if (!stopped) log("sandbox-cold-start-failed", { instance_id: instanceId, thread: inst.thread, reason: error instanceof Error ? error.message : String(error) });
+      });
     },
     /** How long a thread's gate stays shut, and how long it has been. Null while it's open. */
     gateOf: (s: Pick<Scope, "thread" | "orb_id">) => {

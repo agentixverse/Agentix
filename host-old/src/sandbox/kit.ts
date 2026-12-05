@@ -33,8 +33,9 @@ type Out = { t: "publish"; room: string; body?: unknown[]; time?: number; visibl
 const PART_CHARS = 512 * 1024;
 const Part = z.object({ t: z.literal("part"), id: z.number().int(), i: z.number().int().min(0), of: z.number().int().min(1), s: z.string() });
 
-export async function connectKit(o: { socket: string; thread: string; orb: number; source: string; manifest: Manifest; host: KitHost; openMs?: number; paper?: boolean }): Promise<KitLink> {
+export async function connectKit(o: { socket: string; thread: string; orb: number; instanceId?: number | null; source: string; manifest: Manifest; host: KitHost; openMs?: number; paper?: boolean }): Promise<KitLink> {
   const { host, thread, orb } = o;
+  const instanceId = o.instanceId ?? null;
   const ws = new WebSocket(`ws+unix://${o.socket}:/kit`);
   await new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`${thread} didn't open its kit socket`)), o.openMs ?? 5_000);
@@ -64,18 +65,19 @@ export async function connectKit(o: { socket: string; thread: string; orb: numbe
     for (let i = 0; i < of; i++) ws.send(JSON.stringify({ t: "part", id, i, of, s: text.slice(i * PART_CHARS, (i + 1) * PART_CHARS) }));
   };
   const parts = new Map<number, string[]>();
-  const by = { thread, orb, source: o.source };
+  const by = { thread, orb, instanceId, source: o.source };
   // On a paper orb the paper venue in front of the thread speaks for the account, in these two rooms;
   // the kit's guard keeps the thread's own words out of them (paper venue page; build plan 6.2c).
-  const paperRoom = (room: string) => !!o.paper && (room === `statement.${thread}.${orb}` || room === `orders.${thread}.${orb}.report`);
-  const listens = (o.manifest.listens ?? []).map((r) => ({ ...r, room: r.room.replaceAll("{orb}", String(orb)) }));
+  const paperRoom = (room: string) => !!o.paper && (room === `statement.${thread}` || room === `orders.${thread}.report`);
+  // Threads listen only to `clock.*` rooms (instances-and-bindings §3).
+  const listens = (o.manifest.listens ?? []).filter((r) => r.room.startsWith("clock."));
 
   function join(room: string, last: number) {
     listening.get(room)?.();
     try {
       listening.set(
         room,
-        host.rooms.subscribe(room, { last, who: { orb }, name: `kit:${thread}:${orb}` }, (m: RoomMessage) => send("body" in m ? { t: "list", room: m.room, body: m.body, time: m.time, ...(m.visible_at !== undefined ? { visible_at: m.visible_at } : {}) } : { t: "list", room: m.room, error: m.error })),
+        host.rooms.subscribe(room, { last, who: { orb }, instanceId: null, name: `kit:${thread}:${instanceId ?? orb}` }, (m: RoomMessage) => send("body" in m ? { t: "list", room: m.room, body: m.body, time: m.time, ...(m.visible_at !== undefined ? { visible_at: m.visible_at } : {}) } : { t: "list", room: m.room, error: m.error })),
       );
     } catch (error) {
       if (!(error instanceof RoomRefused)) throw error;
@@ -85,8 +87,8 @@ export async function connectKit(o: { socket: string; thread: string; orb: numbe
 
   async function heard(m: Out) {
     if (m.t === "publish") {
-      const room = m.room.replaceAll("{thread}", thread).replaceAll("{orb}", String(orb));
-      const as = paperRoom(room) ? { thread: "host", orb, source: `paper@${o.source}` } : by;
+      const room = m.room.replaceAll("{thread}", thread);
+      const as = paperRoom(room) ? { thread: "host", orb, instanceId, source: `paper@${o.source}` } : by;
       try {
         if (m.error) {
           const said = ThreadError.shape.error.safeParse(m.error);
@@ -109,8 +111,8 @@ export async function connectKit(o: { socket: string; thread: string; orb: numbe
       waiting.delete(m.id);
       done(m.error !== undefined ? { error: m.error } : { output: m.output });
     } else if (m.t === "subscribe") {
-      const room = m.room.replaceAll("{orb}", String(orb));
-      if (!listens.some((r) => r.room === room)) host.log("kit-listen-refused", { thread, orb, room, reason: "not in listens" });
+      const room = m.room;
+      if (!room.startsWith("clock.") || !listens.some((r) => r.room === room)) host.log("kit-listen-refused", { thread, orb, room, reason: "not in listens" });
       else join(room, m.last);
     }
   }
@@ -164,11 +166,10 @@ export async function connectKit(o: { socket: string; thread: string; orb: numbe
     },
     sayRooms() {
       const mine = host.declared().filter((d) => d.thread === thread);
-      const rooms = host.rooms
-        .wanted(thread)
+      const rooms = (instanceId === null ? [] : host.rooms.wanted(instanceId))
         .map((w) => {
           const parts = mine.map((d) => roomMatch(d.pattern, w.room)).find((p) => p !== null);
-          return parts && (!("orb" in parts) || parts.orb === String(orb)) ? { name: w.room, last: w.last, ...parts } : null;
+          return parts ? { name: w.room, last: w.last, ...parts } : null;
         })
         .filter((r) => r !== null);
       send({ t: "rooms", rooms });

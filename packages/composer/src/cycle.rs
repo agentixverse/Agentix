@@ -124,13 +124,21 @@ struct Gathering {
     planner: GatherPlanner,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResolvedRoom {
+    pub key: String,
+    pub from: String,
+    pub room: String,
+    pub last: u64,
+}
+
 pub struct Program {
     strategy: Strategy,
     uses_scopes: BTreeSet<String>,
     ctx: LoadContext,
-    /// Resolved concrete room pattern -> local room key in `strategy.rooms`.
-    room_aliases: BTreeMap<String, String>,
-    resolved_rooms: Vec<(String, u64)>,
+    /// Resolved concrete room pattern -> local room keys in `strategy.rooms`.
+    room_aliases: BTreeMap<String, Vec<String>>,
+    resolved_rooms: Vec<ResolvedRoom>,
     now: i64,
     deployment: DeploymentState,
     scout_down: bool,
@@ -171,8 +179,14 @@ impl Program {
         }
 
         let uses_scopes: BTreeSet<String> = strategy.uses.keys().cloned().collect();
-        let mut room_aliases = BTreeMap::new();
+        let mut room_aliases: BTreeMap<String, Vec<String>> = BTreeMap::new();
         let mut resolved_rooms = vec![];
+        let mut push_alias = |alias: String, key: &str| {
+            let entry = room_aliases.entry(alias).or_default();
+            if !entry.iter().any(|k| k == key) {
+                entry.push(key.to_string());
+            }
+        };
         for (rkey, rspec) in &strategy.rooms {
             let target = strategy
                 .uses
@@ -180,10 +194,15 @@ impl Program {
                 .map(|c| c.target())
                 .unwrap_or(&rspec.from);
             let concrete = resolve_room_pattern(target, &rspec.room, &rspec.assets, &strategy, ctx);
-            room_aliases.insert(rkey.clone(), rkey.clone());
-            room_aliases.insert(rspec.room.clone(), rkey.clone());
-            room_aliases.insert(concrete.clone(), rkey.clone());
-            resolved_rooms.push((concrete, rspec.last));
+            push_alias(rkey.clone(), rkey);
+            push_alias(rspec.room.clone(), rkey);
+            push_alias(concrete.clone(), rkey);
+            resolved_rooms.push(ResolvedRoom {
+                key: rkey.clone(),
+                from: rspec.from.clone(),
+                room: concrete,
+                last: rspec.last,
+            });
         }
 
         let mut now = 0i64;
@@ -217,7 +236,7 @@ impl Program {
         })
     }
 
-    pub fn rooms(&self) -> Vec<(String, u64)> {
+    pub fn rooms(&self) -> Vec<ResolvedRoom> {
         self.resolved_rooms.clone()
     }
 
@@ -299,15 +318,26 @@ impl Program {
                         self.now = t;
                     }
                 }
-                let rkey = self
-                    .room_aliases
-                    .get(&d.room)
-                    .cloned()
-                    .unwrap_or_else(|| d.room.clone());
                 if let Some(body) = d.body {
                     let as_of = d.time.unwrap_or(self.now);
-                    self.rooms.insert(rkey.clone(), RoomData { body, as_of });
-                    fresh_rooms.insert(rkey);
+                    if let Some(k) = d.key {
+                        self.rooms.insert(k.clone(), RoomData { body, as_of });
+                        fresh_rooms.insert(k);
+                    } else if let Some(keys) = self.room_aliases.get(&d.room) {
+                        for k in keys {
+                            self.rooms.insert(
+                                k.clone(),
+                                RoomData {
+                                    body: body.clone(),
+                                    as_of,
+                                },
+                            );
+                            fresh_rooms.insert(k.clone());
+                        }
+                    } else {
+                        self.rooms.insert(d.room.clone(), RoomData { body, as_of });
+                        fresh_rooms.insert(d.room);
+                    }
                 }
                 d.id
             }

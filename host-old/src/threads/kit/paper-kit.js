@@ -4,7 +4,7 @@
  * `paper-core.js`; every other tool and every room goes to the thread, unchanged and not told.
  *
  * Prices come from the thread's own `serves`, in this sandbox: no trip through the host. What the thread
- * itself would publish in `statement.<thread>.{orb}` and `orders.<thread>.{orb}.report` is dropped: the account here speaks
+ * itself would publish in `statement.<thread>` and `orders.<thread>.report` is dropped: the account here speaks
  * for money. On each clock message the network's entry says its statement and every fill since it last
  * spoke (build plan 6.2c).
  */
@@ -76,8 +76,8 @@ async function speak(env, at) {
         speaking = false;
       }
     };
-    const statementRoom = `statement.${env.PAPER.thread}.{orb}`;
-    const ordersRoom = `orders.${env.PAPER.thread}.{orb}.report`;
+    const statementRoom = `statement.${env.PAPER.thread}`;
+    const ordersRoom = `orders.${env.PAPER.thread}.report`;
     if (tickAt >= statementAt) try {
       const statement = await attempt(env, "statement", {});
       statementAt = 0;

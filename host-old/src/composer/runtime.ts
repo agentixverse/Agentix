@@ -14,6 +14,7 @@ import { deploymentProgram, deploymentVersions, fileHash, readVersionSaves, writ
 import { CheckAnswer, composerCheck } from "./wasm";
 import { deploymentSystem } from "./system";
 import { boundedToolRecord, resolveThreadTool, TOOL_ASK_CAUSE, toolReplyEvent, type RecordedToolReply } from "./recorded-tool";
+import { targetOf } from "../reflex/lanes";
 import { GatherPlan, runGatherPlan, runPureTool, type PureInvokeFn, type UsesMap } from "../reflex/pure-tools";
 
 // What crosses the program's bindings and its `check`, read by shape (shapes.rs), never assumed.
@@ -130,8 +131,13 @@ export type ProgramDeps = {
   beforeSend?: (commit: Extract<ComposerAnswer, { answer: "commit" }>) => void;
   /** Optional hook called whenever Composer emits an `agent` outbox ask (e.g. `agent.read`, `scout.answered`). */
   onAgentAsk?: (ask: { id: string; mission: number; block: string; to: string; type: string; content: Record<string, unknown> }) => void;
-  /** Optional room subscriber: joins each room returned by `load` and forwards messages to `onMessage`. */
-  subscribeRoom?: (room: string, last: number, onMessage: (msg: { room: string; body?: unknown[]; time?: number; visible_at?: number }) => void) => () => void;
+  /** Optional room subscriber: joins each `(instanceId, room)` returned by `load` and forwards messages to `onMessage`. */
+  subscribeRoom?: (
+    room: string,
+    last: number,
+    onMessage: (msg: { room: string; body?: unknown[]; time?: number; visible_at?: number }) => void,
+    opts?: { from?: string; instanceId?: number | null },
+  ) => () => void;
 };
 
 export type RunningProgram = {
@@ -451,7 +457,7 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
   const preparedSaves = versionsOrSingle.length > 1
     ? prepareRestartSaves(deps.db, deps.deploymentId, deps.sectorId, versionsOrSingle.map((v) => v.save))
     : [prepareRestartSave(deps.db, deps.deploymentId, deps.sectorId, versionsOrSingle[0]!.save)];
-  const allRooms = new Map<string, number>();
+  const allRooms = new Map<string, ComposerRooms["rooms"][number]>();
   const usesByHash = new Map<string, UsesMap>();
   for (const [i, v] of versionsOrSingle.entries()) {
     usesByHash.set(v.hash, parseUsesOf(v.file));
@@ -462,7 +468,11 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
     if (loaded.refused && loaded.refused.length > 0) {
       throw new Error(`composer load refused deployment ${deps.deploymentId}: ${loaded.refused.join("; ")}`);
     }
-    for (const r of loaded.rooms) allRooms.set(r.room, Math.max(allRooms.get(r.room) ?? 0, r.last));
+    for (const r of loaded.rooms) {
+      const k = `${r.key ?? ""}\0${r.from ?? ""}\0${r.room}`;
+      const prev = allRooms.get(k);
+      allRooms.set(k, { ...(r.key ? { key: r.key } : {}), ...(r.from ? { from: r.from } : {}), room: r.room, last: Math.max(prev?.last ?? 0, r.last) });
+    }
   }
   const usesFor = (version?: string): UsesMap => {
     if (version) {
@@ -471,7 +481,7 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
     }
     return usesByHash.get(currentVersionHash) ?? {};
   };
-  const loaded = { rooms: [...allRooms.entries()].map(([room, last]) => ({ room, last })) };
+  const loaded = { rooms: [...allRooms.values()] };
 
   const parsedSurface = (() => {
     try {
@@ -768,34 +778,79 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
     await drain();
   };
 
-  // Join every room `load` returned (including `clock.1s`). New rooms from an added version join the same way.
+  // Join every `(instanceId, room)` `load` returned (including `clock.1s`). New rooms from an added version join the same way.
+  // Never deduplicate by bare `r.room`: two orbs of the same venue publish `statement.{thread}` under different `instanceId`s,
+  // and one feed bound under two room keys fans out each message to every declared `key`.
   let evSeq = 0;
-  const subscribed = new Set<string>();
-  const subscribeRooms = (rooms: { room: string; last: number }[]) => {
+  const keysBySub = new Map<string, Set<string | undefined>>();
+  const subscribeRooms = (rooms: ComposerRooms["rooms"]) => {
     if (!deps.subscribeRoom) return;
     for (const r of rooms) {
-      if (subscribed.has(r.room)) continue;
-      subscribed.add(r.room);
+      let instanceId: number | null = null;
+      if (!r.room.startsWith("clock.") && r.from) {
+        try {
+          instanceId = targetOf(deps.db, deps.deploymentId, r.from).instanceId;
+        } catch {
+          instanceId = null;
+        }
+      }
+      const subKey = `${instanceId ?? "host"}:${r.room}`;
+      const existing = keysBySub.get(subKey);
+      if (existing) {
+        existing.add(r.key);
+        continue;
+      }
+      const keys = new Set<string | undefined>([r.key]);
+      keysBySub.set(subKey, keys);
       offs.push(
-        deps.subscribeRoom(r.room, r.last, (msg) => {
-          const id = `room:${r.room}:${++evSeq}`;
-          const ev =
-            r.room.startsWith("clock.")
-              ? { kind: "clock", id, room: r.room, time: msg.time ?? Date.now() }
-              : { kind: "data", id, room: r.room, body: msg.body ?? [], time: msg.time ?? Date.now(), visible_at: msg.visible_at ?? Date.now() };
-          void deliver(ev).catch((err) => {
-            if (stopped) return;
-            console.error(
-              JSON.stringify({
-                at: Date.now(),
-                event: "composer.deliver_error",
-                deployment: deps.deploymentId,
+        deps.subscribeRoom(
+          r.room,
+          r.last,
+          (msg) => {
+            if (r.room.startsWith("clock.")) {
+              const id = `room:${r.room}:${++evSeq}`;
+              void deliver({ kind: "clock", id, room: r.room, time: msg.time ?? Date.now() }).catch((err) => {
+                if (stopped) return;
+                console.error(
+                  JSON.stringify({
+                    at: Date.now(),
+                    event: "composer.deliver_error",
+                    deployment: deps.deploymentId,
+                    room: r.room,
+                    error: err instanceof Error ? err.message : String(err),
+                  }),
+                );
+              });
+              return;
+            }
+            for (const key of keys) {
+              const id = `room:${key ?? r.room}:${++evSeq}`;
+              const ev = {
+                kind: "data",
+                id,
+                ...(key ? { key } : {}),
                 room: r.room,
-                error: err instanceof Error ? err.message : String(err),
-              }),
-            );
-          });
-        })
+                body: msg.body ?? [],
+                time: msg.time ?? Date.now(),
+                visible_at: msg.visible_at ?? Date.now(),
+              };
+              void deliver(ev).catch((err) => {
+                if (stopped) return;
+                console.error(
+                  JSON.stringify({
+                    at: Date.now(),
+                    event: "composer.deliver_error",
+                    deployment: deps.deploymentId,
+                    room: r.room,
+                    ...(key ? { key } : {}),
+                    error: err instanceof Error ? err.message : String(err),
+                  }),
+                );
+              });
+            }
+          },
+          { from: r.from, instanceId },
+        ),
       );
     }
   };

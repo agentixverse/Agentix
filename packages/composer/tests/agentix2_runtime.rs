@@ -338,3 +338,126 @@ fn sys_values_scout_and_journal_note() {
     assert_eq!(outbox[1]["body"]["tool"], json!("sys.scout.ask"));
     assert_eq!(outbox[1]["body"]["scope"], json!("scout"));
 }
+
+#[test]
+fn rooms_round_trip_key_and_from_and_keyed_delivery() {
+    let strat = json!({
+        "agentix": 2,
+        "name": "dual-handle-rooms",
+        "uses": {
+            "main": { "orb": "hsk-chain" },
+            "hedge": { "orb": "hsk-chain" }
+        },
+        "rooms": {
+            "acct_main": { "from": "main", "room": "statement.{thread}", "last": 1 },
+            "acct_hedge": { "from": "hedge", "room": "statement.{thread}", "last": 1 }
+        },
+        "tree": {
+            "id": "root",
+            "kind": "wait",
+            "if": "acct_main.body[0].equity > 100.0 && acct_hedge.body[0].equity > 50.0"
+        }
+    });
+
+    let loaded: Value =
+        serde_json::from_str(&load_with_context(&strat.to_string(), "", &surface(), "{}")).unwrap();
+    let rooms = loaded["rooms"].as_array().unwrap();
+    assert_eq!(rooms.len(), 2, "expected 2 resolved rooms: {loaded}");
+    let main_room = rooms.iter().find(|r| r["key"] == "acct_main").unwrap();
+    let hedge_room = rooms.iter().find(|r| r["key"] == "acct_hedge").unwrap();
+    assert_eq!(
+        *main_room,
+        json!({ "key": "acct_main", "from": "main", "room": "statement.{thread}", "last": 1 })
+    );
+    assert_eq!(
+        *hedge_room,
+        json!({ "key": "acct_hedge", "from": "hedge", "room": "statement.{thread}", "last": 1 })
+    );
+
+    assert_eq!(
+        take(&json!({ "kind": "connection", "id": "m1", "connection": "mission", "body": { "mission": 1 } }).to_string()),
+        ""
+    );
+    let _ = next();
+
+    // Keyed delivery to acct_main updates ONLY acct_main.
+    assert_eq!(
+        take(&json!({
+            "kind": "data",
+            "id": "ev-1",
+            "room": "statement.hsk-chain",
+            "key": "acct_main",
+            "time": 1_700_000_000_000i64,
+            "body": [{ "equity": 200.0 }]
+        }).to_string()),
+        ""
+    );
+    let c1: Value = serde_json::from_str(&next()).unwrap();
+    assert_eq!(c1["save"]["rooms"]["acct_main"]["body"], json!([{ "equity": 200.0 }]));
+    assert!(c1["save"]["rooms"].get("acct_hedge").is_none(), "acct_hedge must not be updated: {c1}");
+    assert_eq!(c1["save"]["missions"]["1"]["node_states"]["root"], json!("listening"));
+
+    // Keyed delivery to acct_hedge updates ONLY acct_hedge, preserving acct_main.
+    assert_eq!(
+        take(&json!({
+            "kind": "data",
+            "id": "ev-2",
+            "room": "statement.hsk-chain",
+            "key": "acct_hedge",
+            "time": 1_700_000_001_000i64,
+            "body": [{ "equity": 75.0 }]
+        }).to_string()),
+        ""
+    );
+    let c2: Value = serde_json::from_str(&next()).unwrap();
+    assert_eq!(c2["save"]["rooms"]["acct_main"]["body"], json!([{ "equity": 200.0 }]));
+    assert_eq!(c2["save"]["rooms"]["acct_hedge"]["body"], json!([{ "equity": 75.0 }]));
+    assert_eq!(c2["save"]["missions"]["1"]["node_states"]["root"], json!("passed"));
+}
+
+#[test]
+fn fallback_unkeyed_data_event_updates_all_aliased_rooms() {
+    let strat = json!({
+        "agentix": 2,
+        "name": "fallback-alias-rooms",
+        "uses": {
+            "main": { "orb": "hsk-chain" },
+            "hedge": { "orb": "hsk-chain" }
+        },
+        "rooms": {
+            "acct_main": { "from": "main", "room": "statement.{thread}", "last": 1 },
+            "acct_hedge": { "from": "hedge", "room": "statement.{thread}", "last": 1 }
+        },
+        "tree": {
+            "id": "root",
+            "kind": "wait",
+            "if": "acct_main.body[0].equity > 100.0 && acct_hedge.body[0].equity > 100.0"
+        }
+    });
+
+    let loaded: Value =
+        serde_json::from_str(&load_with_context(&strat.to_string(), "", &surface(), "{}")).unwrap();
+    assert_eq!(loaded["rooms"].as_array().unwrap().len(), 2);
+
+    assert_eq!(
+        take(&json!({ "kind": "connection", "id": "m1", "connection": "mission", "body": { "mission": 1 } }).to_string()),
+        ""
+    );
+    let _ = next();
+
+    // Unkeyed fallback event (key omitted) must update BOTH acct_main and acct_hedge.
+    assert_eq!(
+        take(&json!({
+            "kind": "data",
+            "id": "ev-fallback",
+            "room": "statement.{thread}",
+            "time": 1_700_000_002_000i64,
+            "body": [{ "equity": 150.0 }]
+        }).to_string()),
+        ""
+    );
+    let c1: Value = serde_json::from_str(&next()).unwrap();
+    assert_eq!(c1["save"]["rooms"]["acct_main"]["body"], json!([{ "equity": 150.0 }]));
+    assert_eq!(c1["save"]["rooms"]["acct_hedge"]["body"], json!([{ "equity": 150.0 }]));
+    assert_eq!(c1["save"]["missions"]["1"]["node_states"]["root"], json!("passed"));
+}
