@@ -230,7 +230,7 @@ export function createRooms(deps: {
      * Joins a room scoped to `instanceId` (or `null` for host rooms): its newest message at once, then each one after (rule 7).
      * `last` is how many items it needs, a whole number from 1, with no default and no cap: a thread that publishes fewer is not wrong (rule 5).
      */
-    subscribe(room: string, o: { last: number; who: Who; name?: string; instanceId?: number | null }, handler: Listening["handler"]): () => void {
+    subscribe(room: string, o: { last: number; who: Who; name?: string; instanceId?: number | null }, handler: Listening["handler"]): (() => void) & { setLast: (last: number) => void } {
       if (!Number.isSafeInteger(o.last) || o.last < 1) throw new RoomRefused(`a listener of ${room} names last, a whole number from 1`);
       const found = find(room);
       if (!found) throw new RoomRefused(`nobody declares the room ${room}`);
@@ -240,10 +240,18 @@ export function createRooms(deps: {
       sayWanted(l.instanceId);
       const m = newest.get(scopeKey(instanceId, room));
       if (m) hand(l, m, instanceId);
-      return () => {
+      // In-place demand update: raise/lower what this listener asks for without leaving/rejoining,
+      // so the newest isn't replayed and `wanted()` (which takes the max over listeners) stays exact.
+      const unsubscribe = () => {
         if (!listening.delete(l)) return;
         sayWanted(l.instanceId);
       };
+      const setLast = (last: number) => {
+        if (!Number.isSafeInteger(last) || last < 1) throw new RoomRefused(`a listener of ${room} names last, a whole number from 1`);
+        l.last = last;
+        sayWanted(l.instanceId);
+      };
+      return Object.assign(unsubscribe, { setLast });
     },
 
     /**

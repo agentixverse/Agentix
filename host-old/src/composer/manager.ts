@@ -101,7 +101,7 @@ export function createComposerManager(deps: {
           subscribeRoom: rm
             ? (room, last, onMessage, opts) =>
                 rm.subscribe(room, { last, who: "host", instanceId: opts?.instanceId ?? null, name: `composer:${dep.id}` }, (m) => {
-                  if ("body" in m) onMessage({ room: m.room, body: m.body, time: m.time, visible_at: m.visible_at });
+                  if ("body" in m) onMessage({ room: m.room, body: m.body, time: m.time, visible_at: m.visible_at, sent: m.sent });
                 })
             : undefined,
           onRefused: (r) => {
@@ -178,6 +178,20 @@ export function createComposerManager(deps: {
         deps.log("composer.upgraded", { deployment: dep.id, version: current.hash });
       } catch (err) {
         deps.log("composer.upgrade_failed", { deployment: dep.id, reason: err instanceof Error ? err.message : String(err) });
+      }
+    }
+    // Room lifecycle reconciliation: a deliberately stopped binding detaches its lane (siblings keep running),
+    // and a genuinely broken one surfaces as an actionable start-failed issue naming handle/reason.
+    for (const dep of active) {
+      const prog = running.get(dep.id);
+      if (!prog) continue;
+      try {
+        await prog.syncRooms();
+        resolveStartFailedIssue(d, dep.id);
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : String(err);
+        deps.log("composer.rooms_failed", { deployment: dep.id, error: reason });
+        openStartFailedIssue(d, { id: dep.id, sector_id: dep.sector_id }, reason);
       }
     }
   }

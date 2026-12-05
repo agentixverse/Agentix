@@ -32,6 +32,10 @@ pub struct DataEvent {
     pub room: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
+    /// Source handle the host resolved this key from (`uses` capability). Lets a broadcast reach only
+    /// the versions whose key declares the same source: `v1.prices` from `main` never lands in `v2.prices` from `hedge`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body: Option<Vec<Value>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

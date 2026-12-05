@@ -321,17 +321,28 @@ impl Program {
                 if let Some(body) = d.body {
                     let as_of = d.time.unwrap_or(self.now);
                     if let Some(k) = d.key {
-                        self.rooms.insert(k.clone(), RoomData { body, as_of });
-                        fresh_rooms.insert(k);
+                        // A keyed event lands only under keys this version aliases to the event's room, so a key
+                        // reused on another source in another version never mixes into this version. The body is
+                        // truncated to this version's declared window for the key (per-version `last`).
+                        // The event's source handle must also match this version's key: `v1.prices` from `main`
+                        // and `v2.prices` from `hedge` publish the same room, so room+key alone can't separate them.
+                        if alias_covers(&self.room_aliases, &d.room, &k) {
+                            if let Some(spec) = self.strategy.rooms.get(&k) {
+                                if d.from.as_deref().is_none_or(|f| f == spec.from) {
+                                    let mut body = body;
+                                    body.truncate(spec.last as usize);
+                                    self.rooms.insert(k.clone(), RoomData { body, as_of });
+                                    fresh_rooms.insert(k);
+                                }
+                            }
+                        }
                     } else if let Some(keys) = self.room_aliases.get(&d.room) {
                         for k in keys {
-                            self.rooms.insert(
-                                k.clone(),
-                                RoomData {
-                                    body: body.clone(),
-                                    as_of,
-                                },
-                            );
+                            let mut body = body.clone();
+                            if let Some(spec) = self.strategy.rooms.get(k) {
+                                body.truncate(spec.last as usize);
+                            }
+                            self.rooms.insert(k.clone(), RoomData { body, as_of });
                             fresh_rooms.insert(k.clone());
                         }
                     } else {
@@ -1362,6 +1373,25 @@ fn assets_word(list: &[String]) -> String {
         .map(|a| a.replace('%', "%25").replace('-', "%2D").replace('.', "%2E").replace('*', "%2A"))
         .collect::<Vec<_>>()
         .join("-")
+}
+
+/// Whether this version aliases `key` to `room`: exact, or under a `{hole}` pattern such as
+/// `statement.{thread}` covering the host-resolved `statement.hsk-chain`.
+fn alias_covers(aliases: &BTreeMap<String, Vec<String>>, room: &str, key: &str) -> bool {
+    aliases.iter().any(|(alias, keys)| {
+        if !keys.iter().any(|k| k == key) {
+            return false;
+        }
+        if alias == room {
+            return true;
+        }
+        let a: Vec<&str> = alias.split('.').collect();
+        let r: Vec<&str> = room.split('.').collect();
+        a.len() == r.len()
+            && a.iter().zip(&r).all(|(p, w)| {
+                (p.starts_with('{') && p.ends_with('}')) || p == w
+            })
+    })
 }
 
 fn resolve_room_pattern(

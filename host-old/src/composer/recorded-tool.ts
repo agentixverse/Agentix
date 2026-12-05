@@ -4,6 +4,29 @@ import type { UsesMap } from "../reflex/pure-tools";
 
 export const TOOL_ASK_CAUSE = "v2:tool:";
 
+/** Operations the host routes to the Door, by the tool name in the ask (`<scope>.<op>`), never by the guest's
+ * `money` flag: the flag is the guest's word for it, the operation is the host's. `transfer` is included so a
+ * money operation never even attempts the Bus; the live bridge implements trade/amend/cancel/close and refuses
+ * the rest, so `transfer` stays fail-closed at the Door until the Door supports it. */
+export const DOOR_OPS = new Set(["trade", "amend", "cancel", "close", "transfer"]);
+
+export const doorOpOf = (tool: string): string => tool.split(".").pop() ?? tool;
+
+export const isDoorTool = (tool: string): boolean => !tool.startsWith("sys.") && DOOR_OPS.has(doorOpOf(tool));
+
+/** How one V2 tool ask is routed, by operation and the guest flag (`null` tool = the body names no operation):
+ * door operations always go to the Door, even with the flag false; an affirmative flag on any other operation
+ * is a conflicting flag (`conflict`: refuse with no effect, never the Bus and never the Door); other operations
+ * go to the bound Bus. Callers route host/agent asks (`sys.*`, scout/user/journal) themselves. */
+export type ToolAskRoute = "door" | "conflict" | "bus" | "unknown";
+
+export function routeToolAsk(tool: string | null, money: boolean | undefined): ToolAskRoute {
+  if (tool === null) return "unknown";
+  if (isDoorTool(tool)) return "door";
+  if (money === true) return "conflict";
+  return "bus";
+}
+
 export const RecordedToolReply = z.discriminatedUnion("status", [
   z.strictObject({ version: z.literal(2), status: z.literal("done"), value: z.json() }),
   z.strictObject({ version: z.literal(2), status: z.literal("failed"), error: z.strictObject({ kind: z.string(), message: z.string() }) }),

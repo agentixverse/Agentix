@@ -6,7 +6,7 @@ import { journalRefusal, Refused, refusalOfAsk } from "../trading/door";
 import { fillsOf, type By } from "../trading/journal";
 import { baseOf, Exit, readTrade, TradeRefused } from "../modes";
 import { ACTION_FINAL } from "../lifecycle/machines";
-import { lanesOf } from "../reflex/lanes";
+import { lanesOf, targetOf } from "../reflex/lanes";
 import { ExpectationTable, measureApplies, type Measure } from "../trading/expectations";
 import { AssetList } from "../modes/assets";
 import { filledOf, getAction, positionOf, tradeOf, type Action } from "../trading/positions";
@@ -304,6 +304,15 @@ export function createDoorBridge(deps: { db: Database; trading: Trading; deploym
     return { lane, mode, coin: coin.data };
   };
 
+  // An order handle may only be amended or cancelled by the mission that minted it, on the orb the addressed
+  // lane currently binds (resolved with `targetOf`, the same eligibility check every dispatch runs). Settled
+  // handles asked by their own mission still answer from the record below; anyone else is refused before
+  // anything is dispatched.
+  const requireOwned = (entry: HandleEntry, ask: DoorAsk) => {
+    const target = targetOf(deps.db, deps.deploymentId, ask.to);
+    if (entry.missionId !== ask.mission || entry.orbId !== target.orbId) throw new Unsendable(`order handle ${entry.handle} does not belong to this mission on this orb`);
+  };
+
   const toOrderHandle = (entry: HandleEntry, report: DoorReport): OrderHandle => {
     const state = handleStateOf(report.status);
     entry.state = state;
@@ -440,6 +449,7 @@ export function createDoorBridge(deps: { db: Database; trading: Trading; deploym
     const { handle, trigger_price, price, qty } = parsed.data;
     const entry = handles.byHandle.get(handle);
     if (!entry) throw new Unsendable(`unknown order handle ${handle}`);
+    requireOwned(entry, ask);
 
     const run = async (): Promise<DoorReport> => {
       const current = getAction(deps.db, entry.actionId);
@@ -491,6 +501,7 @@ export function createDoorBridge(deps: { db: Database; trading: Trading; deploym
     if (!parsed.success) throw new Unsendable(`invalid cancel input: ${parsed.error.issues[0]?.message ?? "wrong shape"}`);
     const entry = handles.byHandle.get(parsed.data.handle);
     if (!entry) throw new Unsendable(`unknown order handle ${parsed.data.handle}`);
+    requireOwned(entry, ask);
 
     const run = async (): Promise<DoorReport> => {
       const current = getAction(deps.db, entry.actionId);

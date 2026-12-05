@@ -13,7 +13,7 @@ import { DEPLOYMENT_HELD, MISSION_OPEN } from "../lifecycle/machines";
 import { deploymentProgram, deploymentVersions, fileHash, readVersionSaves, writeSave as persistSave, writeVersionSave } from "./store";
 import { CheckAnswer, composerCheck } from "./wasm";
 import { deploymentSystem } from "./system";
-import { boundedToolRecord, resolveThreadTool, TOOL_ASK_CAUSE, toolReplyEvent, type RecordedToolReply } from "./recorded-tool";
+import { boundedToolRecord, resolveThreadTool, routeToolAsk, TOOL_ASK_CAUSE, toolReplyEvent, type RecordedToolReply } from "./recorded-tool";
 import { targetOf } from "../reflex/lanes";
 import { GatherPlan, runGatherPlan, runPureTool, type PureInvokeFn, type UsesMap } from "../reflex/pure-tools";
 
@@ -90,9 +90,6 @@ function parseUsesOf(file: string): UsesMap {
   }
 }
 
-function isOrbScope(scope: string, uses: UsesMap): boolean {
-  return typeof uses[scope]?.orb === "string";
-}
 
 const HOST: By = { kind: "host" };
 const COMPOSER: By = { kind: "composer" };
@@ -135,9 +132,9 @@ export type ProgramDeps = {
   subscribeRoom?: (
     room: string,
     last: number,
-    onMessage: (msg: { room: string; body?: unknown[]; time?: number; visible_at?: number }) => void,
+    onMessage: (msg: { room: string; body?: unknown[]; time?: number; visible_at?: number; sent?: number }) => void,
     opts?: { from?: string; instanceId?: number | null },
-  ) => () => void;
+  ) => (() => void) & { setLast?: (last: number) => void };
 };
 
 export type RunningProgram = {
@@ -147,6 +144,8 @@ export type RunningProgram = {
   readonly currentVersionHash: string;
   /** Loads one more version beside the live ones (F1): new missions start it, old missions keep theirs. No restart. */
   addVersion: (version: { hash: string; file: string; surface: string; save?: string | null }) => Promise<void>;
+  /** Re-plans room subscriptions against live bindings + loaded versions (manager `sync()`): stopped lanes detach, broken ones throw naming handle/reason. */
+  syncRooms: () => Promise<void>;
   /** Delivers an event to `take` and drains the cycle (`next` / `gather` / `commit` / `refused`). */
   deliver: (event: unknown) => Promise<void>;
   /** Drains any pending work (e.g. `resend` outbox after restart). */
@@ -353,10 +352,6 @@ function skipClosed(db: Database, sectorId: number, ask: { id: string; mission: 
 export const HOST_HANDLES = ["scout", "user", "journal"] as const;
 export const isHostHandle = (name: string): boolean => (HOST_HANDLES as readonly string[]).includes(name);
 
-function isDoorTo(to: string): boolean {
-  // The door is the one `to` that is neither the scout, nor you, nor the journal: it takes an order.
-  return !isHostHandle(to);
-}
 
 function alreadyJournaled(db: Database, sectorId: number, cause: string): boolean {
   return !!db.query("SELECT 1 FROM journal WHERE sector_id = ? AND cause = ? LIMIT 1").get(sectorId, cause);
@@ -394,7 +389,7 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
   }
 
   const sentAskIds = new Set<string>();
-  const offs: (() => void)[] = [];
+  const subs = new Map<string, { off: (() => void) & { setLast?: (last: number) => void }; last: number; keys: Map<string | undefined, { last: number; from?: string }[]>; lastSent?: number }>();
   let stopped = false;
 
   const handle = await spawnComposer({
@@ -649,10 +644,13 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
           if (sentAskIds.has(ask.id)) continue;
           sentAskIds.add(ask.id);
           const v2Body = V2AskBody.safeParse(ask.body);
-          const isMoneyAsk = v2Body.success
-            ? v2Body.data.money === true || isOrbScope(ask.to, uses)
-            : isDoorTo(ask.to);
-          const isAgentAsk = !isMoneyAsk && (isHostHandle(ask.to) || (v2Body.success && v2Body.data.tool.startsWith("sys.")));
+          // Routed by operation (`<scope>.<op>`), never by orb scope: door operations go to the bound-orb Door
+          // even with the guest flag false; an affirmative flag on any other operation is a conflict and is
+          // refused with no effect (never the Bus, never the Door); other operations go to the bound Bus.
+          const route = routeToolAsk(v2Body.success ? v2Body.data.tool : null, v2Body.success ? v2Body.data.money : undefined);
+          const isMoneyAsk = route === "door";
+          const isConflictAsk = route === "conflict";
+          const isAgentAsk = !isMoneyAsk && !isConflictAsk && (isHostHandle(ask.to) || (v2Body.success && v2Body.data.tool.startsWith("sys.")));
           // A pause or a kill may have closed the mission since the commit (D6). Its ask is not sent: it goes on
           // the sector's record, and the rest of the outbox, other missions' exits among them, still goes. A door
           // ask that already made an action is a replay: the door answers it from the record (runtime rule 8).
@@ -690,6 +688,11 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
             const takeErr = await guard(() => handle.take(connEvent));
             if (takeErr === undefined) return;
             if (typeof takeErr === "string" && takeErr.length > 0) throw new Error(`composer take(door) refused: ${takeErr}`);
+          } else if (isConflictAsk) {
+            // Affirmative `money` on a non-door operation: refused, no binding is invoked, nothing is sent.
+            const takeErr = await guard(() => handle.take({ kind: "connection", id: `tool:${ask.id}`, connection: ask.to, time: Date.now(), error: { kind: "refused", message: `the ask names a conflicting money flag for ${v2Body.success ? v2Body.data.tool : "unknown"}`, ask: ask.id } }));
+            if (takeErr === undefined) return;
+            if (typeof takeErr === "string" && takeErr.length > 0) throw new Error(`composer take(conflict) refused: ${takeErr}`);
           } else if (isAgentAsk) {
             const sent = await guard(() => handle.callBinding("agent", ask));
             if (sent === undefined) return;
@@ -726,8 +729,11 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
             if (takeErr === undefined) return;
             if (typeof takeErr === "string" && takeErr.length > 0) throw new Error(`composer take(tool) refused: ${takeErr}`);
           } else {
-            const sent = await guard(() => handle.callBinding("agent", ask));
-            if (sent === undefined) return;
+            // Names no tool operation (and isn't a host ask): no binding is invoked and no old body shape is
+            // guessed. The block is refused exactly as a door refusal reaches it.
+            const takeErr = await guard(() => handle.take({ kind: "connection", id: `tool:${ask.id}`, connection: ask.to, time: Date.now(), error: { kind: "refused", message: "the ask names no tool operation", ask: ask.id } }));
+            if (takeErr === undefined) return;
+            if (typeof takeErr === "string" && takeErr.length > 0) throw new Error(`composer take(unrouted) refused: ${takeErr}`);
           }
         }
         // 3. Raise `close_failed` kill once per mission and open an issue via `syncIssues`.
@@ -778,84 +784,132 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
     if (typeof err === "string" && err.length > 0) throw new Error(`composer take refused: ${err}`);
     await drain();
   };
-
-  // Join every `(instanceId, room)` `load` returned (including `clock.1s`). New rooms from an added version join the same way.
-  // Never deduplicate by bare `r.room`: two orbs of the same venue publish `statement.{thread}` under different `instanceId`s,
-  // and one feed bound under two room keys fans out each message to every declared `key`.
   let evSeq = 0;
-  const keysBySub = new Map<string, Set<string | undefined>>();
-  const subscribeRooms = (rooms: ComposerRooms["rooms"]) => {
-    if (!deps.subscribeRoom) return;
+  // Room subscriptions, reconciled against `deployment_bindings` and the loaded versions' rooms.
+  // Grouping is by (instance, room): one subscription serves every key on the pair, asking the producer for
+  // the largest `last` any key wants; each key still receives its own newest-first window.
+  //  - Clock rooms always join the host scope.
+  //  - A deliberately stopped handle (`stopped_at`) is left out entirely: its lane detaches, siblings keep running.
+  //  - A genuinely broken handle throws here, naming the handle and the reason (targetOf's message), before
+  //    anything is (un)subscribed: the caller turns it into an actionable `start_failed` issue, never a host-scope join.
+  type RoomGroup = { instanceId: number | null; room: string; clock: boolean; from?: string; keys: Map<string | undefined, { last: number; from?: string }[]> };
+  const groupLast = (g: RoomGroup) => Math.max(0, ...[...g.keys.values()].flat().map((e) => e.last));
+  const planGroups = (rooms: ComposerRooms["rooms"]): Map<string, RoomGroup> => {
+    const groups = new Map<string, RoomGroup>();
     for (const r of rooms) {
       let instanceId: number | null = null;
       if (!r.room.startsWith("clock.") && r.from) {
         try {
           instanceId = targetOf(deps.db, deps.deploymentId, r.from).instanceId;
-        } catch {
-          instanceId = null;
+        } catch (err) {
+          const stopped = row(z.object({ stopped_at: z.number().nullable() }), deps.db.query("SELECT stopped_at FROM deployment_bindings WHERE deployment_id = ? AND handle = ?").get(deps.deploymentId, r.from));
+          if (stopped && stopped.stopped_at !== null) continue; // deliberate stop: detach this lane
+          throw new Error(err instanceof Error ? err.message : String(err));
         }
       }
       const subKey = `${instanceId ?? "host"}:${r.room}`;
-      const existing = keysBySub.get(subKey);
-      if (existing) {
-        existing.add(r.key);
-        continue;
+      let g = groups.get(subKey);
+      if (!g) {
+        g = { instanceId, room: r.room, clock: r.room.startsWith("clock."), from: r.from, keys: new Map() };
+        groups.set(subKey, g);
       }
-      const keys = new Set<string | undefined>([r.key]);
-      keysBySub.set(subKey, keys);
-      offs.push(
-        deps.subscribeRoom(
-          r.room,
-          r.last,
-          (msg) => {
-            if (r.room.startsWith("clock.")) {
-              const id = `room:${r.room}:${++evSeq}`;
-              void deliver({ kind: "clock", id, room: r.room, time: msg.time ?? Date.now() }).catch((err) => {
-                if (stopped) return;
-                console.error(
-                  JSON.stringify({
-                    at: Date.now(),
-                    event: "composer.deliver_error",
-                    deployment: deps.deploymentId,
-                    room: r.room,
-                    error: err instanceof Error ? err.message : String(err),
-                  }),
-                );
-              });
-              return;
-            }
-            for (const key of keys) {
-              const id = `room:${key ?? r.room}:${++evSeq}`;
-              const ev = {
-                kind: "data",
-                id,
-                ...(key ? { key } : {}),
-                room: r.room,
-                body: msg.body ?? [],
-                time: msg.time ?? Date.now(),
-                visible_at: msg.visible_at ?? Date.now(),
-              };
-              void deliver(ev).catch((err) => {
-                if (stopped) return;
-                console.error(
-                  JSON.stringify({
-                    at: Date.now(),
-                    event: "composer.deliver_error",
-                    deployment: deps.deploymentId,
-                    room: r.room,
-                    ...(key ? { key } : {}),
-                    error: err instanceof Error ? err.message : String(err),
-                  }),
-                );
-              });
-            }
-          },
-          { from: r.from, instanceId },
-        ),
-      );
+      const list = g.keys.get(r.key) ?? [];
+      const entry = list.find((e) => e.from === r.from);
+      if (entry) entry.last = Math.max(entry.last, r.last); // same (key, source) across versions: deepest window wins for the producer
+      else list.push({ last: r.last, ...(r.from ? { from: r.from } : {}) });
+      g.keys.set(r.key, list);
+    }
+    return groups;
+  };
+  type Sub = { off: (() => void) & { setLast?: (last: number) => void }; last: number; keys: Map<string | undefined, { last: number; from?: string }[]>; lastSent?: number };
+  const joinGroup = (subKey: string, g: RoomGroup) => {
+    if (!deps.subscribeRoom) return;
+    const sub: Sub = { off: () => {}, last: groupLast(g), keys: g.keys };
+    sub.off = deps.subscribeRoom(
+      g.room,
+      sub.last,
+      (msg) => {
+        // The router's `sent` is strictly increasing per (instance, room): a replayed newest carries a
+        // `sent` we've already delivered. Skip it (time alone could repeat); never skip anything newer.
+        if (msg.sent !== undefined) {
+          if (sub.lastSent !== undefined && msg.sent <= sub.lastSent) return;
+          sub.lastSent = msg.sent;
+        }
+        if (g.clock) {
+          const id = `room:${g.room}:${++evSeq}`;
+          void deliver({ kind: "clock", id, room: g.room, time: msg.time ?? Date.now() }).catch((err) => {
+            if (stopped) return;
+            console.error(
+              JSON.stringify({
+                at: Date.now(),
+                event: "composer.deliver_error",
+                deployment: deps.deploymentId,
+                room: g.room,
+                error: err instanceof Error ? err.message : String(err),
+              }),
+            );
+          });
+          return;
+        }
+        for (const [key, entries] of sub.keys) {
+          for (const entry of entries) {
+            const id = `room:${key ?? g.room}:${++evSeq}`;
+            void deliver({
+              kind: "data",
+              id,
+              ...(key ? { key } : {}),
+              ...(entry.from ? { from: entry.from } : {}),
+              room: g.room,
+              body: (msg.body ?? []).slice(0, entry.last),
+              time: msg.time ?? Date.now(),
+              visible_at: msg.visible_at ?? Date.now(),
+            }).catch((err) => {
+              if (stopped) return;
+              console.error(
+                JSON.stringify({
+                  at: Date.now(),
+                  event: "composer.deliver_error",
+                  deployment: deps.deploymentId,
+                  room: g.room,
+                  ...(key ? { key } : {}),
+                  error: err instanceof Error ? err.message : String(err),
+                }),
+              );
+            });
+          }
+        }
+      },
+      { from: g.from, instanceId: g.instanceId },
+    );
+    subs.set(subKey, sub);
+  };
+  const reconcileRooms = (desired: Map<string, RoomGroup>) => {
+    for (const [subKey, sub] of [...subs.entries()]) {
+      if (!desired.has(subKey)) {
+        sub.off(); // lane stopped/re-bound/removed: detach, siblings keep running
+        subs.delete(subKey);
+      }
+    }
+    for (const [subKey, g] of desired) {
+      const existing = subs.get(subKey);
+      const maxLast = groupLast(g);
+      if (!existing) {
+        joinGroup(subKey, g);
+      } else {
+        existing.keys = g.keys; // adopt the windows in place; delivery slices per key
+        if (maxLast !== existing.last) {
+          existing.last = maxLast;
+          if (existing.off.setLast) {
+            existing.off.setLast(maxLast); // in-place: no leave/rejoin, no replay
+          } else {
+            existing.off();
+            joinGroup(subKey, g);
+          }
+        }
+      }
     }
   };
-  subscribeRooms(loaded.rooms);
+  reconcileRooms(planGroups(loaded.rooms));
 
   const addVersion = async (version: { hash: string; file: string; surface: string; save?: string | null }) => {
     if (stopped) return;
@@ -869,11 +923,37 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
     if (loadedVersion.refused && loadedVersion.refused.length > 0) {
       throw new Error(`composer load refused upgraded file for deployment ${deps.deploymentId}: ${loadedVersion.refused.join("; ")}`);
     }
+    // Stage the merged rooms and validate live bindings BEFORE mutating `allRooms`:
+    // a broken handle in the new version refuses here (naming handle/reason) without polluting later `syncRooms()`.
+    const nextRooms = new Map(allRooms);
+    for (const r of loadedVersion.rooms) {
+      const k = `${r.key ?? ""}\0${r.from ?? ""}\0${r.room}`;
+      const prev = nextRooms.get(k);
+      nextRooms.set(k, { ...(r.key ? { key: r.key } : {}), ...(r.from ? { from: r.from } : {}), room: r.room, last: Math.max(prev?.last ?? 0, r.last) });
+    }
+    const desired = planGroups([...nextRooms.values()]);
+    allRooms.clear();
+    for (const [k, v] of nextRooms) allRooms.set(k, v);
     currentVersionHash = version.hash;
     usesByHash.set(version.hash, parseUsesOf(version.file));
-    subscribeRooms(loadedVersion.rooms);
+    reconcileRooms(desired);
     // The new version starts fresh; drain so any held data wakes it in this loop, not on the next tick.
     await drain();
+  };
+
+  // Re-plan from the loaded versions' rooms against the live bindings (manager `sync()` calls this each pass):
+  // a deliberately stopped lane detaches here; a genuinely broken one throws naming handle/reason.
+  const syncRooms = async () => {
+    if (stopped) return;
+    try {
+      reconcileRooms(planGroups([...allRooms.values()]));
+    } catch (err) {
+      // Corruption (e.g. a missing binding): detach every old listener first, so nothing keeps
+      // delivering after the broken lane surfaces as an actionable issue. Repair re-joins on the next pass.
+      for (const sub of subs.values()) sub.off();
+      subs.clear();
+      throw err;
+    }
   };
 
   // Drain immediately on start/restart so any `resend` outbox is sent once.
@@ -884,17 +964,20 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
     rooms: loaded.rooms,
     get currentVersionHash() { return currentVersionHash; },
     addVersion,
+    syncRooms,
     deliver,
     drain,
     async stop() {
       stopped = true;
-      for (const off of offs.splice(0)) off();
+      for (const sub of subs.values()) sub.off();
+      subs.clear();
       await handle.stop();
     },
   };
   } catch (err) {
     stopped = true;
-    for (const off of offs.splice(0)) off();
+    for (const sub of subs.values()) sub.off();
+    subs.clear();
     await handle.stop().catch(() => {});
     throw err;
   }

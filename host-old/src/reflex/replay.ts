@@ -24,7 +24,7 @@ import type { Quote } from "../threads/market";
 import { notional } from "../threads/kit/fill.js";
 import { GatherPlan, runGatherPlan, runPureTool, type UsesMap } from "./pure-tools";
 import { resolveRoomPattern } from "./lanes";
-import { RecordedToolReply, resolveThreadTool, TOOL_ASK_CAUSE, toolReplyEvent } from "../composer/recorded-tool";
+import { routeToolAsk, RecordedToolReply, resolveThreadTool, TOOL_ASK_CAUSE, toolReplyEvent } from "../composer/recorded-tool";
 
 const SurfaceTools = z.looseObject({
   tools: z.record(z.string(), z.looseObject({ pure: z.boolean().optional() })).optional(),
@@ -842,6 +842,14 @@ type DoorReply = {
         refused.push({ at: lastEventAt, step: "kind", reason });
         return { ask: ask.id, status: "refused", reason, error: { kind: "refused", message: reason } };
       }
+      // The handle must belong to the asking mission (live parity: the bridge checks mission and orb; replay
+      // has one orb, so the mission check is the whole of it). Settled handles asked by their own mission
+      // still answer from the record below.
+      if (h.mission !== ask.mission) {
+        const reason = `order handle ${h.handle} does not belong to this mission`;
+        refused.push({ at: lastEventAt, step: "kind", reason });
+        return { ask: ask.id, status: "refused", reason, error: { kind: "refused", message: reason } };
+      }
       if (h.state === "cancelled" || h.state === "filled") {
         return { ask: ask.id, status: "done", value: { handle: h.handle, state: h.state, filled_qty: h.filledQty, at: lastEventAt } };
       }
@@ -862,6 +870,11 @@ type DoorReply = {
       const h = replayHandles.get(parsed.data.handle);
       if (!h) {
         const reason = `unknown order handle ${parsed.data.handle}`;
+        refused.push({ at: lastEventAt, step: "kind", reason });
+        return { ask: ask.id, status: "refused", reason, error: { kind: "refused", message: reason } };
+      }
+      if (h.mission !== ask.mission) {
+        const reason = `order handle ${h.handle} does not belong to this mission`;
         refused.push({ at: lastEventAt, step: "kind", reason });
         return { ask: ask.id, status: "refused", reason, error: { kind: "refused", message: reason } };
       }
@@ -1557,11 +1570,6 @@ type DoorReply = {
   const takeConnection = (connection: string, body: unknown, id: string) => take({ kind: "connection", id, connection, body });
 
   const fileUses = batch.file ? usesMapOf(batch.file) : {};
-  const isMoneyOp = (tool: string): boolean => {
-    const dot = tool.lastIndexOf(".");
-    const op = dot >= 0 ? tool.slice(dot + 1) : tool;
-    return op === "trade" || op === "amend" || op === "cancel" || op === "close";
-  };
 
   const recordedToolRows = new Map<string, RecordedToolRow | null>();
   for (const row of batch.recordedTools ?? []) {
@@ -1592,6 +1600,14 @@ type DoorReply = {
   const handleCommit = async (ans: { answer?: string; outbox?: Ask[] }) => {
     for (const ask of ans.outbox ?? []) {
       const v2 = ReplayV2Body.safeParse(ask.body ?? {});
+      // Routed by operation and the guest flag, exactly as live (recorded-tool `routeToolAsk`): door operations
+      // go to the replay door even with the flag false; an affirmative flag on any other operation is a conflict
+      // and is refused here with no effect, never a recorded reply and never the door.
+      const route = routeToolAsk(v2.success ? v2.data.tool : null, v2.success ? v2.data.money : undefined);
+      if (route === "conflict") {
+        take({ kind: "connection", id: ask.id, connection: ask.to, error: { kind: "refused", message: `the ask names a conflicting money flag for ${v2.success ? v2.data.tool : "unknown"}`, ask: ask.id } });
+        continue;
+      }
       // A strategy's note in a test is part of the calculation, not the record: it is dropped, and nothing waits on it.
       if (ask.to === "journal" && (ask.body as { type?: unknown } | undefined)?.type === "note") continue;
       if (ask.to === "scout" || ask.to === "journal" || ask.to === "user" || (v2.success && v2.data.tool.startsWith("sys."))) {
@@ -1611,7 +1627,8 @@ type DoorReply = {
         }
         continue;
       }
-      if (v2.success && !v2.data.money && !isMoneyOp(v2.data.tool)) {
+      // Non-door operations wait for their recorded replies (or run pure), never the door.
+      if (v2.success && route === "bus") {
         const tool = resolveThreadTool(v2.data.tool, fileUses);
         if (fileUses[ask.to]?.in_test === "block") throw new Error(`${v2.data.tool} is blocked by in_test`);
         const input = v2.data.input ?? {};
