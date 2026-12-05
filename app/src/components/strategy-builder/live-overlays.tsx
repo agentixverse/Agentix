@@ -22,6 +22,8 @@ import {
   undeployDeploymentRequest,
   type HostDeployment,
 } from "@/api/hooks/use-deployments";
+import { asStaleApprovalConflict, useWiringPreview, type WiringDiff } from "@/api/hooks/use-wiring";
+import { WiringDiffView, WiringInspector } from "./wiring-inspector";
 import {
   acceptBalancesRequest,
   issueDismissRequest,
@@ -323,12 +325,14 @@ function DeployModal({
   const setOrbId = (next: number) => setLaneOrbs((prev) => ({ ...prev, [primaryHandle]: next }));
   const [secondaryOrbId, setSecondaryOrbId] = React.useState<number>(0);
   const [pending, setPending] = React.useState<HostDeployment | null>(null);
+  const [approveDiff, setApproveDiff] = React.useState<WiringDiff | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     if (open) {
       setPending(null);
+      setApproveDiff(null);
       setError(null);
     }
   }, [open]);
@@ -378,6 +382,21 @@ function DeployModal({
     }
     return out;
   };
+
+  const previewInput = React.useMemo(
+    () => ({
+      file: JSON.stringify(doc),
+      version_id: versionId,
+      sector_id: sectorId,
+      orb_id: isDataOnly ? undefined : (orbId || undefined),
+      lanes: buildLanesPayload(),
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [doc, versionId, sectorId, isDataOnly, orbId, laneOrbs, orbHandles, primaryHandle],
+  );
+  const previewQuery = useWiringPreview(previewInput, open && !pending);
+  const preview = previewQuery.data ?? null;
+  const previewBlocked = preview !== null && !preview.ready_to_deploy;
 
   const handleCreate = async () => {
     if (!allHandlesBound) return;
@@ -449,9 +468,17 @@ function DeployModal({
       const approved = await approveDeploymentRequest(pending.id, pending.values_hash);
       onDeployed(approved);
       setPending(null);
+      setApproveDiff(null);
       onClose();
     } catch (err) {
-      setError(getApiErrorMessage(err, "Request failed"));
+      const conflict = asStaleApprovalConflict(err);
+      if (conflict) {
+        if (conflict.fresh) setPending(conflict.fresh);
+        setApproveDiff(conflict.diff ?? null);
+        setError(conflict.error);
+      } else {
+        setError(getApiErrorMessage(err, "Request failed"));
+      }
     } finally {
       setBusy(false);
     }
@@ -635,6 +662,21 @@ function DeployModal({
                 Draft strategy will be saved automatically on launch.
               </div>
             ) : null}
+            {preview ? (
+              <div className="space-y-2" data-testid="deploy-wiring-preview">
+                <WiringInspector wiring={preview.wiring} compact title="Wiring preview" />
+                {preview.blockers.length > 0 ? (
+                  <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-2.5 text-[12px] text-amber-800 dark:text-amber-200" data-testid="deploy-wiring-blockers">
+                    <div className="font-semibold">Resolve before deploying:</div>
+                    <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                      {preview.blockers.map((b, i) => (
+                        <li key={`${i}-${b}`}>{b}</li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
             {error ? <div className="rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-[12px] text-red-600 dark:text-red-300">{error}</div> : null}
             <div className="flex justify-end gap-2 pt-1">
               <button type="button" onClick={onClose} className="rounded-xl border border-border/80 bg-card px-3.5 py-2 text-xs font-medium transition-[background-color,transform] duration-150 hover:bg-muted/60 active:scale-[0.97]">
@@ -642,7 +684,7 @@ function DeployModal({
               </button>
               <button
                 type="button"
-                disabled={busy || !allHandlesBound}
+                disabled={busy || !allHandlesBound || previewBlocked}
                 onClick={handleCreate}
                 className="rounded-xl border border-border/80 bg-card px-3.5 py-2 text-xs font-medium transition-[background-color,transform] duration-150 hover:bg-muted/60 active:scale-[0.97] disabled:opacity-40"
               >
@@ -650,7 +692,7 @@ function DeployModal({
               </button>
               <button
                 type="button"
-                disabled={busy || !allHandlesBound}
+                disabled={busy || !allHandlesBound || previewBlocked}
                 onClick={handleLaunchFreestyle}
                 className="rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-[0_1px_2px_rgba(0,0,0,0.08),0_6px_16px_-6px_oklch(0.64_0.17_36/0.45)] transition-[opacity,transform] duration-150 hover:opacity-92 active:scale-[0.97] disabled:opacity-40"
                 data-testid="deploy-launch-freestyle-submit"
@@ -698,6 +740,8 @@ function DeployModal({
                 </div>
               ) : null}
             </div>
+            {approveDiff ? <WiringDiffView diff={approveDiff} title="Wiring changed since preview — review again" /> : null}
+            {pending.wiring ? <WiringInspector wiring={pending.wiring} compact title="Wiring to approve" /> : null}
             {error ? <div className="rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-[12px] text-red-600 dark:text-red-300">{error}</div> : null}
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setPending(null)} className="rounded-xl border border-border/80 bg-card px-3.5 py-2 text-xs font-medium transition-[background-color,transform] duration-150 hover:bg-muted/60 active:scale-[0.97]">
@@ -720,26 +764,63 @@ function DeployModal({
 }
 
 function UpgradeModal({ open, onClose, deployment, onRefreshLive }: { open: boolean; onClose: () => void; deployment: HostDeployment | null; onRefreshLive: () => void }) {
+  const [held, setHeld] = React.useState<HostDeployment | null>(null);
+  const [conflictDiff, setConflictDiff] = React.useState<WiringDiff | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
-  const handleUpgrade = async () => {
+
+  React.useEffect(() => {
+    if (open) {
+      setHeld(deployment?.pending_upgrade ? deployment : null);
+      setConflictDiff(null);
+      setError(null);
+    }
+  }, [open, deployment]);
+
+  const active = held ?? deployment;
+  const pendingUpgrade = active?.pending_upgrade ?? null;
+  const shownDiff = conflictDiff ?? pendingUpgrade?.diff ?? null;
+
+  const handleStage = async () => {
     if (!deployment) return;
     setBusy(true);
     setError(null);
     try {
-      const held = await holdUpgradeRequest(deployment.id, deployment.upgrade?.version);
-      const hash = held.pending_upgrade?.hash ?? held.values_hash;
-      await approveUpgradeRequest(deployment.id, hash);
-      onRefreshLive();
-      onClose();
+      const staged = await holdUpgradeRequest(deployment.id, deployment.upgrade?.version);
+      setHeld(staged);
+      setConflictDiff(null);
     } catch (err) {
       setError(getApiErrorMessage(err, "Request failed"));
     } finally {
       setBusy(false);
     }
   };
+
+  const handleApproveUpgrade = async () => {
+    if (!active) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const hash = active.pending_upgrade?.hash ?? active.values_hash;
+      await approveUpgradeRequest(active.id, hash);
+      onRefreshLive();
+      onClose();
+    } catch (err) {
+      const conflict = asStaleApprovalConflict(err);
+      if (conflict) {
+        if (conflict.fresh) setHeld(conflict.fresh);
+        setConflictDiff(conflict.diff ?? null);
+        setError(conflict.error);
+      } else {
+        setError(getApiErrorMessage(err, "Request failed"));
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
-    <ModalShell open={open} onClose={onClose} widthClass="w-[480px] max-w-[calc(100vw-2rem)]">
+    <ModalShell open={open} onClose={onClose} widthClass="w-[540px] max-w-[calc(100vw-2rem)]">
       <div className="flex items-center gap-2 border-b border-border/60 px-5 py-3.5">
         <UploadCloud className="size-4 text-primary" />
         <span className="font-outfit text-sm font-semibold">Upgrade live deployment #{deployment?.id}</span>
@@ -749,16 +830,26 @@ function UpgradeModal({ open, onClose, deployment, onRefreshLive }: { open: bool
       </div>
       <div className="space-y-3 p-5 text-[13px]">
         <p className="text-muted-foreground">
-          Hold and approve upgrade to version <b>{deployment?.upgrade?.version ?? "latest"}</b> (`POST /deployments/:id/upgrade` + `upgrade/approve`).
+          {pendingUpgrade
+            ? <>Review wiring changes for version <b>{pendingUpgrade.version}</b> before approving.</>
+            : <>Hold upgrade to version <b>{deployment?.upgrade?.version ?? "latest"}</b> to inspect wiring diff and approve.</>}
         </p>
+        {shownDiff ? <WiringDiffView diff={shownDiff} title={conflictDiff ? "Upgrade changed since preview — review again" : "Upgrade wiring diff"} /> : null}
+        {pendingUpgrade?.wiring ? <WiringInspector wiring={pendingUpgrade.wiring} compact title="Candidate wiring" /> : null}
         {error ? <div className="rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-[12px] text-destructive">{error}</div> : null}
         <div className="flex justify-end gap-2">
           <button type="button" onClick={onClose} className="rounded-xl border border-border/80 bg-card px-3.5 py-2 text-xs font-medium transition-[background-color,transform] duration-150 hover:bg-muted/60 active:scale-[0.97]">
             Cancel
           </button>
-          <button type="button" disabled={busy} onClick={handleUpgrade} className="rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-[0_1px_2px_rgba(0,0,0,0.08),0_6px_16px_-6px_oklch(0.64_0.17_36/0.45)] transition-[opacity,transform] duration-150 hover:opacity-92 active:scale-[0.97] disabled:opacity-40">
-            {busy ? "Upgrading…" : "Approve live upgrade"}
-          </button>
+          {!pendingUpgrade ? (
+            <button type="button" disabled={busy} onClick={handleStage} className="rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-[0_1px_2px_rgba(0,0,0,0.08),0_6px_16px_-6px_oklch(0.64_0.17_36/0.45)] transition-[opacity,transform] duration-150 hover:opacity-92 active:scale-[0.97] disabled:opacity-40">
+              {busy ? "Staging…" : "Review upgrade"}
+            </button>
+          ) : (
+            <button type="button" disabled={busy} onClick={handleApproveUpgrade} className="rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-[0_1px_2px_rgba(0,0,0,0.08),0_6px_16px_-6px_oklch(0.64_0.17_36/0.45)] transition-[opacity,transform] duration-150 hover:opacity-92 active:scale-[0.97] disabled:opacity-40">
+              {busy ? "Approving…" : "Approve live upgrade"}
+            </button>
+          )}
         </div>
       </div>
     </ModalShell>

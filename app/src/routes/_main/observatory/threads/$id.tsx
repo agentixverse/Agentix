@@ -18,6 +18,7 @@ import {
 import { useDeclineThread, useRevokeThread, useThread, useThreadDocs, useThreads, useTrustThread } from "@/api/hooks/use-threads";
 import { Button } from "@/components/atoms/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/atoms/dropdown-menu";
+import { InstanceConsumersPanel } from "@/components/strategy-builder/wiring-inspector";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/atoms/tabs";
 import { ThreadIcon } from "@/components/threads/thread-icon";
 import { ThreadMarkdown } from "@/components/threads/thread-markdown";
@@ -618,6 +619,7 @@ function DataThreadCredentials({ release }: { release: PublicRelease }) {
 
   return (
     <div className="max-w-lg space-y-6" data-testid="data-thread-credentials">
+      <InstanceConsumersPanel instanceId={instanceId} />
       {secretsQuery.isLoading ? (
         <p className="text-sm text-muted-foreground">Loading credentials…</p>
       ) : secretsQuery.isError ? (

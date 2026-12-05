@@ -17,6 +17,7 @@
 import { useQuery } from "@tanstack/react-query";
 
 import api, { ApiError } from "@/api/client";
+import type { WiringDiff, WiringView } from "@/api/hooks/use-wiring";
 import { toQueryState, type QueryState } from "@/api/query-state";
 import type { UndeployChoice, UndeployRefusal, UndeployResult } from "@/types/deployment";
 
@@ -42,10 +43,14 @@ export interface HostDeployment {
   surface_hash: string | null;
   assets: string[];
   values_hash: string;
+  /** Canonical wiring projection resolved by the host for this deployment. */
+  wiring?: WiringView;
+  /** Immutable approval hash accepted when this deployment was approved. */
+  approved_hash?: string | null;
   /** A newer template version than the one running (deployments.mdx rule 6); absent when on the newest. */
   upgrade?: { version: string; hash: string };
   /** The held upgrade's hash, once `POST .../upgrade` has run; the approve call sends it back. */
-  pending_upgrade?: { version: string; hash: string };
+  pending_upgrade?: { version: string; hash: string; wiring?: WiringView; diff?: WiringDiff };
 }
 
 const get = <T>(path: string, params?: Record<string, unknown>) => api.get<T>(path, params ? { params } : undefined).then(({ data }) => data);

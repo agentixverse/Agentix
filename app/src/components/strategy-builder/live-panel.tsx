@@ -5,6 +5,7 @@ import { Badge } from "@/components/atoms/badge";
 import { Button } from "@/components/atoms/button";
 import type { HostDeployment } from "@/api/hooks/use-deployments";
 import type { MissionRow } from "@/api/hooks/use-trades";
+import { WiringInspector } from "@/components/strategy-builder/wiring-inspector";
 import { cn } from "@/utils";
 
 /**
@@ -96,6 +97,12 @@ export function LivePanel(p: LivePanelProps) {
           ) : null}
         </div>
       </section>
+
+      {d.wiring ? (
+        <section>
+          <WiringInspector wiring={d.wiring} compact title="Wired handles" />
+        </section>
+      ) : null}
 
       {/* 2. Its missions */}
       <section className="space-y-1.5">
