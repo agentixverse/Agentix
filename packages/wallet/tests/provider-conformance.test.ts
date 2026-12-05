@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type { EngineSession, Family, SecretStore } from "../src/engine";
-import { defaultEngineRegistry } from "../src/engines";
+import type { ProviderSession, Family, SecretStore } from "../src/provider";
+import { defaultProviderRegistry } from "../src/providers";
 
 const ALL_FAMILIES: Family[] = ["eip155", "solana"];
 const DUMMY_SIG = "0x" + "11".repeat(32) + "22".repeat(32) + "1b";
@@ -31,12 +31,12 @@ async function makeP256WalletSecret(): Promise<string> {
 }
 
 interface Harness {
-  session: EngineSession;
+  session: ProviderSession;
   cleanup: () => void;
 }
 
 async function connectHarness(engineId: string): Promise<Harness> {
-  const plugin = defaultEngineRegistry.get(engineId);
+  const plugin = defaultProviderRegistry.get(engineId);
   if (!plugin) throw new Error(`Unknown engine: ${engineId}`);
 
   if (engineId === "local") {
@@ -131,7 +131,7 @@ async function connectHarness(engineId: string): Promise<Harness> {
 }
 
 describe("Engine conformance (every registered engine implements what it declares)", () => {
-  for (const plugin of defaultEngineRegistry.list()) {
+  for (const plugin of defaultProviderRegistry.list()) {
     const { id, chainTypes, capabilities } = plugin.descriptor;
     const supportedFamilies = ALL_FAMILIES.filter((f) => Boolean(chainTypes[f]));
 
@@ -147,7 +147,7 @@ describe("Engine conformance (every registered engine implements what it declare
             idempotencyKey: `conformance-${id}-${chainType}`,
           });
           expect(acc.family).toBe(chainType);
-          expect(acc.engineRef).toBeTruthy();
+          expect(acc.providerRef).toBeTruthy();
           expect(acc.address).toBeTruthy();
 
           const cov = await session.covers(chainType, "eip155:84532");

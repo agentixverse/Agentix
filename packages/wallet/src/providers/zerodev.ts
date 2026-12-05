@@ -19,20 +19,20 @@ import {
   type Caip2,
   type Covers,
   type CreateAddressRequest,
-  type EngineConnectContext,
-  type EngineDescriptor,
-  type EngineHealth,
-  type EnginePlugin,
-  type EngineSendRequest,
-  type EngineSession,
   type ExportedKey,
   type ExportKeyRequest,
   type Family,
   type Hex,
+  type ProviderConnectContext,
+  type ProviderDescriptor,
+  type ProviderHealth,
+  type ProviderPlugin,
+  type ProviderSendRequest,
+  type ProviderSession,
   type SendStatus,
   type SignMessageRequest,
   type SignTypedDataRequest,
-} from "../engine";
+} from "../provider";
 import { encryptLocalPrivateKey } from "./local";
 
 const KEY_PREFIX = "wallet:zerodev:key:";
@@ -42,7 +42,7 @@ const ADDR_PREFIX = "wallet:zerodev:addr:";
 export const ENTRY_POINT_V07_ADDRESS: Hex =
   "0x0000000071727De22E5E9d8BAf0edAc6f37da032";
 
-export const ZERODEV_ENGINE_DESCRIPTOR: EngineDescriptor = {
+export const ZERODEV_PROVIDER_DESCRIPTOR: ProviderDescriptor = {
   id: "zerodev",
   name: "ZeroDev (Kernel 4337)",
   kinds: ["wallet"],
@@ -94,7 +94,7 @@ export const ZERODEV_ENGINE_DESCRIPTOR: EngineDescriptor = {
       placeholder: "eip155:84532",
     },
   ],
-  broadcastByChain: () => "engine",
+  broadcastByChain: () => "provider",
   capabilities: {
     atomicBatch: true,
     gasSponsorship: true,
@@ -136,7 +136,7 @@ function resolveBundlerUrl(config: Record<string, string>, chain: Caip2): string
   }
   const projectId = config.projectId?.trim();
   if (!projectId) {
-    throw new Error("ZeroDev engine requires config.projectId or config.bundlerRpc");
+    throw new Error("ZeroDev provider requires config.projectId or config.bundlerRpc");
   }
   return `https://rpc.zerodev.app/api/v3/${projectId}/chain/${chainId}`;
 }
@@ -181,13 +181,13 @@ async function jsonRpcCall<T>(
   return json.result as T;
 }
 
-class ZeroDevEngineSession implements EngineSession {
-  readonly descriptor = ZERODEV_ENGINE_DESCRIPTOR;
+class ZeroDevProviderSession implements ProviderSession {
+  readonly descriptor = ZERODEV_PROVIDER_DESCRIPTOR;
   private readonly entryPoint = constants.getEntryPoint("0.7");
   private readonly kernelVersion = constants.KERNEL_V3_1;
   private readonly coversCache = new Map<string, Covers>();
 
-  constructor(private readonly ctx: EngineConnectContext) {}
+  constructor(private readonly ctx: ProviderConnectContext) {}
 
   private get fetchFn(): typeof globalThis.fetch {
     return this.ctx.fetch ?? globalThis.fetch;
@@ -239,7 +239,7 @@ class ZeroDevEngineSession implements EngineSession {
     return result;
   }
 
-  async health(): Promise<EngineHealth> {
+  async health(): Promise<ProviderHealth> {
     const started = performance.now();
     const chains = parseConfiguredChains(this.ctx.config.chains);
     const supportedChains: Caip2[] = [];
@@ -284,10 +284,10 @@ class ZeroDevEngineSession implements EngineSession {
     };
   }
 
-  private async getOwnerKey(engineRef: string): Promise<Hex> {
-    const pk = await this.ctx.secrets.get(`${KEY_PREFIX}${engineRef}`);
+  private async getOwnerKey(providerRef: string): Promise<Hex> {
+    const pk = await this.ctx.secrets.get(`${KEY_PREFIX}${providerRef}`);
     if (!pk) {
-      throw new Error(`ZeroDev owner key not found for ${engineRef}`);
+      throw new Error(`ZeroDev owner key not found for ${providerRef}`);
     }
     return pk as Hex;
   }
@@ -318,7 +318,7 @@ class ZeroDevEngineSession implements EngineSession {
 
   async createAddress(req: CreateAddressRequest): Promise<AccountRef> {
     if (!this.descriptor.chainTypes[req.chainType]) {
-      throw new Error(`ZeroDev engine only supports eip155, got ${req.chainType}`);
+      throw new Error(`ZeroDev provider only supports eip155, got ${req.chainType}`);
     }
     const chain: Caip2 =
       req.chain ?? parseConfiguredChains(this.ctx.config.chains)[0] ?? "eip155:84532";
@@ -329,7 +329,7 @@ class ZeroDevEngineSession implements EngineSession {
       const existingAddr = await this.ctx.secrets.get(`${ADDR_PREFIX}${existingRef}`);
       if (existingAddr) {
         return {
-          engineRef: existingRef,
+          providerRef: existingRef,
           address: existingAddr as Hex,
           family: "eip155",
           accountType: "smart-4337",
@@ -339,7 +339,7 @@ class ZeroDevEngineSession implements EngineSession {
       const { account } = await this.buildKernelAccount(existingPk, chain);
       await this.ctx.secrets.set(`${ADDR_PREFIX}${existingRef}`, account.address);
       return {
-        engineRef: existingRef,
+        providerRef: existingRef,
         address: account.address,
         family: "eip155",
         accountType: "smart-4337",
@@ -348,26 +348,26 @@ class ZeroDevEngineSession implements EngineSession {
 
     const pk = generatePrivateKey();
     const { account } = await this.buildKernelAccount(pk, chain);
-    const engineRef = `zerodev_${account.address.toLowerCase()}`;
-    await this.ctx.secrets.set(`${KEY_PREFIX}${engineRef}`, pk);
-    await this.ctx.secrets.set(`${ADDR_PREFIX}${engineRef}`, account.address);
-    await this.ctx.secrets.set(idemKey, engineRef);
+    const providerRef = `zerodev_${account.address.toLowerCase()}`;
+    await this.ctx.secrets.set(`${KEY_PREFIX}${providerRef}`, pk);
+    await this.ctx.secrets.set(`${ADDR_PREFIX}${providerRef}`, account.address);
+    await this.ctx.secrets.set(idemKey, providerRef);
 
     return {
-      engineRef,
+      providerRef,
       address: account.address,
       family: "eip155",
       accountType: "smart-4337",
     };
   }
 
-  async send(req: EngineSendRequest): Promise<{ id: string; userOpHash?: Hex }> {
+  async send(req: ProviderSendRequest): Promise<{ id: string; userOpHash?: Hex }> {
     if (req.payload.length === 0) {
       throw new Error("send requires at least one call");
     }
     const chainId = parseEip155ChainId(req.network);
     const bundlerUrl = resolveBundlerUrl(this.ctx.config, req.network);
-    const ownerPk = await this.getOwnerKey(req.account.engineRef);
+    const ownerPk = await this.getOwnerKey(req.account.providerRef);
     const { account, publicClient, viemChain } = await this.buildKernelAccount(
       ownerPk,
       req.network,
@@ -482,7 +482,7 @@ class ZeroDevEngineSession implements EngineSession {
   }
 
   async signMessage(req: SignMessageRequest): Promise<Hex> {
-    const pk = await this.getOwnerKey(req.account.engineRef);
+    const pk = await this.getOwnerKey(req.account.providerRef);
     const owner = privateKeyToAccount(pk);
     const message =
       typeof req.message === "string" ? req.message : { raw: req.message };
@@ -490,7 +490,7 @@ class ZeroDevEngineSession implements EngineSession {
   }
 
   async signTypedData(req: SignTypedDataRequest): Promise<Hex> {
-    const pk = await this.getOwnerKey(req.account.engineRef);
+    const pk = await this.getOwnerKey(req.account.providerRef);
     const owner = privateKeyToAccount(pk);
     return owner.signTypedData({
       domain: req.domain,
@@ -502,16 +502,16 @@ class ZeroDevEngineSession implements EngineSession {
 
   async exportKey(req: ExportKeyRequest): Promise<ExportedKey> {
     if (!req.passphrase) {
-      throw new Error("ZeroDev engine exportKey requires a passphrase");
+      throw new Error("ZeroDev provider exportKey requires a passphrase");
     }
-    const pk = await this.getOwnerKey(req.account.engineRef);
+    const pk = await this.getOwnerKey(req.account.providerRef);
     return encryptLocalPrivateKey(pk, req.passphrase);
   }
 }
 
-export const zerodevEnginePlugin: EnginePlugin = {
-  descriptor: ZERODEV_ENGINE_DESCRIPTOR,
-  connect(ctx: EngineConnectContext): EngineSession {
-    return new ZeroDevEngineSession(ctx);
+export const zerodevProviderPlugin: ProviderPlugin = {
+  descriptor: ZERODEV_PROVIDER_DESCRIPTOR,
+  connect(ctx: ProviderConnectContext): ProviderSession {
+    return new ZeroDevProviderSession(ctx);
   },
 };

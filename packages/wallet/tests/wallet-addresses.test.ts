@@ -4,14 +4,13 @@ import {
   balances,
   createOrbAddress,
   depositAddress,
-  localEnginePlugin,
-  openfortEnginePlugin,
-  zerodevEnginePlugin,
+  localProviderPlugin,
+  openfortProviderPlugin,
+  zerodevProviderPlugin,
   WalletCallRefused,
   type AddressNetworkRecord,
-  type AllowlistRecord,
   type Caip2,
-  type EngineSession,
+  type ProviderSession,
   type Family,
   type NetworkInfo,
   type OrbAddressRecord,
@@ -35,7 +34,6 @@ function makeInMemoryWalletStore(networks: NetworkInfo[] = []): WalletStore {
   const addresses = new Map<string, OrbAddressRecord>();
   const addressNetworks = new Map<string, AddressNetworkRecord>();
   const networkMap = new Map<Caip2, NetworkInfo>(networks.map((n) => [n.network, n]));
-  const allowlist = new Map<string, AllowlistRecord>();
   const sends = new Map<string, WalletSendRecord>();
   const sendsByIntent = new Map<string, WalletSendRecord>();
 
@@ -64,8 +62,6 @@ function makeInMemoryWalletStore(networks: NetworkInfo[] = []): WalletStore {
       return input;
     },
     findNetwork: (network) => networkMap.get(network) ?? null,
-    findAllowlist: (sectorId, network, normalizedAddress) =>
-      allowlist.get(`${sectorId}:${network}:${normalizedAddress.toLowerCase()}`) ?? null,
     reserveTransfer(input) {
       const existing = sendsByIntent.get(input.intentHash);
       if (existing) return { send: existing, created: false };
@@ -138,7 +134,7 @@ describe("12.3k M1: wallet address calls", () => {
       defaultGasReserve: 500_000_000_000_000_000n,
     };
     const store = makeInMemoryWalletStore([hsk]);
-    const local = localEnginePlugin.connect({
+    const local = localProviderPlugin.connect({
       config: { passphrase: "test-passphrase-123" },
       secrets: makeMemorySecrets(),
     });
@@ -149,7 +145,7 @@ describe("12.3k M1: wallet address calls", () => {
         sectorId: 1,
         orbId: 10,
         chainType: "eip155",
-        connection: { id: "conn-local", engine: local },
+        connection: { id: "conn-local", provider: local },
         networks: ["eip155:177"],
         provisioningId: "prov-1",
       },
@@ -173,7 +169,7 @@ describe("12.3k M1: wallet address calls", () => {
     };
     const store = makeInMemoryWalletStore([hsk]);
     // ZeroDev configured with no bundler for eip155:177
-    const zd = zerodevEnginePlugin.connect({
+    const zd = zerodevProviderPlugin.connect({
       config: { projectId: "proj-1", bundlerUrl: "" },
       secrets: makeMemorySecrets(),
     });
@@ -186,7 +182,7 @@ describe("12.3k M1: wallet address calls", () => {
           sectorId: 1,
           orbId: 11,
           chainType: "eip155",
-          connection: { id: "conn-zd", engine: zd },
+          connection: { id: "conn-zd", provider: zd },
           networks: ["eip155:177"],
           provisioningId: "prov-p2",
         },
@@ -197,7 +193,7 @@ describe("12.3k M1: wallet address calls", () => {
 
     expect(caught).toBeInstanceOf(WalletCallRefused);
     const ref = caught as WalletCallRefused;
-    expect(ref.code).toBe("engine_does_not_cover_network");
+    expect(ref.code).toBe("provider_does_not_cover_network");
     expect(ref.message.toLowerCase()).toContain("zerodev");
     expect(ref.message).toContain("eip155:177");
     // No address row was created
@@ -212,7 +208,7 @@ describe("12.3k M1: wallet address calls", () => {
       nativeCurrency: { name: "HashKey", symbol: "HSK", decimals: 18 },
     };
     const store = makeInMemoryWalletStore([hsk]);
-    const local = localEnginePlugin.connect({
+    const local = localProviderPlugin.connect({
       config: { passphrase: "test-passphrase-123" },
       secrets: makeMemorySecrets(),
     });
@@ -223,7 +219,7 @@ describe("12.3k M1: wallet address calls", () => {
         sectorId: 1,
         orbId: 20,
         chainType: "eip155",
-        connection: { id: "conn-local", engine: local },
+        connection: { id: "conn-local", provider: local },
         networks: ["eip155:177"],
         provisioningId: "prov-first",
       },
@@ -237,7 +233,7 @@ describe("12.3k M1: wallet address calls", () => {
           sectorId: 1,
           orbId: 20,
           chainType: "eip155",
-          connection: { id: "conn-local", engine: local },
+          connection: { id: "conn-local", provider: local },
           networks: ["eip155:177"],
           provisioningId: "prov-second",
         },
@@ -288,12 +284,12 @@ describe("12.3k M1: wallet address calls", () => {
       nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
     };
 
-    const local = localEnginePlugin.connect({
+    const local = localProviderPlugin.connect({
       config: { passphrase: "test-passphrase-123" },
       secrets: makeMemorySecrets(),
     });
-    const engines = new Map<string, EngineSession>([["conn-local", local]]);
-    const getEngine = async (id: string) => {
+    const engines = new Map<string, ProviderSession>([["conn-local", local]]);
+    const getProvider = async (id: string) => {
       const e = engines.get(id);
       if (!e) throw new Error(`missing engine ${id}`);
       return e;
@@ -307,7 +303,7 @@ describe("12.3k M1: wallet address calls", () => {
         sectorId: 1,
         orbId: 30,
         chainType: "eip155",
-        connection: { id: "conn-local", engine: local },
+        connection: { id: "conn-local", provider: local },
         networks: ["eip155:177"],
         provisioningId: "prov-30",
       },
@@ -316,7 +312,7 @@ describe("12.3k M1: wallet address calls", () => {
     let caught: unknown;
     try {
       await addNetwork(
-        { store: storeBad, getEngine },
+        { store: storeBad, getProvider },
         {
           addressId: createdBad.address.id,
           network: "eip155:8453",
@@ -338,13 +334,13 @@ describe("12.3k M1: wallet address calls", () => {
         sectorId: 1,
         orbId: 31,
         chainType: "eip155",
-        connection: { id: "conn-local", engine: local },
+        connection: { id: "conn-local", provider: local },
         networks: ["eip155:177"],
         provisioningId: "prov-31",
       },
     );
     const added = await addNetwork(
-      { store: storeGood, getEngine, now: () => 1_700_000_000_500 },
+      { store: storeGood, getProvider, now: () => 1_700_000_000_500 },
       {
         addressId: createdGood.address.id,
         network: "eip155:8453",
@@ -374,7 +370,7 @@ describe("12.3k M1: wallet address calls", () => {
       knownAssets: [{ network: "eip155:177", kind: "token", address: usdt }],
     };
     const store = makeInMemoryWalletStore([hsk]);
-    const local = localEnginePlugin.connect({
+    const local = localProviderPlugin.connect({
       config: { passphrase: "test-passphrase-123" },
       secrets: makeMemorySecrets(),
     });
@@ -385,7 +381,7 @@ describe("12.3k M1: wallet address calls", () => {
         sectorId: 1,
         orbId: 40,
         chainType: "eip155",
-        connection: { id: "conn-local", engine: local },
+        connection: { id: "conn-local", provider: local },
         networks: ["eip155:177"],
         provisioningId: "prov-40",
       },
@@ -411,7 +407,7 @@ describe("12.3k M1: wallet address calls", () => {
     ).toThrow(WalletCallRefused);
   });
 
-  test("openfortEnginePlugin covers check is respected in createOrbAddress", async () => {
+  test("openfortProviderPlugin covers check is respected in createOrbAddress", async () => {
     const hsk: NetworkInfo = {
       network: "eip155:177",
       chainType: "eip155",
@@ -419,7 +415,7 @@ describe("12.3k M1: wallet address calls", () => {
       nativeCurrency: { name: "HashKey", symbol: "HSK", decimals: 18 },
     };
     const store = makeInMemoryWalletStore([hsk]);
-    const of = openfortEnginePlugin.connect({
+    const of = openfortProviderPlugin.connect({
       config: { apiSecretKey: "sk_test_123", walletSecret: "ws_123" },
       secrets: makeMemorySecrets(),
     });
@@ -432,7 +428,7 @@ describe("12.3k M1: wallet address calls", () => {
           sectorId: 1,
           orbId: 50,
           chainType: "solana" as Family,
-          connection: { id: "conn-of", engine: of },
+          connection: { id: "conn-of", provider: of },
           networks: ["solana:mainnet-beta" as Caip2],
           provisioningId: "prov-of-sol",
         },
@@ -441,6 +437,6 @@ describe("12.3k M1: wallet address calls", () => {
       caught = err;
     }
     expect(caught).toBeInstanceOf(WalletCallRefused);
-    expect((caught as WalletCallRefused).code).toBe("engine_does_not_cover_network");
+    expect((caught as WalletCallRefused).code).toBe("provider_does_not_cover_network");
   });
 });

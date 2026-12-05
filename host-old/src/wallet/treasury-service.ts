@@ -1,30 +1,31 @@
 /**
- * Host Treasury & Wallet Account Service (12.3k — wallet-folders data model).
+ * Host Treasury & Wallet Account Service.
  *
- * Manages per-sector engine_connections, orb_addresses, address_networks,
- * retired_addresses, chains, and system_secrets backed by @agentix/wallet engines.
+ * Manages per-sector provider_connections, orb_addresses, address_networks,
+ * retired_addresses, chains, and system_secrets backed by @agentix/wallet providers.
  *
- * Secret fields are split into system_secrets (scope "sys:treasury", owner_id = engineConnectionId)
- * and NEVER echoed in any return value or stored in engine_connections.config.
+ * Secret fields are split into system_secrets (scope "sys:treasury", owner_id = providerConnectionId)
+ * and NEVER echoed in any return value or stored in provider_connections.config.
  */
 import type { Database } from "bun:sqlite";
 import { randomUUID } from "node:crypto";
 import {
   type AccountType,
   type Caip2,
-  type EngineDescriptor,
-  type EngineDescriptorJson,
-  type EnginePlugin,
-  type EngineSession,
   type Family,
+  type ProviderCapabilities,
+  type ProviderDescriptor,
+  type ProviderDescriptorJson,
+  type ProviderPlugin,
+  type ProviderSession,
   type SecretStore,
-  EngineRegistry,
+  ProviderRegistry,
   WalletCallRefused,
   addNetwork,
   balances,
   chainTypeOf,
   checkChainNodeHealth,
-  defaultEngineRegistry,
+  defaultProviderRegistry,
   depositAddress,
   recover,
 } from "@agentix/wallet";
@@ -34,30 +35,29 @@ import type { SystemSecrets } from "../sandbox/secrets";
 import { Refusal } from "../tradespace/errors";
 import {
   createTreasuryTransferService,
-  type AllowlistCheckResult,
-  type AllowlistEntry,
   type TransferResult,
 } from "./transfers";
 
-export type { AllowlistCheckResult, AllowlistEntry, TransferResult };
+export type { TransferResult };
 
 const TREASURY_SECRET_SCOPE = "sys:treasury";
 
-export interface EngineConnectionHealth {
+export interface ProviderConnectionHealth {
   ok: boolean;
   detail: string;
   checkedAt?: string;
 }
 
-export interface EngineConnectionSummary {
+export interface ProviderConnectionSummary {
   id: string;
   sectorId: number;
   name: string;
-  engine: string;
+  provider: string;
   custody: "local" | "remote-tee" | "remote-mpc";
   export: "browser-sealed" | "passphrase" | "none";
-  chainTypes: EngineDescriptor["chainTypes"];
-  health: EngineConnectionHealth;
+  chainTypes: ProviderDescriptor["chainTypes"];
+  capabilities: ProviderCapabilities;
+  health: ProviderConnectionHealth;
   addressCount: number;
   createdAt: string;
 }
@@ -76,14 +76,14 @@ export interface OrbAddressEntry {
   sectorId: number;
   orbId: number | null;
   chainType: Family;
-  engineConnectionId: string;
+  providerConnectionId: string;
   address: string;
   accountType: string;
   networks: AddressNetworkEntry[];
   createdAt: string;
 }
 
-export interface OrbFolderEntry {
+export interface OrbWalletEntry {
   orbId: number;
   orbName: string;
   sectorId: number;
@@ -95,13 +95,13 @@ export interface RetiredAddressEntry {
   id: string;
   address: string;
   chainType: Family;
-  engineConnectionId: string | null;
+  providerConnectionId: string | null;
   retiredAt: string;
 }
 
-export interface SectorFoldersResponse {
+export interface SectorOrbsResponse {
   sectorId: number;
-  orbs: OrbFolderEntry[];
+  orbs: OrbWalletEntry[];
   retiredAddresses: RetiredAddressEntry[];
 }
 
@@ -120,15 +120,15 @@ export interface HostChainEntry {
 export interface TreasuryServiceDeps {
   db: () => Database | null;
   systemSecrets: SystemSecrets;
-  registry?: EngineRegistry;
+  registry?: ProviderRegistry;
   fetchImpl?: typeof fetch;
 }
 
-export type EngineConnectionRow = {
+export type ProviderConnectionRow = {
   id: string;
   sector_id: number;
   name: string;
-  engine: string;
+  provider: string;
   config: string;
   created_at: number;
   archived_at: number | null;
@@ -139,8 +139,8 @@ export type OrbAddressRow = {
   sector_id: number;
   orb_id: number | null;
   chain_type: string;
-  engine_connection_id: string;
-  engine_ref: string;
+  provider_connection_id: string;
+  provider_ref: string;
   address: string;
   account_type: string;
   provisioning_id: string | null;
@@ -160,8 +160,8 @@ type RetiredAddressRow = {
   id: string;
   address: string;
   chain_type: string;
-  engine_connection_id: string | null;
-  engine_ref: string;
+  provider_connection_id: string | null;
+  provider_ref: string;
   retired_at: number;
 };
 
@@ -184,7 +184,7 @@ type SectorRow = {
 };
 
 function splitConfig(
-  descriptor: EngineDescriptor,
+  descriptor: ProviderDescriptor,
   rawConfig: Record<string, unknown>,
 ): { publicConfig: Record<string, unknown>; secretConfig: Record<string, string> } {
   const fieldByKey = new Map(descriptor.config.map((f) => [f.key, f]));
@@ -193,7 +193,7 @@ function splitConfig(
   for (const [k, v] of Object.entries(rawConfig)) {
     if (v === undefined || v === null) continue;
     const field = fieldByKey.get(k);
-    if (!field) continue; // never persist undeclared keys into engine_connections.config
+    if (!field) continue; // never persist undeclared keys into provider_connections.config
     if (field.kind === "secret") {
       if (typeof v === "string" && v.length > 0) secretConfig[k] = v;
     } else {
@@ -234,9 +234,9 @@ export async function checkRetiredAddressesBalances(
 ): Promise<{ checked: number; findings: RetiredBalanceFinding[] }> {
   const retired = db
     .query<RetiredAddressRow & { sector_id: number | null }, []>(
-      `SELECT ra.*, ec.sector_id AS sector_id
+      `SELECT ra.*, pc.sector_id AS sector_id
        FROM retired_addresses ra
-       LEFT JOIN engine_connections ec ON ec.id = ra.engine_connection_id
+       LEFT JOIN provider_connections pc ON pc.id = ra.provider_connection_id
        ORDER BY ra.id`,
     )
     .all();
@@ -289,10 +289,10 @@ export async function checkRetiredAddressesBalances(
 }
 
 export function createTreasuryService(deps: TreasuryServiceDeps) {
-  const registry = deps.registry ?? defaultEngineRegistry;
-  const healthCache = new Map<string, EngineConnectionHealth>();
+  const registry = deps.registry ?? defaultProviderRegistry;
+  const healthCache = new Map<string, ProviderConnectionHealth>();
   const chainHealthCache = new Map<string, { healthy: boolean; supportsSimulateV1: boolean; detail?: string }>();
-  const instanceCache = new Map<string, EngineSession>();
+  const instanceCache = new Map<string, ProviderSession>();
 
   const requireDb = (): Database => {
     const d = deps.db();
@@ -308,10 +308,10 @@ export function createTreasuryService(deps: TreasuryServiceDeps) {
     return row;
   };
 
-  const getFactory = (engineId: string): EnginePlugin => {
-    const plugin = registry.get(engineId);
+  const getFactory = (providerId: string): ProviderPlugin => {
+    const plugin = registry.get(providerId);
     if (!plugin) {
-      throw new Refusal(400, `unknown wallet engine "${engineId}"`);
+      throw new Refusal(400, `unknown wallet provider "${providerId}"`);
     }
     return plugin;
   };
@@ -353,10 +353,10 @@ export function createTreasuryService(deps: TreasuryServiceDeps) {
     return out;
   };
 
-  const getEngineInstance = async (row: EngineConnectionRow): Promise<EngineSession> => {
+  const getProviderInstance = async (row: ProviderConnectionRow): Promise<ProviderSession> => {
     const cached = instanceCache.get(row.id);
     if (cached) return cached;
-    const factory = getFactory(row.engine);
+    const factory = getFactory(row.provider);
     const publicConfig = JSON.parse(row.config) as Record<string, unknown>;
     const secretConfig: Record<string, string> = {};
     for (const field of factory.descriptor.config) {
@@ -365,53 +365,53 @@ export function createTreasuryService(deps: TreasuryServiceDeps) {
         if (val !== null) secretConfig[field.key] = val;
       }
     }
-    const engine = factory.connect({
+    const provider = factory.connect({
       config: { ...toStringConfig(publicConfig), ...secretConfig },
       secrets: makeSecretStore(row.id),
       fetch: deps.fetchImpl,
     });
-    instanceCache.set(row.id, engine);
-    return engine;
+    instanceCache.set(row.id, provider);
+    return provider;
   };
 
-  const getConnectionRow = (id: string): EngineConnectionRow => {
+  const getConnectionRow = (id: string): ProviderConnectionRow => {
     const row = requireDb()
-      .query<EngineConnectionRow, [string]>("SELECT * FROM engine_connections WHERE id = ?")
+      .query<ProviderConnectionRow, [string]>("SELECT * FROM provider_connections WHERE id = ?")
       .get(id);
-    if (!row) throw new Refusal(404, `engine connection "${id}" not found`);
+    if (!row) throw new Refusal(404, `provider connection "${id}" not found`);
     return row;
   };
 
-  /** Single owner for P14 sector-scoping of engine connections. */
-  const requireConnectionInSector = (sectorId: number, connectionId: string): EngineConnectionRow => {
+  /** Single owner for P14 sector-scoping of provider connections. */
+  const requireConnectionInSector = (sectorId: number, connectionId: string): ProviderConnectionRow => {
     requireSector(sectorId);
     const row = requireDb()
-      .query<EngineConnectionRow, [string, number]>(
-        "SELECT * FROM engine_connections WHERE id = ? AND sector_id = ?",
+      .query<ProviderConnectionRow, [string, number]>(
+        "SELECT * FROM provider_connections WHERE id = ? AND sector_id = ?",
       )
       .get(connectionId, sectorId);
     if (!row) {
-      throw new Refusal(404, `engine connection "${connectionId}" not found in sector ${sectorId}`);
+      throw new Refusal(404, `provider connection "${connectionId}" not found in sector ${sectorId}`);
     }
     return row;
   };
 
   const transferService = createTreasuryTransferService({
     db: deps.db,
-    getEngineForConnection: async (connectionId) => getEngineInstance(getConnectionRow(connectionId)),
+    getProviderForConnection: async (connectionId) => getProviderInstance(getConnectionRow(connectionId)),
     fetchImpl: deps.fetchImpl,
   });
 
   const listChainRows = (): ChainRow[] =>
     requireDb().query<ChainRow, []>("SELECT * FROM chains ORDER BY caip2").all();
 
-  const toConnectionSummary = (row: EngineConnectionRow): EngineConnectionSummary => {
+  const toConnectionSummary = (row: ProviderConnectionRow): ProviderConnectionSummary => {
     const d = requireDb();
-    const factory = getFactory(row.engine);
+    const factory = getFactory(row.provider);
     const desc = factory.descriptor;
     const countRow = d
       .query<{ cnt: number }, [string]>(
-        "SELECT COUNT(*) AS cnt FROM orb_addresses WHERE engine_connection_id = ? AND released_at IS NULL",
+        "SELECT COUNT(*) AS cnt FROM orb_addresses WHERE provider_connection_id = ? AND released_at IS NULL",
       )
       .get(row.id);
     const health = healthCache.get(row.id) ?? {
@@ -423,10 +423,11 @@ export function createTreasuryService(deps: TreasuryServiceDeps) {
       id: row.id,
       sectorId: row.sector_id,
       name: row.name,
-      engine: row.engine,
+      provider: row.provider,
       custody: desc.custody,
       export: desc.export,
       chainTypes: desc.chainTypes,
+      capabilities: desc.capabilities,
       health,
       addressCount: countRow?.cnt ?? 0,
       createdAt: new Date(row.created_at).toISOString(),
@@ -449,30 +450,30 @@ export function createTreasuryService(deps: TreasuryServiceDeps) {
   };
 
   return {
-    listEngines(): EngineDescriptorJson[] {
+    listProviders(): ProviderDescriptorJson[] {
       return registry.listJson();
     },
 
-    listEngineConnections(sectorId: number): EngineConnectionSummary[] {
+    listProviderConnections(sectorId: number): ProviderConnectionSummary[] {
       requireSector(sectorId);
       const rows = requireDb()
-        .query<EngineConnectionRow, [number]>(
-          "SELECT * FROM engine_connections WHERE sector_id = ? AND archived_at IS NULL ORDER BY created_at DESC",
+        .query<ProviderConnectionRow, [number]>(
+          "SELECT * FROM provider_connections WHERE sector_id = ? AND archived_at IS NULL ORDER BY created_at DESC",
         )
         .all(sectorId);
       return rows.map(toConnectionSummary);
     },
 
-    getEngineConnection(sectorId: number, connectionId: string): EngineConnectionSummary {
+    getProviderConnection(sectorId: number, connectionId: string): ProviderConnectionSummary {
       return toConnectionSummary(requireConnectionInSector(sectorId, connectionId));
     },
 
-    async testEngineConnection(input: { engine: string; config: Record<string, unknown> }): Promise<{
+    async testProviderConnection(input: { provider: string; config: Record<string, unknown> }): Promise<{
       ok: boolean;
       detail: string;
       latencyMs: number;
     }> {
-      const factory = getFactory(input.engine);
+      const factory = getFactory(input.provider);
       const { publicConfig, secretConfig } = splitConfig(factory.descriptor, input.config);
       const started = Date.now();
       try {
@@ -496,17 +497,17 @@ export function createTreasuryService(deps: TreasuryServiceDeps) {
       }
     },
 
-    async createEngineConnection(
+    async createProviderConnection(
       sectorId: number,
-      input: { name: string; engine: string; config: Record<string, unknown> },
-    ): Promise<EngineConnectionSummary> {
+      input: { name: string; provider: string; config: Record<string, unknown> },
+    ): Promise<ProviderConnectionSummary> {
       const d = requireDb();
       const sector = requireSector(sectorId);
       if (sector.mode === "paper") {
-        throw new Refusal(400, `paper sector ${sectorId} cannot have wallet engine connections`);
+        throw new Refusal(400, `paper sector ${sectorId} cannot have wallet provider connections`);
       }
 
-      const factory = getFactory(input.engine);
+      const factory = getFactory(input.provider);
       const desc = factory.descriptor;
       const { publicConfig, secretConfig } = splitConfig(desc, input.config);
 
@@ -514,12 +515,12 @@ export function createTreasuryService(deps: TreasuryServiceDeps) {
         if (field.required) {
           const val = field.kind === "secret" ? secretConfig[field.key] : publicConfig[field.key];
           if (val === undefined || val === null || val === "") {
-            throw new Refusal(400, `missing required field "${field.key}" for engine "${desc.id}"`);
+            throw new Refusal(400, `missing required field "${field.key}" for provider "${desc.id}"`);
           }
         }
       }
 
-      const id = `ec_${randomUUID().replace(/-/g, "").slice(0, 16)}`;
+      const id = `pc_${randomUUID().replace(/-/g, "").slice(0, 16)}`;
       const now = Date.now();
 
       for (const [k, v] of Object.entries(secretConfig)) {
@@ -536,11 +537,11 @@ export function createTreasuryService(deps: TreasuryServiceDeps) {
         for (const k of Object.keys(secretConfig)) {
           deps.systemSecrets.delete({ scope: TREASURY_SECRET_SCOPE, owner_id: id }, k);
         }
-        throw new Refusal(400, `engine health check failed: ${health.detail ?? "unhealthy"}`);
+        throw new Refusal(400, `provider health check failed: ${health.detail ?? "unhealthy"}`);
       }
 
       d.query(
-        `INSERT INTO engine_connections (id, sector_id, name, engine, config, created_at)
+        `INSERT INTO provider_connections (id, sector_id, name, provider, config, created_at)
          VALUES (?, ?, ?, ?, ?, ?)`,
       ).run(id, sectorId, input.name, desc.id, JSON.stringify(publicConfig), now);
 
@@ -554,15 +555,15 @@ export function createTreasuryService(deps: TreasuryServiceDeps) {
       return toConnectionSummary(getConnectionRow(id));
     },
 
-    async checkEngineConnectionHealth(
+    async checkProviderConnectionHealth(
       sectorId: number,
       connectionId: string,
     ): Promise<{ ok: boolean; detail: string; latencyMs: number }> {
       const row = requireConnectionInSector(sectorId, connectionId);
       const started = Date.now();
       try {
-        const engine = await getEngineInstance(row);
-        const h = await engine.health();
+        const provider = await getProviderInstance(row);
+        const h = await provider.health();
         const result = {
           ok: h.ok,
           detail: h.detail ?? (h.ok ? "Connected" : "Unhealthy"),
@@ -582,15 +583,34 @@ export function createTreasuryService(deps: TreasuryServiceDeps) {
     },
 
     /**
-     * Folders view for a sector (P14 + P16: archived sectors remain readable).
+     * Orbs wallet view for a sector (P14 + P16: archived sectors remain readable).
      */
-    listFolders(sectorId: number): SectorFoldersResponse {
+    listOrbs(sectorId: number): SectorOrbsResponse {
       requireSector(sectorId);
       const d = requireDb();
 
       const orbRows = d
-        .query<{ id: number; name: string; sector_id: number; state: string }, [number]>(
-          "SELECT id, name, sector_id, state FROM orbs WHERE sector_id = ? ORDER BY id",
+        .query<{ id: number; name: string; sector_id: number; state: string; custody: string | null }, [number]>(
+          `SELECT
+             o.id,
+             o.name,
+             o.sector_id,
+             o.state,
+             CASE
+               WHEN o.instance_id IS NOT NULL THEN json_extract(tr.manifest, '$.network.custody')
+               ELSE (
+                 SELECT json_extract(tr2.manifest, '$.network.custody')
+                 FROM thread_registry tr2
+                 WHERE tr2.state = 'installed'
+                   AND json_extract(tr2.manifest, '$.network.id') = o.network
+                 LIMIT 1
+               )
+             END AS custody
+           FROM orbs o
+           LEFT JOIN instances i ON i.id = o.instance_id
+           LEFT JOIN thread_registry tr ON tr.hash = i.release_hash
+           WHERE o.sector_id = ?
+           ORDER BY o.id`,
         )
         .all(sectorId);
 
@@ -638,7 +658,7 @@ export function createTreasuryService(deps: TreasuryServiceDeps) {
           sectorId: a.sector_id,
           orbId: a.orb_id,
           chainType: a.chain_type as Family,
-          engineConnectionId: a.engine_connection_id,
+          providerConnectionId: a.provider_connection_id,
           address: a.address,
           accountType: a.account_type,
           networks: netsByAddr.get(a.id) ?? [],
@@ -647,19 +667,21 @@ export function createTreasuryService(deps: TreasuryServiceDeps) {
         addrsByOrb.set(a.orb_id, list);
       }
 
-      const orbs: OrbFolderEntry[] = orbRows.map((o) => ({
-        orbId: o.id,
-        orbName: o.name,
-        sectorId: o.sector_id,
-        archived: o.state === "archived",
-        addresses: addrsByOrb.get(o.id) ?? [],
-      }));
+      const orbs: OrbWalletEntry[] = orbRows
+        .filter((o) => addrsByOrb.has(o.id) || (o.state !== "archived" && o.custody === "wallet"))
+        .map((o) => ({
+          orbId: o.id,
+          orbName: o.name,
+          sectorId: o.sector_id,
+          archived: o.state === "archived",
+          addresses: addrsByOrb.get(o.id) ?? [],
+        }));
 
       const retiredRows = d
         .query<RetiredAddressRow, [number]>(
           `SELECT ra.* FROM retired_addresses ra
-           JOIN engine_connections ec ON ec.id = ra.engine_connection_id
-           WHERE ec.sector_id = ?
+           JOIN provider_connections pc ON pc.id = ra.provider_connection_id
+           WHERE pc.sector_id = ?
            ORDER BY ra.retired_at`,
         )
         .all(sectorId);
@@ -668,7 +690,7 @@ export function createTreasuryService(deps: TreasuryServiceDeps) {
         id: r.id,
         address: r.address,
         chainType: r.chain_type as Family,
-        engineConnectionId: r.engine_connection_id,
+        providerConnectionId: r.provider_connection_id,
         retiredAt: new Date(r.retired_at).toISOString(),
       }));
 
@@ -689,15 +711,15 @@ export function createTreasuryService(deps: TreasuryServiceDeps) {
         )
         .get(input.addressId, sectorId);
 
-      let engineConnectionId: string | null = null;
-      let engineRef: string;
+      let providerConnectionId: string | null = null;
+      let providerRef: string;
       let address: string;
       let chainType: Family;
       let accountType: AccountType = "eoa";
 
       if (orbAddr) {
-        engineConnectionId = orbAddr.engine_connection_id;
-        engineRef = orbAddr.engine_ref;
+        providerConnectionId = orbAddr.provider_connection_id;
+        providerRef = orbAddr.provider_ref;
         address = orbAddr.address;
         chainType = orbAddr.chain_type as Family;
         accountType =
@@ -707,36 +729,36 @@ export function createTreasuryService(deps: TreasuryServiceDeps) {
             ? orbAddr.account_type
             : "eoa";
       } else {
-        // Also support retired_addresses scoped to this sector's engine connections
+        // Also support retired_addresses scoped to this sector's provider connections
         const retired = d
           .query<RetiredAddressRow, [string, number]>(
             `SELECT ra.* FROM retired_addresses ra
-             JOIN engine_connections ec ON ec.id = ra.engine_connection_id
-             WHERE ra.id = ? AND ec.sector_id = ?`,
+             JOIN provider_connections pc ON pc.id = ra.provider_connection_id
+             WHERE ra.id = ? AND pc.sector_id = ?`,
           )
           .get(input.addressId, sectorId);
-        if (!retired || !retired.engine_connection_id) {
+        if (!retired || !retired.provider_connection_id) {
           throw new Refusal(404, `address "${input.addressId}" not found in sector ${sectorId}`);
         }
-        engineConnectionId = retired.engine_connection_id;
-        engineRef = retired.engine_ref;
+        providerConnectionId = retired.provider_connection_id;
+        providerRef = retired.provider_ref;
         address = retired.address;
         chainType = retired.chain_type as Family;
       }
 
-      const connRow = requireConnectionInSector(sectorId, engineConnectionId);
-      const factory = getFactory(connRow.engine);
+      const connRow = requireConnectionInSector(sectorId, providerConnectionId);
+      const factory = getFactory(connRow.provider);
       if (factory.descriptor.export === "none") {
-        throw new Refusal(400, `engine "${connRow.engine}" does not support key export`);
+        throw new Refusal(400, `provider "${connRow.provider}" does not support key export`);
       }
 
-      const engine = await getEngineInstance(connRow);
-      if (!engine.exportKey) {
-        throw new Refusal(400, `engine "${connRow.engine}" does not implement exportKey`);
+      const provider = await getProviderInstance(connRow);
+      if (!provider.exportKey) {
+        throw new Refusal(400, `provider "${connRow.provider}" does not implement exportKey`);
       }
-      const exported = await engine.exportKey({
+      const exported = await provider.exportKey({
         account: {
-          engineRef,
+          providerRef,
           address: address as `0x${string}`,
           family: chainType,
           accountType,
@@ -753,19 +775,19 @@ export function createTreasuryService(deps: TreasuryServiceDeps) {
     },
 
     /**
-     * Validate that an engine connection in `sectorId` covers the required CAIP-2 chains (P2).
+     * Validate that a provider connection in `sectorId` covers the required CAIP-2 chains (P2).
      */
-    async validateEngineCoversChains(
+    async validateProviderCoversChains(
       sectorId: number,
-      engineConnectionId: string,
+      providerConnectionId: string,
       chains: string[],
-    ): Promise<{ row: EngineConnectionRow; descriptor: EngineDescriptor }> {
-      const row = requireConnectionInSector(sectorId, engineConnectionId);
-      const factory = getFactory(row.engine);
-      const engine = await getEngineInstance(row);
+    ): Promise<{ row: ProviderConnectionRow; descriptor: ProviderDescriptor }> {
+      const row = requireConnectionInSector(sectorId, providerConnectionId);
+      const factory = getFactory(row.provider);
+      const provider = await getProviderInstance(row);
       for (const chain of chains) {
         const chainType = chainTypeOfCaip2(chain);
-        const cov = await engine.covers(chainType, chain as Caip2);
+        const cov = await provider.covers(chainType, chain as Caip2);
         if (!cov.ok) {
           throw new Refusal(400, cov.reason);
         }
@@ -775,13 +797,13 @@ export function createTreasuryService(deps: TreasuryServiceDeps) {
 
     /**
      * Idempotent orb address provisioning (12.3k):
-     * - Passes provisioningId as idempotencyKey to engine.createAddress.
+     * - Passes provisioningId as idempotencyKey to provider.createAddress.
      * - Inserts orb_addresses + address_networks (carrying gasReserve).
      * - If a prior row exists for provisioningId unbound (orb_id IS NULL), binds it to orbId.
      */
     async provisionOrbAddress(input: {
       sectorId: number;
-      engineConnectionId: string;
+      providerConnectionId: string;
       orbId: number | null;
       chainType: Family;
       network?: Caip2;
@@ -809,9 +831,9 @@ export function createTreasuryService(deps: TreasuryServiceDeps) {
         return existing;
       }
 
-      const connRow = requireConnectionInSector(input.sectorId, input.engineConnectionId);
-      const engine = await getEngineInstance(connRow);
-      const created = await engine.createAddress({
+      const connRow = requireConnectionInSector(input.sectorId, input.providerConnectionId);
+      const provider = await getProviderInstance(connRow);
+      const created = await provider.createAddress({
         chainType: input.chainType,
         label: input.label ?? `orb-${input.orbId ?? "pending"}`,
         idempotencyKey: input.provisioningId,
@@ -823,7 +845,7 @@ export function createTreasuryService(deps: TreasuryServiceDeps) {
       d.transaction(() => {
         d.query(
           `INSERT INTO orb_addresses
-            (id, sector_id, orb_id, chain_type, engine_connection_id, engine_ref, address, account_type, provisioning_id, created_at)
+            (id, sector_id, orb_id, chain_type, provider_connection_id, provider_ref, address, account_type, provisioning_id, created_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         ).run(
           id,
@@ -831,7 +853,7 @@ export function createTreasuryService(deps: TreasuryServiceDeps) {
           input.orbId,
           created.family,
           connRow.id,
-          created.engineRef,
+          created.providerRef,
           created.address,
           created.accountType,
           input.provisioningId,
@@ -1002,7 +1024,7 @@ export function createTreasuryService(deps: TreasuryServiceDeps) {
         rec = await addNetwork(
           {
             store: walletStore,
-            getEngine: async (connectionId: string) => getEngineInstance(getConnectionRow(connectionId)),
+            getProvider: async (connectionId: string) => getProviderInstance(getConnectionRow(connectionId)),
           },
           {
             addressId,
@@ -1043,17 +1065,13 @@ export function createTreasuryService(deps: TreasuryServiceDeps) {
     recoverUnsettledSends: () =>
       recover({
         store: createSqliteWalletStore(deps.db, deps.fetchImpl),
-        getEngine: async (connectionId: string) => getEngineInstance(getConnectionRow(connectionId)),
+        getProvider: async (connectionId: string) => getProviderInstance(getConnectionRow(connectionId)),
       }),
 
-    listAllowlist: transferService.listAllowlist,
-    addAllowlist: transferService.addAllowlist,
-    removeAllowlist: transferService.removeAllowlist,
-    isAllowlistedAndMature: transferService.isAllowlistedAndMature,
     withdraw: transferService.withdraw,
     transferBetweenOrbs: transferService.transferBetweenOrbs,
-    getEngineForConnection: async (connectionId: string) =>
-      getEngineInstance(getConnectionRow(connectionId)),
+    getProviderForConnection: async (connectionId: string) =>
+      getProviderInstance(getConnectionRow(connectionId)),
   };
 }
 

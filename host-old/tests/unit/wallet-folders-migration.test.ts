@@ -186,4 +186,60 @@ describe("0048-wallet-folders migration", () => {
       db.close();
     }
   });
+
+  test("0054-providers-and-drop-allowlist migrates engine_connections -> provider_connections and drops wallet_allowlist", () => {
+    const db = fresh0047();
+    try {
+      const now = Date.now();
+      db.query(
+        `INSERT INTO sectors (user_id, command_id, command_hash, name, mode, state, created_at)
+         VALUES (1, 'c-s54', 'h-s54', 'Sec 54', 'live', 'active', ?)`,
+      ).run(now);
+      const s1 = Number((db.query("SELECT last_insert_rowid() AS id").get() as { id: number }).id);
+      db.query(
+        `INSERT INTO orbs (sector_id, command_id, command_hash, name, network, state, created_at)
+         VALUES (?, 'c-o54', 'h-o54', 'orb-54', 'hsk-chain', 'connected', ?)`,
+      ).run(s1, now);
+      const o1 = Number((db.query("SELECT last_insert_rowid() AS id").get() as { id: number }).id);
+
+      db.query(
+        `INSERT INTO treasury_accounts (id, kind, name, engine, config, created_at)
+         VALUES ('ta_54', 'wallet', 'Local 54', 'local', '{}', ?)`,
+      ).run(now);
+      db.query(
+        `INSERT INTO wallet_accounts (id, treasury_account_id, role, orb_id, family, engine_ref, address, account_type, gas_reserve, created_at)
+         VALUES ('wa_54', 'ta_54', 'orb', ?, 'eip155', 'ref_54', '0x1111111111111111111111111111111111111111', 'eoa', '1000000000000000000', ?)`,
+      ).run(o1, now);
+      db.query(
+        `INSERT INTO wallet_allowlist (treasury_account_id, chain, address, label, added_at)
+         VALUES ('ta_54', 'eip155:177', '0x9999999999999999999999999999999999999999', 'Cold', ?)`,
+      ).run(now);
+
+      // Run all migrations through latest (including 0048 and 0054-providers-and-drop-allowlist)
+      const ran = migrate(db, MIGRATIONS);
+      expect(ran).toContain("0054-providers-and-drop-allowlist");
+
+      // Neither wallet_allowlist nor engine_connections remains
+      const tables = (
+        db.query("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{ name: string }>
+      ).map((r) => r.name);
+      expect(tables).not.toContain("wallet_allowlist");
+      expect(tables).not.toContain("engine_connections");
+      expect(tables).toContain("provider_connections");
+
+      // provider_connections has migrated row with provider = 'local'
+      const pcs = db
+        .query("SELECT id, sector_id, name, provider FROM provider_connections")
+        .all() as Array<{ id: string; sector_id: number; name: string; provider: string }>;
+      expect(pcs).toEqual([{ id: `ta_54:s${s1}`, sector_id: s1, name: "Local 54", provider: "local" }]);
+
+      // orb_addresses has provider_connection_id and provider_ref
+      const addrs = db
+        .query("SELECT id, provider_connection_id, provider_ref FROM orb_addresses")
+        .all() as Array<{ id: string; provider_connection_id: string; provider_ref: string }>;
+      expect(addrs).toEqual([{ id: "wa_54", provider_connection_id: `ta_54:s${s1}`, provider_ref: "ref_54" }]);
+    } finally {
+      db.close();
+    }
+  });
 });

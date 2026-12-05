@@ -25,10 +25,10 @@ function settleOnce(
  * Recovers all unsettled sends on startup (P9):
  * - Host-broadcast sends: asks the chain type's `resend` with the stored signed bytes
  *   (which checks `status` first, resends if unknown, or settles if confirmed/reverted/failed).
- * - Engine-broadcast sends: asks `engine.status` and settles if confirmed/reverted/failed.
+ * - Provider-broadcast sends: asks `provider.status` and settles if confirmed/reverted/failed.
  */
 export async function recover(
-  deps: Pick<WalletDeps, "store" | "getEngine">,
+  deps: Pick<WalletDeps, "store" | "getProvider">,
 ): Promise<RecoverResult> {
   const unsettled = deps.store.listUnsettledSends();
   let checked = 0;
@@ -53,10 +53,10 @@ export async function recover(
       continue;
     }
 
-    const engine = await deps.getEngine(addr.engineConnectionId);
+    const provider = await deps.getProvider(addr.providerConnectionId);
     const useHostBroadcast =
       send.handleKind !== "userOp" &&
-      engine.descriptor.broadcastByChain(send.network) === "host";
+      provider.descriptor.broadcastByChain(send.network) === "host";
 
     if (useHostBroadcast) {
       const ct = chainTypeOf(send.network);
@@ -93,7 +93,7 @@ export async function recover(
       continue;
     }
 
-    const st = await engine.status(send.handleId, send.network);
+    const st = await provider.status(send.handleId, send.network);
     const settledAs = settledStateOf(st.state);
     if (settledAs) {
       const feeWei =

@@ -75,15 +75,15 @@ describe("12.3l Host M1 & M2: Solana networks, multi-address orb, routing & door
         mode: "live",
       });
 
-      // Two distinct engine connections in the same sector (A for EVM, B for Solana)
-      const ecEvm = await treasury.createEngineConnection(sector.id, {
+      // Two distinct provider connections in the same sector (A for EVM, B for Solana)
+      const pcEvm = await treasury.createProviderConnection(sector.id, {
         name: "EVM Local A",
-        engine: "local",
+        provider: "local",
         config: {},
       });
-      const ecSol = await treasury.createEngineConnection(sector.id, {
+      const pcSol = await treasury.createProviderConnection(sector.id, {
         name: "Solana Local B",
-        engine: "local",
+        provider: "local",
         config: {},
       });
 
@@ -116,10 +116,10 @@ describe("12.3l Host M1 & M2: Solana networks, multi-address orb, routing & door
       const instId = Number((db.query("SELECT last_insert_rowid() AS id").get() as { id: number }).id);
       db.query("UPDATE orbs SET instance_id = ? WHERE id = ?").run(instId, orbId);
 
-      // Provision EVM address under ecEvm and Solana address under ecSol for the SAME orb!
+      // Provision EVM address under pcEvm and Solana address under pcSol for the SAME orb!
       const evmAddr = await treasury.provisionOrbAddress({
         sectorId: sector.id,
-        engineConnectionId: ecEvm.id,
+        providerConnectionId: pcEvm.id,
         orbId,
         chainType: "eip155",
         network: HSK_MAINNET,
@@ -129,7 +129,7 @@ describe("12.3l Host M1 & M2: Solana networks, multi-address orb, routing & door
       });
       const solAddr = await treasury.provisionOrbAddress({
         sectorId: sector.id,
-        engineConnectionId: ecSol.id,
+        providerConnectionId: pcSol.id,
         orbId,
         chainType: "solana",
         network: SOLANA_MAINNET,
@@ -145,7 +145,7 @@ describe("12.3l Host M1 & M2: Solana networks, multi-address orb, routing & door
       const invocations = createInvocationRegistry();
       const hostSign = createHostSignHandler({
         db: () => db,
-        getEngineForConnection: treasury.getEngineForConnection,
+        getProviderForConnection: treasury.getProviderForConnection,
         invocations,
       });
       const provider = hostSign.buildWalletProvider();
@@ -207,8 +207,8 @@ describe("12.3l Host M1 & M2: Solana networks, multi-address orb, routing & door
       const { sector: secA } = createSector(db, { command_id: "cmd-p14-a", name: "Sector A", mode: "live" });
       const { sector: secB } = createSector(db, { command_id: "cmd-p14-b", name: "Sector B", mode: "live" });
 
-      const ecA = await treasury.createEngineConnection(secA.id, { name: "Local A", engine: "local", config: {} });
-      const ecB = await treasury.createEngineConnection(secB.id, { name: "Local B", engine: "local", config: {} });
+      const pcA = await treasury.createProviderConnection(secA.id, { name: "Local A", provider: "local", config: {} });
+      const pcB = await treasury.createProviderConnection(secB.id, { name: "Local B", provider: "local", config: {} });
 
       // Release declares mainnet + devnet; orb A is approved only on mainnet, orb B on devnet.
       const releaseHash = "sha256:p14-release";
@@ -236,7 +236,7 @@ describe("12.3l Host M1 & M2: Solana networks, multi-address orb, routing & door
 
       const solAddrA = await treasury.provisionOrbAddress({
         sectorId: secA.id,
-        engineConnectionId: ecA.id,
+        providerConnectionId: pcA.id,
         orbId: orbAId,
         chainType: "solana",
         network: SOLANA_MAINNET,
@@ -246,7 +246,7 @@ describe("12.3l Host M1 & M2: Solana networks, multi-address orb, routing & door
       });
       await treasury.provisionOrbAddress({
         sectorId: secB.id,
-        engineConnectionId: ecB.id,
+        providerConnectionId: pcB.id,
         orbId: orbBId,
         chainType: "solana",
         network: SOLANA_DEVNET,
@@ -255,9 +255,9 @@ describe("12.3l Host M1 & M2: Solana networks, multi-address orb, routing & door
         label: "orb-b-sol",
       });
 
-      // 1) folders: sector B's folders do not include sector A's Solana address
-      const foldersB = treasury.listFolders(secB.id);
-      const allAddrIdsB = foldersB.orbs.flatMap((o) => o.addresses.map((a) => a.id));
+      // 1) orbs: sector B's orbs do not include sector A's Solana address
+      const orbsB = treasury.listOrbs(secB.id);
+      const allAddrIdsB = orbsB.orbs.flatMap((o) => o.addresses.map((a) => a.id));
       expect(allAddrIdsB).not.toContain(solAddrA.id);
 
       // 2) export: sector B naming sector A's Solana addressId -> 404
@@ -301,7 +301,7 @@ describe("12.3l Host M1 & M2: Solana networks, multi-address orb, routing & door
       const invocations = createInvocationRegistry();
       const hostSign = createHostSignHandler({
         db: () => db,
-        getEngineForConnection: treasury.getEngineForConnection,
+        getProviderForConnection: treasury.getProviderForConnection,
         invocations,
       });
       const provider = hostSign.buildWalletProvider();
@@ -335,7 +335,7 @@ describe("12.3l Host M1 & M2: Solana networks, multi-address orb, routing & door
       db.query("UPDATE chains SET nodes = ? WHERE caip2 = ?").run(JSON.stringify([SOL_NODE]), SOLANA_MAINNET);
 
       const { sector } = createSector(db, { command_id: "cmd-rec-sec", name: "Recover Sector", mode: "live" });
-      const ec = await treasury.createEngineConnection(sector.id, { name: "Local Rec", engine: "local", config: {} });
+      const pc = await treasury.createProviderConnection(sector.id, { name: "Local Rec", provider: "local", config: {} });
 
       db.query(
         `INSERT INTO orbs (sector_id, command_id, command_hash, name, network, state, created_at)
@@ -345,7 +345,7 @@ describe("12.3l Host M1 & M2: Solana networks, multi-address orb, routing & door
 
       const evmAddr = await treasury.provisionOrbAddress({
         sectorId: sector.id,
-        engineConnectionId: ec.id,
+        providerConnectionId: pc.id,
         orbId,
         chainType: "eip155",
         network: HSK_MAINNET,
@@ -355,7 +355,7 @@ describe("12.3l Host M1 & M2: Solana networks, multi-address orb, routing & door
       });
       const solAddr = await treasury.provisionOrbAddress({
         sectorId: sector.id,
-        engineConnectionId: ec.id,
+        providerConnectionId: pc.id,
         orbId,
         chainType: "solana",
         network: SOLANA_MAINNET,
@@ -415,7 +415,7 @@ describe("12.3l Host M1 & M2: Solana networks, multi-address orb, routing & door
       const store = createSqliteWalletStore(() => db, stubFetch);
       const result = await recover({
         store,
-        getEngine: treasury.getEngineForConnection,
+        getProvider: treasury.getProviderForConnection,
       });
 
       expect(result.checked).toBe(2);

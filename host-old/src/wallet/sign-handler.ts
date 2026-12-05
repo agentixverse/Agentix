@@ -30,13 +30,13 @@ import {
   type ActionContext,
   type Caip2,
   type Call,
-  type EngineSession,
   type EvmProviderDeps,
   type Family,
   type Hex,
   type InvocationRegistry,
   type KillLevel,
   type PipelineStore,
+  type ProviderSession,
   type SendStatus,
   type WalletBatchReceipt,
   type WalletCallsStatus,
@@ -455,7 +455,7 @@ const TypedDataSchema = z.object({
 
 export interface HostSignHandlerDeps {
   db: () => Database | null;
-  getEngineForConnection: (engineConnectionId: string) => Promise<EngineSession>;
+  getProviderForConnection: (providerConnectionId: string) => Promise<ProviderSession>;
   invocations: InvocationRegistry;
   fetchImpl?: typeof fetch;
   onJournal?: (entry: WalletSignedJournalEntry) => void;
@@ -513,15 +513,15 @@ export function createHostSignHandler(deps: HostSignHandlerDeps) {
       .query<
         {
           id: string;
-          engine_connection_id: string;
+          provider_connection_id: string;
           chain_type: string;
-          engine_ref: string;
+          provider_ref: string;
           address: string;
           account_type: string;
         },
         [number, string]
       >(
-        "SELECT id, engine_connection_id, chain_type, engine_ref, address, account_type FROM orb_addresses WHERE orb_id = ? AND chain_type = ? AND released_at IS NULL",
+        "SELECT id, provider_connection_id, chain_type, provider_ref, address, account_type FROM orb_addresses WHERE orb_id = ? AND chain_type = ? AND released_at IS NULL",
       )
       .get(ctx.orbId, chainType);
     if (!waRow) {
@@ -529,27 +529,27 @@ export function createHostSignHandler(deps: HostSignHandlerDeps) {
     }
 
     const account: AccountRef = {
-      engineRef: waRow.engine_ref,
+      providerRef: waRow.provider_ref,
       address: toHex(waRow.address),
       family: toFamily(waRow.chain_type),
       accountType: toAccountType(waRow.account_type),
     };
-    const engine = await deps.getEngineForConnection(waRow.engine_connection_id);
+    const provider = await deps.getProviderForConnection(waRow.provider_connection_id);
 
     if (request.kind === "personal_sign") {
-      if (!engine.signMessage) {
-        throw new WalletSignRefused("unsupported", "engine does not support personal_sign");
+      if (!provider.signMessage) {
+        throw new WalletSignRefused("unsupported", "provider does not support personal_sign");
       }
-      const signature = await engine.signMessage({ account, message: request.message });
+      const signature = await provider.signMessage({ account, message: request.message });
       return { signature };
     }
 
     if (request.kind === "sign_typed_data") {
-      if (!engine.signTypedData) {
-        throw new WalletSignRefused("unsupported", "engine does not support signTypedData");
+      if (!provider.signTypedData) {
+        throw new WalletSignRefused("unsupported", "provider does not support signTypedData");
       }
       const td = TypedDataSchema.parse(request.typedData);
-      const signature = await engine.signTypedData({
+      const signature = await provider.signTypedData({
         account,
         domain: td.domain,
         types: td.types,
@@ -619,7 +619,7 @@ export function createHostSignHandler(deps: HostSignHandlerDeps) {
         };
       },
       getKillLevel: (orbId) => getKillLevelForOrb(db, orbId),
-      engine,
+      provider,
       store,
       nonceQueue: sharedAccountNonceQueue,
       node: (c) => {
@@ -690,24 +690,24 @@ export function createHostSignHandler(deps: HostSignHandlerDeps) {
     for (const intent of pending) {
       if (!intent.handleId) continue;
       const wa = db
-        .query<{ engine_connection_id: string }, [string]>(
-          "SELECT engine_connection_id FROM orb_addresses WHERE id = ?",
+        .query<{ provider_connection_id: string }, [string]>(
+          "SELECT provider_connection_id FROM orb_addresses WHERE id = ?",
         )
         .get(intent.accountId);
       if (!wa) continue;
       try {
-        const engine = await deps.getEngineForConnection(wa.engine_connection_id);
+        const provider = await deps.getProviderForConnection(wa.provider_connection_id);
         const chainInfo = getChainInfo(db, intent.chain);
         let status: SendStatus;
         if (
           intent.handleKind !== "userOp" &&
-          engine.descriptor.broadcastByChain(intent.chain) === "host" &&
+          provider.descriptor.broadcastByChain(intent.chain) === "host" &&
           chainInfo?.rpcUrl
         ) {
           const lookupHash = intent.txHash ?? toHex(intent.handleId);
           status = (await fetchTxStatusOrResend(chainInfo.rpcUrl, lookupHash, intent.signedBytes, deps.fetchImpl)).status;
         } else {
-          status = await engine.status(intent.handleId, intent.chain);
+          status = await provider.status(intent.handleId, intent.chain);
         }
 
         settleSend(store, intent, status, intent.sponsor);
@@ -807,8 +807,8 @@ export function createHostSignHandler(deps: HostSignHandlerDeps) {
         const db = deps.db();
         if (!db) return null;
         const ws = db
-          .query<WalletSendRow & { engine_connection_id: string }, [number, string, string, string, string]>(
-            `SELECT ws.*, oa.engine_connection_id
+          .query<WalletSendRow & { provider_connection_id: string }, [number, string, string, string, string]>(
+            `SELECT ws.*, oa.provider_connection_id
              FROM wallet_sends ws
              JOIN orb_addresses oa ON oa.id = ws.address_id
              WHERE oa.orb_id = ? AND (ws.handle_id = ? OR ws.tx_hash = ? OR ws.id = ? OR ws.request_id = ?)
@@ -837,8 +837,8 @@ export function createHostSignHandler(deps: HostSignHandlerDeps) {
           }
         } else if (intent.handleId) {
           try {
-            const engine = await deps.getEngineForConnection(ws.engine_connection_id);
-            status = await engine.status(intent.handleId, intent.chain);
+            const provider = await deps.getProviderForConnection(ws.provider_connection_id);
+            status = await provider.status(intent.handleId, intent.chain);
             if (status.txHash && chainInfo?.rpcUrl) {
               try {
                 const fetched = await fetchTxStatus(chainInfo.rpcUrl, status.txHash, deps.fetchImpl);
@@ -999,16 +999,16 @@ export function createHostSignHandler(deps: HostSignHandlerDeps) {
                   }
                   const d = requireDb();
                   const oa = d
-                    .query<{ engine_connection_id: string; engine_ref: string; address: string; account_type: string }, [number]>(
-                      "SELECT engine_connection_id, engine_ref, address, account_type FROM orb_addresses WHERE orb_id = ? AND chain_type = 'solana' AND released_at IS NULL",
+                    .query<{ provider_connection_id: string; provider_ref: string; address: string; account_type: string }, [number]>(
+                      "SELECT provider_connection_id, provider_ref, address, account_type FROM orb_addresses WHERE orb_id = ? AND chain_type = 'solana' AND released_at IS NULL",
                     )
                     .get(ctx.orbId);
                   if (!oa) throw new Error(`orb ${ctx.orbId} has no bound solana address`);
-                  const engine = await deps.getEngineForConnection(oa.engine_connection_id);
-                  if (!engine.sign) throw new Error("engine does not support sign()");
+                  const provider = await deps.getProviderForConnection(oa.provider_connection_id);
+                  if (!provider.sign) throw new Error("provider does not support sign()");
                   const solAccount = Object.assign(
                     {
-                      engineRef: oa.engine_ref,
+                      providerRef: oa.provider_ref,
                       address: "0x" as const,
                       family: "solana" as const,
                       accountType: toAccountType(oa.account_type),
@@ -1030,7 +1030,7 @@ export function createHostSignHandler(deps: HostSignHandlerDeps) {
                     },
                     { network: ctx.network, txBase64 },
                   );
-                  const signed = await engine.sign("solana", solUnsigned);
+                  const signed = await provider.sign("solana", solUnsigned);
                   return { signature: signed.id };
                 },
               }

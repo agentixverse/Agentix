@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import type { SecretStore } from "../src/engine";
+import type { SecretStore } from "../src/provider";
 import {
   ENTRY_POINT_V07_ADDRESS,
-  localEnginePlugin,
-  openfortEnginePlugin,
-  zerodevEnginePlugin,
-} from "../src/engines";
+  localProviderPlugin,
+  openfortProviderPlugin,
+  zerodevProviderPlugin,
+} from "../src/providers";
 
 function makeMemorySecrets(): SecretStore {
   const map = new Map<string, string>();
@@ -22,9 +22,9 @@ function makeMemorySecrets(): SecretStore {
   };
 }
 
-describe("EngineSession.covers(chainType, network) (M1/M2, P2/P13)", () => {
+describe("ProviderSession.covers(chainType, network) (M1/M2, P2/P13)", () => {
   test("local covers any EVM network without calling out, and refuses unsupported chain types", async () => {
-    const session = localEnginePlugin.connect({
+    const session = localProviderPlugin.connect({
       config: {},
       secrets: makeMemorySecrets(),
     });
@@ -41,7 +41,7 @@ describe("EngineSession.covers(chainType, network) (M1/M2, P2/P13)", () => {
   });
 
   test("openfort covers EVM networks from descriptor and refuses unsupported chain types with non-API note", async () => {
-    const session = openfortEnginePlugin.connect({
+    const session = openfortProviderPlugin.connect({
       config: {
         apiSecretKey: "sk_test_covers",
         walletSecret: "ws_test_covers",
@@ -93,7 +93,7 @@ describe("EngineSession.covers(chainType, network) (M1/M2, P2/P13)", () => {
 
     try {
       // 1. Matching chainId + EntryPoint v0.7 -> ok: true, cached per session
-      const goodSession = zerodevEnginePlugin.connect({
+      const goodSession = zerodevProviderPlugin.connect({
         config: { bundlerRpc: `http://127.0.0.1:${goodServer.port}` },
         secrets: makeMemorySecrets(),
       });
@@ -105,7 +105,7 @@ describe("EngineSession.covers(chainType, network) (M1/M2, P2/P13)", () => {
       expect(callsForGood).toBe(callsAfterFirst);
 
       // 2. Wrong chainId -> ok: false naming zerodev and network
-      const wrongSession = zerodevEnginePlugin.connect({
+      const wrongSession = zerodevProviderPlugin.connect({
         config: { bundlerRpc: `http://127.0.0.1:${wrongChainServer.port}` },
         secrets: makeMemorySecrets(),
       });
@@ -118,7 +118,7 @@ describe("EngineSession.covers(chainType, network) (M1/M2, P2/P13)", () => {
 
       // 3. Down bundler -> ok: false (never throws), naming zerodev and network
       let bundlerUp = false;
-      const downSession = zerodevEnginePlugin.connect({
+      const downSession = zerodevProviderPlugin.connect({
         config: { bundlerRpc: `http://127.0.0.1:${goodServer.port}` },
         secrets: makeMemorySecrets(),
         fetch: Object.assign(

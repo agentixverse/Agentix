@@ -1,10 +1,9 @@
 import { randomUUID } from "node:crypto";
-import type { Caip2, Call, EngineSession, Hex, SendStatus } from "../engine";
+import type { Caip2, Call, Hex, ProviderSession, SendStatus } from "../provider";
 import { chainTypeOf } from "../chain-types";
 import type { ChainAsset, ChainNode, ChainReceipt, ChainType } from "../chain-types/types";
 import { computeIntentHash, SerialNonceQueue, settledStateOf } from "../pipeline";
 import {
-  ALLOWLIST_WAIT_MS,
   toAccountRef,
   WalletCallRefused,
   type WalletDeps,
@@ -80,8 +79,8 @@ async function waitForNodeReceipt(
   );
 }
 
-async function waitForEngineConfirmation(
-  engine: EngineSession,
+async function waitForProviderConfirmation(
+  provider: ProviderSession,
   handleId: string,
   network: Caip2,
   timeoutMs: number,
@@ -89,7 +88,7 @@ async function waitForEngineConfirmation(
 ): Promise<SendStatus> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() <= deadline) {
-    const status = await engine.status(handleId, network);
+    const status = await provider.status(handleId, network);
     if (settledStateOf(status.state)) return status;
     const remaining = deadline - Date.now();
     if (remaining <= 0) break;
@@ -97,8 +96,8 @@ async function waitForEngineConfirmation(
   }
   throw new WalletCallRefused(
     503,
-    "engine_timeout",
-    `timed out waiting for engine transfer confirmation (${handleId})`,
+    "provider_timeout",
+    `timed out waiting for provider transfer confirmation (${handleId})`,
   );
 }
 
@@ -199,27 +198,6 @@ export async function transfer(
   } else {
     isWithdrawal = true;
     toAddress = ct.parseAddress(input.to.external);
-    const allow = deps.store.findAllowlist(
-      input.sectorId,
-      input.network,
-      toAddress.toLowerCase(),
-    );
-    if (!allow) {
-      throw new WalletCallRefused(
-        400,
-        "destination_not_allowlisted",
-        `destination ${input.to.external} is not in the allowlist for ${input.network}`,
-      );
-    }
-    const maturesAt = allow.addedAt + ALLOWLIST_WAIT_MS;
-    if (now < maturesAt) {
-      const remainingHours = Math.ceil((maturesAt - now) / 3_600_000);
-      throw new WalletCallRefused(
-        400,
-        "destination_not_mature",
-        `destination ${input.to.external} is still in its 24-hour waiting period (${remainingHours}h remaining)`,
-      );
-    }
   }
 
   const netInfo = deps.store.findNetwork(input.network);
@@ -227,7 +205,7 @@ export async function transfer(
     throw new WalletCallRefused(404, "network_not_found", `chain "${input.network}" is not configured`);
   }
 
-  const engine = await deps.getEngine(fromAddr.engineConnectionId);
+  const provider = await deps.getProvider(fromAddr.providerConnectionId);
   const decimals = await ct.decimalsOf({
     node: netInfo.node,
     asset: input.asset,
@@ -274,7 +252,7 @@ export async function transfer(
     if (!created && send.handleId) {
       const useHostBroadcast =
         send.handleKind !== "userOp" &&
-        engine.descriptor.broadcastByChain(input.network) === "host";
+        provider.descriptor.broadcastByChain(input.network) === "host";
 
       if (useHostBroadcast) {
         const existingHash = send.txHash ?? send.handleId;
@@ -310,8 +288,8 @@ export async function transfer(
         return { txHash: existingHash, feeWei, l1FeeWei };
       }
 
-      const status = await waitForEngineConfirmation(
-        engine,
+      const status = await waitForProviderConfirmation(
+        provider,
         send.handleId,
         input.network,
         timeoutMs,
@@ -331,12 +309,12 @@ export async function transfer(
       return { txHash, feeWei, l1FeeWei };
     }
 
-    const broadcast = engine.descriptor.broadcastByChain(input.network);
+    const broadcast = provider.descriptor.broadcastByChain(input.network);
 
     if (broadcast === "host") {
-      if (!engine.sign) {
+      if (!provider.sign) {
         deps.store.updateSend(send.id, { state: "failed" });
-        throw ended("failed", `engine "${engine.descriptor.id}" does not implement sign()`);
+        throw ended("failed", `provider "${provider.descriptor.id}" does not implement sign()`);
       }
 
       let signed;
@@ -355,7 +333,7 @@ export async function transfer(
             maxPriorityFeePerGas: feeEstimate.maxPriorityFeePerGas,
           },
         });
-        signed = await engine.sign(ct.namespace, unsigned);
+        signed = await provider.sign(ct.namespace, unsigned);
       } catch (err) {
         deps.store.updateSend(send.id, { state: "failed" });
         throw err;
@@ -400,14 +378,14 @@ export async function transfer(
       return { txHash, feeWei, l1FeeWei };
     }
 
-    if (!engine.send) {
+    if (!provider.send) {
       deps.store.updateSend(send.id, { state: "failed" });
-      throw ended("failed", `engine "${engine.descriptor.id}" does not implement send()`);
+      throw ended("failed", `provider "${provider.descriptor.id}" does not implement send()`);
     }
 
     let submitted: { id: string; userOpHash?: Hex };
     try {
-      submitted = await engine.send({
+      submitted = await provider.send({
         chainType: ct.namespace,
         network: input.network,
         account: fromRef,
@@ -428,8 +406,8 @@ export async function transfer(
     deps.store.updateSend(send.id, { state: "submitted", handleId: submitted.id });
 
     // Poll until confirmed/reverted/failed; NEVER post to books on pending or unknown!
-    const status = await waitForEngineConfirmation(
-      engine,
+    const status = await waitForProviderConfirmation(
+      provider,
       submitted.id,
       input.network,
       timeoutMs,

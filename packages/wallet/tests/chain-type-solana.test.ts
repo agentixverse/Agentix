@@ -3,15 +3,15 @@ import {
   chainTypeOf,
   decryptLocalExportedKey,
   listChainTypes,
-  localEnginePlugin,
-  openfortEnginePlugin,
+  localProviderPlugin,
+  openfortProviderPlugin,
   solana,
   SOLANA_LIGHTHOUSE_PROGRAM,
   SOLANA_NATIVE_MINT,
   SOLANA_SYSTEM_PROGRAM,
   SOLANA_TOKEN_PROGRAM,
   WalletSignRefused,
-  zerodevEnginePlugin,
+  zerodevProviderPlugin,
   type Caip2,
   type Hex,
   type SecretStore,
@@ -184,11 +184,11 @@ describe("12.3l M2–M3: chain-types/solana & local engine ed25519 keys", () => 
   });
 
   test("local engine holds Solana ed25519 keys (createAddress, sign, exportKey); Openfort/ZeroDev do not declare solana", async () => {
-    expect(openfortEnginePlugin.descriptor.chainTypes.solana).toBeUndefined();
-    expect(zerodevEnginePlugin.descriptor.chainTypes.solana).toBeUndefined();
-    expect(localEnginePlugin.descriptor.chainTypes.solana).toEqual({ accounts: ["keypair"] });
+    expect(openfortProviderPlugin.descriptor.chainTypes.solana).toBeUndefined();
+    expect(zerodevProviderPlugin.descriptor.chainTypes.solana).toBeUndefined();
+    expect(localProviderPlugin.descriptor.chainTypes.solana).toEqual({ accounts: ["keypair"] });
 
-    const local = localEnginePlugin.connect({ config: {}, secrets: makeMemorySecrets() });
+    const local = localProviderPlugin.connect({ config: {}, secrets: makeMemorySecrets() });
     expect(await local.covers("solana", SOLANA_MAINNET)).toEqual({ ok: true });
 
     const acc = await local.createAddress({

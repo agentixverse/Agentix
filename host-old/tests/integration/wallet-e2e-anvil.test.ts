@@ -191,12 +191,12 @@ describe.skipIf(!ANVIL)("Real Unmocked EIP-7702 + AgentixCheck + 6-dec Token + R
       name: "live-e2e",
       mode: "live",
     });
-    const conn = await treasury.createEngineConnection(sector.id, {
+    const conn = await treasury.createProviderConnection(sector.id, {
       name: "E2E Treasury",
-      engine: "local",
+      provider: "local",
       config: {},
     });
-    expect(conn.id).toMatch(/^ec_/);
+    expect(conn.id).toMatch(/^(pc|ec)_/);
     db.query(
       `INSERT INTO orbs (sector_id, command_id, command_hash, name, network, state, created_at)
        VALUES (?, 'cmd-orb-e2e', 'hash-orb-e2e', 'e2e-orb', 'hsk-e2e', 'connected', ?)`,
@@ -234,7 +234,7 @@ describe.skipIf(!ANVIL)("Real Unmocked EIP-7702 + AgentixCheck + 6-dec Token + R
 
     const orbWallet = await treasury.provisionOrbAddress({
       sectorId: sector.id,
-      engineConnectionId: conn.id,
+      providerConnectionId: conn.id,
       orbId: null,
       chainType: "eip155",
       network: ANVIL_CHAIN,
@@ -258,7 +258,7 @@ describe.skipIf(!ANVIL)("Real Unmocked EIP-7702 + AgentixCheck + 6-dec Token + R
     const journaled: WalletSignedJournalEntry[] = [];
     const hostSign = createHostSignHandler({
       db: () => db,
-      getEngineForConnection: treasury.getEngineForConnection,
+      getProviderForConnection: treasury.getProviderForConnection,
       invocations,
       onJournal: (entry) => journaled.push(entry),
     });
@@ -534,7 +534,7 @@ describe.skipIf(!ANVIL)("Real Unmocked EIP-7702 + AgentixCheck + 6-dec Token + R
       const recoveredJournal: WalletSignedJournalEntry[] = [];
       const freshSignHandler = createHostSignHandler({
         db: () => db,
-        getEngineForConnection: treasury.getEngineForConnection,
+        getProviderForConnection: treasury.getProviderForConnection,
         invocations: createInvocationRegistry(),
         onJournal: (entry) => recoveredJournal.push(entry),
       });

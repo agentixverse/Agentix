@@ -1,6 +1,6 @@
 /**
- * Wallet Engine Contract (`packages/wallet/src/engine.ts`).
- * Owns: engine_connections, orb_addresses, address_networks, retired_addresses, system_secrets, wallet_allowlist
+ * Wallet Provider Contract (`packages/wallet/src/provider.ts`).
+ * Owns: provider_connections, orb_addresses, address_networks, retired_addresses, system_secrets
  * Today: host-old/src/wallet/treasury-service.ts, host-old/src/sandbox/secrets.ts, host-old/src/wallet/transfers.ts, host-old/src/wallet/wallet-store.ts
  */
 export type Family = "eip155" | "solana";
@@ -32,9 +32,9 @@ export interface ConfigField {
   placeholder?: string;
 }
 
-export type BroadcastMode = "host" | "engine";
+export type BroadcastMode = "host" | "provider";
 
-export type EngineKind = "wallet" | "card";
+export type ProviderKind = "wallet" | "card";
 
 export type CustodyModel = "local" | "remote-tee" | "remote-mpc";
 
@@ -42,7 +42,7 @@ export type AccountType = "eoa" | "smart-4337" | "eip7702" | "keypair";
 
 export type ExportMode = "browser-sealed" | "passphrase" | "none";
 
-export interface EngineCapabilities {
+export interface ProviderCapabilities {
   atomicBatch: boolean;
   gasSponsorship: boolean;
   sessionKeys: boolean;
@@ -54,28 +54,28 @@ export interface ChainTypeSupport {
   accounts: AccountType[];
 }
 
-export interface EngineDescriptor {
+export interface ProviderDescriptor {
   id: string;
   name: string;
-  kinds: EngineKind[];
+  kinds: ProviderKind[];
   /** What it can hold, per chain type. Replaces `families`, `account`, and `chains`. */
   chainTypes: Partial<Record<Family, ChainTypeSupport>>;
   custody: CustodyModel;
   export: ExportMode;
   config: ConfigField[];
   broadcastByChain: (chain: Caip2) => BroadcastMode;
-  capabilities: EngineCapabilities;
+  capabilities: ProviderCapabilities;
 }
 
-export interface EngineDescriptorJson
-  extends Omit<EngineDescriptor, "broadcastByChain"> {
+export interface ProviderDescriptorJson
+  extends Omit<ProviderDescriptor, "broadcastByChain"> {
   defaultBroadcast: BroadcastMode;
 }
 
 export type Covers = { ok: true } | { ok: false; reason: string };
 
 export interface AccountRef {
-  engineRef: string;
+  providerRef: string;
   address: Hex;
   family: Family;
   accountType: AccountType;
@@ -113,13 +113,13 @@ export interface SignedTx {
   id: Hex;
 }
 
-export interface EngineSendRequest {
+export interface ProviderSendRequest {
   chainType: Family;
   network: Caip2;
   account: AccountRef;
   payload: Call[];
   sponsor?: string;
-  /** Called after the engine builds/signs the UserOp and computes its deterministic id, before broadcast. */
+  /** Called after the provider builds/signs the UserOp and computes its deterministic id, before broadcast. */
   onPrepared?: (prepared: { id: string; userOpHash?: Hex }) => void;
 }
 
@@ -173,7 +173,7 @@ export interface ExportedKey {
   tag?: string;
 }
 
-export interface EngineHealth {
+export interface ProviderHealth {
   ok: boolean;
   detail: string;
   latencyMs: number;
@@ -185,36 +185,36 @@ export interface SecretStore {
   delete?(key: string): Promise<void>;
 }
 
-export interface EngineConnectContext {
+export interface ProviderConnectContext {
   config: Record<string, string>;
   secrets: SecretStore;
   fetch?: typeof globalThis.fetch;
 }
 
-export interface EngineSession {
-  readonly descriptor: EngineDescriptor;
-  health(): Promise<EngineHealth>;
+export interface ProviderSession {
+  readonly descriptor: ProviderDescriptor;
+  health(): Promise<ProviderHealth>;
   covers(chainType: Family, network: Caip2): Promise<Covers>;
   createAddress(req: CreateAddressRequest): Promise<AccountRef>;
-  /** Key-holding engines (broadcast === "host"): sign an unsigned tx built by the chain type. */
+  /** Key-holding providers (broadcast === "host"): sign an unsigned tx built by the chain type. */
   sign?(chainType: Family, unsigned: UnsignedEvmTx): Promise<SignedTx>;
-  /** Self-sending engines (broadcast === "engine", e.g. ERC-4337): build, sign, and submit. */
-  send?(req: EngineSendRequest): Promise<{ id: string; userOpHash?: Hex }>;
+  /** Self-sending providers (broadcast === "provider", e.g. ERC-4337): build, sign, and submit. */
+  send?(req: ProviderSendRequest): Promise<{ id: string; userOpHash?: Hex }>;
   status(id: string, chain: Caip2): Promise<SendStatus>;
   signMessage?(req: SignMessageRequest): Promise<Hex>;
   signTypedData?(req: SignTypedDataRequest): Promise<Hex>;
   exportKey?(req: ExportKeyRequest): Promise<ExportedKey>;
 }
 
-export interface EnginePlugin {
-  readonly descriptor: EngineDescriptor;
-  connect(ctx: EngineConnectContext): EngineSession;
+export interface ProviderPlugin {
+  readonly descriptor: ProviderDescriptor;
+  connect(ctx: ProviderConnectContext): ProviderSession;
 }
 
 export function descriptorToJson(
-  descriptor: EngineDescriptor,
+  descriptor: ProviderDescriptor,
   sampleChain: Caip2 = "eip155:177",
-): EngineDescriptorJson {
+): ProviderDescriptorJson {
   const { broadcastByChain, ...rest } = descriptor;
   return {
     ...rest,

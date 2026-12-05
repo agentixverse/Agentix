@@ -18,23 +18,23 @@ import {
   type Caip2,
   type Covers,
   type CreateAddressRequest,
-  type EngineConnectContext,
-  type EngineDescriptor,
-  type EngineHealth,
-  type EnginePlugin,
-  type EngineSession,
   type ExportedKey,
   type ExportKeyRequest,
   type Family,
   type Hex,
+  type ProviderConnectContext,
+  type ProviderDescriptor,
+  type ProviderHealth,
+  type ProviderPlugin,
+  type ProviderSession,
   type SendStatus,
   type SignedTx,
   type UnsignedEvmTx,
-} from "../engine";
+} from "../provider";
 
 export const DEFAULT_OPENFORT_BASE_URL = "https://api.openfort.io";
 
-export const OPENFORT_ENGINE_DESCRIPTOR: EngineDescriptor = {
+export const OPENFORT_PROVIDER_DESCRIPTOR: ProviderDescriptor = {
   id: "openfort",
   name: "Openfort Backend Wallets",
   kinds: ["wallet"],
@@ -89,20 +89,20 @@ function parseSignatureHex(sigHex: string): { r: Hex; s: Hex; yParity: number } 
   return { r, s, yParity };
 }
 
-class OpenfortEngineSession implements EngineSession {
-  readonly descriptor = OPENFORT_ENGINE_DESCRIPTOR;
+class OpenfortProviderSession implements ProviderSession {
+  readonly descriptor = OPENFORT_PROVIDER_DESCRIPTOR;
   private readonly apiSecretKey: string;
   private readonly walletSecret: string;
   private readonly basePath: string;
 
-  constructor(ctx: EngineConnectContext) {
+  constructor(ctx: ProviderConnectContext) {
     const apiSecretKey = ctx.config["apiSecretKey"];
     const walletSecret = ctx.config["walletSecret"];
     if (!apiSecretKey) {
-      throw new Error("Openfort engine requires apiSecretKey");
+      throw new Error("Openfort provider requires apiSecretKey");
     }
     if (!walletSecret) {
-      throw new Error("Openfort engine requires walletSecret");
+      throw new Error("Openfort provider requires walletSecret");
     }
     this.apiSecretKey = apiSecretKey;
     this.walletSecret = walletSecret;
@@ -125,7 +125,7 @@ class OpenfortEngineSession implements EngineSession {
     return fn();
   }
 
-  async health(): Promise<EngineHealth> {
+  async health(): Promise<ProviderHealth> {
     const started = performance.now();
     try {
       await this.call(() => getAccountsV2({ limit: 1 }));
@@ -146,7 +146,7 @@ class OpenfortEngineSession implements EngineSession {
   /**
    * `@openfort/openfort-node@0.14.1` has no endpoint listing signing chains (`listChains` at
    * `dist/index.d.ts:10498` is for fiat funding only). Openfort signs raw secp256k1 digests
-   * and the host broadcasts, so coverage is answered from the engine's declared chainTypes.
+   * and the host broadcasts, so coverage is answered from the provider's declared chainTypes.
    */
   async covers(chainType: Family, network: Caip2): Promise<Covers> {
     if (!this.descriptor.chainTypes[chainType]) {
@@ -166,7 +166,7 @@ class OpenfortEngineSession implements EngineSession {
 
   async createAddress(req: CreateAddressRequest): Promise<AccountRef> {
     if (!this.descriptor.chainTypes[req.chainType]) {
-      throw new Error(`Openfort engine does not support family "${req.chainType}"`);
+      throw new Error(`Openfort provider does not support family "${req.chainType}"`);
     }
     // Use low-level createBackendWallet so X-Idempotency-Key is actually sent!
     const created = await this.call(() =>
@@ -177,7 +177,7 @@ class OpenfortEngineSession implements EngineSession {
     );
 
     return {
-      engineRef: created.id,
+      providerRef: created.id,
       address: created.address as Hex,
       family: req.chainType,
       accountType: "eip7702",
@@ -186,7 +186,7 @@ class OpenfortEngineSession implements EngineSession {
 
   async sign(chainType: Family, unsigned: UnsignedEvmTx): Promise<SignedTx> {
     if (!this.descriptor.chainTypes[chainType]) {
-      throw new Error(`Openfort engine does not support family "${chainType}"`);
+      throw new Error(`Openfort provider does not support family "${chainType}"`);
     }
 
     let signedBytes: Hex;
@@ -199,7 +199,7 @@ class OpenfortEngineSession implements EngineSession {
           nonce: auth.nonce,
         });
         const authSig = await this.call(() =>
-          openfortSign(unsigned.account.engineRef, {
+          openfortSign(unsigned.account.providerRef, {
             data: authHash,
           }),
         );
@@ -229,7 +229,7 @@ class OpenfortEngineSession implements EngineSession {
       const unsignedSerialized = serializeTransaction(tx);
       const txHashToSign = keccak256(unsignedSerialized);
       const sigResp = await this.call(() =>
-        openfortSign(unsigned.account.engineRef, {
+        openfortSign(unsigned.account.providerRef, {
           data: txHashToSign,
         }),
       );
@@ -250,7 +250,7 @@ class OpenfortEngineSession implements EngineSession {
       const unsignedSerialized = serializeTransaction(tx);
       const txHashToSign = keccak256(unsignedSerialized);
       const sigResp = await this.call(() =>
-        openfortSign(unsigned.account.engineRef, {
+        openfortSign(unsigned.account.providerRef, {
           data: txHashToSign,
         }),
       );
@@ -279,7 +279,7 @@ class OpenfortEngineSession implements EngineSession {
     const encryptionKey = req.browserPublicKey;
     // Low-level exportPrivateKey returns sealed ciphertext; NEVER decrypt in Node!
     const resp = await this.call(() =>
-      exportPrivateKey(req.account.engineRef, {
+      exportPrivateKey(req.account.providerRef, {
         encryptionKey,
       }),
     );
@@ -292,9 +292,9 @@ class OpenfortEngineSession implements EngineSession {
   }
 }
 
-export const openfortEnginePlugin: EnginePlugin = {
-  descriptor: OPENFORT_ENGINE_DESCRIPTOR,
-  connect(ctx: EngineConnectContext): EngineSession {
-    return new OpenfortEngineSession(ctx);
+export const openfortProviderPlugin: ProviderPlugin = {
+  descriptor: OPENFORT_PROVIDER_DESCRIPTOR,
+  connect(ctx: ProviderConnectContext): ProviderSession {
+    return new OpenfortProviderSession(ctx);
   },
 };

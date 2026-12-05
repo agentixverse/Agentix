@@ -217,8 +217,8 @@ const PutSecret = z.strictObject({ thread: z.string().min(1), value: z.string() 
 const CreateSector = z.strictObject({ command_id: commandId, name: text, mode: z.enum(["paper", "live"]) });
 const UpdateSector = z.strictObject({ name: text.optional() });
 const CreateOrbWallet = z.strictObject({
-  engine_connection_id: z.string().min(1).optional(),
-  engine_connections: z.record(z.string(), z.string().min(1)).optional(),
+  provider_connection_id: z.string().min(1).optional(),
+  provider_connections: z.record(z.string(), z.string().min(1)).optional(),
   gas_reserve: z.string().optional(),
   provisioning_id: z.string().min(1).optional(),
 });
@@ -232,8 +232,8 @@ const CreateOrb = z.strictObject({
   costs: z.strictObject({ fee_bps: z.number().int().min(0).max(10_000).optional(), slippage_bps: z.number().int().min(0).max(10_000).optional(), delay_ms: z.number().int().min(0).max(5_000).optional(), volume_share_bps: z.number().int().min(1).max(10_000).optional(), fee_in: z.enum(["received", "quote"]).optional() }).optional(),
   wallet: CreateOrbWallet.optional(),
 });
-const TestEngineConnection = z.strictObject({ engine: z.string().min(1), config: z.record(z.string(), z.unknown()) });
-const CreateEngineConnection = z.strictObject({ name: text, engine: z.string().min(1), config: z.record(z.string(), z.unknown()) });
+const TestProviderConnection = z.strictObject({ provider: z.string().min(1), config: z.record(z.string(), z.unknown()) });
+const CreateProviderConnection = z.strictObject({ name: text, provider: z.string().min(1), config: z.record(z.string(), z.unknown()) });
 const ExportAddressKey = z.strictObject({
   addressId: z.string().min(1),
   browserPublicKeySpki: z.string().min(1).optional(),
@@ -249,11 +249,6 @@ const UpdateTreasuryChain = z.strictObject({
   native: z.string().min(1).optional(),
   explorer: z.string().optional(),
   name: z.string().min(1).optional(),
-});
-const AddAllowlistEntry = z.strictObject({
-  chain: z.string().min(1),
-  address: z.string().min(1),
-  label: z.string().max(120).default(""),
 });
 const PositiveOrbId = z.union([
   z.number().int().positive(),
@@ -1280,30 +1275,30 @@ export function serve(api: Api) {
     "GET /sectors/:id/orbs": async ({ db, num, at }) => {
         return json(orbs.listOrbs(db, sectors.getSector(db, num(at)).id));
     },
-    "GET /wallet/engines": async () => {
-        return json({ engines: treasury().listEngines() });
+    "GET /wallet/providers": async () => {
+        return json({ providers: treasury().listProviders() });
     },
-    "GET /sectors/:id/treasury/engines": async ({ num, at }) => {
-        return json({ engines: treasury().listEngineConnections(num(at)) });
+    "GET /sectors/:id/treasury/providers": async ({ num, at }) => {
+        return json({ providers: treasury().listProviderConnections(num(at)) });
     },
-    "POST /sectors/:id/treasury/engines/test": async ({ db, num, at, body }) => {
+    "POST /sectors/:id/treasury/providers/test": async ({ db, num, at, body }) => {
         sectors.getSector(db, num(at));
-        const input = await body(TestEngineConnection);
-        return json(await treasury().testEngineConnection(input));
+        const input = await body(TestProviderConnection);
+        return json(await treasury().testProviderConnection(input));
     },
-    "POST /sectors/:id/treasury/engines": async ({ num, at, body }) => {
-        const input = await body(CreateEngineConnection);
-        const connection = await treasury().createEngineConnection(num(at), input);
+    "POST /sectors/:id/treasury/providers": async ({ num, at, body }) => {
+        const input = await body(CreateProviderConnection);
+        const connection = await treasury().createProviderConnection(num(at), input);
         return json({ connection }, 201);
     },
-    "GET /sectors/:id/treasury/engines/:sub": async ({ num, at, sub }) => {
-        return json({ connection: treasury().getEngineConnection(num(at), decodeURIComponent(sub)) });
+    "GET /sectors/:id/treasury/providers/:sub": async ({ num, at, sub }) => {
+        return json({ connection: treasury().getProviderConnection(num(at), decodeURIComponent(sub)) });
     },
-    "POST /sectors/:id/treasury/engines/:sub/health": async ({ num, at, sub }) => {
-        return json(await treasury().checkEngineConnectionHealth(num(at), decodeURIComponent(sub)));
+    "POST /sectors/:id/treasury/providers/:sub/health": async ({ num, at, sub }) => {
+        return json(await treasury().checkProviderConnectionHealth(num(at), decodeURIComponent(sub)));
     },
-    "GET /sectors/:id/treasury/folders": async ({ num, at }) => {
-        return json(treasury().listFolders(num(at)));
+    "GET /sectors/:id/treasury/orbs": async ({ num, at }) => {
+        return json(treasury().listOrbs(num(at)));
     },
     "POST /sectors/:id/treasury/addresses/:sub/networks": async ({ num, at, sub, body }) => {
         const input = await body(AddAddressNetwork);
@@ -1317,25 +1312,6 @@ export function serve(api: Api) {
     "POST /sectors/:id/treasury/export": async ({ num, at, body }) => {
         const input = await body(ExportAddressKey);
         return json(await treasury().exportKey(num(at), input));
-    },
-    "GET /sectors/:id/treasury/allowlist": async ({ db, num, at }) => {
-        const sectorId = sectors.getSector(db, num(at)).id;
-        const entries = treasury().listAllowlist(sectorId);
-        return json({ entries, allowlist: entries });
-    },
-    "POST /sectors/:id/treasury/allowlist": async ({ db, num, at, body }) => {
-        const sectorId = sectors.getSector(db, num(at)).id;
-        const input = await body(AddAllowlistEntry);
-        const entry = treasury().addAllowlist(sectorId, input);
-        return json({ entry }, 201);
-    },
-    "DELETE /sectors/:id/treasury/allowlist/:chain/:address": async ({ db, num, at, req }) => {
-        const sectorId = sectors.getSector(db, num(at)).id;
-        const parts = new URL(req.url).pathname.split("/").filter(Boolean);
-        const address = decodeURIComponent(parts[parts.length - 1] ?? "");
-        const chain = decodeURIComponent(parts[parts.length - 2] ?? "");
-        const res = treasury().removeAllowlist(sectorId, chain, address);
-        return json({ ok: res.removed, removed: res.removed });
     },
     "POST /sectors/:id/treasury/withdraw": async ({ db, num, at, body }) => {
         const sectorId = sectors.getSector(db, num(at)).id;
@@ -1406,14 +1382,14 @@ export function serve(api: Api) {
             }
             if (chainsByType.size === 0) chainsByType.set("eip155", []);
 
-            // Validate engine coverage for every required chain type BEFORE provisioning any address (P2).
+            // Validate provider coverage for every required chain type BEFORE provisioning any address (P2).
             const plan: Array<{ chainType: "eip155" | "solana"; connId: string; chains: string[] }> = [];
             for (const [chainType, chains] of chainsByType) {
-              const connId = walletReq.engine_connections?.[chainType] ?? walletReq.engine_connection_id;
+              const connId = walletReq.provider_connections?.[chainType] ?? walletReq.provider_connection_id;
               if (!connId) {
-                throw new Refusal(400, `missing engine connection for chain type "${chainType}"`);
+                throw new Refusal(400, `missing provider connection for chain type "${chainType}"`);
               }
-              await t.validateEngineCoversChains(asked.sector_id, connId, chains);
+              await t.validateProviderCoversChains(asked.sector_id, connId, chains);
               plan.push({ chainType, connId, chains });
             }
 
@@ -1427,7 +1403,7 @@ export function serve(api: Api) {
               if (provisionedGasReserve === null) provisionedGasReserve = normalizedGasReserve ?? null;
               const acct = await t.provisionOrbAddress({
                 sectorId: asked.sector_id,
-                engineConnectionId: item.connId,
+                providerConnectionId: item.connId,
                 orbId: null,
                 chainType: item.chainType,
                 network: item.chains[0] as `eip155:${string}` | `solana:${string}` | undefined,

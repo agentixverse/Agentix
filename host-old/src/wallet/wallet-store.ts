@@ -1,7 +1,7 @@
 /**
  * Host SQLite implementation of `@agentix/wallet`'s `WalletStore` and `WalletBooks` ports (12.3k M1).
  *
- * One file owns the SQL for `orb_addresses`, `address_networks`, `wallet_allowlist`, and `wallet_sends`
+ * One file owns the SQL for `orb_addresses`, `address_networks`, and `wallet_sends`
  * used by `createOrbAddress`, `addNetwork`, `balances`, `depositAddress`, `transfer`, and `recover`.
  */
 import type { Database } from "bun:sqlite";
@@ -12,7 +12,6 @@ import {
   isSettledSendState,
   type AccountType,
   type AddressNetworkRecord,
-  type AllowlistRecord,
   type Caip2,
   type Family,
   type NetworkAddedBy,
@@ -43,8 +42,8 @@ type OrbAddressRow = {
   sector_id: number;
   orb_id: number | null;
   chain_type: string;
-  engine_connection_id: string;
-  engine_ref: string;
+  provider_connection_id: string;
+  provider_ref: string;
   address: string;
   account_type: string;
   provisioning_id: string | null;
@@ -66,14 +65,6 @@ type ChainRow = {
   nodes: string;
   native: string;
   explorer: string;
-};
-
-type AllowlistRow = {
-  sector_id: number;
-  chain: string;
-  address: string;
-  label: string;
-  added_at: number;
 };
 
 type WalletSendRow = {
@@ -126,8 +117,8 @@ function toOrbAddressRecord(r: OrbAddressRow): OrbAddressRecord {
     sectorId: r.sector_id,
     orbId: r.orb_id,
     chainType: toFamily(r.chain_type),
-    engineConnectionId: r.engine_connection_id,
-    engineRef: r.engine_ref,
+    providerConnectionId: r.provider_connection_id,
+    providerRef: r.provider_ref,
     address: r.address,
     accountType: toAccountType(r.account_type),
     provisioningId: r.provisioning_id,
@@ -224,15 +215,15 @@ export function createSqliteWalletStore(
       }
       d.query(
         `INSERT INTO orb_addresses
-          (id, sector_id, orb_id, chain_type, engine_connection_id, engine_ref, address, account_type, provisioning_id, created_at)
+          (id, sector_id, orb_id, chain_type, provider_connection_id, provider_ref, address, account_type, provisioning_id, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         input.id,
         input.sectorId,
         input.orbId,
         input.chainType,
-        input.engineConnectionId,
-        input.engineRef,
+        input.providerConnectionId,
+        input.providerRef,
         input.address,
         input.accountType,
         input.provisioningId,
@@ -312,22 +303,6 @@ export function createSqliteWalletStore(
         node: { url: fallback.rpcUrls[0], ...(fetchImpl ? { fetch: fetchImpl } : {}) },
         nativeCurrency: { name: fallback.name, symbol: fallback.nativeCurrency.symbol, decimals: 18 },
         explorerUrl: fallback.explorerUrl || undefined,
-      };
-    },
-
-    findAllowlist(sectorId: number, network: Caip2, normalizedAddress: string): AllowlistRecord | null {
-      const row = requireDb()
-        .query<AllowlistRow, [number, string, string]>(
-          "SELECT * FROM wallet_allowlist WHERE sector_id = ? AND chain = ? AND LOWER(address) = LOWER(?)",
-        )
-        .get(sectorId, network, normalizedAddress);
-      if (!row) return null;
-      return {
-        sectorId: row.sector_id,
-        network: toCaip2(row.chain),
-        address: row.address,
-        label: row.label,
-        addedAt: row.added_at,
       };
     },
 

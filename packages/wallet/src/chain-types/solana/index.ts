@@ -21,7 +21,7 @@ import {
   IntegerOperator,
   LIGHTHOUSE_PROGRAM_ADDRESS,
 } from "lighthouse-sdk";
-import type { AccountRef, Caip2, SendStatus } from "../../engine";
+import type { AccountRef, Caip2, SendStatus } from "../../provider";
 import {
   WalletSignRefused,
   type ChainAsset,

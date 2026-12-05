@@ -18,7 +18,7 @@ import { LIGHTHOUSE_PROGRAM_ADDRESS } from "lighthouse-sdk";
 import {
   createInMemoryPipelineStore,
   createSigningPipeline,
-  localEnginePlugin,
+  localProviderPlugin,
   SOLANA_NATIVE_MINT,
   WalletSignRefused,
   type ActionContext,
@@ -145,7 +145,7 @@ describe.skipIf(!HAS_VALIDATOR)("12.3l E2E: kit solana() -> signing pipeline -> 
   test("real Orca SOL->USDC swap simulates, guards, signs with local ed25519, lands on validator, and settles USDC", async () => {
     const rpc = createSolanaRpc(RPC_URL);
     const secrets = makeMemorySecrets();
-    const engine = localEnginePlugin.connect({ config: {}, secrets });
+    const engine = localProviderPlugin.connect({ config: {}, secrets });
 
     const account = await engine.createAddress({
       chainType: "solana",
@@ -218,7 +218,7 @@ describe.skipIf(!HAS_VALIDATOR)("12.3l E2E: kit solana() -> signing pipeline -> 
     const pipeline = createSigningPipeline({
       getAction: (id) => (id === action.actionId ? action : null),
       getKillLevel: () => "none",
-      engine,
+      provider: engine,
       store,
       node: () => ({ url: RPC_URL }),
     });
@@ -335,7 +335,7 @@ describe.skipIf(!HAS_VALIDATOR)("12.3l E2E: kit solana() -> signing pipeline -> 
   test("P11: swap with extra SystemProgram.transfer drain to a stranger is refused at verify through real ct.simulate; nothing lands", async () => {
     const rpc = createSolanaRpc(RPC_URL);
     const secrets = makeMemorySecrets();
-    const engine = localEnginePlugin.connect({ config: {}, secrets });
+    const engine = localProviderPlugin.connect({ config: {}, secrets });
     const account = await engine.createAddress({
       chainType: "solana",
       label: "orb-sol-p11",
@@ -413,7 +413,7 @@ describe.skipIf(!HAS_VALIDATOR)("12.3l E2E: kit solana() -> signing pipeline -> 
     const pipeline = createSigningPipeline({
       getAction: (id) => (id === action.actionId ? action : null),
       getKillLevel: () => "none",
-      engine,
+      provider: engine,
       store,
       node: () => ({ url: RPC_URL }),
     });
@@ -452,7 +452,7 @@ describe.skipIf(!HAS_VALIDATOR)("12.3l E2E: kit solana() -> signing pipeline -> 
   test("P9: recover() re-sends a persisted Solana tx while blockhash is valid, and fails an expired-blockhash tx without re-signing", async () => {
     const rpc = createSolanaRpc(RPC_URL);
     const secrets = makeMemorySecrets();
-    const baseEngine = localEnginePlugin.connect({ config: {}, secrets });
+    const baseEngine = localProviderPlugin.connect({ config: {}, secrets });
     let signCalls = 0;
     const countingEngine = {
       descriptor: baseEngine.descriptor,
@@ -528,7 +528,7 @@ describe.skipIf(!HAS_VALIDATOR)("12.3l E2E: kit solana() -> signing pipeline -> 
     const pipelineA = createSigningPipeline({
       getAction: (id) => (id === actionA.actionId ? actionA : null),
       getKillLevel: () => "none",
-      engine: countingEngine,
+      provider: countingEngine,
       store: storeA,
       node: () => ({ url: RPC_URL }),
       onAfterPrepare: () => {
@@ -585,7 +585,7 @@ describe.skipIf(!HAS_VALIDATOR)("12.3l E2E: kit solana() -> signing pipeline -> 
     const pipelineB = createSigningPipeline({
       getAction: (id) => (id === actionB.actionId ? actionB : null),
       getKillLevel: () => "none",
-      engine: countingEngine,
+      provider: countingEngine,
       store: storeB,
       node: () => ({ url: RPC_URL }),
       onAfterPrepare: () => {

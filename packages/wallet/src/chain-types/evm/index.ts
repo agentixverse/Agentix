@@ -1,5 +1,5 @@
 import { getAddress } from "viem";
-import type { Caip2, Call, Hex, UnsignedEvmTx } from "../../engine";
+import type { Caip2, Call, Hex, UnsignedEvmTx } from "../../provider";
 import {
   encodeAssertAllowanceZeroCall,
   encodeAssertMinDeltaCall,

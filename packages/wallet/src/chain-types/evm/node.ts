@@ -6,7 +6,7 @@ import {
   type Eip7702Authorization,
   type Hex,
   type UnsignedEvmTx,
-} from "../../engine";
+} from "../../provider";
 import { buildAtomicSelfCall, eip7702DelegationCode } from "./calibur";
 import { checkChainNodeHealth } from "./network";
 import type {

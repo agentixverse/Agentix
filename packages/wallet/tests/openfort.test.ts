@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import type { SecretStore } from "../src/engine";
+import type { SecretStore } from "../src/provider";
 import { evm } from "../src/chain-types";
-import { openfortEnginePlugin } from "../src/engines/openfort";
+import { openfortProviderPlugin } from "../src/providers/openfort";
 
 function makeMemorySecrets(): SecretStore {
   const map = new Map<string, string>();
@@ -108,7 +108,7 @@ describe("OpenfortEngineSession per-connection isolation (M1, P1)", () => {
 
     try {
       const baseUrl = `http://127.0.0.1:${server.port}`;
-      const sessionA = openfortEnginePlugin.connect({
+      const sessionA = openfortProviderPlugin.connect({
         config: {
           apiSecretKey: "sk_test_session_a",
           walletSecret: keyA.walletSecret,
@@ -116,7 +116,7 @@ describe("OpenfortEngineSession per-connection isolation (M1, P1)", () => {
         },
         secrets: makeMemorySecrets(),
       });
-      const sessionB = openfortEnginePlugin.connect({
+      const sessionB = openfortProviderPlugin.connect({
         config: {
           apiSecretKey: "sk_test_session_b",
           walletSecret: keyB.walletSecret,
@@ -129,7 +129,7 @@ describe("OpenfortEngineSession per-connection isolation (M1, P1)", () => {
       const unsignedA = await evm.build({
         network: "eip155:177",
         account: {
-          engineRef: "acc-a",
+          providerRef: "acc-a",
           address: "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           family: "eip155",
           accountType: "eip7702",
@@ -160,7 +160,7 @@ describe("OpenfortEngineSession per-connection isolation (M1, P1)", () => {
       });
       const signedA = await preparePromise;
 
-      expect(accountB.engineRef).toBe("acc-b");
+      expect(accountB.providerRef).toBe("acc-b");
       expect(signedA.id).toBeDefined();
 
       const aRequests = captured.filter((r) => r.path === "/v2/accounts/backend/acc-a/sign");

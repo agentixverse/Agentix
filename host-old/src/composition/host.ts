@@ -256,7 +256,7 @@ export function createHost(config: Config, deps: Deps = {}) {
     );
     const hostSign = createHostSignHandler({
       db: () => db,
-      getEngineForConnection: treasurySvc.getEngineForConnection,
+      getProviderForConnection: treasurySvc.getProviderForConnection,
       invocations: walletInvocations,
       onJournal: (entry) => {
         if (!db) return;

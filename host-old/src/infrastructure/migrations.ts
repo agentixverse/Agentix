@@ -2038,4 +2038,162 @@ export const MIGRATIONS: Migration[] = [
       }
     },
   },
+  {
+    id: "0054-providers-and-drop-allowlist",
+    sql: `
+      DROP TABLE IF EXISTS wallet_allowlist;
+
+      CREATE TABLE provider_connections (
+        id TEXT PRIMARY KEY,
+        sector_id INTEGER NOT NULL REFERENCES sectors(id),
+        name TEXT NOT NULL,
+        provider TEXT NOT NULL,
+        config TEXT NOT NULL DEFAULT '{}',
+        created_at INTEGER NOT NULL,
+        archived_at INTEGER
+      ) STRICT;
+      CREATE INDEX provider_connections_sector_idx ON provider_connections(sector_id);
+
+      INSERT INTO provider_connections (id, sector_id, name, provider, config, created_at, archived_at)
+      SELECT id, sector_id, name, engine, config, created_at, archived_at
+      FROM engine_connections;
+
+      CREATE TEMP TABLE address_networks_was_0054 AS SELECT * FROM address_networks;
+      CREATE TEMP TABLE wallet_sends_was_0054 AS SELECT * FROM wallet_sends;
+      CREATE TEMP TABLE orb_addresses_was_0054 AS SELECT * FROM orb_addresses;
+      CREATE TEMP TABLE retired_addresses_was_0054 AS SELECT * FROM retired_addresses;
+
+      DROP TABLE address_networks;
+      DROP TABLE wallet_sends;
+      DROP TABLE orb_addresses;
+      DROP TABLE retired_addresses;
+      DROP TABLE engine_connections;
+
+      CREATE TABLE orb_addresses (
+        id TEXT PRIMARY KEY,
+        sector_id INTEGER NOT NULL REFERENCES sectors(id),
+        orb_id INTEGER REFERENCES orbs(id),
+        chain_type TEXT NOT NULL,
+        provider_connection_id TEXT NOT NULL REFERENCES provider_connections(id),
+        provider_ref TEXT NOT NULL,
+        address TEXT NOT NULL,
+        account_type TEXT NOT NULL,
+        provisioning_id TEXT UNIQUE,
+        created_at INTEGER NOT NULL,
+        released_at INTEGER
+      ) STRICT;
+
+      INSERT INTO orb_addresses (
+        id, sector_id, orb_id, chain_type, provider_connection_id,
+        provider_ref, address, account_type, provisioning_id, created_at, released_at
+      )
+      SELECT
+        id, sector_id, orb_id, chain_type, engine_connection_id,
+        engine_ref, address, account_type, provisioning_id, created_at, released_at
+      FROM orb_addresses_was_0054;
+      DROP TABLE orb_addresses_was_0054;
+
+      CREATE UNIQUE INDEX orb_addresses_live_unique
+        ON orb_addresses(orb_id, chain_type)
+        WHERE orb_id IS NOT NULL AND released_at IS NULL;
+      CREATE INDEX orb_addresses_sector_idx ON orb_addresses(sector_id);
+
+      CREATE TABLE address_networks (
+        address_id TEXT NOT NULL REFERENCES orb_addresses(id),
+        network TEXT NOT NULL REFERENCES chains(caip2),
+        gas_reserve TEXT,
+        added_by TEXT NOT NULL CHECK (added_by IN ('agentix', 'owner', 'thread')),
+        added_at INTEGER NOT NULL,
+        PRIMARY KEY (address_id, network)
+      ) STRICT;
+
+      INSERT INTO address_networks (address_id, network, gas_reserve, added_by, added_at)
+      SELECT address_id, network, gas_reserve, added_by, added_at
+      FROM address_networks_was_0054;
+      DROP TABLE address_networks_was_0054;
+
+      CREATE TABLE wallet_sends (
+        id TEXT PRIMARY KEY,
+        action_id TEXT NOT NULL,
+        seq INTEGER NOT NULL,
+        address_id TEXT NOT NULL REFERENCES orb_addresses(id),
+        chain TEXT NOT NULL,
+        intent_hash TEXT NOT NULL UNIQUE,
+        budget_asset TEXT,
+        budget_amount TEXT,
+        handle_kind TEXT,
+        handle_id TEXT,
+        signed_bytes TEXT,
+        tx_hash TEXT,
+        state TEXT NOT NULL,
+        fee_wei TEXT,
+        l1_fee_wei TEXT,
+        sponsor TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        request_id TEXT
+      ) STRICT;
+
+      INSERT INTO wallet_sends (
+        id, action_id, seq, address_id, chain, intent_hash,
+        budget_asset, budget_amount, handle_kind, handle_id,
+        signed_bytes, tx_hash, state, fee_wei, l1_fee_wei,
+        sponsor, created_at, updated_at, request_id
+      )
+      SELECT
+        id, action_id, seq, address_id, chain, intent_hash,
+        budget_asset, budget_amount, handle_kind, handle_id,
+        signed_bytes, tx_hash, state, fee_wei, l1_fee_wei,
+        sponsor, created_at, updated_at, request_id
+      FROM wallet_sends_was_0054;
+      DROP TABLE wallet_sends_was_0054;
+
+      CREATE INDEX wallet_sends_action_idx ON wallet_sends(action_id);
+      CREATE UNIQUE INDEX wallet_sends_request_id_idx ON wallet_sends (request_id) WHERE request_id IS NOT NULL;
+
+      CREATE TABLE retired_addresses (
+        id TEXT PRIMARY KEY,
+        address TEXT NOT NULL,
+        chain_type TEXT NOT NULL,
+        provider_connection_id TEXT REFERENCES provider_connections(id),
+        provider_ref TEXT NOT NULL,
+        retired_at INTEGER NOT NULL
+      ) STRICT;
+
+      INSERT INTO retired_addresses (id, address, chain_type, provider_connection_id, provider_ref, retired_at)
+      SELECT id, address, chain_type, engine_connection_id, engine_ref, retired_at
+      FROM retired_addresses_was_0054;
+      DROP TABLE retired_addresses_was_0054;
+    `,
+    verify(db) {
+      hasColumns(db, "provider_connections", ["id", "sector_id", "name", "provider", "config", "created_at"]);
+      hasColumns(db, "orb_addresses", [
+        "id",
+        "sector_id",
+        "orb_id",
+        "chain_type",
+        "provider_connection_id",
+        "provider_ref",
+        "address",
+      ]);
+      hasColumns(db, "retired_addresses", [
+        "id",
+        "address",
+        "chain_type",
+        "provider_connection_id",
+        "provider_ref",
+        "retired_at",
+      ]);
+      for (const dropped of ["engine_connections", "wallet_allowlist"]) {
+        const exists = db
+          .query<{ name: string }, [string]>("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?")
+          .get(dropped);
+        if (exists) throw new Error(`0054-providers-and-drop-allowlist: table ${dropped} was not dropped`);
+      }
+      const fkErrors = db.query("PRAGMA foreign_key_check").all();
+      if (fkErrors.length > 0) {
+        throw new Error(`0054-providers-and-drop-allowlist: foreign_key_check failed: ${JSON.stringify(fkErrors)}`);
+      }
+    },
+  },
 ];

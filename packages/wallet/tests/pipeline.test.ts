@@ -14,7 +14,7 @@ import {
   type Caip2,
   type Call,
   type ChainNode,
-  type EngineSession,
+  type ProviderSession,
   type Hex,
   type KillLevel,
   type SendStatus,
@@ -34,7 +34,7 @@ const CHECK_CONTRACT: Hex = "0x5555555555555555555555555555555555555555";
 const CHAIN: Caip2 = "eip155:31337";
 
 const ACCOUNT: AccountRef = {
-  engineRef: "anvil-0",
+  providerRef: "anvil-0",
   address: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
   family: "eip155",
   accountType: "eip7702",
@@ -167,12 +167,12 @@ async function rpc(method: string, params: unknown[] = []): Promise<unknown> {
 function makeAnvilBackedEngine(opts?: {
   onPrepare?: (nonce: number | undefined) => void;
   delaySubmitMs?: number;
-}): { engine: EngineSession; submitCount: () => number; noncesSeen: number[] } {
+}): { engine: ProviderSession; submitCount: () => number; noncesSeen: number[] } {
   let submits = 0;
   const noncesSeen: number[] = [];
   const txs = new Map<string, SendStatus>();
 
-  const engine: EngineSession = {
+  const engine: ProviderSession = {
     descriptor: {
       id: "anvil-test",
       name: "Anvil Test",
@@ -390,7 +390,7 @@ describe("12.3a Signing Pipeline & packages/spec/cases/wallet.json (Anvil)", () 
       const pipeline = createSigningPipeline({
         getAction: () => action,
         getKillLevel: () => killLevel,
-        engine,
+        provider: engine,
         store,
         node: () => stubNode,
         onAfterSubmit: crashOnSubmit
@@ -500,7 +500,7 @@ describe("12.3a Signing Pipeline & packages/spec/cases/wallet.json (Anvil)", () 
     const pipeline = createSigningPipeline({
       getAction: () => action,
       getKillLevel: () => "none",
-      engine,
+      provider: engine,
       store,
       node: () => makeStubEvmNode({ sim: () => ({ ok: true, outflows: {}, inflows: {} }) }),
     });
@@ -543,7 +543,7 @@ describe("12.3a Signing Pipeline & packages/spec/cases/wallet.json (Anvil)", () 
     const pipeline = createSigningPipeline({
       getAction: () => action,
       getKillLevel: () => "none",
-      engine,
+      provider: engine,
       store,
       node: () =>
         makeStubEvmNode({
@@ -597,7 +597,7 @@ describe("12.3a Signing Pipeline & packages/spec/cases/wallet.json (Anvil)", () 
     const pipelineOver = createSigningPipeline({
       getAction: () => action,
       getKillLevel: () => "reduce",
-      engine,
+      provider: engine,
       store,
       node: () =>
         makeStubEvmNode({
@@ -635,7 +635,7 @@ describe("12.3a Signing Pipeline & packages/spec/cases/wallet.json (Anvil)", () 
     const pipelineOk = createSigningPipeline({
       getAction: () => action,
       getKillLevel: () => "reduce",
-      engine,
+      provider: engine,
       store,
       node: () => stubNodeOk,
     });
@@ -671,7 +671,7 @@ describe("12.3a Signing Pipeline & packages/spec/cases/wallet.json (Anvil)", () 
     const store = createInMemoryPipelineStore();
     let shouldFail = true;
     const { engine: baseEngine } = makeAnvilBackedEngine();
-    const flakyEngine: EngineSession = {
+    const flakyEngine: ProviderSession = {
       ...baseEngine,
       async sign(ct, unsigned) {
         if (shouldFail) {
@@ -706,7 +706,7 @@ describe("12.3a Signing Pipeline & packages/spec/cases/wallet.json (Anvil)", () 
     const pipeline = createSigningPipeline({
       getAction: () => action,
       getKillLevel: () => "none",
-      engine: flakyEngine,
+      provider: flakyEngine,
       store,
       node: () => stubNode,
     });
@@ -774,7 +774,7 @@ describe("12.3a Signing Pipeline & packages/spec/cases/wallet.json (Anvil)", () 
     const pipeline = createSigningPipeline({
       getAction: (id) => actions[id] ?? null,
       getKillLevel: () => killLevel,
-      engine,
+      provider: engine,
       store,
       node: () =>
         makeStubEvmNode({
@@ -818,11 +818,11 @@ describe("12.3a Signing Pipeline & packages/spec/cases/wallet.json (Anvil)", () 
   test("M1.6: failed user operation fee is journaled", async () => {
     const store = createInMemoryPipelineStore();
     const { engine: baseEngine } = makeAnvilBackedEngine();
-    const failedOpEngine: EngineSession = {
+    const failedOpEngine: ProviderSession = {
       ...baseEngine,
       descriptor: {
         ...baseEngine.descriptor,
-        broadcastByChain: () => "engine",
+        broadcastByChain: () => "provider",
       },
       async send() {
         const id: Hex = "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
@@ -853,7 +853,7 @@ describe("12.3a Signing Pipeline & packages/spec/cases/wallet.json (Anvil)", () 
     const pipeline = createSigningPipeline({
       getAction: () => action,
       getKillLevel: () => "none",
-      engine: failedOpEngine,
+      provider: failedOpEngine,
       store,
       node: () =>
         makeStubEvmNode({

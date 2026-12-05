@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { AccountRef, Call, Hex } from "../src/engine";
+import type { AccountRef, Call, Hex } from "../src/provider";
 import {
   chainTypeOf,
   encodeAssertAllowanceZeroCall,
@@ -418,7 +418,7 @@ describe("chain-types/evm", () => {
     try {
       const sim = await evm.simulate({
         node,
-        account: { engineRef: "ref-1", address: ACCOUNT_ADDR, family: "eip155", accountType: "eip7702" },
+        account: { providerRef: "ref-1", address: ACCOUNT_ADDR, family: "eip155", accountType: "eip7702" },
         payload: [{ to: ROUTER, data: "0xdeadbeef", value: 0n }],
         guard: { delegateContract: CHECK },
       });
@@ -454,7 +454,7 @@ describe("chain-types/evm", () => {
   test("build() skips EIP-7702 authorizationList when eth_getCode already matches 0xef0100 || delegate", async () => {
     const DELEGATE: Hex = "0x5555555555555555555555555555555555555555";
     const ACCT: AccountRef = {
-      engineRef: "e-7702",
+      providerRef: "e-7702",
       address: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
       family: "eip155",
       accountType: "eip7702",

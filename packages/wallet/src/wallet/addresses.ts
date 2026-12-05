@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { parseEip155ChainId, type Caip2, type EngineSession, type Family } from "../engine";
+import { parseEip155ChainId, type Caip2, type Family, type ProviderSession } from "../provider";
 import { chainTypeOf } from "../chain-types";
 import type { ChainAsset } from "../chain-types/types";
 import {
@@ -16,7 +16,7 @@ export interface CreateOrbAddressInput {
   chainType: Family;
   connection: {
     id: string;
-    engine: EngineSession;
+    provider: ProviderSession;
   };
   networks: Caip2[];
   provisioningId: string;
@@ -50,18 +50,18 @@ export async function createOrbAddress(
   }
 
   // P2: check covers for every requested network before calling createAddress.
-  const engineName = input.connection.engine.descriptor.name || input.connection.engine.descriptor.id;
+  const providerName = input.connection.provider.descriptor.name || input.connection.provider.descriptor.id;
   for (const network of input.networks) {
-    const cov = await input.connection.engine.covers(input.chainType, network);
+    const cov = await input.connection.provider.covers(input.chainType, network);
     if (!cov.ok) {
-      const reason = cov.reason.includes(engineName) && cov.reason.includes(network)
+      const reason = cov.reason.includes(providerName) && cov.reason.includes(network)
         ? cov.reason
-        : `${engineName} does not cover ${network}: ${cov.reason}`;
-      throw new WalletCallRefused(400, "engine_does_not_cover_network", reason);
+        : `${providerName} does not cover ${network}: ${cov.reason}`;
+      throw new WalletCallRefused(400, "provider_does_not_cover_network", reason);
     }
   }
 
-  // Validate network metadata exists before creating the address on the engine (P8).
+  // Validate network metadata exists before creating the address on the provider (P8).
   const networkInfos = input.networks.map((network) => {
     const info = deps.store.findNetwork(network);
     if (!info) {
@@ -70,7 +70,7 @@ export async function createOrbAddress(
     return info;
   });
 
-  const created = await input.connection.engine.createAddress({
+  const created = await input.connection.provider.createAddress({
     chainType: input.chainType,
     idempotencyKey: input.provisioningId,
     label: input.label ?? `orb-${orbId ?? "unbound"}-${input.chainType}`,
@@ -85,8 +85,8 @@ export async function createOrbAddress(
     sectorId: input.sectorId,
     orbId,
     chainType: input.chainType,
-    engineConnectionId: input.connection.id,
-    engineRef: created.engineRef,
+    providerConnectionId: input.connection.id,
+    providerRef: created.providerRef,
     address: formattedAddress,
     accountType: created.accountType,
     provisioningId: input.provisioningId,
@@ -117,7 +117,7 @@ export interface AddNetworkInput {
 }
 
 export async function addNetwork(
-  deps: Pick<WalletDeps, "store" | "getEngine" | "now">,
+  deps: Pick<WalletDeps, "store" | "getProvider" | "now">,
   input: AddNetworkInput,
 ): Promise<AddressNetworkRecord> {
   const now = deps.now ? deps.now() : Date.now();
@@ -154,14 +154,14 @@ export async function addNetwork(
     );
   }
 
-  const engine = await deps.getEngine(addr.engineConnectionId);
-  const cov = await engine.covers(addr.chainType, input.network);
+  const provider = await deps.getProvider(addr.providerConnectionId);
+  const cov = await provider.covers(addr.chainType, input.network);
   if (!cov.ok) {
-    const engineName = engine.descriptor.name || engine.descriptor.id;
-    const reason = cov.reason.includes(engineName) && cov.reason.includes(input.network)
+    const providerName = provider.descriptor.name || provider.descriptor.id;
+    const reason = cov.reason.includes(providerName) && cov.reason.includes(input.network)
       ? cov.reason
-      : `${engineName} does not cover ${input.network}: ${cov.reason}`;
-    throw new WalletCallRefused(400, "engine_does_not_cover_network", reason);
+      : `${providerName} does not cover ${input.network}: ${cov.reason}`;
+    throw new WalletCallRefused(400, "provider_does_not_cover_network", reason);
   }
 
   return deps.store.upsertAddressNetwork({

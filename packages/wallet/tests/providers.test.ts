@@ -3,11 +3,11 @@ import { generateKeyPairSync } from "node:crypto";
 import { createPublicClient, http, parseTransaction, recoverTransactionAddress } from "viem";
 import { evm } from "../src/chain-types";
 import {
-  localEnginePlugin,
+  localProviderPlugin,
   decryptLocalExportedKey,
-} from "../src/engines/local";
-import { openfortEnginePlugin } from "../src/engines/openfort";
-import type { SecretStore } from "../src/engine";
+} from "../src/providers/local";
+import { openfortProviderPlugin } from "../src/providers/openfort";
+import type { SecretStore } from "../src/provider";
 
 function createMemorySecretStore(): SecretStore & { data: Map<string, string> } {
   const data = new Map<string, string>();
@@ -28,7 +28,7 @@ function createMemorySecretStore(): SecretStore & { data: Map<string, string> } 
 describe("local engine", () => {
   test("health, idempotent createAccount, prepare valid signed tx, and passphrase-encrypted exportKey", async () => {
     const secrets = createMemorySecretStore();
-    const session = localEnginePlugin.connect({ config: {}, secrets });
+    const session = localProviderPlugin.connect({ config: {}, secrets });
 
     const health = await session.health();
     expect(health.ok).toBe(true);
@@ -44,7 +44,7 @@ describe("local engine", () => {
       idempotencyKey: "idem-local-1",
     });
     expect(acc1.address).toBe(acc2.address);
-    expect(acc1.engineRef).toBe(acc2.engineRef);
+    expect(acc1.providerRef).toBe(acc2.providerRef);
     expect(acc1.address.startsWith("0x")).toBe(true);
 
     // Build + sign EIP-1559 tx
@@ -119,7 +119,7 @@ describe("local engine", () => {
       passphrase: "super-secret-passphrase",
     });
     expect(exported.mode).toBe("passphrase");
-    const rawKey = await secrets.get(`wallet:local:key:${acc1.engineRef}`);
+    const rawKey = await secrets.get(`wallet:local:key:${acc1.providerRef}`);
     expect(rawKey).toBeDefined();
     expect(exported.ciphertext).not.toContain(rawKey!);
     expect(JSON.stringify(exported)).not.toContain(rawKey!);
@@ -181,7 +181,7 @@ describe("openfort engine (HTTP-edge mocked)", () => {
         .toString("base64");
 
       const secrets = createMemorySecretStore();
-      const session = openfortEnginePlugin.connect({
+      const session = openfortProviderPlugin.connect({
         config: {
           apiSecretKey: "sk_test_mock_key",
           walletSecret: walletSecretDerBase64,
@@ -198,7 +198,7 @@ describe("openfort engine (HTTP-edge mocked)", () => {
         label: "Treasury",
         idempotencyKey: "idem-openfort-42",
       });
-      expect(account.engineRef).toBe("acc_mock_123");
+      expect(account.providerRef).toBe("acc_mock_123");
       expect(account.address).toBe("0x1111111111111111111111111111111111111111");
       expect(seenHeaders["x-idempotency-key"]).toBe("idem-openfort-42");
 
@@ -221,8 +221,8 @@ describe("openfort engine (HTTP-edge mocked)", () => {
     const REF = `local_${ADDR.toLowerCase()}`;
     const secrets = createMemorySecretStore();
     await secrets.set(`wallet:local:key:${REF}`, PK);
-    const session = localEnginePlugin.connect({ config: {}, secrets });
-    const account = { engineRef: REF, address: ADDR, family: "eip155" as const, accountType: "eip7702" as const };
+    const session = localProviderPlugin.connect({ config: {}, secrets });
+    const account = { providerRef: REF, address: ADDR, family: "eip155" as const, accountType: "eip7702" as const };
 
     const single = await session.sign!(
       "eip155",

@@ -1,4 +1,4 @@
-import type { Caip2 } from "../engine";
+import type { Caip2 } from "../provider";
 import { evm } from "./evm";
 import { solana } from "./solana";
 import type { ChainType } from "./types";

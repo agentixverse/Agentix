@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { parseEip155ChainId, type Caip2 } from "../../engine";
+import { parseEip155ChainId, type Caip2 } from "../../provider";
 import type { InvocationRegistry } from "../../wallet/invocations";
 
 /**

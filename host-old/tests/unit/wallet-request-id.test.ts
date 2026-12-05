@@ -21,7 +21,7 @@ import {
   createInvocationRegistry,
   encodeErc20Approve,
   type Call,
-  type EngineSession,
+  type ProviderSession,
   type Hex,
 } from "@agentix/wallet";
 import { openDatabase, migrate } from "../../src/infrastructure/database";
@@ -147,16 +147,16 @@ function setupFixture() {
   const orbB = Number((db.query("SELECT last_insert_rowid() AS id").get() as { id: number }).id);
 
   db.query(
-    `INSERT INTO engine_connections (id, sector_id, name, engine, config, created_at)
-     VALUES ('ec_1', ?, 'Main', 'local', '{}', ?)`,
+    `INSERT INTO provider_connections (id, sector_id, name, provider, config, created_at)
+     VALUES ('pc_1', ?, 'Main', 'local', '{}', ?)`,
   ).run(sector.id, now);
   db.query(
-    `INSERT INTO orb_addresses (id, sector_id, orb_id, chain_type, engine_connection_id, engine_ref, address, account_type, created_at)
-     VALUES ('oa_a', ?, ?, 'eip155', 'ec_1', 'stub_ref_a', ?, 'eip7702', ?)`,
+    `INSERT INTO orb_addresses (id, sector_id, orb_id, chain_type, provider_connection_id, provider_ref, address, account_type, created_at)
+     VALUES ('oa_a', ?, ?, 'eip155', 'pc_1', 'stub_ref_a', ?, 'eip7702', ?)`,
   ).run(sector.id, orbA, ORB_A_ADDRESS, now);
   db.query(
-    `INSERT INTO orb_addresses (id, sector_id, orb_id, chain_type, engine_connection_id, engine_ref, address, account_type, created_at)
-     VALUES ('oa_b', ?, ?, 'eip155', 'ec_1', 'stub_ref_b', ?, 'eip7702', ?)`,
+    `INSERT INTO orb_addresses (id, sector_id, orb_id, chain_type, provider_connection_id, provider_ref, address, account_type, created_at)
+     VALUES ('oa_b', ?, ?, 'eip155', 'pc_1', 'stub_ref_b', ?, 'eip7702', ?)`,
   ).run(sector.id, orbB, ORB_B_ADDRESS, now);
   db.query(
     `INSERT INTO address_networks (address_id, network, gas_reserve, added_by, added_at)
@@ -192,7 +192,7 @@ function setupFixture() {
   return { db, orbA, orbB, actionId };
 }
 
-function makeStubEngine(capturedCalls: Call[][]): EngineSession {
+function makeStubProvider(capturedCalls: Call[][]): ProviderSession {
   return {
     descriptor: {
       id: "stub",
@@ -202,7 +202,7 @@ function makeStubEngine(capturedCalls: Call[][]): EngineSession {
       custody: "local",
       export: "none",
       config: [],
-      broadcastByChain: () => "engine",
+      broadcastByChain: () => "provider",
       capabilities: {
         atomicBatch: true,
         gasSponsorship: false,
@@ -218,7 +218,7 @@ function makeStubEngine(capturedCalls: Call[][]): EngineSession {
       return { ok: true };
     },
     async createAddress() {
-      return { engineRef: "stub_ref_a", address: ORB_A_ADDRESS, family: "eip155", accountType: "eip7702" };
+      return { providerRef: "stub_ref_a", address: ORB_A_ADDRESS, family: "eip155", accountType: "eip7702" };
     },
     async send(req) {
       capturedCalls.push(req.payload);
@@ -242,14 +242,14 @@ describe("wallet_sends.request_id persistence, dedup & restart recovery", () => 
   test("dedups repeat wallet_sendCalls by request_id and recovers across host restart (orb-scoped)", async () => {
     const { db, orbA, orbB, actionId } = setupFixture();
     const capturedCalls: Call[][] = [];
-    const engine = makeStubEngine(capturedCalls);
+    const provider = makeStubProvider(capturedCalls);
 
     const buildHost = () => {
       const invocations = createInvocationRegistry();
       const host = createHostSignHandler({
         db: () => db,
         invocations,
-        getEngineForConnection: async () => engine,
+        getProviderForConnection: async () => provider,
         fetchImpl: mockSwapRpcFetch,
       });
       const rawProvider = host.buildWalletProvider();

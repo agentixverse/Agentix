@@ -2,14 +2,12 @@ import type {
   AccountRef,
   AccountType,
   Caip2,
-  EngineSession,
   Family,
   Hex,
-} from "../engine";
+  ProviderSession,
+} from "../provider";
 import type { ChainAsset, ChainNode } from "../chain-types/types";
 import type { SerialNonceQueue } from "../pipeline";
-
-export const ALLOWLIST_WAIT_MS = 24 * 60 * 60 * 1000;
 
 export type WalletSendState =
   | "reserved"
@@ -51,8 +49,8 @@ export interface OrbAddressRecord {
   sectorId: number;
   orbId: number | null;
   chainType: Family;
-  engineConnectionId: string;
-  engineRef: string;
+  providerConnectionId: string;
+  providerRef: string;
   address: string;
   accountType: AccountType;
   provisioningId: string | null;
@@ -85,14 +83,6 @@ export interface NetworkInfo {
   knownAssets?: ChainAsset[];
 }
 
-export interface AllowlistRecord {
-  sectorId: number;
-  network: Caip2;
-  address: string;
-  label: string;
-  addedAt: number;
-}
-
 export interface WalletSendRecord {
   id: string;
   actionId: string;
@@ -110,7 +100,7 @@ export interface WalletSendRecord {
 
 /**
  * Persistence port implemented by the host over `orb_addresses`, `address_networks`,
- * `chains`, `wallet_allowlist`, `wallet_sends`, and `orbs`.
+ * `chains`, `wallet_sends`, and `orbs`.
  */
 export interface WalletStore {
   findOrb(orbId: number): OrbInfo | null;
@@ -121,8 +111,8 @@ export interface WalletStore {
     sectorId: number;
     orbId: number | null;
     chainType: Family;
-    engineConnectionId: string;
-    engineRef: string;
+    providerConnectionId: string;
+    providerRef: string;
     address: string;
     accountType: AccountType;
     provisioningId: string;
@@ -138,11 +128,6 @@ export interface WalletStore {
     addedAt: number;
   }): AddressNetworkRecord;
   findNetwork(network: Caip2): NetworkInfo | null;
-  findAllowlist(
-    sectorId: number,
-    network: Caip2,
-    normalizedAddress: string,
-  ): AllowlistRecord | null;
   reserveTransfer(input: {
     actionId: string;
     addressId: string;
@@ -189,7 +174,7 @@ export interface WalletBooks {
 export interface WalletDeps {
   store: WalletStore;
   books: WalletBooks;
-  getEngine: (engineConnectionId: string) => Promise<EngineSession>;
+  getProvider: (providerConnectionId: string) => Promise<ProviderSession>;
   nonceQueue?: SerialNonceQueue;
   now?: () => number;
   idGenerator?: () => string;
@@ -197,7 +182,7 @@ export interface WalletDeps {
 
 export function toAccountRef(record: OrbAddressRecord): AccountRef {
   return {
-    engineRef: record.engineRef,
+    providerRef: record.providerRef,
     address: record.address as Hex,
     family: record.chainType,
     accountType: record.accountType,

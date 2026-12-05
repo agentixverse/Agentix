@@ -29,10 +29,10 @@ import {
   type Caip2,
   type Call,
   type Eip7702Authorization,
-  type EngineSession,
   type Hex,
+  type ProviderSession,
   type SendStatus,
-} from "./engine";
+} from "./provider";
 import {
   chainTypeOf,
   decodeErc20Approve,
@@ -152,7 +152,7 @@ export interface SignRequest {
 export interface PipelineDeps {
   getAction: (actionId: string) => ActionContext | null;
   getKillLevel: (orbId: number) => KillLevel;
-  engine: EngineSession;
+  provider: ProviderSession;
   store: PipelineStore;
   /** Chain-type-agnostic node resolver: the pipeline delegates simulate/nonce/fee/submit/status/resend to `chainTypeOf(chain)`. */
   node: (chain: Caip2) => ChainNode | null;
@@ -426,14 +426,14 @@ export function createSigningPipeline(deps: PipelineDeps) {
     handleKind: "tx" | "userOp" | undefined,
     chain: Caip2,
     txHash?: Hex,
-    broadcast?: "host" | "engine",
+    broadcast?: "host" | "provider",
     resend?: { signedBytes?: Hex; from: Hex },
   ): Promise<SendStatus> {
     const useHostRpc =
       broadcast === "host" ||
       (broadcast === undefined &&
         handleKind !== "userOp" &&
-        deps.engine.descriptor.broadcastByChain(chain) === "host");
+        deps.provider.descriptor.broadcastByChain(chain) === "host");
     if (useHostRpc) {
       const node = deps.node(chain);
       if (node) {
@@ -444,7 +444,7 @@ export function createSigningPipeline(deps: PipelineDeps) {
         return res.status;
       }
     }
-    return deps.engine.status(handleId, chain);
+    return deps.provider.status(handleId, chain);
   }
 
   async function finalizeAndJournal(intent: WalletSendIntent, status: SendStatus, sponsor?: string) {
@@ -583,8 +583,8 @@ export function createSigningPipeline(deps: PipelineDeps) {
         };
       }
 
-      const broadcastMode = deps.engine.descriptor.broadcastByChain(req.chain);
-      let handleKind: "tx" | "userOp" = broadcastMode === "engine" ? "userOp" : "tx";
+      const broadcastMode = deps.provider.descriptor.broadcastByChain(req.chain);
+      let handleKind: "tx" | "userOp" = broadcastMode === "provider" ? "userOp" : "tx";
       let submittedId: string;
       let submittedTxHash: Hex | undefined;
       let afterPrepareIntent: WalletSendIntent = intent;
@@ -592,8 +592,8 @@ export function createSigningPipeline(deps: PipelineDeps) {
       if (broadcastMode === "host") {
         let signed;
         try {
-          if (!deps.engine.sign) {
-            throw new WalletSignRefused("engine_missing_sign", `engine "${deps.engine.descriptor.id}" does not implement sign()`);
+          if (!deps.provider.sign) {
+            throw new WalletSignRefused("provider_missing_sign", `provider "${deps.provider.descriptor.id}" does not implement sign()`);
           }
           const nonce = await ct.nextNonce({ node: chainNode, account: req.account });
           let authorizationList: Eip7702Authorization[] | undefined;
@@ -619,7 +619,7 @@ export function createSigningPipeline(deps: PipelineDeps) {
             fees: gasParams,
             authorization: authorizationList,
           });
-          signed = await deps.engine.sign(req.account.family, unsigned);
+          signed = await deps.provider.sign(req.account.family, unsigned);
         } catch (err) {
           deps.store.releaseBudget?.(intent.id);
           deps.store.updateIntent(intent.id, { state: "failed" });
@@ -669,10 +669,10 @@ export function createSigningPipeline(deps: PipelineDeps) {
       } else {
         let sent;
         try {
-          if (!deps.engine.send) {
-            throw new WalletSignRefused("engine_missing_send", `engine "${deps.engine.descriptor.id}" does not implement send()`);
+          if (!deps.provider.send) {
+            throw new WalletSignRefused("provider_missing_send", `provider "${deps.provider.descriptor.id}" does not implement send()`);
           }
-          sent = await deps.engine.send({
+          sent = await deps.provider.send({
             chainType: req.account.family,
             network: req.chain,
             account: req.account,

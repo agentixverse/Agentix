@@ -1,4 +1,4 @@
-import type { AccountRef, Caip2, Eip7702Authorization, Family, Hex, SendStatus } from "../engine";
+import type { AccountRef, Caip2, Eip7702Authorization, Family, Hex, SendStatus } from "../provider";
 
 export class WalletSignRefused extends Error {
   readonly code: string;

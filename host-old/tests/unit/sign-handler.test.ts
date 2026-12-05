@@ -18,7 +18,7 @@ import type { Database } from "bun:sqlite";
 import {
   encodeErc20Approve,
   type Call,
-  type EngineSession,
+  type ProviderSession,
   type Hex,
   settleSend,
 } from "@agentix/wallet";
@@ -95,14 +95,14 @@ function setupFixture(opts?: { checkContract?: Hex | null }) {
   ).run(sector.id, now);
   const orbId = Number((db.query("SELECT last_insert_rowid() AS id").get() as { id: number }).id);
 
-  // Insert engine_connections + orb_addresses + address_networks
+  // Insert provider_connections + orb_addresses + address_networks
   db.query(
-    `INSERT INTO engine_connections (id, sector_id, name, engine, config, created_at)
-     VALUES ('ec_1', ?, 'Main', 'local', '{}', ?)`,
+    `INSERT INTO provider_connections (id, sector_id, name, provider, config, created_at)
+     VALUES ('pc_1', ?, 'Main', 'local', '{}', ?)`,
   ).run(sector.id, now);
   db.query(
-    `INSERT INTO orb_addresses (id, sector_id, orb_id, chain_type, engine_connection_id, engine_ref, address, account_type, created_at)
-     VALUES ('oa_1', ?, ?, 'eip155', 'ec_1', 'stub_ref_1', ?, 'eip7702', ?)`,
+    `INSERT INTO orb_addresses (id, sector_id, orb_id, chain_type, provider_connection_id, provider_ref, address, account_type, created_at)
+     VALUES ('oa_1', ?, ?, 'eip155', 'pc_1', 'stub_ref_1', ?, 'eip7702', ?)`,
   ).run(sector.id, orbId, ORB_ADDRESS, now);
   db.query(
     `INSERT INTO address_networks (address_id, network, gas_reserve, added_by, added_at)
@@ -142,7 +142,7 @@ function setupFixture(opts?: { checkContract?: Hex | null }) {
   return { db, orbId, actionId };
 }
 
-function makeStubEngine(capturedCalls: Call[][]): EngineSession {
+function makeStubProvider(capturedCalls: Call[][]): ProviderSession {
   const txHash: Hex = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
   return {
     descriptor: {
@@ -153,7 +153,7 @@ function makeStubEngine(capturedCalls: Call[][]): EngineSession {
       custody: "local",
       export: "none",
       config: [],
-      broadcastByChain: () => "engine",
+      broadcastByChain: () => "provider",
       capabilities: {
         atomicBatch: true,
         gasSponsorship: false,
@@ -169,7 +169,7 @@ function makeStubEngine(capturedCalls: Call[][]): EngineSession {
       return { ok: true };
     },
     async createAddress() {
-      return { engineRef: "stub_ref_1", address: ORB_ADDRESS, family: "eip155", accountType: "eip7702" };
+      return { providerRef: "stub_ref_1", address: ORB_ADDRESS, family: "eip155", accountType: "eip7702" };
     },
     async send(req) {
       capturedCalls.push(req.payload);
@@ -225,12 +225,12 @@ describe("M2: Host Sign Handler & Wallet Provider Wiring", () => {
     const { db, orbId, actionId } = setupFixture();
     try {
       const capturedCalls: Call[][] = [];
-      const stubEngine = makeStubEngine(capturedCalls);
+      const stubProvider = makeStubProvider(capturedCalls);
       const invocations = createInvocationRegistry();
 
       const hostSign = createHostSignHandler({
         db: () => db,
-        getEngineForConnection: async () => stubEngine,
+        getProviderForConnection: async () => stubProvider,
         invocations,
         fetchImpl: mockSwapRpcFetch,
       });
@@ -293,12 +293,12 @@ describe("M2: Host Sign Handler & Wallet Provider Wiring", () => {
     const { db, orbId, actionId } = setupFixture({ checkContract: null });
     try {
       const capturedCalls: Call[][] = [];
-      const stubEngine = makeStubEngine(capturedCalls);
+      const stubProvider = makeStubProvider(capturedCalls);
       const invocations = createInvocationRegistry();
 
       const hostSign = createHostSignHandler({
         db: () => db,
-        getEngineForConnection: async () => stubEngine,
+        getProviderForConnection: async () => stubProvider,
         invocations,
         fetchImpl: mockSwapRpcFetch,
       });
@@ -344,10 +344,10 @@ describe("M2: Host Sign Handler & Wallet Provider Wiring", () => {
       ).run(actionId, CHAIN, now, now);
 
       const capturedCalls: Call[][] = [];
-      const stubEngine = makeStubEngine(capturedCalls);
+      const stubProvider = makeStubProvider(capturedCalls);
       const hostSign = createHostSignHandler({
         db: () => db,
-        getEngineForConnection: async () => stubEngine,
+        getProviderForConnection: async () => stubProvider,
         invocations: createInvocationRegistry(),
       });
 
@@ -369,13 +369,13 @@ describe("M2: Host Sign Handler & Wallet Provider Wiring", () => {
     try {
       const capturedCalls: Call[][] = [];
       let failFirst = true;
-      const baseStub = makeStubEngine(capturedCalls);
-      const flakyStub: EngineSession = {
+      const baseStub = makeStubProvider(capturedCalls);
+      const flakyStub: ProviderSession = {
         ...baseStub,
         async send(req) {
           if (failFirst) {
             failFirst = false;
-            throw new Error("TRANSIENT_ENGINE_FAIL");
+            throw new Error("TRANSIENT_PROVIDER_FAIL");
           }
           return baseStub.send!(req);
         },
@@ -383,7 +383,7 @@ describe("M2: Host Sign Handler & Wallet Provider Wiring", () => {
       const invocations = createInvocationRegistry();
       const hostSign = createHostSignHandler({
         db: () => db,
-        getEngineForConnection: async () => flakyStub,
+        getProviderForConnection: async () => flakyStub,
         invocations,
         fetchImpl: mockSwapRpcFetch,
       });
@@ -446,7 +446,7 @@ describe("M2: Host Sign Handler & Wallet Provider Wiring", () => {
       const capturedCalls: Call[][] = [];
       const hostSign = createHostSignHandler({
         db: () => db,
-        getEngineForConnection: async () => makeStubEngine(capturedCalls),
+        getProviderForConnection: async () => makeStubProvider(capturedCalls),
         invocations: createInvocationRegistry(),
       });
 
@@ -558,11 +558,11 @@ describe("12.3k M3: multi-network routing, per-network gas reserve, and 4100 on 
       expect(orbGasReserveOf(db, orbId, SECOND_CHAIN)).toBe(2_000_000_000_000_000_000n);
 
       const capturedCalls: Call[][] = [];
-      const stubEngine = makeStubEngine(capturedCalls);
+      const stubProvider = makeStubProvider(capturedCalls);
       const invocations = createInvocationRegistry();
       const hostSign = createHostSignHandler({
         db: () => db,
-        getEngineForConnection: async () => stubEngine,
+        getProviderForConnection: async () => stubProvider,
         invocations,
       });
       const provider = hostSign.buildWalletProvider();

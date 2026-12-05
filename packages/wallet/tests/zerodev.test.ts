@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { getUserOperationHash } from "viem/account-abstraction";
 import {
-  defaultEngineRegistry,
+  defaultProviderRegistry,
   ENTRY_POINT_V07_ADDRESS,
-  zerodevEnginePlugin,
+  zerodevProviderPlugin,
   type Hex,
   type SecretStore,
 } from "../src/index";
@@ -35,15 +35,15 @@ const TOKEN_OUT: Hex = "0x3333333333333333333333333333333333333333";
 const CHECK_CONTRACT: Hex = "0x4444444444444444444444444444444444444444";
 
 describe("12.3i ZeroDev ERC-4337 Kernel engine plugin", () => {
-  test("defaultEngineRegistry.listJson() exposes zerodev with dynamic config fields", () => {
-    const list = defaultEngineRegistry.listJson();
+  test("defaultProviderRegistry.listJson() exposes zerodev with dynamic config fields", () => {
+    const list = defaultProviderRegistry.listJson();
     const zd = list.find((e) => e.id === "zerodev");
     expect(zd).toBeDefined();
     expect(zd!.name).toBe("ZeroDev (Kernel 4337)");
     expect(zd!.custody).toBe("local");
     expect(zd!.chainTypes).toEqual({ eip155: { accounts: ["smart-4337"] } });
     expect(zd!.export).toBe("passphrase");
-    expect(zd!.defaultBroadcast).toBe("engine");
+    expect(zd!.defaultBroadcast).toBe("provider");
     expect(zd!.capabilities).toEqual({
       atomicBatch: true,
       gasSponsorship: true,
@@ -85,7 +85,7 @@ describe("12.3i ZeroDev ERC-4337 Kernel engine plugin", () => {
     });
 
     try {
-      const session = zerodevEnginePlugin.connect({
+      const session = zerodevProviderPlugin.connect({
         config: {
           projectId: "proj-test",
           bundlerRpc: `http://127.0.0.1:${server.port}/chain/{chainId}`,
@@ -245,7 +245,7 @@ describe("12.3i ZeroDev ERC-4337 Kernel engine plugin", () => {
 
     try {
       const secrets = makeMemorySecrets();
-      const session = zerodevEnginePlugin.connect({
+      const session = zerodevProviderPlugin.connect({
         config: {
           projectId: "proj-test",
           bundlerRpc: `http://127.0.0.1:${server.port}`,
@@ -302,7 +302,7 @@ describe("12.3i ZeroDev ERC-4337 Kernel engine plugin", () => {
       const pipeline = createSigningPipeline({
         getAction: (id) => (id === action.actionId ? action : null),
         getKillLevel: () => "none",
-        engine: session,
+        provider: session,
         store,
         node: () => ({
           url: `http://127.0.0.1:${server.port}`,

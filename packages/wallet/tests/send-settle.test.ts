@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import {
   type AccountRef,
   type ActionContext,
-  type EngineSession,
+  type ProviderSession,
   type Hex,
   type SendStatus,
   createInMemoryPipelineStore,
@@ -17,7 +17,7 @@ const TOKEN_OUT: Hex = "0x2222222222222222222222222222222222222222";
 const ROUTER: Hex = "0x3333333333333333333333333333333333333333";
 const CHECK: Hex = "0x5555555555555555555555555555555555555555";
 const TX: Hex = `0x${"ab".repeat(32)}`;
-const ACCOUNT: AccountRef = { engineRef: "e-1", address: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266", family: "eip155", accountType: "eoa" };
+const ACCOUNT: AccountRef = { providerRef: "e-1", address: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266", family: "eip155", accountType: "eoa" };
 
 const action: ActionContext = {
   actionId: "act-1",
@@ -31,7 +31,7 @@ const action: ActionContext = {
 };
 
 // An engine whose transactions the host broadcasts: it only signs.
-const engine: EngineSession = {
+const engine: ProviderSession = {
   descriptor: {
     id: "host-broadcast",
     name: "Host broadcast",
@@ -117,7 +117,7 @@ function pipelineWith(
   const pipeline = createSigningPipeline({
     getAction: () => action,
     getKillLevel: () => "none",
-    engine,
+    provider: engine,
     store,
     node: () => ({ url: "http://stub.local", fetch: stubFetch }),
   });

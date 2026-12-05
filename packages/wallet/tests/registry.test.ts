@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import {
-  EngineRegistry,
+  ProviderRegistry,
   descriptorToJson,
-  type EngineDescriptor,
-  type EnginePlugin,
+  type ProviderDescriptor,
+  type ProviderPlugin,
 } from "../src/index";
 
-function makeStubPlugin(id: string): EnginePlugin {
-  const descriptor: EngineDescriptor = {
+function makeStubPlugin(id: string): ProviderPlugin {
+  const descriptor: ProviderDescriptor = {
     id,
     name: `Engine ${id}`,
     kinds: ["wallet"],
@@ -40,9 +40,9 @@ function makeStubPlugin(id: string): EnginePlugin {
   };
 }
 
-describe("EngineRegistry", () => {
+describe("ProviderRegistry", () => {
   test("registers, retrieves, and lists engines as serializable JSON", () => {
-    const registry = new EngineRegistry();
+    const registry = new ProviderRegistry();
     const plugin = makeStubPlugin("stub-a");
     registry.register(plugin);
 
@@ -68,7 +68,7 @@ describe("EngineRegistry", () => {
   });
 
   test("rejects duplicate engine registration", () => {
-    const registry = new EngineRegistry();
+    const registry = new ProviderRegistry();
     registry.register(makeStubPlugin("dup"));
     expect(() => registry.register(makeStubPlugin("dup"))).toThrow(/already registered/i);
   });

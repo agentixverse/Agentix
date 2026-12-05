@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { Caip2 } from "../src/engine";
+import type { Caip2 } from "../src/provider";
 import { chainTypeOf, listChainTypes, type ChainAsset } from "../src/chain-types";
 
 const SAMPLE_ASSETS: Record<string, ChainAsset[]> = {

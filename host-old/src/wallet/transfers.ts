@@ -1,12 +1,11 @@
 /**
- * Host Allowlist & Transfer Facade (12.3k M1).
+ * Host Transfer Facade (12.3k M1).
  *
- * Delegates all on-chain transfer execution, allowlist maturity checks, and books posting
+ * Delegates all on-chain transfer execution and books posting
  * to `@agentix/wallet`'s `transfer()` via `createSqliteWalletStore` and `createHostWalletBooks`.
  */
 import type { Database } from "bun:sqlite";
 import {
-  ALLOWLIST_WAIT_MS,
   chainTypeOf,
   checksumAddress,
   DEFAULT_CHAINS,
@@ -14,31 +13,12 @@ import {
   WalletCallRefused,
   type Caip2,
   type ChainAsset,
-  type EngineSession,
   type Hex,
+  type ProviderSession,
 } from "@agentix/wallet";
 import { Refusal } from "../tradespace/errors";
 import { sharedAccountNonceQueue } from "./sign-handler";
 import { createHostWalletBooks, createSqliteWalletStore } from "./wallet-store";
-
-export const ALLOWLIST_COOLING_OFF_MS = ALLOWLIST_WAIT_MS;
-
-export interface AllowlistEntry {
-  sectorId: number;
-  chain: string;
-  address: string;
-  label: string;
-  addedAt: number;
-  maturesAt: number;
-  matureAt: number;
-  mature: boolean;
-}
-
-export interface AllowlistCheckResult {
-  allowed: boolean;
-  reason?: string;
-  maturesAt?: number;
-}
 
 export interface TransferResult {
   transferId: string;
@@ -53,127 +33,8 @@ export interface TransferResult {
   l1FeeWei?: string;
 }
 
-type AllowlistRow = {
-  sector_id: number;
-  chain: string;
-  address: string;
-  label: string;
-  added_at: number;
-};
-
 function toHex(s: string): Hex {
   return `0x${s.replace(/^0x/i, "")}`;
-}
-
-function normalizeAddress(addr: string): Hex {
-  const trimmed = addr.trim();
-  if (!/^0x[0-9a-fA-F]{40}$/.test(trimmed)) {
-    throw new Refusal(400, `invalid EVM address: "${addr}"`);
-  }
-  return toHex(trimmed.toLowerCase());
-}
-
-function toAllowlistEntry(row: AllowlistRow, now: number): AllowlistEntry {
-  const maturesAt = row.added_at + ALLOWLIST_COOLING_OFF_MS;
-  return {
-    sectorId: row.sector_id,
-    chain: row.chain,
-    address: row.address,
-    label: row.label,
-    addedAt: row.added_at,
-    maturesAt,
-    matureAt: maturesAt,
-    mature: now >= maturesAt,
-  };
-}
-
-export function listAllowlistAddresses(
-  db: Database,
-  sectorId: number,
-  now = Date.now(),
-): AllowlistEntry[] {
-  const rows = db
-    .query<AllowlistRow, [number]>(
-      "SELECT sector_id, chain, address, label, added_at FROM wallet_allowlist WHERE sector_id = ? ORDER BY added_at",
-    )
-    .all(sectorId);
-  return rows.map((r) => toAllowlistEntry(r, now));
-}
-
-export function addAllowlistAddress(
-  db: Database,
-  sectorId: number,
-  input: { chain: string; address: string; label: string; now?: number },
-): AllowlistEntry {
-  const normalized = normalizeAddress(input.address);
-  const now = input.now ?? Date.now();
-  const existing = db
-    .query<AllowlistRow, [number, string, string]>(
-      "SELECT sector_id, chain, address, label, added_at FROM wallet_allowlist WHERE sector_id = ? AND chain = ? AND LOWER(address) = LOWER(?)",
-    )
-    .get(sectorId, input.chain, normalized);
-  if (existing) {
-    return toAllowlistEntry(existing, now);
-  }
-  db.query(
-    `INSERT INTO wallet_allowlist (sector_id, chain, address, label, added_at)
-     VALUES (?, ?, ?, ?, ?)`,
-  ).run(sectorId, input.chain, normalized, input.label, now);
-  return {
-    sectorId,
-    chain: input.chain,
-    address: normalized,
-    label: input.label,
-    addedAt: now,
-    maturesAt: now + ALLOWLIST_COOLING_OFF_MS,
-    matureAt: now + ALLOWLIST_COOLING_OFF_MS,
-    mature: false,
-  };
-}
-
-export function removeAllowlistAddress(
-  db: Database,
-  sectorId: number,
-  chain: string,
-  address: string,
-): { removed: boolean } {
-  const normalized = normalizeAddress(address);
-  const res = db
-    .query("DELETE FROM wallet_allowlist WHERE sector_id = ? AND chain = ? AND LOWER(address) = LOWER(?)")
-    .run(sectorId, chain, normalized);
-  return { removed: res.changes > 0 };
-}
-
-export function isAllowlistedAndMature(
-  db: Database,
-  sectorId: number,
-  chain: string,
-  address: string,
-  now = Date.now(),
-): AllowlistCheckResult {
-  let normalized: Hex;
-  try {
-    normalized = normalizeAddress(address);
-  } catch {
-    return { allowed: false, reason: `invalid destination address "${address}"` };
-  }
-  const row = db
-    .query<AllowlistRow, [number, string, string]>(
-      "SELECT sector_id, chain, address, label, added_at FROM wallet_allowlist WHERE sector_id = ? AND chain = ? AND LOWER(address) = LOWER(?)",
-    )
-    .get(sectorId, chain, normalized);
-  if (!row) {
-    return { allowed: false, reason: `address ${normalized} is not in the allowlist for ${chain}` };
-  }
-  const maturesAt = row.added_at + ALLOWLIST_COOLING_OFF_MS;
-  if (now < maturesAt) {
-    return {
-      allowed: false,
-      reason: `allowlisted address ${normalized} is still in its 24-hour waiting period (matures at ${new Date(maturesAt).toISOString()})`,
-      maturesAt,
-    };
-  }
-  return { allowed: true, maturesAt };
 }
 
 const EVM_ADDR_RE = /^0x[0-9a-fA-F]{40}$/;
@@ -251,7 +112,7 @@ function wrapWalletError(err: unknown): never {
 
 export interface TransferServiceDeps {
   db: () => Database | null;
-  getEngineForConnection: (engineConnectionId: string) => Promise<EngineSession>;
+  getProviderForConnection: (providerConnectionId: string) => Promise<ProviderSession>;
   fetchImpl?: typeof fetch;
 }
 
@@ -261,14 +122,8 @@ export function createTreasuryTransferService(deps: TransferServiceDeps) {
   const walletDeps = {
     store,
     books,
-    getEngine: deps.getEngineForConnection,
+    getProvider: deps.getProviderForConnection,
     nonceQueue: sharedAccountNonceQueue,
-  };
-
-  const requireDb = (): Database => {
-    const d = deps.db();
-    if (!d) throw new Refusal(503, "database is not open");
-    return d;
   };
 
   async function parseAmountAndAsset(input: {
@@ -302,14 +157,6 @@ export function createTreasuryTransferService(deps: TransferServiceDeps) {
   }
 
   return {
-    listAllowlist: (sectorId: number, now?: number) => listAllowlistAddresses(requireDb(), sectorId, now),
-    addAllowlist: (sectorId: number, input: { chain: string; address: string; label: string; now?: number }) =>
-      addAllowlistAddress(requireDb(), sectorId, input),
-    removeAllowlist: (sectorId: number, chain: string, address: string) =>
-      removeAllowlistAddress(requireDb(), sectorId, chain, address),
-    isAllowlistedAndMature: (sectorId: number, chain: string, address: string, now?: number) =>
-      isAllowlistedAndMature(requireDb(), sectorId, chain, address, now),
-
     async withdraw(input: {
       sectorId: number;
       orbId: number;

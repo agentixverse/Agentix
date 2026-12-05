@@ -15,26 +15,26 @@ import {
   type Caip2,
   type Covers,
   type CreateAddressRequest,
-  type EngineConnectContext,
-  type EngineDescriptor,
-  type EngineHealth,
-  type EnginePlugin,
-  type EngineSession,
   type ExportedKey,
   type ExportKeyRequest,
   type Family,
   type Hex,
+  type ProviderConnectContext,
+  type ProviderDescriptor,
+  type ProviderHealth,
+  type ProviderPlugin,
+  type ProviderSession,
   type SendStatus,
   type SignedTx,
   type SignMessageRequest,
   type SignTypedDataRequest,
   type UnsignedEvmTx,
-} from "../engine";
+} from "../provider";
 
 const KEY_PREFIX = "wallet:local:key:";
 const IDEM_PREFIX = "wallet:local:idem:";
 
-export const LOCAL_ENGINE_DESCRIPTOR: EngineDescriptor = {
+export const LOCAL_PROVIDER_DESCRIPTOR: ProviderDescriptor = {
   id: "local",
   name: "Local Keychain",
   kinds: ["wallet"],
@@ -103,12 +103,12 @@ export function decryptLocalExportedKey(
   return plaintext as Hex;
 }
 
-class LocalEngineSession implements EngineSession {
-  readonly descriptor = LOCAL_ENGINE_DESCRIPTOR;
+class LocalProviderSession implements ProviderSession {
+  readonly descriptor = LOCAL_PROVIDER_DESCRIPTOR;
 
-  constructor(private readonly ctx: EngineConnectContext) {}
+  constructor(private readonly ctx: ProviderConnectContext) {}
 
-  async health(): Promise<EngineHealth> {
+  async health(): Promise<ProviderHealth> {
     const started = performance.now();
     try {
       const probeKey = "wallet:local:health-probe";
@@ -142,7 +142,7 @@ class LocalEngineSession implements EngineSession {
 
   async createAddress(req: CreateAddressRequest): Promise<AccountRef> {
     if (!this.descriptor.chainTypes[req.chainType]) {
-      throw new Error(`Local engine does not support chainType ${req.chainType}`);
+      throw new Error(`Local provider does not support chainType ${req.chainType}`);
     }
     const idemKey = `${IDEM_PREFIX}${req.idempotencyKey}`;
     const existingRef = await this.ctx.secrets.get(idemKey);
@@ -154,7 +154,7 @@ class LocalEngineSession implements EngineSession {
           const raw = Buffer.from(existingPkHex.replace(/^0x/i, ""), "hex");
           const pubkey = raw.subarray(32, 64);
           return {
-            engineRef: existingRef,
+            providerRef: existingRef,
             address: solAddrDecoder.decode(pubkey) as Hex,
             family: "solana",
             accountType: "keypair",
@@ -167,11 +167,11 @@ class LocalEngineSession implements EngineSession {
       const seed32 = pkcs8.subarray(pkcs8.length - 32);
       const pub32 = spki.subarray(spki.length - 32);
       const keypair64Hex = `0x${Buffer.concat([seed32, pub32]).toString("hex")}`;
-      const engineRef = `local_sol_${randomBytes(12).toString("hex")}`;
-      await this.ctx.secrets.set(`${KEY_PREFIX}${engineRef}`, keypair64Hex);
-      await this.ctx.secrets.set(idemKey, engineRef);
+      const providerRef = `local_sol_${randomBytes(12).toString("hex")}`;
+      await this.ctx.secrets.set(`${KEY_PREFIX}${providerRef}`, keypair64Hex);
+      await this.ctx.secrets.set(idemKey, providerRef);
       return {
-        engineRef,
+        providerRef,
         address: solAddrDecoder.decode(pub32) as Hex,
         family: "solana",
         accountType: "keypair",
@@ -182,7 +182,7 @@ class LocalEngineSession implements EngineSession {
       if (existingPk) {
         const account = privateKeyToAccount(existingPk as Hex);
         return {
-          engineRef: existingRef,
+          providerRef: existingRef,
           address: account.address,
           family: "eip155",
           accountType: "eip7702",
@@ -192,33 +192,33 @@ class LocalEngineSession implements EngineSession {
 
     const pk = generatePrivateKey();
     const account = privateKeyToAccount(pk);
-    const engineRef = `local_${account.address.toLowerCase()}`;
-    await this.ctx.secrets.set(`${KEY_PREFIX}${engineRef}`, pk);
-    await this.ctx.secrets.set(idemKey, engineRef);
+    const providerRef = `local_${account.address.toLowerCase()}`;
+    await this.ctx.secrets.set(`${KEY_PREFIX}${providerRef}`, pk);
+    await this.ctx.secrets.set(idemKey, providerRef);
 
     return {
-      engineRef,
+      providerRef,
       address: account.address,
       family: "eip155",
       accountType: "eip7702",
     };
   }
 
-  private async getAccount(engineRef: string) {
-    const pk = await this.ctx.secrets.get(`${KEY_PREFIX}${engineRef}`);
+  private async getAccount(providerRef: string) {
+    const pk = await this.ctx.secrets.get(`${KEY_PREFIX}${providerRef}`);
     if (!pk) {
-      throw new Error(`Local key not found for ${engineRef}`);
+      throw new Error(`Local key not found for ${providerRef}`);
     }
     return { pk: pk as Hex, account: privateKeyToAccount(pk as Hex) };
   }
 
   async sign(chainType: Family, unsigned: UnsignedEvmTx): Promise<SignedTx> {
     if (!this.descriptor.chainTypes[chainType]) {
-      throw new Error(`Local engine does not support signing for ${chainType}`);
+      throw new Error(`Local provider does not support signing for ${chainType}`);
     }
     if (chainType === "solana") {
-      const rawHex = await this.ctx.secrets.get(`${KEY_PREFIX}${unsigned.account.engineRef}`);
-      if (!rawHex) throw new Error(`Local key not found for ${unsigned.account.engineRef}`);
+      const rawHex = await this.ctx.secrets.get(`${KEY_PREFIX}${unsigned.account.providerRef}`);
+      if (!rawHex) throw new Error(`Local key not found for ${unsigned.account.providerRef}`);
       const raw = Buffer.from(rawHex.replace(/^0x/i, ""), "hex");
       const seed32 = raw.subarray(0, 32);
       const pkcs8Header = Buffer.from("302e020100300506032b657004220420", "hex");
@@ -243,7 +243,7 @@ class LocalEngineSession implements EngineSession {
       const id: Hex = `0x${sig.toString("hex")}`;
       return { signedBytes, id };
     }
-    const { account } = await this.getAccount(unsigned.account.engineRef);
+    const { account } = await this.getAccount(unsigned.account.providerRef);
 
     let signedBytes: Hex;
     if (unsigned.type === "eip7702" && unsigned.authorizationList && unsigned.authorizationList.length > 0) {
@@ -295,14 +295,14 @@ class LocalEngineSession implements EngineSession {
   }
 
   async signMessage(req: SignMessageRequest): Promise<Hex> {
-    const { account } = await this.getAccount(req.account.engineRef);
+    const { account } = await this.getAccount(req.account.providerRef);
     const message =
       typeof req.message === "string" ? req.message : { raw: req.message };
     return account.signMessage({ message });
   }
 
   async signTypedData(req: SignTypedDataRequest): Promise<Hex> {
-    const { account } = await this.getAccount(req.account.engineRef);
+    const { account } = await this.getAccount(req.account.providerRef);
     return account.signTypedData({
       domain: req.domain,
       types: req.types,
@@ -313,19 +313,19 @@ class LocalEngineSession implements EngineSession {
 
   async exportKey(req: ExportKeyRequest): Promise<ExportedKey> {
     if (!req.passphrase) {
-      throw new Error("Local engine exportKey requires a passphrase");
+      throw new Error("Local provider exportKey requires a passphrase");
     }
-    const pk = await this.ctx.secrets.get(`${KEY_PREFIX}${req.account.engineRef}`);
+    const pk = await this.ctx.secrets.get(`${KEY_PREFIX}${req.account.providerRef}`);
     if (!pk) {
-      throw new Error(`Local key not found for ${req.account.engineRef}`);
+      throw new Error(`Local key not found for ${req.account.providerRef}`);
     }
     return encryptLocalPrivateKey(pk as Hex, req.passphrase);
   }
 }
 
-export const localEnginePlugin: EnginePlugin = {
-  descriptor: LOCAL_ENGINE_DESCRIPTOR,
-  connect(ctx: EngineConnectContext): EngineSession {
-    return new LocalEngineSession(ctx);
+export const localProviderPlugin: ProviderPlugin = {
+  descriptor: LOCAL_PROVIDER_DESCRIPTOR,
+  connect(ctx: ProviderConnectContext): ProviderSession {
+    return new LocalProviderSession(ctx);
   },
 };
