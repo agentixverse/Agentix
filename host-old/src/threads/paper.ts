@@ -21,8 +21,8 @@ export function onPaper(db: Database, orbId: number): boolean {
   const orb = row(
     z.object({ mode: z.string(), release_hash: z.string() }),
     db.query(
-      `SELECT s.mode, t.release_hash FROM orbs o JOIN sectors s ON s.id = o.sector_id
-       JOIN threads t ON t.orb_id = o.id AND t.role = 'network' WHERE o.id = ?`
+      `SELECT s.mode, i.release_hash FROM orbs o JOIN sectors s ON s.id = o.sector_id
+       JOIN instances i ON i.id = o.instance_id WHERE o.id = ?`
     ).get(orbId)
   );
   const manifest = orb && byHash(db, orb.release_hash)?.manifest;

@@ -18,7 +18,16 @@ const HOST: By = { kind: "host" };
 
 const Attachment = z.object({ id: z.number(), orb_id: z.number(), sector_id: z.number(), name: z.string(), role: z.string() });
 const attachments = (db: Database, hash: string) =>
-  rows(Attachment, db.query("SELECT t.id, t.orb_id, o.sector_id, t.name, t.role FROM threads t JOIN orbs o ON o.id = t.orb_id WHERE t.release_hash = ? AND t.state = 'attached' AND o.state != 'archived'").all(hash));
+  rows(
+    Attachment,
+    db
+      .query(
+        `SELECT i.id, o.id AS orb_id, o.sector_id, i.thread AS name, 'network' AS role
+         FROM instances i JOIN orbs o ON o.instance_id = i.id
+         WHERE i.release_hash = ? AND i.state = 'attached' AND o.state != 'archived'`,
+      )
+      .all(hash),
+  );
 
 /** Final. A second call can only move `reduce` up to `flatten`. */
 export function revokeRelease(db: Database, hash: string, o: { flatten?: true | undefined }) {

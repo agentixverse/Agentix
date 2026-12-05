@@ -16933,8 +16933,14 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
       "content": {
         "type": "object",
         "properties": {
+          "instance_id": {
+            "type": "integer"
+          },
           "orb_id": {
-            "type": "number"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "thread": {
             "type": "string"
@@ -16944,7 +16950,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           }
         },
         "required": [
-          "orb_id",
+          "instance_id",
           "thread",
           "name"
         ],
@@ -18535,7 +18541,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
         }
       },
       "listens": {
-        "description": "The rooms it listens to, from the host and other threads, shown at install like any permission. `{orb}` is filled in when its sandbox starts.",
+        "description": "The rooms it listens to, from the host and other threads, shown at install like any permission.",
         "type": "array",
         "items": {
           "type": "object",
@@ -18555,13 +18561,6 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
             "last"
           ],
           "additionalProperties": false
-        }
-      },
-      "calls": {
-        "description": "The tools of other threads it calls, shown at install like any permission.",
-        "type": "array",
-        "items": {
-          "type": "string"
         }
       },
       "contributes": {
@@ -27380,8 +27379,14 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           "content": {
             "type": "object",
             "properties": {
+              "instance_id": {
+                "type": "integer"
+              },
               "orb_id": {
-                "type": "number"
+                "type": [
+                  "integer",
+                  "null"
+                ]
               },
               "thread": {
                 "type": "string"
@@ -27391,7 +27396,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
               }
             },
             "required": [
-              "orb_id",
+              "instance_id",
               "thread",
               "name"
             ],

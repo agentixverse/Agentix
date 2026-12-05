@@ -22,7 +22,7 @@ function world() {
   for (const [orb, sector] of [[1, 1], [2, 2]] as const) {
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (?, ?, ?, 'paper-net', 'Main', 'connected', ?)", [orb, sector, `c-o${orb}`, T0]);
     db.run("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES (?, ?, '1.0.0', '{}', 'installed', ?)", [`h${orb}`, `n${orb}`, T0]);
-    db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (?, ?, ?, 'n', 'network', 'attached', ?)", [orb, orb, `h${orb}`, T0]);
+    db.run("INSERT INTO instances (id, sector_id, thread, release_hash, state, created_at) VALUES (?, (SELECT sector_id FROM orbs WHERE id = ?), 'n', ?, 'attached', ?)", [orb, orb, `h${orb}`, T0]); db.run("UPDATE orbs SET instance_id = ? WHERE id = ?", [orb, orb]);
   }
   for (const [id, sector, orb] of [[7, 1, 1], [8, 1, 1], [9, 2, 2]] as const) {
     db.run(

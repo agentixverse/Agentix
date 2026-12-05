@@ -397,9 +397,9 @@ export async function statementHeard(d: Database, sandboxes: Pick<Sandboxes, "st
     for (const a of unsettled) {
       const trade = a.trade === null ? null : tradeOf(a);
       if (trade) untouched.add(baseOf(trade.mode.moves(trade.ticket)).asset);
-      const t = row(z.object({ name: z.string(), release_hash: z.string() }), d.query("SELECT name, release_hash FROM threads WHERE id = ?").get(a.thread_id));
+      const t = row(z.object({ name: z.string(), release_hash: z.string() }), d.query("SELECT thread AS name, release_hash FROM instances WHERE id = ?").get(a.thread_id));
       if (trade && t) {
-        const i = Instrument.nullable().parse(await sandboxes.instrument({ thread: t.name, release_hash: t.release_hash, orb_id: orb.id, sector_id: orb.sector_id }, trade.ticket.assets));
+        const i = Instrument.nullable().parse(await sandboxes.instrument({ kind: "instance", instance_id: a.thread_id, thread: t.name, release_hash: t.release_hash, orb_id: orb.id, sector_id: orb.sector_id }, trade.ticket.assets));
         if (i) for (const asset of [i.base, i.quote, i.settle]) untouched.add(asset);
       }
     }

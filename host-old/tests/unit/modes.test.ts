@@ -200,7 +200,7 @@ describe("a trade is its mode's own JSON", () => {
       db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
       db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
       db.run("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('rel', 'lend-dex', '1.0.0', ?, 'installed', ?)", [JSON.stringify(manifest), now]);
-      db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, 'rel', 'lend-dex', 'network', 'attached', ?)", [now]);
+      db.run("INSERT INTO instances (id, sector_id, thread, release_hash, state, created_at) VALUES (1, (SELECT sector_id FROM orbs WHERE id = 1), 'lend-dex', 'rel', 'attached', ?)", [now]); db.run("UPDATE orbs SET instance_id = 1 WHERE id = 1");
       db.run("INSERT INTO template_versions (id, template_id, hash, created_at) VALUES (1, 1, 'v', ?)", [now]);
       const trade = { deposit: { assets: ["x:USDC"], amount: { amount: "500", asset: "x:USDC", decimals: 0 }, type: "market" } };
       const thrown = (() => { try { createTest(db, { command_id: "t-dep", version_id: 1, thread: "lend-dex", trade: trade as never, interval: "1m", from: now - 1000, to: now }); return null; } catch (e) { return e as Error; } })();
@@ -245,7 +245,7 @@ describe("a trade is its mode's own JSON", () => {
       db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
       db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
       db.run("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('rel', 'lend-dex', '1.0.0', ?, 'installed', ?)", [JSON.stringify(manifest), now]);
-      db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, 'rel', 'lend-dex', 'network', 'attached', ?)", [now]);
+      db.run("INSERT INTO instances (id, sector_id, thread, release_hash, state, created_at) VALUES (1, (SELECT sector_id FROM orbs WHERE id = 1), 'lend-dex', 'rel', 'attached', ?)", [now]); db.run("UPDATE orbs SET instance_id = 1 WHERE id = 1");
       const USDC = { amount: "500", asset: "x:USDC", decimals: 0 };
       const asked = readTrade({ deposit: { assets: ["x:USDC"], amount: USDC, type: "market" } });
       expect(asked.mode.name).toBe("deposit");
@@ -277,7 +277,7 @@ describe("a trade is its mode's own JSON", () => {
       db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
       db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
       db.run("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('rel', 'lend-dex', '1.0.0', ?, 'installed', ?)", [JSON.stringify(manifest), now]);
-      db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, 'rel', 'lend-dex', 'network', 'attached', ?)", [now]);
+      db.run("INSERT INTO instances (id, sector_id, thread, release_hash, state, created_at) VALUES (1, (SELECT sector_id FROM orbs WHERE id = 1), 'lend-dex', 'rel', 'attached', ?)", [now]); db.run("UPDATE orbs SET instance_id = 1 WHERE id = 1");
       const { adoptPosition } = await import("../../src/reflex/reconcile");
       const sandboxes = { statementOf: async () => ({ address: null, as_of: Date.now(), next: "1", balances: [{ amount: "500", asset: "x:USDC", decimals: 0 }], positions: [], open_orders: [], lines: [], simulated: true }) } as never;
       const thrown = await adoptPosition(db, sandboxes, { id: 1, sector_id: 1 }, ["x:USDC", "x:ETH"], { amount: "500", asset: "x:USDC", decimals: 0 }).catch((e: Error) => e);

@@ -451,7 +451,7 @@ export function venueSupportsStopLoss(d: Database, threadId: number | null | und
   if (!threadId) return true;
   const r = row(
     z.object({ manifest: z.string() }),
-    d.query("SELECT r.manifest FROM threads t JOIN thread_registry r ON r.hash = t.release_hash WHERE t.id = ?").get(threadId),
+    d.query("SELECT r.manifest FROM instances i JOIN thread_registry r ON r.hash = i.release_hash WHERE i.id = ?").get(threadId),
   );
   if (!r) return true;
   try {

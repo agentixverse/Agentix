@@ -64,7 +64,7 @@ export function openOldDeploymentIssue(db: Database, dep: { id: number; sector_i
   const held = openMissions > 0 ? ` ${openMissions} mission(s) are still open, and nothing closes them for you: close them, or keep their resting stops.` : "";
   const summary = `Deployment #${dep.id} (version ${dep.version_id}) is from before strategy files, so it can't run. It was wound down: nothing new opens.${held} Close it, or redeploy it as a strategy file.`;
   const blocked = openMissions > 0 ? "No new entries. Open trades were left alone (reduce)." : "No new entries; the deployment stopped.";
-  const lane = row(z.object({ orb_id: z.number() }), db.query("SELECT orb_id FROM deployment_lanes WHERE deployment_id = ? AND stopped_at IS NULL ORDER BY connection LIMIT 1").get(dep.id));
+  const lane = row(z.object({ orb_id: z.number() }), db.query("SELECT o.id AS orb_id FROM deployment_bindings b JOIN orbs o ON o.instance_id = b.instance_id WHERE b.deployment_id = ? AND b.stopped_at IS NULL ORDER BY b.handle LIMIT 1").get(dep.id));
   open(db, { sector_id: dep.sector_id, orb_id: lane?.orb_id ?? null, mission_id: null, key, kind: "old_deployment", summary, blocked, byOfficer: false });
 }
 
@@ -78,7 +78,7 @@ export function openOldDeploymentIssue(db: Database, dep: { id: number; sector_i
 export function openStartFailedIssue(db: Database, dep: { id: number; sector_id: number }, error: string) {
   const key = `start_failed:${dep.id}`;
   if (db.query("SELECT 1 FROM issues WHERE key = ? AND state = 'open'").get(key)) return;
-  const lane = row(z.object({ orb_id: z.number() }), db.query("SELECT orb_id FROM deployment_lanes WHERE deployment_id = ? AND stopped_at IS NULL ORDER BY connection LIMIT 1").get(dep.id));
+  const lane = row(z.object({ orb_id: z.number() }), db.query("SELECT o.id AS orb_id FROM deployment_bindings b JOIN orbs o ON o.instance_id = b.instance_id WHERE b.deployment_id = ? AND b.stopped_at IS NULL ORDER BY b.handle LIMIT 1").get(dep.id));
   open(db, { sector_id: dep.sector_id, orb_id: lane?.orb_id ?? null, mission_id: null, key, kind: "start_failed", summary: error, blocked: "No new explorations start until the program runs.", byOfficer: false });
 }
 

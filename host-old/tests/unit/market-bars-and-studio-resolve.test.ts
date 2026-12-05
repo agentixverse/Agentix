@@ -34,7 +34,7 @@ function makeDb() {
     [now],
   );
   db.run(
-    "INSERT INTO threads (orb_id, name, role, release_hash, state, created_at) VALUES (1, 'paper-net', 'network', 'h-paper-net', 'attached', ?)",
+    "INSERT INTO instances (id, sector_id, thread, release_hash, state, created_at) VALUES (1, 1, 'paper-net', 'h-paper-net', 'attached', ?)",
     [now],
   );
   return { db, now };
@@ -224,9 +224,9 @@ describe("Studio resolution, non-orb market_data rooms, and GET /market/bars", (
 
   test("3. GET /market/bars reads paper-net, normalizes bars, and returns 400 with intervals on unsupported interval", async () => {
     const { db } = makeDb();
-    const calls: Array<{ name: string; args: unknown; scope?: { host?: boolean; orb?: number } }> = [];
+    const calls: Array<{ name: string; args: unknown; scope?: import("../../src/infrastructure/tools").Caller }> = [];
     const tools = {
-      call: async (name: string, args: unknown, scope?: { host?: boolean; orb?: number }) => {
+      call: async (name: string, args: unknown, scope: import("../../src/infrastructure/tools").Caller) => {
         calls.push({ name, args, scope });
         return {
           items: [
@@ -297,7 +297,7 @@ describe("orb room resolution (W1-S4f)", () => {
     db.run("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('h-paper-net', 'paper-net', '1.0.0', ?, 'installed', ?)", [JSON.stringify({ ...JSON.parse(PAPER_NET), capabilities: { simulated: true } }), now]); // a network that serves no prices
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'cmd-s1', 'Paper', 'paper', 'active', ?)", [now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, name, network, state, created_at) VALUES (1, 1, 'cmd-o1', 'Paper Desk', 'paper-net', 'connected', ?)", [now]);
-    db.run("INSERT INTO threads (orb_id, name, role, release_hash, state, created_at) VALUES (1, 'paper-net', 'network', 'h-paper-net', 'attached', ?)", [now]);
+    db.run("INSERT INTO instances (id, sector_id, thread, release_hash, state, created_at) VALUES (1, 1, 'paper-net', 'h-paper-net', 'attached', ?)", [now]); db.run("UPDATE orbs SET instance_id = 1 WHERE id = 1");
     expect(meetsRooms(db, SIMPLE_PAPER_STRATEGY, [1])).toBe("bars needs 5m bars, and nothing here offers it");
   });
 });

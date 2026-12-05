@@ -89,8 +89,6 @@ function broken(m: Manifest): string[] {
     ...(c.data?.topics ?? []).map((t): [boolean, string] => [isEmpty(t.body), `data.${m.name}.${t.name}: an empty schema takes anything: declare the item's shape (rooms rule 13)`]),
     ...Object.entries(m.tools ?? {}).flatMap(([tool, t]) => (["input", "output"] as const).map((k): [boolean, string] => [isEmpty((t as Record<string, unknown>)[k]), `${tool}: an empty ${k} schema takes anything: declare its shape (rooms rule 13)`])),
     ...Object.keys(m.tools ?? {}).map((tool): [boolean, string] => [CAPABILITY_TOOLS.includes(tool), `${tool}: a tool of its own can't take a name a capability owns`]),
-    ...(m.calls ?? []).map((tool): [boolean, string] => [!/^[a-z0-9][a-z0-9-]*\.[a-z_][a-z0-9_]*$/.test(tool), `${tool}: a call names a tool as <thread>.<tool>`]),
-    ...(m.calls ?? []).map((tool): [boolean, string] => [MONEY_TOOLS.includes(tool.split(".")[1] ?? ""), `${tool}: only the door calls a tool that moves money`]),
   ];
   return wrong.filter(([bad]) => bad).map(([, why]) => why);
 }
@@ -104,8 +102,8 @@ export const Manifest = Shape.superRefine((m, ctx) => {
 /** A release already stored. One stored before network and data became the only kinds (2026-11-30) may still say
  *  `group` or `requires`; they no longer mean anything, so they are dropped rather than refused. */
 export const parseStored = (raw: unknown): Manifest => {
-  if (raw && typeof raw === "object" && ("group" in raw || "requires" in raw)) {
-    const { group: _g, requires: _r, ...rest } = raw as Record<string, unknown>;
+  if (raw && typeof raw === "object" && ("group" in raw || "requires" in raw || "calls" in raw)) {
+    const { group: _g, requires: _r, calls: _c, ...rest } = raw as Record<string, unknown>;
     return Shape.parse(rest);
   }
   return Shape.parse(raw);
@@ -165,7 +163,6 @@ export function asksForNothingNew(next: Manifest, installed: Manifest): boolean 
     within(next.hosts, installed.hosts) &&
     within(next.permissions, installed.permissions) &&
     within(next.listens?.map((entry) => entry.room), installed.listens?.map((entry) => entry.room)) &&
-    within(next.calls, installed.calls) &&
     next.network?.custody === installed.network?.custody &&
     (n.simulated === true) === (i.simulated === true) &&
     within(n.instruments?.kinds, i.instruments?.kinds) &&

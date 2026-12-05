@@ -329,20 +329,20 @@ Before declaring Step 12.6 complete, verify **every single box** below.
   - [x] Migration splits saved `hsk-chain:orders:v1` into per-orb `thread_storage`.
 
 ### Sub-Step 12.6b — Instances, Bindings, One Resolver, Secrets Reseal & Spec (waits on Decision 71)
-- [ ] Migration creates `instances`, `orbs.instance_id`, `deployment_bindings`, `instance_secrets` (with `legacy_aad`), `instance_storage`; keeps `sector_threads`; rebuilds `actions` FK to `instances(id)` preserving `threads.id` and triggers/indexes; rewrites template orb IDs and hashes; drops `threads`, `deployment_lanes`, `secrets`, `thread_storage`.
-- [ ] Uncommitted `0050-sector-thread-bindings` prototype (`sector_secrets`, `sector_thread_storage`, `/sectors/:id/threads/:sub/secrets`) completely discarded.
-- [ ] All `FROM threads` queries updated to `instances`; `followInstalled` moves `instances.release_hash`; creating orbs / installing data threads creates instances.
-- [ ] `targetOf(deployment, handle) → instance` serves Manager, Gather, Effects (`deliverTool` one branch), Door, and Scout; `Caller` drops thread form; public worker serves Studio and Valuation.
-- [ ] Startup + lazy AES-256-GCM AAD reseal migrates legacy secrets cleanly.
-- [ ] `/instances/:id/secrets[/:name]` live with archived-sector, archived-orb, and uninstalled-instance refusals; `/orbs/:id/secrets` removed.
-- [ ] `packages/spec/schemas/journal.secret-stored.schema.json` carries `instance_id` + optional `orb_id`; `@agentix/spec` rebuilt.
-- [ ] Proof tests pass and logged under `context/reports/12.6b-*.log`:
-  - [ ] Two `hsk-chain` orbs in one sector: `main.statement`, `hedge.statement`, `hedge` effect, and Door admission each hit the right orb.
-  - [ ] Network thread installed with 0 orbs survives restart, shows in `GET /sectors/:id/threads`, and allows creating Orb 1 and Orb 2.
-  - [ ] Same data thread in two sectors reads only its own secrets and storage.
-  - [ ] Legacy orb secret decrypts and reseals; data-thread secret validates `journal.secret-stored` without `orb_id: 0`; archived/uninstalled secret writes refused.
-  - [ ] Refusals in their own words: missing orb binding, wrong sector/network orb, public worker calling secret tool.
-  - [ ] Upgrade keeps `instance_id`, bindings, secrets, and storage.
+- [x] Migration creates `instances`, `orbs.instance_id`, `deployment_bindings`, `instance_secrets` (with `legacy_aad`), `instance_storage`; keeps `sector_threads`; rebuilds `actions` FK to `instances(id)` preserving `threads.id` and triggers/indexes; rewrites template orb IDs and hashes; drops `threads`, `deployment_lanes`, `secrets`, `thread_storage`.
+- [x] Uncommitted `0050-sector-thread-bindings` prototype (`sector_secrets`, `sector_thread_storage`, `/sectors/:id/threads/:sub/secrets`) completely discarded.
+- [x] All `FROM threads` queries updated to `instances`; `followInstalled` moves `instances.release_hash`; creating orbs / installing data threads creates instances.
+- [x] `targetOf(deployment, handle) → instance` serves Manager, Gather, Effects (`deliverTool` one branch), Door, and Scout; `Caller` drops thread form; public worker serves Studio and Valuation.
+- [x] Startup + lazy AES-256-GCM AAD reseal migrates legacy secrets cleanly.
+- [x] `/instances/:id/secrets[/:name]` live with archived-sector, archived-orb, and uninstalled-instance refusals; `/orbs/:id/secrets` removed.
+- [x] `packages/spec/schemas/journal.secret-stored.schema.json` carries `instance_id` + optional `orb_id`; `@agentix/spec` rebuilt.
+- [x] Proof tests pass and logged under `context/reports/12.6b-*.log`:
+  - [x] Two `hsk-chain` orbs in one sector: `main.statement`, `hedge.statement`, `hedge` effect, and Door admission each hit the right orb.
+  - [x] Network thread installed with 0 orbs survives restart, shows in `GET /sectors/:id/threads`, and allows creating Orb 1 and Orb 2.
+  - [x] Same data thread in two sectors reads only its own secrets and storage.
+  - [x] Legacy orb secret decrypts and reseals; data-thread secret validates `journal.secret-stored` without `orb_id: 0`; archived/uninstalled secret writes refused.
+  - [x] Refusals in their own words: missing orb binding, wrong sector/network orb, public worker calling secret tool.
+  - [x] Upgrade keeps `instance_id`, bindings, secrets, and storage.
 
 ### Sub-Step 12.6c — Rooms, Composer Round-Trip & Workers
 - [ ] `packages/composer`: `load`/`load_version` return `{ key, from, room, last }`; `DataEvent` accepts optional `key`; `room_aliases` is `BTreeMap<String, Vec<String>>`.

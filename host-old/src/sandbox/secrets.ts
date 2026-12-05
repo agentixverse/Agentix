@@ -12,7 +12,7 @@ export const MAX_NAME_CHARS = 256;
 export const MAX_VALUE_BYTES = 1024 * 1024;
 export const MAX_TOTAL_BYTES = 16 * 1024 * 1024;
 
-export type Owner = { thread: string; orb_id: number };
+export type Owner = { instance_id: number };
 
 /** Says what is wrong, never what the value was. */
 export class SecretRefused extends Error {}
@@ -35,8 +35,8 @@ export async function keychainKey(dataDir: string): Promise<Buffer | null> {
   }
 }
 
-// Bound to whose it is, so a row copied to another thread, orb or name can't be read there.
-const boundTo = (o: Owner, name: string) => Buffer.from(JSON.stringify([o.thread, o.orb_id, name]));
+// Bound to whose it is, so a row copied to another instance or name can't be read there.
+const boundTo = (o: Owner, name: string) => Buffer.from(JSON.stringify(["instance", o.instance_id, name]));
 
 export function createSecrets(deps: { db: () => Database | null; masterKey: () => Promise<Buffer | null> }) {
   let key: Promise<Buffer | null> | null = null;
@@ -54,25 +54,49 @@ export function createSecrets(deps: { db: () => Database | null; masterKey: () =
   const checkName = (name: string) => {
     if (!name || name.length > MAX_NAME_CHARS) throw new SecretRefused(`a secret's name is 1 to ${MAX_NAME_CHARS} characters`);
   };
-  const Sealed = z.object({ value: z.instanceof(Uint8Array) });
+  const Sealed = z.object({ value: z.instanceof(Uint8Array), legacy_aad: z.string().nullable() });
+  const LegacyRow = z.object({ instance_id: z.number(), name: z.string(), value: z.instanceof(Uint8Array), legacy_aad: z.string() });
   const Used = z.object({ used: z.number() });
+
+  const seal = (k: Buffer, aad: Buffer, plaintext: string): Buffer => {
+    const iv = randomBytes(IV_BYTES);
+    const c = createCipheriv("aes-256-gcm", k, iv);
+    c.setAAD(aad);
+    const sealed = Buffer.concat([c.update(plaintext), c.final()]);
+    return Buffer.concat([iv, c.getAuthTag(), sealed]);
+  };
+
+  const unseal = (k: Buffer, aad: Buffer, raw: Uint8Array): string => {
+    const b = Buffer.from(raw);
+    const d = createDecipheriv("aes-256-gcm", k, b.subarray(0, IV_BYTES));
+    d.setAuthTag(b.subarray(IV_BYTES, IV_BYTES + TAG_BYTES));
+    d.setAAD(aad);
+    return Buffer.concat([d.update(b.subarray(IV_BYTES + TAG_BYTES)), d.final()]).toString();
+  };
 
   return {
     /** Null if there is none. A row that can't be decrypted says so, rather than looking empty. */
     async get(o: Owner, name: string): Promise<string | null> {
       checkName(name);
       const k = await master();
-      const row = Sealed.nullable().parse(db().query("SELECT value FROM secrets WHERE thread = ? AND orb_id = ? AND name = ?").get(o.thread, o.orb_id, name));
+      const row = Sealed.nullable().parse(
+        db().query("SELECT value, legacy_aad FROM instance_secrets WHERE instance_id = ? AND name = ?").get(o.instance_id, name),
+      );
       if (!row) return null;
+      const aad = row.legacy_aad !== null ? Buffer.from(row.legacy_aad) : boundTo(o, name);
+      let plaintext: string;
       try {
-        const b = Buffer.from(row.value);
-        const d = createDecipheriv("aes-256-gcm", k, b.subarray(0, IV_BYTES));
-        d.setAuthTag(b.subarray(IV_BYTES, IV_BYTES + TAG_BYTES));
-        d.setAAD(boundTo(o, name));
-        return Buffer.concat([d.update(b.subarray(IV_BYTES + TAG_BYTES)), d.final()]).toString();
+        plaintext = unseal(k, aad, row.value);
       } catch {
         throw new SecretRefused(`the secret ${name} can't be decrypted: its key or its row has changed`);
       }
+      if (row.legacy_aad !== null) {
+        const resealed = seal(k, boundTo(o, name), plaintext);
+        db()
+          .query("UPDATE instance_secrets SET value = ?, legacy_aad = NULL, updated_at = ? WHERE instance_id = ? AND name = ?")
+          .run(resealed, Date.now(), o.instance_id, name);
+      }
+      return plaintext;
     },
 
     async put(o: Owner, name: string, value: string) {
@@ -80,29 +104,56 @@ export function createSecrets(deps: { db: () => Database | null; masterKey: () =
       const bytes = Buffer.byteLength(value);
       if (bytes > MAX_VALUE_BYTES) throw new SecretRefused(`a secret's value is at most ${MAX_VALUE_BYTES} bytes, and this is ${bytes}`);
       const k = await master();
-      const iv = randomBytes(IV_BYTES);
-      const c = createCipheriv("aes-256-gcm", k, iv);
-      c.setAAD(boundTo(o, name));
-      const sealed = Buffer.concat([c.update(value), c.final()]);
-      const stored = Buffer.concat([iv, c.getAuthTag(), sealed]);
+      const stored = seal(k, boundTo(o, name), value);
       const d = db();
       d.transaction(() => {
-        const { used } = Used.parse(d.query("SELECT COALESCE(SUM(size), 0) AS used FROM secrets WHERE thread = ? AND orb_id = ? AND name != ?").get(o.thread, o.orb_id, name));
-        if (used + bytes > MAX_TOTAL_BYTES) throw new SecretRefused(`a thread's secrets on an orb are at most ${MAX_TOTAL_BYTES} bytes, and this would be ${used + bytes}`);
+        const { used } = Used.parse(
+          d.query("SELECT COALESCE(SUM(size), 0) AS used FROM instance_secrets WHERE instance_id = ? AND name != ?").get(o.instance_id, name),
+        );
+        if (used + bytes > MAX_TOTAL_BYTES) throw new SecretRefused(`an instance's secrets are at most ${MAX_TOTAL_BYTES} bytes, and this would be ${used + bytes}`);
         d.query(
-          `INSERT INTO secrets (thread, orb_id, name, value, size, set_at) VALUES (?, ?, ?, ?, ?, ?)
-           ON CONFLICT (thread, orb_id, name) DO UPDATE SET value = excluded.value, size = excluded.size, set_at = excluded.set_at`
-        ).run(o.thread, o.orb_id, name, stored, bytes, Date.now());
+          `INSERT INTO instance_secrets (instance_id, name, value, size, legacy_aad, updated_at) VALUES (?, ?, ?, ?, NULL, ?)
+           ON CONFLICT (instance_id, name) DO UPDATE SET value = excluded.value, size = excluded.size, legacy_aad = NULL, updated_at = excluded.updated_at`
+        ).run(o.instance_id, name, stored, bytes, Date.now());
       }).immediate();
     },
 
     delete(o: Owner, name: string) {
       checkName(name);
-      db().query("DELETE FROM secrets WHERE thread = ? AND orb_id = ? AND name = ?").run(o.thread, o.orb_id, name);
+      db().query("DELETE FROM instance_secrets WHERE instance_id = ? AND name = ?").run(o.instance_id, name);
     },
 
     /** Names and when each was set. Never a value. */
-    list: (o: Owner) => rows(z.object({ name: z.string(), set_at: z.number() }), db().query("SELECT name, set_at FROM secrets WHERE thread = ? AND orb_id = ? ORDER BY name").all(o.thread, o.orb_id)),
+    list: (o: Owner) =>
+      rows(
+        z.object({ name: z.string(), set_at: z.number() }),
+        db().query("SELECT name, updated_at AS set_at FROM instance_secrets WHERE instance_id = ? ORDER BY name").all(o.instance_id),
+      ),
+
+    /** Re-encrypts every migrated row that still has legacy_aad under the new instance AAD. */
+    async resealLegacySecrets(): Promise<{ resealed: number; failed: number }> {
+      const d = db();
+      const legacyRows = rows(
+        LegacyRow,
+        d.query("SELECT instance_id, name, value, legacy_aad FROM instance_secrets WHERE legacy_aad IS NOT NULL").all(),
+      );
+      if (legacyRows.length === 0) return { resealed: 0, failed: 0 };
+      const k = await master();
+      let resealed = 0;
+      let failed = 0;
+      const update = d.query("UPDATE instance_secrets SET value = ?, legacy_aad = NULL, updated_at = ? WHERE instance_id = ? AND name = ?");
+      for (const r of legacyRows) {
+        try {
+          const plaintext = unseal(k, Buffer.from(r.legacy_aad), r.value);
+          const next = seal(k, boundTo({ instance_id: r.instance_id }, r.name), plaintext);
+          update.run(next, Date.now(), r.instance_id, r.name);
+          resealed++;
+        } catch {
+          failed++;
+        }
+      }
+      return { resealed, failed };
+    },
   };
 }
 export type Secrets = ReturnType<typeof createSecrets>;

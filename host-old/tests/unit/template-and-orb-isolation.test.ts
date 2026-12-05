@@ -77,12 +77,12 @@ describe("Undeployed template visibility & unconnected orb login_refused isolati
       });
 
       // Created (unconnected) orb must NOT raise login_refused
-      trading.threadSaid({ sector_id: sector.id, orb_id: orb.id, thread: "binance-testnet", release_hash: "" }, "unauthorized", true);
+      trading.threadSaid({ kind: "instance", instance_id: orb.instance_id!, sector_id: sector.id, orb_id: orb.id, thread: "binance-testnet", release_hash: "" }, "unauthorized", true);
       expect(standingKills(db, sector.id)).toEqual([]);
 
       // Once connected, an unauthorized reply MUST raise login_refused
       orbs.connected(db, orb.id, null);
-      trading.threadSaid({ sector_id: sector.id, orb_id: orb.id, thread: "binance-testnet", release_hash: "" }, "unauthorized", true);
+      trading.threadSaid({ kind: "instance", instance_id: orb.instance_id!, sector_id: sector.id, orb_id: orb.id, thread: "binance-testnet", release_hash: "" }, "unauthorized", true);
       const kills = standingKills(db, sector.id);
       expect(kills.length).toBe(1);
       expect(kills[0]!.reason).toBe("login_refused");
@@ -123,15 +123,15 @@ describe("Undeployed template visibility & unconnected orb login_refused isolati
         "INSERT INTO deployments (id, sector_id, version_id, state, command_id, command_hash, created_at) VALUES (10, ?, ?, 'deployed', 'dep:10', 'h10', 1000)",
       ).run(sector.id, template.version_id);
       db.query(
-        "INSERT INTO deployment_lanes (deployment_id, connection, orb_id) VALUES (10, 'main', ?)",
-      ).run(orb1.id);
+        "INSERT INTO deployment_bindings (deployment_id, handle, instance_id) VALUES (10, 'main', ?)",
+      ).run(orb1.instance_id!);
 
       db.query(
         "INSERT INTO deployments (id, sector_id, version_id, state, command_id, command_hash, created_at) VALUES (20, ?, ?, 'deployed', 'dep:20', 'h20', 2000)",
       ).run(sector.id, template.version_id);
       db.query(
-        "INSERT INTO deployment_lanes (deployment_id, connection, orb_id) VALUES (20, 'main', ?)",
-      ).run(orb2.id);
+        "INSERT INTO deployment_bindings (deployment_id, handle, instance_id) VALUES (20, 'main', ?)",
+      ).run(orb2.instance_id!);
 
       // Mission 101 on orb1 (exploring, attributed via deployment_lanes)
       db.query(

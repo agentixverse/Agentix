@@ -101,8 +101,8 @@ export async function testThread(folder: string, o: TestOptions = {}): Promise<T
       command_id: "agx-orb", sector_id: sector.id, name: "agx", network: networkName,
       ...(paperAccount || (simulated && !installedRelease(db, networkName)?.manifest.capabilities.statement) ? { starting: [{ amount: "1000000000000", asset: "agx:usd", decimals: 6 }] } : {}),
     });
-    const scope: Scope = { thread: m.name, orb_id: orb.id, sector_id: sector.id, release_hash: installedRelease(db, m.name)!.hash };
-    const owner = { thread: m.name, orb_id: orb.id };
+    const scope: Scope = { kind: "instance", instance_id: orb.instance_id!, thread: m.name, orb_id: orb.id, sector_id: sector.id, release_hash: installedRelease(db, m.name)!.hash };
+    const owner = { instance_id: orb.instance_id! };
     for (const [k, v] of Object.entries(o.secrets ?? {})) await secrets.put(owner, k, v);
     return { sb, rooms, tools, scope, refused, flags: installedRelease(db, m.name)?.scan?.flags ?? [], entry: onPaper(db, orb.id) };
   };
@@ -114,7 +114,8 @@ export async function testThread(folder: string, o: TestOptions = {}): Promise<T
     for (const f of flags) add("scan", "warn", f);
     if (entry) add("paper", "pass", "orders and the statement here are the paper venue's, not this thread's");
     const ms = o.checkMs ?? 8_000;
-    const host: Caller = { host: true, orb: scope.orb_id };
+    const target: import("../infrastructure/tools").CallTarget = { kind: "instance", instanceId: scope.instance_id!, sectorId: scope.sector_id!, thread: scope.thread, releaseHash: scope.release_hash, orbId: scope.orb_id ?? null };
+    const host: Caller = { host: true, target };
     const ask = (tool: string, input: unknown, t: Pick<Tools, "call"> = tools) => t.call(`${m.name}.${tool}`, input, host, { deadlineMs: ms });
     /** One check. A venue it can't reach makes it not checked, not failed. */
     const check = async (name: string, work: () => Promise<string | void>) => {
@@ -291,7 +292,7 @@ export async function testThread(folder: string, o: TestOptions = {}): Promise<T
         if (!mode) add("orders", "not_checked", `no built mode trades the ${kind} kind: its orders need a built mode`);
         else if (!mode.test) add("orders", "not_checked", `${mode.name} has no test part: it goes to simulation only`);
         else if (!mode.sampleOpen) add("orders", "not_checked", `${mode.name} has no sample open: its orders need one`);
-        else await orders(tools, m.name, scope.orb_id, assets, sample, (['limit', 'stop_loss', 'stop_loss_limit', 'take_profit', 'take_profit_limit', 'oco'] as const).filter((t) => declaresOrder(c.trade!, t)), check, ms);
+        else await orders(tools, m.name, target, assets, sample, (['limit', 'stop_loss', 'stop_loss_limit', 'take_profit', 'take_profit_limit', 'oco'] as const).filter((t) => declaresOrder(c.trade!, t)), check, ms);
       }
     }
 
@@ -373,7 +374,7 @@ async function broadcasts(rooms: Rooms, tools: Pick<Tools, "call">, scope: Scope
       // right only when its own `bars` has nothing in the last bars the room was joined for.
       const step = intervalMs(interval);
       try {
-        const past = Bars.parse(await tools.call(`${m.name}.bars`, { assets, interval, from: watchedFrom - BAR_ROOM_LAST * step, to: Date.now() }, { host: true, orb: scope.orb_id }, { deadlineMs: ms }));
+        const past = Bars.parse(await tools.call(`${m.name}.bars`, { assets, interval, from: watchedFrom - BAR_ROOM_LAST * step, to: Date.now() }, { host: true, target: { kind: "instance", instanceId: scope.instance_id!, sectorId: scope.sector_id!, thread: scope.thread, releaseHash: scope.release_hash, orbId: scope.orb_id ?? null } }, { deadlineMs: ms }));
         if (!past.items.length) { add(name, "not_checked", `no trade closed a ${interval} bar in the last ${BAR_ROOM_LAST}`); continue; }
       } catch (e) {
         if (unreachable(e)) { add(name, "not_checked", said(e)); continue; }
@@ -424,7 +425,7 @@ async function broadcasts(rooms: Rooms, tools: Pick<Tools, "call">, scope: Scope
       const times = lists.flat().map((i) => i.time);
       const step = interval ? intervalMs(interval) : 1;
       const input = r.history === "bars" ? { assets, interval, from: Math.min(...times), to: Math.max(...times) + step } : { topic: room.split(".").at(-1), from: 0, to: Date.now() + 1 };
-      const past = Bars.parse(await tools.call(`${m.name}.${r.history}`, input, { host: true, orb: scope.orb_id }, { deadlineMs: ms }));
+      const past = Bars.parse(await tools.call(`${m.name}.${r.history}`, input, { host: true, target: { kind: "instance", instanceId: scope.instance_id!, sectorId: scope.sector_id!, thread: scope.thread, releaseHash: scope.release_hash, orbId: scope.orb_id ?? null } }, { deadlineMs: ms }));
       const kept = new Map(past.items.map((i) => [i.time, JSON.stringify(i.body)]));
       const differs = [...byTime].find(([time, body]) => kept.get(time) !== body);
       add(name, differs ? "fail" : "pass", differs ? `item ${differs[0]} in the room isn't what ${r.history} answers` : undefined);
@@ -435,9 +436,9 @@ async function broadcasts(rooms: Rooms, tools: Pick<Tools, "call">, scope: Scope
   for (const off of offs) off();
 }
 
-async function orders(tools: Pick<Tools, "call">, thread: string, orb: number, assets: AssetList, i: Instrument, resting: readonly OrderType[], check: (n: string, w: () => Promise<string | void>) => Promise<void>, ms: number) {
+async function orders(tools: Pick<Tools, "call">, thread: string, target: import("../infrastructure/tools").CallTarget, assets: AssetList, i: Instrument, resting: readonly OrderType[], check: (n: string, w: () => Promise<string | void>) => Promise<void>, ms: number) {
   // As the door sends them: through `call`, in the tools' own shapes (tools/trade, tools/cancel; build plan 6.2e).
-  const door: Caller = { door: true, orb };
+  const door: Caller = { door: true, target };
   const tool = (name: string, args: object) => tools.call(`${thread}.${name}`, args, door, { deadlineMs: ms });
   const status = async (action_id: string) => Report.parse(await tool("status", { action_id }));
   const id = () => `act_${randomBytes(14).toString("hex")}`;

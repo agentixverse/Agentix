@@ -102,14 +102,7 @@ export async function connectKit(o: { socket: string; thread: string; orb: numbe
         host.log("kit-publish-refused", { thread, orb, room: m.room, reason: error.message });
       }
     } else if (m.t === "call") {
-      const tools = host.tools();
-      try {
-        if (!tools) throw new CallRefused("calls aren't open yet");
-        send({ t: "answer", id: m.id, output: await tools.call(m.tool, m.input, { thread, orb, calls: o.manifest.calls ?? [] }) });
-      } catch (error) {
-        const said = error instanceof CallFailed ? error.error : { kind: "refused", message: error instanceof Error ? error.message : String(error) };
-        send({ t: "answer", id: m.id, error: said });
-      }
+      send({ t: "answer", id: m.id, error: { kind: "refused", message: "threads cannot call other threads" } });
     } else if (m.t === "answer") {
       const done = waiting.get(m.id);
       if (!done) return;

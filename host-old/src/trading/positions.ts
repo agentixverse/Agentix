@@ -125,7 +125,23 @@ export const listMissions = (
   // that hasn't acted yet names its deployment's first lane.
   return found.map((m) => {
     const { deployment_id, ...rest } = m;
-    return { ...rest, deployment_id, orb_id: homeOrbOf(db, m.id) ?? (m.deployment_id === null ? 0 : (db.query("SELECT orb_id FROM deployment_lanes WHERE deployment_id = ? ORDER BY connection LIMIT 1").get(m.deployment_id) as { orb_id: number } | null)?.orb_id ?? 0) };
+    return {
+      ...rest,
+      deployment_id,
+      orb_id:
+        homeOrbOf(db, m.id) ??
+        (m.deployment_id === null
+          ? 0
+          : (
+              db
+                .query(
+                  `SELECT o.id AS orb_id FROM deployment_bindings b
+                   JOIN orbs o ON o.instance_id = b.instance_id
+                   WHERE b.deployment_id = ? ORDER BY b.handle LIMIT 1`,
+                )
+                .get(m.deployment_id) as { orb_id: number } | null
+            )?.orb_id ?? 0),
+    };
   });
 };
 

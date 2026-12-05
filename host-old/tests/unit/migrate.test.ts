@@ -18,7 +18,7 @@ describe("migrate", () => {
       "0019-secrets",
       "0020-revoking",
       "0021-assets",
-      "0022-trade", "0023-no-bus-log", "0024-thread-store", "0025-spot-order-words", "0026-journal-mission", "0027-mission-exploring", "0028-drop-managers", "0029-door-counts-trades", "0030-deployment-file", "0031-action-ask", "0032-ask-sell", "0033-drop-briefs-and-scout-on", "0034-template-file", "0035-mission-checkins", "0036-deployment-explore", "0037-fitting", "0038-deployment-lanes", "0039-drop-legacy-orb-columns", "0040-tradespace-policy", "0041-action-ask-stop", "0042-order-expectations", "0043-old-template-shape", "0044-q5-drop-legacy-data", "0045-sector-threads", "0046-network-and-data-threads", "0047-treasury-and-wallets", "0048-wallet-folders", "0049-solana-networks", "0050-hsk-orders-and-request-id"]);
+      "0022-trade", "0023-no-bus-log", "0024-thread-store", "0025-spot-order-words", "0026-journal-mission", "0027-mission-exploring", "0028-drop-managers", "0029-door-counts-trades", "0030-deployment-file", "0031-action-ask", "0032-ask-sell", "0033-drop-briefs-and-scout-on", "0034-template-file", "0035-mission-checkins", "0036-deployment-explore", "0037-fitting", "0038-deployment-lanes", "0039-drop-legacy-orb-columns", "0040-tradespace-policy", "0041-action-ask-stop", "0042-order-expectations", "0043-old-template-shape", "0044-q5-drop-legacy-data", "0045-sector-threads", "0046-network-and-data-threads", "0047-treasury-and-wallets", "0048-wallet-folders", "0049-solana-networks", "0050-hsk-orders-and-request-id", "0051-instances-and-bindings"]);
     expect(tables(db)).toContain("boots");
     expect(() => assertChecksMatch(db)).not.toThrow();
   });
@@ -397,7 +397,7 @@ describe("0044 q5 drop legacy data", () => {
     db.run("INSERT INTO templates (id, command_id, command_hash, name, created_at) VALUES (1, 'c-t', 'h', 't', 1)");
     db.run("INSERT INTO template_versions (id, template_id, hash, file, created_at) VALUES (1, 1, 'v-hash', '{\"tree\":{}}', 1)");
     db.run("INSERT INTO deployments (id, sector_id, version_id, state, command_id, command_hash, save, created_at) VALUES (1, 1, 1, 'deployed', 'c-d', 'h', '{\"version\":1,\"missions\":{}}', 1)");
-    expect(migrate(db)).toEqual(["0044-q5-drop-legacy-data", "0045-sector-threads", "0046-network-and-data-threads", "0047-treasury-and-wallets", "0048-wallet-folders", "0049-solana-networks", "0050-hsk-orders-and-request-id"]);
+    expect(migrate(db)).toEqual(["0044-q5-drop-legacy-data", "0045-sector-threads", "0046-network-and-data-threads", "0047-treasury-and-wallets", "0048-wallet-folders", "0049-solana-networks", "0050-hsk-orders-and-request-id", "0051-instances-and-bindings"]);
     const saved = (db.query("SELECT save FROM deployments WHERE id = 1").get() as { save: string }).save;
     expect(JSON.parse(saved)).toEqual({ "v-hash": '{"version":1,"missions":{}}' });
   });
@@ -449,7 +449,8 @@ describe("0050 hsk orders and request_id", () => {
       [legacy, legacy.length],
     );
 
-    expect(migrate(db)).toEqual(["0050-hsk-orders-and-request-id"]);
+    const through50 = MIGRATIONS.slice(0, MIGRATIONS.findIndex((m) => m.id === "0050-hsk-orders-and-request-id") + 1);
+    expect(migrate(db, through50)).toEqual(["0050-hsk-orders-and-request-id"]);
 
     const rowA = db.query("SELECT data, version FROM thread_storage WHERE thread = 'hsk-chain' AND orb_id = 10").get() as { data: string; version: number };
     expect(rowA.version).toBe(4);
@@ -470,5 +471,68 @@ describe("0050 hsk orders and request_id", () => {
     const cols = (db.query("SELECT name FROM pragma_table_info('wallet_sends')").all() as { name: string }[]).map((c) => c.name);
     expect(cols).toContain("request_id");
     expect(db.query("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'wallet_sends_request_id_idx'").get()).toBeTruthy();
+  });
+});
+
+describe("0051 instances and bindings", () => {
+  test("migrates threads, actions FK, sector_threads 0-orb survival, legacy_aad, template orb-id rewrite, and drops legacy tables", () => {
+    const db = fresh();
+    const before = MIGRATIONS.slice(0, MIGRATIONS.findIndex((m) => m.id === "0051-instances-and-bindings"));
+    migrate(db, before);
+
+    db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s1', 's1', 'live', 'active', 1)");
+    db.run("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('h-net', 'hsk-chain', '1.0.0', '{\"kind\":\"network\"}', 'installed', 1)");
+    db.run("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('h-net2', 'binance-testnet', '1.0.0', '{\"kind\":\"network\"}', 'installed', 1)");
+    db.run("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('h-data', 'reactive', '1.0.0', '{\"kind\":\"data\"}', 'installed', 1)");
+    // Network thread with 0 orbs + network thread with 1 orb + data thread
+    db.run("INSERT INTO sector_threads (sector_id, name, state, installed_at) VALUES (1, 'binance-testnet', 'installed', 1)");
+    db.run("INSERT INTO sector_threads (sector_id, name, state, installed_at) VALUES (1, 'hsk-chain', 'installed', 1)");
+    db.run("INSERT INTO sector_threads (sector_id, name, state, installed_at) VALUES (1, 'reactive', 'installed', 1)");
+    db.run("INSERT INTO orbs (id, sector_id, command_id, name, network, state, created_at) VALUES (10, 1, 'c-o10', 'o10', 'hsk', 'connected', 1)");
+    db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (7, 10, 'h-net', 'hsk-chain', 'network', 'attached', 1)");
+    db.run("INSERT INTO actions (id, sector_id, orb_id, thread_id, kind, trade_id, state, started_by, created_at) VALUES ('act-1', 1, 10, 7, 'trade', 't-1', 'done', 'door', 1)");
+    db.run("INSERT INTO secrets (thread, orb_id, name, value, size, set_at) VALUES ('hsk-chain', 10, 'api_key', ?, 4, 1)", [new Uint8Array([1, 2, 3, 4])]);
+    db.run("INSERT INTO thread_storage (thread, orb_id, data, updated_at, version) VALUES ('hsk-chain', 10, '{\"k\":1}', 1, 2)");
+    db.run("INSERT INTO thread_storage (thread, orb_id, data, updated_at, version) VALUES ('orphan', 0, '{}', 1, 1)");
+    db.run("INSERT INTO templates (id, command_id, command_hash, name, created_at) VALUES (1, 'c-t1', 'ht', 't1', 1)");
+    const rawFile = JSON.stringify({ uses: { main: { orb: 10 }, feed: { thread: "reactive" } }, tree: {} });
+    db.run("INSERT INTO template_versions (id, template_id, hash, file, created_at) VALUES (1, 1, 'old-hash', ?, 1)", [rawFile]);
+    db.run("INSERT INTO deployments (id, sector_id, version_id, state, command_id, command_hash, file, created_at) VALUES (1, 1, 1, 'deployed', 'c-d1', 'hd', ?, 1)", [rawFile]);
+    db.run("INSERT INTO deployment_lanes (deployment_id, connection, orb_id) VALUES (1, 'main', 10)");
+
+    expect(migrate(db)).toEqual(["0051-instances-and-bindings"]);
+
+    // Exact threads.id preserved on instances and orbs.instance_id
+    const inst = db.query("SELECT id, sector_id, thread, release_hash, state FROM instances WHERE id = 7").get() as { id: number; sector_id: number; thread: string; release_hash: string; state: string };
+    expect(inst).toEqual({ id: 7, sector_id: 1, thread: "hsk-chain", release_hash: "h-net", state: "attached" });
+    const orb = db.query("SELECT instance_id FROM orbs WHERE id = 10").get() as { instance_id: number };
+    expect(orb.instance_id).toBe(7);
+
+    // Data thread instance created above MAX(threads.id); network thread with 0 orbs stays in sector_threads
+    const dataInst = db.query("SELECT id, thread, release_hash FROM instances WHERE thread = 'reactive'").get() as { id: number; thread: string; release_hash: string };
+    expect(dataInst.id).toBeGreaterThan(7);
+    expect(dataInst.release_hash).toBe("h-data");
+    const zeroOrbSt = db.query("SELECT state FROM sector_threads WHERE sector_id = 1 AND name = 'binance-testnet'").get() as { state: string };
+    expect(zeroOrbSt.state).toBe("installed");
+
+    // Secrets copied with exact legacy_aad
+    const sec = db.query("SELECT instance_id, name, legacy_aad FROM instance_secrets WHERE instance_id = 7 AND name = 'api_key'").get() as { instance_id: number; name: string; legacy_aad: string };
+    expect(sec.legacy_aad).toBe(JSON.stringify(["hsk-chain", 10, "api_key"]));
+
+    // Storage copied; orphan orb_id=0 skipped
+    const sto = db.query("SELECT data, version FROM instance_storage WHERE instance_id = 7").get() as { data: string; version: number };
+    expect(sto).toEqual({ data: '{"k":1}', version: 2 });
+
+    // deployment_bindings has both main (orb) and feed (data thread)
+    const bindings = db.query("SELECT handle, instance_id FROM deployment_bindings WHERE deployment_id = 1 ORDER BY handle").all() as { handle: string; instance_id: number }[];
+    expect(bindings).toEqual([
+      { handle: "feed", instance_id: dataInst.id },
+      { handle: "main", instance_id: 7 },
+    ]);
+
+    // Template version orb id rewritten to network thread name and rehashed
+    const tv = db.query("SELECT file, hash FROM template_versions WHERE id = 1").get() as { file: string; hash: string };
+    expect(JSON.parse(tv.file).uses.main).toEqual({ orb: "hsk-chain" });
+    expect(tv.hash).not.toBe("old-hash");
   });
 });

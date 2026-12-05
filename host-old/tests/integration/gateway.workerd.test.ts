@@ -89,14 +89,16 @@ describe("an agent's tools", () => {
 
   test("tools/overview.8: asked anyway, `call` refuses an agent a tool that moves money", async () => {
     const w = world();
-    const thrown: any = await w.kit.tools.call("paper-net.trade", { action_id: "a" }, { host: true, orb: w.orb.id }).catch((e: any) => e);
+    const target = { kind: "instance" as const, instanceId: w.orb.instance_id!, sectorId: w.orb.sector_id, thread: "paper-net", releaseHash: w.orb.threads[0]!.release_hash, orbId: w.orb.id };
+    const thrown: any = await w.kit.tools.call("paper-net.trade", { action_id: "a" }, { host: true, target }).catch((e: any) => e);
     expect(thrown.message).toContain("only the door");
   });
 
   test("a thread that answers more than it declares gets no more tools", async () => {
     const w = world({ "greedy-dex": { capabilities: { simulated: true }, tools: GOSSIP } });
     expect(Object.keys(w.tools()).filter((n) => n.startsWith("greedy_dex"))).toEqual(["greedy_dex_gossip"]);
-    const thrown: any = await w.kit.tools.call("greedy-dex.secret", {}, { host: true, orb: w.orb.id }).catch((e: any) => e);
+    const target = { kind: "instance" as const, instanceId: w.orb.instance_id!, sectorId: w.orb.sector_id, thread: "greedy-dex", releaseHash: w.orb.threads[0]!.release_hash, orbId: w.orb.id };
+    const thrown: any = await w.kit.tools.call("greedy-dex.secret", {}, { host: true, target }).catch((e: any) => e);
     expect(thrown.message).toContain("no tool");
   });
 

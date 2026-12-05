@@ -22,7 +22,13 @@ export const lanesOf = (db: Database, deploymentId: number): Lane[] =>
   rows(
     LaneRow,
     db
-      .query("SELECT deployment_id, connection, orb_id, stopped_at FROM deployment_lanes WHERE deployment_id = ? ORDER BY connection")
+      .query(
+        `SELECT b.deployment_id, b.handle AS connection, o.id AS orb_id, b.stopped_at
+         FROM deployment_bindings b
+         JOIN orbs o ON o.instance_id = b.instance_id
+         WHERE b.deployment_id = ?
+         ORDER BY b.handle`,
+      )
       .all(deploymentId),
   );
 
@@ -30,12 +36,107 @@ export const activeLanesOf = (db: Database, deploymentId: number): Lane[] =>
   rows(
     LaneRow,
     db
-      .query("SELECT deployment_id, connection, orb_id, stopped_at FROM deployment_lanes WHERE deployment_id = ? AND stopped_at IS NULL ORDER BY connection")
+      .query(
+        `SELECT b.deployment_id, b.handle AS connection, o.id AS orb_id, b.stopped_at
+         FROM deployment_bindings b
+         JOIN orbs o ON o.instance_id = b.instance_id
+         WHERE b.deployment_id = ? AND b.stopped_at IS NULL
+         ORDER BY b.handle`,
+      )
       .all(deploymentId),
   );
 
 export const laneMap = (db: Database, deploymentId: number): Record<string, number> =>
   Object.fromEntries(lanesOf(db, deploymentId).map((l) => [l.connection, l.orb_id]));
+
+export type InstanceTarget = {
+  instanceId: number;
+  sectorId: number;
+  thread: string;
+  releaseHash: string;
+  orbId: number | null;
+  paper: boolean;
+};
+
+/**
+ * The one resolver: maps (deploymentId, handle) -> InstanceTarget via deployment_bindings.
+ * Refuses with explicit messages naming `handle` when unbound, stopped, cross-sector,
+ * wrong network thread, or inactive/uninstalled.
+ */
+export function targetOf(db: Database, deploymentId: number, handle: string): InstanceTarget {
+  const dep = row(
+    z.object({ id: z.number(), sector_id: z.number(), file: z.string().nullable() }),
+    db.query("SELECT id, sector_id, file FROM deployments WHERE id = ?").get(deploymentId),
+  );
+  if (!dep) throw new Refusal(404, `deployment ${deploymentId} not found`);
+
+  const binding = row(
+    z.object({ instance_id: z.number(), stopped_at: z.number().nullable() }),
+    db.query("SELECT instance_id, stopped_at FROM deployment_bindings WHERE deployment_id = ? AND handle = ?").get(deploymentId, handle),
+  );
+  if (!binding) throw new Refusal(409, `handle "${handle}" has no binding on deployment ${deploymentId}`);
+  if (binding.stopped_at !== null) throw new Refusal(409, `handle "${handle}" is stopped on deployment ${deploymentId}`);
+
+  const inst = row(
+    z.object({
+      id: z.number(),
+      sector_id: z.number(),
+      thread: z.string(),
+      release_hash: z.string(),
+      state: z.string(),
+      orb_id: z.number().nullable(),
+      orb_state: z.string().nullable(),
+      orb_paper: z.string().nullable(),
+      sector_mode: z.string(),
+    }),
+    db
+      .query(
+        `SELECT i.id, i.sector_id, i.thread, i.release_hash, i.state,
+                o.id AS orb_id, o.state AS orb_state, o.paper AS orb_paper,
+                s.mode AS sector_mode
+         FROM instances i
+         JOIN sectors s ON s.id = i.sector_id
+         LEFT JOIN orbs o ON o.instance_id = i.id
+         WHERE i.id = ?`,
+      )
+      .get(binding.instance_id),
+  );
+  if (!inst) throw new Refusal(409, `handle "${handle}" points to missing instance ${binding.instance_id}`);
+  if (inst.sector_id !== dep.sector_id) {
+    throw new Refusal(409, `handle "${handle}" is bound to instance ${inst.id} in sector ${inst.sector_id}, not sector ${dep.sector_id}`);
+  }
+  if (inst.state !== "attached") {
+    throw new Refusal(409, `handle "${handle}" is bound to inactive instance ${inst.id} (${inst.thread})`);
+  }
+  if (inst.orb_id !== null && inst.orb_state === "archived") {
+    throw new Refusal(409, `handle "${handle}" is bound to archived orb ${inst.orb_id}`);
+  }
+
+  if (dep.file) {
+    try {
+      const parsed = StrategyV2Header.safeParse(JSON.parse(dep.file));
+      const use = parsed.success ? parsed.data.uses?.[handle] : undefined;
+      const expected = use?.orb ?? use?.thread;
+      if (expected && inst.thread !== expected) {
+        throw new Refusal(
+          409,
+          `handle "${handle}" expects thread "${expected}", but bound instance ${inst.id} runs "${inst.thread}"`,
+        );
+      }
+    } catch (e) {
+      if (e instanceof Refusal) throw e;
+    }
+  }
+
+  return {
+    instanceId: inst.id,
+    sectorId: inst.sector_id,
+    thread: inst.thread,
+    releaseHash: inst.release_hash,
+    orbId: inst.orb_id,
+    paper: inst.orb_paper !== null || inst.sector_mode === "paper",
+  };
+}
 
 export const UseEntryShape = z.looseObject({
   orb: z.string().optional(),
@@ -246,7 +347,13 @@ export function meetsLane(
   // An orb has one thread, its network thread: it is the lane's thread or there is none.
   const tradeThread = row(
     z.object({ id: z.number(), name: z.string(), release_hash: z.string() }),
-    db.query("SELECT id, name, release_hash FROM threads WHERE orb_id = ? AND name = ? AND state = 'attached'").get(orbId, conn.trade),
+    db
+      .query(
+        `SELECT i.id, i.thread AS name, i.release_hash
+         FROM orbs o JOIN instances i ON i.id = o.instance_id
+         WHERE o.id = ? AND i.thread = ? AND i.state = 'attached'`,
+      )
+      .get(orbId, conn.trade),
   );
   if (!tradeThread) return `lane ${connName}: orb ${orbId} has no attached thread ${conn.trade}`;
   // Nothing new opens on a release you stopped trusting (trust.mdx rule 1): it stays up only to close.
@@ -383,7 +490,17 @@ export function meetsRooms(db: Database, file: string, orbIds: readonly number[]
       }
       // The orb's one thread: the network thread the handle names, on an orb it runs on.
       const orbReleases = orbIds
-        .map((orbId) => row(z.object({ release_hash: z.string() }), db.query("SELECT release_hash FROM threads WHERE orb_id = ? AND name = ? AND state = 'attached'").get(orbId, thread!)))
+        .map((orbId) =>
+          row(
+            z.object({ release_hash: z.string() }),
+            db
+              .query(
+                `SELECT i.release_hash FROM orbs o JOIN instances i ON i.id = o.instance_id
+                 WHERE o.id = ? AND i.thread = ? AND i.state = 'attached'`,
+              )
+              .get(orbId, thread!),
+          ),
+        )
         .map((t) => (t ? byHash(db, t.release_hash)?.manifest : undefined))
         .filter((m): m is NonNullable<typeof m> => !!m);
       if (!orbReleases.length) {

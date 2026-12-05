@@ -157,7 +157,19 @@ const ExploringRow = z.object({ id: z.number(), sector_id: z.number(), deploymen
  * still find a trade. With no lanes, only the scopes above the orb decide: never an orb it once acted on.
  */
 export function explorationCovered(db: Database, m: { id: number; sector_id: number; deployment_id: number | null }, scope: KillScope): boolean {
-  const lanes = m.deployment_id === null ? [] : rows(z.object({ orb_id: z.number() }), db.query("SELECT DISTINCT orb_id FROM deployment_lanes WHERE deployment_id = ? AND stopped_at IS NULL").all(m.deployment_id)).map((l) => l.orb_id);
+  const lanes =
+    m.deployment_id === null
+      ? []
+      : rows(
+          z.object({ orb_id: z.number() }),
+          db
+            .query(
+              `SELECT DISTINCT o.id AS orb_id FROM deployment_bindings b
+               JOIN orbs o ON o.instance_id = b.instance_id
+               WHERE b.deployment_id = ? AND b.stopped_at IS NULL`,
+            )
+            .all(m.deployment_id),
+        ).map((l) => l.orb_id);
   return lanes.length ? lanes.every((orb) => covers(scope, missionTarget(db, m, orb))) : covers(scope, { sectorId: m.sector_id, missionId: m.id, strategyId: m.deployment_id });
 }
 
@@ -237,6 +249,9 @@ export function missionTarget(db: Database, m: { id: number; sector_id: number; 
 }
 export const orbTarget = (db: Database, sectorId: number, orbId: number): Target => ({ sectorId, orbId, releases: releasesOn(db, orbId) });
 const releasesOn = (db: Database, orbId: number) =>
-  rows(z.object({ release_hash: z.string() }), db.query("SELECT release_hash FROM threads WHERE orb_id = ? AND state = 'attached'").all(orbId)).map((r) => r.release_hash);
+  rows(
+    z.object({ release_hash: z.string() }),
+    db.query("SELECT i.release_hash FROM orbs o JOIN instances i ON i.id = o.instance_id WHERE o.id = ? AND i.state = 'attached'").all(orbId),
+  ).map((r) => r.release_hash);
 
 

@@ -13,8 +13,16 @@ export type Check = (value: unknown) => string | null;
 /** A tool as its thread serves it. `<thread>.<name>` is how it is called. */
 export type ToolSpec = { thread: string; name: string; input: Check; output: Check; movesMoney: boolean; pure: boolean };
 
-/** Who is calling, on which orb (0 is none). A thread may call only what its manifest names in `calls`; only the door calls a tool that moves money. */
-export type Caller = { thread: string; orb: number; calls: readonly string[] } | { door: true; orb: number } | { host: true; orb: number };
+/** Target of a tool call: either a concrete sector instance or a shared public worker. */
+export type CallTarget =
+  | { kind: "instance"; instanceId: number; sectorId: number; thread: string; releaseHash: string; orbId: number | null }
+  | { kind: "public"; thread: string; releaseHash: string };
+
+/** Who is calling, and on which target. Only the door calls a tool that moves money. */
+export type Caller =
+  | { door: true; target: CallTarget }
+  | { host: true; target: CallTarget }
+  | { agent: true; target: CallTarget };
 
 /** A thread's answer, as delivered: its output, or what it said under `error` in the one shape. */
 /** `late` is the kit link's own deadline passing: never something a thread can send. */
@@ -41,10 +49,10 @@ const JobAnswers = z.strictObject({ jobs: z.array(z.unknown()) });
 export const CALL_DEADLINE_MS = 10_000;
 
 export function createTools(deps: {
-  /** The tool by name, as the caller's orb has it: on a paper orb the network thread also answers for the account. */
-  tool: (name: string, orb: number) => ToolSpec | null;
-  /** Hands the call to the thread on that orb. `deadline` is when the caller stops waiting. */
-  deliver: (tool: ToolSpec, orb: number, input: unknown, deadline: number) => Promise<Delivered>;
+  /** The tool by name, as the target has it: on a paper orb the network thread also answers for the account. */
+  tool: (name: string, target: CallTarget) => ToolSpec | null;
+  /** Hands the call to the target worker. `deadline` is when the caller stops waiting. */
+  deliver: (tool: ToolSpec, target: CallTarget, input: unknown, deadline: number) => Promise<Delivered>;
   gates: Gates;
   log: (event: string, detail?: Record<string, unknown>) => void;
   now?: () => number;
@@ -57,8 +65,6 @@ export function createTools(deps: {
   function allowed(t: ToolSpec, full: string, caller: Caller): string | null {
     if ("door" in caller) return null;
     if (t.movesMoney) return `only the door calls ${full}, a tool that moves money`;
-    if ("host" in caller) return null;
-    if (!caller.calls.includes(full)) return `${caller.thread} doesn't name ${full} in its calls`;
     return null;
   }
 
@@ -70,7 +76,7 @@ export function createTools(deps: {
      * `urgent` read, always goes, as the old calls do (errors "The gate").
      */
     async call(name: string, input: unknown, caller: Caller, o: { deadlineMs?: number; urgent?: boolean } = {}): Promise<unknown> {
-      const t = deps.tool(name, caller.orb);
+      const t = deps.tool(name, caller.target);
       if (!t) throw new CallRefused(`there is no tool ${name}`);
       const refused = allowed(t, name, caller);
       if (refused) throw new CallRefused(refused);
@@ -81,7 +87,7 @@ export function createTools(deps: {
         if (why) fail("invalid", jobs.success ? `job ${i} of ${name}'s input doesn't fit: ${why}` : `${name}'s input doesn't fit: ${why}`);
       }
 
-      const at = { thread: t.thread, orb_id: caller.orb };
+      const at = { thread: t.thread, orb_id: caller.target.kind === "instance" ? (caller.target.orbId ?? caller.target.instanceId) : 0 };
       const gate = deps.gates.shut(at);
       if (gate && !t.movesMoney && !o.urgent) fail("rate_limited", `${t.thread} is rate limited for another ${gate.until - now()} ms`, gate.until - now());
 
@@ -93,7 +99,7 @@ export function createTools(deps: {
       });
       let answer: Delivered;
       try {
-        answer = await Promise.race([deps.deliver(t, caller.orb, input, deadline), late]);
+        answer = await Promise.race([deps.deliver(t, caller.target, input, deadline), late]);
       } catch (error) {
         if (error instanceof CallFailed) throw error;
         // A thread that couldn't be reached at all is a thread failing, as a timeout is.

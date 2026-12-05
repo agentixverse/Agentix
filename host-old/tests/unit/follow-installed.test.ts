@@ -20,7 +20,7 @@ function world() {
   const { sector } = createSector(db, { command_id: "s", name: "S", mode: "paper" });
   installSectorThread(db, sector.id, "pin-net");
   const { orb } = createOrb(db, { command_id: "o", sector_id: sector.id, name: "O", network: "pin-net" });
-  const pin = () => (db.query("SELECT release_hash FROM threads WHERE orb_id = ?").get(orb.id) as { release_hash: string }).release_hash;
+  const pin = () => (db.query("SELECT i.release_hash FROM orbs o JOIN instances i ON i.id = o.instance_id WHERE o.id = ?").get(orb.id) as { release_hash: string }).release_hash;
   return { db, orb, pin };
 }
 

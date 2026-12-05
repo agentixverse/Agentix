@@ -7933,8 +7933,14 @@
         "content": {
           "type": "object",
           "properties": {
+            "instance_id": {
+              "type": "integer"
+            },
             "orb_id": {
-              "type": "number"
+              "type": [
+                "integer",
+                "null"
+              ]
             },
             "thread": {
               "type": "string"
@@ -7944,7 +7950,7 @@
             }
           },
           "required": [
-            "orb_id",
+            "instance_id",
             "thread",
             "name"
           ],

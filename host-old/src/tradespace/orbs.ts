@@ -17,6 +17,7 @@ export type Attachment = { id: number; name: string; release_hash: string; role:
 export type Orb = {
   id: number;
   sector_id: number;
+  instance_id: number | null;
   name: string;
   context: string;
   network: string;
@@ -28,12 +29,16 @@ export type Orb = {
 };
 
 // An explicit list, so a column added later isn't public until someone says so (RC1).
-const COLUMNS = "id, sector_id, command_id, name, context, network, address, last_error, state, policy";
+const COLUMNS = "id, sector_id, instance_id, command_id, name, context, network, address, last_error, state, policy";
 type Row = Omit<Orb, "threads"> & { command_id: string; policy: string | null };
 
 function attachmentsOf(db: Database, orbId: number): Attachment[] {
   return db
-    .query("SELECT id, name, release_hash, role, state FROM threads WHERE orb_id = ? ORDER BY id")
+    .query(
+      `SELECT i.id, i.thread AS name, i.release_hash, 'network' AS role, i.state
+       FROM orbs o JOIN instances i ON i.id = o.instance_id
+       WHERE o.id = ? ORDER BY i.id`,
+    )
     .all(orbId) as Attachment[];
 }
 
@@ -56,10 +61,13 @@ function requireInstalled(db: Database, name: string): Release {
   return r;
 }
 
-function attach(db: Database, orbId: number, release: Release) {
-  db.query(
-    "INSERT INTO threads (orb_id, release_hash, name, role, state, created_at) VALUES (?, ?, ?, ?, 'attached', ?)"
-  ).run(orbId, release.hash, release.name, "network", Date.now());
+function attach(db: Database, orbId: number, sectorId: number, release: Release) {
+  const { id: instanceId } = db
+    .query(
+      "INSERT INTO instances (sector_id, thread, release_hash, state, created_at) VALUES (?, ?, ?, 'attached', ?) RETURNING id",
+    )
+    .get(sectorId, release.name, release.hash, Date.now()) as { id: number };
+  db.query("UPDATE orbs SET instance_id = ? WHERE id = ?").run(instanceId, orbId);
 }
 
 const DEFAULT_PAPER_USD_STARTING: MoneyWire[] = [{ asset: "fiat:usd", amount: "1000000000000", decimals: 8 }];
@@ -126,7 +134,7 @@ export function createOrb(db: Database, c: CreateOrb): { orb: Orb; created: bool
          VALUES (?, ?, ?, ?, ?, ?, 'created', ?, ?) RETURNING id`
       )
       .get(c.sector_id, c.command_id, hash, network.manifest.network!.id, c.name, c.context ?? "", Date.now(), paper ? JSON.stringify({ starting, ...(c.costs ? { costs: c.costs } : {}) }) : null) as { id: number };
-    attach(db, id, network);
+    attach(db, id, c.sector_id, network);
     return { orb: getOrb(db, id), created: true };
   }).immediate();
 }
@@ -203,11 +211,13 @@ export function archiveOrb(db: Database, id: number): Orb {
       // Stop this orb's lanes only (strategies "Lanes"). An exploring mission stays: it trades on
       // through its other lanes. A deployment whose last lane went has its exploring missions
       // closed first, so nothing is stuck open when it winds down.
-      db.query("UPDATE deployment_lanes SET stopped_at = ? WHERE orb_id = ? AND stopped_at IS NULL").run(Date.now(), id);
-      for (const { deployment_id } of rows(z.object({ deployment_id: z.number() }), db.query("SELECT DISTINCT deployment_id FROM deployment_lanes WHERE orb_id = ?").all(id))) {
-        if (activeLanesOf(db, deployment_id).length) continue;
-        for (const m of rows(z.object({ id: z.number() }), db.query("SELECT id FROM missions WHERE deployment_id = ? AND state = 'exploring'").all(deployment_id))) {
-          closeExploration(db, m.id, { kind: "user" });
+      if (orb.instance_id !== null) {
+        db.query("UPDATE deployment_bindings SET stopped_at = ? WHERE instance_id = ? AND stopped_at IS NULL").run(Date.now(), orb.instance_id);
+        for (const { deployment_id } of rows(z.object({ deployment_id: z.number() }), db.query("SELECT DISTINCT deployment_id FROM deployment_bindings WHERE instance_id = ?").all(orb.instance_id))) {
+          if (activeLanesOf(db, deployment_id).length) continue;
+          for (const m of rows(z.object({ id: z.number() }), db.query("SELECT id FROM missions WHERE deployment_id = ? AND state = 'exploring'").all(deployment_id))) {
+            closeExploration(db, m.id, { kind: "user" });
+          }
         }
       }
       move(db, orbMachine, "orbs", id, orb.state, "archived");

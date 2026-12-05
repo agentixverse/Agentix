@@ -42,8 +42,10 @@ export function threadFor(db: Database, orbId: number, kind: "trade" | "transfer
   const t = row(
     z.object({ id: z.number(), release_hash: z.string(), name: z.string(), manifest: z.string() }),
     db.query(
-      `SELECT t.id, t.release_hash, t.name, r.manifest FROM threads t
-       JOIN thread_registry r ON r.hash = t.release_hash WHERE t.orb_id = ? AND t.role = 'network' AND t.state = 'attached'`
+      `SELECT i.id, i.release_hash, i.thread AS name, r.manifest FROM orbs o
+       JOIN instances i ON i.id = o.instance_id
+       JOIN thread_registry r ON r.hash = i.release_hash
+       WHERE o.id = ? AND i.state = 'attached'`
     ).get(orbId)
   );
   const c = t && parseStored(JSON.parse(t.manifest)).capabilities;
@@ -52,7 +54,17 @@ export function threadFor(db: Database, orbId: number, kind: "trade" | "transfer
 }
 
 export function requireDeclared(db: Database, threadId: number, ask: { type?: OrderType; mode?: string; brackets?: boolean } = {}) {
-  const r = row(z.object({ name: z.string(), orb_id: z.number(), manifest: z.string() }), db.query("SELECT t.name, t.orb_id, r.manifest FROM threads t JOIN thread_registry r ON r.hash = t.release_hash WHERE t.id = ?").get(threadId));
+  const r = row(
+    z.object({ name: z.string(), orb_id: z.number().nullable(), manifest: z.string() }),
+    db
+      .query(
+        `SELECT i.thread AS name, o.id AS orb_id, r.manifest FROM instances i
+         JOIN thread_registry r ON r.hash = i.release_hash
+         LEFT JOIN orbs o ON o.instance_id = i.id
+         WHERE i.id = ?`,
+      )
+      .get(threadId),
+  );
   if (!r) throw new Refused("kind", `no thread ${threadId}`);
   const trade = parseStored(JSON.parse(r.manifest)).capabilities.trade;
   if (!trade) throw new Refused("kind", `${r.name} doesn't declare trade`);
@@ -63,7 +75,7 @@ export function requireDeclared(db: Database, threadId: number, ask: { type?: Or
   }
   if (!ask.type) return;
   const effectiveType: OrderType = ask.type === ("close" as OrderType) ? "market" : ask.type;
-  if (onPaper(db, r.orb_id) && !simulatesOrder(trade, effectiveType)) throw new Refused("kind", `paper doesn't simulate ${ask.type} orders`);
+  if (r.orb_id !== null && onPaper(db, r.orb_id) && !simulatesOrder(trade, effectiveType)) throw new Refused("kind", `paper doesn't simulate ${ask.type} orders`);
   if (!declaresOrder(trade, effectiveType)) throw new Refused("kind", `${r.name} doesn't declare ${ask.type} orders`);
 }
 

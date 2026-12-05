@@ -51,7 +51,7 @@ function world(o: { devMode?: boolean; offline?: boolean; hosts?: string[]; trus
   const marker = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(req, s) { if (new URL(req.url).pathname === "/ws" && s.upgrade(req)) return; return new Response("LOCAL-MARKER"); }, websocket: { message() {} } });
   const w = { sb, db, stop: () => marker.stop(true) };
   worlds.push(w);
-  const scope = { thread: "out-ext", orb_id: 0, sector_id: 0, release_hash: installedRelease(db, "out-ext")!.hash };
+  const scope = { kind: "public" as const, thread: "out-ext", release_hash: installedRelease(db, "out-ext")!.hash };
   const go = (to: string) => sb.ask(scope, "go", { to }) as Promise<{ reached?: string; failed?: string }>;
   return { ...w, go, port: marker.port, scope };
 }

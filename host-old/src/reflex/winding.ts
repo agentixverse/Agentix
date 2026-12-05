@@ -17,7 +17,7 @@ export const openMissionsOf = (db: Database, deploymentId: number) =>
   // exploring mission names its deployment's first lane.
   rows(z.object({ id: z.number(), orb_id: z.number(), state: z.string() }), db.query(`SELECT id,
     COALESCE((SELECT orb_id FROM actions WHERE mission_id = missions.id ORDER BY orb_id LIMIT 1),
-             (SELECT orb_id FROM deployment_lanes WHERE deployment_id = missions.deployment_id ORDER BY connection LIMIT 1), 0) AS orb_id,
+             (SELECT o.id FROM deployment_bindings b JOIN orbs o ON o.instance_id = b.instance_id WHERE b.deployment_id = missions.deployment_id ORDER BY b.handle LIMIT 1), 0) AS orb_id,
     state FROM missions WHERE deployment_id = ? AND state != 'closed'`).all(deploymentId));
 
 /** Stopped is derived: winding down, with nothing left open. Its kill has done its work, so it goes too.

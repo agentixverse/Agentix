@@ -1,7 +1,7 @@
 /**
  * A template version fitted to a sector: fitting, awaiting your approval, deployed, wound down. Each value comes from the template, then the scout (when on), then you, and is shown with its source. A mission keeps the version it opened with.
  *
- * Owns:    deployments, the deployment machine, deployment_lanes
+ * Owns:    deployments, the deployment machine, deployment_bindings
  * Offers:  —
  * Asks:    —
  * Today:   host-old/src/reflex/commands.ts

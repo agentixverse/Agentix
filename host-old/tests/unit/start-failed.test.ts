@@ -68,7 +68,7 @@ function world(): Database {
   db.run("INSERT INTO template_versions (id, template_id, hash, file, created_at) VALUES (1, 1, 'v', ?, ?)", [trendTrade(), now]);
   admit(db, releaseManifest("1.0.0"), {}, sha256("test-1.0.0"), () => {});
   installEverything(db, 1);
-  db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, ?, 'test', 'network', 'attached', ?)", [sha256("test-1.0.0"), now]);
+  db.run("INSERT INTO instances (id, sector_id, thread, release_hash, state, created_at) VALUES (1, 1, 'test', ?, 'attached', ?)", [sha256("test-1.0.0"), now]); db.run("UPDATE orbs SET instance_id = 1 WHERE id = 1");
   const r = createDeployment(db, { command_id: "c-d1", version_id: 1, sector_id: 1, trade: TRADE, interval: "1m", file: strategyFile({ every: "1m" }, ROOM) }, null);
   if (r.created) approveDeployment(db, r.deployment.id, r.deployment.values_hash);
   return db;

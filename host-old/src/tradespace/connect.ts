@@ -20,8 +20,8 @@ export function connectHandler(db: () => Database | null, threads: ThreadCaller)
     if (!d) throw new Error("the database isn't open");
     const orb = d
       .query(
-        `SELECT o.id, o.sector_id, o.network, o.state, t.release_hash FROM orbs o
-         JOIN threads t ON t.orb_id = o.id AND t.role = 'network' WHERE o.id = ?`
+        `SELECT o.id, o.sector_id, o.network, o.state, i.release_hash FROM orbs o
+         JOIN instances i ON i.id = o.instance_id WHERE o.id = ?`
       )
       .get(orb_id) as { id: number; sector_id: number; network: string; state: string; release_hash: string } | null;
     if (!orb || orb.state !== "created") return;

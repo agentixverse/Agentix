@@ -127,10 +127,11 @@ const install = (db: Database, version: string, rooms: boolean) => {
 function fileWorld(): Database {
   const db = world();
   install(db, "1.0.0", true);
-  db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, ?, 'test', 'network', 'attached', ?)", [
+  db.run("INSERT INTO instances (id, sector_id, thread, release_hash, state, created_at) VALUES (1, 1, 'test', ?, 'attached', ?)", [
     sha256("test-1.0.0"),
     Date.now(),
   ]);
+  db.run("UPDATE orbs SET instance_id = 1 WHERE id = 1");
   return db;
 }
 

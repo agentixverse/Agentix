@@ -66,7 +66,7 @@ function world() {
     }), {}, sha256(`${name}-1.0.0`), () => {});
   }
   // A lane names its orb's thread by name; attach both paper-net and paper-net.
-  db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, ?, 'paper-net', 'network', 'attached', ?)", [sha256("paper-net-1.0.0"), now]);
+  db.run("INSERT INTO instances (id, sector_id, thread, release_hash, state, created_at) VALUES (1, 1, 'paper-net', ?, 'attached', ?)", [sha256("paper-net-1.0.0"), now]); db.run("UPDATE orbs SET instance_id = 1 WHERE id = 1");
   installEverything(db, 1);
   return db;
 }

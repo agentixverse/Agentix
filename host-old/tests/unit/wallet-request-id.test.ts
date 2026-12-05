@@ -166,10 +166,11 @@ function setupFixture() {
   db.query("UPDATE chains SET check_contract = ? WHERE caip2 = ?").run(CHECK_CONTRACT, CHAIN);
 
   db.query(
-    `INSERT INTO threads (orb_id, release_hash, name, role, state, created_at)
-     VALUES (?, ?, 'hsk-chain', 'network', 'attached', ?)`,
+    `INSERT INTO instances (sector_id, release_hash, thread, state, created_at)
+     VALUES ((SELECT sector_id FROM orbs WHERE id = ?), ?, 'hsk-chain', 'attached', ?)`,
   ).run(orbA, RELEASE_HASH, now);
   const threadA = Number((db.query("SELECT last_insert_rowid() AS id").get() as { id: number }).id);
+  db.query("UPDATE orbs SET instance_id = ? WHERE id = ?").run(threadA, orbA);
 
   const actionId = "act-1";
   db.query(

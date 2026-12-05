@@ -410,9 +410,10 @@ export function resolveOrbChain(db: Database, orbId: number): string {
   try {
     const threadRow = db
       .query<{ manifest: string }, [number]>(
-        `SELECT r.manifest FROM threads t
-         JOIN thread_registry r ON r.hash = t.release_hash
-         WHERE t.orb_id = ? AND t.role = 'network' AND t.state = 'attached'
+        `SELECT r.manifest FROM orbs o
+         JOIN instances i ON i.id = o.instance_id
+         JOIN thread_registry r ON r.hash = i.release_hash
+         WHERE o.id = ? AND i.state = 'attached'
          LIMIT 1`,
       )
       .get(orbId);

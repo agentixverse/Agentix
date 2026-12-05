@@ -110,9 +110,11 @@ describe("12.3l Host M1 & M2: Solana networks, multi-address orb, routing & door
       const orbId = Number((db.query("SELECT last_insert_rowid() AS id").get() as { id: number }).id);
 
       db.query(
-        `INSERT INTO threads (orb_id, release_hash, name, role, state, created_at)
-         VALUES (?, ?, 'dual-chain', 'network', 'attached', ?)`,
-      ).run(orbId, releaseHash, now);
+        `INSERT INTO instances (sector_id, release_hash, thread, state, created_at)
+         VALUES (?, ?, 'dual-chain', 'attached', ?)`,
+      ).run(sector.id, releaseHash, now);
+      const instId = Number((db.query("SELECT last_insert_rowid() AS id").get() as { id: number }).id);
+      db.query("UPDATE orbs SET instance_id = ? WHERE id = ?").run(instId, orbId);
 
       // Provision EVM address under ecEvm and Solana address under ecSol for the SAME orb!
       const evmAddr = await treasury.provisionOrbAddress({

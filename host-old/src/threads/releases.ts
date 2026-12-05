@@ -305,17 +305,29 @@ export function admit(
  * so their sandboxes can start again on the new code.
  */
 export function followInstalled(db: Database, r: Release): number[] {
+  if (!db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'instances'").get()) return [];
   const network = r.manifest.network?.id;
-  if (!network) return [];
-  const pinned = rows(
-    z.object({ id: z.number(), orb_id: z.number() }),
+  if (network) {
+    const pinned = rows(
+      z.object({ id: z.number(), orb_id: z.number() }),
+      db.query(
+        `SELECT i.id, o.id AS orb_id FROM instances i JOIN orbs o ON o.instance_id = i.id
+         WHERE i.thread = ? AND i.state = 'attached' AND i.release_hash != ? AND o.state != 'archived' AND o.network = ?`
+      ).all(r.name, r.hash, network)
+    );
+    for (const i of pinned) db.query("UPDATE instances SET release_hash = ? WHERE id = ?").run(r.hash, i.id);
+    return [...new Set(pinned.map((i) => i.orb_id))];
+  }
+  const dataPinned = rows(
+    z.object({ id: z.number() }),
     db.query(
-      `SELECT t.id, t.orb_id FROM threads t JOIN orbs o ON o.id = t.orb_id
-       WHERE t.name = ? AND t.state = 'attached' AND t.release_hash != ? AND o.state != 'archived' AND o.network = ?`
-    ).all(r.name, r.hash, network)
+      `SELECT i.id FROM instances i JOIN sectors s ON s.id = i.sector_id
+       LEFT JOIN orbs o ON o.instance_id = i.id
+       WHERE i.thread = ? AND i.state = 'attached' AND i.release_hash != ? AND s.state = 'active' AND o.id IS NULL`
+    ).all(r.name, r.hash)
   );
-  for (const t of pinned) db.query("UPDATE threads SET release_hash = ? WHERE id = ?").run(r.hash, t.id);
-  return [...new Set(pinned.map((t) => t.orb_id))];
+  for (const i of dataPinned) db.query("UPDATE instances SET release_hash = ? WHERE id = ?").run(r.hash, i.id);
+  return [];
 }
 
 /** What a release shows about itself and never runs (release.mdx, "Fields"): its README, CHANGELOG and icon. */

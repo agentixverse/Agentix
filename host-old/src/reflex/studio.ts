@@ -7,7 +7,6 @@ import { isSimulated, supportsFork } from "../threads/manifest";
 import { Instrument } from "../threads/market";
 import { byHash, installedRelease } from "../threads/releases";
 import { Refusal } from "../tradespace/errors";
-import { bindOrbs, orbIdsOfFile } from "../composer/orb-ref";
 import { testSystem } from "../composer/system";
 import { OrbPolicy, SectorPolicy, tradespacePolicy } from "../trading/door";
 import type { Rules } from "../trading/engine";
@@ -158,7 +157,7 @@ export function measuredCosts(db: Database, thread: string, assets: AssetList): 
          FROM journal f
          JOIN actions a ON a.id = f.cause AND a.trade_id = a.id
          JOIN missions m ON m.id = a.mission_id
-         JOIN threads t ON t.name = ? AND EXISTS (SELECT 1 FROM actions x WHERE x.mission_id = m.id AND x.thread_id = t.id AND x.trade IS NOT NULL AND x.state != 'failed')
+         JOIN instances t ON t.thread = ? AND EXISTS (SELECT 1 FROM actions x WHERE x.mission_id = m.id AND x.thread_id = t.id AND x.trade IS NOT NULL AND x.state != 'failed')
          JOIN sectors x ON x.id = m.sector_id AND x.mode = 'live'
          JOIN deployments d ON d.id = m.deployment_id
          JOIN journal s ON s.type = 'signal' AND s.cause = m.command_id
@@ -387,7 +386,7 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
   // proves: a test of a mode with test: null is refused here, by name, before the replay runs
   checkTestable(opens.mode);
   const assets = opens.ticket.assets;
-  const scope = { release_hash: setup.release_hash, thread: manifest.name, orb_id: 0, sector_id: 0 };
+  const scope: import("../sandbox/sandboxes").Scope = { kind: "public", release_hash: setup.release_hash, thread: manifest.name };
   const askThread = (tool: string, input: unknown) => {
     if (cancelled?.()) throw new Refusal(409, "the test was cancelled during preparation");
     return sandboxes.ask(scope, tool, input);
@@ -448,8 +447,8 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
   // A version names its orbs by id; the test reads it bound to their threads, as everything that runs it does
   // (composer/orb-ref.ts), and keeps the ids for `sys.orbs`.
   const writtenFile = program === null && versionId !== undefined ? fileOfVersion(db, versionId) : null;
-  const versionFile = writtenFile === null ? null : bindOrbs(db, writtenFile).file;
-  const orbIds = writtenFile === null ? {} : orbIdsOfFile(writtenFile);
+  const versionFile = writtenFile;
+  const orbIds: Record<string, number> = {};
 
   // The values it runs under. The program that runs them is the composer file; the old blocks
   // and their cel-checked reads are no longer its reads.
@@ -476,7 +475,7 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
 
   // The program, and the check on it: a deployment's stored file, else the version's file.
   // A version's file names its orbs by id; the test runs it bound to their threads (composer/orb-ref.ts).
-  const file = program?.file ?? (versionFile !== null ? bindOrbs(db, materializeOpen(versionFile, values)).file : null);
+  const file = program?.file ?? (versionFile !== null ? materializeOpen(versionFile, values) : null);
   if (file === null) throw new Refusal(400, "this template version is from the old engine: save it again as a strategy file");
   // The test's own thread at the release it is pinned to, beside every other installed thread: the file is checked
   // against what the orb would run it on, never the newest release under that name.
@@ -566,7 +565,7 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
     const ivMs = intervalMs(spec.iv);
     try {
       const otherRead = await readBars(
-        (tool, input) => sandboxes.ask({ release_hash: resolved.hash, thread: resolved.manifest.name, orb_id: 0, sector_id: 0 }, tool, input),
+        (tool, input) => sandboxes.ask({ kind: "public", release_hash: resolved.hash, thread: resolved.manifest.name }, tool, input),
         resolved.manifest.name,
         assets,
         spec.iv,
@@ -588,7 +587,7 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
     if (!source) continue;
     const days = source.manifest.capabilities.data!.topics.find((x) => x.name === topic)!.history_days;
     if (setup.from - DATA_WINDOW_MS < Date.now() - days * 86_400_000) gaps.push(`${source.manifest.name} keeps ${topic} for ${days} days, so the start of this test has none.`);
-    const items = await readData((tool, input) => sandboxes.ask({ release_hash: source.hash, thread: source.manifest.name, orb_id: 0, sector_id: 0 }, tool, input), topic, setup.from - DATA_WINDOW_MS, setup.to);
+    const items = await readData((tool, input) => sandboxes.ask({ kind: "public", release_hash: source.hash, thread: source.manifest.name }, tool, input), topic, setup.from - DATA_WINDOW_MS, setup.to);
     data[name] = items;
     dataTopics[name] = topic;
   }
@@ -609,7 +608,7 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
       const interval = served.includes(setup.interval) ? setup.interval : [...served].sort((a, b) => intervalMs(a) - intervalMs(b))[0];
       if (interval) {
         const every = intervalMs(interval);
-        const history = await readBars((tool, input) => sandboxes.ask({ release_hash: source.hash, thread: source.manifest.name, orb_id: 0, sector_id: 0 }, tool, input), source.manifest.name, [asset, "fiat:usd"], interval, setup.from - 2 * every, setup.to);
+        const history = await readBars((tool, input) => sandboxes.ask({ kind: "public", release_hash: source.hash, thread: source.manifest.name }, tool, input), source.manifest.name, [asset, "fiat:usd"], interval, setup.from - 2 * every, setup.to);
         if (history.bars.length) usd = { asset, ms: every, bars: history.bars };
       }
     } catch {

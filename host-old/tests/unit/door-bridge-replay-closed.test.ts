@@ -16,7 +16,7 @@ describe("F14: door-bridge replaying a recorded ask for a closed mission", () =>
     const deploymentId = Number(
       db.query("INSERT INTO deployments (sector_id, version_id, trade, interval, state, sources, file, surface, surface_hash, command_id, command_hash, created_at) VALUES (?, 1, '{}', '1m', 'deployed', '{}', '{}', '{}', 'sh', 'd1', 'dh1', 1)").run(sector.id).lastInsertRowid,
     );
-    db.query("INSERT INTO deployment_lanes (deployment_id, connection, orb_id) VALUES (?, 'venue', ?)").run(deploymentId, orbId);
+    db.query("INSERT INTO deployment_bindings (deployment_id, handle, instance_id) VALUES (?, 'venue', ?)").run(deploymentId, orbId);
     const missionId = Number(
       db.query("INSERT INTO missions (sector_id, deployment_id, version_id, started_by, state, command_id, command_hash, created_at) VALUES (?, ?, 1, 'composer', 'closed', 'm1', ?, 1)").run(sector.id, deploymentId, sha256("m1")).lastInsertRowid,
     );

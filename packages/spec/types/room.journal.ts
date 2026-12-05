@@ -2700,7 +2700,8 @@ export interface SecretStored {
   cause: string | null;
   type: "secret.stored";
   content: {
-    orb_id: number;
+    instance_id: number;
+    orb_id?: number | null;
     thread: string;
     name: string;
   };

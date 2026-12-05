@@ -49,14 +49,32 @@ export class ThreadSaysNo extends ThreadUnavailable {
 }
 
 
-export type Scope = { release_hash: string; thread: string; orb_id: number; sector_id: number };
+export type Scope =
+  | { kind?: "instance"; instance_id: number; release_hash: string; thread: string; orb_id: number | null; sector_id: number }
+  | { kind: "public"; release_hash: string; thread: string; instance_id?: undefined; orb_id?: null; sector_id?: undefined };
 export type SandboxMode = "fork" | "live";
 
 /**
  * Resolves sandbox runtime mode and host-side capability gates for a thread.
  * Security guard: a real thread running in a paper sector runs in `fork` mode and NEVER receives live secrets.
+ * A public worker NEVER receives secrets, private storage, wallet, fills, or paper account.
  */
-export function resolveSandboxRuntime(manifest: Manifest, sectorMode: string | null, opts: { onPaperOrb: boolean }) {
+export function resolveSandboxRuntime(manifest: Manifest, sectorMode: string | null, opts: { onPaperOrb: boolean; isPublic?: boolean }) {
+  if (opts.isPublic) {
+    const mode: SandboxMode = "live";
+    return {
+      mode,
+      fork: false,
+      can: {
+        storage: false,
+        secrets: false,
+        fills: false,
+        account: false,
+        store: manifest.permissions.includes("store"),
+        wallet: false,
+      },
+    };
+  }
   const fork = sectorMode === "paper" && !isSimulated(manifest);
   const mode: SandboxMode = fork ? "fork" : "live";
   const can = {
@@ -239,7 +257,8 @@ export function createSandboxes(deps: {
       },
     });
   const gateMaxMs = gates.maxMs;
-  const shut = gates.shut;
+  const gateKey = (s: Pick<Scope, "thread" | "orb_id">): { thread: string; orb_id: number } => ({ thread: s.thread, orb_id: s.orb_id ?? 0 });
+  const shut = (s: Pick<Scope, "thread" | "orb_id">) => gates.shut(gateKey(s));
   const said = new Map<string, "unauthorized" | "venue_down">();
   const startingNow = new Map<string, Promise<Live>>();
   let stopped = false;
@@ -278,6 +297,7 @@ export function createSandboxes(deps: {
         const { pathname } = new URL(req.url);
         if ((pathname === "/store" || pathname === "/store/keys") && can.store) return storeRoute(db(), scope.thread, req);
         if (pathname === "/fills" && can.fills && req.method === "GET") {
+          if (scope.kind === "public" || scope.orb_id === null) return Response.json([]);
           // Read-only, and only this orb's: what its trades moved, and nothing else.
           const rows = db()
             .query(
@@ -287,11 +307,13 @@ export function createSandboxes(deps: {
             .all(scope.orb_id) as { content: string }[];
           return Response.json(rows.flatMap((r) => (JSON.parse(r.content) as { moved?: unknown[] }).moved ?? []));
         }
-        if (pathname === "/secrets" && can.secrets && req.method === "POST") {
-          // Scoped by the socket: a request can't name another thread or orb. A refusal says what's wrong, never a value.
+        if (pathname === "/secrets" && req.method === "POST") {
+          if (scope.kind === "public") return Response.json({ error: "this needs an instance" }, { status: 403 });
+          if (!can.secrets) return new Response("not found", { status: 404 });
+          // Scoped by the socket: a request can't name another instance. A refusal says what's wrong, never a value.
           const asked = SecretCall.safeParse(await req.json().catch(() => null));
           if (!asked.success) return Response.json({ error: "that isn't a secrets call" }, { status: 400 });
-          const whose = { thread: scope.thread, orb_id: scope.orb_id };
+          const whose = { instance_id: scope.instance_id };
           const { op, name, value } = asked.data;
           try {
             if (op === "list") return Response.json({ result: secrets.list(whose) });
@@ -305,6 +327,9 @@ export function createSandboxes(deps: {
           }
         }
         if (pathname === "/wallet" && can.wallet && req.method === "POST") {
+          if (scope.kind === "public" || scope.orb_id === null) {
+            return Response.json({ error: { code: 4100, message: "this needs an orb instance" } }, { status: 403 });
+          }
           if (!deps.walletProvider) {
             return Response.json({ error: { code: 4100, message: "Wallet provider is not configured on this host" } }, { status: 403 });
           }
@@ -330,11 +355,11 @@ export function createSandboxes(deps: {
         // A thread's own storage, or a paper orb's account.
         const account = pathname === "/account" && can.account;
         if (!account && (pathname !== "/storage" || !can.storage)) return new Response("not found", { status: 404 });
-        const owner = account ? PAPER_ACCOUNT : scope.thread;
+        if (scope.kind === "public") return new Response("this needs an instance", { status: 403 });
         const stored = () =>
           db()
-            .query("SELECT data, version FROM thread_storage WHERE thread = ? AND orb_id = ?")
-            .get(owner, scope.orb_id) as { data: string; version: number } | null;
+            .query("SELECT data, version FROM instance_storage WHERE instance_id = ?")
+            .get(scope.instance_id) as { data: string; version: number } | null;
         if (req.method === "GET") {
           const row = stored();
           return new Response(row?.data ?? "{}", {
@@ -359,10 +384,10 @@ export function createSandboxes(deps: {
             if (version !== expected) return null;
             db()
               .query(
-                `INSERT INTO thread_storage (thread, orb_id, data, updated_at, version) VALUES (?, ?, ?, ?, ?)
-                 ON CONFLICT (thread, orb_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at, version = excluded.version`
+                `INSERT INTO instance_storage (instance_id, data, updated_at, version) VALUES (?, ?, ?, ?)
+                 ON CONFLICT (instance_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at, version = excluded.version`
               )
-              .run(owner, scope.orb_id, text, Date.now(), version + 1);
+              .run(scope.instance_id, text, Date.now(), version + 1);
             return version + 1;
           }).immediate();
           if (next === null) return new Response("someone else wrote first", { status: 412 });
@@ -406,10 +431,14 @@ export function createSandboxes(deps: {
     // Every thread is written against the kit (build plan 6.2e), and reached through its link.
     if (!deps.kit) throw new ThreadUnavailable(`${scope.thread}: this host has no router for agentix:thread`);
 
-    const sectorMode = scope.sector_id !== 0 && d ? (row(z.object({ mode: z.string() }), d.query("SELECT mode FROM sectors WHERE id = ?").get(scope.sector_id))?.mode ?? null) : null;
-    const onPaperOrb = scope.orb_id !== 0 && !!deps.db() && onPaper(deps.db()!, scope.orb_id);
-    const isNetworkThread = row(z.object({ role: z.string() }), deps.db()?.query("SELECT role FROM threads WHERE orb_id = ? AND name = ?").get(scope.orb_id, scope.thread) ?? null)?.role === "network";
-    const { mode, can } = resolveSandboxRuntime(manifest, sectorMode, { onPaperOrb });
+    const isPublic = scope.kind === "public";
+    const sectorMode = !isPublic && d ? (row(z.object({ mode: z.string() }), d.query("SELECT mode FROM sectors WHERE id = ?").get(scope.sector_id))?.mode ?? null) : null;
+    const onPaperOrb = !isPublic && scope.orb_id !== null && !!deps.db() && onPaper(deps.db()!, scope.orb_id);
+    const isNetworkThread =
+      !isPublic &&
+      scope.orb_id !== null &&
+      !!deps.db()?.query("SELECT 1 FROM orbs WHERE id = ? AND instance_id = ?").get(scope.orb_id, scope.instance_id);
+    const { mode, can } = resolveSandboxRuntime(manifest, sectorMode, { onPaperOrb, isPublic });
     const bindings: BindingName[] = [...(can.storage ? (["storage"] as const) : []), ...(can.secrets ? (["secrets"] as const) : []), ...(can.fills ? (["fills"] as const) : []), ...(can.account ? (["account"] as const) : []), ...(can.store ? (["store"] as const) : []), ...(can.wallet ? (["wallet"] as const) : [])];
     mkdirSync(join(dir, "ext"), { recursive: true });
     for (const b of bindings) writeFileSync(join(dir, "ext", `${b}.js`), BINDINGS[b]);
@@ -439,7 +468,14 @@ export function createSandboxes(deps: {
     writeFileSync(join(dir, "logic", "kit-entry.js"), `export { default } from "./${paper ? "paper-entry.js" : "worker.js"}";\nexport { KitObject } from "agentix:thread";\n`);
     modules.push("kit-entry.js");
     const wantsHost = bindings.length > 0;
-    writeFileSync(join(dir, "scope.json"), JSON.stringify({ orb_id: scope.orb_id, sector_id: scope.sector_id, mode }));
+    writeFileSync(
+      join(dir, "scope.json"),
+      JSON.stringify(
+        scope.kind === "public"
+          ? { mode: "public" }
+          : { instance_id: scope.instance_id, orb_id: scope.orb_id, sector_id: scope.sector_id, mode },
+      ),
+    );
     writeFileSync(join(dir, "config.capnp"), workerdConfig({ modules, socket, hostSocket: wantsHost ? hostSocket : null, bindings, kit: Object.keys(kit.modules), paper: !!paper, mode, outbound: manifest.hosts.length && !deps.offline ? (deps.devMode ? "dev" : "public") : null }));
 
     const hostServer = wantsHost ? hostSide(hostSocket, scope, can) : null;
@@ -499,7 +535,7 @@ export function createSandboxes(deps: {
 
     {
       try {
-        s.kit = await connectKit({ socket, thread: scope.thread, orb: scope.orb_id, source: `${scope.thread}@${manifest.version}`, manifest, host: { ...deps.kit!, log }, paper: onPaperOrb });
+        s.kit = await connectKit({ socket, thread: scope.thread, orb: scope.orb_id ?? 0, source: `${scope.thread}@${manifest.version}`, manifest, host: { ...deps.kit!, log }, paper: onPaperOrb });
       } catch (error) {
         await stop(s);
         throw new ThreadUnavailable(`${scope.thread}: ${error instanceof Error ? error.message : String(error)}`);
@@ -522,10 +558,18 @@ export function createSandboxes(deps: {
 
   /** Who speaks for an orb's account: its network thread, whose entry answers on paper. */
   function statementScope(d: Database, orbId: number): Scope | null {
-    const row_ = row(Attached, d.query("SELECT t.release_hash, t.name FROM threads t WHERE t.orb_id = ? AND t.role = 'network'").get(orbId));
-    const sector = row(z.object({ sector_id: z.number() }), d.query("SELECT sector_id FROM orbs WHERE id = ?").get(orbId));
-    if (!row_ || !sector) return null;
-    return { release_hash: row_.release_hash, thread: row_.name, orb_id: orbId, sector_id: sector.sector_id };
+    const row_ = row(
+      z.object({ instance_id: z.number(), release_hash: z.string(), thread: z.string(), sector_id: z.number() }),
+      d
+        .query(
+          `SELECT i.id AS instance_id, i.release_hash, i.thread, o.sector_id
+           FROM orbs o JOIN instances i ON i.id = o.instance_id
+           WHERE o.id = ? AND i.state = 'attached'`,
+        )
+        .get(orbId),
+    );
+    if (!row_) return null;
+    return { kind: "instance", instance_id: row_.instance_id, release_hash: row_.release_hash, thread: row_.thread, orb_id: orbId, sector_id: row_.sector_id };
   }
 
   // Waits for the exit and escalates, instead of signalling and forgetting (16 F02).
@@ -580,7 +624,7 @@ export function createSandboxes(deps: {
    */
   async function call(scope: Scope, name: string, input: unknown, timeoutMs = CALL_TIMEOUT_MS, o: { urgent?: boolean; ungated?: boolean; invocation?: { action_id: string } } = {}): Promise<unknown> {
     // Orb 0 is no orb: pure code, which has nothing to archive (RC9).
-    if (scope.orb_id !== 0) {
+    if (scope.kind !== "public" && scope.orb_id !== null) {
       const orb = row(z.object({ state: z.string() }), deps.db()?.query("SELECT state FROM orbs WHERE id = ?").get(scope.orb_id) ?? null);
       if (orb?.state === "archived") throw new ThreadUnavailable(`orb ${scope.orb_id} is archived, so nothing runs for it`);
     }
@@ -600,7 +644,7 @@ export function createSandboxes(deps: {
       ((name === "trade" || name === "transfer") && input && typeof input === "object" && typeof (input as { action_id?: unknown }).action_id === "string"
         ? (input as { action_id: string }).action_id
         : undefined);
-    if (actionId) {
+    if (actionId && scope.orb_id != null) {
       invocationId = invocations.register(scope.orb_id, actionId, scope.release_hash, timeoutMs + 5_000);
     }
     let answer: Delivered;
@@ -609,7 +653,7 @@ export function createSandboxes(deps: {
     } catch (error) {
       throw new ThreadUnavailable(`${scope.thread}: ${error instanceof Error ? error.message : String(error)}`);
     } finally {
-      if (invocationId) invocations.delete(scope.orb_id, invocationId);
+      if (invocationId && scope.orb_id != null) invocations.delete(scope.orb_id, invocationId);
       s.calls--;
       s.usedAt = Date.now();
     }
@@ -626,18 +670,18 @@ export function createSandboxes(deps: {
       const message = `${scope.thread}: ${failed.message ?? "error"}`;
       const why = ThreadSaid.safeParse(answer.error);
       if (!why.success) throw new ThreadUnavailable(message);
-      if (why.data.kind === "rate_limited" && !o.ungated) gates.shutFor(scope, why.data.retry_after_ms);
-      const key = `${scope.thread}:${scope.orb_id}`;
-      if ((why.data.kind === "unauthorized" || why.data.kind === "venue_down") && scope.orb_id !== 0) {
+      if (why.data.kind === "rate_limited" && !o.ungated) gates.shutFor(gateKey(scope), why.data.retry_after_ms);
+      const key = `${scope.thread}:${scope.orb_id ?? 0}`;
+      if ((why.data.kind === "unauthorized" || why.data.kind === "venue_down") && scope.orb_id != null) {
         said.set(key, why.data.kind);
         deps.onThreadSaid?.(scope, why.data.kind, true);
       }
-      throw new ThreadSaysNo(message, why.data.kind, why.data.retry_after_ms, gates.since(scope));
+      throw new ThreadSaysNo(message, why.data.kind, why.data.retry_after_ms, gates.since(gateKey(scope)));
     }
     s.timeouts = [];
     if (s.state === "unhealthy") setState(s, "ready");
     // An answer after the wait is what ends it. One during it, such as a close's, doesn't: the venue said how long.
-    if (!o.ungated) gates.answered(scope);
+    if (!o.ungated) gates.answered(gateKey(scope));
     const key = `${scope.thread}:${scope.orb_id}`;
     const standing = said.get(key);
     if (standing) {
@@ -715,11 +759,10 @@ export function createSandboxes(deps: {
     async listening(orbId: number) {
       const d = deps.db();
       if (!d || stopped) return;
-      const sector = row(z.object({ sector_id: z.number() }), d.query("SELECT sector_id FROM orbs WHERE id = ?").get(orbId));
-      if (!sector) return;
-      const attached = rows(Attached, d.query("SELECT release_hash, name FROM threads WHERE orb_id = ? AND state = 'attached'").all(orbId));
-      const scopes: Scope[] = attached.filter((t) => byHash(d, t.release_hash)?.manifest.listens?.length || onPaper(d, orbId)).map((t) => ({ release_hash: t.release_hash, thread: t.name, orb_id: orbId, sector_id: sector.sector_id }));
-      await Promise.all(scopes.map((scope) => get(scope).catch((error) => log("listener-failed", { thread: scope.thread, orb: orbId, reason: (error as Error).message }))));
+      const scope = statementScope(d, orbId);
+      if (!scope || scope.kind === "public") return;
+      if (!(byHash(d, scope.release_hash)?.manifest.listens?.length || onPaper(d, orbId))) return;
+      await get(scope).catch((error) => log("listener-failed", { thread: scope.thread, orb: orbId, reason: (error as Error).message }));
     },
 
     /** A thread said why it has no statement, or spoke again. The same as if it had answered a call. */
@@ -729,7 +772,7 @@ export function createSandboxes(deps: {
       if (!scope) return;
       const key = `${scope.thread}:${scope.orb_id}`;
       if (!why) {
-        gates.answered(scope);
+        gates.answered(gateKey(scope));
         const standing = said.get(key);
         if (standing) {
           said.delete(key);
@@ -737,7 +780,7 @@ export function createSandboxes(deps: {
         }
         return;
       }
-      if (why.kind === "rate_limited") gates.shutFor(scope, why.retry_after_ms);
+      if (why.kind === "rate_limited") gates.shutFor(gateKey(scope), why.retry_after_ms);
       if (why.kind === "unauthorized" || why.kind === "venue_down") {
         said.set(key, why.kind);
         deps.onThreadSaid?.(scope, why.kind, true);
@@ -779,18 +822,15 @@ export function createSandboxes(deps: {
       const d = deps.db();
       if (!d) throw new Error("the database is closed");
       const venue = onPaper(d, orbId) ? statementScope(d, orbId) : null;
-      if (!venue) return;
-      const scopeOf = (t: { release_hash: string; name: string }) => ({ release_hash: t.release_hash, thread: t.name, orb_id: orbId, sector_id: venue.sector_id });
-      const attached = rows(Attached, d.query("SELECT release_hash, name FROM threads WHERE orb_id = ? AND state = 'attached'").all(orbId));
-      for (const t of attached) {
-        const c = byHash(d, t.release_hash)?.manifest.capabilities;
-        if (!c?.instruments || !c.market_data) continue;
-        const listed = z.array(z.object({ assets: AssetList })).safeParse(await ask(scopeOf(t), "instruments", {}));
+      if (!venue || venue.kind === "public") return;
+      const c = byHash(d, venue.release_hash)?.manifest.capabilities;
+      if (c?.instruments && c.market_data) {
+        const listed = z.array(z.object({ assets: AssetList })).safeParse(await ask(venue, "instruments", {}));
         const first = listed.success ? listed.data[0]?.assets : undefined;
-        if (!first) throw new ThreadUnavailable(`${t.name} lists nothing without a login`);
+        if (!first) throw new ThreadUnavailable(`${venue.thread} lists nothing without a login`);
         const now = Date.now();
-        if (c.market_data.quotes) await ask(scopeOf(t), "quote", { assets: first });
-        else await ask(scopeOf(t), "bars", { assets: first, interval: c.market_data.intervals![0], from: now - 86_400_000, to: now });
+        if (c.market_data.quotes) await ask(venue, "quote", { assets: first });
+        else await ask(venue, "bars", { assets: first, interval: c.market_data.intervals![0], from: now - 86_400_000, to: now });
       }
       const orb = row(z.object({ paper: z.string().nullable() }), d.query("SELECT paper FROM orbs WHERE id = ?").get(orbId));
       await call(venue, "open_account", JSON.parse(orb?.paper ?? "{}"));

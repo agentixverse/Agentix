@@ -115,7 +115,7 @@ function setupFixture(opts?: { checkContract?: Hex | null }) {
 
   // Attach thread to orb
   db.query(
-    `INSERT INTO threads (orb_id, release_hash, name, role, state, created_at)
+    `INSERT INTO instances (sector_id, release_hash, thread, state, created_at)
      VALUES (?, ?, 'hsk-chain', 'network', 'attached', ?)`,
   ).run(orbId, RELEASE_HASH, now);
   const threadId = Number((db.query("SELECT last_insert_rowid() AS id").get() as { id: number }).id);

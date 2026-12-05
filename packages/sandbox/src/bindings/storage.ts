@@ -1,7 +1,7 @@
 /**
  * A thread's private storage on its orb, versioned so two writers can't overwrite each other. Never the truth about money.
  *
- * Owns:    thread_storage
+ * Owns:    instance_storage
  * Offers:  —
  * Asks:    —
  * Today:   the storage part of hostSide in host-old/src/sandbox/sandboxes.ts

@@ -55,7 +55,7 @@ describe("tickExplorations with strategy-scoped kill (F4)", () => {
       db.query(
         "INSERT INTO deployments (id, sector_id, version_id, trade, interval, state, sources, file, surface, surface_hash, command_id, command_hash, created_at) VALUES (?, ?, 1, ?, '1m', 'deployed', '{}', ?, '{}', 'sh', ?, ?, 1)"
       ).run(id, sector.id, trade, STRATEGY, `d${id}`, `dh${id}`);
-      db.query("INSERT INTO deployment_lanes (deployment_id, connection, orb_id) VALUES (?, 'main', ?)").run(id, orb.id);
+      db.query("INSERT INTO deployment_bindings (deployment_id, handle, instance_id) VALUES (?, 'main', (SELECT instance_id FROM orbs WHERE id = ?))").run(id, orb.id);
     }
 
     // Raise a strategy-scoped reduce kill on deployment 1 only.

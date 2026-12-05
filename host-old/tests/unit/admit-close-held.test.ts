@@ -27,7 +27,7 @@ describe("admitClose with 'held' and omitted tradeId (F6)", () => {
     installEverything(db, sector.id);
     const { orb } = createOrb(db, { command_id: "o1", sector_id: sector.id, name: "O", network: "paper-net", starting: [{ amount: "100000000", asset: "paper:usdc", decimals: 6 }] });
     db.query("UPDATE orbs SET state = 'connected' WHERE id = ?").run(orb.id);
-    const dexThreadId = (db.query("SELECT id FROM threads WHERE orb_id = ? AND name = 'paper-net'").get(orb.id) as { id: number }).id;
+    const dexThreadId = (db.query("SELECT i.id FROM orbs o JOIN instances i ON i.id = o.instance_id WHERE o.id = ? AND i.thread = 'paper-net'").get(orb.id) as { id: number }).id;
 
     const pair = ["paper:eth", "paper:usdc"];
     const buyJson = (amount: string) => JSON.stringify({ spot: { assets: pair, side: "buy", type: "market", qty: { amount, asset: "paper:eth", decimals: 0 } } });

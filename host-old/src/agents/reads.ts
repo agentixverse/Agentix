@@ -18,7 +18,7 @@ import type { Manifest } from "../threads/manifest";
 import { isSimulated, MONEY_TOOLS } from "../threads/manifest";
 import { onPaper } from "../threads/paper";
 import { byHash } from "../threads/releases";
-import { installedNamesIn } from "../tradespace/sector-threads";
+import { installedNamesIn, sectorDataInstanceId } from "../tradespace/sector-threads";
 import { append, queryJournal, type By } from "../trading/journal";
 
 /** The most of one reply a model is handed (rule 9). My number, to check against a real venue at 3.4. */
@@ -71,9 +71,9 @@ export function readOnlyTools(m: Manifest): Offered[] {
   return [...implied, ...own];
 }
 
-export type Source = { thread: string; orb: number; network?: string; tools: Offered[] };
+export type Source = { thread: string; instanceId: number; sectorId: number; releaseHash: string; orb: number | null; network?: string; tools: Offered[] };
 
-/** What is on this orb to call: its threads, with the paper venue answering for the account, and data threads anywhere. */
+/** What is on this orb to call: its threads, with the paper venue answering for the account, and data threads in its sector. */
 export function sources(d: Database, who: Reader): Source[] {
   const out: Source[] = [];
   const attached = new Set<string>();
@@ -85,10 +85,18 @@ export function sources(d: Database, who: Reader): Source[] {
       : who.by.kind === "compliance"
         ? rows(z.object({ id: z.number() }), d.query("SELECT id FROM orbs WHERE sector_id = ? AND state = 'connected' ORDER BY id").all(who.sectorId)).map((o) => o.id)
         : [];
-  const network = (orbId: number) => rows(z.object({ name: z.string() }), d.query("SELECT name FROM threads WHERE orb_id = ? AND role = 'network' AND state = 'attached'").all(orbId))[0]?.name ?? "";
   for (const orbId of orbIds) {
     const paper = onPaper(d, orbId);
-    const threads = rows(z.object({ name: z.string(), release_hash: z.string(), role: z.string() }), d.query("SELECT name, release_hash, role FROM threads WHERE orb_id = ? AND state = 'attached'").all(orbId));
+    const threads = rows(
+      z.object({ id: z.number(), name: z.string(), release_hash: z.string() }),
+      d
+        .query(
+          `SELECT i.id, i.thread AS name, i.release_hash FROM orbs o
+           JOIN instances i ON i.id = o.instance_id
+           WHERE o.id = ? AND i.state = 'attached'`,
+        )
+        .all(orbId),
+    );
     for (const t of threads) {
       if (attached.has(t.name) || !installed.has(t.name)) continue;
       attached.add(t.name);
@@ -97,16 +105,18 @@ export function sources(d: Database, who: Reader): Source[] {
       const offered = readOnlyTools(manifest);
       // On paper the network thread answers for the account, whatever it declares, and the others don't.
       const tools = paper
-        ? [...offered.filter((x) => !ACCOUNT.includes(x.name)), ...(t.role === "network" ? ACCOUNT.map((a) => ({ name: a, description: SAYS[a]!, input: SHAPES[`tool.${a}.input`]! })) : [])]
+        ? [...offered.filter((x) => !ACCOUNT.includes(x.name)), ...ACCOUNT.map((a) => ({ name: a, description: SAYS[a]!, input: SHAPES[`tool.${a}.input`]! }))]
         : offered;
-      out.push({ thread: t.name, orb: orbId, network: network(orbId), tools });
+      out.push({ thread: t.name, instanceId: t.id, sectorId: who.sectorId, releaseHash: t.release_hash, orb: orbId, network: t.name, tools });
     }
   }
   const live = rows(z.object({ mode: z.string() }), d.query("SELECT mode FROM sectors WHERE id = ?").all(who.sectorId))[0]?.mode === "live";
   for (const r of installedThreads(d)) {
     const m: Manifest = r.manifest;
     if (attached.has(m.name) || !installed.has(m.name) || !m.capabilities.data || (live && isSimulated(m))) continue;
-    out.push({ thread: m.name, orb: 0, tools: readOnlyTools(m) });
+    const instId = sectorDataInstanceId(d, who.sectorId, m.name);
+    if (instId === null) continue;
+    out.push({ thread: m.name, instanceId: instId, sectorId: who.sectorId, releaseHash: r.hash, orb: null, tools: readOnlyTools(m) });
   }
   return out;
 }
@@ -292,7 +302,22 @@ export function readTools(deps: Deps, who: Reader): ToolSet {
             const caller = deps.tools();
             if (!caller) throw new Error("the host isn't ready");
             // An agent is no thread: it has no `calls`, and `call` refuses it anything that moves money.
-            const answer = await caller.call(full, input, { host: true, orb: s.orb }, left === undefined ? {} : { deadlineMs: left });
+            const answer = await caller.call(
+              full,
+              input,
+              {
+                agent: true,
+                target: {
+                  kind: "instance",
+                  instanceId: s.instanceId,
+                  sectorId: s.sectorId,
+                  thread: s.thread,
+                  releaseHash: s.releaseHash,
+                  orbId: s.orb,
+                },
+              },
+              left === undefined ? {} : { deadlineMs: left },
+            );
             const text = JSON.stringify(answer);
             note({ thread: s.thread, tool: t.name, input, hash: canonicalHash(answer), bytes: Buffer.byteLength(text) });
             return evidence(capped(text));

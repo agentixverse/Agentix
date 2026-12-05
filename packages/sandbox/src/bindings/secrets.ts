@@ -1,7 +1,7 @@
 /**
  * A thread's secure storage: a private, encrypted key-value store for one thread on one orb. What it does with a value is its own business.
  *
- * Owns:    secrets
+ * Owns:    instance_secrets
  * Offers:  —
  * Asks:    —
  * Today:   host-old/src/sandbox/secrets.ts

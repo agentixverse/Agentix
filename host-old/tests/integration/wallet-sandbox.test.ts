@@ -290,7 +290,7 @@ describe("M4: Real Workerd Sandbox -> /wallet -> sign() End-to-End", () => {
     sandboxes = sb;
 
     const releaseHash = installedRelease(db, "wallet-fixture")!.hash;
-    const scope = { thread: "wallet-fixture", orb_id: orbId, sector_id: sector.id, release_hash: releaseHash };
+    const scope = { kind: "instance" as const, instance_id: 1, thread: "wallet-fixture", orb_id: orbId, sector_id: sector.id, release_hash: releaseHash };
 
     // Invoke `trade` inside real workerd — sandboxes.call registers the invocation automatically!
     const answer = (await sb.call(scope, "trade", { action_id: actionId })) as {

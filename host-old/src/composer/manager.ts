@@ -14,6 +14,7 @@ import { startProgram, type RunningProgram } from "./runtime";
 import { deploymentVersions } from "./store";
 import { tickExplorations } from "./schedule";
 import { openStartFailedIssue, resolveStartFailedIssue } from "../reflex/adjustments";
+import { targetOf } from "../reflex/lanes";
 
 const ActiveDep = z.object({ id: z.number(), sector_id: z.number(), orb_id: z.number(), state: z.string() });
 
@@ -81,7 +82,19 @@ export function createComposerManager(deps: {
           callTool: async (call) => {
             const ro = deps.tools();
             if (!ro) throw new Error("no bus tool handler configured");
-            return { output: await ro.call(call.tool, call.input, { host: true, orb: dep.orb_id }, { deadlineMs: call.deadline_ms }) };
+            const dot = call.tool.indexOf(".");
+            if (dot <= 0) throw new Error(`tool name "${call.tool}" must be <handle>.<tool>`);
+            const handle = call.tool.slice(0, dot);
+            const toolName = call.tool.slice(dot + 1);
+            const target = targetOf(d, dep.id, handle);
+            return {
+              output: await ro.call(
+                `${target.thread}.${toolName}`,
+                call.input,
+                { host: true, target: { kind: "instance", ...target } },
+                { deadlineMs: call.deadline_ms },
+              ),
+            };
           },
           subscribeRoom: rm
             ? (room, last, onMessage) =>
@@ -122,7 +135,7 @@ export function createComposerManager(deps: {
     if (!d) return;
     const active = rows(
       ActiveDep,
-      d.query(`SELECT id, sector_id, (SELECT orb_id FROM deployment_lanes WHERE deployment_id = d.id ORDER BY connection LIMIT 1) AS orb_id, state FROM deployments d WHERE file IS NOT NULL AND state IN ${sqlList(DEPLOYMENT_WATCHED)}`).all()
+      d.query(`SELECT id, sector_id, COALESCE((SELECT o.id FROM deployment_bindings b JOIN orbs o ON o.instance_id = b.instance_id WHERE b.deployment_id = d.id ORDER BY b.handle LIMIT 1), 0) AS orb_id, state FROM deployments d WHERE file IS NOT NULL AND state IN ${sqlList(DEPLOYMENT_WATCHED)}`).all()
     );
     const activeIds = new Set(active.map((a) => a.id));
     const stopping: Promise<{ id: number; ok: boolean }>[] = [];

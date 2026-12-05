@@ -150,7 +150,7 @@ export const SANDBOX_ENDING: readonly SandboxState[] = ["stopping", "stopped"];
 export const STORED = [
   { machine: hostMachine, table: "boots", column: "state" },
   { machine: releaseMachine, table: "thread_registry", column: "state" },
-  { machine: attachmentMachine, table: "threads", column: "state" },
+  { machine: attachmentMachine, table: "instances", column: "state" },
   { machine: orbMachine, table: "orbs", column: "state" },
   { machine: sectorMachine, table: "sectors", column: "state" },
   { machine: actionMachine, table: "actions", column: "state" },

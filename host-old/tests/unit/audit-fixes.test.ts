@@ -241,7 +241,7 @@ describe("Master audit fixes (M23-M30)", () => {
       },
     });
     db.query("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('hash-pdex', 'paper-net', '1.0.0', ?, 'installed', ?)").run(manifest, now);
-    db.query("INSERT INTO threads (orb_id, name, release_hash, role, state, created_at) VALUES (?, 'paper-net', 'hash-pdex', 'network', 'attached', ?)").run(orb.id, now);
+    const instId = (db.query("INSERT INTO instances (sector_id, thread, release_hash, state, created_at) VALUES ((SELECT sector_id FROM orbs WHERE id = ?), 'paper-net', 'hash-pdex', 'attached', ?) RETURNING id").get(orb.id, now) as { id: number }).id; db.query("UPDATE orbs SET instance_id = ? WHERE id = ?").run(instId, orb.id);
     // The sector installed what its orb attaches (host-issues-threads M4).
     for (const name of ["paper-net"]) db.query("INSERT OR IGNORE INTO sector_threads (sector_id, name, installed_at, state) VALUES (?, ?, ?, 'installed')").run(sector.id, name, now);
 

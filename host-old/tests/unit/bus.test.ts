@@ -282,17 +282,18 @@ describe("rooms", () => {
 describe("call", () => {
   const sma: ToolSpec = { thread: "indicators", name: "sma", input: (v) => (typeof v === "object" && v !== null && "period" in v ? null : "needs period"), output: (v) => (typeof v === "number" ? null : "a number"), movesMoney: false, pure: true };
   const trade: ToolSpec = { thread: "binance", name: "trade", input: () => null, output: () => null, movesMoney: true, pure: false };
-  const THREAD = { thread: "strategy-x", orb: 7, calls: ["indicators.sma"] };
+  const TARGET = { kind: "instance" as const, instanceId: 7, sectorId: 1, thread: "indicators", releaseHash: "h", orbId: 7 };
+  const THREAD = { host: true as const, target: TARGET };
 
-  function toolsWorld(deliver: (t: ToolSpec, orb: number, input: unknown) => Promise<Delivered>, o: { now?: () => number } = {}) {
+  function toolsWorld(deliver: (t: ToolSpec, target: import("../../src/infrastructure/tools").CallTarget, input: unknown) => Promise<Delivered>, o: { now?: () => number } = {}) {
     const delivered: unknown[] = [];
     const events: string[] = [];
     const gates = createGates({ onPaper: () => false, log: (e) => void events.push(e), ...o });
     const t = createTools({
       tool: (name) => ({ "indicators.sma": sma, "binance.trade": trade })[name] ?? null,
-      deliver: (tool, orb, input) => {
+      deliver: (tool, target, input) => {
         delivered.push(input);
-        return deliver(tool, orb, input);
+        return deliver(tool, target, input);
       },
       gates,
       log: (e) => void events.push(e),
@@ -309,13 +310,12 @@ describe("call", () => {
     await expect(t.call("indicators.sma", { period: 2 }, THREAD)).rejects.toMatchObject({ error: { kind: "invalid", message: expect.stringContaining("output") } });
   });
 
-  test("the caller is checked: a thread calls only what it names in `calls`, and only the door a tool that moves money", async () => {
+  test("the caller is checked: only the door calls a tool that moves money", async () => {
     // proves: threads/rooms/overview.11
     const { t } = toolsWorld(async () => ({ output: 1 }));
-    await expect(t.call("indicators.sma", { period: 2 }, { ...THREAD, calls: [] })).rejects.toThrow(CallRefused);
-    await expect(t.call("binance.trade", {}, { ...THREAD, calls: ["binance.trade"] })).rejects.toThrow(/only the door/);
-    await expect(t.call("binance.trade", {}, { door: true, orb: 7 })).resolves.toBe(1);
-    await expect(t.call("nobody.tool", {}, { door: true, orb: 7 })).rejects.toThrow(/no tool/);
+    await expect(t.call("binance.trade", {}, THREAD)).rejects.toThrow(/only the door/);
+    await expect(t.call("binance.trade", {}, { door: true, target: TARGET })).resolves.toBe(1);
+    await expect(t.call("nobody.tool", {}, { door: true, target: TARGET })).rejects.toThrow(/no tool/);
     expect(await t.call("indicators.sma", { period: 2 }, THREAD)).toBe(1);
   });
 

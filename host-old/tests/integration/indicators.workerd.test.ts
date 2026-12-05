@@ -16,7 +16,7 @@ import { CallFailed, createTools } from "../../src/infrastructure/tools";
 import { declaredRooms, declaredTool, deliverTool } from "../../src/infrastructure/declared";
 import { onPaper } from "../../src/threads/paper";
 import { createSandboxes, type Sandboxes } from "../../src/sandbox/sandboxes";
-import { discoverReleases, listReleases, trustRelease } from "../../src/threads/releases";
+import { discoverReleases, installedRelease, listReleases, trustRelease } from "../../src/threads/releases";
 import { Manifest } from "../../src/threads/manifest";
 import { installedSurface } from "../../src/composer/surface";
 import { composerCheck } from "../../src/composer/wasm";
@@ -104,7 +104,7 @@ describe("6.9b: indicators thread and fill price on the door's answer", () => {
       network: "paper-net",
       starting: [{ amount: "1000000000", asset: "paper:usdc", decimals: 6 }],
     });
-    const caller = { thread: "test-caller", orb: orb.id, calls: ["indicators.sma"] };
+    const caller = { host: true as const, target: { kind: "instance" as const, instanceId: orb.instance_id!, sectorId: sector.id, thread: "indicators", releaseHash: installedRelease(db, "indicators")!.hash, orbId: orb.id } };
 
     // Newest first in & out (ta-lib crate quickstart values: [11..20] -> [12..19]).
     const smaOut = await tools.call(
@@ -239,7 +239,9 @@ describe("6.9b: indicators thread and fill price on the door's answer", () => {
       orbId: orb.id,
       dataDir: dir,
       callTool: async (call) => {
-        const output = await tools.call(call.tool, call.input, { thread: "composer", orb: orb.id, calls: [call.tool] }, { deadlineMs: call.deadline_ms });
+        const threadName = call.tool.split(".")[0]!;
+        const rel = installedRelease(db, threadName)!;
+        const output = await tools.call(call.tool, call.input, { host: true, target: { kind: "instance", instanceId: orb.instance_id!, sectorId: sector.id, thread: threadName, releaseHash: rel.hash, orbId: orb.id } }, { deadlineMs: call.deadline_ms });
         return { output, pure: true };
       },
       sendDoorAsk: createDoorBridge({ db, trading, deploymentId: 1 }),

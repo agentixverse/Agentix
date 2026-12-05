@@ -9,7 +9,7 @@ import { MONEY_TOOLS, impliedRoomList, type Manifest } from "../threads/manifest
 import { Statement } from "../sandbox/sandboxes";
 import type { Sandboxes } from "../sandbox/sandboxes";
 import type { Declared } from "./rooms";
-import type { Check, Delivered, ToolSpec } from "./tools";
+import type { CallTarget, Check, Delivered, ToolSpec } from "./tools";
 
 // What the router routes: the host's own rooms (build plan 6.2a); the rooms and tools each installed
 // thread declares in its manifest (`rooms`, `tools`); and those its capabilities imply, from the table in
@@ -99,7 +99,7 @@ export function declaredRooms(d: Database | null): Declared[] {
 }
 
 /** A tool, `<thread>.<tool>`: one a capability implies, or one of its own, which only reads (manifest "Fields"). */
-export function declaredTool(d: Database | null, name: string, orb = 0): ToolSpec | null {
+export function declaredTool(d: Database | null, name: string, target?: CallTarget): ToolSpec | null {
   const dot = name.indexOf(".");
   if (!d || dot <= 0) return null;
   const thread = name.slice(0, dot);
@@ -111,26 +111,36 @@ export function declaredTool(d: Database | null, name: string, orb = 0): ToolSpe
   }
   const spec = t.manifest.tools?.[tool];
   // On a paper orb the paper venue answers `statement` and `status` for the network thread, whatever it declares.
-  if (!spec && orb !== 0 && (tool === "statement" || tool === "status") && onPaper(d, orb) && row(z.object({ n: z.number() }), d.query("SELECT 1 AS n FROM threads WHERE orb_id = ? AND name = ? AND role = 'network' AND state = 'attached'").get(orb, thread))) {
+  const orbId = target?.kind === "instance" ? target.orbId : null;
+  if (
+    !spec &&
+    orbId !== null &&
+    (tool === "statement" || tool === "status") &&
+    onPaper(d, orbId) &&
+    row(
+      z.object({ n: z.number() }),
+      d.query("SELECT 1 AS n FROM orbs o JOIN instances i ON i.id = o.instance_id WHERE o.id = ? AND i.thread = ? AND i.state = 'attached'").get(orbId, thread),
+    )
+  ) {
     return { thread, name: tool, input: shape(`tool.${tool}.input`), output: shape(`tool.${tool}.output`), movesMoney: false, pure: false };
   }
   if (!spec) return null;
   return { thread, name: tool, input: schemaCheck(spec.input), output: schemaCheck(spec.output), movesMoney: false, pure: spec.pure === true };
 }
 
-const Attached = z.object({ release_hash: z.string(), sector_id: z.number() });
-
-/** Hands a call to the thread: on an orb, the release attached there; with no orb, the installed release. */
-export async function deliverTool(d: Database | null, sb: Pick<Sandboxes, "tool">, t: ToolSpec, orb: number, input: unknown, deadline: number): Promise<Delivered> {
+/** Hands a call to the target worker in one branch (instance or public). */
+export async function deliverTool(d: Database | null, sb: Pick<Sandboxes, "tool">, t: ToolSpec, target: CallTarget, input: unknown, deadline: number): Promise<Delivered> {
   if (!d) throw new Error("the database is closed");
-  const attached =
-    orb === 0
-      ? null
-      : row(Attached, d.query("SELECT t.release_hash, o.sector_id FROM threads t JOIN orbs o ON o.id = t.orb_id WHERE t.orb_id = ? AND t.name = ? AND t.state = 'attached'").get(orb, t.thread));
-  if (attached) {
-    return sb.tool({ release_hash: attached.release_hash, thread: t.thread, orb_id: orb, sector_id: attached.sector_id }, t.name, input, Math.max(1, deadline - Date.now()));
-  }
-  const data = installedThreads(d).find((x) => x.manifest.name === t.thread && (orb === 0 || !x.manifest.network));
-  if (!data) throw new Error(`${t.thread} isn't on orb ${orb}`);
-  return sb.tool({ release_hash: data.hash, thread: t.thread, orb_id: 0, sector_id: 0 }, t.name, input, Math.max(1, deadline - Date.now()));
+  const scope: import("../sandbox/sandboxes").Scope =
+    target.kind === "public"
+      ? { kind: "public", release_hash: target.releaseHash, thread: target.thread }
+      : {
+          kind: "instance",
+          instance_id: target.instanceId,
+          release_hash: target.releaseHash,
+          thread: target.thread,
+          orb_id: target.orbId,
+          sector_id: target.sectorId,
+        };
+  return sb.tool(scope, t.name, input, Math.max(1, deadline - Date.now()));
 }

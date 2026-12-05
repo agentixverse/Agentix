@@ -24,7 +24,7 @@ export function deploymentSystem(db: Database, deploymentId: number, versionHash
   const lanes = rows(
     z.object({ connection: z.string(), id: z.number(), name: z.string(), network: z.string() }),
     db
-      .query("SELECT l.connection, o.id, o.name, o.network FROM deployment_lanes l JOIN orbs o ON o.id = l.orb_id WHERE l.deployment_id = ? AND l.stopped_at IS NULL ORDER BY l.connection")
+      .query("SELECT b.handle AS connection, o.id, o.name, o.network FROM deployment_bindings b JOIN orbs o ON o.instance_id = b.instance_id WHERE b.deployment_id = ? AND b.stopped_at IS NULL ORDER BY b.handle")
       .all(deploymentId),
   );
   return {
@@ -36,7 +36,7 @@ export function deploymentSystem(db: Database, deploymentId: number, versionHash
   };
 }
 
-/** A test's system context: mode `test`, and the orbs its file names by id (from `bindOrbs`). */
+/** A test's system context: mode `test`, and any orb ids explicitly supplied. */
 export function testSystem(db: Database, c: { sector: number | null; deployment: number | null; version: string | null; orbIds: Record<string, number> }): SystemContext {
   const orbs: SystemContext["orbs"] = {};
   for (const [handle, id] of Object.entries(c.orbIds)) {

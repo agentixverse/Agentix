@@ -325,7 +325,7 @@ describe("Full starter strategy (sol-pullback on paper-net)", () => {
         network: "paper-net",
         starting: [{ asset: "paper:usdc", amount: "10000000000", decimals: 6 }],
       });
-      const paperThread = db.query("SELECT id FROM threads WHERE orb_id = ? AND name = 'paper-net'").get(orb.id) as { id: number };
+      const paperThread = db.query("SELECT i.id FROM orbs o JOIN instances i ON i.id = o.instance_id WHERE o.id = ? AND i.thread = 'paper-net'").get(orb.id) as { id: number };
       expect(venueSupportsStopLoss(db, paperThread.id)).toBe(true);
 
       // Register a swap-only AMM thread with only `market` order_types
@@ -344,7 +344,7 @@ describe("Full starter strategy (sol-pullback on paper-net)", () => {
       // On an orb of its own: an orb has one thread.
       const swapOrb = db.query("INSERT INTO orbs (sector_id, command_id, network, name, state, created_at) VALUES (?, 't:orb-swap', 'swap', 'Swap', 'connected', ?) RETURNING id").get(sector.id, Date.now()) as { id: number };
       const swapThread = db
-        .query("INSERT INTO threads (orb_id, name, role, release_hash, state, created_at) VALUES (?, 'swap-amm', 'network', ?, 'attached', ?) RETURNING id")
+        .query("INSERT INTO instances (sector_id, thread, release_hash, state, created_at) VALUES ((SELECT sector_id FROM orbs WHERE id = ?), 'swap-amm', ?, 'attached', ?) RETURNING id")
         .get(swapOrb.id, swapHash, Date.now()) as { id: number };
       expect(venueSupportsStopLoss(db, swapThread.id)).toBe(false);
     } finally {

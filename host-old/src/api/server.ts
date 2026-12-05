@@ -31,8 +31,8 @@ import { missionFigures, missionHeartbeat, missionLastPrices, missionsOfSector, 
 import { revokeRelease, waitingOn } from "../trading/revoking";
 import { KillScope, readJournal } from "../trading/journal";
 import { composerCheck, composerOrderSchema, thresholdCompiles } from "../composer/wasm";
-import { bindOrbs } from "../composer/orb-ref";
 import { installedSurface } from "../composer/surface";
+import type { Tools } from "../infrastructure/tools";
 import type { Trading } from "../trading/trading";
 import { SecretRefused, createSystemSecrets, keychainKey, type Secrets } from "../sandbox/secrets";
 import { createTreasuryService, type TreasuryService } from "../wallet/treasury-service";
@@ -126,7 +126,7 @@ export function normalizeMarketBars(raw: unknown): Bar[] {
 export async function handleMarketBars(input: {
   db: Database;
   req: Request;
-  tools?: { call: (name: string, args: unknown, scope: { host: true; orb: number }) => Promise<unknown> } | null;
+  tools?: Pick<Tools, "call"> | null;
 }): Promise<Response> {
   const { db, req, tools } = input;
   const q = new URL(req.url).searchParams;
@@ -164,18 +164,34 @@ export async function handleMarketBars(input: {
     return json({ error: `${requestedThread} serves no ${interval} bars`, intervals }, 400);
   }
   if (!tools) return json({ error: "tool caller is unavailable" }, 503);
-  const effectiveOrbId =
-    orbId !== undefined &&
-    db
-      .query("SELECT 1 FROM threads WHERE orb_id = ? AND name = ? AND state = 'attached' LIMIT 1")
-      .get(orbId, resolved.manifest.name)
-      ? orbId
-      : 0;
+  const attachedInst =
+    orbId !== undefined
+      ? row(
+          z.object({ id: z.number(), sector_id: z.number(), release_hash: z.string() }),
+          db
+            .query(
+              `SELECT i.id, i.sector_id, i.release_hash FROM orbs o
+               JOIN instances i ON i.id = o.instance_id
+               WHERE o.id = ? AND i.thread = ? AND i.state = 'attached' LIMIT 1`,
+            )
+            .get(orbId, resolved.manifest.name),
+        )
+      : null;
+  const target: import("../infrastructure/tools").CallTarget = attachedInst
+    ? {
+        kind: "instance",
+        instanceId: attachedInst.id,
+        sectorId: attachedInst.sector_id,
+        thread: resolved.manifest.name,
+        releaseHash: attachedInst.release_hash,
+        orbId: orbId!,
+      }
+    : { kind: "public", thread: resolved.manifest.name, releaseHash: resolved.hash };
   try {
     const res = await tools.call(
       `${resolved.manifest.name}.bars`,
       { assets: assetsList.data, interval, from, to },
-      { host: true, orb: effectiveOrbId },
+      { host: true, target },
     );
     const bars = normalizeMarketBars(res);
     return json({
@@ -425,13 +441,12 @@ export const publicRelease = (r: Release) => ({
     pure: t.pure === true,
   })),
   listens: r.manifest.listens?.map((l) => l.room) ?? [],
-  calls: r.manifest.calls ?? [],
   panels: Object.keys(r.manifest.contributes?.panels ?? {}),
   ui: Object.keys(r.manifest.ui ?? {}),
   journal_types: Object.keys(r.manifest.contributes?.journal_types ?? {}),
 });
 
-const sectorThreadView = (t: sectorThreads.SectorThread, icon: string | null = null) => ({ name: t.name, kind: t.kind, installed: t.installed, installed_at: t.installed_at, release: { ...publicRelease(t.release), icon }, used_by: t.used_by });
+const sectorThreadView = (t: sectorThreads.SectorThread, icon: string | null = null) => ({ name: t.name, kind: t.kind, installed: t.installed, installed_at: t.installed_at, instance_id: t.instance_id, release: { ...publicRelease(t.release), icon }, used_by: t.used_by });
 
 function authorized(req: Request, token: string): boolean {
   const given = Buffer.from(req.headers.get("authorization") ?? "");
@@ -588,15 +603,7 @@ export function serve(api: Api) {
     "POST /templates/check": async ({ db, body }) => {
         // The studio's save check (9.2e): the file against the installed surface, the composer's answer verbatim.
         const asked = await body(z.object({ file: z.string() }));
-        // Checked as it runs: orb ids bound to their orbs' threads (composer/orb-ref.ts). An id with no orb is the refusal.
-        let bound: string;
-        try {
-          bound = bindOrbs(db, asked.file).file;
-        } catch (error) {
-          if (error instanceof Refusal) return json({ passed: false, refusals: [{ code: "orb.unknown", reason: error.message, pointer: "/uses", block: null }] });
-          throw error;
-        }
-        return json(composerCheck(bound, installedSurface(db).surface));
+        return json(composerCheck(asked.file, installedSurface(db).surface));
     },
     "GET /composer/order-schema": async ({ db, req }) => {
         const q = new URL(req.url).searchParams;
@@ -632,18 +639,22 @@ export function serve(api: Api) {
             }
         }
         const laneOrb = m.deployment_id !== null
-            ? row(z.object({ orb_id: z.number() }), db.query("SELECT orb_id FROM deployment_lanes WHERE deployment_id = ? AND stopped_at IS NULL ORDER BY connection LIMIT 1").get(m.deployment_id))?.orb_id
+            ? row(z.object({ orb_id: z.number() }), db.query("SELECT o.id AS orb_id FROM deployment_bindings b JOIN orbs o ON o.instance_id = b.instance_id WHERE b.deployment_id = ? AND b.stopped_at IS NULL ORDER BY b.handle LIMIT 1").get(m.deployment_id))?.orb_id
             : undefined;
         const orbId = homeOrbOf(db, missionId) ?? orbsOf(db, missionId)[0] ?? laneOrb;
         if (!orbId) return json({ items: [], simulated: true, interval, assets });
         const sub = row(
-            z.object({ name: z.string() }),
-            db.query(`SELECT t.name FROM threads t JOIN thread_registry r ON r.hash = t.release_hash WHERE t.orb_id = ? AND t.state = 'attached' AND json_extract(r.manifest, '$.capabilities.market_data') IS NOT NULL ORDER BY t.id DESC LIMIT 1`).get(orbId),
+            z.object({ id: z.number(), sector_id: z.number(), name: z.string(), release_hash: z.string() }),
+            db.query(`SELECT i.id, i.sector_id, i.thread AS name, i.release_hash FROM orbs o JOIN instances i ON i.id = o.instance_id JOIN thread_registry r ON r.hash = i.release_hash WHERE o.id = ? AND i.state = 'attached' AND json_extract(r.manifest, '$.capabilities.market_data') IS NOT NULL LIMIT 1`).get(orbId),
         );
         const toolCaller = api.tools?.();
         if (!sub || !toolCaller) return json({ items: [], simulated: true, interval, assets });
         try {
-            const res = await toolCaller.call(`${sub.name}.bars`, { assets, interval, from, to }, { host: true, orb: orbId });
+            const res = await toolCaller.call(
+                `${sub.name}.bars`,
+                { assets, interval, from, to },
+                { host: true, target: { kind: "instance", instanceId: sub.id, sectorId: sub.sector_id, thread: sub.name, releaseHash: sub.release_hash, orbId } },
+            );
             const obj = z.record(z.string(), z.unknown()).safeParse(res);
             return json({ ...(obj.success ? obj.data : { items: [] }), interval, assets, thread: sub.name });
         } catch (err) {
@@ -1074,24 +1085,96 @@ export function serve(api: Api) {
     "GET /sandboxes": async (_) => {
         return json(api.sandboxes());
     },
-    // The app's own field writes one when a `connect` panel asks. Nothing here can read a value back.
-    "PUT /orbs/:id/secrets/:sub": async ({ db, body, num, at, sub }) => {
-      const orb = orbs.requireNotArchived(orbs.getOrb(db, num(at)));
-      const { thread, value } = await body(PutSecret);
-      const asked = orb.threads.find((t) => t.name === thread);
-      if (!asked || !byHash(db, asked.release_hash)?.manifest.permissions.includes("secrets")) throw new Refusal(400, `${thread} isn't on this orb with the secrets permission`);
+    // Instance secrets (12.6b): serves both orb instances and data-thread instances. Nothing here reads a value back.
+    "PUT /instances/:id/secrets/:sub": async ({ db, body, num, at, sub }) => {
+      const instanceId = num(at);
+      const inst = row(
+        z.object({
+          id: z.number(),
+          sector_id: z.number(),
+          thread: z.string(),
+          release_hash: z.string(),
+          state: z.string(),
+          sector_state: z.string(),
+          orb_id: z.number().nullable(),
+          orb_state: z.string().nullable(),
+        }),
+        db
+          .query(
+            `SELECT i.id, i.sector_id, i.thread, i.release_hash, i.state,
+                    s.state AS sector_state, o.id AS orb_id, o.state AS orb_state
+             FROM instances i
+             JOIN sectors s ON s.id = i.sector_id
+             LEFT JOIN orbs o ON o.instance_id = i.id
+             WHERE i.id = ?`,
+          )
+          .get(instanceId),
+      );
+      if (!inst) throw new Refusal(404, `no instance ${instanceId}`);
+      if (inst.state !== "attached") throw new Refusal(409, `instance ${instanceId} is not active`);
+      if (inst.sector_state !== "active") throw new Refusal(409, `sector ${inst.sector_id} is archived`);
+      if (inst.orb_id !== null && inst.orb_state === "archived") throw new Refusal(409, `orb ${inst.orb_id} is archived`);
+      if (!byHash(db, inst.release_hash)?.manifest.permissions.includes("secrets")) {
+        throw new Refusal(400, `${inst.thread} does not declare the secrets permission`);
+      }
+      const { value } = await body(z.object({ value: z.string(), thread: z.string().optional() }));
+      const name = decodeURIComponent(sub);
       try {
-        await api.secrets().put({ thread, orb_id: orb.id }, decodeURIComponent(sub), value);
+        await api.secrets().put({ instance_id: inst.id }, name, value);
       } catch (error) {
         if (error instanceof SecretRefused) throw new Refusal(400, error.message);
         throw error;
       }
-      append(db, { sector_id: orb.sector_id, mission_id: null, type: "secret.stored", by: { kind: "user" }, content: { orb_id: orb.id, thread, name: decodeURIComponent(sub) } });
-      return json({ thread, name: decodeURIComponent(sub) });
+      append(db, {
+        sector_id: inst.sector_id,
+        mission_id: null,
+        type: "secret.stored",
+        by: { kind: "user" },
+        content: { instance_id: inst.id, ...(inst.orb_id !== null ? { orb_id: inst.orb_id } : {}), thread: inst.thread, name },
+      });
+      return json({ instance_id: inst.id, thread: inst.thread, name });
     },
-    "GET /orbs/:id/secrets": async ({ db, num, at }) => {
-      const orb = orbs.getOrb(db, num(at));
-      return json(orb.threads.map((t) => ({ thread: t.name, secrets: api.secrets().list({ thread: t.name, orb_id: orb.id }) })));
+    "DELETE /instances/:id/secrets/:sub": async ({ db, num, at, sub }) => {
+      const instanceId = num(at);
+      const inst = row(
+        z.object({
+          id: z.number(),
+          sector_id: z.number(),
+          thread: z.string(),
+          state: z.string(),
+          sector_state: z.string(),
+          orb_id: z.number().nullable(),
+          orb_state: z.string().nullable(),
+        }),
+        db
+          .query(
+            `SELECT i.id, i.sector_id, i.thread, i.state,
+                    s.state AS sector_state, o.id AS orb_id, o.state AS orb_state
+             FROM instances i
+             JOIN sectors s ON s.id = i.sector_id
+             LEFT JOIN orbs o ON o.instance_id = i.id
+             WHERE i.id = ?`,
+          )
+          .get(instanceId),
+      );
+      if (!inst) throw new Refusal(404, `no instance ${instanceId}`);
+      if (inst.state !== "attached") throw new Refusal(409, `instance ${instanceId} is not active`);
+      if (inst.sector_state !== "active") throw new Refusal(409, `sector ${inst.sector_id} is archived`);
+      if (inst.orb_id !== null && inst.orb_state === "archived") throw new Refusal(409, `orb ${inst.orb_id} is archived`);
+      const name = decodeURIComponent(sub);
+      try {
+        api.secrets().delete({ instance_id: inst.id }, name);
+      } catch (error) {
+        if (error instanceof SecretRefused) throw new Refusal(400, error.message);
+        throw error;
+      }
+      return json({ instance_id: inst.id, thread: inst.thread, name, deleted: true });
+    },
+    "GET /instances/:id/secrets": async ({ db, num, at }) => {
+      const instanceId = num(at);
+      const inst = row(z.object({ id: z.number(), thread: z.string() }), db.query("SELECT id, thread FROM instances WHERE id = ?").get(instanceId));
+      if (!inst) throw new Refusal(404, `no instance ${instanceId}`);
+      return json({ instance_id: inst.id, thread: inst.thread, secrets: api.secrets().list({ instance_id: inst.id }) });
     },
     "GET /orbs/:id/account": async ({ db, num, at }) => {
         // The account's own totals as the venue last stated them (statement rule 5, reconciliation rule 8), or null.
@@ -1376,7 +1459,7 @@ export function serve(api: Api) {
     "POST /threads/:id/trust": async ({ db, at }) => {
         const trusted = trustRelease(db, at);
         // Orbs whose thread moved to this release start again on the new code.
-        const moved = rows(z.object({ orb_id: z.number() }), db.query("SELECT orb_id FROM threads WHERE release_hash = ? AND state = 'attached'").all(trusted.hash));
+        const moved = rows(z.object({ orb_id: z.number() }), db.query("SELECT o.id AS orb_id FROM instances i JOIN orbs o ON o.instance_id = i.id WHERE i.release_hash = ? AND i.state = 'attached'").all(trusted.hash));
         for (const { orb_id } of moved) await api.stopSandboxes(orb_id, trusted.name);
         return json(publicRelease(trusted));
     },

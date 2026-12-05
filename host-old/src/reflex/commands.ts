@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { requireInstalledIn, threadsOfFile } from "../tradespace/sector-threads";
+import { requireInstalledIn, sectorDataInstanceId, threadsOfFile } from "../tradespace/sector-threads";
 import { z } from "zod";
 import { canonicalHash, isOneOf, move, row, rows, sqlList } from "@agentix/kernel";
 import { writeExpectationReport } from "../trading/expectations";
@@ -12,7 +12,6 @@ import { closeExploration } from "../trading/positions";
 import { byHash, installedRelease, installedReleases } from "../threads/releases";
 import { CheckAnswer, composerCheck } from "../composer/wasm";
 import { installedSurface } from "../composer/surface";
-import { bindOrbs, orbIdsOfFile, withOrbIds } from "../composer/orb-ref";
 import { DeploymentRow, type Deployment, type Values } from "./reflex";
 import { laneMap, lanesOf, resolveLanes, activeLanesOf, meetsLane, meetsRooms, orderRequirementsOf, resolveRoomPattern, tradeConnectionsOf } from "./lanes";
 import { intervalMs } from "./bars";
@@ -37,7 +36,10 @@ export const installedThreads = (db: Database) => installedReleases(db);
  * stops only its own lane, and a strategy with other lanes keeps running (build plan 6.9).
  */
 export function stopDeployments(db: Database, orbId: number) {
-  const lanes = rows(z.object({ deployment_id: z.number() }), db.query("SELECT DISTINCT deployment_id FROM deployment_lanes WHERE orb_id = ?").all(orbId));
+  const lanes = rows(
+    z.object({ deployment_id: z.number() }),
+    db.query("SELECT DISTINCT b.deployment_id FROM deployment_bindings b JOIN orbs o ON o.instance_id = b.instance_id WHERE o.id = ?").all(orbId),
+  );
   for (const { deployment_id } of lanes) {
     if (activeLanesOf(db, deployment_id).length) continue; // another lane still trades
     const d = getDeployment(db, deployment_id);
@@ -206,7 +208,17 @@ export function deploymentsReading(db: Database, manifest: Manifest, onOrb?: num
   const topics = (manifest.capabilities.data?.topics ?? []).map((t) => t.name);
   const others = installedThreads(db).filter((r) => r.manifest.name !== manifest.name).flatMap((r) => (r.manifest.capabilities.data?.topics ?? []).map((t) => t.name));
   const running = rows(z.object({ id: z.number(), version_id: z.number(), file: z.string().nullable() }), db.query(`SELECT id, version_id, file FROM deployments WHERE state IN ${sqlList(DEPLOYMENT_RUNNING)}`).all());
-  const onOrbLanes = onOrb === undefined ? null : new Set(rows(z.object({ deployment_id: z.number() }), db.query("SELECT DISTINCT deployment_id FROM deployment_lanes WHERE orb_id = ? AND stopped_at IS NULL").all(onOrb)).map((l) => l.deployment_id));
+  const onOrbLanes =
+    onOrb === undefined
+      ? null
+      : new Set(
+          rows(
+            z.object({ deployment_id: z.number() }),
+            db
+              .query("SELECT DISTINCT b.deployment_id FROM deployment_bindings b JOIN orbs o ON o.instance_id = b.instance_id WHERE o.id = ? AND b.stopped_at IS NULL")
+              .all(onOrb),
+          ).map((l) => l.deployment_id),
+        );
   // A strategy file reads a thread through any connection naming it (10.1e, Master ruling 2026-11-24): a data room
   // `data.<thread>.…`, a market room `market.<thread>.…`, or a tool `<thread>.<tool>`. No other thread stands in for it.
   const name = manifest.name;
@@ -402,25 +414,6 @@ export function createDeployment(
   const trade = asked === undefined ? null : openable(asked);
   // A malformed strategy file is refused with 400, not a 500 (6.9 F3).
   try { JSON.parse(c.file); } catch (error) { throw new Refusal(400, `the strategy file is not json: ${(error as Error).message}`); }
-  // The orbs a file names by id are its lanes, and the only ones it can run on (composer/orb-ref.ts). The deployment
-  // stores the bound file (orb ids as their network threads), which is what lanes, rooms and the composer read.
-  {
-    const bound = bindOrbs(db, c.file);
-    const ids = Object.entries(bound.orbs);
-    if (ids.length > 0) {
-      for (const [handle, id] of ids) {
-        if (c.lanes?.[handle] !== undefined && c.lanes[handle] !== id) throw new Refusal(400, `lane ${handle} is orb ${id} in this strategy, not orb ${c.lanes[handle]}`);
-      }
-      if (c.orb_id !== undefined && !ids.some(([, id]) => id === c.orb_id)) {
-        throw new Refusal(400, `this strategy trades through orb ${ids.map(([, id]) => id).join(", ")}, so it can't deploy on orb ${c.orb_id}`);
-      }
-      const home = db.query("SELECT sector_id FROM orbs WHERE id = ?").get(ids[0]![1]) as { sector_id: number } | null;
-      if (c.sector_id !== undefined && home && home.sector_id !== c.sector_id) {
-        throw new Refusal(400, `orb ${ids[0]![1]} is in sector ${home.sector_id}, not sector ${c.sector_id}`);
-      }
-      c = { ...c, file: bound.file, lanes: Object.fromEntries(ids), orb_id: undefined, sector_id: c.sector_id ?? home?.sector_id };
-    }
-  }
   if (c.file === undefined) throw new Refusal(400, "this template version is from the old engine: save it again as a strategy file");
   checkFileOrderShapes(c.file);
   const tid = db.query("SELECT template_id FROM template_versions WHERE id = ?").get(c.version_id) as { template_id: number } | null;
@@ -508,7 +501,24 @@ export function createDeployment(
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`
       )
       .get(sectorId!, c.version_id, trade ? JSON.stringify(trade.json) : null, interval ?? null, fitting ? "fitting" : "awaiting_approval", JSON.stringify(sources), effectiveFitted ? JSON.stringify(effectiveFitted) : null, program?.file ?? null, program?.surface ?? null, program?.surface_hash ?? null, explore === null ? null : JSON.stringify(explore), c.command_id, hash, Date.now()) as Record<string, unknown>;
-    for (const [connection, orb_id] of laneList) db.query("INSERT INTO deployment_lanes (deployment_id, connection, orb_id) VALUES (?, ?, ?)").run(deployment.id as number, connection, orb_id);
+    const depId = Number(deployment.id);
+    for (const [connection, orb_id] of laneList) {
+      const orbInst = db.query<{ instance_id: number | null }, [number]>("SELECT instance_id FROM orbs WHERE id = ?").get(orb_id);
+      if (orbInst?.instance_id == null) throw new Refusal(409, `orb ${orb_id} has no attached instance`);
+      db.query("INSERT INTO deployment_bindings (deployment_id, handle, instance_id) VALUES (?, ?, ?)").run(depId, connection, orbInst.instance_id);
+    }
+    if (program?.file) {
+      const parsed = z.looseObject({ uses: z.record(z.string(), z.looseObject({ thread: z.string().optional() })).optional() }).safeParse(JSON.parse(program.file));
+      if (parsed.success && parsed.data.uses) {
+        for (const [handle, u] of Object.entries(parsed.data.uses)) {
+          if (!u.thread) continue;
+          const instId = sectorDataInstanceId(db, sectorId!, u.thread);
+          if (instId !== null) {
+            db.query("INSERT OR IGNORE INTO deployment_bindings (deployment_id, handle, instance_id) VALUES (?, ?, ?)").run(depId, handle, instId);
+          }
+        }
+      }
+    }
     if (fitting) {
       // Your words first: the first entry of an ask-created deployment is the ask itself.
       if (opts.ask) append(db, { sector_id: sectorId!, mission_id: null, deployment_id: deployment.id as number, type: "chat", by: { kind: "user" }, content: { text: opts.ask } });
@@ -708,15 +718,12 @@ export function saveStrategyVersion(db: Database, templateId: number, file: stri
 /** The insert inside saveStrategyVersion, without its own transaction, for callers already in one. */
 export function saveStrategyVersionNow(db: Database, templateId: number, file: string) {
   if (!db.query("SELECT 1 FROM templates WHERE id = ?").get(templateId)) throw new Refusal(404, `no template ${templateId}`);
-  // Checked as it runs (orb ids bound to their threads), stored as written (orb ids): composer/orb-ref.ts.
-  const bound = bindOrbs(db, file);
-  checkFileOrderShapes(bound.file);
+  checkFileOrderShapes(file);
   const { surface } = installedSurface(db);
-  const answer = CheckOut.parse(composerCheck(bound.file, surface));
+  const answer = CheckOut.parse(composerCheck(file, surface));
   if (answer.passed !== true) throw new Refusal(400, answer.refusals?.[0]?.reason ?? "the strategy file failed its check");
-  const checked = savedFileOf(answer);
-  if (!checked) throw new Refusal(400, "the strategy file failed its check");
-  const saved = withOrbIds(checked, bound.orbs);
+  const saved = savedFileOf(answer);
+  if (!saved) throw new Refusal(400, "the strategy file failed its check");
   const hash = canonicalHash(JSON.parse(saved));
   const v = db
     .query("INSERT INTO template_versions (template_id, hash, file, created_at) VALUES (?, ?, ?, ?) RETURNING id")
@@ -734,11 +741,10 @@ export function proposeTemplateChange(db: Database, c: { sector_id: number; temp
     if (!base?.file) throw new Refusal(404, `no strategy file for version ${c.template_version}`);
     const patched = applyJsonPatch(JSON.parse(base.file), c.patch);
     const { surface } = installedSurface(db);
-    const bound = bindOrbs(db, JSON.stringify(patched));
-    const answer = CheckOut.parse(composerCheck(bound.file, surface));
+    const answer = CheckOut.parse(composerCheck(JSON.stringify(patched), surface));
     const check = journalCheck(answer);
     const checkedFile = savedFileOf(answer);
-    const hash = check.passed && checkedFile ? canonicalHash(JSON.parse(withOrbIds(checkedFile, bound.orbs))) : canonicalHash(patched);
+    const hash = check.passed && checkedFile ? canonicalHash(JSON.parse(checkedFile)) : canonicalHash(patched);
     const seq = append(db, {
       sector_id: c.sector_id,
       mission_id: null,
@@ -788,12 +794,10 @@ export function approveProposal(db: Database, entryId: number) {
     if (!newest || newest.hash !== entry.base_version) throw new Refusal(409, "someone changed it since: this proposal's base is no longer the newest version");
     const patched = applyJsonPatch(JSON.parse(base.file), entry.patch);
     const { surface } = installedSurface(db);
-    const bound = bindOrbs(db, JSON.stringify(patched));
-    const answer = CheckOut.parse(composerCheck(bound.file, surface));
+    const answer = CheckOut.parse(composerCheck(JSON.stringify(patched), surface));
     if (answer.passed !== true) throw new Refusal(409, `proposal ${entryId} doesn't pass check now: ${answer.refusals?.[0]?.reason ?? "refused"}`);
-    const checkedFile = savedFileOf(answer);
-    if (!checkedFile) throw new Refusal(409, `proposal ${entryId} doesn't pass check now`);
-    const saved = withOrbIds(checkedFile, bound.orbs);
+    const saved = savedFileOf(answer);
+    if (!saved) throw new Refusal(409, `proposal ${entryId} doesn't pass check now`);
     // The second check binds what runs to what was proposed: a different file is a different proposal.
     if (canonicalHash(JSON.parse(saved)) !== entry.hash) throw new Refusal(409, `proposal ${entryId} changed since it was written; look at it again`);
     const version = saveStrategyVersionNow(db, base.template_id, saved);
@@ -885,7 +889,7 @@ export function approveUpgrade(db: Database, id: number, shown: string) {
     // Approved like a deployment: the file it will run is checked against today's installed surface.
     // Re-validate lanes: archiving an orb or changing a trade thread since the hold must be caught here.
     // The deployment stores the version's file bound to its orbs' threads, like a new deployment (composer/orb-ref.ts).
-    const targetFile = bindOrbs(db, target.file).file;
+    const targetFile = target.file;
     assertUpgradeLanes(db, d, targetFile);
     const { surface, surface_hash } = installedSurface(db);
     const answer = CheckOut.parse(composerCheck(targetFile, surface));
@@ -929,7 +933,7 @@ export function listTemplateFiles(db: Database, opts: { sectorId?: number } = {}
     .parse(
       db
         .query(
-          `SELECT file, sector_id, COALESCE((SELECT orb_id FROM deployment_lanes WHERE deployment_id = d.id ORDER BY connection LIMIT 1), 0) AS orb_id, version_id, created_at FROM deployments d
+          `SELECT file, sector_id, COALESCE((SELECT o.id FROM deployment_bindings b JOIN orbs o ON o.instance_id = b.instance_id WHERE b.deployment_id = d.id ORDER BY b.handle LIMIT 1), 0) AS orb_id, version_id, created_at FROM deployments d
           WHERE file IS NOT NULL AND file <> '' ORDER BY created_at, id`,
         )
         .all(),
@@ -980,7 +984,7 @@ export function listTemplateFiles(db: Database, opts: { sectorId?: number } = {}
   const orbByThread = new Map(
     z
       .array(z.object({ name: z.string(), orb_id: z.number().int() }))
-      .parse(db.query("SELECT name, orb_id FROM threads WHERE state = 'attached' ORDER BY id").all())
+      .parse(db.query("SELECT i.thread AS name, o.id AS orb_id FROM orbs o JOIN instances i ON i.id = o.instance_id WHERE i.state = 'attached' ORDER BY i.id").all())
       .map((t) => [t.name, t.orb_id]),
   );
   for (const t of savedTemplates) {
@@ -995,8 +999,7 @@ export function listTemplateFiles(db: Database, opts: { sectorId?: number } = {}
     if (byHash.has(hash)) continue;
     const pairs = tradePairsOf(file);
     const usesParsed = z.looseObject({ uses: z.record(z.string(), z.looseObject({ orb: z.string().optional() })).optional() }).safeParse(file);
-    // The orb a strategy names by id is its orb; an older file names a network thread, read through the orb on it.
-    let orbId = Object.values(orbIdsOfFile(file))[0] ?? 0;
+    let orbId = 0;
     if (orbId === 0 && usesParsed.success && usesParsed.data.uses) {
       for (const u of Object.values(usesParsed.data.uses)) {
         if (u.orb && orbByThread.has(u.orb)) {

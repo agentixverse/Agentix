@@ -79,7 +79,7 @@ function requireInSector(d: Database, sectorId: number, scope: KillScope) {
     : scope.kind === "orb" ? owner("orbs", scope.id)?.sector_id === sectorId
     : scope.kind === "mission" ? owner("missions", scope.id)?.sector_id === sectorId
     : scope.kind === "strategy" ? owner("deployments", scope.id)?.sector_id === sectorId
-    : scope.kind === "release" ? !!d.query("SELECT 1 FROM threads t JOIN orbs o ON o.id = t.orb_id WHERE t.release_hash = ? AND o.sector_id = ?").get(scope.hash, sectorId)
+    : scope.kind === "release" ? !!d.query("SELECT 1 FROM instances WHERE release_hash = ? AND sector_id = ?").get(scope.hash, sectorId)
     : false;
   if (!ok) throw new Refusal(404, `sector ${sectorId} has no such ${scope.kind}`);
 }
@@ -161,8 +161,8 @@ export function createTrading(deps: {
   };
 
   function scopeFor(a: Pick<Action, "thread_id" | "orb_id" | "sector_id">): Scope {
-    const t = db().query("SELECT release_hash, name FROM threads WHERE id = ?").get(a.thread_id) as { release_hash: string; name: string };
-    return { release_hash: t.release_hash, thread: t.name, orb_id: a.orb_id, sector_id: a.sector_id };
+    const t = db().query("SELECT release_hash, thread FROM instances WHERE id = ?").get(a.thread_id) as { release_hash: string; thread: string };
+    return { kind: "instance", instance_id: a.thread_id, release_hash: t.release_hash, thread: t.thread, orb_id: a.orb_id, sector_id: a.sector_id };
   }
 
   const track = <T,>(work: Promise<T>): Promise<T> => {
@@ -790,11 +790,11 @@ export function createTrading(deps: {
   /** What a list is and its rules, from the thread that trades it. Never kept: it can change. */
   async function instrumentOf(orbId: number, threadId: number, assets: AssetList, mode?: string, o: { urgent?: boolean } = {}): Promise<Instrument> {
     const d = db();
-    const t = d.query("SELECT t.release_hash, t.name, o.sector_id FROM threads t JOIN orbs o ON o.id = t.orb_id WHERE t.id = ?").get(threadId) as { release_hash: string; name: string; sector_id: number };
+    const t = d.query("SELECT release_hash, thread AS name, sector_id FROM instances WHERE id = ?").get(threadId) as { release_hash: string; name: string; sector_id: number };
     let reply: unknown;
     try {
       // Its `instruments` tool lists everything it trades; this list is one of them, or none (build plan 6.2c).
-      reply = await deps.sandboxes.instrument({ release_hash: t.release_hash, thread: t.name, orb_id: orbId, sector_id: t.sector_id }, assets, { timeoutMs: Math.max(callTimeout, INSTRUMENTS_TIMEOUT_MS), ...o });
+      reply = await deps.sandboxes.instrument({ kind: "instance", instance_id: threadId, release_hash: t.release_hash, thread: t.name, orb_id: orbId, sector_id: t.sector_id }, assets, { timeoutMs: Math.max(callTimeout, INSTRUMENTS_TIMEOUT_MS), ...o });
     } catch (error) {
       if (!(error instanceof ThreadUnavailable)) throw error;
       throw new Refused("instrument", `${t.name} can't say what ${assetsText(assets)} is: ${error.message}`);
@@ -808,10 +808,10 @@ export function createTrading(deps: {
   /** A venue's own quote, when it declares them: only it knows if its market is open. */
   async function venueQuote(orbId: number, threadId: number, assets: AssetList, o: { urgent?: boolean } = {}): Promise<Quote | null> {
     const d = db();
-    const t = d.query("SELECT t.release_hash, t.name, o.sector_id FROM threads t JOIN orbs o ON o.id = t.orb_id WHERE t.id = ?").get(threadId) as { release_hash: string; name: string; sector_id: number };
+    const t = d.query("SELECT release_hash, thread AS name, sector_id FROM instances WHERE id = ?").get(threadId) as { release_hash: string; name: string; sector_id: number };
     if (!byHash(d, t.release_hash)?.manifest.capabilities.market_data?.quotes) return null;
     try {
-      const reply = await deps.sandboxes.ask({ release_hash: t.release_hash, thread: t.name, orb_id: orbId, sector_id: t.sector_id }, "quote", { assets }, { timeoutMs: Math.max(callTimeout, INSTRUMENTS_TIMEOUT_MS), ...o });
+      const reply = await deps.sandboxes.ask({ kind: "instance", instance_id: threadId, release_hash: t.release_hash, thread: t.name, orb_id: orbId, sector_id: t.sector_id }, "quote", { assets }, { timeoutMs: Math.max(callTimeout, INSTRUMENTS_TIMEOUT_MS), ...o });
       const quote = Quote.safeParse(reply);
       if (!quote.success) throw new Refused("instrument", `${t.name} sent the quote for ${assetsText(assets)} in the wrong shape`);
       return quote.data;
@@ -951,7 +951,7 @@ export function createTrading(deps: {
 
   /** Only a simulated thread can price what it made up. An orb on a real thread uses your source, even on paper. */
   function madeUpMoney(d: Database, orbId: number) {
-    const network = row(z.object({ release_hash: z.string() }), d.query("SELECT t.release_hash FROM threads t WHERE t.orb_id = ? AND t.role = 'network'").get(orbId));
+    const network = row(z.object({ release_hash: z.string() }), d.query("SELECT i.release_hash FROM orbs o JOIN instances i ON i.id = o.instance_id WHERE o.id = ?").get(orbId));
     const manifest = network && byHash(d, network.release_hash)?.manifest;
     return !!manifest && isSimulated(manifest);
   }
@@ -998,7 +998,7 @@ export function createTrading(deps: {
     const left = closableOf(d, m.id, coin.asset, selected.orb_id);
     if (left <= 0n) return { orbId: selected.orb_id, cap: 0n, asset: coin.asset, decimals: coin.decimals, assets };
     const statementSays = async () => {
-      const network = row(z.object({ release_hash: z.string() }), d.query("SELECT release_hash FROM threads WHERE orb_id = ? AND role = 'network'").get(selected.orb_id));
+      const network = row(z.object({ release_hash: z.string() }), d.query("SELECT i.release_hash FROM orbs o JOIN instances i ON i.id = o.instance_id WHERE o.id = ?").get(selected.orb_id));
       const declared = onPaper(d, selected.orb_id) ? true : !!(network && byHash(d, network.release_hash)?.manifest.capabilities.statement?.positions);
       if (!declared) return null;
       try {
@@ -1790,28 +1790,30 @@ export function createTrading(deps: {
 
     healthChanged(s: Scope, unhealthy: boolean) {
       const d = deps.db();
-      if (!d) return;
+      if (!d || s.kind === "public" || s.orb_id === null) return;
+      const orbId = s.orb_id;
       d.transaction(() => {
-        if (unhealthy) raiseKill(d, s.sector_id, { reason: "unanswering", scope: { kind: "orb", id: s.orb_id }, detail: s.thread, why: `${s.thread} isn't answering` }, HOST);
-        else liftKill(d, s.sector_id, `unanswering:orb-${s.orb_id}:${s.thread}`, `${s.thread} is answering again`, HOST, "conditionMet");
+        if (unhealthy) raiseKill(d, s.sector_id, { reason: "unanswering", scope: { kind: "orb", id: orbId }, detail: s.thread, why: `${s.thread} isn't answering` }, HOST);
+        else liftKill(d, s.sector_id, `unanswering:orb-${orbId}:${s.thread}`, `${s.thread} is answering again`, HOST, "conditionMet");
       }).immediate();
     },
 
     /** A thread said its login or its venue is the trouble, or a call has since succeeded. */
     threadSaid(s: Scope, kind: Extract<ErrorKind, "unauthorized" | "venue_down">, standing: boolean) {
       const d = deps.db();
-      if (!d) return;
+      if (!d || s.kind === "public" || s.orb_id === null) return;
+      const orbId = s.orb_id;
       const reason = kind === "unauthorized" ? "login_refused" : "unanswering";
       d.transaction(() => {
         if (standing) {
           // Never raise `login_refused` on an orb that is still in `created` state (credentials not configured yet).
-          if (kind === "unauthorized" && s.orb_id > 0) {
-            const orb = row(z.object({ state: z.string() }), d.query("SELECT state FROM orbs WHERE id = ?").get(s.orb_id));
+          if (kind === "unauthorized" && orbId > 0) {
+            const orb = row(z.object({ state: z.string() }), d.query("SELECT state FROM orbs WHERE id = ?").get(orbId));
             if (orb && orb.state === "created") return;
           }
-          raiseKill(d, s.sector_id, { reason, scope: { kind: "orb", id: s.orb_id }, detail: s.thread, why: `${s.thread}: ${kind === "unauthorized" ? "its login is missing, wrong or expired" : "its venue isn't answering"}` }, HOST);
+          raiseKill(d, s.sector_id, { reason, scope: { kind: "orb", id: orbId }, detail: s.thread, why: `${s.thread}: ${kind === "unauthorized" ? "its login is missing, wrong or expired" : "its venue isn't answering"}` }, HOST);
         } else {
-          liftKill(d, s.sector_id, `${reason}:orb-${s.orb_id}:${s.thread}`, `${s.thread} is answering again`, HOST, "conditionMet");
+          liftKill(d, s.sector_id, `${reason}:orb-${orbId}:${s.thread}`, `${s.thread} is answering again`, HOST, "conditionMet");
         }
       }).immediate();
     },

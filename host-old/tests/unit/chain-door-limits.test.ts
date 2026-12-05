@@ -288,9 +288,10 @@ describe("12.3j door swap limits, admission needs-you, 15m close fallback & gas 
       [manifest, now],
     );
     db.run(
-      "INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, 'rel-hsk', 'hsk-chain', 'network', 'attached', ?)",
+      "INSERT INTO instances (id, sector_id, thread, release_hash, state, created_at) VALUES (1, 1, 'hsk-chain', 'rel-hsk', 'attached', ?)",
       [now],
     );
+    db.run("UPDATE orbs SET instance_id = 1 WHERE id = 1");
     db.run(
       "INSERT INTO engine_connections (id, sector_id, name, engine, config, created_at) VALUES ('ec-1', 1, 'Main', 'local', '{}', ?)",
       [now],
@@ -432,7 +433,7 @@ describe("12.3j door swap limits, admission needs-you, 15m close fallback & gas 
       db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, policy, state, created_at) VALUES (1, 1, 'c-s1', 'chain', 'live', ?, 'active', ?)", [JSON.stringify({ auto_approve_usd: "100000000000" }), now]);
       db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o1', 'hsk-mainnet', 'hsk-orb', 'connected', ?)", [now]);
       db.run("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('rel-hsk', 'hsk-chain', '1.0.0', ?, 'installed', ?)", [manifest, now]);
-      db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, 'rel-hsk', 'hsk-chain', 'network', 'attached', ?)", [now]);
+      db.run("INSERT INTO instances (id, sector_id, thread, release_hash, state, created_at) VALUES (1, (SELECT sector_id FROM orbs WHERE id = 1), 'hsk-chain', 'rel-hsk', 'attached', ?)", [now]); db.run("UPDATE orbs SET instance_id = 1 WHERE id = 1");
       db.run("INSERT INTO engine_connections (id, sector_id, name, engine, config, created_at) VALUES ('ec-1', 1, 'Main', 'local', '{}', ?)", [now]);
       db.run("INSERT INTO orb_addresses (id, sector_id, orb_id, chain_type, engine_connection_id, engine_ref, address, account_type, created_at) VALUES ('oa-1', 1, 1, 'eip155', 'ec-1', 'ref-1', ?, 'eoa', ?)", [ORB_ADDR, now]);
       db.run("INSERT INTO address_networks (address_id, network, gas_reserve, added_by, added_at) VALUES ('oa-1', 'eip155:177', '0', 'agentix', ?)", [now]);
@@ -535,7 +536,7 @@ describe("12.3j door swap limits, admission needs-you, 15m close fallback & gas 
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, policy, state, created_at) VALUES (1, 1, 'c-s1', 'chain', 'live', ?, 'active', ?)", [JSON.stringify({ auto_approve_usd: "10000000000" }), now]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o1', 'hsk-mainnet', 'hsk-orb', 'connected', ?)", [now]);
     db.run("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('rel-hsk', 'hsk-chain', '1.0.0', ?, 'installed', ?)", [manifest, now]);
-    db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, 'rel-hsk', 'hsk-chain', 'network', 'attached', ?)", [now]);
+    db.run("INSERT INTO instances (id, sector_id, thread, release_hash, state, created_at) VALUES (1, (SELECT sector_id FROM orbs WHERE id = 1), 'hsk-chain', 'rel-hsk', 'attached', ?)", [now]); db.run("UPDATE orbs SET instance_id = 1 WHERE id = 1");
     db.run("INSERT INTO engine_connections (id, sector_id, name, engine, config, created_at) VALUES ('ec-1', 1, 'Main', 'local', '{}', ?)", [now]);
     db.run("INSERT INTO orb_addresses (id, sector_id, orb_id, chain_type, engine_connection_id, engine_ref, address, account_type, created_at) VALUES ('oa-1', 1, 1, 'eip155', 'ec-1', 'ref-1', ?, 'eoa', ?)", [ORB_ADDR, now]);
     db.run("INSERT INTO address_networks (address_id, network, gas_reserve, added_by, added_at) VALUES ('oa-1', 'eip155:177', '0', 'agentix', ?)", [now]);
@@ -695,7 +696,7 @@ describe("12.3j door swap limits, admission needs-you, 15m close fallback & gas 
     db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, policy, state, created_at) VALUES (1, 1, 'c-s9', 'chain', 'live', ?, 'active', ?)", [JSON.stringify({ auto_approve_usd: "100000000000" }), nowLive]);
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o9', 'hsk-mainnet', 'hsk-orb', 'connected', ?)", [nowLive]);
     db.run("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('rel-hsk', 'hsk-chain', '1.0.0', ?, 'installed', ?)", [manifest, nowLive]);
-    db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, 'rel-hsk', 'hsk-chain', 'network', 'attached', ?)", [nowLive]);
+    db.run("INSERT INTO instances (id, sector_id, thread, release_hash, state, created_at) VALUES (1, (SELECT sector_id FROM orbs WHERE id = 1), 'hsk-chain', 'rel-hsk', 'attached', ?)", [nowLive]); db.run("UPDATE orbs SET instance_id = 1 WHERE id = 1");
     // chain_type is bare "eip155", gas_reserve is human "1"
     db.run("INSERT INTO engine_connections (id, sector_id, name, engine, config, created_at) VALUES ('ec-9', 1, 'Main', 'local', '{}', ?)", [nowLive]);
     db.run("INSERT INTO orb_addresses (id, sector_id, orb_id, chain_type, engine_connection_id, engine_ref, address, account_type, created_at) VALUES ('oa-9', 1, 1, 'eip155', 'ec-9', 'ref-9', ?, 'eip7702', ?)", [ORB_ADDR, nowLive]);

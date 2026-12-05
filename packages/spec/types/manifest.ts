@@ -304,16 +304,12 @@ export interface Manifest {
     };
   };
   /**
-   * The rooms it listens to, from the host and other threads, shown at install like any permission. `{orb}` is filled in when its sandbox starts.
+   * The rooms it listens to, from the host and other threads, shown at install like any permission.
    */
   listens?: {
     room: string;
     last: number;
   }[];
-  /**
-   * The tools of other threads it calls, shown at install like any permission.
-   */
-  calls?: string[];
   /**
    * Panels, and journal entry types of its own. A thread never adds blocks to the composer: a strategy connects to a thread through [a connection](/reference/composer/connections).
    */

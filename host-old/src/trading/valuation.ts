@@ -67,7 +67,18 @@ function chosenSource(db: Database) {
 /** The simulated thread that prices made-up money: its own orb's, or its sector's, or with neither to go by, the only one. Two are a guess, which isn't ours to make. */
 function paperVenue(db: Database, on: { orbId?: number | undefined; sectorId?: number | undefined } = {}) {
   const quoting = (r: Release | null) => !!r && isSimulated(r.manifest) && servesQuotes(r.manifest);
-  const on_ = on.orbId !== undefined ? rows(z.object({ release_hash: z.string() }), db.query("SELECT release_hash FROM threads WHERE orb_id = ? AND state = 'attached'").all(on.orbId)) : on.sectorId !== undefined ? rows(z.object({ release_hash: z.string() }), db.query("SELECT t.release_hash FROM threads t JOIN orbs o ON o.id = t.orb_id WHERE o.sector_id = ? AND t.state = 'attached'").all(on.sectorId)) : [];
+  const on_ =
+    on.orbId !== undefined
+      ? rows(
+          z.object({ release_hash: z.string() }),
+          db.query("SELECT i.release_hash FROM orbs o JOIN instances i ON i.id = o.instance_id WHERE o.id = ? AND i.state = 'attached'").all(on.orbId),
+        )
+      : on.sectorId !== undefined
+        ? rows(
+            z.object({ release_hash: z.string() }),
+            db.query("SELECT i.release_hash FROM instances i WHERE i.sector_id = ? AND i.state = 'attached'").all(on.sectorId),
+          )
+        : [];
   const near = [...new Set(on_.map((t) => t.release_hash))].map((hash) => byHash(db, hash)).filter(quoting);
   if (near.length === 1) return near[0]!;
   if (near.length > 1) throw new NoValue(`more than one paper venue serves quotes here: ${near.map((v) => v!.manifest.name).join(", ")}`);
@@ -149,7 +160,7 @@ export function createValuation(deps: { db: () => Database | null; sandboxes: Pi
       const source = release.manifest.name;
       let reply: unknown;
       try {
-        reply = await deps.sandboxes.ask({ release_hash: release.hash, thread: source, orb_id: 0, sector_id: 0 }, "quote", { assets: [asset, USD.asset], ...(o.at === undefined ? {} : { at: o.at }) }, { ...(deps.timeoutMs === undefined ? {} : { timeoutMs: deps.timeoutMs }) });
+        reply = await deps.sandboxes.ask({ kind: "public", release_hash: release.hash, thread: source }, "quote", { assets: [asset, USD.asset], ...(o.at === undefined ? {} : { at: o.at }) }, { ...(deps.timeoutMs === undefined ? {} : { timeoutMs: deps.timeoutMs }) });
       } catch (error) {
         throw new NoValue(`${source} can't be asked for a price: ${(error as Error).message}`);
       }
@@ -172,7 +183,7 @@ export function createValuation(deps: { db: () => Database | null; sandboxes: Pi
       let reply: unknown;
       try {
         reply = await deps.sandboxes.ask(
-          { release_hash: release.hash, thread: source, orb_id: 0, sector_id: 0 },
+          { kind: "public", release_hash: release.hash, thread: source },
           "quotes",
           { lists: unique.map((a) => [a, USD.asset]), ...(o.at === undefined ? {} : { at: o.at }) },
           { ...(deps.timeoutMs === undefined ? {} : { timeoutMs: deps.timeoutMs }) },

@@ -30,7 +30,7 @@ function world(net = NET) {
   db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'live', 'active', ?)", [now]);
   db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o1', 'paper-net', 'Main', 'connected', ?)", [now]);
   db.run("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('rel-a', 'fault-dex', '1.0.0', ?, 'installed', ?)", [MANIFEST, now]);
-  db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, 'rel-a', 'fault-dex', 'network', 'attached', ?)", [now]);
+  db.run("INSERT INTO instances (id, sector_id, thread, release_hash, state, created_at) VALUES (1, (SELECT sector_id FROM orbs WHERE id = 1), 'fault-dex', 'rel-a', 'attached', ?)", [now]); db.run("UPDATE orbs SET instance_id = 1 WHERE id = 1");
   db.run("INSERT INTO missions (id, sector_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 'composer', 'live', 'c-m1', 'x', ?)", [now]);
   const trade = { spot: { assets: ASSETS, side: "buy", qty: GROSS, type: "market" } };
   db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('act_e1', 1, 1, 1, 1, 'trade', ?, 'act_e1', 'done', 'composer', ?)", [JSON.stringify(trade), now]);

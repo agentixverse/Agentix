@@ -40,11 +40,14 @@ function memory() {
   const db = new Database(":memory:", { strict: true });
   migrate(db);
   db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c', 'S', 'paper', 'active', 1)");
-  for (const id of [1, 2]) db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (?, 1, ?, 'n', 'o', 'connected', 1)", [id, `c${id}`]);
+  for (const id of [1, 2]) {
+    db.run("INSERT INTO instances (id, sector_id, thread, release_hash, state, created_at) VALUES (?, 1, 'a-net', 'h', 'attached', 1)", [id]);
+    db.run("INSERT INTO orbs (id, sector_id, instance_id, command_id, network, name, state, created_at) VALUES (?, 1, ?, ?, 'n', 'o', 'connected', 1)", [id, id, `c${id}`]);
+  }
   return db;
 }
 const store = (db: Database, key: Buffer | null = KEY) => createSecrets({ db: () => db, masterKey: async () => key });
-const A = { thread: "a-net", orb_id: 1 };
+const A = { instance_id: 1 };
 
 describe("the store", () => {
   test("it gives back what went in, replaces it, lists names, and forgets", async () => {
@@ -73,7 +76,7 @@ describe("the store", () => {
     const s = store(db);
     await s.put(A, "one", MARKER);
     await s.put(A, "two", MARKER);
-    const rows = db.query("SELECT value FROM secrets").all() as { value: Uint8Array }[];
+    const rows = db.query("SELECT value FROM instance_secrets").all() as { value: Uint8Array }[];
     for (const r of rows) expect(Buffer.from(r.value).toString("latin1")).not.toContain(MARKER);
     // What's sealed differs, past its nonce and tag, so a repeated value can't be spotted.
     const sealed = (r: { value: Uint8Array }) => Buffer.from(r.value).subarray(28);
@@ -81,13 +84,12 @@ describe("the store", () => {
   });
 
   test.each([
-    ["another thread", { thread: "b-net", orb_id: 1 }, "k"],
-    ["another orb", { thread: "a-net", orb_id: 2 }, "k"],
+    ["another instance", { instance_id: 2 }, "k"],
     ["another name", A, "other"],
   ])("a row moved to %s can't be read, and says so", async (_n, to, name) => {
     const db = memory();
     await store(db).put(A, "k", MARKER);
-    db.run("UPDATE secrets SET thread = ?, orb_id = ?, name = ?", [to.thread, to.orb_id, name]);
+    db.run("UPDATE instance_secrets SET instance_id = ?, name = ?", [to.instance_id, name]);
     await expect(store(db).get(to, name)).rejects.toThrow("can't be decrypted");
   });
 
@@ -100,10 +102,10 @@ describe("the store", () => {
   test("a tampered row says so", async () => {
     const db = memory();
     await store(db).put(A, "k", MARKER);
-    const { value } = db.query("SELECT value FROM secrets").get() as { value: Uint8Array };
+    const { value } = db.query("SELECT value FROM instance_secrets").get() as { value: Uint8Array };
     const bad = Buffer.from(value);
     bad[bad.length - 1]! ^= 1;
-    db.query("UPDATE secrets SET value = ?").run(bad);
+    db.query("UPDATE instance_secrets SET value = ?").run(bad);
     await expect(store(db).get(A, "k")).rejects.toThrow("can't be decrypted");
   });
 
@@ -120,7 +122,7 @@ describe("the store", () => {
   ])("%s is refused, and nothing is stored", async (_n, name, value, says) => {
     const db = memory();
     await expect(store(db).put(A, name, value)).rejects.toThrow(says);
-    expect((db.query("SELECT COUNT(*) AS n FROM secrets").get() as { n: number }).n).toBe(0);
+    expect((db.query("SELECT COUNT(*) AS n FROM instance_secrets").get() as { n: number }).n).toBe(0);
   });
 
   test("the limits fit: a value at its limit, up to the total, and replacing one counts only once", async () => {
@@ -131,7 +133,7 @@ describe("the store", () => {
     for (let i = 0; i < fits; i++) await s.put(A, `k${i}`, big);
     await s.put(A, "k0", big); // replacing, still within it
     await expect(s.put(A, "one-more", "v")).rejects.toThrow("at most");
-    await s.put({ ...A, thread: "b-net" }, "other", big); // another thread has its own
+    await s.put({ instance_id: 2 }, "other", big); // another instance has its own
   });
 
   test("a refusal never repeats the value", async () => {
@@ -193,7 +195,10 @@ function world(mode: "paper" | "live" = "paper") {
   const { sector } = createSector(db, { command_id: "sector-1", name: "S", mode });
   for (const name of ["keeper-net", "other-net", "plain-net"]) installSectorThread(db, sector.id, name);
   const orb = (name: string, network = "keeper-net") => createOrb(db, { command_id: `orb-cmd-${name}`, sector_id: sector.id, name, network, starting: [{ amount: "1", asset: "paper:usdc", decimals: 6 }] }).orb.id;
-  const ask = (thread: string, orbId: number, args: Record<string, string>) => sb.ask({ thread, orb_id: orbId, sector_id: sector.id, release_hash: installedRelease(db, thread)!.hash }, "do", args) as Promise<any>;
+  const ask = (thread: string, orbId: number, args: Record<string, string>) => {
+    const inst = db.query<{ instance_id: number }, [number]>("SELECT instance_id FROM orbs WHERE id = ?").get(orbId)!;
+    return sb.ask({ kind: "instance", instance_id: inst.instance_id, thread, orb_id: orbId, sector_id: sector.id, release_hash: installedRelease(db, thread)!.hash }, "do", args) as Promise<any>;
+  };
   return { sb, db, orb, ask };
 }
 

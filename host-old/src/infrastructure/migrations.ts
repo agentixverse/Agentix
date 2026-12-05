@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
-import { row, rows } from "@agentix/kernel";
+import { canonicalHash, row, rows } from "@agentix/kernel";
 
 export type Migration = {
   id: string;
@@ -1711,6 +1711,292 @@ export const MIGRATIONS: Migration[] = [
       const fkErrors = db.query("PRAGMA foreign_key_check").all();
       if (fkErrors.length > 0) {
         throw new Error(`0050-hsk-orders-and-request-id: foreign_key_check failed: ${JSON.stringify(fkErrors)}`);
+      }
+    },
+  },
+  {
+    id: "0051-instances-and-bindings",
+    // Step 12.6b: unify thread execution identity under `instances(id)`, replace `deployment_lanes`
+    // with `deployment_bindings`, move `secrets` -> `instance_secrets` (with `legacy_aad` for
+    // startup/lazy AES-256-GCM reseal) and `thread_storage` -> `instance_storage`, repoint
+    // `actions.thread_id` FK to `instances(id)`, rewrite numeric orb IDs in saved strategy files,
+    // and keep `sector_threads` unchanged.
+    sql: `
+      PRAGMA defer_foreign_keys = ON;
+
+      CREATE TABLE instances (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        sector_id    INTEGER NOT NULL REFERENCES sectors (id),
+        thread       TEXT NOT NULL,
+        release_hash TEXT NOT NULL,
+        state        TEXT NOT NULL CHECK (state IN ('attached', 'detached')),
+        created_at   INTEGER NOT NULL
+      ) STRICT;
+
+      ALTER TABLE orbs ADD COLUMN instance_id INTEGER REFERENCES instances (id);
+
+      CREATE TABLE deployment_bindings (
+        deployment_id INTEGER NOT NULL REFERENCES deployments (id),
+        handle        TEXT NOT NULL,
+        instance_id   INTEGER NOT NULL REFERENCES instances (id),
+        stopped_at    INTEGER,
+        PRIMARY KEY (deployment_id, handle)
+      ) STRICT;
+
+      CREATE TABLE instance_secrets (
+        instance_id INTEGER NOT NULL REFERENCES instances (id),
+        name        TEXT NOT NULL,
+        value       BLOB NOT NULL,
+        size        INTEGER NOT NULL,
+        legacy_aad  TEXT,
+        updated_at  INTEGER NOT NULL,
+        PRIMARY KEY (instance_id, name)
+      ) STRICT;
+
+      CREATE TABLE instance_storage (
+        instance_id INTEGER NOT NULL REFERENCES instances (id),
+        data        TEXT NOT NULL,
+        version     INTEGER NOT NULL DEFAULT 1,
+        updated_at  INTEGER NOT NULL,
+        PRIMARY KEY (instance_id)
+      ) STRICT;
+
+      -- 1. Migrate every row of threads into instances, preserving exact threads.id as instances.id.
+      INSERT INTO instances (id, sector_id, thread, release_hash, state, created_at)
+      SELECT t.id, o.sector_id, t.name, t.release_hash, t.state, t.created_at
+      FROM threads t
+      JOIN orbs o ON o.id = t.orb_id;
+
+      UPDATE orbs
+      SET instance_id = (
+        SELECT t.id FROM threads t
+        WHERE t.orb_id = orbs.id AND t.role = 'network' AND t.state = 'attached'
+        ORDER BY t.id DESC LIMIT 1
+      );
+
+      -- 2. Create instances for every installed data thread in sector_threads.
+      INSERT INTO instances (sector_id, thread, release_hash, state, created_at)
+      SELECT
+        st.sector_id,
+        st.name,
+        COALESCE(
+          (SELECT tr.hash FROM thread_registry tr WHERE tr.name = st.name AND tr.state = 'installed' ORDER BY tr.id DESC LIMIT 1),
+          (SELECT tr.hash FROM thread_registry tr WHERE tr.name = st.name ORDER BY tr.id DESC LIMIT 1),
+          ''
+        ),
+        'attached',
+        st.installed_at
+      FROM sector_threads st
+      WHERE st.state = 'installed'
+        AND COALESCE(
+          (SELECT json_extract(tr.manifest, '$.kind') FROM thread_registry tr WHERE tr.name = st.name AND tr.state = 'installed' ORDER BY tr.id DESC LIMIT 1),
+          (SELECT json_extract(tr.manifest, '$.kind') FROM thread_registry tr WHERE tr.name = st.name ORDER BY tr.id DESC LIMIT 1),
+          'data'
+        ) != 'network';
+
+      -- 3. Rebuild actions so actions.thread_id references instances(id).
+      CREATE TEMP TABLE actions_was_0051 AS SELECT * FROM actions;
+      DROP TABLE actions;
+      CREATE TABLE actions (
+        id            TEXT PRIMARY KEY,
+        sector_id     INTEGER NOT NULL REFERENCES sectors (id),
+        orb_id        INTEGER NOT NULL REFERENCES orbs (id),
+        mission_id    INTEGER REFERENCES missions (id),
+        thread_id     INTEGER NOT NULL REFERENCES instances (id),
+        kind          TEXT NOT NULL,
+        target_id     TEXT REFERENCES actions (id),
+        trade         TEXT,
+        usd           REAL NOT NULL DEFAULT 0,
+        trade_id      TEXT NOT NULL,
+        state         TEXT NOT NULL CHECK (state IN ('requested', 'sent', 'unknown', 'resting', 'done', 'failed')),
+        started_by    TEXT NOT NULL,
+        mismatches    INTEGER NOT NULL DEFAULT 0,
+        reason        TEXT,
+        created_at    INTEGER NOT NULL,
+        ask_id        TEXT,
+        ask_to        TEXT,
+        ask_sell      TEXT,
+        ask_stop      TEXT,
+        decided_price TEXT,
+        expect        TEXT,
+        ask_block     TEXT,
+        resting_at    INTEGER,
+        limits        TEXT
+      ) STRICT;
+      INSERT INTO actions (
+        id, sector_id, orb_id, mission_id, thread_id, kind, target_id, trade, usd, trade_id,
+        state, started_by, mismatches, reason, created_at,
+        ask_id, ask_to, ask_sell, ask_stop, decided_price, expect, ask_block, resting_at, limits
+      )
+      SELECT
+        id, sector_id, orb_id, mission_id, thread_id, kind, target_id, trade, usd, trade_id,
+        state, started_by, mismatches, reason, created_at,
+        ask_id, ask_to, ask_sell, ask_stop, decided_price, expect, ask_block, resting_at, limits
+      FROM actions_was_0051;
+      DROP TABLE actions_was_0051;
+      CREATE INDEX actions_by_mission ON actions (mission_id);
+      CREATE INDEX actions_by_state ON actions (state);
+      CREATE UNIQUE INDEX actions_by_ask ON actions (mission_id, ask_id, trade_id) WHERE ask_id IS NOT NULL AND kind != 'cancel';
+      CREATE TRIGGER action_final_stays BEFORE UPDATE OF state ON actions
+      WHEN OLD.state IN ('done', 'failed') BEGIN SELECT RAISE(ABORT, 'done and failed are final'); END;
+
+      -- 4. Copy secrets -> instance_secrets with legacy_aad for boot/lazy reseal.
+      INSERT OR IGNORE INTO instance_secrets (instance_id, name, value, size, legacy_aad, updated_at)
+      SELECT
+        COALESCE(
+          o.instance_id,
+          (SELECT t.id FROM threads t WHERE t.orb_id = s.orb_id AND t.name = s.thread ORDER BY t.id DESC LIMIT 1)
+        ),
+        s.name,
+        s.value,
+        s.size,
+        json_array(s.thread, s.orb_id, s.name),
+        s.set_at
+      FROM secrets s
+      LEFT JOIN orbs o ON o.id = s.orb_id
+      WHERE COALESCE(
+        o.instance_id,
+        (SELECT t.id FROM threads t WHERE t.orb_id = s.orb_id AND t.name = s.thread ORDER BY t.id DESC LIMIT 1)
+      ) IS NOT NULL;
+
+      -- 5. Copy thread_storage -> instance_storage (skipping orphan orb_id = 0 rows).
+      INSERT OR IGNORE INTO instance_storage (instance_id, data, version, updated_at)
+      SELECT
+        COALESCE(
+          o.instance_id,
+          (SELECT t.id FROM threads t WHERE t.orb_id = ts.orb_id AND t.name = ts.thread ORDER BY t.id DESC LIMIT 1)
+        ),
+        ts.data,
+        ts.version,
+        ts.updated_at
+      FROM thread_storage ts
+      LEFT JOIN orbs o ON o.id = ts.orb_id
+      WHERE COALESCE(
+        o.instance_id,
+        (SELECT t.id FROM threads t WHERE t.orb_id = ts.orb_id AND t.name = ts.thread ORDER BY t.id DESC LIMIT 1)
+      ) IS NOT NULL;
+
+      -- 6. Copy deployment_lanes -> deployment_bindings.
+      INSERT OR IGNORE INTO deployment_bindings (deployment_id, handle, instance_id, stopped_at)
+      SELECT dl.deployment_id, dl.connection, o.instance_id, dl.stopped_at
+      FROM deployment_lanes dl
+      JOIN orbs o ON o.id = dl.orb_id
+      WHERE o.instance_id IS NOT NULL;
+
+      -- 7. Drop legacy tables.
+      DROP TABLE threads;
+      DROP TABLE deployment_lanes;
+      DROP TABLE secrets;
+      DROP TABLE thread_storage;
+    `,
+    verify(db) {
+      // Backfill data-thread deployment_bindings from deployments.file
+      const deps = db
+        .query<{ id: number; sector_id: number; file: string | null }, []>(
+          "SELECT id, sector_id, file FROM deployments WHERE file IS NOT NULL",
+        )
+        .all();
+      const findDataInstance = db.query<{ id: number }, [number, string]>(
+        "SELECT id FROM instances WHERE sector_id = ? AND thread = ? AND state = 'attached' ORDER BY id DESC LIMIT 1",
+      );
+      const insertBinding = db.query(
+        "INSERT OR IGNORE INTO deployment_bindings (deployment_id, handle, instance_id) VALUES (?, ?, ?)",
+      );
+      const findOrbThread = db.query<{ thread: string }, [number]>(
+        "SELECT i.thread FROM orbs o JOIN instances i ON i.id = o.instance_id WHERE o.id = ?",
+      );
+
+      const UsesDoc = z.looseObject({
+        uses: z.record(z.string(), z.looseObject({ orb: z.unknown().optional(), thread: z.unknown().optional() })).optional(),
+      });
+      const rewriteFileOrbs = (raw: string): { changed: boolean; file: string } => {
+        try {
+          const parsed = UsesDoc.safeParse(JSON.parse(raw));
+          if (!parsed.success || !parsed.data.uses) return { changed: false, file: raw };
+          let changed = false;
+          for (const entry of Object.values(parsed.data.uses)) {
+            if (typeof entry.orb === "number" && Number.isInteger(entry.orb)) {
+              const found = findOrbThread.get(entry.orb);
+              if (found) {
+                entry.orb = found.thread;
+                changed = true;
+              }
+            }
+          }
+          return changed ? { changed: true, file: JSON.stringify(parsed.data) } : { changed: false, file: raw };
+        } catch {
+          return { changed: false, file: raw };
+        }
+      };
+
+      for (const dep of deps) {
+        if (!dep.file) continue;
+        try {
+          const parsed = UsesDoc.safeParse(JSON.parse(dep.file));
+          if (parsed.success && parsed.data.uses) {
+            for (const [handle, entry] of Object.entries(parsed.data.uses)) {
+              if (typeof entry.thread === "string") {
+                const inst = findDataInstance.get(dep.sector_id, entry.thread);
+                if (inst) insertBinding.run(dep.id, handle, inst.id);
+              }
+            }
+          }
+        } catch {
+          // ignore malformed legacy file
+        }
+        const rewritten = rewriteFileOrbs(dep.file);
+        if (rewritten.changed) {
+          db.query("UPDATE deployments SET file = ? WHERE id = ?").run(rewritten.file, dep.id);
+        }
+      }
+
+      // Rewrite any template_versions.file with numeric uses.<k>.orb and recompute hash.
+      const versions = db
+        .query<{ id: number; file: string | null }, []>(
+          "SELECT id, file FROM template_versions WHERE file IS NOT NULL",
+        )
+        .all();
+      const toRewrite: { id: number; file: string; hash: string }[] = [];
+      for (const v of versions) {
+        if (!v.file) continue;
+        const rewritten = rewriteFileOrbs(v.file);
+        if (rewritten.changed) {
+          toRewrite.push({ id: v.id, file: rewritten.file, hash: canonicalHash(JSON.parse(rewritten.file)) });
+        }
+      }
+      if (toRewrite.length > 0) {
+        db.run("DROP TRIGGER IF EXISTS versions_are_fixed");
+        const updateVersion = db.query("UPDATE template_versions SET file = ?, hash = ? WHERE id = ?");
+        for (const v of toRewrite) updateVersion.run(v.file, v.hash, v.id);
+        db.run(
+          "CREATE TRIGGER versions_are_fixed BEFORE UPDATE ON template_versions BEGIN SELECT RAISE(ABORT, 'a template version never changes'); END",
+        );
+      }
+
+      hasColumns(db, "instances", ["id", "sector_id", "thread", "release_hash", "state", "created_at"]);
+      hasColumns(db, "orbs", ["instance_id"]);
+      hasColumns(db, "deployment_bindings", ["deployment_id", "handle", "instance_id", "stopped_at"]);
+      hasColumns(db, "instance_secrets", ["instance_id", "name", "value", "size", "legacy_aad", "updated_at"]);
+      hasColumns(db, "instance_storage", ["instance_id", "data", "version", "updated_at"]);
+      hasColumns(db, "actions", ["id", "thread_id", "ask_id", "limits"]);
+
+      for (const dropped of ["threads", "deployment_lanes", "secrets", "thread_storage"]) {
+        const exists = db
+          .query<{ name: string }, [string]>("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?")
+          .get(dropped);
+        if (exists) throw new Error(`0051-instances-and-bindings: table ${dropped} was not dropped`);
+      }
+
+      if (!db.query("SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = 'action_final_stays'").get()) {
+        throw new Error("0051-instances-and-bindings: action_final_stays trigger missing");
+      }
+      if (!db.query("SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = 'versions_are_fixed'").get()) {
+        throw new Error("0051-instances-and-bindings: versions_are_fixed trigger missing");
+      }
+
+      const fkErrors = db.query("PRAGMA foreign_key_check").all();
+      if (fkErrors.length > 0) {
+        throw new Error(`0051-instances-and-bindings: foreign_key_check failed: ${JSON.stringify(fkErrors)}`);
       }
     },
   },

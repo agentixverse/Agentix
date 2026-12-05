@@ -146,14 +146,6 @@ export function runPureTool(toolKey: string, input: unknown): PureToolResult | n
   return null;
 }
 
-/** Resolves a `uses` capability handle (`scope`) to its backing thread/orb name. */
-export function resolveThreadFromUses(scope: string, uses?: UsesMap): string {
-  const entry = uses?.[scope];
-  if (entry?.thread) return entry.thread;
-  if (entry?.orb) return entry.orb;
-  return scope;
-}
-
 /** Parse a `$ref` string like `"p0"`, `"p0.value"`, `"p0[0]"`, or `"p0/0/close"` into base node id + path segments. */
 function parseRefPath(ref: string): { id: string; segments: string[] } {
   const match = /^(p[0-9]+)(.*)$/.exec(ref);
@@ -326,8 +318,7 @@ export async function runGatherPlan(
         continue;
       }
       const jobs = resolvedItems.map((el) => resolveValue(template, results, { active: true, value: el }));
-      const thread = resolveThreadFromUses(scope, uses);
-      const reply = await invoke(thread, tool, { jobs });
+      const reply = await invoke(scope, tool, { jobs });
       if ("error" in reply) {
         results.set(id, { error: reply.error });
       } else {
@@ -342,8 +333,7 @@ export async function runGatherPlan(
       throw new Error(`gather plan exceeds maximum of ${MAX_PURE_CALLS_PER_CYCLE} pure calls per cycle`);
     }
     const resolvedInput = resolveValue(node.input, results);
-    const thread = resolveThreadFromUses(node.scope, uses);
-    const reply = await invoke(thread, node.tool, resolvedInput);
+    const reply = await invoke(node.scope, node.tool, resolvedInput);
     if ("error" in reply) {
       results.set(id, { error: reply.error });
     } else {

@@ -1032,7 +1032,7 @@ Gone after this step:
 
 **Sub-steps.** Each is its own commit, with its tests run one file at a time and logged under `context/reports/12.6<x>-*.log`. The full suite runs once, at the end of 12.6e.
 - [x] **12.6a, the `hsk-chain` order book.** Worker 4: the kit's `record()`, `hsk-chain`, `binance-testnet`, `truemarkets-uat`, the provider's caller-supplied id. Worker 3: `wallet_sends.request_id`, `getCallsStatus` by it, and the migration that splits the old row. Ships now; doesn't wait on decision 71.
-- [ ] **12.6b, the data, the resolver and secrets.** Worker 3:
+- [x] **12.6b, the data, the resolver and secrets.** Worker 3:
   - the migration (instances, bindings, instance secrets with the startup re-encryption, instance storage, the `actions` rebuild);
   - instances written where orbs are made and threads installed;
   - `followInstalled` moving `instances.release_hash`;
@@ -1465,7 +1465,7 @@ What is built, how you reach it today, and which step finishes it. A row leaves 
 | Installing and trusting a release | `GET /threads`, `POST /threads/:id/trust`, `POST /threads/:id/decline`, `GET /threads/:id/ui/:sub` | the install view: account sentence, reads, `hosts`, scan flags, updates that wait | 9.2d |
 | A thread's page | `GET /threads/:id/docs` | README, CHANGELOG and icon read from the hash-checked files; the screen renders markdown without HTML or remote images. Still owes: images from the release's own files in a README | 9.2d |
 | Revoking a release | `POST /threads/:id/revoke` | A revoke of a real position on the testnet | 9.6a |
-| Secrets | `PUT /orbs/:id/secrets/:sub`, `GET /orbs/:id/secrets` | replaced by `/instances/:id/secrets` for both orbs and data threads (12.6b); the app's own field asked for by a `connect` panel (13.4); `:sub` renamed `:name`, as `secrets.mdx` writes it | 12.6, 13.4 |
+| Secrets | `PUT /instances/:id/secrets/:sub`, `DELETE /instances/:id/secrets/:sub`, `GET /instances/:id/secrets` | the app's own field asked for by a `connect` panel (13.4); `:sub` renamed `:name`, as `secrets.mdx` writes it | 13.4 |
 | Your price source | `GET /price_source`, `PUT /price_source` | nothing: the price-source screen, and the cleared-source sentence on revoke | — |
 | Values and balances | `POST /sectors/:id/value`, `GET /sectors/:id/value`, `GET /orbs/:id/value`, `GET /orbs/:id/balances`, `GET /sectors/:id/figures` | nothing: the views in USD with `as_of` and coverage (8.1a) and the same sums at the door (8.1b) are built, and the dashboard's six figures draw them (9.2b) | — |
 | The journal | `GET /sectors/:id/journal`, `GET /sectors/:id/stream`, `GET /missions/:id/journal`, `POST /journal/:id/feedback` | the mission on every entry, the story entries, a room per mission, and the journal as the scout's only memory. Truthful views over it | 6.7a, 6.7b, 8.1a |

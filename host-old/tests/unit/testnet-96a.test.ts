@@ -169,7 +169,7 @@ describe("9.6a Row 1: thirty live entries for default slippage and delay + metri
     migrate(db);
     db.exec("PRAGMA foreign_keys = OFF");
     db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'live', 'live', 'active', '{}', 's1', 'h1', 1)").run();
-    db.query("INSERT INTO threads (id, orb_id, name, release_hash, role, state, created_at) VALUES (1, 1, 'binance-testnet', 'h', 'network', 'attached', 1)").run();
+    db.run("INSERT INTO instances (id, sector_id, thread, release_hash, state, created_at) VALUES (1, 1, 'binance-testnet', 'h', 'attached', 1)"); db.run("UPDATE orbs SET instance_id = 1 WHERE id = 1");
     db.query("INSERT INTO deployments (id, sector_id, version_id, trade, interval, state, sources, command_id, command_hash, created_at) VALUES (1, 1, 1, ?, '1m', 'deployed', '{}', 'd1', 'hd1', 1)").run(
       JSON.stringify({ spot: { assets: PAIR, side: "buy", qty: QTY, type: "market" } }),
     );

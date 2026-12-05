@@ -23,7 +23,7 @@ function setupDb() {
   const manifest = Manifest.parse(JSON.parse(readFileSync(join(THREADS_DIR, "paper-net/agx.json"), "utf8")));
   const hash = sha256("paper-net-batch-test");
   admit(db, manifest, {}, hash, () => {});
-  db.run("INSERT INTO threads (orb_id, release_hash, name, role, state, created_at) VALUES (1, ?, 'paper-net', 'network', 'attached', 1)", [hash]);
+  db.run("INSERT INTO instances (id, sector_id, thread, release_hash, state, created_at) VALUES (1, 1, 'paper-net', ?, 'attached', 1)", [hash]); db.run("UPDATE orbs SET instance_id = 1 WHERE id = 1");
   return db;
 }
 

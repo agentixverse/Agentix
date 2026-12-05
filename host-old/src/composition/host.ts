@@ -293,7 +293,15 @@ export function createHost(config: Config, deps: Deps = {}) {
     const walletProvider = hostSign.buildWalletProvider();
     const sb = createSandboxes({ ...(deps.masterKey ? { secrets: createSecrets({ db: () => db, masterKey: deps.masterKey }) } : {}), devMode: config.devMode, dataDir: config.dataDir, db: () => db, log, idleMs: deps.blockIdleMs, gates, kit: { rooms: rm, tools: () => tools, declared: () => declaredRooms(db) }, walletProvider, invocations: walletInvocations, onHealth: (s, bad) => trading?.healthChanged(s, bad), onThreadSaid: (s, kind, standing) => trading?.threadSaid(s, kind, standing) });
     sandboxes = sb;
-    tools = createTools({ tool: (name, orb) => declaredTool(db, name, orb), deliver: (t, orb, input, deadline) => deliverTool(db, sb, t, orb, input, deadline), gates, log });
+    void sb.secrets
+      .resealLegacySecrets()
+      .then((r) => {
+        if (r.resealed > 0 || r.failed > 0) log("secrets.reseal", r);
+      })
+      .catch((err) => {
+        log("secrets.reseal_skipped", { reason: err instanceof Error ? err.message : String(err) });
+      });
+    tools = createTools({ tool: (name, target) => declaredTool(db, name, target), deliver: (t, target, input, deadline) => deliverTool(db, sb, t, target, input, deadline), gates, log });
     const reading = deps.callTimeoutMs === undefined ? {} : { timeoutMs: deps.callTimeoutMs };
     const valuation = createValuation({ db: () => db, sandboxes: sb, timeoutMs: deps.callTimeoutMs });
     valuation_ = valuation;
@@ -567,7 +575,16 @@ export function createHost(config: Config, deps: Deps = {}) {
     const versionId = ran[0]!.version_id!;
     const firstOrb = z.object({ orb_id: z.number() }).safeParse(Object.values(dep.lanes)[0]).data?.orb_id;
     if (firstOrb == null) throw new Refusal(400, `deployment ${deploymentId} has no lane to retest on`);
-    const stopped = row(z.object({ connection: z.string(), orb_id: z.number(), stopped_at: z.number() }), d.query("SELECT connection, orb_id, stopped_at FROM deployment_lanes WHERE deployment_id = ? AND stopped_at IS NOT NULL AND stopped_at >= ? AND stopped_at < ? LIMIT 1").get(deploymentId, from, to));
+    const stopped = row(
+      z.object({ connection: z.string(), orb_id: z.number(), stopped_at: z.number() }),
+      d
+        .query(
+          `SELECT b.handle AS connection, o.id AS orb_id, b.stopped_at
+           FROM deployment_bindings b JOIN orbs o ON o.instance_id = b.instance_id
+           WHERE b.deployment_id = ? AND b.stopped_at IS NOT NULL AND b.stopped_at >= ? AND b.stopped_at < ? LIMIT 1`,
+        )
+        .get(deploymentId, from, to),
+    );
     if (stopped) throw new Refusal(400, `deployment ${deploymentId}'s lane ${stopped.connection} on orb ${stopped.orb_id} was stopped at ${stopped.stopped_at}, inside that window, so the comparison can't cover it`);
     const thread = threadForOrb(d, firstOrb).name;
     // No orb_id: the comparison replays recorded history only, reading no live statement and raising no kill.
@@ -728,7 +745,7 @@ export function createHost(config: Config, deps: Deps = {}) {
       const storedSetup = readSetup(row(z.object({ setup: z.string() }), d.query("SELECT setup FROM tests WHERE id = ?").get(withScout.test_id))!.setup);
       let answered: Instrument | null = null;
       try {
-        answered = Instrument.nullable().parse(await sb.instrument({ release_hash: storedSetup.release_hash, thread: storedSetup.thread, orb_id: 0, sector_id: 0 }, readTrade(storedSetup.trade).ticket.assets));
+        answered = Instrument.nullable().parse(await sb.instrument({ kind: "public", release_hash: storedSetup.release_hash, thread: storedSetup.thread }, readTrade(storedSetup.trade).ticket.assets));
         if (stopRequested) throw new Refusal(409, `compare's test ${withScout.test_id} shut down`);
       } catch (error) {
         // A shutdown 409 is not a missing instrument: it settles the comparison, not a refusal to price.

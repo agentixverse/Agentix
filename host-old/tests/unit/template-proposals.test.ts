@@ -62,8 +62,8 @@ function world(): Database {
   );
   admit(db, releaseManifest(), {}, sha256("test-1.0.0"), () => {});
   installedRelease(db, "test");
-  db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, ?, 'test', 'network', 'attached', ?)", [sha256("test-1.0.0"), now]);
-  db.run("INSERT INTO deployment_lanes (deployment_id, connection, orb_id) VALUES (1, 'main', 1)");
+  db.run("INSERT INTO instances (id, sector_id, thread, release_hash, state, created_at) VALUES (1, 1, 'test', ?, 'attached', ?)", [sha256("test-1.0.0"), now]); db.run("UPDATE orbs SET instance_id = 1 WHERE id = 1");
+  db.run("INSERT INTO deployment_bindings (deployment_id, handle, instance_id) VALUES (1, 'main', (SELECT instance_id FROM orbs WHERE id = 1))");
   const { surface, surface_hash } = installedSurface(db);
   const v = saveStrategyVersion(db, 1, strategyFile("base"));
   storeProgram(db, 1, v.file, surface, surface_hash);
@@ -225,7 +225,7 @@ describe("the upgrade offer", () => {
     db.run("INSERT INTO template_versions (id, template_id, hash, file, created_at) VALUES (1, 1, 'v-old', ?, ?)", [oldFile, now]);
     db.run("INSERT INTO template_versions (id, template_id, hash, file, created_at) VALUES (2, 1, 'v-new', ?, ?)", [newFile, now]);
     db.run("INSERT INTO deployments (id, sector_id, version_id, trade, interval, state, command_id, command_hash, created_at, file) VALUES (1, 1, 1, ?, '1m', 'deployed', 'c-d', 'h', ?, ?)", [JSON.stringify({ spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty: { amount: "5", asset: "paper:eth", decimals: 0 }, type: "market" } }), now, oldFile]);
-    db.run("INSERT INTO deployment_lanes (deployment_id, connection, orb_id, stopped_at) VALUES (1, 'venue', 1, NULL)");
+    db.run("INSERT INTO deployment_bindings (deployment_id, handle, instance_id, stopped_at) VALUES (1, 'venue', (SELECT instance_id FROM orbs WHERE id = 1), NULL)");
     // venue's lane names a thread the orb doesn't have (test): meetsLane refuses, naming it.
     expect(() => holdUpgrade(db, 1)).toThrow(/no attached thread test/);
   });

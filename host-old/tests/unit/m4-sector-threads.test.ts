@@ -133,7 +133,8 @@ describe("M4: a deployment's uses, at check and at deploy", () => {
     db.run("INSERT INTO templates (id, command_id, command_hash, name, created_at) VALUES (1, 'c-t', 'h', 'T', 1)");
     db.run("INSERT INTO template_versions (id, template_id, hash, file, created_at) VALUES (1, 1, 'v', ?, 1)", [versionFile]);
     admit(db, ext, {}, sha256("test-1.0.0"), () => {});
-    db.run("INSERT INTO threads (orb_id, release_hash, name, role, state, created_at) VALUES (1, ?, 'test', 'network', 'attached', 1)", [sha256("test-1.0.0")]);
+    const instId = (db.query("INSERT INTO instances (sector_id, thread, release_hash, state, created_at) VALUES (1, 'test', ?, 'attached', 1) RETURNING id").get(sha256("test-1.0.0")) as { id: number }).id;
+    db.run("UPDATE orbs SET instance_id = ? WHERE id = 1", [instId]);
     return db;
   }
   const create = (db: Database, cmd: string) => createDeployment(db, { command_id: cmd, version_id: 1, sector_id: 1, trade: TRADE, interval: "1m", file }, null).deployment;
@@ -228,6 +229,6 @@ describe("M4 step B: an orb's tools say which orb they are for (seq 266)", () =>
   });
 
   test("a data thread, on no orb, keeps From <thread>.", () => {
-    expect(fromWhere({ thread: "news", orb: 0, tools: [] })).toBe("From news.");
+    expect(fromWhere({ thread: "news", instanceId: 1, sectorId: 1, releaseHash: "h", orb: null, tools: [] })).toBe("From news.");
   });
 });

@@ -20,7 +20,7 @@ function world() {
   // One old row (no file) in each state that isn't stopped, ids 1 to 5; then an old stopped one, 6, and a file one, 7.
   const add = (id: number, state: string, file: string | null) => {
     db.run("INSERT INTO deployments (id, sector_id, version_id, trade, interval, state, file, command_id, command_hash, created_at) VALUES (?, 1, 1, '{}', '1m', ?, ?, ?, 'h', ?)", [id, state, file, `c-d${id}`, now]);
-    db.run("INSERT INTO deployment_lanes (deployment_id, connection, orb_id) VALUES (?, 'trade', 1)", [id]);
+    db.run("INSERT INTO deployment_bindings (deployment_id, handle, instance_id) VALUES (?, 'trade', (SELECT instance_id FROM orbs WHERE id = 1))", [id]);
   };
   STATES.forEach((state, i) => add(i + 1, state, null));
   add(6, "stopped", null);

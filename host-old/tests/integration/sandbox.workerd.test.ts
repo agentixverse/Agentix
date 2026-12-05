@@ -136,8 +136,14 @@ function createFreshWorld(extra?: (threads: string) => void, opts: { devMode?: b
     tools,
     logs,
     orb: (name) => createOrb(db, { command_id: `orb-cmd-${name}`, sector_id: sector.id, name, network: "probe-net" }).orb.id,
-    scope: (thread, orb) => ({ thread, orb_id: orb, sector_id: sector.id, release_hash: installedRelease(db, thread)!.hash }),
-    scope2: (thread, orb, sectorId) => ({ thread, orb_id: orb, sector_id: sectorId, release_hash: installedRelease(db, thread)!.hash }),
+    scope: (thread, orb) => {
+      const inst = db.query<{ instance_id: number | null }, [number]>("SELECT instance_id FROM orbs WHERE id = ?").get(orb);
+      return { kind: "instance", instance_id: inst?.instance_id ?? orb, thread, orb_id: orb, sector_id: sector.id, release_hash: installedRelease(db, thread)!.hash };
+    },
+    scope2: (thread, orb, sectorId) => {
+      const inst = db.query<{ instance_id: number | null }, [number]>("SELECT instance_id FROM orbs WHERE id = ?").get(orb);
+      return { kind: "instance", instance_id: inst?.instance_id ?? orb, thread, orb_id: orb, sector_id: sectorId, release_hash: installedRelease(db, thread)!.hash };
+    },
   };
   if (extra || opts.devMode || opts.isolated) worlds.push(w);
   return w;
@@ -199,7 +205,7 @@ describe("permissions bound what a thread can reach (16 F03)", () => {
     const w = world();
     const sector = w.db.query("SELECT id FROM sectors").get() as { id: number };
     const orb = w.db.query("INSERT INTO orbs (sector_id, command_id, network, name, state, created_at) VALUES (?, 'x-cmd-0001', 'bare', 'b', 'created', 1) RETURNING id").get(sector.id) as { id: number };
-    const scope = { thread: "bare-net", orb_id: orb.id, sector_id: sector.id, release_hash: installedRelease(w.db, "bare-net")!.hash };
+    const scope: Scope = { kind: "instance", instance_id: orb.id, thread: "bare-net", orb_id: orb.id, sector_id: sector.id, release_hash: installedRelease(w.db, "bare-net")!.hash };
     const env = (await w.sandboxes.call(scope, "probe_env", {})) as any;
     // KIT is the thread's own Durable Object, where its kit socket lives (build plan 6.2c): no way out.
     expect(env.keys).toEqual(["KIT", "SCOPE"]);
@@ -354,7 +360,7 @@ describe("a release is its bytes (16 F04)", () => {
     await w.sandboxes.stopFor(a);
     revoke("revoked");
     await expect(w.sandboxes.get(scope)).rejects.toThrow("you revoked your trust");
-    await expect(w.sandboxes.get({ ...scope, orb_id: 0 })).rejects.toBeInstanceOf(ThreadUnavailable);
+    await expect(w.sandboxes.get({ kind: "public", thread: scope.thread, release_hash: scope.release_hash })).rejects.toBeInstanceOf(ThreadUnavailable);
   });
 
   test("changing a stored release's code stops it starting", async () => {
@@ -517,7 +523,7 @@ describe("things at the same time", () => {
     const s = w.scope("probe-net", w.orb("a"));
     await w.sandboxes.call(s, "probe_host", { path: "/storage", method: "PUT", body: '{"kept":1}' });
     const before = await pidOf(w, s);
-    await w.sandboxes.stopFor(s.orb_id, s.thread);
+    await w.sandboxes.stopFor(s.orb_id!, s.thread);
     const r = (await w.sandboxes.call(s, "probe_host", { path: "/storage" })) as any;
     expect(JSON.parse(r.text)).toEqual({ kept: 1 });
     expect(await pidOf(w, s)).not.toBe(before);
@@ -580,7 +586,7 @@ const KIT_MANIFEST = {
   listens: [{ room: "clock.1s", last: 3 }],
   calls: ["probe-kit.double"],
 };
-const HOST = { host: true as const, orb: 0 };
+const HOST = { host: true as const, target: { kind: "public" as const, thread: "probe-kit", releaseHash: "" } };
 
 function kitWorld() {
   return world((threads) => writeThread(threads, "probe-kit", KIT_MANIFEST, KIT_THREAD));
@@ -695,7 +701,7 @@ describe("a thread on the kit, on a paper orb", () => {
     const statement = (await w.sandboxes.call(venue, "statement", {})) as any;
     expect(statement.balances.find((b: any) => b.asset === "paper:eth").amount).not.toBe("0");
     // Not a money route: the thread answers it.
-    expect(await w.tools.call("kit-net.double", { n: 5 }, { host: true, orb: orb.id })).toEqual({ n: 10 });
+    expect(await w.tools.call("kit-net.double", { n: 5 }, { host: true, target: { kind: "instance", instanceId: orb.instance_id!, sectorId: orb.sector_id, thread: "kit-net", releaseHash: orb.threads[0]!.release_hash, orbId: orb.id } })).toEqual({ n: 10 });
   });
 });
 

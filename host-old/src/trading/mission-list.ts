@@ -455,7 +455,13 @@ export async function missionsOfSector(db: Database, sectorId: number, valuation
         m.deployment_id !== null
           ? rows(
               z.object({ orb_id: z.number() }),
-              db.query("SELECT DISTINCT orb_id FROM deployment_lanes WHERE deployment_id = ? ORDER BY orb_id").all(m.deployment_id),
+              db
+                .query(
+                  `SELECT DISTINCT o.id AS orb_id FROM deployment_bindings b
+                   JOIN orbs o ON o.instance_id = b.instance_id
+                   WHERE b.deployment_id = ? ORDER BY o.id`,
+                )
+                .all(m.deployment_id),
             ).map((l) => l.orb_id)
           : [];
       const orb_ids = [...new Set([...actionOrbs, ...laneOrbs])].sort((a, b) => a - b);

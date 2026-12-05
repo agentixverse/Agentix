@@ -81,7 +81,7 @@ function setupDb(mode: "paper" | "live" = "paper") {
   });
   db.query("UPDATE orbs SET state = 'connected' WHERE id = ?").run(orb.id);
   const threadName = mode === "live" ? "live-net" : "oco-dex";
-  const threadId = (db.query("SELECT id FROM threads WHERE orb_id = ? AND name = ?").get(orb.id, threadName) as { id: number }).id;
+  const threadId = (db.query("SELECT i.id FROM orbs o JOIN instances i ON i.id = o.instance_id WHERE o.id = ? AND i.thread = ?").get(orb.id, threadName) as { id: number }).id;
   db.query("INSERT INTO missions (id, sector_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, ?, NULL, 'user', 'live', 'm1', 'hm1', 1)").run(sector.id);
   const buyTrade = { spot: { assets: PAIR, side: "buy", type: "market", qty: { amount: "100", asset: "paper:eth", decimals: 0 } } };
   db.query("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('e1', ?, ?, 1, ?, 'trade', ?, 'e1', 'done', 'user', 1)").run(sector.id, orb.id, threadId, JSON.stringify(buyTrade));
