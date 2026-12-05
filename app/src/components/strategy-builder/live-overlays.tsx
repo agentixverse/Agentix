@@ -133,6 +133,7 @@ export function LiveOverlays({
         onClose={onClose}
         doc={doc}
         check={check}
+        sectorId={sectorId}
         versionId={versionId}
         orbs={orbs}
         selectedOrbId={selectedOrbId}
@@ -274,6 +275,7 @@ function DeployModal({
   onClose,
   doc,
   check,
+  sectorId,
   versionId,
   orbs,
   selectedOrbId,
@@ -283,6 +285,7 @@ function DeployModal({
   onClose: () => void;
   doc: StrategyDoc;
   check: CheckAnswer | null;
+  sectorId?: number;
   versionId?: number;
   orbs: Orb[];
   selectedOrbId?: number;
@@ -351,13 +354,14 @@ function DeployModal({
     });
   }, [selectedOrbId, orbHandles, fittingByHandle, primaryHandle]);
 
-  const allHandlesBound = orbHandles.length === 0
-    ? Boolean(orbId)
+  const isDataOnly = orbHandles.length === 0;
+  const allHandlesBound = isDataOnly
+    ? Boolean(sectorId || orbId)
     : orbHandles.every((h) => Boolean(laneOrbs[h.handle]));
   const orb = orbs.find((o) => o.id === orbId);
   const secondaryOrb = secondaryOrbId ? orbs.find((o) => o.id === secondaryOrbId) : undefined;
   const orbNotReady = orb && (orb.state !== "connected" || !!orb.last_error);
-  const secondaryOrbs = orbHandles.length <= 1 ? fitting.filter((o) => o.id !== orbId) : [];
+  const secondaryOrbs = !isDataOnly && orbHandles.length <= 1 ? fitting.filter((o) => o.id !== orbId) : [];
 
   const ensureVersionId = async (): Promise<number> => {
     if (versionId) return versionId;
@@ -366,7 +370,7 @@ function DeployModal({
   };
 
   const buildLanesPayload = (overridePrimary?: number): Record<string, number> | undefined => {
-    if (orbHandles.length === 0) return undefined;
+    if (isDataOnly) return undefined;
     const out: Record<string, number> = {};
     for (const { handle } of orbHandles) {
       const chosen = handle === primaryHandle && overridePrimary !== undefined ? overridePrimary : laneOrbs[handle];
@@ -385,7 +389,8 @@ function DeployModal({
       const created = await createDeploymentRequest({
         command_id: `dep:${crypto.randomUUID()}`,
         version_id: resolvedVersionId,
-        orb_id: orbId || undefined,
+        sector_id: sectorId,
+        orb_id: isDataOnly ? undefined : (orbId || undefined),
         lanes: buildLanesPayload(),
         interval: primaryBarInterval(doc),
         trade: trade ? buildTradePayload(trade) : undefined,
@@ -406,14 +411,16 @@ function DeployModal({
     try {
       const resolvedVersionId = await ensureVersionId();
       const trade = primaryOrbCapability(doc);
-      const targetOrbIds =
-        orbHandles.length <= 1 && secondaryOrbId && secondaryOrbId !== orbId ? [orbId, secondaryOrbId] : [orbId];
+      const targetOrbIds = isDataOnly
+        ? [0]
+        : orbHandles.length <= 1 && secondaryOrbId && secondaryOrbId !== orbId ? [orbId, secondaryOrbId] : [orbId];
       let firstApproved: HostDeployment | null = null;
       for (const targetOrb of targetOrbIds) {
         const created = await createDeploymentRequest({
           command_id: `dep:${crypto.randomUUID()}`,
           version_id: resolvedVersionId,
-          orb_id: targetOrb || undefined,
+          sector_id: sectorId,
+          orb_id: isDataOnly ? undefined : (targetOrb || undefined),
           lanes: buildLanesPayload(targetOrb),
           interval: primaryBarInterval(doc),
           trade: trade ? buildTradePayload(trade) : undefined,
@@ -520,7 +527,7 @@ function DeployModal({
             ))}
           </div>
         ) : null}
-        {!pending && (missingHandles.length > 0 || fitting.length === 0) ? (
+        {!pending && !isDataOnly && (missingHandles.length > 0 || fitting.length === 0) ? (
           <div className="rounded-xl border border-amber-500/30 bg-amber-500/[0.08] p-3 text-[12.5px] text-amber-700 dark:text-amber-300" data-testid="deploy-no-fitting-orb">
             {missingHandles.length > 0 ? (
               <>
@@ -536,9 +543,13 @@ function DeployModal({
             , then deploy.
           </div>
         ) : null}
-        {!pending && missingHandles.length === 0 && fitting.length > 0 ? (
+        {!pending && (isDataOnly || (missingHandles.length === 0 && fitting.length > 0)) ? (
           <>
-            {orbHandles.length > 1 ? (
+            {isDataOnly ? (
+              <div className="rounded-xl border border-border bg-muted/40 p-2.5 text-[12px] text-muted-foreground">
+                Data-only strategy: binds to this sector&apos;s installed data threads (no orb required).
+              </div>
+            ) : orbHandles.length > 1 ? (
               <div className="space-y-2.5" data-testid="deploy-handle-orb-picks">
                 {orbHandles.map(({ handle, network: handleNet }) => {
                   const candidates = fittingByHandle[handle] ?? [];
@@ -653,8 +664,27 @@ function DeployModal({
             <div className="rounded-xl border bg-muted/30 p-3.5 text-[12.5px]">
               <div className="font-semibold">Deployment #{pending.id} awaiting approval</div>
               <div className="mt-1 font-mono text-[11px] text-muted-foreground break-all">values_hash: {pending.values_hash}</div>
-              <div className="mt-1 text-[12px] text-muted-foreground">Interval: {pending.interval} · Orb #{pending.orb_id}</div>
-              {orbHandles.length > 0 ? (
+              <div className="mt-1 text-[12px] text-muted-foreground">
+                Interval: {pending.interval ?? "event-driven"}
+                {pending.orb_id ? ` · Orb #${pending.orb_id}` : " · Data-only (no orb)"}
+              </div>
+              {pending.bindings && Object.keys(pending.bindings).length > 0 ? (
+                <div className="mt-2 space-y-0.5 text-[11.5px] text-muted-foreground" data-testid="approval-bindings">
+                  {Object.entries(pending.bindings).map(([handle, b]) => {
+                    const boundOrb = b.orb_id != null ? orbs.find((o) => o.id === b.orb_id) : undefined;
+                    return (
+                      <div key={handle} className="font-mono">
+                        {handle} →{" "}
+                        {b.orb_id != null
+                          ? boundOrb
+                            ? `${boundOrb.name} (Orb #${boundOrb.id}, instance #${b.instance_id})`
+                            : `Orb #${b.orb_id} (instance #${b.instance_id})`
+                          : `${b.thread} (instance #${b.instance_id})`}
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : orbHandles.length > 0 ? (
                 <div className="mt-2 space-y-0.5 text-[11.5px] text-muted-foreground">
                   {orbHandles.map(({ handle }) => {
                     const boundId = laneOrbs[handle];

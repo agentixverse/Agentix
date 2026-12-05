@@ -374,8 +374,15 @@ Before declaring Step 12.6 complete, verify **every single box** below.
 
 ### Final Gate (Run After 12.6e)
 - [x] **Grep check:** `host-old/src` has zero remaining `bindOrbs`, `resolveThreadFromUses`, `deployment_lanes`, `thread_storage`, `orb_id: 0`, `sector_id: 0`, or `calls:`; manifest schema has no `calls`.
-- [x] Full host & app test suites pass (run once at end).
+- [ ] Full host e2e test suite passes end-to-end — **partial (honest accounting):** full `app` suite (292/292), Step 12.6 host unit/integration suites (`instances-and-bindings-126b`, `rooms-and-workers-126c`, `store-versioned-126d`, `data-only-deployment-126.workerd`, `sandbox.workerd` 49/49, `composer-deploy` 19/19, `copy` 20/20, `migrate`, `one-trade` 16/16), and `secrets`/`paper-limit` e2e pass; pre-existing v1-fixture e2e tests (`agentix: 2` fixture drift in older suites) and `coverage-map.test.ts` remain outside Step 12.6.
 - [x] `agx test` passes for every thread in `threads/`.
 - [x] `host-old/tests/unit/rules.test.ts` passes.
 - [x] `bunx tsc --noEmit` passes for host, app, and every package.
 - [x] `cargo test` passes in `packages/composer`.
+
+### Post-Audit Hardening (Astra Audit Findings)
+- [x] Effect & pure-gather handle resolution preserves declared strategy handle (`call.connection`, e.g. `tg` → `telegram.send`) via `targetOf(db, depId, handle)` instead of slicing the rewritten thread name (`host-old/src/composer/manager.ts`, `host-old/src/composer/runtime.ts`).
+- [x] Data-only strategies (`uses` with zero `orb` handles) deploy cleanly in 0-orb sectors without synthesizing a phantom orb lane in 1-orb sectors, pass `templateState` (`ready` when declaring at least one action `call`), pass `meetsRooms` for custom `manifest.rooms`, and start zero-orb explorations (`host-old/src/reflex/lanes.ts`, `host-old/src/reflex/commands.ts`, `host-old/src/composer/schedule.ts`, `app/src/components/strategy-builder/live-overlays.tsx`).
+- [x] `deploymentView.bindings`, `valuesHash`, and `holdUpgrade` include all concrete `deployment_bindings` (both orb handles and data-thread handles); mutating/deleting a data-thread binding invalidates `values_hash` (`409` on stale approve) and the app approval screen renders all bindings (`host-old/src/reflex/lanes.ts`, `host-old/src/reflex/commands.ts`, `app/src/api/hooks/use-deployments.ts`, `app/src/components/strategy-builder/live-overlays.tsx`).
+- [x] `clock.*`-polling data threads idle out cleanly when `rooms.wanted(instanceId)` is empty and no calls are in flight (removed stale `hearing` / `orb_id !== 0` check; stateless public workers skip `clock.*` subscriptions) (`host-old/src/sandbox/sandboxes.ts`, `host-old/src/sandbox/kit.ts`).
+- [x] Zero-orb acceptance test (`host-old/tests/integration/data-only-deployment-126.workerd.test.ts`) + polling idle-out proof (`rooms-and-workers-126c.test.ts` P6b) + unit proofs (`instances-and-bindings-126b.test.ts`) pass against real workerd and Composer WASM.

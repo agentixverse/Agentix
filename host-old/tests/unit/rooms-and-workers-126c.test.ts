@@ -326,6 +326,81 @@ export default thread({
     }
   });
 
+  test("P6b: a clock.*-polling data thread idles out and detaches clock listener after its last consumer leaves", async () => {
+    const db = freshDb();
+    const root = mkdtempSync(join(tmpdir(), "agx-126c-p6b-"));
+    const dataDir = join(root, "data");
+    mkdirSync(dataDir, { recursive: true });
+
+    const workerCode = `
+import { thread, publish } from "agentix:thread";
+export { KitObject } from "agentix:thread";
+const bootId = Math.random().toString(36).slice(2);
+let wanted = [];
+export default thread({
+  tools: {
+    async ping() { return { bootId }; },
+  },
+  onRooms(list) {
+    wanted = list;
+  },
+  on(room) {
+    if (room === "clock.1s" && wanted.some((r) => r.name === "data.pollfeed.events")) {
+      publish("data.pollfeed.events", [{ bootId, polled: true }], { time: Date.now() });
+    }
+  },
+});
+`;
+    const rel = writeTestThread(dataDir, "pollfeed", "1.0.0", workerCode, {
+      listens: [{ room: "clock.1s", last: 1 }],
+    });
+    db.run(
+      "INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES (?, ?, ?, ?, 'installed', ?)",
+      [rel.hash, "pollfeed", "1.0.0", JSON.stringify(rel.manifest), Date.now()],
+    );
+    const { sector } = createSector(db, { command_id: "s-poll", name: "live-poll", mode: "live" });
+    const instId = installSectorThread(db, sector.id, "pollfeed").instance_id!;
+
+    let resolveReady!: () => void;
+    const readyPromise = new Promise<void>((r) => (resolveReady = r));
+    let resolveStopped!: () => void;
+    const stoppedPromise = new Promise<void>((r) => (resolveStopped = r));
+    const { sandboxes, rooms } = sandboxesWithKit({
+      db: () => db,
+      dataDir,
+      log: (event, detail) => {
+        if (event === "sandbox" && detail?.state === "ready") resolveReady();
+        if (event === "sandbox" && detail?.state === "stopped") resolveStopped();
+      },
+      idleMs: 100,
+    });
+
+    try {
+      let resolvePolled!: (item: { bootId: string; polled: boolean }) => void;
+      const polledPromise = new Promise<{ bootId: string; polled: boolean }>((r) => (resolvePolled = r));
+
+      const off = rooms.subscribe("data.pollfeed.events", { last: 1, who: "host", instanceId: instId }, (m) => {
+        if ("body" in m && m.body[0]) resolvePolled(m.body[0] as { bootId: string; polled: boolean });
+      });
+
+      await readyPromise;
+      expect(rooms.listeners().some((l) => l.room === "clock.1s" && l.name === `kit:pollfeed:${instId}`)).toBe(true);
+
+      rooms.publish({ thread: "host", orb: 0, source: "host" }, "clock.1s", [{ interval: "1s", time: Date.now() }], { time: Date.now() });
+      const polled = await polledPromise;
+      expect(polled.polled).toBe(true);
+
+      // Unsubscribe the last consumer -> clock.1s listen must NOT keep this data worker alive forever
+      off();
+      expect(rooms.wanted(instId)).toEqual([]);
+      await stoppedPromise;
+      expect(rooms.listeners().some((l) => l.room === "clock.1s" && l.name === `kit:pollfeed:${instId}`)).toBe(false);
+    } finally {
+      await sandboxes.stopAll();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   test("P7: upgrade drain waits for in-flight call on old release and stops it before starting new release", async () => {
     const db = freshDb();
     const root = mkdtempSync(join(tmpdir(), "agx-126c-p7-"));

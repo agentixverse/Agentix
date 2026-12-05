@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import { z } from "zod";
 import { row, rows } from "@agentix/kernel";
 import type { OrderType } from "../modes";
+import { roomMatch } from "../infrastructure/rooms";
 import { Refused, requireDeclared } from "../trading/door";
 import { Refusal } from "../tradespace/errors";
 import { byHash, installedRelease, installedReleases, type Release } from "../threads/releases";
@@ -48,6 +49,36 @@ export const activeLanesOf = (db: Database, deploymentId: number): Lane[] =>
 
 export const laneMap = (db: Database, deploymentId: number): Record<string, number> =>
   Object.fromEntries(lanesOf(db, deploymentId).map((l) => [l.connection, l.orb_id]));
+
+export const BindingRow = z.object({
+  deployment_id: z.number(),
+  handle: z.string(),
+  instance_id: z.number(),
+  thread: z.string(),
+  orb_id: z.number().nullable(),
+  stopped_at: z.number().nullable(),
+});
+export type DeploymentBinding = z.infer<typeof BindingRow>;
+
+/** Every binding on a deployment — orb handles and data-thread handles alike — ordered by handle. */
+export const bindingsOf = (db: Database, deploymentId: number): DeploymentBinding[] =>
+  rows(
+    BindingRow,
+    db
+      .query(
+        `SELECT b.deployment_id, b.handle, b.instance_id, i.thread, o.id AS orb_id, b.stopped_at
+         FROM deployment_bindings b
+         JOIN instances i ON i.id = b.instance_id
+         LEFT JOIN orbs o ON o.instance_id = b.instance_id
+         WHERE b.deployment_id = ?
+         ORDER BY b.handle`,
+      )
+      .all(deploymentId),
+  );
+
+/** Handle -> concrete instance_id map covering EVERY binding (orbs + data threads), hashed in approval. */
+export const bindingMap = (db: Database, deploymentId: number): Record<string, number> =>
+  Object.fromEntries(bindingsOf(db, deploymentId).map((b) => [b.handle, b.instance_id]));
 
 export type InstanceTarget = {
   instanceId: number;
@@ -376,6 +407,18 @@ export function meetsLane(
  * A lane omitted from `requested` is filled when exactly one connected orb meets it,
  * and labelled `chosen`; zero or multiple candidates are refused by name.
  */
+function isStrategyFile(file: string): boolean {
+  if (!file.trim()) return false;
+  try {
+    const raw = JSON.parse(file);
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return false;
+    if (!("agentix" in raw || "uses" in raw)) return false;
+    return StrategyV2Header.safeParse(raw).success;
+  } catch {
+    return false;
+  }
+}
+
 export function resolveLanes(
   db: Database,
   sectorId: number,
@@ -383,6 +426,15 @@ export function resolveLanes(
   requested: Record<string, number> = {},
 ): { lanes: Record<string, number>; sources: Record<string, "you" | "chosen"> } {
   const conns = tradeConnectionsOf(file);
+  const hasFile = isStrategyFile(file);
+  if (hasFile && Object.keys(conns).length === 0) {
+    // A strategy file declaring zero `orb` handles (e.g. data-only / notification-only strategy)
+    // needs zero trading lanes and works in a sector with zero orbs without attaching a phantom orb.
+    for (const name of Object.keys(requested)) {
+      throw new Refusal(400, `lane ${name} is not a trade connection of this strategy`);
+    }
+    return { lanes: {}, sources: {} };
+  }
   const valid = Object.keys(conns).length === 0 ? new Set(["trade"]) : new Set(Object.keys(conns));
   for (const name of Object.keys(requested)) {
     if (!valid.has(name)) throw new Refusal(400, `lane ${name} is not a trade connection of this strategy`);
@@ -524,7 +576,8 @@ export function meetsRooms(db: Database, file: string, orbIds: readonly number[]
       const served = installedReleases(db).some(
         (rel) =>
           rel.manifest.name === thread &&
-          (rel.manifest.capabilities.data?.topics ?? []).some((t) => t.name === topic),
+          ((rel.manifest.capabilities.data?.topics ?? []).some((t) => t.name === topic) ||
+            Object.keys(rel.manifest.rooms ?? {}).some((pat) => roomMatch(pat, room) !== null)),
       );
       if (!served) return `${name} needs the ${topic} topic, and nothing here offers it`;
     }

@@ -12,8 +12,9 @@ import { closeExploration } from "../trading/positions";
 import { byHash, installedRelease, installedReleases } from "../threads/releases";
 import { CheckAnswer, composerCheck } from "../composer/wasm";
 import { installedSurface } from "../composer/surface";
+import { isHostHandle } from "../composer/runtime";
 import { DeploymentRow, type Deployment, type Values } from "./reflex";
-import { laneMap, lanesOf, resolveLanes, activeLanesOf, meetsLane, meetsRooms, orderRequirementsOf, resolveRoomPattern, tradeConnectionsOf } from "./lanes";
+import { bindingMap, bindingsOf, laneMap, lanesOf, resolveLanes, activeLanesOf, meetsLane, meetsRooms, orderRequirementsOf, resolveRoomPattern, tradeConnectionsOf } from "./lanes";
 import { intervalMs } from "./bars";
 import type { OrderType } from "../modes";
 import { AssetList, assetsText, sameAssets } from "../modes/assets";
@@ -107,19 +108,33 @@ const valuesHash = (db: Database, d: Deployment) =>
     ...(d.file == null ? {} : { file: JSON.parse(d.file), surface_hash: d.surface_hash }),
     ...(d.explore == null ? {} : { explore: JSON.parse(d.explore) }),
     lanes: laneMap(db, d.id),
+    bindings: bindingMap(db, d.id),
   });
 
-/** What the API hands back: the deployment, its values' sources, its lanes (6.9), and what approval checks. */
-/** `orb_id` is kept for readers not yet lane-aware: the first lane's orb (6.9). */
+/** What the API hands back: the deployment, its values' sources, its lanes (6.9), all concrete bindings (12.6), and what approval checks. */
+/** `orb_id` is kept for readers not yet lane-aware: the first lane's orb (6.9), or 0 when a strategy has zero orb handles. */
 export const deploymentView = (db: Database, d: Deployment) => {
   const tv = row(z.object({ template_id: z.number() }), db.query("SELECT template_id FROM template_versions WHERE id = ?").get(d.version_id));
+  const srcs = readSources(d.sources);
+  const allBindings = bindingsOf(db, d.id);
   return {
     ...d,
     template_id: tv?.template_id ?? null,
     orb_id: activeLanesOf(db, d.id)[0]?.orb_id ?? lanesOf(db, d.id)[0]?.orb_id ?? 0,
-    sources: readSources(d.sources),
+    sources: srcs,
     values_hash: valuesHash(db, d),
-    lanes: Object.fromEntries(lanesOf(db, d.id).map((l) => [l.connection, { orb_id: l.orb_id, source: readSources(d.sources)[`lane:${l.connection}`]?.source ?? "you" }])),
+    lanes: Object.fromEntries(lanesOf(db, d.id).map((l) => [l.connection, { orb_id: l.orb_id, source: srcs[`lane:${l.connection}`]?.source ?? "you" }])),
+    bindings: Object.fromEntries(
+      allBindings.map((b) => [
+        b.handle,
+        {
+          instance_id: b.instance_id,
+          thread: b.thread,
+          orb_id: b.orb_id,
+          source: b.orb_id !== null ? (srcs[`lane:${b.handle}`]?.source ?? "you") : "sector",
+        },
+      ]),
+    ),
   };
 };
 
@@ -467,7 +482,7 @@ export function createDeployment(
     const requested: Record<string, number> = { ...(c.lanes ?? {}) };
     if (c.orb_id !== undefined) {
       const names = fileConnNames(c.file);
-      if (names.length === 0) requested.trade = c.orb_id;
+      if (names.length === 0 && c.file === undefined) requested.trade = c.orb_id;
       else for (const name of names) requested[name] = c.orb_id;
     }
     const resolved = resolveLanes(db, sectorId, c.file ?? "", requested);
@@ -511,11 +526,10 @@ export function createDeployment(
       const parsed = z.looseObject({ uses: z.record(z.string(), z.looseObject({ thread: z.string().optional() })).optional() }).safeParse(JSON.parse(program.file));
       if (parsed.success && parsed.data.uses) {
         for (const [handle, u] of Object.entries(parsed.data.uses)) {
-          if (!u.thread) continue;
+          if (!u.thread || isHostHandle(u.thread)) continue;
           const instId = sectorDataInstanceId(db, sectorId!, u.thread);
-          if (instId !== null) {
-            db.query("INSERT OR IGNORE INTO deployment_bindings (deployment_id, handle, instance_id) VALUES (?, ?, ?)").run(depId, handle, instId);
-          }
+          if (instId === null) throw new Refusal(409, `this deployment uses ${u.thread}, which has no active instance in sector ${sectorId}`);
+          db.query("INSERT OR IGNORE INTO deployment_bindings (deployment_id, handle, instance_id) VALUES (?, ?, ?)").run(depId, handle, instId);
         }
       }
     }
@@ -867,7 +881,7 @@ export function holdUpgrade(db: Database, id: number, version?: string) {
     if (target.hash === canonicalHash(JSON.parse(d.file!))) throw new Refusal(409, `deployment ${id} is already on version ${target.hash}`);
     // 6.9 review F5: the upgraded file's trade connections must be served by active lanes that meet them.
     assertUpgradeLanes(db, d, target.file);
-    const hash = canonicalHash({ version_id: target.id, file: target.hash, values: fittedOf(d).values, lanes: laneMap(db, id), trade: d.trade, interval: d.interval });
+    const hash = canonicalHash({ version_id: target.id, file: target.hash, values: fittedOf(d).values, lanes: laneMap(db, id), bindings: bindingMap(db, id), trade: d.trade, interval: d.interval });
     db.query("UPDATE deployments SET upgrade_version = ?, upgrade_hash = ? WHERE id = ?").run(target.hash, hash, id);
     return readDeployment(db, id);
   }).immediate();
@@ -1287,12 +1301,14 @@ export function templateState(db: Database, templateId: number): "draft" | "read
   if (!db.query("SELECT 1 FROM templates WHERE id = ?").get(templateId)) throw new Refusal(404, `no template ${templateId}`);
   const newest = newestFileVersion(db, templateId);
   if (newest?.file) {
-    let entry = false, exit = false;
+    let entry = false, exit = false, hasAction = false;
     const fills = Object.values(MODES).map((m) => m.test?.fills).filter((f): f is NonNullable<typeof f> => !!f);
     const parsedDoc = FileTreeDoc.safeParse(JSON.parse(newest.file));
     if (!parsedDoc.success) return "draft";
+    const hasOrbHandles = Object.keys(tradeConnectionsOf(newest.file)).length > 0;
     walk(parsedDoc.data.tree, (n) => {
       if (n.kind !== "call" || typeof n.tool !== "string") return;
+      hasAction = true;
       if (n.tool.endsWith(".close")) {
         exit = true;
         return;
@@ -1306,6 +1322,9 @@ export function templateState(db: Database, templateId: number): "draft" | "read
       if (typeof spot.data.side === "string" && fills.some((f) => spot.data.side === f.closeSide)) exit = true;
       if (typeof spot.data.type === "string" && fills.some((f) => spot.data.type === f.stopType || spot.data.type === `${f.stopType}_limit`)) exit = true;
     });
+    // A trading strategy (declares orb handles) must yield both an entry and an exit;
+    // a data-only strategy (zero orb handles) is ready once it declares at least one action call (e.g. tg.send).
+    if (!hasOrbHandles) return hasAction ? "ready" : "draft";
     return entry && exit ? "ready" : "draft";
   }
   return "draft";

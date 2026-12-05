@@ -30,6 +30,8 @@ export interface HostDeployment {
   version_id: number;
   template_id?: number | null;
   lanes?: Record<string, { orb_id: number; source: string }>;
+  /** Every concrete instance binding on this deployment (orbs + data threads), hashed into `values_hash`. */
+  bindings?: Record<string, { instance_id: number; thread: string; orb_id: number | null; source: string }>;
   trade: unknown;
   interval: string;
   state: string;

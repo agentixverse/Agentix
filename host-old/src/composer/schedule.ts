@@ -13,7 +13,7 @@ import { deploymentProgram, effectiveExplore, fileHash } from "./store";
 import { clockMs } from "../infrastructure/clock";
 import { decideExploration } from "../trading/engine";
 import { Refusal } from "../tradespace/errors";
-import { activeLanesOf, laneMap } from "../reflex/lanes";
+import { activeLanesOf, laneMap, lanesOf, tradeConnectionsOf } from "../reflex/lanes";
 
 const HOST: By = { kind: "host" };
 
@@ -35,15 +35,22 @@ export function beginExploration(db: Database, c: { deploymentId: number; comman
   const seenOf = () => row(z.object({ id: z.number() }), db.query("SELECT id FROM missions WHERE command_id = ?").get(c.commandId));
   const program = deploymentProgram(db, dep.id);
   if (!program) throw new Refusal(409, `deployment ${c.deploymentId} has no strategy file`);
-  // The exploration is filed on the first active lane's orb that has a trade thread (6.9), so a
-  // lane that lost its thread (detached) doesn't stall the others; with no lane working, it refuses.
-  let orbId = 0;
-  let thread: ReturnType<typeof threadFor> | null = null;
-  let lastError: unknown = null;
-  for (const lane of activeLanesOf(db, dep.id)) {
-    try { thread = threadFor(db, lane.orb_id, "trade"); orbId = lane.orb_id; break; } catch (error) { lastError = error; }
+  const isDataOnly = Object.keys(tradeConnectionsOf(program.file)).length === 0 && lanesOf(db, dep.id).length === 0;
+  if (isDataOnly) {
+    const sector = row(z.object({ state: z.string() }), db.query("SELECT state FROM sectors WHERE id = ?").get(dep.sector_id));
+    if (!sector || sector.state !== "active") throw new Refusal(409, `sector ${dep.sector_id} is not active`);
+  } else {
+    // The exploration is filed on the first active lane's orb that has a trade thread (6.9), so a
+    // lane that lost its thread (detached) doesn't stall the others; with no lane working, it refuses.
+    let orbId = 0;
+    let thread: ReturnType<typeof threadFor> | null = null;
+    let lastError: unknown = null;
+    for (const lane of activeLanesOf(db, dep.id)) {
+      try { thread = threadFor(db, lane.orb_id, "trade"); orbId = lane.orb_id; break; } catch (error) { lastError = error; }
+    }
+    if (!thread) throw lastError ?? new Refusal(409, `deployment ${c.deploymentId} has no active lane with a trade thread`);
+    void orbId;
   }
-  if (!thread) throw lastError ?? new Refusal(409, `deployment ${c.deploymentId} has no active lane with a trade thread`);
   const hash = canonicalHash({ deployment: dep.id, command: c.commandId });
   // The repeat is read inside the transaction that inserts, so two of the same command at once make one mission.
   // The trade you answer for carries `user` (composer/missions.13); the deployment's own schedule, `composer`.
@@ -137,10 +144,13 @@ export function tickExplorations(db: Database, now = Date.now(), runningIds?: Re
       // Q6: an exploration trades nowhere, so it starts when the sector caps pass and at least one lane is
       // open (connected, own caps passing). decideExploration re-derives the sector caps from each lane's
       // view; within one tick those are the same facts, so a sector cap blocks every lane and one open lane is enough.
-      const open = activeLanesOf(db, id).some((lane) => {
-        const view = orbView(db, lane.orb_id, id);
-        return !!view && view.state === "connected" && !decideExploration(view);
-      });
+      const isDataOnly = Object.keys(tradeConnectionsOf(program.file)).length === 0 && lanesOf(db, id).length === 0;
+      const open = isDataOnly
+        ? row(z.object({ state: z.string() }), db.query("SELECT s.state FROM deployments d JOIN sectors s ON s.id = d.sector_id WHERE d.id = ?").get(id))?.state === "active"
+        : activeLanesOf(db, id).some((lane) => {
+            const view = orbView(db, lane.orb_id, id);
+            return !!view && view.state === "connected" && !decideExploration(view);
+          });
       if (!open) continue;
       if (typeof explore === "object" && explore !== null && "every" in explore) {
         const everyMs = clockMs(String((explore as { every: unknown }).every));

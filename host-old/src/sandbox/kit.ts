@@ -69,8 +69,8 @@ export async function connectKit(o: { socket: string; thread: string; orb: numbe
   // On a paper orb the paper venue in front of the thread speaks for the account, in these two rooms;
   // the kit's guard keeps the thread's own words out of them (paper venue page; build plan 6.2c).
   const paperRoom = (room: string) => !!o.paper && (room === `statement.${thread}` || room === `orders.${thread}.report`);
-  // Threads listen only to `clock.*` rooms (instances-and-bindings §3).
-  const listens = (o.manifest.listens ?? []).filter((r) => r.room.startsWith("clock."));
+  // Threads listen only to `clock.*` rooms (instances-and-bindings §3); stateless public workers never subscribe.
+  const listens = instanceId === null ? [] : (o.manifest.listens ?? []).filter((r) => r.room.startsWith("clock."));
 
   function join(room: string, last: number) {
     listening.get(room)?.();

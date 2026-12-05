@@ -112,8 +112,6 @@ type Live = {
   socket: string;
   dir: string;
   hostServer: ReturnType<typeof Bun.serve> | null;
-  /** The clock rooms it listens to: a worker for no orb that listens stays up. */
-  hearing: string[];
   timeouts: number[];
   stopping: Promise<void> | null;
   calls: number;
@@ -289,14 +287,15 @@ export function createSandboxes(deps: {
   let stopped = false;
 
   // A worker for no orb (a data-thread instance with no wanted rooms, or a public worker) has no orb lifecycle
-  // of its own, so it ends when unused and no rooms are wanted.
+  // of its own, so it ends when unused and no external consumers want any of its rooms — even if it declares
+  // `clock.*` listens for polling while active.
   const idleMs = deps.idleMs ?? 60_000;
   const idleTimer = setInterval(() => {
     const now = Date.now();
     for (const s of live.values()) {
       const hasNoOrb = s.scope.kind === "public" || s.scope.orb_id === null || s.scope.orb_id === 0;
       const hasWanted = s.scope.kind === "instance" && (deps.kit?.rooms.wanted(s.scope.instance_id).length ?? 0) > 0;
-      if (hasNoOrb && !hasWanted && !s.hearing.length && s.state === "ready" && !s.calls && now - s.usedAt > idleMs) void stop(s);
+      if (hasNoOrb && !hasWanted && s.state === "ready" && !s.calls && now - s.usedAt > idleMs) void stop(s);
     }
   }, Math.max(50, Math.min(idleMs / 2, 10_000)));
   idleTimer.unref();
@@ -515,9 +514,7 @@ export function createSandboxes(deps: {
     });
     spawned.add(proc);
     void proc.exited.then(() => spawned.delete(proc));
-    // A thread on no orb has nothing to say for one, unless what it says is its own data.
-    const hears = scope.orb_id !== 0 || !!manifest.capabilities.data;
-    const s: Live = { id, scope, state: "starting", proc, socket, dir, hostServer, timeouts: [], stopping: null, calls: 0, usedAt: Date.now(), kit: null, hearing: hears ? (manifest.listens ?? []).map((entry) => entry.room) : [] };
+    const s: Live = { id, scope, state: "starting", proc, socket, dir, hostServer, timeouts: [], stopping: null, calls: 0, usedAt: Date.now(), kit: null };
     log("sandbox", { id: id.slice(0, 12), thread: scope.thread, orb: scope.orb_id, state: "starting", pid: proc.pid });
 
     let stderr = "";
@@ -781,6 +778,7 @@ export function createSandboxes(deps: {
     roomsChanged(instanceId: number, wanted?: { room: string; last: number }[]) {
       const s = live.get(`instance-${instanceId}`);
       if (s && s.kit && !s.stopping) {
+        s.usedAt = Date.now();
         s.kit.sayRooms();
         return;
       }

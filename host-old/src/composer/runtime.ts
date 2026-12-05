@@ -555,13 +555,14 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
       if (ans.answer === "gather") {
         if (ans.plan && Object.keys(ans.plan).length > 0) {
           const uses = usesFor(ans.version);
-          const invoke: PureInvokeFn = async (thread, tool, input) => {
-            const local = runPureTool(`${thread}.${tool}`, input);
+          const invoke: PureInvokeFn = async (scope, tool, input) => {
+            const resolvedThread = uses[scope]?.thread ?? uses[scope]?.orb ?? scope;
+            const local = runPureTool(`${resolvedThread}.${tool}`, input);
             if (local) return local;
             try {
               const res = ToolAnswer.parse(await handle.callBinding("bus", {
-                connection: thread,
-                tool: `${thread}.${tool}`,
+                connection: scope,
+                tool: `${resolvedThread}.${tool}`,
                 input,
                 deadline_ms: 5_000,
               }));

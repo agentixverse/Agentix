@@ -6,6 +6,9 @@ import { createOrb, archiveOrb, connected } from "../../src/tradespace/orbs";
 import { installSectorThread, listSectorThreads, uninstallSectorThread } from "../../src/tradespace/sector-threads";
 import { followInstalled, type Release } from "../../src/threads/releases";
 import { targetOf } from "../../src/reflex/lanes";
+import { approveDeployment, createDeployment, createTemplateFile, readDeployment } from "../../src/reflex/commands";
+import { beginExploration } from "../../src/composer/schedule";
+import { Refusal } from "../../src/tradespace/errors";
 import { createSecrets } from "../../src/sandbox/secrets";
 import { createTools } from "../../src/infrastructure/tools";
 import { declaredTool, deliverTool } from "../../src/infrastructure/declared";
@@ -29,6 +32,8 @@ function seedRelease(
     network?: { id: string; custody: "thread" | "wallet" };
     permissions?: string[];
     capabilities?: Record<string, unknown>;
+    rooms?: Record<string, unknown>;
+    listens?: { room: string; last: number }[];
     tools?: Record<string, unknown>;
   },
 ): Release {
@@ -50,6 +55,8 @@ function seedRelease(
             data: { topics: [{ name: "events", body: { type: "object" }, history_days: 7 }] },
           }),
     },
+    ...(opts.rooms ? { rooms: opts.rooms } : {}),
+    ...(opts.listens ? { listens: opts.listens } : {}),
     ...(opts.tools ? { tools: opts.tools } : {}),
   };
   db.run(
@@ -342,5 +349,135 @@ describe("12.6b instances, bindings, targetOf, and secrets reseal", () => {
     expect(await secrets.get({ instance_id: orb.instance_id! }, "k")).toBe("v");
     const sto = db.query<{ data: string }, [number]>("SELECT data FROM instance_storage WHERE instance_id = ?").get(orb.instance_id!);
     expect(sto?.data).toBe('{"x":1}');
+  });
+
+  test("data-only deployment: works with 0 orbs, attaches no phantom orb in 1-orb sector, and values_hash pins all deployment_bindings", () => {
+    const db = freshDb();
+    seedRelease(db, {
+      hash: "h-poll-feed-1",
+      name: "poll-feed",
+      capabilities: {},
+      rooms: {
+        "data.poll-feed.alerts": {
+          body: { type: "object", properties: { msg: { type: "string" } }, required: ["msg"] },
+        },
+      },
+      listens: [{ room: "clock.1s", last: 1 }],
+    });
+    seedRelease(db, {
+      hash: "h-telegram-1",
+      name: "telegram",
+      capabilities: {},
+      tools: {
+        send: {
+          input: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
+          output: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] },
+          pure: false,
+        },
+      },
+    });
+    seedRelease(db, {
+      hash: "h-hsk-1",
+      name: "hsk-chain",
+      network: { id: "hsk", custody: "wallet" },
+    });
+
+    // Sector A has ZERO orbs
+    const { sector: sZero } = createSector(db, { command_id: "s-zero", name: "zero-orb", mode: "live" });
+    const feedZero = installSectorThread(db, sZero.id, "poll-feed");
+    const tgZero = installSectorThread(db, sZero.id, "telegram");
+    expect(feedZero.instance_id).not.toBeNull();
+    expect(tgZero.instance_id).not.toBeNull();
+
+    const dataOnlyStrategy = JSON.stringify({
+      agentix: 2,
+      name: "alert-forwarder",
+      explore: "once",
+      uses: {
+        feed: { thread: "poll-feed" },
+        tg: { thread: "telegram" },
+      },
+      rooms: {
+        alerts: { from: "feed", room: "data.poll-feed.alerts", last: 1, wake: "each" },
+      },
+      tree: {
+        id: "root",
+        kind: "line",
+        children: [
+          { id: "w", kind: "wait", if: "size(alerts.body) > 0" },
+          {
+            id: "notify",
+            kind: "call",
+            tool: "tg.send",
+            deadline: "10s",
+            input: { text: { cel: "alerts.body[0].msg" } },
+            as: "sent",
+          },
+        ],
+      },
+    });
+
+    const tmpl = createTemplateFile(db, { command_id: "tpl-alert", name: "alert-forwarder", file: dataOnlyStrategy });
+
+    // Refuses unexpected orb lane on a data-only strategy
+    expect(() =>
+      createDeployment(
+        db,
+        { command_id: "dep-bad-lane", version_id: tmpl.template.version_id, sector_id: sZero.id, lanes: { trade: 1 }, file: dataOnlyStrategy, explore: "once" },
+        null,
+      ),
+    ).toThrow(Refusal);
+
+    // Succeeds in 0-orb sector with zero orb lanes and concrete bindings for both data threads
+    const { deployment } = createDeployment(
+      db,
+      { command_id: "dep-zero-orb", version_id: tmpl.template.version_id, sector_id: sZero.id, file: dataOnlyStrategy, explore: "once" },
+      null,
+    );
+    expect(deployment.orb_id).toBe(0);
+    expect(deployment.lanes).toEqual({});
+    expect(deployment.bindings).toEqual({
+      feed: { instance_id: feedZero.instance_id!, thread: "poll-feed", orb_id: null, source: "sector" },
+      tg: { instance_id: tgZero.instance_id!, thread: "telegram", orb_id: null, source: "sector" },
+    });
+
+    // Mutating or deleting a data-thread binding invalidates values_hash and makes stale approval fail 409
+    const shownHash = deployment.values_hash;
+    db.run("DELETE FROM deployment_bindings WHERE deployment_id = ? AND handle = 'tg'", [deployment.id]);
+    const mutated = readDeployment(db, deployment.id);
+    expect(mutated.values_hash).not.toBe(shownHash);
+    expect(mutated.bindings).toEqual({
+      feed: { instance_id: feedZero.instance_id!, thread: "poll-feed", orb_id: null, source: "sector" },
+    });
+    expect(() => approveDeployment(db, deployment.id, shownHash)).toThrow(/isn't what you were shown/i);
+
+    // Restoring tg binding matches shownHash again and approval + zero-orb exploration both succeed
+    db.run("INSERT INTO deployment_bindings (deployment_id, handle, instance_id) VALUES (?, 'tg', ?)", [deployment.id, tgZero.instance_id!]);
+    const approved = approveDeployment(db, deployment.id, shownHash);
+    expect(approved.state).toBe("deployed");
+    expect(approved.bindings.tg?.instance_id).toBe(tgZero.instance_id!);
+    const exp = beginExploration(db, { deploymentId: deployment.id, commandId: "exp-zero-orb" });
+    expect(exp.created).toBe(true);
+    expect(exp.mission.id).toBeGreaterThan(0);
+
+    // Sector B has ONE connected orb: deploying the same data-only strategy must NOT silently bind a phantom orb
+    const { sector: sOne } = createSector(db, { command_id: "s-one", name: "one-orb", mode: "live" });
+    installSectorThread(db, sOne.id, "hsk-chain");
+    const feedOne = installSectorThread(db, sOne.id, "poll-feed");
+    const tgOne = installSectorThread(db, sOne.id, "telegram");
+    const { orb } = createOrb(db, { command_id: "o-one", sector_id: sOne.id, name: "Main", network: "hsk-chain" });
+    connected(db, orb.id, "0x111");
+
+    const { deployment: depOne } = createDeployment(
+      db,
+      { command_id: "dep-one-orb-data-only", version_id: tmpl.template.version_id, sector_id: sOne.id, file: dataOnlyStrategy, explore: "once" },
+      null,
+    );
+    expect(depOne.orb_id).toBe(0);
+    expect(depOne.lanes).toEqual({});
+    expect(depOne.bindings).toEqual({
+      feed: { instance_id: feedOne.instance_id!, thread: "poll-feed", orb_id: null, source: "sector" },
+      tg: { instance_id: tgOne.instance_id!, thread: "telegram", orb_id: null, source: "sector" },
+    });
   });
 });

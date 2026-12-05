@@ -84,7 +84,9 @@ export function createComposerManager(deps: {
             if (!ro) throw new Error("no bus tool handler configured");
             const dot = call.tool.indexOf(".");
             if (dot <= 0) throw new Error(`tool name "${call.tool}" must be <handle>.<tool>`);
-            const handle = call.tool.slice(0, dot);
+            // Effects pass `{ connection: ask.to, tool: "<thread>.<tool>" }`; gather passes `{ connection: handle, tool: "<handle>.<tool>" }`.
+            // Always resolve `deployment_bindings` via the declared strategy handle (`call.connection`), never the rewritten thread name.
+            const handle = call.connection?.trim() || call.tool.slice(0, dot);
             const toolName = call.tool.slice(dot + 1);
             const target = targetOf(d, dep.id, handle);
             return {
