@@ -700,8 +700,21 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
             // Non-money effectful thread tool call (e.g. tg.send, telegram.send).
             const resolvedTool = resolveThreadTool(v2Body.data.tool, uses);
             const input = v2Body.data.input ?? {};
+            const toolHandle = v2Body.data.tool.includes(".") ? v2Body.data.tool.split(".")[0]! : ask.to;
+            const toolOp = v2Body.data.tool.includes(".") ? v2Body.data.tool.split(".").slice(1).join(".") : v2Body.data.tool;
+            const bindingRow = deps.db
+              .query<{ instance_id: number; release_hash: string; orb_id: number | null; stopped_at: number | null }, [number, string]>(
+                `SELECT b.instance_id, i.release_hash, o.id AS orb_id, b.stopped_at
+                 FROM deployment_bindings b
+                 JOIN instances i ON i.id = b.instance_id
+                 LEFT JOIN orbs o ON o.instance_id = i.id
+                 WHERE b.deployment_id = ? AND b.handle = ?
+                 LIMIT 1`,
+              )
+              .get(deps.deploymentId, toolHandle);
             let reply: RecordedToolReply;
             let pure = parsedSurface.tools?.[resolvedTool]?.pure === true;
+            let preDispatchRefused = !bindingRow || bindingRow.stopped_at !== null;
             try {
               const res = await guard(() => handle.callBinding("bus", {
                 connection: ask.to,
@@ -714,15 +727,38 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
               pure = parsed.pure ?? pure;
               reply = { version: 2, status: "done", value: z.json().parse(parsed.output ?? null) };
             } catch (err) {
-              reply = { version: 2, status: "failed", error: { kind: "tool", message: err instanceof Error ? err.message : String(err) } };
+              const message = err instanceof Error ? err.message : String(err);
+              if (/has no binding|is stopped|not installed|there is no tool|only the door calls|archived|inactive instance/i.test(message)) {
+                preDispatchRefused = true;
+              }
+              reply = { version: 2, status: "failed", error: { kind: "tool", message } };
             }
             if (missionClosed(deps.db, ask.mission)) continue;
             const at = Date.now();
+            const provenance: import("./recorded-tool").ExecutionProvenance =
+              bindingRow && !preDispatchRefused
+                ? {
+                    authority: "bus",
+                    outcome: "dispatched",
+                    handle: toolHandle,
+                    operation: toolOp,
+                    instance_id: bindingRow.instance_id,
+                    release_hash: bindingRow.release_hash,
+                    orb_id: bindingRow.orb_id,
+                    request_id: ask.id,
+                  }
+                : {
+                    authority: "bus",
+                    outcome: "host_refused",
+                    handle: toolHandle,
+                    operation: toolOp,
+                    request_id: ask.id,
+                  };
             if (!pure) {
               append(deps.db, {
                 sector_id: deps.sectorId, deployment_id: deps.deploymentId, mission_id: ask.mission,
                 type: "tool.answered", by: COMPOSER, cause: TOOL_ASK_CAUSE + ask.id, at,
-                content: boundedToolRecord(ask.to, resolvedTool, input, reply),
+                content: boundedToolRecord(ask.to, resolvedTool, input, reply, provenance),
               });
             }
             const takeErr = await guard(() => handle.take(toolReplyEvent(ask.id, ask.to, at, reply)));

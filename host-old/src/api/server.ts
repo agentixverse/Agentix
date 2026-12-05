@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { Bus } from "../infrastructure/bus";
 import type { Part } from "../composition/readiness";
 import { type HostState, RELEASE_UI_BLOCKED, TEST_CANCELLABLE } from "../lifecycle/machines";
+import { previewWiring, resolveInstanceConsumers } from "../reflex/wiring";
 import { ThreadUnavailable } from "../sandbox/sandboxes";
 import { issueMachine, missionMachine } from "../lifecycle/machines";
 import { canonicalHash, stateSchema } from "@agentix/kernel";
@@ -661,6 +662,18 @@ export function serve(api: Api) {
             return json({ items: [], simulated: true, interval, assets, thread: sub.name, error: err instanceof Error ? err.message : String(err) });
         }
     },
+    "POST /deployments/preview-wiring": async ({ db, body }) => {
+        const PreviewWiringIn = z.object({
+          file: z.string().optional(),
+          version_id: z.number().int().positive().optional(),
+          sector_id: z.number().int().positive().nullable().optional(),
+          orb_id: z.number().int().positive().nullable().optional(),
+          lanes: z.record(z.string(), z.number().int().positive()).nullable().optional(),
+          compare_to_deployment_id: z.number().int().positive().nullable().optional(),
+        });
+        const input = await body(PreviewWiringIn);
+        return json(previewWiring(db, input));
+    },
     "POST /deployments": async ({ db, requireStudio, body }) => {
         const asked = await body(CreateDeployment);
         // An idempotent retry returns the deployment already made, before fitting: fitting is
@@ -1175,6 +1188,36 @@ export function serve(api: Api) {
       const inst = row(z.object({ id: z.number(), thread: z.string() }), db.query("SELECT id, thread FROM instances WHERE id = ?").get(instanceId));
       if (!inst) throw new Refusal(404, `no instance ${instanceId}`);
       return json({ instance_id: inst.id, thread: inst.thread, secrets: api.secrets().list({ instance_id: inst.id }) });
+    },
+    "GET /instances/:id/consumers": async ({ db, num, at }) => {
+      const instanceId = num(at);
+      const SandboxEntry = z.object({
+        id: z.string(),
+        thread: z.string(),
+        orb_id: z.number().nullable(),
+        instance_id: z.number().nullable().optional(),
+        release_hash: z.string(),
+        state: z.string(),
+        pid: z.number(),
+        in_flight_calls: z.number().optional(),
+      });
+      const rawList = api.sandboxes();
+      const parsedList = z.array(SandboxEntry).safeParse(rawList);
+      const liveList = parsedList.success
+        ? parsedList.data.map((s) => ({
+            ...s,
+            instance_id: s.instance_id ?? null,
+            in_flight_calls: s.in_flight_calls ?? 0,
+          }))
+        : [];
+      return json(
+        resolveInstanceConsumers(
+          db,
+          { listeners: () => api.rooms?.()?.listeners() ?? [] },
+          { list: () => liveList },
+          instanceId,
+        ),
+      );
     },
     "GET /orbs/:id/account": async ({ db, num, at }) => {
         // The account's own totals as the venue last stated them (statement rule 5, reconciliation rule 8), or null.

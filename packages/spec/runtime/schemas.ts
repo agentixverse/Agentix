@@ -14268,6 +14268,10 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
               "maximum": 9007199254740991
             },
             "description": "Each trade connection's orb."
+          },
+          "approval_hash": {
+            "type": "string",
+            "description": "The deployment's approved wiring hash at mission start."
           }
         },
         "required": [
@@ -17589,6 +17593,179 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           "input": {},
           "answer": {
             "description": "Cut at 64 KB."
+          },
+          "provenance": {
+            "description": "Execution provenance stamped at the host boundary with distinct outcome variants.",
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "authority": {
+                    "type": "string",
+                    "enum": [
+                      "door",
+                      "bus"
+                    ]
+                  },
+                  "outcome": {
+                    "type": "string",
+                    "const": "host_refused"
+                  },
+                  "handle": {
+                    "type": "string"
+                  },
+                  "operation": {
+                    "type": "string"
+                  },
+                  "request_id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "authority",
+                  "outcome",
+                  "handle",
+                  "operation",
+                  "request_id"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "authority": {
+                    "type": "string",
+                    "const": "bus"
+                  },
+                  "outcome": {
+                    "type": "string",
+                    "const": "dispatched"
+                  },
+                  "handle": {
+                    "type": "string"
+                  },
+                  "operation": {
+                    "type": "string"
+                  },
+                  "instance_id": {
+                    "type": "integer"
+                  },
+                  "release_hash": {
+                    "type": "string"
+                  },
+                  "orb_id": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "request_id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "authority",
+                  "outcome",
+                  "handle",
+                  "operation",
+                  "instance_id",
+                  "release_hash",
+                  "orb_id",
+                  "request_id"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "authority": {
+                    "type": "string",
+                    "const": "door"
+                  },
+                  "outcome": {
+                    "type": "string",
+                    "const": "paper_executed"
+                  },
+                  "handle": {
+                    "type": "string"
+                  },
+                  "operation": {
+                    "type": "string"
+                  },
+                  "instance_id": {
+                    "type": "integer"
+                  },
+                  "release_hash": {
+                    "type": "string"
+                  },
+                  "orb_id": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "request_id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "authority",
+                  "outcome",
+                  "handle",
+                  "operation",
+                  "instance_id",
+                  "release_hash",
+                  "orb_id",
+                  "request_id"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "authority": {
+                    "type": "string",
+                    "const": "door"
+                  },
+                  "outcome": {
+                    "type": "string",
+                    "const": "venue_dispatched"
+                  },
+                  "handle": {
+                    "type": "string"
+                  },
+                  "operation": {
+                    "type": "string"
+                  },
+                  "instance_id": {
+                    "type": "integer"
+                  },
+                  "release_hash": {
+                    "type": "string"
+                  },
+                  "orb_id": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "request_id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "authority",
+                  "outcome",
+                  "handle",
+                  "operation",
+                  "instance_id",
+                  "release_hash",
+                  "orb_id",
+                  "request_id"
+                ],
+                "additionalProperties": false
+              }
+            ]
           }
         },
         "required": [
@@ -24750,6 +24927,10 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                   "maximum": 9007199254740991
                 },
                 "description": "Each trade connection's orb."
+              },
+              "approval_hash": {
+                "type": "string",
+                "description": "The deployment's approved wiring hash at mission start."
               }
             },
             "required": [
@@ -28027,6 +28208,179 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
               "input": {},
               "answer": {
                 "description": "Cut at 64 KB."
+              },
+              "provenance": {
+                "description": "Execution provenance stamped at the host boundary with distinct outcome variants.",
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "authority": {
+                        "type": "string",
+                        "enum": [
+                          "door",
+                          "bus"
+                        ]
+                      },
+                      "outcome": {
+                        "type": "string",
+                        "const": "host_refused"
+                      },
+                      "handle": {
+                        "type": "string"
+                      },
+                      "operation": {
+                        "type": "string"
+                      },
+                      "request_id": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "authority",
+                      "outcome",
+                      "handle",
+                      "operation",
+                      "request_id"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "authority": {
+                        "type": "string",
+                        "const": "bus"
+                      },
+                      "outcome": {
+                        "type": "string",
+                        "const": "dispatched"
+                      },
+                      "handle": {
+                        "type": "string"
+                      },
+                      "operation": {
+                        "type": "string"
+                      },
+                      "instance_id": {
+                        "type": "integer"
+                      },
+                      "release_hash": {
+                        "type": "string"
+                      },
+                      "orb_id": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ]
+                      },
+                      "request_id": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "authority",
+                      "outcome",
+                      "handle",
+                      "operation",
+                      "instance_id",
+                      "release_hash",
+                      "orb_id",
+                      "request_id"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "authority": {
+                        "type": "string",
+                        "const": "door"
+                      },
+                      "outcome": {
+                        "type": "string",
+                        "const": "paper_executed"
+                      },
+                      "handle": {
+                        "type": "string"
+                      },
+                      "operation": {
+                        "type": "string"
+                      },
+                      "instance_id": {
+                        "type": "integer"
+                      },
+                      "release_hash": {
+                        "type": "string"
+                      },
+                      "orb_id": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ]
+                      },
+                      "request_id": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "authority",
+                      "outcome",
+                      "handle",
+                      "operation",
+                      "instance_id",
+                      "release_hash",
+                      "orb_id",
+                      "request_id"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "authority": {
+                        "type": "string",
+                        "const": "door"
+                      },
+                      "outcome": {
+                        "type": "string",
+                        "const": "venue_dispatched"
+                      },
+                      "handle": {
+                        "type": "string"
+                      },
+                      "operation": {
+                        "type": "string"
+                      },
+                      "instance_id": {
+                        "type": "integer"
+                      },
+                      "release_hash": {
+                        "type": "string"
+                      },
+                      "orb_id": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ]
+                      },
+                      "request_id": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "authority",
+                      "outcome",
+                      "handle",
+                      "operation",
+                      "instance_id",
+                      "release_hash",
+                      "orb_id",
+                      "request_id"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
               }
             },
             "required": [

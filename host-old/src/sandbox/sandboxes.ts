@@ -818,9 +818,11 @@ export function createSandboxes(deps: {
         id: s.id,
         thread: s.scope.thread,
         orb_id: s.scope.orb_id,
+        instance_id: s.scope.kind === "instance" ? s.scope.instance_id : null,
         release_hash: s.scope.release_hash,
         state: s.state,
         pid: s.proc.pid,
+        in_flight_calls: s.calls,
       })),
 
     /** Every thread that hears the clock on this orb is running, so nobody's broadcast depends on someone asking first. */

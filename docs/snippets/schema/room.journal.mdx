@@ -1774,6 +1774,9 @@
       <ResponseField name="lane" type={"object"} required>
         Each trade connection's orb.
       </ResponseField>
+      <ResponseField name="approval_hash" type={"string"}>
+        The deployment's approved wiring hash at mission start.
+      </ResponseField>
     </Expandable>
   </ResponseField>
 </Accordion>
@@ -2832,6 +2835,9 @@
       </ResponseField>
       <ResponseField name="answer" type={"any"} required>
         Cut at 64 KB.
+      </ResponseField>
+      <ResponseField name="provenance" type={"object"}>
+        Execution provenance stamped at the host boundary with distinct outcome variants.
       </ResponseField>
     </Expandable>
   </ResponseField>

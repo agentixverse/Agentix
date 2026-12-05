@@ -41,10 +41,57 @@ export function resolveThreadTool(tool: string, uses: UsesMap): string {
   return target ? target + tool.slice(dot) : tool;
 }
 
-export function boundedToolRecord(connection: string, tool: string, input: unknown, reply: RecordedToolReply) {
-  const record = { connection, tool, input, answer: reply };
+export const ExecutionProvenance = z.discriminatedUnion("outcome", [
+  z.strictObject({
+    authority: z.enum(["door", "bus"]),
+    outcome: z.literal("host_refused"),
+    handle: z.string(),
+    operation: z.string(),
+    request_id: z.string(),
+  }),
+  z.strictObject({
+    authority: z.literal("bus"),
+    outcome: z.literal("dispatched"),
+    handle: z.string(),
+    operation: z.string(),
+    instance_id: z.number().int(),
+    release_hash: z.string(),
+    orb_id: z.number().int().nullable(),
+    request_id: z.string(),
+  }),
+  z.strictObject({
+    authority: z.literal("door"),
+    outcome: z.literal("paper_executed"),
+    handle: z.string(),
+    operation: z.string(),
+    instance_id: z.number().int(),
+    release_hash: z.string(),
+    orb_id: z.number().int().nullable(),
+    request_id: z.string(),
+  }),
+  z.strictObject({
+    authority: z.literal("door"),
+    outcome: z.literal("venue_dispatched"),
+    handle: z.string(),
+    operation: z.string(),
+    instance_id: z.number().int(),
+    release_hash: z.string(),
+    orb_id: z.number().int().nullable(),
+    request_id: z.string(),
+  }),
+]);
+export type ExecutionProvenance = z.infer<typeof ExecutionProvenance>;
+
+export function boundedToolRecord(
+  connection: string,
+  tool: string,
+  input: unknown,
+  reply: RecordedToolReply,
+  provenance?: ExecutionProvenance,
+) {
+  const record = { connection, tool, input, answer: reply, ...(provenance ? { provenance } : {}) };
   if (Buffer.byteLength(JSON.stringify(record)) <= REPLY_CAP_BYTES) return record;
-  return { connection, tool, input: null, answer: { version: 2, status: "unavailable" } };
+  return { connection, tool, input: null, answer: { version: 2, status: "unavailable" }, ...(provenance ? { provenance } : {}) };
 }
 
 export function toolReplyEvent(ask: string, connection: string, time: number, reply: RecordedToolReply) {

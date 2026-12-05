@@ -97,32 +97,65 @@ export type Fitted = { values: Values; warm_up?: number; reads?: unknown[] };
 const FittedShape = z.object({ values: z.record(z.string(), z.number()), warm_up: z.number().optional(), reads: z.array(z.unknown()).optional() });
 export const fittedOf = (d: Pick<Deployment, "fitted">): Fitted => (d.fitted ? FittedShape.parse(JSON.parse(d.fitted)) : { values: {} });
 
+import {
+  diffWiring,
+  parseStoredWiring,
+  resolveDeploymentWiring,
+  wiringHashFacts,
+  type WiringView,
+} from "./wiring";
+
 /**
  * What you approve: the values, where each came from, and a strategy file with the surface it was checked
- * against. If any change, so does this, and the approval is refused. A deployment with no file hashes as
- * it always has.
+ * against, plus the canonical wiring facts for every declared handle. If any change, so does this, and the
+ * approval is refused. A deployment with no file hashes as it always has.
  */
-const valuesHash = (db: Database, d: Deployment) =>
-  canonicalHash({
+const valuesHash = (db: Database, d: Deployment, wiring?: WiringView) => {
+  const resolved = wiring ?? (d.file != null ? resolveDeploymentWiring(db, d.id) : null);
+  return canonicalHash({
     version_id: d.version_id, trade: d.trade, interval: d.interval, values: fittedOf(d).values, sources: readSources(d.sources),
     ...(d.file == null ? {} : { file: JSON.parse(d.file), surface_hash: d.surface_hash }),
     ...(d.explore == null ? {} : { explore: JSON.parse(d.explore) }),
     lanes: laneMap(db, d.id),
     bindings: bindingMap(db, d.id),
+    ...(resolved ? { wiring: wiringHashFacts(resolved) } : {}),
+  });
+};
+
+const upgradeApprovalHash = (
+  db: Database,
+  d: Deployment,
+  target: { id: number; hash: string },
+  baseWiring: WiringView,
+  candidateWiring: WiringView,
+) =>
+  canonicalHash({
+    version_id: target.id,
+    file: target.hash,
+    base_wiring: wiringHashFacts(baseWiring),
+    candidate_wiring: wiringHashFacts(candidateWiring),
+    values: fittedOf(d).values,
+    lanes: laneMap(db, d.id),
+    bindings: bindingMap(db, d.id),
+    trade: d.trade,
+    interval: d.interval,
   });
 
-/** What the API hands back: the deployment, its values' sources, its lanes (6.9), all concrete bindings (12.6), and what approval checks. */
+/** What the API hands back: the deployment, its values' sources, its lanes (6.9), all concrete bindings (12.6), wiring projection, and what approval checks. */
 /** `orb_id` is kept for readers not yet lane-aware: the first lane's orb (6.9), or 0 when a strategy has zero orb handles. */
 export const deploymentView = (db: Database, d: Deployment) => {
   const tv = row(z.object({ template_id: z.number() }), db.query("SELECT template_id FROM template_versions WHERE id = ?").get(d.version_id));
   const srcs = readSources(d.sources);
   const allBindings = bindingsOf(db, d.id);
+  const wiring = resolveDeploymentWiring(db, d.id);
   return {
     ...d,
     template_id: tv?.template_id ?? null,
     orb_id: activeLanesOf(db, d.id)[0]?.orb_id ?? lanesOf(db, d.id)[0]?.orb_id ?? 0,
     sources: srcs,
-    values_hash: valuesHash(db, d),
+    values_hash: valuesHash(db, d, wiring),
+    approved_hash: d.approved_hash ?? null,
+    wiring,
     lanes: Object.fromEntries(lanesOf(db, d.id).map((l) => [l.connection, { orb_id: l.orb_id, source: srcs[`lane:${l.connection}`]?.source ?? "you" }])),
     bindings: Object.fromEntries(
       allBindings.map((b) => [
@@ -147,10 +180,29 @@ export const readDeployment = (db: Database, id: number) => {
   const d = getDeployment(db, id);
   const pending = pendingUpgrade(db, id);
   const offer = upgradeOffer(db, d);
+  let pendingUpgradeView: { version: string; hash: string | null; wiring?: WiringView; diff?: ReturnType<typeof diffWiring> } | undefined;
+  if (pending?.upgrade_version) {
+    const v = row(FileVersion, db.query("SELECT id, template_id, hash, file FROM template_versions WHERE id = ?").get(d.version_id));
+    const target = v
+      ? row(FileVersion, db.query("SELECT id, template_id, hash, file FROM template_versions WHERE hash = ? AND template_id = ? AND file IS NOT NULL ORDER BY id DESC LIMIT 1").get(pending.upgrade_version, v.template_id))
+      : null;
+    if (target?.file) {
+      const baseWiring = parseStoredWiring(d.approved_wiring) ?? resolveDeploymentWiring(db, id);
+      const candidateWiring = resolveDeploymentWiring(db, id, { file: target.file ?? undefined, versionHash: target.hash, approvedWiring: baseWiring });
+      pendingUpgradeView = {
+        version: pending.upgrade_version,
+        hash: upgradeApprovalHash(db, d, target, baseWiring, candidateWiring),
+        wiring: candidateWiring,
+        diff: diffWiring(baseWiring, candidateWiring),
+      };
+    } else {
+      pendingUpgradeView = { version: pending.upgrade_version, hash: pending.upgrade_hash };
+    }
+  }
   return {
     ...deploymentView(db, d),
     ...(offer ? { upgrade: offer } : {}),
-    ...(pending?.upgrade_version ? { pending_upgrade: { version: pending.upgrade_version, hash: pending.upgrade_hash } } : {}),
+    ...(pendingUpgradeView ? { pending_upgrade: pendingUpgradeView } : {}),
   };
 };
 /** Every deployment in a sector (or all of them), newest first. The dashboard and the archive dialog read this; one row per deployment, same view as the single read. */
@@ -166,12 +218,27 @@ export const listDeployments = (db: Database, opts: { sectorId?: number } = {}) 
 export function approveDeployment(db: Database, id: number, shown: string) {
   return db.transaction(() => {
     const d = getDeployment(db, id);
-    if (valuesHash(db, d) !== shown) throw new Refusal(409, `deployment ${id} isn't what you were shown; look at it again before approving`);
+    const wiring = resolveDeploymentWiring(db, id);
+    const freshHash = valuesHash(db, d, wiring);
+    if (freshHash !== shown) {
+      const prev = parseStoredWiring(d.approved_wiring);
+      throw new Refusal(409, `deployment ${id} isn't what you were shown; look at it again before approving`, {
+        fresh: readDeployment(db, id),
+        diff: diffWiring(prev, wiring),
+      });
+    }
     if (d.state === "deployed") return deploymentView(db, d);
     if (d.state !== "awaiting_approval") throw new Refusal(409, `deployment ${id} is ${d.state}, so it can't be approved`);
+    const badHandle = wiring.handles.find((h) => h.status !== "active");
+    if (badHandle) {
+      throw new Refusal(409, `handle ${badHandle.handle} is ${badHandle.status}${badHandle.reason ? `: ${badHandle.reason}` : ""}`, {
+        fresh: readDeployment(db, id),
+      });
+    }
     // Checked again at deploy: a thread may have been uninstalled since the check.
     const row = db.query("SELECT sector_id, file FROM deployments WHERE id = ?").get(id) as { sector_id: number; file: string | null };
     requireInstalledIn(db, row.sector_id, threadsOfFile(row.file), `deployment #${id}`);
+    db.query("UPDATE deployments SET approved_wiring = ?, approved_hash = ? WHERE id = ?").run(JSON.stringify(wiring), shown, id);
     move(db, deploymentMachine, "deployments", id, "awaiting_approval", "deployed");
     return readDeployment(db, id);
   }).immediate();
@@ -881,8 +948,17 @@ export function holdUpgrade(db: Database, id: number, version?: string) {
     if (target.hash === canonicalHash(JSON.parse(d.file!))) throw new Refusal(409, `deployment ${id} is already on version ${target.hash}`);
     // 6.9 review F5: the upgraded file's trade connections must be served by active lanes that meet them.
     assertUpgradeLanes(db, d, target.file);
-    const hash = canonicalHash({ version_id: target.id, file: target.hash, values: fittedOf(d).values, lanes: laneMap(db, id), bindings: bindingMap(db, id), trade: d.trade, interval: d.interval });
-    db.query("UPDATE deployments SET upgrade_version = ?, upgrade_hash = ? WHERE id = ?").run(target.hash, hash, id);
+    const baseWiring = parseStoredWiring(d.approved_wiring) ?? resolveDeploymentWiring(db, id);
+    const candidateWiring = resolveDeploymentWiring(db, id, { file: target.file ?? undefined, versionHash: target.hash, approvedWiring: baseWiring });
+    const badHandle = candidateWiring.handles.find((h) => h.status !== "active");
+    if (badHandle) {
+      throw new Refusal(409, `handle ${badHandle.handle} is ${badHandle.status}${badHandle.reason ? `: ${badHandle.reason}` : ""}`, {
+        fresh: readDeployment(db, id),
+      });
+    }
+    const baseHash = canonicalHash(wiringHashFacts(baseWiring));
+    const hash = upgradeApprovalHash(db, d, target, baseWiring, candidateWiring);
+    db.query("UPDATE deployments SET upgrade_version = ?, upgrade_hash = ?, upgrade_base_hash = ? WHERE id = ?").run(target.hash, hash, baseHash, id);
     return readDeployment(db, id);
   }).immediate();
 }
@@ -896,19 +972,35 @@ export function approveUpgrade(db: Database, id: number, shown: string) {
     const d = getDeployment(db, id);
     const pending = pendingUpgrade(db, id);
     if (!pending?.upgrade_version) throw new Refusal(409, `deployment ${id} has no pending upgrade`);
-    if (pending.upgrade_hash !== shown) throw new Refusal(409, `deployment ${id} isn't what you were shown; look at it again before approving`);
     const v = row(FileVersion, db.query("SELECT id, template_id, hash, file FROM template_versions WHERE id = ?").get(d.version_id))!;
     const target = row(FileVersion, db.query("SELECT id, template_id, hash, file FROM template_versions WHERE hash = ? AND template_id = ? AND file IS NOT NULL ORDER BY id DESC LIMIT 1").get(pending.upgrade_version, v.template_id));
     if (!target?.file) throw new Refusal(409, `deployment ${id}'s pending upgrade is gone`);
+    const baseWiring = parseStoredWiring(d.approved_wiring) ?? resolveDeploymentWiring(db, id);
+    const candidateWiring = resolveDeploymentWiring(db, id, { file: target.file ?? undefined, versionHash: target.hash, approvedWiring: baseWiring });
+    const freshHash = upgradeApprovalHash(db, d, target, baseWiring, candidateWiring);
+    if (freshHash !== shown || pending.upgrade_hash !== shown) {
+      throw new Refusal(409, `deployment ${id} isn't what you were shown; look at it again before approving`, {
+        fresh: readDeployment(db, id),
+        diff: diffWiring(baseWiring, candidateWiring),
+      });
+    }
+    const badHandle = candidateWiring.handles.find((h) => h.status !== "active");
+    if (badHandle) {
+      throw new Refusal(409, `handle ${badHandle.handle} is ${badHandle.status}${badHandle.reason ? `: ${badHandle.reason}` : ""}`, {
+        fresh: readDeployment(db, id),
+        diff: diffWiring(baseWiring, candidateWiring),
+      });
+    }
     // Approved like a deployment: the file it will run is checked against today's installed surface.
     // Re-validate lanes: archiving an orb or changing a trade thread since the hold must be caught here.
-    // The deployment stores the version's file bound to its orbs' threads, like a new deployment (composer/orb-ref.ts).
     const targetFile = target.file;
     assertUpgradeLanes(db, d, targetFile);
     const { surface, surface_hash } = installedSurface(db);
     const answer = CheckOut.parse(composerCheck(targetFile, surface));
     if (answer.passed !== true) throw new Refusal(409, `the new version doesn't pass check: ${answer.refusals?.[0]?.reason ?? "refused"}`);
-    db.query("UPDATE deployments SET version_id = ?, file = ?, surface = ?, surface_hash = ?, upgrade_version = NULL, upgrade_hash = NULL WHERE id = ?").run(target.id, targetFile, surface, surface_hash, id);
+    db.query(
+      "UPDATE deployments SET version_id = ?, file = ?, surface = ?, surface_hash = ?, approved_wiring = ?, approved_hash = ?, upgrade_version = NULL, upgrade_hash = NULL, upgrade_base_hash = NULL WHERE id = ?",
+    ).run(target.id, targetFile, surface, surface_hash, JSON.stringify(candidateWiring), shown, id);
     return readDeployment(db, id);
   }).immediate();
 }

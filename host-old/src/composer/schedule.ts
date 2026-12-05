@@ -56,23 +56,24 @@ export function beginExploration(db: Database, c: { deploymentId: number; comman
   // The trade you answer for carries `user` (composer/missions.13); the deployment's own schedule, `composer`.
   // The version as the file's hash (journal.mdx:144): the hash pinned on the mission, not the row's integer id.
   const versionHash = dep.version_id ? row(z.object({ hash: z.string() }), db.query("SELECT hash FROM template_versions WHERE id = ?").get(dep.version_id))?.hash ?? String(dep.version_id) : fileHash(program.file);
+  const approvedHash = row(z.object({ approved_hash: z.string().nullable() }), db.query("SELECT approved_hash FROM deployments WHERE id = ?").get(dep.id))?.approved_hash ?? null;
   const startedBy = effectiveExplore(db, dep.id) === "once" ? "user" : "composer";
   const begun = db.transaction(() => {
     const seen = seenOf();
     if (seen) return { mission: getMission(db, seen.id)!, created: false };
     const inserted = row(z.object({ id: z.number() }), db
       .query(
-        `INSERT INTO missions (sector_id, deployment_id, version_id, started_by, state, command_id, command_hash, created_at)
-         VALUES (?, ?, ?, ?, 'exploring', ?, ?, ?) RETURNING id`
+        `INSERT INTO missions (sector_id, deployment_id, version_id, started_by, state, command_id, command_hash, created_at, approval_hash)
+         VALUES (?, ?, ?, ?, 'exploring', ?, ?, ?, ?) RETURNING id`
       )
-      .get(dep.sector_id, dep.id, dep.version_id, startedBy, c.commandId, hash, c.at ?? Date.now()))!;
+      .get(dep.sector_id, dep.id, dep.version_id, startedBy, c.commandId, hash, c.at ?? Date.now(), approvedHash))!;
     append(db, {
       sector_id: dep.sector_id,
       mission_id: inserted.id,
       type: "mission.started",
       by: HOST,
       cause: c.commandId,
-      content: { deployment_id: dep.id, version: versionHash, lane: laneMap(db, dep.id) },
+      content: { deployment_id: dep.id, version: versionHash, lane: laneMap(db, dep.id), ...(approvedHash ? { approval_hash: approvedHash } : {}) },
     });
     // Your words first: a mission opens with the strategy's directions, as you wrote them. They are yours, so they
     // are written as you, and they are the head of the mission's history: the scout reads them there, in order, like

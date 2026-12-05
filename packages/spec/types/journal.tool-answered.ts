@@ -40,5 +40,46 @@ export interface JournalToolAnswered {
     tool: string;
     input: unknown;
     answer: unknown;
+    /**
+     * Execution provenance stamped at the host boundary with distinct outcome variants.
+     */
+    provenance?:
+      | {
+          authority: "door" | "bus";
+          outcome: "host_refused";
+          handle: string;
+          operation: string;
+          request_id: string;
+        }
+      | {
+          authority: "bus";
+          outcome: "dispatched";
+          handle: string;
+          operation: string;
+          instance_id: number;
+          release_hash: string;
+          orb_id: number | null;
+          request_id: string;
+        }
+      | {
+          authority: "door";
+          outcome: "paper_executed";
+          handle: string;
+          operation: string;
+          instance_id: number;
+          release_hash: string;
+          orb_id: number | null;
+          request_id: string;
+        }
+      | {
+          authority: "door";
+          outcome: "venue_dispatched";
+          handle: string;
+          operation: string;
+          instance_id: number;
+          release_hash: string;
+          orb_id: number | null;
+          request_id: string;
+        };
   };
 }

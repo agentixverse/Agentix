@@ -33,6 +33,10 @@ export const DeploymentRow = z.object({
   surface_hash: z.string().nullable().optional(),
   /** Its own `explore`, overriding the strategy file's (build plan 7.1): JSON `"once"` or `{"every": "1s"}`. */
   explore: z.string().nullable().optional(),
+  /** Immutable approved wiring projection and its server-issued approval hash (wiring-inspector). */
+  approved_wiring: z.string().nullable().optional(),
+  approved_hash: z.string().nullable().optional(),
+  upgrade_base_hash: z.string().nullable().optional(),
 }).transform((d) => ({ ...d, assets: d.trade ? readTrade(d.trade).ticket.assets : null }));
 export type Deployment = z.infer<typeof DeploymentRow>;
 

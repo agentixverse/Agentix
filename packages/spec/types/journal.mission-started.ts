@@ -47,5 +47,9 @@ export interface JournalMissionStarted {
     lane: {
       [k: string]: number;
     };
+    /**
+     * The deployment's approved wiring hash at mission start.
+     */
+    approval_hash?: string;
   };
 }

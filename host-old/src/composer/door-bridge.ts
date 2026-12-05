@@ -12,6 +12,7 @@ import { AssetList } from "../modes/assets";
 import { filledOf, getAction, positionOf, tradeOf, type Action } from "../trading/positions";
 import type { Trading } from "../trading/trading";
 import { deploymentProgram, versionFileFor } from "./store";
+import type { ExecutionProvenance } from "./recorded-tool";
 
 const COMPOSER: By = { kind: "composer" };
 
@@ -597,12 +598,42 @@ export function createDoorBridge(deps: { db: Database; trading: Trading; deploym
     return { ...rep, value: val };
   }
 
-  return async (ask: DoorAsk): Promise<DoorReport> => {
-    const finish = (rep: DoorReport): DoorReport => {
+  return async (ask: DoorAsk): Promise<DoorReport & { provenance?: ExecutionProvenance }> => {
+    const finish = (rep: DoorReport, provenance?: ExecutionProvenance): DoorReport & { provenance?: ExecutionProvenance } => {
       if (rep.status === "sent" || rep.status === "unknown") handles.pendingAsks.add(ask.id);
       else handles.pendingAsks.delete(ask.id);
-      return rep;
+      return provenance ? { ...rep, provenance } : rep;
     };
+    const doorProvenance = (op: string, rep: DoorReport): ExecutionProvenance => {
+      if (rep.status === "refused") {
+        return { authority: "door", outcome: "host_refused", handle: ask.to, operation: op, request_id: ask.id };
+      }
+      const bound = deps.db
+        .query<{ instance_id: number; release_hash: string; orb_id: number | null; orb_paper: string | null; mode: string }, [number, string]>(
+          `SELECT b.instance_id, i.release_hash, o.id AS orb_id, o.paper AS orb_paper, s.mode
+           FROM deployment_bindings b
+           JOIN instances i ON i.id = b.instance_id
+           JOIN sectors s ON s.id = i.sector_id
+           LEFT JOIN orbs o ON o.instance_id = i.id
+           WHERE b.deployment_id = ? AND b.handle = ? AND b.stopped_at IS NULL
+           LIMIT 1`,
+        )
+        .get(deps.deploymentId, ask.to);
+      if (!bound) {
+        return { authority: "door", outcome: "host_refused", handle: ask.to, operation: op, request_id: ask.id };
+      }
+      return {
+        authority: "door",
+        outcome: bound.orb_paper !== null || bound.mode === "paper" ? "paper_executed" : "venue_dispatched",
+        handle: ask.to,
+        operation: op,
+        instance_id: bound.instance_id,
+        release_hash: bound.release_hash,
+        orb_id: bound.orb_id,
+        request_id: ask.id,
+      };
+    };
+    let opName = "unknown";
     const made = deps.trading.actionsOfAsk(ask.mission, ask.id);
     if (made.length) {
       const rep = reportOf(deps.db, ask.id, made);
@@ -618,10 +649,11 @@ export function createDoorBridge(deps: { db: Database; trading: Trading; deploym
       if (!v2.success) throw new Unsendable("the ask body must name a tool");
       const dot = v2.data.tool.lastIndexOf(".");
       const op = dot >= 0 ? v2.data.tool.slice(dot + 1) : v2.data.tool;
-      if (op === "trade") return finish(await handleTrade(ask, v2.data.input));
-      if (op === "amend") return finish(await handleAmend(ask, v2.data.input));
-      if (op === "cancel") return finish(await handleCancel(ask, v2.data.input));
-      if (op === "close") return finish(await handleClose(ask, v2.data.input));
+      opName = op;
+      if (op === "trade") { const r = await handleTrade(ask, v2.data.input); return finish(r, doorProvenance(op, r)); }
+      if (op === "amend") { const r = await handleAmend(ask, v2.data.input); return finish(r, doorProvenance(op, r)); }
+      if (op === "cancel") { const r = await handleCancel(ask, v2.data.input); return finish(r, doorProvenance(op, r)); }
+      if (op === "close") { const r = await handleClose(ask, v2.data.input); return finish(r, doorProvenance(op, r)); }
       throw new Unsendable(`unsupported door tool ${v2.data.tool}`);
     } catch (err) {
       if (err instanceof Unsendable || err instanceof Refused || err instanceof Refusal || err instanceof TradeRefused) {
@@ -646,7 +678,10 @@ export function createDoorBridge(deps: { db: Database; trading: Trading; deploym
             }
           }
         }
-        return finish({ ask: ask.id, status: "refused", reason: err.message, error: { kind: "refused", message: err.message } });
+        return finish(
+          { ask: ask.id, status: "refused", reason: err.message, error: { kind: "refused", message: err.message } },
+          { authority: "door", outcome: "host_refused", handle: ask.to, operation: opName, request_id: ask.id },
+        );
       }
       const message = err instanceof Error ? err.message : String(err);
       return finish({ ask: ask.id, status: "failed", reason: message, error: { kind: "venue", message } });

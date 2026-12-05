@@ -117,6 +117,10 @@
             "maximum": 9007199254740991
           },
           "description": "Each trade connection's orb."
+        },
+        "approval_hash": {
+          "type": "string",
+          "description": "The deployment's approved wiring hash at mission start."
         }
       },
       "required": [

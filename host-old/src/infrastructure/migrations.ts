@@ -2021,4 +2021,21 @@ export const MIGRATIONS: Migration[] = [
       }
     },
   },
+  {
+    id: "0053-wiring-approvals",
+    sql: `
+      ALTER TABLE deployments ADD COLUMN approved_wiring TEXT;
+      ALTER TABLE deployments ADD COLUMN approved_hash TEXT;
+      ALTER TABLE deployments ADD COLUMN upgrade_base_hash TEXT;
+      ALTER TABLE missions ADD COLUMN approval_hash TEXT;
+    `,
+    verify(db) {
+      hasColumns(db, "deployments", ["approved_wiring", "approved_hash", "upgrade_base_hash"]);
+      hasColumns(db, "missions", ["approval_hash"]);
+      const fkErrors = db.query("PRAGMA foreign_key_check").all();
+      if (fkErrors.length > 0) {
+        throw new Error(`0053-wiring-approvals: foreign_key_check failed: ${JSON.stringify(fkErrors)}`);
+      }
+    },
+  },
 ];
