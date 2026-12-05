@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, client } from "@/api/client";
 
 /**
@@ -32,14 +32,14 @@ export interface ChainTypeSupport {
   accounts: AccountType[];
 }
 
-export interface EngineDescriptorJson {
+export interface ProviderDescriptorJson {
   id: string;
   name: string;
   kinds: ("wallet" | "card")[];
   chainTypes: Partial<Record<Family, ChainTypeSupport>>;
   custody: "local" | "remote-tee" | "remote-mpc";
   export: "browser-sealed" | "passphrase" | "none";
-  defaultBroadcast: "host" | "engine";
+  defaultBroadcast: "host" | "provider";
   config: ConfigField[];
   capabilities: {
     atomicBatch: boolean;
@@ -50,21 +50,21 @@ export interface EngineDescriptorJson {
   };
 }
 
-export interface EngineConnectionHealth {
+export interface ProviderConnectionHealth {
   ok: boolean;
   detail: string;
   checkedAt?: string;
 }
 
-export interface EngineConnectionSummary {
+export interface ProviderConnectionSummary {
   id: string;
   sectorId: number;
   name: string;
-  engine: string;
+  provider: string;
   custody: "local" | "remote-tee" | "remote-mpc";
   export: "browser-sealed" | "passphrase" | "none";
   chainTypes: Partial<Record<Family, ChainTypeSupport>>;
-  health: EngineConnectionHealth;
+  health: ProviderConnectionHealth;
   addressCount: number;
   createdAt: string;
 }
@@ -91,14 +91,14 @@ export interface OrbAddressEntry {
   sectorId: number;
   orbId: number | null;
   chainType: Family;
-  engineConnectionId: string;
+  providerConnectionId: string;
   address: string;
   accountType: string;
   networks: AddressNetworkEntry[];
   createdAt: string;
 }
 
-export interface OrbFolderEntry {
+export interface OrbWalletEntry {
   orbId: number;
   orbName: string;
   sectorId: number;
@@ -110,13 +110,13 @@ export interface RetiredAddressEntry {
   id: string;
   address: string;
   chainType: Family;
-  engineConnectionId: string | null;
+  providerConnectionId: string | null;
   retiredAt: string;
 }
 
-export interface SectorFoldersResponse {
+export interface SectorOrbsResponse {
   sectorId: number;
-  orbs: OrbFolderEntry[];
+  orbs: OrbWalletEntry[];
   retiredAddresses: RetiredAddressEntry[];
 }
 
@@ -134,7 +134,7 @@ export interface ChainEntry {
   detail?: string;
 }
 
-export interface TestEngineConnectionResult {
+export interface TestProviderConnectionResult {
   ok: boolean;
   detail: string;
   latencyMs: number;
@@ -157,17 +157,6 @@ export interface ExportAddressKeyResult {
   tag?: string;
 }
 
-export interface AllowlistEntry {
-  id?: string;
-  sectorId?: number;
-  chain: string;
-  address: string;
-  label: string;
-  addedAt: number;
-  maturesAt: number;
-  mature: boolean;
-}
-
 export interface TransferResult {
   transferId: string;
   txHash: string;
@@ -182,98 +171,112 @@ export interface TransferResult {
 }
 
 export const treasuryKeys = {
-  enginesCatalog: ["wallet", "engines"] as const,
-  sectorEngines: (sectorId: number | string) => ["sectors", String(sectorId), "treasury", "engines"] as const,
-  sectorFolders: (sectorId: number | string) => ["sectors", String(sectorId), "treasury", "folders"] as const,
-  sectorAllowlist: (sectorId: number | string) => ["sectors", String(sectorId), "treasury", "allowlist"] as const,
+  walletProviders: ["wallet", "providers"] as const,
+  sectorProviders: (sectorId: number | string) => ["treasury-providers", String(sectorId)] as const,
+  sectorOrbs: (sectorId: number | string) => ["treasury-orbs", String(sectorId)] as const,
   chains: ["treasury", "chains"] as const,
 };
+
+const TREASURY_STALE_TIME = 5 * 60 * 1000;
 
 function sectorBase(sectorId: number | string): string {
   return `/sectors/${encodeURIComponent(String(sectorId))}/treasury`;
 }
 
-/** Global catalog of available wallet engine plugins. */
-export function useWalletEngines() {
+/** Global catalog of supported wallet providers. */
+export function useWalletProviders() {
   return useQuery({
-    queryKey: treasuryKeys.enginesCatalog,
-    queryFn: async (): Promise<EngineDescriptorJson[]> => {
-      const res = (await client.request("/wallet/engines")) as { engines: EngineDescriptorJson[] };
-      return res.engines ?? [];
+    queryKey: treasuryKeys.walletProviders,
+    queryFn: async (): Promise<ProviderDescriptorJson[]> => {
+      const res = (await client.request("/wallet/providers")) as { providers: ProviderDescriptorJson[] };
+      return res.providers ?? [];
     },
+    staleTime: TREASURY_STALE_TIME,
+    refetchOnWindowFocus: false,
   });
 }
 
-/** Installed engine connections for the active sector (P14). */
-export function useSectorEngineConnections(sectorId: number | string | null | undefined) {
+/** Configured provider connections for the active sector (P14). */
+export function useSectorProviderConnections(sectorId: number | string | null | undefined) {
   return useQuery({
-    queryKey: treasuryKeys.sectorEngines(sectorId ?? ""),
+    queryKey: treasuryKeys.sectorProviders(sectorId ?? ""),
     enabled: Boolean(sectorId),
-    queryFn: async (): Promise<EngineConnectionSummary[]> => {
-      const res = (await client.request(`${sectorBase(sectorId!)}/engines`)) as {
-        engines: EngineConnectionSummary[];
+    queryFn: async (): Promise<ProviderConnectionSummary[]> => {
+      const res = (await client.request(`${sectorBase(sectorId!)}/providers`)) as {
+        providers: ProviderConnectionSummary[];
       };
-      return res.engines ?? [];
+      return res.providers ?? [];
     },
+    staleTime: TREASURY_STALE_TIME,
+    refetchOnWindowFocus: false,
+    placeholderData: keepPreviousData,
   });
 }
 
-/** Orb folders (orb -> address -> networks) + retired addresses for the active sector (P14, P16). */
-export function useSectorTreasuryFolders(sectorId: number | string | null | undefined) {
+/** Orb wallets (orb -> address -> networks) + retired addresses for the active sector (P14, P16). */
+export function useSectorTreasuryOrbs(sectorId: number | string | null | undefined) {
   return useQuery({
-    queryKey: treasuryKeys.sectorFolders(sectorId ?? ""),
+    queryKey: treasuryKeys.sectorOrbs(sectorId ?? ""),
     enabled: Boolean(sectorId),
-    queryFn: async (): Promise<SectorFoldersResponse> => {
-      return (await client.request(`${sectorBase(sectorId!)}/folders`)) as SectorFoldersResponse;
+    queryFn: async (): Promise<SectorOrbsResponse> => {
+      return (await client.request(`${sectorBase(sectorId!)}/orbs`)) as SectorOrbsResponse;
     },
+    staleTime: TREASURY_STALE_TIME,
+    refetchOnWindowFocus: false,
+    placeholderData: keepPreviousData,
   });
 }
 
-export function useTestEngineConnection(sectorId: number | string) {
+export async function testProviderConnectionRequest(
+  sectorId: number | string,
+  input: { provider: string; config: Record<string, string> },
+): Promise<TestProviderConnectionResult> {
+  return (await client.request(`${sectorBase(sectorId)}/providers/test`, {
+    method: "POST",
+    body: input,
+  })) as TestProviderConnectionResult;
+}
+
+export function useTestProviderConnection(sectorId: number | string) {
   return useMutation({
-    mutationFn: async (input: {
-      engine: string;
+    mutationFn: (input: {
+      provider: string;
       config: Record<string, string>;
-    }): Promise<TestEngineConnectionResult> => {
-      return (await client.request(`${sectorBase(sectorId)}/engines/test`, {
-        method: "POST",
-        body: JSON.stringify(input),
-      })) as TestEngineConnectionResult;
-    },
+    }): Promise<TestProviderConnectionResult> => testProviderConnectionRequest(sectorId, input),
   });
 }
 
-export function useCreateEngineConnection(sectorId: number | string) {
+export function useCreateProviderConnection(sectorId: number | string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (input: {
       name: string;
-      engine: string;
+      provider: string;
       config: Record<string, string>;
-    }): Promise<EngineConnectionSummary> => {
-      const res = (await client.request(`${sectorBase(sectorId)}/engines`, {
+    }): Promise<ProviderConnectionSummary> => {
+      const res = (await client.request(`${sectorBase(sectorId)}/providers`, {
         method: "POST",
-        body: JSON.stringify(input),
-      })) as { connection: EngineConnectionSummary };
+        body: input,
+      })) as { connection: ProviderConnectionSummary };
       return res.connection;
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: treasuryKeys.sectorEngines(sectorId) });
+      qc.invalidateQueries({ queryKey: treasuryKeys.sectorProviders(sectorId) });
     },
   });
 }
 
-export function useCheckEngineHealth(sectorId: number | string) {
+export function useCheckProviderHealth(sectorId: number | string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (connectionId: string): Promise<TestEngineConnectionResult> => {
+    mutationFn: async (connectionId: string): Promise<TestProviderConnectionResult> => {
       return (await client.request(
-        `${sectorBase(sectorId)}/engines/${encodeURIComponent(connectionId)}/health`,
+        `${sectorBase(sectorId)}/providers/${encodeURIComponent(connectionId)}/health`,
         { method: "POST" },
-      )) as TestEngineConnectionResult;
+      )) as TestProviderConnectionResult;
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: treasuryKeys.sectorEngines(sectorId) });
+      qc.invalidateQueries({ queryKey: treasuryKeys.sectorProviders(sectorId) });
     },
   });
 }
@@ -287,53 +290,8 @@ export function useExportAddressKey(sectorId: number | string) {
     }): Promise<ExportAddressKeyResult> => {
       return (await client.request(`${sectorBase(sectorId)}/export`, {
         method: "POST",
-        body: JSON.stringify(input),
+        body: input,
       })) as ExportAddressKeyResult;
-    },
-  });
-}
-
-export function useSectorAllowlist(sectorId: number | string | null | undefined) {
-  return useQuery({
-    queryKey: treasuryKeys.sectorAllowlist(sectorId ?? ""),
-    enabled: Boolean(sectorId),
-    queryFn: async (): Promise<AllowlistEntry[]> => {
-      const res = (await client.request(`${sectorBase(sectorId!)}/allowlist`)) as {
-        entries?: AllowlistEntry[];
-        allowlist?: AllowlistEntry[];
-      };
-      return res.entries ?? res.allowlist ?? [];
-    },
-  });
-}
-
-export function useAddAllowlistEntry(sectorId: number | string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (input: { chain: string; address: string; label: string }): Promise<AllowlistEntry> => {
-      const res = (await client.request(`${sectorBase(sectorId)}/allowlist`, {
-        method: "POST",
-        body: JSON.stringify(input),
-      })) as { entry: AllowlistEntry };
-      return res.entry;
-    },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: treasuryKeys.sectorAllowlist(sectorId) });
-    },
-  });
-}
-
-export function useRemoveAllowlistEntry(sectorId: number | string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (input: { chain: string; address: string }): Promise<{ ok: boolean }> => {
-      return (await client.request(
-        `${sectorBase(sectorId)}/allowlist/${encodeURIComponent(input.chain)}/${encodeURIComponent(input.address)}`,
-        { method: "DELETE" },
-      )) as { ok: boolean };
-    },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: treasuryKeys.sectorAllowlist(sectorId) });
     },
   });
 }
@@ -354,12 +312,12 @@ export function useWithdrawFromOrb(sectorId: number | string) {
     }): Promise<TransferResult> => {
       const res = (await client.request(`${sectorBase(sectorId)}/withdraw`, {
         method: "POST",
-        body: JSON.stringify(input),
+        body: input,
       })) as { transfer?: TransferResult } & TransferResult;
       return res.transfer ?? res;
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: treasuryKeys.sectorFolders(sectorId) });
+      qc.invalidateQueries({ queryKey: treasuryKeys.sectorOrbs(sectorId) });
     },
   });
 }
@@ -380,12 +338,12 @@ export function useOrbToOrbTransfer(sectorId: number | string) {
     }): Promise<TransferResult> => {
       const res = (await client.request(`${sectorBase(sectorId)}/orb-to-orb`, {
         method: "POST",
-        body: JSON.stringify(input),
+        body: input,
       })) as { transfer?: TransferResult } & TransferResult;
       return res.transfer ?? res;
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: treasuryKeys.sectorFolders(sectorId) });
+      qc.invalidateQueries({ queryKey: treasuryKeys.sectorOrbs(sectorId) });
     },
   });
 }
@@ -403,17 +361,17 @@ export function useAddAddressNetwork(sectorId: number | string) {
         `${sectorBase(sectorId)}/addresses/${encodeURIComponent(input.addressId)}/networks`,
         {
           method: "POST",
-          body: JSON.stringify({
+          body: {
             network: input.network,
             gasReserve: input.gasReserve,
             ...(input.issueId !== undefined ? { issueId: input.issueId } : {}),
-          }),
+          },
         },
       )) as { network?: AddressNetworkEntry } & AddressNetworkEntry;
       return res.network ?? res;
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: treasuryKeys.sectorFolders(sectorId) });
+      qc.invalidateQueries({ queryKey: treasuryKeys.sectorOrbs(sectorId) });
     },
   });
 }
@@ -452,6 +410,8 @@ export function useTreasuryChains() {
       const res = (await client.request("/treasury/chains")) as { chains: ChainEntry[] };
       return res.chains ?? [];
     },
+    staleTime: TREASURY_STALE_TIME,
+    refetchOnWindowFocus: false,
   });
 }
 
@@ -467,7 +427,7 @@ export function useSaveTreasuryChain() {
     }): Promise<ChainEntry> => {
       const res = (await client.request(`/treasury/chains/${encodeURIComponent(input.caip2)}`, {
         method: "PUT",
-        body: JSON.stringify(input),
+        body: input,
       })) as { chain: ChainEntry };
       return res.chain;
     },

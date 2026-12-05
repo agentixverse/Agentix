@@ -1,21 +1,23 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import jsQR from "jsqr";
 import {
+  testProviderConnectionRequest,
   transferEnded,
   treasuryKeys,
   wholeUnitsToBaseUnits,
   type AddressNetworkEntry,
-  type EngineDescriptorJson,
-  type OrbFolderEntry,
+  type OrbWalletEntry,
+  type ProviderDescriptorJson,
 } from "@/api/hooks/use-treasury";
-import { ApiError } from "@/api/client";
-import { DepositQrCode, formatChainTypes, isLowOnGas } from "./index";
+import { ApiError, client } from "@/api/client";
+import { ErrorState } from "@/components/molecules/data-surface";
+import { DepositQrCode, OrbsTabBody, formatChainTypes, isLowOnGas } from "./index";
 import {
   buildApproveActionBody,
   parseNetworkProposal,
   parseUnpricedAction,
-} from "../issues/$id";
+} from "../../issues/$id";
 
 /** Rasterizes the SVG <rect> modules rendered by DepositQrCode into an RGBA bitmap for jsQR. */
 function decodeRenderedQrSvg(svg: string): string | null {
@@ -50,11 +52,55 @@ function decodeRenderedQrSvg(svg: string): string | null {
 }
 
 describe("12.3k M3: sector Treasury page & hooks", () => {
-  test("P14: query keys are scoped by active sectorId so switching sector refetches with the new id", () => {
-    expect(treasuryKeys.sectorFolders(1)).toEqual(["sectors", "1", "treasury", "folders"]);
-    expect(treasuryKeys.sectorFolders(2)).toEqual(["sectors", "2", "treasury", "folders"]);
-    expect(treasuryKeys.sectorEngines(1)).not.toEqual(treasuryKeys.sectorEngines(2));
-    expect(treasuryKeys.sectorAllowlist(1)).not.toEqual(treasuryKeys.sectorAllowlist(2));
+  test("P14: query keys are scoped by active sectorId and isolated from sectors prefix", () => {
+    expect(treasuryKeys.sectorOrbs(1)).toEqual(["treasury-orbs", "1"]);
+    expect(treasuryKeys.sectorOrbs(2)).toEqual(["treasury-orbs", "2"]);
+    expect(treasuryKeys.sectorProviders(1)).toEqual(["treasury-providers", "1"]);
+    expect(treasuryKeys.sectorProviders(1)).not.toEqual(treasuryKeys.sectorProviders(2));
+  });
+
+  test("renders content-shaped skeleton while sector orbs are loading (no spinner/text)", () => {
+    const html = renderToStaticMarkup(
+      <OrbsTabBody
+        isLoading={true}
+        isError={false}
+        error={null}
+        onRetry={() => {}}
+        orbs={[]}
+        renderOrb={() => null}
+      />,
+    );
+    expect(html).toContain('data-testid="treasury-orbs-skeleton"');
+    expect(html).not.toContain("Loading sector orbs...");
+  });
+
+  test("renders ErrorState when sector orbs query fails instead of empty state", () => {
+    const onRetry = () => {};
+    const el = OrbsTabBody({
+      isLoading: false,
+      isError: true,
+      error: new ApiError(500, "boom", { error: "treasury offline" }),
+      onRetry,
+      orbs: [],
+      renderOrb: () => null,
+    });
+    expect(el.type).toBe(ErrorState);
+    expect((el.props as { message?: string }).message).toBe("Could not load sector orbs.");
+    expect((el.props as { detail?: string }).detail).toBe("boom");
+    expect((el.props as { onRetry?: () => void }).onRetry).toBe(onRetry);
+  });
+
+  test("treasury mutations pass plain object body to client.request (no double JSON.stringify)", async () => {
+    const spy = spyOn(client, "request").mockResolvedValueOnce({ ok: true, detail: "ok", latencyMs: 1 });
+    try {
+      await testProviderConnectionRequest(1, { provider: "local", config: {} });
+      expect(spy).toHaveBeenCalledTimes(1);
+      const [, init] = spy.mock.calls[0]!;
+      expect(typeof init?.body).toBe("object");
+      expect(init?.body).toEqual({ provider: "local", config: {} });
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   test("DepositQrCode renders a real scannable QR code that jsqr decodes back to ethereum:<address>@177", () => {
@@ -80,15 +126,15 @@ describe("12.3k M3: sector Treasury page & hooks", () => {
     expect(isLowOnGas(ok)).toBe(false);
   });
 
-  test("EngineDescriptorJson formats chainTypes and account kinds", () => {
-    const ct: EngineDescriptorJson["chainTypes"] = {
+  test("ProviderDescriptorJson formats chainTypes and account kinds", () => {
+    const ct: ProviderDescriptorJson["chainTypes"] = {
       eip155: { accounts: ["eoa", "eip7702"] },
     };
     expect(formatChainTypes(ct)).toBe("eip155 (eoa, eip7702)");
   });
 
-  test("P16: archived orb folder retains Withdraw and Orb-to-Orb actions while read-only", () => {
-    const archivedOrb: OrbFolderEntry = {
+  test("P16: archived orb wallet retains Withdraw and Orb-to-Orb actions while read-only", () => {
+    const archivedOrb: OrbWalletEntry = {
       orbId: 9,
       orbName: "legacy-orb",
       sectorId: 1,
@@ -99,7 +145,7 @@ describe("12.3k M3: sector Treasury page & hooks", () => {
           sectorId: 1,
           orbId: 9,
           chainType: "eip155",
-          engineConnectionId: "conn-1",
+          providerConnectionId: "conn-1",
           address: "0x2222222222222222222222222222222222222222",
           accountType: "eoa",
           networks: [
@@ -172,13 +218,13 @@ describe("12.3k M3: sector Treasury page & hooks", () => {
     expect(buildApproveActionBody(null, "")).toEqual({});
   });
 
-  test("12.3l M2: orb folder holding both EVM and Solana addresses renders each with its own networks and QR from depositQrPayload", () => {
+  test("12.3l M2: orb wallet holding both EVM and Solana addresses renders each with its own networks and QR from depositQrPayload", () => {
     const evmAddr = "0x1111111111111111111111111111111111111111";
     const solAddr = "4Nd1mBQtrMJVYVfKf2PJy9NZUZdTAsp7D4xWLs4gDB4T";
     const evmQr = `ethereum:${evmAddr}@177`;
     const solQr = `solana:${solAddr}`;
 
-    const multiChainOrb: OrbFolderEntry = {
+    const multiChainOrb: OrbWalletEntry = {
       orbId: 12,
       orbName: "multi-chain-orb",
       sectorId: 1,
@@ -189,7 +235,7 @@ describe("12.3k M3: sector Treasury page & hooks", () => {
           sectorId: 1,
           orbId: 12,
           chainType: "eip155",
-          engineConnectionId: "conn-local",
+          providerConnectionId: "conn-local",
           address: evmAddr,
           accountType: "eoa",
           networks: [
@@ -208,7 +254,7 @@ describe("12.3k M3: sector Treasury page & hooks", () => {
           sectorId: 1,
           orbId: 12,
           chainType: "solana",
-          engineConnectionId: "conn-local",
+          providerConnectionId: "conn-local",
           address: solAddr,
           accountType: "keypair",
           networks: [

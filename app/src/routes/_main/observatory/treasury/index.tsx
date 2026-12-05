@@ -6,42 +6,36 @@ import {
   ArrowUpRight,
   Check,
   Copy,
-  Folder,
   KeyRound,
-  Loader2,
   Plus,
   QrCode,
   RefreshCw,
-  Shield,
-  Trash2,
   Wallet,
 } from "lucide-react";
 import { encode as encodeQr } from "uqr";
+import { getApiErrorDetail } from "@/api/client";
 import {
   decryptBrowserSealedKey,
   generateBrowserExportKeyPair,
   transferEnded,
   useAddAddressNetwork,
-  useAddAllowlistEntry,
-  useCheckEngineHealth,
-  useCreateEngineConnection,
+  useCheckProviderHealth,
+  useCreateProviderConnection,
   useExportAddressKey,
   useOrbToOrbTransfer,
-  useRemoveAllowlistEntry,
-  useSectorAllowlist,
-  useSectorEngineConnections,
-  useSectorTreasuryFolders,
-  useTestEngineConnection,
+  useSectorProviderConnections,
+  useSectorTreasuryOrbs,
+  useTestProviderConnection,
   useTreasuryChains,
-  useWalletEngines,
+  useWalletProviders,
   useWithdrawFromOrb,
   wholeUnitsToBaseUnits,
   type AddressNetworkEntry,
   type ChainEntry,
-  type EngineConnectionSummary,
-  type EngineDescriptorJson,
   type OrbAddressEntry,
-  type OrbFolderEntry,
+  type OrbWalletEntry,
+  type ProviderConnectionSummary,
+  type ProviderDescriptorJson,
   type RetiredAddressEntry,
 } from "@/api/hooks/use-treasury";
 import { Badge } from "@/components/atoms/badge";
@@ -58,9 +52,12 @@ import {
   DialogTitle,
 } from "@/components/atoms/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/atoms/tabs";
+import { Skeleton } from "@/components/atoms/skeleton";
+import { ErrorState } from "@/components/molecules/data-surface";
+import { PAGE_CONTAINER, PageHeader } from "@/components/molecules/page-header";
 import { useSectorStore } from "@/stores/sector-store";
 
-export const Route = createFileRoute("/_main/treasury/")({
+export const Route = createFileRoute("/_main/observatory/treasury/")({
   component: SectorTreasuryPage,
 });
 
@@ -78,7 +75,7 @@ export function isLowOnGas(net: AddressNetworkEntry): boolean {
   }
 }
 
-export function formatChainTypes(chainTypes: EngineDescriptorJson["chainTypes"]): string {
+export function formatChainTypes(chainTypes: ProviderDescriptorJson["chainTypes"]): string {
   const entries = Object.entries(chainTypes ?? {});
   if (entries.length === 0) return "—";
   return entries
@@ -112,21 +109,98 @@ export function DepositQrCode({ payload }: { payload: string }) {
   );
 }
 
+export function OrbsTabBody({
+  isLoading,
+  isError,
+  error,
+  onRetry,
+  orbs,
+  renderOrb,
+}: {
+  isLoading: boolean;
+  isError: boolean;
+  error: unknown;
+  onRetry: () => void;
+  orbs: OrbWalletEntry[];
+  renderOrb: (orb: OrbWalletEntry) => React.ReactNode;
+}) {
+  if (isLoading) {
+    return (
+      <div className="space-y-4" data-testid="treasury-orbs-skeleton">
+        {Array.from({ length: 2 }).map((_, i) => (
+          <Card key={i}>
+            <CardHeader className="pb-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Skeleton className="size-4 rounded-sm" />
+                  <Skeleton className="h-5 w-32" />
+                </div>
+                <Skeleton className="h-5 w-16 rounded-full" />
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <div className="rounded-lg border p-3 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Skeleton className="h-5 w-14 rounded-full" />
+                    <Skeleton className="h-4 w-36" />
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Skeleton className="h-7 w-24 rounded-md" />
+                    <Skeleton className="h-7 w-20 rounded-md" />
+                  </div>
+                </div>
+                <div className="space-y-2 border-t pt-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <Skeleton className="h-4 w-28" />
+                    <div className="flex items-center gap-2">
+                      <Skeleton className="h-7 w-18 rounded-md" />
+                      <Skeleton className="h-7 w-20 rounded-md" />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+    );
+  }
+  if (isError) {
+    return (
+      <ErrorState
+        message="Could not load sector orbs."
+        detail={getApiErrorDetail(error) ?? (error instanceof Error ? error.message : String(error))}
+        onRetry={onRetry}
+      />
+    );
+  }
+  if (orbs.length === 0) {
+    return (
+      <Card>
+        <CardContent className="py-8 text-center text-sm text-muted-foreground">
+          No wallet-backed orbs in this sector yet. Create an orb with a wallet thread to provision an address.
+        </CardContent>
+      </Card>
+    );
+  }
+  return <>{orbs.map(renderOrb)}</>;
+}
+
 export function SectorTreasuryPage() {
   const activeSectorId = useSectorStore((s) => s.activeSectorId);
-  const foldersQuery = useSectorTreasuryFolders(activeSectorId);
-  const enginesQuery = useSectorEngineConnections(activeSectorId);
-  const catalogQuery = useWalletEngines();
-  const allowlistQuery = useSectorAllowlist(activeSectorId);
+  const orbsQuery = useSectorTreasuryOrbs(activeSectorId);
+  const providersQuery = useSectorProviderConnections(activeSectorId);
+  const catalogQuery = useWalletProviders();
   const chainsQuery = useTreasuryChains();
 
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [depositModal, setDepositModal] = useState<{ address: string; network: string; payload?: string } | null>(null);
-  const [withdrawModal, setWithdrawModal] = useState<{ orb: OrbFolderEntry; network: string } | null>(null);
-  const [o2oModal, setO2oModal] = useState<{ fromOrb: OrbFolderEntry; network: string } | null>(null);
+  const [withdrawModal, setWithdrawModal] = useState<{ orb: OrbWalletEntry; network: string } | null>(null);
+  const [o2oModal, setO2oModal] = useState<{ fromOrb: OrbWalletEntry; network: string } | null>(null);
   const [exportModal, setExportModal] = useState<{ addressId: string; address: string; mode: "browser-sealed" | "passphrase" | "none" } | null>(null);
   const [addNetworkModal, setAddNetworkModal] = useState<OrbAddressEntry | null>(null);
-  const [addEngineOpen, setAddEngineOpen] = useState(false);
+  const [connectProvider, setConnectProvider] = useState<ProviderDescriptorJson | null>(null);
 
   const handleCopy = (key: string, text: string) => {
     navigator.clipboard?.writeText(text).catch(() => {});
@@ -136,57 +210,56 @@ export function SectorTreasuryPage() {
 
   if (!activeSectorId) {
     return (
-      <div className="p-6 text-sm text-muted-foreground">
-        Select a live sector to view its Treasury.
+      <div className={PAGE_CONTAINER}>
+        <p className="text-sm text-muted-foreground">
+          Select a live sector to view its Treasury.
+        </p>
       </div>
     );
   }
 
   const sectorId = activeSectorId;
-  const connections = enginesQuery.data ?? [];
+  const connections = providersQuery.data ?? [];
   const connectionById = new Map(connections.map((c) => [c.id, c]));
-  const folders = foldersQuery.data?.orbs ?? [];
-  const retired = foldersQuery.data?.retiredAddresses ?? [];
-  const allowlist = allowlistQuery.data ?? [];
+  const orbs = orbsQuery.data?.orbs ?? [];
+  const retired = orbsQuery.data?.retiredAddresses ?? [];
 
   return (
-    <div className="flex flex-col gap-6 p-6" data-testid="sector-treasury-page" data-sector-id={String(sectorId)}>
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Treasury</h1>
-          <p className="text-sm text-muted-foreground">
-            Orb folders, addresses, networks, and installed engines for this sector.
-          </p>
-        </div>
-        <Button size="sm" onClick={() => setAddEngineOpen(true)}>
-          <Plus className="mr-1.5 size-4" />
-          Add Engine
-        </Button>
-      </div>
+    <div className={PAGE_CONTAINER} data-testid="sector-treasury-page" data-sector-id={String(sectorId)}>
+      <PageHeader
+        title="Treasury"
+        subtitle="Orb wallets, addresses, and wallet providers for this sector."
+      />
 
-      <Tabs defaultValue="folders" className="w-full">
-        <TabsList>
-          <TabsTrigger value="folders">Folders ({folders.length})</TabsTrigger>
-          <TabsTrigger value="engines">Engines ({connections.length})</TabsTrigger>
-          <TabsTrigger value="allowlist">Allowlist ({allowlist.length})</TabsTrigger>
-          <TabsTrigger value="chains">Chains ({(chainsQuery.data ?? []).length})</TabsTrigger>
+      <Tabs defaultValue="orbs" className="flex w-full flex-col gap-4">
+        <TabsList className="w-fit">
+          <TabsTrigger value="orbs">
+            Orbs
+            {orbsQuery.isPending ? (
+              <Skeleton className="h-3.5 w-4 rounded-sm" />
+            ) : (
+              <span className="font-mono text-[11px] text-muted-foreground tabular-nums">{orbs.length}</span>
+            )}
+          </TabsTrigger>
+          <TabsTrigger value="providers">
+            Providers
+            {providersQuery.isPending ? (
+              <Skeleton className="h-3.5 w-4 rounded-sm" />
+            ) : (
+              <span className="font-mono text-[11px] text-muted-foreground tabular-nums">{connections.length}</span>
+            )}
+          </TabsTrigger>
         </TabsList>
 
-        <TabsContent value="folders" className="mt-4 space-y-4">
-          {foldersQuery.isLoading ? (
-            <div className="flex items-center gap-2 text-sm text-muted-foreground">
-              <Loader2 className="size-4 animate-spin" />
-              Loading sector folders...
-            </div>
-          ) : folders.length === 0 ? (
-            <Card>
-              <CardContent className="py-8 text-center text-sm text-muted-foreground">
-                No orb folders in this sector yet. Create an orb with a wallet thread to provision an address.
-              </CardContent>
-            </Card>
-          ) : (
-            folders.map((orb) => (
-              <OrbFolderCard
+        <TabsContent value="orbs" className="mt-0 space-y-4">
+          <OrbsTabBody
+            isLoading={orbsQuery.isLoading}
+            isError={orbsQuery.isError}
+            error={orbsQuery.error}
+            onRetry={() => void orbsQuery.refetch()}
+            orbs={orbs}
+            renderOrb={(orb) => (
+              <OrbWalletCard
                 key={orb.orbId}
                 orb={orb}
                 connectionById={connectionById}
@@ -196,7 +269,7 @@ export function SectorTreasuryPage() {
                 onWithdraw={(network) => setWithdrawModal({ orb, network })}
                 onOrbToOrb={(network) => setO2oModal({ fromOrb: orb, network })}
                 onExport={(addr) => {
-                  const conn = connectionById.get(addr.engineConnectionId);
+                  const conn = connectionById.get(addr.providerConnectionId);
                   setExportModal({
                     addressId: addr.id,
                     address: addr.address,
@@ -205,8 +278,8 @@ export function SectorTreasuryPage() {
                 }}
                 onAddNetwork={(addr) => setAddNetworkModal(addr)}
               />
-            ))
-          )}
+            )}
+          />
 
           {retired.length > 0 ? (
             <Card data-testid="retired-addresses-section">
@@ -247,35 +320,19 @@ export function SectorTreasuryPage() {
           ) : null}
         </TabsContent>
 
-        <TabsContent value="engines" className="mt-4 space-y-4">
-          <EnginesSection
+        <TabsContent value="providers" className="mt-0 space-y-4">
+          <ProvidersSection
             sectorId={sectorId}
             connections={connections}
             catalog={catalogQuery.data ?? []}
-            onAdd={() => setAddEngineOpen(true)}
+            isLoading={providersQuery.isLoading || catalogQuery.isLoading}
+            error={providersQuery.error ?? catalogQuery.error}
+            onRetry={() => {
+              void providersQuery.refetch();
+              void catalogQuery.refetch();
+            }}
+            onConnect={(provider) => setConnectProvider(provider)}
           />
-        </TabsContent>
-
-        <TabsContent value="allowlist" className="mt-4 space-y-4">
-          <AllowlistSection sectorId={sectorId} entries={allowlist} />
-        </TabsContent>
-
-        <TabsContent value="chains" className="mt-4 space-y-3">
-          {(chainsQuery.data ?? []).map((c) => (
-            <Card key={c.caip2}>
-              <CardContent className="flex items-center justify-between py-3">
-                <div>
-                  <div className="font-medium text-sm">
-                    {c.name} <span className="font-mono text-xs text-muted-foreground">({c.caip2})</span>
-                  </div>
-                  <div className="text-xs text-muted-foreground">{c.nodes.join(", ")}</div>
-                </div>
-                <Badge variant={c.healthy ? "default" : "destructive"}>
-                  {c.healthy ? "Healthy" : "Unhealthy"}
-                </Badge>
-              </CardContent>
-            </Card>
-          ))}
         </TabsContent>
       </Tabs>
 
@@ -308,7 +365,6 @@ export function SectorTreasuryPage() {
           sectorId={sectorId}
           orb={withdrawModal.orb}
           network={withdrawModal.network}
-          allowlist={allowlist}
           onClose={() => setWithdrawModal(null)}
         />
       ) : null}
@@ -317,7 +373,7 @@ export function SectorTreasuryPage() {
         <OrbToOrbDialog
           sectorId={sectorId}
           fromOrb={o2oModal.fromOrb}
-          orbs={folders}
+          orbs={orbs}
           network={o2oModal.network}
           onClose={() => setO2oModal(null)}
         />
@@ -333,11 +389,11 @@ export function SectorTreasuryPage() {
         />
       ) : null}
 
-      {addEngineOpen ? (
-        <AddEngineDialog
+      {connectProvider ? (
+        <ConnectProviderDialog
           sectorId={sectorId}
-          catalog={catalogQuery.data ?? []}
-          onClose={() => setAddEngineOpen(false)}
+          provider={connectProvider}
+          onClose={() => setConnectProvider(null)}
         />
       ) : null}
 
@@ -353,7 +409,7 @@ export function SectorTreasuryPage() {
   );
 }
 
-function OrbFolderCard({
+function OrbWalletCard({
   orb,
   connectionById,
   copiedKey,
@@ -364,8 +420,8 @@ function OrbFolderCard({
   onExport,
   onAddNetwork,
 }: {
-  orb: OrbFolderEntry;
-  connectionById: Map<string, EngineConnectionSummary>;
+  orb: OrbWalletEntry;
+  connectionById: Map<string, ProviderConnectionSummary>;
   copiedKey: string | null;
   onCopy: (key: string, text: string) => void;
   onDeposit: (address: string, network: string, payload?: string) => void;
@@ -375,11 +431,11 @@ function OrbFolderCard({
   onAddNetwork: (addr: OrbAddressEntry) => void;
 }) {
   return (
-    <Card data-testid={`orb-folder-${orb.orbId}`} data-archived={orb.archived ? "true" : "false"}>
+    <Card data-testid={`orb-wallet-${orb.orbId}`} data-archived={orb.archived ? "true" : "false"}>
       <CardHeader className="pb-3">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Folder className="size-4 text-muted-foreground" />
+            <Wallet className="size-4 text-muted-foreground" />
             <CardTitle className="text-base">{orb.orbName}</CardTitle>
             {orb.archived ? <Badge variant="secondary">Archived (read-only)</Badge> : null}
           </div>
@@ -390,13 +446,13 @@ function OrbFolderCard({
           <p className="text-xs text-muted-foreground">No wallet addresses provisioned for this orb.</p>
         ) : (
           orb.addresses.map((addr) => {
-            const conn = connectionById.get(addr.engineConnectionId);
+            const conn = connectionById.get(addr.providerConnectionId);
             return (
               <div key={addr.id} className="rounded-lg border p-3 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <Badge variant="outline">{addr.chainType}</Badge>
-                    <span className="text-xs font-medium">{conn?.name ?? addr.engineConnectionId}</span>
+                    <span className="text-xs font-medium">{conn?.name ?? addr.providerConnectionId}</span>
                     <span className="font-mono text-xs text-muted-foreground">{shortAddress(addr.address)}</span>
                     <Button
                       size="icon"
@@ -488,164 +544,125 @@ function OrbFolderCard({
   );
 }
 
-function EnginesSection({
+function ProvidersSection({
   sectorId,
   connections,
   catalog,
-  onAdd,
+  isLoading,
+  error,
+  onRetry,
+  onConnect,
 }: {
   sectorId: number;
-  connections: EngineConnectionSummary[];
-  catalog: EngineDescriptorJson[];
-  onAdd: () => void;
+  connections: ProviderConnectionSummary[];
+  catalog: ProviderDescriptorJson[];
+  isLoading?: boolean;
+  error?: unknown;
+  onRetry?: () => void;
+  onConnect: (provider: ProviderDescriptorJson) => void;
 }) {
-  const healthMut = useCheckEngineHealth(sectorId);
+  const healthMut = useCheckProviderHealth(sectorId);
+
+  if (isLoading) {
+    return (
+      <div className="space-y-6" data-testid="treasury-providers-skeleton">
+        <div className="space-y-3">
+          <Skeleton className="h-3.5 w-32" />
+          <div className="grid gap-3 sm:grid-cols-2">
+            {Array.from({ length: 3 }).map((_, i) => (
+              <Card key={i}>
+                <CardContent className="flex items-center justify-between gap-3 py-4">
+                  <div className="space-y-2 min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <Skeleton className="h-4 w-28" />
+                      <Skeleton className="h-5 w-16 rounded-full" />
+                    </div>
+                    <Skeleton className="h-3.5 w-44" />
+                  </div>
+                  <Skeleton className="h-8 w-20 rounded-md" />
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <ErrorState
+        message="Could not load wallet providers."
+        detail={getApiErrorDetail(error) ?? (error instanceof Error ? error.message : String(error))}
+        onRetry={onRetry}
+      />
+    );
+  }
 
   return (
-    <div className="space-y-4">
-      {connections.length === 0 ? (
-        <Card>
-          <CardContent className="py-8 text-center text-sm text-muted-foreground space-y-3">
-            <p>No engine connections installed in this sector.</p>
-            <Button size="sm" onClick={onAdd}>
-              <Plus className="mr-1.5 size-4" />
-              Add Engine
-            </Button>
-          </CardContent>
-        </Card>
-      ) : (
-        connections.map((c) => (
-          <Card key={c.id}>
-            <CardContent className="flex items-center justify-between py-4">
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
-                  <Wallet className="size-4 text-muted-foreground" />
-                  <span className="font-medium text-sm">{c.name}</span>
-                  <Badge variant="outline">{c.engine}</Badge>
-                  <Badge variant="secondary">{c.custody}</Badge>
-                </div>
-                <div className="text-xs text-muted-foreground">
-                  {formatChainTypes(c.chainTypes)} · {c.addressCount} address{c.addressCount === 1 ? "" : "es"}
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                <Badge variant={c.health.ok ? "default" : "destructive"}>
-                  {c.health.ok ? "Healthy" : "Unhealthy"}
-                </Badge>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={healthMut.isPending}
-                  onClick={() => healthMut.mutate(c.id)}
-                >
-                  <RefreshCw className="mr-1.5 size-3.5" />
-                  Check
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-        ))
-      )}
-
-      {catalog.length > 0 ? (
-        <div className="space-y-2 pt-2">
-          <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Available Engines</h3>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {catalog.map((e) => (
-              <Card key={e.id}>
-                <CardHeader className="py-3">
-                  <CardTitle className="text-sm">{e.name}</CardTitle>
-                  <CardDescription className="text-xs">{formatChainTypes(e.chainTypes)}</CardDescription>
-                </CardHeader>
+    <div className="space-y-6">
+      {connections.length > 0 ? (
+        <div className="space-y-3">
+          <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Connected</h3>
+          <div className="space-y-3">
+            {connections.map((c) => (
+              <Card key={c.id}>
+                <CardContent className="flex items-center justify-between py-4">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <Wallet className="size-4 text-muted-foreground" />
+                      <span className="font-medium text-sm">{c.name}</span>
+                      <Badge variant="outline">{c.provider}</Badge>
+                      <Badge variant="secondary">{c.custody}</Badge>
+                    </div>
+                    <div className="text-xs text-muted-foreground">
+                      {formatChainTypes(c.chainTypes)} · {c.addressCount} address{c.addressCount === 1 ? "" : "es"}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Badge variant={c.health.ok ? "default" : "destructive"}>
+                      {c.health.ok ? "Healthy" : "Unhealthy"}
+                    </Badge>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={healthMut.isPending}
+                      onClick={() => healthMut.mutate(c.id)}
+                    >
+                      <RefreshCw className="mr-1.5 size-3.5" />
+                      Check
+                    </Button>
+                  </div>
+                </CardContent>
               </Card>
             ))}
           </div>
         </div>
       ) : null}
-    </div>
-  );
-}
 
-function AllowlistSection({
-  sectorId,
-  entries,
-}: {
-  sectorId: number;
-  entries: Array<{ chain: string; address: string; label: string; mature: boolean; maturesAt: number }>;
-}) {
-  const [chain, setChain] = useState("eip155:177");
-  const [address, setAddress] = useState("");
-  const [label, setLabel] = useState("");
-  const [err, setErr] = useState<string | null>(null);
-  const addMut = useAddAllowlistEntry(sectorId);
-  const rmMut = useRemoveAllowlistEntry(sectorId);
-
-  return (
-    <div className="space-y-4">
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base flex items-center gap-2">
-            <Shield className="size-4" />
-            Withdrawal Allowlist (24h waiting period)
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <div className="grid gap-2 sm:grid-cols-3">
-            <Input value={chain} onChange={(e) => setChain(e.target.value)} placeholder="eip155:177 or solana:5eykt4..." />
-            <Input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="0x... or base58 address" />
-            <div className="flex gap-2">
-              <Input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Label" />
-              <Button
-                size="sm"
-                disabled={!address.trim() || !chain.trim() || addMut.isPending}
-                onClick={async () => {
-                  setErr(null);
-                  try {
-                    await addMut.mutateAsync({ chain: chain.trim(), address: address.trim(), label: label.trim() || "External" });
-                    setAddress("");
-                    setLabel("");
-                  } catch (e) {
-                    setErr(e instanceof Error ? e.message : String(e));
-                  }
-                }}
-              >
-                Add
-              </Button>
-            </div>
-          </div>
-          {err && <p className="text-xs text-destructive">{err}</p>}
-
-          {entries.length === 0 ? (
-            <p className="text-xs text-muted-foreground">No allowlisted withdrawal addresses in this sector.</p>
-          ) : (
-            <div className="space-y-2">
-              {entries.map((entry) => (
-                <div
-                  key={`${entry.chain}:${entry.address}`}
-                  className="flex items-center justify-between rounded-md border px-3 py-2 text-xs"
-                >
+      <div className="space-y-3">
+        <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Supported Providers</h3>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {catalog.map((p) => (
+            <Card key={p.id}>
+              <CardContent className="flex items-center justify-between gap-3 py-4">
+                <div className="space-y-1 min-w-0">
                   <div className="flex items-center gap-2">
-                    <Badge variant="outline">{entry.chain}</Badge>
-                    <span className="font-medium">{entry.label}</span>
-                    <span className="font-mono text-muted-foreground">{shortAddress(entry.address)}</span>
-                    <Badge variant={entry.mature ? "default" : "secondary"}>
-                      {entry.mature ? "Mature" : "24h wait"}
-                    </Badge>
+                    <span className="font-medium text-sm">{p.name}</span>
+                    <Badge variant="secondary">{p.custody}</Badge>
                   </div>
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    className="size-7"
-                    onClick={() => rmMut.mutate({ chain: entry.chain, address: entry.address })}
-                  >
-                    <Trash2 className="size-3.5" />
-                  </Button>
+                  <div className="text-xs text-muted-foreground">
+                    {formatChainTypes(p.chainTypes)}
+                  </div>
                 </div>
-              ))}
-            </div>
-          )}
-        </CardContent>
-      </Card>
+                <Button size="sm" variant="outline" onClick={() => onConnect(p)}>
+                  Connect
+                </Button>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }
@@ -654,17 +671,14 @@ function WithdrawDialog({
   sectorId,
   orb,
   network,
-  allowlist,
   onClose,
 }: {
   sectorId: number;
-  orb: OrbFolderEntry;
+  orb: OrbWalletEntry;
   network: string;
-  allowlist: Array<{ chain: string; address: string; label: string; mature: boolean }>;
   onClose: () => void;
 }) {
-  const mature = allowlist.filter((e) => e.chain === network && e.mature);
-  const [toAddress, setToAddress] = useState(mature[0]?.address ?? "");
+  const [toAddress, setToAddress] = useState("");
   const [asset, setAsset] = useState("native");
   const [amount, setAmount] = useState("");
   const [transferId, setTransferId] = useState(() => crypto.randomUUID());
@@ -699,7 +713,7 @@ function WithdrawDialog({
         </DialogHeader>
         <div className="space-y-3">
           <div>
-            <Label>Destination (allowlisted & mature)</Label>
+            <Label>Destination address</Label>
             <Input value={toAddress} onChange={(e) => setToAddress(e.target.value)} placeholder="0x... or base58 address" />
           </div>
           <div>
@@ -731,8 +745,8 @@ function OrbToOrbDialog({
   onClose,
 }: {
   sectorId: number;
-  fromOrb: OrbFolderEntry;
-  orbs: OrbFolderEntry[];
+  fromOrb: OrbWalletEntry;
+  orbs: OrbWalletEntry[];
   network: string;
   onClose: () => void;
 }) {
@@ -857,53 +871,34 @@ function ExportKeyDialog({
   );
 }
 
-function AddEngineDialog({
+function ConnectProviderDialog({
   sectorId,
-  catalog,
+  provider,
   onClose,
 }: {
   sectorId: number;
-  catalog: EngineDescriptorJson[];
+  provider: ProviderDescriptorJson;
   onClose: () => void;
 }) {
-  const [engineId, setEngineId] = useState(catalog[0]?.id ?? "local");
-  const [name, setName] = useState("");
+  const [name, setName] = useState(provider.name);
   const [config, setConfig] = useState<Record<string, string>>({});
   const [testMsg, setTestMsg] = useState<string | null>(null);
-  const testMut = useTestEngineConnection(sectorId);
-  const createMut = useCreateEngineConnection(sectorId);
-  const selected = catalog.find((e) => e.id === engineId);
+  const testMut = useTestProviderConnection(sectorId);
+  const createMut = useCreateProviderConnection(sectorId);
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Add Engine Connection</DialogTitle>
-          <DialogDescription>Install a wallet engine for this sector.</DialogDescription>
+          <DialogTitle>Connect {provider.name}</DialogTitle>
+          <DialogDescription>Configure a {provider.name} connection for this sector.</DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
           <div>
-            <Label>Engine</Label>
-            <select
-              className="w-full rounded-md border bg-background px-3 py-2 text-sm"
-              value={engineId}
-              onChange={(e) => {
-                setEngineId(e.target.value);
-                setConfig({});
-              }}
-            >
-              {catalog.map((e) => (
-                <option key={e.id} value={e.id}>
-                  {e.name} — {formatChainTypes(e.chainTypes)}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
             <Label>Connection Name</Label>
-            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Primary Local" />
+            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={`Primary ${provider.name}`} />
           </div>
-          {(selected?.config ?? []).map((f) => (
+          {provider.config.map((f) => (
             <div key={f.key}>
               <Label>{f.label}</Label>
               <Input
@@ -921,7 +916,7 @@ function AddEngineDialog({
             variant="outline"
             disabled={testMut.isPending}
             onClick={async () => {
-              const r = await testMut.mutateAsync({ engine: engineId, config });
+              const r = await testMut.mutateAsync({ provider: provider.id, config });
               setTestMsg(`${r.ok ? "OK" : "Failed"}: ${r.detail}`);
             }}
           >
@@ -930,11 +925,11 @@ function AddEngineDialog({
           <Button
             disabled={!name.trim() || createMut.isPending}
             onClick={async () => {
-              await createMut.mutateAsync({ name: name.trim(), engine: engineId, config });
+              await createMut.mutateAsync({ name: name.trim(), provider: provider.id, config });
               onClose();
             }}
           >
-            Save
+            Connect
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { EngineConnectionSummary } from "@/api/hooks/use-treasury";
+import type { ProviderConnectionSummary } from "@/api/hooks/use-treasury";
 import {
   defaultGasReserveForChains,
   filterConnectionsForChains,
@@ -33,12 +33,12 @@ const SOL_THREAD = {
   },
 } as unknown as TestThread;
 
-const CONNECTIONS: EngineConnectionSummary[] = [
+const CONNECTIONS: ProviderConnectionSummary[] = [
   {
     id: "conn-evm",
     sectorId: 1,
     name: "Local EVM",
-    engine: "local",
+    provider: "local",
     custody: "local",
     export: "passphrase",
     chainTypes: { eip155: { accounts: ["eoa", "eip7702"] } },
@@ -50,7 +50,7 @@ const CONNECTIONS: EngineConnectionSummary[] = [
     id: "conn-sol",
     sectorId: 1,
     name: "Local Solana",
-    engine: "local",
+    provider: "local",
     custody: "local",
     export: "passphrase",
     chainTypes: { solana: { accounts: ["eoa"] } },
@@ -60,7 +60,7 @@ const CONNECTIONS: EngineConnectionSummary[] = [
   },
 ];
 
-describe("12.3k M3: orb-create-modal engine connection picker", () => {
+describe("12.3k M3: orb-create-modal provider connection picker", () => {
   test("detects wallet requirement and required chain types from sign.chains", () => {
     expect(threadNeedsTreasuryWallet(HSK_THREAD, "live")).toBe(true);
     expect(threadNeedsTreasuryWallet(HSK_THREAD, "paper")).toBe(false);
@@ -70,7 +70,7 @@ describe("12.3k M3: orb-create-modal engine connection picker", () => {
     expect(defaultGasReserveForChains(["eip155:177"])).toBe("1");
   });
 
-  test("engine picker lists only connections holding the needed chain type", () => {
+  test("provider picker lists only connections holding the needed chain type", () => {
     const evmMatches = filterConnectionsForChainType(CONNECTIONS, "eip155");
     expect(evmMatches.map((c) => c.id)).toEqual(["conn-evm"]);
 
@@ -78,14 +78,14 @@ describe("12.3k M3: orb-create-modal engine connection picker", () => {
     expect(solMatches.map((c) => c.id)).toEqual(["conn-sol"]);
   });
 
-  test("builds POST /orbs wallet payload with engine_connection_id and surfaces covers refusal reason (P2)", () => {
+  test("builds POST /orbs wallet payload with provider_connection_id and surfaces covers refusal reason (P2)", () => {
     const matching = filterConnectionsForChains(CONNECTIONS, threadSignChains(HSK_THREAD));
     const payload = {
-      engine_connection_id: matching[0]!.id,
+      provider_connection_id: matching[0]!.id,
       gas_reserve: "1",
       provisioning_id: "prov-1",
     };
-    expect(payload.engine_connection_id).toBe("conn-evm");
+    expect(payload.provider_connection_id).toBe("conn-evm");
 
     // P2: covers refusal error message is preserved verbatim
     const coversErr = new Error("ZeroDev does not cover eip155:177: no bundler configured");
@@ -93,13 +93,13 @@ describe("12.3k M3: orb-create-modal engine connection picker", () => {
     expect(coversErr.message).toContain("eip155:177");
   });
 
-  test("12.3l M2: orb picker offers local engine (keypair) for a thread needing solana and excludes EVM-only engines", () => {
-    const mixedConnections: EngineConnectionSummary[] = [
+  test("12.3l M2: orb picker offers local provider (keypair) for a thread needing solana and excludes EVM-only providers", () => {
+    const mixedConnections: ProviderConnectionSummary[] = [
       {
         id: "conn-local-both",
         sectorId: 1,
         name: "Local",
-        engine: "local",
+        provider: "local",
         custody: "local",
         export: "passphrase",
         chainTypes: {
@@ -114,7 +114,7 @@ describe("12.3k M3: orb-create-modal engine connection picker", () => {
         id: "conn-openfort",
         sectorId: 1,
         name: "Openfort",
-        engine: "openfort",
+        provider: "openfort",
         custody: "remote-tee",
         export: "browser-sealed",
         chainTypes: { eip155: { accounts: ["eoa", "eip7702"] } },
@@ -126,7 +126,7 @@ describe("12.3k M3: orb-create-modal engine connection picker", () => {
         id: "conn-zerodev",
         sectorId: 1,
         name: "ZeroDev",
-        engine: "zerodev",
+        provider: "zerodev",
         custody: "local",
         export: "passphrase",
         chainTypes: { eip155: { accounts: ["smart-4337"] } },
@@ -143,7 +143,7 @@ describe("12.3k M3: orb-create-modal engine connection picker", () => {
       mixedConnections,
       threadSignChains(solanaMainnetThread),
     );
-    expect(matches.map((c) => c.engine)).toEqual(["local"]);
+    expect(matches.map((c) => c.provider)).toEqual(["local"]);
     expect(matches[0]!.chainTypes.solana?.accounts).toEqual(["keypair"]);
   });
 });

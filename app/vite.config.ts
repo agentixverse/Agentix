@@ -32,6 +32,8 @@ const HOST_API_PREFIXES = [
   '/price_source',
   '/sandboxes',
   '/bus',
+  '/wallet',
+  '/treasury',
 ]
 
 // Shared by server + preview: forward all bare host API routes to host-old

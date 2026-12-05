@@ -3,6 +3,7 @@ import api, { getApiErrorMessage } from "../client";
 import { mapState, toQueryState, type QueryState } from "@/api/query-state";
 import { toast } from "sonner";
 import type { Orb, CreateOrbDto, OrbThread } from "../../types/orb";
+import { treasuryKeys } from "./use-treasury";
 
 /** Orb reads. The host serves parsed JSON columns; nothing is reshaped here. */
 /** The orb list read itself (the hook's test seam, 9.1b P2). */
@@ -107,6 +108,7 @@ export const useCreateOrb = () => {
     onSuccess: ({ orb }) => {
       queryClient.invalidateQueries({ queryKey: ["orbs"] });
       queryClient.invalidateQueries({ queryKey: ["orbs", orb.sector_id] });
+      queryClient.invalidateQueries({ queryKey: treasuryKeys.sectorOrbs(orb.sector_id) });
       toast.success("Orb created");
     },
     onError: (error) => {
@@ -164,6 +166,7 @@ export const useDeleteOrb = () => {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["orbs"] });
+      queryClient.invalidateQueries({ queryKey: ["treasury-orbs"] });
       toast.success("Orb deleted successfully");
     },
     onError: (error) => {
