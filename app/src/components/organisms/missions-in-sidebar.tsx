@@ -21,6 +21,7 @@ import {
 
 import { ApiError, client } from "@/api/client";
 import { prefetchTradeDetail } from "@/api/hooks/use-trades";
+import { Skeleton } from "@/components/atoms/skeleton";
 import { usePathname } from "@/hooks/navigation";
 import { sign, type MissionRow as SignRow } from "@/journal/sign";
 import { useSectorSpaceStore } from "@/stores/sector-space-store";
@@ -323,9 +324,11 @@ export default function MissionList({ sectorId, issues }: { sectorId: number; is
             Missions
           </h2>
           {missions.isLoading ? (
-            <p className="px-2 py-1.5 text-xs text-muted-foreground">
-              Loading missions…
-            </p>
+            <div className="flex flex-col gap-1.5 px-2 py-1" aria-label="Loading missions">
+              <Skeleton className="h-7 w-full rounded-lg" />
+              <Skeleton className="h-7 w-full rounded-lg" />
+              <Skeleton className="h-7 w-5/6 rounded-lg" />
+            </div>
           ) : missions.error ? (
             <p className="px-2 py-1.5 text-xs text-destructive">
               {missions.error instanceof ApiError

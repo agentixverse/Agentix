@@ -553,7 +553,21 @@ function OrbDetailPage() {
                 {balances.status === "loading" ? (
                   <>
                     <SectionLabel>Holdings</SectionLabel>
-                    <p className="mt-2.5 text-sm text-muted-foreground">Loading…</p>
+                    <div className="mt-3 flex flex-col gap-2.5">
+                      {[0, 1].map((i) => (
+                        <div key={i} className="flex items-center gap-3 py-1">
+                          <div className="size-8 shrink-0 animate-pulse rounded-full bg-muted/60" />
+                          <div className="flex-1 space-y-1.5">
+                            <div className="h-3.5 w-12 animate-pulse rounded bg-muted/70" />
+                            <div className="h-3 w-16 animate-pulse rounded bg-muted/50" />
+                          </div>
+                          <div className="space-y-1.5 text-right">
+                            <div className="ml-auto h-5 w-24 animate-pulse rounded bg-muted/70" />
+                            <div className="ml-auto h-3 w-8 animate-pulse rounded bg-muted/50" />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
                   </>
                 ) : balances.status === "error" ? (
                   <>

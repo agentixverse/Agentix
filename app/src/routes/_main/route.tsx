@@ -5,6 +5,7 @@ import { useAuth } from "@/api/hooks/use-auth";
 import { useSectorStream } from "@/api/hooks/use-sectors";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup, useResizableLayout } from "@/components/atoms/resizable";
 import { SidebarInset } from "@/components/atoms/sidebar";
+import { Skeleton } from "@/components/atoms/skeleton";
 import { FailureScreen } from "@/components/molecules/failure-screen";
 import Header from "@/components/molecules/header";
 import { RightPaneSlot, useRightPaneOpen, useRightPaneWidth } from "@/components/molecules/right-pane";
@@ -167,8 +168,36 @@ function MainLayout() {
 
   if (isLoading) {
     return (
-      <div className="flex h-screen w-screen items-center justify-center">
-        <div className="text-muted-foreground">Loading...</div>
+      <div className="flex h-screen w-screen bg-background" aria-label="Loading workspace">
+        <div className="hidden w-60 shrink-0 flex-col gap-3 border-r border-sidebar-border/60 bg-sidebar p-3 sm:flex">
+          <Skeleton className="h-8 w-full rounded-lg" />
+          <div className="space-y-1.5 pt-2">
+            <Skeleton className="h-7 w-full rounded-md" />
+            <Skeleton className="h-7 w-5/6 rounded-md" />
+            <Skeleton className="h-7 w-4/5 rounded-md" />
+          </div>
+          <div className="space-y-1.5 pt-4">
+            <Skeleton className="h-3 w-16" />
+            <Skeleton className="h-7 w-full rounded-md" />
+            <Skeleton className="h-7 w-full rounded-md" />
+            <Skeleton className="h-7 w-3/4 rounded-md" />
+          </div>
+        </div>
+        <div className="flex min-w-0 flex-1 flex-col">
+          <div className="flex h-11 items-center justify-between border-b border-border/60 px-4">
+            <Skeleton className="h-4 w-36" />
+            <Skeleton className="h-6 w-20 rounded-md" />
+          </div>
+          <div className="flex-1 space-y-4 p-6">
+            <Skeleton className="h-7 w-48" />
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+              <Skeleton className="h-28 rounded-xl" />
+              <Skeleton className="h-28 rounded-xl" />
+              <Skeleton className="h-28 rounded-xl" />
+            </div>
+            <Skeleton className="h-64 w-full rounded-xl" />
+          </div>
+        </div>
       </div>
     );
   }

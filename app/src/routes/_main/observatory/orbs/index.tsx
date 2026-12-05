@@ -75,7 +75,7 @@ function OrbsPage() {
         }
       />
 
-      <DataSurface state={orbsState}>
+      <DataSurface state={orbsState} loading={<OrbList orbs={[]} allOrbs={[]} isLoading />}>
         {(allOrbs) => {
           const summary = summarizeSectorOrbs(allOrbs, trades, deployments);
           const activeOrbs = allOrbs.filter((o) => o.state !== "archived");

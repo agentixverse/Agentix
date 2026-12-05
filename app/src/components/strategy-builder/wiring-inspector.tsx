@@ -20,6 +20,7 @@ import {
   type WiringTarget,
   type WiringView,
 } from "@/api/hooks/use-wiring";
+import { Skeleton } from "@/components/atoms/skeleton";
 import { cn } from "@/utils";
 
 const STATUS_STYLE: Record<HandleStatus, string> = {
@@ -637,7 +638,10 @@ export function InstanceConsumersPanel({ instanceId }: { instanceId: number | nu
       {open ? (
         <div className="border-t border-border/50 px-4 py-3">
           {query.isLoading ? (
-            <p className="text-xs text-muted-foreground">Loading live consumers…</p>
+            <div className="space-y-2" aria-label="Loading live consumers">
+              <Skeleton className="h-8 w-full rounded-md" />
+              <Skeleton className="h-8 w-5/6 rounded-md" />
+            </div>
           ) : query.isError ? (
             <p className="text-xs text-destructive">Could not load live consumers.</p>
           ) : query.data ? (

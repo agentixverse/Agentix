@@ -25,6 +25,7 @@ import {
   DialogTitle,
 } from "@/components/atoms/dialog";
 import { Button } from "@/components/atoms/button";
+import { Skeleton } from "@/components/atoms/skeleton";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 
@@ -131,7 +132,10 @@ export function ArchiveOrbDialog({
 
         <div className="flex flex-col gap-3">
           {openMissions.status === "loading" ? (
-            <p className="text-sm text-muted-foreground">Reading what is open…</p>
+            <div className="space-y-2 rounded-md border border-border/50 p-3" aria-label="Loading open missions">
+              <Skeleton className="h-4 w-48" />
+              <Skeleton className="h-4 w-3/4" />
+            </div>
           ) : openMissions.status === "error" ? (
             <p className="text-sm text-destructive">{openMissions.message}</p>
           ) : missions.length === 0 ? (

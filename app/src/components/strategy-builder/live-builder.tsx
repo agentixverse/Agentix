@@ -6,6 +6,7 @@ import { MotionConfig, motion } from "framer-motion";
 import { ErrorState } from "@/components/molecules/data-surface";
 import { Tabs, TabsList, TabsTrigger } from "@/components/atoms/tabs";
 import { Button } from "@/components/atoms/button";
+import { Skeleton } from "@/components/atoms/skeleton";
 import { BottomPanel, BottomPanelSplit } from "@/components/molecules/bottom-panel";
 import { PanePageView } from "./pane-pages";
 import { RightPane } from "@/components/molecules/right-pane";
@@ -879,8 +880,33 @@ export function LiveStrategyBuilder({
     const gate = sectorsState.status !== "ready" ? sectorsState : templatesState;
     if (gate.status === "loading") {
       return (
-        <div className="grid h-[calc(100svh-2.75rem)] place-items-center" data-testid="strategy-loading">
-          <Loader2 className="size-5 animate-spin text-muted-foreground" />
+        <div
+          className="flex h-[calc(100svh-2.75rem)] flex-col bg-background"
+          data-testid="strategy-loading"
+          aria-label="Loading strategy"
+        >
+          <div className="flex h-11 shrink-0 items-center justify-between border-b border-border/60 px-4">
+            <div className="flex items-center gap-2.5">
+              <Skeleton className="h-5 w-40" />
+              <Skeleton className="h-5 w-20 rounded-full" />
+            </div>
+            <div className="flex items-center gap-2">
+              <Skeleton className="h-7 w-24 rounded-md" />
+              <Skeleton className="h-7 w-20 rounded-md" />
+            </div>
+          </div>
+          <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 p-3 lg:grid-cols-[minmax(0,1fr)_360px]">
+            <div className="flex flex-col gap-3">
+              <Skeleton className="min-h-0 flex-1 rounded-xl" />
+              <Skeleton className="h-36 shrink-0 rounded-xl" />
+            </div>
+            <div className="flex flex-col gap-3 rounded-xl border border-border/50 p-4">
+              <Skeleton className="h-5 w-32" />
+              <Skeleton className="h-20 w-full rounded-lg" />
+              <Skeleton className="h-24 w-full rounded-lg" />
+              <Skeleton className="h-20 w-full rounded-lg" />
+            </div>
+          </div>
         </div>
       );
     }

@@ -140,7 +140,11 @@ function AgentsPage() {
       <section data-testid="past-issues">
         <h2 className="mb-3 text-sm font-semibold">Past issues and reviews</h2>
         {resolvedState.status === "loading" ? (
-          <p className="text-sm text-muted-foreground">Loading past issues…</p>
+          <div className={`${PAGE_CARD} space-y-2.5`} data-testid="past-issues-skeleton">
+            <Skeleton className="h-4 w-full max-w-md" />
+            <Skeleton className="h-4 w-full max-w-sm" />
+            <Skeleton className="h-4 w-2/3" />
+          </div>
         ) : resolvedState.status === "error" ? (
           <p className="text-sm text-red-600">{resolvedState.message}</p>
         ) : resolvedState.data.length === 0 ? (
@@ -193,7 +197,10 @@ function AgentsPage() {
       <section data-testid="daily-closes">
         <h2 className="mb-3 text-sm font-semibold">Daily closes</h2>
         {closesState.status === "loading" ? (
-          <p className="text-sm text-muted-foreground">Loading daily closes…</p>
+          <div className="space-y-2" data-testid="daily-closes-skeleton">
+            <Skeleton className="h-4 w-44" />
+            <Skeleton className="h-4 w-40" />
+          </div>
         ) : closesState.status === "error" ? (
           <p className="text-sm text-red-600">{closesState.message}</p>
         ) : closesState.data.length === 0 ? (
@@ -237,7 +244,10 @@ function AgentsPage() {
                 </Button>
               </p>
             ) : (
-              <p className="text-muted-foreground">Loading deployments…</p>
+              <div className="space-y-2" data-testid="deployments-skeleton">
+                <Skeleton className="h-4 w-56" />
+                <Skeleton className="h-4 w-48" />
+              </div>
             )}
             {missionsState.status === "ready" && missionsState.data.length > 0 ? (
               <p className="text-xs text-muted-foreground">

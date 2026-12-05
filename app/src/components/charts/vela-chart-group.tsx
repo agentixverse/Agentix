@@ -1,6 +1,7 @@
 import * as React from "react";
 import type { TimelineMark } from "@luxalgo/vela";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { AlertCircle } from "lucide-react";
+import { Skeleton } from "@/components/atoms/skeleton";
 
 import { getApiErrorMessage } from "@/api/client";
 import {
@@ -532,11 +533,27 @@ export function VelaChartGroup({
             data-testid="live-chart-status"
           >
             {showLoading ? (
-              <div className="inline-flex items-center gap-2 font-mono text-xs text-muted-foreground">
-                <Loader2 className="size-3.5 animate-spin" />
-                <span>
-                  Loading {resolvedThread} {pairLabel} ({activeInterval}) bars…
-                </span>
+              <div
+                className="flex size-full items-end gap-3 p-4"
+                role="status"
+                aria-label={`Loading ${resolvedThread} ${pairLabel} (${activeInterval}) bars`}
+              >
+                <div className="flex h-full flex-1 items-end justify-between gap-1.5 pt-8 pb-2">
+                  {[38, 52, 46, 64, 58, 72, 62, 78, 70, 84, 74, 68, 82, 90, 76, 86].map((pct, i) => (
+                    <Skeleton
+                      key={i}
+                      className="flex-1 rounded-sm"
+                      style={{ height: `${pct}%` }}
+                    />
+                  ))}
+                </div>
+                <div className="flex h-full w-14 shrink-0 flex-col justify-between py-4">
+                  <Skeleton className="h-3 w-full" />
+                  <Skeleton className="h-3 w-4/5" />
+                  <Skeleton className="h-3 w-full" />
+                  <Skeleton className="h-3 w-3/4" />
+                  <Skeleton className="h-3 w-full" />
+                </div>
               </div>
             ) : showError ? (
               <>

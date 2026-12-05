@@ -12,6 +12,7 @@ import {
 
 import { useOrbBalances, useOrbs } from "@/api/hooks/use-orbs";
 import type { JournalEntry, TradeDetail } from "@/api/types";
+import { Skeleton } from "@/components/atoms/skeleton";
 import { Switch } from "@/components/atoms/switch";
 import { assetSymbol, formatQuoteAmount, isUsdLikeAsset, parseAtomicQty } from "@/modes/format";
 import { getModeModule } from "@/modes/registry";
@@ -137,7 +138,12 @@ function OrbAccountBlock({
       </div>
 
       {balancesState.status === "loading" ? (
-        <p className="text-[11px] text-muted-foreground">Loading account…</p>
+        <div className="grid grid-cols-2 gap-x-3 gap-y-1.5" aria-label="Loading account">
+          <Skeleton className="h-3.5 w-full" />
+          <Skeleton className="h-3.5 w-full" />
+          <Skeleton className="h-3.5 w-4/5" />
+          <Skeleton className="h-3.5 w-4/5" />
+        </div>
       ) : marginMode ? (
         <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[10px]">
           <div className="flex items-center justify-between gap-1">
