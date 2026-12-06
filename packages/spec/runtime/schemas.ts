@@ -18563,6 +18563,14 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                   ]
                 },
                 "description": "At least one of `eip1559`, `eip712`, `eip191`, `solana`."
+              },
+              "contracts": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9-]+:[a-zA-Z0-9-]+:\\S+$"
+                },
+                "description": "Optional list of CAIP-2-prefixed contract addresses this thread is allowed to call (e.g. `eip155:8453:0x...`)."
               }
             },
             "required": [
@@ -31405,7 +31413,6 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
       },
       "uses": {
         "type": "object",
-        "minProperties": 1,
         "propertyNames": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$",
@@ -31423,7 +31430,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
         "additionalProperties": {
           "$ref": "#/$defs/capability"
         },
-        "description": "Explicit object-capability handles (`orb` or `thread`)."
+        "description": "Explicit object-capability handles (`orb` or `thread`). May be empty (`{}`) on blank draft templates before orbs or threads are wired."
       },
       "inputs": {
         "type": "object",
@@ -31457,6 +31464,178 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
       "tree"
     ],
     "additionalProperties": false
+  },
+  "tool.add-network.input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "tool.add-network.input.schema.json",
+    "title": "add_network, input",
+    "type": "object",
+    "properties": {
+      "network": {
+        "type": "string",
+        "pattern": "^[a-z0-9-]+:[a-zA-Z0-9-]+$",
+        "description": "CAIP-2 network identifier the owner is requesting this orb's thread to add (e.g. `eip155:42161`)."
+      }
+    },
+    "required": [
+      "network"
+    ],
+    "additionalProperties": false
+  },
+  "tool.add-network.output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "tool.add-network.output.schema.json",
+    "title": "add_network, output",
+    "type": "object",
+    "properties": {
+      "network": {
+        "type": "string",
+        "pattern": "^[a-z0-9-]+:[a-zA-Z0-9-]+$",
+        "description": "CAIP-2 network identifier that was checked or proposed."
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "approved",
+          "proposed"
+        ],
+        "description": "`approved` when the network is already active on this orb; `proposed` when the thread called `wallet_addEthereumChain` and opened a pending owner approval."
+      }
+    },
+    "required": [
+      "network",
+      "status"
+    ],
+    "additionalProperties": false
+  },
+  "tool.assets.input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "tool.assets.input.schema.json",
+    "title": "assets, input",
+    "type": "object",
+    "properties": {
+      "network": {
+        "type": "string",
+        "pattern": "^[a-z0-9-]+:[a-zA-Z0-9-]+$",
+        "description": "Optional CAIP-2 network filter (e.g. `eip155:8453`)."
+      },
+      "assets": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 200,
+        "items": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": "Optional list of exact asset IDs to look up."
+      },
+      "query": {
+        "type": "string",
+        "description": "Optional case-insensitive substring match on symbol, name, or asset ID."
+      },
+      "after": {
+        "type": "string",
+        "description": "Opaque pagination cursor returned as `next` by a previous call."
+      },
+      "limit": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 200,
+        "description": "Maximum number of items to return in one page."
+      }
+    },
+    "additionalProperties": false
+  },
+  "tool.assets.output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "tool.assets.output.schema.json",
+    "title": "Assets",
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/asset_item"
+        },
+        "description": "Assets matching the request."
+      },
+      "next": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Opaque cursor for the next page, or `null` when there are no more items."
+      },
+      "as_of": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991,
+        "description": "When the returned catalog snapshot was refreshed, in epoch ms."
+      }
+    },
+    "required": [
+      "items",
+      "next",
+      "as_of"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "asset_item": {
+        "title": "An asset",
+        "type": "object",
+        "properties": {
+          "asset": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The asset's canonical ID (e.g. `erc20:eip155:8453:0x...`, `native:eip155:8453`, `binance:SOL`)."
+          },
+          "network": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "CAIP-2 network identifier for on-chain assets, or `null` for off-chain/venue assets."
+          },
+          "symbol": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Short ticker symbol (e.g. `USDC`, `ETH`, `SOL`)."
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Human-readable asset name."
+          },
+          "decimals": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 36,
+            "description": "Smallest-unit decimal places."
+          },
+          "logo": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^https://\\S+$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "HTTPS URL for the asset logo, or `null`. Never `ipfs://`."
+          }
+        },
+        "required": [
+          "asset",
+          "network",
+          "symbol",
+          "name",
+          "decimals",
+          "logo"
+        ],
+        "additionalProperties": false
+      }
+    }
   },
   "tool.bars.input": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -32074,17 +32253,55 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$id": "tool.instruments.input.schema.json",
     "type": "object",
-    "properties": {},
+    "properties": {
+      "assets": {
+        "description": "Optional asset list to resolve a single instrument on demand.",
+        "$ref": "#/$defs/asset_list"
+      }
+    },
     "additionalProperties": false,
-    "title": "instruments, input"
+    "title": "instruments, input",
+    "$defs": {
+      "__schema0": {
+        "readOnly": true,
+        "type": "array",
+        "items": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/asset_list"
+            }
+          ]
+        }
+      },
+      "asset_list": {
+        "title": "A list of assets",
+        "description": "Each place an asset's full name, or a list of them, as the mode's shape says.",
+        "$ref": "#/$defs/__schema0"
+      }
+    }
   },
   "tool.instruments.output": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$id": "tool.instruments.output.schema.json",
-    "type": "array",
-    "items": {
-      "$ref": "#/$defs/instrument"
-    },
+    "anyOf": [
+      {
+        "title": "Instrument list",
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/instrument"
+        }
+      },
+      {
+        "$ref": "#/$defs/instrument"
+      },
+      {
+        "title": "Not found",
+        "type": "null"
+      }
+    ],
     "title": "Instruments",
     "$defs": {
       "instrument": {

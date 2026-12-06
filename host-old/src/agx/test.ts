@@ -147,8 +147,9 @@ export async function testThread(folder: string, o: TestOptions = {}): Promise<T
       const answers = new Set([...hello.tools, ...hello.serves]);
       // On a paper orb the paper venue answers for the account and its orders, in front of the thread.
       const theirs = (t: string) => entry && PAPER_ANSWERS.includes(t);
+      const optionalSignTool = (t: string) => t === "add_network" && (c.sign?.chains?.length ?? 0) > 0;
       const missing = declared.filter((t) => !answers.has(t) && !theirs(t));
-      const extra = [...answers].filter((t) => !declared.includes(t) && !theirs(t));
+      const extra = [...answers].filter((t) => !declared.includes(t) && !theirs(t) && !optionalSignTool(t));
       add("declares what answers", missing.length || extra.length ? "fail" : "pass", [missing.length ? `declares and doesn't answer: ${missing.join(", ")}` : "", extra.length ? `answers and doesn't declare: ${extra.join(", ")}` : ""].filter(Boolean).join("; ") || undefined);
     } catch (e) {
       add("speaks agentix:thread", "fail", said(e));
@@ -158,27 +159,103 @@ export async function testThread(folder: string, o: TestOptions = {}): Promise<T
     let assets: AssetList | null = null;
     let sample: Instrument | null = null;
     if (c.instruments) {
+      let assetItems: Array<{ asset: string; network: string | null }> = [];
+      await check("assets", async () => {
+        const AssetItem = z.object({
+          asset: z.string().min(1),
+          network: z.string().min(1).nullable(),
+          symbol: z.string().min(1),
+          name: z.string().min(1),
+          decimals: z.number().int().min(0),
+          logo: z.string().nullable(),
+        });
+        const AssetsReply = z.object({
+          items: z.array(AssetItem),
+          next: z.string().nullable(),
+          as_of: z.number().int(),
+        });
+        const parsedReply = AssetsReply.safeParse(await ask("assets", { limit: 20 }));
+        if (!parsedReply.success) {
+          return `assets isn't in the spec's shape: ${parsedReply.error.issues[0]?.path.join(".")}: ${parsedReply.error.issues[0]?.message}`;
+        }
+        const allowedChains: readonly string[] = c.sign?.chains ?? [];
+        for (const item of parsedReply.data.items) {
+          if (item.network !== null && allowedChains.length > 0 && !allowedChains.includes(item.network)) {
+            return `asset ${item.asset} names network ${item.network}, which is not in sign.chains`;
+          }
+          if (item.logo !== null && !item.logo.startsWith("https://")) {
+            return `asset ${item.asset} logo must be null or https://`;
+          }
+        }
+        assetItems = parsedReply.data.items;
+        const first = parsedReply.data.items[0];
+        if (first) {
+          const lookup = AssetsReply.safeParse(await ask("assets", { assets: [first.asset] }));
+          if (!lookup.success) return `assets exact lookup failed shape check: ${lookup.error.issues[0]?.message}`;
+          if (!lookup.data.items.some((x) => x.asset === first.asset)) {
+            return `assets exact lookup for ${first.asset} did not return it`;
+          }
+        }
+      });
+
       await check("instruments", async () => {
-        const all = await ask("instruments", {});
-        if (!Array.isArray(all)) return "instruments isn't a list";
-        for (const raw of all) {
+        const checkOne = (raw: unknown): { ok: true; data: z.infer<typeof Instrument> } | { ok: false; err: string } => {
           const i = Instrument.safeParse(raw);
-          if (!i.success) return `an instrument isn't in the spec's shape: ${i.error.issues[0]?.path.join(".")}: ${i.error.issues[0]?.message}`;
-          if (!c.instruments!.kinds.includes(i.data.kind)) return `${i.data.display} is ${i.data.kind}, which it doesn't declare`;
+          if (!i.success) return { ok: false, err: `an instrument isn't in the spec's shape: ${i.error.issues[0]?.path.join(".")}: ${i.error.issues[0]?.message}` };
+          if (!c.instruments!.kinds.includes(i.data.kind)) return { ok: false, err: `${i.data.display} is ${i.data.kind}, which it doesn't declare` };
           const mode = modeOf(i.data.kind);
           if (mode) {
             try {
               readAssets(mode.name, mode.assets, i.data.assets);
             } catch (error) {
-              if (error instanceof AssetsRefused) return `${i.data.display}'s assets don't fit ${mode.name}: ${error.message}`;
+              if (error instanceof AssetsRefused) return { ok: false, err: `${i.data.display}'s assets don't fit ${mode.name}: ${error.message}` };
               throw error;
             }
           }
+          return { ok: true, data: i.data };
+        };
+
+        const pairFromAssets = (): AssetList | undefined => {
+          if (o.assets && o.assets.length >= 2) return o.assets;
+          const byNet = new Map<string, string[]>();
+          for (const item of assetItems) {
+            const key = item.network ?? "";
+            const list = byNet.get(key) ?? [];
+            list.push(item.asset);
+            byNet.set(key, list);
+            if (list.length >= 2) return [list[0]!, list[1]!];
+          }
+          return undefined;
+        };
+
+        const all = await ask("instruments", o.assets ? { assets: o.assets } : {});
+        if (Array.isArray(all)) {
+          for (const raw of all) {
+            const checked = checkOne(raw);
+            if (!checked.ok) return checked.err;
+          }
+          const chosen = o.assets ? all.find((p) => { const a = z.object({ assets: AssetList }).safeParse(p).data?.assets; return !!a && sameAssets(a, o.assets!); }) : all[0];
+          const first = Instrument.safeParse(chosen);
+          if (first.success) [assets, sample] = [first.data.assets, first.data];
+          if (!assets) {
+            const pair = pairFromAssets();
+            if (pair) {
+              const direct = await ask("instruments", { assets: pair });
+              if (direct && typeof direct === "object" && !Array.isArray(direct)) {
+                const checked = checkOne(direct);
+                if (!checked.ok) return checked.err;
+                [assets, sample] = [checked.data.assets, checked.data];
+              }
+            }
+          }
+          if (!assets) return o.assets ? `it lists no ${assetsText(o.assets)}` : "it lists nothing";
+        } else if (all && typeof all === "object") {
+          const checked = checkOne(all);
+          if (!checked.ok) return checked.err;
+          [assets, sample] = [checked.data.assets, checked.data];
+        } else {
+          return "instruments isn't a list or instrument";
         }
-        const chosen = o.assets ? all.find((p) => { const a = z.object({ assets: AssetList }).safeParse(p).data?.assets; return !!a && sameAssets(a, o.assets!); }) : all[0];
-        const first = Instrument.safeParse(chosen);
-        if (first.success) [assets, sample] = [first.data.assets, first.data];
-        if (!assets) return o.assets ? `it lists no ${assetsText(o.assets)}` : "it lists nothing";
       });
     }
     const quotes = c.market_data?.quotes || c.market_data?.sized_quotes;

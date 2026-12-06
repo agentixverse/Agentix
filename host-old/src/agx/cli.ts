@@ -5,13 +5,35 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { z } from "zod";
+import { buildThread } from "./build";
 import { testThread, type Check } from "./test";
 
-const USAGE = "usage: agx test <folder> [--paper] [--orders] [--testnet <origin>] [--assets <id,id>] [--secrets <file>] [--json [<path>]]";
+const USAGE =
+  "usage:\n" +
+  "  agx build <folder>\n" +
+  "  agx test <folder> [--paper] [--orders] [--testnet <origin>] [--assets <id,id>] [--secrets <file>] [--json [<path>]]";
 const MARK: Record<Check["status"], string> = { pass: "pass", fail: "FAIL", warn: "warn", not_checked: "skip" };
 
 async function main(argv: string[]) {
   const [command, ...rest] = argv;
+  if (command === "build") {
+    const folder = rest[0];
+    if (!folder || rest.length > 1) {
+      console.error(USAGE);
+      return 2;
+    }
+    const res = await buildThread(folder);
+    console.log(
+      `built ${res.outPath} (${(res.rawBytes / 1024).toFixed(1)} KB raw, ${(res.gzipBytes / 1024).toFixed(1)} KB gzip)`,
+    );
+    if (res.scan.flags.length === 0) {
+      console.log("scan: 0 flags");
+    } else {
+      console.log(`scan: ${res.scan.flags.length} flag(s):`);
+      for (const f of res.scan.flags) console.log(`  - ${f}`);
+    }
+    return res.blockingFlags.length === 0 ? 0 : 1;
+  }
   if (command !== "test") {
     console.error(USAGE);
     return 2;

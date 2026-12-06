@@ -1,4 +1,9 @@
 import type { JournalEntry } from './stream'
+import {
+  formatPairDisplay,
+  resolveAssetDisplay,
+  type AssetDisplayOptions,
+} from '@/utils/asset-display'
 
 export type DrawnEntry = {
   title: string;
@@ -6,9 +11,9 @@ export type DrawnEntry = {
   body: string;
 };
 
-function cleanAsset(asset?: string | null): string {
+function cleanAsset(asset?: string | null, opts?: AssetDisplayOptions): string {
   if (!asset) return "";
-  return asset.replace(/^[^:]+:/, "").toUpperCase();
+  return resolveAssetDisplay(asset, opts).symbol;
 }
 
 function formatScaled(amount: string, decimals = 0): string {
@@ -22,9 +27,12 @@ function formatScaled(amount: string, decimals = 0): string {
   return `${neg ? "-" : ""}${whole}${frac ? `.${frac}` : ""}`;
 }
 
-function formatMoneyWire(m: { amount: string; asset: string; decimals?: number }): string {
+function formatMoneyWire(
+  m: { amount: string; asset: string; decimals?: number },
+  opts?: AssetDisplayOptions,
+): string {
   const num = formatScaled(m.amount, m.decimals ?? 0);
-  const sym = cleanAsset(m.asset);
+  const sym = cleanAsset(m.asset, opts);
   return sym ? `${num} ${sym}` : num;
 }
 
@@ -74,12 +82,12 @@ function userFeedback(e: JournalEntry): DrawnEntry {
 }
 
 /** What closed the mission, with the realized figures. */
-function missionClosed(e: JournalEntry): DrawnEntry {
+function missionClosed(e: JournalEntry, opts?: AssetDisplayOptions): DrawnEntry {
   const c = e.content as { by?: string; realized?: { amount: string; asset: string; decimals?: number }[] | null };
   const by = c.by ? `Closed by ${{ block: 'a block', scout: 'the scout', user: 'you', kill: 'a kill', venue_order: 'an order resting at the venue', host: 'the host (a restart or a dust close)' }[c.by] ?? c.by}` : 'Closed';
   const realized = (c.realized ?? [])
     .map((m) => {
-      const formatted = formatMoneyWire(m);
+      const formatted = formatMoneyWire(m, opts);
       return !formatted.startsWith("-") && Number(m.amount) > 0 ? `+${formatted}` : formatted;
     })
     .join(', ');
@@ -98,7 +106,7 @@ function blockAsked(e: JournalEntry): DrawnEntry {
 }
 
 /** A fill's summary: side, quantity and price. */
-function fill(e: JournalEntry): DrawnEntry {
+function fill(e: JournalEntry, opts?: AssetDisplayOptions): DrawnEntry {
   const c = e.content as {
     side?: string;
     assets?: string[];
@@ -111,17 +119,17 @@ function fill(e: JournalEntry): DrawnEntry {
   const qty = c.qty ?? c.size;
   const sideRaw = c.side ?? c.trade?.spot?.side ?? c.trade?.perp?.side ?? '';
   const side = sideRaw ? sideRaw.charAt(0).toUpperCase() + sideRaw.slice(1) : '';
-  const quoteAsset = Array.isArray(c.assets) && c.assets[1] ? cleanAsset(c.assets[1]) : '';
+  const quoteAsset = Array.isArray(c.assets) && c.assets[1] ? cleanAsset(c.assets[1], opts) : '';
   let priceText = '';
   if (typeof c.price === 'string' || typeof c.price === 'number') {
     const n = Number(c.price);
     const formatted = Number.isFinite(n) ? n.toLocaleString(undefined, { maximumFractionDigits: 4 }) : String(c.price);
     priceText = quoteAsset ? `at ${formatted} ${quoteAsset}` : `at ${formatted}`;
   } else if (c.price && typeof c.price === 'object' && 'amount' in c.price) {
-    priceText = `at ${formatMoneyWire(c.price)}`;
+    priceText = `at ${formatMoneyWire(c.price, opts)}`;
   }
-  const feeText = c.fee ? ` · fee ${formatMoneyWire(c.fee)}` : '';
-  const body = [side, qty ? formatMoneyWire(qty) : '', priceText].filter(Boolean).join(' ') + feeText;
+  const feeText = c.fee ? ` · fee ${formatMoneyWire(c.fee, opts)}` : '';
+  const body = [side, qty ? formatMoneyWire(qty, opts) : '', priceText].filter(Boolean).join(' ') + feeText;
   const orderType = c.trade?.spot?.type ?? c.trade?.perp?.type ?? '';
   const isVenueStop = orderType === 'stop_loss' || orderType === 'stop_loss_limit' || orderType === 'oco';
   const isHarnessExit = !isVenueStop && (sideRaw.toLowerCase() === 'sell' || orderType === 'close');
@@ -196,13 +204,15 @@ function issueFailed(e: JournalEntry): DrawnEntry {
   return { title: 'The officer could not answer', who: who(e), body: c.reason ?? '' };
 }
 
-function missionStarted(e: JournalEntry): DrawnEntry {
+function missionStarted(e: JournalEntry, opts?: AssetDisplayOptions): DrawnEntry {
   const c = e.content as { deployment_id?: number; version_id?: number; orb_id?: number; assets?: string[]; mode?: string };
   const parts: string[] = [];
   if (c.deployment_id != null) parts.push(`deployment #${c.deployment_id}`);
   if (c.version_id != null) parts.push(`v${c.version_id}`);
   if (c.orb_id != null) parts.push(`orb #${c.orb_id}`);
-  if (Array.isArray(c.assets) && c.assets.length) parts.push(c.assets.join(" / "));
+  if (Array.isArray(c.assets) && c.assets.length) {
+    parts.push(formatPairDisplay(c.assets, { ...opts, separator: " / ", showNetwork: true }));
+  }
   return { title: 'Mission started', who: who(e), body: parts.length ? `Started on ${parts.join(' · ')}.` : 'Mission started.' };
 }
 
@@ -239,7 +249,7 @@ function expectationDrifted(e: JournalEntry): DrawnEntry {
   return { title: 'Expectation drifted', who: who(e), body: label ? `${label}: ${detail}` : detail };
 }
 
-export const entries: Record<string, (e: JournalEntry) => DrawnEntry> = {
+export const entries: Record<string, (e: JournalEntry, opts?: AssetDisplayOptions) => DrawnEntry> = {
   'chat': chat,
   'issue.chat': chat,
   'issue.said': issueSaid,
@@ -263,8 +273,8 @@ export const entries: Record<string, (e: JournalEntry) => DrawnEntry> = {
   'fill': fill,
 };
 
-export function drawEntry(e: JournalEntry): DrawnEntry {
-  return (entries[e.type] ?? defaultRow)(e);
+export function drawEntry(e: JournalEntry, opts?: AssetDisplayOptions): DrawnEntry {
+  return (entries[e.type] ?? defaultRow)(e, opts);
 }
 
 // 9.1b P4 (manager): the OLD journal card still switches on old entry types.

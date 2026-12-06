@@ -4,6 +4,7 @@ import * as React from "react";
 import api from "../client";
 import { toQueryState, type QueryState } from "@/api/query-state";
 import type { Trade, TradeDetail, JournalEntry, MissionState } from "../types";
+import { formatPairDisplay } from "@/utils/asset-display";
 
 /**
  * Trade reads.
@@ -12,28 +13,42 @@ import type { Trade, TradeDetail, JournalEntry, MissionState } from "../types";
  * `POST /trades/:id/actions` for mission steering and live intervention.
  */
 
+function parseMoneyWire(val: unknown): number | null {
+  if (!val || typeof val !== "object") return null;
+  const rec = val as { amount?: string; decimals?: number };
+  if (typeof rec.amount !== "string") return null;
+  const dec = typeof rec.decimals === "number" ? rec.decimals : 8;
+  const num = Number(rec.amount) / 10 ** dec;
+  return Number.isFinite(num) ? num : null;
+}
+
 function parseRealizedNumber(raw: Record<string, unknown>): { value: number | null; hasEntries: boolean } {
   if (typeof raw.realized === "number" && Number.isFinite(raw.realized)) {
     return { value: raw.realized, hasEntries: true };
   }
+  const figures = raw.figures as { realized_usd?: unknown } | null | undefined;
+  const figureUsd = parseMoneyWire(figures?.realized_usd);
+  const topUsd = parseMoneyWire(raw.realized_usd);
   if (Array.isArray(raw.realized)) {
-    if (raw.realized.length === 0) return { value: null, hasEntries: false };
+    if (raw.realized.length === 0) {
+      return figureUsd != null ? { value: figureUsd, hasEntries: true } : { value: null, hasEntries: false };
+    }
     if (raw.realized.length === 1) {
       const item = raw.realized[0] as { amount?: string; decimals?: number } | undefined;
       if (item && typeof item.amount === "string") {
         const dec = typeof item.decimals === "number" ? item.decimals : 0;
         const num = Number(item.amount) / 10 ** dec;
-        return { value: Number.isFinite(num) ? num : null, hasEntries: true };
+        return { value: Number.isFinite(num) ? num : (figureUsd ?? topUsd), hasEntries: true };
       }
     }
-    const usd = raw.realized_usd as { amount?: string; decimals?: number } | null | undefined;
-    if (usd && typeof usd.amount === "string") {
-      const dec = typeof usd.decimals === "number" ? usd.decimals : 8;
-      const num = Number(usd.amount) / 10 ** dec;
-      return { value: Number.isFinite(num) ? num : null, hasEntries: true };
+    const usdVal = figureUsd ?? topUsd;
+    if (usdVal != null) {
+      return { value: usdVal, hasEntries: true };
     }
     return { value: null, hasEntries: true };
   }
+  if (figureUsd != null) return { value: figureUsd, hasEntries: true };
+  if (topUsd != null) return { value: topUsd, hasEntries: true };
   return { value: null, hasEntries: false };
 }
 
@@ -79,13 +94,14 @@ function toIsoDate(value: unknown): string {
 }
 
 function deriveTradingPair(raw: Record<string, unknown>): string | null {
-  if (typeof raw.trading_pair === "string" && raw.trading_pair) return raw.trading_pair;
-  if (typeof raw.pair === "string" && raw.pair) return raw.pair;
+  if (typeof raw.trading_pair === "string" && raw.trading_pair) {
+    return formatPairDisplay(raw.trading_pair) || raw.trading_pair;
+  }
+  if (typeof raw.pair === "string" && raw.pair) {
+    return formatPairDisplay(raw.pair) || raw.pair;
+  }
   if (Array.isArray(raw.assets) && raw.assets.length >= 2) {
-    return raw.assets
-      .slice(0, 2)
-      .map((a) => String(a).replace(/^[^:]+:/, "").toUpperCase())
-      .join("/");
+    return formatPairDisplay(raw.assets.slice(0, 2).map(String)) || null;
   }
   return null;
 }
@@ -133,6 +149,7 @@ function normalizeTradeRow(raw: Record<string, unknown>): Trade {
     mission_state: missionState,
     realized: parsedRealized.value,
     trading_pair: pair,
+    assets: Array.isArray(raw.assets) ? raw.assets.map(String) : undefined,
     base_asset: typeof raw.base_asset === "string" ? raw.base_asset : null,
     quote_asset: typeof raw.quote_asset === "string" ? raw.quote_asset : null,
     summary: typeof raw.summary === "string" && raw.summary ? raw.summary : defaultSummary,
@@ -300,9 +317,22 @@ export function useCloseMission() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({ tradeId, part }: { tradeId: number; part: number }) => closeRequest(tradeId, part),
-    onSuccess: (_, { tradeId }) => {
+    onSuccess: (data, { tradeId }) => {
+      const view = data as { state?: MissionState } | null | undefined;
+      if (view?.state === "closed" || view?.state === "closing") {
+        client.setQueryData<TradeDetail>(["trades", tradeId], (prev) =>
+          prev
+            ? {
+                ...prev,
+                mission_state: view.state!,
+                status: view.state === "closed" ? "CLOSED" : prev.status,
+              }
+            : prev,
+        );
+      }
       void client.invalidateQueries({ queryKey: ["trades", tradeId] });
       void client.invalidateQueries({ queryKey: ["trades"] });
+      void client.invalidateQueries({ queryKey: ["orb-balances"] });
     },
   });
 }
@@ -326,6 +356,7 @@ export function useArmStop() {
     onSuccess: (_, { tradeId }) => {
       void client.invalidateQueries({ queryKey: ["trades", tradeId] });
       void client.invalidateQueries({ queryKey: ["trades"] });
+      void client.invalidateQueries({ queryKey: ["orb-balances"] });
     },
   });
 }
@@ -384,6 +415,7 @@ export function useRunTradeCycle() {
     onSuccess: (_, tradeId) => {
       void client.invalidateQueries({ queryKey: ["trades", tradeId] });
       void client.invalidateQueries({ queryKey: ["trades"] });
+      void client.invalidateQueries({ queryKey: ["orb-balances"] });
     },
   });
 }
@@ -490,13 +522,52 @@ export function useTradeStream(
                   client.setQueryData<TradeDetail>(["trades", targetId], (prev) => {
                     if (!prev) return prev;
                     const journal = prev.journal ?? [];
-                    if (journal.some((j) => j.id === entry.id)) return prev;
-                    return { ...prev, journal: [...journal, entry] };
+                    const nextJournal = journal.some((j) => j.id === entry.id)
+                      ? journal
+                      : [...journal, entry];
+                    if (entry.type === "mission.closed") {
+                      const content = (entry.content ?? {}) as { by?: string; realized?: unknown };
+                      const closedBy = typeof content.by === "string" ? content.by : null;
+                      const parsedRealized = parseRealizedNumber({ realized: content.realized });
+                      const nextRealized = parsedRealized.value ?? prev.realized;
+                      return {
+                        ...prev,
+                        journal: nextJournal,
+                        mission_state: "closed",
+                        status: missionStateToStatus(
+                          "closed",
+                          parsedRealized.hasEntries,
+                          Array.isArray(content.realized) && content.realized.length === 0,
+                          closedBy,
+                          nextRealized,
+                        ),
+                        realized: nextRealized,
+                      };
+                    }
+                    if (entry.type === "mission.live") {
+                      return {
+                        ...prev,
+                        journal: nextJournal,
+                        mission_state: "live",
+                        status: "EXECUTING",
+                      };
+                    }
+                    if (entry.type === "mission.closing") {
+                      return {
+                        ...prev,
+                        journal: nextJournal,
+                        mission_state: "closing",
+                        status: "EXECUTING",
+                      };
+                    }
+                    return { ...prev, journal: nextJournal };
                   });
                 }
                 if (
                   entry.type === "fill" ||
                   entry.type === "mission.closed" ||
+                  entry.type === "mission.live" ||
+                  entry.type === "mission.closing" ||
                   entry.type === "refused" ||
                   entry.type === "kill" ||
                   entry.type === "kill.lifted"
@@ -505,6 +576,9 @@ export function useTradeStream(
                     void client.invalidateQueries({ queryKey: ["trades", targetId] });
                   }
                   void client.invalidateQueries({ queryKey: ["trades"] });
+                  if (entry.type === "fill" || entry.type === "mission.closed") {
+                    void client.invalidateQueries({ queryKey: ["orb-balances"] });
+                  }
                 }
               }
             } catch {
@@ -526,6 +600,6 @@ export function useTradeStream(
       isCancelled = true;
       controller.abort();
     };
-  }, [sectorId, enabled, client]);
+  }, [sectorId, enabled, tradeId, client]);
 }
 

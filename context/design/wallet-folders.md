@@ -10,7 +10,7 @@ Written 2026-12-03 from the owner's model (Master thread, runs 445 to 449) and t
 2. **An orb's folder,** for each orb whose network thread uses the wallet.
 3. **One address per chain type in the orb's folder, each with the engine you picked for it.** For example: the EVM address held by Openfort, the Solana address held in your keychain.
 4. **Each address branches into networks.** On EVM the address is the same on every network: only the chain id and the node change (Ethereum, Base, HSK). Each network has its own gas reserve and balance.
-5. **The orb's thread can add a network,** the way a website asks MetaMask with `wallet_addEthereumChain` (EIP-3085). You approve it. You can also add one yourself.
+5. **The orb's thread adds a network,** the way a website asks MetaMask with `wallet_addEthereumChain` (EIP-3085) — triggered from the orb/pair picker (`add_network`) or on demand when a trade needs an unapproved chain — and you approve it (Decisions 66 & 78). Approving never overwrites an existing host-configured node.
 
 There is **no funding pot and no root address.** Money arrives at an orb's own address on a network, the way an exchange gives each account a deposit address. It leaves by Withdraw to your own address, or by orb-to-orb inside the sector.
 

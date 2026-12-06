@@ -2206,4 +2206,68 @@ export const MIGRATIONS: Migration[] = [
       hasColumns(db, "templates", ["deleted_at"]);
     },
   },
+  {
+    // Step 12.8: Seed Uniswap EVM chains (Base, Arbitrum One, Ethereum, OP Mainnet, Unichain)
+    // with Uniswap Calibur v1.1.0 for delegate_contract.
+    id: "0056-uniswap-chains",
+    sql: `
+      INSERT OR IGNORE INTO chains (caip2, name, nodes, native, native_decimals, explorer, delegate_contract)
+      VALUES
+        (
+          'eip155:8453',
+          'Base',
+          '["https://mainnet.base.org"]',
+          'ETH',
+          18,
+          'https://basescan.org',
+          '0x000000005c84F8Fd50b21CAC312528A64437030e'
+        ),
+        (
+          'eip155:42161',
+          'Arbitrum One',
+          '["https://arb1.arbitrum.io/rpc"]',
+          'ETH',
+          18,
+          'https://arbiscan.io',
+          '0x000000005c84F8Fd50b21CAC312528A64437030e'
+        ),
+        (
+          'eip155:1',
+          'Ethereum',
+          '["https://eth.llamarpc.com"]',
+          'ETH',
+          18,
+          'https://etherscan.io',
+          '0x000000005c84F8Fd50b21CAC312528A64437030e'
+        ),
+        (
+          'eip155:10',
+          'OP Mainnet',
+          '["https://mainnet.optimism.io"]',
+          'ETH',
+          18,
+          'https://optimistic.etherscan.io',
+          '0x000000005c84F8Fd50b21CAC312528A64437030e'
+        ),
+        (
+          'eip155:130',
+          'Unichain',
+          '["https://mainnet.unichain.org"]',
+          'ETH',
+          18,
+          'https://uniscan.xyz',
+          '0x000000005c84F8Fd50b21CAC312528A64437030e'
+        );
+    `,
+    verify(db) {
+      for (const caip2 of ["eip155:8453", "eip155:42161"]) {
+        const row = db
+          .query<{ caip2: string; delegate_contract: string | null }, [string]>(
+            "SELECT caip2, delegate_contract FROM chains WHERE caip2 = ?",
+          )
+          .get(caip2);
+        if (!row) throw new Error(`0056-uniswap-chains: missing chain ${caip2}`);
+      }
+    },
+  },
 ];

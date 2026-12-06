@@ -10,6 +10,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/atoms/dropdown-menu";
+import { PairPicker } from "./asset-picker";
 import { CHOICE } from "./test-panel";
 import { Link } from "@tanstack/react-router";
 import { AnimatePresence, motion } from "framer-motion";
@@ -25,11 +26,13 @@ import {
   Plus,
   Send,
   ShieldAlert,
+  Sparkles,
   Trash2,
   X,
   XCircle,
 } from "lucide-react";
 
+import { useAssetDisplayOptions } from "@/api/hooks/use-asset-metadata";
 import { getApiErrorMessage } from "@/api/client";
 import type { HostDeployment } from "@/api/hooks/use-deployments";
 import type { MissionRow } from "@/api/hooks/use-trades";
@@ -43,6 +46,7 @@ import { closeRequest, killRequest, stopRequest } from "@/api/hooks/use-trades";
 import type { Orb } from "@/types/orb";
 import type { ThreadRelease } from "@/api/hooks/use-thread-registry";
 import { describeProtectionPosture } from "@/strategies/strategy-metrics";
+import { formatPairDisplay, type AssetDisplayOptions } from "@/utils/asset-display";
 import { cn } from "@/utils";
 
 import { deploymentChatRequest } from "./api-extra";
@@ -50,11 +54,13 @@ import { orbFitsThread } from "./orb-fit";
 import {
   SPOT_ORDER_TYPES,
   decodeSourceRef,
+  defaultPairForNetwork,
   describeNode,
   encodeSourceRef,
   extractSpotInput,
   isCombinator,
   isMoneyTool,
+  isPairCompatibleWithNetwork,
   nodeReferences,
   removeNodeFromDoc,
   updateNodeInDoc,
@@ -98,6 +104,7 @@ export function LiveDetailsPanel({
   journal,
   onRefreshLive,
   onDeploy,
+  onLoadStarter,
 }: {
   doc: StrategyDoc;
   onChangeDoc: (next: StrategyDoc) => void;
@@ -116,6 +123,8 @@ export function LiveDetailsPanel({
   onRefreshLive: () => void;
   /** Opens the deploy dialog: Build's next step once the strategy isn't running. */
   onDeploy: () => void;
+  /** Optional 1-click starter template loader shown on blank draft strategies. */
+  onLoadStarter?: () => void;
 }) {
   const { search } = nav;
   const panelKey =
@@ -182,6 +191,7 @@ export function LiveDetailsPanel({
             journal={journal}
             nav={nav}
             onDeploy={onDeploy}
+            onLoadStarter={onLoadStarter}
           />
         )}
       </motion.div>
@@ -195,12 +205,20 @@ export function LiveDetailsPanel({
  * two pairs, or a spot pair beside a perp each land on their own orb. The orb shown is the deployment's for the
  * first handle, else the page's chosen orb, else the first orb in the sector that carries that handle's network.
  */
-function strategyOrbs(doc: StrategyDoc, orbs: Orb[], deployment: HostDeployment | null, selectedOrbId?: number) {
+function strategyOrbs(
+  doc: StrategyDoc,
+  orbs: Orb[],
+  deployment: HostDeployment | null,
+  selectedOrbId?: number,
+  assetOpts?: AssetDisplayOptions,
+) {
   const inputs = doc.inputs ?? {};
   const asMarket = (key: string) => {
     const inp = inputs[key];
     if (!inp || inp.schema?.type !== "assets") return null;
-    const pair = Array.isArray(inp.default) ? inp.default.map((a) => String(a).split(":").pop()?.toUpperCase()).join("/") : key;
+    const pair = Array.isArray(inp.default)
+      ? formatPairDisplay(inp.default.map(String), { ...assetOpts, showNetwork: true }) || key
+      : key;
     return { key, pair, mode: typeof inp.schema?.mode === "string" ? inp.schema.mode : "" };
   };
   const handles = Object.entries(doc.uses).flatMap(([k, u]) => ("orb" in u ? [{ handle: k, network: u.orb }] : []));
@@ -209,17 +227,58 @@ function strategyOrbs(doc: StrategyDoc, orbs: Orb[], deployment: HostDeployment 
     const keys = new Set<string>();
     for (const r of Object.values(doc.rooms ?? {})) {
       if (r.from !== handle) continue;
+      for (const a of r.assets ?? []) if (typeof a === "string") keys.add(a);
       for (const m of r.room.matchAll(/\{([a-zA-Z_][\w]*)\}/g)) keys.add(m[1]!);
     }
     let markets = [...keys].map(asMarket).filter((m) => m !== null);
     if (!markets.length && handles.length === 1) markets = allMarkets;
-    // Named by id: that orb, and only that one. The older network form: the deployment's orb, the page's, or one on it.
+    // Named by id: that orb, and only that one. The network form: only match an orb that actually runs that network.
     const pinned = typeof network === "number" ? network : i === 0 ? (deployment?.orb_id ?? selectedOrbId) : undefined;
     const orb =
-      (pinned !== undefined ? orbs.find((o) => o.id === pinned) : undefined) ??
+      (pinned !== undefined
+        ? orbs.find((o) => o.id === pinned && (typeof network !== "string" || orbFitsThread(o, network)))
+        : undefined) ??
       (typeof network === "string" ? orbs.find((o) => orbFitsThread(o, network)) : undefined);
     return { handle, ref: network, orb, markets };
   });
+}
+
+/**
+ * When a strategy's orb handle switches to a different network thread (e.g. `paper-net` → `uniswap`),
+ * update any incompatible foreign-venue pair defaults attached to that handle so `bars` and `trade`
+ * immediately have a valid pair on the new network.
+ */
+function syncInputsForOrbNetwork(
+  doc: StrategyDoc,
+  handle: string,
+  network: string,
+): StrategyDoc["inputs"] {
+  const inputs = doc.inputs;
+  if (!inputs) return inputs;
+  const orbHandles = Object.entries(doc.uses).filter(([, u]) => "orb" in u);
+  const targetKeys = new Set<string>();
+  for (const r of Object.values(doc.rooms ?? {})) {
+    if (r.from !== handle) continue;
+    for (const a of r.assets ?? []) if (typeof a === "string") targetKeys.add(a);
+    for (const m of r.room.matchAll(/\{([a-zA-Z_][\w]*)\}/g)) targetKeys.add(m[1]!);
+  }
+  if (targetKeys.size === 0 && orbHandles.length <= 1) {
+    for (const [k, inp] of Object.entries(inputs)) {
+      if (inp?.schema?.type === "assets") targetKeys.add(k);
+    }
+  }
+  let changed = false;
+  const nextInputs = { ...inputs };
+  const fallback = defaultPairForNetwork(network);
+  for (const k of targetKeys) {
+    const inp = nextInputs[k];
+    if (!inp || inp.schema?.type !== "assets") continue;
+    if (!isPairCompatibleWithNetwork(inp.default, network)) {
+      nextInputs[k] = { ...inp, default: fallback };
+      changed = true;
+    }
+  }
+  return changed ? nextInputs : inputs;
 }
 
 /** One row of the property sheet: a muted label on the left, its value on the right, 32px tall like a sidebar row. */
@@ -1210,8 +1269,14 @@ function LiveSourcePanel({
     // One choice for what the handle points at: a network thread (bound to an orb at deploy) or a data/tool thread.
     const target = isOrb ? `orb:${use.orb}` : `thread:${use.thread}`;
     const pickTarget = (v: string) => {
-      if (v.startsWith("orb:")) patchUse(keepTest({ orb: v.slice(4) }));
-      else patchUse(keepTest({ thread: v.slice(7) }));
+      if (v.startsWith("orb:")) {
+        const nextNetwork = v.slice(4);
+        const nextUses = { ...doc.uses, [key]: keepTest({ orb: nextNetwork }) };
+        const nextInputs = syncInputsForOrbNetwork({ ...doc, uses: nextUses }, key, nextNetwork);
+        onChangeDoc({ ...doc, uses: nextUses, ...(nextInputs ? { inputs: nextInputs } : {}) });
+      } else {
+        patchUse(keepTest({ thread: v.slice(7) }));
+      }
     };
     const targetLabel = isOrb ? use.orb : use.thread;
     const networkThreads = installedThreads.filter(
@@ -1317,15 +1382,53 @@ function LiveSourcePanel({
       });
     };
 
+    const isAssetsInput =
+      typeof inp.schema === "object" &&
+      inp.schema !== null &&
+      (inp.schema as Record<string, unknown>).type === "assets";
+    const primaryOrbUse = Object.values(doc.uses).find((u): u is { orb: string } => "orb" in u);
+    const primaryThreadUse = Object.values(doc.uses).find((u): u is { thread: string } => "thread" in u);
+    const matchedOrb = primaryOrbUse
+      ? orbs.find((o) => orbFitsThread(o, primaryOrbUse.orb) || String(o.id) === String(primaryOrbUse.orb) || o.name === primaryOrbUse.orb)
+      : orbs[0];
+    const assetThreadName = matchedOrb?.network ?? (primaryOrbUse ? String(primaryOrbUse.orb) : undefined) ?? primaryThreadUse?.thread;
+    const currentPair: [string, string] =
+      Array.isArray(inp.default) && inp.default.length >= 2
+        ? [String(inp.default[0] ?? ""), String(inp.default[1] ?? "")]
+        : ["", ""];
+    const assetsInputCount = Object.values(doc.inputs ?? {}).filter(
+      (x) => x && typeof x.schema === "object" && (x.schema as Record<string, unknown>).type === "assets",
+    ).length;
+    const handleRemoveInput = () => {
+      const nextInputs = { ...(doc.inputs ?? {}) };
+      delete nextInputs[key];
+      onChangeDoc({ ...doc, inputs: Object.keys(nextInputs).length > 0 ? nextInputs : undefined });
+      nav.go({ source: undefined });
+    };
+
     return (
       <div className="flex h-full flex-col" data-testid="live-source-panel">
         <div className="border-b border-border/60 px-5 py-4">
           <div className="flex items-center text-xs font-medium text-muted-foreground">
             Input (`inputs`) · {inp.by}
+            {isAssetsInput && assetsInputCount > 1 ? (
+              <button
+                type="button"
+                onClick={handleRemoveInput}
+                title={`Remove ${key}`}
+                aria-label={`Remove ${key}`}
+                className="ml-auto mr-1 rounded-md p-1 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+              >
+                <Trash2 className="size-3.5" />
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={() => nav.go({ source: undefined })}
-              className="ml-auto rounded-md p-1 transition-colors hover:bg-muted active:scale-[0.96] relative after:absolute after:-inset-2 after:content-['']"
+              className={cn(
+                "rounded-md p-1 transition-colors hover:bg-muted active:scale-[0.96] relative after:absolute after:-inset-2 after:content-['']",
+                !(isAssetsInput && assetsInputCount > 1) && "ml-auto",
+              )}
               aria-label="close"
             >
               <X className="size-4" />
@@ -1348,6 +1451,21 @@ function LiveSourcePanel({
               <option value="deploy">deploy (set at deploy time)</option>
             </select>
           </label>
+
+          {isAssetsInput ? (
+            <div className="space-y-1.5">
+              <span className="text-xs font-medium text-muted-foreground">Pair</span>
+              <PairPicker
+                threadName={assetThreadName}
+                orbId={matchedOrb?.id}
+                value={currentPair}
+                onChange={(nextPair) => {
+                  setDefaultDraft(JSON.stringify(nextPair));
+                  patchInput({ default: nextPair });
+                }}
+              />
+            </div>
+          ) : null}
 
           <label className="block space-y-1">
             <span className="text-xs font-medium text-muted-foreground">
@@ -1636,6 +1754,7 @@ function LiveOverviewPanel({
   journal,
   nav,
   onDeploy,
+  onLoadStarter,
 }: {
   doc: StrategyDoc;
   onChangeDoc: (next: StrategyDoc) => void;
@@ -1648,15 +1767,96 @@ function LiveOverviewPanel({
   journal: JournalRow[];
   nav: BuilderNav;
   onDeploy: () => void;
+  onLoadStarter?: () => void;
 }) {
 
   const usesEntries = Object.entries(doc.uses);
   const roomEntries = Object.entries(doc.rooms ?? {});
   const inputEntries = Object.entries(doc.inputs ?? {});
   const surfaceCount = usesEntries.length + roomEntries.length + inputEntries.length;
+  const activeOrbs = React.useMemo(() => orbs.filter((o) => o.state !== "archived"), [orbs]);
+
+  const handleAddOrb = (orb: Orb) => {
+    // If an existing orb handle has no matching orb in this sector (e.g. a paper-net template opened
+    // in a Uniswap sector), rebind that handle to the chosen orb and align its stale pair defaults.
+    const unmatchedEntry = Object.entries(doc.uses).find(
+      ([, u]) =>
+        "orb" in u &&
+        !activeOrbs.some((o) =>
+          typeof u.orb === "number" ? o.id === u.orb : orbFitsThread(o, String(u.orb)),
+        ),
+    );
+    let handle: string;
+    if (unmatchedEntry) {
+      handle = unmatchedEntry[0];
+    } else {
+      handle = "main";
+      let n = 2;
+      while (doc.uses[handle]) handle = `orb_${n++}`;
+    }
+    const nextUses = { ...doc.uses, [handle]: { orb: orb.network } };
+    const nextInputs = syncInputsForOrbNetwork({ ...doc, uses: nextUses }, handle, orb.network);
+    onChangeDoc({
+      ...doc,
+      uses: nextUses,
+      ...(nextInputs ? { inputs: nextInputs } : {}),
+    });
+    onSelectOrb(orb.id);
+  };
+
+  const handleAddPair = () => {
+    const emptyExisting = Object.entries(doc.inputs ?? {}).find(
+      ([, inp]) =>
+        inp &&
+        typeof inp.schema === "object" &&
+        (inp.schema as Record<string, unknown>).type === "assets" &&
+        (!Array.isArray(inp.default) || inp.default.length < 2),
+    );
+    if (emptyExisting) {
+      nav.go({ page: undefined, source: encodeSourceRef("inputs", emptyExisting[0]), block: undefined, mission: undefined });
+      return;
+    }
+    let key = "pair";
+    let n = 2;
+    while (doc.inputs?.[key]) key = `pair_${n++}`;
+    onChangeDoc({
+      ...doc,
+      inputs: {
+        ...(doc.inputs ?? {}),
+        [key]: {
+          schema: { type: "assets", mode: "spot" },
+          by: "fixed",
+          default: [],
+        },
+      },
+    });
+    nav.go({ page: undefined, source: encodeSourceRef("inputs", key), block: undefined, mission: undefined });
+  };
+  const overviewAssets = React.useMemo(() => {
+    const out: string[] = [];
+    for (const inp of Object.values(doc.inputs ?? {})) {
+      if (Array.isArray(inp?.default)) out.push(...inp.default.map(String));
+    }
+    return out;
+  }, [doc.inputs]);
+  const overviewThreads = React.useMemo(
+    () => [
+      ...Object.values(doc.uses).map((u) => ("orb" in u ? String(u.orb) : u.thread)),
+      ...orbs.map((o) => o.network),
+    ],
+    [doc.uses, orbs],
+  );
+  const overviewAssetOpts = useAssetDisplayOptions(overviewThreads, overviewAssets);
   // Every orb the strategy trades through, and every market it is given (an `assets` input), so two orbs, two
   // pairs or a spot pair beside a perp all list here; nothing assumes one venue or one pair.
-  const orbRows = strategyOrbs(doc, orbs, deployment, selectedOrbId);
+  const orbRows = strategyOrbs(doc, orbs, deployment, selectedOrbId, overviewAssetOpts);
+  const pairInputs = React.useMemo(
+    () =>
+      Object.entries(doc.inputs ?? {}).filter(
+        ([, inp]) => inp && typeof inp.schema === "object" && (inp.schema as Record<string, unknown>).type === "assets",
+      ),
+    [doc.inputs],
+  );
 
 
   return (
@@ -1667,15 +1867,95 @@ function LiveOverviewPanel({
         <div className="flex min-h-full flex-col pb-3">
             {/* The orbs it trades through, each with the markets it trades there. */}
             <section className="pt-2 pb-1" data-testid="strategy-orbs">
-              <div className="flex h-7 items-center px-4 text-xs text-muted-foreground">
-                {orbRows.length === 1 ? "Orb" : "Orbs"}
+              <div className="flex h-7 items-center justify-between gap-2 px-4 text-xs text-muted-foreground">
+                <span>{orbRows.length === 1 ? "Orb" : "Orbs"}</span>
+                <div className="flex items-center gap-1">
+                  {activeOrbs.length > 0 ? (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <button
+                          type="button"
+                          data-testid="strategy-add-orb"
+                          className="inline-flex cursor-pointer items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
+                        >
+                          <Plus className="size-3" /> Add orb
+                        </button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="w-56">
+                        <DropdownMenuLabel className="text-[11px]">Connect an orb</DropdownMenuLabel>
+                        <DropdownMenuSeparator />
+                        {activeOrbs.map((orb) => (
+                          <DropdownMenuItem
+                            key={orb.id}
+                            onSelect={() => handleAddOrb(orb)}
+                            className="flex items-center justify-between gap-2 text-xs cursor-pointer"
+                          >
+                            <span className="truncate font-medium">{orb.name}</span>
+                            <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
+                              {orb.network}
+                            </span>
+                          </DropdownMenuItem>
+                        ))}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  ) : (
+                    <Link
+                      to="/observatory/orbs"
+                      className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
+                    >
+                      <Plus className="size-3" /> New orb
+                    </Link>
+                  )}
+                  <button
+                    type="button"
+                    data-testid="strategy-add-pair"
+                    onClick={handleAddPair}
+                    className="inline-flex cursor-pointer items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
+                  >
+                    <Plus className="size-3" /> Add pair
+                  </button>
+                </div>
               </div>
               {orbRows.length === 0 ? (
-                <p className="px-4 pb-2 text-xs text-muted-foreground">It trades through no orb yet.</p>
+                <div className="space-y-2 px-4 pb-2.5">
+                  <p className="text-xs text-muted-foreground">
+                    Add an orb and pairs when you&apos;re ready, or start adding steps on the canvas.
+                  </p>
+                  {pairInputs.length > 0 && (
+                    <div className="flex flex-wrap gap-1">
+                      {pairInputs.map(([k, inp]) => {
+                        const label = Array.isArray(inp.default) && inp.default.length >= 2
+                          ? formatPairDisplay(inp.default.map(String), { ...overviewAssetOpts, showNetwork: true }) || k
+                          : `${k} (pick pair)`;
+                        return (
+                          <button
+                            key={k}
+                            type="button"
+                            onClick={() => nav.go({ page: undefined, source: encodeSourceRef("inputs", k), block: undefined, mission: undefined })}
+                            className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-md bg-sidebar-accent px-2 text-[11px] text-sidebar-accent-foreground hover:bg-sidebar-accent/80"
+                          >
+                            {label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {usesEntries.length === 0 && onLoadStarter ? (
+                    <button
+                      type="button"
+                      onClick={onLoadStarter}
+                      data-testid="load-starter-template-button"
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-border/70 bg-muted/35 px-2.5 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                    >
+                      <Sparkles className="size-3" /> Load starter template (Spot Pullback)
+                    </button>
+                  ) : null}
+                </div>
               ) : (
                 orbRows.map((r) => {
-                  const body = (
-                    <>
+                  const cls = "flex w-full items-start gap-2.5 px-4 py-2 text-left text-[13px] transition-colors";
+                  return (
+                    <div key={r.handle} className={cls}>
                       <span
                         className={cn(
                           "mt-[7px] size-1.5 shrink-0 rounded-full",
@@ -1683,34 +1963,52 @@ function LiveOverviewPanel({
                         )}
                       />
                       <span className="flex min-w-0 flex-1 flex-col gap-1">
-                        <span className="flex items-baseline gap-1.5">
-                          <span className="truncate font-medium text-foreground">
-                            {r.orb ? r.orb.name : typeof r.ref === "number" ? `Orb #${r.ref} isn't in this sector` : "No orb chosen"}
-                          </span>
-                          {r.orb ? <span className="text-xs text-muted-foreground tabular-nums">#{r.orb.id}</span> : null}
-                        </span>
+                        {r.orb ? (
+                          <Link
+                            to="/observatory/orbs/$orbId"
+                            params={{ orbId: String(r.orb.id) }}
+                            className="flex items-center gap-1.5 rounded-md hover:underline"
+                          >
+                            <span className="truncate font-medium text-foreground">{r.orb.name}</span>
+                            <span className="text-xs text-muted-foreground tabular-nums">#{r.orb.id}</span>
+                            <ChevronRight className="ml-auto size-3.5 shrink-0 text-muted-foreground" />
+                          </Link>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => nav.go({ page: undefined, source: encodeSourceRef("uses", r.handle), block: undefined, mission: undefined })}
+                            className="flex cursor-pointer items-center gap-1.5 text-left hover:underline"
+                          >
+                            <span className="truncate font-medium text-amber-600 dark:text-amber-400">
+                              {typeof r.ref === "number" ? `Orb #${r.ref} isn't in this sector` : `No ${r.ref} orb in sector`}
+                            </span>
+                            <ChevronRight className="ml-auto size-3.5 shrink-0 text-muted-foreground" />
+                          </button>
+                        )}
                         {r.markets.length ? (
                           <span className="flex flex-wrap gap-1">
                             {r.markets.map((m) => (
-                              <span key={m.key} className="inline-flex h-5 items-center gap-1 rounded-md bg-sidebar-accent px-1.5 text-[11px] text-sidebar-accent-foreground">
+                              <button
+                                key={m.key}
+                                type="button"
+                                title={`Edit ${m.key}`}
+                                onClick={() =>
+                                  nav.go({
+                                    page: undefined,
+                                    source: encodeSourceRef("inputs", m.key),
+                                    block: undefined,
+                                    mission: undefined,
+                                  })
+                                }
+                                className="inline-flex h-5 cursor-pointer items-center gap-1 rounded-md bg-sidebar-accent px-1.5 text-[11px] text-sidebar-accent-foreground transition-colors hover:bg-sidebar-accent/75 hover:ring-1 hover:ring-border"
+                              >
                                 {m.pair}
                                 {m.mode ? <span className="text-muted-foreground">{m.mode}</span> : null}
-                              </span>
+                              </button>
                             ))}
                           </span>
                         ) : null}
                       </span>
-                      {r.orb ? <ChevronRight className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" /> : null}
-                    </>
-                  );
-                  const cls = "flex w-full items-start gap-2.5 px-4 py-2 text-left text-[13px] transition-colors";
-                  return r.orb ? (
-                    <Link key={r.handle} to="/observatory/orbs/$orbId" params={{ orbId: String(r.orb.id) }} className={cn(cls, "hover:bg-sidebar-accent/50")}>
-                      {body}
-                    </Link>
-                  ) : (
-                    <div key={r.handle} className={cls}>
-                      {body}
                     </div>
                   );
                 })

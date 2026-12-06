@@ -610,13 +610,23 @@ export function createSigningPipeline(deps: PipelineDeps) {
             }
           }
           const gasParams = await ct.estimateFee({ node: chainNode });
+          const simGasUsed =
+            sim && typeof sim === "object" && "gasUsed" in sim && typeof (sim as { gasUsed?: unknown }).gasUsed === "bigint"
+              ? (sim as { gasUsed: bigint }).gasUsed
+              : undefined;
+          let gasLimit: bigint | undefined;
+          if (simGasUsed !== undefined && simGasUsed > 0n) {
+            const buffered = (simGasUsed * 13n) / 10n + (authorizationList?.length ? 60_000n : 30_000n);
+            gasLimit = buffered > 250_000n ? buffered : 250_000n;
+          }
+          const fees = gasLimit !== undefined ? { ...gasParams, gasLimit } : gasParams;
           const unsigned = await ct.build({
             node: chainNode,
             account: req.account,
             network: req.chain,
             payload: wrappedCalls,
             nonce,
-            fees: gasParams,
+            fees,
             authorization: authorizationList,
           });
           signed = await deps.provider.sign(req.account.family, unsigned);

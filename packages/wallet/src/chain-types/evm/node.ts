@@ -250,7 +250,7 @@ export async function fetchEvmTxStatus(input: {
       blockHash: blockHashStr ?? "0x0",
       blockNumber: blockNumberHex ?? "0x0",
       gasUsed: gasUsedHex ?? "0x0",
-      ...(effectiveGasPriceHex ? { effectiveGasPrice: effectiveGasPriceHex } : {}),
+      ...(effectiveGasPriceHex ?? gasPriceHex ? { effectiveGasPrice: effectiveGasPriceHex ?? gasPriceHex } : {}),
       ...(l1FeeHex ? { l1Fee: l1FeeHex } : {}),
       transactionHash: resolvedHash,
     },
@@ -362,10 +362,15 @@ export async function simulateEvmBatch(input: {
     const netByAsset = new Map<string, bigint>();
     const approvals: SimulationApprovalEvent[] = [];
     let sawNativeTrace = false;
+    let totalGasUsed = 0n;
 
     for (let i = 0; i < callResults.length; i++) {
       const res = callResults[i];
       if (!isRecord(res)) continue;
+      const callGas = parseHexBigInt(optString(res.gasUsed));
+      if (callGas !== undefined && callGas > 0n) {
+        totalGasUsed += callGas;
+      }
       if (res.status === "0x0" || res.error) {
         const errMsg = isRecord(res.error) ? optString(res.error.message) : undefined;
         return {
@@ -459,7 +464,13 @@ export async function simulateEvmBatch(input: {
       else if (delta > 0n) inflows[asset] = delta;
     }
 
-    return { ok: true, outflows, inflows, approvals };
+    return {
+      ok: true,
+      outflows,
+      inflows,
+      approvals,
+      ...(totalGasUsed > 0n ? { gasUsed: totalGasUsed } : {}),
+    };
   } catch (err) {
     return {
       ok: false,

@@ -23,6 +23,7 @@ import {
   PowerOff,
   ShieldAlert,
   SlidersHorizontal,
+  Sparkles,
   Square,
   Trash2,
   UploadCloud,
@@ -33,6 +34,7 @@ import {
 } from "lucide-react";
 
 import { getApiErrorMessage } from "@/api/client";
+import { useAssetDisplayOptions } from "@/api/hooks/use-asset-metadata";
 import { useDeployments, type HostDeployment } from "@/api/hooks/use-deployments";
 import { useSectorIssues } from "@/api/hooks/use-issues";
 import { useOrbs } from "@/api/hooks/use-orbs";
@@ -77,16 +79,19 @@ import {
   type ChartFeed,
 } from "@/charts/parse-chart-feeds";
 import {
+  createBlankDraftStrategy,
   createStarterStrategy,
   parseStrategyDoc,
   primaryBarInterval,
   primaryOrbCapability,
+  sanitizeStrategySlug,
   updateNodeInDoc,
   walkStrategyTree,
   type BuilderMode,
   type BuilderNav,
   type StrategyDoc,
 } from "./types";
+import { formatPairDisplay, type AssetDisplayOptions } from "@/utils/asset-display";
 
 type DrawerTab = "flow" | "ledger" | "journal";
 
@@ -148,28 +153,25 @@ function parseBacktestFills(report: Record<string, unknown> | null): BacktestFil
   });
 }
 
-function formatPairLabel(doc: StrategyDoc): string {
+function formatPairLabel(doc: StrategyDoc, assetDisplay?: AssetDisplayOptions): string | null {
   const pairInput = doc.inputs?.pair;
   if (Array.isArray(pairInput?.default) && pairInput.default.length >= 2) {
-    return pairInput.default
-      .map((a) => String(a).split(":").pop()?.toUpperCase() ?? "")
-      .filter(Boolean)
-      .join("/");
+    return formatPairDisplay(pairInput.default.map(String), assetDisplay) || null;
   }
   if (typeof pairInput?.default === "string" && pairInput.default.trim()) {
-    return pairInput.default.trim().toUpperCase();
+    return formatPairDisplay(pairInput.default.trim(), assetDisplay) || null;
   }
   const nodes = walkStrategyTree(doc.tree);
   for (const n of nodes) {
     if (n.node.kind === "call" && n.node.input && typeof n.node.input.pair === "string") {
-      return n.node.input.pair.toUpperCase();
+      return formatPairDisplay(n.node.input.pair, assetDisplay) || null;
     }
   }
   const trade = primaryOrbCapability(doc);
   if (trade?.assets.length) {
-    return trade.assets.map((a) => a.split(":").pop()?.toUpperCase()).join("/");
+    return formatPairDisplay(trade.assets, assetDisplay) || null;
   }
-  return "ETH/USDC";
+  return null;
 }
 
 /**
@@ -272,8 +274,9 @@ export function LiveStrategyBuilder({
   }, [allMissionsState, activeDeployment]);
 
   const [doc, setDoc] = React.useState<StrategyDoc>(
-    () => (matchedTemplate ? parseStrategyDoc(matchedTemplate.file) : null) ?? createStarterStrategy("new-spot-strategy"),
+    () => (matchedTemplate ? parseStrategyDoc(matchedTemplate.file) : null) ?? createBlankDraftStrategy(),
   );
+  const [titleDraft, setTitleDraft] = React.useState<string | null>(null);
   const [hydratedKey, setHydratedKey] = React.useState<string | null>(null);
   const [savedVersionId, setSavedVersionId] = React.useState<number | undefined>(undefined);
   const [selectedOrbId, setSelectedOrbId] = React.useState<number | undefined>(undefined);
@@ -336,27 +339,29 @@ export function LiveStrategyBuilder({
     };
   }, [menuOpen]);
 
-  // Hydrate `doc` once from the matched template or starter for `/new`
+  // Hydrate `doc` once from the matched template or a clean blank draft for `/new`
   React.useEffect(() => {
     const key = isNew
-      ? `new:${orbs[0]?.id ?? 0}:${threads.length}`
+      ? "new:blank"
       : matchedTemplate
         ? `tpl:${matchedTemplate.template_id}:${matchedTemplate.hash}`
         : null;
     if (!key || key === hydratedKey) return;
     if (isNew) {
-      setDoc(createStarterStrategy("new-spot-strategy", orbs[0], threads));
+      setDoc(createBlankDraftStrategy());
+      setTitleDraft(null);
       setHydratedKey(key);
     } else if (matchedTemplate) {
       const parsed = parseStrategyDoc(matchedTemplate.file);
       if (parsed) {
         setDoc(parsed);
+        setTitleDraft(null);
         setSavedJson(JSON.stringify(parsed));
       }
       setSavedVersionId(matchedTemplate.template_id);
       setHydratedKey(key);
     }
-  }, [hydratedKey, isNew, matchedTemplate, orbs, threads]);
+  }, [hydratedKey, isNew, matchedTemplate]);
 
   // Default selected orb (and re-sync when the hydrated strategy targets a different venue than the initial orb)
   React.useEffect(() => {
@@ -513,11 +518,22 @@ export function LiveStrategyBuilder({
     setSaving(true);
     setStatusMsg(null);
     try {
-      const saved = await createTemplateRequest({ name: doc.name, file: doc });
+      let saveName = sanitizeStrategySlug(doc.name || doc.tree.title || "new-strategy", "new-strategy");
+      if (isNew) {
+        const taken = new Set(templates.map((t) => t.name));
+        if (taken.has(saveName)) {
+          let n = 2;
+          while (taken.has(`${saveName}-${n}`)) n++;
+          saveName = `${saveName}-${n}`;
+        }
+      }
+      const saveDoc: StrategyDoc = saveName === doc.name ? doc : { ...doc, name: saveName };
+      const saved = await createTemplateRequest({ name: saveName, file: saveDoc });
+      if (saveDoc !== doc) setDoc(saveDoc);
       setSavedVersionId(saved.version_id);
-      setSavedJson(JSON.stringify(doc));
+      setSavedJson(JSON.stringify(saveDoc));
       setStatusMsg(`Saved v${saved.version_id}`);
-      toast.success(`Saved ${doc.name} (v${saved.version_id})`);
+      toast.success(`Saved ${saveDoc.tree.title || saveName} (v${saved.version_id})`);
       window.setTimeout(() => setStatusMsg(null), 2600);
       refreshLive();
       if (isNew) {
@@ -535,6 +551,18 @@ export function LiveStrategyBuilder({
       setSaving(false);
     }
   };
+
+  const handleLoadStarter = React.useCallback(() => {
+    const activeOrb = orbs.find((o) => o.state !== "archived");
+    const starter = createStarterStrategy(
+      doc.name && doc.name !== "new-strategy" ? doc.name : "spot-pullback",
+      activeOrb,
+      threads,
+    );
+    setDoc(starter);
+    setTitleDraft(null);
+    toast.success("Loaded Spot Pullback starter template");
+  }, [doc.name, orbs, threads]);
 
   // ⋯ → Duplicate: the strategy as it stands, saved as a new strategy with a free name, then opened.
   const [duplicating, setDuplicating] = React.useState(false);
@@ -753,9 +781,24 @@ export function LiveStrategyBuilder({
 
   const refusals = check?.refusals ?? [];
   const selectedOrb = orbs.find((o) => o.id === selectedOrbId) ?? orbs[0];
+  const docRawAssets = React.useMemo(() => {
+    const ids: string[] = [];
+    for (const inp of Object.values(doc.inputs ?? {})) {
+      if (Array.isArray(inp?.default)) ids.push(...inp.default.map(String));
+    }
+    return ids;
+  }, [doc.inputs]);
+  const docAssetThreads = React.useMemo(
+    () => [
+      ...Object.values(doc.uses).map((u) => ("orb" in u ? String(u.orb) : u.thread)),
+      ...orbs.map((o) => o.network),
+    ],
+    [doc.uses, orbs],
+  );
+  const docAssetDisplay = useAssetDisplayOptions(docAssetThreads, docRawAssets);
   const pairLabel = React.useMemo(
-    () => activeFeed?.pairLabel ?? formatPairLabel(doc),
-    [activeFeed?.pairLabel, doc],
+    () => activeFeed?.pairLabel ?? formatPairLabel(doc, docAssetDisplay),
+    [activeFeed?.pairLabel, doc, docAssetDisplay],
   );
 
 
@@ -1221,14 +1264,28 @@ export function LiveStrategyBuilder({
                   <div className="min-w-0 flex-1">
                     {mode === "build" ? (
                       <input
-                        value={doc.name}
-                        onChange={(e) => setDoc((cur) => ({ ...cur, name: e.target.value }))}
+                        value={titleDraft ?? doc.tree.title ?? doc.name}
+                        onChange={(e) => {
+                          const nextTitle = e.target.value;
+                          setTitleDraft(nextTitle);
+                          setDoc((cur) => {
+                            const { title: _old, ...restTree } = cur.tree;
+                            const trimmed = nextTitle.trim();
+                            return {
+                              ...cur,
+                              name: sanitizeStrategySlug(trimmed || cur.name, "new-strategy"),
+                              tree: trimmed ? { ...restTree, title: nextTitle } : restTree,
+                            };
+                          });
+                        }}
+                        onBlur={() => setTitleDraft(null)}
+                        placeholder="New strategy"
                         aria-label="Strategy name"
                         className="w-full truncate border-b border-transparent bg-transparent font-outfit text-sm font-semibold tracking-tight text-foreground outline-none transition-colors hover:border-border focus:border-primary"
                       />
                     ) : (
                       <h1 className="truncate font-outfit text-sm font-semibold tracking-tight text-foreground">
-                        {doc.name}
+                        {doc.tree.title || doc.name}
                       </h1>
                     )}
                   </div>
@@ -1266,6 +1323,20 @@ export function LiveStrategyBuilder({
 
                     {menuOpen ? (
                       <div className="absolute top-full right-0 z-50 mt-1.5 w-56 overflow-hidden rounded-xl bg-popover p-1 text-xs text-popover-foreground ring-1 ring-inset ring-border shadow-xl">
+                        {mode === "build" ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              handleLoadStarter();
+                              setMenuOpen(false);
+                            }}
+                            className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-muted/70"
+                            data-testid="menu-load-starter"
+                          >
+                            <Sparkles className="size-3.5 text-muted-foreground" />
+                            Load starter template
+                          </button>
+                        ) : null}
                         <button
                           type="button"
                           disabled={duplicating || isNew}
@@ -1522,6 +1593,7 @@ export function LiveStrategyBuilder({
                     journal={strategyJournal}
                     onRefreshLive={refreshLive}
                     onDeploy={() => setModal("deploy")}
+                    onLoadStarter={handleLoadStarter}
                   />
                 )}
               </motion.div>

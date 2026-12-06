@@ -38,7 +38,7 @@ import type { Trading } from "../trading/trading";
 import { SecretRefused, createSystemSecrets, keychainKey, type Secrets } from "../sandbox/secrets";
 import { createTreasuryService, type TreasuryService } from "../wallet/treasury-service";
 import { parseGasReserveWei } from "../trading/chain-limits";
-import { byHash, loadRelease, releaseDocs } from "../threads/releases";
+import { byHash, installedRelease, loadRelease, releaseDocs } from "../threads/releases";
 import { serveReleasePanel } from "../threads/ui";
 import type { MissionScouts } from "../agents/scout";
 import { answerUserQuestion, setCheckin, stopCheckin } from "../composer/checkins";
@@ -243,6 +243,9 @@ const AddAddressNetwork = z.strictObject({
   network: z.string().min(1),
   gasReserve: z.string().regex(/^\d+$/),
   issueId: z.number().int().positive().optional(),
+});
+const RequestOrbNetwork = z.strictObject({
+  network: z.string().min(1),
 });
 const UpdateTreasuryChain = z.strictObject({
   nodes: z.array(z.string().min(1)).min(1),
@@ -864,8 +867,10 @@ export function serve(api: Api) {
                 closeInfo = { realized: parsed.realized ?? realizedFromFills(db, m.sector_id, m.id) ?? [], closed_by: parsed.by ?? null };
             }
         }
-        const figures = await missionFigures(db, m, api.valuation());
-        const last_price = await missionLastPrices(db, m, view.assets, api.valuation());
+        const [figures, last_price] = await Promise.all([
+            missionFigures(db, m, api.valuation()),
+            missionLastPrices(db, m, view.assets, api.valuation()),
+        ]);
         return json({ ...view, ...hb, ...closeInfo, figures, last_price });
     },
     "POST /missions/:id/close": async ({ trading, body, num, at }) => {
@@ -1093,6 +1098,96 @@ export function serve(api: Api) {
           headers: { "Cache-Control": "private, max-age=31536000, immutable" },
         });
     },
+    "GET /threads/:id/assets": async ({ db, at, req }) => {
+        const rel = byHash(db, at) ?? installedRelease(db, at);
+        if (!rel) throw new Refusal(404, `no thread or release ${at}`);
+        const tools = api.tools?.();
+        if (!tools) throw new Refusal(503, "tools are not available");
+        const sp = new URL(req.url).searchParams;
+        const networkParam = sp.get("network") ?? undefined;
+        const assetsParam = sp.get("assets");
+        const queryParam = sp.get("query") ?? undefined;
+        const afterParam = sp.get("after") ?? undefined;
+        const limitRaw = sp.get("limit");
+        const limitParam = limitRaw !== null ? Number(limitRaw) : undefined;
+        const orbIdRaw = sp.get("orb_id");
+        const orbId = orbIdRaw !== null ? Number(orbIdRaw) : undefined;
+
+        let allowedNetworks: Set<string> | null = null;
+        if (orbId !== undefined && Number.isInteger(orbId) && orbId > 0) {
+          const netRows = db
+            .query<{ network: string }, [number]>(
+              `SELECT an.network
+               FROM address_networks an
+               JOIN orb_addresses oa ON oa.id = an.address_id
+               WHERE oa.orb_id = ? AND oa.released_at IS NULL`,
+            )
+            .all(orbId);
+          if (netRows.length > 0) {
+            allowedNetworks = new Set(netRows.map((r) => r.network));
+          }
+        }
+
+        const input: Record<string, unknown> = {};
+        if (networkParam) input.network = networkParam;
+        else if (allowedNetworks && allowedNetworks.size === 1) input.network = [...allowedNetworks][0];
+        if (assetsParam) input.assets = assetsParam.split(",").map((s) => s.trim()).filter(Boolean);
+        if (queryParam) input.query = queryParam;
+        if (afterParam) input.after = afterParam;
+        if (limitParam !== undefined && Number.isFinite(limitParam) && limitParam > 0) input.limit = limitParam;
+
+        const res = await tools.call(
+          `${rel.name}.assets`,
+          input,
+          { host: true, target: { kind: "public", thread: rel.name, releaseHash: rel.hash } },
+        );
+        // Surface unapproved networks declared in this thread's sign.chains so the PairPicker can
+        // let the owner ask the thread to add them via EIP-3085 (Decision 78).
+        let unapproved_networks: Array<{ network: string; name: string; pending_issue_id: number | null }> | undefined;
+        if (orbId !== undefined && Number.isInteger(orbId) && orbId > 0) {
+          const signChains = rel.manifest.capabilities.sign?.chains ?? [];
+          const unapproved = signChains.filter((c) => !allowedNetworks?.has(c));
+          if (unapproved.length > 0) {
+            const chainNames = new Map(
+              db
+                .query<{ caip2: string; name: string }, []>("SELECT caip2, name FROM chains")
+                .all()
+                .map((r) => [r.caip2, r.name]),
+            );
+            const openPropRows = db
+              .query<{ id: number; blocked: string | null }, [number]>(
+                "SELECT id, blocked FROM issues WHERE orb_id = ? AND kind = 'network_proposed' AND state = 'open'",
+              )
+              .all(orbId);
+            const pendingByNet = new Map<string, number>();
+            const BlockedNetwork = z.object({ network: z.string().optional() });
+            for (const pr of openPropRows) {
+              try {
+                const parsed = pr.blocked ? BlockedNetwork.safeParse(JSON.parse(pr.blocked)) : null;
+                if (parsed?.success && parsed.data.network) pendingByNet.set(parsed.data.network, pr.id);
+              } catch { /* ignore malformed */ }
+            }
+            unapproved_networks = unapproved.map((net) => ({
+              network: net,
+              name: chainNames.get(net) ?? net,
+              pending_issue_id: pendingByNet.get(net) ?? null,
+            }));
+          }
+        }
+        if (allowedNetworks && res && typeof res === "object" && "items" in res && Array.isArray(res.items)) {
+          const filtered = res.items.filter(
+            (item: unknown) =>
+              item !== null &&
+              typeof item === "object" &&
+              (!("network" in item) || item.network === null || allowedNetworks!.has(String(item.network))),
+          );
+          return json({ ...res, items: filtered, ...(unapproved_networks ? { unapproved_networks } : {}) });
+        }
+        if (res && typeof res === "object" && unapproved_networks) {
+          return json({ ...res, unapproved_networks });
+        }
+        return json(res);
+    },
     "GET /sandboxes": async (_) => {
         return json(api.sandboxes());
     },
@@ -1249,6 +1344,144 @@ export function serve(api: Api) {
         });
         return json(await views.orbBalances(orb.id));
     },
+    "GET /orbs/:id/networks": async ({ db, num, at }) => {
+        const orb = orbs.getOrb(db, num(at));
+        const inst = orb.instance_id
+          ? row(
+              z.object({ id: z.number(), thread: z.string(), release_hash: z.string() }),
+              db.query("SELECT id, thread, release_hash FROM instances WHERE id = ?").get(orb.instance_id),
+            )
+          : null;
+        const rel = (inst ? byHash(db, inst.release_hash) : null) ?? installedRelease(db, orb.network);
+        const signChains: readonly string[] = rel?.manifest.capabilities.sign?.chains ?? [];
+        const addrRows = db
+          .query<{ id: string; chain_type: string; address: string }, [number]>(
+            "SELECT id, chain_type, address FROM orb_addresses WHERE orb_id = ? AND released_at IS NULL",
+          )
+          .all(orb.id);
+        const addrIds = addrRows.map((a) => a.id);
+        const enabledByNet = new Map<string, { gasReserve: string | null; addedBy: string; addedAt: string; addressId: string }>();
+        if (addrIds.length > 0) {
+          const placeholders = addrIds.map(() => "?").join(", ");
+          const netRows = db
+            .query<{ address_id: string; network: string; gas_reserve: string | null; added_by: string; added_at: number }, string[]>(
+              `SELECT address_id, network, gas_reserve, added_by, added_at FROM address_networks WHERE address_id IN (${placeholders})`,
+            )
+            .all(...addrIds);
+          for (const nr of netRows) {
+            enabledByNet.set(nr.network, {
+              gasReserve: nr.gas_reserve,
+              addedBy: nr.added_by,
+              addedAt: new Date(nr.added_at).toISOString(),
+              addressId: nr.address_id,
+            });
+          }
+        }
+        const chainRows = new Map(
+          db
+            .query<{ caip2: string; name: string; native: string; nodes: string; check_contract: string | null }, []>(
+              "SELECT caip2, name, native, nodes, check_contract FROM chains",
+            )
+            .all()
+            .map((r) => [r.caip2, r]),
+        );
+        const pendingByNet = new Map<string, number>();
+        const openProps = db
+          .query<{ id: number; blocked: string | null }, [number]>(
+            "SELECT id, blocked FROM issues WHERE orb_id = ? AND kind = 'network_proposed' AND state = 'open'",
+          )
+          .all(orb.id);
+        const BlockedNetwork = z.object({ network: z.string().optional() });
+        for (const pr of openProps) {
+          try {
+            const p = pr.blocked ? BlockedNetwork.safeParse(JSON.parse(pr.blocked)) : null;
+            if (p?.success && p.data.network) pendingByNet.set(p.data.network, pr.id);
+          } catch { /* ignore */ }
+        }
+        const ordered = [...new Set([...signChains, ...enabledByNet.keys()])];
+        const networks = ordered.map((net) => {
+          const chain = chainRows.get(net);
+          const enabled = enabledByNet.get(net) ?? null;
+          const isSolana = net.startsWith("solana:");
+          const nativeSymbol = chain?.native ?? (isSolana ? "SOL" : "ETH");
+          const nativeDecimals = isSolana ? 9 : 18;
+          const defaultGasReserve = isSolana ? "0.05" : nativeSymbol === "HSK" ? "0.1" : "0.01";
+          return {
+            network: net,
+            name: chain?.name ?? net,
+            nativeSymbol,
+            nativeDecimals,
+            defaultGasReserve,
+            enabled: enabled !== null,
+            gasReserve: enabled?.gasReserve ?? null,
+            addedBy: enabled?.addedBy ?? null,
+            pendingIssueId: pendingByNet.get(net) ?? null,
+            guardConfigured: isSolana ? true : Boolean(chain?.check_contract),
+          };
+        });
+        return json({ orb_id: orb.id, thread: orb.network, networks });
+    },
+    "POST /orbs/:id/networks/request": async ({ db, num, at, body }) => {
+        const state = api.status().state;
+        if (state !== "open") return json({ error: `the host is ${state}` }, 503);
+        const orb = orbs.requireNotArchived(orbs.getOrb(db, num(at)));
+        const sector = sectors.getSector(db, orb.sector_id);
+        if (sector.mode !== "live") {
+          throw new Refusal(400, "paper orbs do not have chain wallet networks");
+        }
+        const asked = await body(RequestOrbNetwork);
+        const tools = api.tools?.();
+        if (!tools) throw new Refusal(503, "tools are not available");
+        const inst = orb.instance_id
+          ? row(
+              z.object({ id: z.number(), sector_id: z.number(), thread: z.string(), release_hash: z.string(), state: z.string() }),
+              db.query("SELECT id, sector_id, thread, release_hash, state FROM instances WHERE id = ?").get(orb.instance_id),
+            )
+          : null;
+        if (!inst || inst.state !== "attached") {
+          throw new Refusal(409, `orb ${orb.id} does not have an attached network thread instance`);
+        }
+        const rel = byHash(db, inst.release_hash) ?? installedRelease(db, inst.thread);
+        const signChains: readonly string[] = rel?.manifest.capabilities.sign?.chains ?? [];
+        if (!signChains.includes(asked.network)) {
+          throw new Refusal(400, `${inst.thread} does not declare ${asked.network} in sign.chains`);
+        }
+        const AddNetworkResult = z.object({ network: z.string(), status: z.enum(["approved", "proposed"]) });
+        const res = AddNetworkResult.parse(await tools.call(
+          `${inst.thread}.add_network`,
+          { network: asked.network },
+          {
+            host: true,
+            target: {
+              kind: "instance",
+              instanceId: inst.id,
+              sectorId: inst.sector_id,
+              thread: inst.thread,
+              releaseHash: inst.release_hash,
+              orbId: orb.id,
+            },
+          },
+        ));
+        if (res.status === "approved") {
+          return json({ status: "approved", network: res.network }, 200);
+        }
+        const openIssue = db
+          .query<{ id: number }, [number, string]>(
+            "SELECT id FROM issues WHERE orb_id = ? AND kind = 'network_proposed' AND state = 'open' AND json_extract(blocked, '$.network') = ? ORDER BY id DESC LIMIT 1",
+          )
+          .get(orb.id, asked.network);
+        const view = openIssue ? api.officer().view(openIssue.id) : null;
+        return json(
+          {
+            status: "proposed",
+            network: res.network,
+            issue_id: openIssue?.id ?? null,
+            proposal: view && "payload" in view ? view.payload : null,
+            host_chain: view && "host_chain" in view ? view.host_chain : null,
+          },
+          202,
+        );
+    },
     "GET /sectors": async ({ db }) => {
         return json(sectors.listSectors(db));
     },
@@ -1385,14 +1618,14 @@ export function serve(api: Api) {
             }
             if (chainsByType.size === 0) chainsByType.set("eip155", []);
 
-            // Validate provider coverage for every required chain type BEFORE provisioning any address (P2).
+            // Validate provider coverage for the initial chain(s) being activated at orb creation (P2).
             const plan: Array<{ chainType: "eip155" | "solana"; connId: string; chains: string[] }> = [];
             for (const [chainType, chains] of chainsByType) {
               const connId = walletReq.provider_connections?.[chainType] ?? walletReq.provider_connection_id;
               if (!connId) {
                 throw new Refusal(400, `missing provider connection for chain type "${chainType}"`);
               }
-              await t.validateProviderCoversChains(asked.sector_id, connId, chains);
+              await t.validateProviderCoversChains(asked.sector_id, connId, chains.slice(0, 1));
               plan.push({ chainType, connId, chains });
             }
 

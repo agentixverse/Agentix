@@ -418,6 +418,88 @@ export function deleteInstanceSecretRequest(
     .then(({ data }) => data);
 }
 
+/** One supported/enabled network entry for an orb (`GET /orbs/:id/networks`). */
+export interface OrbNetworkStatus {
+  network: string;
+  name: string;
+  nativeSymbol: string;
+  nativeDecimals: number;
+  defaultGasReserve: string;
+  enabled: boolean;
+  gasReserve: string | null;
+  addedBy: "agentix" | "owner" | "thread" | null;
+  pendingIssueId: number | null;
+  guardConfigured: boolean;
+}
+
+export interface OrbNetworksResponse {
+  orb_id: number;
+  thread: string;
+  networks: OrbNetworkStatus[];
+}
+
+export interface RequestOrbNetworkResponse {
+  status: "approved" | "proposed";
+  network: string;
+  issue_id?: number | null;
+  proposal?: {
+    orbId: number;
+    orbName?: string;
+    threadName?: string;
+    addressId: string;
+    network: string;
+    chainName: string;
+    rpcUrls: string[];
+    nativeCurrency: { name: string; symbol: string; decimals: number };
+    blockExplorerUrls?: string[];
+  } | null;
+  host_chain?: {
+    configured: boolean;
+    name?: string;
+    nodes: string[];
+    explorer?: string;
+    guardConfigured: boolean;
+  } | null;
+}
+
+export function orbNetworksKey(orbId: number | undefined) {
+  return ["orb-networks", orbId] as const;
+}
+
+export function useOrbNetworks(orbId: number | undefined) {
+  return useQuery({
+    queryKey: orbNetworksKey(orbId),
+    queryFn: async (): Promise<OrbNetworksResponse> => {
+      const { data } = await api.get<OrbNetworksResponse>(`/orbs/${orbId}/networks`);
+      return data;
+    },
+    enabled: orbId !== undefined && Number.isFinite(orbId),
+    staleTime: 15_000,
+  });
+}
+
+/** Ask the orb's network thread to add a network via EIP-3085 (`POST /orbs/:id/networks/request`). */
+export function useRequestOrbNetwork(orbId: number | undefined) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (network: string): Promise<RequestOrbNetworkResponse> => {
+      const { data } = await api.post<RequestOrbNetworkResponse>(`/orbs/${orbId}/networks/request`, {
+        network,
+      });
+      return data;
+    },
+    onSuccess: () => {
+      if (orbId !== undefined) {
+        void qc.invalidateQueries({ queryKey: orbNetworksKey(orbId) });
+      }
+      void qc.invalidateQueries({ queryKey: ["issues"] });
+      void qc.invalidateQueries({ queryKey: ["treasury"] });
+      void qc.invalidateQueries({ queryKey: ["thread-assets"] });
+    },
+  });
+}
+
+
 /** Mutation hook to store or update a secret for a thread instance. */
 export function usePutInstanceSecret() {
   const queryClient = useQueryClient();

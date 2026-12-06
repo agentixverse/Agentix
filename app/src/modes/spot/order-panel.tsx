@@ -14,13 +14,39 @@ import {
   formatCompactQty,
   formatDuration,
   formatQuoteAmount,
+  isUsdLikeAsset,
+  parseAtomicQty,
 } from "@/modes/format";
 import type { ModeOrderPanelProps } from "@/modes/types";
+import type { AssetDisplayOptions } from "@/utils/asset-display";
 import { cn } from "@/utils";
 
-import { extractSpotFills, groupSpotTrades, resolveNetRealized, type SpotPositionLeg } from "./ledger";
+import {
+  extractSpotFills,
+  groupSpotTrades,
+  resolveNetRealized,
+  type SpotFeeAmount,
+  type SpotPositionLeg,
+} from "./ledger";
 
 const EASE_OUT = [0.23, 1, 0.32, 1] as const;
+
+function formatFeeList(
+  feesByAsset: SpotFeeAmount[],
+  fallbackQuoteFee: number | null,
+  quoteAsset: string | null,
+  assetDisplay?: AssetDisplayOptions,
+): string | null {
+  if (feesByAsset.length > 0) {
+    return feesByAsset
+      .map((f) => formatQuoteAmount(-f.amount, f.asset, { display: assetDisplay }))
+      .join(" + ");
+  }
+  if (fallbackQuoteFee != null && fallbackQuoteFee > 0) {
+    return formatQuoteAmount(-fallbackQuoteFee, quoteAsset, { display: assetDisplay });
+  }
+  return null;
+}
 
 function legMarkerLabel(leg: SpotPositionLeg): string {
   if (leg.role === "entry") return "Entry";
@@ -43,18 +69,53 @@ export function SpotOrderPanel({
   journalEntries,
   stopLoss,
   takeProfit,
+  assetDisplay,
+  defaultVenue,
 }: ModeOrderPanelProps) {
   const [ordersOpen, setOrdersOpen] = useState(true);
   const restingStop = trade.actions?.find((a) => a.state === "resting");
-  const fills = extractSpotFills(journalEntries, trade.trading_pair ?? null);
+  const fills = extractSpotFills(journalEntries, trade.trading_pair ?? null, {
+    defaultVenue,
+    assetDisplay,
+  });
   const tradeGroups = groupSpotTrades(fills);
   const effectiveRealized = resolveNetRealized(trade, journalEntries);
+  const usedUsdRealized =
+    trade.realized == null &&
+    trade.figures?.realized_usd != null &&
+    parseAtomicQty(trade.figures.realized_usd) != null;
 
   const primaryQuoteAsset =
     fills[0]?.quoteAsset ??
+    trade.assets?.[1] ??
     (trade.quote_asset ? String(trade.quote_asset) : null);
-  const totalFees = fills.reduce((acc, f) => acc + (f.feeInQuote ?? 0), 0);
-  const hasFees = fills.some((f) => f.feeInQuote != null && f.feeInQuote > 0);
+  const realizedQuoteAsset = usedUsdRealized ? "fiat:usd" : primaryQuoteAsset;
+
+  // Aggregate total fees across fills by their true asset (e.g. ETH gas separate from USDC).
+  const totalFeesByAssetMap = new Map<string, SpotFeeAmount>();
+  for (const f of fills) {
+    if (f.fee && f.fee.amount > 0) {
+      const key = f.fee.asset.toLowerCase();
+      const prev = totalFeesByAssetMap.get(key);
+      if (prev) prev.amount += f.fee.amount;
+      else totalFeesByAssetMap.set(key, { asset: f.fee.asset, amount: f.fee.amount });
+    }
+  }
+  const totalFeesByAsset = Array.from(totalFeesByAssetMap.values());
+  const totalFeesInQuote = fills.reduce((acc, f) => acc + (f.feeInQuote ?? 0), 0);
+  const formattedTotalFees = formatFeeList(
+    totalFeesByAsset,
+    totalFeesInQuote > 0 ? totalFeesInQuote : null,
+    primaryQuoteAsset,
+    assetDisplay,
+  );
+  const feesUsdHint =
+    trade.figures?.fees_usd != null ? parseAtomicQty(trade.figures.fees_usd) : null;
+  const showFeesUsdHint =
+    feesUsdHint != null &&
+    feesUsdHint > 0 &&
+    totalFeesByAsset.some((f) => !isUsdLikeAsset(f.asset, assetDisplay));
+
   const totalCost = tradeGroups.reduce((acc, g) => acc + (g.costInQuote ?? 0), 0);
   const totalRoiPct =
     effectiveRealized != null && totalCost > 0
@@ -64,13 +125,13 @@ export function SpotOrderPanel({
   return (
     <div className="p-3 space-y-2 text-xs" data-trade-mode="spot">
       <div className="flex items-center justify-between gap-2">
-        <span className="flex items-center gap-2 text-muted-foreground">
+        <span className="flex items-center gap-2 text-muted-foreground shrink-0">
           <TrendingUp className="size-3.5 shrink-0" />
           <span>Realized</span>
         </span>
         <span
           className={cn(
-            "font-mono text-[11px] font-semibold tabular-nums",
+            "font-mono text-[11px] font-semibold tabular-nums truncate min-w-0",
             effectiveRealized != null && effectiveRealized > 0
               ? "text-emerald-500"
               : effectiveRealized != null && effectiveRealized < 0
@@ -80,7 +141,10 @@ export function SpotOrderPanel({
         >
           {effectiveRealized != null ? (
             <>
-              {formatQuoteAmount(effectiveRealized, primaryQuoteAsset, { signed: true })}
+              {formatQuoteAmount(effectiveRealized, realizedQuoteAsset, {
+                signed: true,
+                display: assetDisplay,
+              })}
               {totalRoiPct != null && (
                 <span className="ml-1 text-[10px] font-normal opacity-75">
                   ({totalRoiPct >= 0 ? "+" : ""}
@@ -94,14 +158,24 @@ export function SpotOrderPanel({
         </span>
       </div>
 
-      {hasFees && (
+      {formattedTotalFees && (
         <div className="flex items-center justify-between gap-2">
-          <span className="flex items-center gap-2 text-muted-foreground">
+          <span className="flex items-center gap-2 text-muted-foreground shrink-0">
             <Receipt className="size-3.5 shrink-0" />
             <span>Fees</span>
           </span>
-          <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
-            {formatQuoteAmount(-totalFees, primaryQuoteAsset)}
+          <span
+            className="font-mono text-[11px] tabular-nums text-muted-foreground truncate min-w-0"
+            title={
+              showFeesUsdHint && feesUsdHint != null
+                ? `${formattedTotalFees} (~$${feesUsdHint.toFixed(2)})`
+                : formattedTotalFees
+            }
+          >
+            {formattedTotalFees}
+            {showFeesUsdHint && feesUsdHint != null && (
+              <span className="ml-1 text-[10px] opacity-70">(~${feesUsdHint.toFixed(2)})</span>
+            )}
           </span>
         </div>
       )}
@@ -211,7 +285,7 @@ export function SpotOrderPanel({
                     {/* MT5 Headline */}
                     <div className="flex items-baseline justify-between gap-2">
                       <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="truncate font-semibold tracking-tight text-foreground">
+                        <span className="truncate font-semibold tracking-tight text-foreground" title={g.pair}>
                           {g.pair},
                         </span>
                         <span
@@ -222,11 +296,6 @@ export function SpotOrderPanel({
                         >
                           {g.side} {formatCompactQty(g.qty)}
                         </span>
-                        {g.venue && g.venue !== "default" && (
-                          <span className="rounded bg-muted/70 px-1 py-0.5 font-mono text-[9px] uppercase tracking-wider text-muted-foreground shrink-0">
-                            {g.venue}
-                          </span>
-                        )}
                       </div>
                       {g.netInQuote != null ? (
                         <span
@@ -239,8 +308,10 @@ export function SpotOrderPanel({
                                 : "text-muted-foreground",
                           )}
                         >
-                          {g.netInQuote > 0 ? "+" : ""}
-                          {g.netInQuote.toFixed(2)}
+                          {formatQuoteAmount(g.netInQuote, g.quoteAsset, {
+                            signed: true,
+                            display: assetDisplay,
+                          })}
                         </span>
                       ) : (
                         <span className="font-mono text-xs font-medium tabular-nums text-foreground shrink-0">
@@ -249,18 +320,25 @@ export function SpotOrderPanel({
                       )}
                     </div>
 
-                    {/* Price range & exit/order type */}
-                    <div className="mt-0.5 flex items-center justify-between text-[11px] font-mono tabular-nums text-muted-foreground">
-                      <span>
+                    {/* Price range, venue badge & exit/order type */}
+                    <div className="mt-0.5 flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums text-muted-foreground">
+                      <span className="truncate min-w-0">
                         {g.exitPrice != null
                           ? `${formatCompactPrice(g.entryPrice)} → ${formatCompactPrice(g.exitPrice)}`
                           : formatCompactPrice(g.entryPrice)}
                       </span>
-                      {g.exitType && (
-                        <span className="text-[10px] opacity-75">
-                          {g.exitType.replace("_", " ")}
-                        </span>
-                      )}
+                      <span className="flex items-center gap-1.5 shrink-0">
+                        {g.venue && g.venue !== "default" && (
+                          <span className="rounded bg-muted/70 px-1 py-0.5 font-mono text-[9px] uppercase tracking-wider text-muted-foreground">
+                            {g.venue}
+                          </span>
+                        )}
+                        {g.exitType && (
+                          <span className="text-[10px] opacity-75">
+                            {g.exitType.replace("_", " ")}
+                          </span>
+                        )}
+                      </span>
                     </div>
 
                     {/* Nested leg markers (entry, add, partial exit, stop-loss exit) */}
@@ -297,11 +375,11 @@ export function SpotOrderPanel({
                     {/* Full MT5-style execution details */}
                     <div className="mt-1.5 pt-1.5 border-t border-border/40 grid grid-cols-2 gap-x-3 gap-y-1 text-[10px]">
                       {g.grossInQuote != null && (
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="text-muted-foreground">Gross</span>
+                        <div className="flex min-w-0 items-center justify-between gap-1">
+                          <span className="shrink-0 text-muted-foreground">Gross</span>
                           <span
                             className={cn(
-                              "font-mono tabular-nums",
+                              "truncate font-mono tabular-nums",
                               g.grossInQuote > 0
                                 ? "text-emerald-400"
                                 : g.grossInQuote < 0
@@ -309,24 +387,47 @@ export function SpotOrderPanel({
                                   : "text-foreground/80",
                             )}
                           >
-                            {formatQuoteAmount(g.grossInQuote, g.quoteAsset, { signed: true })}
+                            {formatQuoteAmount(g.grossInQuote, g.quoteAsset, {
+                              signed: true,
+                              display: assetDisplay,
+                            })}
                           </span>
                         </div>
                       )}
-                      {g.feesInQuote != null && (
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="text-muted-foreground">Fees</span>
-                          <span className="font-mono tabular-nums text-foreground/80">
-                            {formatQuoteAmount(-g.feesInQuote, g.quoteAsset)}
-                          </span>
-                        </div>
-                      )}
+                      {(() => {
+                        const groupFeesLabel = formatFeeList(
+                          g.feesByAsset,
+                          g.feesInQuote,
+                          g.quoteAsset,
+                          assetDisplay,
+                        );
+                        if (!groupFeesLabel) return null;
+                        const spanWide = g.feesByAsset.some(
+                          (f) => !isUsdLikeAsset(f.asset, assetDisplay),
+                        );
+                        return (
+                          <div
+                            className={cn(
+                              "flex min-w-0 items-center justify-between gap-1",
+                              spanWide && "col-span-2",
+                            )}
+                          >
+                            <span className="shrink-0 text-muted-foreground">Fees</span>
+                            <span
+                              className="truncate font-mono tabular-nums text-foreground/80"
+                              title={groupFeesLabel}
+                            >
+                              {groupFeesLabel}
+                            </span>
+                          </div>
+                        );
+                      })()}
                       {g.roiPct != null && (
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="text-muted-foreground">ROI</span>
+                        <div className="flex min-w-0 items-center justify-between gap-1">
+                          <span className="shrink-0 text-muted-foreground">ROI</span>
                           <span
                             className={cn(
-                              "font-mono tabular-nums",
+                              "truncate font-mono tabular-nums",
                               g.roiPct > 0
                                 ? "text-emerald-400"
                                 : g.roiPct < 0
@@ -340,25 +441,27 @@ export function SpotOrderPanel({
                         </div>
                       )}
                       {g.durationMs != null && (
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="text-muted-foreground">Held</span>
-                          <span className="font-mono tabular-nums text-foreground/80">
+                        <div className="flex min-w-0 items-center justify-between gap-1">
+                          <span className="shrink-0 text-muted-foreground">Held</span>
+                          <span className="truncate font-mono tabular-nums text-foreground/80">
                             {formatDuration(g.durationMs)}
                           </span>
                         </div>
                       )}
                       {g.costInQuote != null && (
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="text-muted-foreground">Notional</span>
-                          <span className="font-mono tabular-nums text-foreground/80">
-                            {formatQuoteAmount(g.costInQuote, g.quoteAsset)}
+                        <div className="flex min-w-0 items-center justify-between gap-1">
+                          <span className="shrink-0 text-muted-foreground">Notional</span>
+                          <span className="truncate font-mono tabular-nums text-foreground/80">
+                            {formatQuoteAmount(g.costInQuote, g.quoteAsset, {
+                              display: assetDisplay,
+                            })}
                           </span>
                         </div>
                       )}
                       {g.stopTrigger != null && (
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="text-muted-foreground">S/L</span>
-                          <span className="font-mono tabular-nums text-red-400">
+                        <div className="flex min-w-0 items-center justify-between gap-1">
+                          <span className="shrink-0 text-muted-foreground">S/L</span>
+                          <span className="truncate font-mono tabular-nums text-red-400">
                             {formatCompactPrice(g.stopTrigger)}
                           </span>
                         </div>

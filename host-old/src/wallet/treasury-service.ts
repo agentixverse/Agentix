@@ -995,19 +995,12 @@ export function createTreasuryService(deps: TreasuryServiceDeps) {
         if (p.network !== input.network) {
           throw new Refusal(400, `issue ${input.issueId} proposes "${p.network}", not "${input.network}"`);
         }
-        // Add or refresh the chains row from the proposal's fields before addNetwork runs checkNetwork.
+        // Decision 78: a thread proposal only inserts a chain the host does not already know.
+        // Never overwrite an existing host-configured node, check_contract, or delegate_contract.
         const existingChain = d
           .query<ChainRow, [string]>("SELECT * FROM chains WHERE caip2 = ?")
           .get(p.network);
-        if (existingChain) {
-          d.query("UPDATE chains SET name = ?, nodes = ?, native = ?, explorer = ? WHERE caip2 = ?").run(
-            p.chainName,
-            JSON.stringify(p.rpcUrls),
-            p.nativeCurrency.symbol,
-            p.blockExplorerUrls?.[0] ?? existingChain.explorer,
-            p.network,
-          );
-        } else {
+        if (!existingChain) {
           d.query("INSERT INTO chains (caip2, name, nodes, native, explorer) VALUES (?, ?, ?, ?, ?)").run(
             p.network,
             p.chainName,

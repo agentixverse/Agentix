@@ -11,7 +11,7 @@ A network thread with `custody: "wallet"` never holds a key. The keys live in **
 2. **An orb's folder:** one folder per orb whose network thread uses the wallet.
 3. **One address per chain type** in the orb's folder, each held by the engine you picked for it.
 4. **Networks under each address:** on EVM the address is the same across networks; only the chain id, node, and per-network gas reserve change.
-5. **Adding a network:** the orb's thread can propose a network (EIP-3085) for you to approve, or you can add one yourself.
+5. **Adding a network:** the orb's thread proposes a network via EIP-3085 (`wallet_addEthereumChain`) — either when you enable one of its supported networks (`add_network`) or when a trade needs an unapproved chain — and you approve it (Decisions 66 & 78). Approving inserts an unknown chain into the host's chain list and never overwrites an existing host-configured node.
 
 There is no funding pot and no root address. Money arrives at an orb's own deposit address on a network and leaves by Withdraw to an allowlisted address or orb-to-orb inside the same sector.
 

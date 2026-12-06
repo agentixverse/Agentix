@@ -4,6 +4,7 @@
  * Today: host-old/src/wallet/treasury-service.ts
  */
 import type { Caip2, Hex } from "../../provider";
+import { CALIBUR_CANONICAL_ADDRESS } from "./calibur";
 
 export interface NativeCurrency {
   name: string;
@@ -56,9 +57,94 @@ export const HSK_TESTNET: ChainConfig = {
   delegate: null,
 };
 
+export const ETHEREUM_MAINNET: ChainConfig = {
+  caip2: "eip155:1",
+  chainId: 1,
+  name: "Ethereum",
+  rpcUrls: ["https://ethereum-rpc.publicnode.com"],
+  nativeCurrency: {
+    name: "Ether",
+    symbol: "ETH",
+    decimals: 18,
+  },
+  explorerUrl: "https://etherscan.io",
+  testnet: false,
+  check: null,
+  delegate: CALIBUR_CANONICAL_ADDRESS,
+};
+
+export const OPTIMISM_MAINNET: ChainConfig = {
+  caip2: "eip155:10",
+  chainId: 10,
+  name: "Optimism",
+  rpcUrls: ["https://mainnet.optimism.io"],
+  nativeCurrency: {
+    name: "Ether",
+    symbol: "ETH",
+    decimals: 18,
+  },
+  explorerUrl: "https://optimistic.etherscan.io",
+  testnet: false,
+  check: null,
+  delegate: CALIBUR_CANONICAL_ADDRESS,
+};
+
+export const UNICHAIN_MAINNET: ChainConfig = {
+  caip2: "eip155:130",
+  chainId: 130,
+  name: "Unichain",
+  rpcUrls: ["https://mainnet.unichain.org"],
+  nativeCurrency: {
+    name: "Ether",
+    symbol: "ETH",
+    decimals: 18,
+  },
+  explorerUrl: "https://uniscan.xyz",
+  testnet: false,
+  check: null,
+  delegate: CALIBUR_CANONICAL_ADDRESS,
+};
+
+export const BASE_MAINNET: ChainConfig = {
+  caip2: "eip155:8453",
+  chainId: 8453,
+  name: "Base",
+  rpcUrls: ["https://mainnet.base.org"],
+  nativeCurrency: {
+    name: "Ether",
+    symbol: "ETH",
+    decimals: 18,
+  },
+  explorerUrl: "https://basescan.org",
+  testnet: false,
+  check: null,
+  delegate: CALIBUR_CANONICAL_ADDRESS,
+};
+
+export const ARBITRUM_MAINNET: ChainConfig = {
+  caip2: "eip155:42161",
+  chainId: 42161,
+  name: "Arbitrum One",
+  rpcUrls: ["https://arb1.arbitrum.io/rpc"],
+  nativeCurrency: {
+    name: "Ether",
+    symbol: "ETH",
+    decimals: 18,
+  },
+  explorerUrl: "https://arbiscan.io",
+  testnet: false,
+  check: null,
+  delegate: CALIBUR_CANONICAL_ADDRESS,
+};
+
 export const DEFAULT_CHAINS: readonly ChainConfig[] = [
   HSK_MAINNET,
   HSK_TESTNET,
+  ETHEREUM_MAINNET,
+  OPTIMISM_MAINNET,
+  UNICHAIN_MAINNET,
+  BASE_MAINNET,
+  ARBITRUM_MAINNET,
 ];
 
 export interface ChainNodeHealth {

@@ -145,6 +145,9 @@ export function SpotControls({
         </button>
         {expandedControl === "kill" && (
           <div className="space-y-1.5 px-2 pt-1 pb-1.5">
+            <p className="text-[11px] leading-snug text-muted-foreground">
+              Stops new entries on this mission while letting exits and closes finish.
+            </p>
             <Input
               value={killWhy}
               onChange={(e) => setKillWhy(e.target.value)}
@@ -164,7 +167,7 @@ export function SpotControls({
                   setExpandedControl(null);
                 }}
               >
-                Confirm
+                Confirm drain
               </Button>
               <Button
                 size="sm"

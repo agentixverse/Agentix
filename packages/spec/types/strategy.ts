@@ -34,7 +34,7 @@ export interface Strategy {
         every: Duration;
       };
   /**
-   * Explicit object-capability handles (`orb` or `thread`).
+   * Explicit object-capability handles (`orb` or `thread`). May be empty (`{}`) on blank draft templates before orbs or threads are wired.
    */
   uses: {
     [k: string]: Capability;

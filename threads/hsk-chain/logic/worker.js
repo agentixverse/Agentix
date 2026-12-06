@@ -53,7 +53,37 @@ function isUnknownBatchError(e) {
   );
 }
 
-function instruments() {
+const ASSETS = [
+  { asset: ASSET_HSK, network: "eip155:177", symbol: "HSK", name: "HashKey Platform Token", decimals: 18, logo: null },
+  { asset: ASSET_WHSK, network: "eip155:177", symbol: "WHSK", name: "Wrapped HSK", decimals: 18, logo: null },
+  { asset: ASSET_USDT, network: "eip155:177", symbol: "USDT", name: "Tether USD", decimals: 6, logo: null },
+];
+
+function assets({ network, assets: ids, query, after, limit } = {}) {
+  const lim = Math.min(200, Math.max(1, Number(limit) || 50));
+  const start = Math.max(0, Number(after) || 0);
+  const q = query ? String(query).toLowerCase() : null;
+  const filtered = ASSETS.filter((a) => {
+    if (network && a.network !== network) return false;
+    if (Array.isArray(ids) && ids.length && !ids.includes(a.asset)) return false;
+    if (q && ![a.symbol, a.name, a.asset].some((f) => String(f).toLowerCase().includes(q))) return false;
+    return true;
+  });
+  const items = filtered.slice(start, start + lim);
+  const next = start + lim < filtered.length ? String(start + lim) : null;
+  return { items, next, as_of: Date.now() };
+}
+
+function instruments(input) {
+  const all = instrumentsAll();
+  if (input && input.assets !== undefined) {
+    const want = JSON.stringify(input.assets);
+    return all.find((i) => JSON.stringify(i.assets) === want) ?? null;
+  }
+  return all;
+}
+
+function instrumentsAll() {
   return [
     {
       assets: [ASSET_WHSK, ASSET_USDT],
@@ -517,7 +547,8 @@ export { statement, trade, cancel, status, bars };
 
 export default thread({
   serves: {
-    instruments: () => instruments(),
+    assets: (input) => assets(input ?? {}),
+    instruments: (input) => instruments(input ?? {}),
     quote: (input, env) => quote(input ?? {}, env),
     quotes: (input, env) => quotes(input ?? {}, env),
     bars: (input, env) => bars(input ?? {}, env),

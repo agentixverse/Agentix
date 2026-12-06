@@ -109,6 +109,8 @@ export function openRetiredAddressIssue(
 
 export const NetworkProposalPayload = z.object({
   orbId: z.number().int(),
+  orbName: z.string().optional(),
+  threadName: z.string().optional(),
   addressId: z.string(),
   network: z.string(),
   chainName: z.string(),
@@ -120,7 +122,7 @@ export type NetworkProposalPayload = z.infer<typeof NetworkProposalPayload>;
 
 /**
  * Opens (or finds) one `network_proposed` issue per (addressId, network) when a thread calls
- * `wallet_addEthereumChain` (12.3k M1, decision 66). Dismissing/resolving the issue denies it;
+ * `wallet_addEthereumChain` (12.3k M1, decisions 66 & 78). Dismissing/resolving the issue denies it;
  * a later proposal of the same network opens a new issue.
  */
 export function openNetworkProposedIssue(
@@ -133,7 +135,9 @@ export function openNetworkProposedIssue(
     .query<{ id: number }, [string]>("SELECT id FROM issues WHERE key = ? AND state = 'open'")
     .get(key);
   if (existing) return existing.id;
-  const summary = `Thread proposed adding network ${payload.chainName} (${payload.network}) to orb ${payload.orbId}.`;
+  const who = payload.threadName ? `${payload.threadName}` : "Thread";
+  const target = payload.orbName ? `${payload.orbName}` : `orb #${payload.orbId}`;
+  const summary = `${who} wants to add ${payload.chainName} (${payload.network}) to ${target}.`;
   return open(db, {
     sector_id: sectorId,
     orb_id: payload.orbId,
@@ -528,10 +532,12 @@ export function reviewed(d: Database, sectorId: number, through: number, said: {
   d.transaction(() => append(d, { sector_id: sectorId, mission_id: null, type: "review.done", by: OFFICER, content: { text: said.text, through_seq: through } })).immediate();
 }
 
-/** A review or expectation issue you looked at and waved away. Kill-backed issues end when their kill clears. */
+/** A review, expectation, or network proposal issue you looked at and declined/waved away. Kill-backed issues end when their kill clears. */
 export function closeReview(d: Database, id: number, why: string, by: By) {
   const i = requireOpen(d, id);
-  if (i.kind !== "review" && i.kind !== "expectation") throw new Refusal(409, `issue ${id} ends when what it is blocking on clears`);
+  if (i.kind !== "review" && i.kind !== "expectation" && i.kind !== "network_proposed") {
+    throw new Refusal(409, `issue ${id} ends when what it is blocking on clears`);
+  }
   d.transaction(() => resolve(d, i, why, by)).immediate();
 }
 
@@ -563,9 +569,38 @@ export function issueView(d: Database, id: number) {
   const { seen_seq: _seen, key: _key, ...shown } = i;
   const messages = rows(z.object({ seq: z.number(), type: z.string(), by_kind: z.string(), at: z.number(), content: z.string() }), d.query("SELECT seq, type, by_kind, at, content FROM journal WHERE sector_id = ? AND cause = ? ORDER BY seq").all(i.sector_id, causeOf(id)));
   let payload: unknown = null;
+  let hostChain: { configured: boolean; name?: string; nodes: string[]; explorer?: string; guardConfigured: boolean } | null = null;
   if ((i.kind === "network_proposed" || i.kind === "needs_you") && i.blocked?.startsWith("{")) {
     try {
       payload = JSON.parse(i.blocked);
+      if (i.kind === "network_proposed") {
+        const parsedProposal = NetworkProposalPayload.safeParse(payload);
+        if (parsedProposal.success) {
+          const chainRow = d
+            .query<{ name: string; nodes: string; explorer: string; check_contract: string | null }, [string]>(
+              "SELECT name, nodes, explorer, check_contract FROM chains WHERE caip2 = ?",
+            )
+            .get(parsedProposal.data.network);
+          if (chainRow) {
+            let nodes: string[] = [];
+            try {
+              const parsedNodes = z.array(z.string()).safeParse(JSON.parse(chainRow.nodes));
+              nodes = parsedNodes.success ? parsedNodes.data : [];
+            } catch {
+              nodes = [];
+            }
+            hostChain = {
+              configured: nodes.length > 0,
+              name: chainRow.name,
+              nodes,
+              explorer: chainRow.explorer || undefined,
+              guardConfigured: Boolean(chainRow.check_contract),
+            };
+          } else {
+            hostChain = { configured: false, nodes: [], guardConfigured: false };
+          }
+        }
+      }
     } catch {
       payload = null;
     }
@@ -573,6 +608,7 @@ export function issueView(d: Database, id: number) {
   return {
     ...shown,
     ...(payload !== null ? { payload } : {}),
+    ...(hostChain !== null ? { host_chain: hostChain } : {}),
     kill_id: i.kind === "finding" ? i.key : null,
     held: i.orb_id !== null && i.state === "open" ? suspenseOf(d, i.orb_id) : [],
     // The write-off button's exact targets: `unknown` only (writeOff refuses

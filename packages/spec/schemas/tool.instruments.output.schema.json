@@ -1,10 +1,22 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "tool.instruments.output.schema.json",
-  "type": "array",
-  "items": {
-    "$ref": "#/$defs/instrument"
-  },
+  "anyOf": [
+    {
+      "title": "Instrument list",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/instrument"
+      }
+    },
+    {
+      "$ref": "#/$defs/instrument"
+    },
+    {
+      "title": "Not found",
+      "type": "null"
+    }
+  ],
   "title": "Instruments",
   "$defs": {
     "instrument": {

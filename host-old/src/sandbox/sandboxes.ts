@@ -198,7 +198,7 @@ export async function storeRoute(
 const storeFull = (thread: string, quota: number) => `${thread}'s store is full: a thread keeps at most ${quota} bytes`;
 
 /** The tools that only read (tools "The tools"): routine, so a thread's shut gate holds them. */
-const READ_TOOLS = new Set(["bars", "quote", "quotes", "depth", "mark", "funding", "items", "instruments", "status", "statement"]);
+const READ_TOOLS = new Set(["bars", "quote", "quotes", "depth", "mark", "funding", "items", "assets", "instruments", "status", "statement"]);
 
 /** A data folder's socket folder: in the tmp folder when that is short enough for a socket path, else in /tmp (a socket path is capped at 104 characters). */
 export function socketFolderPath(dataDir: string): string {
@@ -741,12 +741,14 @@ export function createSandboxes(deps: {
     return call(scope, name, input, o.timeoutMs ?? CALL_TIMEOUT_MS, { ...(o.urgent ? { urgent: true } : {}), ...(o.ungated ? { ungated: true } : {}) });
   }
 
-  /** One list's instrument, or null: from the list the thread's `instruments` answers. */
+  /** One list's instrument, or null: asks `instruments({ assets })` directly, falling back to array scan for legacy threads. */
   async function instrument(scope: Scope, assets: AssetList, o: { timeoutMs?: number; urgent?: boolean } = {}): Promise<unknown> {
-    const listed = await ask(scope, "instruments", {}, o);
-    // Rubbish is no list: the thread is failing, not the host (14 F06).
-    if (!Array.isArray(listed)) throw new ThreadUnavailable(`${scope.thread} answered instruments with something that isn't a list`);
-    return instrumentIn(listed, assets);
+    const listed = await ask(scope, "instruments", { assets }, o);
+    if (listed === null) return null;
+    if (Array.isArray(listed)) return instrumentIn(listed, assets);
+    if (typeof listed === "object" && "assets" in listed) return listed;
+    // Rubbish is neither an instrument nor a list: the thread is failing, not the host (14 F06).
+    throw new ThreadUnavailable(`${scope.thread} answered instruments with something that isn't an instrument or list`);
   }
 
   return {

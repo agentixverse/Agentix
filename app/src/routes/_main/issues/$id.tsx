@@ -25,6 +25,10 @@ import {
 import api, { getApiErrorDetail } from "@/api/client";
 import { ErrorState } from "@/components/molecules/data-surface";
 import { EmptyState } from "@/components/molecules/empty-state";
+import {
+  NetworkProposalCard,
+  type HostChainContext,
+} from "@/components/organisms/network-proposal-card";
 import { Badge } from "@/components/atoms/badge";
 import { Button } from "@/components/atoms/button";
 import { Card, CardContent } from "@/components/atoms/card";
@@ -184,7 +188,6 @@ function IssueDetailPage() {
   const [text, setText] = useState("");
   const [rejectNote, setRejectNote] = useState("");
   const [minOutWhole, setMinOutWhole] = useState("");
-  const [proposalGasReserve, setProposalGasReserve] = useState("1");
   const [writeOffNote, setWriteOffNote] = useState("");
   const [adoptAmount, setAdoptAmount] = useState("");
   const [busy, setBusy] = useState(false);
@@ -529,58 +532,19 @@ function IssueDetailPage() {
         );
       })()}
 
-      {/* Approve or dismiss a thread's EIP-3085 network proposal (decision 66). */}
+      {/* Approve or decline a thread's EIP-3085 network proposal (Decisions 66 & 78). */}
       {open && issue.kind === "network_proposed" && (() => {
         const proposal = parseNetworkProposal(readIssuePayload(issue));
         if (!proposal || !issue.sector_id) return null;
+        const hostChain = (issue as unknown as { host_chain?: HostChainContext | null }).host_chain ?? null;
         return (
-          <div className="px-4 pt-3" data-testid="network-proposed-card">
-            <Card className="border-blue-500/30 bg-blue-500/5">
-              <CardContent className="space-y-2 py-3 text-xs">
-                <div className="font-medium">
-                  Proposed network: {proposal.chainName} ({proposal.network})
-                </div>
-                <div className="text-muted-foreground">Node: {proposal.rpcUrls.join(", ")}</div>
-                {proposal.blockExplorerUrls && proposal.blockExplorerUrls.length > 0 ? (
-                  <div className="text-muted-foreground">
-                    Explorer: {proposal.blockExplorerUrls.join(", ")}
-                  </div>
-                ) : null}
-                <div className="flex flex-wrap items-center gap-2 pt-1">
-                  <Input
-                    value={proposalGasReserve}
-                    onChange={(e) => setProposalGasReserve(e.target.value)}
-                    placeholder={`Gas reserve (${proposal.nativeCurrency.symbol})`}
-                    data-testid="network-proposal-gas-reserve"
-                    className="h-8 w-44 text-xs"
-                  />
-                  <Button
-                    size="sm"
-                    disabled={busy || !proposalGasReserve.trim()}
-                    data-testid="approve-network-proposal-button"
-                    onClick={sent(
-                      `Approve ${proposal.network}`,
-                      async () => {
-                        const gasReserve = wholeUnitsToBaseUnits(
-                          proposalGasReserve,
-                          proposal.nativeCurrency.decimals,
-                        );
-                        const res = await api.post(
-                          `/sectors/${encodeURIComponent(String(issue.sector_id))}/treasury/addresses/${encodeURIComponent(proposal.addressId)}/networks`,
-                          { network: proposal.network, gasReserve, issueId: issue.id },
-                        );
-                        void queryClient.invalidateQueries({ queryKey: ["issues"] });
-                        void queryClient.invalidateQueries({ queryKey: ["issues", issueId] });
-                        return res.data;
-                      },
-                      () => `Network ${proposal.network} approved.`,
-                    )}
-                  >
-                    Approve
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
+          <div className="px-4 pt-3">
+            <NetworkProposalCard
+              sectorId={issue.sector_id}
+              issueId={issue.id}
+              proposal={proposal}
+              hostChain={hostChain}
+            />
           </div>
         );
       })()}

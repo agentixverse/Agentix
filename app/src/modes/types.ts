@@ -1,6 +1,7 @@
 import type { ComponentType } from "react";
 
 import type { JournalEntry, TradeDetail } from "@/api/types";
+import type { AssetDisplayOptions } from "@/utils/asset-display";
 
 /**
  * The 6 instrument / trading modes defined in `@agentix/spec` (`Instrument.kind`).
@@ -23,6 +24,8 @@ export type ModeOrderPanelProps = {
   journalEntries: JournalEntry[];
   stopLoss?: number | null;
   takeProfit?: number | null;
+  assetDisplay?: AssetDisplayOptions;
+  defaultVenue?: string | null;
 };
 
 export type ModeControlsProps = {

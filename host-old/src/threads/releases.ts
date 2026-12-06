@@ -49,7 +49,7 @@ export const listReleases = (db: Database) =>
   (db.query(`SELECT ${META_COLUMNS} FROM thread_registry ORDER BY name, id`).all() as MetaRow[]).map((r) => decodeMeta(db, r));
 
 export function byHash(db: Database, hash: string): Release | null {
-  const r = db.query(`SELECT ${META_COLUMNS} FROM thread_registry WHERE hash = ?`).get(hash) as MetaRow | null;
+  const r = db.query<MetaRow, [string]>(`SELECT ${META_COLUMNS} FROM thread_registry WHERE hash = ?`).get(hash);
   return r && decodeMeta(db, r);
 }
 
@@ -63,6 +63,43 @@ export const installedReleases = (db: Database): Release[] =>
 
 export type Files = Record<string, Uint8Array>;
 export const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
+
+/**
+ * Reads ONLY official release files from a thread folder:
+ * `agx.json`, optional `README.md` / `CHANGELOG.md`, optional `manifest.icon`,
+ * `logic/**`, and optional `ui/**`. Ignores `src/`, `package.json`, `bun.lock`,
+ * `tsconfig.json`, `node_modules/`, and any other dev/build files.
+ */
+export function readReleaseFolder(dir: string, manifest: Manifest): Files {
+  const out: Files = {};
+  const addFile = (rel: string) => {
+    const p = join(dir, rel);
+    if (existsSync(p) && statSync(p).isFile()) out[rel] = readFileSync(p);
+  };
+  const walkSubdir = (sub: string) => {
+    const root = join(dir, sub);
+    if (!existsSync(root) || !statSync(root).isDirectory()) return;
+    const walk = (d: string) => {
+      for (const f of readdirSync(d).sort()) {
+        if (f.startsWith(".")) continue;
+        const p = join(d, f);
+        if (statSync(p).isDirectory()) walk(p);
+        else out[relative(dir, p)] = readFileSync(p);
+      }
+    };
+    walk(root);
+  };
+
+  addFile("agx.json");
+  for (const entry of readdirSync(dir).sort()) {
+    const lower = entry.toLowerCase();
+    if (lower === "readme.md" || lower === "changelog.md") addFile(entry);
+  }
+  if (manifest.icon) addFile(manifest.icon);
+  walkSubdir("logic");
+  walkSubdir("ui");
+  return out;
+}
 
 function readFolder(dir: string): Files {
   const out: Files = {};
@@ -149,12 +186,15 @@ const storedAt = (dataDir: string, hash: string) => join(dataDir, "releases", ha
 
 // A release's bytes live under its hash, so an orb pinned to an old release can still run it
 // after the threads folder moves on. The rename means a crash can't leave half a release.
-function storeRelease(dataDir: string, from: string, hash: string) {
+function storeRelease(dataDir: string, files: Files, hash: string) {
   const to = storedAt(dataDir, hash);
   if (existsSync(to)) return;
   const temp = `${to}.partial`;
   rmSync(temp, { recursive: true, force: true });
-  cpSync(from, temp, { recursive: true });
+  for (const [path, bytes] of Object.entries(files)) {
+    mkdirSync(dirname(join(temp, path)), { recursive: true });
+    writeFileSync(join(temp, path), bytes);
+  }
   renameSync(temp, to);
 }
 
@@ -203,11 +243,11 @@ export function discoverReleases(db: Database, threadsDir: string, dataDir: stri
     try {
       const written: unknown = JSON.parse(readFileSync(join(dir, "agx.json"), "utf8"));
       const manifest = Manifest.parse(written);
-      const files = readFolder(dir);
+      const files = readReleaseFolder(dir, manifest);
       checkReleaseUi(manifest, files);
       if (manifest.icon && !files[manifest.icon]) throw new Error(`icon names "${manifest.icon}", which isn't in the release`);
       const hash = hashRelease(written, files);
-      storeRelease(dataDir, dir, hash);
+      storeRelease(dataDir, files, hash);
       if (byHash(db, hash)) continue;
       db.transaction(() => admit(db, manifest, files, hash, log))();
     } catch (error) {

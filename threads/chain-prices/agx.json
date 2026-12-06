@@ -1,0 +1,16 @@
+{
+  "name": "chain-prices",
+  "version": "1.0.0",
+  "author": "agentix",
+  "display_name": "Chain Prices",
+  "description": "USD quotes for chain assets: Kraken top-of-book for canonical majors, DefiLlama for the rest.",
+  "icon": "icon.svg",
+  "categories": ["market-data"],
+  "license": "MIT",
+  "offline": false,
+  "hosts": ["https://coins.llama.fi", "https://api.kraken.com"],
+  "permissions": ["store"],
+  "capabilities": {
+    "market_data": { "quotes": true }
+  }
+}

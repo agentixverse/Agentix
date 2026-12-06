@@ -4,6 +4,11 @@
  */
 import type { Orb } from "@/types/orb";
 import type { ThreadRelease } from "@/api/hooks/use-thread-registry";
+import {
+  formatNetworkLabel as formatNetworkLabelShared,
+  resolveAssetDisplay,
+  type AssetDisplayOptions,
+} from "@/utils/asset-display";
 import solPullbackTemplate from "../../../../templates/sol-pullback.json";
 
 export type BuilderMode = "build" | "test" | "live";
@@ -525,9 +530,38 @@ export function primaryBarInterval(doc: StrategyDoc): string {
   return "1m";
 }
 
+/** Friendly display label for a CAIP-2 network identifier (delegates to asset-display.ts). */
+export function formatNetworkLabel(
+  network: string | null | undefined,
+  chains?: AssetDisplayOptions["chains"],
+): string {
+  return formatNetworkLabelShared(network, chains) ?? "";
+}
+
+/** Short human-readable label for a canonical asset ID when metadata isn't loaded yet. */
+export function formatAssetShortLabel(
+  asset: string,
+  symbol?: string,
+  network?: string | null,
+  opts?: AssetDisplayOptions,
+): string {
+  if (!asset.trim() && !symbol) return "Select token";
+  if (symbol) {
+    const net = formatNetworkLabelShared(network, opts?.chains);
+    return net ? `${symbol} (${net})` : symbol;
+  }
+  return resolveAssetDisplay(asset, opts).shortLabel || "Select token";
+}
+
 /** Default `[base, quote]` asset pair for a given orb network name. */
 export function defaultPairForNetwork(network: string): [string, string] {
   const n = network.toLowerCase();
+  if (n.startsWith("uniswap")) {
+    return [
+      "erc20:eip155:8453:0x4200000000000000000000000000000000000006",
+      "erc20:eip155:8453:0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    ];
+  }
   if (n.startsWith("binance")) return ["binance:SOL", "binance:USDT"];
   if (n.startsWith("hsk")) {
     return [
@@ -539,7 +573,37 @@ export function defaultPairForNetwork(network: string): [string, string] {
   return ["paper:sol", "paper:usdc"];
 }
 
-function sanitizeStrategySlug(name: string, fallback: string): string {
+/** True when a 2-asset pair belongs to the target network thread (prevents stale foreign-venue assets like `paper:eth` on `uniswap`). */
+export function isPairCompatibleWithNetwork(pair: unknown, network: string): boolean {
+  if (!Array.isArray(pair) || pair.length !== 2) return false;
+  const [a, b] = pair.map((v) => String(v ?? "").trim());
+  if (!a || !b) return false;
+  const n = network.toLowerCase();
+  if (n.startsWith("uniswap")) {
+    const chainOf = (id: string) => {
+      const m = id.match(/^(?:native|erc20):(eip155:(?:8453|42161))(?::0x[0-9a-fA-F]{40})?$/);
+      return m?.[1] ?? null;
+    };
+    const ca = chainOf(a);
+    const cb = chainOf(b);
+    return ca !== null && ca === cb;
+  }
+  if (n.startsWith("hsk")) {
+    const chainOf = (id: string) => {
+      const m = id.match(/^(?:native|erc20):(eip155:(?:177|133))(?::0x[0-9a-fA-F]{40})?$/);
+      return m?.[1] ?? null;
+    };
+    const ca = chainOf(a);
+    const cb = chainOf(b);
+    return ca !== null && ca === cb;
+  }
+  if (n.startsWith("binance")) return a.startsWith("binance:") && b.startsWith("binance:");
+  if (n.startsWith("truemarkets")) return a.startsWith("truemarkets:") && b.startsWith("truemarkets:");
+  if (n === "paper" || n.startsWith("paper-")) return a.startsWith("paper:") && b.startsWith("paper:");
+  return true;
+}
+
+export function sanitizeStrategySlug(name: string, fallback: string): string {
   return (
     name
       .toLowerCase()
@@ -615,6 +679,36 @@ export function createBlankStrategy(opts: {
           id: "start",
           kind: "wait",
           title: "Start",
+          if: "true",
+        },
+      ],
+    },
+  };
+}
+
+/**
+ * Build a truly blank `agentix: 2` draft strategy (`uses: {}`, neutral placeholder node).
+ * Passes `composerCheck` immediately on `/observatory/strategies/new` without forcing the user
+ * to pick an orb or asset pair before entering Strategy Studio (Step 12.8i).
+ */
+export function createBlankDraftStrategy(
+  title = "New strategy",
+  slug?: string,
+): StrategyDoc {
+  const cleanTitle = title.trim() || "New strategy";
+  return {
+    agentix: 2,
+    name: sanitizeStrategySlug(slug ?? cleanTitle, "new-strategy"),
+    uses: {},
+    tree: {
+      id: "root",
+      kind: "line",
+      title: cleanTitle,
+      children: [
+        {
+          id: "start",
+          kind: "wait",
+          title: "Entry condition",
           if: "true",
         },
       ],

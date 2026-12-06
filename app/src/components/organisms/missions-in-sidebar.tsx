@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
@@ -20,18 +20,22 @@ import {
 } from "lucide-react";
 
 import { ApiError, client } from "@/api/client";
+import { useAssetDisplayOptions } from "@/api/hooks/use-asset-metadata";
+import { useOrbs } from "@/api/hooks/use-orbs";
 import { prefetchTradeDetail } from "@/api/hooks/use-trades";
 import { Skeleton } from "@/components/atoms/skeleton";
 import { usePathname } from "@/hooks/navigation";
 import { sign, type MissionRow as SignRow } from "@/journal/sign";
 import { useSectorSpaceStore } from "@/stores/sector-space-store";
 import { cn } from "@/utils";
+import { resolveAssetDisplay, type AssetDisplayOptions } from "@/utils/asset-display";
 
 export type MissionRow = SignRow & {
   by: string | null;
   asks_user?: boolean;
   strategy_name?: string | null;
   pair?: string | null;
+  assets?: string[];
   interval?: string | null;
 };
 
@@ -49,14 +53,20 @@ const GLYPH: Record<
 
 const EASE_OUT = [0.23, 1, 0.32, 1] as const;
 
-function baseSymbol(pair?: string | null): string | null {
-  if (!pair) return null;
-  const first = pair.split("/")[0]?.trim();
-  return first || null;
+function baseSymbol(row: MissionRow, assetOpts?: AssetDisplayOptions): string | null {
+  if (Array.isArray(row.assets) && row.assets[0]) {
+    const sym = resolveAssetDisplay(row.assets[0], assetOpts).symbol;
+    if (sym) return sym;
+  }
+  if (!row.pair) return null;
+  const first = row.pair.split("/")[0]?.trim();
+  if (!first) return null;
+  return resolveAssetDisplay(first, assetOpts).symbol || first;
 }
 
 function Row({
   row,
+  assetOpts,
   mode,
   isActive,
   reducedMotion,
@@ -65,6 +75,7 @@ function Row({
   onUnsettle,
 }: {
   row: MissionRow;
+  assetOpts?: AssetDisplayOptions;
   mode: "pinned" | "main" | "settled";
   isActive: boolean;
   reducedMotion: boolean;
@@ -75,7 +86,7 @@ function Row({
   const s = sign(row);
   const { Icon, label, className } = GLYPH[s];
   const [showWhy, setShowWhy] = useState(false);
-  const symbol = baseSymbol(row.pair);
+  const symbol = baseSymbol(row, assetOpts);
   const queryClient = useQueryClient();
   const warmMission = () => prefetchTradeDetail(queryClient, row.id);
 
@@ -115,7 +126,7 @@ function Row({
 
           <span className="ml-auto flex items-center gap-1 transition-[opacity,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] group-hover/row:pointer-events-none group-hover/row:scale-95 group-hover/row:opacity-0">
             {symbol ? (
-              <span className="rounded bg-muted/60 px-1 py-0.5 font-mono text-[10px] leading-none text-muted-foreground opacity-70">
+              <span className="max-w-[78px] truncate rounded bg-muted/60 px-1 py-0.5 font-mono text-[10px] leading-none text-muted-foreground opacity-70">
                 {symbol}
               </span>
             ) : null}
@@ -239,8 +250,22 @@ export default function MissionList({ sectorId, issues }: { sectorId: number; is
   const [canScrollDown, setCanScrollDown] = useState(false);
 
   const missions = useQuery(missionsQuery(sectorId));
+  const orbsState = useOrbs(sectorId);
 
   const rows = missions.data ?? [];
+  const orbThreads = useMemo(
+    () => (orbsState.status === "ready" ? orbsState.data.map((o) => o.network) : []),
+    [orbsState],
+  );
+  const allRowAssets = useMemo(
+    () =>
+      rows.flatMap((r) => [
+        ...(Array.isArray(r.assets) ? r.assets : []),
+        ...(r.pair ? [r.pair] : []),
+      ]),
+    [rows],
+  );
+  const assetDisplayOpts = useAssetDisplayOptions(orbThreads, allRowAssets);
   const pinnedSet = new Set(pinnedMissionIds[sectorId] ?? []);
   const settledSet = new Set(settledMissionIds[sectorId] ?? []);
 
@@ -307,6 +332,7 @@ export default function MissionList({ sectorId, issues }: { sectorId: number; is
                 <Row
                   key={r.id}
                   row={r}
+                  assetOpts={assetDisplayOpts}
                   mode="pinned"
                   isActive={isRowActive(r.id)}
                   reducedMotion={reducedMotion}
@@ -347,6 +373,7 @@ export default function MissionList({ sectorId, issues }: { sectorId: number; is
                 <Row
                   key={r.id}
                   row={r}
+                  assetOpts={assetDisplayOpts}
                   mode="main"
                   isActive={isRowActive(r.id)}
                   reducedMotion={reducedMotion}
@@ -412,6 +439,7 @@ export default function MissionList({ sectorId, issues }: { sectorId: number; is
                     <Row
                       key={r.id}
                       row={r}
+                      assetOpts={assetDisplayOpts}
                       mode="settled"
                       isActive={isRowActive(r.id)}
                       reducedMotion={reducedMotion}

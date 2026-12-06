@@ -1,5 +1,13 @@
 import type { JournalEntry, TradeDetail } from "@/api/types";
 import { formatPairFromAssets, parseAtomicQty } from "@/modes/format";
+import type { AssetDisplayOptions } from "@/utils/asset-display";
+
+const ASSET_SCHEMES = new Set(["erc20", "native", "spl", "fiat", "eip155", "solana"]);
+
+export type SpotFeeAmount = {
+  asset: string;
+  amount: number;
+};
 
 export type ParsedSpotFill = {
   id: number;
@@ -13,6 +21,9 @@ export type ParsedSpotFill = {
   price: number;
   orderType: string;
   triggerPrice: number | null;
+  /** Fee in its true paid asset (e.g. `native:eip155:8453` ETH gas on Uniswap). */
+  fee: SpotFeeAmount | null;
+  /** Fee expressed in quote asset ONLY when paid in quote or base asset (never ETH gas labeled as USDC). */
   feeInQuote: number | null;
   pnlInQuote: number | null;
   quoteMoved: number | null;
@@ -28,6 +39,7 @@ export type SpotPositionLeg = {
   price: number;
   orderType: string;
   triggerPrice: number | null;
+  fee: SpotFeeAmount | null;
   feeInQuote: number | null;
   pnlInQuote: number | null;
   role: SpotPositionLegRole;
@@ -47,6 +59,8 @@ export type SpotTradeGroup = {
   stopTrigger: number | null;
   grossInQuote: number | null;
   feesInQuote: number | null;
+  /** Aggregated fees grouped by their true asset (e.g. ETH gas separate from USDC). */
+  feesByAsset: SpotFeeAmount[];
   netInQuote: number | null;
   costInQuote: number | null;
   roiPct: number | null;
@@ -55,10 +69,16 @@ export type SpotTradeGroup = {
   legs: SpotPositionLeg[];
 };
 
+export type ExtractSpotFillsOptions = {
+  defaultVenue?: string | null;
+  assetDisplay?: AssetDisplayOptions;
+};
+
 /** Parse all spot `fill` / `order.filled` entries from a mission journal. */
 export function extractSpotFills(
   entries: JournalEntry[],
   fallbackPair: string | null,
+  opts?: ExtractSpotFillsOptions,
 ): ParsedSpotFill[] {
   const out: ParsedSpotFill[] = [];
   for (const e of entries) {
@@ -107,11 +127,16 @@ export function extractSpotFills(
         : quoteAsset?.includes(":")
           ? quoteAsset.split(":")[0]
           : null;
+    const validNamespace =
+      assetNamespace && !ASSET_SCHEMES.has(assetNamespace.trim().toLowerCase())
+        ? assetNamespace.trim()
+        : null;
     const venue =
       (typeof c?.venue === "string" && c.venue.trim()) ||
       (typeof c?.orb_name === "string" && c.orb_name.trim()) ||
+      (typeof opts?.defaultVenue === "string" && opts.defaultVenue.trim()) ||
+      validNamespace ||
       (c?.orb_id != null ? `orb-${String(c.orb_id)}` : null) ||
-      (assetNamespace && assetNamespace.trim()) ||
       "default";
 
     const sideRaw = (spot?.side ?? c?.side ?? "buy").toLowerCase();
@@ -124,12 +149,26 @@ export function extractSpotFills(
     const triggerPrice =
       trigRaw != null && Number.isFinite(Number(trigRaw)) ? Number(trigRaw) : null;
 
-    // Convert fee into quote-asset terms (when paid in base asset, multiply by fill price).
+    // Preserve fee in its true asset; ONLY derive `feeInQuote` when paid in quote or base asset.
+    // On-chain gas fees (e.g. `native:eip155:8453` ETH on a WETH/USDC swap) stay in `fee`
+    // so they are never mislabeled in USDC or subtracted numerically from quote-asset gross PnL.
+    let fee: SpotFeeAmount | null = null;
     let feeInQuote: number | null = null;
     if (c?.fee && typeof c.fee.amount === "string") {
       const feeAmt = parseAtomicQty(c.fee);
+      const feeAsset = typeof c.fee.asset === "string" && c.fee.asset.trim() ? c.fee.asset.trim() : null;
       if (feeAmt != null) {
-        feeInQuote = baseAsset && c.fee.asset === baseAsset ? feeAmt * price : feeAmt;
+        if (feeAsset) {
+          fee = { asset: feeAsset, amount: feeAmt };
+          const feeLower = feeAsset.toLowerCase();
+          if (quoteAsset && feeLower === quoteAsset.toLowerCase()) {
+            feeInQuote = feeAmt;
+          } else if (baseAsset && feeLower === baseAsset.toLowerCase()) {
+            feeInQuote = feeAmt * price;
+          }
+        } else {
+          feeInQuote = feeAmt;
+        }
       }
     }
 
@@ -137,14 +176,15 @@ export function extractSpotFills(
 
     let quoteMoved: number | null = null;
     if (Array.isArray(c?.moved) && quoteAsset) {
-      const match = c.moved.find((m) => m.asset === quoteAsset);
+      const quoteLower = quoteAsset.toLowerCase();
+      const match = c.moved.find((m) => typeof m.asset === "string" && m.asset.toLowerCase() === quoteLower);
       if (match) quoteMoved = parseAtomicQty(match);
     }
 
     out.push({
       id: e.id,
       at: at != null && Number.isFinite(at) ? at : null,
-      pair: formatPairFromAssets(assetsArr, fallbackPair),
+      pair: formatPairFromAssets(assetsArr, fallbackPair, opts?.assetDisplay),
       venue,
       baseAsset,
       quoteAsset,
@@ -153,6 +193,7 @@ export function extractSpotFills(
       price,
       orderType: spot?.type ?? "market",
       triggerPrice,
+      fee,
       feeInQuote,
       pnlInQuote,
       quoteMoved,
@@ -194,6 +235,7 @@ export function groupSpotTrades(fills: ParsedSpotFill[]): SpotTradeGroup[] {
     let costInQuote = 0;
     let feesSum = 0;
     let hasFees = false;
+    const feesByAssetMap = new Map<string, SpotFeeAmount>();
     let explicitPnlSum = 0;
     let hasExplicitPnl = false;
     let quoteMovedSum = 0;
@@ -207,6 +249,15 @@ export function groupSpotTrades(fills: ParsedSpotFill[]): SpotTradeGroup[] {
     for (const fill of groupFills) {
       if (fill.at != null && (firstAt == null || fill.at < firstAt)) {
         firstAt = fill.at;
+      }
+      if (fill.fee && fill.fee.amount > 0) {
+        const key = fill.fee.asset.toLowerCase();
+        const prev = feesByAssetMap.get(key);
+        if (prev) {
+          prev.amount += fill.fee.amount;
+        } else {
+          feesByAssetMap.set(key, { asset: fill.fee.asset, amount: fill.fee.amount });
+        }
       }
       if (fill.feeInQuote != null) {
         feesSum += fill.feeInQuote;
@@ -240,6 +291,7 @@ export function groupSpotTrades(fills: ParsedSpotFill[]): SpotTradeGroup[] {
           price: fill.price,
           orderType: fill.orderType,
           triggerPrice: fill.triggerPrice,
+          fee: fill.fee,
           feeInQuote: fill.feeInQuote,
           pnlInQuote: fill.pnlInQuote,
           role,
@@ -265,6 +317,7 @@ export function groupSpotTrades(fills: ParsedSpotFill[]): SpotTradeGroup[] {
           price: fill.price,
           orderType: fill.orderType,
           triggerPrice: fill.triggerPrice,
+          fee: fill.fee,
           feeInQuote: fill.feeInQuote,
           pnlInQuote: fill.pnlInQuote,
           role,
@@ -310,6 +363,7 @@ export function groupSpotTrades(fills: ParsedSpotFill[]): SpotTradeGroup[] {
       stopTrigger,
       grossInQuote,
       feesInQuote,
+      feesByAsset: Array.from(feesByAssetMap.values()),
       netInQuote,
       costInQuote,
       roiPct,
@@ -323,23 +377,38 @@ export function groupSpotTrades(fills: ParsedSpotFill[]): SpotTradeGroup[] {
 }
 
 /**
- * Exact net realized PnL across the mission: prefers host-reported `trade.realized`,
- * falling back to exact `pnl` or net `moved` summed from fill entries.
+ * Exact net realized PnL across the mission:
+ * 1. Host-reported single-currency `trade.realized`
+ * 2. Host-reported multi-currency USD total `trade.figures?.realized_usd` (includes gas in USD)
+ * 3. Explicit journal `pnl` sum
+ * 4. Net `moved` across fills (single non-zero asset, OR quote-asset net when base asset is flat
+ *    and remaining non-zero asset is an on-chain gas fee).
  */
 export function resolveNetRealized(
   trade: TradeDetail,
   journalEntries: JournalEntry[],
 ): number | null {
   if (trade.realized != null && Number.isFinite(trade.realized)) return trade.realized;
+  if (trade.figures?.realized_usd) {
+    const usdVal = parseAtomicQty(trade.figures.realized_usd);
+    if (usdVal != null && Number.isFinite(usdVal)) return usdVal;
+  }
   let pnlSum = 0;
   let hasPnl = false;
   const movedByAsset = new Map<string, number>();
+  let detectedBase: string | null = trade.assets?.[0] ?? trade.base_asset ?? null;
+  let detectedQuote: string | null = trade.assets?.[1] ?? trade.quote_asset ?? null;
   for (const e of journalEntries) {
     if (e.type !== "fill" && e.type !== "order.filled") continue;
     const c = e.content as unknown as {
+      assets?: unknown;
       pnl?: { amount?: string; decimals?: number } | null;
       moved?: Array<{ amount?: string; asset?: string; decimals?: number }> | null;
+      trade?: { spot?: { assets?: string[] } };
     };
+    const assetsArr = Array.isArray(c?.assets) ? c.assets : c?.trade?.spot?.assets;
+    if (!detectedBase && assetsArr?.[0]) detectedBase = String(assetsArr[0]);
+    if (!detectedQuote && assetsArr?.[1]) detectedQuote = String(assetsArr[1]);
     if (c?.pnl && typeof c.pnl.amount === "string") {
       const val = parseAtomicQty(c.pnl);
       if (val != null) {
@@ -352,13 +421,21 @@ export function resolveNetRealized(
         if (!m || typeof m.amount !== "string" || typeof m.asset !== "string") continue;
         const val = parseAtomicQty(m);
         if (val != null) {
-          movedByAsset.set(m.asset, (movedByAsset.get(m.asset) ?? 0) + val);
+          const key = m.asset.toLowerCase();
+          movedByAsset.set(key, (movedByAsset.get(key) ?? 0) + val);
         }
       }
     }
   }
   if (hasPnl) return pnlSum;
-  const nonZero = Array.from(movedByAsset.values()).filter((v) => Math.abs(v) > 1e-9);
-  if (nonZero.length === 1) return nonZero[0]!;
+  const nonZero = Array.from(movedByAsset.entries()).filter(([, v]) => Math.abs(v) > 1e-9);
+  if (nonZero.length === 1) return nonZero[0]![1];
+  if (nonZero.length > 1 && detectedQuote) {
+    const baseNet = detectedBase ? (movedByAsset.get(detectedBase.toLowerCase()) ?? 0) : 0;
+    const quoteNet = movedByAsset.get(detectedQuote.toLowerCase());
+    if (quoteNet !== undefined && Math.abs(baseNet) <= 1e-6) {
+      return quoteNet;
+    }
+  }
   return null;
 }

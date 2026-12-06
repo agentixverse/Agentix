@@ -58,7 +58,7 @@ export function encodeErc20Approve(spender: Hex, amount: bigint): Hex {
 }
 
 export function decodeErc20Approve(call: Call): DecodedApprove | null {
-  if (!call.data || call.data.length < 10 + 64 + 64) return null;
+  if (!call.data || call.data.length !== 138) return null;
   if (call.data.slice(0, 10).toLowerCase() !== ERC20_APPROVE_SELECTOR) return null;
   const spenderHex = `0x${call.data.slice(10 + 24, 10 + 64)}` as Hex;
   const amountHex = `0x${call.data.slice(10 + 64, 10 + 128)}`;
@@ -137,16 +137,56 @@ export const evm: ChainType<
 
   check({ payload, limits, allowedContracts }): CheckResult<Call[], DecodedApprove[]> {
     const allowedSet = new Set(allowedContracts.map(normalizeAddr));
+    const inAssetNorm = normalizeAddr(limits.inAsset);
     const approvals: DecodedApprove[] = [];
 
     for (const call of payload) {
-      if (!allowedSet.has(normalizeAddr(call.to))) {
-        throw new WalletSignRefused(
-          "contract_not_allowed",
-          `call target ${call.to} is outside sign.contracts`,
-        );
-      }
+      const targetNorm = normalizeAddr(call.to);
       const decoded = decodeErc20Approve(call);
+
+      if (!allowedSet.has(targetNorm)) {
+        // Decision 74: allow an exact 68-byte ERC-20 approve on limits.inAsset (non-native)
+        // when value === 0n, spender is in sign.contracts, amount <= limits.maxIn, and batch has >= 2 calls.
+        if (!decoded) {
+          throw new WalletSignRefused(
+            "contract_not_allowed",
+            `call target ${call.to} is outside sign.contracts`,
+          );
+        }
+        if ((call.value ?? 0n) !== 0n) {
+          throw new WalletSignRefused(
+            "value_on_approve",
+            `approve call on ${call.to} must not carry native value`,
+          );
+        }
+        if (targetNorm !== inAssetNorm || inAssetNorm === ZERO_ADDR) {
+          throw new WalletSignRefused(
+            "contract_not_allowed",
+            `call target ${call.to} is outside sign.contracts`,
+          );
+        }
+        if (!allowedSet.has(normalizeAddr(decoded.spender))) {
+          throw new WalletSignRefused(
+            "spender_not_allowed",
+            `approval spender ${decoded.spender} is outside sign.contracts`,
+          );
+        }
+        if (decoded.amount > limits.maxIn) {
+          throw new WalletSignRefused(
+            "approval_exceeds_max_in",
+            `approval amount ${decoded.amount} exceeds max_in ${limits.maxIn}`,
+          );
+        }
+        if (payload.length < 2) {
+          throw new WalletSignRefused(
+            "standalone_approve",
+            "send it with its swap in one wallet_sendCalls",
+          );
+        }
+        approvals.push(decoded);
+        continue;
+      }
+
       if (decoded) {
         if (!allowedSet.has(normalizeAddr(decoded.spender))) {
           throw new WalletSignRefused(

@@ -1,17 +1,20 @@
 {
   "agentix": 2,
   "name": "eth-pullback",
-  "directions": "Buy 1m ETH/USDC dips inside an uptrend on True Markets. Size down when volatile. True Markets takes market and limit orders, so protection runs in the harness: a trailing stop, a profit target, a timeout and a sudden-drop exit, each closing at market.",
+  "directions": "Buy 1m WETH/USDC dips inside an uptrend on Uniswap (Base). Size down when volatile. Uniswap executes market swaps on-chain, so protection runs in the harness: a trailing stop, a profit target, a timeout and a sudden-drop exit, each closing at market.",
   "explore": { "every": "1m" },
   "uses": {
-    "main": { "orb": "truemarkets-uat" },
+    "main": { "orb": "uniswap" },
     "indicators": { "thread": "indicators" }
   },
   "inputs": {
     "pair": {
       "schema": { "type": "assets", "mode": "spot" },
       "by": "fixed",
-      "default": ["truemarkets:ETH", "truemarkets:USDC"]
+      "default": [
+        "erc20:eip155:8453:0x4200000000000000000000000000000000000006",
+        "erc20:eip155:8453:0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
+      ]
     },
     "risk_atr": {
       "schema": { "type": "number", "exclusiveMinimum": 0 },
@@ -29,9 +32,9 @@
       "default": 3.0
     },
     "base_qty": {
-      "schema": { "type": "number", "minimum": 0.1, "maximum": 10 },
+      "schema": { "type": "number", "minimum": 0.01, "maximum": 10 },
       "by": "fixed",
-      "default": 1.0
+      "default": 0.1
     },
     "max_hold_ms": {
       "schema": { "type": "integer", "minimum": 60000 },
@@ -57,7 +60,7 @@
         "id": "pullback",
         "kind": "wait",
         "title": "1m ETH pullback in uptrend",
-        "if": "bars.body[0].close > indicators.ema({'real': bars.body.map(b, b.close), 'time_period': 50})[0] && indicators.rsi({'real': bars.body.map(b, b.close), 'time_period': 14})[0] < 45.0"
+        "if": "bars.body.size() >= 50 && bars.body[0].close > indicators.ema({'real': bars.body.map(b, b.close), 'time_period': 50})[0] && indicators.rsi({'real': bars.body.map(b, b.close), 'time_period': 14})[0] < 45.0"
       },
       {
         "id": "capture_pullback",
@@ -82,7 +85,7 @@
             "type": "object",
             "properties": {
               "go": { "type": "boolean" },
-              "qty": { "type": "number", "minimum": 0.1, "maximum": 10 }
+              "qty": { "type": "number", "minimum": 0.01, "maximum": 10 }
             },
             "required": ["go", "qty"]
           }
@@ -105,7 +108,7 @@
             "title": "Buy ETH",
             "tags": ["entry"],
             "tool": "main.trade",
-            "deadline": "30s",
+            "deadline": "2m",
             "retries": 3,
             "input": {
               "spot": {
@@ -178,7 +181,7 @@
                 "title": "Close position",
                 "tags": ["exit"],
                 "tool": "main.close",
-                "deadline": "30s",
+                "deadline": "2m",
                 "retries": 3,
                 "input": {
                   "spot": {

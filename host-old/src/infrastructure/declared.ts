@@ -75,7 +75,7 @@ export function impliedTools(m: Manifest): string[] {
     ...(md?.marks ? ["mark"] : []),
     ...(md?.funding ? ["funding"] : []),
     ...(c.data ? ["items"] : []),
-    ...(c.instruments ? ["instruments"] : []),
+    ...(c.instruments ? ["assets", "instruments"] : []),
     ...(c.trade ? ["trade", "cancel", "status"] : []),
     ...(c.statement ? ["statement"] : []),
     ...(c.transfer ? ["transfer", "status"] : []),
@@ -108,6 +108,9 @@ export function declaredTool(d: Database | null, name: string, target?: CallTarg
   if (!t) return null;
   if (impliedTools(t.manifest).includes(tool)) {
     return { thread, name: tool, input: shape(`tool.${tool}.input`), output: shape(`tool.${tool}.output`), movesMoney: MONEY_TOOLS.includes(tool), pure: tool === "bars" || tool === "items" };
+  }
+  if (tool === "add_network" && (t.manifest.capabilities.sign?.chains?.length ?? 0) > 0) {
+    return { thread, name: "add_network", input: shape("tool.add-network.input"), output: shape("tool.add-network.output"), movesMoney: false, pure: false };
   }
   const spec = t.manifest.tools?.[tool];
   // On a paper orb the paper venue answers `statement` and `status` for the network thread, whatever it declares.

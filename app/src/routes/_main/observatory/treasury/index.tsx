@@ -7,18 +7,18 @@ import {
   Check,
   Copy,
   KeyRound,
-  Plus,
+  Network,
   QrCode,
   RefreshCw,
   Wallet,
 } from "lucide-react";
 import { encode as encodeQr } from "uqr";
 import { getApiErrorDetail } from "@/api/client";
+import { useSectorIssues } from "@/api/hooks/use-issues";
 import {
   decryptBrowserSealedKey,
   generateBrowserExportKeyPair,
   transferEnded,
-  useAddAddressNetwork,
   useCheckProviderHealth,
   useCreateProviderConnection,
   useExportAddressKey,
@@ -29,7 +29,6 @@ import {
   useTreasuryChains,
   useWalletProviders,
   useWithdrawFromOrb,
-  wholeUnitsToBaseUnits,
   type AddressNetworkEntry,
   type ChainEntry,
   type OrbAddressEntry,
@@ -55,7 +54,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/atoms/tab
 import { Skeleton } from "@/components/atoms/skeleton";
 import { ErrorState } from "@/components/molecules/data-surface";
 import { PAGE_CONTAINER, PageHeader } from "@/components/molecules/page-header";
+import { NetworkProposalDialog } from "@/components/organisms/network-proposal-card";
 import { useSectorStore } from "@/stores/sector-store";
+import { formatBaseUnits, formatNetworkLabel } from "@/utils/asset-display";
 
 export const Route = createFileRoute("/_main/observatory/treasury/")({
   component: SectorTreasuryPage,
@@ -193,13 +194,14 @@ export function SectorTreasuryPage() {
   const providersQuery = useSectorProviderConnections(activeSectorId);
   const catalogQuery = useWalletProviders();
   const chainsQuery = useTreasuryChains();
+  const issuesState = useSectorIssues(activeSectorId ?? undefined);
 
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [depositModal, setDepositModal] = useState<{ address: string; network: string; payload?: string } | null>(null);
   const [withdrawModal, setWithdrawModal] = useState<{ orb: OrbWalletEntry; network: string } | null>(null);
   const [o2oModal, setO2oModal] = useState<{ fromOrb: OrbWalletEntry; network: string } | null>(null);
   const [exportModal, setExportModal] = useState<{ addressId: string; address: string; mode: "browser-sealed" | "passphrase" | "none" } | null>(null);
-  const [addNetworkModal, setAddNetworkModal] = useState<OrbAddressEntry | null>(null);
+  const [reviewProposalIssueId, setReviewProposalIssueId] = useState<number | null>(null);
   const [connectProvider, setConnectProvider] = useState<ProviderDescriptorJson | null>(null);
 
   const handleCopy = (key: string, text: string) => {
@@ -221,8 +223,13 @@ export function SectorTreasuryPage() {
   const sectorId = activeSectorId;
   const connections = providersQuery.data ?? [];
   const connectionById = new Map(connections.map((c) => [c.id, c]));
+  const chains = chainsQuery.data ?? [];
+  const chainByCaip2 = new Map(chains.map((c) => [c.caip2, c]));
   const orbs = orbsQuery.data?.orbs ?? [];
   const retired = orbsQuery.data?.retiredAddresses ?? [];
+  const openNetworkIssues = (issuesState.status === "ready" ? issuesState.data : []).filter(
+    (i) => i.state === "open" && i.kind === "network_proposed",
+  );
 
   return (
     <div className={PAGE_CONTAINER} data-testid="sector-treasury-page" data-sector-id={String(sectorId)}>
@@ -263,6 +270,9 @@ export function SectorTreasuryPage() {
                 key={orb.orbId}
                 orb={orb}
                 connectionById={connectionById}
+                chains={chains}
+                chainByCaip2={chainByCaip2}
+                pendingNetworkIssues={openNetworkIssues.filter((i) => i.orb_id === orb.orbId)}
                 copiedKey={copiedKey}
                 onCopy={handleCopy}
                 onDeposit={(address, network, payload) => setDepositModal({ address, network, payload })}
@@ -276,7 +286,7 @@ export function SectorTreasuryPage() {
                     mode: conn?.export ?? "passphrase",
                   });
                 }}
-                onAddNetwork={(addr) => setAddNetworkModal(addr)}
+                onReviewProposal={(issueId) => setReviewProposalIssueId(issueId)}
               />
             )}
           />
@@ -341,7 +351,9 @@ export function SectorTreasuryPage() {
           <DialogContent className="sm:max-w-md">
             <DialogHeader>
               <DialogTitle>Deposit Address</DialogTitle>
-              <DialogDescription>Send funds on {depositModal.network} to this orb address.</DialogDescription>
+              <DialogDescription>
+                Send funds on {formatNetworkLabel(depositModal.network, chains) ?? depositModal.network} to this orb address.
+              </DialogDescription>
             </DialogHeader>
             <div className="flex flex-col items-center gap-3 py-2">
               {depositModal.payload ? <DepositQrCode payload={depositModal.payload} /> : null}
@@ -397,14 +409,14 @@ export function SectorTreasuryPage() {
         />
       ) : null}
 
-      {addNetworkModal ? (
-        <AddNetworkDialog
-          sectorId={sectorId}
-          address={addNetworkModal}
-          chains={chainsQuery.data ?? []}
-          onClose={() => setAddNetworkModal(null)}
-        />
-      ) : null}
+      <NetworkProposalDialog
+        open={reviewProposalIssueId !== null}
+        onOpenChange={(o) => {
+          if (!o) setReviewProposalIssueId(null);
+        }}
+        sectorId={sectorId}
+        issueId={reviewProposalIssueId}
+      />
     </div>
   );
 }
@@ -412,23 +424,29 @@ export function SectorTreasuryPage() {
 function OrbWalletCard({
   orb,
   connectionById,
+  chains,
+  chainByCaip2,
+  pendingNetworkIssues,
   copiedKey,
   onCopy,
   onDeposit,
   onWithdraw,
   onOrbToOrb,
   onExport,
-  onAddNetwork,
+  onReviewProposal,
 }: {
   orb: OrbWalletEntry;
   connectionById: Map<string, ProviderConnectionSummary>;
+  chains: ChainEntry[];
+  chainByCaip2: Map<string, ChainEntry>;
+  pendingNetworkIssues: Array<{ id: number; summary: string }>;
   copiedKey: string | null;
   onCopy: (key: string, text: string) => void;
   onDeposit: (address: string, network: string, payload?: string) => void;
   onWithdraw: (network: string) => void;
   onOrbToOrb: (network: string) => void;
   onExport: (addr: OrbAddressEntry) => void;
-  onAddNetwork: (addr: OrbAddressEntry) => void;
+  onReviewProposal: (issueId: number) => void;
 }) {
   return (
     <Card data-testid={`orb-wallet-${orb.orbId}`} data-archived={orb.archived ? "true" : "false"}>
@@ -442,6 +460,25 @@ function OrbWalletCard({
         </div>
       </CardHeader>
       <CardContent className="space-y-3">
+        {pendingNetworkIssues.length > 0 ? (
+          <div className="space-y-1.5" data-testid={`orb-pending-networks-${orb.orbId}`}>
+            {pendingNetworkIssues.map((issue) => (
+              <div
+                key={issue.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/30 bg-primary/[0.06] px-3 py-2 text-xs"
+              >
+                <span className="flex items-center gap-2 text-foreground">
+                  <Network className="size-3.5 shrink-0 text-primary" />
+                  <span>{issue.summary}</span>
+                </span>
+                <Button size="sm" variant="default" className="h-7 text-xs" onClick={() => onReviewProposal(issue.id)}>
+                  Review request
+                </Button>
+              </div>
+            ))}
+          </div>
+        ) : null}
+
         {orb.addresses.length === 0 ? (
           <p className="text-xs text-muted-foreground">No wallet addresses provisioned for this orb.</p>
         ) : (
@@ -451,7 +488,7 @@ function OrbWalletCard({
               <div key={addr.id} className="rounded-lg border p-3 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <Badge variant="outline">{addr.chainType}</Badge>
+                    <Badge variant="outline">{addr.chainType === "eip155" ? "EVM" : addr.chainType}</Badge>
                     <span className="text-xs font-medium">{conn?.name ?? addr.providerConnectionId}</span>
                     <span className="font-mono text-xs text-muted-foreground">{shortAddress(addr.address)}</span>
                     <Button
@@ -466,10 +503,6 @@ function OrbWalletCard({
                   </div>
                   {!orb.archived ? (
                     <div className="flex items-center gap-1">
-                      <Button size="sm" variant="outline" onClick={() => onAddNetwork(addr)}>
-                        <Plus className="mr-1 size-3.5" />
-                        Add network
-                      </Button>
                       <Button size="sm" variant="ghost" onClick={() => onExport(addr)}>
                         <KeyRound className="mr-1.5 size-3.5" />
                         Export
@@ -482,16 +515,27 @@ function OrbWalletCard({
                   {addr.networks.map((net) => {
                     const lowGas = isLowOnGas(net);
                     const payload = net.depositQrPayload;
+                    const chainInfo = chainByCaip2.get(net.network);
+                    const networkName = formatNetworkLabel(net.network, chains) ?? net.network;
+                    const nativeDecimals =
+                      chainInfo?.native_decimals ??
+                      chainInfo?.decimals ??
+                      (addr.chainType === "solana" ? 9 : 18);
+                    const nativeSymbol = chainInfo?.native ?? (addr.chainType === "solana" ? "SOL" : "ETH");
+                    const formattedReserve = net.gasReserve
+                      ? formatBaseUnits(net.gasReserve, nativeDecimals, nativeSymbol)
+                      : null;
                     return (
                       <div
                         key={net.network}
                         className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted/40 px-3 py-2 text-xs"
                       >
                         <div className="space-y-0.5">
-                          <div className="flex items-center gap-2">
-                            <span className="font-mono font-medium">{net.network}</span>
-                            {net.gasReserve ? (
-                              <span className="text-muted-foreground">reserve: {net.gasReserve}</span>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-medium text-foreground">{networkName}</span>
+                            <span className="font-mono text-[11px] text-muted-foreground/75">{net.network}</span>
+                            {formattedReserve ? (
+                              <span className="text-muted-foreground">· {formattedReserve} reserve</span>
                             ) : null}
                             {lowGas ? (
                               <Badge variant="destructive" className="gap-1">
@@ -930,110 +974,6 @@ function ConnectProviderDialog({
             }}
           >
             Connect
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-export function AddNetworkDialog({
-  sectorId,
-  address,
-  chains,
-  onClose,
-}: {
-  sectorId: number;
-  address: OrbAddressEntry;
-  chains: ChainEntry[];
-  onClose: () => void;
-}) {
-  const existing = new Set(address.networks.map((n) => n.network));
-  const available = chains.filter(
-    (c) => c.caip2.startsWith(`${address.chainType}:`) && !existing.has(c.caip2),
-  );
-  const [network, setNetwork] = useState(available[0]?.caip2 ?? "");
-  const [gasReserveWhole, setGasReserveWhole] = useState("1");
-  const [err, setErr] = useState<string | null>(null);
-  const addNetMut = useAddAddressNetwork(sectorId);
-
-  const selectedChain = available.find((c) => c.caip2 === network);
-  const decimals = selectedChain?.native_decimals ?? selectedChain?.decimals;
-
-  const submit = async () => {
-    setErr(null);
-    if (decimals === undefined) {
-      setErr("decimals unknown");
-      return;
-    }
-    try {
-      const gasReserve = wholeUnitsToBaseUnits(gasReserveWhole, decimals);
-      await addNetMut.mutateAsync({
-        addressId: address.id,
-        network,
-        gasReserve,
-      });
-      onClose();
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e));
-    }
-  };
-
-  return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>Add Network</DialogTitle>
-          <DialogDescription className="font-mono text-xs">{address.address}</DialogDescription>
-        </DialogHeader>
-        <div className="space-y-3">
-          {available.length === 0 ? (
-            <p className="text-xs text-muted-foreground">
-              All configured {address.chainType} networks are already enabled on this address.
-            </p>
-          ) : (
-            <>
-              <div>
-                <Label>Network</Label>
-                <select
-                  className="w-full rounded-md border bg-background px-3 py-2 text-sm"
-                  value={network}
-                  onChange={(e) => setNetwork(e.target.value)}
-                >
-                  {available.map((c) => (
-                    <option key={c.caip2} value={c.caip2}>
-                      {c.name} ({c.caip2})
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <Label>Gas Reserve ({selectedChain?.native ?? "native"})</Label>
-                <Input
-                  value={gasReserveWhole}
-                  onChange={(e) => setGasReserveWhole(e.target.value)}
-                  placeholder="1"
-                  disabled={decimals === undefined}
-                />
-                {decimals === undefined && (
-                  <p className="mt-1 text-xs text-muted-foreground">decimals unknown</p>
-                )}
-              </div>
-            </>
-          )}
-          {err ? (
-            <p data-testid="add-network-error" className="text-xs text-destructive">
-              {err}
-            </p>
-          ) : null}
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose}>Cancel</Button>
-          <Button
-            disabled={!network || decimals === undefined || !gasReserveWhole.trim() || addNetMut.isPending}
-            onClick={submit}
-          >
-            Add Network
           </Button>
         </DialogFooter>
       </DialogContent>

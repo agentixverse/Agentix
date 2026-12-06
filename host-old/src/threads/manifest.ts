@@ -26,7 +26,7 @@ const isOrigin = (h: string) => {
 };
 
 /** The tools capabilities own (capabilities "What each capability must serve"). A tool of its own can't take one of these names. */
-export const CAPABILITY_TOOLS: readonly string[] = ["bars", "quote", "quotes", "depth", "mark", "funding", "items", "instruments", "trade", "cancel", "status", "statement", "transfer"];
+export const CAPABILITY_TOOLS: readonly string[] = ["bars", "quote", "quotes", "depth", "mark", "funding", "items", "assets", "instruments", "trade", "cancel", "status", "statement", "transfer"];
 /** The tools that move money: only the door calls them (tools rule 1). */
 export const MONEY_TOOLS: readonly string[] = ["trade", "cancel", "transfer"];
 

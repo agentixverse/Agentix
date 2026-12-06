@@ -51,6 +51,10 @@ import type { RoomJournal as EntryT } from "./types/room.journal";
 import type { RoomQuote as QuoteT } from "./types/room.quote";
 import type { SpotOrder as SpotOrderT } from "./types/spot.order";
 import type { Strategy as StrategyT } from "./types/strategy";
+import type { ToolAddNetworkInput as AddNetworkInputT } from "./types/tool.add-network.input";
+import type { ToolAddNetworkOutput as AddNetworkOutputT } from "./types/tool.add-network.output";
+import type { ToolAssetsInput as AssetsInputT } from "./types/tool.assets.input";
+import type { AnAsset as AssetItemT, ToolAssetsOutput as AssetsT } from "./types/tool.assets.output";
 import type { ToolBarsInput as BarsInputT } from "./types/tool.bars.input";
 import type { ToolBarsOutput as BarsT } from "./types/tool.bars.output";
 import type { ToolCancelInput as CancelInputT } from "./types/tool.cancel.input";
@@ -151,6 +155,11 @@ export const InstrumentsInput = typed<InstrumentsInputT>(load("tool.instruments.
 
 // ── The tools' inputs and outputs ──
 
+export const AddNetworkInput = typed<AddNetworkInputT>(load("tool.add-network.input"));
+export const AddNetworkOutput = typed<AddNetworkOutputT>(load("tool.add-network.output"));
+export const AssetsInput = typed<AssetsInputT>(load("tool.assets.input"));
+export const Assets = typed<AssetsT>(load("tool.assets.output"));
+export type AssetItem = AssetItemT;
 export const BarsInput = typed<BarsInputT>(load("tool.bars.input"));
 export const Bars = typed<BarsT>(load("tool.bars.output"));
 export const QuoteInput = typed<QuoteInputT>(load("tool.quote.input"));

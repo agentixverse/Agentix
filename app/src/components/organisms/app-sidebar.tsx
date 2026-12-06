@@ -395,6 +395,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const createSector = useCreateSector();
   const [createOpen, setCreateOpen] = React.useState(false);
   const [newSectorName, setNewSectorName] = React.useState("");
+  const [newSectorType, setNewSectorType] = React.useState<"simulated" | "live">("simulated");
 
   // Space customization & dialogs
   const { prefs, setSectorIcon, setSectorTint } = useSectorSpaceStore();
@@ -512,6 +513,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
     void navigate({ to: "/dashboard" });
     setActiveSector(sector.id);
     setNewSectorName("");
+    setNewSectorType("simulated");
     setCreateOpen(false);
   };
 
@@ -705,11 +707,81 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
             {/* The sectors side by side, swiped one at a time. Mounted once the sectors have loaded, so it starts
                 on the saved sector rather than the first. */}
             {createOpen && (
-              <form className="space-y-2 border-b border-sidebar-border/60 p-3" onSubmit={(e) => { e.preventDefault(); if (newSectorName.trim()) createSector.mutate({ name: newSectorName.trim(), type: "simulated" }, { onSuccess: handleCreated }); }}>
+              <form
+                className="space-y-2 border-b border-sidebar-border/60 p-3"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (newSectorName.trim()) {
+                    createSector.mutate(
+                      { name: newSectorName.trim(), type: newSectorType },
+                      { onSuccess: handleCreated },
+                    );
+                  }
+                }}
+              >
                 <label htmlFor="inline-sector-name" className="text-xs font-medium">New sector</label>
-                <Input id="inline-sector-name" autoFocus value={newSectorName} onChange={(e) => setNewSectorName(e.target.value)} placeholder="Sector name" />
-                <p className="text-xs text-muted-foreground">Paper trading · live sectors require a funded wallet.</p>
-                <div className="flex gap-2"><Button type="submit" size="sm" disabled={!newSectorName.trim() || createSector.isPending}>Create</Button><Button type="button" size="sm" variant="ghost" onClick={() => setCreateOpen(false)}>Cancel</Button></div>
+                <Input
+                  id="inline-sector-name"
+                  autoFocus
+                  value={newSectorName}
+                  onChange={(e) => setNewSectorName(e.target.value)}
+                  placeholder="Sector name"
+                />
+                <div
+                  className="grid grid-cols-2 gap-1 rounded-lg bg-muted/60 p-0.5"
+                  role="radiogroup"
+                  aria-label="Sector mode"
+                >
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={newSectorType === "simulated"}
+                    onClick={() => setNewSectorType("simulated")}
+                    className={cn(
+                      "cursor-pointer rounded-md px-2 py-1 text-xs font-medium transition-colors",
+                      newSectorType === "simulated"
+                        ? "bg-background text-foreground shadow-xs"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    Paper
+                  </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={newSectorType === "live"}
+                    onClick={() => setNewSectorType("live")}
+                    className={cn(
+                      "cursor-pointer rounded-md px-2 py-1 text-xs font-medium transition-colors",
+                      newSectorType === "live"
+                        ? "bg-emerald-500/15 text-emerald-600 shadow-xs dark:text-emerald-400"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    Live
+                  </button>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  {newSectorType === "live"
+                    ? "Real networks and wallet-backed orbs."
+                    : "Paper trading with simulated balances."}
+                </p>
+                <div className="flex gap-2">
+                  <Button type="submit" size="sm" disabled={!newSectorName.trim() || createSector.isPending}>
+                    Create
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      setCreateOpen(false);
+                      setNewSectorType("simulated");
+                    }}
+                  >
+                    Cancel
+                  </Button>
+                </div>
               </form>
             )}
             {sectors.length > 0 && (

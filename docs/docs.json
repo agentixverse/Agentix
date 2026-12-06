@@ -199,6 +199,8 @@
                   "reference/threads/tools/mark",
                   "reference/threads/tools/funding",
                   "reference/threads/tools/items",
+                  "reference/threads/tools/assets",
+                  "reference/threads/tools/assets-caching",
                   "reference/threads/tools/instruments",
                   "reference/threads/tools/trade",
                   "reference/threads/tools/cancel",

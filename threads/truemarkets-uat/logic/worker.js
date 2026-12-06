@@ -106,8 +106,47 @@ async function cachedAssets() {
   return assetCache.instruments;
 }
 
-async function instruments() {
-  return cachedAssets();
+async function assets(input = {}) {
+  const { network, assets: ids, query, after, limit } = input ?? {};
+  const lim = Math.min(200, Math.max(1, Number(limit) || 50));
+  const start = Math.max(0, Number(after) || 0);
+  const q = query ? String(query).toLowerCase() : null;
+  const inst = await cachedAssets();
+  const byAsset = new Map();
+  for (const i of inst) {
+    for (const asset of i.assets ?? []) {
+      if (!byAsset.has(asset)) {
+        const symbol = coinOf(asset);
+        const isBase = asset === i.qty_asset || asset === i.base;
+        byAsset.set(asset, {
+          asset,
+          network: null,
+          symbol,
+          name: symbol,
+          decimals: isBase ? Number(i.qty_decimals ?? 8) : 8,
+          logo: null,
+        });
+      }
+    }
+  }
+  const filtered = [...byAsset.values()].filter((a) => {
+    if (network && a.network !== network) return false;
+    if (Array.isArray(ids) && ids.length && !ids.includes(a.asset)) return false;
+    if (q && ![a.symbol, a.name, a.asset].some((f) => String(f).toLowerCase().includes(q))) return false;
+    return true;
+  });
+  const items = filtered.slice(start, start + lim);
+  const next = start + lim < filtered.length ? String(start + lim) : null;
+  return { items, next, as_of: Date.now() };
+}
+
+async function instruments(input) {
+  const all = await cachedAssets();
+  if (input && input.assets !== undefined) {
+    const want = JSON.stringify(input.assets);
+    return all.find((i) => JSON.stringify(i.assets) === want) ?? null;
+  }
+  return all;
 }
 
 const DEFAULT_QUOTE_TTL_MS = 5_000;
@@ -435,7 +474,8 @@ async function onClock(env, at) {
 
 export default thread({
   serves: {
-    instruments: () => instruments(),
+    assets: (input) => assets(input ?? {}),
+    instruments: (input) => instruments(input ?? {}),
     quote: (input, env) => quote(input, Date.now(), resolveQuoteTtlMs(env)),
     quotes: (input, env) => quotes(input, Date.now(), env),
     bars: async (input, env) => ({

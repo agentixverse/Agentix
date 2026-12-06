@@ -1,5 +1,7 @@
+import { useMemo } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Plus } from "lucide-react";
+import { useAssetDisplayOptions } from "@/api/hooks/use-asset-metadata";
 import { useDeployments } from "@/api/hooks/use-deployments";
 import { useOrbs, useSectorKills } from "@/api/hooks/use-orbs";
 import { useSectors } from "@/api/hooks/use-sectors";
@@ -32,6 +34,30 @@ function StrategiesListPage() {
   const orbs = orbsState.status === "ready" ? orbsState.data : [];
   const trades = tradesState.status === "ready" ? tradesState.data : [];
   const kills = killsState.status === "ready" ? killsState.data : [];
+
+  const templateList = templatesState.status === "ready" ? templatesState.data : [];
+  const strategyAssetIds = useMemo(() => {
+    const out: string[] = [];
+    for (const d of deployments) {
+      if (Array.isArray(d.assets)) out.push(...d.assets.map(String));
+    }
+    for (const t of templateList) {
+      try {
+        const parsed = typeof t.file === "string" ? JSON.parse(t.file) : t.file;
+        const inputs = (parsed as { inputs?: Record<string, { default?: unknown }> } | null)?.inputs;
+        if (inputs) {
+          for (const inp of Object.values(inputs)) {
+            if (Array.isArray(inp?.default)) out.push(...inp.default.map(String));
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }
+    return out;
+  }, [deployments, templateList]);
+  const orbNetworks = useMemo(() => orbs.map((o) => o.network), [orbs]);
+  const assetDisplayOpts = useAssetDisplayOptions(orbNetworks, strategyAssetIds);
 
   if (!sectorId) {
     return (
@@ -78,6 +104,7 @@ function StrategiesListPage() {
             orbs,
             trades,
             kills,
+            assetDisplayOpts,
           );
           const existingNames = templates.map((t) => t.name);
 

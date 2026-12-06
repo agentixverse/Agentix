@@ -640,7 +640,6 @@
     },
     "uses": {
       "type": "object",
-      "minProperties": 1,
       "propertyNames": {
         "type": "string",
         "pattern": "^[a-z][a-z0-9_]*$",
@@ -658,7 +657,7 @@
       "additionalProperties": {
         "$ref": "#/$defs/capability"
       },
-      "description": "Explicit object-capability handles (`orb` or `thread`)."
+      "description": "Explicit object-capability handles (`orb` or `thread`). May be empty (`{}`) on blank draft templates before orbs or threads are wired."
     },
     "inputs": {
       "type": "object",

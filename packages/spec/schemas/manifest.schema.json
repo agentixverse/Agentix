@@ -310,6 +310,14 @@
                 ]
               },
               "description": "At least one of `eip1559`, `eip712`, `eip191`, `solana`."
+            },
+            "contracts": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z0-9-]+:[a-zA-Z0-9-]+:\\S+$"
+              },
+              "description": "Optional list of CAIP-2-prefixed contract addresses this thread is allowed to call (e.g. `eip155:8453:0x...`)."
             }
           },
           "required": [

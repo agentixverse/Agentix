@@ -1,47 +1,64 @@
 /**
  * Pure formatting helpers shared across all trading mode modules.
- * Spec-aware: respects `<venue>:<symbol>` / `fiat:<ccy>` assets instead of assuming USD everywhere.
+ * Spec-aware: respects canonical on-chain assets (`native:`, `erc20:`, `spl:`),
+ * `<venue>:<symbol>`, and `fiat:<ccy>` via `asset-display.ts` (Step 12.8g).
  */
+import {
+  formatPairDisplay,
+  isUsdLikeAssetDisplay,
+  resolveAssetDisplay,
+  type AssetDisplayOptions,
+} from "@/utils/asset-display";
 
-const USD_LIKE_SYMBOLS = new Set(["USD", "USDC", "USDT", "USDS", "DAI", "BUSD", "FDUSD"]);
-
-export function assetSymbol(asset: string | null | undefined): string {
-  if (!asset) return "";
-  return asset.replace(/^[^:]+:/, "").toUpperCase();
+export function assetSymbol(
+  asset: string | null | undefined,
+  opts?: AssetDisplayOptions,
+): string {
+  return resolveAssetDisplay(asset, opts).symbol;
 }
 
-export function isUsdLikeAsset(asset: string | null | undefined): boolean {
-  if (!asset) return true; // default display when quote asset is unknown
-  return USD_LIKE_SYMBOLS.has(assetSymbol(asset));
+export function isUsdLikeAsset(
+  asset: string | null | undefined,
+  opts?: AssetDisplayOptions,
+): boolean {
+  return isUsdLikeAssetDisplay(asset, opts);
 }
 
 export function formatPairFromAssets(
   assets: unknown,
   fallback: string | null,
+  opts?: AssetDisplayOptions,
 ): string {
   if (Array.isArray(assets) && assets.length >= 2) {
-    return assets
-      .slice(0, 2)
-      .map((a) => assetSymbol(String(a)))
-      .join("");
+    const out = formatPairDisplay(
+      assets.slice(0, 2).map(String),
+      { ...opts, separator: "/" },
+    );
+    if (out) return out;
   }
-  return fallback ? fallback.replace("/", "") : "—";
+  if (fallback) {
+    const out = formatPairDisplay(fallback, { ...opts, separator: "/" });
+    if (out) return out;
+  }
+  return "—";
 }
 
 export function formatQuoteAmount(
   n: number,
   quoteAsset?: string | null,
-  opts?: { signed?: boolean },
+  opts?: { signed?: boolean; display?: AssetDisplayOptions },
 ): string {
   if (!Number.isFinite(n)) return "—";
   const sign = opts?.signed ? (n > 0 ? "+" : n < 0 ? "-" : "") : n < 0 ? "-" : "";
   const abs = Math.abs(n);
-  if (isUsdLikeAsset(quoteAsset)) {
-    return `${sign}$${abs.toFixed(2)}`;
+  if (isUsdLikeAsset(quoteAsset, opts?.display)) {
+    const formatted =
+      abs > 0 && abs < 0.01 ? abs.toFixed(4).replace(/0+$/, "") : abs.toFixed(2);
+    return `${sign}$${formatted}`;
   }
-  const sym = assetSymbol(quoteAsset);
+  const sym = assetSymbol(quoteAsset, opts?.display);
   const decimals = abs >= 100 ? 2 : abs >= 1 ? 4 : 6;
-  return `${sign}${abs.toFixed(decimals)} ${sym}`;
+  return `${sign}${abs.toFixed(decimals)}${sym ? ` ${sym}` : ""}`;
 }
 
 export function formatCompactPrice(n: number): string {

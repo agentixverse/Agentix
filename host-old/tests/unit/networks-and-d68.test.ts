@@ -7,7 +7,7 @@ import { Database } from "bun:sqlite";
 import { createInvocationRegistry, type Caip2 } from "@agentix/wallet";
 import { openDatabase, migrate } from "../../src/infrastructure/database";
 import { MIGRATIONS } from "../../src/infrastructure/migrations";
-import { issueView } from "../../src/reflex/adjustments";
+import { closeReview, issueView } from "../../src/reflex/adjustments";
 import { createSystemSecrets } from "../../src/sandbox/secrets";
 import { createSector } from "../../src/tradespace/sectors";
 import { readActionLimits } from "../../src/trading/chain-limits";
@@ -158,6 +158,136 @@ describe("12.3k-networks-host M1: adding a network (owner + thread EIP-3085 prop
       // Thread's next request on eip155:8453 now passes the 4100 check!
       const after = await provider.handle(scope, { scope: "eip155:8453", request: { method: "eth_chainId" } }, null);
       expect("result" in after && after.result).toBe("0x2105");
+    } finally {
+      db.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("Decision 78: undeclared sign.chains proposal gets 4100; existing host RPC + guard are never clobbered on approve; dismiss declines cleanly", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "agx-net-d78-"));
+    const db = openDatabase(join(dir, "host.sqlite"));
+    migrate(db, MIGRATIONS);
+    try {
+      const now = Date.now();
+      const masterKey = randomBytes(32);
+      const systemSecrets = createSystemSecrets({ db: () => db, masterKey: async () => masterKey });
+      const { sector: sec1 } = createSector(db, { command_id: "cmd-d78-s1", name: "Live D78", mode: "live" });
+
+      const customRpc = "https://my-private-alchemy.example/arb";
+      const customGuard = "0x9999999999999999999999999999999999999999";
+      db.query("UPDATE chains SET nodes = ?, check_contract = ? WHERE caip2 = 'eip155:42161'").run(
+        JSON.stringify([customRpc]),
+        customGuard,
+      );
+
+      let fetchedUrl = "";
+      const stubFetch = (async (url: unknown, init?: RequestInit) => {
+        fetchedUrl = String(url);
+        const body = JSON.parse(String(init?.body ?? "{}")) as { id?: number; method?: string };
+        if (body.method === "eth_chainId") {
+          return Response.json({ jsonrpc: "2.0", id: body.id ?? 1, result: "0xa4b1" });
+        }
+        if (body.method === "eth_simulateV1") {
+          return Response.json({ jsonrpc: "2.0", id: body.id ?? 1, result: [{ calls: [{ status: "0x1", logs: [] }] }] });
+        }
+        return Response.json({ jsonrpc: "2.0", id: body.id ?? 1, result: "0x0" });
+      }) as unknown as typeof fetch;
+
+      const treasury = createTreasuryService({ db: () => db, systemSecrets, fetchImpl: stubFetch });
+      const conn = await treasury.createProviderConnection(sec1.id, { name: "Local", provider: "local", config: {} });
+      db.query(
+        `INSERT INTO orbs (sector_id, command_id, command_hash, name, network, state, created_at)
+         VALUES (?, 'cmd-d78-o1', 'hash-d78-o1', 'Uni Orb', 'uniswap', 'connected', ?)`,
+      ).run(sec1.id, now);
+      const orbId = Number((db.query("SELECT last_insert_rowid() AS id").get() as { id: number }).id);
+      const addr = await treasury.provisionOrbAddress({
+        sectorId: sec1.id,
+        providerConnectionId: conn.id,
+        orbId,
+        chainType: "eip155",
+        network: "eip155:8453",
+        gasReserve: "10000000000000000",
+        provisioningId: "prov-d78-1",
+      });
+
+      const relHash = "rel-d78-uni";
+      const manifest = {
+        name: "uniswap",
+        version: "1.0.0",
+        network: { id: "uniswap", custody: "wallet" },
+        capabilities: { sign: { chains: ["eip155:8453", "eip155:42161"], contracts: [] } },
+      };
+      db.query(
+        `INSERT INTO thread_registry (hash, name, version, manifest, state, trusted_by, found_at)
+         VALUES (?, 'uniswap', '1.0.0', ?, 'installed', 'bundled', ?)`,
+      ).run(relHash, JSON.stringify(manifest), now);
+
+      const hostSign = createHostSignHandler({
+        db: () => db,
+        getProviderForConnection: treasury.getProviderForConnection,
+        invocations: createInvocationRegistry(),
+        fetchImpl: stubFetch,
+      });
+      const provider = hostSign.buildWalletProvider();
+      const scope = { orb_id: orbId, release_hash: relHash, thread: "uniswap" };
+
+      // 1) Proposing an undeclared chain (eip155:10 Optimism) is refused with 4100 and opens NO issue
+      const undeclared = await provider.handle(
+        scope,
+        {
+          scope: "eip155:10",
+          request: {
+            method: "wallet_addEthereumChain",
+            params: [{ chainId: "0xa", chainName: "Optimism", rpcUrls: ["https://mainnet.optimism.io"], nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 } }],
+          },
+        },
+        null,
+      );
+      expect("error" in undeclared && undeclared.error.code).toBe(4100);
+      expect(db.query<{ cnt: number }, []>("SELECT COUNT(*) AS cnt FROM issues WHERE kind = 'network_proposed'").get()?.cnt).toBe(0);
+
+      // 2) Proposing declared Arbitrum opens an issue with threadName/orbName + host_chain view; dismiss declines it cleanly
+      const arbParams = [
+        {
+          chainId: "0xa4b1",
+          chainName: "Arbitrum One",
+          rpcUrls: ["https://arb1.arbitrum.io/rpc"],
+          nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+          blockExplorerUrls: ["https://arbiscan.io"],
+        },
+      ];
+      const p1 = await provider.handle(scope, { scope: "eip155:42161", request: { method: "wallet_addEthereumChain", params: arbParams } }, null);
+      expect("error" in p1 && p1.error.code).toBe(4001);
+      const firstId = db.query<{ id: number }, []>("SELECT id FROM issues WHERE kind = 'network_proposed' AND state = 'open'").get()!.id;
+      const view1 = issueView(db, firstId) as { host_chain?: { configured: boolean; nodes: string[]; guardConfigured: boolean }; payload?: { threadName?: string; orbName?: string } };
+      expect(view1.payload?.threadName).toBe("uniswap");
+      expect(view1.payload?.orbName).toBe("Uni Orb");
+      expect(view1.host_chain?.configured).toBe(true);
+      expect(view1.host_chain?.nodes).toEqual([customRpc]);
+      expect(view1.host_chain?.guardConfigured).toBe(true);
+
+      // Dismissing declines it
+      closeReview(db, firstId, "declined", { kind: "user" });
+      expect(db.query<{ state: string }, [number]>("SELECT state FROM issues WHERE id = ?").get(firstId)?.state).toBe("resolved");
+
+      // Re-proposing opens a fresh issue; approving preserves customRpc & customGuard (never clobbered!)
+      const p2 = await provider.handle(scope, { scope: "eip155:42161", request: { method: "wallet_addEthereumChain", params: arbParams } }, null);
+      expect("error" in p2 && p2.error.code).toBe(4001);
+      const secondId = db.query<{ id: number }, []>("SELECT id FROM issues WHERE kind = 'network_proposed' AND state = 'open'").get()!.id;
+      expect(secondId).not.toBe(firstId);
+
+      await treasury.addAddressNetwork(sec1.id, addr.id, {
+        network: "eip155:42161" as Caip2,
+        gasReserve: "10000000000000000",
+        issueId: secondId,
+      });
+      expect(fetchedUrl).toBe(customRpc);
+      const rowAfter = db
+        .query<{ nodes: string; check_contract: string | null }, []>("SELECT nodes, check_contract FROM chains WHERE caip2 = 'eip155:42161'")
+        .get();
+      expect(JSON.parse(rowAfter?.nodes ?? "[]")).toEqual([customRpc]);
+      expect(rowAfter?.check_contract).toBe(customGuard);
     } finally {
       db.close();
       rmSync(dir, { recursive: true, force: true });

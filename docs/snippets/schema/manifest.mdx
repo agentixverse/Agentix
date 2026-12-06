@@ -127,6 +127,9 @@
         <ResponseField name="standards" type={"(\"eip1559\" | \"eip712\" | \"eip191\" | \"solana\")[]"} required>
           At least one of `eip1559`, `eip712`, `eip191`, `solana`.
         </ResponseField>
+        <ResponseField name="contracts" type={"string[]"}>
+          Optional list of CAIP-2-prefixed contract addresses this thread is allowed to call (e.g. `eip155:8453:0x...`).
+        </ResponseField>
       </Expandable>
     </ResponseField>
     <ResponseField name="credentials" type={"object"}>

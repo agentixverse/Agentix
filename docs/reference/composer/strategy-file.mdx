@@ -13,7 +13,7 @@ Every strategy in Agentix is a single JSON document with `"agentix": 2`. The fil
 | `name` | Yes | `string` (`^[a-z0-9-]+$`) | Lowercase strategy slug. |
 | `directions` | No | `string` | Plain-English strategy intent read by the Scout and displayed in Studio. |
 | `explore` | No | `{ "every": "<duration>" }` \| `"once"` | Mission exploration cadence. |
-| `uses` | Yes | `Record<string, Capability>` | Explicit object-capability handles: `{ "orb": <orb id>, "in_test"?: ... }` or `{ "thread": "<name>", "in_test"?: ... }`. |
+| `uses` | Yes | `Record<string, Capability>` | Explicit object-capability handles: `{ "orb": "<network thread>", "in_test"?: ... }` or `{ "thread": "<name>", "in_test"?: ... }`. May be empty (`{}`) on blank draft templates in Studio before orbs or threads are bound for deployment. |
 | `inputs` | No | `Record<string, InputSpec>` | Read-only parameters: `{ "schema": <JSON Schema>, "by": "fixed" \| "deploy", "default"?: <value> }`. |
 | `rooms` | No | `Record<string, RoomSpec>` | Relative room subscriptions: `{ "from": "<uses-key>", "room": "<pattern>", "assets"?: [...], "last": <int >= 1>, "wake"?: ..., "in_test"?: ... }`. |
 | `tree` | Yes | `Node` | Root node of the fractal strategy tree. |

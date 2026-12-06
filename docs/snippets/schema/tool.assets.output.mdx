@@ -1,0 +1,11 @@
+{/* Made by packages/spec/build.ts from the shape "tool.assets.output". Don't edit: run `bun run build` there. */}
+
+<ResponseField name="items" type={"asset_item[]"} required>
+  Assets matching the request.
+</ResponseField>
+<ResponseField name="next" type={"string | null"} required>
+  Opaque cursor for the next page, or `null` when there are no more items.
+</ResponseField>
+<ResponseField name="as_of" type={"integer"} required>
+  When the returned catalog snapshot was refreshed, in epoch ms.
+</ResponseField>

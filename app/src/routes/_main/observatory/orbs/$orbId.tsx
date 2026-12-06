@@ -16,6 +16,8 @@ import {
   useOrb,
   useOrbBalances,
   useOrbAccount,
+  useOrbNetworks,
+  useRequestOrbNetwork,
   usdNumber,
   useInstanceSecrets,
   instanceSecretsKey,
@@ -25,6 +27,16 @@ import {
   putInstanceSecretRequest,
   type OrbStatement,
 } from "@/api/hooks/use-orbs";
+import { useAssetDisplayOptions } from "@/api/hooks/use-asset-metadata";
+import {
+  NetworkProposalDialog,
+  type HostChainContext,
+  type NetworkProposalData,
+} from "@/components/organisms/network-proposal-card";
+import {
+  formatBaseUnits,
+  resolveAssetDisplay,
+} from "@/utils/asset-display";
 import { ThreadPanel, ThreadSurface } from "@/components/molecules/thread-panel";
 import { useOrbSurfacesStore } from "@/stores/orb-surfaces-store";
 import type { Orb } from "@/types/orb";
@@ -136,11 +148,29 @@ function OrbDetailPage() {
 
   const balances = useOrbBalances(orb && orb.state !== "created" ? orb.id : undefined);
   const venueTotals = useOrbAccount(orb && orb.state !== "created" ? orb.id : undefined);
+  const orbNetworksQuery = useOrbNetworks(orb && orb.state !== "created" ? orb.id : undefined);
+  const requestOrbNetwork = useRequestOrbNetwork(orb?.id);
   const kills = useSectorKills(orb ? orb.sector_id : undefined);
   const missions = useSectorMissions(orb ? orb.sector_id : undefined);
   const deployments = useDeployments(orb ? orb.sector_id : undefined);
   const registry = useThreadRegistry();
   const queryClient = useQueryClient();
+
+  const balanceAssetIds = React.useMemo(() => {
+    if (balances.status !== "ready") return [];
+    return [
+      ...balances.data.balances.map((b) => b.asset),
+      ...(balances.data.positions ?? []).map((p) => p.qty.asset),
+    ];
+  }, [balances]);
+  const assetDisplayOpts = useAssetDisplayOptions(orb?.network, balanceAssetIds);
+
+  const [networkProposalModal, setNetworkProposalModal] = React.useState<{
+    issueId: number;
+    proposal?: NetworkProposalData | null;
+    hostChain?: HostChainContext | null;
+  } | null>(null);
+  const [requestingNetwork, setRequestingNetwork] = React.useState<string | null>(null);
 
   const [activeTab, setActiveTab] = React.useState<OrbTab | null>(null);
   const {
@@ -339,15 +369,47 @@ function OrbDetailPage() {
   const balanceFull = balanceUsd !== null ? formatFullUsd(balanceUsd, false) : undefined;
 
   const holdingRowsRaw = (balances.status === "ready" ? balances.data.balances : []).map((b) => {
-    const ticker = formatAssetName(b.asset);
+    const resolved = resolveAssetDisplay(b.asset, assetDisplayOpts);
+    const ticker = resolved.symbol || formatAssetName(b.asset);
     const amount = Number(fmtScaled(b.amount, b.decimals));
+    const isStable = resolved.isUsdLike || isStableTicker(ticker);
     const usd = b.usd
       ? Number(fmtScaled(b.usd.amount, b.usd.decimals))
-      : isStableTicker(ticker)
+      : isStable
         ? amount
         : null;
-    return { asset: b.asset, ticker, amount, usd, unpriced: b.unpriced };
+    const sublabel = resolved.networkLabel
+      ? resolved.name && resolved.name !== ticker
+        ? `${resolved.name} · ${resolved.networkLabel}`
+        : resolved.networkLabel
+      : assetMeta(ticker).name;
+    return { asset: b.asset, ticker, sublabel, isStable, amount, usd, unpriced: b.unpriced };
   });
+  const orbNetworks = orbNetworksQuery.data?.networks ?? [];
+  const enabledNetworkNames = orbNetworks.filter((n) => n.enabled).map((n) => n.name);
+  const handleRequestNetwork = async (network: string, pendingIssueId: number | null) => {
+    if (pendingIssueId != null) {
+      setNetworkProposalModal({ issueId: pendingIssueId });
+      return;
+    }
+    setRequestingNetwork(network);
+    try {
+      const res = await requestOrbNetwork.mutateAsync(network);
+      if (res.status === "approved") {
+        toast.success(`${network} is already enabled on ${orb.name}.`);
+      } else if (res.issue_id != null) {
+        setNetworkProposalModal({
+          issueId: res.issue_id,
+          proposal: res.proposal ?? null,
+          hostChain: res.host_chain ?? null,
+        });
+      }
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, `Could not request ${network}.`));
+    } finally {
+      setRequestingNetwork(null);
+    }
+  };
   const holdingsTotal = holdingRowsRaw.some((h) => h.usd !== null)
     ? holdingRowsRaw.reduce((sum, h) => sum + (h.usd ?? 0), 0)
     : null;
@@ -457,6 +519,7 @@ function OrbDetailPage() {
             </h1>
             <p className="mt-0.5 font-mono text-xs text-muted-foreground/80">
               {networkThreadName}
+              {enabledNetworkNames.length > 0 ? ` · ${enabledNetworkNames.join(", ")}` : ""}
               {orb.address ? ` · ${orb.address.slice(0, 6)}…${orb.address.slice(-4)}` : ""}
               {orb.state === "archived" ? " · archived" : ""}
             </p>
@@ -593,21 +656,21 @@ function OrbDetailPage() {
                     renderRow={(h) => (
                       <li
                         title={h.asset}
-                        className="flex items-center gap-3 rounded-lg px-2 py-1.5 transition-colors hover:bg-sidebar-accent/40"
+                        className="flex min-w-0 items-center gap-3 rounded-lg px-2 py-1.5 transition-colors hover:bg-sidebar-accent/40"
                       >
                         <AssetGlyph ticker={h.ticker} />
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-[13px] font-semibold text-foreground">{h.ticker}</p>
                           <p className="truncate text-[11px] text-muted-foreground/75">
-                            {assetMeta(h.ticker).name}
+                            {h.sublabel}
                           </p>
                         </div>
-                        <div className="shrink-0 text-right">
-                          <p className="font-mono text-xl leading-tight font-bold tracking-tight text-foreground tabular-nums">
+                        <div className="min-w-0 max-w-[52%] shrink-0 text-right">
+                          <p className="truncate font-mono text-xl leading-tight font-bold tracking-tight text-foreground tabular-nums">
                             {h.usd !== null ? formatFullUsd(h.usd) : formatTokenAmount(h.amount)}
                           </p>
-                          <p className="font-mono text-[11px] text-muted-foreground/75 tabular-nums">
-                            {h.usd !== null && !isStableTicker(h.ticker)
+                          <p className="truncate font-mono text-[11px] text-muted-foreground/75 tabular-nums">
+                            {h.usd !== null && !h.isStable
                               ? `${formatTokenAmount(h.amount)} ${h.ticker}`
                               : h.usd === null
                                 ? h.unpriced
@@ -626,20 +689,89 @@ function OrbDetailPage() {
                     <SectionLabel>Positions</SectionLabel>
                     <ul className="-mx-2 mt-2.5 flex flex-col gap-0.5">
                       {balances.data.positions!.map((p, i) => {
-                        const ticker = formatAssetName(p.qty.asset);
+                        const resolved = resolveAssetDisplay(p.qty.asset, assetDisplayOpts);
+                        const ticker = resolved.symbol || formatAssetName(p.qty.asset);
                         return (
                           <li
                             key={i}
-                            className="flex items-center gap-3 rounded-lg px-2 py-1.5 transition-colors hover:bg-sidebar-accent/40"
+                            className="flex min-w-0 items-center gap-3 rounded-lg px-2 py-1.5 transition-colors hover:bg-sidebar-accent/40"
                           >
                             <AssetGlyph ticker={ticker} />
                             <div className="min-w-0 flex-1">
                               <p className="truncate text-[13px] font-semibold text-foreground">{ticker}</p>
-                              <p className="text-[11px] text-muted-foreground/75 capitalize">{p.side}</p>
+                              <p className="truncate text-[11px] text-muted-foreground/75 capitalize">
+                                {p.side}{resolved.networkLabel ? ` · ${resolved.networkLabel}` : ""}
+                              </p>
                             </div>
                             <p className="shrink-0 font-mono text-xl leading-tight font-bold tracking-tight text-foreground tabular-nums">
                               {formatTokenAmount(Number(fmtScaled(String(p.qty.amount), p.qty.decimals)))}
                             </p>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                ) : null}
+                {orbNetworks.length > 0 ? (
+                  <div className="mt-6" data-testid="orb-networks-section">
+                    <SectionLabel>Networks</SectionLabel>
+                    <ul className="-mx-2 mt-2.5 flex flex-col gap-1">
+                      {orbNetworks.map((net) => {
+                        const reserveText = net.gasReserve
+                          ? formatBaseUnits(net.gasReserve, net.nativeDecimals, net.nativeSymbol)
+                          : null;
+                        const busyThis = requestingNetwork === net.network;
+                        return (
+                          <li
+                            key={net.network}
+                            data-testid={`orb-network-row-${net.network}`}
+                            className="flex min-w-0 items-center justify-between gap-2 rounded-lg px-2 py-1.5 transition-colors hover:bg-sidebar-accent/40"
+                          >
+                            <div className="flex min-w-0 items-center gap-2">
+                              <span
+                                className={cn(
+                                  "size-2 shrink-0 rounded-full",
+                                  net.enabled
+                                    ? "bg-emerald-500"
+                                    : net.pendingIssueId != null
+                                      ? "bg-amber-500"
+                                      : "bg-muted-foreground/40",
+                                )}
+                              />
+                              <div className="min-w-0">
+                                <p className="truncate text-[13px] font-medium text-foreground">{net.name}</p>
+                                <p className="truncate font-mono text-[10.5px] text-muted-foreground/75">
+                                  {net.enabled
+                                    ? reserveText
+                                      ? `${reserveText} reserve`
+                                      : "Enabled"
+                                    : net.pendingIssueId != null
+                                      ? "Pending your approval"
+                                      : "Available on " + networkThreadName}
+                                </p>
+                              </div>
+                            </div>
+                            {net.enabled ? (
+                              <span className="shrink-0 font-mono text-[10.5px] text-emerald-600 dark:text-emerald-400">
+                                Active
+                              </span>
+                            ) : orb.state !== "archived" ? (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant={net.pendingIssueId != null ? "default" : "outline"}
+                                className="h-7 shrink-0 text-xs cursor-pointer"
+                                disabled={busyThis}
+                                data-testid={`enable-network-${net.network}`}
+                                onClick={() => void handleRequestNetwork(net.network, net.pendingIssueId)}
+                              >
+                                {busyThis
+                                  ? "Requesting…"
+                                  : net.pendingIssueId != null
+                                    ? "Review"
+                                    : "Enable"}
+                              </Button>
+                            ) : null}
                           </li>
                         );
                       })}
@@ -1011,6 +1143,17 @@ function OrbDetailPage() {
           {threadPane}
         </RightPane>
       ) : null}
+
+      <NetworkProposalDialog
+        open={networkProposalModal !== null}
+        onOpenChange={(o) => {
+          if (!o) setNetworkProposalModal(null);
+        }}
+        sectorId={orb.sector_id}
+        issueId={networkProposalModal?.issueId ?? null}
+        proposal={networkProposalModal?.proposal}
+        hostChain={networkProposalModal?.hostChain}
+      />
 
       <ArchiveOrbDialog
         orbId={orb.id}

@@ -414,6 +414,74 @@ describe("parseMissionChartFeeds", () => {
     expect(feeds[0]!.resolvedThread).toBe("paper-net");
     expect(feeds[0]!.label).toBe("SOL/USDC · 5m");
   });
+
+  it("never routes an exploring Uniswap mission with truncated trading_pair to binance-testnet", () => {
+    const baseWeth = "erc20:eip155:8453:0x4200000000000000000000000000000000000006";
+    const baseUsdc = "erc20:eip155:8453:0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
+    const uniswapRelease: ThreadRelease = {
+      ...THREADS[0]!,
+      hash: "h-uniswap",
+      name: "uniswap",
+      version: "1.0.0",
+      state: "installed",
+      kind: "network",
+      capabilities: { market_data: { intervals: ["1m", "5m", "15m", "1h", "4h", "1d"] } },
+      custody: "wallet",
+    };
+    const uniswapOrb: Orb = {
+      ...PAPER_ORB,
+      id: 2,
+      name: "Uniswapverse",
+      network: "uniswap",
+      sector_id: 3,
+      state: "connected",
+      threads: [{ id: 3, name: "uniswap", release_hash: "h-uniswap", role: "network", state: "attached" }],
+    };
+    const exploringTrade = {
+      ...makeTrade({
+        orb_id: null as unknown as number,
+        trading_pair: "0x4200…0006/0x8335…2913",
+        journal: [],
+      }),
+      interval: "1m",
+      resolved_assets: [baseWeth, baseUsdc],
+    } as unknown as TradeDetail;
+
+    // Before orbs/deployment load: must return [] instead of guessing binance-testnet
+    const whileLoading = parseMissionChartFeeds({
+      trade: exploringTrade,
+      deployment: null,
+      threads: [
+        { ...THREADS[0]!, name: "binance-testnet", capabilities: { simulated: true, market_data: { intervals: ["1m", "5m"] } } },
+        uniswapRelease,
+      ],
+      orbs: [],
+    });
+    expect(whileLoading).toEqual([]);
+
+    // Once sector orbs load (even without deployment_id): resolves to uniswap with canonical assets and clean label
+    const loaded = parseMissionChartFeeds({
+      trade: exploringTrade,
+      deployment: null,
+      threads: [
+        { ...THREADS[0]!, name: "binance-testnet", capabilities: { simulated: true, market_data: { intervals: ["1m", "5m"] } } },
+        uniswapRelease,
+      ],
+      orbs: [uniswapOrb],
+      assetOpts: {
+        meta: {
+          [baseWeth]: { asset: baseWeth, symbol: "WETH", name: "Wrapped Ether", decimals: 18, network: "eip155:8453" },
+          [baseUsdc]: { asset: baseUsdc, symbol: "USDC", name: "USD Coin", decimals: 6, network: "eip155:8453" },
+        },
+      },
+    });
+    expect(loaded).toHaveLength(1);
+    expect(loaded[0]!.resolvedThread).toBe("uniswap");
+    expect(loaded[0]!.orbId).toBe(2);
+    expect(loaded[0]!.assets).toEqual([baseWeth, baseUsdc]);
+    expect(loaded[0]!.pairLabel).toBe("WETH/USDC");
+    expect(loaded[0]!.label).toBe("WETH/USDC · 1m");
+  });
 });
 
 describe("marketBarsQueryFn HTML guard", () => {

@@ -1,0 +1,8 @@
+{/* Made by packages/spec/build.ts from the shape "tool.add-network.output". Don't edit: run `bun run build` there. */}
+
+<ResponseField name="network" type={"string"} required>
+  CAIP-2 network identifier that was checked or proposed.
+</ResponseField>
+<ResponseField name="status" type={"\"approved\" | \"proposed\""} required>
+  `approved` when the network is already active on this orb; `proposed` when the thread called `wallet_addEthereumChain` and opened a pending owner approval.
+</ResponseField>

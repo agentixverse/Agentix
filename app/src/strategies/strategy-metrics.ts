@@ -12,6 +12,7 @@ import {
 } from "@/components/strategy-builder/types";
 import type { Orb } from "@/types/orb";
 import { formatAssetName } from "@/utils/format-asset";
+import { formatPairDisplay, type AssetDisplayOptions } from "@/utils/asset-display";
 import { filterRelevantKills } from "@/utils/kill-scope";
 import { holdsPosition } from "@/utils/mission-state";
 
@@ -220,6 +221,7 @@ export function describeProtectionPosture(posture: ProtectionPosture): string {
 export function extractPairLabel(
   doc: StrategyDoc,
   fallbackAssets?: readonly string[],
+  assetDisplay?: AssetDisplayOptions,
 ): string | null {
   const fromInputs = (() => {
     const inputs = doc.inputs;
@@ -228,20 +230,23 @@ export function extractPairLabel(
       inputs.pair ??
       Object.values(inputs).find((inp) => inp?.schema?.type === "assets");
     if (pairInput && Array.isArray(pairInput.default) && pairInput.default.length >= 2) {
-      return pairInput.default.map((a) => formatAssetName(String(a))).filter(Boolean);
+      return pairInput.default.map(String).filter(Boolean);
     }
     return null;
   })();
 
-  const assets =
+  const rawAssets =
     fromInputs && fromInputs.length >= 2
       ? fromInputs
       : fallbackAssets && fallbackAssets.length >= 2
-        ? fallbackAssets.map((a) => formatAssetName(a)).filter(Boolean)
+        ? fallbackAssets.map(String).filter(Boolean)
         : null;
 
-  if (!assets || assets.length < 2) return null;
-  return `${assets[0]}/${assets[1]}`;
+  if (!rawAssets || rawAssets.length < 2) return null;
+  const formatted = formatPairDisplay(rawAssets, { ...assetDisplay, separator: "/" });
+  if (formatted) return formatted;
+  const fallback = rawAssets.slice(0, 2).map((a) => formatAssetName(a, assetDisplay)).filter(Boolean);
+  return fallback.length >= 2 ? `${fallback[0]}/${fallback[1]}` : null;
 }
 
 export function extractIntervalLabel(
@@ -271,7 +276,7 @@ export function formatExploreLabel(explore: StrategyDoc["explore"]): string | nu
 export function summarizeStrategyDoc(
   raw: unknown,
   fallbackName = "untitled-strategy",
-  opts?: { assets?: readonly string[]; interval?: string },
+  opts?: { assets?: readonly string[]; interval?: string; assetDisplay?: AssetDisplayOptions },
 ): StrategyDocSummary {
   const hasFile = raw !== null && raw !== undefined && raw !== "";
   const doc = hasFile
@@ -292,10 +297,10 @@ export function summarizeStrategyDoc(
   return {
     doc,
     rawName: doc.name,
-    displayName: formatStrategyName(doc.name),
+    displayName: doc.tree?.title?.trim() || formatStrategyName(doc.name),
     venueThread: tradeCap?.thread || null,
     mode: tradeCap?.mode ?? "spot",
-    pairLabel: extractPairLabel(doc, opts?.assets),
+    pairLabel: extractPairLabel(doc, opts?.assets, opts?.assetDisplay),
     intervalLabel: extractIntervalLabel(doc, opts?.interval),
     exploreLabel: formatExploreLabel(doc.explore),
     protectionPosture: posture,
@@ -413,6 +418,7 @@ export function buildStrategyCatalog(
   deployments: readonly HostDeployment[],
   orbs: readonly Orb[],
   trades: readonly StrategyTradeLike[],
+  assetDisplay?: AssetDisplayOptions,
 ): StrategyCatalog {
   const v2Templates = templates.filter((t) => isAgentixV2File(t.file));
   const running: StrategyDeploymentItem[] = [];
@@ -437,6 +443,7 @@ export function buildStrategyCatalog(
     const summary = summarizeStrategyDoc(d.file ?? template?.file ?? null, fallbackName, {
       assets: d.assets,
       interval: d.interval,
+      assetDisplay,
     });
     const metrics = computeStrategyMetrics(trades, {
       strategyName: rawName ?? template?.name ?? null,
@@ -467,7 +474,7 @@ export function buildStrategyCatalog(
     .map((t) => ({
       kind: "template",
       template: t,
-      summary: summarizeStrategyDoc(t.file, t.name),
+      summary: summarizeStrategyDoc(t.file, t.name, { assetDisplay }),
       targetId: String(t.template_id),
     }));
 
@@ -508,8 +515,9 @@ export function buildUnifiedStrategyList(
   orbs: readonly Orb[],
   trades: readonly StrategyTradeLike[],
   kills: readonly SectorKill[] = [],
+  assetDisplay?: AssetDisplayOptions,
 ): UnifiedStrategyItem[] {
-  const catalog = buildStrategyCatalog(templates, deployments, orbs, trades);
+  const catalog = buildStrategyCatalog(templates, deployments, orbs, trades, assetDisplay);
   const all: UnifiedStrategyItem[] = [
     ...catalog.running,
     ...catalog.library,

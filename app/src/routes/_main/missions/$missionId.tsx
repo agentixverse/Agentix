@@ -66,15 +66,18 @@ import { MissionInspector } from "@/components/organisms/mission-inspector";
 import { buildPaneSurfaces } from "@/components/organisms/mission-pane-drawer";
 import { SurfacePanel, type Surface } from "@/components/organisms/surface-panel";
 import { ThreadSurface } from "@/components/molecules/thread-panel";
+import { useAssetDisplayOptions } from "@/api/hooks/use-asset-metadata";
 import { useDeployments } from "@/api/hooks/use-deployments";
 import { useThreadRegistry } from "@/api/hooks/use-thread-registry";
 import type { Orb } from "@/types/orb";
 import { useMissionSurfacesStore } from "@/stores/mission-surfaces-store";
 import { useRedirectOnForeignSector } from "@/hooks/use-sector-scope";
 import { detectTradeMode } from "@/modes/registry";
+import { resolveNetRealized } from "@/modes/spot/ledger";
 import { useMissionPanelsStore } from "@/stores/mission-panels-store";
 import type { PaneContext } from "@/types/widgets-and-panes";
 import { cn } from "@/utils";
+import { formatPairDisplay, type AssetDisplayOptions } from "@/utils/asset-display";
 
 export const Route = createFileRoute("/_main/missions/$missionId")({
   component: MissionDetailPage,
@@ -84,10 +87,12 @@ function CollapsedRefusalGroup({
   entryType,
   reason,
   entries,
+  assetDisplay,
 }: {
   entryType: string;
   reason: string;
   entries: JournalEntry[];
+  assetDisplay?: AssetDisplayOptions;
 }) {
   const [expanded, setExpanded] = useState(false);
   const label = entryType.endsWith(".failed") ? "Failed" : "Refused";
@@ -121,7 +126,7 @@ function CollapsedRefusalGroup({
       {expanded && (
         <div className="space-y-3 border-t border-amber-500/20 px-3 py-3">
           {entries.map((entry) => (
-            <JournalEntryCard key={entry.id} entry={entry} />
+            <JournalEntryCard key={entry.id} entry={entry} assetDisplay={assetDisplay} />
           ))}
         </div>
       )}
@@ -139,11 +144,17 @@ function MissionDetailPage() {
   const tradeState = useTradeDetails(tradeId);
   const trade = tradeState.status === "ready" ? tradeState.data : null;
   const isCurrentTrade = trade?.id === tradeId;
-  const isLive = isCurrentTrade && (trade.mission_state === "live" || trade.mission_state === "exploring");
+  const hasClosedEntry =
+    isCurrentTrade && (trade.journal ?? []).some((e) => e.type === "mission.closed");
+  const isLive =
+    isCurrentTrade &&
+    !hasClosedEntry &&
+    (trade.mission_state === "live" || trade.mission_state === "exploring");
   // The live tape stays on while the mission is exploring, live or closing —
   // the close event arrives on it, so closing must keep the stream open.
   const isStreaming =
     isCurrentTrade &&
+    !hasClosedEntry &&
     (trade.mission_state === "exploring" ||
       trade.mission_state === "live" ||
       trade.mission_state === "closing");
@@ -172,25 +183,7 @@ function MissionDetailPage() {
     openSurface,
     back: backSurface,
   } = useMissionSurfacesStore();
-  // The panel opens by itself on a live mission, unless it was closed this
-  // session (the latch resets per mission).
-  const surfacesClosedRef = useRef(false);
-  const surfacesOpenRef = useRef(surfacesOpen);
-  useEffect(() => {
-    surfacesOpenRef.current = surfacesOpen;
-  }, [surfacesOpen]);
-  useEffect(() => {
-    surfacesClosedRef.current = false;
-  }, [tradeId]);
-  useEffect(() => {
-    if (isLive && !surfacesClosedRef.current && !surfacesOpenRef.current) {
-      openSurface("live-strategy");
-    }
-  }, [isLive, openSurface]);
-  const closeSurfaces = () => {
-    surfacesClosedRef.current = true;
-    setSurfacesOpen(false);
-  };
+  const closeSurfaces = () => setSurfacesOpen(false);
 
   // The deployment this mission belongs to, from the sector deployments list
   // (resolved as the live-strategy pane resolves it); missions don't name theirs.
@@ -199,6 +192,18 @@ function MissionDetailPage() {
   const missionDeployment = useMemo(() => {
     if (trade?.deployment_id != null) {
       return deployments.find((d) => d.id === trade.deployment_id) ?? null;
+    }
+    const strategyName = (trade as { strategy_name?: string | null } | undefined)?.strategy_name;
+    if (strategyName) {
+      const byName = deployments.find((d) => {
+        if (!d.file) return false;
+        try {
+          return (JSON.parse(d.file) as { name?: string }).name === strategyName;
+        } catch {
+          return false;
+        }
+      });
+      if (byName) return byName;
     }
     if (trade?.folder_name) {
       return deployments.find((d) => d.file === trade.folder_name) ?? null;
@@ -237,6 +242,45 @@ function MissionDetailPage() {
     }
   }, [missionDeployment?.file]);
   const registry = useThreadRegistry();
+  // Resolve human-readable token symbols & network names from the mission's orb/strategy threads.
+  const missionAssetThreads = useMemo(() => {
+    const names = new Set<string>(usesNames);
+    for (const q of orbQueries) {
+      if (q.data?.network) names.add(q.data.network);
+      for (const t of q.data?.threads ?? []) {
+        if (t.state === "attached" && t.name) names.add(t.name);
+      }
+    }
+    return [...names];
+  }, [usesNames, orbQueries]);
+  const missionRawAssetIds = useMemo(() => {
+    const ids: Array<string | null | undefined> = [
+      ...(trade?.assets ?? []),
+      trade?.trading_pair,
+      trade?.base_asset,
+      trade?.quote_asset,
+    ];
+    for (const e of trade?.journal ?? []) {
+      const c = e.content as unknown as {
+        assets?: unknown;
+        fee?: { asset?: string } | null;
+        moved?: Array<{ asset?: string }> | null;
+        trade?: { spot?: { assets?: string[] } };
+      };
+      if (Array.isArray(c?.assets)) {
+        for (const a of c.assets) if (typeof a === "string") ids.push(a);
+      }
+      if (Array.isArray(c?.trade?.spot?.assets)) {
+        for (const a of c.trade.spot.assets) if (typeof a === "string") ids.push(a);
+      }
+      if (c?.fee?.asset) ids.push(c.fee.asset);
+      if (Array.isArray(c?.moved)) {
+        for (const m of c.moved) if (m?.asset) ids.push(m.asset);
+      }
+    }
+    return ids;
+  }, [trade]);
+  const missionAssetDisplay = useAssetDisplayOptions(missionAssetThreads, missionRawAssetIds);
   // "Look now" wakes the scout as any chat does — hidden when no model is set
   // (app/screens.7); /ready's `agents` part is the model's status.
   const ready = useQuery({
@@ -492,7 +536,7 @@ function MissionDetailPage() {
   }));
   const surfaces: Surface[] = [...paneSurfaces, ...threadSurfaces];
   const isInternalTelemetry = (e: JournalEntry) => {
-    if (e.type === "agent.read") return true;
+    if (e.type === "agent.read" || e.type === "block.moved") return true;
     if (e.type === "scout.answered") {
       const c = e.content as unknown as { changed?: unknown[]; refused?: unknown[] };
       return !c?.changed?.length && !c?.refused?.length;
@@ -503,6 +547,12 @@ function MissionDetailPage() {
   const visibleEntries = showToolReads
     ? allEntries
     : allEntries.filter((e) => !isInternalTelemetry(e));
+  const displayPair =
+    formatPairDisplay(
+      trade.assets?.length ? trade.assets : trade.trading_pair,
+      missionAssetDisplay,
+    ) || null;
+  const concludedRealized = resolveNetRealized(trade, allEntries);
 
   return (
     <div
@@ -526,6 +576,7 @@ function MissionDetailPage() {
         panel={
           <MissionChartDrawer
             trade={trade}
+            deployment={missionDeployment}
             journalEntries={allEntries}
             isConcluded={!isLive}
             stopLoss={stopLoss}
@@ -557,17 +608,22 @@ function MissionDetailPage() {
                 <>
                   {collapseConsecutiveRefusals(visibleEntries).map((item) =>
                     item.kind === "single" ? (
-                      <JournalEntryCard key={item.entry.id} entry={item.entry} />
+                      <JournalEntryCard
+                        key={item.entry.id}
+                        entry={item.entry}
+                        assetDisplay={missionAssetDisplay}
+                      />
                     ) : (
                       <CollapsedRefusalGroup
                         key={item.id}
                         entryType={item.entryType}
                         reason={item.reason}
                         entries={item.entries}
+                        assetDisplay={missionAssetDisplay}
                       />
                     ),
                   )}
-                  {isLive && <MissionLiveCard trade={trade} />}
+                  {isLive && <MissionLiveCard trade={trade} assetDisplay={missionAssetDisplay} />}
                 </>
               )}
 
@@ -708,8 +764,10 @@ function MissionDetailPage() {
                     {/* Quiet footer strip under composer */}
                     <div className="flex items-center justify-between gap-3 px-1.5 pt-2 text-[11px] text-muted-foreground">
                       <div className="flex items-center gap-2 min-w-0">
-                        {trade.trading_pair && (
-                          <span className="font-mono text-[11px]">{trade.trading_pair}</span>
+                        {displayPair && (
+                          <span className="truncate font-mono text-[11px]" title={displayPair}>
+                            {displayPair}
+                          </span>
                         )}
                       </div>
                       <StrategyAttribution trade={trade} className="shrink-0" />
@@ -719,9 +777,9 @@ function MissionDetailPage() {
                   /* Codex / ChatGPT-style floating glass notice card for concluded missions */
                   <div className="flex flex-wrap items-center gap-3.5 rounded-2xl border border-border/75 bg-card/80 px-4 py-3.5 shadow-lg backdrop-blur-xl">
                     <div className="grid size-8 shrink-0 place-items-center rounded-full bg-muted/60 text-muted-foreground">
-                      {trade.realized != null && trade.realized > 0 ? (
+                      {concludedRealized != null && concludedRealized > 0 ? (
                         <CheckCircle2 className="size-4 text-emerald-500" />
-                      ) : trade.realized != null && trade.realized < 0 ? (
+                      ) : concludedRealized != null && concludedRealized < 0 ? (
                         <AlertTriangle className="size-4 text-destructive" />
                       ) : (
                         <CircleMinus className="size-4 text-muted-foreground" />
@@ -733,28 +791,29 @@ function MissionDetailPage() {
                         <p className="text-sm font-medium text-foreground">
                           Mission concluded
                         </p>
-                        {trade.realized != null && (
+                        {concludedRealized != null && (
                           <span
                             className={cn(
                               "font-mono text-xs font-medium tabular-nums",
-                              trade.realized > 0
+                              concludedRealized > 0
                                 ? "text-emerald-500"
-                                : trade.realized < 0
+                                : concludedRealized < 0
                                   ? "text-destructive"
                                   : "text-muted-foreground",
                             )}
                           >
-                            {trade.realized > 0 ? "+" : ""}${trade.realized.toFixed(2)}
+                            {concludedRealized > 0 ? "+" : concludedRealized < 0 ? "-" : ""}$
+                            {Math.abs(concludedRealized).toFixed(2)}
                           </span>
                         )}
                       </div>
-                      <p className="mt-0.5 text-xs text-muted-foreground">
+                      <p className="mt-0.5 truncate text-xs text-muted-foreground">
                         {missionSummary ? (
                           <span data-testid="concluded-mission-summary">{missionSummary}</span>
                         ) : (
                           <>
                             Read-only archive transcript
-                            {trade.trading_pair ? ` · ${trade.trading_pair}` : ""}.
+                            {displayPair ? ` · ${displayPair}` : ""}.
                           </>
                         )}
                       </p>
@@ -843,6 +902,7 @@ function MissionDetailPage() {
                 stopLoss={stopLoss}
                 takeProfit={takeProfit}
                 journalEntries={allEntries}
+                assetDisplay={missionAssetDisplay}
                 hiddenToolReadCount={hiddenCount}
                 showToolReads={showToolReads}
                 onToggleToolReads={setShowToolReads}
@@ -901,9 +961,15 @@ function MissionDetailPage() {
 // entries.tsx's ONE map. `entryOldType` teaches its switches the new type
 // names; anything unmapped keeps its own name and hits the old default
 // (Clock). drawEntry still supplies the words.
-function JournalEntryCard({ entry }: { entry: JournalEntry }) {
+function JournalEntryCard({
+  entry,
+  assetDisplay,
+}: {
+  entry: JournalEntry;
+  assetDisplay?: AssetDisplayOptions;
+}) {
   const e = entry as unknown as JournalEntryDrawn;
-  const drawn = drawEntry(e);
+  const drawn = drawEntry(e, assetDisplay);
   const oldType = entryOldType(entry.type);
   const confidence = (e.content as { confidence?: unknown }).confidence;
 

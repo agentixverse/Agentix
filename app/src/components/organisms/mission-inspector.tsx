@@ -10,6 +10,7 @@ import {
   Wallet,
 } from "lucide-react";
 
+import { useAssetDisplayOptions } from "@/api/hooks/use-asset-metadata";
 import { useOrbBalances, useOrbs } from "@/api/hooks/use-orbs";
 import type { JournalEntry, TradeDetail } from "@/api/types";
 import { Skeleton } from "@/components/atoms/skeleton";
@@ -19,6 +20,7 @@ import { getModeModule } from "@/modes/registry";
 import type { TradeMode } from "@/modes/types";
 import type { Orb } from "@/types/orb";
 import { cn } from "@/utils";
+import { formatPairDisplay, type AssetDisplayOptions } from "@/utils/asset-display";
 
 const EASE_OUT = [0.23, 1, 0.32, 1] as const;
 
@@ -70,46 +72,55 @@ function resolveMissionOrbIds(trade: TradeDetail, journalEntries: JournalEntry[]
 /**
  * Compact live account block for a single orb attached to the mission.
  * Displays mode-appropriate keys:
- * - Spot: Balance / Available / In orders
+ * - Spot: Balance / Cash / In orders + readable holdings
  * - Margin / Perp / Future / Option: Balance / Equity / Margin / Free margin / Margin Level (%)
  */
 function OrbAccountBlock({
   orb,
   mode,
+  restingOrderCount,
 }: {
   orb: Orb;
   mode: TradeMode;
+  restingOrderCount: number;
 }) {
   const balancesState = useOrbBalances(orb.id);
   const statement = balancesState.status === "ready" ? balancesState.data : null;
+  const orbDisplay = useAssetDisplayOptions(
+    orb.network,
+    (statement?.balances ?? []).map((b) => b.asset),
+  );
 
   let totalUsd = 0;
-  let availableUsd = 0;
+  let cashUsd = 0;
   let hasUsdPricing = false;
   let primaryQuoteAsset: string | null = null;
 
   if (statement) {
     for (const b of statement.balances) {
       const qty = parseAtomicQty({ amount: b.amount, decimals: b.decimals }) ?? 0;
+      const usdLike = isUsdLikeAsset(b.asset, orbDisplay);
       if (b.usd) {
         const usdVal = parseAtomicQty(b.usd) ?? 0;
         totalUsd += usdVal;
         hasUsdPricing = true;
-        if (isUsdLikeAsset(b.asset)) {
-          availableUsd += usdVal;
+        if (usdLike) {
+          cashUsd += usdVal;
           primaryQuoteAsset ??= b.asset;
         }
-      } else if (isUsdLikeAsset(b.asset)) {
+      } else if (usdLike) {
         totalUsd += qty;
-        availableUsd += qty;
+        cashUsd += qty;
         hasUsdPricing = true;
         primaryQuoteAsset ??= b.asset;
       }
     }
   }
 
-  const inOrdersUsd = Math.max(0, totalUsd - availableUsd);
+  // Spot wallets hold idle native gas (ETH/SOL) and spot tokens that are NOT resting in orders.
+  // Never compute `inOrders = total - cash`, which falsely labels ETH gas as "In orders".
   const marginMode = isMarginMode(mode);
+  const inOrdersUsd = marginMode ? Math.max(0, totalUsd - cashUsd) : 0;
 
   // For margin/perp/MT5 orbs, derive Equity / Margin / Free margin / Margin Level (%) from statement
   const balanceVal = hasUsdPricing ? totalUsd : null;
@@ -121,6 +132,11 @@ function OrbAccountBlock({
     equityVal != null && marginVal != null && marginVal > 0
       ? (equityVal / marginVal) * 100
       : null;
+
+  const nonZeroBalances = (statement?.balances ?? []).filter((b) => {
+    const qty = parseAtomicQty({ amount: b.amount, decimals: b.decimals }) ?? 0;
+    return qty > 1e-12;
+  });
 
   return (
     <div
@@ -146,28 +162,28 @@ function OrbAccountBlock({
         </div>
       ) : marginMode ? (
         <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[10px]">
-          <div className="flex items-center justify-between gap-1">
-            <span className="text-muted-foreground">Balance</span>
-            <span className="font-mono tabular-nums text-foreground">
-              {balanceVal != null ? formatQuoteAmount(balanceVal, primaryQuoteAsset) : "—"}
+          <div className="flex min-w-0 items-center justify-between gap-1">
+            <span className="shrink-0 text-muted-foreground">Balance</span>
+            <span className="truncate font-mono tabular-nums text-foreground">
+              {balanceVal != null ? formatQuoteAmount(balanceVal, primaryQuoteAsset, { display: orbDisplay }) : "—"}
             </span>
           </div>
-          <div className="flex items-center justify-between gap-1">
-            <span className="text-muted-foreground">Equity</span>
-            <span className="font-mono tabular-nums text-foreground">
-              {equityVal != null ? formatQuoteAmount(equityVal, primaryQuoteAsset) : "—"}
+          <div className="flex min-w-0 items-center justify-between gap-1">
+            <span className="shrink-0 text-muted-foreground">Equity</span>
+            <span className="truncate font-mono tabular-nums text-foreground">
+              {equityVal != null ? formatQuoteAmount(equityVal, primaryQuoteAsset, { display: orbDisplay }) : "—"}
             </span>
           </div>
-          <div className="flex items-center justify-between gap-1">
-            <span className="text-muted-foreground">Margin</span>
-            <span className="font-mono tabular-nums text-foreground/85">
-              {marginVal != null ? formatQuoteAmount(marginVal, primaryQuoteAsset) : "—"}
+          <div className="flex min-w-0 items-center justify-between gap-1">
+            <span className="shrink-0 text-muted-foreground">Margin</span>
+            <span className="truncate font-mono tabular-nums text-foreground/85">
+              {marginVal != null ? formatQuoteAmount(marginVal, primaryQuoteAsset, { display: orbDisplay }) : "—"}
             </span>
           </div>
-          <div className="flex items-center justify-between gap-1">
-            <span className="text-muted-foreground">Free margin</span>
-            <span className="font-mono tabular-nums text-foreground/85">
-              {freeMarginVal != null ? formatQuoteAmount(freeMarginVal, primaryQuoteAsset) : "—"}
+          <div className="flex min-w-0 items-center justify-between gap-1">
+            <span className="shrink-0 text-muted-foreground">Free margin</span>
+            <span className="truncate font-mono tabular-nums text-foreground/85">
+              {freeMarginVal != null ? formatQuoteAmount(freeMarginVal, primaryQuoteAsset, { display: orbDisplay }) : "—"}
             </span>
           </div>
           <div className="col-span-2 flex items-center justify-between gap-1 pt-0.5 border-t border-border/30">
@@ -189,31 +205,32 @@ function OrbAccountBlock({
           <div className="flex items-center justify-between gap-2">
             <span className="text-muted-foreground">Balance</span>
             <span className="font-mono tabular-nums font-medium text-foreground">
-              {balanceVal != null ? formatQuoteAmount(balanceVal, primaryQuoteAsset) : "—"}
+              {balanceVal != null ? formatQuoteAmount(balanceVal, "fiat:usd", { display: orbDisplay }) : "—"}
             </span>
           </div>
           <div className="flex items-center justify-between gap-2">
-            <span className="text-muted-foreground">Available</span>
+            <span className="text-muted-foreground">Cash</span>
             <span className="font-mono tabular-nums text-foreground/85">
-              {hasUsdPricing ? formatQuoteAmount(availableUsd, primaryQuoteAsset) : "—"}
+              {hasUsdPricing ? formatQuoteAmount(cashUsd, "fiat:usd", { display: orbDisplay }) : "—"}
             </span>
           </div>
           <div className="flex items-center justify-between gap-2">
             <span className="text-muted-foreground">In orders</span>
             <span className="font-mono tabular-nums text-foreground/85">
-              {hasUsdPricing ? formatQuoteAmount(inOrdersUsd, primaryQuoteAsset) : "—"}
+              {restingOrderCount > 0 ? `${restingOrderCount} resting` : "$0.00"}
             </span>
           </div>
-          {statement && statement.balances.length > 0 && !hasUsdPricing && (
-            <div className="flex flex-wrap gap-1 pt-0.5">
-              {statement.balances.slice(0, 3).map((b) => {
+          {nonZeroBalances.length > 0 && (
+            <div className="flex flex-wrap gap-1 pt-1 border-t border-border/30">
+              {nonZeroBalances.slice(0, 4).map((b) => {
                 const qty = parseAtomicQty({ amount: b.amount, decimals: b.decimals });
                 return (
                   <span
                     key={b.asset}
-                    className="rounded bg-muted/60 px-1.5 py-0.5 font-mono text-[10px] text-foreground/80"
+                    className="max-w-full truncate rounded bg-muted/60 px-1.5 py-0.5 font-mono text-[10px] text-foreground/80"
+                    title={b.asset}
                   >
-                    {qty != null ? qty.toFixed(qty >= 1 ? 2 : 4) : "0"} {assetSymbol(b.asset)}
+                    {qty != null ? qty.toFixed(qty >= 1 ? 2 : 4) : "0"} {assetSymbol(b.asset, orbDisplay)}
                   </span>
                 );
               })}
@@ -239,6 +256,7 @@ export function MissionInspector({
   stopLoss,
   takeProfit,
   journalEntries,
+  assetDisplay,
   hiddenToolReadCount,
   showToolReads,
   onToggleToolReads,
@@ -255,6 +273,7 @@ export function MissionInspector({
   stopLoss?: number | null;
   takeProfit?: number | null;
   journalEntries: JournalEntry[];
+  assetDisplay?: AssetDisplayOptions;
   hiddenToolReadCount: number;
   showToolReads: boolean;
   onToggleToolReads: (show: boolean) => void;
@@ -277,6 +296,21 @@ export function MissionInspector({
       ? sectorOrbs.filter((o) => missionOrbIds.includes(o.id))
       : sectorOrbs.slice(0, 2);
 
+  // Fallback metadata resolution if caller didn't supply `assetDisplay`
+  const fallbackDisplay = useAssetDisplayOptions(
+    assetDisplay ? [] : attachedOrbs.map((o) => o.network),
+    assetDisplay
+      ? []
+      : [...(trade.assets ?? []), trade.trading_pair, trade.base_asset, trade.quote_asset],
+  );
+  const effectiveAssetDisplay = assetDisplay ?? fallbackDisplay;
+  const marketLabel = formatPairDisplay(
+    trade.assets?.length ? trade.assets : trade.trading_pair,
+    { ...effectiveAssetDisplay, showNetwork: true },
+  );
+  const defaultVenue = attachedOrbs[0]?.network ?? null;
+  const restingOrderCount = (trade.actions ?? []).filter((a) => a.state === "resting").length;
+
   return (
     <motion.div
       initial={{ opacity: 0, width: 0 }}
@@ -292,14 +326,17 @@ export function MissionInspector({
         >
           {/* Section 1: Mission metadata — [Icon] [Name] [Data] */}
           <div className="p-3 space-y-2 text-xs">
-            {trade.trading_pair && (
+            {marketLabel && (
               <div className="flex items-center justify-between gap-2">
-                <span className="flex items-center gap-2 text-muted-foreground">
+                <span className="flex items-center gap-2 text-muted-foreground shrink-0">
                   <CandlestickChart className="size-3.5 shrink-0" />
                   <span>Market</span>
                 </span>
-                <span className="font-mono text-[11px] font-medium text-foreground">
-                  {trade.trading_pair}
+                <span
+                  className="truncate font-mono text-[11px] font-medium text-foreground min-w-0"
+                  title={marketLabel}
+                >
+                  {marketLabel}
                 </span>
               </div>
             )}
@@ -424,7 +461,12 @@ export function MissionInspector({
                   >
                     <div className="mt-2 space-y-2">
                       {attachedOrbs.map((orb) => (
-                        <OrbAccountBlock key={orb.id} orb={orb} mode={modeModule.mode} />
+                        <OrbAccountBlock
+                          key={orb.id}
+                          orb={orb}
+                          mode={modeModule.mode}
+                          restingOrderCount={restingOrderCount}
+                        />
                       ))}
                     </div>
                   </motion.div>
@@ -440,6 +482,8 @@ export function MissionInspector({
             journalEntries={journalEntries}
             stopLoss={stopLoss}
             takeProfit={takeProfit}
+            assetDisplay={effectiveAssetDisplay}
+            defaultVenue={defaultVenue}
           />
         </aside>
       </div>

@@ -33,6 +33,8 @@ export interface SimulationResult {
   /** Asset address -> net inflow (positive = received by account). */
   inflows: Record<string, bigint>;
   approvals?: SimulationApprovalEvent[];
+  /** Sum of simulated gasUsed across calls, when reported by the node. */
+  gasUsed?: bigint;
 }
 
 export type ChainAsset =

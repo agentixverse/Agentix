@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "tool.add-network.input.schema.json",
+  "title": "add_network, input",
+  "type": "object",
+  "properties": {
+    "network": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]+:[a-zA-Z0-9-]+$",
+      "description": "CAIP-2 network identifier the owner is requesting this orb's thread to add (e.g. `eip155:42161`)."
+    }
+  },
+  "required": [
+    "network"
+  ],
+  "additionalProperties": false
+}

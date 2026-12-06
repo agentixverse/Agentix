@@ -1,18 +1,25 @@
+import {
+  formatPairDisplay,
+  resolveAssetDisplay,
+  type AssetDisplayOptions,
+} from "@/utils/asset-display";
+
 /**
- * Human-friendly asset and pair formatting.
- * Maps wire asset IDs like `paper:sol`, `paper:usdc`, `fiat:usd`, `binance:SOL`,
- * `truemarkets:ETH`, `x:ETH` to clean uppercase symbols (`SOL`, `USDC`, `USD`, `ETH`).
+ * Human-friendly asset and pair formatting backed by `asset-display.ts` (Step 12.8g).
+ * Resolves symbols from thread `assets` metadata + host `chains`, with clean shortened
+ * address fallback for unknown on-chain IDs and uppercase symbol stripping for venue coins.
  */
-export function formatAssetName(id: string | null | undefined): string {
-  if (!id) return "";
-  const trimmed = id.trim();
-  if (!trimmed) return "";
-  const idx = trimmed.indexOf(":");
-  const raw = idx >= 0 ? trimmed.slice(idx + 1) : trimmed;
-  return raw.toUpperCase();
+export function formatAssetName(
+  id: string | null | undefined,
+  opts?: AssetDisplayOptions,
+): string {
+  return resolveAssetDisplay(id, opts).symbol;
 }
 
-export function formatPair(assets: readonly string[] | null | undefined): string {
+export function formatPair(
+  assets: readonly string[] | null | undefined,
+  opts?: AssetDisplayOptions & { separator?: string; showNetwork?: boolean },
+): string {
   if (!assets || assets.length === 0) return "";
-  return assets.map(formatAssetName).filter(Boolean).join(" / ");
+  return formatPairDisplay(assets, { separator: " / ", ...opts });
 }

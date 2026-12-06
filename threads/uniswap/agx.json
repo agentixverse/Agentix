@@ -1,0 +1,50 @@
+{
+  "name": "uniswap",
+  "version": "1.0.0",
+  "author": "agentix",
+  "display_name": "Uniswap",
+  "description": "Spot swaps across Base and Arbitrum via Uniswap v3 SwapRouter02.",
+  "icon": "icon.svg",
+  "categories": ["chain"],
+  "license": "MIT",
+  "offline": false,
+  "network": { "id": "uniswap", "custody": "wallet" },
+  "hosts": [
+    "https://tokens.uniswap.org",
+    "https://api.geckoterminal.com",
+    "https://mainnet.base.org",
+    "https://basescan.org",
+    "https://arb1.arbitrum.io",
+    "https://arbiscan.io"
+  ],
+  "permissions": ["wallet", "store", "storage::isolated"],
+  "account": "Trades spot tokens on Base and Arbitrum via Uniswap v3 SwapRouter02 using the orb's connected wallet. Pool swap fees apply per tier (0.01%–1%) and gas is paid in ETH.",
+  "capabilities": {
+    "market_data": {
+      "intervals": ["1m", "5m", "15m", "1h", "4h", "1d"],
+      "history_days": 180,
+      "quotes": true,
+      "sized_quotes": true
+    },
+    "instruments": { "kinds": ["spot"] },
+    "trade": { "spot": { "order_types": ["market"] } },
+    "statement": { "fees": false },
+    "sign": {
+      "chains": ["eip155:8453", "eip155:42161"],
+      "standards": ["eip1559"],
+      "contracts": [
+        "eip155:8453:0x2626664c2603336E57B271c5C0b26F421741e481",
+        "eip155:42161:0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45"
+      ]
+    }
+  },
+  "ui": {
+    "connect": {
+      "html": "ui/connect.html",
+      "title": "Connect Uniswap"
+    },
+    "card": { "html": "ui/card.html", "title": "Uniswap" },
+    "orb": { "html": "ui/orb.html", "title": "Uniswap" }
+  },
+  "listens": [{ "room": "clock.5s", "last": 1 }]
+}

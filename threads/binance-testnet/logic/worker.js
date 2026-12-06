@@ -7,7 +7,7 @@
  * its store and serving `bars` from it. Its quotes, statement and order reports go out on `clock.5s`.
  */
 import { thread, publish, publishError, Says, record, recorded, assetsOfWord, barItem, barList, keep, keptBars } from "agentix:thread";
-import { assetOf, barsFrom, changedTradeSymbols, clockTickAt, coinOf, createClockBackoff, instrumentOf, orderRequest, reportFrom, reportFromOco, statementFrom, symbolOf, units, whyFrom } from "./binance.js";
+import { DECIMALS, assetOf, barsFrom, changedTradeSymbols, clockTickAt, coinOf, createClockBackoff, instrumentOf, orderRequest, reportFrom, reportFromOco, statementFrom, symbolOf, units, whyFrom } from "./binance.js";
 
 const HOST = "https://testnet.binance.vision";
 const STREAM = "https://stream.testnet.binance.vision";
@@ -78,8 +78,90 @@ async function exchangeInfo() {
 }
 const symbolInfo = async (symbol) => (await exchangeInfo()).find((s) => s.symbol === symbol) ?? null;
 
-async function instruments() {
-  return (await exchangeInfo()).map(instrumentOf).filter(Boolean);
+async function instruments(input) {
+  const list = (await exchangeInfo()).map(instrumentOf).filter(Boolean);
+  if (input && Array.isArray(input.assets)) {
+    const [a, b] = input.assets.map(String);
+    return list.find((i) => i.assets[0] === a && i.assets[1] === b) ?? null;
+  }
+  return list;
+}
+
+// The asset catalog (Decision 73): every coin exchangeInfo names, venue-custody, so no network and no logo.
+// Binance writes every coin in DECIMALS, so the catalog does too. Kept in the store for a day, and served
+// from there when Binance can't be reached.
+const ASSETS_STORE_KEY = "assets:binance-testnet:v1";
+const ASSETS_TTL_MS = 24 * 3600 * 1000;
+const byAsset = (a, b) => (a.asset < b.asset ? -1 : a.asset > b.asset ? 1 : 0);
+
+function assetsFromSymbols(symbols) {
+  const coins = new Map();
+  for (const s of symbols ?? []) {
+    for (const coin of [s.baseAsset, s.quoteAsset]) {
+      if (typeof coin === "string" && coin && !coins.has(coin)) {
+        coins.set(coin, { asset: assetOf(coin), network: null, symbol: coin, name: coin, decimals: DECIMALS, logo: null });
+      }
+    }
+  }
+  return [...coins.values()].sort(byAsset);
+}
+
+function pageAssets(all, { network, assets, query, after, limit } = {}) {
+  const as_of = Date.now();
+  if (network != null && String(network) !== "") return { items: [], next: null, as_of };
+  let items = [...all].sort(byAsset);
+  if (Array.isArray(assets) && assets.length) {
+    const wanted = [...new Set(assets.map(String))];
+    const found = new Map(items.map((i) => [i.asset, i]));
+    items = wanted.filter((id) => found.has(id)).map((id) => found.get(id));
+  }
+  if (typeof query === "string" && query.trim() !== "") {
+    const q = query.trim().toLowerCase();
+    items = items.filter((i) => [i.symbol, i.name, i.asset].some((f) => String(f).toLowerCase().includes(q)));
+  }
+  const rawLim = Number(limit);
+  const lim = Number.isFinite(rawLim) && rawLim > 0 ? Math.min(200, Math.floor(rawLim)) : 50;
+  const start = Math.max(0, Number(after) || 0);
+  const page = items.slice(start, start + lim);
+  return { items: page, next: start + page.length < items.length ? String(start + page.length) : null, as_of };
+}
+
+async function storedAssets(store) {
+  if (!store) return null;
+  try {
+    const { value } = await store.read(ASSETS_STORE_KEY);
+    const parsed = value ? JSON.parse(value) : null;
+    return parsed && Array.isArray(parsed.items) && typeof parsed.as_of === "number" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+async function storeAssets(store, items, as_of) {
+  if (!store) return;
+  try {
+    for (let tries = 0; tries < 10; tries++) {
+      const { version } = await store.read(ASSETS_STORE_KEY);
+      if (await store.put(ASSETS_STORE_KEY, JSON.stringify({ items, as_of }), version)) return;
+    }
+  } catch {
+    // The catalog cache is best-effort; a miss just costs the next fetch.
+  }
+}
+
+async function assets(input, env) {
+  const stored = await storedAssets(env?.store);
+  if (stored && Date.now() - stored.as_of < ASSETS_TTL_MS) {
+    return { ...pageAssets(stored.items, input), as_of: stored.as_of };
+  }
+  try {
+    const items = assetsFromSymbols(await exchangeInfo());
+    await storeAssets(env?.store, items, Date.now());
+    return pageAssets(items, input);
+  } catch (e) {
+    if (!stored) throw e;
+    return { ...pageAssets(stored.items, input), as_of: stored.as_of };
+  }
 }
 
 let bookTickerCache = null;
@@ -433,7 +515,8 @@ async function onClock(env, at) {
 
 export default thread({
   serves: {
-    instruments: () => instruments(),
+    assets: (input, env) => assets(input, env),
+    instruments: (input) => instruments(input),
     quote: (input) => quote(input, Date.now()),
     quotes: (input, env) => quotes(input, Date.now(), env),
     depth: (input) => depth(input, Date.now()),

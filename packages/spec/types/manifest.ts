@@ -233,6 +233,10 @@ export interface Manifest {
        * @minItems 1
        */
       standards: ["eip1559" | "eip712" | "eip191" | "solana", ...("eip1559" | "eip712" | "eip191" | "solana")[]];
+      /**
+       * Optional list of CAIP-2-prefixed contract addresses this thread is allowed to call (e.g. `eip155:8453:0x...`).
+       */
+      contracts?: string[];
     };
     /**
      * The secrets it needs from the user.

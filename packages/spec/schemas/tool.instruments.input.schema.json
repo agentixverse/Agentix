@@ -2,7 +2,33 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "tool.instruments.input.schema.json",
   "type": "object",
-  "properties": {},
+  "properties": {
+    "assets": {
+      "description": "Optional asset list to resolve a single instrument on demand.",
+      "$ref": "#/$defs/asset_list"
+    }
+  },
   "additionalProperties": false,
-  "title": "instruments, input"
+  "title": "instruments, input",
+  "$defs": {
+    "__schema0": {
+      "readOnly": true,
+      "type": "array",
+      "items": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "$ref": "#/$defs/asset_list"
+          }
+        ]
+      }
+    },
+    "asset_list": {
+      "title": "A list of assets",
+      "description": "Each place an asset's full name, or a list of them, as the mode's shape says.",
+      "$ref": "#/$defs/__schema0"
+    }
+  }
 }

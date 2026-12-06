@@ -58,6 +58,7 @@ export type MissionListRow = {
   asks_user: boolean;
   strategy_name?: string | null;
   pair?: string | null;
+  assets?: string[];
 };
 
 /** What GET /missions/:id's `figures` carries (H-S1): host-priced USD sums and the entry price. */
@@ -78,11 +79,31 @@ const INTERVAL_MS: Record<string, number> = {
   "1w": 7 * 24 * 60 * 60_000,
 };
 
-function formatPairFromAssets(assets: unknown): string | null {
+function formatAssetShort(raw: string, chainNativeByCaip2?: ReadonlyMap<string, string>): string {
+  const s = raw.trim();
+  const nativeMatch = s.match(/^native:((?:eip155|solana):[^:]+)$/i);
+  if (nativeMatch) {
+    const caip2 = nativeMatch[1]!.toLowerCase().startsWith("eip155:") ? nativeMatch[1]!.toLowerCase() : nativeMatch[1]!;
+    return chainNativeByCaip2?.get(caip2) ?? (caip2.startsWith("solana:") ? "SOL" : "ETH");
+  }
+  const erc20Match = s.match(/^erc20:(eip155:\d+):(0x[0-9a-fA-F]{40})$/i);
+  if (erc20Match) {
+    const addr = erc20Match[2]!;
+    return `${addr.slice(0, 6)}…${addr.slice(-4)}`;
+  }
+  const splMatch = s.match(/^spl:(solana:[^:]+):([^:]+)$/i);
+  if (splMatch) {
+    const mint = splMatch[2]!;
+    return mint.length > 10 ? `${mint.slice(0, 4)}…${mint.slice(-4)}` : mint;
+  }
+  return s.replace(/^[^:]+:/, "").toUpperCase();
+}
+
+function formatPairFromAssets(assets: unknown, chainNativeByCaip2?: ReadonlyMap<string, string>): string | null {
   if (!Array.isArray(assets) || assets.length < 2) return null;
   return assets
     .slice(0, 2)
-    .map((a) => String(a).replace(/^[^:]+:/, "").toUpperCase())
+    .map((a) => formatAssetShort(String(a), chainNativeByCaip2))
     .join("/");
 }
 
@@ -176,9 +197,18 @@ function extractEntrySteps(tree: unknown, missionState: string): MissionPipeline
 export function missionHeartbeat(
   db: Database,
   mission: { id: number; deployment_id?: number | null; state: string; assets?: unknown },
-): MissionHeartbeat {
+): MissionHeartbeat & { resolved_assets?: string[] } {
+  const chainNativeByCaip2 = new Map(
+    db
+      .query<{ caip2: string; native: string }, []>("SELECT caip2, native FROM chains")
+      .all()
+      .map((r) => [r.caip2.toLowerCase(), r.native]),
+  );
   let strategy_name: string | null = null;
-  let pair: string | null = formatPairFromAssets(mission.assets);
+  let resolvedAssets: string[] = Array.isArray(mission.assets)
+    ? mission.assets.map(String).filter(Boolean)
+    : [];
+  let pair: string | null = formatPairFromAssets(resolvedAssets, chainNativeByCaip2);
   let interval: string | null = null;
   let last_checked_at: number | null = null;
   let waiting_on: MissionWaitingOn | null = null;
@@ -217,7 +247,8 @@ export function missionHeartbeat(
               doc.inputs.pair ??
               Object.values(doc.inputs).find((inp) => inp.schema?.type === "assets");
             if (pairInput && Array.isArray(pairInput.default)) {
-              pair = formatPairFromAssets(pairInput.default);
+              resolvedAssets = pairInput.default.map(String).filter(Boolean);
+              pair = formatPairFromAssets(resolvedAssets, chainNativeByCaip2);
             }
           }
           if (!interval && doc.rooms) {
@@ -270,7 +301,16 @@ export function missionHeartbeat(
       ? Math.ceil(now / ms) * ms
       : null;
 
-  return { strategy_name, pair, interval, last_checked_at, next_check_at, waiting_on, steps };
+  return {
+    strategy_name,
+    pair,
+    interval,
+    last_checked_at,
+    next_check_at,
+    waiting_on,
+    steps,
+    ...(resolvedAssets.length > 0 ? { resolved_assets: resolvedAssets } : {}),
+  };
 }
 
 type Mission = {
@@ -496,7 +536,21 @@ export async function missionsOfSector(db: Database, sectorId: number, valuation
           break;
         }
       }
-      const hb = missionHeartbeat(db, m);
+      const AssetsCarrier = z.object({ assets: z.array(z.string()) });
+      const actionAssets = tradesOf(db, m.id)
+        .map((a) => {
+          const tradeObj = a.trade && typeof a.trade === "object" ? a.trade : null;
+          if (!tradeObj) return [];
+          for (const val of Object.values(tradeObj)) {
+            const parsed = AssetsCarrier.safeParse(val);
+            if (parsed.success && parsed.data.assets.length >= 2) {
+              return parsed.data.assets;
+            }
+          }
+          return [];
+        })
+        .find((arr) => arr.length >= 2);
+      const hb = missionHeartbeat(db, { ...m, ...(actionAssets ? { assets: actionAssets } : {}) });
       return {
         id: m.id,
         state: m.state,
@@ -511,6 +565,7 @@ export async function missionsOfSector(db: Database, sectorId: number, valuation
         asks_user,
         strategy_name: hb.strategy_name,
         pair: hb.pair,
+        ...(hb.resolved_assets?.length ? { assets: hb.resolved_assets } : {}),
       } satisfies MissionListRow;
     })
   );

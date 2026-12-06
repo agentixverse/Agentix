@@ -170,6 +170,15 @@ export interface Trade {
    */
   base_asset: string | null;
   quote_asset: string | null;
+  /** Canonical asset IDs on the mission (`[base, quote]`), when supplied by the host. */
+  assets?: string[];
+  /** Valuation figures computed by `GET /missions/:id` (realized/unrealized/fees in USD). */
+  figures?: {
+    avg_entry?: { amount: string; asset: string; decimals: number } | null;
+    unrealized_usd?: { amount: string; asset: string; decimals: number } | null;
+    realized_usd?: { amount: string; asset: string; decimals: number } | null;
+    fees_usd?: { amount: string; asset: string; decimals: number } | null;
+  };
   summary: string | null;
   created_at: string;
   updated_at: string;

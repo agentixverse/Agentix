@@ -622,7 +622,7 @@ export function createTrading(deps: {
   // ── sending ────────────────────────────────────────────────────────────────
   // `sent` is written first, so a crash can never hide something that already left. After that,
   // only a report can say what happened: no reply is `unknown`, never `failed`.
-  async function send(actionId: string, opts?: { skipNeedsYou?: boolean; overrideMinOut?: string }) {
+  async function send(actionId: string, opts?: { skipNeedsYou?: boolean; overrideMinOut?: string; overrideMaxIn?: string }) {
     const d = db();
     const a = getAction(d, actionId)!;
     if (a.state !== "requested") return;
@@ -701,12 +701,22 @@ export function createTrading(deps: {
           getLastKnownQuote: (asset, maxAgeMs, nowMs) => deps.valuation.lastKnownPriceOf(asset, { orbId: a.orb_id, maxAgeMs, now: nowMs }),
         });
         if (opts?.overrideMinOut !== undefined) {
+          let maxInStr: string;
+          if (isBaseQtyBuy) {
+            const rawMaxIn = opts.overrideMaxIn?.trim();
+            if (!rawMaxIn || !/^\d+$/.test(rawMaxIn) || BigInt(rawMaxIn) === 0n) {
+              throw new Refusal(400, "max_in_required");
+            }
+            maxInStr = rawMaxIn;
+          } else {
+            maxInStr = inAmount.toString();
+          }
           persistActionLimits(d, a.id, {
             chain: orbChain,
             account: walletAcct.address,
             recipient: walletAcct.address,
             in_asset: resolveChainAssetAddress(inAsset),
-            max_in: (isBaseQtyBuy ? 0n : inAmount).toString(),
+            max_in: maxInStr,
             out_asset: resolveChainAssetAddress(outAsset),
             min_out: opts.overrideMinOut,
             expiry: Math.floor((Date.now() + 120_000) / 1000),
@@ -1819,7 +1829,7 @@ export function createTrading(deps: {
     },
 
     /** Approve a `needs_you:*` action, skipping only the "needs you" decision and sending it. */
-    async approveAction(actionId: string, opts?: { min_out?: string }) {
+    async approveAction(actionId: string, opts?: { min_out?: string; max_in?: string }) {
       const d = db();
       const a = getAction(d, actionId);
       if (!a) throw new Refusal(404, `no action ${actionId}`);
@@ -1827,17 +1837,25 @@ export function createTrading(deps: {
         throw new Refusal(409, `action ${actionId} is not waiting for approval`);
       }
       let overrideMinOut: string | undefined;
+      let overrideMaxIn: string | undefined;
       if (a.reason === "needs_you:unpriced_token") {
         const raw = opts?.min_out?.trim();
         if (!raw) throw new Refusal(400, "min_out_required");
         if (!/^\d+$/.test(raw)) throw new Refusal(400, "min_out must be a base-unit integer string");
         if (BigInt(raw) === 0n) throw new Refusal(400, "min_out_zero");
         overrideMinOut = raw;
+        if (opts?.max_in !== undefined) {
+          const rawMaxIn = opts.max_in.trim();
+          if (!/^\d+$/.test(rawMaxIn) || BigInt(rawMaxIn) === 0n) {
+            throw new Refusal(400, "max_in must be a positive base-unit integer string");
+          }
+          overrideMaxIn = rawMaxIn;
+        }
       }
       d.transaction(() => {
         resolveIssueByKey(d, `needs_you:${actionId}`);
       }).immediate();
-      await send(actionId, { skipNeedsYou: true, overrideMinOut });
+      await send(actionId, { skipNeedsYou: true, overrideMinOut, overrideMaxIn });
       return getAction(d, actionId)!;
     },
 

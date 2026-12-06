@@ -382,6 +382,48 @@ const INSTRUMENTS = Object.keys(BASE_PRICES)
     tick_size: "0.000001",
   }));
 
+// The asset catalog (Decision 73): every coin named above, venue-custody, so no network and no logo.
+// Decimals match the instruments: bases are written in 18, the paper dollar in 6.
+const ASSET_NAMES = { ETH: "Ethereum", SOL: "Solana", USDC: "USD Coin", WBTC: "Wrapped Bitcoin" };
+const ASSETS = Object.keys(BASE_PRICES).map((symbol) => ({
+  asset: `paper:${symbol.toLowerCase()}`,
+  network: null,
+  symbol,
+  name: ASSET_NAMES[symbol] ?? symbol,
+  decimals: symbol === "USDC" ? 6 : 18,
+  logo: null,
+}));
+
+const byAsset = (a, b) => (a.asset < b.asset ? -1 : a.asset > b.asset ? 1 : 0);
+
+/** One page of the catalog: network, exact assets, query, then after/limit. Venue-custody: any network is none. */
+function assetsPage({ network, assets, query, after, limit } = {}) {
+  const as_of = Date.now();
+  if (network != null && String(network) !== "") return { items: [], next: null, as_of };
+  let items = [...ASSETS].sort(byAsset);
+  if (Array.isArray(assets) && assets.length) {
+    const wanted = [...new Set(assets.map(String))];
+    const found = new Map(items.map((i) => [i.asset, i]));
+    items = wanted.filter((id) => found.has(id)).map((id) => found.get(id));
+  }
+  if (typeof query === "string" && query.trim() !== "") {
+    const q = query.trim().toLowerCase();
+    items = items.filter((i) => [i.symbol, i.name, i.asset].some((f) => String(f).toLowerCase().includes(q)));
+  }
+  const rawLim = Number(limit);
+  const lim = Number.isFinite(rawLim) && rawLim > 0 ? Math.min(200, Math.floor(rawLim)) : 50;
+  const start = Math.max(0, Number(after) || 0);
+  const page = items.slice(start, start + lim);
+  return { items: page, next: start + page.length < items.length ? String(start + page.length) : null, as_of };
+}
+
+/** One instrument for a 2-part asset list, or null when this thread has no such list. */
+function instrumentOfAssets(assets) {
+  if (!Array.isArray(assets) || assets.length !== 2) return null;
+  const [a, b] = assets.map(String);
+  return INSTRUMENTS.find((i) => i.assets[0] === a && i.assets[1] === b) ?? null;
+}
+
 // One asset in an address: a symbol, or an asset by its full name. The paper dollar and USD are worth
 // a dollar, and everything else follows the canonical coherent tape.
 function paperSymbol(raw) {
@@ -447,7 +489,8 @@ const market = marketRooms({
 
 export default thread({
   serves: {
-    instruments: () => INSTRUMENTS,
+    assets: (input) => assetsPage(input),
+    instruments: (input) => (input && Array.isArray(input.assets) ? instrumentOfAssets(input.assets) : INSTRUMENTS),
     quote: ({ assets, at }) => quoteOf(assets, at),
     quotes: (input) => quotesOf(input),
     bars: async (input, env) => ({ items: (await bars(input, env)).map(({ time, visible_at, body }) => ({ time, ...(visible_at !== undefined ? { visible_at } : {}), body })).reverse(), simulated: true }),

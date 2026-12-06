@@ -62,7 +62,7 @@ describe("spot mode ledger grouping & net realized math", () => {
     const groups = groupSpotTrades(fills);
     expect(groups).toHaveLength(1);
     const g = groups[0]!;
-    expect(g.pair).toBe("SOLUSDC");
+    expect(g.pair).toBe("SOL/USDC");
     expect(g.grossInQuote!).toBeCloseTo(0.55098, 3);
     expect(g.feesInQuote!).toBeCloseTo(0.41903, 3);
     expect(g.netInQuote!).toBeCloseTo(0.131951, 5);
@@ -97,9 +97,9 @@ describe("spot mode ledger grouping & net realized math", () => {
 
     const groups = groupSpotTrades(extractSpotFills(entries, null));
     expect(groups).toHaveLength(2);
-    expect(groups[0]!.pair).toBe("SOLUSDC");
+    expect(groups[0]!.pair).toBe("SOL/USDC");
     expect(groups[0]!.exitPrice).toBe(210);
-    expect(groups[1]!.pair).toBe("ETHUSDC");
+    expect(groups[1]!.pair).toBe("ETH/USDC");
     expect(groups[1]!.exitPrice).toBeNull();
   });
 
@@ -134,7 +134,7 @@ describe("spot mode ledger grouping & net realized math", () => {
     const groups = groupSpotTrades(extractSpotFills(entries, null));
     expect(groups).toHaveLength(1);
     const g = groups[0]!;
-    expect(g.pair).toBe("SOLUSDC");
+    expect(g.pair).toBe("SOL/USDC");
     expect(g.venue).toBe("paper");
     expect(g.qty).toBe(2);
     expect(g.entryPrice).toBeCloseTo(202, 5);
@@ -175,9 +175,9 @@ describe("spot mode ledger grouping & net realized math", () => {
     const groups = groupSpotTrades(extractSpotFills(entries, null));
     expect(groups).toHaveLength(3);
     expect(groups.map((g) => `${g.pair}@${g.venue}`)).toEqual([
-      "SOLUSDC@paper",
-      "SOLUSDC@binance",
-      "ETHUSDC@paper",
+      "SOL/USDC@paper",
+      "SOL/USDC@binance",
+      "ETH/USDC@paper",
     ]);
     expect(groups[0]!.legs).toHaveLength(2);
     expect(groups[1]!.legs).toHaveLength(1);
@@ -187,5 +187,90 @@ describe("spot mode ledger grouping & net realized math", () => {
   test("formatQuoteAmount respects non-USD quote assets instead of hardcoding $", () => {
     expect(formatQuoteAmount(0.1319, "paper:usdc", { signed: true })).toBe("+$0.13");
     expect(formatQuoteAmount(-0.0025, "binance:btc", { signed: true })).toBe("-0.002500 BTC");
+  });
+
+  test("12.8h: on-chain DEX swap preserves ETH gas fee in true asset, uses venue (never 'erc20'), and resolves multi-leg realized", () => {
+    const WETH = "erc20:eip155:8453:0x4200000000000000000000000000000000000006";
+    const USDC = "erc20:eip155:8453:0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
+    const ETH_GAS = "native:eip155:8453";
+    const displayOpts = {
+      meta: {
+        [WETH]: { symbol: "WETH", name: "Wrapped Ether", decimals: 18 },
+        [USDC]: { symbol: "USDC", name: "USD Coin", decimals: 6 },
+      },
+      chains: [{ caip2: "eip155:8453", name: "Base", native: "ETH" }],
+    };
+
+    const entries: JournalEntry[] = [
+      makeFill(101, 1_700_000_000_000, {
+        assets: [WETH, USDC],
+        trade: { spot: { assets: [WETH, USDC], side: "buy", type: "market" } },
+        qty: { amount: "10000000000000000", asset: WETH, decimals: 18 },
+        price: "2500",
+        fee: { amount: "200000000000000", asset: ETH_GAS, decimals: 18 },
+        moved: [
+          { amount: "10000000000000000", asset: WETH, decimals: 18 },
+          { amount: "-25000000", asset: USDC, decimals: 6 },
+          { amount: "-200000000000000", asset: ETH_GAS, decimals: 18 },
+        ],
+      }),
+      makeFill(102, 1_700_000_060_000, {
+        assets: [WETH, USDC],
+        trade: { spot: { assets: [WETH, USDC], side: "sell", type: "market" } },
+        qty: { amount: "10000000000000000", asset: WETH, decimals: 18 },
+        price: "2498",
+        fee: { amount: "149000000000000", asset: ETH_GAS, decimals: 18 },
+        moved: [
+          { amount: "-10000000000000000", asset: WETH, decimals: 18 },
+          { amount: "24980000", asset: USDC, decimals: 6 },
+          { amount: "-149000000000000", asset: ETH_GAS, decimals: 18 },
+        ],
+      }),
+    ];
+
+    const fills = extractSpotFills(entries, null, {
+      defaultVenue: "uniswap",
+      assetDisplay: displayOpts,
+    });
+    expect(fills).toHaveLength(2);
+    expect(fills[0]!.pair).toBe("WETH/USDC");
+    expect(fills[0]!.venue).toBe("uniswap");
+    expect(fills[0]!.feeInQuote).toBeNull();
+    expect(fills[0]!.fee).toEqual({ asset: ETH_GAS, amount: 0.0002 });
+
+    const groups = groupSpotTrades(fills);
+    expect(groups).toHaveLength(1);
+    expect(groups[0]!.venue).toBe("uniswap");
+    expect(groups[0]!.feesInQuote).toBeNull();
+    expect(groups[0]!.feesByAsset).toHaveLength(1);
+    expect(groups[0]!.feesByAsset[0]!.asset).toBe(ETH_GAS);
+    expect(groups[0]!.feesByAsset[0]!.amount).toBeCloseTo(0.000349, 6);
+    expect(formatQuoteAmount(-groups[0]!.feesByAsset[0]!.amount, ETH_GAS, { display: displayOpts })).toBe("-0.000349 ETH");
+
+    // Prefers host figures.realized_usd when present
+    const realizedWithFigures = resolveNetRealized(
+      {
+        id: 10,
+        realized: null,
+        assets: [WETH, USDC],
+        figures: { realized_usd: { amount: "-89000000", asset: "fiat:usd", decimals: 8 } },
+      } as unknown as TradeDetail,
+      entries,
+    );
+    expect(realizedWithFigures!).toBeCloseTo(-0.89, 5);
+
+    // Falls back to quote-asset net when base is flat and valuation figures are absent
+    const realizedOffline = resolveNetRealized(
+      { id: 10, realized: null, assets: [WETH, USDC] } as unknown as TradeDetail,
+      entries,
+    );
+    expect(realizedOffline!).toBeCloseTo(-0.02, 5);
+
+    // Returns null while position is still open (base asset not flat)
+    const realizedOpen = resolveNetRealized(
+      { id: 10, realized: null, assets: [WETH, USDC] } as unknown as TradeDetail,
+      [entries[0]!],
+    );
+    expect(realizedOpen).toBeNull();
   });
 });

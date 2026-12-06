@@ -363,6 +363,8 @@ function toBatchReceipt(
     blockHash?: string;
     blockNumber?: string;
     gasUsed?: string;
+    effectiveGasPrice?: string;
+    l1Fee?: string;
     transactionHash?: string;
   } | null,
   fallbackTxHash: Hex,
@@ -374,6 +376,8 @@ function toBatchReceipt(
     blockHash: r.blockHash ?? "0x0",
     blockNumber: r.blockNumber ?? "0x0",
     gasUsed: r.gasUsed ?? "0x0",
+    ...(r.effectiveGasPrice ? { effectiveGasPrice: r.effectiveGasPrice } : {}),
+    ...(r.l1Fee ? { l1Fee: r.l1Fee } : {}),
     transactionHash: r.transactionHash ?? fallbackTxHash,
   };
 }
@@ -502,11 +506,18 @@ export function createHostSignHandler(deps: HostSignHandlerDeps) {
     request: WalletSignRequest,
   ): Promise<WalletSignResult> {
     const db = requireDb();
-    const reqChainId =
-      request.kind === "send_calls" && request.chainId
-        ? Number.parseInt(request.chainId, 16)
-        : ctx.chainId;
-    const chain: Caip2 = `eip155:${Number.isFinite(reqChainId) ? reqChainId : ctx.chainId}`;
+    let chainId = ctx.chainId;
+    if (request.kind === "send_calls" && request.chainId) {
+      const parsed = Number.parseInt(request.chainId, 16);
+      if (!Number.isFinite(parsed) || parsed !== ctx.chainId) {
+        throw new WalletSignRefused(
+          "chain_mismatch",
+          `requested chainId ${request.chainId} (${parsed}) does not match invocation chainId ${ctx.chainId}`,
+        );
+      }
+      chainId = parsed;
+    }
+    const chain: Caip2 = `eip155:${chainId}`;
 
     const chainType = chain.split(":")[0] ?? "eip155";
     const waRow = db
@@ -586,6 +597,12 @@ export function createHostSignHandler(deps: HostSignHandlerDeps) {
           .get(actionId);
         if (!row) return null;
         const storedLimits = readActionLimits(db, actionId);
+        if (storedLimits && storedLimits.chain !== chain) {
+          throw new WalletSignRefused(
+            "chain_mismatch",
+            `signing chain ${chain} does not match action limits chain ${storedLimits.chain}`,
+          );
+        }
         let riskReducing = row.kind === "close" || row.kind === "stop" || row.kind === "cancel";
         if (!riskReducing && row.kind === "trade") {
           try {
@@ -642,7 +659,7 @@ export function createHostSignHandler(deps: HostSignHandlerDeps) {
     });
 
     const batchId = requestId ?? outcome.handleId;
-    const chainIdHex = `0x${(Number.isFinite(reqChainId) ? reqChainId : ctx.chainId).toString(16)}`;
+    const chainIdHex = `0x${chainId.toString(16)}`;
     let callsStatus: WalletCallsStatus | undefined;
     const settledAs = settledStateOf(outcome.status.state);
     if (settledAs === "confirmed" || settledAs === "reverted") {
@@ -906,8 +923,12 @@ export function createHostSignHandler(deps: HostSignHandlerDeps) {
           )
           .get(addrRow.id, network);
         if (existingNet) return "approved";
+        const orbMeta = db
+          .query<{ name: string; network: string }, [number]>("SELECT name, network FROM orbs WHERE id = ?")
+          .get(orbId);
         openNetworkProposedIssue(db, addrRow.sector_id, {
           orbId,
+          ...(orbMeta ? { orbName: orbMeta.name, threadName: orbMeta.network } : {}),
           addressId: addrRow.id,
           network,
           chainName: params.chainName,
@@ -949,6 +970,40 @@ export function createHostSignHandler(deps: HostSignHandlerDeps) {
           targetNetwork = body.scope.startsWith("solana:")
             ? `solana:${body.scope.slice("solana:".length)}`
             : `eip155:${body.scope.replace(/^eip155:/, "")}`;
+          // Decision 78 security check: a thread may only propose networks declared in its trusted manifest sign.chains.
+          const relRow = db
+            .query<{ manifest: string }, [string]>(
+              `SELECT manifest FROM thread_registry WHERE hash = ? AND state IN ${sqlList(RELEASE_TRUSTED)} LIMIT 1`,
+            )
+            .get(threadScope.release_hash);
+          if (!relRow) {
+            return { error: { code: 4100, message: "Release is not trusted for this orb's wallet" } };
+          }
+          const parsedManifest = ManifestSignMeta.safeParse(JSON.parse(relRow.manifest));
+          const declaredChains = parsedManifest.success ? parsedManifest.data.capabilities?.sign?.chains ?? [] : [];
+          // Check the proposed chainId from params[0] when present (or targetNetwork as fallback).
+          let proposedNetwork: string = targetNetwork;
+          const firstParam = Array.isArray(body.request.params) ? body.request.params[0] : undefined;
+          const parsedChainParam = z.object({ chainId: z.string() }).safeParse(firstParam);
+          if (parsedChainParam.success) {
+            const rawCid = parsedChainParam.data.chainId.trim();
+            const cidNum = /^0x[0-9a-fA-F]+$/.test(rawCid)
+              ? Number.parseInt(rawCid, 16)
+              : /^\d+$/.test(rawCid)
+                ? Number.parseInt(rawCid, 10)
+                : Number.NaN;
+            if (Number.isSafeInteger(cidNum) && cidNum > 0) {
+              proposedNetwork = `eip155:${cidNum}`;
+            }
+          }
+          if (!declaredChains.includes(proposedNetwork)) {
+            return {
+              error: {
+                code: 4100,
+                message: `Network "${proposedNetwork}" is not declared in release sign.chains`,
+              },
+            };
+          }
         } else {
           const approved = checkNetworkApproved(db, threadScope, body.scope);
           if (!approved.ok) {

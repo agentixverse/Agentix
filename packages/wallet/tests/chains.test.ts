@@ -23,6 +23,11 @@ describe("chains", () => {
     expect(DEFAULT_CHAINS.map((c) => c.caip2)).toEqual([
       "eip155:177",
       "eip155:133",
+      "eip155:1",
+      "eip155:10",
+      "eip155:130",
+      "eip155:8453",
+      "eip155:42161",
     ]);
   });
 

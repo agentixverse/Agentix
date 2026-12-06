@@ -18,10 +18,12 @@ import {
   resolveMarketDataThread,
 } from "@/charts/parse-chart-feeds";
 import {
+  createBlankDraftStrategy,
   createBlankStrategy,
   createStarterStrategy,
   defaultPairForNetwork,
   describeNode,
+  isPairCompatibleWithNetwork,
   nodeReferences,
   parseStrategyDoc,
   primaryBarInterval,
@@ -181,7 +183,11 @@ describe("agentix: 2 StrategyDoc parser, tree walker, immutable updates & starte
     expect(tmStarter.inputs?.pair?.default).toEqual(["truemarkets:SOL", "truemarkets:USDC"]);
   });
 
-  test("defaultPairForNetwork covers binance, hsk, truemarkets, and paper fallback", () => {
+  test("defaultPairForNetwork covers uniswap, binance, hsk, truemarkets, and paper fallback", () => {
+    expect(defaultPairForNetwork("uniswap")).toEqual([
+      "erc20:eip155:8453:0x4200000000000000000000000000000000000006",
+      "erc20:eip155:8453:0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    ]);
     expect(defaultPairForNetwork("binance-testnet")).toEqual(["binance:SOL", "binance:USDT"]);
     expect(defaultPairForNetwork("hsk-chain")).toEqual([
       "erc20:eip155:177:0xB210D2120d57b758EE163cFfb43e73728c471Cf1",
@@ -190,6 +196,18 @@ describe("agentix: 2 StrategyDoc parser, tree walker, immutable updates & starte
     expect(defaultPairForNetwork("truemarkets-uat")).toEqual(["truemarkets:SOL", "truemarkets:USDC"]);
     expect(defaultPairForNetwork("paper-net")).toEqual(["paper:sol", "paper:usdc"]);
     expect(defaultPairForNetwork("custom-unknown")).toEqual(["paper:sol", "paper:usdc"]);
+  });
+
+  test("isPairCompatibleWithNetwork accepts same-chain Uniswap pairs and rejects stale foreign-venue pairs", () => {
+    const baseWeth = "erc20:eip155:8453:0x4200000000000000000000000000000000000006";
+    const baseUsdc = "erc20:eip155:8453:0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
+    const arbUsdc = "erc20:eip155:42161:0xaf88d065e77c8cC2239327C5EDb3A432268e5831";
+    expect(isPairCompatibleWithNetwork([baseWeth, baseUsdc], "uniswap")).toBe(true);
+    expect(isPairCompatibleWithNetwork(["native:eip155:8453", baseUsdc], "uniswap")).toBe(true);
+    expect(isPairCompatibleWithNetwork([baseWeth, arbUsdc], "uniswap")).toBe(false);
+    expect(isPairCompatibleWithNetwork(["paper:eth", "paper:usdc"], "uniswap")).toBe(false);
+    expect(isPairCompatibleWithNetwork(["paper:eth", "paper:usdc"], "paper-net")).toBe(true);
+    expect(isPairCompatibleWithNetwork([baseWeth, baseUsdc], "paper-net")).toBe(false);
   });
 
   test("createBlankStrategy produces @agentix/spec-valid orb-backed and thread-only drafts", () => {
@@ -212,6 +230,16 @@ describe("agentix: 2 StrategyDoc parser, tree walker, immutable updates & starte
     expect(threadBlank.inputs).toBeUndefined();
     expect(threadBlank.rooms).toBeUndefined();
     expect(Strategy.safeParse(threadBlank).success).toBe(true);
+  });
+
+  test("12.8i: createBlankDraftStrategy produces a schema-valid empty-uses blank strategy", () => {
+    const draft = createBlankDraftStrategy();
+    expect(draft.name).toBe("new-strategy");
+    expect(draft.tree.title).toBe("New strategy");
+    expect(draft.uses).toEqual({});
+    expect(draft.inputs).toBeUndefined();
+    expect(draft.rooms).toBeUndefined();
+    expect(Strategy.safeParse(draft).success).toBe(true);
   });
 
   test("describeNode summarizes all 9 agentix: 2 primitives cleanly", () => {

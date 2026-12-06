@@ -12,6 +12,7 @@ import { cn } from "@/utils";
 
 import { LiveChatTab } from "./live-details";
 import { encodeSourceRef, walkStrategyTree, type BuilderNav, type PanePage, type StrategyDoc } from "./types";
+import { formatPairDisplay } from "@/utils/asset-display";
 
 /**
  * Pages over the strategy's right pane. Each one takes the whole pane under its top bar and has a back bar, the
@@ -196,44 +197,70 @@ function ToolsPage({ doc, onChangeDoc, nav }: { doc: StrategyDoc; onChangeDoc: (
             <span className="text-xs font-medium text-muted-foreground">
               Inputs ({inputEntries.length})
             </span>
-            <button
-              type="button"
-              onClick={() => {
-                let k = "param";
-                let n = 2;
-                while (doc.inputs?.[k]) k = `param_${n++}`;
-                onChangeDoc({
-                  ...doc,
-                  inputs: {
-                    ...(doc.inputs ?? {}),
-                    [k]: { schema: { type: "number" }, by: "fixed", default: 1 },
-                  },
-                });
-                nav.go({ page: undefined, source: encodeSourceRef("inputs", k), block: undefined, mission: undefined });
-              }}
-              className="inline-flex cursor-pointer items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-            >
-              <Plus className="size-3" /> Add
-            </button>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  let k = "pair";
+                  let n = 2;
+                  while (doc.inputs?.[k]) k = `pair_${n++}`;
+                  onChangeDoc({
+                    ...doc,
+                    inputs: {
+                      ...(doc.inputs ?? {}),
+                      [k]: { schema: { type: "assets", mode: "spot" }, by: "fixed", default: [] },
+                    },
+                  });
+                  nav.go({ page: undefined, source: encodeSourceRef("inputs", k), block: undefined, mission: undefined });
+                }}
+                className="inline-flex cursor-pointer items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              >
+                <Plus className="size-3" /> Pair
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  let k = "param";
+                  let n = 2;
+                  while (doc.inputs?.[k]) k = `param_${n++}`;
+                  onChangeDoc({
+                    ...doc,
+                    inputs: {
+                      ...(doc.inputs ?? {}),
+                      [k]: { schema: { type: "number" }, by: "fixed", default: 1 },
+                    },
+                  });
+                  nav.go({ page: undefined, source: encodeSourceRef("inputs", k), block: undefined, mission: undefined });
+                }}
+                className="inline-flex cursor-pointer items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              >
+                <Plus className="size-3" /> Add
+              </button>
+            </div>
           </div>
           {inputEntries.length === 0 ? (
             <p className="px-4 py-1 text-xs text-muted-foreground">None declared.</p>
           ) : (
-            inputEntries.map(([k, inp]) => (
-              <button
-                key={`i-${k}`}
-                type="button"
-                onClick={() => nav.go({ page: undefined, source: encodeSourceRef("inputs", k), block: undefined, mission: undefined })}
-                className="flex h-8 w-full cursor-pointer items-center gap-2 px-4 text-left transition-colors hover:bg-sidebar-accent/50"
-              >
-                <span className="size-1.5 shrink-0 rounded-full bg-muted-foreground/60" />
-                <span className="text-[13px] text-foreground">{k}</span>
-                <span className="ml-auto truncate text-xs text-muted-foreground">
-                  {inp.default !== undefined ? String(inp.default) : inp.by}
-                </span>
-                <ArrowRight className="size-3 shrink-0 text-muted-foreground/60" />
-              </button>
-            ))
+            inputEntries.map(([k, inp]) => {
+              const summary = Array.isArray(inp.default)
+                ? formatPairDisplay(inp.default.map(String)) || (inp.default.length ? `${inp.default.length} assets` : "unset")
+                : inp.default !== undefined
+                  ? String(inp.default)
+                  : inp.by;
+              return (
+                <button
+                  key={`i-${k}`}
+                  type="button"
+                  onClick={() => nav.go({ page: undefined, source: encodeSourceRef("inputs", k), block: undefined, mission: undefined })}
+                  className="flex h-8 w-full cursor-pointer items-center gap-2 px-4 text-left transition-colors hover:bg-sidebar-accent/50"
+                >
+                  <span className="size-1.5 shrink-0 rounded-full bg-muted-foreground/60" />
+                  <span className="text-[13px] text-foreground">{k}</span>
+                  <span className="ml-auto truncate text-xs text-muted-foreground">{summary}</span>
+                  <ArrowRight className="size-3 shrink-0 text-muted-foreground/60" />
+                </button>
+              );
+            })
           )}
         </div>
       </div>

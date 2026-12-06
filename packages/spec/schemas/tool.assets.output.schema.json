@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "tool.assets.output.schema.json",
+  "title": "Assets",
+  "type": "object",
+  "properties": {
+    "items": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/asset_item"
+      },
+      "description": "Assets matching the request."
+    },
+    "next": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Opaque cursor for the next page, or `null` when there are no more items."
+    },
+    "as_of": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991,
+      "description": "When the returned catalog snapshot was refreshed, in epoch ms."
+    }
+  },
+  "required": [
+    "items",
+    "next",
+    "as_of"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "asset_item": {
+      "title": "An asset",
+      "type": "object",
+      "properties": {
+        "asset": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The asset's canonical ID (e.g. `erc20:eip155:8453:0x...`, `native:eip155:8453`, `binance:SOL`)."
+        },
+        "network": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "CAIP-2 network identifier for on-chain assets, or `null` for off-chain/venue assets."
+        },
+        "symbol": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Short ticker symbol (e.g. `USDC`, `ETH`, `SOL`)."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Human-readable asset name."
+        },
+        "decimals": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 36,
+          "description": "Smallest-unit decimal places."
+        },
+        "logo": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^https://\\S+$"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "HTTPS URL for the asset logo, or `null`. Never `ipfs://`."
+        }
+      },
+      "required": [
+        "asset",
+        "network",
+        "symbol",
+        "name",
+        "decimals",
+        "logo"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

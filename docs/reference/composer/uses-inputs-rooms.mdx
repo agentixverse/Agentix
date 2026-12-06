@@ -7,7 +7,7 @@ An `agentix: 2` strategy file separates **what it can talk to** (`uses`), **what
 
 ## `uses` — Object-Capability Handles
 
-Holding a handle in `uses` is both the scope and the authorization to call tools or subscribe to rooms on that capability. Every orb and thread is declared explicitly: `indicators`, `telegram`, and every trading venue. Only the [system](/reference/composer/system) (`sys`: the clock, the journal, the Scout, you) is never declared, and `sys`, `scout`, `user` and `journal` can't be handles.
+Holding a handle in `uses` is both the scope and the authorization to call tools or subscribe to rooms on that capability. Every orb and thread is declared explicitly: `indicators`, `telegram`, and every trading venue. Only the [system](/reference/composer/system) (`sys`: the clock, the journal, the Scout, you) is never declared, and `sys`, `scout`, `user` and `journal` can't be handles. A blank `draft` template opened in Studio may start with `"uses": {}` and bind orbs, threads, and pairs inside the strategy before deployment (deploying a draft without an entry and exit is refused).
 
 Exactly **two** capability kinds exist:
 

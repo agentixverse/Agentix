@@ -4,6 +4,7 @@ import { Check, ChevronDown, Clock, Radio } from "lucide-react";
 
 import type { TradeDetail } from "@/api/types";
 import { cn } from "@/utils";
+import { formatPairDisplay, type AssetDisplayOptions } from "@/utils/asset-display";
 
 export type MissionPipelineStep = {
   id: string;
@@ -71,7 +72,13 @@ function buildHeadline(
   return `Watching ${pairLabel} for an entry`;
 }
 
-export function MissionLiveCard({ trade }: { trade: TradeDetail }) {
+export function MissionLiveCard({
+  trade,
+  assetDisplay,
+}: {
+  trade: TradeDetail;
+  assetDisplay?: AssetDisplayOptions;
+}) {
   const hb = trade as unknown as HeartbeatFields;
   const [now, setNow] = React.useState(() => Date.now());
   const [showRule, setShowRule] = React.useState(false);
@@ -83,11 +90,13 @@ export function MissionLiveCard({ trade }: { trade: TradeDetail }) {
     return () => window.clearInterval(id);
   }, [hb.next_check_at]);
 
-  const pair = trade.trading_pair || hb.pair || null;
+  const rawPair = trade.assets?.length ? trade.assets : (trade.trading_pair || hb.pair || null);
+  const pair = formatPairDisplay(rawPair, assetDisplay) || null;
   const strategyName = hb.strategy_name || trade.folder_name || null;
   const interval = hb.interval || null;
   const waiting = hb.waiting_on ?? null;
   const hasChecked = typeof hb.last_checked_at === "number" && hb.last_checked_at > 0;
+  const isPositionLive = trade.mission_state === "live" || trade.mission_state === "closing";
 
   const steps: MissionPipelineStep[] =
     hb.steps && hb.steps.length > 0
@@ -123,7 +132,7 @@ export function MissionLiveCard({ trade }: { trade: TradeDetail }) {
                 <span className="relative inline-flex size-2 rounded-full bg-emerald-500" />
               </span>
               <span className="text-[11px] font-medium tracking-wide text-emerald-600 uppercase dark:text-emerald-400">
-                {trade.mission_state === "live" || trade.mission_state === "closing" ? "In position" : "Monitoring"}
+                {isPositionLive ? "In position" : "Monitoring"}
               </span>
             </div>
             <h2 className="text-[15px] leading-snug font-semibold tracking-[-0.01em] text-foreground [text-wrap:balance]">
@@ -138,9 +147,9 @@ export function MissionLiveCard({ trade }: { trade: TradeDetail }) {
           )}
         </div>
 
-        {/* Visual Strategy Step Rail — Tufte gray-first, single accent on active */}
+        {/* Visual Strategy Step Rail — wraps cleanly so step titles never clip mid-word */}
         <ol
-          className="mt-4 flex items-center gap-0 overflow-x-auto pb-0.5"
+          className="mt-4 flex flex-wrap items-center gap-y-2 pb-0.5"
           aria-label="Strategy progress"
         >
           {steps.map((step, idx) => {
@@ -201,7 +210,13 @@ export function MissionLiveCard({ trade }: { trade: TradeDetail }) {
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums">
             <span className="inline-flex items-center gap-1.5">
               <Clock className="size-3.5 text-muted-foreground/70" strokeWidth={1.5} />
-              {hasChecked ? formatLastChecked(hb.last_checked_at!, now) : "First candle pending"}
+              {hasChecked
+                ? formatLastChecked(hb.last_checked_at!, now)
+                : interval
+                  ? "First candle pending"
+                  : isPositionLive
+                    ? "Position active"
+                    : "Event-driven"}
             </span>
             {hb.next_check_at ? (
               <span className="text-foreground/85">

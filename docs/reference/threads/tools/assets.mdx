@@ -1,0 +1,70 @@
+---
+title: "assets"
+description: "The searchable, paginated catalog of assets a thread supports."
+---
+
+import Input from "/snippets/schema/tool.assets.input.mdx";
+import Output from "/snippets/schema/tool.assets.output.mdx";
+
+<Note>**Built.** Implied by the `instruments` capability so the app and strategy builder can discover tradable assets without hardcoding token lists. [How to read the spec](/reference/conventions).</Note>
+
+`assets` returns the catalog of assets a thread can quote or trade, with cursor pagination, substring search, optional CAIP-2 network filtering, and exact ID lookup.
+
+## Schema
+
+```ts The call
+call("uniswap.assets", { network: "eip155:8453", query: "USDC", limit: 20 })
+```
+
+{/* schema: tool.assets.output.json */}
+```json One page
+{
+  "items": [
+    {
+      "asset": "erc20:eip155:8453:0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+      "network": "eip155:8453",
+      "symbol": "USDC",
+      "name": "USD Coin",
+      "decimals": 6,
+      "logo": "https://assets.coingecko.com/coins/images/6319/large/usdc.png"
+    }
+  ],
+  "next": null,
+  "as_of": 1733481600000
+}
+```
+
+## Fields
+
+The input and the answer are made from their schemas, `tool.assets.input.json` and `tool.assets.output.json`.
+
+### Input
+
+<Input />
+
+### Output
+
+<Output />
+
+## Rules
+
+1. **Implied by `instruments`.** Every thread that declares `capabilities.instruments` serves `assets` alongside [`instruments`](/reference/threads/tools/instruments). No separate manifest capability is required.
+2. **Network scoping.** When a thread declares `capabilities.sign.chains`, every returned item with a non-null `network` must belong to one of those chains. If `input.network` is provided and not in `sign.chains`, return `{ items: [], next: null, as_of }`.
+3. **Exact lookup (`assets`).** When `input.assets` is provided, return only matching items (up to 200). Unknown IDs are omitted rather than throwing.
+4. **Search (`query`).** When `input.query` is provided, match case-insensitively against `symbol`, `name`, or `asset`.
+5. **Pagination (`after`, `limit`).** `limit` defaults to a thread-chosen page size (at most 200). When more items remain, `next` is an opaque cursor string to pass as `after` on the next call; otherwise `next` is `null`.
+6. **Freshness (`as_of`).** `as_of` is the epoch-ms timestamp of the catalog snapshot being served, allowing callers to see how fresh cached data is.
+7. **Logo URLs.** `logo` must be an `https://` URL or `null`. Never return `ipfs://` or relative paths.
+
+## Errors
+
+See [errors](/reference/threads/errors).
+
+## A thread declares
+
+`instruments`. See [instruments](/reference/threads/capabilities/instruments).
+
+## See also
+
+- [instruments](/reference/threads/tools/instruments)
+- [Caching assets in a thread](/reference/threads/tools/assets-caching)

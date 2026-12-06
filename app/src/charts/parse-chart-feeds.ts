@@ -17,6 +17,7 @@ import {
 } from "@/components/strategy-builder/types";
 import { extractSpotFills } from "@/modes/spot/ledger";
 import type { Orb } from "@/types/orb";
+import { formatPairDisplay, type AssetDisplayOptions } from "@/utils/asset-display";
 
 const BAR_ROOM_RE = /^market\..*\.bar\.([1-9][0-9]*[smhdw])$/;
 
@@ -80,9 +81,11 @@ function isSimulatedRelease(release: ThreadRelease | null | undefined): boolean 
   return Boolean(release?.capabilities && release.capabilities.simulated === true);
 }
 
-/** Format a `[base, quote]` asset list into a clean uppercase ticker (e.g. `"SOL/USDC"`). */
-export function formatAssetsLabel(assets: readonly string[]): string {
+/** Format a `[base, quote]` asset list into a clean ticker (e.g. `"SOL/USDC"`, `"WETH/USDC"`). */
+export function formatAssetsLabel(assets: readonly string[], assetOpts?: AssetDisplayOptions): string {
   if (assets.length < 2) return "SOL/USDC";
+  const friendly = formatPairDisplay(assets, assetOpts);
+  if (friendly) return friendly;
   const base = assets[0]!.split(":").pop()?.toUpperCase() || "SOL";
   const quote = assets[1]!.split(":").pop()?.toUpperCase() || "USDC";
   return `${base}/${quote}`;
@@ -224,6 +227,7 @@ export function parseStrategyChartFeeds(
     lanes?: Record<string, { orb_id: number; source?: string }>;
     fallbackOrbId?: number;
     overrideAssets?: readonly string[];
+    assetOpts?: AssetDisplayOptions;
   },
 ): ChartFeed[] {
   if (!doc) return [];
@@ -264,7 +268,7 @@ export function parseStrategyChartFeeds(
     if (seen.has(dedupeKey)) continue;
     seen.add(dedupeKey);
 
-    const pairLabel = formatAssetsLabel(assets);
+    const pairLabel = formatAssetsLabel(assets, options?.assetOpts);
     rawFeeds.push({
       id: makeFeedId(roomKey, resolved.thread || requestedThread, assets, interval),
       roomKey,
@@ -356,7 +360,8 @@ function parsePairString(
 ): [string, string] | null {
   if (!rawPair || typeof rawPair !== "string") return null;
   const cleaned = rawPair.trim();
-  if (!cleaned) return null;
+  // Never reconstruct canonical asset IDs from truncated display labels (e.g. "0x4200…0006/0x8335…2913").
+  if (!cleaned || cleaned.includes("…")) return null;
   const parts = cleaned.split(/[\/-]/).map((s) => s.trim()).filter(Boolean);
   if (parts.length < 2) return null;
   const [rawBase, rawQuote] = [parts[0]!, parts[1]!];
@@ -441,8 +446,9 @@ export function parseMissionChartFeeds(input: {
   journalEntries?: readonly JournalEntry[];
   threads?: readonly ThreadRelease[];
   orbs?: readonly Orb[];
+  assetOpts?: AssetDisplayOptions;
 }): ChartFeed[] {
-  const { trade, deployment, threads = [], orbs } = input;
+  const { trade, deployment, threads = [], orbs, assetOpts } = input;
   const fallbackOrbId = trade.orb_id ?? deployment?.orb_id ?? undefined;
 
   const doc = tryParseStrategyFile(deployment?.file);
@@ -451,10 +457,23 @@ export function parseMissionChartFeeds(input: {
       lanes: deployment?.lanes,
       fallbackOrbId,
       overrideAssets: deployment?.assets,
+      assetOpts,
     });
   }
 
-  const orb = fallbackOrbId !== undefined ? orbs?.find((o) => o.id === fallbackOrbId) : undefined;
+  const orb =
+    (fallbackOrbId !== undefined ? orbs?.find((o) => o.id === fallbackOrbId) : undefined) ??
+    orbs?.find((o) => o.state !== "archived") ??
+    orbs?.[0];
+  const effectiveOrbId = fallbackOrbId ?? orb?.id;
+  // Without a deployment file or a sector orb, don't guess an arbitrary unrelated thread
+  // (e.g. `binance-testnet` from another sector) while orbs/deployments are still loading.
+  if (!orb && (!orbs || orbs.length === 0) && threads.length > 0 && !deployment) {
+    const resolvedAssets = asPair((trade as { resolved_assets?: readonly string[] }).resolved_assets);
+    if (resolvedAssets && resolvedAssets[0].startsWith("erc20:") || resolvedAssets?.[0].startsWith("native:")) {
+      return [];
+    }
+  }
   const { requestedThread, resolved } = resolveOrbMarketThread(orb, threads, orbs);
   const namespace = inferAssetNamespace(resolved, orb);
 
@@ -481,6 +500,7 @@ export function parseMissionChartFeeds(input: {
 
   if (pairs.length === 0) {
     addPair(asPair(deployment?.assets));
+    addPair(asPair((trade as { resolved_assets?: readonly string[] }).resolved_assets));
     addPair(parsePairString(trade.trading_pair, namespace));
   }
 
@@ -488,11 +508,12 @@ export function parseMissionChartFeeds(input: {
 
   const interval =
     deployment?.interval ||
+    (typeof (trade as { interval?: unknown }).interval === "string" ? (trade as { interval?: string }).interval : undefined) ||
     (resolved.intervals.includes("5m") ? "5m" : resolved.intervals[0] ?? "5m");
 
   const feeds: ChartFeed[] = pairs.map((assets, idx) => {
     const roomKey = idx === 0 ? "primary" : `pair-${idx + 1}`;
-    const pairLabel = formatAssetsLabel(assets);
+    const pairLabel = formatAssetsLabel(assets, assetOpts);
     return {
       id: makeFeedId(roomKey, resolved.thread || requestedThread, assets, interval),
       roomKey,
@@ -501,8 +522,8 @@ export function parseMissionChartFeeds(input: {
       useKind: "orb",
       requestedThread,
       resolvedThread: resolved.thread,
-      ...(fallbackOrbId !== undefined ? { orbId: fallbackOrbId } : {}),
-      ...orbNameField(orbs, fallbackOrbId),
+      ...(effectiveOrbId !== undefined ? { orbId: effectiveOrbId } : {}),
+      ...orbNameField(orbs, effectiveOrbId),
       interval,
       assets,
       pairLabel,
