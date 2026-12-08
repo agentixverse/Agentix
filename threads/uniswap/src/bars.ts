@@ -1,63 +1,138 @@
-import { Says } from "agentix:thread";
+import { keptBars, Says } from "agentix:thread";
 import type { Address } from "viem";
 import { CHAINS, POOL_PROBE_ORDER, parseAssetId, type SupportedChain } from "./chains";
 import { computePoolAddress, discoverRoutes, type EvmProviderLike } from "./router";
 import { storePutJson, storeReadJson, type StoreLike } from "./tokens";
 
-const GECKO_BASE = "https://api.geckoterminal.com/api/v2";
+const CMC_PRO_BASE = "https://pro-api.coinmarketcap.com";
+const CMC_PUBLIC_BASE = "https://pro-api.coinmarketcap.com/public-api";
 
-const INTERVAL_MAP: Record<string, { timeframe: "minute" | "hour" | "day"; aggregate: number; stepMs: number }> = {
-  "1m": { timeframe: "minute", aggregate: 1, stepMs: 60_000 },
-  "5m": { timeframe: "minute", aggregate: 5, stepMs: 300_000 },
-  "15m": { timeframe: "minute", aggregate: 15, stepMs: 900_000 },
-  "1h": { timeframe: "hour", aggregate: 1, stepMs: 3_600_000 },
-  "4h": { timeframe: "hour", aggregate: 4, stepMs: 14_400_000 },
-  "1d": { timeframe: "day", aggregate: 1, stepMs: 86_400_000 },
+const RATE_LIMIT_CODES = new Set(["1022", "1008", "1009", "1010", "1011"]);
+const AUTH_ERROR_CODES = new Set(["1001", "1002", "1006", "1007", "1013"]);
+
+export const INTERVAL_MAP: Record<string, { cmcInterval: string; stepMs: number }> = {
+  "1m": { cmcInterval: "1min", stepMs: 60_000 },
+  "5m": { cmcInterval: "5min", stepMs: 300_000 },
+  "15m": { cmcInterval: "15min", stepMs: 900_000 },
+  "1h": { cmcInterval: "1h", stepMs: 3_600_000 },
+  "4h": { cmcInterval: "4h", stepMs: 14_400_000 },
+  "1d": { cmcInterval: "1d", stepMs: 86_400_000 },
 };
 
 export function stepMsOf(interval: string): number | null {
   return INTERVAL_MAP[interval]?.stepMs ?? null;
 }
 
+interface CmcEnvelope<T = unknown> {
+  data?: T;
+  status?: {
+    error_code?: string | number;
+    error_message?: string;
+  };
+}
+
+interface CmcQuoteEntry {
+  price_by_quote_asset?: number;
+  last_updated?: string;
+}
+
+interface CmcPairItem {
+  contract_address?: string;
+  base_asset_contract_address?: string;
+  quote_asset_contract_address?: string;
+  last_updated?: string;
+  quote?: CmcQuoteEntry[];
+}
+
 interface PoolOrientationCache {
   pool: string;
   baseTokenAddr: string;
+  quoteTokenAddr: string;
   as_of: number;
 }
 
-async function geckoFetch(url: string): Promise<Response> {
+export async function cmcFetch<T = unknown>(pathAndQuery: string, apiKey?: string): Promise<T> {
+  const key = typeof apiKey === "string" ? apiKey.trim() : "";
+  const base = key ? CMC_PRO_BASE : CMC_PUBLIC_BASE;
+  const headers: Record<string, string> = { accept: "application/json" };
+  if (key) headers["X-CMC_PRO_API_KEY"] = key;
+
   let res: Response;
   try {
-    res = await fetch(url, {
-      headers: {
-        accept: "application/json",
-        "user-agent": "Agentix-Uniswap/1.0 (+https://tokens.uniswap.org)",
-      },
+    res = await fetch(`${base}${pathAndQuery}`, {
+      headers,
+      signal: AbortSignal.timeout(10_000),
     });
   } catch (e) {
-    throw new Says(`GeckoTerminal unreachable: ${e instanceof Error ? e.message : String(e)}`, { kind: "venue_down" });
+    throw new Says(`CoinMarketCap unreachable: ${e instanceof Error ? e.message : String(e)}`, {
+      kind: "venue_down",
+    });
   }
-  if (res.status === 429) {
-    const retryAfterSec = Number(res.headers.get("retry-after") ?? "5");
-    const retryMs = Number.isFinite(retryAfterSec) && retryAfterSec > 0 ? retryAfterSec * 1000 : 5000;
-    throw new Says("GeckoTerminal rate limited", { kind: "rate_limited", retry_after_ms: retryMs });
+
+  let json: CmcEnvelope<T> | null = null;
+  try {
+    json = (await res.json()) as CmcEnvelope<T>;
+  } catch {
+    json = null;
   }
-  return res;
+
+  const rawCode = json?.status?.error_code;
+  const code = rawCode !== undefined && rawCode !== null ? String(rawCode) : "";
+  const msg = json?.status?.error_message || res.statusText || `HTTP ${res.status}`;
+
+  if (res.status === 429 || RATE_LIMIT_CODES.has(code)) {
+    const retryAfterSec = Number(res.headers.get("retry-after") ?? "");
+    const retryMs = Number.isFinite(retryAfterSec) && retryAfterSec > 0 ? Math.round(retryAfterSec * 1000) : 5_000;
+    throw new Says("CoinMarketCap rate limited", { kind: "rate_limited", retry_after_ms: retryMs });
+  }
+
+  if (res.status === 401 || res.status === 403 || AUTH_ERROR_CODES.has(code)) {
+    throw new Says(`CoinMarketCap auth/plan error (${code || res.status}): ${msg}`, { kind: "unauthorized" });
+  }
+
+  if (!res.ok || (code !== "" && code !== "0")) {
+    throw new Says(`CoinMarketCap unreachable: ${msg} (HTTP ${res.status}${code ? `, code ${code}` : ""})`, {
+      kind: "venue_down",
+    });
+  }
+
+  return json?.data as T;
 }
 
-async function resolveGeckoPool(
+function parseAsOf(quoteUpdated?: string, itemUpdated?: string): number {
+  const raw = quoteUpdated ?? itemUpdated;
+  if (raw) {
+    const parsed = Date.parse(raw);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return Date.now();
+}
+
+function pairPriceFromQuote(item: CmcPairItem, inverted: boolean): { price: number; as_of: number } | null {
+  const q0 = item.quote?.[0];
+  const ratio = typeof q0?.price_by_quote_asset === "number" ? q0.price_by_quote_asset : Number(q0?.price_by_quote_asset);
+  if (!Number.isFinite(ratio) || ratio <= 0) return null;
+  const price = inverted ? 1 / ratio : ratio;
+  if (!Number.isFinite(price) || price <= 0) return null;
+  return { price, as_of: parseAsOf(q0?.last_updated, item.last_updated) };
+}
+
+export async function resolveCmcPool(
   chain: SupportedChain,
   baseWrapped: Address,
   quoteWrapped: Address,
   provider: EvmProviderLike | null,
   store: StoreLike | undefined,
-): Promise<{ pool: string; tokenParam: "base" | "quote"; priceUsdOrRatio?: number }> {
+  apiKey?: string,
+): Promise<{ pool: string; inverted: boolean; price?: number; as_of?: number }> {
   const cfg = CHAINS[chain];
-  const cacheKey = `gecko:pool:${chain}:${baseWrapped.toLowerCase()}:${quoteWrapped.toLowerCase()}`;
+  const baseLower = baseWrapped.toLowerCase();
+  const quoteLower = quoteWrapped.toLowerCase();
+  const cacheKey = `cmc:pool:v1:${chain}:${baseLower}:${quoteLower}`;
   const { data: cached } = await storeReadJson<PoolOrientationCache>(store, cacheKey);
   if (cached && cached.pool && cached.baseTokenAddr) {
-    const tokenParam = cached.baseTokenAddr.toLowerCase() === baseWrapped.toLowerCase() ? "base" : "quote";
-    return { pool: cached.pool, tokenParam };
+    const inverted = cached.baseTokenAddr.toLowerCase() !== baseLower;
+    return { pool: cached.pool.toLowerCase(), inverted };
   }
 
   let candidatePools: Address[] = [];
@@ -73,72 +148,73 @@ async function resolveGeckoPool(
     candidatePools = POOL_PROBE_ORDER.map((fee) => computePoolAddress(cfg.factory, baseWrapped, quoteWrapped, fee));
   }
 
-  for (const pool of candidatePools) {
-    const url = `${GECKO_BASE}/networks/${cfg.geckoNetwork}/pools/${pool.toLowerCase()}`;
-    const res = await geckoFetch(url);
-    if (!res.ok) continue;
-    const json = (await res.json()) as {
-      data?: {
-        attributes?: { base_token_price_quote_token?: string; quote_token_price_base_token?: string };
-        relationships?: { base_token?: { data?: { id?: string } } };
-      };
-    };
-    const baseId = json.data?.relationships?.base_token?.data?.id ?? "";
-    const baseTokenAddr = baseId.includes("_") ? baseId.split("_").pop()! : "";
-    if (!baseTokenAddr) continue;
+  for (const candidate of candidatePools) {
+    const poolLower = candidate.toLowerCase();
+    const data = await cmcFetch<CmcPairItem[]>(
+      `/v4/dex/pairs/quotes/latest?contract_address=${poolLower}&network_slug=${cfg.cmcNetwork}`,
+      apiKey,
+    );
+    const item = Array.isArray(data) ? data[0] : undefined;
+    const baseTokenAddr = item?.base_asset_contract_address?.toLowerCase() ?? "";
+    const quoteTokenAddr = item?.quote_asset_contract_address?.toLowerCase() ?? "";
+    if (!item || !baseTokenAddr) continue;
 
+    let inverted: boolean;
+    if (baseTokenAddr === baseLower) {
+      inverted = false;
+    } else if (baseTokenAddr === quoteLower) {
+      inverted = true;
+    } else {
+      continue;
+    }
+
+    const priced = pairPriceFromQuote(item, inverted);
+    const asOf = priced?.as_of ?? parseAsOf(item.quote?.[0]?.last_updated, item.last_updated);
     await storePutJson(store, cacheKey, {
-      pool: pool.toLowerCase(),
-      baseTokenAddr: baseTokenAddr.toLowerCase(),
-      as_of: Date.now(),
+      pool: poolLower,
+      baseTokenAddr,
+      quoteTokenAddr,
+      as_of: asOf,
     });
-    const isBase = baseTokenAddr.toLowerCase() === baseWrapped.toLowerCase();
-    const priceStr = isBase
-      ? json.data?.attributes?.base_token_price_quote_token
-      : json.data?.attributes?.quote_token_price_base_token;
-    const priceNum = priceStr ? Number(priceStr) : undefined;
+
     return {
-      pool: pool.toLowerCase(),
-      tokenParam: isBase ? "base" : "quote",
-      ...(priceNum && Number.isFinite(priceNum) ? { priceUsdOrRatio: priceNum } : {}),
+      pool: poolLower,
+      inverted,
+      ...(priced ? { price: priced.price, as_of: priced.as_of } : {}),
     };
   }
 
   throw new Says(`No Uniswap v3 pool found on ${cfg.name} for this pair`, { kind: "refused" });
 }
 
-export async function fetchGeckoPrice(
+export async function fetchCmcQuote(
   assets: [string, string],
   provider: EvmProviderLike | null,
   store: StoreLike | undefined,
-): Promise<string> {
+  apiKey?: string,
+): Promise<{ price: string; as_of: number }> {
   const base = parseAssetId(assets[0]);
   const quote = parseAssetId(assets[1]);
   if (!base || !quote || base.chain !== quote.chain) {
     throw new Says("Pair must contain two assets on the same supported chain", { kind: "refused" });
   }
   const cfg = CHAINS[base.chain];
-  const info = await resolveGeckoPool(base.chain, base.wrappedAddress, quote.wrappedAddress, provider, store);
-  if (info.priceUsdOrRatio && info.priceUsdOrRatio > 0) {
-    return info.priceUsdOrRatio.toFixed(8);
+  const info = await resolveCmcPool(base.chain, base.wrappedAddress, quote.wrappedAddress, provider, store, apiKey);
+  if (info.price !== undefined && info.price > 0) {
+    return { price: info.price.toFixed(8), as_of: info.as_of ?? Date.now() };
   }
-  const res = await geckoFetch(`${GECKO_BASE}/networks/${cfg.geckoNetwork}/pools/${info.pool}`);
-  if (!res.ok) throw new Says(`GeckoTerminal pool HTTP ${res.status}`, { kind: "venue_down" });
-  const json = (await res.json()) as {
-    data?: { attributes?: { base_token_price_quote_token?: string; quote_token_price_base_token?: string } };
-  };
-  const raw =
-    info.tokenParam === "base"
-      ? json.data?.attributes?.base_token_price_quote_token
-      : json.data?.attributes?.quote_token_price_base_token;
-  const n = Number(raw);
-  if (!Number.isFinite(n) || n <= 0) {
-    throw new Says("GeckoTerminal returned no pool price", { kind: "venue_down" });
-  }
-  return n.toFixed(8);
-}
 
-export type BarTuple = [number, number, number, number, number, number];
+  const data = await cmcFetch<CmcPairItem[]>(
+    `/v4/dex/pairs/quotes/latest?contract_address=${info.pool.toLowerCase()}&network_slug=${cfg.cmcNetwork}`,
+    apiKey,
+  );
+  const item = Array.isArray(data) ? data[0] : undefined;
+  const priced = item ? pairPriceFromQuote(item, info.inverted) : null;
+  if (!priced) {
+    throw new Says("CoinMarketCap returned no pool price", { kind: "venue_down" });
+  }
+  return { price: priced.price.toFixed(8), as_of: priced.as_of };
+}
 
 export interface BarItem {
   time: number;
@@ -157,93 +233,127 @@ export interface BarsOutput {
   simulated: false;
 }
 
-export async function fetchUniswapBars(
+export async function fetchUniswapVenueBars(
+  pair: [string, string],
+  interval: string,
+  lo: number,
+  hi: number,
+  provider: EvmProviderLike | null,
+  store: StoreLike | undefined,
+  apiKey?: string,
+  now = Date.now(),
+): Promise<BarItem[]> {
+  const spec = INTERVAL_MAP[interval];
+  if (!spec) {
+    throw new Says(`Unsupported interval: ${interval}`, { kind: "refused" });
+  }
+  const base = parseAssetId(pair[0]);
+  const quote = parseAssetId(pair[1]);
+  if (!base || !quote || base.chain !== quote.chain) {
+    throw new Says("bars pair must be two assets on the same supported chain", { kind: "refused" });
+  }
+
+  const cfg = CHAINS[base.chain];
+  const { pool, inverted } = await resolveCmcPool(
+    base.chain,
+    base.wrappedAddress,
+    quote.wrappedAddress,
+    provider,
+    store,
+    apiKey,
+  );
+
+  const fromSec = Math.floor(lo / 1000);
+  const toSec = Math.ceil(hi / 1000);
+  const limit = Math.min(500, Math.max(10, Math.ceil((hi - lo) / spec.stepMs) + 2));
+
+  const data = await cmcFetch<unknown[]>(
+    `/v1/k-line/candles?platform=${cfg.cmcNetwork}&address=${pool.toLowerCase()}&interval=${spec.cmcInterval}&from=${fromSec}&to=${toSec}&unit=quote&pm=p&limit=${limit}`,
+    apiKey,
+  );
+
+  const rows = Array.isArray(data) ? data : [];
+  const byTime = new Map<number, BarItem>();
+  for (const raw of rows) {
+    if (!Array.isArray(raw) || raw.length < 6) continue;
+    const o = Number(raw[0]);
+    const h = Number(raw[1]);
+    const l = Number(raw[2]);
+    const c = Number(raw[3]);
+    const v = Number(raw[4]);
+    const ts = Number(raw[5]);
+    if (!Number.isFinite(o) || !Number.isFinite(h) || !Number.isFinite(l) || !Number.isFinite(c) || !Number.isFinite(ts)) {
+      continue;
+    }
+    if (o <= 0 || h <= 0 || l <= 0 || c <= 0) continue;
+
+    const tMs = ts < 1e12 ? ts * 1000 : ts;
+    if (tMs + spec.stepMs > now) continue;
+    if (tMs < lo || tMs >= hi) continue;
+
+    const open = inverted ? 1 / o : o;
+    const high = inverted ? 1 / l : h;
+    const low = inverted ? 1 / h : l;
+    const close = inverted ? 1 / c : c;
+    const volume = Number.isFinite(v) && v >= 0 ? v : 0;
+
+    byTime.set(tMs, {
+      time: tMs,
+      visible_at: tMs + spec.stepMs,
+      body: { open, high, low, close, volume },
+    });
+  }
+
+  return [...byTime.values()].sort((a, b) => a.time - b.time);
+}
+
+export async function fetchUniswapKeptBars(
   input: { assets?: unknown; interval?: string; from?: number; to?: number },
   provider: EvmProviderLike | null,
   store: StoreLike | undefined,
+  apiKey?: string,
   now = Date.now(),
-): Promise<BarsOutput> {
+): Promise<BarItem[]> {
   const interval = input.interval ?? "1h";
   const spec = INTERVAL_MAP[interval];
   if (!spec) {
     throw new Says(`Unsupported interval: ${interval}`, { kind: "refused" });
   }
 
-  const pair = Array.isArray(input.assets) && input.assets.length === 2 ? input.assets.map(String) : null;
+  const pair = Array.isArray(input.assets) && input.assets.length === 2 ? (input.assets.map(String) as [string, string]) : null;
   if (!pair) {
     throw new Says("bars requires a 2-asset spot pair", { kind: "refused" });
   }
-  const base = parseAssetId(pair[0]!);
-  const quote = parseAssetId(pair[1]!);
+  const base = parseAssetId(pair[0]);
+  const quote = parseAssetId(pair[1]);
   if (!base || !quote || base.chain !== quote.chain) {
     throw new Says("bars pair must be two assets on the same supported chain", { kind: "refused" });
   }
 
-  const cfg = CHAINS[base.chain];
-  const { pool, tokenParam } = await resolveGeckoPool(
-    base.chain,
-    base.wrappedAddress,
-    quote.wrappedAddress,
-    provider,
+  const to = typeof input.to === "number" ? input.to : now;
+  const from = typeof input.from === "number" ? input.from : to - 200 * spec.stepMs;
+
+  const list = await keptBars(
     store,
+    { source: "uniswap", assets: pair, interval, from, to },
+    (lo, hi) => fetchUniswapVenueBars(pair, interval, lo, hi, provider, store, apiKey, now),
+    { now },
   );
 
-  const cacheKey = `bars:v1:${base.chain}:${pool}:${tokenParam}:${interval}`;
-  const { data: cachedRaw } = await storeReadJson<{ bars?: BarTuple[] }>(store, cacheKey);
-  const cachedBars: BarTuple[] = Array.isArray(cachedRaw?.bars) ? cachedRaw.bars : [];
+  return list.map((b) => ({
+    time: b.time,
+    visible_at: b.visible_at ?? b.time + spec.stepMs,
+    body: b.body,
+  }));
+}
 
-  const toMs = typeof input.to === "number" ? input.to : now;
-  const beforeSec = Math.floor(toMs / 1000) + Math.floor(spec.stepMs / 1000);
-
-  const url =
-    `${GECKO_BASE}/networks/${cfg.geckoNetwork}/pools/${pool}/ohlcv/${spec.timeframe}` +
-    `?aggregate=${spec.aggregate}&before_timestamp=${beforeSec}&limit=200&currency=token&token=${tokenParam}`;
-
-  const byTime = new Map<number, BarTuple>();
-  for (const b of cachedBars) byTime.set(b[0], b);
-
-  const res = await geckoFetch(url);
-  if (!res.ok) {
-    if (cachedBars.length === 0) {
-      throw new Says(`GeckoTerminal OHLCV HTTP ${res.status}`, { kind: "venue_down" });
-    }
-  } else {
-    const json = (await res.json()) as {
-      data?: { attributes?: { ohlcv_list?: Array<[number, number, number, number, number, number]> } };
-    };
-    const rawList = json.data?.attributes?.ohlcv_list ?? [];
-    for (const row of rawList) {
-      const tMs = row[0] < 1e12 ? row[0] * 1000 : row[0];
-      byTime.set(tMs, [tMs, Number(row[1]), Number(row[2]), Number(row[3]), Number(row[4]), Number(row[5])]);
-    }
-
-    const closed = [...byTime.values()]
-      .filter((b) => b[0] + spec.stepMs <= now)
-      .sort((a, b) => a[0] - b[0])
-      .slice(-1000);
-    await storePutJson(store, cacheKey, { bars: closed });
-  }
-
-  // tool.bars.output.schema.json: closed bars only, [from, to) on open time, sorted newest-first
-  const items: BarItem[] = [...byTime.values()]
-    .filter((b) => {
-      if (b[0] + spec.stepMs > now) return false;
-      if (typeof input.from === "number" && b[0] < input.from) return false;
-      if (typeof input.to === "number" && b[0] >= input.to) return false;
-      return true;
-    })
-    .sort((a, b) => b[0] - a[0])
-    .map((b) => ({
-      time: b[0],
-      visible_at: b[0] + spec.stepMs,
-      body: {
-        open: b[1],
-        high: b[2],
-        low: b[3],
-        close: b[4],
-        volume: b[5],
-      },
-    }));
-
-  return { items, simulated: false };
+export async function fetchUniswapBars(
+  input: { assets?: unknown; interval?: string; from?: number; to?: number },
+  provider: EvmProviderLike | null,
+  store: StoreLike | undefined,
+  apiKey?: string,
+  now = Date.now(),
+): Promise<BarsOutput> {
+  const oldestFirst = await fetchUniswapKeptBars(input, provider, store, apiKey, now);
+  return { items: [...oldestFirst].reverse(), simulated: false };
 }

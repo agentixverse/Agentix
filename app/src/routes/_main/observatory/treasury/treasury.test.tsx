@@ -12,7 +12,14 @@ import {
 } from "@/api/hooks/use-treasury";
 import { ApiError, client } from "@/api/client";
 import { ErrorState } from "@/components/molecules/data-surface";
-import { DepositQrCode, OrbsTabBody, formatChainTypes, isLowOnGas } from "./index";
+import {
+  DepositQrCode,
+  OrbsTabBody,
+  SupportedProvidersGrid,
+  formatChainTypes,
+  isLowOnGas,
+  isWalletProviderEnabled,
+} from "./index";
 import {
   buildApproveActionBody,
   parseNetworkProposal,
@@ -280,6 +287,81 @@ describe("12.3k M3: sector Treasury page & hooks", () => {
       expect(html).toContain("<svg");
       const decoded = decodeRenderedQrSvg(html);
       expect(decoded).toBe(expected);
+    }
+  });
+
+  test("12.10: isWalletProviderEnabled only enables local wallet provider", () => {
+    expect(isWalletProviderEnabled("local")).toBe(true);
+    expect(isWalletProviderEnabled("openfort")).toBe(false);
+    expect(isWalletProviderEnabled("zerodev")).toBe(false);
+    expect(isWalletProviderEnabled("unknown")).toBe(false);
+  });
+
+  test("12.10: SupportedProvidersGrid disables non-local providers with Coming soon while keeping local enabled", () => {
+    const baseCapabilities = {
+      atomicBatch: false,
+      gasSponsorship: false,
+      sessionKeys: false,
+      signMessage: true,
+      signTypedData: true,
+    };
+    const catalog: ProviderDescriptorJson[] = [
+      {
+        id: "local",
+        name: "Local",
+        kinds: ["wallet"],
+        custody: "local",
+        chainTypes: { eip155: { accounts: ["eoa"] }, solana: { accounts: ["keypair"] } },
+        defaultBroadcast: "host",
+        config: [],
+        export: "browser-sealed",
+        capabilities: baseCapabilities,
+      },
+      {
+        id: "openfort",
+        name: "Openfort",
+        kinds: ["wallet"],
+        custody: "remote-tee",
+        chainTypes: { eip155: { accounts: ["eoa", "eip7702"] } },
+        defaultBroadcast: "provider",
+        config: [{ key: "apiKey", label: "API Key", kind: "secret", required: true }],
+        export: "none",
+        capabilities: baseCapabilities,
+      },
+      {
+        id: "zerodev",
+        name: "ZeroDev",
+        kinds: ["wallet"],
+        custody: "remote-mpc",
+        chainTypes: { eip155: { accounts: ["eip7702"] } },
+        defaultBroadcast: "provider",
+        config: [{ key: "projectId", label: "Project ID", kind: "text", required: true }],
+        export: "none",
+        capabilities: baseCapabilities,
+      },
+    ];
+
+    const html = renderToStaticMarkup(<SupportedProvidersGrid catalog={catalog} onConnect={() => {}} />);
+
+    const cards = html.split('<div data-slot="card"').slice(1);
+    expect(cards.length).toBe(3);
+
+    const [localCard, openfortCard, zerodevCard] = cards as [string, string, string];
+    expect(localCard).toContain('data-testid="wallet-provider-card-local"');
+    expect(openfortCard).toContain('data-testid="wallet-provider-card-openfort"');
+    expect(zerodevCard).toContain('data-testid="wallet-provider-card-zerodev"');
+
+    expect(localCard).not.toContain('aria-disabled="true"');
+    expect(localCard).not.toContain(' disabled=""');
+    expect(localCard).not.toContain("Coming soon");
+    expect(localCard).not.toContain("cursor-not-allowed");
+
+    for (const disabledCard of [openfortCard, zerodevCard]) {
+      expect(disabledCard).toContain('aria-disabled="true"');
+      expect(disabledCard).toContain(' disabled=""');
+      expect(disabledCard).toContain("Coming soon");
+      expect(disabledCard).toContain("opacity-50");
+      expect(disabledCard).toContain("cursor-not-allowed");
     }
   });
 });

@@ -35,7 +35,7 @@ import { composerCheck, composerOrderSchema, thresholdCompiles } from "../compos
 import { installedSurface } from "../composer/surface";
 import type { Tools } from "../infrastructure/tools";
 import type { Trading } from "../trading/trading";
-import { SecretRefused, createSystemSecrets, keychainKey, type Secrets } from "../sandbox/secrets";
+import { SecretRefused, createSystemSecrets, resolveMasterKey, type Secrets } from "../sandbox/secrets";
 import { createTreasuryService, type TreasuryService } from "../wallet/treasury-service";
 import { parseGasReserveWei } from "../trading/chain-limits";
 import { byHash, installedRelease, loadRelease, releaseDocs } from "../threads/releases";
@@ -530,7 +530,7 @@ export function serve(api: Api) {
       const dataDir = api.studio()?.dataDir ?? process.env.AGENTIX_DATA_DIR ?? process.cwd();
       const systemSecrets = createSystemSecrets({
         db: api.db,
-        masterKey: () => keychainKey(dataDir),
+        masterKey: () => resolveMasterKey(dataDir, process.env.AGENTIX_MASTER_KEY),
       });
       defaultTreasury = createTreasuryService({ db: api.db, systemSecrets });
     }
@@ -1753,7 +1753,7 @@ export function serve(api: Api) {
       return await work();
     } catch (error) {
       if (error instanceof Refusal) return json({ error: error.message, ...error.details }, error.status);
-      if (error instanceof Refused) return json({ error: error.message, step: error.step }, 409);
+      if (error instanceof Refused) return json({ error: error.message, step: error.step }, "status" in error && typeof error.status === "number" ? error.status : 409);
       if (error instanceof KillRefused) return json({ error: error.message }, 409);
       if (error instanceof ThreadUnavailable) return json({ error: error.message }, 502);
       stopIfBroken(error);

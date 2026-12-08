@@ -218,7 +218,7 @@ The docs are already written on the answer shown, so no step waits for your answ
 | 81 | Who holds the Phoenix keys, and what wallet interface does the thread speak? | **Decided 2026-12-08.** The orb’s internal Solana wallet is the authority. The thread gets a public account and supported Solana Wallet Standard features through the kit. The host owns keys, signing and submission. Phoenix registration, its co-signer, subaccounts and collateral belong in the thread. A co-signed transaction uses the same authorization as a send. Ship sign-only support when registration requires it. | 12.9 |
 | 82 | Which perp mode first? | **Decided 2026-12-08 (you):** `perp::isolated`. A Phoenix isolated subaccount (`subaccount_index > 0`, `max_positions = 1`) holds one position with its own margin, matching `perp::isolated`'s boundary; `perp::cross` (`subaccount_index = 0`, up to 128 positions) after | 12.9 |
 | 83 | Phoenix has no devnet. Where do we test? | **Decided 2026-12-08 (you):** (1) a local chain running Phoenix's real mainnet program from spike S3 (LiteSVM with programs dumped from mainnet, or a mainnet-fork validator) for the full door → wallet → fill → kill path; (2) a paper sector on live Phoenix market data for strategies; (3) one small mainnet trade with your funds last. Phoenix is not offered in the U.S. or sanctioned places: you confirm eligibility before (3) | 12.9 |
-| 84 | Keep `AgentixCheck` (EVM) and `Lighthouse` (Solana) on-chain balance-assertion guards and swap-only locking in the wallet pipeline? | **Decided 2026-12-08.** Retire the injected balance guards and swap-only account restriction. The Door admits the action. The wallet authenticates the live invocation, orb, release, account and network, rechecks the kill state, validates authorized targets and simulates the transaction before signing. An explicit Treasury operation has its own host authorization. The installed, hash-pinned thread is trusted to encode the admitted action faithfully. The same allowed program can simulate both a trade and a withdrawal successfully. Reconciliation compares the resulting statement with the books after execution. Decision 74 defines the narrow ERC-20 approval permission. | 12.9 |
+| 84 | Keep `AgentixCheck` (EVM) and `Lighthouse` (Solana) on-chain balance-assertion guards and swap-only locking in the wallet pipeline? | **Decided 2026-12-08 (you).** Retire the injected balance guards and swap-only account restriction. The Door admits the action. The wallet authenticates the live invocation, orb, release, account and network, rechecks the kill state, validates authorized targets and simulates the transaction before signing. An explicit Treasury operation has its own host authorization. The installed, hash-pinned thread is trusted to encode the admitted action faithfully. The same allowed program can simulate both a trade and a withdrawal successfully. Reconciliation compares the resulting statement with the books after execution. Decision 74 defines the narrow ERC-20 approval permission. | 12.9 |
 
 ## The composer's shape
 
@@ -1152,6 +1152,64 @@ Gone after this step: hardcoded `500_000n` swap gas fallback; cross-chain signin
 - [x] **12.8g:** Universal human-readable asset & network display using `GET /threads/:id/assets?assets=...` + host `GET /treasury/chains` (zero hardcoded token lists in host or app).
 - [x] **12.8h:** Mission, spot ledger (fee currency, venue badge, `Realized`), `OrbAccountBlock`, closed-mission SSE transition, `Drain` copy, layout overflow fixes, Treasury formatting, Threads rail deduplication, and `Chain Prices` display name.
 - [x] **12.8i:** Instant blank `"New strategy"` directly in Studio (`uses: {}` draft in `strategy.schema.json` + `composer.wasm` + composer docs; replace `/strategies/new` pre-form).
+
+#### 12.9 Phoenix: the first perp mode, on Solana
+
+**What it is.** Prove one isolated market position on a local Solana chain through the normal Door, installed thread and orb signer. Use one market and a funded local fixture. Open, observe the fill, close with `reduce_only`, and reconcile. This is the first milestone of 12.1 for `perp::isolated`.
+
+**Size.** large
+
+**Read first.** `docs/reference/threads/bindings/wallet.mdx`, `docs/reference/threads/capabilities/sign.mdx`, `docs/reference/modes/perp-isolated/overview.mdx`, and `context/reports/12.9-phoenix-research.md`.
+
+**Finished shape.**
+
+| Owner | Work for the first milestone |
+|---|---|
+| Public wallet binding and manifest | Threads use the orb account on an approved network via `env.wallet` and the chain’s standard methods. Specify when a request may sign, which destinations are authorized, observable refusal, batch capability and send status. Keep examples usable by any network thread. |
+| Host and wallet internals | Use the existing invocation, release trust, kill switch, send record and recovery paths. Validate the actual message and simulate before signing. Pass the serialized Solana message bytes to the signer. The local provider currently falls back to empty EVM calldata when those bytes are absent. Persist the bytes or provider handle and submit through the configured node or provider. The current Solana handler returns a signer ID before broadcast and constructs a placeholder EVM transaction. Replace it with a typed Solana path and prove submission by looking up the signature on the validator. Keep retries tied to the original message. Remove Lighthouse injection from the Solana adapter and its dependency as this path lands. |
+| Door, mode and books | Admit the order and classify risk from the trusted action. Use shared order and statement fields for direction, quantity, isolated position identity, fill, fee and realized PnL. Keep collateral in equity while it is posted. Reconcile the opened position and the final balance from the venue statement. |
+| Network thread | Own the SDK, endpoints, program addresses in its manifest, instruction builders, registration and co-signer, collateral movement, subaccount layout, lot conversion and parsing of fills. Put venue-specific user actions in its panel. Use an explicitly authorized operation for registration or collateral movement. A venue withdrawal needs its own explicit authorization in the thread. The wallet cannot distinguish it from a trade that targets the same program. |
+| Existing swap threads | Own approval sizing, router calls, recipient, price bounds, expiry and any cleanup of unused allowance. Preserve atomic approve-and-swap on capable accounts. An atomic request on an incapable account must fail before sending any call. |
+
+**Spikes.** Record results and unresolved gates in `context/reports/12.9-spikes.md` when run.
+
+- **S1.** Build instructions for a market entry and reduce-only close with the pinned SDK. For registration, distinguish fetching instructions from a fresh account actually confirmed with the onboarder’s co-signature. A pre-registered local fixture is sufficient for the first milestone. Fresh registration remains a gate for live use.
+- **S2.** Bundle the thread with `agx build`, load it in workerd and exercise the SDK builder and required network reads there.
+- **S3.** Load the real program and required account state locally. Pass only when a transaction signed by the orb changes an isolated position and the validator reports the change. Record signature, account, before and after state. A loaded program or simulated transaction alone leaves S3 open.
+- **S4.** In the thread, check the lot size, units and collateral requirements for the selected fixture. The research report tracks the wider margin-tier work.
+
+**Do.**
+
+- [x] Establish the S1 and S2 fixture and SDK path. Document how to seed the local market, collateral and trader.
+- [x] Wire the standard Solana account and sign-and-send path. Resolve instruction targets from the message or refuse unsupported address tables. Apply scope, kill and simulation checks to the exact message before signing. Exercise denial, submission, confirmation and restart through the host binding. If a co-signature is needed, bind the returned signature to that same authorized message.
+- [x] Build the market open and reduce-only close in `threads/phoenix`. Implement only the shared mode, Door and accounting changes exercised by this round trip. Run S3, reconcile the result and test that freeze blocks a new signature.
+- [x] Migrate the existing EVM swap path independently. Preserve decision 74 and account-specific batching. Run the existing Uniswap fork regression on Base or Arbitrum and HSKSwap against its fork router through the normal binding. Check exact-input and exact-output limits, reverted batches, native settlement and residual approval. Retire guard code, chain configuration, deploy tooling and dependencies once their callers are migrated. Keep existing send records recoverable.
+- [x] Run the wallet and host signing tests with Phoenix absent. All Phoenix SDK imports, endpoints, program IDs and account decoding must leave with the thread and its integration fixtures.
+
+**Waits on you.** Decisions 80, 81, 82, 83 and 84 are recorded. The local milestone, EVM swap migration, and full `perp::isolated` stack are built and verified locally. The later mainnet proof requires confirmed onboarding, owner eligibility and authorization for the funded trade.
+
+**Done when.** For the first milestone, `agx test` passes for the thread, a local signature confirms each leg, position size moves from zero to open to zero, and balances, fees and realized PnL match the statement. Record that evidence before marking the milestone built. Track the EVM migration separately until its fork regressions pass.
+
+**After the first milestone.** Complete the remaining mode contract before advertising full `perp::isolated` support. This includes both directions, TP/SL and mark-price rehearsal, funding, margin reporting, paper trading and app strategy views. The research report lists the corresponding schema, Composer and books changes. Live onboarding, deposit and withdrawal are thread work. Paper and mainnet proofs follow decision 83. Cross margin and additional wallet providers are outside the first milestone. *(Built & verified locally on 2026-12-08 — see `context/reports/12.9-spikes.md` for full evidence across Composer, `@agentix/spec`, `host-old` rehearsal & `agx test`, `threads/phoenix` full data/order/UI/account-ops surface, `app/` `perp-isolated` UI, and EVM `AgentixCheck` retirement; live mainnet onboarding and funded mainnet trade remain gated on owner eligibility and authorization per Decision 83.)*
+
+#### 12.10 Alpha Demo (`agentixverse.com`) & Local `.env` Parity
+
+**What it is.** Make Agentix deployable as a single-domain public alpha at `agentixverse.com` (3-day browser-bound workspaces behind a lightweight host-layer partitioner, no Docker, no subdomains) while keeping local `.env` parity: `AGENTIX_MASTER_KEY` for headless Linux, non-standard demo-only `AGENTIX_THREAD_<THREAD>_*` env injection (zero spec/schema changes), CoinMarketCap replacing GeckoTerminal in `threads/uniswap`, local-only wallet signer (Openfort/ZeroDev greyed out), and `AGENTIX_DEMO_MAX_TRADES` per-workspace trade cap. Full plan: `context/design/12.10-agentixverse-demo-plan.md`.
+
+**Size.** medium
+
+**Spikes.** Record in `context/reports/12.10-cmc-spike.md` and `context/reports/12.10-demo-infra-spike.md`:
+- **S1 (Worker 1).** Live-verify CoinMarketCap DEX endpoints (keyless `/public-api` + authenticated schema) for Base & Arbitrum Uniswap v3 pools, intervals, history depth, orientation, and rate limits before rewriting `threads/uniswap`.
+- **S2 (Worker 2).** Benchmark local `host-old` + `workerd` boot time & RSS memory, audit single-domain cookie/SSE/auth proxy seams, and specify the Linux `systemd` + Caddy unit layout.
+
+**Do.**
+- [x] Run Spikes S1 (Worker 1) and S2 (Worker 2).
+- [x] Phase 1A (Worker 3): `.env.example`, `AGENTIX_MASTER_KEY` fallback (outside `AGENTIX_DATA_DIR`), non-standard demo-only `AGENTIX_THREAD_<THREAD>_*` → `THREAD_ENV` binding (zero spec changes), and `AGENTIX_DEMO_MAX_TRADES` cap in Door (blocking opens, allowing closes).
+- [x] Phase 1B (Worker 4): Local-only wallet signer in Treasury UI; grey out `openfort` and `zerodev`.
+- [x] Phase 1C (Worker 3, gated on S1): Migrate `threads/uniswap` from GeckoTerminal to CoinMarketCap, enforce `"sized quote unavailable"` on `QuoterV2` failure, move bar broadcasts to `clock.1m` + `keptBars`.
+- [x] Phase 2 (Worker 4, gated on S2): Single-domain `agentixverse.com` provisioner/proxy (email + 3-day alpha consent + WebCrypto IndexedDB keypair, idempotent register, challenge → `HttpOnly` cookie, isolated per-workspace `host-old` via `systemd`/process, HTTP+SSE proxy injecting internal token, max-workspaces cap, 3-day reaper) + two-profile isolation E2E test.
+
+**Done when.** Fresh local checkout runs from `.env` (local wallets, CMC Uniswap, True Markets user-entered keys, trade cap), `packages/spec/` has zero schema diff from `THREAD_ENV`, and two separate browser profiles on one provisioner URL get isolated 3-day workspaces with working SSE streams.
 
 #### 12.4a A `together` group: positions on two orbs that open and close as one
 

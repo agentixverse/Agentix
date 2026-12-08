@@ -10,7 +10,7 @@ import { AssetList } from "../modes/assets";
 import { MODES } from "../modes";
 import { instrumentIn } from "../threads/market";
 import { BrokenRule } from "@agentix/kernel";
-import { createSecrets, keychainKey, SecretRefused, type Secrets } from "./secrets";
+import { createSecrets, resolveMasterKey, SecretRefused, type Secrets } from "./secrets";
 import { threadKit } from "../threads/kit/build";
 import { BINDINGS, type BindingName } from "./bindings";
 import { canonicalHash, isOneOf, MoneyWire, row, rows, sha256 } from "@agentix/kernel";
@@ -216,6 +216,20 @@ export function socketFolder(dataDir: string): string {
   return dir;
 }
 
+// NON-STANDARD / DEMO-ONLY (Step 12.10): directly exposes AGENTIX_THREAD_<NAME>_* from host env as read-only env.THREAD_ENV without a manifest schema change.
+export function threadEnvFor(threadName: string, env: Record<string, string | undefined> = process.env): Record<string, string> {
+  const prefix = `AGENTIX_THREAD_${threadName.toUpperCase().replace(/[^A-Z0-9]/g, "_")}_`;
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(env)) {
+    if (!key.startsWith(prefix)) continue;
+    if (typeof value !== "string" || value.length === 0) continue;
+    const stripped = key.slice(prefix.length);
+    if (stripped.length === 0) continue;
+    out[stripped] = value;
+  }
+  return out;
+}
+
 const Attached = z.object({ release_hash: z.string(), name: z.string() });
 export function createSandboxes(deps: {
   dataDir: string;
@@ -233,6 +247,8 @@ export function createSandboxes(deps: {
   storeReadOnly?: boolean;
   /** Where a thread's secrets are kept. By default, encrypted under a key in the OS keychain. */
   secrets?: Secrets;
+  /** Optional explicit master key (32-byte hex/base64) for headless environments without an OS keychain. */
+  masterKey?: string | null;
   /** The longest a rate limit is a wait: past it, nobody can check the orb. */
   gateMaxMs?: number;
   /** The gates, shared with `call` (build plan 6.2a). Made here when not given. */
@@ -245,7 +261,7 @@ export function createSandboxes(deps: {
   invocations?: InvocationRegistry;
 }) {
   const { dataDir, log } = deps;
-  const secrets = deps.secrets ?? createSecrets({ db: deps.db, masterKey: () => keychainKey(dataDir) });
+  const secrets = deps.secrets ?? createSecrets({ db: deps.db, masterKey: () => resolveMasterKey(dataDir, deps.masterKey ?? process.env.AGENTIX_MASTER_KEY) });
   const invocations = deps.invocations ?? createInvocationRegistry();
   const root = join(dataDir, "sandboxes");
   const live = new Map<string, Live>();
@@ -503,6 +519,8 @@ export function createSandboxes(deps: {
           : { instance_id: scope.instance_id, orb_id: scope.orb_id, sector_id: scope.sector_id, mode },
       ),
     );
+    // NON-STANDARD / DEMO-ONLY (Step 12.10): directly exposes AGENTIX_THREAD_<NAME>_* from host env as read-only env.THREAD_ENV without a manifest schema change.
+    writeFileSync(join(dir, "thread-env.json"), JSON.stringify(threadEnvFor(scope.thread)));
     writeFileSync(join(dir, "config.capnp"), workerdConfig({ modules, socket, hostSocket: wantsHost ? hostSocket : null, bindings, kit: Object.keys(kit.modules), paper: !!paper, mode, outbound: manifest.hosts.length && !deps.offline ? (deps.devMode ? "dev" : "public") : null }));
 
     const hostServer = wantsHost ? hostSide(hostSocket, scope, can) : null;

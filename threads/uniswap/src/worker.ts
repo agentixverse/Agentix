@@ -1,7 +1,7 @@
 /**
  * Uniswap v3 spot trading thread across Base (eip155:8453) and Arbitrum One (eip155:42161).
  */
-import { thread, publish, publishError, Says, evm, record, recorded } from "agentix:thread";
+import { thread, publish, publishError, Says, evm, record, recorded, keep, barList, msOf } from "agentix:thread";
 import { getAddress } from "viem";
 import { CHAINS, SUPPORTED_CHAINS, eip3085ParamsOf, isSupportedChain, parseAssetId, type SupportedChain } from "./chains";
 import { CORE_ASSETS, loadAssetCatalog, queryAssets, type AssetItem, type StoreLike } from "./tokens";
@@ -15,7 +15,7 @@ import {
   quoteBestRouteExactOut,
   readTokenDecimals,
 } from "./router";
-import { fetchGeckoPrice, fetchUniswapBars, stepMsOf } from "./bars";
+import { fetchCmcQuote, fetchUniswapBars, fetchUniswapKeptBars, stepMsOf } from "./bars";
 import { buildStatement } from "./statement";
 
 interface OrderRecord {
@@ -40,10 +40,12 @@ interface OrderBook {
   burned: Record<string, boolean>;
 }
 
-interface ThreadEnv {
+export interface ThreadEnv {
   wallet?: unknown;
   store?: StoreLike;
   storage?: unknown;
+  // NON-STANDARD / DEMO-ONLY (Step 12.10): read-only AGENTIX_THREAD_UNISWAP_* env vars injected by host-old.
+  THREAD_ENV?: Record<string, string>;
 }
 
 const emptyOrders = (): OrderBook => ({ orders: {}, burned: {} });
@@ -207,7 +209,7 @@ async function instruments(input: { assets?: unknown } | undefined, env: ThreadE
   return flagship;
 }
 
-async function quote(
+export async function quote(
   input: { assets?: unknown; size?: { amount?: string; decimals?: number } } | undefined,
   env: ThreadEnv | undefined,
 ) {
@@ -221,18 +223,52 @@ async function quote(
     throw new Says("quote pair must be two assets on the same supported chain", { kind: "refused" });
   }
 
+  const hasSize = input?.size !== undefined && input.size !== null;
+  const rawSizeAmount = hasSize && input?.size?.amount !== undefined ? String(input.size.amount).trim() : "";
+  let sizedAmountIn: bigint | null = null;
+  if (hasSize) {
+    if (!rawSizeAmount || !/^\d+$/.test(rawSizeAmount)) {
+      throw new Says("quote size.amount must be a positive integer", { kind: "refused" });
+    }
+    sizedAmountIn = BigInt(rawSizeAmount);
+    if (sizedAmountIn <= 0n) {
+      throw new Says("quote size.amount must be a positive integer", { kind: "refused" });
+    }
+  }
+
   const byId = await resolveAssetMeta(pair, env);
   const baseDec = byId.get(pair[0])?.decimals ?? 18;
   const quoteDec = byId.get(pair[1])?.decimals ?? 6;
+
+  if (sizedAmountIn !== null) {
+    if (!env?.wallet) {
+      throw new Says("sized quote unavailable", { kind: "venue_down" });
+    }
+    const provider = evm(env.wallet, pBase.chain);
+    try {
+      const routes = await discoverRoutes(provider, pBase.chain, pBase.wrappedAddress, pQuote.wrappedAddress);
+      if (routes.length === 0) {
+        throw new Says("sized quote unavailable", { kind: "venue_down" });
+      }
+      const best = await quoteBestRoute(provider, pBase.chain, routes, sizedAmountIn);
+      if (!best || best.amountOut <= 0n) {
+        throw new Says("sized quote unavailable", { kind: "venue_down" });
+      }
+      const inHuman = Number(sizedAmountIn) / 10 ** baseDec;
+      const outHuman = Number(best.amountOut) / 10 ** quoteDec;
+      const px = (outHuman / inHuman).toFixed(Math.min(8, quoteDec));
+      return { bid: px, ask: px, bid_size: null, ask_size: null, as_of: Date.now(), closed: false };
+    } catch (e) {
+      if (e instanceof Says && e.message === "sized quote unavailable") throw e;
+      throw new Says("sized quote unavailable", { kind: "venue_down" });
+    }
+  }
 
   if (env?.wallet) {
     const provider = evm(env.wallet, pBase.chain);
     try {
       const routes = await discoverRoutes(provider, pBase.chain, pBase.wrappedAddress, pQuote.wrappedAddress);
-      const amountIn =
-        input?.size?.amount && BigInt(input.size.amount) > 0n
-          ? BigInt(input.size.amount)
-          : 10n ** BigInt(Math.max(0, baseDec - 2));
+      const amountIn = 10n ** BigInt(Math.max(0, baseDec - 2));
       const best = await quoteBestRoute(provider, pBase.chain, routes, amountIn);
       if (best && best.amountOut > 0n) {
         const inHuman = Number(amountIn) / 10 ** baseDec;
@@ -241,12 +277,12 @@ async function quote(
         return { bid: px, ask: px, bid_size: null, ask_size: null, as_of: Date.now(), closed: false };
       }
     } catch {
-      // fall through to GeckoTerminal
+      // fall through to CoinMarketCap spot quote for unsized requests
     }
   }
 
-  const px = await fetchGeckoPrice(pair, null, env?.store);
-  return { bid: px, ask: px, bid_size: null, ask_size: null, as_of: Date.now(), closed: false };
+  const q = await fetchCmcQuote(pair, null, env?.store, env?.THREAD_ENV?.COINMARKETCAP_API_KEY);
+  return { bid: q.price, ask: q.price, bid_size: null, ask_size: null, as_of: q.as_of, closed: false };
 }
 
 async function quotes(input: { lists?: unknown[] } | undefined, env: ThreadEnv | undefined) {
@@ -262,14 +298,14 @@ async function quotes(input: { lists?: unknown[] } | undefined, env: ThreadEnv |
   return { items };
 }
 
-async function bars(
+export async function bars(
   input: { assets?: unknown; interval?: string; from?: number; to?: number } | undefined,
   env: ThreadEnv | undefined,
 ) {
   const pair = Array.isArray(input?.assets) && input.assets.length === 2 ? input.assets.map(String) : null;
   const pBase = pair ? parseAssetId(pair[0]!) : null;
   const provider = env?.wallet && pBase ? evm(env.wallet, pBase.chain) : null;
-  return fetchUniswapBars(input ?? {}, provider, env?.store);
+  return fetchUniswapBars(input ?? {}, provider, env?.store, env?.THREAD_ENV?.COINMARKETCAP_API_KEY);
 }
 
 async function statement(_input: unknown, env: ThreadEnv | undefined) {
@@ -543,7 +579,7 @@ async function cancel(called: { target?: string; action_id?: string } | undefine
 
 async function status(input: { action_id?: string } | undefined, env: ThreadEnv | undefined) {
   const action_id = String(input?.action_id ?? "");
-  let rec = ((await recorded(env?.storage, emptyOrders())) as OrderBook).orders[action_id];
+  let rec: OrderRecord | undefined = ((await recorded(env?.storage, emptyOrders())) as OrderBook).orders[action_id];
   if (!rec) {
     rec = (await record(
       env?.storage,
@@ -610,7 +646,15 @@ let watchedRooms: WatchedRoom[] = [];
 const lastPublishedBarTime = new Map<string, number>();
 const joinedBarRooms = new Set<string>();
 const STATEMENT_ROOM = "statement.uniswap";
+const BAR_CLOCK_ROOMS = new Set(["clock.1m", "clock.5m", "clock.15m", "clock.1h", "clock.4h", "clock.1d"]);
 let clockBusy = false;
+let barClockBusy = false;
+
+export function setWatchedRooms(rooms: WatchedRoom[]) {
+  watchedRooms = Array.isArray(rooms) ? rooms : [];
+  lastPublishedBarTime.clear();
+  joinedBarRooms.clear();
+}
 
 function parsePairFromRoom(roomName: string): [string, string] | null {
   const m = roomName.match(/^market\.uniswap\.(.+?)\.(?:quote|bar\.[0-9]+[mhdw])$/);
@@ -624,7 +668,7 @@ function parsePairFromRoom(roomName: string): [string, string] | null {
   }
 }
 
-async function runClockTick(env: ThreadEnv | undefined) {
+export async function runClockTick(env: ThreadEnv | undefined) {
   if (clockBusy) return;
   clockBusy = true;
   try {
@@ -636,37 +680,15 @@ async function runClockTick(env: ThreadEnv | undefined) {
       if (e instanceof Says && e.kind) publishError(STATEMENT_ROOM, e);
     }
 
-    // 2. Poll watched market.uniswap.* rooms
-    const now = Date.now();
+    // 2. Poll watched market.uniswap.*.quote rooms (bars are polled on clock.1m via runBarTick)
     for (const r of watchedRooms) {
       const name = r?.name ?? "";
-      if (!name.startsWith("market.uniswap.")) continue;
+      if (!name.startsWith("market.uniswap.") || !name.endsWith(".quote")) continue;
       const pair = parsePairFromRoom(name);
       if (!pair) continue;
       try {
-        if (name.endsWith(".quote")) {
-          const q = await quote({ assets: pair }, env);
-          publish(name, [q], { time: q.as_of });
-          continue;
-        }
-        const interval = name.match(/\.bar\.([0-9]+[mhdw])$/)?.[1];
-        const step = interval ? stepMsOf(interval) : null;
-        if (!interval || !step) continue;
-        const last = Math.max(1, Number(r?.last) || 1);
-        const out = await bars({ assets: pair, interval }, env);
-        const joinedBefore = joinedBarRooms.has(name);
-        const prevPublished = lastPublishedBarTime.get(name) ?? -1;
-        if (!out.items.length) {
-          joinedBarRooms.add(name);
-          continue;
-        }
-        const newestTime = out.items[0]!.time;
-        if (!joinedBefore || newestTime > prevPublished) {
-          joinedBarRooms.add(name);
-          lastPublishedBarTime.set(name, newestTime);
-          const list = out.items.slice(0, last).map((b) => ({ time: b.time, ...b.body }));
-          publish(name, list, { time: newestTime, visible_at: newestTime + step });
-        }
+        const q = await quote({ assets: pair }, env);
+        publish(name, [q], { time: q.as_of });
       } catch (e) {
         if (e instanceof Says && e.kind) publishError(name, e);
       }
@@ -707,6 +729,56 @@ async function runClockTick(env: ThreadEnv | undefined) {
   }
 }
 
+export async function runBarTick(env: ThreadEnv | undefined, clockInterval?: string) {
+  if (barClockBusy) return;
+  barClockBusy = true;
+  try {
+    const now = Date.now();
+    for (const r of watchedRooms) {
+      const name = r?.name ?? "";
+      if (!name.startsWith("market.uniswap.")) continue;
+      const interval = name.match(/\.bar\.([0-9]+[mhdw])$/)?.[1];
+      if (!interval) continue;
+      if (clockInterval && clockInterval !== "1m" && interval !== clockInterval) continue;
+      const pair = parsePairFromRoom(name);
+      if (!pair) continue;
+      const step = stepMsOf(interval) ?? msOf(interval);
+      if (!Number.isFinite(step) || step <= 0) continue;
+      const last = Math.max(1, Number(r?.last) || 1);
+      const pBase = parseAssetId(pair[0]);
+      const provider = env?.wallet && pBase ? evm(env.wallet, pBase.chain) : null;
+      try {
+        const oldestFirst = await fetchUniswapKeptBars(
+          { assets: pair, interval, from: now - last * step, to: now },
+          provider,
+          env?.store,
+          env?.THREAD_ENV?.COINMARKETCAP_API_KEY,
+          now,
+        );
+        if (env?.store && oldestFirst.length) {
+          await keep(env.store, { source: "uniswap", assets: pair, interval }, oldestFirst);
+        }
+        const joinedBefore = joinedBarRooms.has(name);
+        const prevPublished = lastPublishedBarTime.get(name) ?? -1;
+        if (!oldestFirst.length) {
+          joinedBarRooms.add(name);
+          continue;
+        }
+        const newestTime = oldestFirst[oldestFirst.length - 1]!.time;
+        if (!joinedBefore || newestTime > prevPublished) {
+          joinedBarRooms.add(name);
+          lastPublishedBarTime.set(name, newestTime);
+          publish(name, ...barList(oldestFirst, last));
+        }
+      } catch (e) {
+        if (e instanceof Says && e.kind) publishError(name, e);
+      }
+    }
+  } finally {
+    barClockBusy = false;
+  }
+}
+
 export default thread({
   serves: {
     assets: (input: Record<string, unknown>, env: ThreadEnv) => queryAssets(input ?? {}, env),
@@ -724,9 +796,17 @@ export default thread({
     watchedRooms = Array.isArray(rooms) ? rooms : [];
   },
   on(room: string, _body: unknown, env: ThreadEnv) {
-    if (room !== "clock.5s") return;
-    void runClockTick(env).catch((e) => {
-      console.error(`uniswap clock.5s failed: ${e instanceof Error ? e.message : String(e)}`);
-    });
+    if (room === "clock.5s") {
+      void runClockTick(env).catch((e) => {
+        console.error(`uniswap clock.5s failed: ${e instanceof Error ? e.message : String(e)}`);
+      });
+      return;
+    }
+    if (BAR_CLOCK_ROOMS.has(room)) {
+      const interval = room.slice("clock.".length);
+      void runBarTick(env, interval).catch((e) => {
+        console.error(`uniswap ${room} failed: ${e instanceof Error ? e.message : String(e)}`);
+      });
+    }
   },
 });

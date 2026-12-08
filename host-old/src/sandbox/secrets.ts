@@ -21,6 +21,26 @@ const KEY_BYTES = 32;
 const IV_BYTES = 12;
 const TAG_BYTES = 16;
 
+/** Parse a 32-byte master key from 64 hex chars (optional 0x prefix) or base64. Throws SecretRefused if malformed. */
+export function parseMasterKey(raw: string): Buffer {
+  const trimmed = raw.trim();
+  if (!trimmed) throw new SecretRefused("AGENTIX_MASTER_KEY must not be empty");
+  const hex = /^(?:0[xX])?([0-9a-fA-F]{64})$/.exec(trimmed);
+  if (hex) return Buffer.from(hex[1]!, "hex");
+  if (/^[A-Za-z0-9+/]+={0,2}$/.test(trimmed) && trimmed.length % 4 === 0) {
+    const buf = Buffer.from(trimmed, "base64");
+    if (buf.length === KEY_BYTES && buf.toString("base64") === trimmed) return buf;
+  }
+  throw new SecretRefused("AGENTIX_MASTER_KEY must be a 32-byte key encoded as 64 hex chars (optional 0x prefix) or base64");
+}
+
+/** Resolve the master key: explicit env key (never written to dataDir), else OS keychain. */
+export async function resolveMasterKey(dataDir: string, envMasterKey?: string | null): Promise<Buffer | null> {
+  const trimmed = envMasterKey?.trim();
+  if (trimmed) return parseMasterKey(trimmed);
+  return keychainKey(dataDir);
+}
+
 /** The master key for this data folder, from the keychain, made on first use. Null with no keychain. */
 export async function keychainKey(dataDir: string): Promise<Buffer | null> {
   const where = { service: "agentix", name: `master:${dataDir}` };

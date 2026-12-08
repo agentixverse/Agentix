@@ -23,6 +23,17 @@ async function boot() {
     }
   }
 
+  if (!import.meta.env.DEV && !getToken()) {
+    try {
+      const r = await fetch('/__demo/session', {
+        headers: { Accept: 'application/json' },
+      })
+      if (r.ok) setToken('proxy')
+    } catch {
+      // Standalone host or unauthenticated visitor; normal auth flow handles it.
+    }
+  }
+
   const router = getRouter()
   // A 401 clears the token and shows the first-run screen (plan Q4).
   setUnauthenticatedHandler(() => {

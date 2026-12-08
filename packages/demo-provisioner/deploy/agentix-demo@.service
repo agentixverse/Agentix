@@ -1,0 +1,30 @@
+[Unit]
+Description=Agentix demo workspace %i
+After=network.target
+Wants=network.target
+
+[Service]
+Type=exec
+DynamicUser=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/agentix-demo/%i
+StateDirectory=agentix-demo/%i
+WorkingDirectory=/opt/agentix
+Environment=AGENTIX_DATA_DIR=/var/lib/agentix-demo/%i
+Environment=AGENTIX_DEV_MODE=0
+Environment=AGENTIX_THREADS_DIR=/opt/agentix/threads
+Environment=AGENTIX_DRAIN_MS=5000
+EnvironmentFile=-/etc/agentix-demo/env
+EnvironmentFile=/etc/agentix-demo/workspaces/%i.env
+LoadCredential=master_key:/etc/agentix-demo/keys/%i
+ExecStart=/opt/agentix/packages/demo-provisioner/deploy/run-workspace.sh %i
+ExecStop=/bin/kill -TERM $MAINPID
+TimeoutStopSec=15
+MemoryMax=512M
+CPUQuota=50%
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

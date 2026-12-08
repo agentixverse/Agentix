@@ -1,0 +1,26 @@
+[Unit]
+Description=Agentix single-domain alpha demo provisioner (agentixverse.com)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/agentix
+Environment=PROVISIONER_BACKEND=systemd
+Environment=PROVISIONER_HOST=127.0.0.1
+Environment=PROVISIONER_PORT=8787
+Environment=PROVISIONER_SECURE_COOKIE=1
+Environment=PROVISIONER_DATA_DIR=/var/lib/agentix-demo-provisioner
+Environment=PROVISIONER_WORKSPACES_DIR=/var/lib/agentix-demo
+Environment=PROVISIONER_KEYS_DIR=/etc/agentix-demo/keys
+Environment=PROVISIONER_WORKSPACE_ENV_DIR=/etc/agentix-demo/workspaces
+Environment=PROVISIONER_PORT_START=18000
+Environment=PROVISIONER_PORT_END=19999
+EnvironmentFile=-/etc/agentix-demo/env
+ExecStart=/usr/bin/env bash -lc 'BUN_BIN="${BUN_BIN:-$(command -v bun || echo /usr/local/bin/bun)}"; exec "${BUN_BIN}" run /opt/agentix/packages/demo-provisioner/src/index.ts'
+Restart=on-failure
+RestartSec=2
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

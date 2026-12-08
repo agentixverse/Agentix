@@ -7,7 +7,7 @@ export interface UniswapChainConfig {
   chainId: number;
   chainHex: `0x${string}`;
   name: string;
-  geckoNetwork: "base" | "arbitrum";
+  cmcNetwork: "base" | "arbitrum";
   rpcUrls: readonly string[];
   explorerUrl: string;
   nativeCurrency: { name: string; symbol: string; decimals: number };
@@ -33,7 +33,7 @@ export const CHAINS: Record<SupportedChain, UniswapChainConfig> = {
     chainId: 8453,
     chainHex: "0x2105",
     name: "Base",
-    geckoNetwork: "base",
+    cmcNetwork: "base",
     rpcUrls: ["https://mainnet.base.org"],
     explorerUrl: "https://basescan.org",
     nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
@@ -49,7 +49,7 @@ export const CHAINS: Record<SupportedChain, UniswapChainConfig> = {
     chainId: 42161,
     chainHex: "0xa4b1",
     name: "Arbitrum One",
-    geckoNetwork: "arbitrum",
+    cmcNetwork: "arbitrum",
     rpcUrls: ["https://arb1.arbitrum.io/rpc"],
     explorerUrl: "https://arbiscan.io",
     nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },

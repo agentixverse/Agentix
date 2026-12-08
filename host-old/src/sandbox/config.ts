@@ -22,6 +22,7 @@ export function workerdConfig(c: { modules: string[]; socket: string; hostSocket
   // (build plan 6.2c), in front of worker.js, or on a paper orb of what sits in front of it.
   const first = '"kit-entry.js"';
   modules.sort((a, b) => Number(b.includes(first)) - Number(a.includes(first)));
+  // NON-STANDARD / DEMO-ONLY (Step 12.10): directly exposes AGENTIX_THREAD_<NAME>_* from host env as read-only env.THREAD_ENV without a manifest schema change.
   return `using Workerd = import "/workerd/workerd.capnp";
 
 const config :Workerd.Config = (
@@ -44,6 +45,7 @@ const thread :Workerd.Worker = (
   bindings = [
     (name = "KIT", durableObjectNamespace = "KitObject"),
     (name = "SCOPE", json = embed "scope.json"),
+    (name = "THREAD_ENV", json = embed "thread-env.json"),
     ${c.mode ? `(name = "mode", text = ${JSON.stringify(c.mode)}),` : ""}
     ${c.paper ? '(name = "PAPER", json = embed "paper.json"),' : ""}
     ${wrapped.join("\n    ")}

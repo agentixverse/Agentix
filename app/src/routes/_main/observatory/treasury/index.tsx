@@ -76,6 +76,10 @@ export function isLowOnGas(net: AddressNetworkEntry): boolean {
   }
 }
 
+export function isWalletProviderEnabled(providerId: string): boolean {
+  return providerId === "local";
+}
+
 export function formatChainTypes(chainTypes: ProviderDescriptorJson["chainTypes"]): string {
   const entries = Object.entries(chainTypes ?? {});
   if (entries.length === 0) return "—";
@@ -341,7 +345,10 @@ export function SectorTreasuryPage() {
               void providersQuery.refetch();
               void catalogQuery.refetch();
             }}
-            onConnect={(provider) => setConnectProvider(provider)}
+            onConnect={(provider) => {
+              if (!isWalletProviderEnabled(provider.id)) return;
+              setConnectProvider(provider);
+            }}
           />
         </TabsContent>
       </Tabs>
@@ -401,7 +408,7 @@ export function SectorTreasuryPage() {
         />
       ) : null}
 
-      {connectProvider ? (
+      {connectProvider && isWalletProviderEnabled(connectProvider.id) ? (
         <ConnectProviderDialog
           sectorId={sectorId}
           provider={connectProvider}
@@ -588,6 +595,63 @@ function OrbWalletCard({
   );
 }
 
+export function SupportedProvidersGrid({
+  catalog,
+  onConnect,
+}: {
+  catalog: ProviderDescriptorJson[];
+  onConnect: (provider: ProviderDescriptorJson) => void;
+}) {
+  return (
+    <div className="space-y-3">
+      <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Supported Providers</h3>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {catalog.map((p) => {
+          const enabled = isWalletProviderEnabled(p.id);
+          return (
+            <Card
+              key={p.id}
+              data-testid={`wallet-provider-card-${p.id}`}
+              aria-disabled={!enabled ? "true" : undefined}
+              className={!enabled ? "opacity-50 cursor-not-allowed bg-muted/30" : undefined}
+            >
+              <CardContent className="flex items-center justify-between gap-3 py-4">
+                <div className="space-y-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-medium text-sm">{p.name}</span>
+                    <Badge variant="secondary">{p.custody}</Badge>
+                    {!enabled ? (
+                      <Badge variant="outline" className="text-muted-foreground">
+                        Coming soon
+                      </Badge>
+                    ) : null}
+                  </div>
+                  <div className="text-xs text-muted-foreground">
+                    {formatChainTypes(p.chainTypes)}
+                  </div>
+                </div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={!enabled}
+                  aria-disabled={!enabled ? "true" : undefined}
+                  className={!enabled ? "cursor-not-allowed" : undefined}
+                  onClick={() => {
+                    if (!enabled) return;
+                    onConnect(p);
+                  }}
+                >
+                  Connect
+                </Button>
+              </CardContent>
+            </Card>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function ProvidersSection({
   sectorId,
   connections,
@@ -684,29 +748,7 @@ function ProvidersSection({
         </div>
       ) : null}
 
-      <div className="space-y-3">
-        <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Supported Providers</h3>
-        <div className="grid gap-3 sm:grid-cols-2">
-          {catalog.map((p) => (
-            <Card key={p.id}>
-              <CardContent className="flex items-center justify-between gap-3 py-4">
-                <div className="space-y-1 min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="font-medium text-sm">{p.name}</span>
-                    <Badge variant="secondary">{p.custody}</Badge>
-                  </div>
-                  <div className="text-xs text-muted-foreground">
-                    {formatChainTypes(p.chainTypes)}
-                  </div>
-                </div>
-                <Button size="sm" variant="outline" onClick={() => onConnect(p)}>
-                  Connect
-                </Button>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-      </div>
+      <SupportedProvidersGrid catalog={catalog} onConnect={onConnect} />
     </div>
   );
 }
@@ -929,6 +971,8 @@ function ConnectProviderDialog({
   const [testMsg, setTestMsg] = useState<string | null>(null);
   const testMut = useTestProviderConnection(sectorId);
   const createMut = useCreateProviderConnection(sectorId);
+
+  if (!isWalletProviderEnabled(provider.id)) return null;
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>

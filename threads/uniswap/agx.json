@@ -11,7 +11,7 @@
   "network": { "id": "uniswap", "custody": "wallet" },
   "hosts": [
     "https://tokens.uniswap.org",
-    "https://api.geckoterminal.com",
+    "https://pro-api.coinmarketcap.com",
     "https://mainnet.base.org",
     "https://basescan.org",
     "https://arb1.arbitrum.io",
@@ -22,7 +22,7 @@
   "capabilities": {
     "market_data": {
       "intervals": ["1m", "5m", "15m", "1h", "4h", "1d"],
-      "history_days": 180,
+      "history_days": 30,
       "quotes": true,
       "sized_quotes": true
     },
@@ -46,5 +46,8 @@
     "card": { "html": "ui/card.html", "title": "Uniswap" },
     "orb": { "html": "ui/orb.html", "title": "Uniswap" }
   },
-  "listens": [{ "room": "clock.5s", "last": 1 }]
+  "listens": [
+    { "room": "clock.5s", "last": 1 },
+    { "room": "clock.1m", "last": 1 }
+  ]
 }

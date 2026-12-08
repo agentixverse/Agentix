@@ -10,7 +10,7 @@ import { loadToken } from "../infrastructure/token";
 import { createQueue, type HostQueue, type JobHandler } from "../infrastructure/queue";
 import { Money, move, onBrokenRule, row, rows, singleFlight } from "@agentix/kernel";
 import { DEPLOYMENT_UNAPPROVED, TEST_CANCELLABLE, hostMachine, type HostState } from "../lifecycle/machines";
-import { createSecrets, createSystemSecrets, keychainKey } from "../sandbox/secrets";
+import { createSecrets, createSystemSecrets, resolveMasterKey } from "../sandbox/secrets";
 import { createSandboxes, type Sandboxes } from "../sandbox/sandboxes";
 import { createInvocationRegistry } from "@agentix/wallet";
 import { createTreasuryService } from "../wallet/treasury-service";
@@ -57,7 +57,7 @@ import { append as appendJournal, journalRooms, journalWatcher, relayJournal } f
 import { readBars } from "../reflex/bars";
 import { createTrading, type Trading } from "../trading/trading";
 import { measureBarLate } from "../trading/expectations";
-import { threadFor } from "../trading/door";
+import { setDemoMaxTrades, threadFor } from "../trading/door";
 import { CONNECT_JOB, connectHandler, requeueUnconnected, type ThreadCaller } from "../tradespace/connect";
 
 /**
@@ -234,12 +234,14 @@ export function createHost(config: Config, deps: Deps = {}) {
     const rm = createRooms({ declared: () => [...declaredRooms(db), ...journalRooms()], log, onWanted: (instanceId, wanted) => { if (instanceId !== null) sandboxes?.roomsChanged(instanceId, wanted); }, onBarLate: (room, intervalMs_, barClose, sent) => { if (db) measureBarLate(db, { room, intervalMs: intervalMs_, barClose, sent }); } });
     rooms = rm;
     if (config.devMode) log("dev-mode", { says: "threads with hosts can reach this machine and its network" });
+    setDemoMaxTrades(config.demoMaxTrades ?? null);
     const walletInvocations = createInvocationRegistry();
+    const masterKey = deps.masterKey ?? (() => resolveMasterKey(config.dataDir, config.masterKey ?? null));
     const treasurySvc = createTreasuryService({
       db: () => db,
       systemSecrets: createSystemSecrets({
         db: () => db,
-        masterKey: deps.masterKey ?? (() => keychainKey(config.dataDir)),
+        masterKey,
       }),
     });
     // Boot-time retired addresses check (wallet-folders.md section 8): raises issue if any retired address holds balance.
@@ -291,7 +293,7 @@ export function createHost(config: Config, deps: Deps = {}) {
       },
     });
     const walletProvider = hostSign.buildWalletProvider();
-    const sb = createSandboxes({ ...(deps.masterKey ? { secrets: createSecrets({ db: () => db, masterKey: deps.masterKey }) } : {}), devMode: config.devMode, dataDir: config.dataDir, db: () => db, log, idleMs: deps.blockIdleMs, gates, kit: { rooms: rm, tools: () => tools, declared: () => declaredRooms(db) }, walletProvider, invocations: walletInvocations, onHealth: (s, bad) => trading?.healthChanged(s, bad), onThreadSaid: (s, kind, standing) => trading?.threadSaid(s, kind, standing) });
+    const sb = createSandboxes({ ...(deps.masterKey ? { secrets: createSecrets({ db: () => db, masterKey: deps.masterKey }) } : {}), masterKey: config.masterKey, devMode: config.devMode, dataDir: config.dataDir, db: () => db, log, idleMs: deps.blockIdleMs, gates, kit: { rooms: rm, tools: () => tools, declared: () => declaredRooms(db) }, walletProvider, invocations: walletInvocations, onHealth: (s, bad) => trading?.healthChanged(s, bad), onThreadSaid: (s, kind, standing) => trading?.threadSaid(s, kind, standing) });
     sandboxes = sb;
     void sb.secrets
       .resealLegacySecrets()

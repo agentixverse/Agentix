@@ -20,6 +20,19 @@ import { type Action, ActionRow, actionsOf, askedOf, closableOf, closableOfTrade
 
 export { Refused };
 
+/** Thrown when AGENTIX_DEMO_MAX_TRADES is reached; carries HTTP 403 while remaining a Refused for door/trading journaling. */
+export class DemoTradeLimitRefused extends Refused {
+  readonly status = 403 as const;
+  constructor(message: string) {
+    super("policy", message);
+  }
+}
+
+let configuredDemoMaxTrades: number | null = null;
+export function setDemoMaxTrades(limit: number | null) {
+  configuredDemoMaxTrades = limit;
+}
+
 export { OrbPolicy, SectorPolicy, TradespacePolicy };
 
 type OrbRow = { id: number; sector_id: number; state: string; policy: string };
@@ -268,11 +281,18 @@ export const activeStop = (db: Database, m: Mission, coin?: string, orbId?: numb
   return (t.ticket.type === "stop_loss" || t.ticket.type === "stop_loss_limit" || t.ticket.type === "oco") && (coin === undefined || baseOf(t.mode.moves(t.ticket)).asset === coin);
 });
 
-export function admitEntry(db: Database, missionId: number, orbId: number, trade: ReadTrade, by: By, usd?: UsdMeasure): Action {
+export function admitEntry(db: Database, missionId: number, orbId: number, trade: ReadTrade, by: By, usd?: UsdMeasure, demoMaxTrades?: number | null): Action {
   const caller = by;
   const m = requireOpen(db, missionId);
   const o = orbView(db, orbId);
   if (!o) throw new Refused("scope", `no orb ${orbId}`);
+  const cap = demoMaxTrades !== undefined ? demoMaxTrades : configuredDemoMaxTrades;
+  if (cap !== null) {
+    const count = row(z.object({ n: z.number() }), db.query("SELECT COUNT(*) AS n FROM actions WHERE trade_id = id AND kind = 'trade' AND state != 'failed'").get())?.n ?? 0;
+    if (count >= cap) {
+      throw new DemoTradeLimitRefused(`demo trade limit reached (${cap} trades max per workspace); you can still close open positions`);
+    }
+  }
   // Mode shape rules come before thread declarations and paper simulation (spot overview "Refused when", D5).
   const openWhy = trade.mode.openProblem(trade.ticket);
   if (openWhy) throw new Refused("kind", openWhy);

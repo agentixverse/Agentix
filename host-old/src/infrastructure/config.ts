@@ -1,9 +1,20 @@
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseMasterKey } from "../sandbox/secrets";
 
 /** The model agents think with. Unset means no agent runs: a scout that is on says no to everything. */
 export type ModelConfig = { id: `${string}/${string}`; url?: string; apiKey?: string } | null;
-export type Config = { dataDir: string; threadsDir: string; port: number; drainMs: number; model: ModelConfig; scoutMs: number; devMode: boolean };
+export type Config = {
+  dataDir: string;
+  threadsDir: string;
+  port: number;
+  drainMs: number;
+  model: ModelConfig;
+  scoutMs: number;
+  devMode: boolean;
+  masterKey?: string | null;
+  demoMaxTrades?: number | null;
+};
 
 // Anchored to this file, not the cwd: the old app opened a brand-new empty database whenever
 // it was started from the wrong folder, and everything then "worked".
@@ -18,7 +29,18 @@ function integer(name: string, raw: string | undefined, fallback: number, min: n
   return n;
 }
 
+function optionalInteger(name: string, raw: string | undefined, min: number, max: number): number | null {
+  if (raw === undefined || raw.trim() === "") return null;
+  const n = Number(raw.trim());
+  if (!Number.isInteger(n) || n < min || n > max) {
+    throw new Error(`${name} must be a whole number from ${min} to ${max}, got "${raw}"`);
+  }
+  return n;
+}
+
 export function loadConfig(env: Record<string, string | undefined>): Config {
+  const masterKey = env.AGENTIX_MASTER_KEY?.trim() || null;
+  if (masterKey) parseMasterKey(masterKey);
   return {
     dataDir: env.AGENTIX_DATA_DIR ? resolve(env.AGENTIX_DATA_DIR) : join(REPO_ROOT, ".data"),
     threadsDir: env.AGENTIX_THREADS_DIR ? resolve(env.AGENTIX_THREADS_DIR) : join(REPO_ROOT, "threads"),
@@ -27,6 +49,8 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
     model: model(env),
     scoutMs: integer("AGENTIX_SCOUT_MS", env.AGENTIX_SCOUT_MS, 10_000, 100, 60_000),
     devMode: env.AGENTIX_DEV_MODE === "1",
+    masterKey,
+    demoMaxTrades: optionalInteger("AGENTIX_DEMO_MAX_TRADES", env.AGENTIX_DEMO_MAX_TRADES, 1, 1_000_000),
   };
 }
 
